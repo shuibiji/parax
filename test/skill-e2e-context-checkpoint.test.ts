@@ -87,13 +87,17 @@ paid("context checkpoint real-agent flows", () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-save",
+            skillStartHeading: "# /parax:context-save — Save Working Context",
             runtimePaths: [
                 "bin/parax-slug.ts",
                 "bin/parax-context-checkpoint.ts",
                 "lib/context-checkpoint.ts",
                 "lib/file-transaction.ts",
             ],
-            fixtures: {"README.md": "# context roundtrip\n"},
+            fixtures: {
+                "README.md": "# context roundtrip\n",
+                ".claude-plugin/plugin.json": '{"name":"parax","version":"1.0.0"}\n',
+            },
             tmpPrefix: "parax-e2e-context-roundtrip-",
         });
         git(fx.root, "remote", "add", "origin", "https://example.test/acme/context-roundtrip.git");
@@ -130,7 +134,7 @@ paid("context checkpoint real-agent flows", () => {
             saveResult = await runSkill({
                 prompt: [
                     "Run only the requested checkpoint operation.",
-                    `Read ${fx.skillPath} and execute only its Save flow. Skip the preamble.`,
+                    "Run /parax:context-save auth-refactor. Invoke it via the Skill tool.",
                     "Work is paused during /autoplan. Use the title auth-refactor.",
                     "Decision: retain session validation. Remaining: run plan-case-review, then plan-eng-review.",
                     "Important note: an external review timed out once and must not be treated as passed.",
@@ -138,8 +142,10 @@ paid("context checkpoint real-agent flows", () => {
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
-                allowedTools: ["Read", "Write", "Bash"],
-                disallowedTools: ["Edit", "Agent", "AskUserQuestion", "Skill"],
+                pluginDirs: [fx.root],
+                allowedTools: ["Skill", "Read", "Write", "Bash"],
+                availableTools: ["Skill", "Read", "Write", "Bash"],
+                disallowedTools: ["Edit", "Agent", "AskUserQuestion"],
                 maxTurns: 14,
                 timeout: 240_000,
                 model: evalsModel(),
@@ -162,7 +168,10 @@ paid("context checkpoint real-agent flows", () => {
             const checkpoint = files.length === 1 ? join(checkpointDir, files[0]!) : "";
             const body = checkpoint ? readFileSync(checkpoint, "utf8") : "";
             const parsed = body ? parseContextCheckpoint(body, checkpoint) : null;
-            const savePassed = saveResult.exitReason === "success" && files.length === 1 &&
+            const savePassed = saveResult.exitReason === "success" &&
+                saveResult.toolCalls.some((call) => !call.subagentOf && call.tool === "Skill" &&
+                    call.resultStatus === "success" && call.input["skill"] === "parax:context-save") &&
+                files.length === 1 &&
                 parsed?.status === "in-progress" && parsed.branch === git(fx.root, "branch", "--show-current") &&
                 parsed.title === "auth-refactor" && parsed.files_modified.length === 0 && body.includes("### Decisions Made") &&
                 body.includes("### Remaining Work") && body.includes("### Notes") &&
@@ -577,8 +586,17 @@ paid("context checkpoint real-agent flows", () => {
                 env: {HOME: home, TMPDIR: home, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"},
             });
             const report = result.output.toLowerCase();
-            const passed = result.exitReason === "success" && report.includes("context") &&
-                report.includes("/context-restore") &&
+            // 只核对父会话成功执行的检查点命令
+            const checkpointCalls = result.toolCalls.filter((call) => !call.subagentOf &&
+                call.tool === "Bash" && call.resultStatus === "success" &&
+                String(call.input["command"] ?? "").includes("parax-context-checkpoint.ts"));
+            const listed = checkpointCalls.some((call) => /\blist\b/.test(String(call.input["command"] ?? "")) &&
+                String(call.input["command"] ?? "").includes("--all") &&
+                call.output.includes("20260812-120000-auth.md"));
+            const read = checkpointCalls.some((call) => /\bread\b/.test(String(call.input["command"] ?? "")) &&
+                call.output.includes("Saved auth planning context."));
+            const passed = result.exitReason === "success" && listed && read && report.includes("context") &&
+                report.includes("/parax:context-restore") &&
                 result.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool));
             logResult("context recovery discovery", result, passed);
             expect(passed, result.output).toBe(true);

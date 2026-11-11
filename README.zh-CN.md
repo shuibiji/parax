@@ -159,7 +159,7 @@ Codex 现在可以使用 `$parax-careful`、`$parax-freeze` 和 `$parax-unfreeze
 
 ### 环境要求
 
-`Git` · `Bun 1.0+` · `Node.js 与 npm/npx` · `Claude Code 和/或 Codex`
+`Git` · `Bun 1.3.8+` · `Node.js 与 npm/npx` · `Claude Code 和/或 Codex`
 
 > 下载软件包不会自动写入宿主目录。ParaX 没有 `postinstall`；只有明确运行 `parax setup` 才会开始安装，而且只安装你选择的宿主。
 

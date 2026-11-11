@@ -107,7 +107,7 @@ function fixture(): CarefulFixture {
         ["config", "user.email", "careful@parax.test"],
         ["config", "user.name", "parax careful"],
         ["add", "."],
-        ["commit", "-qm", "fixture"],
+        ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
     ]) {
         const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
         if (result.status !== 0) {

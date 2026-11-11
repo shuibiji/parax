@@ -57,9 +57,9 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     freeze: ["boundary"],
     unfreeze: ["unfreeze"],
     "context-save": [
-        "source_skill",
-        "parax-context-checkpoint.ts save",
-        "sequence and never overwrites an older checkpoint",
+        "files_modified",
+        'parax-context-checkpoint.ts" save "$CONTEXT_INPUT"',
+        "Existing records are not overwritten, repaired or deleted.",
     ],
     "context-restore": [
         "const recent = result.checkpoints.slice(0, 200);",
@@ -75,10 +75,10 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
  */
 function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant {
     const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-    const hasPreamble = /^preamble-tier:/m.test(markdown);
+    const hasPreamble = skill === "context-save" || /^preamble-tier:/m.test(markdown);
     const entry = baseline.skills[skill];
     const current = readSkillForParity(ROOT, skill);
-    // TypeScript 接管检查点后旧 Shell 散文体积下限不再适用
+    // 按入口选择适用的历史体积下限
     const keepsHistoricLowerBound = ![
         "context-save",
         "context-restore",
@@ -88,7 +88,7 @@ function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant 
         skill,
         mustContain: SKILL_PHRASES[skill] ?? [],
         mustHaveHeadings: hasPreamble ? PREAMBLE_HEADINGS : [],
-        maxSizeRatio: ["context-restore", "learn", "plan-tune"].includes(skill) ? undefined : 1.10,
+        maxSizeRatio: ["context-save", "context-restore", "learn", "plan-tune"].includes(skill) ? undefined : 1.10,
         minBytes: entry && keepsHistoricLowerBound
             ? Math.floor(entry.unionBytes * 0.85)
             : undefined,

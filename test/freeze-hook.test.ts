@@ -191,7 +191,7 @@ describe("Claude freeze hook wrapper", () => {
     test("rejects each invalid stored format without calling it absent", () => {
         mkdirSync(join(marker(), ".."), {recursive: true});
         for (const content of ["", `${boundary}/`, `${boundary}\n`, `${boundary}/\n\n`,
-            ` ${boundary}/\n`, `${boundary}//\n`, "relative/\n", "/\n",
+            ` ${boundary}/\n`, `${boundary}//\n`, "relative/\n", "/\n", "//\n",
             `${home}/other/../project/\n`, "x".repeat(4098), `\uFEFF${boundary}/\n`, Buffer.from([0xff, 0x0a])]) {
             writeFileSync(marker(), content);
             expect(denial(editInput(join(boundary, "file")))).not.toBe("");

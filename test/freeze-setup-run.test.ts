@@ -262,6 +262,20 @@ describe("valid Freeze paths", () => {
         expect(existsSync(stateFile())).toBe(false);
     });
 
+    test("rejects a duplicated root separator and clears it as corrupt state", () => {
+        expect(runSetup(workdir).status).toBe(0);
+        writeFileSync(stateFile(), "//\n");
+        const inspected = run(["read"]);
+        expect(inspected.status).not.toBe(0);
+        expect(inspected.stdout).toBe("");
+        const cleared = runUnfreeze();
+        expect(cleared.status, cleared.stderr).toBe(0);
+        expect(JSON.parse(cleared.stdout)).toEqual({
+            changed: true, path: stateFile(), removed: "corrupt", boundary: null,
+        });
+        expect(existsSync(stateFile())).toBe(false);
+    });
+
     test("cleans recognized interrupted temp files and preserves unrelated files", () => {
         expect(runSetup(workdir).status).toBe(0);
         const interrupted = `${stateFile()}.${process.pid}.${crypto.randomUUID()}.tmp`;

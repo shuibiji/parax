@@ -4,7 +4,7 @@
 
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {homedir} from "node:os";
-import {basename, dirname, join} from "node:path";
+import {basename, dirname, isAbsolute, join} from "node:path";
 
 // ParaX 默认数据根目录
 export const DATA_ROOT = "~/.parax";
@@ -252,6 +252,11 @@ function main(): void {
     }
     if (cmd !== undefined) {
         process.stderr.write("usage: parax-slug.ts [branch <name>]\n");
+        process.exitCode = 1;
+        return;
+    }
+    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
+        process.stderr.write("ParaX state root must be absolute\n");
         process.exitCode = 1;
         return;
     }

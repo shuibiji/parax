@@ -414,7 +414,9 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     "test/skill-e2e-context-checkpoint.test.ts": [
         "skills/context-save/**", "skills/context-restore/**",
         "scripts/resolvers/preamble/gen-context-recovery.ts",
-        "bin/parax-slug.ts",
+        "bin/parax-slug.ts", "bin/parax-context-checkpoint.ts",
+        "lib/context-checkpoint.ts", "lib/file-transaction.ts",
+        "test/skill-e2e-context-checkpoint.test.ts",
     ],
 
     "test/skill-e2e-careful-activation.test.ts": [

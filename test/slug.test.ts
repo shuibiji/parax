@@ -387,9 +387,20 @@ describe("command line", () => {
         expect(rejected.err).toContain("usage: parax-slug.ts [branch <name>]");
     });
 
+    test("rejects a relative state root before writing a slug record", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "repo"), "https://github.com/acme/widgets.git");
+        const result = run(repo, fx, ["bun", BIN], {PARAX_STATE_ROOT: "relative"});
+        expect({code: result.code, stateDirectoryCreated: existsSync(join(repo, "relative"))})
+            .toEqual({code: 1, stateDirectoryCreated: false});
+        expect(result.out).toBe("");
+        expect(result.err).toContain("ParaX state root must be absolute");
+        expect(existsSync(fx.state)).toBe(false);
+    });
+
     test("the branch subcommand uses the branch sanitizer", () => {
         const fx = sandbox();
-        const result = run(fx.fixtures, fx, ["bun", BIN, "branch", "feature/Auth"]);
+        const result = run(fx.fixtures, fx, ["bun", BIN, "branch", "feature/Auth"], {PARAX_STATE_ROOT: "relative"});
         expect(result.code, result.err).toBe(0);
         expect(result.out).toBe("feature-auth");
     });

@@ -114,7 +114,7 @@ describe("npm 1.0.0 release readiness", () => {
         };
         expect(pkg.private).not.toBe(true);
         expect(pkg.bin).toEqual({parax: "bin/parax.ts"});
-        expect(pkg.engines?.bun).toBe(">=1.0.0");
+        expect(pkg.engines?.bun).toBe(">=1.3.8");
         expect(pkg.publishConfig?.access).toBe("public");
         expect(pkg.files).toEqual(expect.arrayContaining([
             "README.md",

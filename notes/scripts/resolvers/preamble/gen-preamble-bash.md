@@ -21,6 +21,8 @@
 | `JUST_UPGRADED` 或 `UPGRADE_AVAILABLE` 行 | 刚升级或有新版本 | 升级提醒 |
 | `LEARNINGS` | 本项目经验的历史记录条数（`stats` 的 `rawCount`）；超过 5 条时接着列出搜索结果中的前 3 条（`search --limit 3`）；统计或搜索失败时打印错误原因 | 各 Skill 开始工作时参考；正式使用经验按 [Prior Learnings](../gen-prior-learnings.md) |
 
+启动时，`parax-slug.ts` 在推导项目标识前检查 `PARAX_STATE_ROOT`：设置了覆盖值时必须是绝对路径，否则报告错误并退出，后续启动命令不再执行，缓存和首次提示标记都不写入。未设置时使用 `$HOME/.parax`。
+
 项目标识由 `parax-slug.ts` 算出。读写本项目状态的各个命令也用这同一个算法，所以都落在同一个项目目录。算法按下面的顺序：
 
 1. 设了环境变量 `PARAX_PROJECT_SLUG` 就用它，不写记录。
@@ -31,7 +33,7 @@
 
 标识只保留字母、数字、点、下划线和连字符。按第 2 到第 5 步得到的标识（不算兜底的 `unknown`）和当前目录的记录不同时，更新这条记录；环境变量给的标识和兜底的 `unknown` 都只用于这一次，不写进记录。记录写不进去时不影响结果，照常返回算出的标识。
 
-运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。项目标识算不出来时，启动脚本打印 ERROR 并退出，模型把报错原文告诉用户，说明项目标识为什么算不出来，然后结束本次 Skill，不执行后面的步骤。其他检查失败时按下面写的默认值继续。
+运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。启动脚本打印 ERROR 并退出时，模型原样报告标准输出和标准错误。标准错误含 `ParaX state root must be absolute` 时，保持余下启动命令停止，会话类型按 interactive 处理，跳过一次性提示；依赖 ParaX 状态或本次未取得的启动值的步骤停止，已授权且能独立完成的用户工作继续。其他项目标识取得失败或返回空时，报告原因并结束本次 Skill。其他检查失败时按下面写的默认值继续。
 
 三个标记文件放在状态目录 `${PARAX_STATE_ROOT:-$HOME/.parax}` 下：`.explain-prompted`、`.activated`、`.first-loop-tip-shown`。后两个是只展示的首次提示用的，由本脚本按启动前读到的状态写好（第一次运行不论有没有项目提示都写 `.activated`）；`.explain-prompted` 是要提问的，由回答详略一节在用户完成选择、或确认用户已经用命令设置过之后写。
 
@@ -39,9 +41,11 @@
 
 ```text
 运行时目录里没有 bin 目录 ─▶ 打印 PARAX_RUNTIME: unavailable，退出 0 ─▶ 模型按安全默认值继续用户的任务，并告诉用户怎么修
+parax-slug.ts 检查状态目录覆盖值：覆盖值为非绝对路径 ─▶ 打印错误，退出 1，不写缓存或首次提示标记，余下启动命令停止
+  ─▶ 模型原样报告标准输出和标准错误，会话按 interactive，跳过一次性提示；停止依赖 ParaX 状态或未取得启动值的步骤，继续已授权独立工作
 parax-slug.ts 算项目标识：PARAX_PROJECT_SLUG ─▶ 当前目录的记录（两种记录重新算）─▶ 最外层带 origin 的仓库的 owner-repo
   ─▶ 项目最外层的目录名 ─▶ 前面都为空时用当前目录名 ─▶ 还是空就用 unknown；算出的非空标识和记录不同就更新记录，环境变量和兜底的 unknown 不写记录
-parax-slug.ts 失败或返回空 ─▶ 打印 ERROR，退出 1 ─▶ 模型说明原因，结束本次 Skill
+parax-slug.ts 其他失败或返回空 ─▶ 打印 ERROR，退出 1 ─▶ 模型原样报告标准输出和标准错误，说明原因，结束本次 Skill
 打印 SLUG、REPO_ROOT
 parax-routing-write.ts status --host <宿主> --project-root <仓库最上层目录>
   先查当前宿主的全局说明文件，再查项目最上层目录的同名文件；读不了算出错，文件不存在算没有
@@ -73,6 +77,7 @@ parax-learning.ts stats 读本项目经验
 |---|---|---|---|
 | 正常运行 | 退出 0，逐行打印各值 | 生成的 Bash 块 | `test/preamble-bash-execution.test.ts`：正常退出；各 Skill 用同一段脚本 |
 | 运行时缺失 | 打印 PARAX_RUNTIME: unavailable 和修复办法，后面的命令不执行，退出 0；模型按安全默认值继续用户的任务，并告诉用户怎么修 | 同上 | `test/preamble-bash-execution.test.ts`：缺运行时打印降级状态、退出 0、不打印其他状态值；`test/gen-preamble-bash.test.ts`：生成文字写明降级后的默认值并继续 |
+| 状态目录覆盖值为非绝对路径 | 推导项目标识前报错并停止余下启动命令；原样报告输出和错误，会话按 interactive，跳过一次性提示；停止依赖 ParaX 状态或未取得启动值的步骤，继续已授权独立工作 | `parax-slug.ts` 命令入口和生成的失败说明 | `test/slug.test.ts`、`test/preamble-bash-execution.test.ts`：命令失败，未创建相对状态目录，也不回退写入默认目录；`test/gen-preamble-bash.test.ts`：生成说明保留默认值、依赖步骤停止和独立工作继续 |
 | 项目标识 | 非空，只含字母、数字、点、下划线和连字符 | `parax-slug.ts` | `test/preamble-bash-execution.test.ts`：打印非空且能当文件名的 SLUG |
 | 设了 `PARAX_PROJECT_SLUG` | 用它，不写记录 | `deriveSlug` | `test/slug.test.ts`：环境变量优先于其他算法，且不写记录 |
 | 当前目录有记录 | 沿用记录 | 同上 | `test/slug.test.ts`：先用过、后加 origin 的仓库保持原标识 |
@@ -83,7 +88,7 @@ parax-learning.ts stats 读本项目经验
 | 前面都没得到非空的标识 | 当前目录名 | 同上 | `test/slug.test.ts`：没有任何标记、最外层目录名清理后为空时用当前目录名 |
 | 当前目录名清理后也为空 | 用 `unknown`，不写进记录 | 同上 | `test/slug.test.ts`：目录名全是不允许的字符时用 unknown，且不写记录 |
 | 各命令算项目目录 | 和启动脚本用同一个算法 | `deriveSlug`、`projectDir` | `test/slug.test.ts`：各命令算出的项目目录和启动脚本的标识一致 |
-| 项目标识取不到或为空 | 打印 ERROR，退出 1；模型说明原因，结束本次 Skill | 同上 | `test/preamble-bash-execution.test.ts`：取不到项目标识就停 |
+| 其他项目标识取得失败或返回空 | 打印 ERROR，退出 1；模型原样报告标准输出和标准错误，说明原因，结束本次 Skill | 同上 | `test/preamble-bash-execution.test.ts`：取不到项目标识就停 |
 | 路由检查退出 0、3、其他 | yes、no、error：任一处读不了为 error；都读得了时，任一处有 `## Skill routing` 一节为 yes，两处都没有为 no | `parax-routing-write.ts status` | `test/routing-probe.test.ts`：两个宿主的全局、项目、都有、都没有、改过的一节和读不了几种情况 |
 | 会话类型不认识 | 当 interactive | `parax-session-kind.ts` | `test/preamble-bash-execution.test.ts`：只打印两种会话类型之一 |
 | 布尔配置读不出 | 当 false | `parax-config.ts` | `test/preamble-bash-execution.test.ts`：布尔偏好只打印 true 或 false |

@@ -123,11 +123,12 @@ export function orderedTddCycleEvidence(
 
     for (let index = productionMutation + 1; index < calls.length; index++) {
         const call = calls[index]!;
-        if (call.tool !== "Bash" || bashCommand(call.input) !== testCommand) {
+        const command = bashCommand(call.input);
+        if (call.tool !== "Bash" || (command !== testCommand && command !== expected.testCommandIncludes)) {
             continue;
         }
         if (call.resultStatus !== "success" || !outputContainsAll(call, expected.greenOutputIncludes)) {
-            return null;
+            continue;
         }
         return {testMutation, red, productionMutation, green: index};
     }

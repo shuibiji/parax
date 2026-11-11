@@ -273,9 +273,10 @@ function runtimeWith(overrides: Record<string, string>): string {
  * 用指定运行时和状态目录执行一次生成的启动脚本
  * @param runtime 运行时目录
  * @param stateHome 作为 HOME 的临时目录
+ * @param extra 额外的环境变量
  * @returns 退出码和标准输出
  */
-function runPreamble(runtime: string, stateHome: string): {status: number; stdout: string} {
+function runPreamble(runtime: string, stateHome: string, extra: Record<string, string> = {}): {status: number; stdout: string} {
     const script = bashBlock(genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/"), "genPreambleBash");
     const child = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
@@ -284,6 +285,7 @@ function runPreamble(runtime: string, stateHome: string): {status: number; stdou
             HOME: stateHome,
             PARAX_ROOT: runtime,
             PARAX_STATE_ROOT: join(stateHome, ".parax"),
+            ...extra,
         }),
         stdout: "pipe",
         stderr: "pipe",
@@ -329,6 +331,24 @@ describe("preamble stops on a missing project slug", () => {
             expect(result.stdout).toContain("ERROR: ParaX returned an empty project slug.");
         });
     });
+});
+
+describe("preamble state directory", () => {
+    for (const projectSlug of ["", "fixed-project"]) {
+        test(`rejects a relative state root before writing with ${projectSlug ? "an explicit" : "a derived"} slug`, () => {
+            withTemp((makeRuntime, stateHome) => {
+                const result = runPreamble(makeRuntime({}), stateHome, {
+                    PARAX_STATE_ROOT: "relative",
+                    PARAX_PROJECT_SLUG: projectSlug,
+                });
+                expect({status: result.status, stateDirectoryCreated: existsSync(join(repo, "relative"))})
+                    .toEqual({status: 1, stateDirectoryCreated: false});
+                expect(result.stdout).toContain("ERROR: unable to derive the ParaX project slug.");
+                expect(result.stdout).not.toContain("SLUG:");
+                expect(existsSync(join(stateHome, ".parax"))).toBe(false);
+            });
+        });
+    }
 });
 
 describe("preamble first-run markers", () => {

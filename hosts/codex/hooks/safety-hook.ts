@@ -272,28 +272,23 @@ function handleFreezeControl(input: CodexHookInput, command: string): boolean {
  * @param patch 原生 apply_patch 输入
  */
 function patchPaths(patch: string): Array<{path: string; followFinal: boolean}> {
-    const lines = patch.split(/\r?\n/);
-    while (lines[0] === "") {
-        lines.shift();
-    }
-    while (lines.at(-1) === "") {
-        lines.pop();
-    }
-    if (lines.shift() !== "*** Begin Patch" || lines.pop() !== "*** End Patch") {
+    const lines = patch.trim().split(/\r?\n/);
+    if (lines.shift()?.trim() !== "*** Begin Patch" || lines.pop()?.trim() !== "*** End Patch") {
         throw new Error("Freeze cannot determine all apply_patch targets");
     }
     const targets: Array<{path: string; followFinal: boolean}> = [];
     let action = "";
     let canMove = false;
     for (const line of lines) {
-        const header = line.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
+        const headerLine = action === "Update" ? line.trimEnd() : line.trim();
+        const header = headerLine.match(/^\*\*\* (Add|Update|Delete) File: (.+)$/);
         if (header) {
             action = header[1]!;
             canMove = action === "Update";
             targets.push({path: header[2]!, followFinal: action !== "Delete"});
             continue;
         }
-        const move = line.match(/^\*\*\* Move to: (.+)$/);
+        const move = headerLine.match(/^\*\*\* Move to: (.+)$/);
         if (move && canMove) {
             targets.at(-1)!.followFinal = false;
             targets.push({path: move[1]!, followFinal: true});
@@ -303,7 +298,7 @@ function patchPaths(patch: string): Array<{path: string; followFinal: boolean}> 
         canMove = false;
         if ((action === "Add" && line.startsWith("+"))
             || (action === "Update" && (line === "" || /^[ +\-]/.test(line)
-                || line === "@@" || line.startsWith("@@ ") || line === "*** End of File"))) {
+                || headerLine === "@@" || headerLine.startsWith("@@ ") || headerLine === "*** End of File"))) {
             continue;
         }
         throw new Error("Freeze cannot determine all apply_patch targets");

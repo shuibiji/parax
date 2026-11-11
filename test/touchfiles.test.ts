@@ -104,6 +104,21 @@ describe("paid test selection by changed files", () => {
         }
     });
 
+    test("selects checkpoint E2E through its runtime dependencies and own test file", () => {
+        const file = "test/skill-e2e-context-checkpoint.test.ts";
+        for (const dependency of [
+            "bin/parax-context-checkpoint.ts", "bin/parax-slug.ts",
+            "lib/context-checkpoint.ts", "lib/file-transaction.ts", file,
+        ]) {
+            const result = selectTests([dependency]);
+            expect(result.selected).toContain(file);
+            expect(result.skipped).not.toContain(file);
+            expect(result.reason).toBe("diff");
+        }
+        expect(selectTests([file]).selected).toEqual([file]);
+        expect(selectTests(["README.md"]).selected).not.toContain(file);
+    });
+
     test("selects no tests for an unrelated file", () => {
         const result = selectTests(["README.md"]);
         expect(result.selected).toEqual([]);

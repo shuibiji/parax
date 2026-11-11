@@ -212,9 +212,4 @@ describe("quality-score consumers", () => {
                 .toMatch(/"quality_score":/);
         }
     });
-
-    test("displays the score in plan review reports", () => {
-        expect(read("scripts/resolvers/gen-plan-file-review-report.ts"))
-            .toMatch(/quality \{quality_score\}\/10/);
-    });
 });

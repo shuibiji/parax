@@ -117,6 +117,49 @@ describe("context checkpoint artifact", () => {
         }
     });
 
+    test("rejects fixed-level ATX headings in inputs and saved files", () => {
+        for (const body of ["#", "##", "###", "### \t", "  ###", "<div>\n### Notes\n</div>"]) {
+            for (const field of ["summary", "decisions_made", "remaining_work", "notes"] as const) {
+                const value = {...input(), [field]: body};
+                expect(() => parseContextCheckpointInput(value)).toThrow("extra fixed-level heading");
+                const content = renderContextCheckpoint({...value, status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
+                expect(() => parseContextCheckpoint(content, VALID_PATH)).toThrow("five fixed headings");
+            }
+        }
+    });
+
+    test("rejects Setext headings in inputs and saved files", () => {
+        for (const body of [
+            "Additional context\n---", "Additional context\n===",
+            "Additional context\n---\nFurther details.", "**Additional** context\n---",
+        ]) {
+            for (const field of ["summary", "decisions_made", "remaining_work", "notes"] as const) {
+                const value = {...input(), [field]: body};
+                expect(() => parseContextCheckpointInput(value)).toThrow("extra fixed-level heading");
+                const content = renderContextCheckpoint({...value, status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
+                expect(() => parseContextCheckpoint(content, VALID_PATH)).toThrow("extra fixed-level heading");
+            }
+        }
+    });
+
+    test("preserves separators lists fences subordinate headings and HTML in every body", () => {
+        for (const body of [
+            "A paragraph.\n\n---\n\nAnother paragraph.",
+            "- First item.\n\n---\n\nAnother paragraph.",
+            "- First item\n  ordinary continuation.\n- Second item",
+            "```markdown\nAdditional context\n---\n```",
+            "#### Detail\n\nA paragraph.",
+            "<div>\nOrdinary text.\n</div>",
+        ]) {
+            for (const field of ["summary", "decisions_made", "remaining_work", "notes"] as const) {
+                const value = {...input(), [field]: body};
+                expect(parseContextCheckpointInput(value)).toEqual(value);
+                const checkpoint = {...value, status: "in-progress" as const, timestamp: "2026-08-12T12:00:00.000Z"};
+                expect(parseContextCheckpoint(renderContextCheckpoint(checkpoint), VALID_PATH)).toEqual(checkpoint);
+            }
+        }
+    });
+
     test("preserves user text and permits subordinate headings and closed fences", () => {
         const value = parseContextCheckpointInput({...input(), title: "  认证流程  ", summary: "A summary.\n\n#### Detail\n\n```markdown\n### Notes\n```"});
         const content = renderContextCheckpoint({...value, status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});

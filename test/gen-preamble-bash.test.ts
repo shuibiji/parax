@@ -38,9 +38,9 @@ describe("genPreambleBash", () => {
         );
     });
 
-    test("tells the model to report a slug failure and end the Skill", () => {
+    test("continues independent work after an invalid state root and keeps other slug failures fatal", () => {
         expect(genPreambleBash("${PARAX_ROOT}", BIN)).toContain(
-            "If the preamble prints `ERROR:` and exits, the project slug could not be derived: tell the user the exact error, say why the slug could not be derived, and end this Skill without running any later step.",
+            "If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. If stderr contains `ParaX state root must be absolute`, keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization. For other project-slug failures, end this Skill without running any later step.",
         );
     });
 });

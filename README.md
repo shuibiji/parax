@@ -159,7 +159,7 @@ Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup i
 
 ### Requirements
 
-`Git` · `Bun 1.0+` · `Node.js with npm/npx` · `Claude Code and/or Codex`
+`Git` · `Bun 1.3.8+` · `Node.js with npm/npx` · `Claude Code and/or Codex`
 
 > Installing the package is inert. ParaX has no `postinstall`; host files are written only after an explicit `parax setup`, and Setup installs only the hosts you select.
 

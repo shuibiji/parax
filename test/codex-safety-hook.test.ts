@@ -484,6 +484,7 @@ describe("Codex freeze hook", () => {
         const freezeState = marker();
         mkdirSync(join(freezeState, ".."), {recursive: true});
         const mutations = [
+            "//\n",
             `${boundary}/`,
             `${boundary}\n`,
             `${boundary}/\n\n`,
@@ -696,6 +697,50 @@ mock.module("node:fs", () => ({
         expect(readFileSync(join(outside, "file"), "utf8")).toBe("outside");
     });
 
+    test("checks host-trimmed paths for every file header and move target", () => {
+        const inside = join(sandbox, "scope ");
+        const outside = join(sandbox, "scope");
+        const original = join(inside, "original");
+        mkdirSync(inside);
+        writeFileSync(outside, "old\n");
+        writeFileSync(original, "old\n");
+        publishBoundary(inside);
+        activateFreeze();
+        for (const operation of [
+            `*** Add File: ${inside}\n+new`,
+            `*** Update File: ${inside}\n@@\n-old\n+new`,
+            `*** Delete File: ${inside}`,
+            `*** Update File: ${original}\n*** Move to: ${inside}\n@@\n-old\n+new`,
+        ]) {
+            const result = output(preTool("session-a", "apply_patch", `*** Begin Patch\n${operation}\n*** End Patch`));
+            expect(result).toHaveProperty("decision", "block");
+            expect(String(result.reason)).toContain(JSON.stringify(outside));
+        }
+    });
+
+    test("accepts native marker whitespace without trimming update context", () => {
+        const inside = join(sandbox, "src");
+        mkdirSync(inside);
+        publishBoundary(inside);
+        activateFreeze();
+        for (const patch of [
+            "*** Begin Patch \n*** Add File: src/new.txt\n+ok\n*** End Patch",
+            "*** Begin Patch\n*** Add File: src/new.txt\n+ok\n*** End Patch ",
+            " \n*** Begin Patch\n*** Add File: src/new.txt\n+ok\n*** End Patch\n \t",
+            "*** Begin Patch\n  *** Add File: src/new.txt\n+ok\n*** End Patch",
+            "*** Begin Patch\n*** Add File: src/one\n+ok\n  *** Add File: src/two\n+ok\n*** End Patch",
+            "*** Begin Patch\n*** Delete File: src/one\n  *** Add File: src/two\n+ok\n*** End Patch",
+            "*** Begin Patch\n*** Update File: src/file\n@@ \n-old\n+new\n*** End of File \n*** End Patch",
+            "*** Begin Patch\n*** Update File: src/file\n@@\n *** Add File: outside\n-old\n+new\n*** End Patch",
+        ]) {
+            expect(output(preTool("session-a", "apply_patch", patch))).toEqual({});
+        }
+        const blocked = output(preTool("session-a", "apply_patch",
+            " \n*** Begin Patch \n  *** Add File: outside\n+ok\n*** End Patch \n "));
+        expect(blocked).toHaveProperty("decision", "block");
+        expect(String(blocked.reason)).toContain("outside");
+    });
+
     test("rejects partial target extraction and preserves spaces in patch paths", () => {
         const inside = join(sandbox, "inside");
         mkdirSync(inside); publishBoundary(inside); activateFreeze();
@@ -704,7 +749,7 @@ mock.module("node:fs", () => ({
             "*** Begin Patch\n*** Move to: inside/new\n*** End Patch", "not a patch", "*** Begin Patch\n*** End Patch"] ) {
             expect(output(preTool("session-a", "apply_patch", patch))).toHaveProperty("decision", "block");
         }
-        const spaced = join(inside, " name ");
+        const spaced = join(inside, " file name");
         expect(output(preTool("session-a", "apply_patch", `*** Begin Patch\n*** Add File: ${spaced}\n+ok\n*** End Patch`))).toEqual({});
         symlinkSync(join(sandbox, "outside"), spaced);
         expect(output(preTool("session-a", "apply_patch", `*** Begin Patch\n*** Add File: ${spaced}\n+ok\n*** End Patch`))).toHaveProperty("decision", "block");

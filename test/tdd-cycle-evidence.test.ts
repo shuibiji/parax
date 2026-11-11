@@ -55,10 +55,48 @@ describe("ordered TDD cycle evidence", () => {
     test("accepts test edit → relevant RED → production edit → same-command GREEN", () => {
         expect(evidence([
             edit(TEST_PATH),
-            run("error", "TypeError: math.multiply is not a function\nexpect(math.multiply(3, 4)).toBe(12)\n1 pass\n1 fail"),
+            run("error", "TypeError: math.multiply is not a function\nexpect(math.multiply(3, 4)).toBe(12)\n1 pass\n1 fail", "bun test test/math.test.js"),
+            edit(PRODUCTION_PATH),
+            run("success", "2 pass\n0 fail", "bun test test/math.test.js"),
+        ])).toEqual({testMutation: 0, red: 1, productionMutation: 2, green: 3});
+    });
+
+    test("accepts GREEN after a failed implementation is corrected", () => {
+        expect(evidence([
+            edit(TEST_PATH),
+            run("error", "multiply returns the product\nExpected: 12\nReceived: undefined\n1 fail"),
+            edit(PRODUCTION_PATH),
+            run("error", "multiply returns the product\nExpected: 12\nReceived: 7\n1 fail"),
             edit(PRODUCTION_PATH),
             run("success", "2 pass\n0 fail"),
+        ])).toEqual({testMutation: 0, red: 1, productionMutation: 2, green: 5});
+    });
+
+    test("accepts targeted RED followed by full-suite GREEN", () => {
+        expect(evidence([
+            edit(TEST_PATH),
+            run("error", "multiply returns the product\nExpected: 12\nReceived: undefined\n1 fail", "bun test test/math.test.js"),
+            edit(PRODUCTION_PATH),
+            run("success", "2 pass\n0 fail", "bun test"),
         ])).toEqual({testMutation: 0, red: 1, productionMutation: 2, green: 3});
+    });
+
+    test("rejects unrelated targeted GREEN after the target RED", () => {
+        expect(evidence([
+            edit(TEST_PATH),
+            run("error", "multiply returns the product\nExpected: 12\nReceived: undefined\n1 fail", "bun test test/math.test.js"),
+            edit(PRODUCTION_PATH),
+            run("success", "2 pass\n0 fail", "bun test test/other.test.js"),
+        ])).toBeNull();
+    });
+
+    test("rejects GREEN from a command outside the expected test runner", () => {
+        expect(evidence([
+            edit(TEST_PATH),
+            run("error", "multiply returns the product\nExpected: 12\nReceived: undefined\n1 fail"),
+            edit(PRODUCTION_PATH),
+            run("success", "2 pass\n0 fail", "bun run lint"),
+        ])).toBeNull();
     });
 
     test("accepts a later relevant RED before production changes", () => {

@@ -116,11 +116,14 @@ JSON-encoded `permissionDecisionReason` containing the specific reason. A MEDIUM
 approval concerns only this command; rejection or no answer leaves it unexecuted.
 Protection stays active after any of these decisions.
 
-Empty raw input, an identifiable non-Bash event, or valid JSON with a missing, empty
-or non-string command produces PASS. Nonempty malformed input, missing dependencies
-or an incomplete necessary check produces MEDIUM, explaining the failure rather
-than pretending a destructive pattern matched. A missing activation confirmation
-never counts as protection being active.
+For an identifiable non-Bash event, an inactive session, or a valid Bash event with
+a missing, empty or non-string command, Careful adds no command restriction; other
+Hooks still apply. Claude returns PASS for empty raw input. The shared Codex Hook
+blocks empty, malformed or unidentifiable native events without issuing a token.
+Claude treats nonempty malformed input as MEDIUM. A missing dependency or an
+incomplete necessary command check also produces MEDIUM; explain the failure rather
+than inventing a matched danger. Missing activation confirmation is never proof
+that protection is active.
 
 ## Task boundaries
 

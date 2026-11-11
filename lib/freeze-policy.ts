@@ -93,6 +93,7 @@ function parseFreezeBoundary(content: string): string | null {
     const boundary = content.slice(0, -1);
     if (
         boundary === "/"
+        || boundary === "//"
         || !boundary.endsWith("/")
         || !isAbsolute(boundary)
         || /[\0\r\n]/.test(boundary)

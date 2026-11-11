@@ -137,7 +137,21 @@ function sectionBody(value: unknown, label: string): string {
         || value.includes("\0") || value.includes("\r")) {
         throw new Error(`Context checkpoint ${label} must contain valid non-empty text`);
     }
-    if (markdownHeadings(value).some((heading) => heading.level <= 3)) {
+    let hasFixedHeading = markdownHeadings(value).some((heading) => heading.level <= 3);
+    if (!hasFixedHeading) {
+        Bun.markdown.render(value, {
+            /**
+             * 检查 Markdown 标题是否占用固定层级
+             * @param children 标题内容
+             * @param metadata 标题信息
+             */
+            heading: (children, metadata) => {
+                hasFixedHeading ||= metadata.level <= 3;
+                return children;
+            },
+        });
+    }
+    if (hasFixedHeading) {
         throw new Error(`Context checkpoint ${label} contains an extra fixed-level heading`);
     }
     if (label === "notes" && value.endsWith("\n")) {
@@ -203,9 +217,9 @@ function markdownHeadings(text: string): Array<{level: number; title: string; in
         if (fence !== null) {
             continue;
         }
-        const heading = line.match(/^ {0,3}(#{1,6})\s+(.+?)\s*$/);
+        const heading = line.match(/^ {0,3}(#{1,6})(?:\s+(.+?))?\s*$/);
         if (heading) {
-            headings.push({level: heading[1]!.length, title: heading[2]!, index});
+            headings.push({level: heading[1]!.length, title: heading[2] ?? "", index});
         }
     }
     if (fence !== null) {

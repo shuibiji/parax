@@ -63,7 +63,7 @@ permanent identity across runs. Example headings and steps inside Markdown fence
 strings do not count as real scenarios or coverage.
 
 Plan Case Review checks structure with
-`bun ${PARAX_ROOT}/bin/parax-case-validate.ts <plan-or-case-body.md>`; Plan input handling,
+`bun "${PARAX_ROOT}/bin/parax-case-validate.ts" <plan-or-case-body.md>`; Plan input handling,
 independent CASE location, and image associations follow its own workflow. Semantic quality
 remains LLM-judged: verify the title, abstraction level, observable Then, and actual requirements.
 Cover happy-path, boundary, failure, and invalid-input behavior across the sequence. These are

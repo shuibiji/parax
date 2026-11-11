@@ -2,7 +2,9 @@
  * @fileoverview 验证 BDD 规则、宿主生成接线和正式用例正文格式
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {spawnSync} from "node:child_process";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
@@ -173,12 +175,45 @@ for (const {host, command, text} of DOCUMENTS) {
         test("leaves validation and complete coverage with Plan Case Review", () => {
             expect(body).toContain("Plan Case Review checks structure with");
             const runtime = host === "codex" ? "${PARAX_ROOT:-$HOME/.codex/parax}" : "${PARAX_ROOT}";
-            expect(body).toContain(`bun ${runtime}/bin/parax-case-validate.ts <plan-or-case-body.md>`);
+            expect(body).toContain(`bun "${runtime}/bin/parax-case-validate.ts" <plan-or-case-body.md>`);
             expect(body).toContain("Semantic quality remains LLM-judged");
             for (const category of ["happy-path", "boundary", "failure", "invalid-input"]) {
                 expect(body).toContain(category);
             }
             expect(body).toContain("not mandatory group headings");
+        });
+
+        test.each(["runtime", "runtime with spaces"])("executes validation from %s", (directory) => {
+            const fixture = mkdtempSync(join(tmpdir(), "parax-bdd-command-"));
+            try {
+                const runtime = join(fixture, directory);
+                symlinkSync(REPO, runtime, "dir");
+                const caseFile = join(fixture, "case-body.md");
+                writeFileSync(caseFile, "### S1: Returns the saved value\nGiven a saved value exists\nWhen the value is requested\nThen the saved value is returned\n");
+                const env: NodeJS.ProcessEnv = {
+                    ...process.env,
+                    PARAX_ROOT: runtime,
+                    PARAX_STATE_ROOT: join(fixture, "state"),
+                    CASE_FILE: caseFile,
+                };
+                for (const key of ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) {
+                    const path = join(fixture, key.toLowerCase());
+                    mkdirSync(path);
+                    env[key] = path;
+                }
+                const instruction = body.match(/`(bun [^`]*parax-case-validate\.ts"? <plan-or-case-body\.md>)`/)?.[1];
+                expect(instruction).toBeDefined();
+                const result = spawnSync("bash", ["-c", instruction!.replace("<plan-or-case-body.md>", '"$CASE_FILE"')], {
+                    cwd: fixture,
+                    env,
+                    encoding: "utf8",
+                    timeout: 10_000,
+                });
+                expect(result.status, result.stderr).toBe(0);
+                expect(result.stdout.trim()).toBe("VALID_CASE");
+            } finally {
+                rmSync(fixture, {recursive: true, force: true});
+            }
         });
     });
 }

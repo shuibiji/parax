@@ -105,5 +105,5 @@ fi
 
 **Degraded mode:** if the preamble prints \`PARAX_RUNTIME: unavailable\`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat \`SESSION_KIND\` as \`interactive\`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
 
-If the preamble prints \`ERROR:\` and exits, the project slug could not be derived: tell the user the exact error, say why the slug could not be derived, and end this Skill without running any later step. Every other check falls back to the default shown in the script and continues.`;
+If the preamble prints \`ERROR:\` and exits, report the exact stdout and stderr. If stderr contains \`ParaX state root must be absolute\`, keep the remaining startup commands stopped. Treat \`SESSION_KIND\` as \`interactive\` and skip one-time prompts. Stop Skill steps that depend on ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization. For other project-slug failures, end this Skill without running any later step. Every other check falls back to the default shown in the script and continues.`;
 }
