@@ -46,7 +46,15 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
      * @param args 命令参数
      * @returns 参数校验结果
      */
-    "parax-learning": (args) => parseLearningArgv(args, {allowPlaceholders: true}),
+    "parax-learning": (args) => parseLearningArgv(args.map((value, index) => {
+        if (isPlaceholder(value) && args[index - 1] === "--limit") {
+            return "1";
+        }
+        if (isPlaceholder(value) && args[index - 1] === "--type") {
+            return "pattern";
+        }
+        return value;
+    })),
     "parax-review-log": parseReviewLogArgv,
     "parax-question-preference": parseQuestionPreferenceArgv,
     /**

@@ -466,25 +466,13 @@ export type LearningArgvParseResult =
     | {ok: false; error: string};
 
 /**
- * 判断参数值是否是文档占位符
- *
- * @param value 待检查的参数值
- * @returns 是占位符时返回 true
- */
-function isPlaceholder(value: string): boolean {
-    return /^[<{$]/.test(value) || value.includes("{{");
-}
-
-/**
  * 解析经验管理 CLI 参数
  *
  * @param argv 命令参数
- * @param options 占位符解析选项
  * @returns 成功时返回结构化参数，失败时返回错误信息
  */
 export function parseLearningArgv(
     argv: readonly string[],
-    options: {allowPlaceholders?: boolean} = {},
 ): LearningArgvParseResult {
     const [rawCmd = "", ...args] = argv;
     if (!(LEARNING_SUBCOMMANDS as readonly string[]).includes(rawCmd)) {
@@ -525,7 +513,7 @@ export function parseLearningArgv(
         flag: string,
     ): LearningArgvParseResult | string => {
         const value = args[index + 1];
-        if (value === undefined || value.startsWith("--")) {
+        if (value === undefined || (flag !== "--query" && value.startsWith("--"))) {
             return {ok: false, error: `learning search: ${flag} requires a value`};
         }
         return value;
@@ -538,22 +526,17 @@ export function parseLearningArgv(
                 return taken;
             }
             index++;
-            const placeholder = options.allowPlaceholders && isPlaceholder(taken);
             if (token === "--limit") {
-                if (!placeholder && !/^[1-9]\d*$/.test(taken)) {
+                if (!/^[1-9]\d*$/.test(taken)) {
                     return {ok: false, error: `learning search: illegal --limit "${taken}" (expect a positive integer)`};
                 }
-                if (!placeholder) {
-                    limit = parseInt(taken, 10);
-                }
+                limit = parseInt(taken, 10);
             } else if (token === "--type") {
-                if (!placeholder && !(LEARNING_TYPES as readonly string[]).includes(taken)) {
+                if (!(LEARNING_TYPES as readonly string[]).includes(taken)) {
                     return {ok: false, error: `learning: illegal --type "${taken}" (allowed: ${LEARNING_TYPES.join("|")})`};
                 }
-                if (!placeholder) {
-                    type = taken as LearningType;
-                }
-            } else if (!placeholder) {
+                type = taken as LearningType;
+            } else {
                 query = taken;
             }
         } else if (token === "--cross-project") {

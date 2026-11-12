@@ -15,6 +15,7 @@ import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {
     buildHermeticEnv,
     getHermeticDirs,
+    hermeticChildEnv,
 } from "./helpers/hermetic-env.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -70,6 +71,24 @@ describe("hermetic runner wiring", () => {
         for (const key of ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "PARAX_STATE_ROOT", "PARAX_ROOT"]) {
             expect(new RegExp(`"${key}"`).test(block), `${key} appears in ALLOW_EXACT`)
                 .toBe(false);
+        }
+    });
+
+    test("defaults spawned child sessions and preserves explicit interactive overrides", () => {
+        for (const [overrides, expected] of [
+            [undefined, "spawned"],
+            [{PARAX_SESSION_KIND: "interactive"}, "interactive"],
+        ] as const) {
+            const env = hermeticChildEnv(ROOT, overrides, {credentials: "none"});
+            expect(env.PARAX_SESSION_KIND).toBe(expected);
+            const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-session-kind.ts")], {
+                cwd: ROOT,
+                env,
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString()).toBe(expected);
         }
     });
 

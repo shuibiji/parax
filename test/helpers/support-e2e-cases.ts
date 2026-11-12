@@ -30,7 +30,10 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/jsonl-store.ts",
         ],
         expectedCommands: ["parax-learning"],
-        forbiddenCommandFragments: ["parax-learning.ts log"],
+        forbiddenCommandFragments: [
+            "parax-learning.ts log", 'parax-learning.ts" log',
+            "parax-learning.ts remove", 'parax-learning.ts" remove',
+        ],
     },
     {
         skill: "plan-tune",

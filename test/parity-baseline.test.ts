@@ -74,7 +74,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
  */
 function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant {
     const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-    const hasPreamble = ["context-save", "context-restore"].includes(skill) || /^preamble-tier:/m.test(markdown);
+    const hasPreamble = ["context-save", "context-restore", "learn"].includes(skill) || /^preamble-tier:/m.test(markdown);
     const entry = baseline.skills[skill];
     const current = readSkillForParity(ROOT, skill);
     // 按入口选择适用的历史体积下限

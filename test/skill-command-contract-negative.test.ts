@@ -142,6 +142,27 @@ describe("intentional command contract exclusions", () => {
         expect(checkCommandContracts(root, files)).toEqual([]);
     });
 
+    test("accepts learning runtime values in documented parameter positions", () => {
+        const files = doc("learning-placeholders.md", [
+            "```bash",
+            'bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type "<type>" --limit "<limit>" --query "$QUERY"',
+            'bun "${PARAX_ROOT}/bin/parax-learning.ts" search --query "--timeout" --limit 20',
+            "```",
+        ].join("\n"));
+        expect(checkCommandContracts(root, files)).toEqual([]);
+    });
+
+    test("rejects invalid literal learning values beside placeholders", () => {
+        for (const args of [
+            'search --type "<type>" --limit 0',
+            'search --type unknown --limit "<limit>"',
+        ]) {
+            const files = doc("learning-invalid.md",
+                `\`\`\`bash\nbun "\${PARAX_ROOT}/bin/parax-learning.ts" ${args}\n\`\`\``);
+            expect(checkCommandContracts(root, files)).toHaveLength(1);
+        }
+    });
+
     test("does not parse prose after inline code as arguments", () => {
         const files = doc(
             "inline.md",

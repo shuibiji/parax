@@ -852,7 +852,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "learn",
         kind: "cli-integration",
         testFile: "test/learning-log-validation.test.ts",
-        testName: "accepts a clean record with files and deduplicates an identical rerun",
+        testName: "appends each successful write while exposing one latest record",
         observable: "The real learning CLI completes a log and search round trip under the isolated state root",
     },
     {

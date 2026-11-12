@@ -80,7 +80,7 @@ describe("log reads object JSON from stdin without positional arguments", () => 
 });
 
 describe("search parses flags strictly", () => {
-    test("does not consume the next flag as a value", () => {
+    test("rejects missing numeric values and stray positional arguments", () => {
         expect(run(["search", "--limit", "--unknown"])).toBe(1);
         expect(run(["search", "--query", "--limit", "5"])).toBe(1);
         expect(run(["search", "--limit", "--type", "pitfall"])).toBe(1);
@@ -109,6 +109,24 @@ describe("search parses flags strictly", () => {
 
     test("rejects an unsupported type", () => {
         expect(run(["search", "--type", "not-a-type"])).toBe(1);
+    });
+
+    test("searches literal option-shaped query values", () => {
+        const env = {PARAX_PROJECT_SLUG: "query-flags"};
+        const saved = runResult(["log"], JSON.stringify({
+            type: "operational",
+            key: "command-options",
+            insight: "Use --timeout and --limit for command options.",
+            confidence: 8,
+            source: "user-stated",
+        }), env);
+        expect(saved.status, saved.stderr).toBe(0);
+        for (const query of ["--timeout", "--limit"]) {
+            const result = runResult(["search", "--query", query, "--limit", "20"], undefined, env);
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout).map((record: {key: string}) => record.key))
+                .toEqual(["command-options"]);
+        }
     });
 
     test("accepts supported flag combinations", () => {

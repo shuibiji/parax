@@ -18,12 +18,12 @@ Worked examples (ship-specific): good keywords are `learnings-search`, `pacing`,
 `worktree-ship`. Bad: `the branch headline`, `v1.31.1.0`, `feat: token-or search`.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-learning.ts search --query "<your-keyword>" --limit 5 || exit $?
+bun "${PARAX_ROOT}/bin/parax-learning.ts" search --query "<your-keyword>" --limit 5
 ```
 
-A non-zero exit means the persisted ledger failed strict parsing. STOP before the
-version bump or CHANGELOG decision and report the exact error; partial or malformed
-learning rows must not influence either action.
+If the search exits non-zero or returns invalid output, report the actual error,
+use none of the failed or partial output, and continue to the version bump and CHANGELOG steps
+without this optional learning material.
 
 If any learnings come back, name which one applies to the version bump or CHANGELOG
 framing in one sentence. If none come back, continue without reference — the absence

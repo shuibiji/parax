@@ -334,6 +334,7 @@ describeCodex("real Codex paid E2E", () => {
             const stateRoot = join(auth.home, ".parax");
             const isolatedEnv = buildHermeticEnv(process.env, {}, {
                 HOME: auth.home,
+                TMPDIR: auth.home,
                 CODEX_HOME: auth.codexHome,
                 PARAX_STATE_ROOT: stateRoot,
                 PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
@@ -391,8 +392,8 @@ describeCodex("real Codex paid E2E", () => {
             expect(generated).toContain("parax-plan");
             expect(generated).not.toContain("plan");
             expect(installedLearn).toContain("name: parax-learn");
-            expect(installedLearn).toContain("parax-config.ts get routing_declined");
-            expect(installedLearn).toContain("parax-learning.ts search");
+            expect(installedLearn).toContain('parax-config.ts" get routing_declined');
+            expect(installedLearn).toContain('parax-learning.ts" search');
             for (const name of generated) {
                 const exposed = join(skillsDir, name);
                 expect(lstatSync(exposed).isSymbolicLink(), `${name} is not a discovery link`)
@@ -420,7 +421,7 @@ describeCodex("real Codex paid E2E", () => {
                     source: "user-stated",
                 }),
                 encoding: "utf8",
-                env: {...process.env, HOME: auth.home},
+                env: isolatedEnv,
                 timeout: 30_000,
             });
             expect(seed.status, `learning seed failed: ${(seed.stderr ?? "").slice(0, 300)}`).toBe(0);
@@ -477,13 +478,13 @@ describeCodex("real Codex paid E2E", () => {
             );
 
             const preamble = commands.find((command) =>
-                (command.command ?? "").includes("parax-config.ts get routing_declined")
+                (command.command ?? "").includes('parax-config.ts" get routing_declined')
             );
             expect(preamble, "Codex did not execute the installed parax-learn preamble")
                 .toBeTruthy();
+            expect(installedLearn).toContain("CODEX_HOME:-$HOME/.codex");
             for (const marker of [
-                "parax-config.ts get routing_declined",
-                "CODEX_HOME:-$HOME/.codex",
+                'parax-config.ts" get routing_declined',
                 "parax-session-kind.ts",
             ]) {
                 expect(installedLearn).toContain(marker);
@@ -491,10 +492,11 @@ describeCodex("real Codex paid E2E", () => {
             }
 
             const search = commands.find((command) =>
-                /parax-learning\.ts\s+search/.test(command.command ?? "")
+                /parax-learning\.ts["']?\s+search/.test(command.command ?? "") &&
+                command.exit_code === 0 &&
+                (command.aggregated_output ?? "").includes(token)
             );
-            expect(search, "generated parax-learning search command was not executed").toBeTruthy();
-            expect(search?.exit_code, `CLI failed: ${(search?.aggregated_output ?? "").slice(0, 300)}`).toBe(0);
+            expect(search, "Codex did not return the seeded insight from a successful learning search").toBeTruthy();
             const command = search?.command ?? "";
             expect(
                 command.includes("${PARAX_ROOT:-$HOME/.codex/parax}") ||
@@ -503,7 +505,6 @@ describeCodex("real Codex paid E2E", () => {
                 `command did not use a valid installed runtime root: ${command}`,
             ).toBe(true);
 
-            expect(search?.aggregated_output ?? "").toContain(token);
             expect(messages.join("\n"), "final response omitted the real CLI result").toContain(token);
 
             expect(git(repo, "rev-parse", "HEAD")).toBe(head);

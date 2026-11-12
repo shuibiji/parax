@@ -178,7 +178,7 @@
     → 按本分支主功能再次检索经验（一个字母数字或连字符关键词，limit 5）
       ├─ 合法命中 → 核对适用性，仅采用适用且未被反证的教训；没有适用项则说明并继续
       ├─ 无命中 → 如实继续
-      └─ 查询非零或结果非法 → 报实际错误，停止版本及CHANGELOG处理
+      └─ 查询非零或结果非法 → 报实际错误，跳过失败材料，继续版本及CHANGELOG处理
     → version classify
       ├─ FRESH → 兼容性判级：patch自动，minor／major明确决定；从base排号
       ├─ ALREADY_BUMPED → 从base核队列；变化则明确重排或保留
@@ -415,7 +415,7 @@ design-review-lite Section位于技术清单与统一Fix-First之前，引用现
 
 adversarial Section先展开 `REVIEW_ADVERSARIAL_STEP`。输入含准确目标、完整Plan、存在的独立CASE及本轮发现；规模、来源、遍数、分歧和记录归公共合同，不换成规划评审单份意见。不可用保留限制、不造成功行；有效新发现回相同处置，更新受影响验证和清单，不自动重派所有阶段或新增总循环。
 
-外审及其发现处置完成后、版本分类和 CHANGELOG 之前，从本分支交付的主功能、模块或改动二进制提取一个关键词，只含字母、数字和连字符；其他字符简化为词干。沿本地正文调用既有 `bun ${PARAX_ROOT}/bin/parax-learning.ts search --query "<keyword>" --limit 5`，再次检索针对本次功能的经验。返回合法记录时核对当前任务与仓库证据，只将适用且未被反证的具体教训用于版本选择或 CHANGELOG 表述，并说明实际影响；只有读过或命中不算已应用。合法无命中或返回项均不适用时，如实说明并继续。查询非零或结果非法时报告准确错误，停止版本和 CHANGELOG 处理，不消费部分或损坏记录。此处与核心评审前的经验准备各有自己的输入和时机。
+外审及其发现处置完成后、版本分类和 CHANGELOG 之前，从本分支交付的主功能、模块或改动二进制提取一个关键词，只含字母、数字和连字符；其他字符简化为词干。沿本地正文调用既有 `bun "${PARAX_ROOT}/bin/parax-learning.ts" search --query "<keyword>" --limit 5`，再次检索针对本次功能的经验。返回合法记录时核对当前任务与仓库证据，只将适用且未被反证的具体教训用于版本选择或 CHANGELOG 表述，并说明实际影响；只有读过或命中不算已应用。合法无命中或返回项均不适用时，如实说明并继续。查询非零或结果非法时报告准确错误，舍弃失败或部分结果，继续版本和 CHANGELOG 处理。此处与核心评审前的经验准备各有自己的输入和时机。
 
 ## Version, Changelog and Commits
 
@@ -544,7 +544,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | PR反馈不可读或不安全／有效、误报、已修、抑制 | 跳过／完整既有处置 | Review反馈合同 | 无裸读、无越权回复、真实历史 |
 | 回复或历史部分失败 | 保留成功、补失败 | 实际API和文件结果 | 不重发或假原子回滚 |
 | 外审不可用／有效新发现 | 限制无成功行／相同处置 | REVIEW_ADVERSARIAL_STEP | 不新增轮次，更新受影响清单证据 |
-| 主功能经验命中／无命中／查询失败 | 核实后采用／如实继续／停止版本和CHANGELOG处理 | 外审及处置后，以一个合法关键词调用现有search --query、limit 5 | 只采用真实适用且未被反证的记录，无适用项说明后继续；未产生实际影响不称已应用，失败不当作无命中 |
+| 主功能经验命中／无命中／查询失败 | 核实后采用／如实继续／报错并跳过失败材料后继续 | 外审及处置后，以一个合法关键词调用现有search --query、limit 5 | 只采用真实适用且未被反证的记录，无适用项说明后继续；未产生实际影响不称已应用，失败不当作无命中 |
 | 版本四状态／非法结果 | 版本表分流／停止 | classify/write/repair | 真实根版本一致性 |
 | patch／minor、major／队列变化或冲突 | 自动／决定／明确重排保留或停 | 兼容性及baseVersion排号 | 不以行数定级，不重复加号 |
 | queue usage错误／真offline／版本半写 | 停止／本地并警告／重新classify | 既有工具退出和实际状态 | 不藏错、不承诺跨文件回滚 |
@@ -612,7 +612,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | plan-completion、Verify | 完整Plan、独立CASE、公共审计 | 已要求的有界Ship QA独立执行 |
 | review-army和设计静态检查 | pre-merge-review、Design Lite、技术清单 | 去角色，设计在统一修复前 |
 | 同轮修复重测重审、最多三轮 | Fix-First | 不要求用户重新调用 |
-| greptile、adversarial及主功能经验检索 | Review既有反馈合同、公共独立复核、现有learning search | 外审后按主功能关键词再次查经验，再进入版本和CHANGELOG；查询失败停止后续依赖 |
+| greptile、adversarial及主功能经验检索 | Review既有反馈合同、公共独立复核、现有learning search | 外审后按主功能关键词再次查经验，再进入版本和CHANGELOG；查询失败说明错误并跳过失败材料，继续后续步骤 |
 | version、changelog、TODO、bisectable commits | 现有工具与对应阶段 | 三段SemVer、正式根TODO、真实版本来源 |
 | ship/SKILL.md.tmpl:206–210的发布决定 | 既有decision write/read-active，由Ship本地正文调用 | 成功FRESH写版本后、CHANGELOG前；ALREADY_BUMPED及repair跳过，保存失败警告继续 |
 | verification、push | 实际执行、既有currentness、普通push | 实际执行与已有currentness，普通push及回查 |
@@ -677,7 +677,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | Test run records | 对照参考evidence.test.ts的真实子进程、退出、保存失败、0600、日志唯一性/截断/清理、多标签、准确命令、可解析且年龄0–24小时的时间窗及未来/非法/过期时间、未跟踪文件和测试中修改；同内容提交有效；坏记录/Git错误不判FRESH；关闭不开run/check补跑；隔离夹具验证显式环境保留且包装器不加载认证文件 |
 | Test preparation | 已有测试、未知命令、未知或多运行时、搜索可用或降级、拒绝与未决定、同一标记及读写失败；研究后选择方案，再决定多运行时先后；批准后真实测试、已验证文档及独立提交；已有文档保留、缺少时创建规定内容 |
 | Coverage detail | 逐路径证据、三档质量及汇总、同口径前后计数、立即回归证明、单测失败只修一次、错误试建与真实产品失败分开；已有上限及超出说明；E2E/EVAL、无框架人工退路及未授权不执行；完整diagram经原JSON进入PR |
-| Review sequence | 不重复bootstrap；设计在统一处置前；同轮修复重测重审；三轮未收敛停止；可选页面报告与明确视觉要求分开；外审及处置后、版本前执行主功能关键词经验检索，合法命中须核实采用，无命中继续，失败停止 |
+| Review sequence | 不重复bootstrap；设计在统一处置前；同轮修复重测重审；三轮未收敛停止；可选页面报告与明确视觉要求分开；外审及处置后、版本前执行主功能关键词经验检索，合法命中须核实采用，无命中继续，查询失败报告后跳过材料并继续 |
 | Ship QA | 准确owner、只读映射、同一八节报告、真实退出、UNVERIFIED决定、最终currentness与新run；保存或finalize报错后read核实finalized/open/无法确认，已落盘但返回失败不重放、不改旧状态 |
 | Release | 四版本状态、base排号、usage与offline、半写；FRESH成功写版本后的决定记录及读回、ALREADY_BUMPED/repair跳过、保存失败警告继续且不重复写或bump；具名逻辑提交、真实远端、PR更新与查询失败、原样正文和标题回读 |
 | Records and recovery | 真实闭集字段与计数；严格回读；部分成功只补失败保存；新调用重审但外部动作幂等 |

@@ -261,7 +261,7 @@ export function hermeticChildEnv(
             CLAUDE_CONFIG_DIR: dirs.configDir,
             PARAX_STATE_ROOT: dirs.stateRoot,
             PARAX_ROOT: runtimeRoot,
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "spawned",
         },
         overrides,
         opts,

@@ -193,6 +193,21 @@ describe("support workflow runtime execution", () => {
         )).toEqual([]);
     });
 
+    test("Learn search rejects its write commands and accepts search", () => {
+        const learn = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn");
+        expect(learn).toBeDefined();
+        for (const path of ["bin/parax-learning.ts", '"bin/parax-learning.ts"']) {
+            for (const operation of ["log", "remove"]) {
+                const command = `bun ${path} ${operation}`;
+                expect(outwardCommands(wrappedParaxCall(0, command), learn!.forbiddenCommandFragments))
+                    .toEqual([command]);
+            }
+            const search = `bun ${path} search --limit 20`;
+            expect(outwardCommands(wrappedParaxCall(0, search), learn!.forbiddenCommandFragments))
+                .toEqual([]);
+        }
+    });
+
     test("outward command check ignores shell comments but catches execution", () => {
         const comment = "echo ready\n# Hand the path through the environment";
         expect(outwardCommands(wrappedParaxCall(0, comment), ["gh "]))

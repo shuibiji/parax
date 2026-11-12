@@ -55,15 +55,17 @@ describe("prior learning application contract", () => {
         }
     });
 
-    test("business-specific learning commands stop on parser or writer failure", () => {
+    test("keeps learning failures scoped to the consuming operation", () => {
         const shipAdversarial = readFileSync(
             join(ROOT, "skills", "ship", "sections", "adversarial.md.tmpl"),
             "utf8",
         );
+        expect(shipAdversarial).toContain("continue to the version bump and CHANGELOG steps");
+        expect(shipAdversarial).toContain("report the actual error");
+        expect(shipAdversarial).toContain("use none of the failed or partial output");
         expect(shipAdversarial).not.toContain("2>/dev/null || true");
-        expect(shipAdversarial).toContain("parax-learning.ts search");
-        expect(shipAdversarial).toContain("|| exit $?");
-        expect(shipAdversarial).toContain("STOP");
+        expect(shipAdversarial).toContain('parax-learning.ts" search');
+        expect(shipAdversarial).not.toContain("|| exit $?");
 
         const completionAudit = genCompletionAudit("review");
         expect(completionAudit).toContain('parax-learning.ts" log');

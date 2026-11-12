@@ -534,6 +534,13 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/transcript-analysis.ts",
     ],
 
+    "test/skill-e2e-learn.test.ts": [
+        "skills/learn/**", "bin/parax-learning.ts", "bin/parax-slug.ts",
+        "lib/jsonl-store.ts", "lib/file-transaction.ts",
+        "test/helpers/transcript-analysis.ts", "test/helpers/autoplan-dual-voice.ts",
+        "test/helpers/command-file-operands.ts", "test/skill-e2e-learn.test.ts",
+    ],
+
     // 支撑技能
     "test/skill-e2e-support-workflows.test.ts": [
         "skills/learn/**", "skills/plan-tune/**",

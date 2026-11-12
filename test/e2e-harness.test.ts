@@ -615,16 +615,16 @@ describe("hermetic environment filtering", () => {
     test("lets isolation values replace operator values", () => {
         const output = buildHermeticEnv(base, {
             HOME: "/tmp/run",
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "spawned",
         });
         expect(output["HOME"]).toBe("/tmp/run");
-        expect(output["PARAX_SESSION_KIND"]).toBe("headless");
+        expect(output["PARAX_SESSION_KIND"]).toBe("spawned");
     });
 
     test("lets per-test overrides replace isolation defaults", () => {
         const output = buildHermeticEnv(
             base,
-            {PARAX_SESSION_KIND: "headless"},
+            {PARAX_SESSION_KIND: "spawned"},
             {PARAX_SESSION_KIND: "interactive"},
         );
         expect(output["PARAX_SESSION_KIND"]).toBe("interactive");
