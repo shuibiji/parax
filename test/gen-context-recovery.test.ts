@@ -48,7 +48,7 @@ describe("genContextRecovery", () => {
 
     test("unreadable checkpoints are reported with or without readable progress", () => {
         const text = flat(OUTPUT);
-        expect(text).toContain("Use the result only after exit zero with one complete JSON object carrying valid `checkpoints` and `unreadable` arrays.");
+        expect(text).toContain("Use the result only after the entire block succeeds. The raw list stays local; `checkpoints` contains at most the newest record, and `unreadable` retains every diagnostic.");
         expect(text).toContain("Report each `unreadable` item's `filename` and `reason`, not its content, even when there are no readable checkpoints.");
         expect(text).toContain("If `checkpoints` is non-empty, read the newest entry by its exact path from the list:");
     });
@@ -63,8 +63,7 @@ describe("genContextRecovery", () => {
     test("read failures, invalid list output and non-zero exits are never treated as empty", () => {
         const text = flat(OUTPUT);
         expect(text).toContain("If the read fails, report the actual error and do not treat it as no progress.");
-        expect(text).toContain("If the list exits zero without one complete JSON object or valid `checkpoints` and `unreadable` arrays, report the error.");
-        expect(text).toContain("A non-zero list exit may mean the checkpoint directory is unreadable or not a directory: report the actual error and do not treat it as an empty list.");
+        expect(text).toContain("If listing or local processing fails, report the actual error and do not treat it as an empty list.");
         expect(text).not.toContain("malformed, linked, or unreadable");
     });
 
@@ -81,6 +80,7 @@ describe("genContextRecovery", () => {
     test("this branch's review records are counted only when there are some", () => {
         const text = flat(OUTPUT);
         expect(OUTPUT).toContain("bun \"${PARAX_ROOT}/bin/parax-review-log.ts\" read --branch");
+        expect(text).toContain("The block counts this branch's ledger records locally and prints only the count N.");
         expect(text).toContain("say once, in the user's language, that this branch already has N review records");
         expect(text).toContain("With no records, or no ledger for this branch, say nothing.");
         expect(text).toContain("If the command fails or the output is invalid, report the actual error and do not treat it as none.");
@@ -155,9 +155,18 @@ describe("generated recovery commands", () => {
              * @param plan Plan 文件名
              */
             const record = (plan: string) => JSON.stringify({type: "plan-eng-review", plan, status: "clean", unresolved: 0, critical_gaps: 0, issues_found: 1, mode: "FULL_REVIEW"});
+            const commands = [...genContextRecovery(runtime).matchAll(/```bash\n([\s\S]*?)```/g)]
+                .map((match) => match[1]!);
+            expect(commands).toHaveLength(9);
+            const [list, read, , , reviews, recent, search] = commands as [string, string, string, string, string, string, string, string, string];
+
+            const noRecords = run(["bash", "-c", reviews]);
+            expect(noRecords.code, noRecords.err).toBe(0);
+            expect(noRecords.out).toBe("0\n");
             expect(run(["bun", `${root}/bin/parax-review-log.ts`, "write"], record("main-plan-20261024-120000.md")).code).toBe(0);
             run(["git", "checkout", "-q", "-b", "feat-x"]);
             expect(run(["bun", `${root}/bin/parax-review-log.ts`, "write"], record("feat-plan-20261024-130000.md")).code).toBe(0);
+            expect(run(["bun", `${root}/bin/parax-review-log.ts`, "write"], record("feat-plan-20261024-140000.md")).code).toBe(0);
             const checkpointInput = join(sandbox, "checkpoint.json");
             writeFileSync(checkpointInput, `${JSON.stringify({
                 title: "Recovery fixture",
@@ -168,17 +177,19 @@ describe("generated recovery commands", () => {
                 remaining_work: "1. Finish the rest.",
                 notes: "- None.",
             })}\n`);
-            expect(run(["bun", `${root}/bin/parax-context-checkpoint.ts`, "save", checkpointInput]).code).toBe(0);
+            const savedPaths: string[] = [];
+            for (let index = 0; index < 2; index++) {
+                const saved = run(["bun", `${root}/bin/parax-context-checkpoint.ts`, "save", checkpointInput]);
+                expect(saved.code, saved.err).toBe(0);
+                savedPaths.push(JSON.parse(saved.out).path);
+            }
             expect(run(["bun", `${root}/bin/parax-decision.ts`, "write"], JSON.stringify({decision: "Use the recovery fixture", rationale: "test", alternatives_considered: "none", scope: "repo", source: "user", confidence: 8})).code).toBe(0);
-
-            const commands = genContextRecovery(runtime).split("\n").filter((line) => line.startsWith('bun "'));
-            expect(commands).toHaveLength(6);
-            const [list, read, , reviews, recent, search] = commands as [string, string, string, string, string, string];
 
             const listed = run(["bash", "-c", list]);
             expect(listed.code, listed.err).toBe(0);
             const checkpoints = (JSON.parse(listed.out) as {checkpoints: {path: string}[]}).checkpoints;
             expect(checkpoints).toHaveLength(1);
+            expect(checkpoints[0]!.path).toBe(savedPaths.sort().at(-1)!);
             const opened = run(["bash", "-c", read.replace("<exact path of the newest checkpoint>", checkpoints[0]!.path)]);
             expect(opened.code, opened.err).toBe(0);
             expect(opened.out).toContain("Recovery fixture");
@@ -193,7 +204,9 @@ describe("generated recovery commands", () => {
             expect(mixedRecords.unreadable[0].filename).toBe(basename(unreadablePath));
             expect(mixedRecords.unreadable[0].reason).toContain("frontmatter boundary is invalid");
 
-            rmSync(checkpoints[0]!.path);
+            for (const path of savedPaths) {
+                rmSync(path);
+            }
             const onlyUnreadable = run(["bash", "-c", list]);
             expect(onlyUnreadable.code, onlyUnreadable.err).toBe(0);
             expect(JSON.parse(onlyUnreadable.out).checkpoints).toEqual([]);
@@ -206,10 +219,9 @@ describe("generated recovery commands", () => {
 
             const branchRecords = run(["bash", "-c", reviews]);
             expect(branchRecords.code, branchRecords.err).toBe(0);
-            const records = JSON.parse(branchRecords.out.split("\n---HEAD---")[0]!) as {plan: string}[];
-            expect(records.map((entry) => entry.plan)).toEqual(["feat-plan-20261024-130000.md"]);
+            expect(branchRecords.out).toBe("2\n");
             const allRecords = run(["bun", `${root}/bin/parax-review-log.ts`, "read"]);
-            expect(JSON.parse(allRecords.out.split("\n---HEAD---")[0]!)).toHaveLength(2);
+            expect(JSON.parse(allRecords.out.split("\n---HEAD---")[0]!)).toHaveLength(3);
 
             for (const command of [recent, search.replace("<keyword>", "recovery")]) {
                 const decisions = run(["bash", "-c", command]);
@@ -233,6 +245,37 @@ describe("generated recovery commands", () => {
             const active = (JSON.parse(run(["bash", "-c", recent]).out) as {decision: string}[]).map((entry) => entry.decision);
             expect(active).toContain("Record durable choices in the log");
             expect(active).not.toContain("Record durable choices");
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test("checkpoint and review summaries preserve producer and parsing failures", () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-summary-error-"));
+        try {
+            mkdirSync(join(sandbox, "bin"));
+            const output = genContextRecovery(sandbox);
+            for (const [heading, name, valid, invalid] of [
+                ["1. Saved progress:", "parax-context-checkpoint.ts", JSON.stringify({branch: "main", checkpoints: [], unreadable: []}), JSON.stringify({branch: "main", checkpoints: {}, unreadable: []})],
+                ["3. Review records on this branch:", "parax-review-log.ts", "[]\n---HEAD---\nunknown\n", "{}\n---HEAD---\nunknown\n"],
+            ]) {
+                const command = output.split(`${heading}\n`)[1]?.match(/```bash\n([\s\S]*?)```/)?.[1];
+                expect(command).toBeDefined();
+                for (const [text, code] of [[valid, 7], ["{incomplete", 0], [invalid, 0]] as const) {
+                    writeFileSync(join(sandbox, "bin", name!), `process.stdout.write(${JSON.stringify(text)}); if (${code}) {\n    console.error("producer failed");\n    process.exit(${code});\n}`);
+                    const result = Bun.spawnSync(["bash", "-c", command!], {
+                        cwd: sandbox, env: {...process.env, HOME: sandbox, TMPDIR: sandbox},
+                        stdin: "ignore", stdout: "pipe", stderr: "pipe",
+                    });
+                    expect(result.exitCode).not.toBe(0);
+                    expect(result.stdout.toString()).toBe("");
+                    expect(result.stderr.toString().length).toBeGreaterThan(0);
+                    if (code !== 0) {
+                        expect(result.exitCode).toBe(code);
+                        expect(result.stderr.toString()).toContain("producer failed");
+                    }
+                }
+            }
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
         }

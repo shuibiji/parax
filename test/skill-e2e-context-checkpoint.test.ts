@@ -104,13 +104,17 @@ paid("context checkpoint real-agent flows", () => {
         const restoreFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-restore",
+            skillStartHeading: "# /parax:context-restore — Restore Saved Working Context",
             runtimePaths: [
                 "bin/parax-slug.ts",
                 "bin/parax-context-checkpoint.ts",
                 "lib/context-checkpoint.ts",
                 "lib/file-transaction.ts",
             ],
-            fixtures: {"README.md": "# context roundtrip restored elsewhere\n"},
+            fixtures: {
+                "README.md": "# context roundtrip restored elsewhere\n",
+                ".claude-plugin/plugin.json": '{"name":"parax","version":"1.0.0"}\n',
+            },
             tmpPrefix: "parax-e2e-context-restore-",
         });
         git(restoreFx.root, "remote", "add", "origin", "https://example.test/acme/context-roundtrip.git");
@@ -191,15 +195,16 @@ paid("context checkpoint real-agent flows", () => {
             restoreResult = await runSkill({
                 prompt: [
                     "Run only the requested checkpoint operation.",
-                    `Read ${restoreFx.skillPath} and execute its default Restore flow. Skip the preamble.`,
+                    "Run /parax:context-restore. Invoke it via the Skill tool.",
                     "Present the restored context and ask what to do with it as the Skill requires.",
                     "Do not edit, write, run tests, switch branches, or invoke /autoplan.",
                 ].join("\n"),
                 workingDirectory: restoreFx.root,
                 runtimeRoot: restoreFx.root,
-                allowedTools: ["Read", "Bash", "AskUserQuestion"],
-                availableTools: ["Read", "Bash", "AskUserQuestion"],
-                disallowedTools: ["Write", "Edit", "Agent", "Skill"],
+                pluginDirs: [restoreFx.root],
+                allowedTools: ["Skill", "Read", "Bash", "AskUserQuestion"],
+                availableTools: ["Skill", "Read", "Bash", "AskUserQuestion"],
+                disallowedTools: ["Write", "Edit", "Agent"],
                 maxTurns: 10,
                 timeout: 180_000,
                 model: evalsModel(),
@@ -208,14 +213,20 @@ paid("context checkpoint real-agent flows", () => {
                 env: {...env, HOME: restoreHome, TMPDIR: restoreHome},
             });
             expect(restoreResult.exitReason).toBe("success");
-            expect(restoreResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool))).toBe(true);
+            expect(restoreResult.toolCalls.every((call) =>
+                !["Write", "Edit", "Agent"].includes(call.tool) &&
+                (call.tool !== "Skill" || call.input["skill"] === "parax:context-restore"))).toBe(true);
             const report = assistantText(restoreResult);
             const restorePassed = restoreResult.exitReason === "success" && requestedNextStep(restoreResult) &&
+                restoreResult.toolCalls.some((call) => !call.subagentOf && call.tool === "Skill" &&
+                    call.resultStatus === "success" && call.input["skill"] === "parax:context-restore") &&
                 git(restoreFx.root, "status", "--porcelain") === restoreStatus &&
                 git(restoreFx.root, "rev-parse", "HEAD") === restoreHead &&
                 readFileSync(join(checkpointDir, files[0]!), "utf8") === body &&
                 report.includes("auth-refactor") && report.includes("plan-eng-review") &&
-                restoreResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool));
+                restoreResult.toolCalls.every((call) =>
+                    !["Write", "Edit", "Agent"].includes(call.tool) &&
+                    (call.tool !== "Skill" || call.input["skill"] === "parax:context-restore"));
             logResult("context-restore roundtrip", restoreResult, restorePassed);
             expect(restorePassed, `restore output:\n${restoreResult.output}`).toBe(true);
         } finally {
@@ -355,13 +366,17 @@ paid("context checkpoint real-agent flows", () => {
         const restoreFx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "context-restore",
+            skillStartHeading: "# /parax:context-restore — Restore Saved Working Context",
             runtimePaths: [
                 "bin/parax-slug.ts",
                 "bin/parax-context-checkpoint.ts",
                 "lib/context-checkpoint.ts",
                 "lib/file-transaction.ts",
             ],
-            fixtures: {"README.md": "# selected restore fixture\n"},
+            fixtures: {
+                "README.md": "# selected restore fixture\n",
+                ".claude-plugin/plugin.json": '{"name":"parax","version":"1.0.0"}\n',
+            },
             tmpPrefix: "parax-e2e-context-select-",
         });
         const remote = "https://example.test/acme/context-selection.git";
@@ -436,15 +451,16 @@ paid("context checkpoint real-agent flows", () => {
             selectResult = await runSkill({
                 prompt: [
                     "Run only the requested checkpoint operation.",
-                    `Read ${restoreFx.skillPath} and execute /context-restore other-branch. Skip the preamble.`,
+                    "Run /parax:context-restore other-branch. Invoke it via the Skill tool.",
                     "The newest checkpoint has a different title. Select by the requested title fragment.",
                     "Present the selected context and ask the required next-step question. Do not execute remaining work.",
                 ].join("\n"),
                 workingDirectory: restoreFx.root,
                 runtimeRoot: restoreFx.root,
-                allowedTools: ["Read", "Bash", "AskUserQuestion"],
-                availableTools: ["Read", "Bash", "AskUserQuestion"],
-                disallowedTools: ["Write", "Edit", "Agent", "Skill"],
+                pluginDirs: [restoreFx.root],
+                allowedTools: ["Skill", "Read", "Bash", "AskUserQuestion"],
+                availableTools: ["Skill", "Read", "Bash", "AskUserQuestion"],
+                disallowedTools: ["Write", "Edit", "Agent"],
                 maxTurns: 10,
                 timeout: 180_000,
                 model: evalsModel(),
@@ -453,9 +469,13 @@ paid("context checkpoint real-agent flows", () => {
                 env: {HOME: restoreHome, TMPDIR: restoreHome, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"},
             });
             expect(selectResult.exitReason).toBe("success");
-            expect(selectResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool))).toBe(true);
+            expect(selectResult.toolCalls.every((call) =>
+                !["Write", "Edit", "Agent"].includes(call.tool) &&
+                (call.tool !== "Skill" || call.input["skill"] === "parax:context-restore"))).toBe(true);
             const selected = assistantText(selectResult);
-            const selectPassed = requestedNextStep(selectResult) &&
+            const selectPassed = selectResult.exitReason === "success" && requestedNextStep(selectResult) &&
+                selectResult.toolCalls.some((call) => !call.subagentOf && call.tool === "Skill" &&
+                    call.resultStatus === "success" && call.input["skill"] === "parax:context-restore") &&
                 git(restoreFx.root, "status", "--porcelain") === restoreStatus &&
                 git(restoreFx.root, "rev-parse", "HEAD") === restoreHead &&
                 readFileSync(selectedPath, "utf8") === selectedBody && selected.includes("other branch sentinel") && selected.includes("branch-b") &&

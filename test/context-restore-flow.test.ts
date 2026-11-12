@@ -29,7 +29,7 @@ let env: NodeJS.ProcessEnv;
  * @param heading 步骤标题
  */
 function block(output: string, heading: string): string {
-    const section = output.split(`### ${heading}\n`)[1];
+    const section = output.split(`${heading}\n`)[1];
     expect(section, `Missing step: ${heading}`).toBeDefined();
     const command = section!.match(/```bash\n([\s\S]*?)```/)?.[1];
     expect(command, `Missing command: ${heading}`).toBeDefined();
@@ -146,9 +146,7 @@ describe("context restore production flow", () => {
 
     test("returns a valid empty list for missing or empty checkpoint directories", () => {
         for (const output of outputs) {
-            const recovery = output.split("## Context Recovery (soft directive)")[1]?.match(/```bash\n([\s\S]*?)```/)?.[1];
-            expect(recovery).toBeDefined();
-            const reminder = run(["bash", "-c", recovery!]);
+            const reminder = run(["bash", "-c", block(output, "1. Saved progress:")]);
             expect(reminder.status, reminder.stderr).toBe(0);
             expect(JSON.parse(reminder.stdout)).toEqual({branch: "main", checkpoints: [], unreadable: []});
             expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
@@ -166,6 +164,10 @@ describe("context restore production flow", () => {
             expect(result.checkpoints).toHaveLength(20);
             expect(result.checkpoints.some((entry) => entry.path === paths[0])).toBe(false);
             expect(result.unreadable).toEqual([]);
+            const reminder = run(["bash", "-c", block(output, "1. Saved progress:")]);
+            expect(reminder.status, reminder.stderr).toBe(0);
+            expect(JSON.parse(reminder.stdout).checkpoints.map((entry: {path: string}) => entry.path))
+                .toEqual([paths[200]!]);
         }
     });
 

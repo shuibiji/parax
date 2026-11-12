@@ -4,7 +4,10 @@
 
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {E2E_TOUCHFILES} from "./helpers/touchfiles.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -56,6 +59,30 @@ describe("test selection cost gates", () => {
         const match = result.out.match(/Selected (\d+)\/(\d+) /);
         expect(match, "Output did not contain Selected N/M").not.toBeNull();
         expect(match![1], "--all did not select every registered file").toBe(match![2]!);
+    });
+
+    test("runs selected files once and preserves a failed exit status", () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-select-run-"));
+        const captured = join(sandbox, "args.txt");
+        try {
+            writeFileSync(join(sandbox, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@" > "$TEST_SELECT_ARGS_FILE"\nexit 7\n`, {mode: 0o755});
+            const result = spawnSync(process.execPath, [CLI, "--all", "--run"], {
+                cwd: sandbox,
+                encoding: "utf8",
+                timeout: 60_000,
+                env: {
+                    ...process.env, HOME: sandbox, TMPDIR: sandbox,
+                    CLAUDE_CONFIG_DIR: join(sandbox, "claude"), CODEX_HOME: join(sandbox, "codex"),
+                    PATH: `${sandbox}:${process.env.PATH ?? ""}`, TEST_SELECT_ARGS_FILE: captured,
+                    PARAX_EVALS: "",
+                },
+            });
+            expect(result.status, result.stderr).toBe(7);
+            expect(readFileSync(captured, "utf8").trimEnd().split("\n"))
+                .toEqual(["test", ...Object.keys(E2E_TOUCHFILES)]);
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
     });
 
     test("help exits zero and lists every option", () => {

@@ -81,7 +81,7 @@ function main(): number {
         return 0;
     }
 
-    const processResult = spawnSync("bun", ["test", "--retry", "2", ...selected], {
+    const processResult = spawnSync("bun", ["test", ...selected], {
         cwd: ROOT,
         stdio: "inherit",
         env: {...process.env, PARAX_EVALS: "1", PARAX_EVALS_TIER: tier},
