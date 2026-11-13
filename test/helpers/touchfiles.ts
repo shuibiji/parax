@@ -465,6 +465,15 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/question-registry.ts", "scripts/resolvers/preamble/gen-question-tuning.ts",
         "test/helpers/agent-sdk-runner.ts",
     ],
+    "test/skill-e2e-plan-tune.test.ts": [
+        "skills/plan-tune/**", "bin/parax-config.ts", "bin/parax-question-log.ts",
+        "bin/parax-question-preference.ts", "bin/parax-slug.ts",
+        "lib/jsonl-store.ts", "lib/file-transaction.ts", "lib/project-settings.ts",
+        "lib/branch-policy.ts", "lib/ui-locale.ts",
+        "scripts/question-registry.ts", "scripts/one-way-doors.ts",
+        "test/helpers/transcript-analysis.ts", "test/helpers/autoplan-dual-voice.ts",
+        "test/helpers/command-file-operands.ts", "test/skill-e2e-plan-tune.test.ts",
+    ],
     "test/skill-e2e-plan-tune-installed-chain.test.ts": [
         "skills/plan/**", "skills/plan-tune/**", "setup.ts", "package.json",
         "bin/parax-config.ts", "bin/parax-question-log.ts",
@@ -472,6 +481,8 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/question-registry.ts", "scripts/resolvers/preamble/gen-question-tuning.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
         "test/helpers/fixture-dirs.ts",
+        "bin/parax-slug.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts",
+        "test/skill-e2e-plan-tune-installed-chain.test.ts",
     ],
     "test/skill-e2e-planning-voice-phases.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
@@ -548,6 +559,9 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "bin/parax-learning.ts", "bin/parax-question-preference.ts",
         "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
         "test/helpers/support-e2e-cases.ts",
+        "bin/parax-question-log.ts", "bin/parax-config.ts", "bin/parax-slug.ts",
+        "lib/jsonl-store.ts", "lib/file-transaction.ts",
+        "test/skill-e2e-support-workflows.test.ts",
     ],
 };
 

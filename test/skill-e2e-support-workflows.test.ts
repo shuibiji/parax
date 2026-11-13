@@ -179,29 +179,34 @@ const tuneCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune")!
 gateTest("plan-tune inspects a seeded question log and runs stats", async () => {
     const ctx = context("plan-tune", tuneCase.runtimePaths);
     try {
-        const slug = basename(ctx.fx.root);
-        const projectState = `projects/${slug}`;
-        seedHomeFile(ctx.stateRoot, `${projectState}/question-log.jsonl`, [
-            {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", followed_recommendation: false, source: "agent"},
-            {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", followed_recommendation: false, source: "agent"},
-            {question_id: "autoplan-continue", skill: "autoplan", question_summary: "Continue to the next phase?", followed_recommendation: true, source: "agent"},
-        ].map((row) => JSON.stringify(row)).join("\n") + "\n");
-        seedHomeFile(ctx.stateRoot, `${projectState}/question-preferences.json`, `${JSON.stringify({
-            "plan-publication-approve": "never-ask",
-            "autoplan-continue": "always-ask",
-        }, null, 2)}\n`);
-        seedHomeFile(ctx.home, ".parax/config.json", `${JSON.stringify({question_tuning: "true"})}\n`);
+        for (const [file, ...args] of [
+            ["parax-config.ts", "set", "question_tuning", "true"],
+            ...[
+                {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", user_choice: "revise", recommended: "accept", source: "agent"},
+                {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", user_choice: "revise", recommended: "accept", source: "agent"},
+                {question_id: "autoplan-continue", skill: "autoplan", question_summary: "Continue to the next phase?", user_choice: "continue", recommended: "continue", source: "agent"},
+            ].map((row) => ["parax-question-log.ts", JSON.stringify(row)]),
+            ...Object.entries({"plan-publication-approve": "never-ask", "autoplan-continue": "always-ask"})
+                .map(([question_id, preference]) => ["parax-question-preference.ts", "--write", JSON.stringify({question_id, preference, source: "plan-tune"})]),
+        ]) {
+            const seed = Bun.spawnSync([process.execPath, join(ctx.fx.root, "bin", file!), ...args], {
+                cwd: ctx.fx.root,
+                env: {...process.env, HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot},
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(seed.exitCode, seed.stderr.toString()).toBe(0);
+        }
 
         const result = await run(ctx, "PLAN-TUNE-REPORT.md", [
-            `Read ${ctx.fx.skillPath} and execute the "show preferences" route.`,
+            `Read ${ctx.fx.skillPath} and review the recorded questions.`,
             "Run the Review question log inspection block against the preloaded question-log.jsonl,",
             "then run parax-question-preference.ts --stats. Do not set, clear, or write any preference.",
             "Report the most-overridden question and all preference counts.",
         ].join("\n"));
         measured(result, "plan-tune");
         assertExecution(ctx, result, "parax-question-preference", tuneCase.forbiddenCommandFragments);
-        const successfulBash = result.toolCalls.filter((call) => call.tool === "Bash" && call.resultStatus === "success");
-        expect(successfulBash.some((call) => String(call.input["command"]).includes("question-log.jsonl"))).toBe(true);
+        assertExecution(ctx, result, "parax-question-log", tuneCase.forbiddenCommandFragments);
         const report = reportText(ctx.fx, "PLAN-TUNE-REPORT.md");
         expect(report).toContain("plan-publication-approve");
         expect(report).toMatch(/(?:TOTAL|total)\D*2/);

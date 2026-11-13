@@ -4,11 +4,12 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 import {getQuestion, listQuestions} from "../scripts/question-registry.ts";
+import {rewriteClaudeSkill} from "../setup.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills/plan-tune/SKILL.md.tmpl");
@@ -102,6 +103,67 @@ afterEach(() => {
 
 for (const [host, output] of outputs) {
     describe(`Plan Tune ${host} commands`, () => {
+        for (const heading of ["Consent and switch", "Set a preference", "Stats"]) {
+            test(`runs ${heading} from the default installation without PARAX_ROOT`, () => {
+                const runtime = join(home, getHostConfig(host).globalRoot);
+                mkdirSync(dirname(runtime), {recursive: true});
+                symlinkSync(ROOT, runtime, "dir");
+                delete env.PARAX_ROOT;
+                const installed = host === "claude" ? rewriteClaudeSkill(output, runtime) : output;
+                const command = block(installed, heading).replace("<one JSON-encoded preference object>", JSON.stringify({
+                    question_id: "test-question", preference: "never-ask", source: "plan-tune",
+                }));
+                const result = run(["bash", "-c", command], {TUNE_ACTION: "enable"});
+                expect(result.code, result.stderr).toBe(0);
+                if (heading === "Consent and switch") {
+                    expect(result.stdout).toBe("QUESTION_TUNING: true\n");
+                    expect(existsSync(join(state, ".question-tuning-prompted"))).toBe(true);
+                } else if (heading === "Set a preference") {
+                    expect(result.stdout).toContain("OK: test-question");
+                    expect(JSON.parse(readFileSync(join(project, "question-preferences.json"), "utf8"))).toEqual({"test-question": "never-ask"});
+                } else {
+                    expect(result.stdout).toContain("TOTAL: 0\n");
+                    expect(JSON.parse(result.stdout.trim().split("\n").at(-1)!).total_logged).toBe(0);
+                }
+            });
+        }
+
+        test("ignores the consent marker while tuning is enabled", () => {
+            const enabled = run([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "question_tuning", "true"]);
+            expect(enabled.code, enabled.stderr).toBe(0);
+            const marker = join(state, ".question-tuning-prompted");
+            mkdirSync(marker);
+            expect(json(output, "Read current state")).toEqual({question_tuning: "true", project: "tune-fixture", consent_required: false});
+            expect(json(output, "Review question log").status).toBe("absent");
+            const disabled = execute(output, "Consent and switch", {TUNE_ACTION: "disable"});
+            expect(disabled.code, disabled.stderr).toBe(0);
+            expect(disabled.stdout).toBe("QUESTION_TUNING: false\n");
+            const required = execute(output, "Read current state");
+            expect(required.code).not.toBe(0);
+            expect(required.stderr).toContain("Consent marker is not a file");
+        });
+
+        for (const failed of ["question-preferences.json", "question-log.jsonl"]) {
+            test(`preserves independent statistics when ${failed} is unreadable`, () => {
+                seed({source: "hook"});
+                const written = run([process.execPath, join(ROOT, "bin/parax-question-preference.ts"), "--write", JSON.stringify({
+                    question_id: "test-question", preference: "always-ask", source: "plan-tune",
+                })]);
+                expect(written.code, written.stderr).toBe(0);
+                rmSync(join(project, failed));
+                mkdirSync(join(project, failed));
+                const result = execute(output, "Stats");
+                expect(result.code).not.toBe(0);
+                expect(result.stderr).toContain(failed);
+                expect(result.stdout).not.toBe("");
+                if (failed === "question-preferences.json") {
+                    expect(JSON.parse(result.stdout)).toMatchObject({total_logged: 1, by_source: {hook: 1}, marked: 1});
+                } else {
+                    expect(result.stdout).toBe("TOTAL: 1\nALWAYS_ASK: 1\nNEVER_ASK: 0\nASK_ONLY_ONE_WAY: 0\nINERT_ONE_WAY: 0\n");
+                }
+            });
+        }
+
         test("checks consent before routing and records only a selected action", () => {
             const marker = join(state, ".question-tuning-prompted");
             expect(json(output, "Read current state")).toEqual({question_tuning: "false", project: "tune-fixture", consent_required: true});
@@ -205,9 +267,9 @@ for (const [host, output] of outputs) {
             expect(JSON.parse(stats.stdout.trim().split("\n").at(-1)!).total_logged).toBe(1);
         });
 
-        test("does not publish statistics or consent when required state is unreadable", () => {
+        test("stops log inspection and consent when required state is unreadable", () => {
             mkdirSync(join(project, "question-log.jsonl"), {recursive: true});
-            for (const heading of ["Review question log", "Stats", "Recent automatic decisions", "Audit unmarked questions"]) {
+            for (const heading of ["Review question log", "Recent automatic decisions", "Audit unmarked questions"]) {
                 const result = execute(output, heading);
                 expect(result.code, heading).not.toBe(0);
                 expect(result.stdout, heading).toBe("");

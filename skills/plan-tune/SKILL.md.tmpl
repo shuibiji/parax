@@ -32,9 +32,9 @@ projects' preferences and logs are not management inputs.
 
 ## Read current state
 
-Read the actual configuration, project, and consent marker before routing any
-request, including an explicit enable or disable request. Do not substitute a
-preamble fallback for this management read.
+Read the actual configuration and project before routing any request, including an
+explicit enable or disable request. Read the consent marker only while question_tuning
+is false. Do not substitute a preamble fallback for this management read.
 
 ```bash
 QUESTION_TUNING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get question_tuning) || exit $?
@@ -47,16 +47,18 @@ bun -e '
   if (!["true", "false"].includes(enabled) || !process.env.SLUG) {
     throw new Error("Cannot determine question tuning state or project");
   }
-  const marker = path.join(process.env.PARAX_STATE_ROOT || path.join(process.env.HOME, ".parax"), ".question-tuning-prompted");
   let prompted = false;
-  try {
-    if (!fs.statSync(marker).isFile()) {
-      throw new Error("Consent marker is not a file: " + marker);
-    }
-    prompted = true;
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw error;
+  if (enabled === "false") {
+    const marker = path.join(process.env.PARAX_STATE_ROOT || path.join(process.env.HOME, ".parax"), ".question-tuning-prompted");
+    try {
+      if (!fs.statSync(marker).isFile()) {
+        throw new Error("Consent marker is not a file: " + marker);
+      }
+      prompted = true;
+    } catch (error) {
+      if (error.code !== "ENOENT") {
+        throw error;
+      }
     }
   }
   console.log(JSON.stringify({question_tuning: enabled, project: process.env.SLUG, consent_required: enabled === "false" && !prompted}));
@@ -87,7 +89,7 @@ set to `enable` or `disable`. First finish the consent check. Do not repeat a sw
 request already fulfilled during this invocation; continue any other requested work.
 
 ```bash
-bun -e '
+PARAX_ROOT="${PARAX_ROOT}" bun -e '
   const fs = require("node:fs");
   const path = require("node:path");
   const {pathToFileURL} = require("node:url");
@@ -208,7 +210,7 @@ quoted heredoc sends data through stdin, not executable shell or JavaScript text
 The wrapper uses JSON.stringify and an argument array to call the existing writer.
 
 ```bash
-bun -e '
+PARAX_ROOT="${PARAX_ROOT}" bun -e '
   const path = require("node:path");
   const request = await Bun.stdin.json();
   const bin = path.join(process.env.PARAX_ROOT, "bin/parax-question-preference.ts");
@@ -274,7 +276,7 @@ empty map to overwrite. Clear failures use the same readback-and-report rule as 
 ## Stats
 
 ```bash
-bun -e '
+PARAX_ROOT="${PARAX_ROOT}" bun -e '
   const path = require("node:path");
   /**
    * 读取现有 CLI 的统计输入
@@ -285,23 +287,29 @@ bun -e '
     const result = Bun.spawnSync(["bun", path.join(process.env.PARAX_ROOT, "bin", file), flag], {stdout: "pipe", stderr: "pipe"});
     if (result.exitCode !== 0) {
       process.stderr.write(result.stderr);
-      process.exit(result.exitCode);
+      process.exitCode = result.exitCode;
+      return undefined;
     }
     return result.stdout.toString();
   }
   const preferences = read("parax-question-preference.ts", "--stats");
-  const records = JSON.parse(read("parax-question-log.ts", "--read"));
-  const sources = ["agent", "hook", "auq-other", "auto-decided", "codex-import-marker", "codex-import-pattern"];
-  const counts = Object.fromEntries(sources.map((source) => [source, 0]));
-  let marked = 0;
-  for (const record of records) {
-    counts[record.source]++;
-    if (!record.question_id.startsWith("hook-")) {
-      marked++;
-    }
+  if (preferences !== undefined) {
+    process.stdout.write(preferences);
   }
-  process.stdout.write(preferences);
-  console.log(JSON.stringify({total_logged: records.length, by_source: counts, marked, marked_percent: records.length ? Math.round(100 * marked / records.length) : 0, auto_decided: counts["auto-decided"]}));
+  const log = read("parax-question-log.ts", "--read");
+  if (log !== undefined) {
+    const records = JSON.parse(log);
+    const sources = ["agent", "hook", "auq-other", "auto-decided", "codex-import-marker", "codex-import-pattern"];
+    const counts = Object.fromEntries(sources.map((source) => [source, 0]));
+    let marked = 0;
+    for (const record of records) {
+      counts[record.source]++;
+      if (!record.question_id.startsWith("hook-")) {
+        marked++;
+      }
+    }
+    console.log(JSON.stringify({total_logged: records.length, by_source: counts, marked, marked_percent: records.length ? Math.round(100 * marked / records.length) : 0, auto_decided: counts["auto-decided"]}));
+  }
 ' || exit $?
 ```
 
@@ -310,7 +318,9 @@ statistics. Inert means an old suppressing preference on a one-way question; it 
 not count as an effective automatic preference. Marked means a non-hook identifier,
 not necessarily registered or eligible for automatic decisions. Zero records means
 zero marked percentage. Keep the six source counts visible and distinguish absent
-or empty data from a failed read.
+or empty data from a failed read. Each input is independent: display every successful
+part and report each failed part. A read failure keeps the command unsuccessful while
+the other input is still read and displayed.
 
 ## Recent automatic decisions
 

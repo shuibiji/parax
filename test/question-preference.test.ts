@@ -306,33 +306,39 @@ describe("parax-question-preference storage and origin gate", () => {
     expect(existsSync(join(stateRoot, "projects"))).toBe(false);
   });
 
-  test("rejects noncanonical existing bytes on every read-modify consumer", () => {
+  test("accepts valid JSON layouts across preference consumers", () => {
+    expect(writePref("q-one", "never-ask").exitCode).toBe(0);
+    writeFileSync(join(stateRoot, "config.json"), '{"question_tuning":"true"}\n');
+    const file = prefFile();
+    const prefs = {"q-one": "never-ask", "q-two": "always-ask"};
+    const pretty = JSON.stringify(prefs, null, 2);
+    for (const text of [
+      pretty,
+      `${pretty}\n\n`,
+      `${pretty.replaceAll("\n", "\r\n")}\r\n`,
+      JSON.stringify(prefs),
+      JSON.stringify({"q-two": "always-ask", "q-one": "never-ask"}, null, 2),
+    ]) {
+      writeFileSync(file, text);
+      const read = run("--read");
+      expect(read.exitCode, read.stderr).toBe(0);
+      expect(JSON.parse(read.stdout)).toEqual(prefs);
+      expect(run("--check", "q-one").stdout.trim()).toBe("AUTO_DECIDE");
+      expect(run("--stats").stdout).toContain("TOTAL: 2\n");
+      expect(readFileSync(file, "utf8")).toBe(text);
+      expect(writePref("q-two", "never-ask").exitCode).toBe(0);
+      expect(readFileSync(file, "utf8")).toBe(`${JSON.stringify({...prefs, "q-two": "never-ask"}, null, 2)}\n`);
+      expect(run("--clear", "q-one").exitCode).toBe(0);
+      expect(JSON.parse(run("--read").stdout)).toEqual({"q-two": "never-ask"});
+      expect(run("--clear").exitCode).toBe(0);
+      expect(JSON.parse(run("--read").stdout)).toEqual({});
+    }
+  });
+
+  test("rejects invalid JSON on every read-modify consumer", () => {
     expect(writePref("q-one", "never-ask").exitCode).toBe(0);
     const file = prefFile();
-    const valid = [
-      "{",
-      '  "q-one": "never-ask"',
-      "}",
-      "",
-    ].join("\n");
-    const mutations = [
-      "{corrupt",
-      valid.slice(0, -1),
-      `${valid}\n`,
-      valid.replaceAll("\n", "\r\n"),
-      valid.replace("never", "nev\0er"),
-      '{"q-one":"never-ask"}\n',
-      [
-        "{",
-        '  "q-two": "always-ask",',
-        '  "q-one": "never-ask"',
-        "}",
-        "",
-      ].join("\n"),
-    ];
-
-    for (const malformed of mutations) {
-      expect(malformed, "Preference byte mutation did not change the fixture").not.toBe(valid);
+    for (const malformed of ["{corrupt", '{"q-one":"nev\0er-ask"}']) {
       writeFileSync(file, malformed, "utf8");
       for (const args of [
         ["--read"],
@@ -340,14 +346,13 @@ describe("parax-question-preference storage and origin gate", () => {
         ["--write", JSON.stringify({question_id: "q-two", preference: "always-ask", source: "plan-tune"})],
         ["--stats"],
         ["--clear", "q-one"],
+        ["--clear"],
       ]) {
         const result = run(...args);
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("corrupt preferences file");
         expect(readFileSync(file, "utf8")).toBe(malformed);
       }
-      expect(run("--clear").exitCode).toBe(1);
-      expect(readFileSync(file, "utf8")).toBe(malformed);
     }
   });
 

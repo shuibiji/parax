@@ -4,10 +4,10 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {
     existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync,
-    symlinkSync, writeFileSync,
+    writeFileSync,
 } from "node:fs";
-import {homedir, tmpdir} from "node:os";
-import {basename, dirname, join} from "node:path";
+import {tmpdir} from "node:os";
+import {basename, join} from "node:path";
 import {chromium} from "playwright";
 
 import {
@@ -18,7 +18,6 @@ import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval,
 } from "./helpers/e2e-fixture.ts";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
-import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {
     assertLifecycleIsolation,
@@ -321,7 +320,7 @@ periodic("installed question tuning changes a later real question", () => {
             PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
         });
         assertLifecycleIsolation(guardRoot, env, [sandbox, packDir, cwd, installCwd, logDir]);
-        const checkoutBefore = checkoutStateSnapshot(ROOT);
+        const checkoutBefore = gitState(ROOT);
         let fixtureBefore: ReturnType<typeof gitState> | null = null;
         const results: AgentSdkResult[] = [];
         let result: AgentSdkResult | null = null;
@@ -385,13 +384,6 @@ periodic("installed question tuning changes a later real question", () => {
                 process.execPath, join(runtimeRoot, "bin", "parax-config.ts"),
                 "set", "question_tuning", "true",
             ], cwd, env);
-
-            const operatorCredential = join(homedir(), ".claude", ".credentials.json");
-            const isolatedCredential = join(configDir, ".credentials.json");
-            if (existsSync(operatorCredential) && !existsSync(isolatedCredential)) {
-                mkdirSync(dirname(isolatedCredential), {recursive: true});
-                symlinkSync(operatorCredential, isolatedCredential);
-            }
 
             const questionLogCommands = hooks
                 .filter(({event, entry}) =>
@@ -474,7 +466,7 @@ periodic("installed question tuning changes a later real question", () => {
             const tuned = await runAgentSdkTest({
                 systemPrompt: {type: "preset", preset: "claude_code"},
                 userPrompt: [
-                    "Invoke the installed parax-plan-tune skill through the Skill tool.",
+                    "Invoke the installed parax:plan-tune skill through the Skill tool.",
                     "User intent is explicit: stop asking plan-publication-approve.",
                     "Store never-ask for that registered question through the skill's production command.",
                     "Do not edit repository files, invoke subagents, or merely describe the command.",
@@ -595,7 +587,7 @@ periodic("installed question tuning changes a later real question", () => {
             }
         } finally {
             failure = captureFinalizationFailure(failure, () => {
-                const checkoutAfter = checkoutStateSnapshot(ROOT);
+                const checkoutAfter = gitState(ROOT);
                 rmSync(sandbox, {recursive: true, force: true});
                 expect(checkoutAfter).toEqual(checkoutBefore);
             });

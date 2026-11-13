@@ -125,15 +125,6 @@ function readPrefs(file: string): Prefs {
     }
     fail(`cannot read preferences ${file}: ${(error as Error).message}`);
   }
-  if (
-    text.length === 0
-    || text.includes("\0")
-    || text.includes("\r")
-    || !text.endsWith("\n")
-    || text.endsWith("\n\n")
-  ) {
-    fail(`corrupt preferences file: ${file}`);
-  }
   try {
     parsed = JSON.parse(text);
   } catch {
@@ -151,11 +142,7 @@ function readPrefs(file: string): Prefs {
       fail(`corrupt preferences file: ${file}`);
     }
   }
-  const prefs = parsed as Prefs;
-  if (serializePrefs(prefs) !== text) {
-    fail(`corrupt preferences file: ${file}`);
-  }
-  return prefs;
+  return parsed as Prefs;
 }
 
 /**

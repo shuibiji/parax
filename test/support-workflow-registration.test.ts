@@ -65,7 +65,7 @@ describe("support workflow execution registration", () => {
         expect(end).toBeGreaterThan(start);
         const block = source.slice(start, end);
         expect(block).not.toContain("successfulBash.length");
-        expect(block).toContain("question-log.jsonl");
+        expect(block).toContain('assertExecution(ctx, result, "parax-question-log"');
         expect(block).toContain('assertExecution(ctx, result, "parax-question-preference"');
     });
 
@@ -205,6 +205,27 @@ describe("support workflow runtime execution", () => {
             const search = `bun ${path} search --limit 20`;
             expect(outwardCommands(wrappedParaxCall(0, search), learn!.forbiddenCommandFragments))
                 .toEqual([]);
+        }
+    });
+
+    test("Plan Tune inspection rejects writes and accepts reads with quoted paths", () => {
+        const tune = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune")!;
+        for (const [file, writes, reads] of [
+            ["parax-question-preference", ["--write", "--clear"], ["--read", "--stats"]],
+            ["parax-config", ["set"], ["get question_tuning"]],
+        ] as const) {
+            for (const path of [`bin/${file}.ts`, `"bin/${file}.ts"`]) {
+                for (const operation of writes) {
+                    const command = `bun ${path} ${operation}`;
+                    expect(outwardCommands(wrappedParaxCall(0, command), tune.forbiddenCommandFragments))
+                        .toEqual([command]);
+                }
+                for (const operation of reads) {
+                    const command = `bun ${path} ${operation}`;
+                    expect(outwardCommands(wrappedParaxCall(0, command), tune.forbiddenCommandFragments))
+                        .toEqual([]);
+                }
+            }
         }
     });
 

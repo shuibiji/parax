@@ -174,7 +174,7 @@ function extractUserChoices(
         }
         return output;
     }
-    // 真实宿主对象响应按问题原文关联答案和自由文本注释
+    // 对象响应先匹配问题文字，仅单题单答时允许直接配对
     if (record.answers && typeof record.answers === "object" && !Array.isArray(record.answers)) {
         const answers = record.answers as Record<string, unknown>;
         const annotations = (
@@ -184,10 +184,18 @@ function extractUserChoices(
                 ? record.annotations
                 : {}
         ) as Record<string, unknown>;
+        const keys = Object.keys(answers);
         for (const question of questions) {
-            const key = question.question;
-            const answer = key ? answers[key] : undefined;
-            const note = key ? (annotations[key] as {notes?: unknown} | undefined)?.notes : undefined;
+            const questionText = question.question || "";
+            const normalized = questionText.replace(/\s+/g, " ").trim().toLowerCase();
+            let key = Object.hasOwn(answers, questionText)
+                ? questionText
+                : keys.find((candidate) => candidate.replace(/\s+/g, " ").trim().toLowerCase() === normalized);
+            if (key === undefined && keys.length === 1 && questions.length === 1) {
+                key = keys[0];
+            }
+            const answer = key !== undefined ? answers[key] : undefined;
+            const note = key !== undefined ? (annotations[key] as {notes?: unknown} | undefined)?.notes : undefined;
             const choice = Array.isArray(answer)
                 ? answer.map(String).join(", ")
                 : typeof answer === "string" && answer.length > 0 ? answer : "__unknown__";

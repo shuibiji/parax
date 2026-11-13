@@ -445,7 +445,7 @@ describe("Claude AskUserQuestion hooks", () => {
             // 宿主按问题原文把选择文字放进 answers 对象
             tool_response: {
                 questions,
-                answers: {[questionText]: "Accept (recommended)"},
+                answers: {[questionText.toLowerCase()]: "Revise", [questionText]: "Accept (recommended)"},
                 annotations: {},
             },
         };
@@ -455,6 +455,59 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(line.user_choice).toBe("accept");
         expect(line.recommended).toBe("accept");
         expect(line.followed_recommendation).toBe(true);
+    });
+
+    test("question-log matches normalized native answer keys across multiple questions", () => {
+        writeConfig("true");
+        const first = question("plan-publication-approve", ["Accept (recommended)", "Revise"]);
+        const second = question("followup-question", ["Yes", "No"], "Continue with the details");
+        const firstKey = `  ${first.question.toUpperCase().replaceAll(" ", "\n  ")}  `;
+        const secondKey = second.question.toUpperCase();
+        expect(runHook(LOG_HOOK, {
+            tool_name: "AskUserQuestion", cwd: repo,
+            tool_input: {questions: [first, second]},
+            tool_response: {
+                answers: {[secondKey]: "No", [firstKey]: "Revise"},
+                annotations: {[firstKey]: {notes: "Keep the change small"}},
+            },
+        }).status).toBe(0);
+        const records = readFileSync(logFile(), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+        expect(records).toMatchObject([
+            {question_id: "plan-publication-approve", user_choice: "revise", followed_recommendation: false, source: "auq-other", free_text: "Keep the change small"},
+            {question_id: "followup-question", user_choice: "No", source: "hook"},
+        ]);
+    });
+
+    test("question-log pairs a single native answer after its key changes", () => {
+        writeConfig("true");
+        const q = question("plan-publication-approve", ["Accept (recommended)", "Revise"]);
+        expect(runHook(LOG_HOOK, {
+            tool_name: "AskUserQuestion", cwd: repo,
+            tool_input: {questions: [q]},
+            tool_response: {
+                answers: {"Shortened question": "Revise"},
+                annotations: {"Shortened question": {notes: "Keep the change small"}},
+            },
+        }).status).toBe(0);
+        expect(JSON.parse(readFileSync(logFile(), "utf8"))).toMatchObject({
+            user_choice: "revise", followed_recommendation: false,
+            source: "auq-other", free_text: "Keep the change small",
+        });
+    });
+
+    test("question-log keeps unmatched multi-question answers unknown", () => {
+        writeConfig("true");
+        expect(runHook(LOG_HOOK, {
+            tool_name: "AskUserQuestion", cwd: repo,
+            tool_input: {questions: [
+                question("plan-publication-approve", ["Accept (recommended)", "Revise"]),
+                question("followup-question", ["Yes", "No"]),
+            ]},
+            tool_response: {answers: {"Shortened question": "Revise"}},
+        }).status).toBe(0);
+        const records = readFileSync(logFile(), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+        expect(records.map((record) => record.user_choice)).toEqual(["__unknown__", "__unknown__"]);
+        expect(records.every((record) => record.followed_recommendation === undefined)).toBe(true);
     });
 
     test("question-log stores the registry option key, not the rendered label", () => {
