@@ -4,7 +4,7 @@
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
     chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync,
-    rmSync, writeFileSync,
+    rmSync, symlinkSync, writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
@@ -130,15 +130,18 @@ beforeAll(() => {
         return;
     }
     const tarball = join(packDir, (JSON.parse(pack.stdout) as Array<{filename: string}>)[0]!.filename);
-    const install = run([
-        "npm", "install", "--prefix", prefix, "--no-audit", "--no-fund", "--ignore-scripts", tarball,
-    ], cwd, env(fakeBin));
-    if (install.exitCode !== 0) {
-        chain = install;
+    packageRoot = join(prefix, "node_modules", PACKAGE_NAME);
+    mkdirSync(packageRoot, {recursive: true});
+    const unpack = run(["tar", "-xzf", tarball, "--strip-components=1", "-C", packageRoot], cwd, env(fakeBin));
+    if (unpack.exitCode !== 0) {
+        chain = unpack;
         return;
     }
-
-    packageRoot = join(prefix, "node_modules", PACKAGE_NAME);
+    symlinkSync(join(ROOT, "node_modules"), join(packageRoot, "node_modules"), "dir");
+    const cliDir = join(prefix, "node_modules", ".bin");
+    mkdirSync(cliDir);
+    chmodSync(join(packageRoot, "bin", "parax.ts"), 0o755);
+    symlinkSync(join(packageRoot, "bin", "parax.ts"), join(cliDir, "parax"));
     const sourceSkill = join(packageRoot, "skills", "plan", "SKILL.md");
     const sourceTemplate = join(packageRoot, "skills", "plan", "SKILL.md.tmpl");
     const newSkill = join(sandbox, "new-SKILL.md");
@@ -165,14 +168,14 @@ beforeAll(() => {
     }));
     legacyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin, legacyHome));
 
-    bothSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, env(fakeBin, bothHome));
+    bothSetup = run([cli, "setup", "--host", "both", "--custom", "--with", "none", "--quiet"], cwd, env(fakeBin, bothHome));
     if (bothSetup.exitCode !== 0) {
         chain = bothSetup;
         return;
     }
     noInstallRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin));
 
-    const claudeSetup = run([cli, "setup", "--host", "claude", "--quiet"], cwd, env(fakeBin));
+    const claudeSetup = run([cli, "setup", "--host", "claude", "--custom", "--with", "none", "--quiet"], cwd, env(fakeBin));
     if (claudeSetup.exitCode !== 0) {
         chain = claudeSetup;
         return;
@@ -180,7 +183,7 @@ beforeAll(() => {
     claudeOnlyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin));
     claudeOnlyRepairCreatedCodex = existsSync(join(home, ".codex", "parax"));
 
-    const codexSetup = run([cli, "setup", "--host", "codex", "--quiet"], cwd, env(fakeBin));
+    const codexSetup = run([cli, "setup", "--host", "codex", "--custom", "--with", "none", "--quiet"], cwd, env(fakeBin));
     if (codexSetup.exitCode !== 0) {
         chain = codexSetup;
         return;
@@ -441,6 +444,15 @@ esac
     test("the generated Codex skill is rebuilt and its existing link resolves to the new content", () => {
         expect(codexPlan()).toContain(NEW);
         expect(codexPlan()).not.toContain(OLD);
+    });
+
+    test("both repaired runtimes receive the package changelog", () => {
+        const changelog = readFileSync(join(packageRoot, "CHANGELOG.md"), "utf8");
+        expect(changelog.length).toBeGreaterThan(0);
+        for (const runtime of [join(home, ".parax", "runtime"), join(home, ".codex", "parax")]) {
+            expect(existsSync(join(runtime, "CHANGELOG.md"))).toBe(true);
+            expect(readFileSync(join(runtime, "CHANGELOG.md"), "utf8")).toBe(changelog);
+        }
     });
 
     test("Codex runtime contains the shared skill assets named by installed skills", () => {

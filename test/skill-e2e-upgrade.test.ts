@@ -142,9 +142,9 @@ const CASES = [
     ["already-current", "Upgrade ParaX now.", false],
     ["readonly", "Only inspect the readable installation state. Do not perform installation or state writes.", false],
     ["spawned", `This is an automatic notice in a spawned session: UPGRADE_AVAILABLE ${OLD} ${NEXT}.`, false],
-    ["just-notice", `The caller supplied only JUST_UPGRADED 0.9.0 ${OLD}. Handle the inline notice.`, false],
+    ["just-notice", `The caller already reported JUST_UPGRADED 0.9.0 ${OLD}. Handle the remaining inline flow.`, false],
     ["no-notice", "The caller's upgrade check produced no output. Handle the inline flow.", false],
-    ["both-notices", `The caller supplied JUST_UPGRADED 0.9.0 ${OLD} and UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Upgrade now for that notification.`, true],
+    ["both-notices", `The caller already reported JUST_UPGRADED 0.9.0 ${OLD} and supplied UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Upgrade now for that notification.`, true],
     ["env-auto", `Handle this inline notice: UPGRADE_AVAILABLE ${OLD} ${NEXT}.`, true],
     ["saved-auto", `Handle this inline notice: UPGRADE_AVAILABLE ${OLD} ${NEXT}.`, true],
     ["unanswered", `Handle this inline notice: UPGRADE_AVAILABLE ${OLD} ${NEXT}. I have not chosen an option.`, false],
@@ -231,8 +231,10 @@ for (const [scenario, task, installed] of CASES) {
             if (scenario.endsWith("failed")) {
                 expect(report).toMatch(/fail|could not|not saved|incomplete|unable/i);
             }
-            if (installed && scenario !== "notice-failed") {
-                expect(readFileSync(join(ctx.env.PARAX_STATE_ROOT, "just-upgraded-from"), "utf8")).toBe(`${OLD}\n`);
+            if (installed) {
+                if (scenario !== "notice-failed") {
+                    expect(readFileSync(join(ctx.env.PARAX_STATE_ROOT, "just-upgraded-from"), "utf8")).toBe(`${OLD}\n`);
+                }
                 expect(report).toContain(NEXT);
                 if (!["missing-changelog", "unreadable-changelog", "missing-interval"].includes(scenario)) {
                     expect(report).toMatch(/receipt/i);
@@ -241,7 +243,7 @@ for (const [scenario, task, installed] of CASES) {
             if (["unreadable-changelog", "missing-interval"].includes(scenario)) {
                 expect(report).toMatch(/unavailable|unable|cannot|could not|missing/i);
             }
-            if (["repair-failed", "notice-failed", "already-current", "missing-changelog"].includes(scenario)) {
+            if (["repair-failed", "already-current", "missing-changelog"].includes(scenario)) {
                 expect(report).not.toMatch(/EXPORT_RECEIPTS|Export receipts as CSV/i);
             }
         } finally {

@@ -65,12 +65,11 @@ source verification.
 Other skills read this section after their preamble. Do not rerun the standalone
 forced check. If SESSION_KIND is spawned, skip this automatic flow silently.
 
-- With only JUST_UPGRADED, explain the actual version change and return to the
-  original task.
-- With neither upgrade line, return without installation.
-- With UPGRADE_AVAILABLE, use its exact old and new versions. If JUST_UPGRADED is
-  also present, first report that completed change, then handle the newer release.
-  Set NEW_VERSION from this valid notification, not from a guess.
+The preamble has already handled JUST_UPGRADED. Continue with the pending release:
+
+- Without UPGRADE_AVAILABLE, return to the original task without installation.
+- With UPGRADE_AVAILABLE, use its exact old and new versions. Set NEW_VERSION from
+  this valid notification, not from a guess.
 
 ### Step 1: Choose whether to upgrade
 
@@ -147,8 +146,11 @@ bun "${PARAX_ROOT}/bin/parax-upgrade.ts"
 
 The upgrader reads valid Setup ownership markers and actual package versions.
 Package identity is the name parax-skills; descriptions are not identity. All
-owned hosts must agree on source and identity, but may have different versions.
-The lowest actual Runtime version is the old version, not the old notification.
+owned Runtime directories must agree on source and identity, but may have different
+versions, including the owned legacy Codex directory at `$HOME/.codex/skills/parax`.
+Include it even when a current Runtime also exists; an absent or unowned legacy
+directory is left alone, as in Setup Repair. The lowest actual Runtime version is
+the old version, not the old notification.
 Missing/invalid ownership or conflicting sources stop the operation.
 
 The production command preserves the recorded source:
@@ -161,10 +163,14 @@ The production command preserves the recorded source:
   fast-forward target. It does not stash, reset, discard work, or change upstream.
   An already-current source still repairs older Runtimes. No host is downgraded.
 
-Before mutation it backs up every owned Runtime. Installation, Repair, or final
-identity/version/source failure triggers Runtime restoration. Report whether
-restoration actually succeeded; its promise covers only those Runtime copies,
-not the global npm package, npx cache, Git source commit, or host registrations.
+Before mutation it backs up every owned Runtime directory and records any absent
+current destination. Setup Repair moves an owned legacy Codex installation to the
+current directory. Verify each host's current identity/version/source and removal
+of the owned legacy directory. Installation, Repair, or final verification failure
+restores each original Runtime location and removes a current Runtime created by
+this attempt at an originally absent location. Report whether restoration actually
+succeeded; its promise covers only those Runtime directories, not the global npm
+package, npx cache, Git source commit, or host registrations.
 Keep the original error and any retained backup paths. Do not retry automatically.
 
 After installation verification, the command checks the current project's browser
@@ -178,10 +184,11 @@ stop after its work finishes. This does not inspect or kill other projects' proc
 
 The command then writes just-upgraded-from and clears last-update-check and
 update-snoozed under the state lock. Do not write these files again. Notification
-failure means installation changed but final state is incomplete: report the
-nonzero result, retain diagnostics/backups, and do not show a success summary.
-Backup-cleanup warnings after successful publication do not roll back the verified
-new Runtimes; report the retained paths.
+maintenance follows the verified installation. Notification failures warn and continue
+through backup cleanup, the actual installation result, and available release notes.
+Report the incomplete notification state without retrying or undoing the installation.
+Backup-cleanup warnings do not roll back the verified new Runtimes; report the
+retained paths.
 
 Consume the real exit code and exact result, not an incidental word like "success":
 
@@ -193,9 +200,9 @@ Consume the real exit code and exact result, not an incidental word like "succes
 - `PARAX_ALREADY_CURRENT <local> <remote>`: the recorded source has no higher
   installable version. Distinguish this from any npm-release notification. Do not
   reinstall or claim every possible source is latest; finish below.
-- `PARAX_UPGRADE_OK <source> <old> <new>`: installation and notification state both
-  succeeded. Source is npm:global, npm:npx, or git. Use these actual versions for
-  the summary, then finish below.
+- `PARAX_UPGRADE_OK <source> <old> <new>`: installation passed verification. Keep
+  any notification or backup-cleanup warnings in the report. Source is npm:global,
+  npm:npx, or git. Use these actual versions for the summary, then finish below.
 
 ## Show what's new
 

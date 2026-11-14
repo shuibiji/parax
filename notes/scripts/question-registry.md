@@ -63,7 +63,7 @@
 | qa-bug-fix-scope | qa / approval / two-way | fix-now、defer | [QA 修复处置](../qa-doc.md#triage-and-repair) 中的 Fix now/Defer 选择 |
 | qa-side-effect-permission | qa / approval / one-way | 无固定选项 | [QA](../qa-doc.md) 对具体目标做有真实副作用的操作前取得明确许可：生产或不确定环境里的表单提交、写 API、消息、付款、迁移、部署、删除，以及复现时仍需许可的付款、消息、删除、重置；QA-only 同样使用 |
 | autoplan-user-challenge | autoplan / approval / one-way | accept、reject | [Autoplan](../autoplan-doc.md) 最终关口逐项回应方向挑战 |
-| upgrade-inline | upgrade / approval / two-way | yes-upgrade、always-auto、not-now、never-ask | [升级](../upgrade-doc.md) 内联提示：现在升级、总是自动、暂不、不再提醒 |
+| upgrade-inline | upgrade / approval / two-way | yes-upgrade、always-auto、not-now、never-ask | [升级](../upgrade-doc.md#inline-choice) 内联提示：现在升级、总是自动、暂不、不再提醒 |
 | plan-tune-enable | plan-tune / approval / two-way | enable、cancel | 启用、取消 |
 | plan-tune-confirm-mutation | plan-tune / approval / two-way | accept、reject | 清除偏好的本次明确确认 |
 | learn-prune-remove | learn / approval / one-way | remove、keep、update | [Learn](../learn-doc.md) 清理时对每条标记的经验选择删除、保留或更新；删除会删掉该 type 和 key 的全部历史行 |

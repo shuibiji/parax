@@ -18,7 +18,7 @@ import {basename, dirname, join, resolve} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
-    isOwnedRuntime,
+    isOwnedRuntimeRoot,
     runtimeRoot,
     type RuntimeInstallation,
 } from "../lib/runtime-ownership.ts";
@@ -29,6 +29,8 @@ import {uiText} from "../lib/ui-locale.ts";
 const STATE_ROOT = resolve(
     process.env["PARAX_STATE_ROOT"] ?? join(process.env.HOME ?? homedir(), ".parax"),
 );
+// Setup Repair 支持的旧 Codex 安装目录
+const LEGACY_CODEX_RUNTIME_ROOT = join(homedir(), ".codex", "skills", "parax");
 // 三段版本号的规范格式
 const VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 // 是否展示面向用户的交互终端界面
@@ -61,7 +63,7 @@ interface OwnedHost {
 // 单个运行时的备份路径
 interface RuntimeBackup {
     root: string;
-    backup: string;
+    backup: string | null;
 }
 
 // 外部命令的简化结果
@@ -131,10 +133,10 @@ function parseInstallation(value: unknown): ActiveInstallation | null {
 /**
  * 读取受管宿主的安装来源和实际版本
  * @param host 宿主配置
+ * @param root 待核对的安装目录
  * @returns 已确认归属的宿主，目录不存在时返回 null
  */
-function ownedHost(host: HostConfig): OwnedHost | null {
-    const root = runtimeRoot(host);
+function ownedHost(host: HostConfig, root = runtimeRoot(host)): OwnedHost | null {
     try {
         lstatSync(root);
     } catch (error) {
@@ -144,7 +146,7 @@ function ownedHost(host: HostConfig): OwnedHost | null {
         throw error;
     }
     const markerPath = join(root, ".parax-owned.json");
-    if (!isOwnedRuntime(host)) {
+    if (!isOwnedRuntimeRoot(root)) {
         throw new Error(`invalid or unreadable ownership marker ${markerPath}`);
     }
     const marker = JSON.parse(readFileSync(markerPath, "utf8")) as Record<string, unknown>;
@@ -327,7 +329,12 @@ function verifiedNpmVersion(local: PackageManifest, cwd: string): string {
 function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
     const backups: RuntimeBackup[] = [];
     try {
-        for (const {root} of hosts) {
+        const roots = new Set(hosts.flatMap(({host, root}) => [root, runtimeRoot(host)]));
+        for (const root of roots) {
+            if (!existsSync(root)) {
+                backups.push({root, backup: null});
+                continue;
+            }
             const backup = join(
                 dirname(root),
                 `.${basename(root)}.parax-upgrade-backup-${process.pid}-${randomUUID()}`,
@@ -354,6 +361,9 @@ function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
  */
 function discardBackups(backups: readonly RuntimeBackup[]): void {
     for (const {backup} of backups) {
+        if (backup === null) {
+            continue;
+        }
         try {
             rmSync(backup, {recursive: true, force: true});
         } catch (error) {
@@ -372,9 +382,11 @@ function restoreBackups(backups: readonly RuntimeBackup[]): void {
     for (const {root, backup} of backups) {
         try {
             rmSync(root, {recursive: true, force: true});
-            renameSync(backup, root);
+            if (backup !== null) {
+                renameSync(backup, root);
+            }
         } catch (error) {
-            failures.push(`${root} (backup ${backup}): ${(error as Error).message}`);
+            failures.push(`${root} (${backup === null ? "created during repair" : `backup ${backup}`}): ${(error as Error).message}`);
         }
     }
     if (failures.length > 0) {
@@ -400,7 +412,7 @@ function verifyRepairedRuntimes(
     } else {
         expected = `npm:${installation.mode}`;
     }
-    for (const {host} of hosts) {
+    for (const host of new Set(hosts.map(({host}) => host))) {
         const repaired = ownedHost(host);
         if (!repaired || repaired.version !== version) {
             throw new Error(`${host.name} runtime did not reach the verified version ${version}`);
@@ -414,6 +426,11 @@ function verifyRepairedRuntimes(
         }
         if (key !== expected) {
             throw new Error(`${host.name} runtime changed installation mode to ${key}`);
+        }
+    }
+    for (const {host, root} of hosts) {
+        if (root !== runtimeRoot(host) && existsSync(root)) {
+            throw new Error(`legacy runtime was not removed: ${root}`);
         }
     }
 }
@@ -522,11 +539,11 @@ function retireOldBrowser(root: string, version: string): void {
  * @param backups 本次运行时备份
  */
 function finishUpgrade(hosts: readonly OwnedHost[], source: string, oldVersion: string, version: string, backups: readonly RuntimeBackup[]): void {
-    retireOldBrowser(hosts[0]!.root, version);
+    retireOldBrowser(runtimeRoot(hosts[0]!.host), version);
     try {
         recordSuccess(oldVersion);
     } catch (error) {
-        throw new Error(`installed v${version}, but upgrade notification state is incomplete: ${(error as Error).message}; backups retained: ${backups.map(({backup}) => backup).join(", ")}`);
+        console.warn(`parax upgrade: installed v${version}, but upgrade notification state is incomplete: ${(error as Error).message}`);
     }
     discardBackups(backups);
     reportUpgradeSuccess(source, oldVersion, version);
@@ -715,7 +732,13 @@ function main(): void {
         throw new Error(`unknown argument '${args[0]}'`);
     }
     const hosts = ALL_HOST_CONFIGS
-        .map(ownedHost)
+        .flatMap((host) => {
+            const installations = [ownedHost(host)];
+            if (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT)) {
+                installations.push(ownedHost(host, LEGACY_CODEX_RUNTIME_ROOT));
+            }
+            return installations;
+        })
         .filter((host): host is OwnedHost => host !== null);
     if (hosts.length === 0) {
         throw new Error("no parax-owned host installation found; run parax setup first");

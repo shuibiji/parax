@@ -129,10 +129,15 @@ function writeOldRuntime(fx: Fixture, installation: Record<string, string>): voi
  */
 function writeRepair(path: string, fail = false, browserScript = BROWSER_SCRIPT): void {
     writeFileSync(path, `
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-const roots = [join(process.env.HOME, ".parax", "runtime"), join(process.env.HOME, ".codex", "parax")];
-for (const runtime of roots.filter((root) => existsSync(root))) {
+import {isOwnedRuntimeRoot} from ${JSON.stringify(join(ROOT, "lib/runtime-ownership.ts"))};
+const codex = join(process.env.HOME, ".codex", "parax");
+const legacy = join(process.env.HOME, ".codex", "skills", "parax");
+const roots = [join(process.env.HOME, ".parax", "runtime"), codex]
+    .filter((root) => isOwnedRuntimeRoot(root) || (root === codex && isOwnedRuntimeRoot(legacy)));
+for (const runtime of roots) {
+    mkdirSync(runtime, {recursive: true});
     const host = runtime.endsWith("runtime") ? "claude" : "codex";
     const version = process.env.FAKE_REPAIR_CASE === "old-version" ? ${JSON.stringify(PACKAGE.version)} : ${JSON.stringify(REMOTE_VERSION)};
     writeFileSync(join(runtime, "package.json"), JSON.stringify({
@@ -147,6 +152,10 @@ for (const runtime of roots.filter((root) => existsSync(root))) {
     writeFileSync(join(runtime, "bin", "parax-browser.ts"), ${JSON.stringify(browserScript)});
     writeFileSync(join(runtime, "runtime-sentinel"), "new\\n");
 }
+if (isOwnedRuntimeRoot(legacy) && process.env.FAKE_REPAIR_CASE !== "retained-legacy") {
+    rmSync(legacy, {recursive: true});
+}
+writeFileSync(join(process.env.TMPDIR, "REPAIR_APPLIED"), "applied");
 ${fail ? "process.exit(73);" : ""}
 `);
 }
@@ -309,9 +318,10 @@ exec bun "$(dirname "$0")/setup.ts" "$@"
  * 增加另一个受管宿主并设置其实际版本
  * @param fx 升级夹具
  * @param version 第二个宿主的版本
+ * @param legacy 是否写入旧版安装目录
  */
-function secondRuntime(fx: Fixture, version: string): string {
-    const root = join(fx.env.HOME, ".codex", "parax");
+function secondRuntime(fx: Fixture, version: string, legacy = false): string {
+    const root = legacy ? join(fx.env.HOME, ".codex", "skills", "parax") : join(fx.env.HOME, ".codex", "parax");
     mkdirSync(root, {recursive: true});
     const marker = JSON.parse(readFileSync(join(fx.runtime, ".parax-owned.json"), "utf8"));
     writeFileSync(join(root, "package.json"), JSON.stringify({name: PACKAGE.name, version}));
@@ -325,7 +335,7 @@ function secondRuntime(fx: Fixture, version: string): string {
  * @param fx 升级夹具
  */
 function backups(fx: Fixture): string[] {
-    return [join(fx.env.HOME, ".parax"), join(fx.env.HOME, ".codex")].flatMap((parent) =>
+    return [join(fx.env.HOME, ".parax"), join(fx.env.HOME, ".codex"), join(fx.env.HOME, ".codex", "skills")].flatMap((parent) =>
         existsSync(parent) ? readdirSync(parent).filter((name) => name.includes(".parax-upgrade-backup-")).map((name) => join(parent, name)) : []);
 }
 
@@ -512,6 +522,120 @@ describe("installation-mode preserving upgrade", () => {
         }
     });
 
+    test.each([
+        ["legacy-only", "global"],
+        ["legacy-only", "npx"],
+        ["claude-and-legacy", "global"],
+        ["current-and-legacy", "global"],
+    ] as const)("upgrades %s Codex directories in %s mode", (layout, mode) => {
+        const fx = fixture("pu-legacy-upgrade-");
+        try {
+            writeOldRuntime(fx, {method: "npm", mode});
+            const legacy = secondRuntime(fx, "0.9.0", true);
+            const current = join(fx.env.HOME, ".codex", "parax");
+            if (layout === "current-and-legacy") {
+                secondRuntime(fx, PACKAGE.version);
+            }
+            if (layout !== "claude-and-legacy") {
+                rmSync(fx.runtime, {recursive: true});
+            }
+            writePackageCommands(fx);
+            fx.env.FAKE_BROWSER_CALLS = join(fx.sandbox, "browser.jsonl");
+            const result = run(fx, [process.execPath, UPGRADE]);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.stdout).toContain(`PARAX_UPGRADE_OK npm:${mode} 0.9.0 ${REMOTE_VERSION}`);
+            expect(existsSync(legacy)).toBe(false);
+            expect(JSON.parse(readFileSync(join(current, "package.json"), "utf8")).version).toBe(REMOTE_VERSION);
+            expect(JSON.parse(readFileSync(join(current, ".parax-owned.json"), "utf8")).installation).toEqual({method: "npm", mode});
+            expect(readFileSync(join(fx.env.PARAX_STATE_ROOT, "just-upgraded-from"), "utf8")).toBe("0.9.0\n");
+            expect(JSON.parse(readFileSync(fx.env.FAKE_BROWSER_CALLS, "utf8").trim()).version).toBe(REMOTE_VERSION);
+            expect(backups(fx)).toEqual([]);
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test("leaves an unowned legacy Codex directory alone while upgrading the current host", () => {
+        const fx = fixture("pu-unowned-legacy-");
+        try {
+            writeOldRuntime(fx, {method: "npm", mode: "global"});
+            const legacy = join(fx.env.HOME, ".codex", "skills", "parax");
+            mkdirSync(legacy, {recursive: true});
+            writeFileSync(join(legacy, "keep.txt"), "unowned\n");
+            writePackageCommands(fx);
+            const result = run(fx, [process.execPath, UPGRADE]);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.stdout).toContain("PARAX_UPGRADE_OK");
+            expect(readFileSync(join(legacy, "keep.txt"), "utf8")).toBe("unowned\n");
+            expect(existsSync(join(fx.env.HOME, ".codex", "parax"))).toBe(false);
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test.each(["claude", "codex"])("refuses conflicting legacy Codex and current %s sources before updating", (host) => {
+        const fx = fixture("pu-legacy-conflict-");
+        try {
+            writeOldRuntime(fx, {method: "npm", mode: "global"});
+            const legacy = secondRuntime(fx, PACKAGE.version, true);
+            if (host === "codex") {
+                secondRuntime(fx, PACKAGE.version);
+                rmSync(fx.runtime, {recursive: true});
+            }
+            const path = join(legacy, ".parax-owned.json");
+            const marker = JSON.parse(readFileSync(path, "utf8"));
+            writeFileSync(path, JSON.stringify({...marker, installation: {method: "npm", mode: "npx"}}));
+            writePackageCommands(fx);
+            const result = run(fx, [process.execPath, UPGRADE]);
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stderr).toContain("owned host installations disagree");
+            expect(calls(fx)).toEqual([]);
+            expect(readFileSync(join(legacy, "runtime-sentinel"), "utf8")).toBe("old\n");
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test.each([
+        ["legacy-only", "repair-failed"],
+        ["claude-and-legacy", "repair-failed"],
+        ["current-and-legacy", "repair-failed"],
+        ["legacy-only", "old-version"],
+        ["legacy-only", "retained-legacy"],
+    ] as const)("restores %s directories after %s", (layout, failure) => {
+        const fx = fixture("pu-legacy-restore-");
+        try {
+            writeOldRuntime(fx, {method: "npm", mode: "global"});
+            const legacy = secondRuntime(fx, "0.9.0", true);
+            const current = join(fx.env.HOME, ".codex", "parax");
+            if (layout === "current-and-legacy") {
+                secondRuntime(fx, PACKAGE.version);
+            }
+            if (layout !== "claude-and-legacy") {
+                rmSync(fx.runtime, {recursive: true});
+            }
+            writePackageCommands(fx, failure === "repair-failed");
+            fx.env.FAKE_REPAIR_CASE = failure;
+            const result = run(fx, [process.execPath, UPGRADE]);
+            expect(existsSync(join(fx.env.TMPDIR, "REPAIR_APPLIED"))).toBe(true);
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stdout).not.toContain("PARAX_UPGRADE_OK");
+            expect(result.stderr).toContain("only Runtime");
+            expect(readFileSync(join(legacy, "runtime-sentinel"), "utf8")).toBe("old\n");
+            expect(JSON.parse(readFileSync(join(legacy, "package.json"), "utf8")).version).toBe("0.9.0");
+            expect(existsSync(current)).toBe(layout === "current-and-legacy");
+            if (layout === "current-and-legacy") {
+                expect(readFileSync(join(current, "runtime-sentinel"), "utf8")).toBe("old\n");
+            }
+            if (layout === "claude-and-legacy") {
+                expect(readFileSync(join(fx.runtime, "runtime-sentinel"), "utf8")).toBe("old\n");
+            }
+            expect(backups(fx)).toEqual([]);
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
     test("does not downgrade a newer host while repairing an older host", () => {
         const fx = fixture("parax-upgrade-no-downgrade-");
         try {
@@ -577,18 +701,18 @@ describe("installation-mode preserving upgrade", () => {
         }
     });
 
-    test("notification failure keeps the verified installation and its backups", () => {
+    test("notification failure warns and finishes the verified installation", () => {
         const fx = fixture("parax-upgrade-notification-failure-");
         try {
             writeOldRuntime(fx, {method: "npm", mode: "global"});
             writePackageCommands(fx);
             mkdirSync(join(fx.env.PARAX_STATE_ROOT, "just-upgraded-from"));
             const result = run(fx, [process.execPath, UPGRADE]);
-            expect(result.exitCode).not.toBe(0);
+            expect(result.exitCode, result.stderr).toBe(0);
             expect(result.stderr).toContain(`installed v${REMOTE_VERSION}`);
-            expect(result.stdout).not.toContain("PARAX_UPGRADE_OK");
+            expect(result.stdout).toContain(`PARAX_UPGRADE_OK npm:global ${PACKAGE.version} ${REMOTE_VERSION}`);
             expect(readFileSync(join(fx.runtime, "runtime-sentinel"), "utf8")).toBe("new\n");
-            expect(backups(fx)).toHaveLength(1);
+            expect(backups(fx)).toEqual([]);
         } finally {
             rmSync(fx.sandbox, {recursive: true, force: true});
         }
@@ -687,18 +811,18 @@ describe("installation-mode preserving upgrade", () => {
         }
     });
 
-    test("notification cache cleanup failure preserves the installed Runtime and backup", () => {
+    test("notification cache cleanup failure warns and completes backup cleanup", () => {
         const fx = fixture("pu-notice-cache-");
         try {
             writeOldRuntime(fx, {method: "npm", mode: "global"});
             writePackageCommands(fx);
             mkdirSync(join(fx.env.PARAX_STATE_ROOT, "last-update-check"));
             const result = run(fx, [process.execPath, UPGRADE]);
-            expect(result.exitCode).not.toBe(0);
-            expect(result.stdout).not.toContain("PARAX_UPGRADE_OK");
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.stdout).toContain("PARAX_UPGRADE_OK");
             expect(result.stderr).toContain("notification state is incomplete");
             expect(readFileSync(join(fx.runtime, "runtime-sentinel"), "utf8")).toBe("new\n");
-            expect(backups(fx)).toHaveLength(1);
+            expect(backups(fx)).toEqual([]);
         } finally {
             rmSync(fx.sandbox, {recursive: true, force: true});
         }

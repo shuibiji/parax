@@ -83,26 +83,37 @@ describe("Upgrade entry contract", () => {
         expect(text).toContain("The user's direct request already authorizes this upgrade.");
         expect(text).toContain("Do not ask\nthe inline four-option question again.");
         expect(text).toContain("No output or a failed\ncheck means the latest release was not confirmed");
-        expect(text).toContain("With only JUST_UPGRADED");
+        expect(text).toContain("The preamble has already handled JUST_UPGRADED.");
         expect(text).toContain("Both lines may appear together");
         expect(text).toContain("No reply, cancellation, or inability to interact");
         expect(text).toContain("still authorizes the current upgrade");
         expect(text).toContain("SNOOZED <version> <level> <duration-seconds>");
         expect(text).toContain("Do not write the state file yourself");
-        expect(text).toContain("do not show a success summary");
+        expect(text).toContain("claim upgrade success or show **Show what's new**");
+        expect(text).toContain("Notification failures warn and continue");
     });
 
     test.each([SOURCE, PRODUCT])("limits browser and rollback promises and reads the installed changelog", (text) => {
         expect(text).toContain("staleRecovered");
         expect(text).toContain("without force/restart");
-        expect(text).toContain("only those Runtime copies");
-        expect(text).toContain("Backup-cleanup warnings after successful publication do not roll back");
+        expect(text).toContain("only those Runtime directories");
+        expect(text).toContain("including the owned legacy Codex directory");
+        expect(text).toContain("Backup-cleanup warnings do not roll back");
         expect(text).toContain("PARAX_UPGRADE_OK <source> <old> <new>");
         expect(text).toContain("CHANGELOG.md from the verified new installed\nRuntime, not an old package or Git checkout");
         expect(text).toContain("`(old, new]`");
         expect(text).toContain("If the file is absent, report only the");
         expect(text).toContain("If reading fails or the version interval is missing");
         expect(text).toContain("For a standalone invocation, finish after");
+    });
+
+    test.each([SOURCE, PRODUCT])("leaves the completed-change notice with the preamble", (text) => {
+        const inline = text.split("## Inline upgrade flow")[1]!.split("### Step 1:")[0]!;
+        expect(genUpgradeCheck("${PARAX_ROOT}")).toContain("JUST_UPGRADED");
+        expect(inline).toContain("The preamble has already handled JUST_UPGRADED.");
+        expect(inline).not.toContain("first report that completed change");
+        expect(inline).not.toContain("explain the actual version change");
+        expect(text.indexOf("Handle every output line separately.")).toBeLessThan(text.indexOf("## Inline upgrade flow"));
     });
 
     test("both hosts retain the exact inline entry used by the shared generator", () => {
