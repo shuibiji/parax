@@ -61,7 +61,10 @@ for (const suffix of [".tmpl", ""]) {
             expect(consult).toContain("Every new and resumed prompt starts with the FULL filesystem boundary");
             expect(consult).toContain("BEFORE either a new or resumed call");
             expect(consult).toContain("New sessions embed the full snapshot body");
-            expect(consult).toContain("Permission or I/O failure stops and preserves the pointer");
+            expect(consult).toContain("Report the actual error and preserve the pointer");
+            expect(consult).toContain("explicitly requested a new consultation");
+            expect(consult).toContain("CODEX_SAVE_SESSION=0");
+            expect(consult).toContain("stop only the dependent resume steps");
             expect(consult).toContain("Only a complete successful explicit Consult with a real valid UUID");
             expect(consult).toContain("without advisory or report publication");
         });

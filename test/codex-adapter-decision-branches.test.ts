@@ -68,7 +68,7 @@ function installToolLink(name: string, target: string): void {
 function installFakeCodex(): void {
     const fake = join(fakeBin, "codex");
     writeFileSync(fake, `#!${process.execPath}
-import {appendFileSync} from "node:fs";
+import {appendFileSync, readFileSync} from "node:fs";
 
 const args = process.argv.slice(2);
 const scenario = process.env.FAKE_CODEX_SCENARIO ?? "ok";
@@ -86,6 +86,11 @@ appendFileSync(process.env.FAKE_CODEX_CALL_LOG!, JSON.stringify({
         openai: process.env.OPENAI_API_KEY ?? null,
     },
 }) + "\\n");
+if (process.env.FAKE_CODEX_STDOUT) {
+    process.stdout.write(readFileSync(process.env.FAKE_CODEX_STDOUT, "utf8"));
+    process.stderr.write(readFileSync(process.env.FAKE_CODEX_STDERR, "utf8"));
+    process.exit(0);
+}
 if (scenario === "model-rejected") {
     console.error("The chosen model is not supported for this account");
     process.exit(1);
@@ -188,6 +193,21 @@ function runCli(args: string[], stdin = "", extraEnv: Record<string, string> = {
         stderr: result.stderr.toString(),
         json: stdout ? JSON.parse(stdout) as Record<string, unknown> : {},
     };
+}
+
+/**
+ * 通过假 Codex 将事件交给生产执行路径解析
+ * @param events 事件序列或已有 JSONL 样本
+ * @param stderr 错误输出样本
+ */
+function replay(events: unknown[] | string, stderr = ""): CliResult {
+    const outputFile = join(sandbox, "replay.jsonl");
+    const errorFile = join(sandbox, "replay.stderr");
+    writeFileSync(outputFile, typeof events === "string" ? events : events.map((event) => JSON.stringify(event)).join("\n"));
+    writeFileSync(errorFile, stderr);
+    return runCli(["run", "consult"], "Replay the supplied events", {
+        CODEX_API_KEY: "fixture-key", FAKE_CODEX_STDOUT: outputFile, FAKE_CODEX_STDERR: errorFile,
+    });
 }
 
 /**
@@ -748,5 +768,103 @@ describe("Codex model rejection classification", () => {
             expect(existsSync(join(home, ".parax", ".codex-model-probe"))).toBe(false);
         }
         expect(calls()).toHaveLength(2);
+    });
+});
+
+
+describe("Codex production event parsing", () => {
+    test("captured samples preserve answers, usage and session IDs", () => {
+        for (const [index, name] of ["ok", "xhigh", "resume", "resume-stdin"].entries()) {
+            const result = replay(
+                readFileSync(join(ROOT, "test/fixtures", `codex-exec-${name}.jsonl`), "utf8"),
+                readFileSync(join(ROOT, "test/fixtures", `codex-exec-${name}.stderr.txt`), "utf8"),
+            );
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.json.status).toBe("ok");
+            expect(result.json.agent_text).toBeTruthy();
+            expect(result.json.session_id).toBeTruthy();
+            expect(calls()).toHaveLength(index + 1);
+            const tokens = result.json.tokens as Record<string, number>;
+            expect(tokens.input_tokens).toBeGreaterThan(0);
+            expect(tokens.output_tokens).toBeGreaterThan(0);
+            if (name === "ok") {
+                expect(Number.isFinite(tokens.cached_input_tokens)).toBe(true);
+                expect(Number.isFinite(tokens.reasoning_output_tokens)).toBe(true);
+                expect(String(result.json.trace).match(/\[codex ran\] /g)).toHaveLength(2);
+                expect(result.json.malformed_lines).toBe(0);
+            }
+            if (name === "xhigh") {
+                expect(tokens.reasoning_output_tokens).toBeGreaterThan(0);
+            }
+            if (name === "resume") {
+                const original = readFileSync(join(ROOT, "test/fixtures/codex-exec-ok.jsonl"), "utf8")
+                    .split("\n").filter(Boolean).map((line) => JSON.parse(line))
+                    .find((event) => event.type === "thread.started");
+                expect(result.json.session_id).toBe(original.thread_id);
+            }
+        }
+    });
+
+    test("a captured server error becomes the production failure reason", () => {
+        const result = replay(readFileSync(join(ROOT, "test/fixtures/codex-exec-error.jsonl"), "utf8"),
+            readFileSync(join(ROOT, "test/fixtures/codex-exec-error.stderr.txt"), "utf8"));
+        expect(result.exitCode).toBe(1);
+        expect(result.json.reason).toContain("invalid_request_error");
+    });
+
+    test.each([
+        {input_tokens: 12, cached_input_tokens: 4, output_tokens: 3},
+        {input_tokens: 12, output_tokens: 3},
+        {input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0},
+    ])("preserves the reported usage fields: %j", (usage) => {
+        const result = replay([
+            {type: "item.completed", item: {type: "agent_message", text: "Complete answer"}},
+            {type: "turn.completed", usage},
+        ]);
+        expect(result.json.status).toBe("ok");
+        expect(result.json.tokens).toEqual(usage);
+    });
+
+    test.each([undefined, {input_tokens: 1}, {input_tokens: -1, output_tokens: 2}])("keeps a completed answer with unknown usage: %j", (usage) => {
+        const result = replay([
+            {type: "item.completed", item: {type: "agent_message", text: "Complete answer"}},
+            {type: "turn.completed", usage},
+        ]);
+        expect(result.json.status).toBe("ok");
+        expect(result.json.tokens).toBeNull();
+    });
+
+    test("preserves the full answer while excluding command output from the capped trace", () => {
+        const answer = "Complete public answer. ".repeat(1200);
+        const result = replay([
+            {type: "item.completed", item: {type: "reasoning", text: "Public progress"}},
+            {type: "item.completed", item: {type: "command_execution", command: "git diff", aggregated_output: "PRIVATE_COMMAND_OUTPUT"}},
+            {type: "item.completed", item: {type: "agent_message", text: answer}},
+            {type: "turn.completed"},
+        ]);
+        expect(result.json.status).toBe("ok");
+        expect(result.json.agent_text).toBe(answer);
+        expect(result.json.trace).toContain("Public progress");
+        expect(result.json.trace).toContain("[codex ran] git diff");
+        expect(result.json.trace).not.toContain("PRIVATE_COMMAND_OUTPUT");
+        expect(result.json.trace).toEndWith("[truncated]");
+        expect(result.json.recommendation_valid).toBe(false);
+    });
+
+    test.each(["[P0] Stop", "P0: Stop", "[P1] Stop", "P1: Stop"])("reports blocking severity %s", (text) => {
+        const result = replay([
+            {type: "item.completed", item: {type: "agent_message", text}}, {type: "turn.completed"},
+        ]);
+        expect(result.json.status).toBe("ok");
+        expect(result.json.has_p1).toBe(true);
+    });
+
+    test("keeps malformed-event diagnostics separate from a completed answer", () => {
+        const result = replay([null, [], 1,
+            {type: "item.completed", item: {type: "agent_message", text: "Complete answer"}},
+            {type: "turn.completed"},
+        ]);
+        expect(result.json.malformed_lines).toBe(3);
+        expect(result.json.status).toBe("ok");
     });
 });

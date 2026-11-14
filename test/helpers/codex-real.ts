@@ -40,7 +40,7 @@ export function runCodexAdapter(
             cwd,
             input: prompt,
             encoding: "utf8",
-            timeout: 300_000,
+            timeout: 360_000,
             env: {
                 ...process.env,
                 PARAX_CODEX_EXPLICIT: "1",

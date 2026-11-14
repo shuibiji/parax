@@ -44,16 +44,20 @@ bun -e '
 ```
 
 NO_SESSION starts fresh. CORRUPT_SESSION means an already-read invalid record was
-removed; explain that and start fresh. Permission or I/O failure stops and preserves
-the pointer. With a valid record, display its branch and saved_at, warn if the current
+removed; explain that and start fresh. A nonzero read or failed removal ends that
+pointer operation. Report the actual error and preserve the pointer. If the user has
+explicitly requested a new consultation and the question and required materials are
+complete, continue with the existing new-conversation call and CODEX_SAVE_SESSION=0.
+If resuming lacks an exact session ID or necessary context, stop only the dependent
+resume steps and continue other independent work. With a valid record, display its
+branch and saved_at, warn if the current
 branch differs, and ask to start new or continue. Wait for a valid choice; do not
 switch branches or resume automatically. Do not remove a valid old pointer when the
 user selects a new conversation; replace it only after successful publication.
 
-For a Plan review, select and strictly read the exact Plan using the entry's single
-selection policy BEFORE either a new or resumed call. Missing optional nodes are
-simply absent; a bad or unreadable Plan stops. A requested Plan cannot be replaced
-by another document. New sessions embed the full snapshot body, including existing
+For a Plan review, use the entry's shared selection policy BEFORE either a new or resumed call.
+Supply the current task and any existing exact Plan path, then consume its returned inputs.
+New sessions embed the full snapshot body, including existing
 failure modes, engineering failure modes, tasks, and approved design information.
 List actual repository source paths referenced by the Plan. A full Plan does not
 mean linked artifacts have been read.
@@ -69,6 +73,8 @@ do not repeat an unchanged full Plan. Continuity does not promise token savings.
 
 Set CODEX_EFFORT to medium or explicit xhigh, CODEX_MODEL to the explicit model or
 empty. Keep the actual prompt in PROMPT_FILE and private result in RESULT_FILE.
+For a new conversation, pass CODEX_SAVE_SESSION=1 normally, or CODEX_SAVE_SESSION=0
+for the authorized independent call after a pointer failure described above.
 Both paths have a 600000 ms inner deadline; use a 660000 ms outer wait if supported,
 otherwise the host's tracked background task and wait for its actual exit.
 
@@ -79,7 +85,7 @@ model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-CODEX_SAVE_SESSION=1 PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run consult "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run consult "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -102,8 +108,8 @@ Resume uses the actual repository cwd and read-only config; the adapter does not
 pass unsupported -C or -s to resume. Explicit model and effort are passed each time.
 Only a complete successful explicit Consult with a real valid UUID and
 CODEX_SAVE_SESSION=1 saves the three-field pointer atomically and reads it back.
-A valid answer without a valid session_id, or with session_saved=false, is still an
-answer, but continuation was not saved; say which. Other skills' run/resume calls
+A valid answer with saving disabled, without a valid session_id, or with a save failure
+is still an answer. Explain the actual reason and that continuation was not saved. Other skills' run/resume calls
 do not set the save flag and must not overwrite this independent conversation.
 
 After preserving each returned result, clean the actual prompt file. An explicitly

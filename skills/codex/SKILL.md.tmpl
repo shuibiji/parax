@@ -34,7 +34,7 @@ changing project code requires separate authorization.
 Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts`. The adapter
 owns authentication-source checks, argv, read-only execution, deadlines, event
 parsing, and successful consult-pointer publication. Its commands are probe,
-detect, parse, run, and resume. Other skills call that adapter without running this
+detect, run, and resume. Other skills call that adapter without running this
 entry's questions, model probe, consult continuity, or record/report steps.
 
 Use the business repository as the working directory throughout, not the tool
@@ -164,10 +164,9 @@ questions without a Plan dependency do not search for a Plan merely to write a r
 
 {{PLAN_SELECTION_POLICY:skip}}
 
-Keep the exact `PLAN_FILE` and complete strict `PLAN_SNAPSHOT` from this selection;
-reuse them later, including on resume. Selection failure is not permission to send
-another file. A user-supplied ordinary document may be read as consultation material,
-but is not a formal Plan and cannot enter Plan report publication.
+Use this selection's returned Plan inputs for the consultation and report steps,
+including on resume. A user-supplied ordinary document may be read as consultation
+material, but is not a formal Plan and cannot enter Plan report publication.
 
 ## The boundary (prepend to EVERY prompt)
 

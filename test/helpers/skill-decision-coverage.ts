@@ -242,13 +242,6 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "The production detect subcommand reports diff_exists and switches its suggested mode between clean and dirty main states.",
     ),
     covered(
-        "codex-subcommand:parse",
-        "cli-integration",
-        "test/codex-adapter.test.ts",
-        "ok includes agent_text and session_id",
-        "The production parse subcommand consumes captured Codex JSONL and returns the recognized answer and session id.",
-    ),
-    covered(
         "codex-subcommand:probe",
         "agent-e2e",
         "test/skill-e2e-support-workflows.test.ts",

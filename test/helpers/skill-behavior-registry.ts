@@ -900,9 +900,9 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "codex",
         kind: "cli-integration",
-        testFile: "test/codex-adapter.test.ts",
-        testName: "ok includes agent_text and session_id",
-        observable: "The production parse subcommand parses captured Codex JSONL and returns answer text plus the session identifier",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "captured samples preserve answers, usage and session IDs",
+        observable: "Captured Codex JSONL passes through the production run command and preserves answers, usage, traces and original session identifiers",
     },
     {
         skill: "codex",
@@ -910,13 +910,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-support-workflows.test.ts",
         testName: "codex executes only the controlled probe and stops without authentication",
         observable: "A real agent executes the production probe and stops on the controlled unauthenticated result without entering run or resume",
-    },
-    {
-        skill: "codex",
-        kind: "cli-integration",
-        testFile: "test/codex-adapter.test.ts",
-        testName: "resume preserves the original session_id exactly",
-        observable: "The real Codex adapter parses the resumed conversation and preserves session_id",
     },
     {
         skill: "codex",

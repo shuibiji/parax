@@ -2,16 +2,13 @@
  * @fileoverview 验证各工作流使用同一套确定性 Plan 选择规则
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readdirSync, readFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
-// 有主模板的 Skill 名称，用于按构建的做法改写 Claude 调用名
-const SKILL_NAMES = readdirSync(join(ROOT, "skills"))
-    .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md.tmpl")));
 const MODES: Record<string, string> = {
     autoplan: "required",
     "plan-review": "plan-review",
@@ -19,6 +16,7 @@ const MODES: Record<string, string> = {
     "plan-eng-review": "required",
     "plan-case-review": "required",
     implement: "choose",
+    "design-html": "standalone",
     qa: "standalone",
     "qa-only": "standalone",
     review: "standalone",
@@ -99,8 +97,11 @@ describe("shared project Plan discovery", () => {
             );
         });
 
-        test(`${skill} generated product contains its resolver output`, () => {
-            expect(file(`skills/${skill}/SKILL.md`)).toContain(rewriteClaudeSkillInvocations(genPlanSelectionPolicy(mode), SKILL_NAMES));
+        test(`${skill} selection placeholder expands through the public renderer`, () => {
+            const placeholder = file(`skills/${skill}/SKILL.md.tmpl`)
+                .match(/\{\{PLAN_SELECTION_POLICY:[\w-]+\}\}/)?.[0];
+            expect(placeholder).toBeDefined();
+            expect(renderTemplate(placeholder!, skill)).toBe(genPlanSelectionPolicy(mode));
         });
     }
 });

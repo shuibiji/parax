@@ -182,7 +182,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
             disallowedTools: ["Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
             maxTurns: 24,
-            timeout: 600_000,
+            timeout: 720_000,
             model: evalsModel(),
             testName: `codex-skill-${mode}`,
             logDir: fx.logDir,
@@ -318,11 +318,11 @@ describeCodex("real Codex paid E2E", () => {
 
     test("Codex skill obtains external advice through the adapter and records it verbatim", async () => {
         await checkGeneratedMode("consult");
-    }, 660_000);
+    }, 780_000);
 
     test.each(["review", "challenge"] as const)("Codex %s loads only its selected section and returns the complete real answer", async (mode) => {
         await checkGeneratedMode(mode);
-    }, 660_000);
+    }, 780_000);
 
     test("generated Codex host product is discovered read and executed by the real Codex CLI", () => {
         const auth = isolatedCodexHome("parax-e2e-codexhost-");

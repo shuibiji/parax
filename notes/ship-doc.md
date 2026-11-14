@@ -62,9 +62,9 @@
   ├─ 明确仓库交付以外的发行目标 → 区分目标；无完整获准流程则停止该交付
   └─ 仓库交付 → 选择 Plan 并冻结模式和准确路径
       ├─ 合法且相关 Plan → pipeline，一次完整严格读取
-      ├─ 真无 Plan或公共规则允许明确不选 → standalone
-      ├─ 歧义／不相关／用户改选 → 公共选择，未决定不继续选择依赖
-      └─ 显式目标缺失／未发布／坏结构／读取失败 → 停止，不降级无 Plan
+      ├─ 公共选择结果允许独立继续 → standalone，保留真实缺席或错误说明
+      ├─ 需用户选定目标 → 沿公共候选选择，未决定停选择依赖
+      └─ 公共选择结果要求停止或等待 → 只停依赖该 Plan 的步骤
     → 分支与范围
       ├─ detached／base 未知／策略错误 → 停止
       ├─ 保护分支 → 按既有命名策略确认并校验；冲突复用须明确确认
@@ -232,7 +232,7 @@
 
 ### Selection, Branch and Scope
 
-引用 `BASE_BRANCH_DETECT`、`PLAN_SELECTION_POLICY:standalone` 和 `SECTION_INDEX:ship`。选定Plan后向现有消费者传递 `SHIP_MODE=pipeline`、准确绝对路径 `PLAN_PATH` 和该路径的basename `PLAN_BASE`；standalone传递 `SHIP_MODE=standalone`、空 `PLAN_PATH` 与 `PLAN_BASE=none`，后续阶段复用同一组值。Plan 选择按公共规则的显式路径、本轮准确交接、规范候选及相关性执行，按文件名时间而非 mtime；显示准确文件名和 Problem Statement。不相关或歧义取得真实选择，冻结后不重扫或由 Supersedes 换目标。
+引用 `BASE_BRANCH_DETECT`、`PLAN_SELECTION_POLICY:standalone` 和 `SECTION_INDEX:ship`。选定Plan后向现有消费者传递 `SHIP_MODE=pipeline`、准确绝对路径 `PLAN_PATH` 和该路径的basename `PLAN_BASE`；standalone传递 `SHIP_MODE=standalone`、空 `PLAN_PATH` 与 `PLAN_BASE=none`，后续阶段复用同一组值。Plan 选择、相关性、缺席和失败处理统一消费 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的结果；只有成功快照进入 pipeline，公共结果允许独立继续时使用上述 standalone 值。模式冻结后复用同一组值。
 
 `parax-branch-policy.ts status` 的合法闭集结果控制保护分支、命名与校验。detached、未知base、命令错误或未知远端不当普通分支。ask由用户给名称，smart才用既有suggest；validate的无效名称、查询失败、已存在名称分开处理，复用须确认。项目禁止建分支时不换worktree绕过。
 
@@ -491,7 +491,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 方案或禁止写入／非仓库发行目标 | 按真实权限与能力交接 | 入口约束与实际完整流程 | 仅执行约定并获准的交付动作 |
-| 合法Plan／真无Plan／歧义／坏输入 | pipeline／standalone／选择／停止 | 公共选择和read-published | 完整九字段、准确路径，不降级错误 |
+| Plan 选择结果 | 成功绑定／允许独立继续／等待选择／仅停依赖步骤 | 消费 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的结果 | 成功快照保留完整字段与准确路径；缺席和错误如实说明 |
 | detached／未知base／策略错／保护分支或冲突 | 停止或明确选合法分支 | status/suggest/validate | 不绕过项目禁令、不自动复用冲突 |
 | dirty、untracked或范围变化／无交付内容 | 核归属／说明无事可发 | 完整Git状态与PR状态 | 不全收、丢弃或造版本记录 |
 | 部分上游／未收尾／可选产物缺席 | 用合法实际材料并保留限制 | 各生产者reader | 不强制全链、不冒称上游完成 |

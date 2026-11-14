@@ -197,6 +197,48 @@ describe("Codex pointer read failures", () => {
         expect(existsSync(sessionFile())).toBe(true);
     });
 
+    test.each(["read", "cleanup"])("an authorized fresh consultation continues after pointer %s failure without saving", (failure) => {
+        const parent = join(sessionFile(), "..");
+        mkdirSync(parent, {recursive: true});
+        if (failure === "read") {
+            mkdirSync(sessionFile());
+        } else {
+            writeFileSync(sessionFile(), "{");
+            chmodSync(parent, 0o500);
+        }
+        try {
+            const read = readThroughSkill();
+            expect(read.status).not.toBe(0);
+            expect(read.stderr).not.toBe("");
+            expect(existsSync(sessionFile())).toBe(true);
+            const text = readFileSync(join(ROOT, "skills/codex/sections/consult-mode.md"), "utf8");
+            const command = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)]
+                .map((match) => match[1]!).find((body) => body.includes("run consult"));
+            expect(command).toBeDefined();
+            const prompt = join(home, "prompt.txt");
+            const output = join(home, "result.json");
+            writeFileSync(prompt, "An explicitly authorized new consultation with complete input.");
+            const result = spawnSync("bash", ["-c", command!], {
+                cwd: repo, encoding: "utf8",
+                env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax"),
+                    CODEX_HOME: codexHome, PARAX_ROOT: ROOT, REPO_ROOT: repo,
+                    PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
+                    CODEX_API_KEY: "", OPENAI_API_KEY: "", CODEX_EFFORT: "medium",
+                    CODEX_SAVE_SESSION: "0", PROMPT_FILE: prompt, RESULT_FILE: output,
+                    FAKE_SESSION_ID: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90d"},
+            });
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(readFileSync(output, "utf8"))).toMatchObject({status: "ok", session_saved: false});
+            expect(result.stderr).not.toContain("consult session not saved");
+            expect(existsSync(sessionFile())).toBe(true);
+            if (failure === "cleanup") {
+                expect(readFileSync(sessionFile(), "utf8")).toBe("{");
+            }
+        } finally {
+            chmodSync(parent, 0o700);
+        }
+    });
+
     test("a missing pointer does not create a conversation record", () => {
         const read = readThroughSkill();
         expect(read.status, read.stderr).toBe(0);

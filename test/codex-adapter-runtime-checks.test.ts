@@ -124,3 +124,25 @@ describe("Codex adapter process arguments", () => {
         }
     }, 180_000);
 });
+
+
+test("Codex test waits exceed the inner adapter and host waits", () => {
+    const helper = readFileSync(join(REPO, "test/helpers/codex-real.ts"), "utf8");
+    const adapter = readFileSync(join(REPO, "bin/parax-codex.ts"), "utf8");
+    const helperWait = Number(helper.match(/timeout: ([\d_]+)/)![1]!.replaceAll("_", ""));
+    const adapterWait = Number(adapter.match(/const TIMEOUT_MS = .*?\|\| ([\d_]+)/)![1]!.replaceAll("_", ""));
+    expect(helperWait).toBeGreaterThan(adapterWait);
+    const source = readFileSync(join(REPO, "test/skill-e2e-codex-real.test.ts"), "utf8");
+    const start = source.indexOf("async function checkGeneratedMode(");
+    const end = source.indexOf('describeCodex("real Codex paid E2E"', start);
+    const hostWait = Number(source.slice(start, end).match(/timeout: ([\d_]+)/)![1]!.replaceAll("_", ""));
+    const consult = readFileSync(join(REPO, "skills/codex/sections/consult-mode.md.tmpl"), "utf8");
+    const toolWait = Number(consult.match(/use a (\d+) ms outer wait/)![1]);
+    expect(hostWait).toBeGreaterThan(toolWait);
+    const modes = source.slice(source.indexOf('test("Codex skill obtains'), source.indexOf('test("generated Codex host product'));
+    const outerWaits = [...modes.matchAll(/}, ([\d_]+)\);/g)].map((match) => Number(match[1]!.replaceAll("_", "")));
+    expect(outerWaits).toHaveLength(2);
+    for (const outerWait of outerWaits) {
+        expect(outerWait).toBeGreaterThan(hostWait);
+    }
+});

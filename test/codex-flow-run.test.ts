@@ -152,6 +152,15 @@ describe("Codex generated Review commands", () => {
 });
 
 describe("Codex generated state commands", () => {
+    test("the generated base branch command accepts an installation path with spaces", () => {
+        const command = [...readFileSync(ENTRY, "utf8").matchAll(/```bash\n([\s\S]*?)```/g)]
+            .map((match) => match[1]!).find((body) => body.includes("parax-base-branch.ts"));
+        expect(command).toBeDefined();
+        const result = run(["bash", "-c", command!]);
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.stdout).toContain("BASE_BRANCH: main");
+    });
+
     test("model recovery returns only the selected model and migration", () => {
         mkdirSync(env.CODEX_HOME!);
         const file = join(env.CODEX_HOME!, "config.toml");
@@ -215,19 +224,19 @@ function publishPlan(): {planPath: string; body: string} {
 describe("Codex Plan publication", () => {
     test("selects no Plan or the exact strictly readable Plan without optional upstream nodes", () => {
         const selection = readFileSync(ENTRY, "utf8").match(/```bash\n(# PARAX_PLAN_DEFAULT_SELECTION_BEGIN[\s\S]*?)\n```/)![1]!;
-        const empty = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main", PARAX_ROOT: ROOT});
+        const empty = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main"});
         expect(empty.code, empty.stderr).toBe(0);
         expect(empty.stdout).toBe("NO_PLAN\n");
         const snapshot = publishPlan();
         expect(basename(snapshot.planPath)).toMatch(/--main-plan-\d{8}-\d{6}\.md$/);
         expect(snapshot.planPath).toStartWith(join(state, "projects", "codex-flow") + "/");
         expect(snapshot.body).not.toContain("## Approved Mockups");
-        const selected = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main", PARAX_ROOT: ROOT});
+        const selected = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main"});
         expect(selected.code, selected.stderr).toBe(0);
         expect(selected.stdout).toContain(`PLAN_SELECTED=${snapshot.planPath}`);
         expect(selected.stdout).toContain(JSON.stringify(snapshot.body));
         writeFileSync(snapshot.planPath, "invalid Plan\n");
-        const broken = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main", PARAX_ROOT: ROOT});
+        const broken = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main"});
         expect(broken.code).not.toBe(0);
         expect(broken.stdout).not.toContain("PLAN_SELECTED=");
     });
@@ -250,7 +259,7 @@ describe("Codex Plan publication", () => {
                     "", "**VERDICT:** eng review required", "", "NO UNRESOLVED DECISIONS", "",
                 ].join("\n");
                 writeFileSync(report, body);
-                const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report, PARAX_ROOT: ROOT};
+                const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report};
                 const prepared = execute(ENTRY, "### Write to the plan file", values);
                 expect(prepared.code, prepared.stderr).toBe(0);
                 const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)?.[1];
@@ -281,7 +290,7 @@ describe("Codex Plan publication", () => {
         const snapshot = publishPlan();
         const report = join(home, "invalid-report.md");
         writeFileSync(report, "## Unexpected heading\nInvalid report\n");
-        const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report, PARAX_ROOT: ROOT};
+        const values = {PLAN_FILE: snapshot.planPath, REPORT_TEMP: report};
         const prepared = execute(ENTRY, "### Write to the plan file", values);
         expect(prepared.code, prepared.stderr).toBe(0);
         const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)![1]!;

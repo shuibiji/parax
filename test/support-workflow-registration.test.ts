@@ -2,7 +2,7 @@
  * @fileoverview 验证支持型 Skill 的执行登记和生产命令恢复
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, rmSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {SKILL_COVERAGE} from "./helpers/skill-coverage-registry.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -125,6 +125,32 @@ function wrappedParaxCall(
 }
 
 describe("support workflow runtime execution", () => {
+    test("Codex copied runtime reaches the no-auth result without executing Codex", () => {
+        const entry = SUPPORT_E2E_CASES.find((row) => row.skill === "codex")!;
+        const fx = setupSkillFixture({repoRoot: REPO, skillName: "codex", runtimePaths: [...entry.runtimePaths],
+            tmpPrefix: "parax-support-codex-runtime-"});
+        try {
+            const home = join(fx.root, ".home");
+            const fakeBin = join(home, "bin");
+            mkdirSync(fakeBin, {recursive: true});
+            const called = join(home, "codex-called");
+            const executable = join(fakeBin, "codex");
+            writeFileSync(executable, `#!/bin/sh\nprintf invoked > ${JSON.stringify(called)}\nexit 1\n`);
+            chmodSync(executable, 0o755);
+            const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-codex.ts"), "probe"], {
+                cwd: fx.root, env: {PATH: fakeBin, HOME: home, CODEX_HOME: join(home, ".codex"),
+                    PARAX_STATE_ROOT: join(home, ".parax"), CODEX_API_KEY: "", OPENAI_API_KEY: ""},
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(2);
+            expect(JSON.parse(result.stdout.toString())).toMatchObject({available: false, exitCode: 2});
+            expect(existsSync(called)).toBe(false);
+        } finally {
+            fx.cleanup();
+            rmSync(fx.logDir, {recursive: true, force: true});
+        }
+    });
+
     test("plan-tune copied runtime executes question preference stats", () => {
         const planTune = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune");
         expect(planTune).toBeDefined();

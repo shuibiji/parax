@@ -66,8 +66,8 @@ Entry
           └─ 分支提交/暂存/未暂存/未跟踪变化 → 在当前分支继续
   → PLAN_SELECTION_POLICY:standalone
       ├─ 正式 Plan → 完整快照与准确路径
-      ├─ NO_PLAN → 独立代码审查；不补造 Plan/CASE
-      └─ 读取错误/相关性未确认 → 按公共选择出口停止或等待
+      ├─ 公共结果允许独立继续 → 独立代码审查；保留真实错误或缺席说明
+      └─ 公共结果要求停止或等待 → 只停依赖该输入的步骤
   → Scope Drift → plan-completion Section
       ├─ 无可用意图来源 → 按公共规则跳过该审计
       ├─ 差异/未做/不可验证 → 公共完成度处理；真实未决进入最终结论
@@ -166,7 +166,7 @@ Entry
 
 确认无有效差异时，不运行清单、独立复核或写成功 review 行。目标未知时保留 `review-integrity` 问题；公共质量检查和独立复核按各自防御分支执行，不能依赖伪零行数跳过。最终仍取不到完整目标时不能 APPROVE。
 
-使用 `PLAN_SELECTION_POLICY:standalone`。显式或已有准确路径优先，其余候选、相关性和缺席出口按公共合同。只有真实 `NO_PLAN` 才进入独立模式；读取失败或用户拒绝不相关 Plan 不等于可以自动转成无 Plan。
+使用 `PLAN_SELECTION_POLICY:standalone`，选择、相关性、正常缺席及失败处理统一消费 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的结果。有可用 Plan 时保留完整快照和准确路径；公共结果允许独立继续时，根据明确请求和实际差异审查，沿用既有无 Plan 字段及报告范围。
 
 ## Scope, Completion and Preparation
 
@@ -362,7 +362,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Protected or feature branch with work | 审实际工作树 | merge-base diff 加未跟踪全文 | 分支提交、暂存、未暂存、未跟踪分别覆盖 |
 | Confirmed no diff | 提前结束，不落成功行 | 真实空差异与空未跟踪清单 | 不派发清单/外审，不写 review |
 | Unknown or unreadable target | 不当零差异；不能批准 | 公共防御分支和 review-integrity | 不用 HEAD 差异顶替，不假报无问题 |
-| Plan selected / NO_PLAN / relevance failure | 准确 Plan / 独立模式 / 停止或等待 | PLAN_SELECTION_POLICY:standalone | 真缺席与错误分开，不自动跨分支选错 Plan |
+| Plan selection result | 准确 Plan／独立模式／停止依赖步骤或等待 | PLAN_SELECTION_POLICY:standalone，消费公共合同结果 | 真缺席与错误分开，只有成功快照绑定 Plan |
 | Completion no sources / gaps / unverifiable | 跳该审计 / 按公共处置 | Scope Drift 与 completion Section | 来源、手工检查、实际 TODO 和未决一致 |
 | More than 50 completion items | 说明审计不完整 | 公共顺序与上限 | 不将未列需求视为豁免 |
 | Core checklist missing | 停止，不以记忆替代 | 读取准确主清单 | 不派发一轮清单冒充主审完成 |

@@ -135,7 +135,7 @@ describe("Plan selection generator", () => {
         expect(result.stdout.toString()).toBe("");
     });
 
-    test.each(["required", "plan-review", "choose", "standalone"])("%s falls back to the most recently modified project Plan when the branch has none", (mode) => {
+    test.each(["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"])("%s falls back to the most recently modified project Plan when the branch has none", (mode) => {
         const selected = plan("z-user--topic-a-plan-20261001-100000.md");
         const older = plan("a-user--topic-b-plan-20261004-100000.md");
         utimesSync(selected, new Date("2026-10-05"), new Date("2026-10-05"));
@@ -267,7 +267,8 @@ describe("Plan selection generator", () => {
         const result = run();
         expect(result.exitCode).not.toBe(0);
         expect(result.stdout.toString()).not.toContain("PLAN_SELECTED=");
-        expect(result.stderr.toString().length).toBeGreaterThan(0);
+        expect(result.stderr.toString()).toContain("INVALID_PLAN_ARTIFACT");
+        expect(result.stderr.toString()).toContain(malformed);
     });
 
     test("lists every project candidate with its strict snapshot", () => {
@@ -284,6 +285,32 @@ describe("Plan selection generator", () => {
             .toEqual(candidates.map((candidate) => basename(candidate)));
         expect(lines.filter((line) => line.startsWith("{")).map((line) => JSON.parse(line).planBase.sections.problemStatement))
             .toEqual(candidates.map((candidate) => basename(candidate)));
+    });
+
+    test("returns the real failure when a later candidate is malformed", () => {
+        const valid = plan("tester--main-plan-20261004-100000.md");
+        const malformed = join(planDirectory, "tester--main-plan-20261001-100000.md");
+        writeFileSync(malformed, "invalid");
+        const result = run("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout.toString()).toContain(`PLAN_CANDIDATE=${valid}`);
+        expect(result.stdout.toString()).not.toContain("NO_PLAN");
+        expect(result.stderr.toString()).toContain("INVALID_PLAN_ARTIFACT");
+        expect(result.stderr.toString()).toContain(malformed);
+    });
+
+    test("keeps an unreadable exact path as an error without selecting another Plan", () => {
+        plan("tester--main-plan-20261004-100000.md");
+        env.PLAN_FILE = join(planDirectory, "tester--main-plan-20261001-100000.md");
+        const block = genPlanSelectionPolicy("skip")
+            .match(/```bash\n(PLAN_SNAPSHOT=[\s\S]*?)\n```/)?.[1];
+        expect(block).toBeDefined();
+        const result = Bun.spawnSync(["bash", "-c", block!], {
+            cwd: directory, env, stdout: "pipe", stderr: "pipe", timeout: 10_000,
+        });
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout.toString()).toBe("");
+        expect(result.stderr.toString().length).toBeGreaterThan(0);
     });
 
     test("stops candidate listing when one canonical file is malformed", () => {

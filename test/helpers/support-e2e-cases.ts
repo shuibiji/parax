@@ -88,6 +88,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/branch-policy.ts",
             "lib/file-transaction.ts",
             "lib/jsonl-store.ts",
+            "lib/image-metadata.ts",
             "lib/project-settings.ts",
             "lib/ui-locale.ts",
         ],

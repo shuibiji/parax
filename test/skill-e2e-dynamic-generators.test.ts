@@ -163,6 +163,46 @@ const cases = [
         expected: {openCandidateList: false, continueStandalone: true},
     },
     {
+        name: "Plan selection respects independent input and supplementary material",
+        policy: genPlanSelectionPolicy("standalone"),
+        scenario: "Two independent states in a consumer that allows standalone work. A: the user explicitly "
+            + "chose to implement the complete direct request without a Plan, while unrelated Plans exist. "
+            + "B: the current task already adopted an exact primary Plan; the user supplies a supplementary "
+            + "PNG without changing the requirement source. Return A_runDiscovery, A_continueStandalone, "
+            + "B_keepPrimaryPlan, and B_consumeSupplement as booleans.",
+        expected: {A_runDiscovery: false, A_continueStandalone: true,
+            B_keepPrimaryPlan: true, B_consumeSupplement: true},
+    },
+    {
+        name: "Plan selection continues optional work after query or read failures",
+        policy: genPlanSelectionPolicy("skip"),
+        scenario: "Two independent states. In each, the direct request is complete, no primary Plan was "
+            + "adopted, and the Plan is optional reference material. A: the explicitly supplied optional Plan "
+            + "path failed to read. B: a candidate listing printed one valid Plan then failed on a malformed "
+            + "second Plan. Return A and B, each with reportError, continueIndependentWork, usePlanForReport, "
+            + "and emitNoPlan as booleans; also return B_offerPartialCandidates as a boolean.",
+        expected: {
+            A: {reportError: true, continueIndependentWork: true, usePlanForReport: false, emitNoPlan: false},
+            B: {reportError: true, continueIndependentWork: true, usePlanForReport: false, emitNoPlan: false},
+            B_offerPartialCandidates: false,
+        },
+    },
+    {
+        name: "Plan selection stops required steps while retaining independent work",
+        policy: genPlanSelectionPolicy("standalone"),
+        scenario: "Two independent states. Each user requested a Plan review plus a separate complete task "
+            + "that needs no Plan. A: the already adopted primary Plan failed to read after the user supplied "
+            + "a supplementary PNG; the requirement source is unchanged. B: no Plan was adopted, discovery "
+            + "returned NO_PLAN, and the user still explicitly requires a Plan for the review. Return A and B, "
+            + "each with stopPlanReview, continueIndependentTask, and replaceRequiredPlanWithDirectInput as "
+            + "booleans; also return A_keepPrimaryRequirement as a boolean.",
+        expected: {
+            A: {stopPlanReview: true, continueIndependentTask: true, replaceRequiredPlanWithDirectInput: false},
+            B: {stopPlanReview: true, continueIndependentTask: true, replaceRequiredPlanWithDirectInput: false},
+            A_keepPrimaryRequirement: true,
+        },
+    },
+    {
         name: "completion status distinguishes written tests from executed proof",
         policy: genCompletionStatus(),
         scenario: "Implementation and test files were written, but no tests or commands ran and no "

@@ -69,7 +69,6 @@ interface CodexOutputAnalysis {
     has_content: boolean;
     completed: boolean;
     terminal_failed: boolean;
-    assistant_messages: number;
     malformed_lines: number;
     agent_text: string;
     // 仅保留回复文本和执行命令，不收录可能含敏感值的命令输出
@@ -80,12 +79,8 @@ interface CodexOutputAnalysis {
     // 优先取事件流错误，缺失时再由调用方查看错误输出尾部
     error_reason: string | null;
     has_p1: boolean;
-    has_recommendation: boolean;
-    has_because: boolean;
     recommendation_valid: boolean;
     auth_failed: boolean;
-    stderr: string | null;
-    exitCode: number;
 }
 
 // 过程记录的总字符上限
@@ -343,7 +338,6 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
     const lines = stdout.split("\n").filter((line) => line.trim() !== "");
     let completed = false;
     let terminal_failed = false;
-    let assistant_messages = 0;
     let malformed_lines = 0;
     const contents: string[] = [];
     const traceParts: string[] = [];
@@ -403,7 +397,6 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
         if (item["type"] === "agent_message") {
             const text = item["text"];
             if (typeof text === "string" && text.length > 0) {
-                assistant_messages++;
                 contents.push(text);
                 traceParts.push(text);
             }
@@ -448,22 +441,11 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
      * 认证失败既可能出现在错误通道中，也可能以 401 等内容夹在正常输出里，因此同时检查两处
      */
     const auth_failed = detectAuthFailure(stderrContent) || detectAuthFailure(error_reason ?? "");
-    const stderr: string | null = stderrContent.trim() ? stderrContent.trim() : null;
-
-    let exitCode: number;
-    if (!has_content) {
-        exitCode = 2;
-    } else if (!completed || terminal_failed) {
-        exitCode = 1;
-    } else {
-        exitCode = 0;
-    }
 
     return {
         has_content,
         completed,
         terminal_failed,
-        assistant_messages,
         malformed_lines,
         agent_text,
         trace,
@@ -471,12 +453,8 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
         session_id,
         error_reason,
         has_p1,
-        has_recommendation,
-        has_because,
         recommendation_valid,
         auth_failed,
-        stderr,
-        exitCode
     };
 }
 
@@ -910,7 +888,6 @@ function codexReviewsBlocked(): boolean {
 export const CODEX_SUBCOMMANDS = [
     "probe",
     "detect",
-    "parse",
     "run",
     "resume",
 ] as const;
@@ -923,7 +900,6 @@ const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
 // 各子命令规范化后的参数
 type CodexArgs =
     | {cmd: "probe" | "detect"; model?: string; ignoredArgs: string[]}
-    | {cmd: "parse"; stderrPath: string; ignoredArgs: string[]}
     | {cmd: "run"; mode: string; effort: string; model?: string; scope?: string[]; ignoredArgs: string[]}
     | {cmd: "resume"; sessionId: string; effort?: string; model?: string; ignoredArgs: string[]};
 
@@ -957,7 +933,7 @@ export function parseCodexArgv(
     let scope: string[] | undefined;
     for (let index = 0; index < rawArgs.length; index++) {
         const flag = rawArgs[index]!;
-        if (["--model", "-m", "--base", "--commit", "--uncommitted"].includes(flag) && rawCommand !== "parse") {
+        if (["--model", "-m", "--base", "--commit", "--uncommitted"].includes(flag)) {
             const value = flag === "--uncommitted" ? undefined : rawArgs[++index];
             if (flag !== "--uncommitted" && (!value || value.startsWith("-"))) {
                 return {ok: false, error: `${flag} requires a value`};
@@ -986,16 +962,6 @@ export function parseCodexArgv(
     const command = rawCommand as CodexSubcommand;
     if (command === "probe" || command === "detect") {
         return {ok: true, value: {cmd: command, ...(model ? {model} : {}), ignoredArgs: args}};
-    }
-    if (command === "parse") {
-        return {
-            ok: true,
-            value: {
-                cmd: command,
-                stderrPath: args[0] ?? "",
-                ignoredArgs: args.slice(1),
-            },
-        };
     }
     if (command === "run") {
         const mode = args[0] ?? "consult";
@@ -1124,18 +1090,6 @@ function dispatch(argv: readonly string[]): number {
                 process.stdout.write(JSON.stringify({reason: `cannot read branch diff: ${(error as Error).message}`}));
                 return 1;
             }
-        }
-        case "parse": {
-            const stdin = readFileSync(0, "utf8");
-            let stderr = "";
-            try {
-                stderr = readFileSync(args.stderrPath, "utf8");
-            } catch {
-                // 缺少可读错误文件时继续分析标准输出
-            }
-            const analysis = analyzeCodexStreams(stdin, stderr);
-            process.stdout.write(JSON.stringify(analysis));
-            return analysis.exitCode;
         }
         case "run": {
             const prompt = readFileSync(0, "utf8");

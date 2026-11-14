@@ -82,8 +82,8 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
           ├─ 动作被禁止／失败／仍有改动 → 停止，不换选项或绕过 hooks
           └─ 无明确决定 → 等待
   → 选择需求来源，此时尚未创建或切换分支
-      ├─ Plan 选取或读取失败 → 停止，不转成无 Plan
-      ├─ 默认目标不符／要求换计划 → 按公共规则选择；不能选择则 BLOCKED
+      ├─ Plan 查询或读取失败 → 消费公共选择结果，只停依赖步骤或继续既有独立输入
+      ├─ 默认目标不符／要求换计划 → 分别消费公共无计划出口或候选选择结果
       ├─ 有准确 Plan → 保留准确路径和完整快照，分支变化不重新选择
       └─ 没选 Plan → 按已有决定或提问选择
           ├─ 先 Plan → 结束本次，交回用户
@@ -217,7 +217,7 @@ CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不
 
 选中准确 Plan 后保留 `PLAN_FILE` 和完整 `PLAN_SNAPSHOT`，后续分支变化不重新扫描或替换它们。无 Plan 时，用户可以先运行 `/plan`，也可以明确选择按直接需求实施。选择先 Plan 时结束本次，不自动运行完整规划链。不能代替用户选路径。
 
-已选 Plan 读取失败不是无 Plan 出口；需求不相关按公共选择规则处理，不静默换另一份或绕到直接需求路径。上游正式内容改变后的重读按 Planning Gaps 执行，不沿用旧快照。
+Plan 查询、读取失败和相关性结果按 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 处理。有计划路径消费成功快照；公共结果允许独立继续时，使用本次明确的直接需求和既有独立分支。上游正式内容改变后的重读按 Planning Gaps 执行，不沿用旧快照。
 
 ### Branch
 
@@ -325,7 +325,7 @@ TDD 的 RED 与执行错误区分引用 [Test First Cycle](tdd-doc.md#test-first
 
 需要所选上游处理时，沿公共提问规则提供“现在运行对应 Skill，完成后返回”和“先停下，稍后处理”两个选择；已有明确执行决定直接沿用，不重复询问。只调用选定的已有入口，不自动串行运行整条规划链。选择稍后处理或不能取得明确决定时，保留现有代码、测试和实际产物，停止相关实施或按公共规则等待；不重复提议，也不把拒绝重梳当作规划缺口已解决。入口没有 Plan 时的选择仍按 Mode，不把正常缺少可选材料改成规划错误。
 
-选择现在运行时，在同一会话读取所选 Skill 的完整文件及其要求的 Section，传入当前问题、准确 Plan（如有）、相关证据和已有进度，保留 Implement 的停点。跳过本会话已执行的公共前言，业务步骤及其确认、发布、严格回读和必要记录仍由该上游按自己的合同完成；不复制 gstack 的通用跳过清单，不省略 ParaX 生产者拥有的发布和记录。内联运行 `/plan` 时沿既有做法跳过其 Phase 6: Handoff，返回 Implement；运行 `/plan-review` 时，需求重梳继续由该入口自己的规则处理，不把其专用生成器直接加给 Implement，也不让 Implement 接管 Plan 修订。所有授权仍按公共与上游合同处理，实施许可不代替上游所需许可。
+选择现在运行时，在同一会话读取所选 Skill 的完整文件及其要求的 Section，传入当前问题、准确 Plan（如有）、相关证据和已有进度，保留 Implement 的停点。跳过本会话已执行的公共前言，业务步骤及其确认、发布、严格回读和必要记录仍由该上游按自己的合同完成。内联运行 `/plan` 时沿既有做法跳过其 Phase 6: Handoff，返回 Implement；运行 `/plan-review` 时，需求重梳继续由该入口自己的规则处理，不把其专用生成器直接加给 Implement，也不让 Implement 接管 Plan 修订。所有授权仍按公共与上游合同处理，实施许可不代替上游所需许可。
 
 Skill 或必需 Section 不可读取、用户取消、业务执行失败、所需正式结果未交付，或原缺口仍未解决时，说明实际结果，保留现有工作和已经成功的产物，停止相关实施；不伪称回滚，也不自动恢复代码写入。上游允许的可选步骤缺失按其合同说明限制，不把一次可选复核不可用擅自扩大成整个上游失败。公共接口缺口只报告并停止依赖它的实施，不因此获准修改公共构建或另造接口。
 
@@ -358,7 +358,7 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 | 工作区选择退出／无明确决定 | 保留原内容并结束／等待或 BLOCKED | 现有提问与会话规则 | 不创建或切换分支，不清理改动 |
 | 工作区动作被禁止／失败／仍有改动 | 报告并停止 | 保留实际结果，不另选动作 | 不绕过 hooks、覆盖或删除原内容 |
 | 显式／继承／默认 Plan | 创建或切换分支前按公共优先级选择 | 现有 choose 与完整 reader | 准确路径、目标与完整快照；分支变化不重选 |
-| Plan 读取失败／目标不符 | 停止／按选择合同交互 | 不换计划掩盖读取错误 | 无法选择则 BLOCKED；坏 Plan 不转成无 Plan |
+| Plan 查询或读取失败／目标不符 | 按公共选择结果继续独立输入、停止依赖步骤或等待选择 | 消费 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md)，保留真实错误 | 成功快照才进入有计划路径；独立路径使用明确直接需求 |
 | 无 Plan，先规划／直接实施／无决定 | 结束并交回用户／直接实施／等待或 BLOCKED | 沿已有决定或公共提问规则 | 直接实施跳过 Plan 专属工程、CASE 输入，不造材料 |
 | 分支设置坏／默认分支未知／detached | 停止生产修改 | 现有 status；报告实际原因 | 不创建分支、不猜保护状态；不与 diff 基准未知混淆 |
 | 已有明确分支约束／非保护分支 | 遵守已有决定／保留原分支 | 预检后更新实际分支与权限，不重选 Plan | 不重复确认、不擅自 switch 或 rename |
@@ -483,7 +483,7 @@ Plan、工程、Case 和设计的生产者继续拥有其 schema、写入、批�
 | 独立 CASE、工程节点、设计产物 | 本文件 Contract Relations 中的 ParaX 生产者合同 | 用户要求的业务和既有 TS 产物读写；完整按生产者接口接线，不自造字段或身份 |
 | 完整需求与 CASE 的范围 | [Test Coverage Audit](plan-eng-review-doc.md#7-test-coverage-audit) 的完整 Plan 测试覆盖要求；[Case Inputs](plan-case-review-doc.md#upstream-consumption) | 先逐项核对完整 Plan，再核对适用 CASE；配置、文件边界与提交要求不因未写成 BDD 而遗漏 |
 | Plan 选择与上游修订 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md)、[Formal Plan](plan-doc.md#formal-plan)、[Engineering Inputs](plan-eng-review-doc.md):317–322 | 分支变化前选定并保留准确路径；区分原地修订与新发布文件，重新核对实际交付的完整输入 |
-| 经确认调用上游并返回 | gstack `plan-ceo-review/SKILL.md.tmpl:163–179`、`scripts/resolvers/composition.ts:40–47`；[Prerequisite Offer](scripts/resolvers/gen-benefits-from.md):14–23 | 复用提议、读取已有 Skill、完成后返回的做法；只借调用方式，不给 Implement 新增通用调用器或缺 Plan 占位。生产者的发布和记录按 ParaX 合同保留；规划缺口未解决仍按本 Skill 原停止规则处理 |
+| 经确认调用上游并返回 | [Prerequisite Offer](scripts/resolvers/gen-benefits-from.md)、[Formal Plan](plan-doc.md#formal-plan) | 调用用户选定的上游，由其完成自己的确认、发布和记录后返回；消费实际交付的准确路径和完整结果，未解决缺口按本 Skill 的 Planning Gaps 处理 |
 | 同一 Plan 重梳与独立 Plan 发布 | [Plan Review](plan-review-doc.md#phase-2-foundation-analysis)；[Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md):49–78；[Formal Plan](plan-doc.md#formal-plan) | 需求评审调用 Plan 梳理后修订同一目标；独立 Plan 发布新文件。Implement 只交付问题并消费实际返回，不挪用需求评审的写入权限，也不自行新增重梳流程 |
 | 分支状态、名称和远端碰撞 | 用户确认的分支策略；ParaX `bin/parax-branch-policy.ts:301–380`、`lib/branch-policy.ts:96–102,184–234` | 复用现有 status／suggest／validate 和闭集结果；不重写命名器，不把建议名称当作创建授权 |
 | 同一 Plan 的跨分支工程记录 | ParaX `bin/parax-review-log.ts:526–538,2433–2445`；[Plan Eng Review](plan-eng-review-doc.md) | 保留当前分支普通记录与跨分支 Plan 绑定记录的读取；消费状态与适用条件以工程合同为准 |

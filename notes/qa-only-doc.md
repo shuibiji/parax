@@ -67,7 +67,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
   → 经验检索 → TODO check → 完整输入
        ├─ 经验读取失败 → 按公共规则停止，不当空历史
        ├─ TODO missing → 继续；坏文件或读取失败 → 停待办依赖并报告
-       ├─ 明确无 Plan／合法 NO_PLAN → 直接需求，既有 null 分支
+       ├─ 公共选择结果允许独立继续 → 直接需求，既有 null 分支
        ├─ 工程或 Ship 测试清单 → 同一 read 校验来源、规范文件名及四节；真缺席继续，坏文件或来源不符停依赖
        ├─ Plan 待选／测试清单多相关候选 → 按所属规则选择；未决定停选择依赖
        ├─ 准确 Plan → 完整快照、工程要求及独立 CASE
@@ -161,8 +161,8 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 
 | Input state | Handling and consumption |
 |---|---|
-| 明确直接需求、不选 Plan／合法 NO_PLAN | 使用既有 planPath=null，从明确需求设计真实断言 |
-| 需要选择 Plan | `PLAN_SELECTION_POLICY:standalone` 选择一次；显式或本轮携带路径优先，其他候选沿公共规则 |
+| 公共选择结果允许独立继续 | 使用既有 planPath=null，从明确需求设计真实断言，保留真实缺席或错误说明 |
+| 需要选择 Plan | `PLAN_SELECTION_POLICY:standalone` 选择一次；选择、相关性、缺席和失败处理均消费 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的结果 |
 | 准确 Plan／只有部分评审 | 读取正式完整九字段，使用适用需求、验收、工程约束及两类失败模式；任务列表不是全部需求 |
 | 可选上游没有做／真正缺少产物 | 从已有 Plan 或直接需求继续，说明本次证据和覆盖限制 |
 | 必需预期未定／选定材料损坏或冲突／正式结果未发布 | 停止依赖该输入的检查，报告准确问题，不自行换源或当作缺席 |

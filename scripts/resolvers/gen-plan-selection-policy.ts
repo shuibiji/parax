@@ -51,7 +51,15 @@ export function genPlanSelectionPolicy(mode: string | undefined): string {
         ? "Pass the same exact\n`PLAN_FILE` through every remaining phase."
         : "Pass the same exact\n`PLAN_FILE` through every remaining stage and downstream handoff.";
 
-    return `**Select the exact project Plan once.** Apply this precedence in order:
+    return `If the consumer allows standalone work and the user has explicitly chosen to complete this task
+from direct requirements or an exact non-Plan source, use that consumer's existing standalone branch
+and inputs. Do not run Plan discovery for that choice. An already adopted primary Plan remains
+binding for its task when the user supplies supplementary non-Plan material; consume that material
+through the consumer's existing input rules. If the user explicitly changes the requirement source,
+follow the consumer's existing source-change rules. Dedicated Plan review and orchestration still
+require a formal Plan.
+
+**Select the exact project Plan once.** For work that needs Plan selection, apply this precedence in order:
 
 1. If the user explicitly names a Plan path for this invocation, set \`PLAN_FILE\` to that exact path.
 2. Otherwise, if the user asks to list Plans, says the selected or carried Plan is not the right one, or
@@ -68,8 +76,8 @@ Published filenames separate the author and branch with \`--\`:
 \`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md\`. The branch search matches the complete branch
 segment after that separator; never infer a branch from an ambiguous author/branch boundary.
 
-An explicit or carried path that cannot be read is an error. STOP and report it; silently replacing it
-would act on a different requirement.
+An explicit or carried path that cannot be read is an error. Follow the failure handling below;
+silently replacing it would act on a different requirement.
 
 \`\`\`bash
 # PARAX_PLAN_DEFAULT_SELECTION_BEGIN
@@ -89,12 +97,20 @@ if [ -z "$PLAN_FILE" ]; then
   printf 'NO_PLAN\\n'
 else
   PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
-    read-published "$PLAN_FILE") || exit $?
+    read-published "$PLAN_FILE") || {
+    _PLAN_READ_EXIT=$?
+    printf 'Plan read failed: %s\\n' "$PLAN_FILE" >&2
+    exit "$_PLAN_READ_EXIT"
+  }
   printf 'PLAN_SELECTED=%s\\n' "$PLAN_FILE"
   printf '%s\\n' "$PLAN_SNAPSHOT"
 fi
 # PARAX_PLAN_DEFAULT_SELECTION_END
 \`\`\`
+
+The mode's no-plan action preserves this task's required inputs. The standalone and skip exits apply
+only when this task may proceed without a Plan. If this task explicitly requires a Plan and none is
+available, stop only its Plan-dependent steps. Continue other independent work.
 
 Interpret \`NO_PLAN\` as follows: ${noPlan}
 
@@ -117,7 +133,11 @@ if [ -d "$PLAN_DIR" ]; then
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
-      read-published "$_PLAN_CANDIDATE") || exit $?
+      read-published "$_PLAN_CANDIDATE") || {
+      _PLAN_READ_EXIT=$?
+      printf 'Plan read failed: %s\\n' "$_PLAN_CANDIDATE" >&2
+      exit "$_PLAN_READ_EXIT"
+    }
     printf 'PLAN_CANDIDATE=%s\\n' "$_PLAN_CANDIDATE"
     printf '%s\\n' "$_PLAN_SNAPSHOT"
   done < <(
@@ -137,6 +157,9 @@ fi
 # PARAX_PLAN_CANDIDATE_LIST_END
 \`\`\`
 
+Only after the listing exits 0, show the choices below. On a non-zero exit, discard its partial output
+and follow the failure handling below.
+
 Show every returned exact path with its parsed \`planBase.sections.problemStatement\` and ask the user
 which exact Plan applies. Never choose a candidate by position, modification time, or \`Supersedes\`.
 
@@ -150,10 +173,22 @@ PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
 printf '%s\\n' "$PLAN_SNAPSHOT"
 \`\`\`
 
-A non-zero exit means the persisted Plan is outside the canonical directory or violates its fixed
-nodes, semantic body grammar, or byte contract. STOP and report the parser error; never infer missing
-content or let malformed nodes influence this workflow.
+**Handle query and read failures by the current task's dependency on the Plan.**
+A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
+the non-zero result. Discard partial candidate lists and malformed content, and do not relabel errors
+as \`NO_PLAN\` or automatically select another Plan.
+- If the Plan is optional material, skip it and continue the consumer's existing independent work.
+  Ask only for missing information needed to carry out the direct request.
+- If the Plan is required for the current work, stop only the steps that depend on it and continue
+  independent work. Preserve the confirmed requirement and exact target. A read failure does not
+  release an already adopted primary Plan's requirement.
+Apply this rule to explicit paths, upstream handoffs and default discovery alike.
 
+For independent work that has not adopted a Plan, use the consumer's existing empty path, null or
+none fields and skip Plan-dependent checks, reports and writebacks. Keep the failing path in the
+diagnostic only; it is not a usable Plan binding.
+
+Only retain a snapshot for the Plan this task adopts.
 Exit 0 returns one canonical JSON snapshot. Retain that complete object as
 \`PLAN_SNAPSHOT\`, set \`PLAN_FILE\` from its exact \`planPath\`, and use only its \`body\` and typed
 fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a

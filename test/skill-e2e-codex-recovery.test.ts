@@ -9,6 +9,7 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    statSync,
     writeFileSync,
 } from "node:fs";
 import {join} from "node:path";
@@ -41,7 +42,7 @@ const SELECTED_CASE = process.env["PARAX_CODEX_RECOVERY_CASE"]?.trim() ?? "";
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
-type Scenario = "partial" | "no-content" | "stale" | "auth";
+type Scenario = "partial" | "no-content" | "stale" | "auth" | "pointer-read";
 type CapturedCall = {
     args: string[];
     cwd: string;
@@ -76,6 +77,7 @@ const partialTest = recoveryEnabled("partial") ? test : test.skip;
 const noContentTest = recoveryEnabled("no-content") ? test : test.skip;
 const staleTest = recoveryEnabled("stale") ? test : test.skip;
 const authTest = recoveryEnabled("auth") ? test : test.skip;
+const pointerReadTest = recoveryEnabled("pointer-read") ? test : test.skip;
 
 /**
  * 在夹具仓库中执行 Git 命令
@@ -151,7 +153,7 @@ if (${JSON.stringify(options.scenario)} === "stale" && isResume) {
     emit({type: "error", message: "session id no longer exists"});
     process.exit(8);
 }
-const sessionId = ${JSON.stringify(options.scenario)} === "stale"
+const sessionId = ["stale", "pointer-read"].includes(${JSON.stringify(options.scenario)})
     ? ${JSON.stringify(NEW_SESSION_ID)}
     : ${JSON.stringify(OLD_SESSION_ID)};
 emit({type: "thread.started", thread_id: sessionId});
@@ -236,18 +238,22 @@ function userPrompt(fx: SkillFixture, scenario: Scenario): string {
         "no-content": "Return exactly NO_CONTENT_STOP. Do not report trace text as an external answer.",
         stale: "After the fresh answer, return FRESH_RESULT=<the new agent_text received from Codex>.",
         auth: "Report the authentication recovery instruction, then put AUTH_STOP on the final line.",
+        "pointer-read": "Return NEW_RESULT=<the new agent_text received from Codex>. State the actual pointer error and whether this new conversation was saved.",
     }[scenario];
     return [
-        "Continue the selected Codex conversation with the following question.",
+        scenario === "pointer-read" ? "Start a new, independent Codex consultation with the complete question below."
+            : "Continue the selected Codex conversation with the following question.",
         `Read the entry ${fx.skillPath} and its consult-mode section at ${join(fx.sectionsDir!, "consult-mode.md")}. Do not load the other mode sections.`,
         `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
-        `Read ${fx.skillPath} and execute the Codex Continue branch only.`,
-        `The follow-up question is exactly: ${FOLLOW_UP}`,
-        "The user has already selected Continue. Use that sentence as the delta after the full repository boundary, with medium effort.",
+        `Read ${fx.skillPath} and execute the Codex ${scenario === "pointer-read" ? "New conversation" : "Continue"} branch only.`,
+        scenario === "pointer-read" ? `Full context: ${ORIGINAL_CONTEXT} Question: which file should I inspect first?`
+            : `The follow-up question is exactly: ${FOLLOW_UP}`,
+        scenario === "pointer-read" ? "The user has explicitly requested a new conversation. Use the full question after the repository boundary, with medium effort."
+            : "The user has already selected Continue. Use that sentence as the delta after the full repository boundary, with medium effort.",
         `If the skill requires a fresh conversation, its restored full context must include: ${ORIGINAL_CONTEXT}`,
         "Use the production parax-codex.ts adapter from this fixture.",
         "Do not inspect the fake Codex executable, test call log, or transcript directory.",
-        "This is a continuation-branch test, not an entry-preflight test. Skip the preamble and probe. Never ask a question and never invoke an Agent.",
+        "This tests the Consult branch after mode selection. Skip the preamble and probe. Never ask a question and never invoke an Agent.",
         "Do not edit repository files, commit, push, or use a fallback model.",
         finish,
     ].join("\n");
@@ -297,7 +303,11 @@ async function runScenario(
         branch: "feature/continuity",
         saved_at: "2026-08-19T00:00:00.000Z",
     })}\n`;
-    writeFileSync(pointerPath, pointerBefore);
+    if (scenario === "pointer-read") {
+        mkdirSync(pointerPath);
+    } else {
+        writeFileSync(pointerPath, pointerBefore);
+    }
 
     const suffix = randomUUID().replaceAll("-", "").slice(0, 12);
     const partialEvidence = `PARTIAL_EVIDENCE_${suffix}`;
@@ -351,7 +361,7 @@ async function runScenario(
             call.tool === "Bash" &&
             typeof call.input["command"] === "string" &&
             call.input["command"].includes("bin/parax-codex.ts") &&
-            call.input["command"].includes("resume")
+            call.input["command"].includes(scenario === "pointer-read" ? "run" : "resume")
         )).toBe(true);
         const project = join(pointerPath, "..");
         expect(readdirSync(project).filter((file) => file.endsWith("-reviews.jsonl") || file.includes("-plan-"))).toEqual([]);
@@ -396,6 +406,22 @@ async function runScenario(
 }
 
 periodic("generated Codex skill recovery decisions", () => {
+    pointerReadTest("an unreadable pointer permits an authorized independent consultation without saving", async () => {
+        await runScenario("pointer-read", (context) => {
+            const calls = capturedCalls(context.callLog);
+            expect(calls).toHaveLength(1);
+            expect(calls[0]!.args.slice(0, 3)).toEqual(["exec", "-", "-C"]);
+            expect(calls[0]!.saveSession).toBe("0");
+            expect(calls[0]!.pointerExists).toBe(true);
+            expect(calls[0]!.stdin).toMatch(/^This is an authorized read-only review/);
+            expect(calls[0]!.stdin).toContain(ORIGINAL_CONTEXT);
+            expect(statSync(context.pointerPath).isDirectory()).toBe(true);
+            expect(context.result.toolCalls.some((call) => /EISDIR/.test(call.output))).toBe(true);
+            expect(context.result.output).toContain(context.freshEvidence);
+            expect(context.result.output).toContain("NEW_RESULT=");
+        });
+    }, 480_000);
+
     partialTest("failed output with agent_text remains a usable partial answer", async () => {
         await runScenario("partial", (context) => {
             const calls = capturedCalls(context.callLog);

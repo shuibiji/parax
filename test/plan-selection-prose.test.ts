@@ -16,7 +16,7 @@ describe("shared project Plan selection prose", () => {
             .toBeLessThan(prose.indexOf("tell the user the exact filename"));
     });
 
-    test("lists every Plan when the default cannot be used", () => {
+    test("lists Plans only when the user requests a list or another Plan", () => {
         const prose = genPlanSelectionPolicy("required");
         expect(prose).toContain("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
         expect(prose).toContain("PLAN_CANDIDATE=%s");
@@ -36,7 +36,7 @@ describe("shared project Plan selection prose", () => {
         expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
         expect(normalized).toContain("use only its `body` and typed fields for this run");
         expect(normalized).toContain("Pass the same exact `PLAN_FILE`");
-        expect(prose).toContain("STOP and report the parser error");
+        expect(prose).toContain("Report the actual diagnostic and failing path");
     });
 
     test("stops standalone Plan Review and recommends Plan creation", () => {
@@ -66,6 +66,59 @@ describe("shared project Plan selection prose", () => {
     test("lets standalone Codex runs skip the Plan report", () => {
         const prose = genPlanSelectionPolicy("skip");
         expect(prose).toContain("`NO_PLAN` → skip this plan-file report");
+    });
+
+    test.each(["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"])(
+        "%s preserves independent inputs and an adopted primary Plan", (mode) => {
+            const prose = genPlanSelectionPolicy(mode).replace(/\s+/g, " ");
+            expect(prose).toContain("If the consumer allows standalone work and the user has explicitly chosen");
+            expect(prose).toContain("from direct requirements or an exact non-Plan source");
+            expect(prose).toContain("use that consumer's existing standalone branch and inputs");
+            expect(prose).toContain("For work that needs Plan selection, apply this precedence in order");
+            expect(prose.indexOf("Do not run Plan discovery for that choice"))
+                .toBeLessThan(prose.indexOf("1. If the user explicitly names a Plan path"));
+            expect(prose).toContain("An already adopted primary Plan remains binding for its task");
+            expect(prose).toContain("supplementary non-Plan material");
+            expect(prose).toContain("follow the consumer's existing source-change rules");
+            expect(prose).toContain("Dedicated Plan review and orchestration still require a formal Plan");
+        },
+    );
+
+    test.each(["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"])(
+        "%s handles query and read failures according to the task's Plan dependency", (mode) => {
+            const prose = genPlanSelectionPolicy(mode).replace(/\s+/g, " ");
+            expect(prose).toContain("A non-zero exit ends that query or read");
+            expect(prose).toContain("Report the actual diagnostic and failing path");
+            expect(prose).toContain("preserve the non-zero result");
+            expect(prose).toContain("Discard partial candidate lists and malformed content");
+            expect(prose).toContain("do not relabel errors as `NO_PLAN` or automatically select another Plan");
+            expect(prose).toContain("If the Plan is optional material, skip it and continue the consumer's existing independent work");
+            expect(prose).toContain("Ask only for missing information needed to carry out the direct request");
+            expect(prose).toContain("If the Plan is required for the current work, stop only the steps that depend on it and continue independent work");
+            expect(prose).toContain("A read failure does not release an already adopted primary Plan's requirement");
+            expect(prose).toContain("Apply this rule to explicit paths, upstream handoffs and default discovery alike");
+            expect(prose).not.toContain("STOP and report the parser error");
+            expect(prose).not.toContain("An explicit or carried path that cannot be read is an error. STOP");
+        },
+    );
+
+    test.each(["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"])(
+        "%s keeps required inputs and existing empty fields at the no-plan exit", (mode) => {
+            const prose = genPlanSelectionPolicy(mode).replace(/\s+/g, " ");
+            expect(prose).toContain("The mode's no-plan action preserves this task's required inputs");
+            expect(prose).toContain("The standalone and skip exits apply only when this task may proceed without a Plan");
+            expect(prose).toContain("If this task explicitly requires a Plan and none is available, stop only its Plan-dependent steps");
+            expect(prose).toContain("For independent work that has not adopted a Plan");
+            expect(prose).toContain("use the consumer's existing empty path, null or none fields");
+            expect(prose).toContain("skip Plan-dependent checks, reports and writebacks");
+            expect(prose).toContain("Keep the failing path in the diagnostic only");
+        },
+    );
+
+    test("offers candidate choices only after the listing succeeds", () => {
+        const prose = genPlanSelectionPolicy("required").replace(/\s+/g, " ");
+        expect(prose).toContain("Only after the listing exits 0, show the choices below");
+        expect(prose).toContain("On a non-zero exit, discard its partial output and follow the failure handling below");
     });
 
     test("rejects an unknown policy mode", () => {

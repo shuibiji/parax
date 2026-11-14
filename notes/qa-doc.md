@@ -110,7 +110,7 @@ QA 与 QA-only 在各自的既有分段中完整承接下表的检查正文，�
   → 经验检索 → 准备阶段只读已有 TODO → 消费完整输入
        ├─ 经验读取失败 → 按公共规则停止，不当空历史
        ├─ TODO 真正缺席 → 继续；坏文件或读取失败 → 停待办依赖并报告
-       ├─ 明确无 Plan／合法 NO_PLAN → 直接需求及选定材料，不补造规划产物
+       ├─ 公共选择结果允许独立继续 → 直接需求及选定材料，使用既有 null 分支
        ├─ 工程或 Ship 测试清单 → 同一 read 校验文件名、来源和四节 → 真缺席继续，坏文件停依赖，不自动执行生产者
        ├─ Plan 尚需用户选择／测试清单有多个适用候选 → 按所属规则取得决定；未决定停选择依赖，不覆盖公共 Plan 选择
        ├─ 有准确 Plan → 完整快照 → 独立 CASE／测试清单／适用设计
@@ -262,7 +262,7 @@ CLAUDE.md 已有 Testing 节时保留，避免重复新增；缺少时新增 `##
 
 ### Plan and Partial Upstream Work
 
-用户明确按直接需求、不选 Plan 运行时，不强制自动挂接一个历史 Plan；运行的 planPath 使用既有 null 分支。否则按 `PLAN_SELECTION_POLICY:standalone` 选择一次准确 Plan，显式路径和本轮携带路径优先，默认发现及候选选择沿公共规则。合法 NO_PLAN 进入直接运行，不另造选择模式或命令。
+用户明确按直接需求、不选 Plan 运行时，不强制自动挂接一个历史 Plan；运行的 planPath 使用既有 null 分支。否则按 `PLAN_SELECTION_POLICY:standalone` 选择一次准确 Plan，显式路径和本轮携带路径优先，默认发现及候选选择沿公共规则。正常缺席及查询、读取失败都消费公共选择结果；允许独立继续时使用既有直接运行及 planPath=null 分支。
 
 正式快照沿 [Formal Plan](plan-doc.md#5-formal-plan) 的九字段定义，不加 caseReport、caseFile、QA 状态或测试清单路径。完整需求、范围、验收、非目标、约束和适用评审内容共同决定检查。implementationTasks 不代替全部需求，failureModes 和 engFailureModes 分别提供需求与工程风险；可选节点缺失不反推必须补跑某个 Skill。
 
@@ -275,7 +275,7 @@ CLAUDE.md 已有 Testing 节时保留，避免重复新增；缺少时新增 `##
 | 只有候选、工作稿或恢复点 | 使用已发布结果；所需正式结果未交付就停依赖 | 不把文件存在当最终批准，不代替上游发布 |
 | 可选复核未做或不可用 | 按所属合同说明限制，继续仍成立的检查 | 不伪造外部意见，不自动判整条链失败 |
 | 必需预期尚未决定 | 指明缺少的决定，等待或交回上游 | 不从错误实现倒推期望 |
-| 选定 Plan 不可读、损坏或不相关 | 报准确错误或冲突，停该 Plan 路径 | 不悄悄换最新 Plan 或无 Plan 模式 |
+| Plan 选择或读取未取得可用输入 | 消费 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的继续、停止依赖步骤或等待结果 | 保留真实诊断，仅用成功快照绑定 Plan |
 
 没有 Review、Implement、CASE、设计或测试清单不一律阻止 QA。能否执行取决于当前要求、入口和权限；需要却没有得到的证据保留为未验证，不能用“上游可选”掩盖本次明确要求。
 
@@ -488,7 +488,7 @@ Ship 自己发起 owner=ship 的有界验证，不把本轮 owner=qa 改名复�
 | 搜索可用／不可用 | 真实研究或明确知识依据 | 识别运行时后先比较框架；搜索不可用时说明采用已有生态知识，再进入方案选择 | 不虚构搜索，不把研究当安装许可，不阻止其他已获准 QA |
 | 多种运行时 | 在研究后的方案选择环节确定初始化对象和顺序 | 选定方案后、安装前，选择先做哪一种或两种依次完成 | 未决定停初始化，不默认全装，不并行初始化 |
 | 初始化获准／Skip／未决定／失败 | 仅批准的准备工作 | 研究后选方案与运行时顺序，再做最小框架、真实验证、文档和独立提交；Skip 写同一标记，未决定停初始化 | TESTING.md 含框架版本、已验证命令、目录、层次及约定；新建 Testing 节含引用和测试要求；保留旧文档及已有 Testing，不盖 CI 或诊断 |
-| 明确无 Plan／合法 NO_PLAN | 直接需求运行 | planPath=null，现有字段不扩展 | 无假 Plan、正式 CASE 或工程通过 |
+| 公共选择结果允许独立继续 | 直接需求运行，保留真实缺席或错误说明 | planPath=null，现有字段不扩展 | 无假 Plan、正式 CASE 或工程通过 |
 | 有 Plan／部分上游 | 完整消费已发布且适用内容 | strict read 和各生产者接口 | 无新的全链必跑门禁或假通过 |
 | Plan 待选／测试清单多候选 | 先按所属规则确定准确输入 | Plan 仅在公共规则要求选择时提问；测试清单有多个适用候选由用户选定，未决定停选择依赖 | 不覆盖公共 Plan 默认选择，不以时间或分支证明测试清单相关 |
 | 只有候选／工作稿 | 不当正式交付 | 等待所需生产者发布 | 候选、恢复点不冒充批准 |
@@ -537,7 +537,7 @@ Ship 自己发起 owner=ship 的有界验证，不把本轮 owner=qa 改名复�
 | BASE_BRANCH_DETECT | 前言后、差异前 | [Base Branch](scripts/resolvers/gen-base-branch-detect.md) |
 | SECTION_INDEX:qa / SECTION | 基线后展示；到准备、执行、修复、报告触发点完整读取 | [Sections](scripts/resolvers/gen-sections.md)，被动 manifest |
 | PRIOR_LEARNINGS | Browser/测试准备后、初测前；修复前按组件再查询 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) |
-| PLAN_SELECTION_POLICY:standalone | 未明确排除 Plan 时的输入消费，初始化前 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md)，坏 Plan 不回退 |
+| PLAN_SELECTION_POLICY:standalone | 未明确排除 Plan 时的输入消费，初始化前 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md)，消费公共选择结果 |
 | DESIGN_SYSTEM_POLICY:consumer | 适用设计材料准备 | [Design System](scripts/resolvers/gen-design-system-policy.md)，只读 |
 | QA_METHODOLOGY:baseline | 执行分段，完整输入确定后开始 run | [QA Methodology](scripts/resolvers/gen-qa-methodology.md)，状态和证据沿既有能力 |
 | QA_METHODOLOGY:repair | 初测、分级后有实际 FAIL 时处置；Fix now 才写源码，Defer 按公共规则处理 | 同一公共合同，内部证明、提交、延期不另写一套 |
