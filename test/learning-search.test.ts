@@ -188,13 +188,17 @@ describe("learning search semantics", () => {
         }
     });
 
-    test("reports a projects directory that cannot be listed instead of searching only this project", () => {
+    test("reports failed project discovery and still returns current-project results", () => {
         const projects = join(HOME, ".parax", "projects");
         chmodSync(projects, 0o300);
         try {
             const result = runSearch("--cross-project");
-            expect(result.status).not.toBe(0);
+            expect(result.status, result.stderr).toBe(0);
             expect(result.stderr).toContain("learning: cannot list projects");
+            expect(result.stderr).toContain(projects);
+            const rows = JSON.parse(result.stdout) as Array<{key: string; _crossProject?: boolean}>;
+            expect(rows.map((row) => row.key)).toContain("race-window");
+            expect(rows.every((row) => row._crossProject === undefined)).toBe(true);
         } finally {
             chmodSync(projects, 0o755);
         }
@@ -211,22 +215,41 @@ describe("learning search semantics", () => {
         }
     });
 
-    test("skips entries without a ledger but reports another project that cannot be read", () => {
-        const projects = join(HOME, ".parax", "projects");
-        const otherDir = join(projects, "acme-other-project");
-        const stray = join(projects, ".DS_Store");
+    test("skips entries without a ledger without reporting an error", () => {
+        const stray = join(HOME, ".parax", "projects", ".DS_Store");
         writeFileSync(stray, "");
         try {
-            expect(search("--cross-project").map((row) => row.key)).toContain("other-user-stated");
-            chmodSync(otherDir, 0o000);
             const result = runSearch("--cross-project");
-            expect(result.status).not.toBe(0);
-            expect(result.stderr).toContain("learning: cannot read ledger");
+            expect(result.status, result.stderr).toBe(0);
+            expect(result.stderr).toBe("");
+            expect(JSON.parse(result.stdout).map((row: {key: string}) => row.key)).toContain("other-user-stated");
         } finally {
-            chmodSync(otherDir, 0o755);
             rmSync(stray, {force: true});
         }
     });
+
+    for (const target of ["ledger", "directory"] as const) {
+        test(`keeps readable records when another project's ${target} is unreadable`, () => {
+            const readable = join(HOME, ".parax", "projects", "z-readable-project");
+            const unreadable = target === "ledger" ? OTHER_FILE : join(OTHER_FILE, "..");
+            mkdirSync(readable);
+            writeFileSync(join(readable, "learnings.jsonl"), `${JSON.stringify({type: "pattern", key: "readable-peer", insight: "Keep the existing convention", confidence: 8, source: "user-stated", trusted: true, ts: daysAgo(1)})}\n`);
+            chmodSync(unreadable, 0o000);
+            try {
+                const result = runSearch("--cross-project");
+                expect(result.status, result.stderr).toBe(0);
+                expect(result.stderr).toContain(OTHER_FILE);
+                expect(result.stderr).toContain("EACCES");
+                const keys = JSON.parse(result.stdout).map((row: {key: string}) => row.key);
+                expect(keys).toContain("race-window");
+                expect(keys).toContain("readable-peer");
+                expect(keys).not.toContain("other-user-stated");
+            } finally {
+                chmodSync(unreadable, target === "ledger" ? 0o600 : 0o755);
+                rmSync(readable, {recursive: true, force: true});
+            }
+        });
+    }
 
     test("marks only cross-project results", () => {
         const rows = search("--cross-project");

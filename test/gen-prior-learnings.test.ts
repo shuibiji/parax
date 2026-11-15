@@ -2,7 +2,7 @@
  * @fileoverview 验证项目经验的两宿主读取、跨项目设置、失败处理和应用判定
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -47,11 +47,17 @@ describe("genPriorLearnings", () => {
         expect(CLAUDE).toContain("append `<parax-qid:preamble-cross-project-learnings>` to the question");
     });
 
-    test("a failed setting read or write skips learning use and continues the workflow", () => {
-        expect(CLAUDE).toContain("If any configuration command in this section exits non-zero, report the actual error and skip the remaining steps in this section.");
-        expect(CLAUDE).toContain("Do not apply any records already returned here; continue the current workflow without further questions, setting writes, or learning searches from this section.");
-        expect(CLAUDE).toContain("A failed read is not an unanswered preference or a `false` value; a failed write is not a confirmed save.");
-        expect(CODEX).not.toContain("If any configuration command in this section exits non-zero");
+    test("a failed setting read still allows a project-only search", () => {
+        expect(CLAUDE).toContain("If `is-set` or `get` exits non-zero, report the actual error, skip the cross-project question and setting writes, and search this project only.");
+        expect(CLAUDE).toContain("A failed read is not an unanswered preference or a `false` value.");
+        expect(CODEX).not.toContain("If `is-set` or `get` exits non-zero");
+    });
+
+    test("a failed setting save preserves the explicit choice and earlier results", () => {
+        expect(CLAUDE).toContain("If `set` exits non-zero, report the actual error and say that the saved preference is unconfirmed.");
+        expect(CLAUDE).toContain("Do not retry the write or ask again; run the search for the user's explicit choice in this invocation.");
+        expect(CLAUDE).toContain("Keep any results from an earlier successful search if that search fails.");
+        expect(CODEX).not.toContain("If `set` exits non-zero");
     });
 
     test("every generated search command runs as written", () => {
@@ -70,6 +76,8 @@ describe("genPriorLearnings", () => {
             for (const block of blocks) {
                 const result = Bun.spawnSync(["bash", "-c", block], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
                 expect(result.exitCode, new TextDecoder().decode(result.stderr)).toBe(0);
+                expect(result.stderr.toString()).toBe("");
+                expect(JSON.parse(result.stdout.toString())).toEqual([]);
             }
         } finally {
             rmSync(home, {recursive: true, force: true});
@@ -80,9 +88,17 @@ describe("genPriorLearnings", () => {
         expect(CLAUDE).toContain("When `SESSION_KIND` is `spawned`, do not ask and do not write the setting; use the project-only result.");
     });
 
-    test("a failed search is reported and the workflow continues without partial results", () => {
+    test("a failed search preserves results from an earlier successful search", () => {
         for (const output of [CLAUDE, CODEX]) {
-            expect(output).toContain("Read the result only after the search exits zero. On a non-zero exit, report the actual error, say that no learnings were loaded this time, use none of the failed or partial output, and continue the current workflow.");
+            expect(output).toContain("Read the result only after the search exits zero.");
+            expect(output).toContain("On a non-zero exit, report the actual error, discard only that search's output, keep any results from an earlier successful search, and continue the current workflow.");
+            expect(output).toContain("If no search succeeded, say that no learnings were loaded this time.");
+        }
+    });
+
+    test("a successful search reports source errors while keeping its returned records", () => {
+        for (const output of [CLAUDE, CODEX]) {
+            expect(output).toContain("Report actual errors from stderr even when the search succeeds, and continue with its returned records.");
         }
     });
 
@@ -113,4 +129,48 @@ describe("generated learning setting check", () => {
             rmSync(home, {recursive: true, force: true});
         }
     });
+});
+
+describe("independent project learning reads", () => {
+    for (const failure of ["read", "save"] as const) {
+        test(`project search remains usable when the setting ${failure} fails`, () => {
+            const home = mkdtempSync(join(tmpdir(), "parax-learning-config-failure-"));
+            const state = join(home, ".parax");
+            const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+            delete env.PARAX_STATE_ROOT;
+            try {
+                const saved = Bun.spawnSync(["bun", join(ROOT, "bin/parax-learning.ts"), "log"], {
+                    cwd: home, env, stdout: "pipe", stderr: "pipe",
+                    stdin: Buffer.from(JSON.stringify({type: "pattern", key: "project-fact", insight: "Use the project convention", confidence: 8, source: "user-stated"})),
+                });
+                expect(saved.exitCode, saved.stderr.toString()).toBe(0);
+                const generated = genPriorLearnings("claude");
+                const search = searchBlocks(generated)[0]!;
+                const before = Bun.spawnSync(["bash", "-c", search], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                expect(before.exitCode, before.stderr.toString()).toBe(0);
+                expect(JSON.parse(before.stdout.toString()).map((row: {key: string}) => row.key)).toEqual(["project-fact"]);
+                const commands = failure === "read"
+                    ? [...generated.matchAll(/bun "\$\{PARAX_ROOT\}\/bin\/parax-config\.ts" (?:is-set|get) cross_project_learnings/g)].map((match) => match[0])
+                    : [...generated.matchAll(/bun "\$\{PARAX_ROOT\}\/bin\/parax-config\.ts" set cross_project_learnings (?:true|false)/g)].map((match) => match[0]);
+                expect(commands).toHaveLength(2);
+                if (failure === "read") {
+                    writeFileSync(join(state, "config.json"), "{invalid\n");
+                } else {
+                    chmodSync(state, 0o555);
+                }
+                for (const command of commands) {
+                    const result = Bun.spawnSync(["bash", "-c", command], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                    expect(result.exitCode).not.toBe(0);
+                    expect(result.stderr.toString()).toContain(failure === "read" ? "not valid JSON" : "EACCES");
+                    expect(result.stdout.toString()).toBe("");
+                }
+                const after = Bun.spawnSync(["bash", "-c", search], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                expect(after.exitCode, after.stderr.toString()).toBe(0);
+                expect(after.stdout.toString()).toBe(before.stdout.toString());
+            } finally {
+                chmodSync(state, 0o700);
+                rmSync(home, {recursive: true, force: true});
+            }
+        });
+    }
 });

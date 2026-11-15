@@ -287,7 +287,8 @@ function crossProjectFiles(currentSlug: string): string[] {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return [];
         }
-        throw new Error(`learning: cannot list projects ${root}: ${(error as Error).message}`);
+        console.error(`learning: cannot list projects ${root}: ${(error as Error).message}`);
+        return [];
     }
     const files: string[] = [];
     for (const name of entries.sort()) {
@@ -303,7 +304,8 @@ function crossProjectFiles(currentSlug: string): string[] {
             if (code === "ENOENT" || code === "ENOTDIR") {
                 continue;
             }
-            throw new Error(`learning: cannot read ledger ${file}: ${(error as Error).message}`);
+            console.error(`learning: cannot read ledger ${file}: ${(error as Error).message}`);
+            continue;
         }
         files.push(file);
         if (files.length >= 5) {
@@ -405,9 +407,13 @@ function searchLearnings(
     const now = new Date();
     const records: SearchHit[] = collapseLearnings(parseLearningLedger(readLearningLedger(file)));
     for (const other of options.crossProjectFiles ?? []) {
-        // 跨项目记录必须显式标记为可信，先逐条筛掉不可信的，再取该项目每个类型与键的最新记录
-        records.push(...collapseLearnings(parseLearningLedger(readLearningLedger(other)).filter((record) => record.trusted === true))
-            .map((record) => ({...record, _crossProject: true})));
+        try {
+            // 跨项目记录必须显式标记为可信，先逐条筛掉不可信的，再取该项目每个类型与键的最新记录
+            records.push(...collapseLearnings(parseLearningLedger(readLearningLedger(other)).filter((record) => record.trusted === true))
+                .map((record) => ({...record, _crossProject: true})));
+        } catch (error) {
+            console.error((error as Error).message);
+        }
     }
     // 跨项目合并时只用更新时间替换，相同时间保留当前项目或先列出的项目
     let list = collapseLearnings(records, true);
