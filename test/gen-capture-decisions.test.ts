@@ -86,6 +86,8 @@ describe("immediate capture entries", () => {
         expect(output).toContain("Apply this rule throughout this skill, from its first step");
         expect(flat(output)).toContain("After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary");
         expect(output).toContain("{\"decision\":\"Plan review (<MODE>): <SCOPE_SUMMARY>\"");
+        const summary = output.split("### Plan Review direction summary")[1]!;
+        expect(summary).toContain('"alternatives_considered":"<ALTERNATIVES_CONSIDERED>"');
         expect(output).toContain("\"scope\":\"branch\",\"source\":\"skill\",\"confidence\":8}");
         expect(flat(output)).toContain("It is recorded separately from the durable decisions above");
         expect(output).toContain("Decision Log write failed; the published Plan remains valid.");
@@ -148,7 +150,7 @@ describe("plan records after publication", () => {
 });
 
 describe("generated decision write commands", () => {
-    test("the extracted write, supersede and read-active commands record and replace a decision", () => {
+    test("the extracted commands replace a decision and preserve review summary alternatives", () => {
         const root = join(import.meta.dir, "..");
         const repo = mkdtempSync(join(tmpdir(), "parax-capture-decisions-run-"));
         try {
@@ -171,6 +173,33 @@ describe("generated decision write commands", () => {
             const active = Bun.spawnSync(["bash", "-c", readActive], {cwd: repo, env: base, stdout: "pipe", stderr: "pipe"});
             expect(active.exitCode, active.stderr.toString()).toBe(0);
             expect((JSON.parse(active.stdout.toString()) as {decision: string}[]).map((entry) => entry.decision)).toEqual(["Use the second layout"]);
+
+            const summary = genCaptureDecisions("plan-review").split("### Plan Review direction summary")[1]!;
+            const template = summary.match(/```json\n([\s\S]*?)```/)![1]!;
+            const summaryJson = template
+                .replace("<MODE>", "HOLD")
+                .replace("<SCOPE_SUMMARY>", "3 items")
+                .replace("<VERDICT>", "Keep the accepted scope")
+                .replace("<ALTERNATIVES_CONSIDERED>", "Keep all items or reduce the scope");
+            const summaryWrite = summary.match(/```bash\n([\s\S]*?)```/)![1]!;
+            const saved = Bun.spawnSync(["bash", "-c", summaryWrite], {
+                cwd: repo,
+                env: {...base, DECISION_JSON: summaryJson},
+                stdout: "pipe",
+                stderr: "pipe",
+            });
+            expect(saved.exitCode, saved.stderr.toString()).toBe(0);
+            const readback = Bun.spawnSync(["bash", "-c", readActive], {cwd: repo, env: base, stdout: "pipe", stderr: "pipe"});
+            expect(readback.exitCode, readback.stderr.toString()).toBe(0);
+            expect(JSON.parse(readback.stdout.toString())).toContainEqual(expect.objectContaining({
+                decision: "Plan review (HOLD): 3 items",
+                rationale: "Keep the accepted scope",
+                alternatives_considered: "Keep all items or reduce the scope",
+                scope: "branch",
+                branch: "main",
+                source: "skill",
+                confidence: 8,
+            }));
         } finally {
             rmSync(repo, {recursive: true, force: true});
         }

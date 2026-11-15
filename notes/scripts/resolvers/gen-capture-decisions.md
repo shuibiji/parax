@@ -14,7 +14,7 @@ plan-review、三个计划评审和四个设计入口在 Skill 开始处加入 `
 
 新决定使用 `write`，改口使用原决定准确 id 的 `supersede`；JSON 字段、作用范围、序列化和 `read-active` 沿用下面的长期决定规则。写入命令拒绝内容像指令，或者含密钥、个人敏感信息的决定，退出 1，什么都不写。每次即时写入尝试后读取有效快照，使用实际结果继续原业务步骤；写入或回读失败时报告实际错误和受影响的决定，不把失败或未确认结果说成已保存。这里不要求 `PLAN_FILE`、`PLAN_SNAPSHOT` 或产物已经保存。
 
-plan-review 的方向摘要和工程评审的工程方向摘要按各自的收尾规则另写。图片批准、Taste、设计系统发布、Plan 写回和 Learning 各自按自己的确认、写入与调用时机执行，决定日志不能代替这些业务产物。
+plan-review 的方向摘要记录本轮模式、范围结果、结论和比较过的方案；它和工程评审的工程方向摘要按各自的收尾规则另写。图片批准、Taste、设计系统发布、Plan 写回和 Learning 各自按自己的确认、写入与调用时机执行，决定日志不能代替这些业务产物。
 
 ## Flow
 
@@ -32,7 +32,7 @@ plan-review、plan-design-review、plan-eng-review、plan-case-review、design-c
 
 plan-review：
   已接受的 Plan 发布成功、评审台账也写入成功后，写一条只属于当前分支的评审方向摘要：
-  {"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","scope":"branch","source":"skill","confidence":8}
+  {"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<ALTERNATIVES_CONSIDERED>","scope":"branch","source":"skill","confidence":8}
   printf '%s' "$DECISION_JSON" | bun parax-decision.ts write
    └─ 失败 ─▶ 打印 “Decision Log write failed; the published Plan remains valid.” 和真实错误；不说已保存，不回滚、不阻止、不否定已发布的 Plan
   这条摘要和上面即时记录的长期决定分别记录；普通发现、风险和任务留在各自的产出里
@@ -58,7 +58,7 @@ plan：
 | 即时规则入口（plan-review、三个计划评审、四个设计入口）形成长期决定（用户确认或模型授权内自定） | 在决定形成时立即记录，随后回到当前步骤 | Skill 开始处加入 `genCaptureDecisions` 的当前 Skill 分支；使用 write/supersede 和 read-active | 无 Plan、主产物尚未发布时也能记录；改口使用准确原 id；不延后至收尾 |
 | 即时规则入口没有适用的新决定 | 不写，继续当前步骤 | 普通单轮选择、草稿、未获准建议及提问规则已记录完整的同一决定不重复调用写入命令 | 不强造决定，不把每次图片选择或评审发现当成长期约束 |
 | 即时规则入口写入或回读失败 | 报告真实错误和保存情况，继续当前步骤 | 命令的真实返回 | 不声称 Plan 已发布或失败记录已保存，不跳到 Handoff |
-| plan-review 收尾摘要 | Plan 发布、台账写入成功后另写一条分支范围的评审方向摘要，和即时记录的长期决定分别记录，失败不影响 Plan | `genCaptureDecisions("plan-review")`（`:12`） | `test/gen-capture-decisions.test.ts`：plan-review 的摘要和失败处理 |
+| plan-review 收尾摘要 | Plan 发布、台账写入成功后另写一条分支范围的评审方向摘要，包含模式、范围结果、结论和比较过的方案，和即时记录的长期决定分别记录，失败不影响 Plan | `genCaptureDecisions("plan-review")`（`:12`） | `test/gen-capture-decisions.test.ts`：plan-review 的摘要字段、写入回读和失败处理 |
 | 筛掉已记录完整的决定之后没有要写的（plan） | 不写，直接读有效快照 | `genCaptureDecisions(...)` | `test/gen-capture-decisions.test.ts`：没有就不写 |
 | 新决定 | write | `parax-decision.ts write` | `test/gen-capture-decisions.test.ts`：三种作用范围和写入命令 |
 | 替换决定 | supersede | `parax-decision.ts supersede` | `test/gen-capture-decisions.test.ts`：替换命令 |
@@ -71,4 +71,6 @@ plan：
 
 ## Tests
 
-`test/gen-capture-decisions.test.ts`。覆盖 plan-review、三个计划评审和四个设计 Skill 在开始处得到即时规则、长期决定形成后立即记录（用户确认记 user，模型自定记 agent）、无 Plan 或未发布产物、新决定与改口、非长期决定和已由提问规则记录完整的同一决定不写、写入与回读失败不伪称 Plan 发布且返回当前步骤；plan-review 的方向摘要；plan 的发布前提、同一决定已记录完整时不再写、写入与回读失败的处理。
+`test/gen-capture-decisions.test.ts`、`test/jsonl-store.test.ts`。公共文本检查覆盖普通配置说明通过、指令注入拒绝；生成器覆盖 plan-review、三个计划评审和四个设计 Skill 在开始处得到即时规则、长期决定形成后立即记录（用户确认记 user，模型自定记 agent）、无 Plan 或未发布产物、新决定与改口、非长期决定和已由提问规则记录完整的同一决定不写、写入与回读失败不伪称 Plan 发布且返回当前步骤；plan-review 的方向摘要及比较方案的写入回读；plan 的发布前提、同一决定已记录完整时不再写、写入与回读失败的处理。
+
+共享文本判断的调用方回归使用 `test/decision-log-contract.test.ts`、`test/learning-log-validation.test.ts` 和 `test/question-log.test.ts`，检查决定、经验和问题日志的写入与读取。
