@@ -2,7 +2,7 @@
  * @fileoverview 管理项目决定日志的事件、有效快照和压缩
  */
 
-import {appendFileSync, existsSync, mkdirSync, readFileSync} from "node:fs";
+import {appendFileSync, mkdirSync, readFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
@@ -227,22 +227,32 @@ export function rebuildSnapshot(paths: DecisionPaths): ActiveDecision[] {
  * @returns 有效决定
  */
 export function readActive(paths: DecisionPaths): ActiveDecision[] {
-    if (!existsSync(paths.snapshot) && !existsSync(paths.log)) {
-        return [];
-    }
-    if (existsSync(paths.snapshot)) {
-        try {
-            const value = JSON.parse(readFileSync(paths.snapshot, "utf8"));
-            if (Array.isArray(value)) {
-                if (value.length > 0 || !existsSync(paths.log)) {
-                    return value as ActiveDecision[];
-                }
-            }
-        } catch {
-            // 损坏的快照由事件日志重建
+    let snapshotError: Error | undefined;
+    try {
+        const value = JSON.parse(readFileSync(paths.snapshot, "utf8"));
+        if (!Array.isArray(value)) {
+            snapshotError = new Error("snapshot must be an array");
+        } else if (value.length > 0) {
+            return value as ActiveDecision[];
+        }
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+            snapshotError = error as Error;
         }
     }
-    return rebuildSnapshot(paths);
+    const events = readEvents(paths);
+    const active = computeActive(events);
+    if (snapshotError) {
+        console.error(`Decision snapshot read failed at ${paths.snapshot}: ${snapshotError.message}`);
+    }
+    if (events.length > 0) {
+        try {
+            writeSnapshot(paths, active);
+        } catch (error) {
+            console.error(`Decision snapshot refresh failed: ${(error as Error).message}`);
+        }
+    }
+    return active;
 }
 
 /**

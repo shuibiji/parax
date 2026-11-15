@@ -46,17 +46,23 @@ elif [ "$ROUTING_STATUS" -eq 3 ]; then
 else
   HAS_ROUTING="error"
 fi
-ROUTING_DECLINED=$(bun "${binDir}parax-config.ts" get routing_declined 2>/dev/null || echo "false")
+ROUTING_DECLINED=$(bun "${binDir}parax-config.ts" get routing_declined) || ROUTING_DECLINED=""
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL=$(bun "${binDir}parax-config.ts" get explain_level 2>/dev/null || echo "default")
-if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then _EXPLAIN_LEVEL="default"; fi
+_EXPLAIN_LEVEL_SET=""
+if _EXPLAIN_LEVEL=$(bun "${binDir}parax-config.ts" get explain_level); then
+  _EXPLAIN_LEVEL_SET=$(bun "${binDir}parax-config.ts" is-set explain_level) || _EXPLAIN_LEVEL_SET=""
+else
+  _EXPLAIN_LEVEL="default"
+fi
+if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then
+  _EXPLAIN_LEVEL="default"
+fi
 echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 _STATE_ROOT="\${PARAX_STATE_ROOT:-$HOME/.parax}"
 _EXPLAIN_PROMPTED=$([ -f "$_STATE_ROOT/.explain-prompted" ] && echo "yes" || echo "no")
-_EXPLAIN_LEVEL_SET=$(bun "${binDir}parax-config.ts" is-set explain_level 2>/dev/null || echo "false")
-case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="false" ;; esac
+case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="" ;; esac
 echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
 echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
 _QUESTION_TUNING=$(bun "${binDir}parax-config.ts" get question_tuning 2>/dev/null || echo "false")
@@ -105,5 +111,7 @@ fi
 
 **Degraded mode:** if the preamble prints \`PARAX_RUNTIME: unavailable\`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat \`SESSION_KIND\` as \`interactive\`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
 
-If the preamble prints \`ERROR:\` and exits, report the exact stdout and stderr. If stderr contains \`ParaX state root must be absolute\`, keep the remaining startup commands stopped. Treat \`SESSION_KIND\` as \`interactive\` and skip one-time prompts. Stop Skill steps that depend on ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization. For other project-slug failures, end this Skill without running any later step. Every other check falls back to the default shown in the script and continues.`;
+If the preamble prints \`ERROR:\` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat \`SESSION_KIND\` as \`interactive\` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
+
+Report preference read errors from stderr; an empty preference value was not obtained, so skip its optional question and continue independent work. Other checks use the defaults shown in the script and continue.`;
 }

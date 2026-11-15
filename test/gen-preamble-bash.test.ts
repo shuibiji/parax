@@ -2,12 +2,42 @@
  * @fileoverview 验证启动脚本生成器的宿主参数、命令目录、状态目录和报错说明
  */
 import {describe, expect, test} from "bun:test";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 
 import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
 
 const BIN = "${PARAX_ROOT}/bin/";
 
 describe("genPreambleBash", () => {
+    test("reports unreadable preferences without offering first-use choices", () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-preamble-preferences-"));
+        try {
+            const state = join(sandbox, "state");
+            mkdirSync(state);
+            writeFileSync(join(state, "config.json"), "{broken\n");
+            const root = join(import.meta.dir, "..");
+            const output = genPreambleBash(root, `${root}/bin/`);
+            const start = output.indexOf("ROUTING_DECLINED=");
+            const end = output.indexOf("_QUESTION_TUNING=", start);
+            expect(start).toBeGreaterThan(-1);
+            expect(end).toBeGreaterThan(start);
+            const result = Bun.spawnSync(["bash", "-c", `${output.slice(start, end)}\nprintf 'AFTER_PREFERENCES\n'`], {
+                cwd: sandbox,
+                env: {...process.env, HOME: sandbox, TMPDIR: sandbox, PARAX_STATE_ROOT: state},
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(result.exitCode).toBe(0);
+            expect(result.stderr.toString()).not.toBe("");
+            expect(result.stdout.toString()).not.toContain("ROUTING_DECLINED: false");
+            expect(result.stdout.toString()).not.toContain("EXPLAIN_LEVEL_SET: false");
+            expect(result.stdout.toString()).toContain("AFTER_PREFERENCES");
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
+    });
+
     test("passes the host to the routing status check", () => {
         expect(genPreambleBash("${PARAX_ROOT}", BIN, "claude"))
             .toContain("parax-routing-write.ts\" status --host claude --project-root \"$REPO_ROOT\"");
@@ -38,9 +68,9 @@ describe("genPreambleBash", () => {
         );
     });
 
-    test("continues independent work after an invalid state root and keeps other slug failures fatal", () => {
+    test("continues independent work after project slug failures", () => {
         expect(genPreambleBash("${PARAX_ROOT}", BIN)).toContain(
-            "If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. If stderr contains `ParaX state root must be absolute`, keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization. For other project-slug failures, end this Skill without running any later step.",
+            "If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.",
         );
     });
 });

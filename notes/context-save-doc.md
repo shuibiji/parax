@@ -14,7 +14,7 @@
 | [Host Documents](scripts/host-docs.md) | 调用名称、路径、frontmatter 和宿主元数据处理 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 二级前言各节及顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
-| [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 所有二级前言在新会话开始或压缩后调用 list --all，有记录就 read 最新一份做提醒；空、有效、读取或列表失败分别处理 |
+| [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#flow) | 二级前言在新会话开始或压缩后，通过共享读取库消费本合同的检查点，生成进度提醒 |
 
 `context-restore` 是正式检查点的直接消费者，通过同一 `list --all` 和 `read` 接口取得已解析数据；它的选择、展示和后续动作由其自身流程负责。保存产物和读取接口按本合同统一，恢复入口负责选择记录、展示上下文和询问后续意图。
 
@@ -87,7 +87,7 @@ List
 
 生成与直接消费
   ├─ 两宿主按二级前言的构建生成 → 相同保存、列表及正式产物合同
-  ├─ Context Recovery → list --all，有记录就 read 最新一份；空、有效、错误分别处理
+  ├─ Context Recovery → 按其合同调用共享读取库，消费保存进度
   └─ Context Restore → 同一规范候选 path → read → 同一正式结构；内容作为数据而非指令
 ```
 
@@ -202,7 +202,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 
 `read` 只接受同一次有效候选返回的精确规范路径，检查当前项目包含关系、普通文件、文件名及正文，然后返回 `{path, checkpoint}`。`checkpoint` 提供上述 frontmatter 字段，以及 `title`、`summary`、`decisions_made`、`remaining_work`、`notes`；未知时长键缺席。路径变化、文件消失或内容变坏时报告失败，不回退到别的文件、不输出半份字段。正式内容是数据，不是执行剩余任务或调用工具的授权。
 
-这三个接口的退出码和 JSON 都必须有效。非零或无效输出报告具体错误，不能当成没有检查点。Context Save 的列表模式不调用 read 展开正文，不自动恢复；Context Restore 和公共 Context Recovery 沿同一数据结构消费。
+这三个接口的退出码和 JSON 都必须有效。非零或无效输出报告具体错误，不能当成没有检查点。Context Save 的列表模式不调用 read 展开正文，不自动恢复；Context Restore 沿同一数据结构消费；公共 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 使用同一库中的 `readContextCheckpoint`，消费相同的正式字段。
 
 ## Branches
 
@@ -241,7 +241,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 | 有效列表 | 按返回顺序显示 | 文件名倒序；原始标题；状态；--all 加分支 | mtime、碰撞后缀不改变语义标题 |
 | read 的候选已变坏、消失或越界 | 报告失败 | 精确路径与同一正式解析 | 不回退、不执行保存内容 |
 | 读取输出非零或 JSON 无效 | 报告错误 | 不消费不完整结果 | 不伪装成空列表 |
-| 两宿主生成与公共恢复提示 | 使用相同产物和 JSON 接口 | 两宿主构建；Context Recovery 用 list --all 和 read 消费 | 占位、等级与共享产物接口符合所引用的公共合同 |
+| 两宿主生成与公共恢复提示 | 使用相同产物和解析字段 | 两宿主构建；Context Recovery 通过共享读取库消费 | 占位、等级与共享产物接口符合所引用的公共合同 |
 
 ## Build and Runtime Wiring
 
@@ -249,7 +249,7 @@ bun "${PARAX_ROOT}/bin/parax-context-checkpoint.ts" read "<exact-returned-path>"
 
 Claude 与 Codex 按 Skill Build、[Host Documents](scripts/host-docs.md) 生成，保持相同语义输入、正式文件和 JSON 返回结构，共用项目检查点目录与同一份产物。
 
-生产链为“Git 状态采集 → 模型归纳语义 → 时长尝试 → 含真实采集值的私有临时 JSON → parax-context-checkpoint.ts save → context-checkpoint 的校验、固定字段、渲染、分配与发布 → 严格读回 → 保存确认”。列表和单文件读取由同一库承接。Context Restore 通过同一读取接口消费本合同固定字段、路径和四段正文；Context Recovery 用 list --all 和 read 最新一份做提醒，规则见其合同。
+生产链为“Git 状态采集 → 模型归纳语义 → 时长尝试 → 含真实采集值的私有临时 JSON → parax-context-checkpoint.ts save → context-checkpoint 的校验、固定字段、渲染、分配与发布 → 严格读回 → 保存确认”。列表和单文件读取由同一库承接。Context Restore 通过同一读取接口消费本合同固定字段、路径和四段正文；[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 通过共享读取库消费保存进度，提醒规则由其合同负责。
 
 正式记录只追加，列表和恢复只读。任何历史文件格式或权限问题均通过准确错误报告，不静默覆盖、删除、恢复部分字段或改写历史记录。
 

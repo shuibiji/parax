@@ -39,6 +39,10 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).not.toContain("git add");
     });
 
+    test("skips the optional question when the decline preference was not obtained", () => {
+        expect(CLAUDE).toContain("If `ROUTING_DECLINED` has no value, skip this optional question and continue independent work.");
+    });
+
     test("records a decline and explains how to undo it", () => {
         expect(CLAUDE).toContain("run `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set routing_declined true`");
         expect(CLAUDE).toContain("`bun \"${PARAX_ROOT}/bin/parax-config.ts\" set routing_declined false`");

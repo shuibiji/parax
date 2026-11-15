@@ -12,6 +12,8 @@ export function genExplainPrompt(binDir: string): string {
 
 Skip this whole section, without writing the marker, if \`SESSION_KIND\` is not \`interactive\`. Also skip it if \`EXPLAIN_PROMPTED\` is \`yes\`.
 
+If \`EXPLAIN_LEVEL_SET\` has no value, skip this optional question without writing the marker and continue independent work.
+
 If \`EXPLAIN_PROMPTED\` is \`no\` but \`EXPLAIN_LEVEL_SET\` is \`true\` (the user already chose by command, which counts as answered): don't ask, just run \`touch "\${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted" 2>/dev/null || true\`.
 
 If \`EXPLAIN_PROMPTED\` is \`no\` AND \`EXPLAIN_LEVEL_SET\` is \`false\`: ask once via AskUserQuestion, in the

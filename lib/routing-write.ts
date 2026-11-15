@@ -3,7 +3,7 @@
  */
 import {appendFileSync, mkdirSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, isAbsolute, join, resolve} from "node:path";
+import {dirname, isAbsolute, join} from "node:path";
 
 import type {RoutingHost} from "./routing-rules.ts";
 
@@ -30,8 +30,8 @@ export interface RoutingReadResult {
  * 路由规则检查结果
  */
 export interface RoutingStatusResult {
-    global: RoutingReadResult;
-    project: RoutingReadResult;
+    global?: RoutingReadResult;
+    project?: RoutingReadResult;
     effective: "global" | "project" | null;
 }
 
@@ -49,8 +49,8 @@ export function routingInstructionPath(
     const root = host === "codex"
         ? env.CODEX_HOME?.trim() || join(home, ".codex")
         : env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
-    if (!isAbsolute(root) || resolve(root) !== root) {
-        throw new Error(`routing instruction root must be an absolute canonical path: ${root}`);
+    if (!isAbsolute(root)) {
+        throw new Error(`routing instruction root must be an absolute path: ${root}`);
     }
     return join(root, host === "codex" ? "AGENTS.md" : "CLAUDE.md");
 }
@@ -133,20 +133,35 @@ export function writeRoutingInstructions(
  * @param host 目标宿主
  * @param projectRoot 项目根目录
  * @param env 路径环境变量
- * @returns 两处状态和生效来源
+ * @returns 已读来源的状态和生效来源
  */
 export function inspectRoutingInstructions(
     host: RoutingHost,
     projectRoot: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): RoutingStatusResult {
-    const global = readRoutingInstructions(routingInstructionPath(host, env));
-    const project = readRoutingInstructions(projectRoutingInstructionPath(host, projectRoot));
-    return {
-        global,
-        project,
-        effective: global.routing === "valid"
-            ? "global"
-            : project.routing === "valid" ? "project" : null,
-    };
+    const result: RoutingStatusResult = {effective: null};
+    const errors: string[] = [];
+    for (const source of ["global", "project"] as const) {
+        try {
+            const path = source === "global"
+                ? routingInstructionPath(host, env)
+                : projectRoutingInstructionPath(host, projectRoot);
+            result[source] = readRoutingInstructions(path);
+        } catch (error) {
+            errors.push((error as Error).message);
+            continue;
+        }
+        if (result[source].routing === "valid") {
+            result.effective = source;
+            for (const error of errors) {
+                console.error(error);
+            }
+            return result;
+        }
+    }
+    if (errors.length > 0) {
+        throw new Error(errors.join("\n"));
+    }
+    return result;
 }

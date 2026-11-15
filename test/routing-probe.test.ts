@@ -165,13 +165,15 @@ describe("routing probe", () => {
         expect(unreadable).toContain("RESULT: error false");
         expect(unreadable).toContain(`ROUTING_STATUS: routing command failed: routing instructions are not valid UTF-8 at ${file}`);
         writeRouting(join(sandbox, project), host);
-        expect(runProbe(host)).toContain("RESULT: error false");
+        expect(runProbe(host)).toContain("RESULT: yes false");
     });
 
-    test("falls back to an enabled offer when the config file is corrupt", () => {
+    test("skips the optional offer when the config file is corrupt", () => {
         const config = join(home, ".parax", "config.json");
         mkdirSync(dirname(config), {recursive: true});
         writeFileSync(config, "{broken\n", "utf8");
-        expect(runProbe("claude")).toContain("RESULT: no false");
+        const result = runProbe("claude");
+        expect(result).toContain("RESULT: no ");
+        expect(result).not.toContain("RESULT: no false");
     });
 });

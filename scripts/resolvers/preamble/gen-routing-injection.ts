@@ -24,6 +24,10 @@ export function genRoutingInjection(
 
 If \`SESSION_KIND\` is \`spawned\`, skip this section silently.
 
+Report any read errors in \`ROUTING_STATUS\`, even when another file supplies routing.
+
+If \`ROUTING_DECLINED\` has no value, skip this optional question and continue independent work.
+
 If \`HAS_ROUTING\` is \`error\`, the global or project instruction file could not be read. Report
 \`ROUTING_STATUS\` and stop this setup.
 

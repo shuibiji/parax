@@ -24,6 +24,10 @@ describe("genExplainPrompt", () => {
         expect(OUTPUT).toContain("Also skip it if `EXPLAIN_PROMPTED` is `yes`.");
     });
 
+    test("skips the optional question when the explicit setting was not obtained", () => {
+        expect(OUTPUT).toContain("If `EXPLAIN_LEVEL_SET` has no value, skip this optional question without writing the marker and continue independent work.");
+    });
+
     test("asks once with two options, their commands and the recommended marker", () => {
         expect(OUTPUT).toContain("If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false`: ask once via AskUserQuestion");
         expect(OUTPUT).toContain("keep the literal `(recommended)` marker on this option — runs `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set explain_level default`");

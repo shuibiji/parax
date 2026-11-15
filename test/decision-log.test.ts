@@ -2,7 +2,7 @@
  * @fileoverview 验证决定日志库的事件、作用域、读写和数据边界
  */
 
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
 import {
     appendFileSync,
     chmodSync,
@@ -281,6 +281,59 @@ describe("event log snapshots and compaction", () => {
         writeFileSync(paths.snapshot, "{invalid\n");
         expect(readActive(paths).map((decision) => decision.id)).toEqual(["1"]);
         expect(rebuildSnapshot(paths).map((decision) => decision.id)).toEqual(["1"]);
+    });
+
+    for (const hasEvents of [false, true]) {
+        test(`reports a non-array snapshot with ${hasEvents ? "active events" : "no log"}`, () => {
+            const {paths} = freshPaths();
+            if (hasEvents) {
+                appendEvent(paths, decide("1"));
+            }
+            writeFileSync(paths.snapshot, "{}\n");
+            const errors = spyOn(console, "error").mockImplementation(() => {});
+            try {
+                expect(readActive(paths).map((decision) => decision.id)).toEqual(hasEvents ? ["1"] : []);
+                const diagnostic = errors.mock.calls.flat().join(" ");
+                expect(diagnostic).toContain("snapshot must be an array");
+                expect(diagnostic).toContain(paths.snapshot);
+            } finally {
+                errors.mockRestore();
+            }
+        });
+    }
+
+    test("returns rebuilt decisions when the snapshot directory is read-only", () => {
+        const {paths, root} = freshPaths();
+        appendEvent(paths, decide("1"));
+        writeFileSync(paths.snapshot, "[]\n");
+        const errors = spyOn(console, "error").mockImplementation(() => {});
+        chmodSync(root, 0o555);
+        try {
+            expect(readActive(paths).map((decision) => decision.id)).toEqual(["1"]);
+            expect(errors.mock.calls.flat().join(" ")).toContain("EACCES");
+            expect(readFileSync(paths.snapshot, "utf8")).toBe("[]\n");
+        } finally {
+            chmodSync(root, 0o700);
+            errors.mockRestore();
+        }
+    });
+
+    test("reports an inaccessible decision directory instead of returning an empty array", () => {
+        const {paths, root} = freshPaths();
+        appendEvent(paths, decide("1"));
+        chmodSync(root, 0o000);
+        try {
+            expect(() => readActive(paths)).toThrow("EACCES");
+        } finally {
+            chmodSync(root, 0o700);
+        }
+    });
+
+    test("leaves an absent decision store empty", () => {
+        const {paths} = freshPaths();
+        expect(readActive(paths)).toEqual([]);
+        expect(existsSync(paths.snapshot)).toBe(false);
+        expect(existsSync(paths.log)).toBe(false);
     });
 
     test("returns a parseable snapshot without semantic row filtering", () => {

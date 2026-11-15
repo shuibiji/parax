@@ -4,12 +4,12 @@
 
 ## Purpose
 
-生成 “Routing Setup” 一节，一级、二级前言都有：全局说明文件和项目说明文件里都没有路由规则、用户也没拒绝过时，问一次要不要把 ParaX 的 Skill 路由规则写进当前宿主的全局说明文件。是否已有路由的检查（先查全局，再查项目最上层目录的同名文件，任一处有就算有）见[启动脚本](gen-preamble-bash.md)。
+生成 “Routing Setup” 一节，一级、二级前言都有：全局说明文件和项目说明文件里都没有路由规则、用户也没拒绝过时，问一次要不要把 ParaX 的 Skill 路由规则写进当前宿主的全局说明文件。是否已有路由的检查（先查全局，再查项目最上层目录的同名文件，任一处有就算有）见[启动脚本](gen-preamble-bash.md#flow)。
 
 - Claude：`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`
 - Codex：`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`
 
-全局说明文件不存在时由写入器创建。提问时展示的规则块和写进文件的是同一份（`lib/routing-rules.ts` 的 `routingBlockForHost`），两个宿主各一份，内容如下：
+全局说明文件不存在时由写入器创建。宿主目录使用绝对路径，末尾斜杠等正常等价写法按同一目录处理。提问时展示的规则块和写进文件的是同一份（`lib/routing-rules.ts` 的 `routingBlockForHost`），两个宿主各一份，内容如下：
 
 - 固定标题 `## Skill routing`。
 - 总规则：用户的请求符合某个 ParaX Skill 的用途时，按当前宿主已有的调用或加载方式执行这个 Skill，用对应宿主下准确的 ParaX 名称；拿不准是否适用时，也调用它。
@@ -35,7 +35,9 @@
 
 ```text
 SESSION_KIND 是 spawned ─▶ 静默跳过
-HAS_ROUTING=error ─▶ 说明全局或项目说明文件读不了，报告 ROUTING_STATUS，停止这一步
+ROUTING_STATUS 有读取错误 ─▶ 如实报告，仍消费已取得的有效路由
+ROUTING_DECLINED 未取得 ─▶ 按启动脚本的偏好失败规则跳过本次问题，继续独立工作
+HAS_ROUTING=error ─▶ 报告 ROUTING_STATUS，停止这一步
 HAS_ROUTING=no 且 ROUTING_DECLINED=false
  ─▶ 用提问工具问用户（用户当前的语言），选项键、文件路径、Skill 名和命令原样；
     这是登记过的问题（preamble-routing-injection），选项 label 用登记键 accept、decline，说明写在 description：
@@ -52,18 +54,20 @@ HAS_ROUTING=yes 或 ROUTING_DECLINED=true ─▶ 跳过
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 子会话 | 跳过 | `genRoutingInjection`（`:19`） | `test/gen-routing-injection.test.ts`：子会话跳过 |
-| 路由检查出错 | 报告并停止这一步 | 同上 | `test/gen-routing-injection.test.ts`：出错时报告并停止 |
+| 路由结果带有读取错误 | 报告已遇到的错误，仍保留有效来源；无有效来源时停止这一步 | 消费[启动检查结果](gen-preamble-bash.md#flow) | `test/routing-probe.test.ts`、`test/routing-write.test.ts`：来源失败与可用结果同时存在 |
+| ROUTING_DECLINED 未取得 | 跳过本次问题，继续独立工作 | 消费[启动偏好结果](gen-preamble-bash.md#flow) | `test/gen-routing-injection.test.ts`：未取得偏好时跳过 |
 | 没有路由且没拒绝过 | 问一次 | 同上 | `test/gen-routing-injection.test.ts`：两个选项及其命令 |
 | 选 accept | 写入并读回，成功才报告 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：写入器行为 |
 | 选 decline | 记下拒绝 | `parax-config.ts set routing_declined true` | `test/gen-routing-injection.test.ts`：拒绝时记下且说明怎么改回 |
 | 已有路由或拒绝过 | 跳过 | 同上 | `test/gen-routing-injection.test.ts`：跳过条件 |
 | Claude 和 Codex | 文件路径、`--host` 和规则块按宿主 | 同上 | `test/routing-probe.test.ts`、`test/gen-routing-injection.test.ts`：按宿主给路径和命令 |
+| 宿主目录是绝对路径，含末尾斜杠 | 定位同一个全局文件；相对路径按现有写入错误处理 | `routingInstructionPath` | `test/routing-write.test.ts`：带末尾斜杠的两宿主路径均可写入 |
 | 全局说明文件不存在 | 写入器创建后写入 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：文件不存在时创建 |
 | 规则块内容 | 固定标题、总规则和路由表，展示和写入是同一份 | `routingBlockForHost` | `test/gen-routing-injection.test.ts`：标题、总规则和每一条路由 |
 
 ## Dependencies
 
-启动脚本打印的 `SESSION_KIND`、`HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED`；`lib/routing-rules.ts` 的 `routingBlockForHost`；`bin/parax-routing-write.ts`（省略子命令时执行写入）；`bin/parax-config.ts set routing_declined`。
+[启动脚本](gen-preamble-bash.md#flow)打印的 `SESSION_KIND`、`HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED`；`lib/routing-rules.ts` 的 `routingBlockForHost`；`bin/parax-routing-write.ts`（省略子命令时执行写入）；`bin/parax-config.ts set routing_declined`。
 
 ## Tests
 

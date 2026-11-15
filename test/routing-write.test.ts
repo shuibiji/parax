@@ -129,6 +129,41 @@ describe("routing instruction writer", () => {
         );
     });
 
+    test("accepts an absolute host directory with a trailing separator", () => {
+        const fx = fixture();
+        for (const host of ["claude", "codex"] as const) {
+            const env = {...fx.env};
+            const key = host === "codex" ? "CODEX_HOME" : "CLAUDE_CONFIG_DIR";
+            env[key] = `${env[key]}/`;
+            const result = writeRoutingInstructions(host, routingBlockForHost(host), env);
+            expect(result.path).toBe(routingInstructionPath(host, fx.env));
+            expect(readFileSync(result.path, "utf8")).toContain("## Skill routing");
+        }
+    });
+
+    test("preserves a readable routing source when the other file is unreadable", async () => {
+        for (const host of ["claude", "codex"] as const) {
+            const fx = fixture();
+            const project = join(fx.root, "project");
+            mkdirSync(project);
+            const global = routingInstructionPath(host, fx.env);
+            const local = projectRoutingInstructionPath(host, project);
+            mkdirSync(dirname(global), {recursive: true});
+            writeFileSync(global, "## Skill routing\n");
+            writeFileSync(local, Buffer.from([0xff]));
+            const globalResult = await runCliArgs(fx.env, ["status", "--host", host, "--project-root", project], project);
+            expect(globalResult.exitCode, globalResult.stderr).toBe(0);
+            expect(JSON.parse(globalResult.stdout).effective).toBe("global");
+            expect(globalResult.stderr).toBe("");
+            writeFileSync(global, Buffer.from([0xff]));
+            writeFileSync(local, "## Skill routing\n");
+            const localResult = await runCliArgs(fx.env, ["status", "--host", host, "--project-root", project], project);
+            expect(localResult.exitCode, localResult.stderr).toBe(0);
+            expect(JSON.parse(localResult.stdout).effective).toBe("project");
+            expect(localResult.stderr).toContain("not valid UTF-8");
+        }
+    });
+
     test("resolves the project instruction path without using the global root", () => {
         const fx = fixture();
         const project = join(fx.root, "project");
