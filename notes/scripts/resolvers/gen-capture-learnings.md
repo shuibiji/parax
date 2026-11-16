@@ -9,12 +9,11 @@
 ## Flow
 
 ```text
-printf '%s' '<JSON>' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
- ├─ 退出 0 ─▶ 使用真实返回说明保存成功
- └─ 非 0 ─▶ 保留输入和实际错误，先停下必须依赖本次保存成功的后续步骤；保存结果未确认，不自动重复写入
-            → 用经验读取接口核实同一 type、key 和内容
-               ├─ 能确认实际结果 → 如实说明已保存或未保存，仍报告原错误
-               └─ 无法读取或无法确认 → 保持未确认，不断言零写入或已回滚
+本次有值得长期复用的新发现？
+ ├─ 没有 ─▶ 不记录
+ └─ 有 ─▶ printf '%s' '<JSON>' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
+           ├─ 退出 0 ─▶ 报告已保存
+           └─ 非 0 ─▶ 报告实际错误，跳过本条可选记录；保留已有结果，继续独立工作
 JSON 字段：
   type：pattern、pitfall、preference、architecture、tool、operational、investigation 之一
   key：字母、数字、短横线、下划线；同一个 key 加 type 会替换旧记录，想更新旧经验就复用 key
@@ -31,8 +30,8 @@ JSON 字段：
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 有值得记的经验 | 按字段规则记一条 | `genCaptureLearnings`（`:13`） | `test/gen-capture-learnings.test.ts`：记录命令、Skill 名已填好、取值规则 |
-| 命令非 0 | 保留输入和诊断，停止依赖步骤；不能仅凭退出码判断没有写入 | 用经验读取接口核实相同 type、key 和内容，不自动重复 log | 写前拒绝、写后收尾失败、读回确认及无法确认分别核对 |
-| 失败后核实结果 | 能确认就如实说明；不能确认就保留未确认 | 用经验读取接口核实 | 不把部分搜索结果当作未写入证明，不宣称自动回滚 |
+| 命令退出 0 | 报告已保存 | `parax-learning.ts log` 的实际退出结果 | `test/gen-capture-learnings.test.ts`：实际写入并通过搜索取得记录 |
+| 命令非 0 | 报告实际错误，跳过本条可选记录；保留已有结果，继续独立工作 | `genCaptureLearnings` 的失败处理规则 | `test/gen-capture-learnings.test.ts`：失败处理散文；直接调用方 `test/gen-review-completion-audit.test.ts`：错误可见、已有经验保留、独立命令继续 |
 | 不是真正的新发现（显而易见、用户已经知道、以后省不了时间） | 不记 | `genCaptureLearnings`（`:13`）的记录标准 | `test/gen-capture-learnings.test.ts`：记录标准 |
 
 ## Dependencies

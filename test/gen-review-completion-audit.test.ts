@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -133,10 +133,10 @@ describe("review audit", () => {
     test("logs learnings only for plan-sourced gaps", () => {
         expect(REVIEW).toContain("- Item source is `plan` → log a learning");
         expect(REVIEW).toContain("- Item source is `fallback` → do NOT log.");
-        expect(REVIEW).toContain("original diagnostic and STOP dependent steps");
-        expect(REVIEW).toContain("type, key, and complete content");
-        expect(REVIEW).toContain("A limited search with no match does not prove absence");
-        expect(REVIEW).toContain("report saving as unconfirmed");
+        const learning = REVIEW.split("### Learnings Logging")[1]!.split("### Integration")[0]!;
+        expect(learning.replace(/\s+/g, " ")).toContain("Exit zero confirms that the learning was saved. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
+        expect(learning).not.toContain("Use the existing Learning reader");
+        expect(learning).not.toContain("STOP dependent steps");
     });
 
     test("defers through the shared add policy", () => {
@@ -274,5 +274,46 @@ test.each(["todo-check", "learning-log"] as const)("preserves %s arguments and i
         }
     } finally {
         rmSync(root, {recursive: true, force: true});
+    }
+});
+
+
+test.each(["invalid JSON", "unwritable ledger"] as const)("keeps prior learnings and continues an independent command after %s", (failure) => {
+    const home = mkdtempSync(join(tmpdir(), "parax-audit-learning-"));
+    try {
+        const root = join(import.meta.dir, "..");
+        const runtime = join(home, "runtime with spaces");
+        symlinkSync(root, runtime);
+        const env: Record<string, string | undefined> = {...process.env, HOME: home, PARAX_ROOT: runtime};
+        delete env.PARAX_STATE_ROOT;
+        const command = [...REVIEW.matchAll(/```bash\n([\s\S]*?)```/g)]
+            .find((match) => match[1]!.includes("parax-learning.ts"))![1]!
+            .replace("<kebab-summary>", "retained-learning");
+        const saved = spawnSync("bash", ["-c", command], {cwd: home, env, encoding: "utf8"});
+        expect(saved.status, saved.stderr).toBe(0);
+        const projects = join(home, ".parax", "projects");
+        const ledger = join(projects, readdirSync(projects)[0]!, "learnings.jsonl");
+        const before = readFileSync(ledger, "utf8");
+        try {
+            let failedCommand = command;
+            if (failure === "invalid JSON") {
+                const input = command.match(/'({.+})'/)![1]!;
+                failedCommand = command.replace(input, input.slice(0, -1));
+            } else {
+                chmodSync(ledger, 0o444);
+            }
+            const result = spawnSync("bash", ["-c", `${failedCommand}\nprintf '%s\\n' INDEPENDENT_STEP`], {cwd: home, env, encoding: "utf8"});
+            expect(result.stderr).toContain(failure === "invalid JSON" ? "learning: invalid JSON" : "EACCES");
+            expect(readFileSync(ledger, "utf8")).toBe(before);
+            const found = spawnSync(process.execPath, [join(root, "bin", "parax-learning.ts"), "search", "--query", "plan-delivery-gap-retained-learning"], {cwd: home, env, encoding: "utf8"});
+            expect(found.status, found.stderr).toBe(0);
+            expect(JSON.parse(found.stdout).map((entry: {key: string}) => entry.key)).toEqual(["plan-delivery-gap-retained-learning"]);
+            expect(result.stdout).toContain("INDEPENDENT_STEP");
+            expect(result.status).toBe(0);
+        } finally {
+            chmodSync(ledger, 0o600);
+        }
+    } finally {
+        rmSync(home, {recursive: true, force: true});
     }
 });

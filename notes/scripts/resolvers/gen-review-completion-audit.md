@@ -54,7 +54,7 @@ review：
 每条都标来源：(plan) 或 (fallback)
 PARTIAL、NOT DONE 的条目调查原因：范围砍掉、上下文耗尽、理解错需求、被依赖卡住、忘了；输出 DISCREPANCY、INVESTIGATION、IMPACT 三行
 经验：来源是 plan ─▶ 用 parax-learning.ts log 记一条 pitfall
-  退出非 0 ─▶ 保留输入和错误，按 Capture Learnings 核实实际保存情况并停下；不把报错等同没有写入
+  记录结果 ─▶ 按 Capture Learnings 的 Flow 处理，用于审计汇报
   来源是 fallback ─▶ 不记
 和范围检查结合：NOT DONE ─▶ 缺失需求的证据；差异里不对应任何条目的 ─▶ 计划外改动的证据
 关卡：完成度结果只作为信息展示，只有高影响（IMPACT 为 HIGH）的差异才提问：
@@ -110,7 +110,7 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 | 后备待办 | 只用 check 退出 0 的 open 记录 | 同上 | `test/gen-review-completion-audit.test.ts`：待办只用解析结果 |
 | 待办解析失败 | 停止审计，不使用部分内容 | `parax-todos.ts check` | 独立测试核对失败路径 |
 | 三个后备来源都没有 | 跳过审计 | 同上 | `test/gen-review-completion-audit.test.ts`：没有来源时跳过 |
-| 来源是 plan 的差异 | 记经验，失败按 Capture Learnings 核实保存情况并停下 | REVIEW_TAIL（`:229`）及经验读取接口 | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；非零不被描述为没有写入 |
+| 来源是 plan 的差异 | 记一条 pitfall，记录结果按 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 处理，用于审计汇报 | REVIEW_TAIL 及 `parax-learning.ts log` | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；记录失败后错误可见、已有经验保留、独立命令继续 |
 | 高影响差异选 B | 逐条按 add 模式写待办 | 同上 | `test/gen-review-completion-audit.test.ts`：推迟时嵌入 add 规则 |
 | review 关卡 | 只作信息展示；高影响差异才提问 A/B/C；UNVERIFIABLE 写明手工检查，不逐条确认 | REVIEW_GATE（`:304`） | `test/gen-review-completion-audit.test.ts`：review 关卡 |
 | ship 读父流程确定的 Plan | 只读 PLAN_PATH，读不了不输出计数 | SHIP_HEAD（`:327`） | `test/gen-review-completion-audit.test.ts`：ship 只读父流程确定的 Plan |
@@ -123,7 +123,7 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 
 ## Dependencies
 
-`gen-todos-policy.ts` 的 add 模式；`bin/parax-todos.ts check`；`bin/parax-learning.ts log` 及 [Capture Learnings](gen-capture-learnings.md) 的保存确认规则；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行，只报告不修复。
+`gen-todos-policy.ts` 的 add 模式；`bin/parax-todos.ts check`；`bin/parax-learning.ts log` 及 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 的记录结果处理；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行，只报告不修复。
 
 ## Tests
 

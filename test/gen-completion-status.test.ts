@@ -71,16 +71,12 @@ describe("genCompletionStatus", () => {
         expect(FLAT).toContain("never paste it raw into the shell command");
     });
 
-    test("reports saved learnings only from successful writes or confirmed readback", () => {
-        expect(FLAT).toContain("On a non-zero exit, retain the input and original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same type, key, and complete content.");
+    test("reports an optional logging failure and continues with existing results", () => {
+        expect(FLAT).toContain("Exit zero confirms that the learning was saved. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
         expect(OUTPUT).toContain('| bun "${PARAX_ROOT}/bin/parax-learning.ts" log');
         expect(OUTPUT).toContain("\"type\":\"operational\"");
-        expect(OUTPUT).toContain("Exit zero confirms that the command saved the learning");
-        expect(OUTPUT).toContain("Report saved or not saved only when the actual result is confirmed");
-        expect(OUTPUT).toContain("report saving as unconfirmed");
-        expect(OUTPUT).toContain("A limited search with no match does not prove absence");
-        expect(OUTPUT).toContain("Keep the original error even when readback confirms saving");
-        expect(OUTPUT).toContain("Do not automatically repeat the write");
+        expect(OUTPUT).not.toContain("Use the existing Learning reader");
+        expect(OUTPUT).not.toContain("STOP dependent steps");
     });
 
     test("states an empty result when nothing was learned", () => {

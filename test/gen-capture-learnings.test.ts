@@ -27,14 +27,10 @@ describe("genCaptureLearnings", () => {
         expect(OUTPUT).not.toContain("lowercase");
     });
 
-    test("stops dependent work and verifies an uncertain write without repeating it", () => {
-        expect(OUTPUT).toContain("original diagnostic and STOP dependent steps");
-        expect(OUTPUT).toContain("type, key, and complete content");
-        expect(OUTPUT).toContain("Report saved or not saved only when the actual result is confirmed;");
-        expect(OUTPUT).toContain("report saving as unconfirmed");
-        expect(OUTPUT).toContain("A limited search with no match does not prove absence");
-        expect(OUTPUT).toContain("Keep the original error even when readback confirms saving");
-        expect(OUTPUT.replace(/\s+/g, " ")).toContain("Do not automatically repeat the write or claim that an error rolled it back.");
+    test("reports an optional logging failure and continues with existing results", () => {
+        expect(OUTPUT.replace(/\s+/g, " ")).toContain("Exit zero confirms that the learning was saved. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
+        expect(OUTPUT).not.toContain("Use the existing Learning reader");
+        expect(OUTPUT).not.toContain("STOP dependent steps");
     });
 
     test("records only real discoveries that save a future session time", () => {

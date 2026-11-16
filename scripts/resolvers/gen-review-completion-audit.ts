@@ -258,15 +258,11 @@ commitment.
 - Item source is \`plan\` → log a learning so future sessions know this pattern occurred:
 
 \`\`\`bash
-printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun "\${PARAX_ROOT}/bin/parax-learning.ts" log || exit $?
+printf '%s' '{"skill":"review","type":"pitfall","key":"plan-delivery-gap-<kebab-summary>","insight":"Planned X but delivered Y because Z","confidence":8,"source":"observed","files":["<plan-file-path>"]}' | bun "\${PARAX_ROOT}/bin/parax-learning.ts" log
 \`\`\`
 
-Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and
-original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same
-type, key, and complete content. Report saved or not saved only when the actual result is confirmed;
-otherwise report saving as unconfirmed. A limited search with no match does not prove absence.
-Keep the original error even when readback confirms saving. Do not automatically repeat the write
-or claim that an error rolled it back.
+Exit zero confirms that the learning was saved. If logging fails, report the actual error,
+skip this optional record, and continue independent work with the results already obtained.
 
 Replace \`<kebab-summary>\` with a short kebab-case description of the gap.
 
