@@ -10,7 +10,7 @@
 
 模型类别是 gpt-5.6-sol 时用限定范围的版本：用户明确给的目标、允许改的文件或系统、验收标准就是边界；在边界内覆盖相关测试、边界情况和失败路径；相关但不必要的重构、额外防护、清理和迁移是另外的范围，只报告、不实现；打分按边界内的覆盖算（10 是任务范围内全部相关边界情况），不编分数，也不为抬高分数扩大范围。
 
-构建时简洁模式下不输出这一节（见[前言](../gen-preamble.md)）。
+构建时简洁模式下不输出这一节（见[前言](../gen-preamble.md#purpose)）。
 
 ## Flow
 
@@ -35,7 +35,7 @@
 | 选项用途或方向不同，不能按覆盖程度比较 | 写固定说明句，不打分 | 同上 | `test/gen-completeness.test.ts`：不能按覆盖程度比较时的说明句 |
 | 简单和完整 | 两者兼顾，不扩展到无关工作 | 同上 | `test/gen-completeness.test.ts`：简单够用和完整并存 |
 | 模型类别是 gpt-5.6-sol | 用限定范围的版本，相关但不必要的工作只报告 | 同上，按构建的模型类别 | `test/gen-completeness.test.ts`：Sol 版本的边界和打分 |
-| 构建时简洁模式 | 不输出 | [前言](../gen-preamble.md) | `test/preamble-assembly.test.ts`：简洁构建没有这一节 |
+| 构建时简洁模式 | 不输出 | [前言](../gen-preamble.md#purpose) | `test/preamble-assembly.test.ts`：简洁构建没有这一节 |
 
 ## Dependencies
 
