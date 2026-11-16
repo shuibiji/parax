@@ -17,7 +17,7 @@
 - 用户当前消息要求简短时，这一节整个跳过。
 - 简短模式下省去额外的术语解释、对用户影响的额外解释和结尾的影响说明，直接给出答案和必要的结果，回答更短。
 
-这一节有三种情况：构建时简洁模式下保留 `## Writing Style` 标题，正文缩成一行 “Terse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.”（见[前言](../gen-preamble.md)）；默认构建输出带运行时跳过条件的完整标题、正文和术语表；默认构建的这一节在运行时再按 `EXPLAIN_LEVEL` 和用户当前要求决定是否跳过。
+这一节有三种情况：构建时简洁模式下保留 `## Writing Style` 标题，正文缩成一行 “Terse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.”（见[前言](../gen-preamble.md#purpose)）；默认构建输出带运行时跳过条件的完整标题、正文和术语表；默认构建的这一节在运行时再按 `EXPLAIN_LEVEL` 和用户当前要求决定是否跳过。
 
 ## Flow
 
@@ -41,11 +41,11 @@
 | 术语表的格式和内容 | 固定的 77 个词、不重复、能解析 | 同上 | `test/preamble-assembly.test.ts`：词表与合同列出的 77 个词一致、不重复 |
 | 术语表里的词在本次运行中第一次出现 | 用用户的语言一句话解释，用户自己用过也解释 | genWritingStyle 的第一条规则 | `test/gen-writing-style.test.ts`：首次出现就解释 |
 | 同一次运行里再次出现 | 不再解释 | 同上 | `test/gen-writing-style.test.ts`：只在第一次出现时解释 |
-| 构建时简洁模式 | 保留标题，正文缩成一行 | [前言](../gen-preamble.md) | `test/preamble-assembly.test.ts`：简洁构建只有标题和这一行 |
+| 构建时简洁模式 | 保留标题，正文缩成一行 | [前言](../gen-preamble.md#purpose) | `test/preamble-assembly.test.ts`：简洁构建只有标题和这一行 |
 
 ## Dependencies
 
-启动脚本打印的 `EXPLAIN_LEVEL`；构建上下文的简洁模式（[前言](../gen-preamble.md)）。
+启动脚本打印的 `EXPLAIN_LEVEL`；构建上下文的简洁模式（[前言](../gen-preamble.md#purpose)）。
 
 ## Tests
 
