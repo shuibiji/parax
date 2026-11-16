@@ -74,7 +74,7 @@ pass
 
 ## Dependencies
 
-BuildContext；配置项 `codex_reviews`、Codex 适配器（含缓存搜索设置）和宿主 Claude 调用；本模块仅生成规则，不探测、不调用模型。
+BuildContext；配置项 `codex_reviews`、Codex 适配器和宿主 Claude 调用。适配器的预检与开关见 [Preflight](../../codex-doc.md#preflight)，命令、超时参数及缓存搜索设置见 [Adapter and Command Shapes](../../codex-doc.md#adapter-and-command-shapes)，返回结果见 [Results and Failures](../../codex-doc.md#results-and-failures)；本模块仅生成规则，不探测、不调用模型。
 
 ## Tests
 

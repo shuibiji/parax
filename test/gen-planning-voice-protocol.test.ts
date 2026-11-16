@@ -19,7 +19,7 @@ function flat(value: string): string {
 }
 
 describe("planning voice protocol", () => {
-    test("every generated command keeps the complete script path as one shell argument", () => {
+    test("generated commands preserve quoted paths and stage timeout budgets", () => {
         const standalone = {...ctx, skillName: "plan-review"};
         const outputs = [genPlanningVoicePreflight(ctx), genPlanningVoicePreflight(standalone),
             genPlanningVoicePass(ctx, "plan-review"), genPlanningVoicePass(standalone, "plan-review")];
@@ -31,15 +31,20 @@ describe("planning voice protocol", () => {
         for (const command of commands) {
             const result = Bun.spawnSync(["bash", "-c", `bun() {
     printf '%s\\n' "$@"
+    printf 'timeout=%s\\n' "$CODEX_TIMEOUT_MS"
 }
 ${command}`], {
-                env: {...process.env, PARAX_ROOT: runtime,
+                env: {...process.env, PARAX_ROOT: runtime, CODEX_TIMEOUT_MS: "600000",
                     OUTSIDE_VOICE_PROMPT_FILE: "/dev/null", CONTEXTUAL_PROMPT_FILE: "/dev/null"},
                 stdout: "pipe", stderr: "pipe",
             });
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             const script = command.includes("parax-config.ts") ? "parax-config.ts" : "parax-codex.ts";
             expect(result.stdout.toString().split("\n")[0]).toBe(join(runtime, "bin", script));
+            if (command.includes(" run review high")) {
+                const timeout = command.startsWith("CODEX_TIMEOUT_MS=600000 ") ? "600000" : "300000";
+                expect(result.stdout.toString().trimEnd().split("\n").at(-1)).toBe(`timeout=${timeout}`);
+            }
         }
     });
 

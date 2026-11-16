@@ -195,7 +195,7 @@ ${voice.intro}
    with evidence, not a repeat of the primary review, and allow no further review dispatch.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
-   \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
+   \`CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
    is usable and gives \`source: codex-only\`. Do not dispatch Claude after a usable Codex result.
