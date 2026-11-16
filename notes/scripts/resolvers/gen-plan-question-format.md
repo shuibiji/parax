@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{PLAN_QUESTION_FORMAT}}`，由 plan 使用：需求梳理阶段什么时候问、问什么、怎么问。
+`{{PLAN_QUESTION_FORMAT}}`，由 plan 使用：需求梳理阶段什么时候问、问什么、怎么问。非阻塞未决项交给 [Plan 章节](gen-plan-sections.md#purpose)中的 `openQuestions` 字段，供 Plan 综合使用。
 
 ## Flow
 
