@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{PLAN_SECTIONS}}`，由 plan 使用：把接受的需求内容填进 Plan 的语义字段。正式路径、文件名、元数据、标题、顺序和发布由 TypeScript 负责（`bin/parax-plan.ts`、`lib/plan-artifact.ts`）。
+`{{PLAN_SECTIONS}}`，由 plan 使用：把接受的需求内容填进 Plan 的语义字段。正式路径、文件名、元数据、标题、顺序和发布由 TypeScript 负责（`bin/parax-plan.ts`、`lib/plan-artifact.ts`；规则见 [Formal Plan](../../plan-doc.md#5-formal-plan)）。
 
 固定的 15 个字段和顺序：problemStatement、motivation、constraints、narrowestWedge、nonGoals、premises、independentReviewEvidence、approachesConsidered、recommendedApproach、risksAndDrawbacks、dependencies、openQuestions、successCriteria、distributionPlan、nextSteps。其中 independentReviewEvidence 由代码单独保存，发布时排在 Premises 后面，其余 14 个和 `PLAN_BASE_SECTION_FIELDS` 一致。
 
