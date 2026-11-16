@@ -4,9 +4,9 @@
 
 ## Purpose
 
-生成 “Question Tuning” 一节，只在二级前言里：用户可以让某个问题不再问、一定问，或者只在必须由用户决定的单向问题上问、其他按推荐项处理（单向问题必须由用户亲自回答，判定见[提问登记表](../../question-registry.md)）。启动脚本打印 `QUESTION_TUNING: false` 时整节跳过。
+生成 “Question Tuning” 一节，只在二级前言里：用户可以让某个问题不再问、一定问，或者只在必须由用户决定的单向问题上问、其他按推荐项处理（单向问题必须由用户亲自回答，判定见[提问登记表](../../question-registry.md#door-classification)）。启动脚本打印 `QUESTION_TUNING: false` 时整节跳过。
 
-登记表路径写成 ParaX 安装目录中的完整路径 `${PARAX_ROOT}/scripts/question-registry.ts`，避免在用户仓库里找错文件。当前 Skill 和前言在登记表里有带选项的问题时，列出这些问题的选项键。问登记过的问题时，每个选项的 label 用登记的稳定选项键，解释和代价写在用户语言的 description 里；本次选项和稳定键对不上时，按[提问登记表](../../question-registry.md)的匹配规则处理。记录时 `user_choice` 和 `recommended` 用选项键，不用显示的字母。
+登记表路径写成 ParaX 安装目录中的完整路径 `${PARAX_ROOT}/scripts/question-registry.ts`，避免在用户仓库里找错文件。当前 Skill 和前言在登记表里有带选项的问题时，列出这些问题的选项键。问登记过的问题时，每个选项的 label 用登记的稳定选项键，解释和代价写在用户语言的 description 里；本次选项和稳定键对不上时，按[提问登记表](../../question-registry.md#registered-questions)的匹配规则处理。记录时 `user_choice` 和 `recommended` 用选项键，不用显示的字母。
 
 两个宿主不同：Claude 由提问相关钩子负责拦截和记录；Codex 上本节不用钩子，偏好检查和日志命令都由模型自己执行。
 
@@ -71,7 +71,7 @@ bun parax-question-preference.ts --write '{"question_id":...,"preference":...,"s
 
 ## Dependencies
 
-启动脚本打印的 `QUESTION_TUNING`；`scripts/question-registry.ts` 的 `listQuestions`；`bin/parax-question-preference.ts --check <编号> [<摘要>]` 和 `--write`（偏好只有 always-ask、never-ask、ask-only-for-one-way，source 只认 plan-tune、inline-user，不是用户发起退出 2）；`bin/parax-question-log.ts`（source 包括 agent、auto-decided）及[共享问题日志](../../../plan-tune-doc.md#shared-question-log)的来源和身份规则；`bin/parax-codex-session-import.ts`。
+启动脚本打印的 `QUESTION_TUNING`；`scripts/question-registry.ts` 的 `listQuestions`；`bin/parax-question-preference.ts --check <编号> [<摘要>]` 和 `--write`（[偏好](../../../plan-tune-doc.md#question-inspection-and-preferences)只有 always-ask、never-ask、ask-only-for-one-way，source 只认 plan-tune、inline-user，不是用户发起退出 2）；`bin/parax-question-log.ts`（source 包括 agent、auto-decided）及[共享问题日志](../../../plan-tune-doc.md#shared-question-log)的来源和身份规则；`bin/parax-codex-session-import.ts`。
 
 ## Tests
 
