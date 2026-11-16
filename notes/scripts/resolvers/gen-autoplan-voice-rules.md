@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-autoplan-voice-rules.ts`：生成 Autoplan 分类、复核和汇总片段。
 
-输入 BuildContext 和必填 fragment。setup、plan-review、eng-review 复用共享规划复核规则生成；setup 的预检结果供本轮全部适用阶段复用，设计通过原 Design Runtime 入口消费；其余片段从当前宿主预先列好的片段表选取。未提供宿主时按 Claude 处理；Codex 生成只由当前宿主完成评审、并说明缺少外部复核的内容，不把同模型的另一个实例算成外部模型。
+输入 BuildContext 和必填 fragment。setup、plan-review、eng-review 复用 [Planning Voice Protocol 的 Flow](gen-planning-voice-protocol.md#flow) 生成；setup 的预检结果供本轮全部适用阶段复用，设计通过原 Design Runtime 入口消费；其余片段从当前宿主预先列好的片段表选取。未提供宿主时按 Claude 处理；Codex 生成只由当前宿主完成评审、并说明缺少外部复核的内容，不把同模型的另一个实例算成外部模型。
 
 静态片段的内容：
 
@@ -12,10 +12,10 @@
 - phase-order：阶段顺序一行：开始 → 外部复核预检（Codex 宿主上是跨模型可用性）→ 需求评审 → 适用时的设计评审 → Case → 工程评审 → 最终关口。
 - user-challenge-trigger：两路都建议改变用户方向才触发，只有一路提出的按偏好取舍处理；Codex 宿主上只有单宿主复核一路，它建议改变方向的也按偏好取舍处理。涉及改变用户既定方向时，只提出推荐，最终关口接受前保留原要求。
 - eng-architecture-override：架构方案优先选清楚、容易理解的做法；不改变用户方向的不同看法记为偏好取舍（Claude 宿主上是 Codex 有正当理由的不同意见，Codex 宿主上是单宿主自己的合理顾虑）；改变用户方向的建议，两路都提出才记为 User Challenge，只有一路提出的记为偏好取舍；Codex 宿主上只有单宿主复核一路，它提出的记为偏好取舍。涉及改变用户既定方向时，只提出推荐，最终关口接受前保留原要求。
-- outside-skip：在 Autoplan 内执行需求评审和工程评审时跳过它们独立运行版自带的外部意见一节。Claude 宿主上这两个阶段已按共享规划复核协议发起自己的复核，只用本阶段实际可用的结果，避免重复调用；设计仍通过原 [Design Runtime](gen-design-runtime.md) 入口执行其 Autoplan 分支，消费父级预检和前序需求发现，替代独立 PDR 的并行外审；Case 沿自己的复核路径执行；Codex 宿主上没有可用的外部模型，各评审完整执行一次单宿主评审，不用另一个本地代理顶替。
+- outside-skip：在 Autoplan 内执行需求评审和工程评审时跳过它们独立运行版自带的外部意见一节。Claude 宿主上这两个阶段已按共享规划复核协议发起自己的复核，只用本阶段实际可用的结果，避免重复调用；设计仍通过原 [Design Runtime](gen-design-runtime.md#purpose) 入口执行其 Autoplan 分支，消费父级预检和前序需求发现，替代独立 PDR 的并行外审；Case 沿自己的复核路径执行；Codex 宿主上没有可用的外部模型，各评审完整执行一次单宿主评审，不用另一个本地代理顶替。
 - verification：最终关口前逐阶段核对实际产物：需求评审的前提评估、十一项检查发现（或“检查过、没有问题”）、不在范围和已有内容；设计评审适用的七项设计检查和当前采用的设计图和说明（批准作为偏好取舍在最终关口展示），或明确没有 UI；Case 的完整 CASE、对当前 Plan 的覆盖和图片关联；工程评审的架构发现、测试缺口决定、不在范围和已有内容、实际测试清单路径；最后核对 Plan、CASE、批准图、适用的阶段任务和清单彼此一致。复核结果按实际来源核对：Claude 宿主上需求评审有外部意见结果表并写明准确来源和降级状态，工程评审有共识表；适用设计核对已有七项检查对照表及真实来源和降级。Codex 宿主上各阶段标明跨模型复核不可用，使用当前宿主的实际检查结果，不要求双路共识。
 - final-summary：决定总数及三类各多少；每个 User Challenge 的原方向、建议及实际来源、理由、可能遗漏、错了的代价；每个偏好取舍的推荐和另一可行方案的影响；自动决定数；各阶段结果和实际复核来源，Claude 宿主上需求和工程阶段分别写 Codex 和 Claude 子代理的意见摘要，以及共识“几项中几项一致”（需求 5 项、工程 6 项，只有一路时为 N/A），适用设计展示其已有对照表结果、准确来源和限制；Codex 宿主上标明跨模型复核不可用。
-- audit：复核记录随批量事务一起写入，两个 voice 对象的 status、source 和共识计数取各阶段实际结果；Codex 宿主上 source 记 unavailable，两项共识计数为 0。
+- audit：复核记录随 [Autoplan 的 Batch Review Input](../../autoplan-doc.md#batch-review-input) 批量事务一起写入，两个 voice 对象的 status、source 和共识计数取各阶段实际结果；Codex 宿主上 source 记 unavailable，两项共识计数为 0。
 - important-gates：有争议的前提和所有 User Challenge 都留到唯一的最终业务关口，中途不另加前提确认；加载进来的 Skill 里其余业务提问都按三类决定处理，设计图的批准算偏好取舍，自动定并到最终关口展示。隐私和实际外部动作的授权按 [Autoplan](../../autoplan-doc.md#decisions-and-audit) 引用的所属公共权限规则执行。
 
 ## Flow
@@ -47,7 +47,7 @@ Case → 实际用例准备、保存检查及反证 → Case 双路复核 → �
 
 ## Dependencies
 
-gen-planning-voice-protocol.ts；Autoplan 自身决定如何使用片段，生成器不执行模型或写账本。阶段顺序和业务调用时机引用 [Autoplan](../../autoplan-doc.md#public-integration-boundary)：需求 → 适用设计 → Case → 工程；需求及工程外部复核在各自前置调查后、主体检查前；设计在视觉结束后、七项检查前沿 [Design Runtime](gen-design-runtime.md) 的 Autoplan 分支消费父级预检和前序需求发现；Case 在实际用例准备及反证后、完整主审前复用自己的双路，带上下文一侧只用当时已有材料，不伪造主审结论。User Challenge 及争议前提留到唯一最终业务关口；涉及用户既定方向的 Taste 只提出推荐，最终接受前保留原要求。其余业务提问按三类决定自动处理，隐私和实际外部动作授权按 Autoplan 引用的所属公共权限规则执行。
+[Planning Voice Protocol 的 Flow](gen-planning-voice-protocol.md#flow)；Autoplan 自身决定如何使用片段，生成器不执行模型或写账本。阶段顺序和业务调用时机引用 [Autoplan](../../autoplan-doc.md#public-integration-boundary)：需求 → 适用设计 → Case → 工程；需求及工程外部复核在各自前置调查后、主体检查前；设计在视觉结束后、七项检查前沿 [Design Runtime](gen-design-runtime.md#purpose) 的 Autoplan 分支消费父级预检和前序需求发现；Case 在实际用例准备及反证后、完整主审前复用自己的双路，带上下文一侧只用当时已有材料，不伪造主审结论。User Challenge 及争议前提留到唯一最终业务关口；涉及用户既定方向的 Taste 只提出推荐，最终接受前保留原要求。其余业务提问按三类决定自动处理，隐私和实际外部动作授权按 Autoplan 引用的所属公共权限规则执行。
 
 ## Tests
 
