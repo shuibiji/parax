@@ -2,6 +2,7 @@
  * @fileoverview 验证模型补充规则的读取、继承和优先级说明
  */
 import {describe, expect, test} from "bun:test";
+import {spawnSync, type SpawnSyncReturns} from "node:child_process";
 import {chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {pathToFileURL} from "node:url";
@@ -142,6 +143,19 @@ async function withIsolatedOverlays(
     }
 }
 
+/**
+ * 在独立进程里生成补充规则，收集输出、错误和退出状态
+ * @param overlays 隔离的补充规则目录
+ * @param model 模型类别
+ */
+function runOverlay(overlays: string, model: string): SpawnSyncReturns<string> {
+    const modulePath = join(overlays, "../scripts/resolvers/preamble/gen-model-overlay.ts");
+    const script = `import {genModelOverlay} from ${JSON.stringify(pathToFileURL(modulePath).href)};
+console.log(JSON.stringify(genModelOverlay(${JSON.stringify(model)})));
+console.log("INDEPENDENT_STEP");`;
+    return spawnSync(process.execPath, ["-e", script], {encoding: "utf8"});
+}
+
 describe("genModelOverlay", () => {
     test("returns nothing without a model", () => {
         expect(genModelOverlay()).toBe("");
@@ -191,18 +205,43 @@ describe("genModelOverlay", () => {
     });
 
     test("a category without a rules file returns nothing", async () => {
-        await withIsolatedOverlays({}, (module) => {
-            expect(module.genModelOverlay("claude")).toBe("");
+        await withIsolatedOverlays({}, (_module, overlays) => {
+            const result = runOverlay(overlays, "claude");
+            expect(result.status).toBe(0);
+            expect(result.stdout).toBe('""\nINDEPENDENT_STEP\n');
+            expect(result.stderr).toBe("");
         });
     });
 
-    test("an unreadable rules file fails the build with its location", async () => {
-        await withIsolatedOverlays({claude: "Claude policy"}, (module, overlays) => {
-            chmodSync(join(overlays, "claude.md"), 0o000);
+    test.each([
+        {name: "an unreadable file", model: "base", target: "base.md", errorFile: "base.md", expected: ""},
+        {name: "an unreadable parent", model: "child", target: "base.md", errorFile: "base.md", expected: "Child policy"},
+        {name: "an inaccessible directory", model: "child", target: ".", errorFile: "child.md", expected: ""},
+    ])("continues after $name with a visible error", async ({model, target, errorFile, expected}) => {
+        await withIsolatedOverlays({base: "Base policy", child: "{{INHERIT:base}}\nChild policy"}, (module, overlays) => {
+            const blockedPath = join(overlays, target);
+            chmodSync(blockedPath, 0o000);
             try {
-                expect(() => module.genModelOverlay("claude")).toThrow(`cannot read model overlay ${join(overlays, "claude.md")}`);
+                const result = runOverlay(overlays, model);
+                expect(result.status).toBe(0);
+                const [body, continuation] = result.stdout.trimEnd().split("\n");
+                const output = JSON.parse(body!);
+                if (expected === "") {
+                    expect(output).toBe("");
+                } else {
+                    expect(output).toContain(expected);
+                    expect(output).not.toContain("Base policy");
+                }
+                expect(continuation).toBe("INDEPENDENT_STEP");
+                expect(result.stderr).toContain(`cannot read model overlay ${join(overlays, errorFile)}:`);
+                expect(result.stderr).toContain("EACCES");
             } finally {
-                chmodSync(join(overlays, "claude.md"), 0o644);
+                chmodSync(blockedPath, target === "." ? 0o755 : 0o644);
+            }
+            const restored = module.genModelOverlay(model);
+            expect(restored).toContain("Base policy");
+            if (model === "child") {
+                expect(restored).toContain("Child policy");
             }
         });
     });

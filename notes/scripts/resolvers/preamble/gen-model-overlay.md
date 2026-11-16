@@ -4,7 +4,7 @@
 
 ## Purpose
 
-按模型类别读取 `model-overlays/<模型类别>.md`，生成 “Model-Specific Behavioral Patch (<模型类别>)” 一节。模型类别由构建决定（`--model` 或宿主默认值，见[模型类别](../../models.md)）。
+按模型类别读取 `model-overlays/<模型类别>.md`，生成 “Model-Specific Behavioral Patch (<模型类别>)” 一节。模型类别由构建决定（`--model` 或宿主默认值，见[模型类别](../../models.md#purpose)）。
 
 每个模型类别一份补充规则文件：
 
@@ -20,7 +20,7 @@
 | gemini | `gemini.md` | 无 | 日常回答的非代码文字保持简短，尽量少于 3 行，用户明确要求详细时除外，代码块和命令输出不计入；直接运行命令并展示结果，不先解释要运行什么；列举类内容用表格、列表或代码块 |
 | o-series | `o-series.md` | 无 | 用户没要求看推理时不外露推理过程，给结论和证据；分析用结构化输出；能做完就不停在半成品，但服从 STOP 和关卡 |
 
-补充规则文件只写 ParaX 的做法：提问格式的字段按[提问格式](gen-ask-user-format.md)写，关卡统称评审关卡。
+补充规则文件只写 ParaX 的做法：提问格式的字段按[提问格式](gen-ask-user-format.md#flow)写，关卡统称评审关卡。
 
 这一节开头写明这些补充规则的优先级：
 
@@ -33,8 +33,8 @@
 没有模型 ─▶ 空
 读 model-overlays/<模型类别>.md
  ├─ 文件不存在 ─▶ 空
- ├─ 文件存在但读不了 ─▶ 构建报错，给出文件位置和错误
- ├─ 开头有 {{INHERIT:<另一个模型类别>}} ─▶ 先读被继承的文件，再接上本文件其余内容；被继承的文件为空就只用本文件
+ ├─ 文件读取或目录访问失败 ─▶ 输出文件位置和实际错误，本文件按空处理，继续独立生成
+ ├─ 开头有 {{INHERIT:<另一个模型类别>}} ─▶ 先读被继承的文件，再接上本文件其余内容；父文件缺失、为空或读取失败时保留本文件内容
  │     已经读过的模型类别不再读（防止循环继承）
  └─ 没有继承 ─▶ 用本文件全文
 内容为空 ─▶ 空
@@ -48,7 +48,7 @@
 | 没有模型 | 空 | `genModelOverlay`（`:52`） | `test/gen-model-overlay.test.ts`：没有模型时为空 |
 | 合并后内容非空 | 输出标题、优先级说明和内容 | 同上 | `test/gen-model-overlay.test.ts`：每个模型类别都有补充规则并带优先级说明 |
 | 合并后内容为空 | 空，不输出标题 | 同上 | `test/gen-model-overlay.test.ts`：空文件不输出这一节 |
-| 文件存在但读不了 | 构建报错，给出文件位置和错误 | `readOverlay`（`:20`） | `test/gen-model-overlay.test.ts`：读取失败不当作没有补充规则 |
+| 文件读取或目录访问失败 | 输出文件位置和实际错误，本文件按空处理；父文件失败时保留已读子内容，继续独立生成 | `readOverlay`（`:20`） | `test/gen-model-overlay.test.ts`：实际子进程验证错误、返回内容及后续步骤；恢复权限后能正常读取 |
 | gpt-5.6-sol | 用专门的优先级说明 | 同上 | `test/gen-model-overlay.test.ts`：Sol 的说明只管范围用词和停止时机，具体要求照样优先 |
 | 没有补充规则文件 | 空 | `readOverlay`（`:20`） | `test/gen-model-overlay.test.ts`：没有文件的模型类别为空 |
 | 继承别的模型类别 | 被继承的内容在前 | 同上 | `test/gen-model-overlay.test.ts`：复制真实模块到临时目录，分别验证继承、缺失父文件、循环和空文件，不修改项目补充规则 |
@@ -56,7 +56,7 @@
 
 ## Dependencies
 
-`model-overlays/` 目录；[模型类别](../../models.md)。
+`model-overlays/` 目录；[模型类别](../../models.md#purpose)。
 
 ## Tests
 
