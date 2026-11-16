@@ -68,7 +68,7 @@
 
 ## Dependencies
 
-注册表只传 mode。bin/parax-slug.ts 的 branch 清理；bin/parax-plan.ts read-published；PARAX_STATE_ROOT、SLUG、_BRANCH。发布、历史列表、相关搜索及本生成器的候选扫描共用 Formal Plan 的命名规则；选择优先级、按修改时间排序、各 mode 的正常无计划出口，以及失败后的继续或停止范围按本合同规则。使用该产物约定的命名规则和读取命令。
+注册表只传 mode。bin/parax-slug.ts 的 branch 清理；bin/parax-plan.ts read-published；PARAX_STATE_ROOT、SLUG、_BRANCH。发布、历史列表、相关搜索及本生成器的候选扫描共用 Formal Plan 的命名规则；选择优先级、按修改时间排序、各 mode 的正常无计划出口，以及失败后的继续或停止范围按本合同规则。使用该产物约定的命名规则和读取命令。required 的 NO_PLAN 交接见 [Prerequisite Skill Offer](gen-benefits-from.md#flow)。
 
 ## Tests
 
