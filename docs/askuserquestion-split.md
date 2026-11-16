@@ -7,23 +7,6 @@ tier-2+ skill's `SKILL.md`. This file is the deep reference the inline
 guidance points to — load it when N>4 options come up and you need
 worked examples or the full Hold / dependency / final-summary semantics.
 
-## The bug this prevents
-
-Pre-rule failure mode (transcript from a real bug):
-
-> "I'm hitting the limit of 4 options in the AUQ, so I need to
-> cut one. E4 (the detect-mappings codegen) is the biggest lift and
-> probably beyond scope for v0.42 anyway — users can hand-author their
-> mapping rules for the 9 clusters. I'll drop that and keep E1, E2, E3,
-> and E5..."
->
-> "AUQ caps at 4 options. Trimming: E4 (detect-mappings codegen)
-> is the largest-effort item and a natural v0.43+ follow-up — moving it
-> to TODOS.md without asking. Re-firing with 4."
-
-The agent unilaterally cut a real option without user input. The option
-set is the user's decision space; shrinking it silently is the bug.
-
 ## Which shape: alternatives vs. split
 
 Two compliant shapes. Pick by reading the options:
@@ -197,7 +180,7 @@ User wants individual decisions per risk, not a bundled pick. The agent should:
    correctness risks. Defer E2 + E4 to next cycle. A) Apply / B) Revise
    / C) Cut more").
 
-Pre-fix failure shape (the bug): agent constructs a single
+Wrong behavior: the agent constructs a single
 AskUserQuestion with E1..E4 as four options, drops E5 with prose like
 "E5 is a webhook validation edge case, moving to TODOs". The user never
 got to weigh in on E5.

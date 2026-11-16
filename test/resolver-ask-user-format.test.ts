@@ -355,13 +355,13 @@ describe("preamble tier determines consumers", () => {
         expect(leaked, "Some non-tier-2 Skills include the question-format section").toEqual([]);
     });
 
-    test("the current mapping has 18 consumers and no exceptions", () => {
+    test("the current mapping has 20 consumers and no exceptions", () => {
         const tier2 = allSkills.filter((skill) => tierOf(skill) === 2);
         expect(
             tier2.length,
             `Tier-2 Skill count changed to ${tier2.length}: ${tier2.join(", ")}. ` +
-            "Confirm that the change is intentional, then update this count and the generator header.",
-        ).toBe(18);
-        expect(tier2.filter(hasSection)).toHaveLength(18);
+            "Confirm that the change is intentional, then update this count.",
+        ).toBe(20);
+        expect(tier2.filter(hasSection)).toHaveLength(20);
     });
 });
