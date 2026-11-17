@@ -35,6 +35,26 @@ describe("gen-plan-file-review-report", () => {
         expect(read).toBeGreaterThan(publish);
         expect(cleanup).toBeGreaterThan(read);
     });
+    test("generic report rows count fresh scoped runs and use the latest results", () => {
+        const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
+        expect(output).toContain("For each row, first apply the Plan or branch scope described below and discard records older than seven days. Set Runs to the number of remaining records and take Status and Findings from the latest remaining record of that type. Use those selected results for VERDICT; a row with no remaining records is not run.");
+    });
+    test("generic reporting omits the CASE link when both the file and reference are absent", () => {
+        const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
+        expect(output).toContain("If both the file and its reference are absent, omit the link.");
+    });
+    test("generic reporting reads existing CASE files and reports reference or read errors", () => {
+        const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
+        expect(output).toContain("Read an existing CASE before including its link. Report a mismatched reference, a missing referenced file, or an actual read failure; do not treat these errors as absence or choose another CASE.");
+    });
+    test("generic verdict selects clean ledger records", () => {
+        const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
+        expect(output).toContain('list reviews whose latest selected record has `status:"clean"`');
+    });
+    test("generic report table is enclosed in a Markdown code fence", () => {
+        const output = genPlanFileReviewReport("codex");
+        expect(output).toMatch(/\n```markdown\n## PARAX REVIEW REPORT\n\n(?:\|[^\n]+\|\n)+```\n/);
+    });
     test("generic reporting uses standalone PDR scores and decisions", () => {
         const output = genPlanFileReviewReport("codex");
         const pdr = output.split("- **plan-design-review**:")[1]!.split("- **plan-eng-review**:")[0]!;
@@ -76,6 +96,7 @@ describe("gen-plan-file-review-report", () => {
         expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("Plan Case Review, and Codex Review rows. The Codex Review row uses this branch's `codex-review` records, which carry no Plan, and says it is this branch's result.");
         expect(genPlanFileReviewReport("plan-review")).toContain("CODEX summary");
         expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("and say in the row that it is this branch's result.");
+        expect(genPlanFileReviewReport("codex")).toContain("Render the `gate` field (pass | fail | advisory) in the Status column.");
     });
 
     test("planning version takes CROSS-MODEL from the line passed to render-report", () => {
@@ -89,7 +110,7 @@ describe("gen-plan-file-review-report", () => {
 
     test("both versions require an engineering review only when it is not clean and not skipped globally", () => {
         expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("It appends `eng review required` when Eng Review is not clean and not skipped globally.");
-        expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("If Eng Review is not CLEAR and not skipped globally, append \"eng review required\". Read the setting with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get skip_eng_review`; it is skipped globally only when that prints `true`.");
+        expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("If the latest selected Eng Review record has no `status:\"clean\"` and engineering review is not skipped globally, append \"eng review required\". Read the setting with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get skip_eng_review`; it is skipped globally only when that prints `true`.");
     });
 });
 

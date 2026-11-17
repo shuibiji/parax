@@ -916,12 +916,8 @@ JSON escaping alone is not shell quoting. Preserve the learning text exactly; ne
 printf '%s' '{"type":"operational","key":"<short-key>","insight":"<one-line description>","confidence":<1-10>,"source":"observed","skill":"<this skill>"}' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
 ```
 
-Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and
-original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same
-type, key, and complete content. Report saved or not saved only when the actual result is confirmed;
-otherwise report saving as unconfirmed. A limited search with no match does not prove absence.
-Keep the original error even when readback confirms saving. Do not automatically repeat the write
-or claim that an error rolled it back.
+Exit zero confirms that the learning was saved. If logging fails, report the actual error,
+skip this optional record, and continue independent work with the results already obtained.
 Do not log obvious facts or one-time transient errors. A Skill's own Capture Learnings step still applies.
 
 ## Plan Status Footer
@@ -1434,7 +1430,7 @@ type logs different fields:
 - **plan-eng-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **plan-case-review**: `status`, `unresolved`, `issues_found`, `commit`
-  → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link
+  → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when the file exists
 - **codex-review**: `status`, `gate`, `findings`, `findings_fixed`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
@@ -1443,9 +1439,13 @@ For the review you just completed, you may use richer details from your own find
 in this conversation. For prior reviews, use the JSONL fields directly — they contain
 all required data.
 
+For each row, first apply the Plan or branch scope described below and discard records older than seven days.
+Set Runs to the number of remaining records and take Status and Findings from the latest remaining record of that type.
+Use those selected results for VERDICT; a row with no remaining records is not run.
+
 Produce this markdown table:
 
-\`\`\`markdown
+```markdown
 ## PARAX REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
@@ -1455,32 +1455,36 @@ Produce this markdown table:
 | Plan Case Review | `/parax:plan-case-review` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | `/parax:plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
 | Codex Review | `/parax:codex review`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
-\`\`\`
+```
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
 basename. **Design Review row** — aggregate `type:"plan-design-review"` entries for the
 current plan basename and use the matching standalone or Autoplan field set above.
 **Plan Case Review row** — use actual `type:"plan-case-review"` records bound to this exact Plan.
-Preserve or regenerate the ordinary Markdown link to the actual absolute path
+Check the selected Plan's existing report reference and its exact CASE path.
+If both the file and its reference are absent, omit the link.
+Read an existing CASE before including its link. Report a mismatched reference, a missing referenced file,
+or an actual read failure; do not treat these errors as absence or choose another CASE.
+For an existing readable CASE, preserve or regenerate the ordinary Markdown link to its actual absolute path
 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md` in Findings.
 Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
 `-plan-` with `-case-`, not occurrences in the user or branch name; retain its date and time.
 Display the actual filename as the link text.
 Missing review records do not mean the review ran; a file link proves neither review success nor application
-implementation. Do not choose another CASE for a mismatched link, duplicate BDD or create a Case report node.
+implementation. Do not duplicate BDD or create a Case report node.
 **Eng Review row** — aggregate `type:"plan-eng-review"` entries for the current plan
 basename. **Codex Review row** — aggregate `type:"codex-review"` entries for this
 branch (codex records carry no plan field — a consult against a diff has no plan;
 scoping by branch keeps the row visible), and say in the row that it is this branch's result.
-Render the `gate` field (PASS | FAIL | advisory) in the Status column.
+Render the `gate` field (pass | fail | advisory) in the Status column.
 
 Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
 empty); **VERDICT** is always present:
 
 - **CODEX:** (only if codex-review ran) — one-line summary of codex findings
 - **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis
-- **VERDICT:** list reviews that are CLEAR (e.g., "Plan + Eng CLEARED — ready to implement").
-  If Eng Review is not CLEAR and not skipped globally, append "eng review required". Read the setting with
+- **VERDICT:** list reviews whose latest selected record has `status:"clean"` (e.g., "Plan + Eng CLEARED — ready to implement").
+  If the latest selected Eng Review record has no `status:"clean"` and engineering review is not skipped globally, append "eng review required". Read the setting with
   `bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review`; it is skipped globally only when that prints `true`.
 
 **Unresolved-decisions status (MANDATORY — never omitted; the report's final non-whitespace
