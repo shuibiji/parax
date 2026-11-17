@@ -12,7 +12,7 @@ import type {BuildContext} from ".";
 function specReview(hostName: string): string {
     const dispatch = hostName === "codex"
         ? `dispatch one reviewer with \`spawn_agent\`: pass the review prompt as \`message\` and set
-\`fork_context: false\` so it starts with a fresh context, then collect its terminal result with
+\`fork_turns: "none"\` so it starts with a fresh context, then collect its terminal result with
 \`wait_agent\``
         : "dispatch one fresh Claude with the Agent tool";
     return `### Spec Review
@@ -34,7 +34,9 @@ Run at most three review rounds. After each usable response:
 
 Stop early when no issue remains. If two consecutive rounds report the same unresolved issue, or the
 third round still reports issues, stop the loop and write the remaining issues into
-\`reviewerConcerns\`; do not run a further round. \`## Reviewer Concerns\` appears only when the final
+\`reviewerConcerns\` in the complete semantic JSON with the Write tool, then run the same
+\`parax-plan-direction.ts write\` command and strictly read the returned path; do not run a further
+round. \`## Reviewer Concerns\` appears only when the final
 issue list is non-empty. A failed, timed-out, unavailable, or empty reviewer response does not block
 Plan Review: show \`Spec Review unavailable\`, keep the last strictly read Plan Direction and the
 results of the usable rounds so far, and continue without inventing a review result.

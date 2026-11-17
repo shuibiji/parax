@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-plan-direction.ts`：生成范围方向文档与规格复核规则。
 
-输入 BuildContext。只在 Plan Review 的范围扩展和选择性扩展模式中、扩展提案决定之后生成；HOLD_SCOPE 和 SCOPE_REDUCTION 在这一阶段不写、不归档这个产物。
+输入 BuildContext。只在 [Plan Review](../../plan-review-doc.md#phase-3-scope-review) 的范围扩展和选择性扩展模式中、扩展提案决定之后生成；HOLD_SCOPE 和 SCOPE_REDUCTION 在这一阶段不写、不归档这个产物。
 
 Plan Review 提供确认过的语义内容，通过 `parax-plan-direction.ts write <input.json>` 创建或修改方向文档。保存路径是 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/plan-directions/YYYY-MM-DD-featureSlug.md`，使用本地日期。同一天、同一功能标识（`featureSlug`）替换当前文件，隔天新建，旧的留作历史；文件名由日期和功能标识决定，分支、仓库记在正文中。
 
@@ -26,7 +26,7 @@ write 校验输入、写入并严格读回，成功返回 `PLAN_DIRECTION=<path>
 
 规格复核两个宿主同一规则：派一个使用全新上下文、只读方向文档的独立复核方，检查完整性、一致性、清晰度、范围和可行性，返回编号问题、具体修改和 1–10 的质量分。在不改变用户已定内容的前提下，直接修正措辞、遗漏和内部矛盾；涉及范围或方向的修改逐条问用户。有修改就用同一写入命令写入并严格读回，再派新的复核方，最多三轮；没有问题就停；连续两轮出现同样问题，或达到三轮仍有问题时，停下并把剩余问题写入 `Reviewer Concerns` 一节。复核方失败、超时、不可用或返回空结果时，说明 `Spec Review unavailable`，保留最后一次严格读回的方向文档和已有的有效轮次结果，继续 Plan Review，不编造复核结果。复核结束后告诉用户经过几轮、发现并修正了几个问题、质量分是多少；没有任何可用结果时只说明不可用；用户要看时再展示复核原文。
 
-至少有一轮可用结果时，Plan Review 按有效轮次的实际结果提供统计 JSON：`iterations`、`issues_found`、`issues_fixed`、`remaining`、`quality_score`。轮次为 1–3，三个问题数为非负整数，质量分为 1–10；跨轮统计不同问题，使用最后一次有效质量分。通过 `parax-spec-review.ts write plan-review "$PLAN_FILE" "$SPEC_REVIEW_INPUT"` 追加一条记录到 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl`。固定字段为 `skill`、`ts`、`plan` 和上述五项；TypeScript 生成 `skill: "plan-review"`、时间和当前正式 Plan 的文件名，写入后严格回读，成功返回 JSON `{analyticsPath,record}`，调用方展示这个真实结果并清理统计输入。这条统计和需求重梳时的 `write plan` 统计分开。统计写入失败只报告：保留输入和诊断，说明保存结果未确认，不自动重复追加，不影响方向文档、正式 Plan 和后续步骤。
+至少有一轮可用结果时，Plan Review 按有效轮次的实际结果提供统计 JSON：`iterations`、`issues_found`、`issues_fixed`、`remaining`、`quality_score`。轮次为 1–3，三个问题数为非负整数，质量分为 1–10；跨轮统计不同问题，使用最后一次有效质量分。通过 `parax-spec-review.ts write plan-review "$PLAN_FILE" "$SPEC_REVIEW_INPUT"` 追加一条记录到 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl`。固定字段为 `skill`、`ts`、`plan` 和上述五项；TypeScript 生成 `skill: "plan-review"`、时间和[当前正式 Plan](../../plan-doc.md#5-formal-plan)的文件名，写入后严格回读，成功返回 JSON `{analyticsPath,record}`，调用方展示这个真实结果并清理统计输入。这条统计和需求重梳时的 `write plan` 统计分开。统计写入失败只报告：保留输入和诊断，说明保存结果未确认，不自动重复追加，不影响方向文档、正式 Plan 和后续步骤。
 
 ## Flow
 

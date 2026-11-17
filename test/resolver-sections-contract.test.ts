@@ -317,7 +317,7 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(claude).toContain("two consecutive rounds report the same unresolved issue");
         expect(claude).toContain('parax-spec-review.ts" write');
         expect(claude).toContain("This write is best-effort");
-        expect(codex).toContain("`fork_context: false`");
+        expect(codex).toContain("`fork_turns: \"none\"`");
         expect(codex).toContain("wait_agent");
         expect(codex).toContain('parax-spec-review.ts" write');
         expect(codex).not.toContain("Agent tool");

@@ -154,13 +154,13 @@ process.exit(5);
         const claude = genPlanDirection({...ctx, hostName: "claude"}).replace(/\s+/g, " ");
         const codex = genPlanDirection({...ctx, hostName: "codex"}).replace(/\s+/g, " ");
         expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
-        expect(codex).toContain("dispatch one reviewer with `spawn_agent`: pass the review prompt as `message` and set `fork_context: false` so it starts with a fresh context, then collect its terminal result with `wait_agent`");
+        expect(codex).toContain("dispatch one reviewer with `spawn_agent`: pass the review prompt as `message` and set `fork_turns: \"none\"` so it starts with a fresh context, then collect its terminal result with `wait_agent`");
         for (const output of [claude, codex]) {
             expect(output).toContain("check completeness, consistency, clarity, scope, and implementability");
             expect(output).toContain("Return any scope or direction change to this session and ask the user through one AskUserQuestion per issue. Never let the reviewer silently change the meaning.");
             expect(output).toContain("A failed, timed-out, unavailable, or empty reviewer response does not block Plan Review: show `Spec Review unavailable`");
             expect(output).toContain("After one or more usable rounds, stage one closed metrics object");
-            expect(output).toContain("If two consecutive rounds report the same unresolved issue, or the third round still reports issues, stop the loop and write the remaining issues into `reviewerConcerns`");
+            expect(output).toContain("If two consecutive rounds report the same unresolved issue, or the third round still reports issues, stop the loop and write the remaining issues into `reviewerConcerns` in the complete semantic JSON with the Write tool, then run the same `parax-plan-direction.ts write` command and strictly read the returned path; do not run a further round.");
             expect(output).toContain("keep the last strictly read Plan Direction and the results of the usable rounds so far");
             expect(output).toContain("tell the user how many rounds ran, how many issues were found and fixed, and the final quality score. With no usable round, say only that Spec Review was unavailable. Show the reviewer's full output only when the user asks for it.");
             expect(output).toContain('parax-spec-review.ts" write plan-review');
