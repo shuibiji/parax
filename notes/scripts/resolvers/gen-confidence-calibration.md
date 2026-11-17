@@ -35,7 +35,7 @@
 
 ## Dependencies
 
-无。
+校准经验由消费方通过现有的 `CAPTURE_LEARNINGS` 按 [Capture Learnings](gen-capture-learnings.md#flow) 记录；本生成器只输出规则正文。
 
 ## Tests
 
