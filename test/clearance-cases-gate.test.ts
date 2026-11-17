@@ -6,6 +6,7 @@ import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {RESOLVERS} from "../scripts/resolvers";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
+import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -39,7 +40,7 @@ describe("the verdict reaches every generated consumer", () => {
 
     test("every consumer contains the exact generated verdict", () => {
         for (const consumer of consumers()) {
-            const output = genReviewDashboard(consumer.skill);
+            const output = rewriteClaudeSkillInvocations(genReviewDashboard(consumer.skill), ["ship"]);
             const text = readFileSync(join(ROOT, consumer.artifact), "utf8");
             expect(
                 text.includes(output),

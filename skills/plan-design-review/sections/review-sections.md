@@ -305,7 +305,7 @@ lines. Preserve array order: the TypeScript
 writer assigns `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
 
@@ -343,9 +343,9 @@ accepted decisions, and actual command outcomes for Same-run Continuation.
 Run the production publisher only after the complete Plan command has reported success and its strict readback has succeeded:
 
 ```bash
-PHASE_TASKS_PUBLISHED=$(bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish 'plan-design-review' "$PLAN_FILE" "$PLAN_FILE") || exit $?
+PHASE_TASKS_PUBLISHED=$(bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish 'plan-design-review' "$PLAN_FILE" "$PLAN_FILE") || exit $?
 PHASE_TASKS_FILE="${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
-PHASE_TASKS_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts read "$PHASE_TASKS_FILE") || exit $?
+PHASE_TASKS_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE") || exit $?
 printf '%s\n' "$PHASE_TASKS_SNAPSHOT"
 printf '%s\n' "$PHASE_TASKS_PUBLISHED"
 ```
@@ -384,13 +384,13 @@ Handle proposed backlog work one item at a time. An item the user already decide
 After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-todos.ts add "$TODO_INPUT"
+bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
 ```
 
 Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
 If any TODO mutation exits nonzero, retain its input and original diagnostic and run
-`bun ${PARAX_ROOT}/bin/parax-todos.ts check`. Use only its parsed canonical result to match the
+`bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Use only its parsed canonical result to match the
 intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
 do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
 A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
@@ -451,7 +451,7 @@ Completion Summary numbers. Pass only this closed semantic object:
 ```bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'
 printf '%s' "$PLAN_DESIGN_REVIEW_INPUT" |
-  bun ${PARAX_ROOT}/bin/parax-review-log.ts write-plan-design-review "$PLAN_FILE" || exit $?
+  bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-plan-design-review "$PLAN_FILE" || exit $?
 ```
 
 `initial_score` is Phase 2's whole-Plan score. `overall_score` is the whole-Plan score after
@@ -462,7 +462,7 @@ design decisions written into the published Plan. Counts are non-negative intege
 TypeScript strictly validates the input and exact Plan, derives `type`, `ts`, canonical Plan
 basename, `status`, and current short `commit`, then writes the current branch's Review Log.
 Status is `clean` when `overall_score >= 8` and `unresolved = 0`; otherwise `issues_open`.
-This does not replace the separate requirement that all six scored passes (Pass 1–6) reach 8 for design-complete; Pass 7 records decisions, not a score.
+This Review Log status is separate from the caller's design-complete requirements.
 
 No UI writes no row. Retain the actual success result.
 
@@ -474,7 +474,7 @@ If confirmed not saved, STOP and report the original error; do not retry automat
 If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is
 unconfirmed. Keep earlier successful writes; do not repeat them or claim a rollback.
 
-Only after the required record is confirmed saved, continue with Decision Log, then the shared
+Only after the required record is confirmed saved, continue with the shared
 Dashboard and Report from these frozen values.
 
 ## Capture Decisions
@@ -490,13 +490,13 @@ For each durable decision, serialize this JSON shape as one JSON string, with `s
 Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
 
 ```bash
-printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write
+printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write
 ```
 
 When a decision replaces an active row, pass that row's exact id through `supersede` instead:
 
 ```bash
-printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts supersede "<target-id>"
+printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" supersede "<target-id>"
 ```
 
 Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.
@@ -504,7 +504,7 @@ Pass the serialized JSON straight to the command. A successful write returns the
 After each write attempt, read the active snapshot:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-decision.ts read-active
+bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active
 ```
 
 Continue the current step with the actual result. If writing or readback fails, report the actual error and the affected decision, then continue the current step; do not claim a failed or unconfirmed decision was saved. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.
@@ -521,19 +521,21 @@ together with the unresolved count from the other review types; the Dashboard do
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --review plan-design-review \
+bun "${PARAX_ROOT}/bin/parax-review-log.ts" render-report "$PLAN_FILE" --review plan-design-review \
   --cross-model "${CROSS_MODEL:-}" || exit $?
 ```
 
 Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
 `{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}`.
 Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report step publishes
-`REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and the same filtered records;
-the report file has already passed strict readback. A failure stops both outputs; never use a partial result.
+`REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and share the same fresh Plan-bound records;
+the Report also includes fresh branch-scoped Codex evidence. The report file has already passed strict
+readback. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
+using the current exact Plan and review inputs.
 
-The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
-ignores records older than seven days, selects the latest record per type, counts runs, and computes
-commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
+The command strictly reads every Review Ledger candidate. For the Dashboard, it keeps only records
+bound to this exact Plan, ignores records older than seven days, selects the latest record per type,
+counts runs, and computes commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
 Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
 Case outside results are excluded from the planning Outside Voice row.
 Outside Voice combines the exact Plan's `outside-voice` records with
@@ -577,19 +579,19 @@ Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
 : "${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP to REVIEW_OUTPUT.reportPath}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
 Retain the returned exact `PLAN_TEMP` path as `REPORT_PLAN_TEMP`, then publish:
 
 ```bash
 : "${REPORT_PLAN_TEMP:?set REPORT_PLAN_TEMP from prepare-revision}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-review-report \
   "$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$REPORT_PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$REPORT_PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision \
   "$PLAN_FILE" "$REPORT_PLAN_TEMP" || exit $?
-REPORT_PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE") || exit $?
+REPORT_PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
 rm -f -- "$REVIEW_REPORT_TEMP"
 ```
@@ -601,7 +603,7 @@ Other review updates preserve or regenerate that same correct link without copyi
 for diagnosis; do not remove it before publication and strict readback succeed.
 
 If a publication command fails, keep this run's input and the error, then read the exact Plan with
-`bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"` to check whether the report was
+`bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"` to check whether the report was
 published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
 and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
 retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
@@ -610,17 +612,13 @@ stop and say the result is unconfirmed.
 _Capture learnings_: if you found a durable, non-generic insight this session, log it:
 
 ```bash
-printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-design-review","files":["path/to/file"]}' | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"plan-design-review","files":["path/to/file"]}' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
 ```
 
-Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and
-original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same
-type, key, and complete content. Report saved or not saved only when the actual result is confirmed;
-otherwise report saving as unconfirmed. A limited search with no match does not prove absence.
-Keep the original error even when readback confirms saving. Do not automatically repeat the write
-or claim that an error rolled it back.
+Exit zero confirms that the learning was saved. If logging fails, report the actual error,
+skip this optional record, and continue independent work with the results already obtained.
 
-**key:** a short lowercase id — lowercase letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /parax:learn's prune checks that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
+**key:** a short id — letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /parax:learn's prune checks that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
 whether a future session would save time by knowing it. One real insight beats ten generic notes.
 
 ### Handoff

@@ -10,7 +10,7 @@
 
 规划评审的 render-report 返回 `REVIEW_OUTPUT`，只含两个字符串字段：`dashboard` 是完整状态表，`reportPath` 是同次生成的报告临时文件的准确路径。状态表标题为 `REVIEW STATUS`，五列依次是 `Review`、`Runs`、`Last Run`、`Status`、`Commit Drift`；五行依次是 Plan Review、Outside Voice、Plan Eng Review、Plan Design Review、Plan Case Review，表后列出 `Mode` 和 `Skip Eng Review` 的实际值。主会话原样展示工具生成的文字。
 
-报告正文由同次 render-report 生成并写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/review-report-<unique>.md`，工具严格读回成功后返回 reportPath。主会话展示 dashboard 后，把同一个 reportPath 交给 [Plan File Review Report](gen-plan-file-review-report.md) 消费，报告正文、发布读回、失败处理和成功后的临时文件清理由该合同规定。生成或读回失败时停止，不使用部分结果；输入变化时按本次准确 Plan 和评审输入重新生成。
+报告正文由同次 render-report 生成并写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/review-report-<unique>.md`，工具严格读回成功后返回 reportPath。主会话展示 dashboard 后，把同一个 reportPath 交给 [Plan File Review Report](gen-plan-file-review-report.md#flow) 消费，报告正文、发布读回、失败处理和成功后的临时文件清理由该合同规定。生成或读回失败时停止，不使用部分结果；输入变化时按本次准确 Plan 和评审输入重新生成。
 
 ## Flow
 
@@ -23,7 +23,7 @@
 其他 → 严格 read → 本项目还没有评审账本文件 → 空历史；坏数据 → 停止
      → 计划行匹配当前 Plan；无 Plan 的分支行只属当前分支 → 七天内最新行
      → 按七行显示：同类取较新的一条（工程评审、设计评审、对抗复核）；只有工程评审标为必须
-     → 按准确 Plan 读取独立 CASE：文件及引用都无 → 缺席；文件存在 → 校验并展示证据；错引用／缺目标／坏格式 → 报告错误，不当作缺席
+     → 有当前准确 Plan 时，读取独立 CASE：文件和引用都没有 → 正常略过；文件存在 → 校验并展示证据；错引用／缺目标／坏格式 → 报告具体错误
      → 准入：七天内 review 或 plan-eng-review 有 clean 记录，或 skip_eng_review 为 true → CLEARED（skip 时显示 SKIPPED (global)）；否则 NOT CLEARED；提交距离只作过期提示
      → 已显示记录 commit 变化 → 显示落后提交数；算不出 → 显示未知并提示可能过期；未变 → 不提示
 ```
@@ -40,14 +40,14 @@
 | 通用 Outside Voice | 可绑定 Plan，也可不绑定 | 排除别的 Plan；无 Plan 时排除所有绑定行 | 归属规则反例 |
 | 通用状态表的行 | 七行：工程评审、Plan Review、设计评审、Plan Case Review、页面设计评审、对抗复核、Outside Voice；只有工程评审必须 | 工程评审取 review 和 plan-eng-review 中较新的并标 DIFF／PLAN；设计评审取 plan-design-review 和 design-review-lite 中较新的并标 FULL／LITE；对抗复核取 adversarial-review 和 codex-review 中较新的 | 行名、合并规则和是否必须的文字断言 |
 | 其他记录归属 | 属于当前 Plan 的记录不混入单独运行的评审记录或别的 Plan | design-review 根据有无当前计划筛；其余分支类只用本分支 | 规则断言 |
-| CASE 来源 | 引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 的准确 Plan 归属及独立位置，不消费 caseReport | 读取真实 CASE 并校验结构、与已批准设计稿的对应关系；错误不当作缺席 | 无 CASE、坏引用、缺文件和实际内容变化 |
+| CASE 来源 | 引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 的准确 Plan 归属及独立位置，不消费 caseReport | 读取真实 CASE 并校验结构、与已批准设计稿的对应关系；读取或校验失败时报告具体错误 | 无 CASE、坏引用、缺文件和实际内容变化 |
 | 准入 | 只看工程评审：七天内 review 或 plan-eng-review 有 clean 记录，或 skip_eng_review 为 true，才 CLEARED；设计、Case、Codex 记录只展示 | 按准确 Plan 或分支归属筛选后判断；skip 时显示 SKIPPED (global)；提交距离只作过期提示 | 准入规则 |
 | 上述 CLEARED 条件均不满足 | NOT CLEARED，列明原因 | CASE 校验错误单独报告，不改变准入结论 | 边界断言 |
 | 提交距离算不出 | 显示未知并提示可能过期 | 不报错，保留其他记录和报告 | 失败分支 |
 
 ## Dependencies
 
-parax-review-log.ts read/render-report；parax-plan.ts read-published；独立 CASE 的消费与校验；账本输出 `---HEAD---` 后附的当前提交信息和 git rev-list。
+parax-review-log.ts read/render-report；parax-plan.ts read-published（[Formal Plan](../../plan-doc.md#formal-plan)）；独立 CASE 的消费与校验；账本输出 `---HEAD---` 后附的当前提交信息和 git rev-list。
 
 ## Tests
 

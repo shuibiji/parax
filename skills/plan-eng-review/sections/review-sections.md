@@ -240,12 +240,12 @@ usable external result: Codex first, a fresh Claude only when Codex cannot retur
 
 ### Planning outside-voice preflight
 
-Check `bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews` once for this review.
+Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` once for this review.
 If `disabled`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
 Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
 Otherwise print one line so the off switch stays discoverable: "Running the outside voice
-automatically (standard step). Disable: `bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled`." Then run
-`bun ${PARAX_ROOT}/bin/parax-codex.ts probe` once and parse its JSON `exitCode`.
+automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled`." Then run
+`bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON `exitCode`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
 `available` alone. Keep the concrete result for the single external attempt below.
 
@@ -273,7 +273,7 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    with evidence, not a repeat of the primary review, and allow no further review dispatch.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
-   `bun ${PARAX_ROOT}/bin/parax-codex.ts run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
+   `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
    is usable and gives `source: codex-only`. Do not dispatch Claude after a usable Codex result.
@@ -319,7 +319,7 @@ If no outside result is usable, do not write this record. Substitute the actual 
 the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 ```bash
-echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"plan-eng-review","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"plan-eng-review","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
 `plan` is the exact durable `PLAN_FILE` basename. `status` is `clean` when
@@ -478,7 +478,7 @@ lines. Preserve array order: the TypeScript
 writer assigns `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
 
@@ -562,7 +562,7 @@ STOPS completion; never report the phase artifact as written when the command fa
 Run the production publisher only after the complete Plan command has reported success:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish 'plan-eng-review' "$PLAN_FILE" "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish 'plan-eng-review' "$PLAN_FILE" "$PLAN_FILE" || exit $?
 rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
@@ -600,7 +600,7 @@ branch's JSONL file; `read` later merges plan-bound rows from every branch log s
 continues to match the selected project plan after a branch switch.
 
 ```bash
-echo '{"type":"plan-eng-review","plan":"<basename>","status":"<clean|issues_open>","unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<FULL_REVIEW|SCOPE_REDUCED>"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"plan-eng-review","plan":"<basename>","status":"<clean|issues_open>","unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<FULL_REVIEW|SCOPE_REDUCED>"}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
 Substitute every placeholder from this run's actual findings:
@@ -642,19 +642,21 @@ together with the unresolved count from the other review types; the Dashboard do
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
-bun ${PARAX_ROOT}/bin/parax-review-log.ts render-report "$PLAN_FILE" --review plan-eng-review \
+bun "${PARAX_ROOT}/bin/parax-review-log.ts" render-report "$PLAN_FILE" --review plan-eng-review \
   --cross-model "${CROSS_MODEL:-}" || exit $?
 ```
 
 Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
 `{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}`.
 Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report step publishes
-`REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and the same filtered records;
-the report file has already passed strict readback. A failure stops both outputs; never use a partial result.
+`REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and share the same fresh Plan-bound records;
+the Report also includes fresh branch-scoped Codex evidence. The report file has already passed strict
+readback. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
+using the current exact Plan and review inputs.
 
-The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
-ignores records older than seven days, selects the latest record per type, counts runs, and computes
-commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
+The command strictly reads every Review Ledger candidate. For the Dashboard, it keeps only records
+bound to this exact Plan, ignores records older than seven days, selects the latest record per type,
+counts runs, and computes commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
 Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
 Case outside results are excluded from the planning Outside Voice row.
 Outside Voice combines the exact Plan's `outside-voice` records with
@@ -698,19 +700,19 @@ Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
 : "${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP to REVIEW_OUTPUT.reportPath}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
 Retain the returned exact `PLAN_TEMP` path as `REPORT_PLAN_TEMP`, then publish:
 
 ```bash
 : "${REPORT_PLAN_TEMP:?set REPORT_PLAN_TEMP from prepare-revision}"
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-review-report \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-review-report \
   "$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$REPORT_PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$REPORT_PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision \
   "$PLAN_FILE" "$REPORT_PLAN_TEMP" || exit $?
-REPORT_PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE") || exit $?
+REPORT_PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
 rm -f -- "$REVIEW_REPORT_TEMP"
 ```
@@ -722,7 +724,7 @@ Other review updates preserve or regenerate that same correct link without copyi
 for diagnosis; do not remove it before publication and strict readback succeed.
 
 If a publication command fails, keep this run's input and the error, then read the exact Plan with
-`bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE"` to check whether the report was
+`bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"` to check whether the report was
 published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
 and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
 retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,

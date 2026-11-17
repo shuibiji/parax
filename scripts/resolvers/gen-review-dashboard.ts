@@ -3,7 +3,7 @@
  */
 
 /**
- * 生成评审台账写入后的状态展示规则
+ * 生成评审台账的状态展示规则
  *
  * 由以下 Skills 消费
  * - plan-review
@@ -34,12 +34,14 @@ bun "\${PARAX_ROOT}/bin/parax-review-log.ts" render-report "$PLAN_FILE" --review
 Retain the complete returned object as \`REVIEW_OUTPUT\`. Its closed shape is
 \`{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}\`.
 Display \`REVIEW_OUTPUT.dashboard\` verbatim before the Plan File Review Report step publishes
-\`REVIEW_OUTPUT.reportPath\`. Both outputs come from one strict Ledger read and the same filtered records;
-the report file has already passed strict readback. A failure stops both outputs; never use a partial result.
+\`REVIEW_OUTPUT.reportPath\`. Both outputs come from one strict Ledger read and share the same fresh Plan-bound records;
+the Report also includes fresh branch-scoped Codex evidence. The report file has already passed strict
+readback. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
+using the current exact Plan and review inputs.
 
-The command strictly reads every Review Ledger candidate, keeps only records bound to this exact Plan,
-ignores records older than seven days, selects the latest record per type, counts runs, and computes
-commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
+The command strictly reads every Review Ledger candidate. For the Dashboard, it keeps only records
+bound to this exact Plan, ignores records older than seven days, selects the latest record per type,
+counts runs, and computes commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
 Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
 Case outside results are excluded from the planning Outside Voice row.
 Outside Voice combines the exact Plan's \`outside-voice\` records with
@@ -61,7 +63,7 @@ hard failure: STOP and report the concrete error. Never turn malformed history i
 
     return `## Review Status
 
-After writing the review record, read the ledger and print a status table:
+Read the existing ledger and print a status table:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?

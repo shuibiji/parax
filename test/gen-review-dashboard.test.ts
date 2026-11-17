@@ -39,6 +39,12 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
         expect(output).toContain("A failure stops both outputs");
         expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
+        expect(output.replace(/\s+/g, " ")).toContain("Both outputs come from one strict Ledger read and share the same fresh Plan-bound records; the Report also includes fresh branch-scoped Codex evidence.");
+        expect(output.replace(/\s+/g, " ")).toContain("For the Dashboard, it keeps only records bound to this exact Plan");
+    });
+    test("planning output regenerates when the inputs change", () => {
+        const output = genReviewDashboard("plan-review").replace(/\s+/g, " ");
+        expect(output).toContain("If the inputs change, regenerate using the current exact Plan and review inputs.");
     });
     test("planning Dashboard describes both real design record shapes", () => {
         const output = genReviewDashboard("plan-review");
@@ -58,8 +64,9 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("STOP and report the concrete");
     });
 
-    test("scopes rows to the current Plan, or to this branch's unbound rows without one", () => {
+    test("reads existing history scoped to the current Plan or this branch's unbound rows", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
+        expect(output).toContain("Read the existing ledger and print a status table:");
         expect(output).toContain("with a current Plan, keep only records whose `plan` matches its basename");
         expect(output).toContain("Without a current Plan, keep only this branch's records without a Plan binding.");
         expect(output).toContain("If the most recent record for a type has a `via` field, append it to the status label in parentheses.");
