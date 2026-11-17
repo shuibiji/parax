@@ -49,7 +49,7 @@
 
 Standalone 只提议一次；拒绝后用现有证据继续，不反复劝说。Autoplan 内的重梳提议、业务回答和候选决定沿父流程的自动决定、Taste 和 User Challenge 规则；改变用户原方向或尚未确认的要求不能借重梳自动变成已接受内容。隐私和外部动作的授权仍按各公共合同执行，不由自动决定替代；是否运行独立复核按父流程的自动决定规则处理。
 
-读取完整 `${PARAX_ROOT}/skills/plan/SKILL.md`；Claude 在 Phase 5 前读取完整的 plan-writing 分段，Codex 使用 Skill 里已经内联的完整正文。按 Plan 各阶段的顺序和触发时机执行 Phase 1、Phase 2（取得需求陈述后立即做 Phase 2.5，再继续剩余澄清）、Phase 2.75、Phase 3、Independent Review、Phase 4、Phase 4.5，以及 Phase 5 的 Spec Review、完整候选展示和决定处理。独立复核的可选性、宿主差异和不可用出口沿 [Plan Independent Review](gen-plan-independent-review.md)。Spec Review 的五项检查、最多三轮、重复问题停点和不可用处理均按 Plan 执行。
+读取完整 `${PARAX_ROOT}/skills/plan/SKILL.md`；Claude 在 Phase 5 前读取完整的 plan-writing 分段，Codex 使用 Skill 里已经内联的完整正文。按 Plan 各阶段的顺序和触发时机执行 Phase 1、Phase 2（取得需求陈述后立即做 Phase 2.5，再继续剩余澄清）、Phase 2.75、Phase 3、Independent Review、Phase 4、Phase 4.5，以及 Phase 5 的 Spec Review、完整候选展示和决定处理。独立复核的可选性、宿主差异和不可用出口沿 [Plan Independent Review](gen-plan-independent-review.md#purpose)。Spec Review 的五项检查、最多三轮、重复问题停点和不可用处理均按 Plan 执行。
 
 前言、Prior Decisions、Prior Learnings、正式发布、决定记录、经验、退出和交接由父流程统一处理，重梳时不再执行；不运行 Plan 的独立 `publish`，不新选 `PLAN_FILE`，不执行 Phase 6 的下一 Skill 启动。相关 Plan 只作证据。借用文档中任何超出这些权限的动作都交回父流程，不因读到了完整 Skill 就取得全部写入或启动权限。加载失败，或业务未完成、取消且尚未采用候选时，说明实际限制和未写回内容，用原工作稿继续；不得编造确认结果。更新或严格回读失败则停止父流程，保留实际文件和诊断，不假称已回滚。
 
@@ -102,7 +102,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 
 ## Dependencies
 
-[Plan](../../plan-doc.md#4-phases)、其 [Independent Review](gen-plan-independent-review.md) 和 Spec Review；[Plan Review](../../plan-review-doc.md#4-phases) 及 [Autoplan Inline Boundary](../../autoplan-doc.md#inline-review-boundary)；`bin/parax-plan.ts update-base / replace-base / read-revision`、`lib/plan-artifact.ts` 的基础字段；`bin/parax-spec-review.ts write plan` 的统计输入。
+[Plan](../../plan-doc.md#4-phases)、其 [Independent Review](gen-plan-independent-review.md#purpose) 和 Spec Review；[Plan Review](../../plan-review-doc.md#4-phases) 及 [Autoplan Inline Boundary](../../autoplan-doc.md#inline-review-boundary)；`bin/parax-plan.ts update-base / replace-base / read-revision`、`lib/plan-artifact.ts` 的基础字段；`bin/parax-spec-review.ts write plan` 的统计输入。
 
 ## Tests
 
