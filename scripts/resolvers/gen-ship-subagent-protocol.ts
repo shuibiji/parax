@@ -25,13 +25,16 @@ the parent receives only the conclusion.`,
 
 /**
  * 生成 Codex 宿主收集子任务结果的规则
- * @param agentId 派发时保存任务编号的变量名
+ * @param agentTask 派发时保存规范任务名的变量名
  * @returns 收集规则
  */
-function codexCollect(agentId: string): string {
-    return `**Collect the audit result before parent processing.** Call \`wait_agent\` with
-\`targets: [${agentId}]\` and \`timeout_ms: 300000\`. If the wait times out while the
-task is still active, wait again instead of busy-polling. Use only the terminal output below.
+function codexCollect(agentTask: string): string {
+    return `**Collect the audit result before parent processing.** Use the \`Payload\` of the \`FINAL_ANSWER\`
+notification whose \`Sender\` matches \`${agentTask}\`. If it has already arrived, use it
+directly. Otherwise call \`wait_agent\` with \`timeout_ms: 300000\` and keep waiting while
+the audit is active. The wait returns only a summary; ordinary \`MESSAGE\` notifications,
+other tasks' updates, timeouts, and user-input interruptions do not supply this audit's final
+answer. Do not busy-poll. Use only the matching final answer below.
 A failed or cancelled task follows the fallback after Parent processing.
 
 `;
@@ -40,16 +43,16 @@ A failed or cancelled task follows the fallback after Parent processing.
 // Codex 宿主使用的协议片段
 const CODEX_FRAGMENTS: Record<string, string> = {
     "coverage-dispatch": `**Dispatch this step with \`spawn_agent\`.** Pass the complete prompt below as
-\`message\` and set \`fork_context: false\` so the audit starts without the parent's prior
-conclusions. Save the returned id as \`COVERAGE_AGENT_ID\`. The parent sees only the final
-conclusion, not intermediate file reads.`,
-    "coverage-collect": codexCollect("COVERAGE_AGENT_ID"),
+\`message\` and set \`fork_turns: "none"\` so the audit starts without the parent's prior
+conclusions. Use \`task_name: "coverage_audit"\`. Save the returned canonical \`task_name\` as
+\`COVERAGE_AGENT_TASK\`. The parent sees only the final conclusion, not intermediate file reads.`,
+    "coverage-collect": codexCollect("COVERAGE_AGENT_TASK"),
     "completion-standalone": "do **not** call `spawn_agent` for Step 8",
     "completion-dispatch": `**Dispatch the pipeline audit with \`spawn_agent\`.** Pass the complete prompt
-below as \`message\` and set \`fork_context: false\` so the audit starts without the parent's
-prior conclusions. Save the returned id as \`PLAN_AUDIT_AGENT_ID\`. The parent sees only the final
-conclusion, not intermediate file reads.`,
-    "completion-collect": codexCollect("PLAN_AUDIT_AGENT_ID"),
+below as \`message\` and set \`fork_turns: "none"\` so the audit starts without the parent's
+prior conclusions. Use \`task_name: "plan_completion_audit"\`. Save the returned canonical \`task_name\`
+as \`PLAN_AUDIT_AGENT_TASK\`. The parent sees only the final conclusion, not intermediate file reads.`,
+    "completion-collect": codexCollect("PLAN_AUDIT_AGENT_TASK"),
 };
 
 /**

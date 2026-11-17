@@ -168,9 +168,9 @@ describe("Codex generated skills use the native agent protocol", () => {
         const out = skill("ship");
         expect(occurrences(out, "spawn_agent")).toBeGreaterThanOrEqual(2);
         expect(occurrences(out, "wait_agent")).toBeGreaterThanOrEqual(2);
-        expect(occurrences(out, "fork_context: false")).toBeGreaterThanOrEqual(2);
-        for (const id of ["COVERAGE_AGENT_ID", "PLAN_AUDIT_AGENT_ID"]) {
-            expect(out, id).toContain(`targets: [${id}]`);
+        expect(occurrences(out, 'fork_turns: "none"')).toBeGreaterThanOrEqual(2);
+        for (const task of ["COVERAGE_AGENT_TASK", "PLAN_AUDIT_AGENT_TASK"]) {
+            expect(out, task).toContain(`\`Sender\` matches \`${task}\``);
         }
     });
 

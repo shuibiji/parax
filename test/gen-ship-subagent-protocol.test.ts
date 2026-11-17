@@ -41,15 +41,17 @@ describe("genShipSubagentProtocol", () => {
         expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call an Agent for Step 8");
     });
 
-    test("Codex spawns with a fresh context, waits on the saved id without polling, and uses only the final output", () => {
+    test("Codex spawns with a fresh context and collects only the matching final notification", () => {
         const ctx = context("codex");
-        for (const [prefix, id] of [["coverage", "COVERAGE_AGENT_ID"], ["completion", "PLAN_AUDIT_AGENT_ID"]] as const) {
+        for (const [prefix, task, taskName] of [["coverage", "COVERAGE_AGENT_TASK", "coverage_audit"], ["completion", "PLAN_AUDIT_AGENT_TASK", "plan_completion_audit"]] as const) {
             const dispatch = genShipSubagentProtocol(ctx, `${prefix}-dispatch`).replace(/\s+/g, " ");
-            expect(dispatch).toContain("with `spawn_agent`.** Pass the complete prompt below as `message` and set `fork_context: false`");
-            expect(dispatch).toContain(`Save the returned id as \`${id}\`. The parent sees only the final conclusion, not intermediate file reads.`);
+            expect(dispatch).toContain("with `spawn_agent`.** Pass the complete prompt below as `message` and set `fork_turns: \"none\"`");
+            expect(dispatch).toContain(`Use \`task_name: "${taskName}"\`.`);
+            expect(dispatch).toContain(`Save the returned canonical \`task_name\` as \`${task}\`. The parent sees only the final conclusion, not intermediate file reads.`);
             const collect = genShipSubagentProtocol(ctx, `${prefix}-collect`).replace(/\s+/g, " ");
-            expect(collect).toContain(`Call \`wait_agent\` with \`targets: [${id}]\` and \`timeout_ms: 300000\`.`);
-            expect(collect).toContain("If the wait times out while the task is still active, wait again instead of busy-polling. Use only the terminal output below. A failed or cancelled task follows the fallback after Parent processing.");
+            expect(collect).toContain(`Use the \`Payload\` of the \`FINAL_ANSWER\` notification whose \`Sender\` matches \`${task}\`.`);
+            expect(collect).toContain("If it has already arrived, use it directly. Otherwise call `wait_agent` with `timeout_ms: 300000` and keep waiting while the audit is active.");
+            expect(collect).toContain("The wait returns only a summary; ordinary `MESSAGE` notifications, other tasks' updates, timeouts, and user-input interruptions do not supply this audit's final answer. Do not busy-poll. Use only the matching final answer below. A failed or cancelled task follows the fallback after Parent processing.");
         }
         expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call `spawn_agent` for Step 8");
     });

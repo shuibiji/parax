@@ -17,9 +17,11 @@ Claude：
   coverage-collect、completion-collect ─▶ 空（Agent 前台运行直接返回结果）
   completion-standalone ─▶ do **not** call an Agent for Step 8
 Codex：
-  coverage-dispatch、completion-dispatch ─▶ 用 spawn_agent，完整提示放 message，fork_context: false，记下返回的编号
-  coverage-collect、completion-collect ─▶ 用 wait_agent，targets 为该编号，timeout_ms: 300000；超时但还在跑就再等，不轮询；
-      只用最终输出；失败或取消按调用方的失败处理规则执行
+  coverage-dispatch、completion-dispatch ─▶ 用 spawn_agent，完整提示放 message，fork_turns: "none"；
+      task_name 分别为 coverage_audit、plan_completion_audit，记下返回的规范 task_name
+  coverage-collect、completion-collect ─▶ 用 Sender 匹配已保存的规范任务名，只消费 FINAL_ANSWER 的 Payload；
+      已收到最终通知就直接使用，否则用 wait_agent（timeout_ms: 300000）等待，任务仍活跃就继续等，不轮询；
+      等待摘要、普通 MESSAGE、其他任务更新、超时和用户输入中断都不作为审计最终结果；失败或取消按调用方的失败处理规则执行
   completion-standalone ─▶ do **not** call `spawn_agent` for Step 8
 ```
 
@@ -30,11 +32,11 @@ Codex：
 | 没给片段名 | 构建报错 | `genShipSubagentProtocol`（`:59`） | `test/gen-ship-subagent-protocol.test.ts`：缺片段名报错 |
 | 片段名不认识或是原型链上的属性名 | 构建报错 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：未知名字和 constructor 都报错 |
 | Claude 的五个片段 | 当前工作区前台派发、独立上下文只回传结论、收集为空、单独运行时不派发 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Claude 片段 |
-| Codex 的五个片段 | spawn_agent 派发、独立上下文只回传结论、wait_agent 收集、单独运行时不派发 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Codex 片段 |
+| Codex 的五个片段 | spawn_agent 派发、独立上下文、匹配最终通知，尚未收到时用 wait_agent 等待、单独运行时不派发 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Codex 片段 |
 
 ## Dependencies
 
-Claude 的 Agent 工具；Codex 的 `spawn_agent` 和 `wait_agent`。
+Claude 的 Agent 工具；Codex 的 `spawn_agent` 和 `wait_agent`。调用方的失败处理分别由 [Coverage Audit](../../ship-doc.md#coverage-audit) 和 [Completion, Verification and Bounded QA](../../ship-doc.md#completion-verification-and-bounded-qa) 定义。
 
 ## Tests
 
