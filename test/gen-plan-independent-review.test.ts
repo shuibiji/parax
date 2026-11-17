@@ -81,6 +81,7 @@ exit ${status}
     });
 
     test("falls back to a fresh Claude on any Codex failure and then to null", () => {
+        expect(FLAT).toContain("If a Codex run fails, times out, or returns no content, report the actual failure before using the Claude fallback.");
         expect(FLAT).toContain("When Codex is not installed, or its run fails for any reason, or it times out, or it returns no content, dispatch one fresh Claude subagent with the Agent tool and the same prompt.");
         expect(FLAT).toContain("When the error output contains `auth`, `login`, `unauthorized`, or `API key`, say that Codex authentication failed.");
         expect(FLAT).toContain("If the subagent also fails or times out, say that the independent review is unavailable, set `independentReviewEvidence` to `null`, and continue to Phase 4.");

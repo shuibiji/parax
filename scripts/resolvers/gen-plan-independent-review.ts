@@ -59,6 +59,8 @@ cat "$PROMPT_FILE.err"
 rm -f -- "$PROMPT_FILE" "$PROMPT_FILE.err"
 \`\`\`
 
+If a Codex run fails, times out, or returns no content, report the actual failure before using the Claude fallback.
+
 When Codex is not
 installed, or its run fails for any reason, or it times out, or it returns no content,
 dispatch one fresh Claude subagent with the Agent tool and the same prompt.
