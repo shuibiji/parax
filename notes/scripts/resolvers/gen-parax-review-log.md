@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-parax-review-log.ts`：生成规划评审账本写入规则。
 
-输入 Skill 名。Plan Review 用一次事务保存只含约定字段的主审和可选外部复核记录；Plan Design Review 只写完成摘要中已核实、后续直接沿用的四个数字；design-complete 要求 Pass 1–6 的最终分数都至少为 8，Pass 7 只处理决定、不评分，这与账本 clean 判断分开；工程评审使用单行记录，提供计划名、状态、实际发现计数和 mode。mode 为 FULL_REVIEW 或 SCOPE_REDUCED；unresolved 与 critical_gaps 均为零时 clean，否则 issues_open。plan-case-review 使用通用单行 write：准确 plan、type、status、unresolved、issues_found；没有未决且没有阻塞发现才 clean，否则 issues_found。计数含本轮已修正的问题。Case 主审独立运行时省略 `via`；由 Autoplan 编排时，父流程在这条通用写入的语义输入中传入 `via:"autoplan"`，写入器校验、保存并读回；`via` 出现时只接受 `autoplan`。有效外部意见按 outside-voice 字段绑定同一 Plan 与 phase=plan-case-review，单路共识为零，不可用不写。生成器只提供指令，不能把构建成功当作账本已写入。
+输入 Skill 名。Plan Review 用一次事务保存只含约定字段的主审和可选外部复核记录；Plan Design Review 只写完成摘要中已核实、后续直接沿用的四个数字；design-complete 按 [Completion Summary](../../plan-deisgn-review-doc.md#pdr-19) 判断，与账本 clean 分开；工程评审使用单行记录，提供计划名、状态、实际发现计数和 mode。mode 为 FULL_REVIEW 或 SCOPE_REDUCED；unresolved 与 critical_gaps 均为零时 clean，否则 issues_open。plan-case-review 使用通用单行 write：准确 plan、type、status、unresolved、issues_found；没有未决且没有阻塞发现才 clean，否则 issues_found。计数含本轮已修正的问题。Case 主审独立运行时省略 `via`；由 Autoplan 编排时，父流程在这条通用写入的语义输入中传入 `via:"autoplan"`，写入器校验、保存并读回；`via` 出现时只接受 `autoplan`。有效外部意见按 outside-voice 字段绑定同一 Plan 与 phase=plan-case-review，单路共识为零，不可用不写。生成器只提供指令，不能把构建成功当作账本已写入。
 
 评审记录由 `parax-review-log.ts` 写入 `<state>/projects/<slug>/<branch-key>-reviews.jsonl`。状态目录使用 `PARAX_STATE_ROOT`，未设置时为 `$HOME/.parax`；分支名按现有安全命名规则生成。默认 `read` 返回当前分支的全部记录，以及本项目其他分支绑定 Plan 的记录；调用方从返回结果中按本次准确 Plan、阶段、提交和完整语义内容消费。
 
@@ -37,7 +37,7 @@ Autoplan → 使用五对象批量入口；Case 另用通用 write；各自产�
 |---|---|---|---|
 | Plan Review | 七个主审值和可选 outsideVoice；接受加延期不超过提出，HOLD_SCOPE、SCOPE_REDUCTION 时三个范围计数为 0 | write-plan-review；单份外审共识为零；unavailable 不写记录 | 输出字段及命令；不符合两条范围规则的输入被写入命令拒绝（`test/review-log-project-plan.test.ts`） |
 | 主审发现与外部未决 | Plan Review／工程分别记录真实计数，不用主审发现数限制未决或关键缺口 | 保持非负整数和各自的状态规则，外部发现不混入 issues_found | 主审零发现、外部未决或关键缺口非零时可以记录，且不能派生 clean |
-| PDR | 初末分数 0–10，非负 unresolved 和 decisions_made；design-complete 只检查六项评分，第七项不评分 | write-plan-design-review；overall>=8 且 unresolved=0 才 clean，不混用两种完成条件 | 四字段、阈值及六项评分说明断言 |
+| PDR | 初末分数 0–10，非负 unresolved 和 decisions_made；设计完成要求引用 [Completion Summary](../../plan-deisgn-review-doc.md#pdr-19) | write-plan-design-review；overall>=8 且 unresolved=0 才 clean，不混用两种完成条件 | 四字段、账本阈值及完成条件区别断言 |
 | 工程评审 | unresolved、critical_gaps、issues_found 和 mode 来自本轮实际结果 | write；clean / issues_open；不传设计运行编号 | 真实 write／read 验证两种 mode、状态和字段校验 |
 | 独立 Case 主审 | 通用字段和状态，省略 via | write；同一 Plan；外部意见独立使用 outside-voice 字段 | 真实写入和读回不含 via；类型、未决及有效来源规则不变 |
 | Autoplan Case 主审 | 父流程提供 via=autoplan | 同一通用 write；校验来源并保存、读回，看板显示调用来源 | 真实写入、读回和看板保留标记；其他 via 值被拒绝且已有记录不变 |
@@ -49,7 +49,7 @@ Autoplan → 使用五对象批量入口；Case 另用通用 write；各自产�
 
 ## Dependencies
 
-parax-review-log.ts 允许的记录类型、write 系列和 read 命令（write、write-plan-review、write-plan-design-review 的记录 JSON 从标准输入读；write-autoplan 读命令行给出的输入文件）；正式 Plan 与 read-revision 快照。设计上下文使用计划已有的 proposedDesign、approvedDesignDirection 和 approvedMockups。Autoplan 在最终批准及业务产物保存后使用 write-autoplan，不展开独立评审的重复收尾；五对象批量输入引用 [Batch Review Input](../../autoplan-doc.md#batch-review-input)。planReview 保留需求评审同一七字段和派生状态，engineeringReview 同样提供 mode，并使用相同工程状态规则。工程记录必须包含 mode 并使用规定的状态，工程外审记录必须绑定 Plan；不符合的记录在严格读取时报告格式错误。账本每次整份原子重写，所以账本文件必须是普通文件、不能是链接，内容必须是有效的 UTF-8。
+parax-review-log.ts 允许的记录类型、write 系列和 read 命令（write、write-plan-review、write-plan-design-review 的记录 JSON 从标准输入读；write-autoplan 读命令行给出的输入文件）；[Formal Plan](../../plan-doc.md#formal-plan) 及其 read-revision 快照。Autoplan 在最终批准及业务产物保存后使用 write-autoplan，不展开独立评审的重复收尾；五对象批量输入引用 [Batch Review Input](../../autoplan-doc.md#batch-review-input)。planReview 保留需求评审同一七字段和派生状态，engineeringReview 同样提供 mode，并使用相同工程状态规则。工程记录必须包含 mode 并使用规定的状态，工程外审记录必须绑定 Plan；不符合的记录在严格读取时报告格式错误。账本每次整份原子重写，所以账本文件必须是普通文件、不能是链接，内容必须是有效的 UTF-8。
 
 ## Tests
 

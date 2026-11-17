@@ -86,13 +86,13 @@ describe("gen-parax-review-log", () => {
         expect(output.replace(/\s+/g, " ")).toContain("Any invalid main or Outside Voice value rejects the whole batch before publication.");
         expect(output.replace(/\s+/g, " ")).toContain("returns the saved records; retain the actual success result.");
     });
-    test("Plan Design Review separates six scored passes from its four completion values", () => {
+    test("Plan Design Review keeps ledger status separate from caller completion requirements", () => {
         const output = genParaxReviewLog("plan-design-review");
         expect(output).toContain('"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}');
         expect(output).toContain("write-plan-design-review");
         expect(output).toContain("No UI writes no row");
-        expect(output).toContain("all six scored passes (Pass 1–6) reach 8");
-        expect(output).toContain("Pass 7 records decisions, not a score");
+        expect(output).toContain("This Review Log status is separate from the caller's design-complete requirements.");
+        expect(output).not.toContain("all six scored passes");
         expect(output).not.toContain("all seven passes reach 8");
         const flat = output.replace(/\s+/g, " ");
         expect(flat).toContain("Both are integers from 0–10.");
