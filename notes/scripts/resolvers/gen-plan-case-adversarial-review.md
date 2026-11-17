@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`，由 plan-case-review 使用：实际用例准备、保存检查和反证完成后，完整行为主审开始前，按 [Planning Voice Protocol](gen-planning-voice-protocol.md) 的 Case 分支（阶段名 `plan-case-review`）运行双路复核，次数、宿主、结果比较和不可用时的处理都按该协议。真实意见交后续主审逐项核实，不能替代完整主审。
+`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`，由 [plan-case-review](../../plan-case-review-doc.md#case-preparation-and-independent-review) 使用：实际用例准备、保存检查和反证完成后，完整行为主审开始前，按 [Planning Voice Protocol](gen-planning-voice-protocol.md#flow) 的 Case 分支（阶段名 `plan-case-review`）运行双路复核，次数、宿主、结果比较和不可用时的处理都按该协议。真实意见交后续主审逐项核实，不能替代完整主审。
 
 ## Flow
 
@@ -27,7 +27,7 @@
 
 ## Dependencies
 
-`scripts/resolvers/gen-planning-voice-protocol.ts`。
+`scripts/resolvers/gen-planning-voice-protocol.ts` 的预检与执行见 [Planning Voice Protocol 的 Flow](gen-planning-voice-protocol.md#flow)；实际结果的审计交接见 [Plan Case Review 的 Tasks and Review Results](../../plan-case-review-doc.md#tasks-and-review-results)。
 
 ## Tests
 
