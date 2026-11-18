@@ -946,32 +946,42 @@ carried by the current workflow takes precedence. Do not replace it with a disco
 When the source is a Plan, use the selected complete `PLAN_SNAPSHOT` from the Plan selection
 block in Step 0. Do not read the formal Plan a second time.
 
-When no exact source is given, discover these four sources independently before routing:
+When no exact source is given, discover four sources independently. Run each block separately:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts approval list
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized list
-find "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs" -maxdepth 2 -type f \
-  -name 'variant-*.png' -print0 2>/dev/null | xargs -0 -r ls -t 2>/dev/null
+bun "${PARAX_ROOT}/bin/parax-design.ts" approval list
 ```
 
-Use the Plan selection block once to find and read the current branch's formal Plan when
-applicable. The two lists validate metadata-backed directories; inspect the actual file mtimes
-of their `approved.json` and `finalized.*`, not list order or directory dates, to
-identify each most recently modified source. A failed list/read is not an empty list.
-The variant listing is discovery, never image approval. Consume the shared `system check`
-result: use its complete canonical `content` when present, accept only its explicit missing
-state, and stop on malformed output. Do not read root DESIGN.md directly.
+```bash
+bun "${PARAX_ROOT}/bin/parax-design.ts" finalized list
+```
 
-- **Case A — approved.json exists:** read the chosen directory with
-  `parax-design.ts approval read "<exact-design-dir>"`. Consume all five fields and
-  Read its exact `variant-<approved_variant>.png` pixels and feedback. Use an applicable
-  formal Plan for design context, not to replace the approved image. Only when a prior
-  finalized artifact also exists, ask Evolve or Start fresh; Evolve reads its actual
-  complete source with `parax-design.ts finalized read "<exact-design-dir>"` and
-  preserves user edits. Start fresh uses the approved image.
-- **Case B — Plan and/or unapproved variants, no approval:** read the complete selected
-  Plan and any actual variant pixels for context. Offer `/parax:design-shotgun`, direct
+```bash
+find "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/" -mindepth 2 -maxdepth 2 \
+  -type f -name 'variant-*.png' -exec ls -t -- {} +
+```
+
+Use the Plan selection block once for the current branch's formal Plan when applicable.
+Select the most recently modified applicable approval by its `approved.json`, finalized page by
+its `metadata.html_file`, and variant by its PNG. The variant listing is discovery, never image approval.
+Successful empty results are normal. If find returns no candidate output and its diagnostic says the
+exact query root is missing, silently skip variant discovery. For any other lookup failure, report the
+original diagnostic and keep successful results and explicit choices. Use a default branch only when its conditions are known:
+in particular, a failed approval lookup does not establish the absence required for B or C.
+Use the shared `system check` result: apply canonical `content`; missing is normal. On a real error,
+report it and skip only work that needs the root system, including export. Do not read root DESIGN.md directly.
+
+- **Case A — approved.json exists:** use the selected approval list row, including its exact directory
+  and all five fields: `approved_variant`, `feedback`, `date`, `screen`, `branch`.
+  For an explicitly named directory without that result, use
+  `parax-design.ts approval read "<exact-design-dir>"`. Read the exact `variant-<approved_variant>.png`
+  pixels and use the feedback. Use an applicable formal Plan for design context, not to replace the
+  approved image. If there is a prior finalized page for this task, ask Evolve or Start fresh. For
+  Evolve, read the selected directory with `parax-design.ts finalized read "<exact-design-dir>"`
+  after the choice, so its `metadata` and complete `content` include later edits. Working from
+  that source preserves user edits. Start fresh keeps the selected approved image and applicable Plan.
+- **Case B — Plan and/or unapproved variants, no approval:** use the selected Plan snapshot
+  if present and any actual variant pixels for context. Offer `/parax:design-shotgun`, direct
   Plan-to-HTML, or a user-supplied PNG. Direct Plan-to-HTML requires an actual Plan;
   an unapproved variant alone cannot authorize it or count as an approved reference.
 - **Case C — neither approval, Plan nor variants:** offer preceding design work or a
@@ -981,18 +991,21 @@ If separately discovered sources concern different screens or tasks, show their 
 and purposes and confirm which apply before combining them. A Plan's Approved Mockups row
 uses its recorded `screen`, `path`, `direction` and `notes`; Read the recorded PNG,
 not today's approval in its directory. A user-supplied PNG requires reading its pixels
-but not manufacturing an approval. Evolve with directly supplied prototype source
-reads that source in full; if selected metadata exists, a failed read is not permission
+but not manufacturing an approval. If chosen for a new page, record its path in approved-mockup mode.
+Evolve with directly supplied prototype source reads that source in full; if selected metadata exists, a failed read is not permission
 to bypass it. Ask for a screen name when the selected source does not supply one.
 Show the actual mode, visual reference, Plan, design-system source and screen.
 
-Reading an old choice does not record new Taste. Start fresh selects sources again; Evolve uses only
-sources actually read and carried forward in this invocation. Do not infer missing historical sources.
+Reading an old choice does not record new Taste. Evolve uses only sources actually read and
+carried forward in this invocation. Do not infer missing historical sources.
 
-Prepare the current screen/date output directory through TypeScript:
+Preserve the original screen name and path spelling for display. Resolve each selected source once
+when reading it and carry that same path into Save. For storage, use one lowercase screen identifier
+with words of letters or digits separated by hyphens (e.g. Queue details → queue-details). Use the
+same identifier for prepare and the saved `screen` field:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized prepare "<screen>"
+bun "${PARAX_ROOT}/bin/parax-design.ts" finalized prepare "<screen-id>"
 ```
 
 Retain the returned `designDir` as `DESIGN_DIR`. Analyze the exact source into colors, font choices,
@@ -1011,32 +1024,37 @@ rendering choices, not tiers. Keep accessible semantic DOM for controls and read
 Then check the real project files for React, Svelte, or Vue. Without one,
 generate standalone HTML without asking. With one, ask whether to generate standalone HTML
 (recommended) or a component for that framework; for a component, then ask TypeScript or JavaScript.
-Use `finalized.html`, `finalized.tsx`, `finalized.jsx`, `finalized.svelte` or `finalized.vue`.
+Generate, preview and refine a separate staged file with the chosen extension. For Evolve, start it
+from the selected source. Use the staged file on Iterate more; only the writer publishes
+`finalized.html`, `finalized.tsx`, `finalized.jsx`, `finalized.svelte` or `finalized.vue` after page approval.
 Svelte/Vue language choice is expressed in the component.
 
 For standalone HTML, write a staged template with exactly `<!-- PARAX_PRETEXT_BUNDLE -->` and inline
 the committed `assets/pretext/pretext.js` from the runtime directory (its LICENSE sits beside it):
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design-html.ts inline "<template.html>" "<staged-finalized.html>"
+bun "${PARAX_ROOT}/bin/parax-design-html.ts" inline "<template.html>" "<staged-finalized.html>"
 ```
 
-Use `Pretext` from that bundle. When the local file cannot be read, import it from the network instead,
-`import { prepare, layout, prepareWithSegments, walkLineRanges, layoutNextLine, layoutWithLines } from 'https://esm.sh/@chenglou/pretext'`,
-and add an `<!-- FALLBACK: local assets/pretext/pretext.js missing, using esm.sh -->` comment. For a
-framework component, add `@chenglou/pretext` with the package manager matching the project's lockfile
-(bun, pnpm, or yarn; npm when there is none) and import it the standard way. Keep the component in the
-design directory; do not attach a business route unless the user later chooses Copy.
+Use `Pretext` from that bundle and preview the returned `targetPath`. With the bundle missing or unreadable,
+use the network import in the staged HTML instead:
+`import { prepare, layout, prepareWithSegments, walkLineRanges, layoutNextLine, layoutWithLines } from 'https://esm.sh/@chenglou/pretext'`.
+Add an `<!-- FALLBACK: ... -->` comment giving the actual bundle error. For a template or output error,
+report the original diagnostic and fix the affected stage; do not switch to the CDN.
+For a framework component, explain the package and lockfile changes, then obtain approval before adding
+`@chenglou/pretext@0.0.8` with the package manager matching the project's lockfile (bun, pnpm, or yarn;
+npm when there is none). Use an exact dependency version and import from `@chenglou/pretext`. Keep the
+component in the design directory; do not attach a business route unless the user later chooses Copy.
 
 Pretext signatures:
 - `prepare(text, font, options?)` and `layout(prepared, maxWidth, lineHeight)` for measurements.
 - `prepareWithSegments(text, font, options?)` and `layoutWithLines(prepared, maxWidth, lineHeight)`
-  for line text. Returned lines have `text`, `width`, `start`, `end`; calculate placement yourself.
+  for line text. Returned lines have `text`, `width`, `start`, `end`; calculate placement yourself
+  and use `result.lines.length * lineHeight` for the height of these positioned lines.
 - `walkLineRanges(prepared, maxWidth, onLine)` calls the callback for each line range.
 - `layoutNextLine(prepared, cursor, maxWidth)` returns a line or null; start with
   `{segmentIndex: 0, graphemeIndex: 0}` and advance with `line.end`. Vary maxWidth to follow a shape.
-Use `result.lines.length` and that count times lineHeight for rendered-line height rather than
-assuming the aggregate agrees with returned lines. Do not invent x/y/state properties.
+Do not invent x/y/state properties.
 Wait for `document.fonts.ready`, rerun on `ResizeObserver`, and observe editable text changes with
 `MutationObserver`. Preserve dark-mode intent and respect `prefers-reduced-motion`.
 
@@ -1045,7 +1063,7 @@ Wait for `document.fonts.ready`, rerun on `ResizeObserver`, and observe editable
 Before creating a run or audit, and before the first browser command, check the browser once:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts status
+bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 ```
 
 Read the JSON field `available`. When it is `true`, continue and do not check again during the same run.
@@ -1055,7 +1073,7 @@ integration and prepares the browser dependencies, then check once more:
 
 ```bash
 parax setup --host claude --custom --with browser --quiet
-bun ${PARAX_ROOT}/bin/parax-browser.ts status
+bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 ```
 
 When it is now `true`, continue without checking again. When it is still `false`, or the user declines,
@@ -1068,13 +1086,15 @@ the actual rendered preview URL for framework code. When the browser is availabl
 (vanilla also via `parax-browser.ts load-html "<staged-finalized.html>"`) and capture all four widths:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts responsive "$DESIGN_DIR/screenshots" --widths "375,768,1024,1440"
+bun "${PARAX_ROOT}/bin/parax-browser.ts" responsive "$DESIGN_DIR/screenshots" --widths "375,768,1024,1440"
 ```
 
 Inspect screenshots, Console, network and DOM at each width. Exercise the primary interaction,
 keyboard focus, labels, required states, navigation, text wrapping and overflow. When the browser is
 unavailable, the user reviews the existing preview, gives feedback, and confirms it before export and
 save. Fix the exact staged file with targeted edits and repeat affected checks.
+Before each feedback question, show the actual preview and the adopted PNG inline for comparison.
+With no adopted image, skip the picture. Use the same order after local edits and on Iterate more.
 At ten refinement rounds ask whether to continue or finish.
 Count only actual refinements after initial generation in this invocation.
 
@@ -1082,9 +1102,12 @@ Count only actual refinements after initial generation in this invocation.
 
 Show the actual result, source paths, the four-width evidence (or the note that automatic viewport
 verification was not run) and any remaining limitations. After page approval:
-Offer root design-system export only when root DESIGN.md is absent, and finish its separate
-complete-preview confirmation if accepted before writing finalized metadata. Then stage one JSON input with exactly `source_mockup`, `source_plan`, `mode`, `pretext_tier`,
-`framework`, `iterations`, `screen`. Mode/source rules:
+Only the shared root check's missing result calls for Create / Skip. Offer root design-system export
+here, using the separate preview and confirmation from Design System Policy. If the user skips it or
+export fails, save the approved page independently. Report any actual export error.
+Stage one JSON input with exactly `source_mockup`, `source_plan`, `mode`, `pretext_tier`,
+`framework`, `iterations`, `screen`. Non-null `source_mockup` and `source_plan` must be the
+normalized absolute paths of the files actually used. Mode/source rules:
 
 | Mode | source_mockup | source_plan |
 |------|---------------|-------------|
@@ -1097,13 +1120,17 @@ Use `framework: vanilla|react|svelte|vue`; `pretext_tier` records the selected s
 The writer derives `html_file`, `date`, and current `branch`, and saves exactly those ten fields.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-design.ts finalized read "$DESIGN_DIR"
+bun "${PARAX_ROOT}/bin/parax-design.ts" finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"
 ```
 
-Require successful commands and compare the returned metadata and complete `content` with the
-approved file. Then ask Copy to project / Iterate more / Done. Copy reads
-the exact target first, shows the integration change and obtains approval before changing it. Iterate
+On success, the writer returns its on-disk readback. Check `designDir` and the ten fields in `metadata`
+against this page's inputs and output, and complete `content` against the approved file. Hand off the
+exact `metadata.html_file`. On failure, report the actual error, retain any successful root export,
+and do not deliver an old page as this save. If the write outcome is unclear, use finalized read on the
+exact directory and compare the same fields and content before any retry. A match needs no new write.
+
+For a saved page, ask Copy to project / Iterate more / Done. For Copy, read an existing target before showing the integration change; for a new target show the proposed file. Obtain
+approval before creating or changing it. Iterate
 more preserves this invocation's mode and increments its actual refinement count. Done leaves project
 source unchanged. A later invocation modifying an existing artifact uses evolve, not historical counts.
 Never write TODOS.md from this skill. Recommend `/parax:design-review` without invoking it.

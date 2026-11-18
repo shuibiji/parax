@@ -4,6 +4,10 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync, readdirSync, statSync} from "node:fs";
 import {join} from "node:path";
+import {getHostConfig} from "../hosts";
+import {templateDirectories} from "../scripts/gen-llms-txt.ts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {applyPathRewrites, rewriteClaudeSkillInvocations, rewriteCodexSkillInvocations, rewriteCrossSkillPaths} from "../scripts/host-docs.ts";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
@@ -46,13 +50,13 @@ function product(skill: string): string {
 function contractProblems(html: string, review: string): string[] {
     const problems: string[] = [];
     for (const marker of [
-        "parax-design.ts approval list",
-        "parax-design.ts finalized prepare",
-        "parax-design.ts finalized list",
+        'parax-design.ts" approval list',
+        'parax-design.ts" finalized prepare',
+        'parax-design.ts" finalized list',
         "parax-design.ts finalized read",
-        "parax-design-html.ts inline",
+        'parax-design-html.ts" inline',
         "375,768,1024,1440",
-        "parax-design.ts finalized write",
+        'parax-design.ts" finalized write',
         "source_mockup",
         "result.lines.length",
     ]) {
@@ -69,9 +73,23 @@ function contractProblems(html: string, review: string): string[] {
 describe("Design HTML artifact consumption", () => {
     test("an exact source becomes a validated finalized handoff", () => {
         const html = product("design-html");
-        expect(html).toContain(genDesignHtmlPolicy("claude"));
+        const slot = "{{DESIGN_HTML_POLICY}}";
+        const template = readFileSync(join(ROOT, "skills/design-html/SKILL.md.tmpl"), "utf8");
+        expect(template.split(slot)).toHaveLength(2);
+        const names = templateDirectories(ROOT);
+        for (const name of ["claude", "codex"]) {
+            const host = getHostConfig(name);
+            const raw = genDesignHtmlPolicy(name);
+            expect(renderTemplate(slot, "design-html", host) === raw, name).toBe(true);
+            const fragment = name === "claude" ? rewriteClaudeSkillInvocations(raw, names)
+                : rewriteCodexSkillInvocations(applyPathRewrites(rewriteCrossSkillPaths(raw, host), host), names);
+            const formal = name === "claude" ? join(ROOT, "skills/design-html/SKILL.md") : codexSkillPath("design-html");
+            const body = readFileSync(formal, "utf8");
+            expect(body.includes(fragment), name).toBe(true);
+            expect(body.split("### Browser capability gate"), name).toHaveLength(2);
+        }
         expect(contractProblems(html, product("design-review"))).toEqual([]);
-        expect(html).toContain('finalized prepare "<screen>"');
+        expect(html).toContain('finalized prepare "<screen-id>"');
         expect(html).not.toContain("parax-design.ts run create");
         expect(html).toContain('finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"');
         expect(html).toContain("@chenglou/pretext");
@@ -103,8 +121,9 @@ describe("Design HTML artifact consumption", () => {
         const html = product("design-html");
         expect(html).toContain("<!-- PARAX_PRETEXT_BUNDLE -->");
         expect(html).toContain("committed `assets/pretext/pretext.js`");
-        expect(html).toContain("When the local file cannot be read, import it from the network instead");
-        expect(html).toContain("For a\nframework component, add `@chenglou/pretext`");
+        expect(html).toContain("bundle missing or unreadable");
+        expect(html).toContain("https://esm.sh/@chenglou/pretext");
+        expect(html).toContain("@chenglou/pretext@0.0.8");
         for (const api of [
             "prepare",
             "prepareWithSegments",
@@ -127,8 +146,9 @@ describe("Design HTML artifact consumption", () => {
                 "decorative emoji", "colored left borders on cards", "vague hero copy",
                 "repetitive section rhythms", "unchosen generic system fonts",
                 "Follow an existing DESIGN.md and explicit user direction",
-                "end this optional export stage without preparing an update",
-                "Continue with the staging steps below only after the user selects Create for a missing root file",
+                "At Save, offer Create / Skip only when root DESIGN.md is absent.",
+                "Only Create proceeds with values extracted from the approved page.",
+                "report the error, keep the page or report and continue its independent delivery",
                 "Clean up only the preview service started by this invocation",
             ]) {
                 expect(body, marker).toContain(marker);
@@ -138,7 +158,7 @@ describe("Design HTML artifact consumption", () => {
         const save = policy.slice(policy.indexOf("### Save and handoff"));
         expect(save.indexOf("Offer root design-system export")).toBeGreaterThan(0);
         expect(save.indexOf("Offer root design-system export"))
-            .toBeLessThan(save.indexOf("parax-design.ts finalized write"));
+            .toBeLessThan(save.indexOf('parax-design.ts" finalized write'));
     });
 
     test("both hosts keep the ten-round decision and current invocation count", () => {

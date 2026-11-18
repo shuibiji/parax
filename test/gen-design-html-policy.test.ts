@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
@@ -29,7 +29,7 @@ function fixture() {
     const repo = join(root, "repo");
     const state = join(root, "state");
     const env: Record<string, string> = {...process.env as Record<string, string>, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
-        TMPDIR: join(root, "tmp"), PARAX_ROOT: runtime,
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: runtime, LC_ALL: "C",
         GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
         GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
     for (const path of [repo, env.HOME!, env.TMPDIR!, join(state, "tmp")]) {
@@ -39,6 +39,7 @@ function fixture() {
     const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
     const slug = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+    env.SLUG = slug;
     env.DESIGN_DIR = join(state, "projects", slug, "designs", "landing-20261027");
     mkdirSync(env.DESIGN_DIR, {recursive: true});
     const staged = join(state, "tmp", "finalized.html");
@@ -60,29 +61,93 @@ function run(fx: ReturnType<typeof fixture>, command: string) {
     return spawnSync("bash", ["-u", "-o", "pipefail", "-c", command], {cwd: fx.repo, env: fx.env, encoding: "utf8", timeout: 30_000});
 }
 
-describe("gen-design-html-policy", () => {
+/**
+ * 取出包含指定命令的 Bash 代码块
+ * @param marker 所需命令的特征文字
+ */
+function commandBlock(marker: string): string {
+    const blocks = [...genDesignHtmlPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)];
+    const matches = blocks.map((match) => match[1]!).filter((block) => block.includes(marker));
+    expect(matches).toHaveLength(1);
+    return matches[0]!;
+}
 
+describe("gen-design-html-policy", () => {
     test("keeps explicit sources and all three discovery branches", () => {
-        const output = genDesignHtmlPolicy("claude");
-        const text = output.replace(/\s+/g, " ");
-        expect(output).toContain("Do not replace it with a discovered file");
-        expect(text).toContain("**Case A — approved.json exists:** read the chosen directory with `parax-design.ts approval read \"<exact-design-dir>\"`.");
-        expect(text).toContain("Use an applicable formal Plan for design context, not to replace the approved image.");
+        const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
+        expect(text).toContain("Do not replace it with a discovered file");
+        expect(text).toMatch(/Case A.*selected approval list (row|record).*five fields/);
+        expect(text).toContain("approved_variant");
+        expect(text).toContain("metadata.html_file");
+        expect(text).not.toContain("`finalized.*`");
+        expect(text).toMatch(/Start fresh (uses|keeps) the (selected |approved )*image/);
+        expect(text).not.toContain("Start fresh selects sources again");
         expect(text).toContain("**Case B — Plan and/or unapproved variants, no approval:**");
-        expect(text).toContain("Direct Plan-to-HTML requires an actual Plan; an unapproved variant alone cannot authorize it or count as an approved reference.");
-        expect(text).toContain("**Case C — neither approval, Plan nor variants:** offer preceding design work or a freeform description.");
+        expect(text).toContain("Direct Plan-to-HTML requires an actual Plan");
+        expect(text).toContain("**Case C — neither approval, Plan nor variants:**");
         expect(text).toContain("The variant listing is discovery, never image approval.");
-        expect(text).toContain("If separately discovered sources concern different screens or tasks, show their exact paths and purposes and confirm which apply before combining them.");
-        expect(text).toContain("Evolve with directly supplied prototype source reads that source in full; if selected metadata exists, a failed read is not permission to bypass it.");
-        expect(output).toContain("A failed list/read is not an empty list");
-        expect(output).toContain("preserves user edits");
+        expect(text).toContain("confirm which apply before combining them");
+        expect(text).toContain("preserves user edits");
     });
+
+    test("a broken finalized list preserves the approval result and variant paths", () => {
+        const fx = fixture();
+        const approval = commandBlock("approval list");
+        const finalized = commandBlock("finalized list");
+        const variants = commandBlock("variant-*.png");
+        const png = join(fx.env.DESIGN_DIR!, "variant-A.png");
+        writeFileSync(png, "");
+        writeFileSync(join(fx.env.DESIGN_DIR!, "finalized.json"), "{");
+        const broken = run(fx, finalized);
+        expect(broken.status).toBe(1);
+        expect(broken.stderr).toContain("parax-design:");
+        const found = run(fx, approval);
+        expect(found.status, found.stderr).toBe(0);
+        expect(JSON.parse(found.stdout)).toEqual({approvals: []});
+        const images = run(fx, variants);
+        expect(images.status, images.stderr).toBe(0);
+        expect(images.stdout.trim()).toBe(png);
+        fx.env.SLUG = "no-designs-yet";
+        const missing = run(fx, variants);
+        expect(missing.status).not.toBe(0);
+        expect(missing.stdout).toBe("");
+        expect(missing.stderr).toContain(join(fx.state, "projects", fx.env.SLUG, "designs"));
+        expect(missing.stderr).toContain("No such file or directory");
+        expect(genDesignHtmlPolicy("claude").replace(/\s+/g, " ")).toMatch(/no candidate output.*exact query root.*missing.*silently skip/i);
+        const project = join(fx.state, "projects", fx.env.SLUG);
+        mkdirSync(project, {recursive: true});
+        writeFileSync(join(project, "designs"), "not a directory\n");
+        const invalid = run(fx, variants);
+        expect(invalid.status).not.toBe(0);
+        expect(invalid.stderr).toContain("Not a directory");
+    });
+    test.skipIf(process.platform === "win32" || process.getuid?.() === 0)("an inaccessible variant directory reports the native error", () => {
+        const fx = fixture();
+        chmodSync(fx.state, 0o000);
+        try {
+            const result = run(fx, commandBlock("variant-*.png"));
+            expect(result.status).not.toBe(0);
+            expect(result.stdout).toBe("");
+            expect(result.stderr).toContain("Permission denied");
+        } finally {
+            chmodSync(fx.state, 0o700);
+        }
+    });
+
+    test("previews and refines staged files before publishing the chosen format", () => {
+        const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
+        expect(text).toContain("a separate staged file with the chosen extension");
+        expect(text).toMatch(/Iterate more.*only the writer publishes/i);
+    });
+
     test("requires the local Pretext bundle and real four-width preview", () => {
         const output = genDesignHtmlPolicy("claude");
         expect(output).toContain(genBrowserCapabilityProbe("design-html", "claude"));
         expect(output).toContain("committed `assets/pretext/pretext.js`");
         expect(output).toContain("https://esm.sh/@chenglou/pretext");
-        expect(output).toContain("<!-- FALLBACK: local assets/pretext/pretext.js missing, using esm.sh -->");
+        expect(output).toContain("<!-- FALLBACK:");
+        expect(output).toContain("`targetPath`");
+        expect(output).toMatch(/bundle (?:is )?missing or unreadable/);
         expect(output).toContain('375,768,1024,1440');
         expect(output).toContain("component source is not a webpage");
     });
@@ -103,14 +168,18 @@ describe("gen-design-html-policy", () => {
         expect(framework).toBeGreaterThan(tier);
         expect(output).toContain("Simple layout or Card/grid uses `prepare` plus `layout`; Chat/messaging uses `prepareWithSegments` plus `walkLineRanges`; Content-heavy uses `prepareWithSegments` plus `layoutNextLine`; Complex editorial uses the full engine with `layoutWithLines`.");
         expect(output).toContain("Without one, generate standalone HTML without asking. With one, ask whether to generate standalone HTML (recommended) or a component for that framework; for a component, then ask TypeScript or JavaScript.");
-        expect(output).toContain("add `@chenglou/pretext` with the package manager matching the project's lockfile (bun, pnpm, or yarn; npm when there is none)");
+        expect(output).toContain("@chenglou/pretext@0.0.8");
+        expect(output).toMatch(/package.*lockfile.*approval.*@chenglou\/pretext@0\.0\.8/);
+        const lines = output.slice(output.indexOf("`layoutWithLines(prepared"), output.indexOf("`walkLineRanges(prepared"));
+        expect(lines).toContain("result.lines.length * lineHeight");
     });
 
-    test("Evolve reads the complete retained source, export is offered only without DESIGN.md, and saving writes then reads back", () => {
+    test("offers a missing-root export without blocking the approved page", () => {
         const output = genDesignHtmlPolicy("claude");
         const text = output.replace(/\s+/g, " ");
-        expect(text).toContain("Evolve reads its actual complete source with `parax-design.ts finalized read \"<exact-design-dir>\"` and preserves user edits.");
-        expect(text).toContain("Offer root design-system export only when root DESIGN.md is absent, and finish its separate complete-preview confirmation if accepted before writing finalized metadata.");
+        expect(text).toMatch(/Only.*missing.*Create.*Skip/i);
+        expect(text).toMatch(/export fails.*save the approved page/i);
+        expect(text).not.toContain("stop on malformed output");
         for (const row of [
             "| approved-mockup | actual selected PNG | actual consumed formal Plan or null |",
             "| plan-driven | null | actual consumed formal Plan |",
@@ -120,10 +189,13 @@ describe("gen-design-html-policy", () => {
             expect(output).toContain(row);
         }
         expect(text).toContain("The writer derives `html_file`, `date`, and current `branch`, and saves exactly those ten fields.");
-        const write = output.indexOf("parax-design.ts\" finalized write \"$DESIGN_DIR\"");
-        const read = output.indexOf("parax-design.ts\" finalized read \"$DESIGN_DIR\"");
-        expect(write).toBeGreaterThan(-1);
-        expect(read).toBeGreaterThan(write);
+    });
+
+    test("shows the adopted PNG before feedback, including after edits and Iterate", () => {
+        const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
+        expect(text).toMatch(/before each feedback question.*(show|display).*PNG/i);
+        expect(text).toMatch(/after (local |targeted )?edits and (on )?Iterate/i);
+        expect(text).toMatch(/(no|without an?) (adopted )?(image|PNG).*skip/i);
     });
 
     test("records actual sources and keeps copy separately authorized", () => {
@@ -131,26 +203,67 @@ describe("gen-design-html-policy", () => {
         for (const field of ["source_mockup", "source_plan", "mode", "pretext_tier", "framework", "iterations", "screen"]) {
             expect(output).toContain("`" + field + "`");
         }
-        expect(output).toContain("Copy reads");
-        expect(output).toContain("obtains approval before changing it");
+        expect(output.replace(/\s+/g, " ")).toMatch(/Copy.*existing target.*(new|create).*approval/i);
+        expect(output).toContain("user-supplied PNG");
+        expect(output.replace(/\s+/g, " ")).toMatch(/`source_mockup` and `source_plan`.*normalized absolute paths of the files actually used/i);
         expect(output).toContain("Never write TODOS.md");
         expect(output.replace(/\s+/g, " ")).toContain("Done leaves project source unchanged.");
         expect(output).toContain("Recommend `/parax-design-review` without invoking it.");
     });
 
-    test("the save block exits nonzero when the writer fails while the reader would succeed", () => {
+    test("prepare and save use the same screen identifier without changing the display name", () => {
         const fx = fixture();
-        const blocks = [...genDesignHtmlPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)]
-            .map((match) => match[1]!)
-            .filter((value) => value.includes("parax-design.ts\" finalized write"));
-        expect(blocks).toHaveLength(1);
-        const save = blocks[0]!.replace("<validated-staged-output>", fx.staged);
+        const prepare = commandBlock("finalized prepare");
+        const id = "queue-details";
+        const prepared = run(fx, prepare.replace("<screen-id>", id));
+        expect(prepared.status, prepared.stderr).toBe(0);
+        fx.env.DESIGN_DIR = JSON.parse(prepared.stdout).designDir;
+        const input = {...JSON.parse(readFileSync(fx.input, "utf8")), screen: id};
+        writeFileSync(fx.input, JSON.stringify(input));
+        const saved = run(fx, commandBlock("finalized write").replace("<input.json>", fx.input).replace("<validated-staged-output>", fx.staged));
+        expect(saved.status, saved.stderr).toBe(0);
+        expect(JSON.parse(saved.stdout).metadata.screen).toBe(id);
+        expect(genDesignHtmlPolicy("claude")).toContain("Queue details");
+    });
+
+    test("a failed optional export for a missing root leaves finalized publication available", () => {
+        const fx = fixture();
+        const check = run(fx, 'bun "${PARAX_ROOT}/bin/parax-design.ts" system check');
+        expect(check.status, check.stderr).toBe(0);
+        expect(JSON.parse(check.stdout).status).toBe("missing");
+        const render = run(fx, 'DESIGN_SYSTEM_STAGED="${TMPDIR}/absent.json" bun "${PARAX_ROOT}/bin/parax-design.ts" system render');
+        expect(render.status).toBe(1);
+        expect(render.stderr).toContain("absent.json");
+        const saved = run(fx, commandBlock("finalized write").replace("<input.json>", fx.input).replace("<validated-staged-output>", fx.staged));
+        expect(saved.status, saved.stderr).toBe(0);
+        expect(JSON.parse(saved.stdout).content).toBe(readFileSync(fx.staged, "utf8"));
+    });
+
+    test("a root read error leaves the page independently publishable in one writer result", () => {
+        const fx = fixture();
+        const rootFile = join(fx.repo, "DESIGN.md");
+        writeFileSync(rootFile, "broken system\n");
+        const root = run(fx, 'bun "${PARAX_ROOT}/bin/parax-design.ts" system check');
+        expect(root.status).toBe(1);
+        expect(root.stderr).toContain("parax-design:");
+        const save = commandBlock("finalized write").replace("<validated-staged-output>", fx.staged);
         const saved = run(fx, save.replace("<input.json>", fx.input));
         expect(saved.status, saved.stderr).toBe(0);
-        const failing = save.replace("<input.json>", join(fx.state, "tmp", "missing-input.json"));
-        expect(run(fx, failing.trim().split("\n").at(-1)!).status).toBe(0);
-        const result = run(fx, failing);
-        expect(result.status).not.toBe(0);
-        expect(result.stdout).not.toContain("\"designDir\"");
+        expect(saved.stdout.trim().split("\n")).toHaveLength(1);
+        const result = JSON.parse(saved.stdout);
+        const htmlFile = join(fx.env.DESIGN_DIR!, "finalized.html");
+        expect(result).toEqual({designDir: fx.env.DESIGN_DIR, content: readFileSync(fx.staged, "utf8"), metadata: {
+            ...JSON.parse(readFileSync(fx.input, "utf8")), html_file: htmlFile, date: expect.any(String), branch: "main",
+        }});
+        expect(readFileSync(rootFile, "utf8")).toBe("broken system\n");
+        const edited = "<!doctype html>\n<title>User edit</title>\n";
+        writeFileSync(htmlFile, edited);
+        const failing = run(fx, save.replace("<input.json>", join(fx.state, "tmp", "missing-input.json")));
+        expect(failing.status).toBe(1);
+        expect(failing.stderr).toContain("missing-input.json");
+        expect(failing.stdout).toBe("");
+        const later = run(fx, 'bun "${PARAX_ROOT}/bin/parax-design.ts" finalized read "$DESIGN_DIR"');
+        expect(later.status, later.stderr).toBe(0);
+        expect(JSON.parse(later.stdout).content).toBe(edited);
     });
 });
