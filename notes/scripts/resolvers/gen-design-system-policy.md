@@ -2,52 +2,56 @@
 
 ## Purpose
 
-`scripts/resolvers/gen-design-system-policy.ts`：生成设计规范的严格读写和完整预览确认规则。
+`scripts/resolvers/gen-design-system-policy.ts`：生成设计规范的读取、预览、确认和发布规则。
 
-只支持 consultation、consumer、review、html 四种模式。项目设计规范固定是仓库最上层的 `DESIGN.md`，必须经 `system check` 读取：返回 missing 表示项目还没有设计规范，可以继续，canonical 给完整内容和 8 个固定节，出错不得当没有。Plan 数据只用共享快照里的 `proposedDesign` 和 `approvedDesignDirection`。
+支持 consultation、consumer、review、html 四种模式。根目录 `DESIGN.md` 经 `system check` 读取；consultation 在发布时沿用资料阶段取得的结果。`missing` 表示没有根规范；`canonical` 给出准确路径、完整正文和八个固定节。读取失败时报告原错，保留文件，不把失败当作缺失，不执行依赖这份规范的判断或写入；其余工作继续。已选 Plan 的设计数据取自同一份 `PLAN_SNAPSHOT` 的 `proposedDesign` 和 `approvedDesignDirection`，`null` 表示对应节点缺失。必需 Plan 读取失败只停依赖它的步骤，不改选输出目标。
 
-DESIGN.md 的固定结构依次是 Product Context、Aesthetic Direction、Typography、Color、Spacing、Layout、Motion、Decisions Log。写入时调用方只提供项目名、各节正文和本次确认的决定：`project`、`product_context`、`aesthetic_direction`、`typography`、`color`、`spacing`、`layout`、`motion`，以及本次确认的 `decision`（`date`、`decision`、`rationale`）；各节只写正文，不写固定标题，正文跟随用户语言。项目名和决定的三个字段都只能写一行，`date` 是真实的 `YYYY-MM-DD` 日期，决定和理由里不能有 `|`，因为它们会写进标题行和 Decisions Log 表格。写入命令生成固定结构，原有 Decisions Log 的每一行按原顺序保留，再追加本次决定。DESIGN.md 每次整份原子重写，所以必须是普通文件、不能是链接，内容必须是有效的 UTF-8。批准方式二选一：采用图片批准方式时，传入获批图片所在的准确设计目录；采用文字确认方式时，声明为文字确认；文字确认不产生新的图片批准。
+DESIGN.md 的固定节依次是 Product Context、Aesthetic Direction、Typography、Color、Spacing、Layout、Motion、Decisions Log。三个写入模式按现有接口的顺序提供语义 JSON：外层依次为 `project`、`product_context`、`aesthetic_direction`、`typography`、`color`、`spacing`、`layout`、`motion`、`decision`；内层 `decision` 依次为 `date`、`decision`、`rationale`。各节只给正文，跟随用户语言。项目名和决定的三个字段各占一行，日期是有效的 `YYYY-MM-DD`，决定和理由不含表格分隔符 `|`。写入命令生成固定结构，按原顺序保留**写入目标自己**的决定记录，再追加本次决定。
 
-- consumer：只读，不创建、不覆盖。
-- consultation：合并仍有效的内容和确认的决定，用同一份语义输入生成完整预览，取得最终确认后才写。写到仓库最上层时用 `system write`，写后 `system check` 读回，核对目标和完整内容与预览一致。写到选定 Plan 时只改这一个 Plan、不动 DESIGN.md：先准备修订工作稿，再更新完整设计提案；只有本轮取得有效图片批准时才更新 `approvedDesignDirection`，文字确认方式保留原有图片方向节点；然后读回比对、发布、再读回。
-- html：仓库最上层已有 DESIGN.md 就不提更新；没有就问创建或跳过。选创建就用同一份输入生成完整预览，确认后写入并读回；选跳过就结束这一步。
-- review：从实际页面提取的规范作为提议；已有 DESIGN.md 时先给完整差异，再完整预览，最终确认后写入并读回。
+- consumer：只读。视觉探索在准备 brief 时读取；代码审查在需要前端设计检查时读取。无视觉影响的改动跳过这一步。
+- consultation：沿用已确认的设计选择，合并仍有效的正文与实际获批图片中的值。根输出用 `system render` 生成预览，原样展示准确路径和完整正文；一次最终确认后，沿用同一份输入执行 `system write`。图片批准传准确的设计目录，文字确认用 `DESIGN_SYSTEM_TEXT_APPROVED=true`，二选一。文字确认不产生图片批准。
+- consultation 写入 Plan 时，确认前展示准确 `PLAN_FILE`、完整提案、该 Plan 原有提案的决定历史和本次追加的决定，说明图片方向会更新还是沿用。确认后才 `prepare-revision`，只改返回的 `PLAN_TEMP`。先替换提案，本轮有有效图片批准才替换方向。适用写入完成后，`read-revision` 一次核对完整提案及方向；文字路径核对原方向（包括 `null`）。吻合才 `publish-revision`，再用 `read-published` 核对选定路径和两个节点。根文件不动。
+- html：根规范已有时不提更新；缺失才问 Create 或 Skip。选 Create 后从已批准页面提取实际值，选 Skip 保留成品、结束导出。
+- review：从实际页面提取规范后，沿用入口的根规范检查结果：`missing` 或 `canonical` 时才提议导出，检查失败就跳过询问和导出，继续页面审查与报告。接受提议后渲染，已有根规范时用原正文和实际渲染的候选稿生成完整差异，与准确目标、完整预览一起交最终确认；拒绝就继续审查。
 
-失败时停在实际错误，保留已经成功的步骤；只有写入已确认成功、只剩读回时才只补读回；写入结果未确认时先读取核实，不自动重复发布。
+所有根输出都用 `system render` 返回的 `target` 和完整 `content` 做预览；用户要求修改时重新渲染并展示再确认。`system write` 只返回 `changed` 和 `approvalMode`；写后用 `system check` 的 `canonical` 结果比对获批目标和全文。失败或不符时保留已经成功的步骤，不宣告该项发布完成。HTML 和 Review 的可选导出失败只停导出，保留已有页面、报告和独立交付。
+
+只剩读回时就只补读回。写入结果未明时先读对应目标：根文件用 `system check`，工作稿节点用 `read-revision`，Plan 发布用 `read-published`；不自动重复写入。已写成提案而适用的图片方向尚未完成时，保留提案，只接着完成方向，再核对两节点。
 
 ## Flow
 
 ```text
-模式校验 → 非法 → 拒绝
-严格读取 DESIGN.md 和 Plan 快照 → 错误 → 停止；missing／canonical → 继续
-consumer → 只读不写
-consultation → 合并仍有效内容与确认决定 → 同一份语义输入生成完整预览 → 最终确认
-             → 写到仓库最上层 → system write → system check 读回比对
-             → 写到选定 Plan → 准备修订工作稿 → 更新完整设计提案；有本轮图片批准才更新 approvedDesignDirection，文字确认保留原图片方向
-                            → 读回比对 → 发布 → 读回
-html → 已有 DESIGN.md → 不提更新；没有 → 创建或跳过
-     → 创建 → 完整预览 → 确认 → 写入并读回；跳过 → 结束这一步
-review → 导出提议；已有 DESIGN.md 先给完整差异 → 完整预览 → 最终确认 → 写入并读回
-失败 → 保留已成功步骤；写入已成功只剩读回 → 只补读回；写入结果未确认 → 先核实，不自动重复发布
+校验模式 → 非法 → 构建失败
+consumer 无视觉工作 → 跳过；其余适用读取 → missing 跳过根规范／canonical 使用全文／读取失败报告原错并只停依赖项
+适用且已选 Plan → 使用共享快照的设计节点
+consumer → 只读，不写
+consultation → 合并确认内容，按目标准备完整预览 → 最终确认
+             → 根文件：同一语义输入 + 图片或文字批准 → system write → system check 核对目标和全文
+             → 选定 Plan：准备工作稿 → 更新提案 → 有本轮图片批准才更新方向
+                        → 一次读取工作稿核对两节点 → 发布 → 读正式 Plan 核对路径及两节点
+html → 根规范已有：结束导出；缺失：Create 或 Skip → 仅 Create 进入根文件预览与发布
+review → 实际页面提取 → 入口读取失败：跳过导出，继续审查与报告；missing／canonical：提议导出
+       → 接受才渲染；已有根规范时同时展示完整差异 → 最终确认后写入并读回
+失败 → 保留已确认选择及已有产物；只恢复未完成的依赖步骤，可选导出不挡独立交付
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 非法模式 | 构建失败 | 抛错 | 空、未知、原型链上的属性名 |
-| DESIGN.md 或 Plan 数据 | 严格同版本读取 | system check 和当前 PLAN_SNAPSHOT | 缺失／坏数据规则 |
-| consumer | 禁止创建覆盖 | 只返回消费规则 | 不得有写命令 |
-| 固定结构与语义输入 | 8 个固定节，调用方只给正文和本次决定 | 写入命令生成结构，保留原有 Decisions Log 行并追加本次决定 | 结构和保留规则 |
-| consultation 写到仓库最上层 | 同一份输入完整预览，最终确认后写 | system write → system check 读回比对；图片和文字两种批准方式二选一 | 两种批准方式 |
-| consultation 写到 Plan | 只改选中 Plan，不改 DESIGN.md | 准备修订工作稿→更新完整设计提案（有本轮图片批准才更新 approvedDesignDirection，文字确认保留原图片方向）→读回比对→发布→读回 | 节点更新条件和顺序 |
-| html／review | html 仅在没有 DESIGN.md 时问创建或跳过；review 可提更新但须批准 | 同一份输入完整预览后写入并读回；review 已有文件先给完整差异 | 两模式区分 |
-| 失败 | 保留已成功步骤 | 写入已成功只剩读回时只补读回；结果未确认先核实，不自动重复发布 | 失败分支 |
+| 非法模式 | 构建失败 | 抛错 | 空或未知参数 |
+| 根规范／已选 Plan | 根规范区分缺失、可用和真错；必需 Plan 不可用时不换目标 | `system check`／复用资料阶段结果；读已有 `PLAN_SNAPSHOT` 字段 | 准确路径、全文、字段及失败范围 |
+| consumer | 只在视觉探索或适用的前端审查中消费 | 使用设计约束，不创建、不覆盖 | 纯代码改动跳过，无写命令 |
+| 固定结构 | 八个固定节，保留目标原有决定再追加 | 按两层键序提供语义输入，writer 生成 Markdown | 输出节点、顺序与决定历史 |
+| consultation 根输出 | 展示完整预览后最终确认 | 同一份语义输入，一种批准方式，写后读回 | 核对目标和全文；文字批准不产生图片 |
+| consultation Plan 输出 | 只改选定 Plan；文字路径保留原方向 | 准备工作稿、更新适用节点、一次读回比对、发布、读正式 Plan | 根文件不动，路径、完整提案、方向吻合 |
+| html／review | HTML 仅对缺失的根文件提议创建；Review 仅在入口读取成功时提议，已有文件展示实际差异 | 接受提议后完整预览、最终确认、写入并读回 | 读取失败不提议，拒绝不写；保留页面或报告，继续独立交付 |
+| 部分成功／结果未明 | 保留成功步骤 | 仅读回未完成时补对应 reader；写入未明先读目标，不重放 | 区分工作稿节点、正式 Plan 和根文件 |
 
 ## Dependencies
 
-parax-design.ts system check／write；parax-plan.ts 的修订、`replace-design-direction` 及发布；Plan 的 `proposedDesign`、`approvedDesignDirection` 两个节点；已有批准图。
+`parax-design.ts system check`、`system render`、`system write` 与既有图片批准；`parax-plan.ts` 的 `prepare-revision`、`replace-design-proposal`、`replace-design-direction`、`read-revision`、`publish-revision`、`read-published`。
 
 ## Tests
 
-test/gen-design-system-policy.test.ts；底层 writer 验证字节与节点，此生成器不执行发布。
+`test/gen-design-system-policy.test.ts`、`test/design-system-consumption.test.ts`。生成器给出指令，CLI 实际读写；分别核对生成规则、命令返回和读回内容。

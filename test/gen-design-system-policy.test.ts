@@ -6,6 +6,8 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
+import {replaceApprovedDesignDirection, replaceProposedDesign} from "../lib/plan-artifact.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -102,22 +104,39 @@ describe("gen-design-system-policy", () => {
         const output = genDesignSystemPolicy(mode);
         expect(output).toContain('Exit zero with `status:"missing"` is the optional no-data state.');
         expect(output).toContain('status:"canonical"');
-        expect(output.replace(/\s+/g, " ")).toContain("Any nonzero result means an existing candidate is malformed or unreadable: stop instead of treating it as absent.");
+        expect(output.replace(/\s+/g, " ")).toContain("Report the actual error, leave the root file untouched, and continue work that does not need it.");
         expect(output).toContain("Do not read root `DESIGN.md` directly");
         expect(output).toContain("PLAN_SNAPSHOT.proposedDesign");
     });
-    test("consumer never offers a writer", () => {
+    test("the consumer reads only for visual exploration or a frontend design check and never writes", () => {
         const output = genDesignSystemPolicy("consumer");
+        expect(output).toContain("before drafting visual briefs or when a code review reaches a frontend design check");
         expect(output).toContain("Do not create or overwrite");
         expect(output).not.toContain("system write");
     });
     test("HTML only offers to create a missing root system", () => {
         expect(genDesignSystemPolicy("html")).toContain("only when root DESIGN.md is absent");
-        expect(genDesignSystemPolicy("review")).toContain("complete diff");
+        const review = genDesignSystemPolicy("review");
+        expect(review.indexOf("complete diff")).toBeGreaterThan(review.indexOf('parax-design.ts" system render'));
+    });
+    test("review skips the export offer after a failed setup read and continues the page audit", () => {
+        const policy = genDesignSystemPolicy("review");
+        expect(policy).toContain("If setup failed, skip the export offer and continue the page audit and report.");
+        expect(policy).toContain("With `missing` or `canonical`, offer to export the inferred system.");
+    });
+    test.each(["html", "review"])("%s compares the canonical target and content and keeps the delivery on export failure", (mode) => {
+        const output = genDesignSystemPolicy(mode).replace(/\s+/g, " ");
+        expect(output).toContain("compare its `target` and complete `content` with the approved preview");
+        expect(output).toContain("keep the page or report and continue its independent delivery");
     });
     test("consultation confirms the entire document before preparing a Plan revision", () => {
         const output = genDesignSystemPolicy("consultation");
-        expect(output).toContain("Obtain one final document confirmation before creating a Plan revision");
+        const confirmation = output.indexOf("Obtain one final document confirmation before creating a Plan revision");
+        expect(confirmation).toBeGreaterThan(0);
+        const preview = output.slice(0, confirmation).replace(/\s+/g, " ");
+        expect(preview).toContain("show the exact `PLAN_FILE`");
+        expect(preview).toContain("Decisions Log from that Plan's `proposedDesign`");
+        expect(preview).toContain("the existing `approvedDesignDirection` stays unchanged");
         expect(output).toContain("DESIGN_APPROVAL_RUN_DIR");
         expect(output).toContain("DESIGN_SYSTEM_TEXT_APPROVED=true");
         expect(output).toContain("Plan output leaves root DESIGN.md unchanged");
@@ -130,10 +149,11 @@ describe("gen-design-system-policy", () => {
         expect(output).toContain("preserves every existing Decisions Log row in order, and appends the approved decision");
     });
 
-    test.each(["consultation", "html", "review"])("%s states the one-line, date and separator rules for the decision input", (mode) => {
-        expect(genDesignSystemPolicy(mode).replace(/\s+/g, " ")).toContain(
-            "Keep `project` and the three `decision` values on one line each, use a real `YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a Decisions Log table row.",
-        );
+    test.each(["consultation", "html", "review"])("%s gives the field order accepted by the renderer", (mode) => {
+        const output = genDesignSystemPolicy(mode).replace(/\s+/g, " ");
+        expect(output).toContain("these fields in order: `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`, `layout`, `motion`, and `decision`");
+        expect(output).toContain("The nested `decision` fields, in order, are `date`, `decision`, and `rationale`.");
+        expect(output).toContain("Keep `project` and the three `decision` values on one line each, use a real `YYYY-MM-DD` date, and keep `|` out of the decision and rationale");
     });
 
     test("Plan output updates the approved direction only with an image approval from this round", () => {
@@ -144,12 +164,30 @@ describe("gen-design-system-policy", () => {
 
     test.each(["consultation", "html", "review"])("%s finishes only the readback after a confirmed write and checks an unconfirmed one first", (mode) => {
         const output = genDesignSystemPolicy(mode).replace(/\s+/g, " ");
-        expect(output).toMatch(/When only a reader is unfinished, finish it instead of replaying the writer|When the write succeeded and only the readback is unfinished, run only `system check`/);
-        expect(output).toMatch(/check it with (the existing reader|`system check`) first and do not repeat (publication|the write) automatically/);
+        if (mode === "consultation") {
+            expect(output).toContain("If a node write is unconfirmed, read the draft; if publication is unconfirmed, read the selected published Plan.");
+            expect(output).toContain("If the proposal succeeded and the image direction is unfinished, finish only the direction.");
+        }
+        expect(output).toContain("If only readback is unfinished or the root write is unconfirmed, use `system check` without replaying the write.");
     });
 });
 
 describe("generated design system commands", () => {
+    test("a failed optional root read leaves the selected Plan and approved image available", () => {
+        const fx = fixture();
+        const target = join(fx.repo, "DESIGN.md");
+        writeFileSync(target, "# Team notes\n");
+        const check = block(genDesignSystemPolicy("consumer"), 'parax-design.ts" system check');
+        const result = spawnSync("bash", ["-c", check], {cwd: fx.repo, env: fx.env, encoding: "utf8"});
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("invalid DESIGN.md");
+        expect(readFileSync(target, "utf8")).toBe("# Team notes\n");
+        const plan = JSON.parse(ok(fx, 'bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"', {PLAN_FILE: fx.plan}));
+        expect(plan.planPath).toBe(fx.plan);
+        const approved = JSON.parse(ok(fx, 'bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$DESIGN_DIR"', {DESIGN_DIR: fx.design}));
+        expect(approved.approved_variant).toBe("A");
+        expect(readFileSync(join(fx.design, "variant-A.png"))).toEqual(PNG);
+    });
     test.each(["text", "image"])("consultation root output previews, writes with %s approval and reads back the same content", (approval) => {
         const fx = fixture();
         const output = genDesignSystemPolicy("consultation");
@@ -167,28 +205,59 @@ describe("generated design system commands", () => {
         expect(JSON.parse(ok(fx, block(output, 'parax-design.ts" system check')))).toMatchObject({status: "canonical", target, content: preview.content});
     });
 
-    test.each(["text", "image"])("consultation Plan output with %s approval stages, reads back, then publishes only the selected Plan", (approval) => {
+    test.each(["text", "text with history", "image"])("consultation Plan output with %s approval stages, reads back, then publishes only the selected Plan", (approval) => {
         const fx = fixture();
         const output = genDesignSystemPolicy("consultation");
+        const prior = approval === "text with history" ? renderDesignSystemInput({
+            ...SYSTEM, decision: {...SYSTEM.decision, decision: "Keep Plan history"},
+        }) : null;
+        const rootSystem = renderDesignSystemInput({...SYSTEM, decision: {...SYSTEM.decision, decision: "Keep root history"}});
+        const rootFile = join(fx.repo, "DESIGN.md");
+        const originalDirection = prior ? "Keep the earlier approved direction.\n" : null;
+        if (prior && originalDirection) {
+            writeFileSync(rootFile, rootSystem.content);
+            writeFileSync(fx.plan, replaceApprovedDesignDirection(replaceProposedDesign(BASE, prior.content), originalDirection));
+        }
+        const originalPlan = readFileSync(fx.plan, "utf8");
         const env: Record<string, string> = {PLAN_FILE: fx.plan};
         const prepared = ok(fx, block(output, 'parax-plan.ts" prepare-revision'), env);
         env.PLAN_TEMP = prepared.split("\n").find((line) => line.startsWith("PLAN_TEMP="))!.slice("PLAN_TEMP=".length);
         env.DESIGN_PROPOSAL_INPUT = join(fx.state, "tmp", "proposal.json");
         writeFileSync(env.DESIGN_PROPOSAL_INPUT, JSON.stringify(SYSTEM));
-        const staged = last(ok(fx, block(output, 'parax-plan.ts" replace-design-proposal'), env));
-        expect(staged.proposedDesign).toContain(DECISION_ROW);
-        expect(staged.approvedDesignDirection).toBeNull();
-        let direction: string | null = null;
+        expect(ok(fx, block(output, 'parax-plan.ts" replace-design-proposal'), env)).toBe("DESIGN_PROPOSAL_REPLACED\n");
+        let direction = originalDirection;
         if (approval === "image") {
             direction = `${fx.design}\n${join(fx.design, "variant-A.png")}\nKeep the compact recovery action.\n`;
             env.DESIGN_DIRECTION_INPUT = join(fx.state, "tmp", "direction.txt");
             writeFileSync(env.DESIGN_DIRECTION_INPUT, direction);
-            expect(last(ok(fx, block(output, 'parax-plan.ts" replace-design-direction'), env)).approvedDesignDirection).toBe(direction);
+            expect(ok(fx, block(output, 'parax-plan.ts" replace-design-direction'), env)).toBe("DESIGN_DIRECTION_REPLACED\n");
         }
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE);
+        const expected = {proposedDesign: renderDesignSystemInput(SYSTEM, prior).content, approvedDesignDirection: direction};
+        expect(JSON.parse(ok(fx, block(output, 'parax-plan.ts" read-revision'), env))).toMatchObject(expected);
+        expect(readFileSync(fx.plan, "utf8")).toBe(originalPlan);
         const published = last(ok(fx, block(output, 'parax-plan.ts" publish-revision'), env));
-        expect(published).toMatchObject({planPath: fx.plan, proposedDesign: staged.proposedDesign, approvedDesignDirection: direction});
-        expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
+        expect(published).toMatchObject({planPath: fx.plan, ...expected});
+        if (prior) {
+            expect(readFileSync(rootFile, "utf8")).toBe(rootSystem.content);
+        } else {
+            expect(existsSync(rootFile)).toBe(false);
+        }
+    });
+
+    test.each(["html", "review"])("%s reads back the same root target and complete preview", (mode) => {
+        const fx = fixture();
+        const output = genDesignSystemPolicy(mode);
+        const target = join(fx.repo, "DESIGN.md");
+        if (mode === "review") {
+            writeFileSync(target, renderDesignSystemInput({...SYSTEM, decision: {...SYSTEM.decision, decision: "Earlier decision"}}).content);
+        }
+        const input = join(fx.state, "tmp", "system.json");
+        writeFileSync(input, JSON.stringify(SYSTEM));
+        const preview = JSON.parse(ok(fx, block(output, 'parax-design.ts" system render').replace("<managed-system-input.json>", input)));
+        expect(preview).toMatchObject({status: "preview", target});
+        const published = last(ok(fx, block(output, 'parax-design.ts" system write').replace("<same-managed-system-input.json>", input)));
+        expect(published).toMatchObject({status: "canonical", target, content: preview.content});
+        expect(readFileSync(target, "utf8")).toBe(preview.content);
     });
 
     test.each(["html", "review"])("%s publish block exits nonzero when the writer fails while the reader would succeed", (mode) => {

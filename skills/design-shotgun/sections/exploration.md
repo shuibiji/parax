@@ -11,26 +11,25 @@ confirmation are still required before generation.
 
 ## Design System Artifact Policy
 
-Check the project-root artifact through the production parser:
+Use this section before drafting visual briefs or when a code review reaches a frontend design check. For code with no visual impact, skip this section.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts system check
+bun "${PARAX_ROOT}/bin/parax-design.ts" system check
 ```
 
 Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
 `status:"canonical"` returns the validated `project`, complete `content`, and all eight
-fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
-of treating it as absent. Do not read root `DESIGN.md` directly.
+fixed `sections`. A failed read does not mean missing. Report the actual error, leave the root file
+untouched, and continue work that does not need it. Do not read root `DESIGN.md` directly.
 
-When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and
-`PLAN_SNAPSHOT.approvedDesignDirection` from the shared one-call parser. `null` means that exact
-source is absent. Do not reopen the durable Plan or call separate section readers because that could
-mix concurrent Plan versions.
+When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and `PLAN_SNAPSHOT.approvedDesignDirection`
+from the shared snapshot. A `null` field is absent. If a required Plan read fails, stop the work
+that depends on that Plan; do not switch targets or reopen the Plan for separate section reads.
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Use the root system and selected Plan as context for the current
-task, and apply the user's confirmed design choices.
+text follows the user's language. Use the available root system and selected Plan as context,
+and apply the user's confirmed design choices.
 
 This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
 

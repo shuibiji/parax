@@ -232,53 +232,47 @@ closed semantic input, and only the selected target is published.
 
 ## Design System Artifact Policy
 
-Use the project-root result already obtained during intake through this parser:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts system check
-```
+Use the root `system check` result already obtained during intake.
 
 Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
 `status:"canonical"` returns the validated `project`, complete `content`, and all eight
-fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
-of treating it as absent. Do not read root `DESIGN.md` directly.
+fixed `sections`. A failed read does not mean missing. Report the actual error, leave the root file
+untouched, and continue work that does not need it. Do not read root `DESIGN.md` directly.
 
-When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and
-`PLAN_SNAPSHOT.approvedDesignDirection` from the shared one-call parser. `null` means that exact
-source is absent. Do not reopen the durable Plan or call separate section readers because that could
-mix concurrent Plan versions.
+When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and `PLAN_SNAPSHOT.approvedDesignDirection`
+from the shared snapshot. A `null` field is absent. If a required Plan read fails, stop the work
+that depends on that Plan; do not switch targets or reopen the Plan for separate section reads.
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Use the root system and selected Plan as context for the current
-task, and apply the user's confirmed design choices.
+text follows the user's language. Use the available root system and selected Plan as context,
+and apply the user's confirmed design choices.
 
-At final publication, start from the validated `system check` result and the selected
-Plan's strict snapshot when applicable. Merge every still-valid section body with the confirmed
-proposal and actual approved-image values. Stage one temporary JSON object with exactly these fields in order:
+For root output, start from the validated `system check` result. For Plan output, start from
+the selected Plan's proposal. Merge still-valid section bodies with the confirmed choices and any
+actual approved-image values. Use other available design context for relevant constraints.
+Stage one temporary JSON object with exactly these fields in order:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
-`layout`, `motion`, and `decision`. The nested `decision` has only `date`, `decision`, and
-`rationale`. Keep `project` and the three `decision` values on one line each, use a real
+`layout`, `motion`, and `decision`. The nested `decision` fields, in order, are `date`, `decision`,
+and `rationale`. Keep `project` and the three `decision` values on one line each, use a real
 `YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a
-Decisions Log table row. Record only confirmed design choices and their rationale in `decision`.
-Keep confirmation and publication progress in the conversation, outside the document.
-Section values are semantic bodies, without formal headings. TypeScript renders the
-fixed Markdown structure, preserves every existing Decisions Log row in order, and appends the
-approved decision. Use a managed temporary input path, retained as `DESIGN_SYSTEM_STAGED` for root
-output or `DESIGN_PROPOSAL_INPUT` for Plan output.
+Decisions Log table row. Section values are semantic bodies, without formal headings. TypeScript renders the
+fixed Markdown structure, preserves every existing Decisions Log row in order, and appends the approved decision.
+Use a managed temporary input path, retained as `DESIGN_SYSTEM_STAGED` for root output or
+`DESIGN_PROPOSAL_INPUT` for Plan output. Keep publication progress outside the document.
 
 In root-output mode, render the complete candidate with the same semantic input:
 
 ```bash
 DESIGN_SYSTEM_STAGED="<managed-design-system-input.json>" \
-  bun ${PARAX_ROOT}/bin/parax-design.ts system render
+  bun "${PARAX_ROOT}/bin/parax-design.ts" system render
 ```
 
-Require success and `status:"preview"`. Retain its complete content and exact target.
-Present the returned `content` in full and verbatim; do not retype, shorten, or reconstruct it from
-the proposal. Show the exact output target, confirmed decisions, and remaining constraints alongside
-that unchanged preview. In Plan-output mode, show the complete merged semantic proposal, including the still-valid proposed
-system and existing Decisions Log rows, plus the confirmed visual direction when applicable.
+Require `status:"preview"`. Show its exact target and complete returned `content` verbatim,
+with the confirmed decisions and remaining constraints alongside. For Plan output, show the exact `PLAN_FILE`
+and the complete merged proposal, including the ordered Decisions Log from that Plan's `proposedDesign`
+(if present) and this round's decision. Show the new image direction when approved this round;
+otherwise show that the existing `approvedDesignDirection` stays unchanged.
 Obtain one final document confirmation before creating a Plan revision or writing root DESIGN.md.
 Reuse previously confirmed choices. If changes are requested, revise and show the complete result;
 retain the successful image, approval, and Taste while waiting. Do not publish an unconfirmed document.
@@ -288,54 +282,62 @@ retain the successful image, approval, and Taste while waiting. Do not publish a
 ```bash
 DESIGN_SYSTEM_STAGED="<same-managed-design-system-input.json>" \
 DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts system write
+bun "${PARAX_ROOT}/bin/parax-design.ts" system write
 ```
 
 For confirmed text-only output, replace the approval-directory variable with
-`DESIGN_SYSTEM_TEXT_APPROVED=true`. After confirmed write success, run `parax-design.ts system check`
-and compare its canonical target and complete content with the preview. An invalid existing file,
-failed writer, or mismatched readback stops publication at the actual error.
+`DESIGN_SYSTEM_TEXT_APPROVED=true`. The writer returns `changed` and `approvalMode`.
+After it succeeds, read the published file:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-design.ts" system check
+```
+
+Require `status:"canonical"` and compare its `target` and complete `content` with the approved preview.
+If only readback is unfinished or the root write is unconfirmed, use `system check` without replaying the write. A failure or mismatch leaves publication unverified; retain the confirmed choices.
 
 **Plan output:** publish only the exact selected `PLAN_FILE`. Prepare after final confirmation:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
-Retain the returned exact `PLAN_TEMP`, then execute:
+Retain the returned exact `PLAN_TEMP`, then update its proposal:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT" || exit $?
 ```
 
-Compare `proposedDesign` with the complete confirmed proposal and ordered decision history. The
-writer owns the unique Proposed DESIGN.md node and its four-tilde Markdown fence. Only when this
-round obtained a valid image approval, stage nonempty semantic text at the managed
-`DESIGN_DIRECTION_INPUT`: exact approved
-directory and PNG, confirmed feedback, specific typography/color/spacing values, and all still-valid
-direction constraints. Do not include an outer Plan heading. Then execute:
+Only when this round obtained a valid image approval, stage nonempty semantic text at the managed
+`DESIGN_DIRECTION_INPUT`: exact approved directory and PNG, confirmed feedback, specific
+typography/color/spacing values, and still-valid direction constraints. Omit the outer Plan heading.
+Run this step only for that image approval:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT" || exit $?
 ```
 
-Compare `approvedDesignDirection` with the same image and confirmed constraints. The text-only path
-preserves the existing image-direction node and creates no new visual approval. A content mismatch
-stops before publishing. Once all applicable readbacks match:
+The text-only path preserves the existing image-direction node and creates no new visual approval.
+After all applicable writes, read the draft once:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 ```
 
-Verify the published path, complete proposed system, and applicable direction, then clear consumed
-temporary inputs. Plan output leaves root DESIGN.md unchanged. Retain every confirmed successful
-step on failure. When only a reader is unfinished, finish it instead of replaying the writer; when a
-write result is unconfirmed, check it with the existing reader first and do not repeat publication
-automatically.
+Compare `proposedDesign` with the complete confirmed proposal and its ordered history. Compare
+`approvedDesignDirection` with the confirmed direction or the original Plan value (including `null`)
+on the text-only path. Publish only after both match:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
+```
+
+Verify the published path and both nodes against the confirmed result, then clear consumed temporary inputs.
+Plan output leaves root DESIGN.md unchanged. On failure, report the error and retain completed steps.
+If the proposal succeeded and the image direction is unfinished, finish only the direction.
+If a node write is unconfirmed, read the draft; if publication is unconfirmed, read the selected published Plan.
+If only a read is unfinished, finish that read; do not repeat a write automatically.
 
 After the applicable writer and strict reader succeed, return to the main template for Learning
 and exact-path handoff. A pending final confirmation or failure keeps earlier images, approvals,

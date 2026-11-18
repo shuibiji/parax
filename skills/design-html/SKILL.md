@@ -892,53 +892,52 @@ A search result is not an applied learning. Treat every returned record as falli
 
 ## Design System Artifact Policy
 
-Check the project-root artifact through the production parser:
+At setup, read the project-root design system:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts system check
+bun "${PARAX_ROOT}/bin/parax-design.ts" system check
 ```
 
 Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
 `status:"canonical"` returns the validated `project`, complete `content`, and all eight
-fixed `sections`. Any nonzero result means an existing candidate is malformed or unreadable: stop instead
-of treating it as absent. Do not read root `DESIGN.md` directly.
+fixed `sections`. A failed read does not mean missing. Report the actual error, leave the root file
+untouched, and continue work that does not need it. Do not read root `DESIGN.md` directly.
 
-When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and
-`PLAN_SNAPSHOT.approvedDesignDirection` from the shared one-call parser. `null` means that exact
-source is absent. Do not reopen the durable Plan or call separate section readers because that could
-mix concurrent Plan versions.
+When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and `PLAN_SNAPSHOT.approvedDesignDirection`
+from the shared snapshot. A `null` field is absent. If a required Plan read fails, stop the work
+that depends on that Plan; do not switch targets or reopen the Plan for separate section reads.
 
 The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
 `Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
-text follows the user's language. Use the root system and selected Plan as context for the current
-task, and apply the user's confirmed design choices.
+text follows the user's language. Use the available root system and selected Plan as context,
+and apply the user's confirmed design choices.
 
-At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains this page: end this optional export stage without preparing an update. Continue with the staging steps below only after the user selects Create for a missing root file.
-Stage a semantic JSON input with exactly `project`, `product_context`, `aesthetic_direction`,
-`typography`, `color`, `spacing`, `layout`, `motion`, and `decision`.
-The decision contains `date`, `decision`, and `rationale`. Keep `project` and the three `decision` values on one line each, use a real
+At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains the page; skip export. Only Create proceeds with values extracted from the approved page.
+Keep every still-valid choice. Stage one temporary JSON object with exactly these fields in order:
+`project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
+`layout`, `motion`, and `decision`. The nested `decision` fields, in order, are `date`, `decision`,
+and `rationale`. Keep `project` and the three `decision` values on one line each, use a real
 `YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a
-Decisions Log table row. Values are section bodies, not
-formal headings. Keep every still-valid choice; the writer preserves and appends Decisions Log rows.
+Decisions Log table row. Section values are semantic bodies, without formal headings. TypeScript renders the
+fixed Markdown structure, preserves every existing Decisions Log row in order, and appends the approved decision.
 
 ```bash
-DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun ${PARAX_ROOT}/bin/parax-design.ts system render
+DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun "${PARAX_ROOT}/bin/parax-design.ts" system render
 ```
 
-Show its complete returned `content` and exact target, then obtain final document confirmation.
-If the user requests changes, revise and show the full preview again. Publish that same input:
+Require `status:"preview"`. Show the exact `target` and complete returned `content` verbatim.
+If the user requests changes, render and present the revised result in the same way. Obtain final
+confirmation, then publish that same input:
 
 ```bash
 DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \
-bun ${PARAX_ROOT}/bin/parax-design.ts system write || exit $?
-bun ${PARAX_ROOT}/bin/parax-design.ts system check
+bun "${PARAX_ROOT}/bin/parax-design.ts" system write || exit $?
+bun "${PARAX_ROOT}/bin/parax-design.ts" system check
 ```
 
-Require successful writes and exact complete-content readback against the approved preview.
-This text confirmation does not create an image approval. Skip leaves root DESIGN.md unchanged.
-On failure, stop at the actual error and keep the steps that already succeeded. When the write
-succeeded and only the readback is unfinished, run only `system check`; when the write result is
-unconfirmed, check it with `system check` first and do not repeat the write automatically.
+Require `status:"canonical"` and compare its `target` and complete `content` with the approved preview.
+If only readback is unfinished or the root write is unconfirmed, use `system check` without replaying the write. Text confirmation creates no image approval. On export failure or mismatch,
+report the error, keep the page or report and continue its independent delivery.
 
 ## HTML Prototype Policy
 
