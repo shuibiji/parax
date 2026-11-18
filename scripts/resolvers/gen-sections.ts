@@ -37,18 +37,11 @@ const FORBIDDEN_MANIFEST_KEYS = ["applies_when", "required_for"] as const;
  */
 function loadManifest(skill: string): SectionManifest {
     const p = join(SKILLS_DIR, skill, "sections", "manifest.json");
-    let raw: string;
-    try {
-        raw = readFileSync(p, "utf8");
-    } catch {
-        throw new Error(`{{SECTION}} used in skill "${skill}" but ${p} is missing`);
-    }
-
     let parsed: unknown;
     try {
-        parsed = JSON.parse(raw);
-    } catch {
-        throw new Error(`invalid section manifest ${p}: expected valid JSON`);
+        parsed = JSON.parse(readFileSync(p, "utf8"));
+    } catch (error) {
+        throw new Error(`section manifest ${p}: ${(error as Error).message}`);
     }
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         throw new Error(`invalid section manifest ${p}: root must be an object`);
@@ -166,9 +159,10 @@ export function genSectionIndex(ctx: BuildContext, skillArg?: string): string {
         "| When | Read this section |",
         "|------|-------------------|",
     ];
+    const sectionDir = manifest.skill === ctx.skillName ? "sections" : `${ctx.runtimeRootVar}/skills/${manifest.skill}/sections`;
     for (const section of manifest.sections) {
         readFileSync(join(SKILLS_DIR, manifest.skill, "sections", `${section.file}.tmpl`), "utf8");
-        lines.push(`| ${section.trigger} | \`sections/${section.file}\` |`);
+        lines.push(`| ${section.trigger} | \`${sectionDir}/${section.file}\` |`);
     }
     return lines.join("\n");
 }

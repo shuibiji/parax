@@ -2,8 +2,8 @@
   "skill": "codex",
   "version": 1,
   "sections": [
-    {"id": "review-mode", "file": "review-mode.md", "title": "Review mode", "trigger": "The user selected a code review of a concrete diff."},
-    {"id": "challenge-mode", "file": "challenge-mode.md", "title": "Challenge mode", "trigger": "The user selected an adversarial check of the branch changes."},
-    {"id": "consult-mode", "file": "consult-mode.md", "title": "Consult mode", "trigger": "The user selected a question, a Plan review, or a saved conversation."}
+    {"id": "review-mode", "file": "review-mode.md", "title": "Review mode", "trigger": "starting the selected code review of a concrete diff"},
+    {"id": "challenge-mode", "file": "challenge-mode.md", "title": "Challenge mode", "trigger": "starting the selected adversarial check of the branch changes"},
+    {"id": "consult-mode", "file": "consult-mode.md", "title": "Consult mode", "trigger": "starting the selected consultation about a question, a Plan review, or a saved conversation"}
   ]
 }

@@ -959,9 +959,9 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 | When | Read this section |
 |------|-------------------|
-| The user selected a code review of a concrete diff. | `sections/review-mode.md` |
-| The user selected an adversarial check of the branch changes. | `sections/challenge-mode.md` |
-| The user selected a question, a Plan review, or a saved conversation. | `sections/consult-mode.md` |
+| starting the selected code review of a concrete diff | `sections/review-mode.md` |
+| starting the selected adversarial check of the branch changes | `sections/challenge-mode.md` |
+| starting the selected consultation about a question, a Plan review, or a saved conversation | `sections/consult-mode.md` |
 
 Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts`. The adapter
 owns authentication-source checks, argv, read-only execution, deadlines, event
@@ -1346,13 +1346,13 @@ model call's result. Early signal termination is not timeout and does not use th
 
 Read the complete selected mode section before acting; do not load the other two.
 
-> **STOP.** Before The user selected a code review of a concrete diff., Read `${PARAX_ROOT}/skills/codex/sections/review-mode.md` and execute it
+> **STOP.** Before starting the selected code review of a concrete diff, Read `${PARAX_ROOT}/skills/codex/sections/review-mode.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-> **STOP.** Before The user selected an adversarial check of the branch changes., Read `${PARAX_ROOT}/skills/codex/sections/challenge-mode.md` and execute it
+> **STOP.** Before starting the selected adversarial check of the branch changes, Read `${PARAX_ROOT}/skills/codex/sections/challenge-mode.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-> **STOP.** Before The user selected a question, a Plan review, or a saved conversation., Read `${PARAX_ROOT}/skills/codex/sections/consult-mode.md` and execute it
+> **STOP.** Before starting the selected consultation about a question, a Plan review, or a saved conversation, Read `${PARAX_ROOT}/skills/codex/sections/consult-mode.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 ## Ledger and Plan report

@@ -96,6 +96,13 @@ describe("Claude host emits section pointers", () => {
         );
     });
 
+    test("Codex mode pointers trigger before running the selected mode", () => {
+        const ctx = context({skill: "codex"});
+        for (const id of ["review-mode", "challenge-mode", "consult-mode"]) {
+            expect(genSection(ctx, id), id).toContain("Before starting the selected ");
+        }
+    });
+
     test("pointer forbids working from memory", () => {
         expect(genSection(context(), REAL.id)).toContain("Do not work from memory");
     });
@@ -168,6 +175,8 @@ describe("invalid section references fail during generation", () => {
         expect(() => production.genSectionIndex(claude)).toThrow();
         rmSync(join(sectionsDir, "manifest.json"));
         expect(production.genSectionIndex(codex)).toBe("");
+        mkdirSync(join(sectionsDir, "manifest.json"));
+        expect(() => production.genSectionIndex(claude)).toThrow(/broken\/sections\/manifest\.json.*EISDIR/);
     });
 
     test("missing section id is rejected", () => {
@@ -181,7 +190,7 @@ describe("invalid section references fail during generation", () => {
 
     test("a Skill without a manifest cannot use SECTION", () => {
         expect(() => genSection(context({skill: "review"}), "tests"))
-            .toThrow(/manifest\.json is missing/);
+            .toThrow(/ENOENT.*review\/sections\/manifest\.json/);
     });
 });
 
@@ -197,7 +206,7 @@ describe("SECTION_INDEX follows the target host", () => {
         const output = genSectionIndex(context());
         expect(manifest.sections.length).toBeGreaterThan(3);
         for (const section of manifest.sections) {
-            expect(output, `Index is missing ${section.file}`).toContain(`sections/${section.file}`);
+            expect(output, `Index is missing ${section.file}`).toContain(`\`sections/${section.file}\``);
             expect(output, `${section.file} is missing its trigger`).toContain(section.trigger);
         }
     });
@@ -211,7 +220,7 @@ describe("SECTION_INDEX follows the target host", () => {
 
     test("the optional argument selects another Skill manifest", () => {
         const output = genSectionIndex(context({skill: "ship"}), "plan-review");
-        expect(output).toContain("sections/review-sections.md");
+        expect(output).toContain("`${PARAX_ROOT}/skills/plan-review/sections/review-sections.md`");
     });
 });
 
@@ -232,7 +241,7 @@ async function expectManifestError(raw: string, pattern: RegExp): Promise<void> 
 
 describe("production resolver rejects invalid section manifests", () => {
     test("invalid JSON reports manifest path context", async () => {
-        await expectManifestError("{", /broken\/sections\/manifest\.json.*valid JSON/i);
+        await expectManifestError('{"sections": }', /broken\/sections\/manifest\.json.*unexpected token.*\}/i);
     });
 
     test("manifest root must be an object", async () => {
