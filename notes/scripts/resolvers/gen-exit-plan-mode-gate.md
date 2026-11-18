@@ -42,7 +42,7 @@ codex（通用版）：
 
 ## Dependencies
 
-`bin/parax-plan.ts read-published`；`bin/parax-review-log.ts write`、`write-plan-review`、`write-plan-design-review`、`render-report`（返回 `dashboard` 和 `reportPath`，报告结尾由代码写成上述两种之一）、`read`。
+`bin/parax-plan.ts read-published "$PLAN_FILE"` 的严格快照和节点顺序按 [Formal Plan](../../plan-doc.md#formal-plan)；报告字段、正文结尾及发布读回按 [Plan File Review Report](gen-plan-file-review-report.md#purpose)；`bin/parax-review-log.ts render-report "$PLAN_FILE"` 的输出交接按 [Review Dashboard](gen-review-dashboard.md#artifacts)；`bin/parax-review-log.ts write`、`write-plan-review`、`write-plan-design-review`、`read` 的记录写入、严格消费和结果核实按 [Review Log](gen-parax-review-log.md#purpose)。
 
 ## Tests
 
