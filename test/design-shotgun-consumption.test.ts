@@ -54,7 +54,7 @@ describe("shared visual runtime consumption", () => {
             const ctx = context(`design-${mode}`, host);
             const runtime = genDesignRuntime(ctx, mode);
             expect(runtime).toBe(`${genDesignSetup(ctx)}\n\n${genDesignShotgunLoop(ctx)}`);
-            expect(runtime).toContain("complete confirmed briefs, exact design directory, and current original-label/path list");
+            expect(runtime.replace(/\s+/g, " ")).toContain("complete design brief, exact design directory, and original-label/path list are confirmed");
             expect(runtime).toContain("ratings keys must exactly match the current retained label set");
             expect(runtime).toContain('"pass":true,"issues":""');
             expect(runtime).toContain('"pass":false,"issues":"<concrete issue>"');
@@ -63,18 +63,18 @@ describe("shared visual runtime consumption", () => {
             expect(runtime).not.toContain("Approved Mockups");
             expect(runtime).not.toContain("7/10");
             ordered(runtime, ["### Generate and Inspect", "### Comparison Board", "### Wait and Read Feedback", "### Confirm and Save Approval"]);
-            expect(runtime).toContain(host === "codex" ? "current Codex host's `$imagegen`" : "parax-design.ts imagegen");
+            expect(runtime).toContain(host === "codex" ? "current Codex host's `$imagegen`" : 'parax-design.ts" imagegen');
         }
     });
 
     test.each(["claude", "codex"])("renders only the current entry's unavailable-backend outcome on %s", (host) => {
         const outcomes = {
             "plan-design-review": "Continue the complete text review without a new image approval.",
-            "design-consultation": "Continue to full document confirmation without a new image approval or approved Taste.",
+            "design-consultation": "when the user has not skipped previews, the caller writes the HTML preview",
             "design-shotgun": "Retain the confirmed briefs and stop at the unfinished visual step.",
         };
         for (const [skill, outcome] of Object.entries(outcomes)) {
-            const setup = genDesignSetup(context(skill, host));
+            const setup = genDesignSetup(context(skill, host)).replace(/\s+/g, " ");
             expect(setup).toContain(outcome);
             for (const [otherSkill, otherOutcome] of Object.entries(outcomes)) {
                 if (otherSkill !== skill) {
@@ -86,22 +86,26 @@ describe("shared visual runtime consumption", () => {
 
     test("records explicit rejection before regeneration and approval taste after strict approval", () => {
         const runtime = genDesignRuntime(context("design-shotgun", "claude"), "shotgun");
-        ordered(runtime, ["parax-design.ts feedback read", "parax-design.ts taste rejected", 'rm -- "$_DESIGN_DIR/feedback-pending.json"', "parax-design.ts board reload", "parax-design.ts approval write", "parax-design.ts approval read", "parax-design.ts taste approved"]);
-        expect(runtime.match(/parax-design\.ts taste show/g)).toHaveLength(2);
+        ordered(runtime, [
+            'parax-design.ts" feedback read', 'parax-design.ts" taste rejected', 'parax-design.ts" taste show',
+            'rm -- "$_DESIGN_DIR/feedback-pending.json"', 'parax-design.ts" board reload',
+            'parax-design.ts" approval write', 'parax-design.ts" taste show', 'parax-design.ts" taste approved',
+            'parax-design.ts" taste show',
+        ]);
         expect(runtime).toContain("Omit `--reason` when no reason was confirmed");
-        expect(runtime).toContain("The same confirmation can cover rejection and its reason");
-        expect(runtime).toContain("finish only `taste show`");
+        expect(runtime.replace(/\s+/g, " ")).toContain("The same confirmation can cover rejection and its reason");
+        expect(runtime.replace(/\s+/g, " ")).toContain("return the approved image");
     });
 
     test("keeps PDR approval independent of taste and requires all fixed previews", () => {
         const pdr = genDesignShotgunLoop(context("plan-design-review", "claude"));
-        expect(pdr).toContain("parax-design.ts approval read");
-        expect(pdr).not.toContain("parax-design.ts taste");
+        expect(pdr).toContain('parax-design.ts" approval write');
+        expect(pdr).not.toContain('parax-design.ts" taste');
         for (const skill of ["plan-design-review", "design-consultation"]) {
             const setup = genDesignSetup(context(skill, "claude"));
-            expect(setup).toContain("A/B/C must all succeed");
+            expect(setup).toContain(skill === "plan-design-review" ? "A/B/C must all be generated" : "A/B/C must all succeed");
         }
-        expect(genDesignSetup(context("design-shotgun", "claude"))).toContain("Only after explicit user agreement, remove a failed item from the current list");
+        expect(genDesignSetup(context("design-shotgun", "claude")).replace(/\s+/g, " ")).toContain("Only after explicit user agreement, remove an item whose retries are exhausted from the current list");
     });
 
     test("registers identical UX rules in PDR and shotgun before concepts", () => {

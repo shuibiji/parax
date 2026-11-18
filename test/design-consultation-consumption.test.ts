@@ -70,9 +70,9 @@ describe("Design Consultation production flow", () => {
         expect(advice).toContain('model_reasoning_effort="medium"');
         expect(advice).toContain("CSS variables");
         expect(advice).toContain("300000ms");
-        expect(advice).toContain("parax-review-log.ts write-design-outside-voices || exit $?");
-        expect(advice).toContain('parax-review-log.ts write-design-outside-voices "$PLAN_FILE"');
-        expect(advice).toContain("parax-review-log.ts read");
+        expect(advice).toContain('parax-review-log.ts" write-design-outside-voices || exit $?');
+        expect(advice).toContain('parax-review-log.ts" write-design-outside-voices "$PLAN_FILE"');
+        expect(advice).toContain('parax-review-log.ts" read');
         expect(advice).not.toContain("LITMUS SCORECARD");
         expect(genDesignOutsideVoices({...context, hostName: "codex"})).toBe("");
         expect(genDesignOutsideVoices({...context, skillName: "plan-design-review"})).toContain('model_reasoning_effort="high"');

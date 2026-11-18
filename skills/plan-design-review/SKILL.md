@@ -1428,6 +1428,8 @@ Provide these three complete briefs and their original-label/path list to the co
 
 ### Design Setup
 
+An explicit text-only choice skips this visual loop.
+
 At the entry, only check the image capability and keep that result. Generate only after the entry's
 complete design brief, exact design directory, and original-label/path list are confirmed, reusing this
 round's successful capability check. Keep those inputs and every actual command result through this
@@ -1436,19 +1438,17 @@ feedback, and the approval live in this run's design directory under
 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`, as `variant-<LABEL>.png`; Taste lives in
 `taste-profile.json` in the same project directory.
 
-Check the Codex image backend with `command -v codex`. For each complete brief, run:
+If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as `'\''`:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen \
-  --brief "<complete confirmed brief>" \
+  --brief '<complete confirmed brief>' \
   --output "<exact target image path>" || exit $?
 ```
 
 This command uses Codex `$imagegen`, saves and validates the selected image, and returns its exact path.
 
-Keep the current Codex authentication boundary. An explicit text-only choice skips this visual loop.
-If the backend is unavailable, report the actual reason. Continue the complete text review without a new image approval.
-Revisit starts from its explicitly confirmed and checked existing image list, without initial generation.
+Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Continue the complete text review without a new image approval.
 
 A same-day image write takes effect immediately at that path. Later failure does not undo earlier
 successful images; an existing reference to that path sees the new bytes. The old approval records
@@ -1506,14 +1506,15 @@ rules to image selection, feedback decisions, and the summary. Do not wait for m
 ask for another summary confirmation. Keep the selected image, reasoning, and impact for the final gate.
 Follow the parent's direction-change rules: retain the original direction until the user accepts a
 change at the final gate. Skip the manual feedback and confirmation below and use the shared approval
-input and write/read commands: record the automatic choice and its actual reason in `feedback`; do not
+input and writer: record the automatic choice and its actual reason in `feedback`; do not
 invent user ratings or comments. Keep the image inspection, labels, paths, fields, and tool permissions.
 
 ### Wait and Read Feedback
 The following wait and feedback loop is for standalone PDR.
 
-The Board is the chooser: Large/Grid views, original-label selection, 0–5 ratings, comments, More like
-this, overall feedback, Totally different, Match my design, custom regeneration, and final Submit.
+With no published Board, skip the URL wait and feedback read. Use the chat reply for the rejection,
+regeneration or final confirmation below. With a published Board, the Board is the chooser: Large/Grid views, original-label
+selection, 0–5 ratings, comments, More like this, overall feedback, Totally different, Match my design, custom regeneration, and final Submit.
 Use AskUserQuestion to show the exact `BOARD_URL` and wait for the user to rate, comment, regenerate,
 or submit there and tell this conversation when finished. Include the URL on every wait; while the
 Board works, do not ask for another chat preference. After the user responds, read:
@@ -1544,7 +1545,9 @@ rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
 
 A direct regeneration reply has no file to delete. Merge confirmed feedback into each complete brief,
 retain the same source analysis, regenerate at the same retained target paths with this entry's
-generation rule above, and inspect again. Update `_DESIGN_IMAGES` only from the resulting retained list. Render without a new publication:
+generation rule above, and inspect again. Update `_DESIGN_IMAGES` only from the resulting retained list.
+Without a Board, show the regenerated images in chat and collect the next decision there.
+Only with a published Board, render without a new publication and reload the same Board:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
@@ -1555,14 +1558,9 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" board reload \
 
 Reload must return confirmed `{"reloaded":true}` before opening the same URL. A refused or unconfirmed
 reload stops; do not replay it. Opening failure preserves reload success: show the actual error and
-exact URL for manual opening, without another reload or generation. If there is no Board because its
-server could not start, show the new actual images and use chat feedback again.
-
-The page disables inputs after acknowledged feedback. Without acknowledgment it offers the same
-payload for copying. A done Board returns HTTP 409 and `This Board has already received a final choice.`
-for later final or regenerate requests without changing files or state. During regeneration it polls
-every two seconds, refreshes the same page on `serving`, and stops at tick 150 or a connection failure.
-This does not replace the user wait and strict reader. Expiry or reader failure stops this loop.
+exact URL for manual opening, without another reload or generation. Wait again with the same URL.
+If the page did not acknowledge feedback, the user can copy it into the chat. Keep an acknowledged
+final choice. Expiry or reader failure stops this Board loop.
 
 ### Confirm and Save Approval
 
@@ -1577,8 +1575,8 @@ Reserve a managed semantic input:
 
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-DESIGN_APPROVAL_INPUT=$(mktemp "$PLAN_TMP_DIR/design-approval.XXXXXXXX.json")
+mkdir -p "$PLAN_TMP_DIR" || exit $?
+DESIGN_APPROVAL_INPUT=$(mktemp "$PLAN_TMP_DIR/design-approval.XXXXXXXX.json") || exit $?
 printf 'DESIGN_APPROVAL_INPUT=%s\n' "$DESIGN_APPROVAL_INPUT"
 ```
 
@@ -1588,11 +1586,10 @@ Use Write at that exact path with only these three fields:
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
 ```
 
-Then write and strictly read:
+Save the approval and use the verified object returned by the writer:
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT" || exit $?
-DESIGN_APPROVAL=$(bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR") || exit $?
+DESIGN_APPROVAL=$(bun "${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT") || exit $?
 printf '%s\n' "$DESIGN_APPROVAL"
 ```
 
@@ -1600,11 +1597,11 @@ TypeScript validates the selected image, derives the date and branch, atomically
 reads the five fields `approved_variant`, `feedback`, `date`, `screen`, and `branch`. Verify that
 readback matches the confirmed label, feedback, and screen; combine it with the exact directory to
 identify `variant-<approved_variant>.png`. Only then remove `DESIGN_APPROVAL_INPUT`.
+If the write was confirmed but its return was lost, use `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR"`.
 
 Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to
-the entry. On any write/read failure preserve the actual successful steps and stop before its next
-action. If a writer succeeded and only readback is unfinished, run that reader rather than replaying
-the writer. An unconfirmed write result is not permission to repeat it.
+the entry. If required approval fails, report the error and keep the images; do not hand off an
+unverified approval. An unconfirmed write result is not permission to repeat it.
 
 Retain each target's strict approval, selected path, direction, and still-valid constraints for the
 complete Approved Mockups merge in Phase 5. Finish one target before starting the next.
@@ -1667,18 +1664,20 @@ simultaneously. Prepare both complete inputs before dispatch. In one assistant t
 Agent call first with `run_in_background:true`, then the Codex Bash call with
 `run_in_background:false`. Both use the current repository root and read-only access. Assign the
 fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
-Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.
-Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.
 
 ```bash
-TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
 _REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
-  -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
+DESIGN_ANSWER=$(codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
+  -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null) || exit $?
+if [[ "$DESIGN_ANSWER" =~ [^[:space:]] ]]; then
+  printf 'CODEX SAYS:\n'
+  printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
+fi
 ```
 
 Wait for the Agent's native completion notification; its launch receipt is not a check result.
-Retain the actual exit and output, then read the actual stderr and remove its temporary file. Report
+Use only the final quoted answer under `CODEX SAYS:` from a successful call. Other output is diagnostic;
+without a quoted answer, no Codex opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
 and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
@@ -1717,8 +1716,7 @@ Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for
 audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 
 ```bash
-DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
-printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
+printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
   bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices "$PLAN_FILE" || exit $?
 ```
 
@@ -1732,9 +1730,10 @@ If a confirmed write lacks its read result, finish the shared reader:
 bun "${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
 ```
 
-Match the retained source, status, and applicable Plan. Do not replay a successful or unconfirmed
-append. A log failure preserves obtained suggestions but stops before publication; report the exact
-failed step. After successful consumption, continue to Phase 4.
+Use the retained facts to identify this design-outside-voices row by source, status and applicable Plan.
+If no row matches or multiple rows remain indistinguishable, leave the readback unconfirmed and continue
+with the available findings. Do not replay a successful or unconfirmed append. If the audit write or read fails, report the error and continue to Phase 4
+with the available findings; leave the audit unconfirmed.
 
 ## Section index — Read each section when its situation applies
 

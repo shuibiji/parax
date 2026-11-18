@@ -924,23 +924,27 @@ simultaneously. Prepare both complete inputs before dispatch. In one assistant t
 Agent call first with `run_in_background:true`, then the Codex Bash call with
 `run_in_background:false`. Both use the current repository root and read-only access. Assign the
 fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
-Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.
-Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.
 
 ```bash
-TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")
 _REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
-  -c 'model_reasoning_effort="medium"' -c 'web_search="cached"' < /dev/null 2>"$TMPERR_DESIGN"
+DESIGN_ANSWER=$(codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
+  -c 'model_reasoning_effort="medium"' -c 'web_search="cached"' < /dev/null) || exit $?
+if [[ "$DESIGN_ANSWER" =~ [^[:space:]] ]]; then
+  printf 'CODEX SAYS:\n'
+  printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
+fi
 ```
 
 Wait for the Agent's native completion notification; its launch receipt is not a check result.
-Retain the actual exit and output, then read the actual stderr and remove its temporary file. Report
+Use only the final quoted answer under `CODEX SAYS:` from a successful call. Other output is diagnostic;
+without a quoted answer, no Codex opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
 and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
 it as a single voice. Failures of these calls do not block the main proposal.
+
+### Synthesis and Audit
 
 Use actual agreements in the complete proposal. Present differing font, color, layout, and
 other suggestions as concrete alternatives with the current recommendation and reasons. One usable
@@ -951,17 +955,15 @@ Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for
 audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 
 ```bash
-DESIGN_OUTSIDE_VOICES_INPUT='{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}'
-printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
-  bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices || exit $?
+printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
+  bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices || exit $?
 ```
 
-The command above is for root output. In Plan-output mode, use this command instead with the same
-closed input; execute exactly one of the two:
+The command above is for root output. In Plan-output mode, use this command instead:
 
 ```bash
-printf '%s' "$DESIGN_OUTSIDE_VOICES_INPUT" |
-  bun ${PARAX_ROOT}/bin/parax-review-log.ts write-design-outside-voices "$PLAN_FILE" || exit $?
+printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<source>"}}' |
+  bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices "$PLAN_FILE" || exit $?
 ```
 
 Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
@@ -971,12 +973,13 @@ holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate
 If a confirmed write lacks its read result, finish the shared reader:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-review-log.ts read || exit $?
+bun "${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
 ```
 
-Match the retained source, status, and applicable Plan. Do not replay a successful or unconfirmed
-append. A log failure preserves obtained suggestions but stops before publication; report the exact
-failed step. After successful consumption, continue to the complete proposal.
+Use the retained facts to identify this design-outside-voices row by source, status and applicable Plan.
+If no row matches or multiple rows remain indistinguishable, leave the readback unconfirmed and continue
+with the available findings. Do not replay a successful or unconfirmed append. If the audit write or read fails, report the error and continue to the complete proposal
+with the available findings; leave the audit unconfirmed.
 
 > **STOP.** Before forming the complete proposal after research and independent suggestions, then confirming previews and publication, Read `${PARAX_ROOT}/skills/design-consultation/sections/visual-and-publication.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.

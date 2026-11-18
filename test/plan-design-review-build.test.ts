@@ -170,31 +170,26 @@ RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
     test("the direct design blocks select the backend and optional checks for each host", () => {
         const claude = genDesignSetup(CONTEXT);
         const codex = genDesignSetup({...CONTEXT, hostName: "codex"});
-        expect(claude).toContain("parax-design.ts imagegen");
+        expect(claude).toContain('parax-design.ts" imagegen');
         expect(codex).toContain("current Codex host's `$imagegen`");
         for (const hostName of ["claude", "codex"]) {
             const loop = genDesignShotgunLoop({...CONTEXT, hostName});
             for (const command of ["compare", "feedback read", "board reload", "approval write", "approval read"]) {
-                expect(loop).toContain(`parax-design.ts ${command}`);
+                expect(loop).toContain(`parax-design.ts" ${command}`);
             }
         }
         expect(genDesignOutsideVoices(CONTEXT)).toContain("write-design-outside-voices");
         expect(genDesignOutsideVoices({...CONTEXT, hostName: "codex"})).toBe("");
     });
 
-    test("renders the runtime temporary-directory instruction beside the unchanged command", () => {
+    test("renders the standalone Codex answer and its consumption instructions", () => {
         const text = genDesignOutsideVoices(CONTEXT);
-        const command = 'TMPERR_DESIGN=$(mktemp "${TMPDIR:-/tmp}/parax-design-check.XXXXXXXX")';
-        const instruction = 'Preserve `${TMPDIR:-/tmp}` exactly in the command so the shell uses the current temporary directory.';
-        expect(text).toContain(command);
-        expect(text).toContain(instruction);
-        expect(text.indexOf(instruction)).toBeLessThan(text.indexOf(command));
-        expect(text).toContain('Do not substitute `/tmp`: it is only the fallback when `TMPDIR` is unset or empty.');
-        expect(requireText(GENERATED)).toContain(instruction);
+        expect(text).toContain("Use only the final quoted answer under `CODEX SAYS:` from a successful call");
+        expect(requireText(GENERATED)).toContain(text);
     });
 
     test("requires visible synthesis before the independent-check audit write", () => {
-        const text = genDesignOutsideVoices(CONTEXT);
+        const text = genDesignOutsideVoices(CONTEXT).replace(/\s+/g, " ");
         const synthesis = text.indexOf("Present the completed scorecard and findings to the user before invoking the audit writer");
         expect(synthesis).toBeGreaterThan(text.indexOf("LITMUS SCORECARD"));
         expect(text.indexOf("write-design-outside-voices")).toBeGreaterThan(synthesis);
