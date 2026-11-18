@@ -4,8 +4,9 @@
 
 // Review 使用的代码评审规则
 const REVIEW_CLAUSE = `**Anti-shortcut clause:** The recorded review result is the OUTPUT of handling each finding,
-not a substitute for it. A finding that needs a decision (ASK) goes THROUGH AskUserQuestion before
-any conclusion. A mechanical fix (AUTO-FIX) is applied directly and then verified. Writing findings
+not a substitute for it. A finding that needs a decision (ASK) follows the shared question flow,
+using AskUserQuestion or its existing unavailable-tool and failure exits, before any conclusion.
+A mechanical fix (AUTO-FIX) is applied directly and then verified. Writing findings
 straight into the record instead of handling them is the precise failure mode this clause exists to
 block. The same rule forbids the other shortcuts: deleting or weakening a test to make the suite
 green, narrowing a check so it can no longer fire, or marking a box ticked without doing the work
@@ -15,14 +16,12 @@ behind it.`;
 const PLAN_REVIEW_CLAUSE = `### Anti-shortcut clause
 
 **The \`## PARAX REVIEW REPORT\` is the OUTPUT of the interactive review, not a substitute
-for it.** Writing every finding into one plan write without firing AskUserQuestion
-is the precise failure mode this gate prevents — the model explored, found issues,
-and dumped them into a deliverable rather than walking the user through them.
-If you have ANY non-trivial finding in any dimension, the path from finding to
-verdict goes THROUGH AskUserQuestion. Zero findings in every dimension is the
-only path to verdict that bypasses AskUserQuestion. If you find yourself wanting
-to write the \`## PARAX REVIEW REPORT\` with findings before asking, stop and call
-AskUserQuestion now — recognize the pattern.`;
+for it.** Do not dump findings into a plan write instead of handling them.
+If a non-trivial finding still needs a decision, follow the shared question flow
+before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits.
+Reuse an existing applicable decision instead of asking again. Zero findings require no question.
+If you find yourself wanting to write the \`## PARAX REVIEW REPORT\` while a finding
+still needs a decision, stop and follow that flow; a pending answer is not approval.`;
 
 // Implement 使用的测试和验证规则
 const IMPLEMENT_CLAUSE = `**Anti-shortcut clause for implementation:** Don't delete or weaken a test

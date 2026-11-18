@@ -2815,8 +2815,9 @@ This is INFORMATIONAL only — never critical. If no documentation files exist, 
 ---
 
 **Anti-shortcut clause:** The recorded review result is the OUTPUT of handling each finding,
-not a substitute for it. A finding that needs a decision (ASK) goes THROUGH AskUserQuestion before
-any conclusion. A mechanical fix (AUTO-FIX) is applied directly and then verified. Writing findings
+not a substitute for it. A finding that needs a decision (ASK) follows the shared question flow,
+using AskUserQuestion or its existing unavailable-tool and failure exits, before any conclusion.
+A mechanical fix (AUTO-FIX) is applied directly and then verified. Writing findings
 straight into the record instead of handling them is the precise failure mode this clause exists to
 block. The same rule forbids the other shortcuts: deleting or weakening a test to make the suite
 green, narrowing a check so it can no longer fire, or marking a box ticked without doing the work

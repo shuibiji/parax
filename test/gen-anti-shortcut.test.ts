@@ -13,8 +13,10 @@ describe("genAntiShortcut", () => {
         }
         const text = output.replace(/\s+/g, " ");
         expect(text).toContain("**The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute for it.**");
-        expect(text).toContain("If you have ANY non-trivial finding in any dimension, the path from finding to verdict goes THROUGH AskUserQuestion.");
-        expect(text).toContain("Zero findings in every dimension is the only path to verdict that bypasses AskUserQuestion.");
+        expect(text).toContain("If a non-trivial finding still needs a decision, follow the shared question flow before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits.");
+        expect(text).toContain("Reuse an existing applicable decision instead of asking again.");
+        expect(text).toContain("Zero findings require no question.");
+        expect(text).toContain("while a finding still needs a decision, stop and follow that flow; a pending answer is not approval.");
     });
 
     test("Implement forbids weakening tests and requires the applicable real verification", () => {
@@ -30,7 +32,7 @@ describe("genAntiShortcut", () => {
         const output = genAntiShortcut("review");
         const text = output.replace(/\s+/g, " ");
         expect(text.startsWith("**Anti-shortcut clause:**")).toBe(true);
-        expect(text).toContain("A finding that needs a decision (ASK) goes THROUGH AskUserQuestion before any conclusion.");
+        expect(text).toContain("A finding that needs a decision (ASK) follows the shared question flow, using AskUserQuestion or its existing unavailable-tool and failure exits, before any conclusion.");
         expect(text).toContain("A mechanical fix (AUTO-FIX) is applied directly and then verified.");
         expect(text).toContain("Writing findings straight into the record instead of handling them");
         expect(text).toContain("deleting or weakening a test to make the suite green, narrowing a check so it can no longer fire, or marking a box ticked without doing the work behind it.");
