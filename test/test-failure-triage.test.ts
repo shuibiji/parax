@@ -34,8 +34,8 @@ describe("uncertain failures remain in branch scope", () => {
 
 describe("an unknown file list differs from an empty file list", () => {
     test("falls back from the remote base to the local base", () => {
-        expect(output).toMatch(/merge-base origin\/<base> HEAD/);
-        expect(output, "Local base fallback is missing").toMatch(/merge-base <base> HEAD/);
+        expect(output).toContain('merge-base "origin/$BASE_BRANCH" HEAD');
+        expect(output, "Local base fallback is missing").toContain('merge-base "$BASE_BRANCH" HEAD');
     });
 
     test("classifies every failure as in-branch when the file list is unknown", () => {
@@ -87,14 +87,10 @@ describe("triage consumers share one generated contract", () => {
         }
     });
 
-    test("keeps the three products byte-identical", () => {
-        const sections = sites.map(([, relativePath]) => {
+    test("includes the complete generated triage in each product", () => {
+        for (const [name, relativePath] of sites) {
             const text = readFileSync(join(ROOT, relativePath), "utf8");
-            const from = text.indexOf("T1 — Classify each failure");
-            const to = text.indexOf("T3 — Handle pre-existing failures");
-            return text.slice(from, to);
-        });
-        expect(sections[1], "Review triage differs from Implement").toBe(sections[0]!);
-        expect(sections[2], "Ship triage differs from Implement").toBe(sections[0]!);
+            expect(text.includes(output), `${name} triage differs from the generator`).toBe(true);
+        }
     });
 });

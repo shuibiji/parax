@@ -960,21 +960,21 @@ When tests fail, do NOT immediately stop. First, determine ownership.
 
 For each failing test:
 
-1. **Get the files changed on this branch** (substitute <base> with the BASE_BRANCH
-   detected in "Detect platform and base branch"):
+1. **Get the files changed in the current working tree since the branch point.** Pass the
+   value printed by "Detect platform and base branch" to this shell as BASE_BRANCH.
 
    ```bash
-   DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
-   if [ -z "$DIFF_BASE" ]; then
-     echo "BASE_UNRESOLVED"
+   if DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD 2>/dev/null) &&
+      FILES=$(git diff --no-relative --no-renames --name-only "$DIFF_BASE" -- :/ && git ls-files --others --exclude-standard --full-name -- :/); then
+     printf '%s\n' "$FILES"
    else
-     git diff "$DIFF_BASE" --name-only
+     echo "BASE_UNRESOLVED"
    fi
    ```
 
    `BASE_UNRESOLVED` means the branch's file list is **unknown**, NOT empty. An
    unknown list clears nothing: classify every failure as in-branch (T2) and say
-   "diff base unresolved — cannot attribute failures; treating all as in-branch."
+   "changed files unknown — cannot attribute failures; treating all as in-branch."
    Never read that state as "no files changed on this branch".
 
 2. **Classify:**
@@ -997,23 +997,23 @@ must fix their own broken tests before shipping.
 
 ### T3 — Handle pre-existing failures
 
-Use AskUserQuestion (follow the AUQ format from the preamble), one question per
-failure group:
+List each failure with file:line and a brief error description.
+Reuse an explicit decision already made for the same failure group in this run.
+Otherwise use AskUserQuestion (follow the AUQ format from the preamble), one question per undecided failure group:
 - Title: "N pre-existing test failures — not from your changes"
-- List each failure with file:line and a brief error description.
 - Options:
   A) Investigate and fix now (human ~2-4h / AI ~15min) — Completeness: 10/10
   B) Add as P0 TODO, fix after this branch lands — Completeness: 7/10
-  C) Skip — I know about this, ship anyway — Completeness: 3/10
+  C) Skip this group and continue the current workflow — Completeness: 3/10
 - Recommendation: A (fix now while the context is fresh).
 
 ### T4 — Execute the chosen action
 
 If **"Investigate and fix now"**:
 - Root cause first, then minimal fix.
-- Commit the fix separately from the branch's changes:
-  `git commit -m "fix: pre-existing test failure in <test-file>"`
-- Re-run the tests to confirm green, then continue with the workflow.
+- Re-run the tests and confirm they pass before continuing.
+- If the caller and this run permit commits, commit only this fix separately with the message
+  `fix: pre-existing test failure in <test-file>`. Otherwise leave the fix in the working tree.
 
 If **"Add as P0 TODO"**:
 
