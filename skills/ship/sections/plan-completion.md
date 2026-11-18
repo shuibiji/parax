@@ -63,11 +63,13 @@ on this branch. Treat P3 tasks as deferred follow-ups.
 
 **Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,
 never a relevance re-ranking. Reordering makes the same plan pass one run and block the next.
-If the plan has more, note: "Showing first 50 of N plan items." The overflow is NOT waived:
+If the plan has more, append "Showing first 50 of N plan items." to the COMPLETION line. The overflow is NOT waived:
 the audit is incomplete, so report it as such rather than concluding all items are done.
 
 **No items found:** if the selected Plan contains no extractable actionable items, skip with:
 "Plan file contains no actionable items — skipping completion audit."
+
+When the tracked patch does not settle a Plan item, check the current worktree. If the Plan names a path, check it directly. Otherwise locate the files relevant to the required behavior or test, including untracked files. Judge the item by what those files show. If the patch or required file is unreadable, report the read error and mark the affected items UNVERIFIABLE; continue independent checks.
 
 The independent CASE artifact belonging to this exact Plan supplies the development scenarios. Step 9
 checks each scenario and writes the `cases` audit. Do not read an embedded CASE report or count
@@ -98,10 +100,9 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 ### Cross-Reference Against Diff
 
-Run `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`.
+If this audit used fallback sources, reuse the base and branch log from the fallback step: set `DIFF_BASE` to its printed value (including empty) in the shell reading the diff. Otherwise, pass the previously reported branch name as `BASE_BRANCH` in that shell and run `DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD 2>/dev/null || echo "")`.
 
-- `DIFF_BASE` non-empty → `git diff "$DIFF_BASE" -p` and `git log "$DIFF_BASE"..HEAD --oneline`
-  (this branch's commits since diverging from base).
+- `DIFF_BASE` non-empty → use the tracked patch already read, or read `git diff "$DIFF_BASE" -p` if not yet obtained. If the branch log has not been read, run `git log "$DIFF_BASE"..HEAD --oneline`.
 - `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do NOT fall
   back to `git diff HEAD` and treat the result as the branch: an empty diff there would mark
   every DIFF-VERIFIABLE plan item NOT DONE and report a delivery gap that does not exist. Scope
@@ -114,9 +115,9 @@ Run `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base
 
 For each extracted plan item, run the verification dispatch, then classify:
 
-- **DONE** — Clear evidence the item shipped. Cite the specific file(s) in the diff, or the verified requirement at the cited path for CROSS-REPO items. File existence alone proves only an existence-only requirement.
+- **DONE** — Clear evidence the item shipped. Cite the specific file(s) in the effective worktree target, or the verified requirement at the cited path for CROSS-REPO items. File existence alone proves only an existence-only requirement.
 - **PARTIAL** — Some work exists but is incomplete (e.g., model created but controller missing).
-- **NOT DONE** — Verification produced negative evidence (required file absent, required code absent in diff, sibling-repo file that must exist confirmed absent).
+- **NOT DONE** — Verification produced negative evidence (required file absent, required code absent from the verified worktree target, sibling-repo file that must exist confirmed absent).
 - **CHANGED** — The item was implemented using a different approach than the plan described, but the same goal is achieved. Note the difference.
 - **UNVERIFIABLE** — The diff and any reachable sibling check cannot prove or disprove this. Always applies to EXTERNAL-STATE items and CROSS-REPO items where the sibling repo isn't reachable.
 
@@ -167,6 +168,8 @@ COMPLETION AUDIT — plan: <path>
 
 ### Gate Logic
 
+Only the parent workflow applies these gates, including after an inline audit. A dispatched audit returns the checklist, counts and evidence without asking questions or writing TODOs.
+
 Evaluate in priority order:
 
 1. **Any NOT DONE items** (highest priority). AskUserQuestion with the checklist:
@@ -179,10 +182,10 @@ Evaluate in priority order:
    RECOMMENDATION: 1-2 minor items (docs/config) → B; core functionality missing → A.
 
 2. **Any UNVERIFIABLE items** (silent gaps; fires after NOT DONE resolves).
-   **Per-item confirmation is mandatory** — never blanket-confirm. Loop one at a
+   **Confirm individually unless the user selects the explicit exception for more than five items below.** Loop one at a
    time; each AskUserQuestion names the item's SPECIFIC manual check:
    Y) Confirmed done — cite what you verified (free text, embedded in PR body)
-   N) Not done — treat as NOT DONE and re-enter gate 1
+   N) Not done — mark the item NOT DONE and stop this run
    D) Intentionally dropped — note in PR body
    RECOMMENDATION: concrete and easily verified (a named file, one console setting,
    one command) → Y. Critical-path — auth, DNS, a cross-repo deliverable, anything
@@ -198,9 +201,9 @@ Evaluate in priority order:
 
 3. **Only PARTIAL items:** continue with a note in the PR body. Not blocking.
 
-4. **All DONE or CHANGED:** pass. "Plan completion: PASS — all items addressed."
+4. **All DONE or CHANGED:** Only report a pass if the entire plan was audited. If so, report "Plan completion: PASS — all items addressed."
 
-A deferral under option B is recorded only when the shared command returns its item ID:
+For option B, use the shared add policy:
 
 Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
 
@@ -219,6 +222,8 @@ do not repeat the operation. If it is reliably confirmed unsaved, follow the cal
 A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
 unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
 replace the original approval, or roll back other successful artifacts.
+
+Report the saved TODO's ID, including when the shared check confirmed the write. If the check confirms it was not saved, report the error and the unrecorded deferral; keep the other saved IDs.
 >
 > After your analysis, output a single JSON object on the LAST LINE of your response (no other
 > text after it):
@@ -302,7 +307,7 @@ was available.
 **3. Run them with qa-only.** Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read,
 skip with "Could not load /parax:qa-only — skipping plan verification." Otherwise follow its workflow
 with these changes: skip its preamble (Ship already ran it), report only and never fix, run only
-these verification items, and do not expand into a whole-site check.
+these verification items, and do not expand into a whole-site check. Use the page address selected in step 2 as the base URL for relative page paths.
 
 **4. Gate.**
 

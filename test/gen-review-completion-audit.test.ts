@@ -59,7 +59,9 @@ describe("shared audit rules", () => {
     test("extracts at most fifty items in plan order", () => {
         for (const output of [REVIEW, SHIP]) {
             expect(output).toContain("**Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,");
+            expect(output).toContain('append "Showing first 50 of N plan items." to the COMPLETION line');
         }
+        expect(SHIP).toContain("Only report a pass if the entire plan was audited.");
     });
 
     test.each(["review", "ship"] as const)("%s checks file existence without treating it as content proof", (mode) => {
@@ -91,7 +93,7 @@ describe("shared audit rules", () => {
         for (const rule of [crossRepo, pathRule]) {
             expect(rule).toContain("For removal requirements, verify the required removal; absence alone proves only an absence-only requirement.");
         }
-        expect(output).toContain("negative evidence (required file absent, required code absent in diff, sibling-repo file that must exist confirmed absent)");
+        expect(output).toContain("negative evidence (required file absent, required code absent from the verified worktree target, sibling-repo file that must exist confirmed absent)");
     });
 
     test.each(["review", "ship"] as const)("%s extracts P1 and P2 tasks, defers P3 and Non-goals, and skips a Plan without items", (mode) => {
@@ -99,6 +101,13 @@ describe("shared audit rules", () => {
         expect(output).toContain("Explicitly deferred items (\"Future:\", \"Out of scope:\", \"NOT in scope:\", \"P2:\", \"P3:\", \"P4:\") and Non-goals");
         expect(output).toContain("**Implementation Tasks priorities are not deferral labels.** Extract P1 and P2 tasks — both belong on this branch. Treat P3 tasks as deferred follow-ups.");
         expect(output).toContain("**No items found:** if the selected Plan contains no extractable actionable items, skip with: \"Plan file contains no actionable items — skipping completion audit.\"");
+    });
+
+    test("uses the effective worktree evidence available to each audit", () => {
+        expect(REVIEW).toContain("reuse Step 1's tracked diff and untracked file contents");
+        expect(REVIEW).toContain("keep the parent's BLOCKED verdict and its N/A disposition for diff-dependent items");
+        expect(SHIP).toContain("If the Plan names a path, check it directly. Otherwise locate the files relevant to the required behavior or test, including untracked files.");
+        expect(SHIP).toContain("report the read error and mark the affected items UNVERIFIABLE");
     });
 
     test.each(["review", "ship"] as const)("%s treats an unresolved base as an unknown diff and leaves the next step to its gate", (mode) => {
@@ -110,7 +119,14 @@ describe("shared audit rules", () => {
 
 describe("review audit", () => {
     test("investigates gaps against the same resolved diff base", () => {
-        expect(REVIEW).toContain("1. When `DIFF_BASE` is non-empty, check `git log \"$DIFF_BASE\"..HEAD --oneline`");
+        expect(REVIEW).toContain("reuse the base and branch log from the fallback step");
+        expect(REVIEW).toContain("use the branch log already read");
+    });
+
+    test("shows one source in the example checklist", () => {
+        const rows = REVIEW.split("COMPLETION AUDIT — source:")[1]!.split("```")[0]!;
+        expect(rows).toContain("(plan)");
+        expect(rows).not.toContain("(fallback)");
     });
 
     test("falls back to three intent sources without a Plan", () => {
@@ -135,12 +151,18 @@ describe("review audit", () => {
         expect(REVIEW).toContain("- Item source is `fallback` → do NOT log.");
         const learning = REVIEW.split("### Learnings Logging")[1]!.split("### Integration")[0]!;
         expect(learning.replace(/\s+/g, " ")).toContain("Exit zero confirms that the learning was saved. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
+        expect(learning).toContain('"insight":"Planned X but delivered Y","confidence":8,"source":"observed"');
+        expect(learning).toContain("Keep inferred causes in INVESTIGATION.");
         expect(learning).not.toContain("Use the existing Learning reader");
         expect(learning).not.toContain("STOP dependent steps");
     });
 
     test("defers through the shared add policy", () => {
-        expect(REVIEW).toContain(genTodosPolicy("add"));
+        for (const audit of [REVIEW, SHIP]) {
+            expect(audit).toContain(genTodosPolicy("add"));
+            expect(audit).toContain("including when the shared check confirmed the write");
+            expect(audit).toContain("If the check confirms it was not saved, report the error and the unrecorded deferral; keep the other saved IDs.");
+        }
     });
 
     test("stays informational and asks only about high-impact discrepancies", () => {
@@ -185,6 +207,9 @@ describe("ship audit", () => {
             "3. **Only PARTIAL items:**",
             "4. **All DONE or CHANGED:**",
         ].map((label) => SHIP.indexOf(label));
+        expect(SHIP).toContain("Only the parent workflow applies these gates");
+        expect(SHIP).not.toContain("N) Not done — treat as NOT DONE and re-enter gate 1");
+        expect(SHIP).not.toContain("never blanket-confirm");
         expect(positions.every((position) => position > -1)).toBe(true);
         expect([...positions].sort((a, b) => a - b)).toEqual(positions);
     });
@@ -196,6 +221,7 @@ describe("ship audit", () => {
         expect(output).toContain("Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read, skip with \"Could not load /parax-qa-only — skipping plan verification.\"");
         expect(output).toContain("skip its preamble (Ship already ran it), report only and never fix, run only these verification items, and do not expand into a whole-site check.");
         expect(output).toContain("With no page server, record each item that needs a page as SKIPPED");
+        expect(output).toContain("Use the page address selected in step 2 as the base URL for relative page paths.");
     });
 
     test("finds the page address from instructions, then the Plan, then common ports", () => {
@@ -225,20 +251,28 @@ describe("ship audit", () => {
 describe("generated fallback commit command", () => {
     test.each([
         ["main", ["feature commit"], false],
+        ["release(qa)", ["feature commit"], false],
         ["missing-base", ["feature commit", "base commit"], true],
     ] as const)("with base %s lists the branch intent and never treats an unknown base as empty", (base, subjects, unresolved) => {
         const repo = mkdtempSync(join(tmpdir(), "parax-completion-base-"));
         try {
-            const env = {...process.env, GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
+            const env = {...process.env, BASE_BRANCH: base, GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
                 GIT_COMMITTER_NAME: "fixture", GIT_COMMITTER_EMAIL: "fixture@example.test"};
             const setup = spawnSync("bash", ["-c", "git init -q -b main && git commit -q --allow-empty -m 'base commit' && git checkout -q -b feature && git commit -q --allow-empty -m 'feature commit'"], {cwd: repo, env, encoding: "utf8"});
             expect(setup.status, setup.stderr).toBe(0);
+            if (base === "release(qa)") {
+                const branch = spawnSync("git", ["branch", base, "main"], {cwd: repo, env, encoding: "utf8"});
+                expect(branch.status, branch.stderr).toBe(0);
+            }
             const fallback = REVIEW.slice(REVIEW.indexOf("### Extract from fallback sources"));
-            const block = fallback.match(/```bash\n([\s\S]*?)```/)![1]!.replaceAll("<base>", base);
+            const block = fallback.match(/```bash\n([\s\S]*?)```/)![1]!;
             const result = spawnSync("bash", ["-c", block], {cwd: repo, env, encoding: "utf8"});
             expect(result.status, result.stderr).toBe(0);
             expect(result.stdout.includes("diff base unresolvable — showing the last 20 commits")).toBe(unresolved);
-            expect(result.stdout.split("\n").filter(Boolean).filter((line) => !line.startsWith("diff base")).map((line) => line.replace(/^\S+ /, ""))).toEqual([...subjects]);
+            const [baseLine, ...log] = result.stdout.trimEnd().split("\n");
+            const expectedBase = unresolved ? "" : spawnSync("git", ["rev-parse", "main"], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+            expect(baseLine).toBe(`DIFF_BASE: ${expectedBase}`);
+            expect(log.filter((line) => !line.startsWith("diff base")).map((line) => line.replace(/^\S+ /, ""))).toEqual([...subjects]);
         } finally {
             rmSync(repo, {recursive: true, force: true});
         }
