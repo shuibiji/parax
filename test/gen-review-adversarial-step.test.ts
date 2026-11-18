@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 
@@ -12,8 +12,9 @@ describe("gen-review-adversarial-step", () => {
 
     test("keeps worktree and untracked changes in the review target", () => {
         const output = genReviewAdversarialStep();
-        expect(output).toContain('git diff "$DIFF_BASE"');
+        expect(output).toContain('git diff --patch-with-raw --no-color --no-ext-diff "$DIFF_BASE"');
         expect(output).toContain("git ls-files --others --exclude-standard -z");
+        expect(output).toContain("replace `<base>` with the previously reported `BASE_BRANCH` as one shell-quoted word");
         expect(output).toContain("baseState=worktree-only");
         expect(output).toContain("no-diff` remains unforceable");
     });
@@ -39,9 +40,12 @@ describe("gen-review-adversarial-step", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("Pass 1 and Pass 2 read this same material.");
         expect(output).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
-        expect(output).toContain("The Codex adversarial pass reads the complete diff with `git diff \"$DIFF_BASE\"` and each untracked file in full, including tests and fixtures.");
-        expect(output).toContain("the Claude subagent reads non-test, non-fixture source in full with `git diff \"$DIFF_BASE\" -- . ':(exclude)*test*' ':(exclude)*fixture*' ':(exclude)*.spec.*'`");
+        expect(output).toContain("The Codex adversarial pass reads the complete diff with `git diff --no-ext-diff \"$DIFF_BASE\"` and each untracked file in full, including tests and fixtures.");
+        expect(output).toContain("the Claude subagent reads non-test, non-fixture source in full with `git diff --no-ext-diff \"$DIFF_BASE\" -- . ':(exclude)*test*' ':(exclude)*fixture*' ':(exclude)*.spec.*'`");
         expect(output).toContain("it reviews test and fixture changes in SUMMARY mode only");
+        expect(output).toContain("For an untracked symlink, use the link text as its contents; do not read the target.");
+        expect(output).not.toContain("untracked files, which Pass 1 and Pass 2 read in full");
+        expect(output).toContain("Run the inventory and file reads from the repository root.");
         expect(output).not.toContain("Contextual Review Context");
     });
 
@@ -57,10 +61,16 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("Present usable output verbatim under `CODEX ADVERSARIAL REVIEW:`; it is informational.");
     });
 
-    test("the P1 gate re-runs the structured check after a fix and Ship also re-runs the tests", () => {
+    test("keeps the structured check independent of missing or unreadable shared material", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("If the current material could not be written or read, mark only the affected pass as failed; do not use older material. Pass 3 still follows its own conditions.");
+    });
+
+    test("rechecks a P1 fix and respects Ship's project test setting", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("A) Investigate and fix now (recommended) B) Continue — the review still completes");
-        expect(output).toContain("Select A: address the findings, then re-run the structured check to verify; in Ship, also re-run the tests because the code changed.");
+        expect(output).toContain("Select A: address the findings, then re-run the structured check to verify.");
+        expect(output).toContain("In Ship, re-run project tests only when `ship_tests` is enabled and the run is authorized. If Ship skips project tests, report that they were not re-run.");
     });
 
     test("synthesizes by source: confirmed first, disagreements listed, single-source findings by their own rule", () => {
@@ -83,11 +93,11 @@ describe("gen-review-adversarial-step", () => {
 
 /**
  * 用假 codex 执行生成的结构化检查命令
- * @param mode 假 codex 的输出方式
+ * @param mode 仓库启动场景或假 codex 的输出方式
  * @param withoutTimeoutTool 是否让 PATH 里没有 gtimeout 和 timeout
  */
 function runStructuredReview(
-    mode: "p1" | "clean" | "empty" | "fail" | "hang",
+    mode: "p1" | "clean" | "empty" | "fail" | "hang" | "not-a-repo" | "missing-directory",
     withoutTimeoutTool = false,
 ): {stdout: string; args: string[]} {
     const root = mkdtempSync(join(tmpdir(), "parax-structured-review-"));
@@ -131,9 +141,14 @@ function runStructuredReview(
         const block = output.slice(output.indexOf("### Pass 3")).match(/```bash\n([\s\S]*?)```/)?.[1];
         expect(block).toBeDefined();
         const script = block!.replaceAll("<base>", "main").replaceAll("sleep 540", "sleep 1");
-        const result = spawnSync("bash", ["-c", script], {cwd: repo, env, encoding: "utf8", timeout: 20000});
-        expect(result.status, result.stderr).toBe(0);
-        return {stdout: result.stdout, args: readFileSync(argsFile, "utf8").trimEnd().split("\n")};
+        if (mode === "missing-directory") {
+            writeFileSync(join(fakeBin, "git"), '#!/bin/sh\nprintf "%s\\n" "$PWD/missing"\n', {mode: 0o755});
+        }
+        env.GIT_CEILING_DIRECTORIES = root;
+        const cwd = mode === "not-a-repo" ? home : repo;
+        const result = spawnSync("bash", ["-c", script], {cwd, env, encoding: "utf8", timeout: 20000});
+        expect(result.status, result.stderr).toBe(mode === "not-a-repo" || mode === "missing-directory" ? 1 : 0);
+        return {stdout: result.stdout, args: existsSync(argsFile) ? readFileSync(argsFile, "utf8").trimEnd().split("\n") : []};
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
@@ -152,6 +167,12 @@ function toolBin(root: string): string {
     }
     return dir;
 }
+
+test.each(["not-a-repo", "missing-directory"] as const)("reports failed startup without invoking Codex for %s", (mode) => {
+    const {stdout, args} = runStructuredReview(mode);
+    expect(stdout.trim()).toBe("STRUCTURED_REVIEW: failed | exit: 1");
+    expect(args).toEqual([]);
+});
 
 test("stops a hung structured review at the deadline without a timeout tool", () => {
     const {stdout, args} = runStructuredReview("hang", true);
@@ -205,6 +226,10 @@ test.each([50, 200])("counts %i added and removed increment lines in generated B
         expect(block).toBeDefined();
         const script = block!.replaceAll("<base>", "main")
             .replaceAll("${PARAX_ROOT}", join(import.meta.dir, ".."));
+        if (count === 200) {
+            run(["git", "config", "color.diff", "always"]);
+            run(["git", "config", "diff.external", join(root, "uninstalled-diff-viewer")]);
+        }
         expect(run(["git", "diff", "--numstat", "HEAD"]).trim())
             .toBe(`${count / 2}\t${count / 2}\tcounter.ts`);
         expect(run(["bash", "-c", script]))
@@ -250,13 +275,26 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         const script = block!.replaceAll("<base>", "main")
             .replaceAll("${PARAX_ROOT}", join(import.meta.dir, ".."));
         expect(run(["bash", "-c", script])).toContain("baseState: no-diff | diffLines: 0");
+        writeFileSync(join(repo, "empty.ts"), "");
+        run(["git", "add", "empty.ts"]);
+        expect(run(["bash", "-c", script])).toContain("baseState: worktree-only | diffLines: 0");
 
+        mkdirSync(join(repo, "app"));
+        writeFileSync(join(repo, "c.ts"), "1\n2\n3\n4\n");
+        const fromApp = run(["bash", "-c", `cd app &&\n${script}`]);
+        expect(fromApp).toContain("baseState: worktree-only | diffLines: 4");
+        expect(fromApp.split("\n")).toContain(`REPO_ROOT: ${repo}`);
+        expect(fromApp.split("\n")).toContain(`DIFF_BASE: ${run(["git", "rev-parse", "main"]).trim()}`);
         writeFileSync(join(repo, "a.ts"), "one\ntwo\nthree\nfour\n");
         run(["git", "commit", "-qam", "branch change"]);
         writeFileSync(join(repo, "b.ts"), "one\ntwo\nthree\n");
         run(["git", "add", "b.ts"]);
-        writeFileSync(join(repo, "c.ts"), "1\n2\n3\n4\n");
         expect(run(["bash", "-c", script])).toContain("baseState: resolved | diffLines: 9");
+
+        symlinkSync("b.ts", join(repo, "alias.ts"));
+        expect(run(["bash", "-c", script])).toContain("baseState: resolved | diffLines: 10");
+        run(["git", "add", "alias.ts"]);
+        expect(run(["bash", "-c", script])).toContain("baseState: resolved | diffLines: 10");
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
@@ -268,12 +306,12 @@ test("preserves generated command paths and input with a spaced runtime director
         const runtime = join(root, "runtime with spaces");
         mkdirSync(join(runtime, "bin"), {recursive: true});
         for (const name of ["parax-config.ts", "parax-codex.ts", "parax-review-log.ts"]) {
-            writeFileSync(join(runtime, "bin", name), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
+            writeFileSync(join(runtime, "bin", name), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text(),repoRoot:process.env.REPO_ROOT}));\n");
         }
         const prompt = join(root, "review material.md");
         writeFileSync(prompt, "Review fixture.\n");
         const output = genReviewAdversarialStep();
-        const commands = [...output.matchAll(/`(bun [^`\n]+)`/g)].map((match) => match[1]!);
+        const commands = [...output.matchAll(/`((?:REPO_ROOT="\$_REPO_ROOT" )?bun [^`\n]+)`/g)].map((match) => match[1]!);
         commands.push(...[...output.matchAll(/```bash\n([\s\S]*?)```/g)]
             .map((match) => match[1]!).filter((block) => block.includes("parax-review-log.ts")));
         const args = [["get", "codex_reviews"], ["set", "codex_reviews", "enabled"], ["probe"], ["run", "challenge", "high"], ["write"]];
@@ -281,7 +319,7 @@ test("preserves generated command paths and input with a spaced runtime director
         for (const [index, command] of commands.entries()) {
             const result = spawnSync("bash", ["-c", command], {
                 cwd: root,
-                env: {...process.env, HOME: root, PARAX_ROOT: runtime, ADVERSARIAL_PROMPT_FILE: prompt},
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime, ADVERSARIAL_PROMPT_FILE: prompt, REPO_ROOT: runtime, _REPO_ROOT: root},
                 input: "",
                 encoding: "utf8",
                 timeout: 10000,
@@ -289,6 +327,9 @@ test("preserves generated command paths and input with a spaced runtime director
             expect(result.status, result.stderr).toBe(0);
             const observed = JSON.parse(result.stdout);
             expect(observed.args).toEqual(args[index]);
+            if (index === 3) {
+                expect(observed.repoRoot).toBe(root);
+            }
             const expectedInput = index === 3 ? "Review fixture.\n"
                 : index === 4 ? `${command.match(/^echo '([^']+)'/)![1]}\n` : "";
             expect(observed.input).toBe(expectedInput);
@@ -306,10 +347,11 @@ test.each(["empty", "partial"])("reports unresolvable when the untracked invento
         writeFileSync(join(root, "untracked.ts"), "one\ntwo\nthree\nfour\n");
         writeFileSync(join(bin, "git"), [
             "#!/usr/bin/env bash",
-            'case "$1" in',
-            '  merge-base|rev-parse) echo fixture-base ;;',
-            '  diff) ;;',
-            '  ls-files)',
+            'case "$1:$2" in',
+            '  rev-parse:--show-toplevel) pwd ;;',
+            '  merge-base:*|rev-parse:HEAD) echo fixture-base ;;',
+            '  diff:*) ;;',
+            '  ls-files:*)',
             '    if [ -p /dev/stdout ]; then',
             '      if [ "$INVENTORY_MODE" = partial ]; then',
             "        printf '%s\\0' untracked.ts",
