@@ -122,9 +122,13 @@ Plan-review example:
 
 ### Selection (rules, no script)
 
-**Detect stack and scope** (for precise checklist selection):
+**Detect stack and scope** (for precise checklist selection). Pass the base branch from the detection step to this shell as BASE_BRANCH:
 
 ```bash
+if ! REPO_ROOT=$(git rev-parse --show-toplevel) || ! cd -- "$REPO_ROOT"; then
+  printf 'REPO_ROOT: \nDIFF_BASE: \nbaseState: unresolvable | diffLines: 0\n'
+  exit 0
+fi
 # Stack detection
 STACK=""
 [ -f package.json ] && STACK="${STACK}node "
@@ -144,16 +148,20 @@ TEST_FW=""
 { grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="${TEST_FW}bun "
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection — classify what changed
-bun "${PARAX_ROOT}/bin/parax-diff-scope.ts" <base> 2>/dev/null || true
+if _scope=$(bun "${PARAX_ROOT}/bin/parax-diff-scope.ts" "$BASE_BRANCH"); then
+  printf '%s\n' "$_scope"
+else
+  echo "Scope signals unavailable for this round." >&2
+fi
 # Diff scale — computed HERE so selection/run never depend on a later step
-DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
+DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD)
 if [ -z "$DIFF_BASE" ]; then
   baseState=unresolvable
   diffLines=0
 else
   # git diff against the merge-base includes committed, staged, and unstaged tracked changes.
   # Untracked files need a separate inventory and contribute their full line count.
-  _diff=$(git diff "$DIFF_BASE")
+  _diff=$(git diff --no-color --no-ext-diff --numstat "$DIFF_BASE" --)
   if [ $? -ne 0 ]; then
     baseState=unresolvable
     diffLines=0
@@ -163,7 +171,11 @@ else
     _untracked_failed=no
     while IFS= read -r -d '' _file; do
       _has_untracked=yes
-      _lines=$(awk 'END { print NR + 0 }' < "$_file")
+      if [ -L "$_file" ]; then
+        _lines=$(set -o pipefail; readlink -n "./$_file" | awk 'END { print NR + 0 }')
+      else
+        _lines=$(awk 'END { print NR + 0 }' < "$_file")
+      fi
       if [ $? -ne 0 ]; then
         _untracked_failed=yes
         break
@@ -177,7 +189,7 @@ else
       baseState=unresolvable
       diffLines=0
     else
-      _tracked_lines=$(printf '%s\n' "$_diff" | awk '/^diff / { in_hunk = 0 } /^@@ / { in_hunk = 1; next } in_hunk && /^[+-]/ { count++ } END { print count + 0 }')
+      _tracked_lines=$(printf '%s\n' "$_diff" | awk -F '\t' '{ count += $1 + $2 } END { print count + 0 }')
       diffLines=$((_tracked_lines + _untracked_lines))
       if [ -z "$_diff" ] && [ "$_has_untracked" = no ]; then
         baseState=no-diff
@@ -189,6 +201,7 @@ else
     fi
   fi
 fi
+printf 'REPO_ROOT: %s\nDIFF_BASE: %s\n' "$REPO_ROOT" "$DIFF_BASE"
 echo "baseState: $baseState | diffLines: $diffLines"
 ```
 
@@ -236,12 +249,15 @@ structure the request did not need; see Simplification advice below. Write-time 
 
 ### Adaptive gating
 
+Only read and apply historical hit rates when `baseState` is `resolved` or `worktree-only`.
 Read per-checklist hit rates across the whole project's review history (all branches,
 not just this one — a single branch never accumulates enough dispatches to judge):
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-checklist-stats.ts"
 ```
+
+If the stats command fails, report its diagnostic and skip historical gating for this run. Keep scope, size, and force decisions. A successful empty history needs no notice.
 
 The command prints one line per checklist with its dispatch count, finding count, hit
 rate, and a tag. Apply the tags to the **conditional** checklists and simplification that passed
@@ -260,7 +276,9 @@ can be forced against it.
 
 Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
 
-Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so it has full awareness of the tech stack and what scope was detected. Also pass `baseState` and `DIFF_BASE` so it receives the exact review state.
+If the scope command failed, do not use partial signals or treat them as false. Keep the always-on, size-based, and forced selections under the rules above; scope-based selection uses only known signals.
+
+Pass STACK, TEST_FW, and SCOPE_* signals into each subagent's prompt context so it has full awareness of the tech stack and what scope was detected. Also pass `REPO_ROOT`, `baseState`, and `DIFF_BASE` so it receives the exact review state.
 
 ### Run LOADed checklists
 
@@ -270,9 +288,13 @@ Each checklist file lives at
 (`baseState` and `diffLines`, computed in the Selection block above)
 determines how to run the same LOAD set:
 
-Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
-On Claude, the parent MUST call the `Read` tool on each exact checklist path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.
-On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.
+For parallel dispatch, the parent reads each selected checklist in full and includes its full text in the matching reviewer's prompt.
+If the parent cannot read a selected checklist, report the read error and record that checklist as `{dispatched:false, reason:"error"}`. Skip it and continue with the remaining checklists. The caller's rule for its required core checklist and review target still applies.
+
+For each checklist selected for parallel dispatch, the parent first runs:
+`bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type pitfall --query "<checklist-name>" --limit 5`.
+Pass only valid records from a successful lookup to that checklist. If none are found, continue silently.
+On a failed lookup, report the actual error, discard the partial output, and dispatch the checklist without learnings.
 
 - **`baseState: unresolvable`** → merge-base or effective diff read failed, so
   `diffLines` is an unreliable `0`. Selection already chose LOAD-all (scope unknown);
@@ -299,26 +321,25 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
     Record that checklist as `{dispatched:false, reason:"error"}` (NOT `dispatched:true, findings:0`) so a failed run is not counted as a real 0-finding dispatch
 
   Each subagent's prompt:
-	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  `bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type pitfall --query "<checklist-name>" --limit 5`
-	  The command must exit zero before any returned record is used. On a non-zero exit, report
-	  the actual error, say that no learnings were loaded for this checklist, use none of the failed
-	  or partial output, and continue this checklist. Malformed or partial learning rows must not influence checklist selection
-	  or the review result. If valid learnings are found, read and incorporate them — past pitfalls
-	  inform what to check.
+	  "Domain learnings: {valid records supplied by the parent, if any}.
+	  Review state: {baseState}. Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}.
+	  Apply the full checklist below to the diff.
+	  Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
 
-
-	  Review state: {baseState}. Diff base: {DIFF_BASE}.
-	  Apply the review checklist at the exact path below to the diff. Before reviewing,
-	  On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.
-	  Run `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -z "$DIFF_BASE" ]; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git diff "$DIFF_BASE"; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git ls-files --others --exclude-standard; then echo "REVIEW_DIFF_UNRESOLVABLE"; fi`.
-	  If the review state is `unresolvable` or the command printed
+```bash
+set -o pipefail
+if [ -z "$REPO_ROOT" ] || [ -z "$DIFF_BASE" ] || ! cd -- "$REPO_ROOT" ||
+   ! git diff --no-color --no-ext-diff "$DIFF_BASE" -- ||
+   ! git ls-files --others --exclude-standard -z | bun -e 'console.log(JSON.stringify((await Bun.stdin.text()).split("\0").slice(0, -1)))'; then
+  echo "REVIEW_DIFF_UNRESOLVABLE"
+fi
+```
+On success, Read every file listed by the final JSON path list in full, relative to REPO_ROOT. For an untracked symlink, read its link text, not the target.
+	  If the command printed
 	  `REVIEW_DIFF_UNRESOLVABLE`, output exactly one line —
 	  `{"severity":"CRITICAL","confidence":10,"path":"<repo>","category":"review-integrity","summary":"effective review diff unresolvable — this checklist could not read the complete review target","checklist":"<name>"}`
 	  — and nothing else. Never report NO FINDINGS off a diff you could not obtain.
-	  Otherwise check the diff against every item. The diff includes committed, staged, and
-	  unstaged tracked changes. Read every file listed by `git ls-files --others
-	  --exclude-standard` in full so untracked implementation is not omitted. If any listed
+	  Otherwise check the diff against every item. Include the untracked contents so untracked implementation is not omitted. If any listed
 	  file cannot be read in full, treat that as a review-integrity failure, output the same
 	  one-line CRITICAL shape, and do not report NO FINDINGS.
 	  Stack context: {STACK}. Test framework: {TEST_FW}.
@@ -339,14 +360,14 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
 	  it reports structure suggestions, never defects; functional, security, compatibility and data
 	  defects belong to the other checklists. Output NO FINDINGS when there is no suggestion. Output
 	  each suggestion as one JSON line:
-	  `{\"severity\":\"INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"delete|stdlib|native|speculative|shrink\",\"summary\":\"...\",\"fix\":\"...\",\"lines_removable\":N,\"advisory\":true,\"checklist\":\"simplification\"}`
+	  `{"severity":"INFORMATIONAL","confidence":9,"path":"src/format.ts","line":12,"category":"stdlib","summary":"The padding loop duplicates String.padStart.","fix":"Use String.padStart.","lines_removable":6,"advisory":true,"checklist":"simplification"}`
 	  Required fields: severity (always INFORMATIONAL), confidence, path, category, summary,
 	  advisory (always true), checklist (always simplification). Optional: line, fix,
 	  evidence, lines_removable (the expected net lines removed if adopted, not a
 	  change already made).
 
-	  For every other checklist, output each finding as one JSON object per line:
-	  `{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"checklist\":\"<name>\",\"test_stub\":\"<skeleton test code>\"}`
+	  For every other checklist, use severity CRITICAL or INFORMATIONAL and output each finding as one JSON object per line. Example:
+	  `{"severity":"INFORMATIONAL","confidence":8,"path":"src/report.ts","line":24,"category":"correctness","summary":"An empty report counts as one row.","fix":"Return zero for an empty report.","checklist":"correctness","test_stub":"expect(rowCount([])).toBe(0)"}`
 	  Required fields: severity, confidence, path, category, summary, checklist.
 	  Optional: line, fix, evidence, test_stub.
 	  If you can write a test that would catch this issue, include the skeleton
@@ -356,7 +377,8 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
 	  empty value (reclassification keys on the field being PRESENT).
 	  If no findings, output `NO FINDINGS` on a single line and nothing else.
 	  Output NOTHING else — no preamble, no summary.
-  CHECKLIST PATH: {exact absolute checklist path read by parent}"
+  CHECKLIST:
+  {full checklist text}"
 
   Subagent fails/times out → log and continue; partial results beat none. Record it
   `{dispatched:false, reason:"error"}` (see Record hit rates) — never `dispatched:true, findings:0`.
@@ -365,7 +387,7 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
 
 ### Merge findings
 
-1. Parse each checklist's JSON lines; skip `NO FINDINGS` and non-JSON lines.
+1. Parse each checklist's JSON lines; skip `NO FINDINGS` and non-JSON lines. Without a valid finding or an explicit `NO FINDINGS`, record the checklist as an error, including the gap sweep.
 2. Merge reports of the same issue at the same location in this review into one,
    keeping the highest confidence. When the merged
    finding came from 2+ different checklists, tag **MULTI-CHECKLIST CONFIRMED ({checklist names})** and
@@ -396,8 +418,9 @@ N, X, Y and the quality score count only normal (non-advisory) findings. After t
 - simplification not selected, or failed (including a review-integrity failure) → print neither line.
 Suggestions and their expected line counts never mean the code was changed.
 
-Merged findings then enter the Fix-First loop alongside findings from other sources.
-The Fix-First heuristic applies identically — checklist findings follow the same
+Review cannot approve and Ship stops when the required target is unreadable.
+Do not offer a fix or skip for that integrity failure.
+For ordinary code findings, checklist results follow the same
 AUTO-FIX vs ASK classification — except simplification suggestions, which are always ASK: even a
 mechanical one waits for the user's decision; an approved one is changed and verified within the
 caller's permissions; an unanswered one stays undecided and is never recorded as fixed or skipped.
@@ -427,25 +450,30 @@ defensively. The `diffLines < 50` rule is disabled in that state for the same re
 
 If activated, launch ONE more subagent via the Agent tool with `run_in_background: false`.
 It receives:
-When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch. The matching reviewer must independently read the same exact path in full before reviewing, so pass that exact path in the matching dispatch prompt.
-On Claude, the parent MUST call the `Read` tool on the exact gap-sweep path before dispatch. A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step.
-On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.
-1. The gap-sweep checklist at `${PARAX_ROOT}/skills/checklists/references/gap-sweep.md`
-   — read the file, pass its exact absolute path, and require the gap reviewer to read it in full.
+1. The absolute path to the gap-sweep checklist at `${PARAX_ROOT}/skills/checklists/references/gap-sweep.md`.
 2. The merged normal findings and simplification suggestions from the step above, each with its
    `advisory` attribute (so it knows what was already caught).
 3. The diff command.
 
 Prompt: "The code has already been reviewed by N checklists
 which found the following issues: {merged findings summary}. Your job is to find what they
-MISSED. Review state: {baseState}. Diff base: {DIFF_BASE}. Before reviewing,
-On Claude, the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit, before reviewing; a parent summary or excerpt does not satisfy this step.
-Run `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo ""); if [ -z "$DIFF_BASE" ]; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git diff "$DIFF_BASE"; then echo "REVIEW_DIFF_UNRESOLVABLE"; elif ! git ls-files --others --exclude-standard; then echo "REVIEW_DIFF_UNRESOLVABLE"; fi`.
-If the review state is `unresolvable` or the command printed
+MISSED. Review state: {baseState}. Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}. Read the checklist at CHECKLIST PATH in full.
+If the checklist read fails, return the read error instead of findings.
+Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
+
+```bash
+set -o pipefail
+if [ -z "$REPO_ROOT" ] || [ -z "$DIFF_BASE" ] || ! cd -- "$REPO_ROOT" ||
+   ! git diff --no-color --no-ext-diff "$DIFF_BASE" -- ||
+   ! git ls-files --others --exclude-standard -z | bun -e 'console.log(JSON.stringify((await Bun.stdin.text()).split("\0").slice(0, -1)))'; then
+  echo "REVIEW_DIFF_UNRESOLVABLE"
+fi
+```
+On success, Read every file listed by the final JSON path list in full, relative to REPO_ROOT. For an untracked symlink, read its link text, not the target.
+If the command printed
 `REVIEW_DIFF_UNRESOLVABLE`, report one CRITICAL finding
 (`"category":"review-integrity"`, `"checklist":"gap-sweep"`) and do NOT report NO FINDINGS
-off a diff you could not obtain. Otherwise the diff includes committed, staged, and unstaged
-tracked changes; Read every file listed by `git ls-files --others --exclude-standard` in full.
+off a diff you could not obtain. Otherwise review the complete tracked and untracked changes.
 If any listed file cannot be read in full, treat that as a review-integrity failure, report the
 same one-line CRITICAL shape, and do not report NO FINDINGS. Then look for gaps. Focus on
 cross-cutting concerns, integration boundary issues, and failure modes that the per-domain
@@ -453,35 +481,33 @@ checklists don't cover.
 
 Output findings as JSON objects, one per line — **the same schema the checklist subagents
 use**:
-`{\"severity\":\"CRITICAL|INFORMATIONAL\",\"confidence\":N,\"path\":\"file\",\"line\":N,\"category\":\"...\",\"summary\":\"...\",\"fix\":\"...\",\"checklist\":\"gap-sweep\"}`
+`{"severity":"CRITICAL","confidence":9,"path":"src/import.ts","line":18,"category":"correctness","summary":"The importer commits a partial batch after a write failure.","fix":"Roll back the batch on failure.","checklist":"gap-sweep"}`
 Required fields: severity, confidence, path, category, summary, checklist.
 Optional: line, fix, evidence, test_stub.
 If no findings, output `NO FINDINGS` on a single line and nothing else.
 
-CHECKLIST PATH: {exact absolute gap-sweep path read by parent}"
+CHECKLIST PATH: {absolute gap-sweep checklist path}"
 
 Merge its findings into this review's findings before Fix-First, using the same issue,
 location and confidence rules as the checklist round. Gap-sweep findings are tagged
 `"checklist":"gap-sweep"`.
 
 If the completed gap sweep returns NO FINDINGS, note: "Gap sweep: no additional issues found."
-If the subagent fails or times out, report the failure, record the gap sweep as
+If the reviewer reports a checklist read error, fails, or times out, report the failure, record the gap sweep as
 `{dispatched:false, reason:"error"}`, and continue; a failed sweep is never a successful NO FINDINGS.
 
 ### Record hit rates (for future runs)
 
 After merging, assemble the `checklists` object for this round's ledger record
-(written when the review record is appended to {branch}-reviews.jsonl). Include the
-gap sweep as an entry when it ran — it is dispatched and produces findings like any
-other checklist, and its hit rate belongs in the same history:
-- Each LOADed checklist (and the gap sweep when it ran) →
+(written when the review record is appended to {branch}-reviews.jsonl). Include the gap sweep when it activates, even if its checklist could not be read.
+- Each completed checklist (including a completed gap sweep) →
   `{ "dispatched": true, "findings": N, "critical": N, "informational": N }`
 - Each SKIPped checklist → `{ "dispatched": false, "reason": "scope" }` (failed scope selection)
   or `{ "dispatched": false, "reason": "gated" }` (auto-gated on 0 findings in 10+ dispatches)
   or `{ "dispatched": false, "reason": "small-diff" }` (small diff skipped the step, but another
   checklist was force-flagged on so the object is present — see Select checklists above)
-  or `{ "dispatched": false, "reason": "error" }` (dispatched but the subagent failed or timed
-  out, or returned only the review-integrity failure, so it produced no review result). `dispatched:false` entries are skips, not dispatches, so none
+  or `{ "dispatched": false, "reason": "error" }` (the checklist material could not be read,
+  or the subagent failed, timed out, or returned only the review-integrity failure, so it produced no review result). `dispatched:false` entries are skips, not dispatches, so none
   of these affect adaptive hit rates — in particular a failed/timed-out run must NOT be logged as
   `dispatched:true, findings:0`, which would wrongly count as a real 0-finding dispatch and could
   auto-gate the checklist later.

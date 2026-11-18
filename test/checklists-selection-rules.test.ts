@@ -226,46 +226,29 @@ describe("review dispatch generator rules", () => {
     });
 });
 
-describe("parent and worker checklist reads", () => {
-    test("requires the Claude parent and reviewer to read and pass exact checklist paths", () => {
-        const instruction =
-            "Before any checklist dispatch, the parent review session MUST read every LOADed checklist at its exact path in full";
-        const gapInstruction =
-            "When the gap sweep activates, the parent review session MUST read its exact checklist path in full itself before dispatch";
-        const dispatchInstruction = "pass that exact path in the matching dispatch prompt";
-        for (const body of [reviewProducts().claude]) {
-            expect(body).toContain(instruction);
-            expect(body).toContain(gapInstruction);
-            expect(body).toContain(dispatchInstruction);
-            expect(body).toContain(
-                "must independently read the same exact path in full before reviewing",
-            );
-            expect(body.indexOf(instruction)).toBeLessThan(body.indexOf("Each subagent's prompt:"));
-            expect(body.indexOf(gapInstruction)).toBeLessThan(
-                body.indexOf("CHECKLIST PATH: {exact absolute gap-sweep path read by parent}"),
-            );
-        }
-    });
-
-    test("requires exact Read calls from the Claude parent and subagent", () => {
+describe("checklist material handoff", () => {
+    test("the Claude parent passes the full checklist in the domain review prompt", () => {
         const {claude} = reviewProducts();
-        expect(claude).toContain(
-            "the parent MUST call the `Read` tool on each exact checklist path",
-        );
-        expect(claude).toContain(
-            "A Bash/shell read, subagent read, file listing, or existence check does not satisfy this step",
-        );
-        expect(claude).toContain(
-            "the subagent MUST call the `Read` tool on that exact path itself, with no offset or limit",
-        );
-        expect(claude).toContain(
-            "the parent MUST call the `Read` tool on the exact gap-sweep path",
-        );
+        const run = claude.slice(claude.indexOf("### Run LOADed checklists"), claude.indexOf("### Merge findings"));
+        const prompt = run.indexOf("Each subagent's prompt:");
+        expect(run.slice(0, prompt)).toContain("includes its full text in the matching reviewer's prompt");
+        expect(run.slice(prompt)).toMatch(/CHECKLIST:\s*\{full checklist text\}/);
+        expect(run).not.toContain("must independently read the same exact path");
     });
 
-    test("the Codex review has no checklist reads to perform", () => {
+    test("the Claude gap reviewer reads the supplied checklist path", () => {
+        const {claude} = reviewProducts();
+        const gap = claude.slice(claude.indexOf("### Gap sweep (conditional)"), claude.indexOf("### Record hit rates"));
+        const prompt = gap.indexOf("Prompt:");
+        expect(gap.slice(0, prompt)).toContain("${PARAX_ROOT}/skills/checklists/references/gap-sweep.md");
+        expect(gap.slice(prompt)).toContain("Read the checklist at CHECKLIST PATH in full.");
+        expect(gap.slice(prompt)).toContain("CHECKLIST PATH: {absolute gap-sweep checklist path}");
+        expect(gap).not.toContain("the parent review session MUST read");
+    });
+
+    test("the Codex review has no checklist round", () => {
         const {codex} = reviewProducts();
-        expect(codex).not.toContain("Before any checklist dispatch, the parent review session MUST read");
+        expect(codex).not.toContain("### Run LOADed checklists");
     });
 });
 

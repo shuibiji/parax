@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
-import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {genChecklistSelection, genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 
@@ -51,6 +51,25 @@ describe("gen-review-parallel-checklists", () => {
         expect(genChecklistSelection()).not.toContain("simplification");
     });
 
+    test("keeps the selected base for both readers and skips only unavailable history", () => {
+        const output = genReviewParallelChecklists("review");
+        expect(output.match(/Repository root: \{REPO_ROOT\}/g)).toHaveLength(2);
+        expect(output.match(/git merge-base/g)).toHaveLength(2);
+        expect(output).toContain("skip historical gating for this run");
+        expect(output).toContain("Only read and apply historical hit rates when `baseState` is `resolved` or `worktree-only`.");
+    });
+
+    test("all three finding examples parse as JSON lines", () => {
+        const output = genReviewParallelChecklists("review");
+        const examples = [...output.matchAll(/^\s*`(\{[^\n]+\})`\n\s*Required fields:/gm)];
+        expect(examples).toHaveLength(3);
+        for (const [, line] of examples) {
+            const finding = JSON.parse(line!);
+            expect(["CRITICAL", "INFORMATIONAL"]).toContain(finding.severity);
+            expect(typeof finding.confidence).toBe("number");
+        }
+    });
+
     test("the simplification reviewer reports only unrequested structure in its own output shape", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
         expect(output).toContain("Categories: `delete` (dead code, unused extension points or speculative features that need no replacement), `stdlib`, `native`, `speculative` (a one-implementation abstraction, configuration nobody sets, or a layer with one caller), `shrink` (the same behavior in at least five fewer lines; show the shorter form).");
@@ -82,12 +101,37 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("Required fields: severity, confidence, path, category, summary, checklist. Optional: line, fix, evidence, test_stub.");
         expect(output).toContain("OMIT the `test_stub` field entirely for architectural or design-only findings");
         expect(output).toContain("Parse each checklist's JSON lines; skip `NO FINDINGS` and non-JSON lines.");
+        expect(output).toContain("Without a valid finding or an explicit `NO FINDINGS`, record the checklist as an error");
     });
 
     test("a checklist that returns only the review-integrity failure is recorded as an error", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
         expect(output).toContain("A checklist that returned the one-line review-integrity failure also did not complete: keep that CRITICAL finding in the report and record the checklist as `{dispatched:false, reason:\"error\"}`.");
         expect(output).toContain("or returned only the review-integrity failure, so it produced no review result");
+    });
+
+    test("keeps an unreadable required target out of ordinary fix or skip decisions", () => {
+        const output = genReviewParallelChecklists("ship");
+        expect(output).toContain("Review cannot approve and Ship stops when the required target is unreadable.");
+        expect(output).toContain("Do not offer a fix or skip for that integrity failure.");
+    });
+
+    test("a material read error skips only the affected checklist", () => {
+        const output = genReviewParallelChecklists("review");
+        const domain = output.slice(output.indexOf("### Run LOADed checklists"), output.indexOf("For each checklist selected for parallel dispatch"));
+        const gap = output.slice(output.indexOf("### Gap sweep"), output.indexOf("### Record hit rates"));
+        expect(domain).toContain('report the read error and record that checklist as `{dispatched:false, reason:"error"}`');
+        expect(domain).toContain("Skip it and continue with the remaining checklists.");
+        expect(gap).toContain("If the checklist read fails, return the read error instead of findings.");
+        expect(output).toContain("Include the gap sweep when it activates, even if its checklist could not be read.");
+    });
+
+    test("the parent queries domain learnings before parallel dispatch", () => {
+        const output = genReviewParallelChecklists("review");
+        const query = output.indexOf('parax-learning.ts" search');
+        expect(query).toBeGreaterThan(-1);
+        expect(query).toBeLessThan(output.indexOf("launch all LOADed"));
+        expect(output.slice(output.indexOf("Each subagent's prompt:"))).toContain("Domain learnings: {valid records supplied by the parent, if any}");
     });
 
     test("shows findings by the five confidence tiers", () => {
@@ -135,7 +179,7 @@ test.each([50, 200])("counts %i added and removed increment lines in generated B
         return result.stdout;
     };
     try {
-        run(["git", "init", "-q", "-b", "main"]);
+        run(["git", "init", "-q", "-b", "release(qa)"]);
         run(["git", "config", "user.name", "fixture"]);
         run(["git", "config", "user.email", "fixture@example.test"]);
         writeFileSync(join(repo, "counter.ts"), `let counter = 0;\n${"--counter;\n".repeat(count / 2)}`);
@@ -145,12 +189,17 @@ test.each([50, 200])("counts %i added and removed increment lines in generated B
         const output = genReviewParallelChecklists("review");
         const block = output.match(/```bash\n([\s\S]*?)```/)?.[1];
         expect(block).toBeDefined();
-        const script = block!.replaceAll("<base>", "main")
-            .replaceAll("${PARAX_ROOT}", join(import.meta.dir, ".."));
+        run(["git", "config", "color.ui", "always"]);
+        mkdirSync(join(repo, "src"));
+        symlinkSync("counter.ts", join(repo, "counter-link"));
+        env.BASE_BRANCH = "release(qa)";
+        env.PARAX_ROOT = join(import.meta.dir, "..");
+        const script = `cd src && ${block!}`;
         expect(run(["git", "diff", "--numstat", "HEAD"]).trim())
             .toBe(`${count / 2}\t${count / 2}\tcounter.ts`);
-        expect(run(["bash", "-c", script]))
-            .toContain(`baseState: worktree-only | diffLines: ${count}`);
+        const result = run(["bash", "-c", script]);
+        expect(result).toContain(`REPO_ROOT: ${repo}\nDIFF_BASE: ${run(["git", "rev-parse", "HEAD"]).trim()}`);
+        expect(result).toContain(`baseState: worktree-only | diffLines: ${count + 1}`);
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
@@ -187,8 +236,9 @@ test("generated Bash reports an unresolvable base as unresolvable with a fake ze
         run(["git", "commit", "-qm", "seed"]);
         const block = genReviewParallelChecklists("review").match(/```bash\n([\s\S]*?)```/)?.[1];
         expect(block).toBeDefined();
-        const script = block!.replaceAll("<base>", "missing-base")
-            .replaceAll("${PARAX_ROOT}", join(import.meta.dir, ".."));
+        env.BASE_BRANCH = "missing-base";
+        env.PARAX_ROOT = join(import.meta.dir, "..");
+        const script = block!;
         expect(run(["bash", "-c", script])).toContain("baseState: unresolvable | diffLines: 0");
     } finally {
         rmSync(root, {recursive: true, force: true});
@@ -201,14 +251,10 @@ for (const consumer of ["review", "ship"]) {
         const root = mkdtempSync(join(tmpdir(), "parax-checklist-paths-"));
         try {
             const output = genReviewParallelChecklists(consumer);
-            const commands = [
-                ...[...output.matchAll(/```bash\n([\s\S]*?)```/g)]
-                    .flatMap((match) => match[1]!.split("\n").filter((line) => line.startsWith("bun "))),
-                ...[...output.matchAll(/`(bun [^`\n]+)`/g)].map((match) => match[1]!),
-            ];
+            const commands = [...output.matchAll(/bun "\$\{PARAX_ROOT\}\/bin\/parax-(?:diff-scope|checklist-stats|learning)\.ts"(?: "\$BASE_BRANCH"| search --type pitfall --query "<checklist-name>" --limit 5)?/g)].map((match) => match[0]);
             expect(commands).toHaveLength(3);
             const index = kind === "scope" ? 0 : kind === "stats" ? 1 : 2;
-            const command = commands[index]!.replaceAll("<base>", "main");
+            const command = commands[index]!;
             const script = ["parax-diff-scope.ts", "parax-checklist-stats.ts", "parax-learning.ts"][index]!;
             const args = kind === "scope" ? ["main"] : kind === "stats" ? []
                 : ["search", "--type", "pitfall", "--query", "<checklist-name>", "--limit", "5"];
@@ -218,7 +264,7 @@ for (const consumer of ["review", "ship"]) {
                 writeFileSync(join(runtime, "bin", script), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
                 const result = spawnSync("bash", ["-c", command], {
                     cwd: root,
-                    env: {...process.env, HOME: root, PARAX_ROOT: runtime},
+                    env: {...process.env, HOME: root, BASE_BRANCH: "main", PARAX_ROOT: runtime},
                     input: "",
                     encoding: "utf8",
                     timeout: 10000,
@@ -243,7 +289,8 @@ for (const consumer of ["review", "ship"]) {
             writeFileSync(join(bin, "git"), [
                 "#!/usr/bin/env bash",
                 'case "$1" in',
-                '  merge-base|rev-parse) echo fixture-base ;;',
+                '  rev-parse) if [ \"$2\" = --show-toplevel ]; then pwd; else echo fixture-base; fi ;;',
+                '  merge-base) echo fixture-base ;;',
                 '  diff) ;;',
                 '  ls-files)',
                 '    if [ -p /dev/stdout ]; then',
@@ -259,9 +306,9 @@ for (const consumer of ["review", "ship"]) {
             ].join("\n"), {mode: 0o755});
             const block = genReviewParallelChecklists(consumer).match(/```bash\n([\s\S]*?)```/)?.[1];
             expect(block).toBeDefined();
-            const result = spawnSync("bash", ["-c", block!.replaceAll("<base>", "main")], {
+            const result = spawnSync("bash", ["-c", block!], {
                 cwd: root,
-                env: {...process.env, HOME: root, PARAX_ROOT: runtime, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode},
+                env: {...process.env, HOME: root, BASE_BRANCH: "main", PARAX_ROOT: runtime, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode},
                 input: "",
                 encoding: "utf8",
                 timeout: 10000,
