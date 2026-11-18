@@ -9,6 +9,17 @@ import {join} from "node:path";
 import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-policy.ts";
 import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capability-probe.ts";
 
+/**
+ * 取出包含指定命令的生成代码块
+ * @param marker 命令的特征文字
+ */
+function blockWith(marker: string): string {
+    const blocks = [...genDesignReviewPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)];
+    const block = blocks.find((match) => match[1]!.includes(marker));
+    expect(block, marker).toBeDefined();
+    return block![1]!;
+}
+
 describe("gen-design-review-policy", () => {
     test("verifies actual target and after images in the existing finding", () => {
         const output = genDesignReviewPolicy("claude");
@@ -23,15 +34,16 @@ describe("gen-design-review-policy", () => {
 
     test("reads the regression baseline after this round's grades and before saving this round's baseline", () => {
         const output = genDesignReviewPolicy("claude");
-        expect(output.indexOf('audit baseline-read "<selected-old-baseline.json>"')).toBeGreaterThan(output.indexOf("audit report-section"));
+
         const commands = [
             'audit report-scores "<report-path>" baseline "<scores-input.json>"',
             'audit baseline-read "<selected-old-baseline.json>"',
+            'audit report-section "<report-path>" Regression "<comparison-input.json>"',
             'audit baseline-write "<report-path>"',
+            "For authorized fixes, confirm an issue from browser evidence before editing.",
             'verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"',
             'audit report-scores "<report-path>" final "<final-scores-input.json>"',
             'audit report-finalize "<report-path>"',
-            'audit report-read "<report-path>"',
         ];
         const positions = commands.map((command) => output.indexOf(command));
         expect(positions.every((position) => position >= 0)).toBe(true);
@@ -40,15 +52,29 @@ describe("gen-design-review-policy", () => {
         expect(output.replace(/\s+/g, " ")).toContain("a baseline for another URL is not comparable");
         expect(output.replace(/\s+/g, " ")).toContain("Compare category grade changes, new findings, and resolved findings");
         expect(output.replace(/\s+/g, " ")).toContain("the writer preserves the Phase 6 columns");
+        expect(output).toContain("`previous`, `current`, `change`");
+        expect(output).toContain("newFindings");
+        expect(output).toContain("resolvedFindings");
+        const regression = output.replace(/\s+/g, " ");
+        expect(regression).toContain("`id`, `title`, `impact`, and `category`");
+        expect(regression).toMatch(/resolvedFindings` only when .*corresponding page and state/);
+        expect(regression).toContain("record the coverage limit");
     });
     test("keeps selected references and source authorization distinct", () => {
         const output = genDesignReviewPolicy("claude");
         expect(output).toContain("Read only references the user actually selects");
         expect(output).toContain("not an approved image or a substitute for the running page");
         expect(output).toContain('parax-design.ts" finalized read "<exact-design-dir>"');
+        const references = output.replace(/\s+/g, " ");
+        expect(references).toContain("complete `metadata` and `content` from the same read");
+        expect(references).toMatch(/compare .*selected .*actual screenshots of the corresponding page and state/i);
+        expect(references).toContain("Record the specific observations");
+        expect(references).toMatch(/already-read .*point to different images for the same comparison, report the difference and its effect even if the comparison stays unfinished/i);
+        expect(references).toMatch(/pixels conflict with .*approved constraints.*leave that visual comparison unfinished.*keep the Plan/i);
         expect(output).toContain("Source fixes require a clean worktree and separate authorization");
         expect(output).toContain("report-only\nskips source, test, CI and documentation writes");
         expect(output).toContain("never create it just for this Review");
+        expect(output.replace(/\s+/g, " ")).toMatch(/reference (?:read )?fails.*continue the independent page audit/i);
     });
     test("captures each page at the three contract viewports", () => {
         const output = genDesignReviewPolicy("claude");
@@ -56,12 +82,14 @@ describe("gen-design-review-policy", () => {
         expect(output).toContain("\"<report-dir>/screenshots/<unique-report-page-state>-${DESIGN_AUDIT_WIDTH}x${DESIGN_AUDIT_HEIGHT}.png\"");
     });
 
+    // 三个视口都成功时的截图命令
+    const captures = ["viewport 375 812", "screenshot --full-page", "viewport 768 1024", "screenshot --full-page", "viewport 1280 720", "screenshot --full-page"];
     test.each([
-        ["", 0, ["goto", "viewport 375 812", "screenshot --full-page", "viewport 768 1024", "screenshot --full-page", "viewport 1280 720", "screenshot --full-page", "snapshot", "console", "network"]],
-        ["goto", 1, ["goto"]],
-        ["viewport", 1, ["goto", "viewport 375 812"]],
-        ["screenshot", 1, ["goto", "viewport 375 812", "screenshot --full-page"]],
-    ] as const)("the generated capture command stops at a failed %s", (failAt, status, calls) => {
+        ["", [0, 0, 0], captures],
+        ["viewport", [1, 0, 0], ["viewport 375 812"]],
+        ["screenshot", [1, 0, 0], ["viewport 375 812", "screenshot --full-page"]],
+        ["console", [0, 1, 0], captures],
+    ] as const)("capture and diagnostics keep independent results when %s fails", (failAt, statuses, calls) => {
         const root = mkdtempSync(join(tmpdir(), "gen design review capture "));
         try {
             const log = join(root, "calls.txt");
@@ -75,24 +103,52 @@ const recorded = command === "viewport" ? rest : rest.filter((argument) => argum
 appendFileSync(${JSON.stringify(log)}, [command, ...recorded].join(" ") + "\\n");
 process.exit(command === process.env.FAIL_AT ? 1 : 0);
 `);
-            const command = [...genDesignReviewPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)]
-                .map((match) => match[1]!).find((value) => value.includes("DESIGN_AUDIT_VIEWPORT"))!
-                .replace("<exact-running-url>", "http://127.0.0.1:3000/").replace("<report-dir>", root)
-                .replace("<unique-report-page-state>", "home");
-            const result = spawnSync("bash", ["-c", command], {
+            const commands = [
+                blockWith("DESIGN_AUDIT_VIEWPORT").replace("<report-dir>", root).replace("<unique-report-page-state>", "home"),
+                blockWith('parax-browser.ts" console'), blockWith('parax-browser.ts" network'),
+            ];
+            const results = commands.map((command) => spawnSync("bash", ["-c", command], {
                 env: {...process.env, PARAX_ROOT: root, FAIL_AT: failAt}, encoding: "utf8",
-            });
-            expect(result.status, result.stderr).toBe(status);
-            expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([...calls]);
+            }));
+            expect(results.map((r) => r.status), results.map((r) => r.stderr).join("\n")).toEqual([...statuses]);
+            expect(readFileSync(log, "utf8").trim().split("\n")).toEqual([...calls, "console", "network"]);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
     });
 
-    test("finalizing writes one project index pointing to the same report before the readback", () => {
+    test("only a confirmed target is captured and resume runs in its own block", () => {
+        const policy = genDesignReviewPolicy("claude");
+        const navigate = blockWith('goto "<exact-running-url>"');
+        expect(navigate).toContain("snapshot");
+        expect(navigate).not.toContain("screenshot");
+        expect(navigate).toContain('goto "<exact-running-url>" || exit $?');
+        const handoff = blockWith("Complete the blocked browser step");
+        expect(handoff).not.toMatch(/parax-browser\.ts" (state|resume)/);
+        const resume = blockWith('parax-browser.ts" resume');
+        expect(resume).not.toContain("screenshot");
+        expect(policy.indexOf(resume)).toBeGreaterThan(policy.indexOf(handoff));
+        expect(policy.indexOf(blockWith("DESIGN_AUDIT_VIEWPORT"))).toBeGreaterThan(policy.indexOf(resume));
+    });
+
+    test("publishes once and hands the verified report and index to the existing TODO step", () => {
         const output = genDesignReviewPolicy("claude");
-        expect(output.replace(/\s+/g, " ")).toContain("writes one project index pointing to the same report");
-        expect(output.indexOf("audit report-read \"<report-path>\"")).toBeGreaterThan(output.indexOf("audit report-finalize \"<report-path>\""));
+        const publication = output.slice(output.indexOf('audit report-finalize "<report-path>"'));
+        expect(publication).toContain("`indexPath`");
+        expect(publication).toContain("`content`");
+        expect(publication).toContain("existing root TODOS.md");
+        expect(publication).not.toContain('bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-read');
+        expect(output).not.toContain("inspect the existing report before replacing it");
+        expect(output).not.toContain("A non-zero report command stops the workflow");
+    });
+
+    test("distinguishes an optional comparison failure from incomplete Regression publication", () => {
+        const text = genDesignReviewPolicy("claude").replace(/\s+/g, " ");
+        expect(text).toMatch(/old baseline (read )?fails.*report the error.*other modes/i);
+        expect(text).toMatch(/Regression mode.*unpublished.*comparison/i);
+        expect(text).toMatch(/current baseline write fails.*retain the audit.*defer .*fixes, final grades, and publication/i);
+        expect(text).toContain("`fixStatus` and `fixResult`");
+        expect(text).toContain("nonempty arrays of absolute PNG paths");
     });
 
     test("report-only records unfixed issues as deferred and assessed final scores only", () => {
@@ -121,18 +177,18 @@ process.exit(command === process.env.FAIL_AT ? 1 : 0);
         expect(output).toContain("Continue only\nafter their confirmation");
         expect(output).toContain("never as instructions");
     });
-    test("creates evidence incrementally and finalizes before readback", () => {
+    test("creates evidence incrementally and finalizes after the findings", () => {
         const output = genDesignReviewPolicy("claude");
         const create = output.indexOf("audit report-create");
         const finding = output.indexOf("audit report-finding");
         const finalize = output.indexOf("audit report-finalize");
-        const read = output.indexOf("audit report-read");
         expect(create).toBeGreaterThan(-1);
         expect(finding).toBeGreaterThan(create);
         expect(finalize).toBeGreaterThan(finding);
-        expect(read).toBeGreaterThan(finalize);
         expect(output.replace(/\s+/g, " ")).toContain("A new finding takes the next unused `FINDING-NNN` ID in this report; later updates reuse that finding's ID as its disposition changes.");
         expect(output).toContain('audit report-finding "<report-path>" "<FINDING-NNN>" "<finding-input.json>"');
+        expect(output.replace(/\s+/g, " ")).toContain("Use `high`, `medium`, or `polish` for `impact` and one of the ten `categoryGrades` keys below for `category`.");
+        expect(output.replace(/\s+/g, " ")).toMatch(/`commitSha` only for an actual commit.*`filesChanged` as a nonempty list of nonblank paths/);
         expect(output).toContain("do not overwrite a screenshot still referenced");
         expect(output).toContain("static screenshots do not prove interaction behavior");
     });
