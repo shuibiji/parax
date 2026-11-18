@@ -31,10 +31,13 @@ harmless pattern can turn a clean diff into a blocked one. Do not raise:
 - **Anything the diff already addresses.** Read the FULL diff before writing a finding: a
   fix later in the same diff means there was never a finding.
 - **An accepted shortcut marked `parax-shortcut(<decision id>)`** that names how far it goes
-  and when to upgrade. First verify it with `bun ${PARAX_ROOT}/bin/parax-decision.ts read-active`:
+  and when to upgrade. First verify it with `bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active`:
   when that id is an active decision, the gap is acknowledged debt, not a completeness gap, and
   the simplification check honors it too. When the id is missing or no longer active, report the
   gap normally and point out that the marker has no matching decision.
+  If the command fails, report its actual error and state that the marker is unverified.
+  Do not treat a read failure as a missing or inactive decision, or grant the verified-shortcut
+  suppression.
 
 Each item above carries its own condition ("harmless", "already covers", "cannot occur").
 When an instance fails that condition — the redundancy hides a real bug, the edge case IS
@@ -141,7 +144,7 @@ TEST_FW=""
 { grep -qE '"test":.*bun test' package.json 2>/dev/null || [ -f bun.lock ] || [ -f bun.lockb ]; } && TEST_FW="${TEST_FW}bun "
 echo "TEST_FW: ${TEST_FW:-unknown}"
 # Scope detection — classify what changed
-bun ${PARAX_ROOT}/bin/parax-diff-scope.ts <base> 2>/dev/null || true
+bun "${PARAX_ROOT}/bin/parax-diff-scope.ts" <base> 2>/dev/null || true
 # Diff scale — computed HERE so selection/run never depend on a later step
 DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")
 if [ -z "$DIFF_BASE" ]; then
@@ -151,7 +154,7 @@ else
   # git diff against the merge-base includes committed, staged, and unstaged tracked changes.
   # Untracked files need a separate inventory and contribute their full line count.
   _diff=$(git diff "$DIFF_BASE")
-  if [ $? -ne 0 ] || ! git ls-files --others --exclude-standard -z >/dev/null; then
+  if [ $? -ne 0 ]; then
     baseState=unresolvable
     diffLines=0
   else
@@ -167,6 +170,9 @@ else
       fi
       _untracked_lines=$((_untracked_lines + _lines))
     done < <(git ls-files --others --exclude-standard -z)
+    if ! wait "$!"; then
+      _untracked_failed=yes
+    fi
     if [ "$_untracked_failed" = yes ]; then
       baseState=unresolvable
       diffLines=0
@@ -208,10 +214,10 @@ branch diff.
 
 **Else if `diffLines < 50`** (base resolved — a genuine small diff): Skip all checklists
 (unless a checklist is force-flagged on — see Force flags below) — the main critical
-pass (Step 9 item 3) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
+pass (Step 9 item 4) covers a small diff inline. Print: "Small diff — running inline; checklists skipped (except any force-flagged on)."
 Ledger record for this branch:
 - **No checklist runs** (nothing force-flagged) → OMIT the `checklists` object entirely
-  (Step 9 item 9 "omit if none ran"): no per-checklist round happened.
+  (Step 9 item 10 "omit if none ran"): no per-checklist round happened.
 - **A checklist is force-flagged on and DOES run** → the object is present, so record the forced
   one normally (`dispatched:true`) and record each checklist skipped for the small diff as
   `{dispatched:false, reason:"small-diff"}`.
@@ -234,7 +240,7 @@ Read per-checklist hit rates across the whole project's review history (all bran
 not just this one — a single branch never accumulates enough dispatches to judge):
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-checklist-stats.ts
+bun "${PARAX_ROOT}/bin/parax-checklist-stats.ts"
 ```
 
 The command prints one line per checklist with its dispatch count, finding count, hit
@@ -287,14 +293,14 @@ On Claude, the subagent MUST call the `Read` tool on that exact path itself, wit
   - Pass `run_in_background: false` on every checklist Agent call — all checklists must complete
     before merge, and omitting the flag does not guarantee a foreground run
   - Each subagent has fresh context — no prior review bias. Do NOT include the
-    Step 9 item 3 inline-pass findings or any other prior conclusions in the prompt;
+    Step 9 item 4 inline-pass findings or any other prior conclusions in the prompt;
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as `{dispatched:false, reason:"error"}` (NOT `dispatched:true, findings:0`) so a failed run is not counted as a real 0-finding dispatch
 
   Each subagent's prompt:
 	  "Load past learnings for this checklist's domain (<checklist-name>):
-	  `bun ${PARAX_ROOT}/bin/parax-learning.ts search --type pitfall --query "<checklist-name>" --limit 5`
+	  `bun "${PARAX_ROOT}/bin/parax-learning.ts" search --type pitfall --query "<checklist-name>" --limit 5`
 	  The command must exit zero before any returned record is used. On a non-zero exit, report
 	  the actual error, say that no learnings were loaded for this checklist, use none of the failed
 	  or partial output, and continue this checklist. Malformed or partial learning rows must not influence checklist selection

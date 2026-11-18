@@ -35,7 +35,7 @@
 
 ## Dependencies
 
-`bin/parax-decision.ts read-active`（核实捷径标记对应的决定）。
+`parax-shortcut(<决定 id>)` 的生成规则按 [Question Format](preamble/gen-ask-user-format.md#flow)；本工具使用 `bin/parax-decision.ts read-active` 返回的有效决定核实标记，决定写入与有效快照回读接口按 [Capture Decisions](gen-capture-decisions.md#flow)。
 
 ## Tests
 
