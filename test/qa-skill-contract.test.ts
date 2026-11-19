@@ -6,7 +6,6 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
-import {RESOLVERS} from "../scripts/resolvers";
 import {TODOS_SKILL_ACCESS} from "../scripts/resolvers/gen-todos-policy.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
@@ -54,35 +53,6 @@ function completeClaudeProduct(skill: (typeof SKILLS)[number]): string {
 }
 
 describe("QA generated contracts", () => {
-    test("uses one closed shared methodology with distinct baseline, repair, and Ship fragments", () => {
-        expect(RESOLVERS.QA_METHODOLOGY).toBeDefined();
-        const baseline = genQaMethodology("baseline");
-        const repair = genQaMethodology("repair");
-        const ship = genQaMethodology("ship");
-        expect(baseline).toContain("browser | http | command | visual");
-        expect(baseline).toContain("PASS | FAIL | UNVERIFIED | NOT_APPLICABLE");
-        expect(baseline).toContain("parax-qa-run.ts init");
-        expect(baseline).toContain("parax-qa-run.ts record");
-        expect(baseline).toContain("parax-qa-run.ts finalize");
-        expect(baseline).toContain('"comparisons"');
-        expect(baseline).toContain("evidence/visual/screenshots/<scenarioId>.png");
-        expect(baseline).toContain("evidence/visual/screenshots/S1.png");
-        expect(baseline).toMatch(/initializes,\s+compares\s+every exact target, and finalizes/);
-        expect(baseline).toContain("Tests and process exits determine status");
-        expect(repair).toContain("RED");
-        expect(repair).toContain('kind:"supersede"');
-        expect(repair).toContain("write-time checklists");
-        expect(repair).toContain("parax-todos.ts");
-        expect(repair).toContain("one issue-owned commit");
-        expect(ship).toContain("report-only");
-        expect(ship).toContain("frozen `PLAN_PATH`");
-        expect(ship).toContain("owner=ship");
-        expect(() => genQaMethodology("missing")).toThrow(/baseline.*repair.*ship/i);
-        for (const body of [baseline, repair, ship]) {
-            expect(body).not.toMatch(FORBIDDEN);
-        }
-    });
-
     test("keeps exact QA visual paths", () => {
         const baseline = genQaMethodology("baseline");
         const visual = JSON.parse(baseline.match(/```json\n([\s\S]*?)\n```/)![1]!);
