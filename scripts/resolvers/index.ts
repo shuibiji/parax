@@ -64,11 +64,11 @@ export type ExplainLevel = "default" | "terse";
 export interface BuildContext {
     // 当前 Skill 目录名
     skillName: string;
-    // 前言等级，模板没有声明时为空
+    // 调用方传入的前言等级，null 表示没有等级
     tier: number | null;
     // 各宿主通用的 ParaX 运行时目录写法
     runtimeRootVar: string;
-    // ParaX 命令目录表达式
+    // ParaX 命令目录前缀，末尾带斜杠
     binDir: string;
     // 构建时的简洁模式
     explainLevel: ExplainLevel;
@@ -376,16 +376,12 @@ export const RESOLVERS: Record<string, Resolver> = {
 };
 
 /**
- * 验证前言阶段并生成 PREAMBLE 占位符
- *
- * 由 design-review plan-case-review ship codex qa qa-only design-consultation autoplan plan-tune plan
- * plan-review review plan-eng-review design-shotgun plan-design-review
- * design-html implement learn context-restore 和 context-save Skills 消费
+ * 按等级和简洁模式生成当前 Skill 的前言
  * @param ctx 构建上下文
- * @returns 当前 Skill 的完整前言
+ * @returns 当前模板的前言文本
  */
 function resolvePreamble(ctx: BuildContext): string {
-    if (ctx.tier === null || !Number.isInteger(ctx.tier) || ctx.tier < 1 || ctx.tier > 2) {
+    if (ctx.tier !== 1 && ctx.tier !== 2) {
         throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
     return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.explainLevel, ctx.model, ctx.hostName);

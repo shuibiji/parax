@@ -2,37 +2,33 @@
 
 ## Purpose
 
-`scripts/resolvers/index.ts`：登记模板里的占位名和对应的生成函数，并规定构建上下文，也就是构建时交给生成函数的信息。
+`scripts/resolvers/index.ts` 的 `RESOLVERS` 将占位名对应到生成函数。每个回调接收 `BuildContext` 和一个可选的字符串参数 `arg`，按该项的签名调用生成器，返回替换文本。
 
-RESOLVERS 记录占位名和生成函数的对应关系；每一项把上下文或占位参数交给对应的生成器，具体 Skill 的业务规则由各生成器及其合同定义。BuildContext 包含 skillName、tier、runtimeRootVar、binDir、简洁模式（`default` 或 `terse`，由[构建入口](../gen-skill-docs.md)的 `--explain-level` 决定），可选 model、hostName；hostName 未提供时按 Claude 处理。分段沿用所属 Skill 的同一上下文。宿主屏蔽、未知占位和多轮解析由[构建入口](../gen-skill-docs.md)负责，注册表只处理交到它手上的注册名。
+[构建入口](../gen-skill-docs.md#purpose)提供当前 `skillName`、`tier`、`runtimeRootVar`、`binDir`、`explainLevel`（`default` 或 `terse`），以及可选的 `model`、`hostName`。`binDir` 是带末尾斜杠的命令目录前缀，正式渲染传入 `${PARAX_ROOT}/bin/`。构建选项和分段如何取得所属 Skill 的上下文归构建入口。
 
 ## Flow
 
 ```text
-主构建器按构建入口合同先处理宿主屏蔽和未知占位 → 把注册名交给 RESOLVERS → 转交对应生成器
-PREAMBLE → tier 必须整数1或2 → 连同简洁模式交给 genPreamble；否则抛错
-有参数的占位 → 把 arg 原样交给对应生成器，由生成器按自身规则校验
-宿主相关占位 → 转交 hostName，未提供时按 Claude
-SECTION 可返回含占位的文本 → 交回主构建器按构建入口合同的多轮规则继续解析；生成器报错时构建失败
-分段模板 → 主构建器沿用所属 Skill 的上下文（含简洁模式）渲染
+构建入口选中注册项，传入 ctx 及可选 arg
+ ├─ PREAMBLE → 等级为 1 或 2，传等级、路径、Skill、简洁模式及可选模型和宿主；其他等级抛错
+ └─ 其他占位 → 按登记项取所需输入：无参、上下文或字段、占位参数，或由注册名指定固定值
+生成器返回 → 字符串原样交回构建入口，可以为空，也可以含待解析的占位
+生成器抛错 → 原错误交回调用方
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 前言等级 | 只允许整数 1/2，并把简洁模式交给前言生成器 | resolvePreamble 校验后调用 genPreamble | null/小数/越界/NaN 反例；terse 与 default 的生成结果按前言合同区分 |
-| 传递上下文 | 原样转交 | Skill/宿主/模型/路径/简洁模式交生成器 | 用相同输入，比较经注册表调用和直接调用生成器的结果 |
-| 未提供宿主 | 按 Claude 处理 | hostName 没传时按 claude 处理 | 直接调用时不传宿主得到 Claude 内容 |
-| 占位参数 | 按原值转交；生成器报错时构建失败 | mode、fragment、phase、section 等 | 有效与非法参数 |
-| 返回含占位的文本 | 交回主构建器继续替换 | 主构建器按[构建入口](../gen-skill-docs.md)的多轮规则 | 构建器测试 |
-| 分段渲染 | 沿用所属 Skill 的上下文，含简洁模式 | 主构建器渲染分段时传入主 Skill 的上下文 | [构建入口](../gen-skill-docs.md)的分段分支 |
-| 宿主屏蔽、未知占位 | 由主构建器在调用注册表之前处理 | [构建入口](../gen-skill-docs.md)的占位替换规则 | 构建器测试 |
+| 前言 | 只在调用 `PREAMBLE` 时检查等级 | 1 或 2 调用 [genPreamble](gen-preamble.md#flow)，其余等级报出值及 Skill 名；模型和宿主按传入值转交 | 合法与非法等级；直接比较简洁模式及模型的输出 |
+| 上下文与宿主 | 只传该项需要的值 | `PRIOR_LEARNINGS` 取宿主，省略时传 `claude`；`SECTION`、`SECTION_INDEX` 原样转交 `ctx` 和 `arg`，参数规则见[分段生成器](gen-sections.md#flow) | 比较注册调用与直接调用；核对两宿主的分段结果 |
+| 参数与固定值 | 参数由使用它的生成器解释，无参项直接调用 | `PLAN_SELECTION_POLICY` 只传 `arg`；Review、Ship 的完成度审计分别固定传 `review`、`ship` | 有效参数返回对应文本，非法值保留原错误；按注册名区分固定模式 |
+| 返回或失败 | 成功时原样返回字符串，失败时传出原错误 | 空串是有效结果；带占位的文本交回[构建入口](../gen-skill-docs.md#flow)继续替换 | 核对空索引、内联分段的嵌套占位及生成器诊断 |
 
 ## Dependencies
 
-依赖本目录和 `preamble/` 下的生成函数；模板的解析和组装只在 `scripts/gen-skill-docs.ts` 里做。
+各生成器负责自身业务。宿主屏蔽、占位名识别和多轮替换见[构建入口的渲染流程](../gen-skill-docs.md#flow)。
 
 ## Tests
 
-`test/gen-resolvers-index.test.ts`、`test/gen-skill-docs.test.ts`。
+`test/gen-resolvers-index.test.ts` 检查直接分派，`test/resolver-consumer-matrix.test.ts` 检查正式模板的登记和参数写法，`test/gen-skill-docs.test.ts` 检查渲染交接。

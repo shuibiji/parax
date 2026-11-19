@@ -114,8 +114,8 @@ describe("resolver registry matches template consumers", () => {
         }
     });
 
-    test("parameterized tokens supply arguments and other resolvers reject them", () => {
-        const requiringArg = new Set([
+    test("production templates pass arguments according to their consumer contracts", () => {
+        const tokensWithTemplateArgs = new Set([
             "AUTOPLAN_VOICE_RULES",
             "DESIGN_RUNTIME",
             "DESIGN_SYSTEM_POLICY",
@@ -130,10 +130,10 @@ describe("resolver registry matches template consumers", () => {
         ]);
         for (const [name, entries] of matrix) {
             for (const use of entries) {
-                if (requiringArg.has(name)) {
-                    expect(use.arg, `${use.file}: ${name} is missing an argument`).toBeTruthy();
+                if (tokensWithTemplateArgs.has(name)) {
+                    expect(use.arg, `${use.file}: expected an argument for ${name} in this template`).toBeTruthy();
                 } else {
-                    expect(use.arg, `${use.file}: ${name} does not accept arguments`).toBeUndefined();
+                    expect(use.arg, `${use.file}: expected ${name} without an argument in this template`).toBeUndefined();
                 }
             }
         }

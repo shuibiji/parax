@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import type {BuildContext} from "../scripts/resolvers";
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default"};
 import {RESOLVERS} from "../scripts/resolvers";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 import {genDesignSetup} from "../scripts/resolvers/gen-design-runtime.ts";
@@ -15,19 +15,20 @@ describe("gen-resolvers-index", () => {
     test.each([null, 0, 3, 1.5, NaN])("rejects preamble tier %s", (tier) => {
         expect(() => RESOLVERS.PREAMBLE!({...ctx, tier})).toThrow("invalid preamble-tier");
     });
-    test.each([1, 2])("accepts preamble tier %s", (tier) => {
-        expect(RESOLVERS.PREAMBLE!({...ctx, tier})).toContain("Preamble");
+    test.each([1, 2])("forwards preamble tier %s", (tier) => {
+        expect(RESOLVERS.PREAMBLE!({...ctx, tier}))
+            .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.explainLevel));
     });
     test("forwards the explain level to the preamble", () => {
         const terse = {...ctx, explainLevel: "terse" as const};
         expect(RESOLVERS.PREAMBLE!(terse))
-            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin", "plan-review", "terse"));
+            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "plan-review", "terse"));
         expect(RESOLVERS.PREAMBLE!(terse)).not.toBe(RESOLVERS.PREAMBLE!(ctx));
     });
     test("forwards the model to the preamble", () => {
         const own = {...ctx, model: "claude"};
         expect(RESOLVERS.PREAMBLE!(own))
-            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin", "plan-review", "default", "claude"));
+            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "plan-review", "default", "claude"));
         expect(RESOLVERS.PREAMBLE!(own)).not.toBe(RESOLVERS.PREAMBLE!(ctx));
     });
     test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
@@ -41,6 +42,7 @@ describe("gen-resolvers-index", () => {
     test("forwards parameters and preserves generator errors", () => {
         expect(RESOLVERS.PLAN_SELECTION_POLICY!(ctx, "standalone")).toBe(genPlanSelectionPolicy("standalone"));
         expect(RESOLVERS.QA_METHODOLOGY!(ctx, "baseline")).toBe(genQaMethodology("baseline"));
-        expect(() => RESOLVERS.QA_METHODOLOGY!(ctx, "invalid")).toThrow();
+        expect(() => RESOLVERS.QA_METHODOLOGY!(ctx, "invalid"))
+            .toThrow(new Error("QA_METHODOLOGY requires baseline | repair | ship (got invalid)"));
     });
 });
