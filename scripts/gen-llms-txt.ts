@@ -85,24 +85,33 @@ export function templateDirectories(root: string): string[] {
  */
 export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlmsResult {
     const root = options.root ?? ROOT;
-    const skills: LlmsSkillEntry[] = [];
+    const entries: {directory: string; skill: LlmsSkillEntry}[] = [];
     const warnings: string[] = [];
 
     for (const directory of templateDirectories(root)) {
         const relative = `skills/${directory}/SKILL.md.tmpl`;
-        const content = readFileSync(join(root, relative), "utf8").replace(/\r\n/g, "\n");
-        const entry = extractNameAndDescription(content);
-        if (!entry.name || !entry.description) {
-            const warning = `skill ${relative}: missing name or description in frontmatter`;
-            warnings.push(warning);
+        let skill: LlmsSkillEntry;
+        try {
+            const content = readFileSync(join(root, relative), "utf8").replace(/\r\n/g, "\n");
+            skill = extractNameAndDescription(content);
+        } catch (error) {
+            const message = `${relative}: ${(error as Error).message}`;
+            if (options.strict) {
+                throw new Error(`gen-llms-txt: ${message}`, {cause: error});
+            }
+            warnings.push(`skill ${message}`);
+            continue;
+        }
+        if (!skill.name || !skill.description) {
             if (options.strict) {
                 throw new Error(`gen-llms-txt: ${relative} is missing name or description in frontmatter`);
             }
+            warnings.push(`skill ${relative}: missing name or description in frontmatter`);
             continue;
         }
-        skills.push(entry);
+        entries.push({directory, skill});
     }
-    skills.sort((a, b) => a.name.localeCompare(b.name));
+    entries.sort((a, b) => a.skill.name.localeCompare(b.skill.name));
 
     const lines = [
         "# parax",
@@ -111,14 +120,14 @@ export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlms
         "",
         "Conventions:",
         "- Invoke a skill with `/parax:<name>` in Claude Code or `$parax-<name>` in Codex (Codex has no codex skill).",
-        "- Generated skill documents live under `skills/<name>/SKILL.md`.",
+        "- Generated skill documents live under `skills/<directory>/SKILL.md`.",
         "- Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex.",
         "",
         "## Skills",
         "",
     ];
-    for (const skill of skills) {
-        lines.push(`- [${skill.name}](skills/${skill.name}/SKILL.md): ${oneLine(skill.description)}`);
+    for (const {directory, skill} of entries) {
+        lines.push(`- [${skill.name}](skills/${directory}/SKILL.md): ${oneLine(skill.description)}`);
     }
     lines.push(
         "",
@@ -130,24 +139,13 @@ export function generateLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlms
         "",
     );
 
-    return {content: lines.join("\n"), skills, warnings};
-}
-
-/**
- * 写入包根目录的 Skill 能力索引
- * @param options 生成选项
- * @returns 索引正文条目和警告
- */
-function writeLlmsTxt(options: GenerateLlmsOptions = {}): GenerateLlmsResult {
-    const result = generateLlmsTxt(options);
-    writeFileAtomic(OUTPUT, result.content);
-    return result;
+    return {content: lines.join("\n"), skills: entries.map(({skill}) => skill), warnings};
 }
 
 if (import.meta.main) {
     const strict = process.argv.includes("--strict");
     const dryRun = process.argv.includes("--dry-run");
-    const result = dryRun ? generateLlmsTxt({strict}) : writeLlmsTxt({strict});
+    const result = generateLlmsTxt({strict});
     for (const warning of result.warnings) {
         console.error(`[gen-llms-txt] WARN: ${warning}`);
     }
@@ -159,6 +157,7 @@ if (import.meta.main) {
         }
         console.log("[gen-llms-txt] up to date");
     } else {
+        writeFileAtomic(OUTPUT, result.content);
         console.log(`[gen-llms-txt] wrote ${OUTPUT} (${result.skills.length} skills)`);
     }
 }

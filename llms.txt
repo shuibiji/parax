@@ -4,7 +4,7 @@
 
 Conventions:
 - Invoke a skill with `/parax:<name>` in Claude Code or `$parax-<name>` in Codex (Codex has no codex skill).
-- Generated skill documents live under `skills/<name>/SKILL.md`.
+- Generated skill documents live under `skills/<directory>/SKILL.md`.
 - Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex.
 
 ## Skills
