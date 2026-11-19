@@ -917,7 +917,7 @@ If **"Investigate and fix now"**:
 
 If **"Add as P0 TODO"**:
 
-Use this only after triage confirms that a real failing test or validation failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Use the Write tool to create one temporary semantic JSON input with full context and exact documented field order:
+Use this only after triage confirms that a pre-existing failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Keep the context on a single line: include the actual error, branch, command, and failing case. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```json
 {
@@ -925,28 +925,22 @@ Use this only after triage confirms that a real failing test or validation failu
   "title": "<specific unresolved failure>",
   "what": "<observable failure>",
   "why": "<user or release impact>",
-  "context": "<actual error output, the branch where it was found, the command, and the failing case>",
+  "context": "<actual error excerpt; branch; command; failing case>",
   "effort": "<S|M|L|XL>",
   "priority": "P0",
   "sourceKey": "<stable Skill, Plan or run, and failure identity>"
 }
 ```
 
-Run:
-
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
 ```
 
-Do not create a placeholder, checkbox, or partial formal entry. Consume the returned ID and state. After a successful add, treat the pre-existing failure as non-blocking and continue.
+Do not create a placeholder, checkbox, or partial formal entry. Treat the pre-existing failure as non-blocking only once its P0 deferral is confirmed open by a new or unchanged receipt, or by the recovery rule below. The test itself still failed. If the receipt says `completed`, report the historical ID and the unrecorded open deferral. Keep the Add decision; do not reopen the item or invent another identity.
 
-If any TODO mutation exits nonzero, retain its input and original diagnostic and run
-`bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Use only its parsed canonical result to match the
-intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
-do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
-A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
-unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
-replace the original approval, or roll back other successful artifacts.
+Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
+
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
 If **"Skip"**:
 - Continue with the workflow.

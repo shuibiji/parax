@@ -1005,10 +1005,10 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 Run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-todos.ts check
+bun "${PARAX_ROOT}/bin/parax-todos.ts" check
 ```
 
-Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state. Any other exit, malformed JSON, or an existing malformed file stops this TODO flow (only Ship offers to reorganize a malformed existing file); never treat it as missing or continue from partial content. Completed records are history, not current work.
+Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state: skip optional context silently. Any other exit or malformed response: report the diagnostic and skip work that needs those records. Only Ship can reorganize an invalid file from its returned text. Completed records are history, not current work.
 
 Do not write, annotate, or complete any item in this mode.
 

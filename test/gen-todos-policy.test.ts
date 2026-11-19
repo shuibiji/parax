@@ -7,79 +7,99 @@ import {mkdtempSync, mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {genTodosFormat, genTodosPolicy} from "../scripts/resolvers/gen-todos-policy.ts";
+import {genTodosPolicy} from "../scripts/resolvers/gen-todos-policy.ts";
 
 describe("genTodosPolicy", () => {
-    test("reads only through the parsed check result", () => {
+    test("uses canonical records and skips only dependent work after a read error", () => {
         const output = genTodosPolicy("read");
-        expect(output).toContain("bun \"${PARAX_ROOT}/bin/parax-todos.ts\" check");
-        expect(output).toContain("Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly.");
-        expect(output).toContain("Exit `3` with `status: \"missing\"` is the fixed optional no-data state.");
-        expect(output).toContain("Any other exit, malformed JSON, or an existing malformed file stops this TODO flow (only Ship offers to reorganize a malformed existing file)");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" check');
+        expect(output).toContain("returned `content`, `open`, and `completed` fields");
+        expect(output).toContain('Exit `3` with `status: "missing"`');
+        expect(output).toContain("skip optional context silently");
+        expect(output).toContain("report the diagnostic and skip work that needs those records");
         expect(output).toContain("Do not write, annotate, or complete any item in this mode.");
     });
 
-    test("adds approved items one at a time", () => {
+    test("reuses decisions and confirmed receipts for individual items", () => {
         const output = genTodosPolicy("add");
-        expect(output).toContain("Handle proposed backlog work one item at a time.");
-        expect(output).toContain("Skip writes nothing. Never batch several independent items behind one approval.");
-        expect(output).toContain("bun \"${PARAX_ROOT}/bin/parax-todos.ts\" add \"$TODO_INPUT\"");
-        expect(output).toContain("An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops.");
+        expect(output).toContain("one item at a time");
+        expect(output).toContain("For an undecided item, show the concrete work and ask once for Add or Skip. Skip writes nothing.");
+        expect(output).not.toContain("Never batch several independent items behind one approval");
+        expect(output).toContain("For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again.");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"');
+        expect(output).toContain("`true/open` means the open item was created or updated");
+        expect(output).toContain("`false/open` means it was already open and unchanged");
+        expect(output).toContain("`false/completed`, keep the Add decision and report the historical ID: this deferral was not recorded as open");
         expect(output).toContain("This path never completes an item.");
     });
 
     test("review annotates a proven fix without moving the item", () => {
         const output = genTodosPolicy("review");
+        expect(output).toContain("if preparation already ran an applicable `check` for this project");
+        expect(output).toContain("reuse its exit status, diagnostic, and any output even if it returned no JSON");
+        expect(output).toContain("at the caller's TODO disposition step");
+        expect(output).toContain("`changed: true, state: open` records a new annotation");
+        expect(output).toContain("`false/open` means the same annotation was already present");
+        expect(output).toContain("`false/completed` means no annotation was made");
         expect(output).toContain(genTodosPolicy("add"));
-        expect(output).toContain("bun \"${PARAX_ROOT}/bin/parax-todos.ts\" annotate-fixed \"$TODO_INPUT\"");
-        expect(output).toContain("This upserts the pending-ship annotation without moving the item. Only Ship moves an item to `## Completed`.");
+        expect(output).toContain('the `annotate-fixed` input in `${PARAX_ROOT}/docs/TODOS-format.md`');
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" annotate-fixed "$TODO_INPUT"');
+        expect(output).toContain("Only Ship moves an item to `## Completed`");
     });
 
-    test("failure mode records a P0 test item after an explicit Add", () => {
+    test("failure mode preserves real diagnostics in a single-line P0 input", () => {
         const output = genTodosPolicy("failure");
-        expect(output).toContain("\"component\": \"Tests\"");
-        expect(output).toContain("\"priority\": \"P0\"");
-        expect(output).toContain("After a successful add, treat the pre-existing failure as non-blocking and continue.");
-        expect(output).toContain("\"context\": \"<actual error output, the branch where it was found, the command, and the failing case>\"");
+        expect(output).toContain('"component": "Tests"');
+        expect(output).toContain('"priority": "P0"');
+        expect(output).toContain("single line");
+        expect(output).toContain("actual error, branch, command, and failing case");
+        expect(output).toContain("confirmed open");
+        expect(output).toContain("report the historical ID and the unrecorded open deferral");
     });
 
-    test("ship creates on request, completes proven items and reports stats", () => {
-        const output = genTodosPolicy("ship").replace(/\s+/g, " ");
-        expect(output).toContain("If `check` returns the fixed missing state, ask Create or Skip.");
-        expect(output).toContain("run `bun \"${PARAX_ROOT}/bin/parax-todos.ts\" init`; TypeScript creates the exact empty formal structure; then run `check` again and continue with its canonical result.");
+    test("ship uses the init receipt and reads entries only when needed", () => {
+        const output = genTodosPolicy("ship");
+        expect(output).toContain("ask Create or Skip");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" init');
+        expect(output).toContain("`changed: true` created the empty file; go straight to stats");
+        expect(output).toContain("`changed: false` means a canonical file already exists");
         expect(output).toContain("Skip ends this TODO step without writes or stats.");
-        expect(output).toContain("compare each returned `open` record with the real shipped diff, the shipped commits, and the exact release scope. Complete only an item whose whole `what` the diff and commits clearly prove done; uncertain items stay open. For each proven item, use the Write tool");
-        expect(output).not.toContain("annotate-fixed");
-        expect(output).toContain("Finish with `bun \"${PARAX_ROOT}/bin/parax-todos.ts\" stats`");
     });
 
-    test("ship asks to reorganize a malformed file and Keep leaves it untouched", () => {
-        const output = genTodosPolicy("ship").replace(/\s+/g, " ");
-        expect(output).toContain("If `check` exits `2` with `{status, target, content}` for a malformed existing file, show the validation error and ask Reorganize or Keep.");
-        expect(output).toContain("keep every existing item, its wording, and any existing `parax-todo-id`, and fill in missing required fields.");
-        expect(output).toContain("bun \"${PARAX_ROOT}/bin/parax-todos.ts\" reorganize \"$TODO_INPUT\"");
-        const recheck = output.indexOf("strictly reads it back; then run `check` again and continue with its canonical result.");
-        expect(recheck).toBeGreaterThan(output.indexOf("parax-todos.ts\" reorganize \"$TODO_INPUT\""));
-        expect(recheck).toBeLessThan(output.indexOf("For a canonical file, compare each returned `open` record"));
-        expect(output).toContain("Keep leaves the TODOs untouched this round and ends this TODO step without stats.");
+    test("ship keeps unrepresentable original content and reads actual records after reorganization", () => {
+        const output = genTodosPolicy("ship");
+        expect(output).toContain("including notes outside items");
+        expect(output).toContain("without inventing missing facts");
+        expect(output).toContain("leave the original untouched and continue Ship without stats");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" reorganize "$TODO_INPUT"');
+        expect(output).toContain("get the current open records and their IDs");
+        expect(output).toContain("Keep leaves the file untouched");
     });
 
-    test("ship continues the release after a TODO write failure", () => {
-        expect(genTodosPolicy("ship").replace(/\s+/g, " ")).toContain("A TODO write failure never stops Ship: after the check above confirms and reports the actual result, continue the release.");
+    test("ship reports confirmed completions independently of stats and uncertain writes", () => {
+        const output = genTodosPolicy("ship");
+        expect(output).toContain("`changed: true` completion receipts");
+        expect(output).toContain("report Created or Reorganized only for a `changed: true` receipt");
+        expect(output).toContain("report the current state separately when recovery found it");
+        expect(output).toContain("leave that item unchanged and do not retry it");
+        expect(output).toContain("Continue with independent proven items");
+        expect(output).toContain('When existing results show the file is canonical, run `bun "${PARAX_ROOT}/bin/parax-todos.ts" stats`');
+        expect(output).toContain("`stats.open` for the remaining total and `stats.priorities` for the breakdown");
+        expect(output).toContain("Report zero newly completed only when all outcomes are known");
+        expect(output).toContain("keep the confirmed IDs");
+        expect(output).toContain("continue the release even if the TODO result is unknown");
     });
 
-    test.each(["add", "review", "failure", "ship"])("%s checks actual saved content after a failed mutation", (mode) => {
+    test.each(["add", "review", "failure", "ship"])("%s binds the editor input and checks only unclear writes", (mode) => {
         const output = genTodosPolicy(mode);
-        expect(output).toContain("If any TODO mutation exits nonzero");
-        expect(output).toContain("bun \"${PARAX_ROOT}/bin/parax-todos.ts\" check");
-        expect(output.replace(/\s+/g, " ")).toContain("match the intended complete content, together with the exact returned `id` when the command returned one");
-        expect(output).toContain("If saving is confirmed,\ndo not repeat the operation");
-        expect(output).toContain("unconfirmed and stops this TODO flow");
-        expect(output).toContain("Do not infer zero writes from an error, add an automatic retry");
-        const flat = output.replace(/\s+/g, " ");
-        expect(flat).toContain("If it is reliably confirmed unsaved, follow the caller's existing failure rule.");
-        expect(flat).toContain("A missing result means the file is absent;");
-        expect(flat).toContain("invalid data, a failed read, or unmatched content leaves saving unconfirmed and stops this TODO flow.");
+        expect(output).toContain("host's file editor");
+        expect(output).toContain("assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call");
+        expect(output).not.toContain("Write tool");
+        expect(output).toContain("rejected before writing");
+        expect(output).toContain("without another check");
+        expect(output).toContain("If the write result is unclear");
+        expect(output).toContain("`sourceKey` is absent from the snapshot");
+        expect(output).toContain("do not retry automatically");
     });
 
     test("rejects an unknown or missing mode", () => {
@@ -91,11 +111,10 @@ describe("genTodosPolicy", () => {
 describe("generated TODO commands", () => {
     const cases = [
         ["read", genTodosPolicy("read"), ["check"]],
-        ["add", genTodosPolicy("add"), ["add", "check"]],
-        ["review", genTodosPolicy("review"), ["check", "add", "check", "annotate-fixed"]],
-        ["failure", genTodosPolicy("failure"), ["add", "check"]],
-        ["ship", genTodosPolicy("ship"), ["check", "init", "reorganize", "complete", "stats", "check"]],
-        ["format", genTodosFormat(), ["check"]],
+        ["add", genTodosPolicy("add"), ["add"]],
+        ["review", genTodosPolicy("review"), ["check", "add", "annotate-fixed"]],
+        ["failure", genTodosPolicy("failure"), ["add"]],
+        ["ship", genTodosPolicy("ship"), ["check", "init", "reorganize", "complete", "stats"]],
     ] as const;
 
     test.each(cases)("%s preserves command arguments for ordinary and spaced installation paths", (_mode, output, expected) => {
@@ -115,13 +134,15 @@ console.log(JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.
 `);
                 for (const [index, command] of commands.entries()) {
                     const action = expected[index]!;
-                    const result = spawnSync("bash", ["-c", command], {
+                    const needsInput = ["add", "annotate-fixed", "complete", "reorganize"].includes(action);
+                    const shell = needsInput ? [`TODO_INPUT="$1"\n${command}`, "bash", input] : [command];
+                    const result = spawnSync("bash", ["-c", ...shell], {
                         cwd: root,
-                        env: {...process.env, HOME: root, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(root, "state"), TODO_INPUT: input},
+                        env: {PATH: process.env.PATH, HOME: root, TMPDIR: tmpdir(), PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(root, "state")},
                         input: "", encoding: "utf8", timeout: 10000,
                     });
                     expect(result.status, result.stderr).toBe(0);
-                    const args = [action, ...(["add", "annotate-fixed", "complete", "reorganize"].includes(action) ? [input] : [])];
+                    const args = needsInput ? [action, input] : [action];
                     expect(JSON.parse(result.stdout)).toEqual({args, input: ""});
                 }
             }

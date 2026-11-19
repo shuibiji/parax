@@ -32,7 +32,7 @@ describe("shared TODOS policy", () => {
         expect(text).toContain("Add");
         expect(text).toContain("Skip writes nothing");
         expect(text).toContain("stable `sourceKey`");
-        expect(text).toContain("Write tool");
+        expect(text).toContain("host's file editor");
         expect(text).toContain('parax-todos.ts" add "$TODO_INPUT"');
         expect(text.indexOf("explicit Add decision")).toBeLessThan(text.indexOf("parax-todos.ts\" add"));
         expect(text).toContain("completed identity");
@@ -70,7 +70,7 @@ describe("shared TODOS policy", () => {
         expect(text).toContain("ask Create or Skip");
         expect(text).toContain("parax-todos.ts\" init");
         expect(text).toContain("Do not stage or write formal Markdown");
-        expect(text).toContain("malformed existing file");
+        expect(text).toContain('`status: "invalid"` and raw `content`');
         expect(text).toContain('parax-todos.ts" reorganize "$TODO_INPUT"');
         expect(text).toContain("the diff and commits clearly prove done");
         expect(text).toContain("exact `X.Y.Z` release version");

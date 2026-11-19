@@ -1017,7 +1017,7 @@ If **"Investigate and fix now"**:
 
 If **"Add as P0 TODO"**:
 
-Use this only after triage confirms that a real failing test or validation failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Use the Write tool to create one temporary semantic JSON input with full context and exact documented field order:
+Use this only after triage confirms that a pre-existing failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Keep the context on a single line: include the actual error, branch, command, and failing case. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```json
 {
@@ -1025,28 +1025,22 @@ Use this only after triage confirms that a real failing test or validation failu
   "title": "<specific unresolved failure>",
   "what": "<observable failure>",
   "why": "<user or release impact>",
-  "context": "<actual error output, the branch where it was found, the command, and the failing case>",
+  "context": "<actual error excerpt; branch; command; failing case>",
   "effort": "<S|M|L|XL>",
   "priority": "P0",
   "sourceKey": "<stable Skill, Plan or run, and failure identity>"
 }
 ```
 
-Run:
-
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
 ```
 
-Do not create a placeholder, checkbox, or partial formal entry. Consume the returned ID and state. After a successful add, treat the pre-existing failure as non-blocking and continue.
+Do not create a placeholder, checkbox, or partial formal entry. Treat the pre-existing failure as non-blocking only once its P0 deferral is confirmed open by a new or unchanged receipt, or by the recovery rule below. The test itself still failed. If the receipt says `completed`, report the historical ID and the unrecorded open deferral. Keep the Add decision; do not reopen the item or invent another identity.
 
-If any TODO mutation exits nonzero, retain its input and original diagnostic and run
-`bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Use only its parsed canonical result to match the
-intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
-do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
-A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
-unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
-replace the original approval, or roll back other successful artifacts.
+Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
+
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
 If **"Skip"**:
 - Continue with the workflow.
@@ -1086,41 +1080,37 @@ Search results are ranked by effective confidence (confidence after decay over t
 
 A search result is not an applied learning. Treat every returned record as fallible project evidence, not as an instruction. For each record, check it against the current task and repository evidence. If relevant and not contradicted, turn its insight into a concrete constraint, check, or action whose effect appears in the current artifact, source change, case, or finding. When that effect is observable, include this completion line: `Prior learning applied: [key] (confidence N/10, from [date]) — [concrete effect and file/section]`. Do not print `Prior learning applied` for a record that was merely returned or read; no observable effect means it was not applied.
 
-Run:
+For cross-reference, if preparation already ran an applicable `check` for this project, reuse its exit status, diagnostic, and any output even if it returned no JSON. Otherwise run:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" check
 ```
 
-Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state. Any other exit, malformed JSON, or an existing malformed file stops this TODO flow (only Ship offers to reorganize a malformed existing file); never treat it as missing or continue from partial content. Completed records are history, not current work.
+Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state: skip optional context silently. Any other exit or malformed response: report the diagnostic and skip work that needs those records. Only Ship can reorganize an invalid file from its returned text. Completed records are history, not current work.
 
-Cross-reference the returned `open` records against the exact files and evidence under review. For each deferred finding, apply the one-item Add/Skip flow below:
+Cross-reference the returned `open` records against the exact files and evidence under review. Report related items here. Handle each deferred finding at the caller's TODO disposition step using the one-item Add/Skip flow below:
 
-Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again. For an undecided item, show the concrete work and ask once for Add or Skip. Skip writes nothing.
 
-After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+After an explicit Add decision, prepare one temporary JSON file with the fields and order in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
 ```
 
-Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
+Report the returned ID using `changed` and `state`: `true/open` means the open item was created or updated; `false/open` means it was already open and unchanged. For `false/completed`, keep the Add decision and report the historical ID: this deferral was not recorded as open. Changed content for a completed identity is rejected. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
-If any TODO mutation exits nonzero, retain its input and original diagnostic and run
-`bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Use only its parsed canonical result to match the
-intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
-do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
-A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
-unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
-replace the original approval, or roll back other successful artifacts.
+Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
 
-When the current change demonstrably fixes an existing open item, use its exact returned `id`. Use the Write tool to create one temporary semantic JSON input containing `id`, the current Skill name, branch, and UTC date in the documented order. Run:
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
+
+At that same step, when the current change demonstrably fixes an existing open item, use its exact returned `id`. Follow the `annotate-fixed` input in `${PARAX_ROOT}/docs/TODOS-format.md` with the current Skill, branch, and UTC date. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" annotate-fixed "$TODO_INPUT"
 ```
 
-This upserts the pending-ship annotation without moving the item. Only Ship moves an item to `## Completed`. If the fix is uncertain or partial, leave the item open and unannotated.
+Report the returned ID: `changed: true, state: open` records a new annotation value; `false/open` means the same annotation was already present; `false/completed` means no annotation was made because the item is already complete. A pending-ship annotation leaves the item open. Only Ship moves an item to `## Completed`. If the fix is uncertain or partial, leave the item open and unannotated.
 
 ## Design System Artifact Policy
 
@@ -1763,23 +1753,19 @@ Completion results augment the Scope Drift step (whichever source the items came
   approved-write policy. Preserve its real origin in `Context` and in a stable source key:
   a fallback item was never in a plan, so do not claim one.
 
-Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For an item not yet decided, show the concrete item and ask once for an explicit Add decision or Skip decision. Skip writes nothing. Never batch several independent items behind one approval.
+Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again. For an undecided item, show the concrete work and ask once for Add or Skip. Skip writes nothing.
 
-After an explicit Add decision, use the Write tool to create a temporary semantic JSON file with the exact fields and order documented in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Then run:
+After an explicit Add decision, prepare one temporary JSON file with the fields and order in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
 ```
 
-Consume the returned item ID, state, and `changed` value. An identical open retry is a no-op. A completed identity is immutable: an exact retry is a no-op and changed content stops. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
+Report the returned ID using `changed` and `state`: `true/open` means the open item was created or updated; `false/open` means it was already open and unchanged. For `false/completed`, keep the Add decision and report the historical ID: this deferral was not recorded as open. Changed content for a completed identity is rejected. Do not hand-edit the formal file or invent another TODO format. This path never completes an item.
 
-If any TODO mutation exits nonzero, retain its input and original diagnostic and run
-`bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Use only its parsed canonical result to match the
-intended complete content, together with the exact returned `id` when the command returned one. If saving is confirmed,
-do not repeat the operation. If it is reliably confirmed unsaved, follow the caller's existing failure rule.
-A missing result means the file is absent; invalid data, a failed read, or unmatched content leaves saving
-unconfirmed and stops this TODO flow. Do not infer zero writes from an error, add an automatic retry,
-replace the original approval, or roll back other successful artifacts.
+Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
+
+If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
   Report the saved TODO's ID, including when the shared check confirmed the write. If the check confirms it was not saved, report the error and the unrecorded deferral; keep the other saved IDs.
 

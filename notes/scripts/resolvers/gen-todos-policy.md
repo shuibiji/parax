@@ -8,16 +8,15 @@
 
 这个文件提供两样东西：
 
-- `{{TODOS_POLICY:<模式>}}`：五种模式。按模式直接引用它的 Skill 如下。
-  - read：autoplan、plan、plan-design-review、plan-eng-review、plan-review、plan-case-review、qa-only
-  - add：autoplan、plan-design-review、plan-eng-review、plan-review、plan-case-review
-  - review：qa、review
-  - ship：ship
-  - failure：经测试失败归属规则（`gen-test-failure-triage.ts`）间接用于 implement、review、ship
-  - 另外，add 模式也经完成度审计（`gen-review-completion-audit.ts`）间接用于 review 和 ship。
-- `genTodosFormat`：构建时由 `scripts/gen-skill-docs.ts` 写成 `docs/TODOS-format.md`，它不注入任何 Skill。内容见下面“格式说明”。
+- `{{TODOS_POLICY:<模式>}}`：read 用于 autoplan、plan、plan-design-review、plan-eng-review、plan-review、qa-only；add 用于 autoplan、plan-design-review、plan-eng-review、plan-review；review 用于 qa、review；ship 用于 ship。Case 的 read/add 调用时机由 [Case 模板接线](../../plan-case-review-doc.md#template-and-host-wiring)规定。
+- [测试失败分流](gen-test-failure-triage.md#flow)为 implement、review、ship 引用 failure；[完成度审计](gen-review-completion-audit.md#flow)为 review、ship 引用 add。
+- `genTodosFormat` 由[文档构建入口](../gen-skill-docs.md#flow)写成 `docs/TODOS-format.md`，供两宿主查阅，不注入 Skill。
 
-写入命令非零退出时，保留原输入和诊断，先用 check 核实目标条目的实际状态，不能凭退出码断定没有写入。check 成功后按本次的完整内容核对（命令返回过 id 时连同 id）：确认已保存的不重复操作；确认未保存的按调用方自己的失败规则处理；check 为 missing 时如实说明文件不存在；invalid、读取失败或内容对不上时停止这条待办流程，保存结果记为未确认。核实不代替原有批准，不自动增加重试，也不宣称回滚或推翻其他已成功的产物。
+评审或 QA 准备阶段已为本项目做过仍适用的 check，就沿用当次的退出状态、诊断和已有输出，即便没有 JSON 也不重读。交叉核对只报告相关条目，在调用方已有的待办处置步骤执行获准的写入。
+
+临时 JSON 由当前宿主的文件编辑器写入。在同一次 shell 调用中，先用单独一行把带引号的文件绝对路径赋给 `TODO_INPUT`，再运行写命令。每项沿用本轮已经作出的决定；已有成功回执的项不重写。
+
+写入失败保留输入、原诊断、决定和已有回执。命令已在写前拒绝时直接报告，按调用方规则处理。结果未明且后续处置或重试需要判明时，才沿用刚才写入所用的 `parax-todos.ts` 路径，只传 `check` 核实：单项用已知编号和预期字段，初始化或整理用预期文档。快照没有 `sourceKey`，缺少已知身份时，不凭相同文字认领新增项。文件缺失或能明确定位的目标没有本次变更，按当前未保存处理；内容和身份对应且状态已确认的直接复用。读错或对应不清的保留为未确认，仅暂停依赖该结果的工作，不自动重试。
 
 ### 格式说明（`docs/TODOS-format.md` 的内容）
 
@@ -26,18 +25,18 @@
 正式结构：
 
 - 文件以唯一的 `# TODOS` 开头；`## Completed` 只出现一次，是最后一个二级标题；其余每个二级标题是一个组件（Skill 或模块），组件名不能为空、前后不能有空格、不能重复，下面放它的未完成条目。
-- 排列顺序：组件按名字的字符编码顺序排列；组件内的条目按优先级从 P0 到 P4 排列，同一优先级再按标题、编号排列；已完成条目按 Completed 的值、标题、编号排列。
+- 排列顺序：组件按名称的 UTF-16 码元升序排列；组件内的条目按优先级从 P0 到 P4 排列，同一优先级再按标题、编号排列；已完成条目按 Completed 的值、标题、编号排列。
 - 每个条目先有一行 `<!-- parax-todo-id: <稳定编号> -->`，编号由 8 到 64 个小写字母、数字或连字符组成，以字母或数字开头，不能重复；紧跟一个非空、前后没有空格的三级标题；必填字段依次是 `**What:**`、`**Why:**`、`**Context:**`、`**Effort:**`（S、M、L、XL）、`**Priority:**`（P0 到 P4）；可选字段 `**Depends on:**`、`**Blocked by:**` 依次跟在后面。每个字段只出现一次，值不能为空。
 - 确实修好、还没发布的未完成条目可以在依赖字段后面带一行 `**Fixed:** <skill> on <branch> (YYYY-MM-DD), pending ship`。
 - 完成的条目移到 `## Completed`，保留原有字段，有 Fixed 就去掉，最后追加 `**Completed:** vX.Y.Z (YYYY-MM-DD)`。
-- 代码块必须闭合，代码块里的标题和字段样例不算数。`# TODOS` 以外的一级标题、`## Completed` 后面的二级标题、前面没有编号行的三级标题，以及条目里不认识的字段，都算格式错。条目和组件下面的其他说明文字，写入时原样保留。
+- 代码块必须闭合，代码块里的标题和字段样例不算数。`# TODOS` 以外的一级标题、`## Completed` 后面的二级标题、前面没有编号行的三级标题，以及条目里不认识的字段，都算格式错。单项更新保留不归本次操作的说明文字。整份整理仅接受条目字段；包含独立说明时，也须按原文保留，否则维持原文件。
 - 正式文件必须是普通文件，不能是链接，内容是有效的 UTF-8；用 CRLF 换行的文件也能读，写入时一律用 LF。新建文件的权限是 0600，更新时保留原权限。
 
 优先级含义：P0 阻塞，下次发布前必须完成；P1 关键，本轮应完成；P2 重要，P0、P1 清完再做；P3 锦上添花，等有了使用数据再看；P4 以后再说，不急。
 
 四种临时 JSON 输入：每个命令接受一个 JSON 文件路径，文件可以在仓库外；内容是有效的 UTF-8 JSON，缩进和换行不限；字段按下面的顺序写，不写多余字段，必填字段都要有，每个文字值都是非空的一行。
 
-- add：component、title、what、why、context、effort、priority，可选 dependsOn、blockedBy（没有就不写这个字段），最后是 sourceKey（稳定的来源标识）。
+- add：component、title、what、why、context、effort、priority，可选 dependsOn、blockedBy（没有就不写这个字段），最后是 sourceKey（稳定的来源标识）。add 和 reorganize 的 component 不使用保留节名 `Completed`。
 - annotate-fixed：id（准确编号）、skill（小写的 Skill 名）、branch、date（YYYY-MM-DD）。
 - complete：id（准确编号）、version（X.Y.Z）、date（YYYY-MM-DD）。
 - reorganize：open（整理后的全部未完成条目）和 completed（全部已完成条目）。每条字段同 add，但原文里已有编号的条目用 id 照抄原编号、不写 sourceKey；open 里已有 Fixed 的再带 fixed 的 skill、branch、date；completed 里每条再加 version、date。
@@ -49,62 +48,56 @@
 - add：按 component 和 sourceKey 算出编号，新建一条未完成条目，或更新同一编号的未完成条目，已有的 Fixed 保留；文件不存在时直接建出含这一条的正式文件。完全相同的重试不改动；条目已完成时，内容字段不能再改，内容变了就拒绝。
 - annotate-fixed：给一条准确编号的未完成条目写上或更新 Fixed；完全相同的重试不改动；这个编号已完成时不动。
 - complete：只由 Ship 调用；把条目移到 `## Completed`，有 Fixed 就去掉，追加 Completed；原来的组件里不再有条目、也没有说明文字时，连组件标题一起去掉。完全相同的重试不改动；同一编号换了版本或日期就拒绝。
-- reorganize：只由 Ship 在已有文件格式错时调用。输入上面的 reorganize JSON，命令按正式结构重写整个文件，用一次重命名替换并严格读回；带 id 的条目沿用原编号，其余按 component 和 sourceKey 算出编号；命令只写输入里的条目，不自己增删；文件已经是正式结构时不动，文件不存在时拒绝。
+- reorganize：只由 Ship 在已有文件格式错时调用。输入上面的 reorganize JSON，命令按正式结构重写整个文件，用一次重命名替换并严格读回；带 id 的条目沿用原编号，其余按 component 和 sourceKey 算出编号；命令只写输入里的条目；输入无法无损表达的原文不交给它重写；文件已经是正式结构时不动，文件不存在时拒绝。
 - stats：返回未完成、已完成和未完成条目各优先级的数量；文件不存在或格式错就拒绝。
 
-写入：每个写操作先拿 `TODOS.md` 的跨进程文件锁（锁过期时由共用的加锁实现回收），清掉上次中断留下的 `TODOS.md.<pid>.<uuid>.tmp`，再在同一目录写临时文件、整体替换，写完严格读回、确认后才报告成功。add 在文件不存在时新建，init 建空文件；annotate-fixed 和 complete 要求已有格式正确的文件，reorganize 要求已有格式错的文件；已有文件格式错（reorganize 除外）或和本次输入冲突时停下，不覆盖正式文件。最后附上前面的写入失败核实规则。
+写入：每个写操作先拿 `TODOS.md` 的跨进程文件锁（锁过期时由共用的加锁实现回收），清掉上次中断留下的 `TODOS.md.<pid>.<uuid>.tmp`，按各命令规定的起始状态处理，在同一目录写临时文件、整体替换，写完严格读回、确认后才报告成功。add 在文件不存在时新建，init 建空文件；annotate-fixed 和 complete 要求已有格式正确的文件，reorganize 要求已有格式错的文件；已有文件格式错（reorganize 除外）、与已完成条目的内容或完成记录冲突时，报错并保留原文件。最后附上前面的写入失败核实规则。
 
 ## Flow
 
-读取（CHECK，read、review、ship 三种模式都先做这一步）：
+读取（read 和 ship 运行 check；review 按相同规则处理准备阶段已有的适用结果，没有做过适用检查才运行）：
 
 ```text
 bun "${PARAX_ROOT}/bin/parax-todos.ts" check
  ├─ 退出 0 ─▶ 只有这时才能用解析后的待办内容：用返回的 content、open、completed；不直接读返回的 target 或仓库最上层目录的 TODOS.md
- ├─ 退出 3 且返回有效 JSON、status: "missing" ─▶ 没有待办，属于正常的可选状态
- └─ 其他退出、JSON 坏了、已有文件格式错 ─▶ 停止这条待办流程，不当作没有，也不用部分内容继续；只有 ship 对格式错的已有文件进入下面的整理询问
-completed 里的是历史，不是当前工作
-写操作非零 → 保留原输入和诊断 → check
-  ├─ 格式正确且准确条目与本次完整内容一致 → 确认实际保存，不重复操作
-  ├─ 格式正确且确认未保存，或 missing → 如实报告，按调用方自己的失败规则处理
-  └─ invalid／读取失败／条目或内容无法对应 → 停止待办流程，保存结果未确认
-核实不增加自动重试，不代替批准，也不回滚其他已成功产物
+ ├─ 退出 3 且返回有效 JSON、status: "missing" ─▶ 正常缺席，静默略过可选读取；Ship 按缺失分支处理
+ └─ 其他退出、返回内容有误 ─▶ 报告实际诊断，略过依赖这些记录的工作；Ship 只对可读取原文的格式错误考虑整理
+completed 是历史记录
+写入失败 → 保留输入、诊断、决定和先前回执
+  ├─ 已在写前拒绝 → 按调用方失败规则处理，不再 check
+  └─ 结果未明且后续需要判明 → check，已确认的结果直接用；当前未存按调用方规则处理；未明只暂停依赖项
 ```
 
 各模式：
 
 ```text
-read ─▶ 读取，然后不写、不标注、不完成任何条目
-add ─▶ 提议的待办逐条处理：本次运行已决定的不再问；没决定的展示具体条目，问一次 Add 或 Skip
-        Skip ─▶ 不写；不把几条独立的待办捆在一次批准里
-        Add ─▶ 用 Write 按 docs/TODOS-format.md 的字段和顺序写一份临时 JSON（不写 Markdown），
-               sourceKey 由提出这条待办的 Skill、选中的 Plan 或本次运行的标识、能区分这个问题的标识组成，保持稳定
-               bun parax-todos.ts add "$TODO_INPUT"，读返回的编号、状态和 changed
-               完全相同的重试不作修改；已完成条目的内容字段不可改，改了就停
-        这条路从不完成条目
-review ─▶ 读取；把 open 记录和本次评审的文件和证据交叉核对；这次暂不处理的问题走 add 流程
-          当前改动确实修好了某条已有待办 ─▶ 用它返回的 id 写临时 JSON（id、当前 Skill、分支、UTC 日期），
-              bun parax-todos.ts annotate-fixed "$TODO_INPUT" ─▶ 只加上“已修复、待发布”的标注，不移动条目
-          修复不确定或只修了一部分 ─▶ 保持未完成，不标注
-          只有 Ship 能把条目移到 ## Completed
-failure ─▶ 只在归属判断确认真实失败仍未解决、且用户明确选 Add 之后用；Skip 不写
-           临时 JSON：component=Tests、title、what、why、context、effort、priority=P0、sourceKey
-           context 写清实际的错误输出、在哪个分支发现、对应的命令和失败的用例
-           bun parax-todos.ts add "$TODO_INPUT"；不建占位、复选框或残缺条目；成功后把原有失败当作不阻塞，继续
-ship ─▶ 读取
-        没有文件 ─▶ 问 Create 或 Skip
-                   Create ─▶ bun parax-todos.ts init（由代码创建空的正式结构）─▶ 再跑一次 check，用它返回的正式结果继续
-                   Skip ─▶ 结束这一步待办处理，不再统计
-        已有文件格式错 ─▶ 带着校验错误问 Reorganize 或 Keep
-                   Reorganize ─▶ 从 check 返回的原文整理出全部条目：原有条目一条不少、原文内容和已有编号不改、缺的字段补上，写成 reorganize 的临时 JSON
-                               ─▶ bun parax-todos.ts reorganize "$TODO_INPUT"（命令按正式结构重写整个文件并严格读回）─▶ 再跑一次 check，用它返回的正式结果继续
-                   Keep ─▶ 本轮不动待办，结束这一步，不再统计
-        正式文件 ─▶ 把每条 open 记录和真实发布的差异、这次发布的提交、确切的发布范围逐条核对；
-                   只完成差异和提交清楚证明 what 全部做完的条目，不确定的保持未完成
-                   每条：临时 JSON（id、X.Y.Z 版本、UTC 日期），bun parax-todos.ts complete "$TODO_INPUT"
-                   完全相同的重试不作修改；同一编号换了版本或日期就是冲突，停下
-                   最后 bun parax-todos.ts stats，在发布总结里写已完成的编号和剩余各优先级数量
-        待办写入失败 ─▶ 先按上面的写入失败规则用 check 核实实际保存情况，如实报告，然后继续发布，不因待办失败停下 Ship
+read ─▶ 只读正式快照，不新增、不标注、不完成待办
+add ─▶ 每项沿用已有决定。没有决定才说明具体工作，问一次 Add 或 Skip
+        Skip 不写；Add 按格式说明准备 JSON，sourceKey 包含提出者、Plan 或运行身份、具体发现
+        bun parax-todos.ts add "$TODO_INPUT" → 保留 id、state、changed；已有成功结果不再写
+        true/open 报本次新建或更新，false/open 报已有开放项；false/completed 保留 Add 决定和历史编号，说明本次延期未登记为开放项
+        已完成项内容冲突时报错；此模式不完成条目
+review ─▶ 准备阶段已做过适用检查就沿用当次结果，包括只有错误输出的情况；用 open 核对并报告，在调用方处置步骤才写，延期走逐项 add
+          本轮确实修好既有项 → 按格式说明的 annotate-fixed 输入提供准确编号、Skill、分支和 UTC 日期，只标待发布
+          标注回执 → true/open 本次写入标注，false/open 同一标注已在，false/completed 已完成且本次未标注
+          只修好一部分或缺少证据 → 保持开放，不标注
+failure ─▶ 父流程已判明是未解决的既有失败，且用户已选 Add → 准备 Tests/P0 及所需字段
+           context 用一行保留真实错误摘录、分支、命令和用例。调用 add，回执或按需核实确认当前 P0 项为 open 才按不阻塞继续；测试仍是失败
+           completed 回执只报告历史编号，本次开放延期待办未登记；保留 Add 决定，不重开或另造身份
+           Skip 不写
+ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
+        Create → init：changed:true 新建空文件，直接统计；changed:false 已有正式文件，用 check 取实际开放项
+        已有文件格式错且有原文 → 先看原文能否完整表达，包括独立说明和必填事实
+          无法保留或缺乏依据 → 说明具体原因，原文不动，不统计，发布继续
+          可以无损整理 → Reorganize 或 Keep；Keep 不动、不统计
+          Reorganize → 保留全部条目、措辞和原有编号；写后用 check 取得实际开放项和编号，核实时已有当前快照就复用
+        正式开放项 → 用本次已收集的发布差异、提交和范围比对，完整实现 what 的才用准确 id、版本、UTC 日期调用 complete
+          相同版本日期不重复完成；版本或日期冲突只停该项，报告原错，不改不重试；继续处理有依据的独立条目并统计
+        摘要 → init/reorganize 的 changed:true 分别报告本次创建／整理，false 报告文件原已规范；恢复只报当前查到的状态
+               新完成数及编号取自本轮 changed:true 的完成回执；先前已完成或核实所得分别说明
+               全部结果已知且无新增才报零；仍有未明项时报已确认数量并列出未明项
+               已有结果表明文件规范时才统计，用同一次 stats 的 open 报剩余总数、priorities 报各优先级数量；统计失败保留已确认结果并报错
+        写入失败 → 沿用上述失败规则，无论能否判明保存结果都继续发布
 其他模式名或没给 ─▶ 构建报错
 ```
 
@@ -112,27 +105,27 @@ ship ─▶ 读取
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| check 退出 0 | 用解析结果，不直接读文件 | CHECK（`:9`） | `test/gen-todos-policy.test.ts`：三种读取结果 |
-| check 退出 3 且返回有效 JSON、`status: "missing"` | 当作没有待办 | 同上 | 同上 |
-| check 其他结果 | 停止待办流程 | 同上 | 同上 |
-| 写入非零后的核实 | 确认已保存不重复；确认未保存或文件不存在如实报告；不能确认则停止待办流程 | 用 check 返回的正式内容按本次完整内容核对（返回过 id 时连同 id），后续遵从调用方自己的失败规则 | 写前失败、写后读回失败、missing、invalid 和内容冲突分开；不以错误保证零写入 |
-| read 模式 | 只读 | `genTodosPolicy("read")`（`:119`） | `test/gen-todos-policy.test.ts`：只读模式不写 |
-| add 模式 | 逐条问，Add 才写，Skip 不写 | ADD（`:27`） | `test/gen-todos-policy.test.ts`：逐条确认和新增命令 |
-| review 模式 | 交叉核对，确实修好才标注 | REVIEW（`:40`） | `test/gen-todos-policy.test.ts`：只标注不移动 |
-| failure 模式 | 用户选 Add 后写 P0 测试待办，context 带错误输出、分支、命令和用例 | FAILURE（`:55`） | `test/gen-todos-policy.test.ts`：失败待办的固定字段和 context 内容 |
-| ship 模式没有文件 | 问 Create 或 Skip；Create 后再跑一次 check，用返回的正式结果继续；Skip 结束这一步，不统计 | SHIP（`:81`） | `test/gen-todos-policy.test.ts`：没有文件时询问创建，Create 后先 check 再比对，Skip 后不调用 stats |
-| ship 模式已有文件格式错 | 问 Reorganize 或 Keep；Reorganize 由模型从原文整理出全部条目写成临时 JSON，命令按正式结构重写并严格读回，条目一条不少、已有编号沿用；整理成功后再跑一次 check，用返回的正式结果继续；Keep 本轮不动待办 | SHIP（`:81`）；`parax-todos.ts reorganize` | `test/gen-todos-policy.test.ts`：格式错时询问整理，整理后先 check 再比对，Keep 后不调用 stats |
-| ship 模式正式文件 | 每条 open 记录都对照真实发布的差异、提交和发布范围核对，差异和提交清楚证明 what 全部做完的才完成；不确定的保持未完成；最后统计 | 同上 | `test/gen-todos-policy.test.ts`：完成条件和统计 |
-| ship 模式待办写入失败 | 核实实际保存情况，如实报告，继续发布 | 同上，加写入失败规则 | `test/gen-todos-policy.test.ts`：待办失败不中断 Ship |
-| 未知模式 | 构建报错 | `genTodosPolicy` | `test/gen-todos-policy.test.ts`：未知模式报错 |
-| 格式说明 | 按“格式说明”一节写成 docs/TODOS-format.md | `genTodosFormat`（`:142`） | `test/todos-format-generation.test.ts`：正式结构、文件要求、优先级含义、Fixed 和完成格式、四种临时输入、七个命令及主要失败分支、写入确认和写入失败核实规则都写到 |
+| check 退出 0 | 只消费规范数据；completed 作历史 | CHECK | 生成器测试和 CLI 快照 |
+| check 退出 3 且 status 为 missing | 静默略过可选资料；Ship 可问 Create/Skip | CHECK、SHIP | 缺席与初始化用例 |
+| check 其他结果 | 报告错误，略过依赖项；只有带原文的 invalid 进入 Ship 整理判断 | CHECK、SHIP | 解析错误、有无原文的 CLI 返回 |
+| 写入失败 | 写前拒绝直接报告；不清楚且需判明才按身份、内容核实，保留其他结果 | WRITE_FAILURE | 原参数/输入错误；生成的核实规则 |
+| read | 只读，不标注、不完成 | `genTodosPolicy("read")` | 只读模式用例 |
+| add | 逐项决定，Skip 不写；按回执报告本次新建或更新、已有开放项、历史完成项。历史项不计为开放延期 | ADD | 临时输入路径、逐项批准和回执 |
+| review | 复用已有结果，在处置步骤标注；根据回执区分本次写入、原标注已在和已完成 | REVIEW | 标注时机、三种回执和注入命令 |
+| failure | 已获准的既有失败，单行 context，确认当前 P0 待办开放后按不阻塞继续；已完成回执记为历史，保留选择 | FAILURE | 字段、单行错误及实际命令参数 |
+| Ship 缺失 | Create 后区分新建空文件与原有正式文件；Skip 不统计 | SHIP、init | 初始化回执、按需获取开放项 |
+| Ship 已有格式错的文件 | 表达不了原文或缺事实则不整理；可无损整理才问 Reorganize/Keep；整理后取快照，Keep 不统计 | SHIP、reorganize | 生成规则与整理命令的输入 |
+| Ship 正式文件 | 发布证据完整才 complete；单项冲突不阻断独立项。摘要按实际处置区分本轮变更、当前状态及未明项；剩余总数和分级数均取同一 stats | SHIP、complete、stats | 完成回执和统计用例 |
+| Ship 写入或统计出错 | 没有规范文件的依据就略过统计；保留原错及已确认结果，发布继续 | SHIP、WRITE_FAILURE | 保存未明与缺少统计的生成规则 |
+| 未知或缺少模式 | 构建报错 | `genTodosPolicy` | 无参及未知模式用例 |
+| 格式说明 | 两宿主共用固定格式、临时输入和七个命令的说明 | `genTodosFormat` | 字段、正式文档全文与安装目录声明 |
 
 ## Dependencies
 
-`bin/parax-todos.ts` 的 `check`（缺失退出 3，正式文件退出 0 并返回 status、target、content、open、completed，格式错退出 2 并返回原文）、`init`、`add`、`annotate-fixed`、`complete`、`reorganize`、`stats`；`docs/TODOS-format.md`。
+`bin/parax-todos.ts` 的 `check`（退出状态与是否返回原文见上面的分支表）、`init`、`add`、`annotate-fixed`、`complete`、`reorganize`、`stats`；`docs/TODOS-format.md`。
 
 ## Tests
 
-`test/gen-todos-policy.test.ts`；另见 `test/todos-policy.test.ts`、`test/todos-format-generation.test.ts`。五种模式和格式导出的完整命令从实际生成文本中提取，在普通和含空格的安装目录中执行，核对命令参数和空标准输入。临时程序只记录参数，不证明真实待办后端、整理时的内容保留或模型执行。
+`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式与安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和两宿主正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。命令替身、真实 CLI 及模型执行分别记录。
 
 独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `TODO read rejects malformed data`。只把本生成器和封闭情境交给模型，核对决定，不运行整份 Skill；该场景不证明真实工具执行。运行须另行批准。

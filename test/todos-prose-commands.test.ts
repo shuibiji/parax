@@ -2,7 +2,7 @@
  * @fileoverview 执行 Claude 与 Codex 产物中的 TODOS 生产命令
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -35,13 +35,12 @@ function fixture(): {root: string; repo: string; input: string; home: string; st
 /**
  * 提取指定 TODOS 动作的唯一生产命令
  * @param text 生成产物正文
- * @param action TODOS 动作
  * @returns 完整命令行
  */
-function command(text: string, action: "add" | "complete"): string {
-    const suffix = `parax-todos.ts ${action} "$TODO_INPUT"`;
+function command(text: string): string {
+    const suffix = '/bin/parax-todos.ts" add "$TODO_INPUT"';
     const matches = text.split("\n").map((line) => line.trim()).filter((line) => line.includes(suffix));
-    expect(matches, `expected one generated ${action} command`).toHaveLength(1);
+    expect(matches, "expected one generated add command").toHaveLength(1);
     return matches[0]!;
 }
 
@@ -52,9 +51,7 @@ function command(text: string, action: "add" | "complete"): string {
  * @returns 子进程结果
  */
 function runGenerated(fx: ReturnType<typeof fixture>, generated: string): ReturnType<typeof spawnSync> {
-    const localized = generated.replace(/^bun\s+.+?\/bin\/parax-todos\.ts/, `bun '${CLI}'`);
-    expect(localized).not.toBe(generated);
-    return spawnSync("zsh", ["-c", localized], {
+    return spawnSync("bash", ["-c", generated], {
         cwd: fx.repo,
         encoding: "utf8",
         timeout: 20_000,
@@ -62,6 +59,7 @@ function runGenerated(fx: ReturnType<typeof fixture>, generated: string): Return
             ...process.env,
             HOME: fx.home,
             PARAX_STATE_ROOT: fx.state,
+            PARAX_ROOT: ROOT,
             TODO_INPUT: fx.input,
         },
     });
@@ -93,7 +91,7 @@ describe("generated TODOS prose commands", () => {
     test("Claude and Codex TODO-owning products execute the generated add command", () => {
         for (const product of [CLAUDE_TODO_PRODUCT, CODEX_TODO_PRODUCT]) {
             const text = readFileSync(product, "utf8");
-            const generated = command(text, "add");
+            const generated = command(text);
             const fx = fixture();
             writeFileSync(fx.input, `${JSON.stringify({
                 component: "Autoplan",
@@ -107,11 +105,29 @@ describe("generated TODOS prose commands", () => {
             }, null, 2)}\n`);
             const first = runGenerated(fx, generated);
             expect(first.status, `${first.stdout}\n${first.stderr}`).toBe(0);
+            const receipt = JSON.parse(String(first.stdout));
+            expect(receipt).toMatchObject({changed: true, state: "open"});
             const target = todosTarget(fx);
             const before = readFileSync(target, "utf8");
+            expect(before).toContain(`<!-- parax-todo-id: ${receipt.id} -->`);
             const second = runGenerated(fx, generated);
             expect(second.status, `${second.stdout}\n${second.stderr}`).toBe(0);
+            expect(JSON.parse(String(second.stdout))).toEqual({...receipt, changed: false});
             expect(readFileSync(target, "utf8")).toBe(before);
+        }
+    });
+
+    test("both host commands reject a multiline context before creating a TODO", () => {
+        for (const product of [CLAUDE_TODO_PRODUCT, CODEX_TODO_PRODUCT]) {
+            const fx = fixture();
+            writeFileSync(fx.input, JSON.stringify({
+                component: "Tests", title: "Failed case", what: "Save failed", why: "Blocks release",
+                context: "first error\nsecond error", effort: "S", priority: "P0", sourceKey: "triage:write",
+            }));
+            const result = runGenerated(fx, command(readFileSync(product, "utf8")));
+            expect(result.status).toBe(2);
+            expect(String(result.stderr)).toContain("context must be one non-empty line");
+            expect(existsSync(join(fx.repo, "TODOS.md"))).toBe(false);
         }
     });
 

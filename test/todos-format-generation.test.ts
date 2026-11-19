@@ -33,6 +33,7 @@ describe("TODOS format generation", () => {
             expect(text).toContain(`- \`${command}\`:`);
         }
         expect(text).toContain("parax-todo-id");
+        expect(text).toContain("Components are sorted by name in ascending UTF-16 code unit order.");
         expect(text).toContain("Each field appears at most once and has a non-empty value.");
         expect(text).toContain("Any H1 other than `# TODOS`, any H2 after `## Completed`, any H3 without its marker, and any unknown field inside an item are invalid.");
         expect(text).toContain("\"id\": \"<exact TODO ID>\",\n  \"skill\": \"<lowercase Skill name>\",");
@@ -48,8 +49,14 @@ describe("TODOS format generation", () => {
         expect(text).toContain("An existing malformed candidate returns exit `2` with `{status,target,content}`, where `content` is the unparsed original text");
         expect(text).toContain("indentation and line endings do not matter");
         expect(text).toContain("It then strictly reads the published bytes back before reporting success.");
-        expect(text.replace(/\s+/g, " ")).toContain("If any TODO mutation exits nonzero, retain its input and original diagnostic and run `bun \"${PARAX_ROOT}/bin/parax-todos.ts\" check`.");
-        expect(text).toContain("Do not infer zero writes from an error");
+        expect(text).toContain("rejected before writing");
+        expect(text).toContain("pass `check` as the only argument to the same `parax-todos.ts` used for the write");
+        expect(text).not.toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" check');
+        expect(text).toContain("`sourceKey` is absent from the snapshot");
+        expect(text).toContain("`Completed` is reserved for the final section");
+        expect(text).toContain("the starting state documented for that command");
+        expect(text).not.toContain("stale semantic assumptions");
+        expect(text).toContain("including notes outside items");
         expect(text).toContain("- **P0** — Blocking: must be done before the next release.\n"
             + "- **P1** — Critical: should be done this cycle.\n"
             + "- **P2** — Important: do it once P0 and P1 are clear.\n"
