@@ -1020,8 +1020,8 @@ describe("emitted phase aggregation commands", () => {
             inputs[phase] = input;
         }
         const blocks = [...genTasksSectionAggregate().matchAll(/```bash\n([\s\S]*?)\n```/g)];
-        expect(blocks).toHaveLength(3);
-        const script = blocks.map((match) => match[1]).join("\n");
+        expect(blocks).toHaveLength(1);
+        const script = blocks[0]![1]!;
         const env = {
             ...fx.env, PARAX_ROOT: ROOT, PLAN_FILE: fx.plan, PLAN_TEMP: staged,
             UI_SCOPE: "no", DESIGN_REVIEW_TASKS_INPUT: "none",
@@ -1043,11 +1043,13 @@ describe("emitted phase aggregation commands", () => {
                 cwd: fx.repo, env, stdout: "pipe", stderr: "pipe",
             });
             expect(result.exitCode, result.stderr.toString()).toBe(0);
-            const published = result.stdout.toString().split("\n")
-                .filter((line) => line.startsWith("{"))
-                .map((line) => JSON.parse(line))
-                .find((artifact) => artifact.metadata?.phase === "plan-review");
-            expect(published?.metadata.task_count).toBe(tasks.length);
+            const receipt = result.stdout.toString().split("\n")
+                .find((line) => line.startsWith("PHASE_TASKS_PUBLISHED=") && line.includes("/tasks-plan-review-"));
+            expect(receipt).toBeDefined();
+            const read = run(fx, "read", receipt!.slice("PHASE_TASKS_PUBLISHED=".length));
+            expect(read.status, read.stderr).toBe(0);
+            const published = JSON.parse(read.stdout);
+            expect(published.metadata.task_count).toBe(tasks.length);
             expect(published.tasks.map((task: {title: string}) => task.title)).toEqual(tasks.map((task) => task.title));
             const revision = runPlan(fx, "read-revision", staged);
             expect(revision.status, revision.stderr).toBe(0);
@@ -1083,8 +1085,8 @@ describe("emitted phase aggregation commands", () => {
             inputs[phase] = input;
         }
         const blocks = [...genTasksSectionAggregate().matchAll(/```bash\n([\s\S]*?)\n```/g)];
-        expect(blocks).toHaveLength(3);
-        const script = blocks.map((match) => match[1]).join("\n");
+        expect(blocks).toHaveLength(1);
+        const script = blocks[0]![1]!;
         const env = {
             ...fx.env, PARAX_ROOT: ROOT, PLAN_FILE: fx.plan, PLAN_TEMP: staged, UI_SCOPE: uiScope,
             PLAN_REVIEW_TASKS_INPUT: inputs["plan-review"]!,
@@ -1153,7 +1155,8 @@ describe("emitted phase aggregation commands", () => {
         expect(replaced.exitCode, replaced.stderr.toString()).toBe(0);
         expect(runPlan(fx, "publish-revision", fx.plan, staged).status).toBe(0);
 
-        const publishBlock = genPhaseTasksPublish("plan-eng-review").match(/```bash\n([\s\S]*?)\n```/)![1]!;
+        const publishBlock = [...genPhaseTasksPublish("plan-eng-review").matchAll(/```bash\n([\s\S]*?)\n```/g)]
+            .map((match) => match[1]).join("\n");
         const published = Bun.spawnSync(["bash", "-eu", "-c", publishBlock], {
             cwd: fx.repo, env: {...env, IMPLEMENTATION_TASKS_INPUT: input}, stdout: "pipe", stderr: "pipe",
         });

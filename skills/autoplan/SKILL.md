@@ -1695,9 +1695,13 @@ Options:
 
 On **A** or **B (after applying overrides)**:
 
-1. **Check every current phase input before publication.** Retain the exact input for each
-   completed phase. A required phase with no current input stops aggregation; old history cannot fill
-   the gap. UI applicability comes from the caller, not from task files or an inferred design scope.
+Before presenting the final approval gate, use the caller's UI decision and each completed phase's
+retained input. Match the tasks selected for that phase to its final decisions. A file from another
+phase is not a zero-task result. If any required input is missing or disagrees, keep the results and
+pause publication and aggregation; history cannot fill the gap. A skipped phase publishes nothing.
+
+Run the following in one Bash call. Each phase replaces only the working Plan's task node, then
+publishes it using the formal Plan path for identity. This does not publish or approve the Plan.
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
@@ -1725,13 +1729,7 @@ if [ "$UI_SCOPE" = "yes" ] && [ ! -f "$DESIGN_REVIEW_TASKS_INPUT" ]; then
   printf 'ERROR: missing current design phase input: %s\n' "$DESIGN_REVIEW_TASKS_INPUT" >&2
   exit 1
 fi
-```
 
-2. **Publish and strictly read each applicable phase.** Rebuild only the staged
-   `## Implementation Tasks` node from that phase's retained semantic input. The formal Plan path
-   supplies identity; the current revision supplies this stage's actual tasks, not final approval.
-
-```bash
 for PHASE in "${AUTOPLAN_PHASES[@]}"
 do
   case "$PHASE" in
@@ -1740,31 +1738,31 @@ do
     plan-case-review) PHASE_INPUT="$PLAN_CASE_REVIEW_TASKS_INPUT" ;;
     plan-eng-review) PHASE_INPUT="$PLAN_ENG_REVIEW_TASKS_INPUT" ;;
   esac
-  bun ${PARAX_ROOT}/bin/parax-plan.ts replace-tasks "$PLAN_TEMP" "$PHASE_INPUT" || exit $?
-  PHASE_TASKS_PUBLISHED=$(bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP") || exit $?
-  PHASE_TASKS_FILE="${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
-  bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts read "$PHASE_TASKS_FILE" || exit $?
+  bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks "$PLAN_TEMP" "$PHASE_INPUT" || exit $?
+  bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 done
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}" || exit $?
 ```
 
-3. **Aggregate through the same TypeScript consumer with the same applicability.** After every required
-   publication and read succeeds, pass those phase names to its existing selection step:
+Keep each successful publication path. If a step fails, keep its diagnostic and prior successes;
+resume only the unfinished work for unchanged inputs. Aggregate only after all required phases have
+published, passing the entire applicable phase list. Read an individual file at its returned path
+only when its contents are needed to resolve a specific missing detail.
 
-```bash
-bun ${PARAX_ROOT}/bin/parax-phase-tasks.ts aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}" || exit $?
-```
+The TypeScript consumer reads the published phase JSONL family. It selects the latest record for each
+applicable phase of this Plan on this branch within the last five commits. It deduplicates by component,
+sorted files and title, keeping the highest priority and breaking ties in phase order. It writes the
+ordered tasks to the working Plan and assigns their final IDs. A real zero-task result replaces that
+phase's old work. With no UI, design history stays on disk and is excluded from this aggregation.
+Independent historical aggregation without phase arguments keeps its existing scope.
 
-The TypeScript consumer reads the published phase JSONL family and owns strict parsing, exact Plan,
-current-branch and recent-five-commit selection, each applicable phase's latest result, exact deduplication, priority and
-phase ordering, final task IDs and the canonical node write. With no UI, design history is excluded from
-this aggregation but remains on disk. Omitting the optional phase arguments keeps independent historical
-source aggregation unchanged; no other call inherits this Autoplan applicability.
-
-A real zero-task result replaces the phase's old work; a skipped phase produces no completion record.
-The shell does not construct JSONL or Markdown in shell, and the model never edits the combined task list
-to hide a mismatch. Verify the aggregate against the current Plan and retained inputs; send real semantic
-conflicts to the parent's existing reassessment flow. Any failure leaves every retained semantic input
-and `PLAN_TEMP` available for diagnosis. Remove inputs only after final Plan publication succeeds.
+For the gate, use `implementationTasks` from a strict snapshot of the working Plan taken after the merge.
+Reuse that snapshot if available; otherwise run `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"`.
+The `tasks` or `empty` receipt alone does not contain the list. Compare the merged node with this
+Plan and the retained phase results; present its tasks or its actual empty result. If the snapshot
+read fails, keep the merge and diagnostic; only the dependent check and handoff wait. Take real
+semantic conflicts back to the caller's reassessment step; never edit the combined list by hand.
+Keep all phase inputs and `PLAN_TEMP` on failure. Clean up the inputs only after final Plan publication.
 
 The resulting `## Implementation Tasks` body now exists only in `PLAN_TEMP`, preserving the fixed
 tail order. Do not write TODOs or review ledger rows yet.

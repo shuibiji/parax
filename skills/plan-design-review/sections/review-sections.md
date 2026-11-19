@@ -267,13 +267,15 @@ Create one transient semantic input under the ParaX temporary directory:
 ```bash
 : "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json")
+mkdir -p "$PLAN_TMP_DIR" || exit $?
+IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json") || exit $?
 printf 'IMPLEMENTATION_TASKS_INPUT=%s\n' "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
-Write exactly one JSON object to `IMPLEMENTATION_TASKS_INPUT` with the Write tool. Do not use a
-heredoc, redirection, `jq`, or hand-written Markdown for this Plan node. With tasks, use:
+Use the host's file editor to write exactly one JSON object at the printed path. In a new shell,
+set `IMPLEMENTATION_TASKS_INPUT` to that same printed path before running the writer. If the input
+write fails, keep the error and pause staging. Do not use a heredoc, redirection, `jq`, or
+hand-written Markdown for this Plan node. With tasks, use:
 
 ```json
 {
@@ -295,7 +297,8 @@ heredoc, redirection, `jq`, or hand-written Markdown for this Plan node. With ta
 ```
 
 With no actionable task, write `{"tasks":[],"placeholder":"No new tasks from plan-design-review."}`.
-The root fields and every task field are closed. Priorities are only `P1 | P2 | P3`;
+Every new task in this phase must use `checked: false`. The root and task fields are closed.
+Priorities are only `P1 | P2 | P3`;
 `effortHuman` and `effortCc` use `~<positive integer><min|h|d|w>`, such as `~15min`,
 `~2h`, `~3d`, or `~1w`; `files` must be a non-empty string array for every task.
 The Plan writer renders the values as `Human effort: ~2h` and `Claude Code effort: ~45min`
@@ -307,19 +310,12 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
 
-A parser, shape, or staged-write failure leaves both `PLAN_TEMP` and
-`IMPLEMENTATION_TASKS_INPUT` available for diagnosis and leaves `PLAN_FILE` unchanged. An exact
-successful retry replaces the one owned node with the same canonical bytes; it never duplicates the
-heading or task IDs. Retain the semantic input until the caller publishes the complete Plan. Do not
-publish the phase artifact before the Plan publication succeeds in a standalone run. Under Autoplan,
-retain the input for the parent's pre-gate phase publication and aggregation.
+If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
+JSONL or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
+after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate. If a finding produced no actionable task, do not invent one.
-
-A standalone caller publishes the phase task artifact only after the complete Plan transaction succeeds. The
-separate phase-publication rule performs that terminal step; this staging rule never writes JSONL. Under Autoplan, the parent owns publication and uses its
-existing pre-gate aggregation rule with retained inputs; do not run standalone finalization early.
 
 ### Publish the Business Plan
 
@@ -338,33 +334,44 @@ accepted decisions, and actual command outcomes for Same-run Continuation.
 
 ### Publish Independent Phase Tasks
 
-Run the production publisher only after the complete Plan command has reported success and its strict readback has succeeded:
+Before publication, use the retained input and the task node from the successful Plan transaction and its strict Plan readback.
+The selected plan-design-review tasks must match this phase's final decisions. Publish zero tasks only if this
+phase completed with none. If the input belongs to another phase or the results disagree, keep the
+input and resolve the discrepancy before publishing. The publisher validates every `Surfaced by` source as a supported planning phase, then
+selects only this phase's tasks. Other valid phases are not rejected and do not enter this phase's record.
+Invalid planning sources are rejected; a missing task node is an error.
 
 ```bash
 PHASE_TASKS_PUBLISHED=$(bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish 'plan-design-review' "$PLAN_FILE" "$PLAN_FILE") || exit $?
-PHASE_TASKS_FILE="${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
-PHASE_TASKS_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE") || exit $?
-printf '%s\n' "$PHASE_TASKS_SNAPSHOT"
 printf '%s\n' "$PHASE_TASKS_PUBLISHED"
+PHASE_TASKS_FILE="${PHASE_TASKS_PUBLISHED#PHASE_TASKS_PUBLISHED=}"
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?
 ```
 
-The TypeScript publisher strictly reads the published Plan's Implementation Tasks node and binds the artifact to that exact Plan. Retain the full PHASE_TASKS_SNAPSHOT with path, metadata, and tasks. Compare phase, exact Plan basename, full commit, current branch, task count, and all task contents with the retained input and this publication. Display the exact task artifact path and confirmed task list, then remove IMPLEMENTATION_TASKS_INPUT. This standalone Skill does not automatically pass tasks to Plan Case Review or Implement.
+The publisher strictly reads the supplied complete Plan task source and binds the result to the
+selected durable Plan. Keep the returned `PHASE_TASKS_PUBLISHED=<path>`. If publication is unconfirmed,
+keep the input and diagnostic; do not claim success. Resolve the write's status before any needed retry.
+A failed delivery read leaves the published Plan and phase artifact intact. Keep the exact path, input and
+read error. Resume the read at that path without publishing again. Match the returned path to the publish receipt, the phase to plan-design-review, and the Plan basename to the selected Plan.
+Compare `task_count` and the ordered rows with this phase's retained tasks: priority, component, title, finding,
+both effort values, files and verification. The phase prefix of `Surfaced by` matches the file header; its finding
+text becomes `source_finding`. Task IDs and checkboxes belong to the Plan, not the JSONL rows.
+The publisher records its checkout's commit and branch. Compare them only with independent evidence from the time of publication;
+otherwise report the values as recorded. A later HEAD is not that evidence. Keep the input and pause the affected handoff on a mismatch.
+Display the exact task artifact path and confirmed task list. No separate Git check is required for design delivery.
 
-The existing publisher validates every `Surfaced by` source as a supported planning phase, then
-selects only this phase's tasks. Other valid phases are not rejected and do not enter this phase's record.
-Before publication, confirm that the retained input matches this completed phase; a filtered empty result
-is not proof that the phase actually finished with zero tasks. Invalid planning sources are rejected.
+After the delivery read and required comparisons succeed, clean up in a separate step. Set `IMPLEMENTATION_TASKS_INPUT` to the retained path in that shell:
 
-It owns the SLUG directory,
-`tasks-plan-design-review-{YYYYMMDD}-{HHMMSS}.jsonl` filename, collision allocation, the compact file-level
-`phase-complete` record, the task field set and order, LF bytes, one final newline, private mode, the
-cross-process family lock, same-directory atomic publication, strict readback, and exact-retry
-deduplication. Only the latest artifact for the same Plan and phase can be reused, and only when its
-full commit, branch, and complete task contents match. Otherwise publish a new artifact, even when its contents match an older artifact.
-A task row preserves both `effort_human` and `effort_cc` alongside its task
-values; phase, Plan, commit, current branch, and task count appear once in the file-level record. A successful zero-task run contains only that record with `task_count:0`.
-A failed or interrupted publication never exposes a partial consumable JSONL file. Keep
-`IMPLEMENTATION_TASKS_INPUT` on failure for diagnosis and remove it only after success.
+```bash
+rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
+```
+
+Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
+The project directory holds `tasks-plan-design-review-{YYYYMMDD}-{HHMMSS}.jsonl`. Only the latest artifact for the same Plan and phase can be reused, and only when its
+full commit, branch, and complete task contents match. Otherwise the publisher creates a new artifact,
+even when its contents match an older artifact. Each task retains both effort values;
+phase, Plan, commit, current branch, and task count appear once in the file-level record. A completed
+zero-task phase contains only that `phase-complete` record with `task_count:0`.
 
 The strict result supplies the task list and exact file path to show the user. Priorities describe
 implementation work: P1 before release, P2 in the same branch, and P3 later TODO. They do not turn
