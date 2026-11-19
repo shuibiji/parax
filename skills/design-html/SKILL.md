@@ -1066,19 +1066,26 @@ Before creating a run or audit, and before the first browser command, check the 
 bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 ```
 
-Read the JSON field `available`. When it is `true`, continue and do not check again during the same run.
-When it is `false`, report the returned `reason` and ask whether to prepare browser automation now
-(recommended). If the user agrees, run the existing setup command, which reinstalls this host's
-integration and prepares the browser dependencies, then check once more:
+If either status check fails or gives no boolean result, report its exit code and diagnostic and say
+browser availability is unverified. Read the JSON field `available` on a successful check.
+When it is `true`, continue and do not check again during the same run.
+Only when the initial check returns `false`, report its `reason` and ask: "Reinstall this host's
+integration and prepare the browser dependencies now (recommended)?" If the user agrees, run:
 
 ```bash
 parax setup --host claude --custom --with browser --quiet
+```
+
+If setup fails, report its exit code and diagnostic. After setup returns, even on failure,
+run the check once more in a separate call:
+
+```bash
 bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 ```
 
-When it is now `true`, continue without checking again. When it is still `false`, or the user declines,
-say that automatic viewport verification was not run, and continue the preview and feedback loop with the existing preview method. Missing Browser capability never changes the status of unrelated ParaX workflows and must
-not be replaced with ad-hoc Playwright.
+If the recheck returns `false`, report its `reason`. If the user declines setup, the recheck returns
+`false`, or availability is unverified, say that automatic viewport verification was not run, and continue the preview and feedback loop with the existing preview method. Missing Browser capability never changes the
+status of unrelated ParaX workflows and must not be replaced with ad-hoc Playwright.
 
 Compile framework code before previewing it; component source is not a webpage. Open the actual
 preview for the user and give its exact address: a local HTTP server or the staged file for vanilla,

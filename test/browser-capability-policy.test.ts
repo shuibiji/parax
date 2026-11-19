@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证浏览器能力门禁覆盖全部浏览器型 Skills
+ * @fileoverview 验证 Design HTML 和 Design Review 接入同一段浏览器可用性检查
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
