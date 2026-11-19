@@ -90,7 +90,7 @@ export interface HostConfig {
 const NAME_REGEX = /^[a-z][a-z0-9-]*$/;
 
 // 宿主路径字段格式
-const PATH_REGEX = /^[a-zA-Z0-9_.\/${}~-]+$/;
+const PATH_REGEX = /^[a-zA-Z0-9_.\/${}~-]*$/;
 
 // 宿主命令格式
 const CLI_REGEX = /^[a-z][a-z0-9_-]*$/;
@@ -104,7 +104,7 @@ const CLI_REGEX = /^[a-z][a-z0-9_-]*$/;
 function pathTraversalError(field: string, value: string): string | null {
     const segments = value.split("/");
     if (!value || segments.includes("..") || segments.includes(".") || value.startsWith("/")) {
-        return `${field} '${value}' must be a non-empty repo-relative path without '.'/'..' segments or a leading '/'`;
+        return `${field} '${value}' must be a non-empty relative path without '.'/'..' segments or a leading '/'`;
     }
     return null;
 }
@@ -205,7 +205,7 @@ export function validateAllConfigs(configs: HostConfig[]): string[] {
         for (const key of ["name", "hostSubdir", "globalRoot"] as const) {
             const value = config[key];
             const prior = seen[key].get(value);
-            if (prior) {
+            if (prior !== undefined) {
                 errors.push(`Duplicate ${key} '${value}' (${config.name} and ${prior})`);
             }
             seen[key].set(value, config.name);

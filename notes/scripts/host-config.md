@@ -7,19 +7,19 @@
 定义宿主配置的结构 `HostConfig`，并校验配置是否合法。两个宿主的实际配置在 `hosts/claude.ts` 和 `hosts/codex.ts`，由 `hosts/index.ts` 注册；宿主名单和按名称查找的映射都从这一份登记表得出。
 
 - 按名称取配置时只认登记表里登记的宿主名；命令行参数先按宿主名、再按别名解析；都对不上就报错并列出合法宿主。
-- 构建入口在生成非 Claude 宿主之前调用 `validateHostConfig`，有错就停（`scripts/gen-skill-docs.ts:453`）。
-- 安装、卸载、平台探测开始前先调用 `validateAllConfigs`，有错就逐条打印 `host-config: <错误>` 并以 1 结束，不再往下执行（`setup.ts`、`bin/parax-uninstall.ts`、`bin/parax-platform-detect.ts`）；体检只读配置（`bin/parax-doctor.ts`）。
+- [构建入口](gen-skill-docs.md#flow)在前言检查和生成名单准备后，对非 Claude 宿主调用 `validateHostConfig`；有错就逐条打印并退出，不检查输出目录或写文件。
+- 安装入口处理帮助请求、检查技能目录后再调用 `validateAllConfigs`；卸载和平台探测在实际操作前调用它。三个入口有错就逐条打印 `host-config: <错误>` 并以 1 结束，不再往下执行（`setup.ts`、`bin/parax-uninstall.ts`、`bin/parax-platform-detect.ts`）；体检只读配置（`bin/parax-doctor.ts`）。
 
 字段按用途分：
 
 - 身份：`name`、`displayName`、`cliCommand`、`cliAliases`、`defaultModel`
-- 路径：`globalRoot`、`hostSubdir`
-- 生成：`frontmatter`（保留或删除字段、描述长度上限及超限处理）、`generation`（是否生成元数据、跳过或只生成哪些 Skill）、`pathRewrites`、`toolRewrites`、`suppressedResolvers`
+- 路径：`globalRoot` 相对用户主目录；生成 Skill 时，`hostSubdir` 相对输出根目录
+- 生成：`frontmatter`（保留或删除字段、描述长度上限及超限处理）、`generation`（是否生成元数据、体检用的文件名 `metadataFormat`、跳过或只生成哪些 Skill）、`pathRewrites`、`toolRewrites`、`suppressedResolvers`
 - 运行时：`runtimeRoot`（`globalSymlinks`、`globalFiles`）
-- 安装：`install`（`prefixable`、`globalSkillRoot`、`linkingStrategy`）
+- 安装：`install`（`prefixable`、相对用户主目录的 `globalSkillRoot`、`linkingStrategy`）
 - 其他：`coAuthorTrailer`
 
-每个宿主的运行时目录是用户主目录下的 `globalRoot`。生成内容里的运行时目录统一写成 `${PARAX_ROOT}`：Claude 安装时换成该目录的绝对路径，Codex 由 `pathRewrites` 换成 `${PARAX_ROOT:-$HOME/.codex/parax}`。可选字段：`runtimeRoot.globalFiles` 按目录列出需要单独复制到运行时目录的文件；`frontmatter.extraFields` 给生成的 frontmatter 追加固定字段；`conditionalFields` 在模板 frontmatter 满足条件时追加字段；`renameFields` 把模板字段换成新名字输出。
+生成文字中的 `${PARAX_ROOT}` 由 Claude 安装时替换，或由 Codex 按 `pathRewrites` 替换。路径改写和元数据生成见[宿主文档改写](host-docs.md#flow)。可选字段：`runtimeRoot.globalFiles` 按目录列出需要单独复制到运行时目录的文件；`frontmatter.extraFields` 给生成的 frontmatter 追加固定字段；`conditionalFields` 在模板 frontmatter 满足条件时追加字段；`renameFields` 把模板字段换成新名字输出。
 
 生成名单：`generation.includeSkills` 不为空时只取名单里的 Skill，为空或没设时取全部 Skill；然后去掉 `generation.skipSkills` 里的。构建入口在生成技能之前按这份名单确定本次要生成的 Skill（见[构建入口](gen-skill-docs.md)）。
 
@@ -50,7 +50,7 @@
  ├─ install.globalSkillRoot 没提供 ─▶ 跳过这一项
  ├─ globalRoot、hostSubdir，以及提供了的 install.globalSkillRoot（包括空字符串）
  │    ├─ 含字母数字和 _ . / $ { } ~ - 以外的字符 ─▶ 记错
- │    └─ 为空、含 . 或 .. 段、以 / 开头 ─▶ 记错
+ │    └─ 为空、含 . 或 .. 段、以 / 开头 ─▶ 记相对路径错误；空串只报这一项
  ├─ runtimeRoot.globalSymlinks 每一项、globalFiles 的每个目录和文件：为空、含 . 或 .. 段、以 / 开头 ─▶ 记错
  ├─ frontmatter.mode 不是 allowlist 或 denylist ─▶ 记错
  ├─ install.linkingStrategy 不是 real-dir-symlink 或 symlink-generated ─▶ 记错
@@ -64,7 +64,7 @@
 
 ```text
 每个配置先单独校验，错误前加 [宿主名]
-name、hostSubdir、globalRoot 有重复 ─▶ 记错，写明两个宿主名
+继续检查 name、hostSubdir、globalRoot，有重复就记错；先出现的宿主名为空也照常报告
 安装、卸载、平台探测拿到结果
  ├─ 没有错误 ─▶ 继续执行
  └─ 有错误 ─▶ 逐条打印，以 1 结束
@@ -114,7 +114,7 @@ runtimeRoot.globalSymlinks／globalFiles ─▶ 安装流程复制到运行时�
 | 运行时资源路径越出运行时目录 | 记错，合法项不报 | 同上 | `test/host-config.test.ts`：运行时资源留在运行时目录内 |
 | frontmatter 模式或安装方式不认识 | 记错 | `validateHostConfig` | `test/host-config.test.ts`：拒绝未知模式和安装方式 |
 | 屏蔽的占位名不在占位注册表中 | 记错 | 同上 | 拼错的屏蔽名返回错误，已登记的不报 |
-| 构建入口生成非 Claude 宿主前配置有错 | 逐条打印，以 1 结束 | `scripts/gen-skill-docs.ts`，见[构建入口](gen-skill-docs.md) | `test/host-config.test.ts`：各类非法配置返回错误 |
+| 构建入口生成非 Claude 宿主前配置有错 | 逐条打印，以 1 结束 | `scripts/gen-skill-docs.ts`，见[构建入口](gen-skill-docs.md) | `test/host-config.test.ts` 核对错误数组；打印和退出见构建入口的错误分支 |
 | 全部宿主一起校验 | 没有错误 | `validateAllConfigs` | `test/host-config.test.ts`：已注册宿主一起通过 |
 | `name`、`hostSubdir` 或 `globalRoot` 重复 | 记错，写明两个宿主 | 同上 | `test/host-config.test.ts`：报告三种重复 |
 | 单个配置有错 | 错误前加宿主名 | 同上 | `test/host-config.test.ts`：错误带宿主名前缀 |
@@ -123,7 +123,7 @@ runtimeRoot.globalSymlinks／globalFiles ─▶ 安装流程复制到运行时�
 | 生成 Codex Skill | `${PARAX_ROOT}` 换成 `${PARAX_ROOT:-$HOME/.codex/parax}` | `pathRewrites`，见 [host-docs](host-docs.md) | `test/host-docs.test.ts`：Codex 路径改写带默认运行时目录 |
 | `generation.includeSkills` 不为空 | 只取名单里的 Skill，再去掉 `skipSkills` 里的 | 构建入口在生成技能之前，见[构建入口](gen-skill-docs.md) | 名单外和被排除的 Skill 不生成 |
 | `generation.includeSkills` 为空或没设 | 取全部 Skill，再去掉 `skipSkills` 里的 | 同上 | Codex 不生成 codex Skill，其余照常生成 |
-| 安装资源覆盖公共依赖 | 全新安装的运行时目录包含公共命令及生成说明要求的资源；缺任何一项即判声明不完整 | 安装流程按声明复制（`copyHostRuntimeAssets`） | `test/setup-runtime-assets.test.ts`：两宿主资源包含实际本地依赖，覆盖问题偏好的两个脚本 |
+| 安装资源覆盖公共依赖 | 全新安装的运行时目录包含公共命令及生成说明要求的资源；缺任何一项即判声明不完整 | 安装流程按声明复制（`copyHostRuntimeAssets`） | `test/setup-runtime-assets.test.ts`：在临时目录按两宿主的声明复制资源，检查两个脚本并运行问题偏好读取命令 |
 
 ## Dependencies
 

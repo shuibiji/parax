@@ -82,11 +82,13 @@ describe("validateHostConfig", () => {
         for (const field of ["globalRoot", "hostSubdir", "install.globalSkillRoot"]) {
             expect(errors).toContain(`${field} '`);
         }
-        expect(errors).toContain("must be a non-empty repo-relative path");
+        expect(errors).toContain("without '.'/'..' segments or a leading '/'");
 
         const empty = hostConfig("codex");
         empty.install.globalSkillRoot = "";
-        expect(validateHostConfig(empty).join("\n")).toContain("install.globalSkillRoot ''");
+        expect(validateHostConfig(empty)).toEqual([
+            "install.globalSkillRoot '' must be a non-empty relative path without '.'/'..' segments or a leading '/'",
+        ]);
         expect(validateHostConfig(hostConfig("claude")).join("\n")).not.toContain("install.globalSkillRoot");
     });
 
@@ -141,6 +143,10 @@ describe("validateAllConfigs", () => {
         expect(errors).toContain("Duplicate name 'claude'");
         expect(errors).toContain("Duplicate hostSubdir '.claude'");
         expect(errors).toContain("Duplicate globalRoot '.parax/runtime'");
+
+        const unnamedFirst = validateAllConfigs([{...first, name: ""}, second]).join("\n");
+        expect(unnamedFirst).toContain("Duplicate hostSubdir '.claude'");
+        expect(unnamedFirst).toContain("Duplicate globalRoot '.parax/runtime'");
     });
 
     test("prefixes single-config errors with the host name", () => {
@@ -192,8 +198,7 @@ describe("entry points with an invalid host config", () => {
                 expect(result.stdout.toString(), entry).toBe("");
                 expect(result.stderr.toString(), entry).toBe(
                     "host-config: [claude] displayName is required\nhost-config: [codex] displayName is required\n"
-                    + "host-config: [codex] install.globalSkillRoot '' contains invalid characters\n"
-                    + "host-config: [codex] install.globalSkillRoot '' must be a non-empty repo-relative path"
+                    + "host-config: [codex] install.globalSkillRoot '' must be a non-empty relative path"
                     + " without '.'/'..' segments or a leading '/'\n",
                 );
                 for (const file of installed) {
