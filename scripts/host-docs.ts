@@ -91,10 +91,7 @@ export function rewriteSkillFrontmatterName(content: string, name: string): stri
         return content;
     }
     const frontmatter = content.slice(0, frontmatterEnd);
-    if (!/^name:\s*.+$/m.test(frontmatter)) {
-        return content;
-    }
-    return frontmatter.replace(/^name:\s*.+$/m, `name: ${name}`) + content.slice(frontmatterEnd);
+    return frontmatter.replace(/^name:.*$/m, `name: ${name}`) + content.slice(frontmatterEnd);
 }
 
 /**
@@ -127,6 +124,9 @@ export function extractNameAndDescription(content: string): {name: string; descr
         }
         if (line.match(/^description:\s*\S/)) {
             description = line.replace(/^description:\s*/, "").trim();
+            if (/^["']/.test(description)) {
+                description = (Bun.YAML.parse(description) as string).trim();
+            }
             break;
         }
         if (inDescription) {
@@ -153,13 +153,6 @@ export function extractNameAndDescription(content: string): {name: string; descr
 export function transformFrontmatter(content: string, hostConfig: HostConfig): string {
     const frontmatterConfig = hostConfig.frontmatter;
 
-    if (frontmatterConfig.mode === "denylist") {
-        for (const field of frontmatterConfig.stripFields ?? []) {
-            content = content.replace(new RegExp(`^${field}:\\s*.*\\n`, "m"), "");
-        }
-        return content;
-    }
-
     const frontmatterStart = content.indexOf("---\n");
     if (frontmatterStart !== 0) {
         return content;
@@ -168,6 +161,14 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
     if (frontmatterEnd === -1) {
         return content;
     }
+    if (frontmatterConfig.mode === "denylist") {
+        let header = content.slice(0, frontmatterEnd + 1);
+        for (const field of frontmatterConfig.stripFields ?? []) {
+            header = header.replace(new RegExp(`^${field}:.*\\n`, "m"), "");
+        }
+        return header + content.slice(frontmatterEnd + 1);
+    }
+
     const frontmatter = content.slice(frontmatterStart + 4, frontmatterEnd);
     const body = content.slice(frontmatterEnd + 4);
     const {name, description} = extractNameAndDescription(content);
@@ -577,7 +578,7 @@ export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig):
     const skillsRoot = hostConfig.install.globalSkillRoot
         ?? hostConfig.globalRoot.split("/").slice(0, -1).join("/");
     return content.replace(
-        /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md/g,
+        /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md(?![\w/-]|\.\w)/g,
         (_match, skill: string) =>
             `\${PARAX_SKILLS_ROOT:-$HOME/${skillsRoot}}/${generatedSkillName(skill, hostConfig)}/SKILL.md`,
     );

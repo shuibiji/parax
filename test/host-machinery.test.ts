@@ -321,10 +321,6 @@ describe("external host end-to-end build", () => {
             expect(content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}");
             expect(content).toContain("invoke $parax-plan");
             expect(content).not.toContain("/parax:plan");
-            expect(content).not.toContain("preamble-tier");
-            expect(content).not.toContain("allowed-tools");
-            expect(content).not.toContain("when_to_use");
-            expect(content).not.toContain("metadata:");
             const openAIPath = join(
                 generatedSkills,
                 "parax-plan",
@@ -360,9 +356,6 @@ describe("external host end-to-end build", () => {
                     .toEqual(["name", "description"]);
                 expect(parsedFrontmatter["name"]).toBe(skill);
                 expect(typeof parsedFrontmatter["description"]).toBe("string");
-                expect(skillContent, `${skill} retains Claude-only frontmatter`).not.toMatch(
-                    /^(?:allowed-tools|when_to_use|preamble-tier|metadata):/m,
-                );
                 const metadataContent = readFileSync(
                     join(generatedSkillDir, "agents", "openai.yaml"),
                     "utf8",

@@ -50,7 +50,7 @@ describe("Skill names", () => {
 });
 
 describe("Skill invocation rewriting", () => {
-    test("Claude uses the plugin namespace and matches the longest name first", () => {
+    test("Claude namespaces known invocations and preserves longer names and paths", () => {
         const output = rewriteClaudeSkillInvocations(
             "Run /parax-plan-review, then `/parax-plan`. Keep /parax-planner, /parax-plan.ts and /parax-plan.XXXXXX.",
             ["plan", "plan-review"],
@@ -67,6 +67,8 @@ describe("Skill invocation rewriting", () => {
 describe("frontmatter", () => {
     test("renames only the frontmatter name line", () => {
         expect(rewriteSkillFrontmatterName(DOC, "parax-plan")).toBe(DOC.replace("name: plan\n", "name: parax-plan\n"));
+        expect(rewriteSkillFrontmatterName("---\nname:\ndescription: A useful capability.\n---\n", "parax-plan"))
+            .toBe("---\nname: parax-plan\ndescription: A useful capability.\n---\n");
         expect(rewriteSkillFrontmatterName("name: plan\n", "x")).toBe("name: plan\n");
         expect(rewriteSkillFrontmatterName("---\ntitle: x\n---\n", "x")).toBe("---\ntitle: x\n---\n");
     });
@@ -77,14 +79,17 @@ describe("frontmatter", () => {
                 .toEqual({name: "plan", description: "Turns a request into a Plan.\nSecond line."});
         }
         expect(extractNameAndDescription("---\nname: x\ndescription: One line.\n---\n").description).toBe("One line.");
+        expect(extractNameAndDescription('---\nname: plan\ndescription: "Plan changes: list the steps and their owners."\n---\n').description)
+            .toBe("Plan changes: list the steps and their owners.");
         expect(extractNameAndDescription("no frontmatter")).toEqual({name: "", description: ""});
     });
 
     test("denylist removes the listed fields and keeps the rest", () => {
-        const output = transformFrontmatter(DOC, hostConfig("claude"));
-        expect(output).not.toContain("preamble-tier");
-        expect(output).toContain("allowed-tools:\n  - Bash");
-        expect(output).toContain("Body line");
+        const host = hostConfig("claude");
+        const example = "\n```yaml\npreamble-tier: 2\n```\n";
+        const withoutTier = DOC.replace("preamble-tier: 2\n", "") + example;
+        expect(transformFrontmatter(DOC + example, host)).toBe(withoutTier);
+        expect(transformFrontmatter(withoutTier, host)).toBe(withoutTier);
     });
 
     test("allowlist rebuilds the frontmatter from kept fields only", () => {
@@ -223,8 +228,10 @@ describe("Codex metadata", () => {
 
 describe("paths", () => {
     test("points cross-Skill paths at the installed Skill root", () => {
-        expect(rewriteCrossSkillPaths("${PARAX_ROOT}/skills/plan/SKILL.md", getHostConfig("codex")))
-            .toBe("${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md");
+        const source = "${PARAX_ROOT}/skills/plan/SKILL.md";
+        const installed = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md";
+        expect(rewriteCrossSkillPaths(`Edit ${source}.tmpl. Read ${source}.`, getHostConfig("codex")))
+            .toBe(`Edit ${source}.tmpl. Read ${installed}.`);
     });
 
     test("applies the host path rewrites in order", () => {

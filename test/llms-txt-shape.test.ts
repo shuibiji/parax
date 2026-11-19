@@ -123,7 +123,7 @@ describe("gen-llms-txt — shape and completeness", () => {
 });
 
 describe("gen-llms-txt — strict mode", () => {
-    test.each(["missing", "|", "|-", ">", ">-"])("rejects an empty or missing description (%s)", (marker) => {
+    test.each(["missing", '"   "', "|", "|-", ">", ">-"])("rejects an empty or missing description (%s)", (marker) => {
         const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
         try {
             const skillDir = join(root, "skills", "badskill");
