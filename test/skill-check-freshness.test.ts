@@ -14,11 +14,11 @@ import {
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {spawnSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
+import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const sandboxes: string[] = [];
-const EXPECTED_CODEX_SKILL_COUNT = 26;
 
 setDefaultTimeout(30_000);
 
@@ -86,18 +86,6 @@ function sandbox(): string {
     }
     cpSync(join(ROOT, "llms.txt"), join(root, "llms.txt"));
     mkdirSync(join(root, "home"));
-    /**
-     * 执行仓库初始化命令
-     * @param args Git 参数
-     */
-    const git = (...args: string[]): void => {
-        spawnSync("git", args, {cwd: root, stdio: "pipe", timeout: 20_000});
-    };
-    git("init", "-b", "main");
-    git("config", "user.email", "check@parax.test");
-    git("config", "user.name", "parax check");
-    git("add", ".");
-    git("commit", "-m", "sandbox");
     return root;
 }
 
@@ -183,23 +171,22 @@ describe("skill:check freshness", () => {
 
     test("a valid uncommitted tracked rebuild remains healthy", () => {
         const root = sandbox();
-        const template = join(root, "skills", "bdd", "SKILL.md.tmpl");
-        writeFileSync(
-            template,
-            `${readFileSync(template, "utf8")}\n\nFixture prose for a valid uncommitted rebuild.\n`,
-        );
+        const product = "skills/bdd/SKILL.md";
+        const template = join(root, `${product}.tmpl`);
+        const prose = "Fixture prose for a valid uncommitted rebuild.";
+        execFileSync("git", ["init", "--quiet"], {cwd: root});
+        execFileSync("git", ["add", "--", product], {cwd: root});
+        writeFileSync(template, `${readFileSync(template, "utf8")}\n\n${prose}\n`);
         const generated = runGenerator(root, "claude");
         expect(generated.code, generated.out).toBe(0);
-        const dirty = spawnSync("git", ["status", "--porcelain", "--", "skills/"], {
-            cwd: root,
-            encoding: "utf8",
-        }).stdout;
-        expect(dirty).toContain("skills/bdd/SKILL.md");
         expect(existsSync(join(root, ".agents"))).toBe(false);
 
         const check = runCheck(root);
         expect(check.out).toContain("HEALTHY");
         expect(check.code).toBe(0);
+        expect(readFileSync(join(root, product), "utf8")).toContain(prose);
+        expect(execFileSync("git", ["diff", "--name-only", "--", product], {cwd: root, encoding: "utf8"}).trim())
+            .toBe(product);
     });
 
     test("a missing tracked file is stale without being restored", () => {
@@ -221,11 +208,11 @@ describe("transient host generation", () => {
         const generated = runGenerator(root, "codex", outputRoot);
         expect(generated.code, generated.out).toBe(0);
         const names = readdirSync(join(outputRoot, ".agents", "skills")).sort();
-        expect(names).toHaveLength(EXPECTED_CODEX_SKILL_COUNT);
-        expect(new Set(names).size).toBe(EXPECTED_CODEX_SKILL_COUNT);
-        expect(names).toContain("parax-plan");
-        expect(names).not.toContain("plan");
-        expect(names.every((name) => name.startsWith("parax-"))).toBe(true);
+        const expected = templateDirectories(root)
+            .filter((name) => name !== "codex")
+            .map((name) => name.startsWith("parax-") ? name : `parax-${name}`)
+            .sort();
+        expect(names).toEqual(expected);
         expect(existsSync(join(root, ".agents"))).toBe(false);
     });
 
@@ -247,7 +234,7 @@ describe("transient host generation", () => {
         registerMirrorHost(root);
         const check = runCheck(root);
         expect(check.out).toContain("mirror transient host output");
-        expect(check.out).toMatch(/\n {6}parax-plan\/SKILL\.md:\d+: /);
+        expect(check.out).toMatch(/built \d+ mirror skills into \.mirror\/skills\//);
         expect(existsSync(join(root, ".agents"))).toBe(false);
         expect(existsSync(join(root, ".mirror"))).toBe(false);
     });

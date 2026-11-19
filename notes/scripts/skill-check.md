@@ -9,7 +9,7 @@
 两种宿主分开检查，按宿主配置的 `install.linkingStrategy` 区分：
 
 - 产物保存在仓库里的宿主（不是 `symlink-generated`，即 Claude）：用构建入口的只读比对（`--dry-run`），看产物和模板是否一致。比对规则见[构建入口](gen-skill-docs.md)。
-- 产物不提交的宿主（`symlink-generated`，即 Codex）：在新建的临时目录里完整生成一次，再逐个检查生成的技能。
+- 产物不提交的宿主（`symlink-generated`，即 Codex）：生成器按宿主配置选择技能，在临时目录生成整套产物。生成成功后，检查器确认技能根目录存在，再逐个检查实际生成的直属技能目录中的 `SKILL.md`。
 
 另外还做三项检查：
 
@@ -20,27 +20,27 @@
 ## Flow
 
 ```text
-对每个已注册宿主
+先从 skills/ 找出有主模板的技能，再按注册顺序检查各宿主
  ├─ 产物保存在仓库里 ─▶ 运行 gen-skill-docs.ts --dry-run（PARAX_HOST=<宿主>）
  │    ├─ 退出 0 ─▶ 通过
- │    └─ 非零 ─▶ 失败，原因看构建入口打印的内容
+ │    └─ 非零 ─▶ 记下失败，继续检查其余项，原因看构建入口的输出
  └─ 产物不提交 ─▶ 新建临时目录，运行 gen-skill-docs.ts（PARAX_HOST、PARAX_GENERATED_ROOT=临时目录）
-      ├─ 非零 ─▶ 失败
-      └─ 退出 0 ─▶ 逐个检查生成的技能目录
-           ├─ 缺 SKILL.md ─▶ 失败
+      ├─ 非零 ─▶ 记下失败，跳过该宿主的产物检查
+      └─ 退出 0 ─▶ 确认技能根目录存在，逐个检查其中的直属技能目录
+           ├─ 技能根目录不存在，或某个技能目录缺 SKILL.md ─▶ 失败
            ├─ 还残留 Claude 的调用写法 /parax-<名字> 或 /parax:<名字> ─▶ 失败
            ├─ 还残留 Claude 的技能安装路径 .claude/skills ─▶ 失败
            └─ 都没有 ─▶ 通过
       ─▶ 删除临时目录
+检查源码根是否有 .agents ─▶ 有则记下失败，不删除
 检查仓库里所有技能文件 bash 代码块中的浏览器调用
  ├─ 命令名不在命令清单里，或 snapshot 带了命令行规则不允许的参数 ─▶ 失败，报告文件和行号
  └─ 都符合 ─▶ 通过
-skills/ 下没有模板的技能文件
- ├─ 没有生成标记（手写技能）─▶ 列出来提醒，不影响结果
+区分 skills/ 下没有模板的技能文件
+ ├─ 没有生成标记（手写技能）─▶ 列入提醒，不影响结果
  └─ 带生成标记（旧产物）─▶ 由构建入口的只读比对判失败
-源码目录里有 .agents ─▶ 失败，不删除
- │
-打印每一项的结果、技能目录数和 bin 下的命令脚本数
+统计技能目录数和 bin 下的命令脚本数
+依次打印宿主结果、浏览器检查、手写技能提醒、源码 .agents 检查和数量
 全部通过 ─▶ 打印 HEALTHY，退出 0；否则 ─▶ 打印 FAILED，退出 1
 ```
 
@@ -48,20 +48,20 @@ skills/ 下没有模板的技能文件
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 产物都和模板一致，Codex 生成和逐个检查都通过，浏览器调用都合格，源码目录里没有 `.agents` | HEALTHY，退出 0 | `checkHostBuild`（`:46`）和汇总 | `test/skill-check-freshness.test.ts`：当前产物和临时生成都健康 |
+| 产物都和模板一致，Codex 生成和逐个检查都通过，浏览器调用都合格，源码目录里没有 `.agents` | HEALTHY，退出 0 | `checkHostBuild` 和汇总 | `test/skill-check-freshness.test.ts`：当前产物和临时生成都健康 |
 | 有人手改了仓库里的产物 | 比对不一致，FAILED | 同上 | `test/skill-check-freshness.test.ts`：手改的文件判为不一致 |
 | 产物已按当前模板重新生成但还没提交 | 仍然通过 | 同上 | `test/skill-check-freshness.test.ts`：未提交但有效的重新生成仍然健康 |
 | 仓库里的产物缺了 | 比对失败，不自动补回 | 同上 | `test/skill-check-freshness.test.ts`：缺文件判为失败且不被补回 |
 | 构建入口因其他原因出错（参数、前言、宿主配置等） | 非零退出，FAILED，原因看构建入口的输出 | 同上 | 出错时结果为 FAILED，并保留构建入口的报错 |
 | Codex 临时生成 | 在临时目录生成一整套名称以 `parax-` 开头的技能，不写进源码目录 | 同上 | `test/skill-check-freshness.test.ts`：Codex 在源码目录外生成一套 |
 | Codex 生成的技能目录缺 `SKILL.md` | FAILED | Codex 逐个检查 | 缺文件时判为失败 |
-| Codex 生成的技能里还残留 `/parax-<名字>` 或 `/parax:<名字>` | FAILED；识别规则与 [host-docs](host-docs.md) 的调用改写相同，后面紧跟小写字母、数字或 `. _ / -` 中任一字符的不算（如 `bin/parax-plan.ts`） | 同上 | 两种写法的残留都判为失败，文件名不误判 |
+| Codex 生成的技能里还残留 `/parax-<名字>` 或 `/parax:<名字>` | FAILED；检查器和 [host-docs](host-docs.md) 的调用改写都按后一个字符判断名称是否结束：紧跟小写字母、数字或 `. _ / -` 中任一字符时，不算完整调用（如 `bin/parax-plan.ts`） | 同上 | 两种写法的残留都判为失败，文件名不误判 |
 | Codex 生成的技能里还残留 `.claude/skills` 路径 | FAILED，报告技能和位置 | 同上 | 残留 Claude 技能安装路径判为失败 |
 | 浏览器调用的命令名不在命令清单里，或 `snapshot` 的参数不合规则 | FAILED，报告文件和行号 | 浏览器调用检查 | 写错命令、`snapshot` 带位置参数判为失败；其余命令只检查命令名，参数保留原文 |
 | 手写技能（没有模板也没有生成标记） | 列出来提醒，不影响结果；其中的浏览器调用照样检查 | 汇总 | 手写技能出现在提醒里，写错的浏览器调用仍判失败 |
 | 模板已删的旧产物（带生成标记） | 由构建入口的只读比对判失败 | 同上 | 结果为 FAILED |
 | 源码目录里有 `.agents` | FAILED，不删除它 | 汇总 | `test/skill-check-freshness.test.ts`：源码目录里意外的 Codex 产物导致失败且不被删除 |
-| 以后新注册的宿主 | 按它的安装方式自动纳入检查，不往源码目录写产物 | 遍历 `ALL_HOST_NAMES` | `test/skill-check-freshness.test.ts`：新注册的宿主被检查且不写进源码目录 |
+| 以后新注册的宿主 | 按它的安装方式自动纳入检查，不往源码目录写产物 | 遍历 `ALL_HOST_NAMES` | `test/skill-check-freshness.test.ts`：宿主汇总中有 `mirror`，生成器报告 `.mirror/skills/` 构建完成；检查结束后，源码副本下没有 `.agents` 和 `.mirror` 目录 |
 
 ## Dependencies
 
