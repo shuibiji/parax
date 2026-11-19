@@ -16,11 +16,7 @@ export function genCoAuthorTrailer(ctx: BuildContext): string {
     const host = ctx.hostName ?? "claude";
     const trailer = getHostConfig(host).coAuthorTrailer;
     if (!trailer) {
-        throw new Error(
-            `Host '${host}' has no coAuthorTrailer in its config. ` +
-            "Add one to hosts/<name>.ts — silently signing its commits as another " +
-            "host misattributes every commit that host produces.",
-        );
+        throw new Error(`Host '${host}' has no coAuthorTrailer in hosts/${host}.ts.`);
     }
     return trailer;
 }

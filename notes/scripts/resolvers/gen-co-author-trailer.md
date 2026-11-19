@@ -4,27 +4,30 @@
 
 ## Purpose
 
-`{{CO_AUTHOR_TRAILER}}`，由 ship 使用：输出当前宿主提交信息里的共同作者署名行，取自宿主配置的 `coAuthorTrailer`（`hosts/claude.ts`、`hosts/codex.ts`）。
+`{{CO_AUTHOR_TRAILER}}` 无参数。Ship 用它给最后一笔版本和 CHANGELOG 提交加上当前宿主的共同作者署名。署名取自 `hosts/claude.ts` 或 `hosts/codex.ts` 的 `coAuthorTrailer`。
 
 ## Flow
 
 ```text
-宿主名（不给时按 claude）─▶ 读宿主配置的 coAuthorTrailer
- ├─ 有 ─▶ 原样输出
- └─ 没有 ─▶ 构建报错：不能用别的宿主的共同作者署名，否则这个宿主的每个提交都署错名
+按宿主名查配置（未给 hostName 时用 claude）
+ ├─ 宿主未登记 ─▶ 传出 getHostConfig 的错误
+ └─ 宿主已登记 ─▶ 读 coAuthorTrailer
+      ├─ 有值 ─▶ 原样输出
+      └─ 缺失或为空字符串 ─▶ 渲染报错，指出缺少的字段和配置文件
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Claude、Codex | 输出各自的共同作者署名行 | `genCoAuthorTrailer`（`:15`） | `test/gen-co-author-trailer.test.ts`：两个宿主各用自己的署名 |
-| 宿主没有配置共同作者署名 | 构建报错 | 同上 | `test/gen-co-author-trailer.test.ts`：没有配置署名的宿主报错 |
+| Claude、Codex；未给 `hostName` 时用 Claude | 输出对应配置的署名行 | `genCoAuthorTrailer` | `test/resolver-sections-contract.test.ts`：两种署名和默认宿主 |
+| 宿主名未登记 | 传出查找错误 | `getHostConfig` | `test/resolver-sections-contract.test.ts`：未知宿主 |
+| 已登记宿主的署名缺失或为空字符串 | 渲染报错，指出宿主、字段和配置文件 | `genCoAuthorTrailer` | `test/gen-co-author-trailer.test.ts`：缺字段时的诊断 |
 
 ## Dependencies
 
-`hosts/index.ts` 的 `getHostConfig`。
+`hosts/index.ts` 的 `getHostConfig` 负责[按名称查找宿主](../host-config.md#flow)。
 
 ## Tests
 
-`test/gen-co-author-trailer.test.ts`。
+`test/gen-co-author-trailer.test.ts`、`test/resolver-sections-contract.test.ts`。
