@@ -1,70 +1,60 @@
 /**
- * @fileoverview 验证 Claude 与 Codex 的轻量设计评审静态合同
+ * @fileoverview 验证两个宿主实际收到的轻量设计评审片段
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {getHostConfig} from "../hosts";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {applyPathRewrites, rewriteClaudeSkillInvocations, rewriteCodexSkillInvocations, rewriteCrossSkillPaths} from "../scripts/host-docs.ts";
+import {genDesignReviewLite} from "../scripts/resolvers/gen-design-review-lite.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
-// 两个宿主的生产产物路径
 const ROOT = join(import.meta.dir, "..");
-const CLAUDE = join(ROOT, "skills/ship/sections/design-review-lite.md");
-const CODEX = codexSkillPath("ship");
+const CLAUDE = readFileSync(join(ROOT, "skills/ship/sections/design-review-lite.md"), "utf8");
+const CODEX = readFileSync(codexSkillPath("ship"), "utf8");
+const HEADING = "## Step 10: Design Review Lite (frontend diffs only)\n\n";
 
 /**
- * 检查轻量设计评审正文中的必需规则
- * @param text 评审正文
- * @returns 缺失规则列表
+ * 按目标宿主的路径、工具和调用名改写占位内容
+ * @param name 目标宿主名称
  */
-function problems(text: string): string[] {
-    const issues: string[] = [];
-    const normalized = text.replace(/\s+/g, " ");
-    for (const marker of [
-        "user-visible frontend files or design-system changes",
-        "Backend-only, docs-only, test-only, and generated metadata diffs skip it without a ledger row",
-        "static diff pass, not a browser review",
-        "design-token and configured Design/Plan direction consistency",
-        "keyboard reachability",
-        "responsive rules",
-        "loading, empty, error, disabled, hover, focus, and validation states",
-        "Fix-First",
-        "recommend `/design-review`",
-        '"type":"design-review-lite"',
-        '"frontend_files":N',
-        '"mechanical_issues":N',
-        '"unresolved_visual_recommendations":N',
-        "must omit `plan`",
-    ]) {
-        if (!normalized.includes(marker)) {
-            issues.push(`missing ${marker}`);
-        }
+function hostFragment(name: "claude" | "codex"): string {
+    const host = getHostConfig(name);
+    let text = renderTemplate("{{DESIGN_REVIEW_LITE}}", "ship", host);
+    expect(text).toBe(genDesignReviewLite(name));
+    if (name === "codex") {
+        text = applyPathRewrites(rewriteCrossSkillPaths(text, host), host);
     }
-    if (/browser, screenshot comparison, or full Design review ran/.test(normalized) === false) {
-        issues.push("missing no-browser claim");
+    for (const [from, to] of Object.entries(host.toolRewrites ?? {})) {
+        text = text.replaceAll(from, to);
     }
-    return issues;
+    return name === "claude" ? rewriteClaudeSkillInvocations(text, ["design-review"])
+        : rewriteCodexSkillInvocations(text, ["design-review"]);
 }
 
 describe("Design Review Lite", () => {
-    test("runs only for frontend diffs and records branch-scoped static evidence", () => {
-        for (const [name, path] of [["claude", CLAUDE], ["codex", CODEX]] as const) {
-            expect(problems(readFileSync(path, "utf8")), name).toEqual([]);
-        }
+    for (const [name, product, invocation] of [
+        ["claude", CLAUDE, "/parax:design-review"], ["codex", CODEX, "$parax-design-review"],
+    ] as const) {
+        test(`${name} places its complete static review in the Ship design section`, () => {
+            const fragment = hostFragment(name);
+            expect(fragment).toContain(`recommend \`${invocation}\` against the running page`);
+            expect(product.split(HEADING + fragment)).toHaveLength(2);
+        });
+    }
+
+    test("keeps running-page audits separate from the static review", () => {
+        expect(CLAUDE).toContain("never replaces a full running-page Design review");
+        expect(CLAUDE).toContain("parax-design.ts audit list");
     });
 
-    test("keeps visual judgment out of the mechanical defect path", () => {
-        const text = readFileSync(CLAUDE, "utf8");
-        expect(text).toContain("Do not call a visual preference a defect from source alone");
-        expect(text).toContain("visual recommendations stay counted separately");
-        expect(text).toContain("never replaces a full running-page Design review");
-        expect(text).toContain("parax-design.ts audit list");
-    });
-
-    test("the checklist guard fails when responsive coverage is removed", () => {
-        const source = readFileSync(CLAUDE, "utf8");
-        const mutated = source.replace("responsive rules", "layout notes");
-        expect(mutated).not.toBe(source);
-        expect(problems(mutated)).toContain("missing responsive rules");
+    test("removing responsive coverage breaks the production fragment match", () => {
+        const source = HEADING + hostFragment("claude");
+        const mutated = CLAUDE.replace(/fixed widths without\s+responsive handling/, "fixed widths");
+        expect(mutated).not.toBe(CLAUDE);
+        expect(CLAUDE).toContain(source);
+        expect(mutated).not.toContain(source);
     });
 });

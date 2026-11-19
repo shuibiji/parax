@@ -3,30 +3,36 @@
 
 ## Design Review Lite — frontend diffs only
 
-Run this section only when the Ship diff touches frontend files. A diff with only backend code, docs,
-tests, or generated metadata skips it and writes no ledger row.
+Use Ship's existing diff and actual changed frontend paths, including untracked frontend sources.
+A scope flag alone can also match a frontend test. If the diff contains only backend code, docs,
+tests, or generated metadata, skip silently without a ledger row. If the diff is unavailable,
+report the error and leave this pass unrecorded.
 
 This is a static source pass, not a browser review. First run
-`bun ${PARAX_ROOT}/bin/parax-design.ts system check`:
+`bun "${PARAX_ROOT}/bin/parax-design.ts" system check`:
 
 - Exit zero with `status:"missing"`: the project has no design system; check against general design
   principles.
 - Exit zero with `status:"canonical"`: check every item against the returned complete design system
   (`content` and its eight `sections`); do not report anything it explicitly approves.
-- Any nonzero exit: the root design system is malformed or unreadable. STOP; do not treat it as
-  absent.
+- On a nonzero exit, report the original diagnostic and defer judgments that need the design system,
+  including whether it approves a pattern. Do not treat a failed read as a missing file or act on
+  an unverified design violation. Continue independent checks, such as whether the diff removed an interaction test.
 
 Do not read the returned `target` or root `DESIGN.md` directly.
 
-Read each changed frontend file in full, not just the diff hunks, together with the related tests.
-Check six categories:
+Read changed regular frontend files in full, not just the diff hunks. For a deletion, review the removed content in this diff. For an untracked symlink, read its link text, not its target.
+Use the related tests as context; silently skip absent optional tests. If required source or a known
+related test cannot be read, report the original diagnostic. Defer only judgments and fixes that need
+that evidence; retain other findings and continue the independent checks.
+Report only problems introduced or worsened by this diff. Check six categories:
 
 1. Formulaic design: purple-to-blue gradients, three columns of colored circle icon plus title plus
    two-line description, decorative colored circle icons, nearly everything centered, one large
    border radius on every element, and generic hero copy.
 2. Typography: body text under 16px, more than 3 font families added by the change, skipped heading
    levels, and blacklisted fonts (Papyrus, Comic Sans, Lobster, Impact, Jokerman).
-3. Spacing and layout: spacing that breaks the values DESIGN.md defines, fixed widths without
+3. Spacing and layout: fixed widths without
    responsive handling, body text containers without a max width, new `!important`, overflow and
    clipping, and fixed positioning.
 4. Interaction, states, and accessibility: interactive elements missing hover or focus states,
@@ -52,41 +58,55 @@ Route every finding into one of three paths:
 - **Visual recommendation**: anything that can only guess at visual intent. Name the location and
   recommend `/parax:design-review` against the running page; do not fix it automatically.
 
-Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: it fixes AUTO-FIX findings
-automatically and reruns the affected free tests, and raises each ASK finding as a decision for the
-user with a recommended fix.
+Under Design Review, show each finding with its `file:line`, the problem, and its disposition.
+Count each finding once. State any coverage limit; report no issues only for a completed pass.
 
-After the static checks and classification, and before any Codex check below, write exactly one
-branch-scoped row:
+Before any optional Codex opinion, record this static pass on the current branch:
 
 ```bash
-echo '{"type":"design-review-lite","status":"<clean|issues_found>","frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"design-review-lite","status":"<clean|issues_found>","frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
 Substitute every placeholder from this pass. `findings` is the total of this static pass: AUTO-FIX,
 ASK, and visual recommendations all count. `mechanical_issues` is the number of mechanical defects
 actually fixed when the row is written; the fixes run later in Fix-First, so defects not yet fixed do
-not count. `unresolved_visual_recommendations` is the number of visual recommendations. `status` is
-`clean` only when `findings` is 0, otherwise `issues_found`. The row omits `plan`. It records
-only this static pass: later Codex findings go to the same disposition and are never written back
-into it.
+not count. `unresolved_visual_recommendations` counts the visual recommendations. With known scope
+and actual findings, write `issues_found` even if some checks remain open. Write `clean` only when
+all applicable checks are complete and `findings` is zero; omit the row if coverage is incomplete and
+there are no findings. The row omits `plan`. It records only this static pass: later Codex findings
+go to the same disposition and are never written back into it.
+
+On success, use the returned `ledgerPath` and `records`. On a write error, report the diagnostic,
+keep the findings for disposition and continue the independent design check if applicable. Do not
+claim the dashboard has this result until persistence is confirmed. If the result is uncertain,
+check the current branch record before any retry.
 
 ### Codex design check (automatic when available)
 
-Probe with `bun ${PARAX_ROOT}/bin/parax-codex.ts probe`. Exit 0 is available; any other result
-skips this check with a short note. When available, run one read-only lightweight design check on
-this diff through the existing adapter, which uses reasoning effort `high` and `web_search="cached"`:
+Run one read-only check through the adapter, which uses reasoning effort `high` and `web_search="cached"`.
+Use Ship's exact comparison base. Pass the frontend paths and their untracked subset as compact,
+single-line JSON arrays of repository-relative strings, using [] for an empty list. The adapter
+checks availability as part of the call.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-codex.ts run consult high <<'PARAX_DESIGN_LITE'
-Review the git diff on this branch for design quality. Answer each of these 7 litmus checks with YES or NO: 1. Is the application, service, or screen purpose immediately recognizable? 2. Is there one strong visual anchor? 3. Can the page be understood by scanning headlines alone? 4. Does each section have one job? 5. Is every card necessary? 6. Does motion improve hierarchy or atmosphere? 7. Would the design still feel premium with all decorative shadows removed? List every hard rejection that applies: 1. a generic SaaS card-grid first screen; 2. beautiful imagery with weak identity; 3. a strong headline without a clear action; 4. busy imagery behind text; 5. sections repeating the same mood or promotional claim; 6. a carousel without a narrative purpose; 7. app UI that stacks cards instead of providing a layout. Then give at most the 5 most important design findings, each citing file:line.
+CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run consult high <<'PARAX_DESIGN_LITE'
+Comparison base: <Ship comparison base>
+Frontend paths: <frontend paths JSON>
+Untracked frontend paths: <untracked frontend paths JSON>
+Review changes from that base through the current working tree on these paths, including committed, staged and unstaged changes. Read listed untracked regular files as additions. For a deletion, review the removed content in this diff. For an untracked symlink, read its link text, not its target. Use existing regular files in full as context and cite only changes in this scope. Judge the first check on the first screen. Answer these 7 litmus checks with YES or NO: 1. Is the application, service, or screen purpose immediately recognizable? 2. Is there one strong visual anchor? 3. Can the page be understood by scanning headlines alone? 4. Does each section have one job? 5. Is every card necessary? 6. Does motion improve hierarchy or atmosphere? 7. Would the design still feel premium with all decorative shadows removed?
+If a required read fails, report the original diagnostic and name the affected checks. Leave only those unanswered and answer the rest with YES or NO. Use readable evidence for hard rejections and findings. List every hard rejection that applies: 1. a generic SaaS card-grid first screen; 2. beautiful imagery with weak identity; 3. a strong headline without a clear action; 4. busy imagery behind text; 5. sections repeating the same mood or promotional claim; 6. a carousel without a narrative purpose; 7. app UI that stacks cards instead of providing a layout. Then give at most the 5 most important design findings, each citing file:line.
 PARAX_DESIGN_LITE
 ```
 
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Only `status:"ok"` with
-non-empty `agent_text` is usable. Auth failure, timeout, empty output, or any other error never
-blocks Ship: note it briefly and continue. Present usable output under `CODEX (design):`, merged
-with the static findings above, and route its findings through the same three paths.
+non-empty `agent_text` is usable. If the CLI is not installed, skip the optional opinion. On an
+authentication error, timeout, empty response or other failure, report its actual reason or diagnostic
+and keep the static findings. Present usable output under `CODEX (design):`, merged with the static
+findings above. Apply the same scope, design-system exemptions and three disposition paths.
+
+Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: apply mechanical fixes there and
+raise each ASK finding with a recommended fix. Follow Ship's existing setting and authorization for
+project tests after fixes; when `ship_tests=false`, report the affected tests as not run.
 
 Before the static pass, list finalized running-page audits:
 

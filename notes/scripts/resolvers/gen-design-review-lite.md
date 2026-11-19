@@ -4,66 +4,63 @@
 
 ## Purpose
 
-`{{DESIGN_REVIEW_LITE}}`，由 ship 使用：发布的差异涉及前端文件时，做一次只看源码的静态设计检查。检查依据是源码，不打开浏览器。差异不涉及前端文件（只有后端、文档、测试或生成的元数据）时跳过，不写记录。
+Ship 用无参占位 `{{DESIGN_REVIEW_LITE}}` 生成静态设计检查。沿用本轮已取得的差异和实际改动路径，包括未跟踪的前端源码；前端范围标记也可能命中测试文件。确定没有前端实现改动时静默略过，不写记录。差异读取失败时报原错，本轮不入账。检查只用源码，不打开浏览器。
 
-先用 `bun "${PARAX_ROOT}/bin/parax-design.ts" system check` 读仓库最上层的 DESIGN.md：退出 0 且 status=missing 表示项目没有设计规范，按通用设计原则检查；退出 0 且 status=canonical 时按返回的完整设计规范逐项核对，规范里明确认可的写法不报；非 0 表示规范文件格式错或读不了，停下，不当作没有。不直接读返回的 target 或 DESIGN.md。
+用 `bun "${PARAX_ROOT}/bin/parax-design.ts" system check` 读取根设计规范，沿用[设计规范读取规则](gen-design-system-policy.md#purpose)。`missing` 时按通用原则检查；`canonical` 时使用同一结果的完整 `content` 和八个 `sections`，规范明确认可的写法不报。读取失败时报告原错，暂缓依赖规范的判断和修复，继续有独立证据的检查，例如差异是否删掉已有的交互测试。不另读返回的 `target` 或根 `DESIGN.md`。
 
-读改动的前端文件全文（不只看差异片段）和相关测试，按六类检查：
+现存普通前端文件读全文，已删除的文件看本轮差异中被移除的内容。未跟踪的普通文件按新增读，未跟踪的符号链接只读链接文字，不读取目标。参考已有的相关测试；没有可选测试就略过。必需源码或已知相关测试读错时报告原错，只暂缓依赖它的判断和修复，保留其他发现并继续独立检查。只报本次差异引入或加重的问题。检查六类内容：
 
 1. 套路化设计：紫蓝渐变、三列“彩色圆圈图标加标题加两行说明”、装饰性的彩色圆圈图标、几乎全部居中、所有元素统一的大圆角、空泛的主视觉文案。
 2. 字体：正文小于 16px、改动里新增超过 3 种字体、标题层级跳级、使用黑名单字体（Papyrus、Comic Sans、Lobster、Impact、Jokerman）。
-3. 间距与布局：DESIGN.md 定了间距值时不符合约定的间距、固定宽度没有响应式处理、正文容器没有最大宽度、新增 `!important`、溢出和截断、固定定位。
+3. 间距与布局：固定宽度没有响应式处理、正文容器没有最大宽度、新增 `!important`、溢出和截断、固定定位。
 4. 交互、状态和可访问性：可交互元素缺 hover 或 focus 状态、去掉 outline 却没有替代的焦点样式、点击区域小于 44px；差异改到的加载、空、错误、禁用和校验状态；语义结构、标签、焦点顺序、键盘可达、明显的对比度问题，以及用户选择减少动画时页面是否有相应处理。
 5. 与 DESIGN.md 不符（有规范时）：不在色板里的颜色、不在字体表里的字体、不符合约定的间距，以及未经确认的字体、颜色、间距、圆角、阴影和动效变化。
 6. 差异是否删掉或绕过了已有的视觉和交互测试。
 
 不报：DESIGN.md 明确认可的写法、第三方或 vendor 样式、CSS reset 或 normalize、测试用的样例文件、生成或压缩的样式。
 
-发现分三路。机械缺陷，即无需设计取舍、能明确判断并按固定办法修复的问题（去掉 outline 却没有替代焦点样式、新增 `!important`、正文小于 16px），归为 AUTO-FIX；有依据但修法需要设计取舍的问题（套路化设计、字体结构、间距选择、交互状态缺口、与 DESIGN.md 不符）归为 ASK；两类一起交给 Ship 统一的 Fix-First 问题处置流程：AUTO-FIX 由它自动修复并重跑受影响的免费测试，ASK 作为需要用户决定的问题提出并给推荐修法；只能推测视觉意图的，指出位置并建议对运行中的页面跑 /design-review，不自动修。
+在 Design Review 中列出每项发现的 `file:line`、问题和处理方式，同一处问题只计一次。无需设计取舍、修法确定的机械缺陷归 AUTO-FIX；有证据但修法需要取舍的归 ASK，并给推荐修法；仅能推测视觉意图的，注明位置，建议对运行页面做设计评审，不自动修。展示实际覆盖范围，适用检查做完且没有发现时才报告无问题。
 
-Claude 宿主上 Codex 可用时，自动用 Codex 适配器只读调用一次轻量设计检查：对这次差异逐项回答七项设计判断（litmus，是或否），列出触发的硬性拒绝项，给出最多 5 条最重要的设计问题并引用 file:line；推理强度设为 `high`、缓存搜索（`web_search="cached"`）、最多 5 分钟。认证失败、超时、空结果或其他错误都不阻断，简单说明后继续。结果和上面的检查发现合并展示，按同样规则处置。Codex 宿主不生成这一段。七项设计判断和硬性拒绝项沿用 [Plan Design Review](../../plan-deisgn-review-doc.md#seven-litmus-checks) 的定义。
+在可选 Codex 意见之前，通过 `parax-review-log.ts write` 写当前分支的静态结果：`frontend_files` 是实际变更的前端文件数，`findings` 是三路发现的合计，`mechanical_issues` 只数写入时实际已修的机械缺陷，`unresolved_visual_recommendations` 只数视觉建议。范围明确且有发现就写 `issues_found`，有未判项时在现有输出中说明。适用检查已完成且零发现才写 `clean`；还有未判项且零发现时不写行。不带 `plan`，不回填后续 Codex 的发现。成功使用返回的 `ledgerPath` 和 `records`；保存失败报告原错，保留发现、可选意见和后续处置。写入结果未明时，不宣告看板已更新；确需重试，先核实当前分支记录。
 
-静态检查并分类之后、可选的 Codex 检查之前，写一条只属于当前分支的记录：findings 是本轮静态检查发现总数（机械缺陷、需要设计取舍的问题和视觉建议都算），mechanical_issues 是截至写记录时实际已自动修复的机械缺陷数（修复在后面的统一 Fix-First 里做，写记录时还没修的不算），unresolved_visual_recommendations 是只能推测视觉意图的建议数；findings 为 0 才是 clean，否则 issues_found；不带 plan 字段。这条记录只统计 Codex 检查前的静态检查结果，Codex 的新发现交后续处置，不回填。
+Claude 宿主通过适配器做一次只读 `run consult high`，使用缓存搜索，内部限时 300000ms，外层 360000ms。传入 Ship 已取的比较起点，并将前端相对路径及其中未跟踪的路径分别作为紧凑的单行 JSON 数组传入，空数组为 `[]`。顾问也按上述规则读取删除项和链接。检查同一范围的已提交、暂存、未暂存和未跟踪改动。按[七项设计判断](../../plan-deisgn-review-doc.md#seven-litmus-checks)逐项答是或否，第一项看首屏。顾问读取必需证据失败时报告原错并指出受影响的项，只将这些项留作未答，其余照常回答。依据可读证据列出适用的[硬性拒绝项](../../plan-deisgn-review-doc.md#hard-rejections)，最多给五条设计发现，引用文件和行号。适配器自行判断可用性；未安装就略过，认证失败、超时、空响应等真实错误说明原因。只消费 `status:"ok"` 且有 `agent_text` 的意见，在 `CODEX (design):` 下与静态发现一起展示，沿用相同范围、豁免和分流。Codex 宿主不生成这一段。
+
+将 AUTO-FIX 和 ASK 交给 Ship [统一处置](../../ship-doc.md#order-and-disposition)。修复后的项目测试沿用 Ship 已读的[测试开关](../../ship-doc.md#project-test-setting)和本轮权限；关闭时说明受影响的测试未运行。
 
 ## Flow
 
 ```text
-差异不涉及前端文件 ─▶ 跳过，不写记录
-否则：
-  bun "${PARAX_ROOT}/bin/parax-design.ts" system check
-   ├─ 退出 0 且 status=missing ─▶ 按通用设计原则检查
-   ├─ 退出 0 且 status=canonical ─▶ 按返回的完整设计规范逐项核对，认可的写法不报
-   └─ 非 0 ─▶ 规范文件格式错或读不了：停下，不当作没有
-  读改动的前端文件全文和相关测试 ─▶ 六类检查；第三方、reset、测试用的样例文件、生成样式不报
-  发现分三路：机械缺陷 ─▶ AUTO-FIX；需要设计取舍 ─▶ ASK；只能推测视觉意图 ─▶ 视觉建议
-  写一条只属于当前分支的记录：
-    echo '{"type":"design-review-lite","status":...,"frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
-    findings 为 0 才是 clean，否则 issues_found；不带 plan 字段
-  Claude 宿主且 Codex 可用 ─▶ 轻量 Codex 设计检查：litmus、硬性拒绝、最多 5 条发现，缓存搜索，5 分钟
-       └─ 出错 ─▶ 简单说明后继续
-  合并发现（含 Codex 发现）─▶ 机械缺陷 ─▶ Ship 统一 Fix-First 的 AUTO-FIX，自动修复并重跑受影响的免费测试
-                        ─▶ 需要设计取舍 ─▶ Ship 统一 Fix-First 的 ASK，给推荐修法
-                        ─▶ 视觉建议 ─▶ 指出位置并建议对运行中的页面跑 /design-review
-  修复、提交和重跑按 Ship 的规则进行
+本轮差异不可用 → 报原错，不写行；已知没有前端改动 → 静默略过，不写行
+有前端实现改动 → system check
+  missing → 通用原则；canonical → 用返回的全文和八节校准
+  读取失败 → 报原错，暂缓依赖规范的判断和修复，独立检查继续
+普通文件读全文、删除项看被移除的内容、未跟踪链接只读链接文字；结合相关测试 → 展示位置、问题、三路处置和覆盖限制
+  必需源码或已知相关测试读错 → 报原错，只暂缓相关判断和修复，其余继续；可选测试缺失 → 略过
+  有发现 → issues_found；检查完成且零发现 → clean；未完成且零发现 → 不写行
+  保存成功 → 使用返回记录；保存出错 → 报错、保留发现；结果未明且要重试 → 先核实
+Claude → 一次可选源码意见（实际比较起点、前端路径和未跟踪子集的 JSON 数组）；必需证据读错只留受影响项未答，其他项继续；未安装略过，调用出错说明原因
+Codex → 无额外意见
+合并发现 → AUTO-FIX 和 ASK 交统一处置；视觉建议交运行页面评审
+修复后的项目测试按 Ship 开关和权限执行，关闭时记录未运行
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 不涉及前端文件 | 跳过，不写记录 | `genDesignReviewLite`（`:11`） | `test/gen-design-review-lite.test.ts`：非前端差异跳过且不写记录 |
-| 规范缺失、规范有效、规范出错 | 按通用原则继续、用解析结果校准、停下 | `parax-design.ts system check` | `test/gen-design-review-lite.test.ts`：三种检查结果的处理 |
-| 六类检查与豁免 | 读改动文件全文；第三方、reset、测试用的样例文件、生成样式不报 | 生成的检查说明，由主流程执行 | `test/gen-design-review-lite.test.ts`：检查范围和豁免 |
-| Codex 设计检查 | Claude 宿主且 Codex 可用时自动跑一次，出错不阻断；Codex 宿主不生成 | Codex 适配器，缓存搜索，5 分钟 | `test/gen-design-review-lite.test.ts`：两宿主和出错分支 |
-| 机械缺陷 | 归为 AUTO-FIX，交 Ship 统一 Fix-First 自动修复并重跑测试 | Ship 统一的 Fix-First | `test/gen-design-review-lite.test.ts`：机械缺陷进自动修复 |
-| 需要设计取舍 | 进 Fix-First 作为需要用户决定的问题，给推荐修法 | Ship 统一的 Fix-First | `test/gen-design-review-lite.test.ts`：设计取舍问题交处置并提问 |
-| 只能推测视觉意图 | 指出位置并建议跑 /design-review | 主流程展示建议 | `test/gen-design-review-lite.test.ts`：视觉建议只给建议 |
-| 写记录 | 静态检查并分类后、Codex 检查前写一条 design-review-lite 记录：findings、mechanical_issues、unresolved_visual_recommendations，findings 为 0 才 clean，不带 plan；只统计 Codex 前的静态结果，Codex 新发现不回填 | `parax-review-log.ts write` | `test/gen-design-review-lite.test.ts`：记录字段、状态和写入时机 |
+| 差异不可用／无前端实现改动 | 报读取错误／静默略过；均不写行 | 复用 Ship 差异和实际路径 | 测试路径与有效前端改动区分 |
+| 规范缺失／有效／读取失败 | 通用原则／完整规范和豁免／报原错、只暂缓依赖项 | `parax-design.ts system check` | 三种结果、独立检查 |
+| 六类检查 | 普通文件读全文、删除项看差异、未跟踪链接只读链接文字；只报本轮问题，排除豁免来源 | 生成的静态检查说明 | 分类、响应式检查与豁免 |
+| 必读文件出错／无可选测试 | 报原错、保留其他发现并继续／略过 | 读取当前范围内的源码和已有测试 | 只暂缓受影响的判断和修复 |
+| 机械缺陷／设计取舍／视觉建议 | AUTO-FIX／ASK 并给推荐修法／建议检查运行页面 | Ship 统一处置前分类并展示 | 两宿主的三路处置及测试开关 |
+| 本轮分支记录 | 仅统计本次静态发现，按覆盖程度写实际结果；无 `plan`、不回填 | `parax-review-log.ts write` | 写入时机、计数、状态和回执 |
+| 保存失败或结果未明 | 报原错并继续独立工作；重试前先核实结果 | 既有分支记录 | 失败保留发现，正常成功不重复读 |
+| Claude／Codex | 已选范围内一次可选意见，读错只留依赖项未答／不附加意见 | `parax-codex.ts run consult high` | 记录替身收到准确参数、范围、七项判断、拒绝项和时限 |
 
 ## Dependencies
 
-`bin/parax-design.ts system check`（返回 status、target，有效时还有 project、content 和 8 个 sections；格式错时报错退出）；Codex 适配器；[Plan Design Review](../../plan-deisgn-review-doc.md#seven-litmus-checks) 的 7 项 litmus 和硬性拒绝项；`bin/parax-review-log.ts write`（design-review-lite 类型要求 frontend_files、findings、mechanical_issues、unresolved_visual_recommendations）。
+`bin/parax-design.ts system check`、`bin/parax-review-log.ts write` 和 Claude 宿主的 `bin/parax-codex.ts run consult high`。分支记录供[评审看板](gen-review-dashboard.md#purpose)读取；运行页面设计评审和 Plan 设计评审各有自己的记录。
 
 ## Tests
 
-`test/gen-design-review-lite.test.ts`。
+`test/gen-design-review-lite.test.ts` 检查规则与实际生成的外审命令；`test/design-review-lite.test.ts` 比对两个宿主的正式片段，`test/design-review-ledger.test.ts` 检查分支记账命令。
