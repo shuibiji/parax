@@ -14,9 +14,11 @@
 
 | Consumer | Use |
 |---|---|
-| gen-question-tuning | 按当前 Skill 列出登记编号与选项键，提供运行时登记路径 |
-| scripts/one-way-doors.ts | 登记分类优先，未登记题按摘要关键词判断 |
-| lib/registry-load.ts、两个问题 Hook、Codex 日志写入 | 使用同一登记信息取得准确选项键和安全分类 |
+| [提问偏好前言](resolvers/preamble/gen-question-tuning.md#purpose) | 构建时调用 `listQuestions()`，列出当前 Skill 和公共前言中带固定选项的题目编号及选项键，并给出运行时登记表路径 |
+| `scripts/one-way-doors.ts` | 命中登记项就取 `door_type`；未登记题按摘要关键词判断 |
+| `lib/registry-load.ts` | 向 Claude 的偏好 Hook 和日志 Hook 提供 `getQuestion` 查询函数 |
+| Claude 偏好 Hook、日志 Hook | 偏好 Hook 通过分类器判断单双向，用 `options` 匹配推荐项；日志 Hook 用 `options` 匹配实际选择和推荐项 |
+| Codex 问答记录 | 正常记录由调用者按前言提交选择；会话补录时，`bin/parax-codex-session-import.ts` 按编号取 `options`，将实际选择和推荐项与登记键匹配 |
 
 `getQuestion` 只读取登记表自己的属性；constructor、__proto__ 等原型链上的属性名返回 undefined。`listQuestions` 返回全部定义，每项 id 与登记键相同。未知题照实际来源记录。
 
@@ -73,7 +75,7 @@
 
 只在题义吻合且对应业务真正需要询问时使用该编号。用户已经决定、不适用、自动完成的步骤不补问、不补造回答。QA 和 QA-only 有真实副作用的操作用 qa-side-effect-permission，不复用上述双向处置编号。
 
-同一道题可以多次出现，共用登记编号，每次提问靠事件编号或工具调用编号区分。Codex 导入把题目后面的下一条用户消息当作这道题的回答，再按事件编号去重。用户实际选择需对应本次实际呈现的选项；两项合法选择不因登记了三个键而强加第三项。选项的 label 固定使用稳定选项键，解释及代价放在用户语言的 description 中；推荐后缀仍沿公共协议。这样 Claude 的 resolveOptionKey 与 Codex 直接记录可得到相同键，不按位置猜含义。本次实际选项和稳定键对不上时，题义相同就沿用登记编号：能对应的选择用稳定键，对应不上的选择记录真实文字，安全分类不变；只有题义不同才用临时编号。不能把不相干方案硬配到某个键。
+同一道题多次出现时沿用登记编号。每次问答的事件身份、会话补录和去重见[共享问题日志](../plan-tune-doc.md#shared-question-log)。只呈现本次适用的选项，不因登记了三个键就补出第三项。选项的 label 用稳定选项键，解释及代价写在用户语言的 description 中；推荐后缀沿用公共协议。两种宿主都按实际呈现的选项匹配，不按位置猜含义。题义相同就沿用登记编号：能对应的选择用稳定键，对应不上的记录真实文字，安全分类不变。只有题义不同才用临时编号。
 
 Plan Tune 的启用和变更确认两个控制题均登记为 two-way，按当前开关、显式偏好、推荐项和安全规则决定正常询问或自动作答。自动决定按真实来源记录，不冒充用户本次亲自回答。其余消费者仍按各自合同处理单向、安全、拆分及未答状态。
 
@@ -90,9 +92,8 @@ Plan Tune 的启用和变更确认两个控制题均登记为 two-way，按当�
   └─ 未登记或原型链上的属性名 → undefined → 选用 <skill>-<短名> 作为编号 → 检查摘要
        ├─ 提到单向操作 → 由用户亲自回答
        └─ 没提到 → 按双向处理，交偏好规则
-实际回答或已发生的自动决定（Codex 导入把题目后面的下一条用户消息当作回答）
-  → 按共享问题日志保存 Skill、选择和事件身份
-listQuestions → 全部登记定义 → gen-question-tuning 按 Skill 输出选项键
+实际回答或已发生的自动决定 → 按共享问题日志记录本次选择
+listQuestions → 全部登记定义 → 前言列出当前 Skill 和公共前言中带固定选项的题目编号与选项键
 ```
 
 ## Branches
@@ -109,14 +110,16 @@ listQuestions → 全部登记定义 → gen-question-tuning 按 Skill 输出选
 | 本题只有部分已定义选项 | 只呈现适用选项 | key label、自然语言 description | 顺序变化不改变键，不强加业务选项 |
 | 题义相同但本次选项和稳定键对不上 | 沿用登记编号，对不上的选择记录真实文字 | 共享问题日志 | 安全分类不变 |
 | 题义不同 | 用临时编号记录 | 同上 | 不按字母、词语或相似名称套用登记编号 |
-| Codex 导入 | 题目后面的下一条用户消息算这道题的回答，按事件编号去重 | `bin/parax-codex-session-import.ts` | 取题目后面的下一条用户消息作回答 |
-| 多个同题事件 | 同题编号、不同事件身份 | 共享日志去重协议 | 正常重复选择可记录，重复投递不加样本 |
-| 列出全部登记项 | 完整枚举 | listQuestions | 每个 id 可查且有实际向用户提问的位置 |
+| Codex 补录 | 按登记编号取选项键，回答和事件按[共享问题日志](../plan-tune-doc.md#shared-question-log)处理 | `bin/parax-codex-session-import.ts` | 按本次呈现的选项匹配，对不上的保留原文 |
+| 同一道题多次出现 | 沿用登记编号 | 事件身份见[共享问题日志](../plan-tune-doc.md#shared-question-log) | 各次提问对应同一条登记定义 |
+| 列出全部登记项 | 完整枚举 | `listQuestions` | 每项都能按自己的 id 查回相同定义 |
 
 ## Verification
 
 已接通并满足启用条件的业务，按公共 Question Tuning 规则记录、展示和使用显式偏好。
 
-`test/question-registry.test.ts` 核对完整定义、未知编号和原型链上的属性名；`test/question-registry-production-wiring.test.ts` 核对每个登记项能在所属模板或它使用的生成内容中找到实际提问步骤，并追到本文 Production Decision 对应的真实提问点。登记键由 gen-question-tuning 输出不代表业务已经提问。单向判定分别核对登记命中、每类摘要命中和默认双向。
+`test/question-registry.test.ts` 核对登记编号、字段、查询和枚举，包括未知编号和原型链上的属性名。`test/one-way-doors.test.ts` 核对分类器的登记命中、未登记题的摘要命中和默认双向。
 
-对已接通并满足启用条件的提问，分别核对两个宿主的记录路径：Claude Hook 解析稳定选项键，Codex 记录同一事件编号和准确选项键。解释用用户语言，机器键保持英文。测试要验证后续流程能读取并使用实际问答产生的记录，不能只在测试里登记。
+`test/question-registry-production-wiring.test.ts` 检查文件中写出的编号标记。归属具体 Skill 的题分别查该 Skill 的源模板和生成文档，两边都含主文件及分段；公共前言题查标记是否出现在至少一份生成文档中。反查未登记编号时只扫源模板及源分段。这项测试不展开源模板占位，也不执行问答。实际提问位置另按 [Registered Questions](#registered-questions) 中对应的业务决定核对。
+
+真实问答的记录另按[提问偏好前言](resolvers/preamble/gen-question-tuning.md#flow)和[共享问题日志](../plan-tune-doc.md#shared-question-log)验证。分别读回两个宿主的记录，核对本次选择、对应的稳定键和适用的事件编号，再检查下游读取和使用的值。

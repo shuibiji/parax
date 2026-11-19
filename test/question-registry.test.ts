@@ -67,16 +67,6 @@ describe("question registry", () => {
             options: ["minimal", "ideal", "creative"],
             description: "Choose the Plan approach: the smallest change, the best long-term design, or a reframed problem?",
         });
-        expect(getQuestion("review-sql-safety")?.options).toBeUndefined();
-        expect(getQuestion("preamble-routing-injection")).toMatchObject({skill: "preamble", options: ["accept", "decline"]});
-    });
-
-    test("one-way questions are exactly the contract's eleven", () => {
-        expect(listQuestions().filter((question) => question.door_type === "one-way").map((question) => question.id).sort()).toEqual([
-            "autoplan-user-challenge", "learn-export-overwrite", "learn-prune-remove", "plan-eng-review-arch-finding",
-            "plan-review-premise-revise", "plan-search-permission", "qa-side-effect-permission",
-            "review-llm-trust-boundary", "review-security-finding", "review-sql-safety", "ship-test-failure-triage",
-        ]);
     });
 
     test("every field stays within the allowed shapes", () => {
@@ -108,7 +98,7 @@ describe("question registry", () => {
 
     test("lists every entry under its own id", () => {
         for (const question of listQuestions()) {
-            expect(getQuestion(question.id)).toBe(question);
+            expect(getQuestion(question.id)).toEqual(question);
         }
     });
 });

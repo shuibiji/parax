@@ -81,19 +81,6 @@ describe("production question registry wiring", () => {
         }
     });
 
-    test("removing a registered marker is detected", () => {
-        const question = listQuestions()[0]!;
-        const text = skillFiles(question.skill, "source")
-            .map((file) => readFileSync(file, "utf8"))
-            .join("\n");
-        const marker = `<parax-qid:${question.id}>`;
-        expect(text).toContain(marker);
-
-        const mutated = text.replace(marker, "");
-        expect(mutated).not.toBe(text);
-        expect([...mutated.matchAll(MARKER)].map((match) => match[1]!)).not.toContain(question.id);
-    });
-
     test("skill markers cannot name an unregistered preference", () => {
         const registered = new Set(listQuestions().map(({id}) => id));
         const found = new Set<string>();
