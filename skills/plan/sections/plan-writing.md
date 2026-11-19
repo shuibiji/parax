@@ -92,13 +92,13 @@ For each durable decision, serialize this JSON shape as one JSON string, with `s
 Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
 
 ```bash
-printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts write
+printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write
 ```
 
 When a decision replaces an active row, pass that row's exact id through `supersede` instead:
 
 ```bash
-printf '%s' "$DECISION_JSON" | bun ${PARAX_ROOT}/bin/parax-decision.ts supersede "<target-id>"
+printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" supersede "<target-id>"
 ```
 
 Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.
@@ -106,7 +106,7 @@ Pass the serialized JSON straight to the command. A successful write returns the
 After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-decision.ts read-active
+bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active
 ```
 
 If readback fails, report the actual error and say the active decisions could not be read back; confirmed writes and the published Plan stay valid, so continue to Handoff. Do not call a readback failure a write failure, and do not call an uncertain result saved.

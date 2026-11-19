@@ -27,19 +27,29 @@ import {ALL_MODEL_NAMES, resolveModel, type Model} from "./models.ts";
 import {genTodosFormat} from "./resolvers/gen-todos-policy.ts";
 import {RESOLVERS, type BuildContext, type ExplainLevel} from "./resolvers";
 
-// 控制构建仅校验产物新鲜度而不写盘
-const DRY_RUN = process.argv.includes("--dry-run");
+// 只有直接运行构建入口时才读取命令行参数
+const BUILD_ARGS = import.meta.main ? process.argv.slice(2) : [];
+const DRY_RUN = BUILD_ARGS.includes("--dry-run");
 
-// 读取可选的模型类别参数
-const MODEL_ARG = process.argv.find((argument) => argument.startsWith("--model"));
-// 解析显式指定的模型类别，未指定时用宿主配置的默认值
+/**
+ * 读取构建选项的完整值，未传选项时返回 undefined
+ * @param name 带双短横线的选项名
+ */
+function optionValue(name: string): string | undefined {
+    const index = BUILD_ARGS.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+    if (index < 0) {
+        return undefined;
+    }
+    const arg = BUILD_ARGS[index]!;
+    return arg === name ? (BUILD_ARGS[index + 1] ?? "") : arg.slice(name.length + 1);
+}
+
+// 未指定模型时用宿主配置的默认值
 const MODEL_OVERRIDE: Model | null = (() => {
-    if (!MODEL_ARG) {
+    const value = optionValue("--model");
+    if (value === undefined) {
         return null;
     }
-    const value = MODEL_ARG.includes("=")
-        ? MODEL_ARG.split("=")[1]
-        : process.argv[process.argv.indexOf(MODEL_ARG) + 1];
     if (!value || value.startsWith("-")) {
         console.error(
             `gen-skill-docs: --model requires a value. Use ${ALL_MODEL_NAMES.join(", ")} or a family variant.`,
@@ -56,16 +66,9 @@ const MODEL_OVERRIDE: Model | null = (() => {
     return resolved;
 })();
 
-// 读取可选的简洁模式参数
-const EXPLAIN_ARG = process.argv.find((argument) => argument.startsWith("--explain-level"));
 // 构建时的简洁模式，没有指定时为 default
 const EXPLAIN_LEVEL: ExplainLevel = (() => {
-    if (!EXPLAIN_ARG) {
-        return "default";
-    }
-    const value = EXPLAIN_ARG.includes("=")
-        ? EXPLAIN_ARG.split("=")[1]
-        : process.argv[process.argv.indexOf(EXPLAIN_ARG) + 1];
+    const value = optionValue("--explain-level") ?? "default";
     if (value !== "default" && value !== "terse") {
         console.error("gen-skill-docs: --explain-level requires default or terse.");
         process.exit(1);
@@ -73,16 +76,9 @@ const EXPLAIN_LEVEL: ExplainLevel = (() => {
     return value;
 })();
 
-// 读取可选的简介裁短参数
-const CATALOG_ARG = process.argv.find((argument) => argument.startsWith("--catalog-mode"));
 // Claude 产物的简介处理方式，没有指定时为 trim
 const CATALOG_MODE: "trim" | "full" = (() => {
-    if (!CATALOG_ARG) {
-        return "trim";
-    }
-    const value = CATALOG_ARG.includes("=")
-        ? CATALOG_ARG.split("=")[1]
-        : process.argv[process.argv.indexOf(CATALOG_ARG) + 1];
+    const value = optionValue("--catalog-mode") ?? "trim";
     if (value !== "trim" && value !== "full") {
         console.error("gen-skill-docs: --catalog-mode requires trim or full.");
         process.exit(1);
@@ -299,7 +295,8 @@ function toYamlInlineScalar(value: string): string {
         || /:(\s|$)/.test(value)
         || /\s#/.test(value)
         || /\.\.\./.test(value)
-        || /^[\s>|&*!%@`"'#,\[\]{}?-]/.test(value);
+        || /^[\s>|&*!%@`"'#,\[\]{}?-]/.test(value)
+        || (!value.includes(" ") && typeof Bun.YAML.parse(value) !== "string");
     return needsQuote ? JSON.stringify(value) : value;
 }
 
@@ -312,11 +309,11 @@ function applyCatalogTrim(content: string): string {
     if (!content.startsWith("---\n")) {
         return content;
     }
-    const frontmatterEnd = content.indexOf("\n---", 4);
-    if (frontmatterEnd === -1) {
+    const close = /\n---[ \t]*\n/.exec(content);
+    if (!close) {
         return content;
     }
-    const frontmatter = content.slice(4, frontmatterEnd);
+    const frontmatter = content.slice(4, close.index);
     // 多行块可以用空行分段，空行后面要接着缩进的正文
     const block = frontmatter.match(/^description:\s*\|\s*\n((?:[ \t]{2,}.*(?:\n|$)|[ \t]*\n(?=(?:[ \t]*\n)*[ \t]{2,}\S))+)/m);
     const inline = block ? null : frontmatter.match(/^description:\s+(.+)$/m);
@@ -336,8 +333,8 @@ function applyCatalogTrim(content: string): string {
     }
     const descriptionLine = `description: ${toYamlInlineScalar(parts.lead)}${block ? "\n" : ""}`;
     const nextFrontmatter = frontmatter.replace(match[0], () => descriptionLine);
-    let next = `---\n${nextFrontmatter}${content.slice(frontmatterEnd)}`;
-    const bodyStart = next.indexOf("\n---\n") + 5;
+    let next = `---\n${nextFrontmatter}${content.slice(close.index)}`;
+    const bodyStart = 4 + nextFrontmatter.length + close[0].length;
     // 只跳过构建入口自己加的生成标记，这一节紧跟在标记后面
     const header = next.slice(bodyStart).match(/^<!-- AUTO-GENERATED[^\n]*\n(?:<!-- Regenerate[^\n]*\n)?/);
     const insertAt = bodyStart + (header ? header[0].length : 0);
@@ -398,7 +395,8 @@ function printSizeSummary(entries: SizeEntry[], hostName: string): void {
  * @returns 声明的层级，未声明时返回 null
  */
 function readTier(template: string): number | null {
-    const match = template.match(/^preamble-tier:[ \t]*([^\r\n]*)/m);
+    const [before, fields, body] = template.split(/^---[ \t]*\r?$/m, 3);
+    const match = before === "" && body !== undefined ? fields?.match(/^preamble-tier:[ \t]*([^\r\n]*)/m) : null;
     if (!match) {
         return null;
     }
@@ -421,8 +419,8 @@ function applyToolRewrites(text: string, host: HostConfig): string {
     return output;
 }
 
-// 标记生成来源并提示不要直接编辑产物
-const GENERATED_HEADER = "<!-- AUTO-GENERATED from {{SOURCE}} — do not edit directly -->\n<!-- Regenerate: PARAX_HOST=<host> bun run build -->\n";
+// 已生成 Markdown 的所有权标记
+const GENERATED_MARKER = "<!-- AUTO-GENERATED from ";
 
 /**
  * 将生成来源提示插入 frontmatter 之后
@@ -433,7 +431,8 @@ const GENERATED_HEADER = "<!-- AUTO-GENERATED from {{SOURCE}} — do not edit di
  * @returns 带生成来源提示的文档内容
  */
 function addGeneratedHeader(content: string, source: string, host: string): string {
-    const header = GENERATED_HEADER.replace("{{SOURCE}}", source).replace("<host>", host);
+    const hint = host === "codex" ? "with PARAX_GENERATED_ROOT set to the output directory, run " : "";
+    const header = `${GENERATED_MARKER}${source} — do not edit directly -->\n<!-- Regenerate: ${hint}PARAX_HOST=${host} bun run build -->\n`;
     if (!content.startsWith("---\n")) {
         return header + content;
     }
@@ -455,9 +454,6 @@ interface GeneratedFile {
     path: string;
     rel: string;
 }
-
-// 已生成 Markdown 的所有权标记
-const GENERATED_MARKER = "<!-- AUTO-GENERATED from ";
 
 /**
  * 判断生成标记是否位于构建写入的位置
@@ -521,23 +517,15 @@ export function reconcileClaudeOrphans(
     const directories = skillDirectories(skillsDir)
         .sort((a, b) => a.name.localeCompare(b.name));
 
-    /**
-     * 带生成标记的文件记为退役产物
-     * @param path 产物绝对路径
-     * @param relativePath 相对 Skill 目录的路径
-     */
-    const report = (path: string, relativePath: string): void => {
-        if (existsSync(path) && hasGeneratedHeader(readFileSync(path, "utf8"))) {
-            orphans.push(relativePath);
-        }
-    };
-
     for (const directory of directories) {
         const skillDir = join(skillsDir, directory.name);
         const generated = generatedSkills.has(directory.name)
             && existsSync(join(skillDir, "SKILL.md.tmpl"));
         if (!generated) {
-            report(join(skillDir, "SKILL.md"), `${directory.name}/SKILL.md`);
+            const mainFile = join(skillDir, "SKILL.md");
+            if (existsSync(mainFile) && hasGeneratedHeader(readFileSync(mainFile, "utf8"))) {
+                orphans.push(`${directory.name}/SKILL.md`);
+            }
         }
 
         const sectionsDir = join(skillDir, "sections");
@@ -551,10 +539,10 @@ export function reconcileClaudeOrphans(
             if (generated && existsSync(join(sectionsDir, `${section.name}.tmpl`))) {
                 continue;
             }
-            report(
-                join(sectionsDir, section.name),
-                `${directory.name}/sections/${section.name}`,
-            );
+            const file = join(sectionsDir, section.name);
+            if (existsSync(file) && readFileSync(file, "utf8").startsWith(GENERATED_MARKER)) {
+                orphans.push(`${directory.name}/sections/${section.name}`);
+            }
         }
     }
     return orphans;
@@ -599,8 +587,7 @@ export function buildExternalSkill(
     // 输出目录经符号链接指回 Claude 产物时跳过，免得覆盖 Claude 版
     let symlinkLoop = false;
     try {
-        symlinkLoop = join(realpathSync(outputDir), "SKILL.md")
-            === realpathSync(join(repoRoot, "skills", dirName, "SKILL.md"));
+        symlinkLoop = realpathSync(outputDir) === realpathSync(join(repoRoot, "skills", dirName));
     } catch {
         symlinkLoop = false;
     }
@@ -736,7 +723,7 @@ function main(): void {
             if (stale.length > 0) {
                 console.error(
                     `stale ${host.name} output (${stale.length}; ${expectedFiles} files expected) — ` +
-                    `run PARAX_HOST=${host.name} bun run build and remove retired directories by hand:`,
+                    `rerun the same build without --dry-run using the same PARAX_GENERATED_ROOT; remove only directories marked orphan by hand:`,
                 );
                 for (const rel of stale) {
                     console.error(`  ${rel}`);
@@ -817,7 +804,7 @@ function main(): void {
 
     if (DRY_RUN) {
         if (stale.length > 0) {
-            console.error(`stale (${stale.length}/${built + sections + 2}) — on-disk docs were not built from the current templates; run bun run build and remove retired files by hand:`);
+            console.error(`stale (${stale.length}/${built + sections + 2}) — on-disk docs were not built from the current templates; rerun the same build without --dry-run; remove only files marked orphan by hand:`);
             for (const relativePath of stale) {
                 console.error(`  ${relativePath}`);
             }

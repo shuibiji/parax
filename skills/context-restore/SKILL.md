@@ -914,12 +914,8 @@ JSON escaping alone is not shell quoting. Preserve the learning text exactly; ne
 printf '%s' '{"type":"operational","key":"<short-key>","insight":"<one-line description>","confidence":<1-10>,"source":"observed","skill":"<this skill>"}' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
 ```
 
-Exit zero confirms that the command saved the learning. On a non-zero exit, retain the input and
-original diagnostic and STOP dependent steps. Use the existing Learning reader to check the same
-type, key, and complete content. Report saved or not saved only when the actual result is confirmed;
-otherwise report saving as unconfirmed. A limited search with no match does not prove absence.
-Keep the original error even when readback confirms saving. Do not automatically repeat the write
-or claim that an error rolled it back.
+Exit zero confirms that the learning was saved. If logging fails, report the actual error,
+skip this optional record, and continue independent work with the results already obtained.
 Do not log obvious facts or one-time transient errors. A Skill's own Capture Learnings step still applies.
 
 ## Plan Status Footer
