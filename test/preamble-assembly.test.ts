@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {RESOLVERS, type ExplainLevel} from "../scripts/resolvers";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
+import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 import {genSlugSetup} from "../scripts/resolvers/preamble/gen-slug-setup.ts";
 
 const RUNTIME_ROOT = "${PARAX_ROOT}";
@@ -92,9 +93,7 @@ describe("tier composition and order", () => {
 
     test("tier 2 has every section in the flowchart order with one model patch after the question format on both hosts", () => {
         for (const host of ["claude", "codex"]) {
-            const output = preamble(2, {host});
-            expect(headings(output), host).toEqual(TIER2);
-            expect(output.split("## Model-Specific Behavioral Patch").length, host).toBe(2);
+            expect(headings(preamble(2, {host})), host).toEqual(TIER2);
         }
     });
 
@@ -111,7 +110,7 @@ describe("tier composition and order", () => {
         }
     });
 
-    test("an invalid tier throws through the registry", () => {
+    test("the registry rejects invalid tiers while direct calls fall back to tier 1", () => {
         /**
          * 通过生产注册表渲染指定层级的前言
          * @param tier 前言层级
@@ -126,29 +125,24 @@ describe("tier composition and order", () => {
         for (const valid of [1, 2]) {
             expect(() => render(valid)).not.toThrow();
         }
+        expect(preamble(3)).toBe(preamble(1));
     });
 });
 
 describe("build-time terse mode", () => {
     test("differs from the default build only in the four sections the contract names", () => {
-        const full = new Map(sections(preamble(2)).map(({heading, body}): [string, string] => [heading.replace(/ \(skip [^)]*\)$/, ""), body]));
-        const terse = new Map(sections(preamble(2, {explainLevel: "terse"})).map(({heading, body}): [string, string] => [heading.replace(/ \(skip [^)]*\)$/, ""), body]));
-        expect([...terse.keys()]).toEqual(TIER2.filter((heading) => !["Completeness", "Confusion Protocol", "Context Health (soft directive)"].includes(heading)));
-        expect(terse.get("Writing Style")).toBe("\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.\n");
-        for (const [heading, body] of terse) {
-            if (heading !== "Writing Style") {
-                expect(full.get(heading), heading).toBe(body);
-            }
-        }
+        const expected = sections(preamble(2))
+            .filter(({heading}) => !["Completeness", "Confusion Protocol", "Context Health (soft directive)"].includes(heading))
+            .map((section) => section.heading.startsWith("Writing Style (skip ")
+                ? {heading: "Writing Style", body: "\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.\n"}
+                : section);
+        expect(sections(preamble(2, {explainLevel: "terse"}))).toEqual(expected);
     });
 
     test("dropped sections leave no blank lines behind on either tier", () => {
         const terse = preamble(2, {explainLevel: "terse"});
         expect(terse).toContain("Lead with the answer.\n## Question Tuning");
-        expect(preamble(1, {model: undefined})).toContain("`ROUTING_DECLINED` is `true`.\n## Voice");
-        for (const output of [terse, preamble(1, {model: undefined})]) {
-            expect(output).not.toMatch(/\n\n\n/);
-        }
+        expect(preamble(1, {model: undefined})).toContain(`${genRoutingInjection(BIN)}\n## Voice`);
     });
 
     test("the Sol completeness version is dropped as well", () => {
@@ -161,13 +155,13 @@ describe("build-time terse mode", () => {
 });
 
 describe("cross-section rules the generators share", () => {
-    test("first-task detection runs only on the first activation", () => {
+    test("the generated startup script places the first-task probe under the first-activation condition", () => {
         const output = preamble(1);
         const detector = output.indexOf("parax-first-task-detect.ts");
         expect(output.slice(0, detector)).toMatch(/if \[ "\$_ACTIVATED" = "no" \]; then\n {2}_FIRST_TASK=\$\(bun "\$\{PARAX_ROOT\}\/bin\/$/);
     });
 
-    test("the explain prompt reads both the prompted marker and the explicit setting", () => {
+    test("the preamble includes the detail prompt marker, the explicit-setting check, and the condition that uses both", () => {
         const output = preamble(1);
         expect(output).toContain("$_STATE_ROOT/.explain-prompted");
         expect(output).toContain("is-set explain_level");

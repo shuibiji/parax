@@ -44,21 +44,21 @@ export function genPreamble(
     model?: string,
     hostName?: string,
 ): string {
-    const tier2 = tier === 2;
+    const selectedTier = tier === 2 ? 2 : 1;
     const sections = [
         genPreambleBash(runtimeRootVar, binDir, hostName),
-        genPlanMode(tier),
+        genPlanMode(selectedTier),
         genSlugSetup(),
         genUpgradeCheck(runtimeRootVar),
         genExplainPrompt(binDir),
         genFirstRunGuidance(),
         genRoutingInjection(binDir, hostName),
-        ...(tier2 ? [genAskUserFormat()] : []),
+        ...(selectedTier === 2 ? [genAskUserFormat()] : []),
         genModelOverlay(model),
-        genVoiceDirective(tier),
+        genVoiceDirective(selectedTier),
         genAiIsADumbass(),
         genMakeAiSpeakLikeAHuman(),
-        ...(tier2 ? [
+        ...(selectedTier === 2 ? [
             genContextRecovery(runtimeRootVar),
             genWritingStyle(explainLevel),
             genCompleteness(explainLevel, model),
