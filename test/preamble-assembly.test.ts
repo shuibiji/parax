@@ -188,15 +188,15 @@ describe("cross-section rules the generators share", () => {
 describe("Writing Style in the assembled tier 2", () => {
     test("all four writing rules are present", () => {
         const flat = preamble(2).replace(/\s+/g, " ");
-        expect(flat).toContain("Gloss each curated term the first time it appears in this skill run");
+        expect(flat).toContain("The first time you use a curated term in this skill run");
         expect(flat).toContain("Use short sentences, concrete nouns, active voice.");
-        expect(flat).toContain("Frame questions in outcome terms");
+        expect(flat).toContain("When asking a question, explain what each option would change for the user");
         expect(flat).toContain("Close decisions with user impact");
     });
 
-    test("runtime terse mode and the current user request skip the section", () => {
+    test("the heading names the current request, the session choice, and the startup fallback", () => {
         const heading = preamble(2).split("\n").find((line) => line.startsWith("## Writing Style"))!;
-        expect(heading).toContain("`EXPLAIN_LEVEL: terse` appears in the preamble echo OR the user's current message explicitly requests terse");
+        expect(heading).toContain("if the current message asks for a brief answer or no explanation, if terse answers were chosen for this session, or if no choice was made and the preamble reports `EXPLAIN_LEVEL: terse`");
     });
 
     test("the embedded term list is exactly the contract's 77 unique terms", () => {
