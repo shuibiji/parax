@@ -83,7 +83,7 @@ actual error and does not affect the published Plan. A session that ends without
 
 After plan has published the accepted Plan and received its strict snapshot (`PLAN_SNAPSHOT`), select the decisions that should constrain future Plans or sessions: those the user confirmed and those you made within the authority the user gave you. When the question rules already recorded the same decision in full, reuse that record and its id instead of writing it again. Do not copy every Plan section, alternative, task, risk, draft choice, or review finding into the Decision Log. If nothing crosses that durability boundary, write nothing.
 
-For each durable decision, serialize this JSON shape as one JSON string, with `source` set to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you:
+For each durable decision, send one JSON object to the writer on stdin. Set `source` to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you. Use these fields:
 
 ```json
 {"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
@@ -101,15 +101,7 @@ When a decision replaces an active row, pass that row's exact id through `supers
 printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" supersede "<target-id>"
 ```
 
-Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.
-
-After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active
-```
-
-If readback fails, report the actual error and say the active decisions could not be read back; confirmed writes and the published Plan stay valid, so continue to Handoff. Do not call a readback failure a write failure, and do not call an uncertain result saved.
+A successful write or replacement returns the saved event and its id. If the outcome is unclear, do not automatically write again or use an older entry with the same text as confirmation.
 
 If a write or supersede command fails, preserve its actual error and print exactly:
 
@@ -118,7 +110,15 @@ Plan published successfully.
 Decision Log write failed: <actual error>
 ```
 
-Then continue to Handoff with the already published Plan. Do not claim the failed decision was saved or invalidate the Plan.
+Continue with any remaining decisions. After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active
+```
+
+Report any diagnostics on stderr, even when the read succeeds. On success, use the JSON array to check the relevant records; the snapshot includes active decisions from across the project. If the command fails or stdout is not a JSON array, explain why the snapshot could not be read. A readback error does not undo a confirmed write.
+
+Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.
 
 ---
 

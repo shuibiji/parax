@@ -874,7 +874,7 @@ record together; an invalid member writes neither.
 
 Apply this rule throughout this skill, from its first step: as soon as a durable decision forms — an architecture, scope, tool, or vendor choice that should constrain future work or sessions, or a reversal of an existing durable decision — record it before continuing the current step. This covers decisions the user explicitly confirmed and decisions you made within the authority the user gave you. An explicit confirmation is enough; do not ask for it again. Skip ordinary one-round choices, drafts, unapproved suggestions, and a decision the question rules already recorded in full (reuse that record and its id). Do not record every design option, image approval, or finding as a durable decision. No `PLAN_FILE`, `PLAN_SNAPSHOT`, or saved artifact is required.
 
-For each durable decision, serialize this JSON shape as one JSON string, with `source` set to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you:
+For each durable decision, send one JSON object to the writer on stdin. Set `source` to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you. Use these fields:
 
 ```json
 {"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
@@ -892,7 +892,7 @@ When a decision replaces an active row, pass that row's exact id through `supers
 printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" supersede "<target-id>"
 ```
 
-Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.
+A successful write or replacement returns the saved event and its id. If the outcome is unclear, do not automatically write again or use an older entry with the same text as confirmation.
 
 After each write attempt, read the active snapshot:
 
@@ -900,20 +900,21 @@ After each write attempt, read the active snapshot:
 bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active
 ```
 
-Continue the current step with the actual result. If writing or readback fails, report the actual error and the affected decision, then continue the current step; do not claim a failed or unconfirmed decision was saved. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.
+Report any diagnostics on stderr, even when the read succeeds. On success, use the JSON array to check the relevant records; the snapshot includes active decisions from across the project. If the command fails or stdout is not a JSON array, explain why the snapshot could not be read. A readback error does not undo a confirmed write.
+
+Report any write error. If a write or readback fails, identify the affected decision and continue the current step. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.
 
 ### Plan Review direction summary
 
-After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above:
+After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above.
 
-```json
-{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<ALTERNATIVES_CONSIDERED>","scope":"branch","source":"skill","confidence":8}
-```
-
-Use the actual mode, accepted scope count or held/reduced scope result, final verdict, and alternatives actually compared. Then write it:
+Fill in the fields below with this run's mode, scope outcome, final verdict, and alternatives actually compared. For the scope, give the accepted count or say what was held or cut. Serialize the completed object as one line of JSON and pass it directly to the writer:
 
 ```bash
-if ! printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write; then
+if ! bun "${PARAX_ROOT}/bin/parax-decision.ts" write <<'JSON'
+{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<ALTERNATIVES_CONSIDERED>","scope":"branch","source":"skill","confidence":8}
+JSON
+then
   printf '%s\n' 'Decision Log write failed; the published Plan remains valid.' >&2
 fi
 ```

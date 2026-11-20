@@ -4,17 +4,17 @@
 
 ## Purpose
 
-`{{CAPTURE_DECISIONS}}` 把会约束以后工作或会话的长期决定写进决定日志：用户确认的记 source=user，模型在授权范围内自己定下的记 source=agent。plan 在 Accept 发布后记录本轮长期决定；plan-review、plan-design-review、plan-eng-review、plan-case-review 和 design-consultation、design-shotgun、design-html、design-review 在 Skill 开始处加入即时规则，长期决定形成时立即记录，不以 Plan 或设计产物发布为前提；plan-review 收尾另写一条方向摘要。所有入口：同一决定已由 [Question Format](preamble/gen-ask-user-format.md) 按新建或替换的要求记录完整的，沿用那条记录和它的 id，不再写一条。
+`{{CAPTURE_DECISIONS}}` 把会约束以后工作或会话的长期决定写进决定日志：用户确认的记 source=user，模型在授权范围内自己定下的记 source=agent。直接展开本段的模板属于 plan、plan-review 和 plan-design-review。plan 在 Accept 发布后记录本轮长期决定。按调用约定，plan-review、plan-design-review、plan-eng-review、plan-case-review 和四个设计入口应从第一步起使用即时规则，决定形成时就记录，不等 Plan 或设计产物发布。plan-review 收尾另写一条方向摘要。所有入口：同一决定已由 [Question Format](preamble/gen-ask-user-format.md#flow) 按新建或替换的要求记录完整的，沿用那条记录和它的 id，不再写一条。
 
 工程评审的工程方向摘要由调用方在本轮 Ledger 写入成功后通过 write 接口提供，和即时规则记录的长期决定分别记录。
 
 ## Design Decisions
 
-plan-review、三个计划评审和四个设计入口在 Skill 开始处加入 `CAPTURE_DECISIONS`，作为整个流程中的即时规则，不在结束时才调用。后续任一步形成会约束以后工作或会话的架构、范围、工具或供应商选择（用户明确确认的，或模型在授权范围内自己定下的），以及对既有长期决定的改口，立即记录后再继续当前业务步骤；已有明确确认不再追加一次确认。普通单轮选择、草稿和未获准建议不记，也不把每个设计选项、图片批准或 finding 都当作长期决定。
+plan-review、plan-design-review、plan-eng-review、plan-case-review 以及 design-consultation、design-shotgun、design-html、design-review 的调用合同要求在入口载入 `CAPTURE_DECISIONS`。这条规则贯穿整个流程：不在结束时才调用。后续任一步形成会约束以后工作或会话的架构、范围、工具或供应商选择（用户明确确认的，或模型在授权范围内自己定下的），以及对既有长期决定的改口，立即记录后再继续当前业务步骤；已有明确确认不再追加一次确认。普通单轮选择、草稿和未获准建议不记，也不把每个设计选项、图片批准或 finding 都当作长期决定。
 
-新决定使用 `write`，改口使用原决定准确 id 的 `supersede`；JSON 字段、作用范围、序列化和 `read-active` 沿用下面的长期决定规则。写入命令拒绝内容像指令，或者含密钥、个人敏感信息的决定，退出 1，什么都不写。每次即时写入尝试后读取有效快照，使用实际结果继续原业务步骤；写入或回读失败时报告实际错误和受影响的决定，不把失败或未确认结果说成已保存。这里不要求 `PLAN_FILE`、`PLAN_SNAPSHOT` 或产物已经保存。
+新决定使用 `write`，改口使用原决定准确 id 的 `supersede`；JSON 字段、作用范围、序列化和 `read-active` 沿用下面的长期决定规则。写入命令拒绝内容像指令，或者含密钥、个人敏感信息的决定，退出 1，什么都不写。写入成功时，以命令返回的事件和 id 确认这次保存。每次即时写入尝试后读取全项目有效快照，只核对本次相关记录。回读成功且有诊断时，报告实际原因，保留返回的数组；回读失败不影响已确认的写入。写入结果未确认时，不拿以前的同名记录认领本次写入，也不自动重写。出错时说明受影响的决定，再继续原步骤。这里不要求 `PLAN_FILE`、`PLAN_SNAPSHOT` 或产物已经保存。
 
-plan-review 的方向摘要记录本轮模式、范围结果、结论和比较过的方案；它和工程评审的工程方向摘要按各自的收尾规则另写。图片批准、Taste、设计系统发布、Plan 写回和 Learning 各自按自己的确认、写入与调用时机执行，决定日志不能代替这些业务产物。
+plan-review 的方向摘要把本轮模式、范围结果、结论和实际比较过的方案填入同一个对象，将完整对象序列化成一行 JSON，在同一次调用中从标准输入交给写入命令；它和工程评审的工程方向摘要按各自的收尾规则另写。图片批准、Taste、设计系统发布、Plan 写回和 Learning 各自按自己的确认、写入与调用时机执行，决定日志不能代替这些业务产物。
 
 ## Flow
 
@@ -27,13 +27,13 @@ plan-review、plan-design-review、plan-eng-review、plan-case-review、design-c
         ├─ 新决定 → write
         └─ 改口 → supersede <准确原决定 id>
         → read-active
-           ├─ 成功 → 根据实际返回结果继续当前步骤
-           └─ 写入或回读失败 → 报告真实错误与保存情况，继续当前步骤
+           ├─ 成功且返回数组 → 只核对项目快照中的相关记录，报告实际诊断，继续当前步骤
+           └─ 写入失败、回读失败或输出无效 → 说明原因及受影响的决定，保留已确认的写入，继续当前步骤
 
 plan-review：
   已接受的 Plan 发布成功、评审台账也写入成功后，写一条只属于当前分支的评审方向摘要：
   {"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<ALTERNATIVES_CONSIDERED>","scope":"branch","source":"skill","confidence":8}
-  printf '%s' "$DECISION_JSON" | bun parax-decision.ts write
+  填好摘要字段，将整个对象序列化为一行 JSON，作为本次 parax-decision.ts write 的标准输入
    └─ 失败 ─▶ 打印 “Decision Log write failed; the published Plan remains valid.” 和真实错误；不说已保存，不回滚、不阻止、不否定已发布的 Plan
   这条摘要和上面即时记录的长期决定分别记录；普通发现、风险和任务留在各自的产出里
 
@@ -45,10 +45,11 @@ plan：
         同一次 Bash 调用里把序列化后的字符串赋给 DECISION_JSON，然后 printf '%s' "$DECISION_JSON" | bun parax-decision.ts write
         替换一条有效决定 ─▶ printf '%s' "$DECISION_JSON" | bun parax-decision.ts supersede "<目标 id>"
   决定内容直接序列化成 JSON 传给写入命令；成功返回实际保存的决定事件 JSON
-  写完所有条（或没有要写的）后：bun parax-decision.ts read-active
-     └─ 回读失败 ─▶ 报告真实错误，说明有效决定没能回读；已确认的写入结果和已发布的 Plan 仍然有效；继续 Handoff
-                    不把回读失败说成写入失败，也不把不确定的结果说成已保存
-  写入失败 ─▶ 保留真实错误，原样打印两行：Plan published successfully. / Decision Log write failed: <真实错误>，带着已发布的 Plan 继续 Handoff；不说已保存，不否定 Plan
+  某条写入失败 ─▶ 原样打印两行：Plan published successfully. / Decision Log write failed: <真实错误>；继续其余已选决定
+  全部尝试结束（或没有要写的）后：bun parax-decision.ts read-active
+     ├─ 成功且返回数组 ─▶ 只核对相关记录；报告标准错误里的诊断，保留可用结果
+     └─ 失败或未返回数组 ─▶ 说明实际原因，保留已确认的写入和已发布的 Plan
+  独立调用继续 Handoff；借用并发布新 Plan 时完成适用收尾，再将正式路径和快照交还调用方
 ```
 
 ## Branches
@@ -62,8 +63,10 @@ plan：
 | 筛掉已记录完整的决定之后没有要写的（plan） | 不写，直接读有效快照 | `genCaptureDecisions(...)` | `test/gen-capture-decisions.test.ts`：没有就不写 |
 | 新决定 | write | `parax-decision.ts write` | `test/gen-capture-decisions.test.ts`：三种作用范围和写入命令 |
 | 替换决定 | supersede | `parax-decision.ts supersede` | `test/gen-capture-decisions.test.ts`：替换命令 |
-| 写入失败（plan） | 打印两行，继续 Handoff | 同上 | `test/gen-capture-decisions.test.ts`：plan 的失败处理 |
-| 回读失败（plan） | 报告真实错误，说明有效决定没能回读，保留已确认的写入结果，继续 Handoff | `parax-decision.ts read-active` | `test/gen-capture-decisions.test.ts`：回读失败不误报成写入失败 |
+| 写入失败（plan） | 打印固定两行，继续其余决定，保留已发布 Plan | 同上 | `test/gen-capture-decisions.test.ts`：plan 的失败处理 |
+| 回读失败（plan） | 说明原因，保留已确认写入；按 Plan 的调用方式继续 | `parax-decision.ts read-active` | `test/gen-capture-decisions.test.ts`：回读失败不误报成写入失败 |
+
+Plan 的适用收尾及返回位置见 [Capture Decisions](../../plan-doc.md#capture-decisions)。只借用需求重梳时，由父流程处理决定；本段的发布条件未满足。
 
 ## Dependencies
 

@@ -24,21 +24,33 @@ function flat(text: string): string {
 }
 
 /**
+ * 把本轮评审结果填进生成的摘要写入命令
+ */
+function summaryCommand(): string {
+    const summary = genCaptureDecisions("plan-review").split("### Plan Review direction summary")[1]!;
+    const command = summary.match(/```bash\n([\s\S]*?)```/)![1]!;
+    return command.replace(/^\{.*\}$/m, (json) => {
+        const row = JSON.parse(json);
+        row.decision = row.decision.replace("<MODE>", "HOLD").replace("<SCOPE_SUMMARY>", "3 items");
+        row.rationale = "Keep the accepted scope";
+        row.alternatives_considered = 'Keep "Export"\nor reduce the scope';
+        return JSON.stringify(row);
+    });
+}
+
+/**
  * 用模拟的决定命令执行 plan-review 摘要的写入脚本
  * @param stub 模拟命令的脚本内容
  * @returns 退出码、标准错误和模拟命令收到的输入
  */
 function runSummaryWrite(stub: string): {status: number; stderr: string; received: string} {
-    const block = [...genCaptureDecisions("plan-review").matchAll(/```bash\n([\s\S]*?)```/g)]
-        .map((match) => match[1]!)
-        .find((value) => value.includes("Decision Log write failed"))!;
     const runtime = mkdtempSync(join(tmpdir(), "parax-decision runtime-"));
     try {
         mkdirSync(join(runtime, "bin"));
         writeFileSync(join(runtime, "bin", "parax-decision.ts"), stub);
-        const result = Bun.spawnSync(["bash", "-c", block], {
+        const result = Bun.spawnSync(["bash", "-c", summaryCommand()], {
             cwd: runtime,
-            env: {...process.env, PARAX_ROOT: runtime, DECISION_JSON: "{\"decision\":\"Plan review (HOLD): 3 items\"}"},
+            env: {...process.env, PARAX_ROOT: runtime, DECISION_JSON: '{"decision":"An earlier decision"}'},
             stdout: "pipe",
             stderr: "pipe",
         });
@@ -66,7 +78,7 @@ describe("immediate capture entries", () => {
     test("user-confirmed and agent-made decisions are both recorded with their own source", () => {
         const output = flat(genCaptureDecisions("design-review"));
         expect(output).toContain("This covers decisions the user explicitly confirmed and decisions you made within the authority the user gave you.");
-        expect(output).toContain("with `source` set to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you");
+        expect(output).toContain("Set `source` to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you.");
         expect(output).toContain("\"scope\":\"repo\",\"source\":\"<user|agent>\",\"confidence\":8}");
     });
 
@@ -78,7 +90,9 @@ describe("immediate capture entries", () => {
 
     test("a write or readback failure is reported and the current step continues", () => {
         const output = flat(genCaptureDecisions("plan-design-review"));
-        expect(output).toContain("If writing or readback fails, report the actual error and the affected decision, then continue the current step; do not claim a failed or unconfirmed decision was saved.");
+        expect(output).toContain("Report any diagnostics on stderr, even when the read succeeds.");
+        expect(output).toContain("On success, use the JSON array to check the relevant records; the snapshot includes active decisions from across the project.");
+        expect(output).toContain("If a write or readback fails, identify the affected decision and continue the current step.");
     });
 
     test("Plan Review also writes its branch direction summary, separate from the durable decisions", () => {
@@ -88,6 +102,7 @@ describe("immediate capture entries", () => {
         expect(output).toContain("{\"decision\":\"Plan review (<MODE>): <SCOPE_SUMMARY>\"");
         const summary = output.split("### Plan Review direction summary")[1]!;
         expect(summary).toContain('"alternatives_considered":"<ALTERNATIVES_CONSIDERED>"');
+        expect(flat(summary)).toContain("Serialize the completed object as one line of JSON");
         expect(output).toContain("\"scope\":\"branch\",\"source\":\"skill\",\"confidence\":8}");
         expect(flat(output)).toContain("It is recorded separately from the durable decisions above");
         expect(output).toContain("Decision Log write failed; the published Plan remains valid.");
@@ -98,7 +113,7 @@ describe("immediate capture entries", () => {
         const record = "const input = await Bun.stdin.text();\nawait Bun.write(\"received.txt\", input);\n";
         const saved = runSummaryWrite(`${record}process.stdout.write('{"id":"d-1"}');\n`);
         expect(saved.status).toBe(0);
-        expect(saved.received).toBe("{\"decision\":\"Plan review (HOLD): 3 items\"}");
+        expect(JSON.parse(saved.received).decision).toBe("Plan review (HOLD): 3 items");
         expect(saved.stderr).not.toContain("Decision Log write failed");
         const failed = runSummaryWrite(`${record}process.stderr.write("disk full\\n");\nprocess.exit(1);\n`);
         expect(failed.status).toBe(0);
@@ -136,16 +151,17 @@ describe("plan records after publication", () => {
         expect(output).toContain("bun \"${PARAX_ROOT}/bin/parax-decision.ts\" read-active");
     });
 
-    test("a failed write prints the two lines and continues to Handoff", () => {
+    test("a failed write reports the error and leaves the Plan on its original return path", () => {
         const output = genCaptureDecisions("plan");
         expect(output).toContain("Plan published successfully.\nDecision Log write failed: <actual error>");
-        expect(output).toContain("Then continue to Handoff with the already published Plan.");
+        expect(output).toContain("Continue with any remaining decisions.");
+        expect(output).toContain("For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.");
     });
 
     test("a readback failure is not reported as a write failure", () => {
         const output = flat(genCaptureDecisions("plan"));
-        expect(output).toContain("If readback fails, report the actual error and say the active decisions could not be read back; confirmed writes and the published Plan stay valid, so continue to Handoff.");
-        expect(output).toContain("Do not call a readback failure a write failure, and do not call an uncertain result saved.");
+        expect(output).toContain("If the command fails or stdout is not a JSON array, explain why the snapshot could not be read.");
+        expect(output).toContain("A readback error does not undo a confirmed write.");
     });
 });
 
@@ -174,27 +190,20 @@ describe("generated decision write commands", () => {
             expect(active.exitCode, active.stderr.toString()).toBe(0);
             expect((JSON.parse(active.stdout.toString()) as {decision: string}[]).map((entry) => entry.decision)).toEqual(["Use the second layout"]);
 
-            const summary = genCaptureDecisions("plan-review").split("### Plan Review direction summary")[1]!;
-            const template = summary.match(/```json\n([\s\S]*?)```/)![1]!;
-            const summaryJson = template
-                .replace("<MODE>", "HOLD")
-                .replace("<SCOPE_SUMMARY>", "3 items")
-                .replace("<VERDICT>", "Keep the accepted scope")
-                .replace("<ALTERNATIVES_CONSIDERED>", "Keep all items or reduce the scope");
-            const summaryWrite = summary.match(/```bash\n([\s\S]*?)```/)![1]!;
-            const saved = Bun.spawnSync(["bash", "-c", summaryWrite], {
+            const saved = Bun.spawnSync(["bash", "-c", summaryCommand()], {
                 cwd: repo,
-                env: {...base, DECISION_JSON: summaryJson},
+                env: {...base, DECISION_JSON: decision("An earlier decision")},
                 stdout: "pipe",
                 stderr: "pipe",
             });
             expect(saved.exitCode, saved.stderr.toString()).toBe(0);
+            expect(JSON.parse(saved.stdout.toString()).alternatives_considered).toBe('Keep "Export"\nor reduce the scope');
             const readback = Bun.spawnSync(["bash", "-c", readActive], {cwd: repo, env: base, stdout: "pipe", stderr: "pipe"});
             expect(readback.exitCode, readback.stderr.toString()).toBe(0);
             expect(JSON.parse(readback.stdout.toString())).toContainEqual(expect.objectContaining({
                 decision: "Plan review (HOLD): 3 items",
                 rationale: "Keep the accepted scope",
-                alternatives_considered: "Keep all items or reduce the scope",
+                alternatives_considered: 'Keep "Export" or reduce the scope',
                 scope: "branch",
                 branch: "main",
                 source: "skill",

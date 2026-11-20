@@ -6,6 +6,7 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {genCaptureDecisions} from "../scripts/resolvers/gen-capture-decisions.ts";
 import {genPriorDecisions} from "../scripts/resolvers/gen-prior-decisions.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -66,10 +67,10 @@ describe("Plan Decision Log resolver wiring", () => {
             "{{CAPTURE_DECISIONS}}",
             "## Phase 6: Handoff",
         );
-        const capture = text("scripts/resolvers/gen-capture-decisions.ts");
+        const capture = genCaptureDecisions("plan");
         expect(capture).toContain("DECISION_JSON");
         expect(capture).toContain("printf '%s' \"$DECISION_JSON\"");
-        expect(capture).toContain("parax-decision.ts read-active");
+        expect(capture).toContain('parax-decision.ts" read-active');
         expect(capture).toContain("Plan published successfully.");
         expect(capture).toContain("Decision Log write failed: <actual error>");
         expect(capture).toContain("continue to Handoff");
@@ -79,7 +80,7 @@ describe("Plan Decision Log resolver wiring", () => {
 
     test("renders the capture rules into the generated Plan section", () => {
         const generatedSection = text("skills/plan/sections/plan-writing.md");
-        expect(generatedSection).toContain("parax-decision.ts write");
+        expect(generatedSection).toContain(genCaptureDecisions("plan"));
         expect(generatedSection).not.toContain("{{CAPTURE_DECISIONS}}");
     });
 });

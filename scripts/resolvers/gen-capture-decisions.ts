@@ -3,7 +3,7 @@
  */
 
 // 长期决定的 JSON 形状、作用范围和写入命令，各入口共用
-const DECISION_WRITE = `For each durable decision, serialize this JSON shape as one JSON string, with \`source\` set to \`user\` for a decision the user confirmed or \`agent\` for one you made within the authority the user gave you:
+const DECISION_WRITE = `For each durable decision, send one JSON object to the writer on stdin. Set \`source\` to \`user\` for a decision the user confirmed or \`agent\` for one you made within the authority the user gave you. Use these fields:
 
 \`\`\`json
 {"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
@@ -21,15 +21,17 @@ When a decision replaces an active row, pass that row's exact id through \`super
 printf '%s' "$DECISION_JSON" | bun "\${PARAX_ROOT}/bin/parax-decision.ts" supersede "<target-id>"
 \`\`\`
 
-Pass the serialized JSON straight to the command. A successful write returns the decision event it actually saved, as JSON.`;
+A successful write or replacement returns the saved event and its id. If the outcome is unclear, do not automatically write again or use an older entry with the same text as confirmation.`;
 
-// 读取有效快照的命令
+// 各入口共用的决定回读规则
 const READ_ACTIVE = `\`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-decision.ts" read-active
-\`\`\``;
+\`\`\`
+
+Report any diagnostics on stderr, even when the read succeeds. On success, use the JSON array to check the relevant records; the snapshot includes active decisions from across the project. If the command fails or stdout is not a JSON array, explain why the snapshot could not be read. A readback error does not undo a confirmed write.`;
 
 /**
- * 生成长期决定的记录规则：plan 在发布后记录，其他入口在 Skill 开始处加入即时规则
+ * 生成长期决定的记录规则：plan 在发布后记录，其他入口在决定形成时记录
  *
  * 由 plan、plan-review 和 plan-design-review 消费
  * @param skillName 记录决定的 Skill 名称
@@ -43,12 +45,6 @@ After plan has published the accepted Plan and received its strict snapshot (\`P
 
 ${DECISION_WRITE}
 
-After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
-
-${READ_ACTIVE}
-
-If readback fails, report the actual error and say the active decisions could not be read back; confirmed writes and the published Plan stay valid, so continue to Handoff. Do not call a readback failure a write failure, and do not call an uncertain result saved.
-
 If a write or supersede command fails, preserve its actual error and print exactly:
 
 \`\`\`text
@@ -56,23 +52,26 @@ Plan published successfully.
 Decision Log write failed: <actual error>
 \`\`\`
 
-Then continue to Handoff with the already published Plan. Do not claim the failed decision was saved or invalidate the Plan.`;
+Continue with any remaining decisions. After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
+
+${READ_ACTIVE}
+
+Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.`;
     }
     const summary = skillName === "plan-review"
         ? `
 
 ### Plan Review direction summary
 
-After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above:
+After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above.
 
-\`\`\`json
-{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<ALTERNATIVES_CONSIDERED>","scope":"branch","source":"skill","confidence":8}
-\`\`\`
-
-Use the actual mode, accepted scope count or held/reduced scope result, final verdict, and alternatives actually compared. Then write it:
+Fill in the fields below with this run's mode, scope outcome, final verdict, and alternatives actually compared. For the scope, give the accepted count or say what was held or cut. Serialize the completed object as one line of JSON and pass it directly to the writer:
 
 \`\`\`bash
-if ! printf '%s' "$DECISION_JSON" | bun "\${PARAX_ROOT}/bin/parax-decision.ts" write; then
+if ! bun "\${PARAX_ROOT}/bin/parax-decision.ts" write <<'JSON'
+{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<ALTERNATIVES_CONSIDERED>","scope":"branch","source":"skill","confidence":8}
+JSON
+then
   printf '%s\\n' 'Decision Log write failed; the published Plan remains valid.' >&2
 fi
 \`\`\`
@@ -91,5 +90,5 @@ After each write attempt, read the active snapshot:
 
 ${READ_ACTIVE}
 
-Continue the current step with the actual result. If writing or readback fails, report the actual error and the affected decision, then continue the current step; do not claim a failed or unconfirmed decision was saved. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.${summary}`;
+Report any write error. If a write or readback fails, identify the affected decision and continue the current step. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.${summary}`;
 }
