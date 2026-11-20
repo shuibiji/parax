@@ -13,15 +13,16 @@ const OUTPUT = genCompletionStatus();
 const FLAT = OUTPUT.replace(/\s+/g, " ");
 
 describe("genCompletionStatus", () => {
-    test("reports one of four statuses with execution evidence", () => {
+    test("reports one of four statuses with evidence that fits the task", () => {
         for (const status of ["**DONE**", "**DONE_WITH_CONCERNS**", "**BLOCKED**", "**NEEDS_CONTEXT**"]) {
             expect(OUTPUT).toContain(status);
         }
-        expect(OUTPUT).toContain("Completion requires evidence from actual execution");
+        expect(FLAT).toContain("For a read-only review, cite what you inspected.");
+        expect(FLAT).toContain("To report that behavior works, cite a relevant execution result, such as");
     });
 
     test("escalates with a fixed format", () => {
-        expect(FLAT).toContain("Escalate after 3 failed attempts, uncertain security-sensitive changes, or scope you cannot verify.");
+        expect(FLAT).toContain("Escalate after 3 consecutive failed attempts. Also escalate if you are unsure about a security-sensitive change or cannot verify part of the requested scope.");
         expect(OUTPUT).toContain("Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.");
     });
 
@@ -71,8 +72,8 @@ describe("genCompletionStatus", () => {
         expect(FLAT).toContain("never paste it raw into the shell command");
     });
 
-    test("reports an optional logging failure and continues with existing results", () => {
-        expect(FLAT).toContain("Exit zero confirms that the learning was saved. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
+    test("reports saved learnings and continues independent work after a logging failure", () => {
+        expect(FLAT).toContain("If the command exits with status 0, mention the saved learning in the completion summary. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
         expect(OUTPUT).toContain('| bun "${PARAX_ROOT}/bin/parax-learning.ts" log');
         expect(OUTPUT).toContain("\"type\":\"operational\"");
         expect(OUTPUT).not.toContain("Use the existing Learning reader");
@@ -83,14 +84,17 @@ describe("genCompletionStatus", () => {
         expect(OUTPUT).toContain("\"No durable learnings this session\"");
     });
 
-    test("the footer names the plan-review entry points and what the exit check verifies", () => {
-        const text = OUTPUT.replace(/\s+/g, " ");
-        expect(text).toContain("Skills that run plan reviews (`/parax-plan-review`, `/parax-plan-design-review`, `/parax-plan-eng-review`, `/parax-plan-case-review`, and `/parax-codex review`) include the EXIT PLAN MODE GATE blocking checklist");
-        expect(text).toContain("it verifies that the final second-level section of the Plan file is the unique `## PARAX REVIEW REPORT`");
-        expect(text).toContain("Writing the Plan file is the one change to project files allowed in plan mode.");
+    test("directs planning reviews and Codex report publication to the existing exit gate", () => {
+        for (const name of ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"]) {
+            expect(FLAT).toContain("`/parax-" + name + "`");
+        }
+        expect(FLAT).toContain("must pass the EXIT PLAN MODE GATE before calling ExitPlanMode.");
+        expect(FLAT).toContain("`/parax-codex` uses the same gate only after it publishes an authorized report to the selected Plan.");
+        expect(FLAT).toContain("Writing the Plan file is the one change to project files allowed in plan mode.");
     });
 
-    test("the footer is a no-op for skills that do not run plan reviews", () => {
-        expect(OUTPUT.replace(/\s+/g, " ")).toContain("Skills that do not run plan reviews have no review report to verify; this footer is a no-op for them.");
+    test("skips the exit check without a selected Plan and in other skills", () => {
+        expect(FLAT).toContain("If this invocation has no selected Plan, skip the exit check.");
+        expect(FLAT).toContain("Other skills skip this check.");
     });
 });
