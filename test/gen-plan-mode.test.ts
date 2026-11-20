@@ -41,23 +41,28 @@ describe("genPlanMode", () => {
 
     test("tier one spells out the fallback in order: auto-decide, pending, one retry, session branch", () => {
         const output = genPlanMode(1);
-        const autoDecide = output.indexOf("a result containing `[plan-tune auto-decide] <id> → <option>` is not a failure, so continue with that option without retrying or switching to prose.");
-        const pending = output.indexOf("If the question may already have been shown, keep it pending and wait; do not retry and do not send a prose question.");
-        const retry = output.indexOf("If the tool exists, the call errored, and the question was confirmed not shown, retry the same call once; use the answer if one comes back, and keep waiting if the question may have been shown.");
-        const branch = output.indexOf("If the tool is absent, or the retry also fails without showing the question, branch on `SESSION_KIND`");
+        const autoDecide = output.indexOf("use that option without retrying or asking in prose");
+        const pending = output.indexOf("If you have no answer and the question may already have been shown, keep it pending and wait. Do not retry or ask again in prose.");
+        const retry = output.indexOf("If the call returns an error or no result and you know the question was not shown, retry the same call once");
+        const branch = output.indexOf("If AskUserQuestion is unavailable or the retry fails without showing the question, use `SESSION_KIND`.");
+        expect(output).toContain("`[plan-tune auto-decide] <id> → <option>`");
         expect(autoDecide).toBeGreaterThan(-1);
         expect(pending).toBeGreaterThan(autoDecide);
         expect(retry).toBeGreaterThan(pending);
         expect(branch).toBeGreaterThan(retry);
         expect(output.split("retry the same call once").length).toBe(2);
-        expect(output).toContain("`spawned` → choose the recommended option; `interactive` → send the question as prose");
+        expect(output).toContain("Use any answer the retry returns. If it returns no answer but may have shown the question, keep waiting.");
+        expect(output).toContain("In a `spawned` session, choose the recommended option and continue.");
         expect(output).not.toContain("headless");
     });
 
     test("tier one prose question carries the explanation, recommendation, scores, reply instruction and destructive confirmation", () => {
         const output = genPlanMode(1);
-        expect(output).toContain("a plain-language explanation of the issue, the recommendation and why, a `Completeness: X/10` score on each choice when the choices differ in coverage (or the note that they differ in kind, not coverage), and how to reply with a choice");
-        expect(output).toContain("an irreversible or destructive confirmation needs an explicit typed reply");
-        expect(output).toContain("Then stop; the prose question also satisfies plan mode's end-of-turn requirement.");
+        expect(output).toContain("In an `interactive` session, ask in prose and wait for the user's reply.");
+        expect(output).toContain("Explain the issue, list the options, and say which you recommend and why.");
+        expect(output).toContain("Give each option a `Completeness: X/10` score if the options differ in coverage; if they differ in kind, say so instead.");
+        expect(output).toContain("Ask the user to reply with the option letter.");
+        expect(output).toContain("explain what cannot be undone and ask the user to type the exact option letter or word. If the reply is vague, keep the choice unconfirmed and ask which option the user meant.");
+        expect(output).toContain("The prose question satisfies plan mode's end-of-turn requirement.");
     });
 });

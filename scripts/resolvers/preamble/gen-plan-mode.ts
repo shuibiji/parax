@@ -3,7 +3,12 @@
  */
 
 // 一级前言没有提问格式一节，提问失败的处理在这里写全
-const TIER1_QUESTION_FAILURE = "If AskUserQuestion is unavailable or a call fails: a result containing `[plan-tune auto-decide] <id> → <option>` is not a failure, so continue with that option without retrying or switching to prose. If the question may already have been shown, keep it pending and wait; do not retry and do not send a prose question. If the tool exists, the call errored, and the question was confirmed not shown, retry the same call once; use the answer if one comes back, and keep waiting if the question may have been shown. If the tool is absent, or the retry also fails without showing the question, branch on `SESSION_KIND`: `spawned` → choose the recommended option; `interactive` → send the question as prose with a plain-language explanation of the issue, the recommendation and why, a `Completeness: X/10` score on each choice when the choices differ in coverage (or the note that they differ in kind, not coverage), and how to reply with a choice; an irreversible or destructive confirmation needs an explicit typed reply. Then stop; the prose question also satisfies plan mode's end-of-turn requirement.";
+const TIER1_QUESTION_FAILURE = "If the result contains `[plan-tune auto-decide] <id> → <option>`, use that option without retrying or asking in prose. "
+    + "If you have no answer and the question may already have been shown, keep it pending and wait. Do not retry or ask again in prose. "
+    + "If the call returns an error or no result and you know the question was not shown, retry the same call once. Use any answer the retry returns. If it returns no answer but may have shown the question, keep waiting. "
+    + "If AskUserQuestion is unavailable or the retry fails without showing the question, use `SESSION_KIND`. In a `spawned` session, choose the recommended option and continue. "
+    + "In an `interactive` session, ask in prose and wait for the user's reply. Use plain language. Explain the issue, list the options, and say which you recommend and why. Give each option a `Completeness: X/10` score if the options differ in coverage; if they differ in kind, say so instead. Ask the user to reply with the option letter. "
+    + "For an irreversible or destructive choice, explain what cannot be undone and ask the user to type the exact option letter or word. If the reply is vague, keep the choice unconfirmed and ask which option the user meant. The prose question satisfies plan mode's end-of-turn requirement.";
 
 // 二级前言直接沿用提问格式一节的失败处理
 const TIER2_QUESTION_FAILURE = "If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback; its prose fallback also satisfies plan mode's end-of-turn requirement.";
