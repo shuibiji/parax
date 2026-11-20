@@ -40,6 +40,7 @@ describe("decision brief format", () => {
         for (const label of ["D<N>", "ELI10:", "Recommendation:", "Completeness:", "Net:"]) {
             expect(out, `Fixed label is missing: ${label}`).toContain(label);
         }
+        expect(flattened).toContain("the branch from the preamble's BRANCH line");
         expect(flattened).toContain(
             "Write titles, explanations, recommendations, tradeoffs, and impacts in the user's current language",
         );
@@ -56,14 +57,17 @@ describe("decision brief format", () => {
 
     test("requires two pros, one con, and substantial bullets", () => {
         expect(out).toContain("Pros / cons:");
-        expect(out).toContain("✅");
-        expect(out).toContain("❌");
+        const options = out.split("Pros / cons:\n")[1]!.split("\nNet:")[0]!.split(/^B\) /m);
+        for (const option of options) {
+            expect(option.match(/^  ✅ /gm)).toHaveLength(2);
+            expect(option.match(/^  ❌ /gm)).toHaveLength(1);
+        }
         expect(out).toMatch(/Minimum 2 pros and 1 con/);
         expect(out).toMatch(/Minimum 40 characters per bullet/);
     });
 
     test("allows the hard-stop escape only for one-way stops and destructive confirmations", () => {
-        expect(out).toContain("Hard-stop escape, only for the stop option of a one-way question (as classified by `${PARAX_ROOT}/scripts/question-registry.ts`) or a destructive-operation confirmation: `✅ No cons — this is a hard-stop choice`.");
+        expect(out).toContain("For a question classified as one-way by `${PARAX_ROOT}/scripts/question-registry.ts`, or a confirmation of a destructive action, only the stop option may use `✅ No cons — this is a hard-stop choice`.");
     });
 
     test("keeps the recommended marker on a neutral default", () => {
@@ -81,7 +85,7 @@ describe("decision brief format", () => {
         expect(out).toContain("Completeness");
         expect(out).toMatch(/10 = complete, 7 = happy path, 3 = shortcut/);
         expect(out, "The different-kind scoring exception is missing")
-            .toMatch(/options differ in kind, not coverage/);
+            .toContain("replace the entire `Completeness:` line with `Note: options differ in kind, not coverage — no completeness score.`");
     });
 
     test("requires tool use except for the documented failure fallback", () => {
@@ -142,9 +146,7 @@ describe("accepted shortcuts", () => {
                     scope: "repo",
                     source: "user",
                 };
-                // 补全替换示例省略的输入，并传入上一条决定的编号
-                const command = example.replace("...", commands[0]!.split(" | ")[0]!)
-                    .replace("<id>", previousId);
+                const command = example.replace("<id>", previousId);
                 const saved = Bun.spawnSync(["bash", "-c", command], {
                     cwd: sandbox,
                     env: {...env, DECISION_JSON: JSON.stringify(input)},
@@ -181,14 +183,13 @@ describe("splitting more than four options", () => {
         expect(out).toMatch(/do\s+NOT drop or merge them/);
     });
 
-    test("shows every option, asks the first four, and keeps a required exit", () => {
+    test("keeps the required exit within the four-option limit", () => {
         const guide = readFileSync(join(ROOT, "docs/askuserquestion-split.md"), "utf8");
         for (const text of [out, guide]) {
             const flattened = text.replace(/\s+/g, " ");
             expect(flattened).toContain("Show every real option first");
-            expect(flattened).toContain("ask the first four in one call; ask the later ones only if none of the first four fits");
-            expect(flattened).toContain("Keep a caller-required end/stop choice in every call");
-            expect(flattened).toContain("count it toward the four-option cap");
+            expect(flattened).toContain("Offer up to four options per call, including any end/stop choice the caller requires");
+            expect(flattened).toContain("Ask about the remaining alternatives only if none of the current ones fits");
         }
     });
 
@@ -203,8 +204,11 @@ describe("splitting more than four options", () => {
         expect(out).toContain("D<N>.k");
         expect(out).toContain("D<N>.final");
         expect(out).toContain("D<N>.revise-");
-        expect(out).toContain("For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).");
-        expect(out.replace(/\s+/g, " ")).toContain("validate the assembled set (reprompt dependency conflicts)");
+        expect(out).toContain("For a split chain with more than six items, ask `D<N>.0` first (proceed / narrow / batch).");
+        const flat = out.replace(/\s+/g, " ");
+        expect(flat).toContain("ask about the conflict on its own before confirming the set");
+        expect(flat).toContain("ask the user to confirm the set");
+        expect(flat).toContain("confirm the updated set without rerunning the chain");
         expect(out).toContain("If you split, you checked dependencies between options before firing the chain");
     });
 
@@ -231,6 +235,7 @@ describe("splitting more than four options", () => {
 describe("tool failure fallback", () => {
     test("prefers a host MCP AskUserQuestion variant over the native tool", () => {
         expect(out).toContain("**Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.");
+        expect(out).toContain("Otherwise, use the native AskUserQuestion tool if it is listed.");
     });
 
     test("does not treat preference auto-selection as a failure", () => {
@@ -245,6 +250,7 @@ describe("tool failure fallback", () => {
         const branch = out.indexOf("branch on `SESSION_KIND`");
         expect(pending).toBeGreaterThan(-1);
         expect(retry).toBeGreaterThan(pending);
+        expect(out.replace(/\s+/g, " ")).toContain("the call returned an error or no result, and you know the question was not shown, retry the SAME call **once**");
         expect(branch).toBeGreaterThan(retry);
         expect(out).toMatch(/keep it pending and wait: do not retry and\s+do not send a prose question/);
         expect(out).toMatch(/Only when the tool is absent, or the retry also failed without showing the\s+question/);
@@ -266,8 +272,10 @@ describe("tool failure fallback", () => {
 
     test("prose fallback includes its required decision context", () => {
         expect(out).toMatch(/A clear ELI10 of the issue itself/);
-        expect(out).toMatch(/Completeness scores per choice/);
-        expect(out).toMatch(/`Completeness: X\/10` on EACH/);
+        const fallback = out.slice(out.indexOf("**Prose fallback —"), out.indexOf("### Format")).replace(/\s+/g, " ");
+        expect(fallback).toContain("If the options differ in coverage, give each choice a `Completeness: X/10` score");
+        expect(fallback).toContain("If they differ in kind, use the fixed no-score note from Format instead");
+        expect(fallback).toContain("Mark only the recommended choice");
         expect(out).toMatch(/Recommendation: <choice> because <reason>/);
         expect(out).toMatch(/`\(recommended\)` marker on that choice/);
     });
@@ -287,9 +295,10 @@ describe("tool failure fallback", () => {
 
     test("destructive prose fallback requires explicit confirmation", () => {
         expect(out).toMatch(/One-way \/ destructive confirmations in prose/);
-        expect(out).toMatch(/prose is a WEAKER gate than the tool/);
-        expect(out).toMatch(/NEVER proceed on a vague, partial, or\s+ambiguous reply/);
-        expect(out).toMatch(/Treat silence or "ok"\/"sure"/);
+        const flat = out.replace(/\s+/g, " ");
+        expect(flat).toContain("follow the caller's requirement for the user's own answer");
+        expect(flat).toContain("ask the user to type the exact option letter or word");
+        expect(flat).toContain("keep the choice unconfirmed and ask which option the user meant");
     });
 });
 

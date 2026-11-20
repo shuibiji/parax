@@ -261,12 +261,10 @@ If saving fails, report the error, honor the decline for this session and contin
 registers it) or the **native** Claude Code tool.
 
 **Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.
-Hosts may disable native AUQ via `--disallowedTools AskUserQuestion` and route
-through their MCP variant; calling native there silently fails. Same
-questions/options shape; same decision-brief format applies.
+Otherwise, use the native AskUserQuestion tool if it is listed. Both tools take
+the same questions and options and use the same decision-brief format.
 
-If AskUserQuestion is unavailable (no variant in your tool list) OR a call to it
-fails, do NOT silently auto-decide or write the decision to the plan file as a
+If neither tool is listed or the call fails, do NOT silently auto-decide or write the decision to the plan file as a
 substitute. Follow the **failure fallback** below.
 
 ### When AskUserQuestion is unavailable or a call fails
@@ -275,19 +273,19 @@ substitute. Follow the **failure fallback** below.
    — a stored preference resolved the question. Proceed with that option.
    Do NOT retry, do NOT fall back to prose.
 
-2. **Genuine failure** — no variant in your tool list, OR the variant is present
-   but the call returns an error / missing result (MCP transport error, empty
-   result, host bug).
+2. **Genuine failure** — neither tool is listed, or the call returns an error or no result.
    - If the question may already have been shown (a missing-result error can
      arrive after the user saw it), keep it pending and wait: do not retry and
      do not send a prose question.
-   - Once the question is confirmed not shown: if the tool is present and the
-     call **errored**, retry the SAME call **once**. Use the answer if one comes
-     back; if the question may have been shown this time, keep waiting.
+   - If the tool is present, the call returned an error or no result, and you know the
+     question was not shown, retry the SAME call **once**. Use any answer the retry
+     returns, including a saved preference. If it returns no answer but may have
+     shown the question, keep waiting.
    - Only when the tool is absent, or the retry also failed without showing the
      question, branch on `SESSION_KIND` (echoed by the preamble; empty/absent ⇒ `interactive`):
-     - `spawned` -> auto-choose the recommended option. Never prose — a
-       spawned session has no human to read prose.
+     - `spawned` -> auto-choose the recommended option and continue within the
+       existing authorization. If the caller requires the user's own approval,
+       that requirement still applies. Do not send a prose question.
      - `interactive` -> **prose fallback** (below).
 
 **Prose fallback — render the decision brief as a markdown message, not a tool
@@ -297,55 +295,56 @@ call.** Same information as the tool format below, different structure
 1. **A clear ELI10 of the issue itself** — plain, natural language matching the user's current
    language, explaining what's being decided and why it matters (the question, not per-choice),
    and naming the stakes. Lead with it.
-2. **Completeness scores per choice** — explicit `Completeness: X/10` on EACH
-   choice (10 complete, 7 happy-path, 3 shortcut); use the kind-note when
-   options differ in kind not coverage, but never silently drop the score.
+2. **Completeness.** If the options differ in coverage, give each choice a
+   `Completeness: X/10` score in its own paragraph. If they differ in kind, use the fixed no-score
+   note from Format instead.
 3. **The recommendation and why** — a `Recommendation: <choice> because <reason>`
    line plus the `(recommended)` marker on that choice.
 
-Layout: a `D<N>` title + a one-line note that AskUserQuestion failed and to
-reply with a letter; the issue ELI10; the Recommendation line; then ONE
-paragraph per choice carrying its `(recommended)` marker, its
-`Completeness: X/10`, and 2-4 sentences of reasoning — never a bare bullet
-list; a closing `Net:` line. Split chains / 5+ options: one prose block per
-per-option call, in sequence. Then STOP and wait — the user's typed answer
-is the decision. In plan mode this satisfies end-of-turn like a tool call.
+Start with the current question's D-number and title. Say that the tool was
+unavailable or returned no answer, and ask the user to reply with a letter. Give the issue ELI10, the
+Recommendation line, then ONE paragraph per choice with 2-4 sentences of
+reasoning — never a bare bullet list. Mark only the recommended choice.
+Close with a `Net:` line. Ask the current question only: one batch of
+alternatives or one item from a split chain. Then STOP and wait for the reply.
+In plan mode this satisfies end-of-turn like a tool call.
 
 **Continuation — mapping a typed reply back to a brief.** Each brief carries a
-stable label (`D<N>`, or `D<N>.k` in a split chain). The user references it
+stable label: use the current question's D-number, including its suffix in a
+split chain. The user can reference it
 (e.g. "3.2: B"). A bare letter maps to the single most-recent UNANSWERED
 brief; if more than one is open (a split chain), do NOT guess — ask which
-`D<N>.k` it answers. Never apply a bare letter ambiguously across a chain.
+brief it answers. Never apply a bare letter ambiguously across a chain.
 
-**One-way / destructive confirmations in prose.** When the decision is a one-way
-door (irreversible or destructive — delete, force-push, drop, overwrite),
-prose is a WEAKER gate than the tool, so make it stronger: require an
-explicit typed confirmation (the exact option letter or word), state
-plainly what is irreversible, and NEVER proceed on a vague, partial, or
-ambiguous reply — re-ask instead. Treat silence or "ok"/"sure" without the
-explicit choice as not-yet-confirmed.
+**One-way / destructive confirmations in prose.** For a one-way question,
+follow the caller's requirement for the user's own answer. If the choice is
+irreversible or destructive, explain what cannot be undone and ask the user to
+type the exact option letter or word. Wait if there is no reply. If the reply
+is vague, keep the choice unconfirmed and ask which option the user meant.
 
 ### Format
 
 Every AskUserQuestion is a decision brief and must be sent as tool_use, not prose — unless the
-documented failure fallback above applies (interactive session + the call is unavailable or erroring),
+documented failure fallback above applies for an interactive session,
 in which case the prose fallback is the correct output. Keep the fixed labels and option keys shown below. Write titles, explanations, recommendations, tradeoffs, and impacts in the
 user's current language:
 
 ```
 D<N> — <one-line question title>
-Project/branch/task: <1 short grounding sentence using _BRANCH>
+Project/branch/task: <one short sentence using the branch from the preamble's BRANCH line>
 ELI10: <plain, natural language matching the user's current language; 2-4 sentences naming the stakes>
 Stakes if we pick wrong: <one sentence on what breaks, what user sees, what's lost>
 Recommendation: <choice> because <one-line reason>
-Completeness: A=X/10, B=Y/10   (or: Note: options differ in kind, not coverage — no completeness score)
+Completeness: A=X/10, B=Y/10
 Pros / cons:
 A) <option label> (recommended)
-  ✅ <pro — concrete, observable, ≥40 chars>
-  ❌ <con — honest, ≥40 chars>
+  ✅ <first concrete benefit, ≥40 chars>
+  ✅ <second concrete benefit, ≥40 chars>
+  ❌ <honest drawback, ≥40 chars>
 B) <option label>
-  ✅ <pro>
-  ❌ <con>
+  ✅ <first benefit>
+  ✅ <second benefit>
+  ❌ <drawback>
 Net: <one-line synthesis of what you're actually trading off>
 ```
 
@@ -353,13 +352,13 @@ D-numbering: first question in a skill invocation is `D1`; increment yourself. T
 
 ELI10 is always present, in the user's current language, not function names. Recommendation is ALWAYS present. Keep the `(recommended)` label; AUTO_DECIDE depends on it.
 
-Completeness: use `Completeness: N/10` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, write: `Note: options differ in kind, not coverage — no completeness score.`
+Completeness: use `Completeness: N/10` only when options differ in coverage. 10 = complete, 7 = happy path, 3 = shortcut. If options differ in kind, replace the entire `Completeness:` line with `Note: options differ in kind, not coverage — no completeness score.`
 
-Accepted shortcuts leave a trail: when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away with `printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write` (or `... | bun "${PARAX_ROOT}/bin/parax-decision.ts" supersede "<id>"` when it replaces an active decision), where `DECISION_JSON` is `{"decision":"...","rationale":"<how far this choice goes, what it leaves out, and when to upgrade to the complete option>","scope":"repo","source":"user"}`. Then, as part of implementing that option, in the same edit and without another question, mark each cut corner in code with `parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>` in the language's comment syntax. Record only the user's explicit choice, never on your own initiative. If the write fails, report the actual error, do not claim it was saved, and add no marker without a returned decision id.
+Accepted shortcuts leave a trail: when the user selects an option that is BOTH Completeness ≤ 7 AND a durable-scope call (architecture or scope cut, never a turn-level choice), record it right away with `printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write` (or `printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" supersede "<id>"` when it replaces an active decision), where `DECISION_JSON` is `{"decision":"...","rationale":"<how far this choice goes, what it leaves out, and when to upgrade to the complete option>","scope":"repo","source":"user"}`. Then, as part of implementing that option, in the same edit and without another question, mark each cut corner in code with `parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>` in the language's comment syntax. Record only the user's explicit choice, never on your own initiative. If the write fails, report the actual error, do not claim it was saved, and add no marker without a returned decision id.
 
-Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. Hard-stop escape, only for the stop option of a one-way question (as classified by `${PARAX_ROOT}/scripts/question-registry.ts`) or a destructive-operation confirmation: `✅ No cons — this is a hard-stop choice`.
+Pros / cons: use ✅ and ❌. Minimum 2 pros and 1 con per option when the choice is real; Minimum 40 characters per bullet. For a question classified as one-way by `${PARAX_ROOT}/scripts/question-registry.ts`, or a confirmation of a destructive action, only the stop option may use `✅ No cons — this is a hard-stop choice`.
 
-Neutral posture: `Recommendation: <default> — this is a taste call, no strong preference either way`; `(recommended)` STAYS on the default option for AUTO_DECIDE.
+Neutral posture: `Recommendation: <default> — <explain in the user's language that this is a taste call with no strong preference>`; `(recommended)` STAYS on the default option for AUTO_DECIDE.
 
 Effort both-scales: when an option involves effort, label both human-team and AI time, e.g. `(human: ~2 days / AI: ~15 min)`. Makes AI compression visible at decision time.
 
@@ -371,9 +370,8 @@ AskUserQuestion caps at 4 options. When a decision has 5+ real options, do
 NOT drop or merge them. Show every real option first, then pick a compliant shape:
 
 - **Mutually exclusive alternatives** (e.g. version bumps, layout variants):
-  ask the first four in one call; ask the later ones only if none of the first
-  four fits. Keep a caller-required end/stop choice in every call and count it
-  toward the four-option cap.
+  Offer up to four options per call, including any end/stop choice the caller
+  requires. Ask about the remaining alternatives only if none of the current ones fits.
 - **Split per-option** — for independent scope items (e.g. "build E1..E6?").
   Fire N sequential calls, one per option. Default to this when unsure.
 
@@ -382,11 +380,12 @@ Recommendation, kind-note (no completeness score — Include/Defer/Cut/Hold are
 decision actions), and 4 buckets:
 **A) Include**, **B) Defer**, **C) Cut**, **D) Hold** (stop chain, discuss).
 
-After the chain, fire `D<N>.final` to validate the assembled set (reprompt
-dependency conflicts) and confirm the assembled scope. Use `D<N>.revise-<k>` to
-revise one option without re-running the chain.
+If the selections conflict, ask about the conflict on its own before confirming
+the set. In `D<N>.final`, summarize the choices and any consequences the user
+explicitly accepted, and ask the user to confirm the set. To change one choice, use `D<N>.revise-<k>`, then confirm
+the updated set without rerunning the chain.
 
-For N>6, fire a `D<N>.0` meta-AskUserQuestion first (proceed / narrow / batch).
+For a split chain with more than six items, ask `D<N>.0` first (proceed / narrow / batch).
 
 question_ids for split chains: `<skill>-split-<option-slug>` (kebab-case ASCII,
 ≤64 chars, `-2`/`-3` suffix on collision). The preference checker
@@ -400,8 +399,8 @@ split question — the user's option set is sacred.
 **Non-ASCII characters — write directly, never \u-escape.** When any string
 field contains Traditional or Simplified Chinese, Japanese, Korean, or other non-ASCII text,
 emit the literal UTF-8 characters; never escape them as `\uXXXX` (the pipe is
-UTF-8 native, and manual escaping miscodes long CJK strings). Only `\n`,
-`\t`, `\"`, `\\` remain allowed. Full rationale + worked example: read
+UTF-8 native, and manual escaping can corrupt long CJK strings). Use the escapes
+that JSON string syntax requires. Full rationale + worked example: read
 `${PARAX_ROOT}/docs/askuserquestion-cjk.md` on demand when a
 question contains CJK.
 
@@ -417,9 +416,8 @@ Before calling AskUserQuestion, verify:
 - [ ] Dual-scale effort labels on effort-bearing options (human / AI)
 - [ ] Net line closes the decision
 - [ ] You are calling the tool, not writing prose — unless the documented failure
-  fallback applies (then: prose with the mandatory triad — issue ELI10,
-  per-choice Completeness, Recommendation + `(recommended)` — and a "reply
-  with a letter" instruction, then STOP)
+  fallback applies (then explain the issue, score coverage or give the no-score
+  note, mark the recommended choice and say why, ask for a letter, then wait)
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \u-escaped
 - [ ] If you had 5+ options, you showed them all and split or asked four at a time — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain

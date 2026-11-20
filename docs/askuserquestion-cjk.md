@@ -12,7 +12,7 @@ non-ASCII text, emit the literal UTF-8 characters in the JSON string. **Never
 escape them as `\uXXXX`.**
 
 Claude Code's tool parameter pipe is UTF-8 native and passes characters through
-unchanged. Only JSON-mandatory escapes remain allowed: `\n`, `\t`, `\"`, `\\`.
+unchanged. Use the escapes that JSON string syntax requires.
 
 ## Why escaping fails
 

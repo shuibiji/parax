@@ -14,11 +14,10 @@ Two compliant shapes. Pick by reading the options:
 1. **Mutually exclusive alternatives** — the options are coherent alternatives,
    one will be picked. Examples: "major / minor / patch / micro" for a
    version bump, "5 layout variants where the user picks one", "which
-   framework: jest / vitest / mocha / none". Show every real option first, then
-   ask the first four in one call; ask the later ones only if none of the first
-   four fits. Keep a caller-required end/stop choice in every call and count it
-   toward the four-option cap. This remains one choice, not an Include / Defer /
-   Cut decision for every alternative.
+   framework: jest / vitest / mocha / none". Show every real option first.
+   Offer up to four options per call, including any end/stop choice the caller
+   requires. Ask about the remaining alternatives only if none of the current ones fits.
+   These alternatives form one decision.
 
 2. **Split per-option** — the options are independent scope items, each
    carrying its own include/defer/cut decision. Examples: "6 plan-review
@@ -44,7 +43,7 @@ Without dependency surfacing, the chain produces incoherent picked sets
 
 ### D-numbering
 
-- Parent decision: `D<N>` where N is the global question counter.
+- Parent decision: `D<N>` using the question number for the current skill invocation.
 - Each per-option call: `D<N>.k` for k=1..K children.
 - Final summary: `D<N>.final`.
 - Single-option revise: `D<N>.revise-<k>`.
@@ -97,7 +96,9 @@ accept. Re-prompt the conflict as a single AskUserQuestion:
 > B) cut E3 too
 > C) leave as-is and accept the broken state"
 
-**Step 2 — confirm the assembled set.** If coherent:
+**Step 2 — confirm the assembled set.** Summarize the choices and any consequences
+the user explicitly accepted. For example, if they keep E3 but cut its prerequisite E1,
+say which part of E3 will remain unavailable. For a set without conflicts:
 
 > "Here's the assembled set: E1, E2, E5. Apply this scope?
 > A) Apply this scope (recommended)
@@ -106,13 +107,13 @@ accept. Re-prompt the conflict as a single AskUserQuestion:
 
 **Step 3 — targeted revise.** If the user picks B, ask which option to
 revise, then fire ONE per-option AskUserQuestion at `D<N>.revise-<k>`
-to update just that option. Do **not** re-run the whole chain.
+to update just that option, then confirm the updated set without rerunning the chain.
 
 ## Sizing rules
 
 - **N ≤ 4**: use the normal single AskUserQuestion form. Don't split.
 - **N = 5 or 6**: split (or batch if a clean grouping exists).
-- **N > 6**: BEFORE the chain, fire a meta-AskUserQuestion at `D<N>.0`:
+- **More than six independent items**: BEFORE the chain, fire a meta-AskUserQuestion at `D<N>.0`:
 
   > "About to ask N per-option questions. Options:
   > A) Proceed with the full split (recommended only if every option is
@@ -120,9 +121,8 @@ to update just that option. Do **not** re-run the whole chain.
   > B) Narrow scope first — I'll propose a smaller set
   > C) Batch into groups of 4 instead"
 
-  This is itself an AskUserQuestion tool call, not prose — it counts as
-  the first prompt in the chain, not a violation of the "tool not prose"
-  rule.
+  Ask this as the first question in the chain. If the tool is unavailable or the
+  call fails, follow the same fallback as for any other question.
 
 ## question_id rules for split chains
 
