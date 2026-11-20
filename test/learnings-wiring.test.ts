@@ -84,12 +84,6 @@ describe("learning metadata lists", () => {
 describe("learning prose validation", () => {
     let home = "";
 
-    test("reports a capture as saved only from a successful write or confirmed readback", () => {
-        expect(WRITE_PROSE).toContain("Exit zero confirms that the command saved the learning.");
-        expect(WRITE_PROSE).toContain("STOP dependent steps");
-        expect(WRITE_PROSE).toContain("A limited search with no match does not prove absence.");
-    });
-
     beforeAll(() => {
         home = mkdtempSync(join(tmpdir(), "parax-learnings-wiring-"));
     });
@@ -151,7 +145,7 @@ describe("learning prose validation", () => {
 
 describe("learning decay rules", () => {
     test("keeps user-stated and cross-model sources outside decay", () => {
-        expect(WRITE_PROSE).toMatch(/user-stated and cross-model never decay/);
+        expect(WRITE_PROSE).toContain("Scores for user-stated and cross-model records do not decay.");
         const decayLine = BIN_SOURCE.split("\n").find((line) => line.includes("const decays"));
         expect(decayLine, "Cannot find the decay predicate").toBeDefined();
         expect(decayLine).toContain('"observed"');

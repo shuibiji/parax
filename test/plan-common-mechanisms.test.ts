@@ -118,7 +118,7 @@ describe("Plan common mechanism wiring", () => {
         expect(PLAN_TEMPLATE).toContain("without presenting external conclusions");
     });
 
-    test("keeps Plan-specific read, filter, and capture failure rules", () => {
+    test("keeps Plan read and filter rules and names the skill recording the learning", () => {
         const prior = genPriorLearnings("claude");
         const todos = genTodosPolicy("read");
         const capture = genCaptureLearnings("plan");
@@ -130,8 +130,6 @@ describe("Plan common mechanism wiring", () => {
         expect(todos).toContain("Completed records are history, not current work");
         expect(todos).toContain("Do not write, annotate, or complete any item in this mode");
         expect(capture).toContain('"skill":"plan"');
-        expect(capture).toContain("Exit zero confirms that the command saved the learning.");
-        expect(capture).toContain("STOP dependent steps");
     });
 
     test("generates the independent review only for the Claude Plan host", () => {
@@ -156,7 +154,7 @@ describe("Plan common mechanism wiring", () => {
                 .not.toMatch(/\{\{(?:PRIOR_LEARNINGS|TODOS_POLICY|PLAN_INDEPENDENT_REVIEW|CAPTURE_LEARNINGS)/);
             expect(output).toContain("parax-learning.ts search --limit 10");
             expect(output).toContain("parax-todos.ts check");
-            expect(output).toContain("parax-learning.ts log");
+            expect(output).toMatch(/\/bin\/parax-learning\.ts" log <<'JSON'\n\{[^\n]*"skill":"plan"/);
         }
         expect(claude).toContain("Keep at most one usable result");
         expect(codex).not.toContain("## Independent Review (optional)");

@@ -2103,14 +2103,22 @@ The selected plan now carries every applicable planning review and the final app
 - Review FAIL → correct the plan, then rerun the affected review stages.
 - PASS → Next: /plan-case-review (turn the reviewed behavior and failure modes into development scenarios).
 
-_Capture learnings_: if you found a durable, non-generic insight this session, log it:
+_Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 
 ```bash
-printf '%s' '{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"autoplan","files":["path/to/file"]}' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
+bun "${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
+{"type":"TYPE","key":"short-key","insight":"one-line description","confidence":8,"source":"observed","skill":"autoplan","files":["path/to/file"]}
+JSON
 ```
 
 Exit zero confirms that the learning was saved. If logging fails, report the actual error,
 skip this optional record, and continue independent work with the results already obtained.
 
-**key:** a short id — letters, digits, hyphens, and underscores only. It's the dedup id: same key+type supersedes the older entry, so reuse a key to update a prior learning. **Types:** `pattern` (reusable), `pitfall` (avoid), `preference` (user-stated), `architecture` (structural), `tool` (library/framework), `operational` (env/CLI/workflow), `investigation` (root cause finding). **Confidence:** an integer 1-10 (7.5 is rejected) — be honest: an observed pattern you verified in the code is 8-9, an inference you are not sure about is 4-5, an explicit user statement is 10. **Source:** `observed` | `inferred` | `user-stated` | `cross-model` — user-stated and cross-model never decay. **skill:** pre-filled with this skill's name (provenance only — search does not match on it) — keep it as is. **files:** the file paths this learning references — /parax:learn's prune checks that they still exist and flags the learning as stale when they are deleted; omit if none apply. **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
+**key:** Use a short identifier with letters, digits, hyphens, and underscores only. To update a learning, reuse its type and key. The log keeps both entries; search returns the latest one.
+**Types:** `pattern` (reusable approach), `pitfall` (mistake to avoid), `preference` (a preference the user stated), `architecture` (structural decision), `tool` (library or framework), `operational` (environment, CLI, or workflow), `investigation` (root cause).
+**Confidence:** Use an integer from 1 to 10 (7.5 is rejected). Use 8–9 for a pattern you verified in the code, 4–5 for a tentative inference, and 10 for an explicit user statement.
+**Source:** Use `observed` for something you verified directly, `inferred` for a conclusion you drew, `user-stated` for something the user explicitly told you, or `cross-model` when models already agree on the finding. Scores for user-stated and cross-model records do not decay.
+**skill:** Keep the prefilled Skill name. It identifies where the learning came from; search does not match on it.
+**files:** Include the repository paths this learning refers to, or omit this field if there are none. When you run prune, /parax:learn flags references to files that no longer exist.
+**The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
 whether a future session would save time by knowing it. One real insight beats ten generic notes.
