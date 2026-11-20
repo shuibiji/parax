@@ -59,8 +59,8 @@ const REAL_COMMANDS = [
 const HOOK_ONLY = [
     "PostToolUse hook",
     "PreToolUse enforcement hook",
-    // 已答问题在 Claude 侧只由钩子记录，Codex 没有钩子，带上这句就没人记录
-    "do NOT log answered questions yourself",
+    // Claude 的工具答复由钩子记录，Codex 的答复由模型记录
+    "Do not log those answers yourself",
 ];
 
 describe("question tuning host distribution", () => {
@@ -89,7 +89,7 @@ describe("question tuning host distribution", () => {
     test("Codex output states that question commands run explicitly", () => {
         const out = flat(codex());
         expect(out).toContain("no Question Tuning hooks on this host");
-        expect(out, "The explicit command requirement is missing").toContain("run them yourself");
+        expect(out, "The explicit command requirement is missing").toContain("Check each question's preference yourself.");
     });
 
     test("Codex output keeps stable ids without promising automatic backfill", () => {
@@ -125,7 +125,7 @@ describe("question tuning host distribution", () => {
                 "offer once in the user's current language to tune the question",
             );
             expect(flattened, `${host} output is missing the confirmation language rule`).toContain(
-                "confirm in the user's current language that `<id>` now uses `<preference>`",
+                "confirm in the user's current language that `<preference>` was saved for `<id>`",
             );
             expect(output).toContain("`tune: never-ask`");
             expect(output).toContain("`tune: always-ask`");
@@ -256,14 +256,14 @@ describe("Claude question-tuning constraints", () => {
     const flat = genQuestionTuning("review", RUNTIME_ROOT, BIN, "claude")
         .replace(/\s+/g, " ");
 
-    test("the Hook is the only writer for answered-question logs", () => {
+    test("Claude leaves answers received through the question tool to the Hook", () => {
         /*
          * 日志按 source 和 tool_use_id 去重，模型重复写入会使用不同 source，导致两条记录同时落盘并重复计数；该约束只适用于安装了钩子的宿主
          */
         expect(flat, "missing the prohibition on duplicate answered-question logs")
-            .toContain("do NOT log answered questions yourself");
-        expect(flat, "missing the reason for single-writer logging")
-            .toContain("the hook is the single writer for asked questions");
+            .toContain("Do not log those answers yourself");
+        expect(flat, "missing the writer for answers received through the tool")
+            .toContain("The PostToolUse hook records answers received through AskUserQuestion.");
     });
 
     test("AUTO_DECIDE records auto-decided outcomes when no Hook runs", () => {
@@ -280,7 +280,7 @@ describe("Claude question-tuning constraints", () => {
         ].map((output) => output.replace(/\s+/g, " "));
         for (const output of outputs) {
             expect(output).toContain(
-                "For a registered question, both `user_choice` and `recommended` use the matching option key",
+                "Match `user_choice` and `recommended` separately: use the stable key if it matches, or the actual option text otherwise.",
             );
             expect(output).toContain(
                 "`plan-publication-approve`: `accept`, `revise`, `restart`",
@@ -395,14 +395,14 @@ describe("question tuning failure, label and logging rules", () => {
 
     test("a failed preference check never becomes an auto-decision on either host", () => {
         expect(flat(claude())).toContain("If the command fails or prints neither value, do not treat it as an auto-decision: ask normally and say the preference check failed.");
-        expect(flat(codex())).toContain("`ASK_NORMALLY`, or the command failed or printed neither value (say the preference check failed; never treat it as an auto-decision) → immediately before asking, generate a fresh `question_event_id`");
+        expect(flat(codex())).toContain("If the check fails or returns neither result, say the preference check failed and ask normally. Immediately before asking, generate a fresh `question_event_id` for each question you will ask:");
     });
 
     test("registered questions use stable keys as labels with explanations in the description", () => {
         for (const output of [claude(), codex()]) {
             const text = flat(output);
-            expect(text).toContain("each option's label is its stable option key from the registry entry, and the explanation and tradeoff go in that option's description, in the user's current language");
-            expect(text).toContain("keep the registered id: a choice that maps uses its key, and a choice that does not map is logged with its real text");
+            expect(text).toContain("Use the matching stable key as the option label, or the actual option text if there is no matching key.");
+            expect(text).toContain("Write the explanation and tradeoff in the option's description, in the user's current language. Keep the registered id if the question means the same thing.");
         }
     });
 
