@@ -17,5 +17,5 @@ export function genContextHealth(explainLevel: ExplainLevel): string {
 
 During long-running skill sessions, periodically write a brief \`[PROGRESS]\` summary: done, next, surprises.
 
-If you are looping on the same diagnostic, same file, or failed fix variants, STOP and reassess. Consider handing the decision to the user or to the session that started this task, or save progress with \`/parax-context-save\`. Progress summaries must NEVER mutate git state.`;
+If you are looping on the same diagnostic, same file, or failed fix variants, STOP and reassess. Consider handing the decision to the user or to the session that started this task, or saving progress with \`/parax-context-save\`. Progress summaries must NEVER mutate git state.`;
 }

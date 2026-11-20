@@ -14,7 +14,7 @@ describe("genContextHealth", () => {
 
     test("stops when looping and offers handing off or saving progress", () => {
         expect(OUTPUT).toContain("If you are looping on the same diagnostic, same file, or failed fix variants, STOP and reassess.");
-        expect(OUTPUT).toContain("Consider handing the decision to the user or to the session that started this task, or save progress with `/parax-context-save`.");
+        expect(OUTPUT).toContain("Consider handing the decision to the user or to the session that started this task, or saving progress with `/parax-context-save`.");
     });
 
     test("progress summaries never change Git state", () => {
