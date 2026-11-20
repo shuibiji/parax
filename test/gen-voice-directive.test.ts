@@ -22,7 +22,7 @@ describe("genVoiceDirective", () => {
     });
 
     test("tier two lists the rules with good and bad examples", () => {
-        expect(TIER2).toContain("- Lead with the point.");
+        expect(TIER2).toContain("- Lead with the point. Say what it does, why it matters, and what changes for the people affected.");
         expect(TIER2).toContain("- Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.");
         expect(TIER2).toContain("- Tie technical choices to user outcomes");
         expect(TIER2).toContain("- Be direct about quality.");
@@ -34,7 +34,7 @@ describe("genVoiceDirective", () => {
     });
 
     test("tier two keeps the closer to a few lines with its own good and bad examples", () => {
-        expect(FLAT2).toContain("**Bounded closer.** After completing work, report what lies outside the deliverable in a few short lines: what changed, what was skipped, what to watch.");
+        expect(FLAT2).toContain("**Bounded closer.** Deliver the requested work in full. Keep any extra closing note to a few short lines: what changed, what was skipped, and what to watch.");
         expect(FLAT2).toContain("Do not restate every change or add design notes nobody asked for.");
         expect(TIER2).toContain("If the explanation outgrows the change, cut the explanation.");
         expect(TIER2).toContain("Good closer: \"Renamed the flag in 3 files");
@@ -42,7 +42,7 @@ describe("genVoiceDirective", () => {
     });
 
     test("the closer does not limit question briefs, status blocks, requested explanations or mandated reports", () => {
-        expect(FLAT2).toContain("Exempt, and written in full as each requires: the explanation of options and tradeoffs when asking a question, completion-status blocks, anything the user explicitly asked to have explained, and a report format the skill mandates.");
+        expect(FLAT2).toContain("Give the full decision brief when the question format calls for one. Write completion-status blocks, explanations the user explicitly asks for, and reports the skill requires in full as well.");
     });
 
     test("both tiers keep the user as the decider and ban em dashes and AI vocabulary", () => {
