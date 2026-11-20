@@ -32,31 +32,33 @@ describe("genPriorLearnings", () => {
 
     test("Claude applies a saved setting before the first search", () => {
         expect(CLAUDE).toContain("bun \"${PARAX_ROOT}/bin/parax-config.ts\" is-set cross_project_learnings");
-        expect(CLAUDE).toContain("prints `true` (already answered) → read the saved value with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get cross_project_learnings`; `true` → search with `--cross-project`, `false` → search this project only. Do not ask again.");
+        expect(CLAUDE).toContain("If `is-set` prints `true`, read the saved value with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get cross_project_learnings`");
+        expect(CLAUDE).toContain("For `true`, search with `--cross-project`; for `false`, search this project only. Do not ask again.");
     });
 
-    test("Claude uses is-set, searches this project first, then asks once with the full explanation", () => {
-        expect(CLAUDE).toContain("Use `is-set`, NOT `get`");
-        expect(CLAUDE).toContain("prints `false` (never asked) → search this project only first. Then, only when `SESSION_KIND` is `interactive`, ask once via AskUserQuestion.");
-        expect(CLAUDE).toContain("the search stays on this machine and nothing is sent out");
-        expect(CLAUDE).toContain("recommended for solo work and not recommended when you work across client projects that must not affect each other");
-        expect(CLAUDE).toContain("only learnings the user stated explicitly come over from other projects, filtered by the search command itself");
+    test("Claude searches locally first, then uses this question's preference or asks once", () => {
+        expect(CLAUDE).toContain("If `is-set` prints `false`, search this project first.");
+        expect(CLAUDE).toContain("In an `interactive` session, follow the question rules for `preamble-cross-project-learnings`");
+        expect(CLAUDE).toContain("If those rules return `AUTO_DECIDE` for this question, use the recommended option and tell the user why. Otherwise, ask once via AskUserQuestion.");
+        expect(CLAUDE).toContain("the command searches records on this machine and returns matches to the current session");
+        expect(CLAUDE).toContain("Recommend `accept` for solo work and `reject` when client projects need to stay separate");
+        expect(CLAUDE).toContain("Only records of things the user explicitly stated can appear in results from other projects");
         expect(CLAUDE).toContain("set cross_project_learnings true`, then search again with `--cross-project`");
         expect(CLAUDE).toContain("set cross_project_learnings false`, then search this project again");
-        expect(CLAUDE).toContain("This is the registered question `preamble-cross-project-learnings`: the option labels are the stable keys `accept` and `reject`");
+        expect(CLAUDE).toContain("Use `accept` and `reject` as the option labels and append `(recommended)` only to the recommended label.");
         expect(CLAUDE).toContain("append `<parax-qid:preamble-cross-project-learnings>` to the question");
     });
 
     test("a failed setting read still allows a project-only search", () => {
         expect(CLAUDE).toContain("If `is-set` or `get` exits non-zero, report the actual error, skip the cross-project question and setting writes, and search this project only.");
-        expect(CLAUDE).toContain("A failed read is not an unanswered preference or a `false` value.");
+        expect(CLAUDE).toContain("Do not treat a read error as an absent setting or a saved `false`.");
         expect(CODEX).not.toContain("If `is-set` or `get` exits non-zero");
     });
 
-    test("a failed setting save preserves the explicit choice and earlier results", () => {
+    test("a failed setting save preserves the selected search scope and earlier results", () => {
         expect(CLAUDE).toContain("If `set` exits non-zero, report the actual error and say that the saved preference is unconfirmed.");
-        expect(CLAUDE).toContain("Do not retry the write or ask again; run the search for the user's explicit choice in this invocation.");
-        expect(CLAUDE).toContain("Keep any results from an earlier successful search if that search fails.");
+        expect(CLAUDE).toContain("Do not retry the write or ask again. Run this search with the selected scope.");
+        expect(CLAUDE).toContain("If it fails, keep the results from the first search.");
         expect(CODEX).not.toContain("If `set` exits non-zero");
     });
 
@@ -105,6 +107,7 @@ describe("genPriorLearnings", () => {
     test("a learning counts as applied only when it has an observable effect", () => {
         for (const output of [CLAUDE, CODEX]) {
             expect(output).toContain("A search result is not an applied learning.");
+            expect(output).toContain("Use `_effectiveConfidence` for N and the date from `ts` for [date]");
             expect(output).toContain("Do not print `Prior learning applied` for a record that was merely returned or read");
         }
     });

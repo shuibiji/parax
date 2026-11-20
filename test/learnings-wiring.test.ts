@@ -220,10 +220,10 @@ describe("learning Skill consumers", () => {
 describe("cross-project learning guidance", () => {
     const prose = genPriorLearnings("claude").replace(/\s+/g, " ");
 
-    test("uses is-set to distinguish an unanswered choice", () => {
+    test("uses is-set to distinguish an absent setting from a saved false", () => {
         expect(prose, "The guidance does not use is-set").toContain("is-set cross_project_learnings");
         expect(prose, "The guidance does not explain why get is insufficient")
-            .toContain("cannot tell \"never asked\" from \"asked, and they chose the default\"");
+            .toContain("`get` returns `false` both when the setting is absent and when `false` was saved");
     });
 });
 
