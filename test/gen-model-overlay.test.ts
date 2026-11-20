@@ -28,22 +28,22 @@ const RULES: Record<string, string[]> = {
     "opus-4-7": [
         "**Pace questions to the skill.**",
         "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
-        "contains `STOP. AskUserQuestion` anywhere, pace one question per turn",
+        "If a step in the skill's workflow tells you to `STOP. AskUserQuestion`, ask one question per turn",
         "Do not batch. A finding with an \"obvious fix\" is still a finding and still needs user approval",
-        "Only batch clarifying questions upfront when (a) the skill has no `STOP. AskUserQuestion` directive AND (b) you need multiple unrelated clarifications",
+        "Only batch clarifying questions upfront when the workflow has no such step and you need multiple unrelated clarifications",
         "When in doubt, ask one question per turn.",
         "Do what the user explicitly asked, and deliver the full scope of it.",
-        "ask once (batched with any other questions), then execute completely.",
+        "clarify it once at the pace set by the workflow. Then carry out the full request.",
     ],
     "opus-4-8": [
         "**Pace questions to the skill.**",
         "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
-        "contains `STOP. AskUserQuestion` anywhere, pace one question per turn",
+        "If a step in the skill's workflow tells you to `STOP. AskUserQuestion`, ask one question per turn",
         "Do not batch. A finding with an \"obvious fix\" is still a finding and still needs user approval",
-        "Only batch clarifying questions upfront when (a) the skill has no `STOP. AskUserQuestion` directive AND (b) you need multiple unrelated clarifications",
+        "Only batch clarifying questions upfront when the workflow has no such step and you need multiple unrelated clarifications",
         "When in doubt, ask one question per turn.",
         "Do what the user explicitly asked, and deliver the full scope of it.",
-        "ask once (batched with any other questions), then execute completely.",
+        "clarify it once at the pace set by the workflow. Then carry out the full request.",
     ],
     "fable-5": [
         "**Act when you have enough to act.**",
@@ -69,7 +69,7 @@ const RULES: Record<string, string[]> = {
         "If something is ambiguous, make your best judgment and proceed; ask only when you are genuinely blocked.",
         "pick the best option yourself, execute it, and report the result.",
         "Skip \"Great question!\", \"Let me help with that\", and restating the user's request.",
-        "When you ask, always write the full decision brief from the AskUserQuestion Format section",
+        "If the skill includes an AskUserQuestion Format section, follow it for both tool calls and prose questions.",
         "Completion bias never overrides STOP points or question gates.",
     ],
     "gpt-5.4": [
@@ -91,11 +91,12 @@ const RULES: Record<string, string[]> = {
         "Do not repeat passing checks, reopen settled questions, or harden hypothetical failure modes",
         "Do not use the boundary to skip a required workflow step, safety gate, relevant regression test, edge case, or error path.",
         "The boundary does not compress questions",
+        "If the skill includes an AskUserQuestion Format section, follow it for both tool calls and prose questions.",
         "When a skill workflow says STOP or asks via AskUserQuestion, that gate wins",
     ],
     "gemini": [
         "**Conciseness.**",
-        "under 3 lines for routine responses unless the user explicitly asks for detail. Code blocks and command output do not count toward the limit.",
+        "Aim for under 3 lines of non-code text in routine responses unless the user explicitly asks for detail. Code blocks and command output do not count toward that target.",
         "Run commands and show results rather than explaining what commands you would run.",
         "Tables, bullet points, and code blocks beat prose for lists of things.",
     ],
@@ -249,7 +250,7 @@ describe("genModelOverlay", () => {
 
 describe("isolated model overlay inputs", () => {
     test.each<IsolatedCase>([
-        {name: "inheritance", files: {"base": "Base policy", "child": "{{INHERIT:base}}\nChild policy"}, model: "child", expected: "Base policy\n\nChild policy"},
+        {name: "inheritance from a dotted model name with a suffix", files: {"gpt-5.6-sol": "Base policy", "gpt-5.4": "{{INHERIT:gpt-5.6-sol}}\nChild policy"}, model: "gpt-5.4", expected: "Base policy\n\nChild policy"},
         {name: "missing parent", files: {"child": "{{INHERIT:missing}}\nChild policy"}, model: "child", expected: "Child policy"},
         {name: "cycle", files: {"alpha": "{{INHERIT:beta}}\nAlpha policy", "beta": "{{INHERIT:alpha}}\nBeta policy"}, model: "alpha", expected: "Beta policy\n\nAlpha policy"},
         {name: "empty file", files: {"empty": "  \n"}, model: "empty", expected: ""},

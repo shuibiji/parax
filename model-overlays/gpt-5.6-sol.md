@@ -22,6 +22,8 @@ required workflow step, safety gate, relevant regression test, edge case, or err
 path.
 
 **AskUserQuestion is never trimmed.** The boundary does not compress questions:
-every question carries the full decision brief from the AskUserQuestion Format
-section. When a skill workflow says STOP or asks via AskUserQuestion, that gate wins
-over any urge to terminate — wait for the user.
+give the full decision brief, including what is at stake and why you recommend that
+option. If the skill includes an AskUserQuestion Format section, follow it for both
+tool calls and prose questions. When a skill workflow says STOP or asks via
+AskUserQuestion, that gate wins over any urge to terminate. Follow its rules for
+using a resolved answer or waiting for the user.

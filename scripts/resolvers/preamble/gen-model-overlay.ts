@@ -9,7 +9,7 @@ import {join, resolve} from "node:path";
 const OVERLAY_DIR = resolve(import.meta.dir, "../../../model-overlays");
 
 // 补充规则文件开头的继承声明
-const INHERIT_RE = /^\s*\{\{INHERIT:([a-z0-9-]+(?:\.[0-9]+)*)\}\}\s*\n/;
+const INHERIT_RE = /^\s*\{\{INHERIT:([a-z0-9-]+(?:\.[a-z0-9-]+)*)\}\}\s*\n/;
 
 /**
  * 读取一个模型类别的补充规则，被继承的内容排在前面，每个类别只读一次
