@@ -20,10 +20,10 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).not.toContain("headless");
     });
 
-    test("reports a rejected instruction file and stops", () => {
+    test("reports a failed probe and stops only the routing setup", () => {
         expect(CLAUDE).toContain("If `HAS_ROUTING` is `error`");
         expect(CLAUDE).toContain("`ROUTING_STATUS` and stop this setup.");
-        expect(CLAUDE).toContain("the global or project instruction file could not be read");
+        expect(CLAUDE).toContain("report any read errors in `ROUTING_STATUS`, even when another file supplies routing");
     });
 
     test("asks the registered question with its two stable option keys and commands", () => {
@@ -31,6 +31,7 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).toContain("- `accept` (recommended) — add the routing rules below to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`; the writer creates the file when it does not exist.");
         expect(CLAUDE).toContain("- `decline` — keep invoking Skills manually.");
         expect(CLAUDE).toContain("Append `<parax-qid:preamble-routing-injection>` to the question.");
+        expect(CLAUDE).toContain("Show the target path and the full rules block below in the question.");
         expect(CLAUDE).toContain("bun \"${PARAX_ROOT}/bin/parax-routing-write.ts\" --host claude");
         expect(CLAUDE).toContain(routingBlockForHost("claude"));
         expect(CLAUDE).toContain("Treat the write as done only when the command exits zero and prints one complete JSON object");
@@ -46,14 +47,16 @@ describe("genRoutingInjection", () => {
     test("records a decline and explains how to undo it", () => {
         expect(CLAUDE).toContain("run `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set routing_declined true`");
         expect(CLAUDE).toContain("`bun \"${PARAX_ROOT}/bin/parax-config.ts\" set routing_declined false`");
+        expect(CLAUDE).toContain("If saving fails, report the error, honor the decline for this session and continue the original task.");
     });
 
     test("skips when routing exists or was declined", () => {
-        expect(CLAUDE).toContain("Skip this section if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.");
+        expect(CLAUDE).toContain("Skip the question if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.");
     });
 
     test("uses the Codex instruction file, host and block", () => {
         expect(CODEX).toContain("`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
+        expect(CODEX).toContain("ask once with the host's available question tool");
         expect(CODEX).toContain("parax-routing-write.ts\" --host codex");
         expect(CODEX).toContain(routingBlockForHost("codex"));
         expect(CODEX).not.toContain("invoke /parax:plan");

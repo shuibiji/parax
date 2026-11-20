@@ -189,35 +189,24 @@ Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 
 If `SESSION_KIND` is `spawned`, skip this section silently.
 
-Report any read errors in `ROUTING_STATUS`, even when another file supplies routing.
+If `HAS_ROUTING` is `error`, report `ROUTING_STATUS` and stop this setup.
+Otherwise, report any read errors in `ROUTING_STATUS`, even when another file supplies routing.
 
 If `ROUTING_DECLINED` has no value, skip this optional question and continue independent work.
-
-If `HAS_ROUTING` is `error`, the global or project instruction file could not be read. Report
-`ROUTING_STATUS` and stop this setup.
+Skip the question if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 
 If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`: ask once with AskUserQuestion, in the
 user's current language, whether to add the ParaX routing rules to the global instruction file or
 keep invoking Skills manually. This is the registered question `preamble-routing-injection`: the
 option labels are the stable keys `accept` and `decline`, and each option's description explains
 it in the user's language. Append `<parax-qid:preamble-routing-injection>` to the question. Keep the
-instruction file path, Skill names, and commands below unchanged.
+instruction file path, Skill names, and commands below unchanged. Show the target path and the full rules block below in the question.
 
 > parax works best when the global host instruction file includes skill routing rules.
 
 Options:
 - `accept` (recommended) — add the routing rules below to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`; the writer creates the file when it does not exist.
 - `decline` — keep invoking Skills manually.
-
-If `accept`: run:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude
-```
-
-The writer appends this fixed block to the end of the global instruction file and reads the file
-back to confirm it. When the file already has a `## Skill routing` section it writes nothing;
-when the file cannot be read it leaves the file unchanged and stops with an error:
 
 ```markdown
 ## Skill routing
@@ -240,13 +229,22 @@ Key routing rules:
 - Resume context → invoke /parax:context-restore
 ```
 
+If `accept`: run:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude
+```
+
+The writer skips files containing the literal text `## Skill routing`. Otherwise it appends the
+rules and reads back the marker. If the initial read fails, it leaves the file unchanged.
+
 Treat the write as done only when the command exits zero and prints one complete JSON object; then
-report the instruction file path from that JSON. On any failure, report the error and do not say
+report the returned `path` and whether the rules were added (`changed: true`) or already present (`changed: false`). On any failure, report the error and do not say
 routing was enabled.
 
-If `decline`: run `bun "${PARAX_ROOT}/bin/parax-config.ts" set routing_declined true` and say they can re-enable with `bun "${PARAX_ROOT}/bin/parax-config.ts" set routing_declined false`.
-
-Skip this section if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
+If `decline`: run `bun "${PARAX_ROOT}/bin/parax-config.ts" set routing_declined true`.
+If saving succeeds, explain how to re-enable the offer with `bun "${PARAX_ROOT}/bin/parax-config.ts" set routing_declined false`.
+If saving fails, report the error, honor the decline for this session and continue the original task.
 ## AskUserQuestion Format
 
 ### Tool resolution (read first)
