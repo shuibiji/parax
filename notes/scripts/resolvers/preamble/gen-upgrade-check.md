@@ -4,15 +4,14 @@
 
 ## Purpose
 
-生成 “Upgrade check” 一节，一级、二级前言都有：根据启动脚本打印的升级行，告诉用户刚升级过，或者按升级 Skill 的流程处理新版本。
+为一级、二级前言生成 `Upgrade check` 这段 Markdown。交互会话按下图顺序处理实际出现的通知：两行都有时，先告知刚完成的升级，再处理新版本；两行都没有时，直接继续原任务。
 
 ## Flow
 
 ```text
 SESSION_KIND 是 spawned ─▶ 静默跳过
 有 JUST_UPGRADED <旧> <新> ─▶ 用用户当前的语言说明 ParaX 已升级到 v<新>，版本号原样，不打断当前任务
-有 UPGRADE_AVAILABLE <旧> <新> ─▶ 读 ${PARAX_ROOT}/skills/upgrade/SKILL.md，按其中 “Inline upgrade flow” 处理：
-      配置了自动升级就直接升级；否则用提问给出 4 个选项；用户暂不升级就写入暂缓状态
+有 UPGRADE_AVAILABLE <旧> <新> ─▶ 读当前宿主的升级 Skill，按其中的 “Inline upgrade flow” 处理
 升级提示按内联流程处理完 ─▶ 按它的结果回到当前任务
 ```
 
@@ -27,7 +26,7 @@ SESSION_KIND 是 spawned ─▶ 静默跳过
 
 ## Dependencies
 
-启动脚本打印的 `SESSION_KIND` 和升级行；`skills/upgrade/SKILL.md` 的 “Inline upgrade flow”。
+本节读取启动脚本打印的 `SESSION_KIND` 和升级行。生成器用传入的运行时根目录表达式 `runtimeRootVar` 拼出 `${runtimeRootVar}/skills/upgrade/SKILL.md`，最终路径见[宿主文档的路径改写规则](../../host-docs.md#flow)。内联升级中的选择由[升级合同的 Inline Choice](../../../upgrade-doc.md#inline-choice)规定。
 
 ## Tests
 
