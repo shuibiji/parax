@@ -725,9 +725,9 @@ Otherwise, apply these four rules to AskUserQuestion prompts, replies to the use
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
-coverage (tests, edge cases, error paths). The only thing out of scope is genuinely
-unrelated work (a rewrite, a multi-quarter migration); flag that as separate scope,
-never as an excuse for a shortcut.
+coverage (tests, edge cases, error paths). Work within the scope the user has confirmed.
+Flag genuinely unrelated work, such as a rewrite or a multi-quarter migration, separately.
+Don't use scope as an excuse to leave part of the agreed task unfinished.
 
 The simplest sufficient solution and complete implementation are compatible. Simplicity removes
 complexity that the task does not need; completeness covers every confirmed behavior, boundary,
