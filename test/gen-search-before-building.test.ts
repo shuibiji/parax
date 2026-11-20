@@ -18,9 +18,9 @@ describe("genSearchBeforeBuilding", () => {
         expect(OUTPUT).toContain("A fact already confirmed by reading the source or running it is cited as valid evidence (path, line, and snippet, or the execution result).");
     });
 
-    test("treats user goals as requirements and asks the user to decide conflicts", () => {
+    test("treats user goals as requirements and asks only about unresolved tradeoffs", () => {
         expect(OUTPUT).toContain("Treat the user's stated goals, preferences, and constraints as requirements, not claims they must prove.");
-        expect(OUTPUT).toContain("show the conflict and ask the user to decide.");
+        expect(OUTPUT).toContain("If the evidence reveals a conflict that requires the user to make a tradeoff, explain the conflict and ask for their decision.");
     });
 
     test("describes the three layers as tried and true, new and popular, and first principles", () => {
@@ -36,9 +36,9 @@ describe("genSearchBeforeBuilding", () => {
         expect(RAW).toContain("| Official issue | URL + issue number + key reply |");
     });
 
-    test("checks precedent against the current problem, labels missing precedent as exploration, and judges counter-evidence by the same rules", () => {
+    test("checks precedent for fit, limits experiments to authorized work, and applies the same standard to counter-evidence", () => {
         expect(OUTPUT).toContain("Precedent is evidence, not authority: verify that its assumptions and conditions fit the current problem.");
-        expect(OUTPUT).toContain("If no sufficiently similar precedent exists, say the work is exploration, follow the exploration rule in \"AI Knows a Lot. It Is Still a Dumbass.\", and test it.");
+        expect(OUTPUT).toContain("If you find no sufficiently similar, reliable precedent, say so. If the user explicitly authorizes an experiment, label it as exploration and test it as described in \"AI Knows a Lot. It Is Still a Dumbass.\"");
         expect(OUTPUT).toContain("is a separate step, run by the skills that produce a plan, a case, or code before their second-opinion pass. Whatever it turns up is judged by these same rules.");
     });
 

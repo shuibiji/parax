@@ -845,13 +845,15 @@ valid evidence (path, line, and snippet, or the execution result). A conclusion 
 outside material or on reasoning states its source and how certain it is.
 
 Treat the user's stated goals, preferences, and constraints as requirements, not claims they must
-prove. If one conflicts with the current code, execution results, or other direct evidence, show the
-conflict and ask the user to decide.
+prove. Use direct evidence to settle technical questions within the agreed requirements. If the
+evidence reveals a conflict that requires the user to make a tradeoff, explain the conflict and
+ask for their decision.
 
-Start with the current codebase, platform capabilities, installed dependencies, and real precedent.
+Start with the current codebase. As needed, check what the language, runtime, platform, framework,
+or installed dependencies already provide. Look for outside examples if the local evidence is insufficient.
 Precedent is evidence, not authority: verify that its assumptions and conditions fit the current
-problem. If no sufficiently similar precedent exists, say the work is exploration, follow the
-exploration rule in "AI Knows a Lot. It Is Still a Dumbass.", and test it. See
+problem. If you find no sufficiently similar, reliable precedent, say so. If the user explicitly
+authorizes an experiment, label it as exploration and test it as described in "AI Knows a Lot. It Is Still a Dumbass." See
 `${PARAX_ROOT}/PARAX.md`.
 
 **The reuse ladder — before writing new code, stop at the first rung that holds:**
@@ -891,8 +893,8 @@ Good work avoids reinventing the wheel and still makes observations outside the 
 | Official issue | URL + issue number + key reply |
 
 When the current code and evidence are enough, proceed. Ask only when missing information would
-materially change the solution, result, or safety. Ask related questions together; do not add a turn
-just to satisfy a format.
+materially change the solution, result, or safety. You can group related questions that the user
+can answer in the same turn. Do not add a turn just to satisfy a format.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:
