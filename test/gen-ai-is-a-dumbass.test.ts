@@ -9,9 +9,9 @@ const OUTPUT = genAiIsADumbass().replace(/\s+/g, " ");
 
 describe("genAiIsADumbass", () => {
     test("starts from existing approaches and looks for counter-evidence", () => {
-        expect(OUTPUT).toContain("Therefore, ParaX starts with the current code and with approaches that already exist in the real world.");
+        expect(OUTPUT).toContain("Therefore, ParaX starts with the current code and with approaches that already exist in the real world. Establish what they solve, why they work, how they are implemented, what conditions they require, and whether those conditions hold here.");
         expect(OUTPUT).toContain("Then search for evidence that could prove the proposed approach wrong.");
-        expect(OUTPUT).toContain("Fully implement only a solution that has a verified basis, evidence of feasibility, and survives counter-evidence.");
+        expect(OUTPUT).toContain("Fully implement only a solution that has a verified basis, has evidence that it can work here, and still holds up after that search.");
     });
 
     test("does not adopt an approach that does not fit, lacks feasibility evidence or is overturned", () => {
