@@ -29,22 +29,23 @@ describe("genExplainPrompt", () => {
     });
 
     test("asks once with two options, their commands and the recommended marker", () => {
-        expect(OUTPUT).toContain("If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false`: ask once via AskUserQuestion");
-        expect(OUTPUT).toContain("keep the literal `(recommended)` marker on this option — runs `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set explain_level default`");
-        expect(OUTPUT).toContain("- B) Switch to terse answers without optional term explanations — runs `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set explain_level terse`");
+        expect(OUTPUT).toContain("If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false`: ask once using the host's available question tool. Apply this preamble's fallback to that host tool based on its availability, the call result, and whether the question may already have been shown.");
+        expect(OUTPUT).toContain("- A) Use this build's default answer style; keep the literal `(recommended)` marker on this option — runs `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set explain_level default`");
+        expect(OUTPUT).toContain("- B) Request terse answers without optional term explanations — runs `bun \"${PARAX_ROOT}/bin/parax-config.ts\" set explain_level terse`");
     });
 
-    test("only writes the marker when the level was already set by command", () => {
+    test("tries to mark a level already set by command without asking again", () => {
         expect(OUTPUT).toContain(`If \`EXPLAIN_PROMPTED\` is \`no\` but \`EXPLAIN_LEVEL_SET\` is \`true\` (the user already chose by command, which counts as answered): don't ask, just run \`${MARKER}\`.`);
     });
 
-    test("runs no setting command before the user has chosen", () => {
+    test("runs no setting command while the question is pending", () => {
         expect(OUTPUT.replace(/\s+/g, " ")).toContain("While the question is still waiting for an answer, or may already have been shown, keep waiting: run no setting command and write no marker.");
     });
 
-    test("writes the marker only after the chosen command succeeds", () => {
+    test("uses the chosen answer style whether or not it can be saved", () => {
+        expect(OUTPUT).toContain("Once you have A or B from the user's answer or from the preamble's valid saved-preference result for this question, use that answer style for this session whether or not the save succeeds. Run the chosen command:\n- It succeeds");
         expect(OUTPUT).toContain(`- It succeeds → run \`${MARKER}\`, then tell the user once, in their current language, that they can change this any time with \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set explain_level default\` or \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set explain_level terse\`.`);
-        expect(OUTPUT).toContain("- It fails → report the actual error and say the setting was not saved. Do not write the marker");
+        expect(OUTPUT).toContain("- It fails → report the actual error and say the setting was not saved. Do not write the marker or retry the save. Continue independent work. On the next run, follow the state read at startup.");
     });
 
     test("keeps the marker under the state directory", () => {
