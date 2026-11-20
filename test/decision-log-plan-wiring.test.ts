@@ -6,6 +6,8 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {genPriorDecisions} from "../scripts/resolvers/gen-prior-decisions.ts";
+
 const ROOT = join(import.meta.dir, "..");
 
 /**
@@ -44,15 +46,15 @@ describe("Plan Decision Log resolver wiring", () => {
 
     test("loads prior decisions before Plan context gathering", () => {
         const template = text("skills/plan/SKILL.md.tmpl");
-        const prior = text("scripts/resolvers/gen-prior-decisions.ts");
+        const generated = text("skills/plan/SKILL.md");
         expectOrder(
             template,
             "{{PREAMBLE}}",
             "{{PRIOR_DECISIONS}}",
             "## Phase 1: Context Gathering",
         );
-        expect(prior).toContain("2>/dev/null || true");
-        expect(prior).not.toContain("STOP");
+        expect(generated).toContain(genPriorDecisions());
+        expect(generated).not.toContain("{{PRIOR_DECISIONS}}");
     });
 
     test("captures decisions only after strict publication readback and before handoff", () => {
@@ -75,12 +77,9 @@ describe("Plan Decision Log resolver wiring", () => {
         expect(capture).not.toContain("temporary-input.json");
     });
 
-    test("renders both resolvers into the generated Plan products", () => {
-        const generated = text("skills/plan/SKILL.md");
+    test("renders the capture rules into the generated Plan section", () => {
         const generatedSection = text("skills/plan/sections/plan-writing.md");
-        expect(generated).toContain("parax-decision.ts recent");
         expect(generatedSection).toContain("parax-decision.ts write");
-        expect(generated).not.toContain("{{PRIOR_DECISIONS}}");
         expect(generatedSection).not.toContain("{{CAPTURE_DECISIONS}}");
     });
 });
