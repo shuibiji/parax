@@ -1054,17 +1054,17 @@ does not excuse skipping another pass.
 
 ## Detect platform and base branch
 
-Before any diff-based step, detect the git hosting platform and determine which
-branch this work targets (the PR/MR target branch, or the repo's default branch
-when no PR/MR exists):
+Before the first diff-based step, identify the Git hosting platform and the base branch:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 ```
 
-The command tries, in order: the open PR/MR's target branch (gh/glab), the
-repo's default branch (gh/glab API), `git symbolic-ref refs/remotes/origin/HEAD`,
-`origin/main`, `origin/master`. If all fail, it falls back to `main`.
+On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
+PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
+If the platform is unknown or neither lookup returns a branch, it tries
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+If all fail, it falls back to `main`.
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
 In every subsequent `git diff`, `git log`, `git merge-base`, `git fetch`,

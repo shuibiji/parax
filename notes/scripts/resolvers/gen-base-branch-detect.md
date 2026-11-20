@@ -13,11 +13,11 @@
 ```text
 bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
   平台：origin 地址 ─▶ 认不出看 gh／glab 登录 ─▶ 两个都确认不了就记为 unknown，直接从 git symbolic-ref 开始
-  依次尝试：已开的 PR/MR 的目标分支（只用对应平台的工具）─▶ 仓库默认分支 ─▶ git symbolic-ref refs/remotes/origin/HEAD
+  依次尝试：用对应平台的工具查当前 PR/MR 的目标分支 ─▶ 没取到目标分支就查仓库默认分支 ─▶ git symbolic-ref refs/remotes/origin/HEAD
            ─▶ origin/main ─▶ origin/master ─▶ 都不行就用 main
   打印 PLATFORM: github|gitlab|unknown 和 BASE_BRANCH: <名字>
-codex ─▶ 标题是 “Step 0.5 — Resolve the base branch”：把实际分支名填进评审和质疑用的提示词里的 <base>，
-         不填的话算不出共同祖先，也就没法据此评审本分支的改动；把 BASE_BRANCH 代入后面所有提示里的 <base>
+codex ─▶ 标题是 “Step 0.5 — Resolve the base branch”：提示词使用默认基线比较分支时，用打印的 BASE_BRANCH 替换 <base>。
+         Git 找不到对应的引用时，就无法对这两个分支做比较。
 其他 ─▶ 标题是 “Detect platform and base branch”：之后所有 git diff、log、merge-base、fetch、merge
         和其他需要基线的命令，凡是说“基线分支”或写 <base> 的地方都代入 BASE_BRANCH
 ```
@@ -26,7 +26,7 @@ codex ─▶ 标题是 “Step 0.5 — Resolve the base branch”：把实际分
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| codex | codex Skill 专用说明 | `genBaseBranchDetect("codex")`（`:49`） | `test/gen-base-branch-detect.test.ts`：codex 专用说明要求代入基线 |
+| codex | codex Skill 专用说明 | `genBaseBranchDetect("codex")` | `test/gen-base-branch-detect.test.ts`：使用默认基线比较分支时，提示词代入检测结果 |
 | 其他 | 通用版说明 | `genBaseBranchDetect(...)` | `test/gen-base-branch-detect.test.ts`：通用版的查找顺序和两行输出 |
 | 平台判定 | 地址、再看登录、两个都确认不了就记为 unknown；认出后只用对应工具 | `bin/parax-base-branch.ts` | 三种平台结果 |
 | 已识别平台的基线查询 | 先取该平台PR/MR的目标分支，再取仓库默认分支；命中即返回，查不到转Git回退 | `bin/parax-base-branch.ts` | 对照平台查询顺序及失败出口 |

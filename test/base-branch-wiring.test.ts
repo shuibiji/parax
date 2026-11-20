@@ -72,7 +72,7 @@ describe("base branch detector contract", () => {
         expect(withDetect.length).toBeGreaterThan(1);
         for (const rel of withDetect) {
             expect(read(rel), `${rel} does not call the shared detector`).toContain(
-                `bun \${PARAX_ROOT}/${DETECT_CALL}`,
+                `bun "\${PARAX_ROOT}/${DETECT_CALL}"`,
             );
         }
     });
@@ -89,8 +89,7 @@ describe("base branch detector contract", () => {
 
     test("Codex explains the consequence of an unresolved base", () => {
         const text = read("skills/codex/SKILL.md");
-        expect(text).toContain("an unresolved base makes");
-        expect(text).toMatch(/review gate, meaningless/);
+        expect(text).toContain("If Git cannot resolve that base, it cannot compare the branches.");
     });
 
     test("the shared variant retains every fallback step", () => {

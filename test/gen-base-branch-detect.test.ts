@@ -32,10 +32,10 @@ describe("genBaseBranchDetect", () => {
         }
     });
 
-    test("Codex must substitute the real base into its prompts", () => {
+    test("Codex substitutes the detected branch when a prompt uses the default base", () => {
         const output = genBaseBranchDetect("codex");
         expect(output.startsWith("## Step 0.5 — Resolve the base branch")).toBe(true);
-        expect(output).toContain("do NOT leave `<base>` literal");
+        expect(output).toContain("When a prompt uses the default base, substitute the printed `BASE_BRANCH` for `<base>`.");
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
     });
 
@@ -44,8 +44,8 @@ describe("genBaseBranchDetect", () => {
         expect(output.startsWith("## Detect platform and base branch")).toBe(true);
         const flat = output.replace(/\s+/g, " ");
         const order = [
-            "the open PR/MR's target branch (gh/glab)",
-            "the repo's default branch (gh/glab API)",
+            "current PR/MR's target branch",
+            "If it gets no target, it asks for the repo's default branch.",
             "`git symbolic-ref refs/remotes/origin/HEAD`",
             "`origin/main`",
             "`origin/master`",

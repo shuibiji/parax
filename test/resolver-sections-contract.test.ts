@@ -44,9 +44,9 @@ describe("base branch detection", () => {
         });
     }
 
-    test("Codex explains why an unresolved base invalidates the review gate", () => {
+    test("Codex explains why an unresolved base prevents a branch comparison", () => {
         expect(flat(genBaseBranchDetect("codex")))
-            .toContain("makes `merge-base` empty and the diff, and therefore the review gate, meaningless");
+            .toContain("If Git cannot resolve that base, it cannot compare the branches.");
     });
 });
 

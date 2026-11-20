@@ -938,18 +938,19 @@ project files allowed in plan mode.
 
 ## Step 0.5 — Resolve the base branch
 
-The review/challenge prompts diff this branch against its base, so resolve the real base
-name first (do NOT leave `<base>` literal — an unresolved base makes `merge-base` empty and
-the diff, and therefore the review gate, meaningless):
+Run the detector to find the default base branch:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
 ```
 
-The command tries the open PR/MR's target branch (gh/glab), the repo's default branch,
-then git-native inference (`origin/HEAD` → `origin/main` → `origin/master`), and falls
-back to `main` if nothing resolves. Substitute the printed `BASE_BRANCH` for `<base>`
-everywhere in the prompts below.
+The command looks up the current PR/MR's target branch with the hosting CLI (gh/glab).
+If it gets no target, it asks for the repo's default branch. If the platform is unknown
+or neither lookup returns a branch, it tries `origin/HEAD`, `origin/main`, then
+`origin/master`. If all fail, it falls back to `main`.
+
+When a prompt uses the default base, substitute the printed `BASE_BRANCH` for `<base>`.
+If Git cannot resolve that base, it cannot compare the branches.
 
 # /parax:codex — Independent Review and Consultation
 
