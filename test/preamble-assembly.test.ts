@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {RESOLVERS, type ExplainLevel} from "../scripts/resolvers";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
+import {genSlugSetup} from "../scripts/resolvers/preamble/gen-slug-setup.ts";
 
 const RUNTIME_ROOT = "${PARAX_ROOT}";
 const BIN = "${PARAX_ROOT}/bin/";
@@ -99,7 +100,7 @@ describe("tier composition and order", () => {
 
     test("the project slug sentences sit between plan mode and the one-time prompts", () => {
         const output = preamble(1);
-        const slug = output.indexOf("it has verified the ParaX runtime and set `$SLUG`");
+        const slug = output.indexOf(genSlugSetup());
         expect(slug).toBeGreaterThan(output.indexOf("## Skill Invocation During Plan Mode"));
         expect(slug).toBeLessThan(output.indexOf("## Upgrade check"));
     });

@@ -7,6 +7,6 @@
  * @returns 固定的两句说明
  */
 export function genSlugSetup(): string {
-    return `When the preamble printed \`SLUG\`, it has verified the ParaX runtime and set \`$SLUG\` (project slug).
-In that case, use \`$SLUG\` for all per-project store paths: \`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/\`.`;
+    return `If the preamble prints \`SLUG: <value>\`, it found the ParaX \`bin\` directory and got the project slug from \`parax-slug.ts\`; set \`SLUG\` to the printed value in any new shell that uses \`$SLUG\`.
+ParaX stores this project's state in \`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<directory>/\`, where \`<directory>\` is the printed slug (or \`unknown\` if the slug consists only of dots).`;
 }

@@ -127,8 +127,8 @@ In plan mode, allowed because they inform the plan: the ParaX browser command (`
 ## Skill Invocation During Plan Mode
 
 If the user invokes a skill in plan mode, the skill takes precedence over generic plan mode behavior. **Treat the skill file as executable instructions, not reference.** Follow it in its documented order. Every AskUserQuestion the skill fires is the workflow operating within plan mode, not a violation of it, and any AskUserQuestion variant (`mcp__*__AskUserQuestion` or native) satisfies plan mode's end-of-turn requirement. A question the skill's own instructions allow it to resolve itself may go unasked when the skill's conditions hold. If AskUserQuestion is unavailable or a call fails, follow the AskUserQuestion Format failure fallback; its prose fallback also satisfies plan mode's end-of-turn requirement. At a STOP point, stop immediately. Do not continue the workflow or call ExitPlanMode there. Commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" execute. Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.
-When the preamble printed `SLUG`, it has verified the ParaX runtime and set `$SLUG` (project slug).
-In that case, use `$SLUG` for all per-project store paths: `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`.
+If the preamble prints `SLUG: <value>`, it found the ParaX `bin` directory and got the project slug from `parax-slug.ts`; set `SLUG` to the printed value in any new shell that uses `$SLUG`.
+ParaX stores this project's state in `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<directory>/`, where `<directory>` is the printed slug (or `unknown` if the slug consists only of dots).
 ## Upgrade check
 
 If `SESSION_KIND` is `spawned`, skip this section silently.
