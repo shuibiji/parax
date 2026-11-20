@@ -168,11 +168,11 @@ run no setting command and write no marker. Once you have A or B from the user's
 ## First-run guidance (one-time)
 
 Use the user's current language for every user-visible message below. Keep Skill names, commands,
-status tokens, and the workflow sequence unchanged. The preamble script already wrote the markers;
-`ACTIVATED` and `FIRST_LOOP_SHOWN` are the values from before that write, so show each tip based
-on them.
+status tokens, and the workflow sequence unchanged. Choose the tip using `ACTIVATED` and `FIRST_LOOP_SHOWN`.
+The startup script prints whether each marker exists in the current state directory, then tries to write
+one marker if needed.
 
-If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty
+If `ACTIVATED` is `no` AND the preamble printed a non-empty
 `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific heads-up derived from
 the token, then CONTINUE with whatever the user actually asked — do NOT halt their task.
 

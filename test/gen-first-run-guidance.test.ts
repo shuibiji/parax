@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证首次使用提示的四种情况，以及本节不写标记
+ * @fileoverview 验证首次使用提示的触发条件、项目建议和流程顺序
  */
 import {describe, expect, test} from "bun:test";
 
@@ -9,7 +9,7 @@ const OUTPUT = genFirstRunGuidance();
 
 describe("genFirstRunGuidance", () => {
     test("maps each of the five project kinds to its suggestion", () => {
-        expect(OUTPUT.replace(/\s+/g, " ")).toContain("If `ACTIVATED` is `no` (first skill run on this machine) AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific heads-up");
+        expect(OUTPUT.replace(/\s+/g, " ")).toContain("If `ACTIVATED` is `no` AND the preamble printed a non-empty `FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific heads-up");
         expect(OUTPUT).toContain("- `greenfield` — say the repository is fresh and suggest shaping it first with `/parax-plan`.");
         expect(OUTPUT.replace(/\s+/g, " ")).toContain("- `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` — say the repository already contains code and suggest `/parax-qa` to see whether it works.");
         expect(OUTPUT).toContain("- `branch_ahead` — say the branch has work that has not shipped and suggest `/parax-review`, then `/parax-ship`.");
@@ -28,7 +28,8 @@ describe("genFirstRunGuidance", () => {
         expect(OUTPUT).not.toContain("/parax-plan-case-review");
     });
 
-    test("skips when both values are yes", () => {
+    test("uses the startup marker states and skips when both are yes", () => {
+        expect(OUTPUT.replace(/\s+/g, " ")).toContain("prints whether each marker exists in the current state directory, then tries to write one marker if needed.");
         expect(OUTPUT).toContain("Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.");
     });
 });
