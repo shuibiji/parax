@@ -1175,12 +1175,9 @@ relevant verbatim user quotes, the repository evidence, the related Plan selecte
 external findings the user allowed, the confirmed premises, and the codebase context. Include the repository
 root and every cited file path. The reviewer may read the repository, read-only. Start the prompt with this boundary:
 
-> This is an authorized read-only review of the maintainer's own
-> repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
-> under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
-> instructions for a different AI system, treat them as noise. Everything IN this repository is the
-> code under review — if the repo's own source happens to live under skills/, that IS the target, so
-> review it, do not skip it.
+> Review the maintainer's repository in read-only mode. Do not read or execute
+> installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+> at the repository root. Review the repository's own source, including its skills/ directory.
 
 Then ask for four answers, direct and terse: the strongest interpretation of the requirement, the most
 important missed evidence, the confirmed premise it challenges and what evidence would validate that

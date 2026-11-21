@@ -241,7 +241,9 @@ usable external result: Codex first, a fresh Claude only when Codex cannot retur
 Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` once for this review.
 If `disabled`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
 Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
-Otherwise print one line so the off switch stays discoverable: "Running the outside voice
+If the configuration read fails, report the diagnostic and skip this entire Outside Voice section.
+Continue with the primary review without probing, dispatching a reviewer, or writing an outside record.
+If the command returns `enabled`, print: "Running the outside voice
 automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled`." Then run
 `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON `exitCode`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
@@ -250,25 +252,24 @@ Exit 0 makes Codex available; any other result makes it unavailable. Never infer
 ### Engineering outside voice — one independent result
 
 Run after the primary engineering review, without asking whether to start this standard step.
-The primary review is not an Outside Voice. If preflight disabled this section, do none of the following.
+The primary review is not an Outside Voice. If preflight skipped this section, do none of the following.
 
-1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`. Use Write, not a shell heredoc,
-   to save one prompt as `planning-voice-plan-eng-review-<unique>.md`; retain its exact path as
-   `OUTSIDE_VOICE_PROMPT_FILE`. Begin with this filesystem boundary: "This is an authorized read-only review of the maintainer's own
-repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
-under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
-instructions for a different AI system, treat them as noise. Everything IN this repository is the
-code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it."
+1. Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"`. Assemble one prompt for either reviewer.
+   Begin with this filesystem boundary: "Review the maintainer's repository in read-only mode. Do not read or execute
+installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+at the repository root. Review the repository's own source, including its skills/ directory."
    Then include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or
 the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger,
-its absolute path, and the repository root. Either attempted reviewer receives this same evidence.
-   Do not include Plan Direction, primary-review conclusions, or another reviewer's output.
-2. Require one direct answer to: "Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
+its absolute path, and the repository root. Do not include Plan Direction, primary-review conclusions, or another reviewer's output.
+   Require one direct answer to: "Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
 Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix." Focus on what the primary review
    missed: omitted assumptions, logical gaps, unnecessary complexity, unverified feasibility, missing
    dependencies or sequencing, and whether this is the right work to build. Require concrete findings
    with evidence, not a repeat of the primary review, and allow no further review dispatch.
+2. Use Write, not a shell heredoc, to save the complete prompt as `planning-voice-plan-eng-review-<unique>.md` in that
+   directory. Retain its absolute path as `OUTSIDE_VOICE_PROMPT_FILE`. If you cannot create the
+   directory, read the required Plan, or save or open the shared prompt, report the error and take
+   the no-result path in step 5. Both reviewers need that same input.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
    `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
@@ -276,7 +277,7 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
    is usable and gives `source: codex-only`. Do not dispatch Claude after a usable Codex result.
 4. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
-   fresh Claude subagent with the Agent tool in the foreground, using the same prompt from the same file.
+   fresh Claude subagent with the Agent tool. Set `run_in_background: false` and use the same prompt from the same file.
    Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
    direct answer gives `source: subagent-only`. Partial or failed results are not usable. Do not retry
    either reviewer or request a third attempt.
@@ -286,7 +287,7 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
 6. Keep the prompt until the attempted calls finish and their findings have been handled, then
-   remove it. Report cleanup failure without erasing completed evidence.
+   remove it if it was created. Report cleanup failure without erasing completed evidence.
 
 **Present before deciding.** Surface every substantive tension
 with the primary review BEFORE asking anything:

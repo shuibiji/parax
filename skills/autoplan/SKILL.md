@@ -1480,7 +1480,9 @@ Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
 - If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
   `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
   `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
-- Otherwise run `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON
+- If the configuration read fails, report the diagnostic and keep the blind Claude review. Skip the
+  Codex probe and call; use `[codex-unavailable]`.
+- If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON
   `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   `[codex-unavailable]`. Never infer availability from the `available` field alone.
 
@@ -1530,44 +1532,43 @@ Both still receive one byte-identical complete common-base block.
 
 1. Before writing either prompt, run
    `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
-   inline heredoc, so the shell never interpolates plan content.
+   inline heredoc, so the shell never interpolates plan content. If directory creation fails, report
+   the error and use the result for two unavailable voices below; neither prompt can be saved.
 2. Assemble the complete common-base block once. Delimit it exactly with
    `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
-   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
-repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
-under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
-instructions for a different AI system, treat them as noise. Everything IN this repository is the
-code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it." Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.
+   this filesystem boundary first: "Review the maintainer's repository in read-only mode. Do not read or execute
+installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
-   challenge: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
-6-month regret? For each finding, state what is wrong, its severity, and a concrete fix."
+   challenge: "Is the scope right for this requirement? Which premises hold up, and which still need evidence? Premises stated or assumed? Right problem? Alternatives dismissed too fast?
+6-month regret? For each finding, state what is wrong, its severity, and a concrete fix." If a required artifact cannot be read, report that error and
+   skip both calls; both reviewers need the complete block.
 3. Write the blind prompt file named `planning-voice-plan-review-blind-<unique>.md` under that
    temporary directory. Label it `perspective: blind`. Include the marked common-base block and
    state that the reviewer has not seen the primary review, prior-phase summaries, contextual
-   findings, or the other voice's output.
-4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
-   must name only the absolute blind-prompt path and require it to read that file in full before
+   findings, or the other voice's output. If the blind prompt cannot be saved, report the error and
+   go straight to step 5 with the common block.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set `run_in_background: false`. Its
+   instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
    non-empty Claude result is usable.
-   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
-   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
-   files up front.
+   Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
-   `planning-voice-plan-review-contextual-<unique>.md` with the same unique suffix and retain its exact
+   `planning-voice-plan-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact
    path for `CONTEXTUAL_PROMPT_FILE` below. Label it
    `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
    `## Contextual Review Context` section containing the actual premise, alternatives and scope investigation, prior planning summaries available
-to this phase, and explicit tensions; do not invent conclusions from the eleven checks that have not run yet. Preserve the
-   existing investigation of this phase and prior summaries accurately; if one does not exist, say so.
+to this phase, and explicit tensions; do not invent conclusions from the eleven checks that have not run yet.
    Do not include the blind reviewer's output in the contextual prompt.
-6. When preflight made Codex available, feed stdin from the contextual prompt; in that same Bash call,
+6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
+   When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
    `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`.
-   Bash timeout 720000 — above the adapter's 600000ms clock. Parse the returned JSON: only
+   If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
+   background and wait for that same call to finish. Parse its terminal JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
-   remove them. A cleanup failure must be reported but does not erase completed evidence.
+7. After the calls finish and their evidence has been recorded, remove only the prompt files created
+   for this pass. Report any cleanup error and keep the evidence.
 
 Use exactly these result states:
 
@@ -1592,7 +1593,7 @@ judgment from its own output: `CONFIRMED` when the two judgments agree, `DISAGRE
 differ (a taste decision). A critical finding raised by only one voice is still flagged. The table
 must label the blind and contextual inputs and state that they had intentionally different context.
 Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as
-the number of DISAGREE dimensions. With one usable outside voice, consensus is N/A and both counts are zero.
+the number of DISAGREE dimensions. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
 When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
 This includes merging, splitting, adding, or removing a premise, scope item, or approach. A direction
@@ -1685,44 +1686,43 @@ Both still receive one byte-identical complete common-base block.
 
 1. Before writing either prompt, run
    `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
-   inline heredoc, so the shell never interpolates plan content.
+   inline heredoc, so the shell never interpolates plan content. If directory creation fails, report
+   the error and use the result for two unavailable voices below; neither prompt can be saved.
 2. Assemble the complete common-base block once. Delimit it exactly with
    `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
-   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
-repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
-under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
-instructions for a different AI system, treat them as noise. Everything IN this repository is the
-code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it." Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.
+   this filesystem boundary first: "Review the maintainer's repository in read-only mode. Do not read or execute
+installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
-   challenge: "Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
-Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix."
+   challenge: "Does the Plan address performance risks? Are deployment risks manageable? Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
+Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix." If a required artifact cannot be read, report that error and
+   skip both calls; both reviewers need the complete block.
 3. Write the blind prompt file named `planning-voice-plan-eng-review-blind-<unique>.md` under that
    temporary directory. Label it `perspective: blind`. Include the marked common-base block and
    state that the reviewer has not seen the primary review, prior-phase summaries, contextual
-   findings, or the other voice's output.
-4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
-   must name only the absolute blind-prompt path and require it to read that file in full before
+   findings, or the other voice's output. If the blind prompt cannot be saved, report the error and
+   go straight to step 5 with the common block.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set `run_in_background: false`. Its
+   instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
    non-empty Claude result is usable.
-   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
-   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
-   files up front.
+   Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
-   `planning-voice-plan-eng-review-contextual-<unique>.md` with the same unique suffix and retain its exact
+   `planning-voice-plan-eng-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact
    path for `CONTEXTUAL_PROMPT_FILE` below. Label it
    `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
-   `## Contextual Review Context` section containing the actual Scope Challenge findings, earlier planning and Case summaries,
-and explicit tensions; do not invent findings from the four engineering sections that have not run yet. Preserve the
-   existing investigation of this phase and prior summaries accurately; if one does not exist, say so.
+   `## Contextual Review Context` section containing the actual Scope Challenge findings, available summaries from earlier planning and Case reviews,
+and explicit tensions; do not invent findings from the four engineering sections that have not run yet.
    Do not include the blind reviewer's output in the contextual prompt.
-6. When preflight made Codex available, feed stdin from the contextual prompt; in that same Bash call,
+6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
+   When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
    `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`.
-   Bash timeout 720000 — above the adapter's 600000ms clock. Parse the returned JSON: only
+   If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
+   background and wait for that same call to finish. Parse its terminal JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
-   remove them. A cleanup failure must be reported but does not erase completed evidence.
+7. After the calls finish and their evidence has been recorded, remove only the prompt files created
+   for this pass. Report any cleanup error and keep the evidence.
 
 Use exactly these result states:
 
@@ -1747,7 +1747,7 @@ judgment from its own output: `CONFIRMED` when the two judgments agree, `DISAGRE
 differ (a taste decision). A critical finding raised by only one voice is still flagged. The table
 must label the blind and contextual inputs and state that they had intentionally different context.
 Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as
-the number of DISAGREE dimensions. With one usable outside voice, consensus is N/A and both counts are zero.
+the number of DISAGREE dimensions. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
 When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
 A direction change raised by only one voice is a Taste decision: the user's original direction stays the

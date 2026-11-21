@@ -21,20 +21,20 @@ function flat(value: string): string {
 describe("planning voice protocol", () => {
     test("generated commands preserve quoted paths and stage timeout budgets", () => {
         const standalone = {...ctx, skillName: "plan-review"};
-        const outputs = [genPlanningVoicePreflight(ctx), genPlanningVoicePreflight(standalone),
-            genPlanningVoicePass(ctx, "plan-review"), genPlanningVoicePass(standalone, "plan-review")];
-        const commands = outputs.flatMap((output) => Array.from(
-            output.matchAll(/`((?:CODEX_TIMEOUT_MS=\d+ )?bun [^`\n]+)`/g), (match) => match[1]!,
-        ));
+        const commands = ([[ctx, "600000"], [standalone, "300000"]] as const).flatMap(([input, timeout]) => {
+            const output = [genPlanningVoicePreflight(input), genPlanningVoicePass(input, "plan-review")].join("\n");
+            return Array.from(output.matchAll(/`((?:CODEX_TIMEOUT_MS=\d+ )?bun [^`\n]+)`/g),
+                (match) => ({command: match[1]!, timeout}));
+        });
         expect(commands).toHaveLength(8);
         const runtime = "/runtime with spaces";
-        for (const command of commands) {
+        for (const {command, timeout} of commands) {
             const result = Bun.spawnSync(["bash", "-c", `bun() {
     printf '%s\\n' "$@"
     printf 'timeout=%s\\n' "$CODEX_TIMEOUT_MS"
 }
 ${command}`], {
-                env: {...process.env, PARAX_ROOT: runtime, CODEX_TIMEOUT_MS: "600000",
+                env: {...process.env, PARAX_ROOT: runtime, CODEX_TIMEOUT_MS: "900000",
                     OUTSIDE_VOICE_PROMPT_FILE: "/dev/null", CONTEXTUAL_PROMPT_FILE: "/dev/null"},
                 stdout: "pipe", stderr: "pipe",
             });
@@ -42,7 +42,6 @@ ${command}`], {
             const script = command.includes("parax-config.ts") ? "parax-config.ts" : "parax-codex.ts";
             expect(result.stdout.toString().split("\n")[0]).toBe(join(runtime, "bin", script));
             if (command.includes(" run review high")) {
-                const timeout = command.startsWith("CODEX_TIMEOUT_MS=600000 ") ? "600000" : "300000";
                 expect(result.stdout.toString().trimEnd().split("\n").at(-1)).toBe(`timeout=${timeout}`);
             }
         }
@@ -70,12 +69,14 @@ ${command}`], {
     test("Claude preflight respects the switch and probe exitCode", () => {
         const output = genPlanningVoicePreflight(ctx);
         expect(output).toContain("If `disabled`, do not probe or invoke Codex");
+        expect(flat(output)).toContain("If the configuration read fails, report the diagnostic and keep the blind Claude review");
         expect(flat(output)).toContain("parse its JSON `exitCode`");
         expect(output).toContain("Never infer availability from the `available` field alone");
     });
     test("engineering preflight skips the whole pass when disabled", () => {
         const output = genPlanningVoicePreflight({...ctx, skillName: "plan-eng-review"});
         expect(output).toContain("skip this entire Outside Voice section");
+        expect(flat(output)).toContain("If the configuration read fails, report the diagnostic and skip this entire Outside Voice section");
         expect(output).toContain("Do not probe, dispatch Claude, or write an outside record");
         expect(output).toContain("`exitCode`");
         expect(output).not.toContain("Keep the Claude subagent only");
@@ -108,7 +109,9 @@ ${command}`], {
         const engineering = flat(genPlanningVoicePass({...ctx, skillName: "plan-eng-review"}, "plan-eng-review"));
         for (const output of [review, engineering]) {
             expect(output).toContain(flat(FILESYSTEM_BOUNDARY));
+            expect(output).toContain("`run_in_background: false`");
             expect(output).toContain("[PLAN TRUNCATED TO FIRST 30KB]");
+            expect(output).toMatch(/Require one direct answer to:.*allow no further review dispatch\..*Use Write, not a shell heredoc, to save the complete prompt/);
             expect(output).toContain("omitted assumptions, logical gaps, unnecessary complexity, unverified feasibility, missing dependencies or sequencing, and whether this is the right work to build");
         }
         expect(review).toContain("its exact absolute path; the repository root; and the complete current Plan Direction when one exists");
@@ -131,16 +134,18 @@ ${command}`], {
         }
         expect(output).toContain("Do not include the blind reviewer's output");
         expect(output).toContain('`CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`');
-        expect(output).toContain("Bash timeout 720000");
+        expect(flat(output)).toContain("If the host supports a 720000ms foreground timeout");
+        expect(flat(output)).toContain("wait for that same call to finish");
+        expect(output).toContain("`run_in_background: false`");
         expect(flat(output)).toContain("Only a complete, non-empty Claude result is usable.");
         expect(flat(output)).toContain("Codex disabled, with a usable blind Claude result: `[codex-disabled]`, `source: subagent-only`.");
         expect(flat(output)).toContain("Codex unavailable or unusable, with a usable blind Claude result: `[codex-unavailable]`, `source: subagent-only`.");
         expect(flat(output)).toContain("No usable Claude subagent result (failure, timeout, empty or partial output) with usable contextual Codex: `[subagent-unavailable]`, Codex-only, `source: codex-only`.");
         expect(flat(output)).toContain("Neither usable, including Codex disabled or unavailable while Claude has no usable result: `[outside-voices-unavailable]`, `source: unavailable`");
-        expect(output).toContain("With one usable outside voice, consensus is N/A");
+        expect(output).toContain("With fewer than two usable outside voices, consensus is N/A");
         expect(output).toContain("`CONFIRMED`");
         expect(output).toContain("`DISAGREE`");
-        expect(flat(output)).toContain("Keep both prompt files until both attempted calls and their evidence have been recorded, then remove them. A cleanup failure must be reported but does not erase completed evidence.");
+        expect(flat(output)).toContain("After the calls finish and their evidence has been recorded, remove only the prompt files created for this pass.");
     });
 
     test.each([
@@ -149,6 +154,8 @@ ${command}`], {
     ] as const)("Autoplan %s compares the two voices on fixed dimensions", (phase, dimensions) => {
         const output = flat(genPlanningVoicePass(ctx, phase));
         const label = phase === "plan-review" ? "plan review" : "engineering plan review";
+        const question = phase === "plan-review" ? "Is the scope right for this requirement? Which premises hold up, and which still need evidence?" : "Does the Plan address performance risks? Are deployment risks manageable?";
+        expect(output).toContain(`End the block with this phase challenge: "${question}`);
         const present = `Present each usable outside output in full under its own header: Codex under \`CODEX SAYS (${label} — contextual review)\` and the blind Claude subagent under \`CLAUDE SUBAGENT (${label} — blind review)\`; with one usable voice, present that one.`;
         expect(output).toContain(present);
         expect(output.indexOf(present)).toBeLessThan(output.indexOf("build the consensus table only after both have returned"));
@@ -221,10 +228,10 @@ ${command}`], {
         expect(output).toContain("latest strict Plan revision");
         expect(output).toContain("same independent CASE candidate body");
         expect(output).toContain("never obtain CASE from an embedded Plan node");
-        expect(flat(output)).toContain("cite the plan evidence for every finding. For each finding, state what is wrong, its severity, and a concrete fix.");
+        expect(flat(output)).toContain("Check the happy path and any applicable boundary, failure, or invalid-input cases. Cite the plan evidence for every finding. For each finding, state what is wrong, its severity, and a concrete fix.");
         expect(output).toContain("blind and contextual outside voices");
         expect(output).toContain("complete behavioral primary review follows it");
-        expect(output).toContain("only preparation observations, actual decisions");
+        expect(flat(output)).toContain("only preparation observations, actual decisions, and open questions");
         expect(output).toContain("state that no outside opinion was obtained");
         expect(output).toContain("do not claim that the primary review is already complete");
         expect(output).not.toContain("The inline work is the primary review");

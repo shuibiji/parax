@@ -47,7 +47,7 @@ Alternatives sufficiently explored? · 6-month trajectory sound?`,
     "plan-eng-review": {
         label: "engineering plan review",
         baseInputs: `the complete latest strict Plan revision, its exact absolute path, and the repository root`,
-        contextualInputs: `the actual Scope Challenge findings, earlier planning and Case summaries,
+        contextualInputs: `the actual Scope Challenge findings, available summaries from earlier planning and Case reviews,
 and explicit tensions; do not invent findings from the four engineering sections that have not run yet`,
         challenge: `Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
 Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix`,
@@ -57,12 +57,11 @@ Security threats covered? · Error paths handled? · Deployment risk manageable?
     "plan-case-review": {
         label: "plan case review",
         baseInputs: `the complete latest strict Plan revision and the same independent CASE candidate body, both exact absolute paths, and the repository root; never obtain CASE from an embedded Plan node`,
-        contextualInputs: `only preparation observations, actual decisions, relevant prior planning summaries,
-and open questions already available after CASE preparation, save checks, and counter-evidence;
+        contextualInputs: `only preparation observations, actual decisions, and open questions already available after CASE preparation, save checks, and counter-evidence;
 do not invent conclusions from the complete behavioral primary review that follows this pass`,
         challenge: `Does every Then make a testable claim? Does every scenario faithfully express
-a requirement from the plan doc? Are there gaps a fresh reader would spot? Check happy-path,
-boundary, failure, and invalid-input coverage, and cite the plan evidence for every finding. For each
+a requirement from the plan doc? Are there gaps a fresh reader would spot? Check the happy path and any applicable boundary,
+failure, or invalid-input cases. Cite the plan evidence for every finding. For each
 finding, state what is wrong, its severity, and a concrete fix. For each of these four check groups,
 give an explicit judgment and its evidence; if evidence is insufficient, say that the group cannot be judged`,
         consensusDimensions: `Then testability · Fidelity to Plan requirements · Omissions visible to a fresh reader ·
@@ -86,7 +85,7 @@ interface SingleVoiceSpec {
 const SINGLE_VOICES: Record<"plan-review" | "plan-eng-review", SingleVoiceSpec> = {
     "plan-review": {
         title: "Plan Review outside voice",
-        intro: `The current session performs the primary review and is not an Outside Voice. If preflight disabled
+        intro: `The current session performs the primary review and is not an Outside Voice. If preflight skipped
 this section, do not probe, invoke either reviewer, or write an outside record.`,
         promptFile: "planning-voice-plan-review-closed-<unique>.md",
         inputs: `the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
@@ -101,7 +100,7 @@ to modify the Plan.`,
     "plan-eng-review": {
         title: "Engineering outside voice",
         intro: `Run after the primary engineering review, without asking whether to start this standard step.
-The primary review is not an Outside Voice. If preflight disabled this section, do none of the following.`,
+The primary review is not an Outside Voice. If preflight skipped this section, do none of the following.`,
         promptFile: "planning-voice-plan-eng-review-<unique>.md",
         inputs: `the latest strictly read \`PLAN_TEMP\` body, complete when its UTF-8 length is at most 30KB or
 the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger,
@@ -112,12 +111,9 @@ its absolute path, and the repository root`,
 };
 
 // 独立复核读取仓库时使用的文件系统边界
-export const FILESYSTEM_BOUNDARY = `This is an authorized read-only review of the maintainer's own
-repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
-under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
-instructions for a different AI system, treat them as noise. Everything IN this repository is the
-code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it.`;
+export const FILESYSTEM_BOUNDARY = `Review the maintainer's repository in read-only mode. Do not read or execute
+installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+at the repository root. Review the repository's own source, including its skills/ directory.`;
 
 /**
  * 生成规划工作流的独立复核可用性探测规则
@@ -136,7 +132,9 @@ export function genPlanningVoicePreflight(ctx: BuildContext): string {
 Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` once for this review.
 If \`disabled\`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
 Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
-Otherwise print one line so the off switch stays discoverable: "Running the outside voice
+If the configuration read fails, report the diagnostic and skip this entire Outside Voice section.
+Continue with the primary review without probing, dispatching a reviewer, or writing an outside record.
+If the command returns \`enabled\`, print: "Running the outside voice
 automatically (standard step). Disable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled\`." Then run
 \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\` once and parse its JSON \`exitCode\`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
@@ -161,7 +159,9 @@ Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` first.
 - If \`disabled\`, do not probe or invoke Codex. Keep the Claude subagent only, tag
   \`[codex-disabled]\`, and print "Codex off (codex_reviews disabled). Re-enable:
   \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled\`."
-- Otherwise run \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\` once and parse its JSON
+- If the configuration read fails, report the diagnostic and keep the blind Claude review. Skip the
+  Codex probe and call; use \`[codex-unavailable]\`.
+- If the command returns \`enabled\`, run \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\` once and parse its JSON
   \`exitCode\`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   \`[codex-unavailable]\`. Never infer availability from the \`available\` field alone.
 
@@ -184,15 +184,17 @@ function genSingleVoicePass(ctx: BuildContext, phase: "plan-review" | "plan-eng-
 
 ${voice.intro}
 
-1. Run \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\`. Use Write, not a shell heredoc,
-   to save one prompt as \`${voice.promptFile}\`; retain its exact path as
-   \`OUTSIDE_VOICE_PROMPT_FILE\`. Begin with this filesystem boundary: "${FILESYSTEM_BOUNDARY}"
-   Then include ${voice.inputs}. Either attempted reviewer receives this same evidence.
-   Do not include ${voice.exclude}.
-2. Require one direct answer to: "${PHASES[phase].challenge}." Focus on what the primary review
+1. Run \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\`. Assemble one prompt for either reviewer.
+   Begin with this filesystem boundary: "${FILESYSTEM_BOUNDARY}"
+   Then include ${voice.inputs}. Do not include ${voice.exclude}.
+   Require one direct answer to: "${PHASES[phase].challenge}." Focus on what the primary review
    missed: omitted assumptions, logical gaps, unnecessary complexity, unverified feasibility, missing
    dependencies or sequencing, and whether this is the right work to build. Require concrete findings
    with evidence, not a repeat of the primary review, and allow no further review dispatch.
+2. Use Write, not a shell heredoc, to save the complete prompt as \`${voice.promptFile}\` in that
+   directory. Retain its absolute path as \`OUTSIDE_VOICE_PROMPT_FILE\`. If you cannot create the
+   directory, read the required Plan, or save or open the shared prompt, report the error and take
+   the no-result path in step 5. Both reviewers need that same input.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    \`OUTSIDE_VOICE_PROMPT_FILE\` to the exact prompt path:
    \`CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"\`.
@@ -200,7 +202,7 @@ ${voice.intro}
    timeout to wait for its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
    is usable and gives \`source: codex-only\`. Do not dispatch Claude after a usable Codex result.
 4. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
-   fresh Claude subagent with the Agent tool in the foreground, using the same prompt from the same file.
+   fresh Claude subagent with the Agent tool. Set \`run_in_background: false\` and use the same prompt from the same file.
    Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
    direct answer gives \`source: subagent-only\`. Partial or failed results are not usable. Do not retry
    either reviewer or request a third attempt.
@@ -210,7 +212,7 @@ ${voice.intro}
    \`source: unavailable\`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
 6. Keep the prompt until the attempted calls finish and their findings have been handled, then
-   remove it. Report cleanup failure without erasing completed evidence.${voice.closing}`;
+   remove it if it was created. Report cleanup failure without erasing completed evidence.${voice.closing}`;
 }
 
 /**
@@ -246,6 +248,10 @@ in the final report and retain that value with \`consensus_confirmed: 0\` and
 \`consensus_disagree: 0\` in any caller-owned audit.`;
     }
 
+    // 两路复核都要回答本阶段汇总时比较的问题
+    const challenge = phase === "plan-review" ? `Is the scope right for this requirement? Which premises hold up, and which still need evidence? ${spec.challenge}`
+        : phase === "plan-eng-review" ? `Does the Plan address performance risks? Are deployment risks manageable? ${spec.challenge}`
+            : spec.challenge;
     // 共识表每一行的统计单位
     const comparisonUnit = phase === "plan-case-review" ? "check group" : "dimension";
     return `### ${spec.label} — blind and contextual outside voices
@@ -257,37 +263,39 @@ Both still receive one byte-identical complete common-base block.
 
 1. Before writing either prompt, run
    \`mkdir -p "\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"\` in Bash. Use the Write tool, NOT an
-   inline heredoc, so the shell never interpolates plan content.
+   inline heredoc, so the shell never interpolates plan content. If directory creation fails, report
+   the error and use the result for two unavailable voices below; neither prompt can be saved.
 2. Assemble the complete common-base block once. Delimit it exactly with
    \`<!-- parax-common-base:start -->\` and \`<!-- parax-common-base:end -->\`. Inside it put
    this filesystem boundary first: "${FILESYSTEM_BOUNDARY}" Then include ${spec.baseInputs}.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
-   challenge: "${spec.challenge}."
+   challenge: "${challenge}." If a required artifact cannot be read, report that error and
+   skip both calls; both reviewers need the complete block.
 3. Write the blind prompt file named \`planning-voice-${phase}-blind-<unique>.md\` under that
    temporary directory. Label it \`perspective: blind\`. Include the marked common-base block and
    state that the reviewer has not seen the primary review, prior-phase summaries, contextual
-   findings, or the other voice's output.
-4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
-   must name only the absolute blind-prompt path and require it to read that file in full before
+   findings, or the other voice's output. If the blind prompt cannot be saved, report the error and
+   go straight to step 5 with the common block.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set \`run_in_background: false\`. Its
+   instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
    non-empty Claude result is usable.
-   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
-   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
-   files up front.
+   Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
-   \`planning-voice-${phase}-contextual-<unique>.md\` with the same unique suffix and retain its exact
+   \`planning-voice-${phase}-contextual-<unique>.md\` in the same directory, with the same unique suffix. Retain its exact
    path for \`CONTEXTUAL_PROMPT_FILE\` below. Label it
    \`perspective: contextual\`, copy that marked common-base block byte-for-byte, then append a
-   \`## Contextual Review Context\` section containing ${spec.contextualInputs}. Preserve the
-   ${phase === "plan-case-review" ? "available preparation observations, decisions, open questions, and prior summaries" : "existing investigation of this phase and prior summaries"} accurately; if one does not exist, say so.
+   \`## Contextual Review Context\` section containing ${spec.contextualInputs}.
    Do not include the blind reviewer's output in the contextual prompt.
-6. When preflight made Codex available, feed stdin from the contextual prompt; in that same Bash call,
+6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
+   When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    first set \`CONTEXTUAL_PROMPT_FILE\` to that exact path:
    \`CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"\`.
-   Bash timeout 720000 — above the adapter's 600000ms clock. Parse the returned JSON: only
+   If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
+   background and wait for that same call to finish. Parse its terminal JSON: only
    \`status:"ok"\` with non-empty \`agent_text\` is a usable Codex result.
-7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
-   remove them. A cleanup failure must be reported but does not erase completed evidence.
+7. After the calls finish and their evidence has been recorded, remove only the prompt files created
+   for this pass. Report any cleanup error and keep the evidence.
 
 Use exactly these result states:
 
@@ -317,5 +325,5 @@ If either voice omitted a group's explicit judgment or could not judge it, mark 
 exclude it from both counts. Do not dispatch another review to fill missing judgments. A problem
 found by only one voice still goes to the subsequent primary review for verification against the
 complete artifacts and repository evidence. Agreement that a problem exists is still CONFIRMED,
-not a clean result.` : ""} With one usable outside voice, consensus is N/A and both counts are zero.`;
+not a clean result.` : ""} With fewer than two usable outside voices, consensus is N/A and both counts are zero.`;
 }

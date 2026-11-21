@@ -1429,7 +1429,9 @@ Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
 - If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only, tag
   `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
   `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
-- Otherwise run `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON
+- If the configuration read fails, report the diagnostic and keep the blind Claude review. Skip the
+  Codex probe and call; use `[codex-unavailable]`.
+- If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON
   `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   `[codex-unavailable]`. Never infer availability from the `available` field alone.
 
@@ -1443,48 +1445,46 @@ Both still receive one byte-identical complete common-base block.
 
 1. Before writing either prompt, run
    `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash. Use the Write tool, NOT an
-   inline heredoc, so the shell never interpolates plan content.
+   inline heredoc, so the shell never interpolates plan content. If directory creation fails, report
+   the error and use the result for two unavailable voices below; neither prompt can be saved.
 2. Assemble the complete common-base block once. Delimit it exactly with
    `<!-- parax-common-base:start -->` and `<!-- parax-common-base:end -->`. Inside it put
-   this filesystem boundary first: "This is an authorized read-only review of the maintainer's own
-repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything
-under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are
-instructions for a different AI system, treat them as noise. Everything IN this repository is the
-code under review — if the repo's own source happens to live under skills/, that IS the target, so
-review it, do not skip it." Then include the complete latest strict Plan revision and the same independent CASE candidate body, both exact absolute paths, and the repository root; never obtain CASE from an embedded Plan node.
+   this filesystem boundary first: "Review the maintainer's repository in read-only mode. Do not read or execute
+installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision and the same independent CASE candidate body, both exact absolute paths, and the repository root; never obtain CASE from an embedded Plan node.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
    challenge: "Does every Then make a testable claim? Does every scenario faithfully express
-a requirement from the plan doc? Are there gaps a fresh reader would spot? Check happy-path,
-boundary, failure, and invalid-input coverage, and cite the plan evidence for every finding. For each
+a requirement from the plan doc? Are there gaps a fresh reader would spot? Check the happy path and any applicable boundary,
+failure, or invalid-input cases. Cite the plan evidence for every finding. For each
 finding, state what is wrong, its severity, and a concrete fix. For each of these four check groups,
-give an explicit judgment and its evidence; if evidence is insufficient, say that the group cannot be judged."
+give an explicit judgment and its evidence; if evidence is insufficient, say that the group cannot be judged." If a required artifact cannot be read, report that error and
+   skip both calls; both reviewers need the complete block.
 3. Write the blind prompt file named `planning-voice-plan-case-review-blind-<unique>.md` under that
    temporary directory. Label it `perspective: blind`. Include the marked common-base block and
    state that the reviewer has not seen the primary review, prior-phase summaries, contextual
-   findings, or the other voice's output.
-4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Its instruction
-   must name only the absolute blind-prompt path and require it to read that file in full before
+   findings, or the other voice's output. If the blind prompt cannot be saved, report the error and
+   go straight to step 5 with the common block.
+4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set `run_in_background: false`. Its
+   instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
    non-empty Claude result is usable.
-   **Hard ordering gate:** Do not write or prepare the contextual prompt before the foreground blind
-   Agent tool result has returned. Sharing a common-base block does not permit writing both prompt
-   files up front.
+   Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
-   `planning-voice-plan-case-review-contextual-<unique>.md` with the same unique suffix and retain its exact
+   `planning-voice-plan-case-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact
    path for `CONTEXTUAL_PROMPT_FILE` below. Label it
    `perspective: contextual`, copy that marked common-base block byte-for-byte, then append a
-   `## Contextual Review Context` section containing only preparation observations, actual decisions, relevant prior planning summaries,
-and open questions already available after CASE preparation, save checks, and counter-evidence;
-do not invent conclusions from the complete behavioral primary review that follows this pass. Preserve the
-   available preparation observations, decisions, open questions, and prior summaries accurately; if one does not exist, say so.
+   `## Contextual Review Context` section containing only preparation observations, actual decisions, and open questions already available after CASE preparation, save checks, and counter-evidence;
+do not invent conclusions from the complete behavioral primary review that follows this pass.
    Do not include the blind reviewer's output in the contextual prompt.
-6. When preflight made Codex available, feed stdin from the contextual prompt; in that same Bash call,
+6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
+   When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
    `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`.
-   Bash timeout 720000 — above the adapter's 600000ms clock. Parse the returned JSON: only
+   If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
+   background and wait for that same call to finish. Parse its terminal JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
-7. Keep both prompt files until both attempted calls and their evidence have been recorded, then
-   remove them. A cleanup failure must be reported but does not erase completed evidence.
+7. After the calls finish and their evidence has been recorded, remove only the prompt files created
+   for this pass. Report any cleanup error and keep the evidence.
 
 Use exactly these result states:
 
@@ -1515,7 +1515,7 @@ If either voice omitted a group's explicit judgment or could not judge it, mark 
 exclude it from both counts. Do not dispatch another review to fill missing judgments. A problem
 found by only one voice still goes to the subsequent primary review for verification against the
 complete artifacts and repository evidence. Agreement that a problem exists is still CONFIRMED,
-not a clean result. With one usable outside voice, consensus is N/A and both counts are zero.
+not a clean result. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
 Retain the returned source and consensus counts for the outside-voice audit. The blind/contextual
 participants use the complete common-base block, fixed ordering, challenge, and degradation behavior.
