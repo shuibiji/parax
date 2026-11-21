@@ -148,7 +148,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {
         file: "scripts/resolvers/gen-plan-sections.ts", exports: ["genPlanSections"],
-        guards: ["test/resolver-sections-contract.test.ts", "test/gen-plan-sections.test.ts"],
+        guards: ["test/gen-plan-sections.test.ts"],
         upstream: "compared",
     },
     {file: "scripts/resolvers/gen-preamble.ts", exports: ["genPreamble"], guards: ["test/preamble-assembly.test.ts"], upstream: "compared"},

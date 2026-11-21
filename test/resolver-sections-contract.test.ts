@@ -13,7 +13,6 @@ import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
 import {genPlanReviewRequirementClarification} from "../scripts/resolvers/gen-plan-review-requirement-clarification.ts";
-import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 
 /**
  * 折叠动态构建正文中的空白
@@ -278,17 +277,6 @@ describe("review report replacement keeps CASE independent", () => {
     test("the carry-over decisions line is mandatory and literal", () => {
         expect(output).toContain("MANDATORY — never omitted");
         expect(output).toContain("a bolded one does NOT count");
-    });
-});
-
-describe("Plan semantic field and publication mapping", () => {
-    const output = flat(genPlanSections());
-
-    test("keeps formal structure and omission inside TypeScript", () => {
-        expect(output).toContain("TypeScript owns the formal path, filename, metadata, Markdown headings");
-        expect(output).toContain("Pass a non-empty string when a field has confirmed content and `null` when it does not");
-        expect(output).toContain("TypeScript omits `null` fields");
-        expect(output).not.toContain("containing only `sections` and `independentReviewEvidence`");
     });
 });
 

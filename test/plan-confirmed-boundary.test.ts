@@ -17,7 +17,6 @@ import {
     RESOLVERS,
     type BuildContext,
 } from "../scripts/resolvers";
-import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PLAN_TEMPLATE_PATH = join(ROOT, "skills", "plan", "SKILL.md.tmpl");
@@ -254,12 +253,8 @@ describe("confirmed Plan workflow", () => {
 });
 
 describe("confirmed Plan semantic contract", () => {
-    test("maps all fourteen section fields in the fixed order", () => {
+    test("keeps the fourteen base fields in their fixed order", () => {
         expect(PLAN_BASE_SECTION_FIELDS.map(([field]) => field)).toEqual([...FIELDS]);
-        const output = genPlanSections();
-        expectOrder(output, FIELDS.map((field) => `\`${field}\``));
-        expect(output).toContain("`independentReviewEvidence`");
-        expect(output).not.toContain("### Publication");
     });
 
     test("omits every unconfirmed optional node without changing fixed order", () => {

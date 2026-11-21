@@ -11,11 +11,11 @@ const OUTPUT = genPlanSections();
 describe("genPlanSections", () => {
     test("matches the Plan fields, headings and order", () => {
         const rows = [...OUTPUT.matchAll(/^\| \d+ \| `(\w+)` \| `(## [^`]+)` \|/gm)].map((match) => [match[1], match[2]]);
-        const independentIndex = rows.findIndex(([field]) => field === "independentReviewEvidence");
-        expect(rows[independentIndex]).toEqual(["independentReviewEvidence", INDEPENDENT_REVIEW_EVIDENCE_HEADING]);
-        expect(rows[independentIndex - 1]?.[0]).toBe("premises");
-        const base = rows.filter(([field]) => field !== "independentReviewEvidence");
-        expect(base).toEqual(PLAN_BASE_SECTION_FIELDS.map(([field, heading]) => [field, heading]));
+        expect(rows).toEqual([
+            ...PLAN_BASE_SECTION_FIELDS.slice(0, 6),
+            ["independentReviewEvidence", INDEPENDENT_REVIEW_EVIDENCE_HEADING],
+            ...PLAN_BASE_SECTION_FIELDS.slice(6),
+        ]);
     });
 
     test("keeps the review with the user's premise decisions and orders the next build tasks", () => {
