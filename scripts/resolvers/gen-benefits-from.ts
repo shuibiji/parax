@@ -25,9 +25,8 @@ Options:
 - A) Run /parax-plan now (recommended — we'll pick up the work right after)
 - B) Stop for now — I'll create the plan myself and re-run this skill
 
-Recommendation: A. If AskUserQuestion is unavailable or fails, follow the preamble's
-AskUserQuestion failure fallback; a \`spawned\` session takes the recommended A and continues on
-the A path.
+Recommendation: A. If AskUserQuestion is unavailable or the call fails, follow the fallback in the
+preamble's AskUserQuestion Format. Once the question is resolved, follow the selected option below.
 
 If they choose A:
 
@@ -39,14 +38,14 @@ produce the plan — skip plan's Preamble block (already in your context) and
 its Phase 6: Handoff section (that's /parax-plan's hand-off to its own next stage; you're
 only borrowing /parax-plan here, so resume this skill's work instead).
 
-When /parax-plan completes, keep its exact canonical \`PLAN_FILE\` and strict
-\`PLAN_SNAPSHOT\`. Do not re-run default selection or scan the Plan directory.
+If /parax-plan fails to load or does not return both the published Plan's exact path and its complete
+snapshot, explain what happened and stop the work that depends on that Plan.
+
+On success, keep its exact canonical \`PLAN_FILE\` and strict \`PLAN_SNAPSHOT\`. Do not re-run default selection or scan the Plan directory.
 Continue the plan check above through its carried exact-path branch: run
-\`read-published\` against that same \`PLAN_FILE\`, replace \`PLAN_SNAPSHOT\` with
+\`read-published\` against that same \`PLAN_FILE\`. If the read succeeds, replace \`PLAN_SNAPSHOT\` with
 the complete returned object, and continue this skill from the step after the
-plan check above. If /parax-plan returned no canonical \`PLAN_FILE\` and
-\`PLAN_SNAPSHOT\` (the user may have cancelled), stop — without a plan there is
-nothing for this skill to work on.
+plan check above.
 
 If they choose B: stop cleanly. "Run /parax-plan when ready, then re-run this skill."
 Do not re-offer later in the session — if the plan check finds no plan

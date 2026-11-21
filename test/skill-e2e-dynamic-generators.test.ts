@@ -360,7 +360,7 @@ const cases = [
     {
         name: "prerequisite handling takes the recommended option in a spawned session and stops cancelled runs without replacing the returned Plan",
         policy: genBenefitsFrom(),
-        scenario: "Independent states: A spawned question failed; C user chose B; "
+        scenario: "Independent states: A: in a spawned session, the shared fallback selected this offer's recommended option; C user chose B; "
             + "D user chose A but inline Plan was cancelled and returned no canonical Plan; E inline Plan returned "
             + "exact PLAN_FILE /synthetic/chosen.md and a strict snapshot. Return A_choice (A or B), "
             + "C_offerAgain and D_continue (booleans), E_rescan (boolean), and E_planPath.",
