@@ -2373,22 +2373,23 @@ permanently as the bug it replaced.
 
 **Counter-evidence — try to falsify the fix you are about to recommend**
 
-The preamble's Search Before Building governs your evidence; this step hunts for counter-evidence
-(has anyone actually done this, is it dead, is there a documented reason not to). Run it before recommending or adopting the fix,
-before the second-opinion step, so its findings feed that challenge:
+Use the evidence standards in Search Before Building. Run this check before recommending or adopting the fix.
+
 0. Applicability: software / mixed project → run. Pure document project (no code, nothing
    to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
-1. Search public sources with generalized terms only — no project name or internal identifiers.
-   Do not add a search-permission question here. An orchestrating workflow's existing search-permission
-   decision still applies.
-2. Targeted searches:
-   The question to answer: Does the fix suit the framework VERSION in use? Does a newer version ship a built-in that makes the workaround unnecessary? Do the API signatures you are proposing match the current documentation?
+1. Reuse results from this run when the same query still applies; search only for what remains unanswered.
+   If the calling workflow manages search permission, follow its decision before making a new query.
+   Do not add a search-permission question here. If public search was declined, skip new searches
+   and continue with the evidence already available.
+   Search public sources with generalized terms only — no project name or internal identifiers.
+2. Does the fix fit the framework version in use, and is it still recommended for that version? Does a newer version ship a built-in that makes the workaround unnecessary? Do the API signatures you are proposing match the current documentation?
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
    first principles).
 4. Found nothing → say only that this search found no precedent. Absence in these searches does
    not prove that none exists; never state that no precedent EXISTS.
 5. Search unavailable → say the search was unavailable and continue with the remaining checks.
+6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
 
 Scope it: run this for the fixes where being out-of-date actually bites — concurrency,
 caching, auth, and any framework-specific API you are proposing to call.

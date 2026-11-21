@@ -160,23 +160,24 @@ its own AskUserQuestion.
 
 **Counter-evidence — try to falsify the approach's maturity and precedent**
 
-The preamble's Search Before Building governs your evidence; this step hunts for counter-evidence
-(has anyone actually done this, is it dead, is there a documented reason not to). Run it before the scope review,
-before the second-opinion step, so its findings feed that challenge:
+Use the evidence standards in Search Before Building. Run this check before the scope review.
+
 0. Applicability: software / mixed project → run. Pure document project (no code, nothing
    to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
-1. Search public sources with generalized terms only — no project name or internal identifiers.
-   Do not add a search-permission question here. An orchestrating workflow's existing search-permission
-   decision still applies.
-2. Targeted searches:
-   The question to answer: Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
+1. Reuse results from this run when the same query still applies; search only for what remains unanswered.
+   If the calling workflow manages search permission, follow its decision before making a new query.
+   Do not add a search-permission question here. If public search was declined, skip new searches
+   and continue with the evidence already available.
+   Search public sources with generalized terms only — no project name or internal identifiers.
+2. Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
    first principles).
 4. Found nothing → say only that this search found no precedent. Absence in these searches does
    not prove that none exists; never state that no precedent EXISTS.
 5. Search unavailable → say the search was unavailable and continue with the remaining checks.
-6. Record support and counter-evidence separately, including the conditions under which each
+6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
+7. Record support and counter-evidence separately, including the conditions under which each
    applies. If they point to the same outcome, resolve it without asking. A material unresolved
    conflict is one issue: ask one AskUserQuestion that presents both sides, the deciding condition,
    and a recommendation. Do not ask one question for support and another for counter-evidence.

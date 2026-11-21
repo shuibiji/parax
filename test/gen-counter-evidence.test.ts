@@ -20,25 +20,25 @@ function rule(skillName: string): string {
 }
 
 describe("counter-evidence generator", () => {
-    test.each(CALLERS)("%s searches public sources with generalized terms and never asks for search permission", (skillName) => {
+    test.each(CALLERS)("%s respects an existing refusal and reuses applicable search results", (skillName) => {
         const output = rule(skillName);
+        expect(output).toContain("Do not add a search-permission question here.");
+        expect(output).toContain("If public search was declined, skip new searches and continue with the evidence already available.");
+        expect(output).toContain("Reuse results from this run when the same query still applies; search only for what remains unanswered.");
         expect(output).toContain("Search public sources with generalized terms only — no project name or internal identifiers.");
-        expect(output).toContain("Do not add a search-permission question here. An orchestrating workflow's existing search-permission decision still applies.");
-        expect(output).not.toContain("Privacy gate");
-    });
-
-    test.each(["plan-review", "plan-case-review", "implement", "review"])("%s searches once around its current doubt", (skillName) => {
-        expect(rule(skillName)).toContain("Targeted searches:");
     });
 
     test.each([
         ["plan-review", "before the scope review"],
         ["plan-eng-review", "inside the scope check, before the formal engineering review starts"],
-        ["plan-case-review", "after the cases are prepared and before the outside review"],
+        ["plan-case-review", "after the cases are prepared and before the adversarial review"],
         ["implement", "before relying on that choice"],
         ["review", "before recommending or adopting the fix"],
-    ])("%s runs at its own time, before the second opinion", (skillName, timing) => {
-        expect(rule(skillName)).toContain(`Run it ${timing}, before the second-opinion step`);
+    ])("%s runs at the point where its caller needs the findings", (skillName, timing) => {
+        expect(rule(skillName)).toContain(`Run this check ${timing}.`);
+        if (skillName === "implement") {
+            expect(rule(skillName)).not.toMatch(/second[- ]opinion|outside review|adversarial review/i);
+        }
     });
 
     test.each(CALLERS)("%s grades findings with the three knowledge layers and handles no result and no search", (skillName) => {
@@ -47,7 +47,8 @@ describe("counter-evidence generator", () => {
         expect(output).toContain("Found nothing → say only that this search found no precedent.");
         expect(output).toContain("never state that no precedent EXISTS");
         expect(output).toContain("Search unavailable → say the search was unavailable and continue with the remaining checks.");
-        expect(output).toContain("Pure document project");
+        expect(output).toContain("If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.");
+        expect(output).toMatch(/Pure document project.*skip.*counter-evidence skipped — document project/);
     });
 
     test("engineering review checks built-ins, current practice and known problems, and names droppable work", () => {
@@ -55,18 +56,19 @@ describe("counter-evidence generator", () => {
         for (const text of ["Three targeted searches", "**built-in**", "**current practice**", "**known problems**"]) {
             expect(output).toContain(text);
         }
+        expect(output).toContain("each architectural pattern, infrastructure component, or concurrency approach that remains after the reuse ladder");
+        expect(output).toContain("<pattern> best practice <current year>");
         expect(output).toContain("If the plan hand-rolls something the runtime or framework already ships, report which self-built work can be dropped and the conditions under which the built-in fits");
     });
 
     test("each caller checks its own object", () => {
-        expect(rule("plan-review")).toContain("try to falsify the approach's maturity and precedent");
+        expect(rule("plan-review")).toContain("Is there a now-standard alternative the plan ignored?");
         expect(rule("plan-case-review")).toContain("these cases miss");
         expect(rule("implement")).toContain("the library / API / version chosen while writing the code");
         expect(rule("implement")).toContain("Is this library/API current and non-deprecated? Right version and signature?");
-        expect(rule("implement")).toContain("when a doubt still needs the user's decision, show the evidence and get that decision before relying on the choice");
-        expect(rule("implement")).toContain("When the evidence settles the doubt, act on it");
+        expect(rule("implement")).toMatch(/If a query fails, .*If the evidence resolves the question, proceed\. If the user still needs to make a choice, show the evidence and get their decision before relying on it\./);
         const review = rule("review");
-        expect(review).toContain("Does the fix suit the framework VERSION in use?");
+        expect(review).toContain("Does the fix fit the framework version in use, and is it still recommended for that version?");
         expect(review).toContain("Does a newer version ship a built-in");
         expect(review).toContain("match the current documentation");
     });

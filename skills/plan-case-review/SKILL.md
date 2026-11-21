@@ -1392,22 +1392,23 @@ Then <verifiable outcome in the user's language>
 
    **Counter-evidence — try to falsify the standard test cases for this kind of feature**
 
-The preamble's Search Before Building governs your evidence; this step hunts for counter-evidence
-(has anyone actually done this, is it dead, is there a documented reason not to). Run it after the cases are prepared and before the outside review,
-before the second-opinion step, so its findings feed that challenge:
+Use the evidence standards in Search Before Building. Run this check after the cases are prepared and before the adversarial review.
+
 0. Applicability: software / mixed project → run. Pure document project (no code, nothing
    to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
-1. Search public sources with generalized terms only — no project name or internal identifiers.
-   Do not add a search-permission question here. An orchestrating workflow's existing search-permission
-   decision still applies.
-2. Targeted searches:
-   The question to answer: What edge cases or failure modes does the industry routinely test for this kind of feature that these cases miss?
+1. Reuse results from this run when the same query still applies; search only for what remains unanswered.
+   If the calling workflow manages search permission, follow its decision before making a new query.
+   Do not add a search-permission question here. If public search was declined, skip new searches
+   and continue with the evidence already available.
+   Search public sources with generalized terms only — no project name or internal identifiers.
+2. What edge cases or failure modes does the industry routinely test for this kind of feature that these cases miss?
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
    first principles).
 4. Found nothing → say only that this search found no precedent. Absence in these searches does
    not prove that none exists; never state that no precedent EXISTS.
 5. Search unavailable → say the search was unavailable and continue with the remaining checks.
+6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
 
    Any standard edge case / failure mode the industry tests but these case miss →
    add the missing scenario block.

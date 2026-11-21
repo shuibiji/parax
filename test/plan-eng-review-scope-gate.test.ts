@@ -89,9 +89,9 @@ describe("scope gate ordering", () => {
             .toMatch(/reviewing six dimensions of an\s*architecture that shouldn't be built is wasted work/);
     });
 
-    test("runs before the second opinion", () => {
-        expect(section(GATE), "Second-opinion ordering is missing")
-            .toMatch(/Run it inside the scope check, before the formal engineering review starts,\s*before the second-opinion step/);
+    test("runs during scope checking before the formal engineering review", () => {
+        expect(section(GATE), "Engineering review timing is missing")
+            .toMatch(/Run this check inside the scope check, before the formal engineering review starts\./);
     });
 
     test("places the six-dimension dispatch after the gate", () => {
@@ -152,7 +152,7 @@ describe("auditable scope-gate exits", () => {
 describe("search absence is not nonexistence", () => {
     test("states that absence is not proof", () => {
         expect(section(GATE), "Absence-versus-proof rule is missing")
-            .toMatch(/Absence in one small search does\s*not prove that none exists/);
+            .toMatch(/Found nothing[^\n]*this search found no precedent\.[\s\S]*?not prove that none exists/);
     });
 
     test("prohibits nonexistence claims", () => {
@@ -195,7 +195,7 @@ describe("built-in scope reduction", () => {
         expect(output, "Built-in search is missing").toMatch(/\*\*built-in\*\*/);
         expect(output, "Current-practice search is missing").toMatch(/\*\*current practice\*\*/);
         expect(output, "Known-problems search is missing").toMatch(/\*\*known problems\*\*/);
-        expect(output, "Search trigger is too narrow")
-            .toMatch(/run each for every architectural pattern,\s*infrastructure component, or concurrency approach the plan introduces/);
+        expect(output, "Searches must cover the remaining technical choices")
+            .toMatch(/each architectural pattern,\s*infrastructure component, or concurrency approach that remains after the reuse ladder/);
     });
 });
