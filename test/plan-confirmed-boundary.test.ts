@@ -214,7 +214,7 @@ describe("confirmed Plan workflow", () => {
         expectOrder(claude, [
             'command -v codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE" || echo "CODEX_NOT_AVAILABLE"',
             "Whether or not Codex is installed, use AskUserQuestion",
-            `codex exec "$(cat "$PROMPT_FILE")" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"'`,
+            `codex exec "$REVIEW_PROMPT" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"'`,
             "dispatch one fresh Claude subagent",
             "SECOND OPINION (Codex):",
         ]);

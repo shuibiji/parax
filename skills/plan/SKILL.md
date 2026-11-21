@@ -1166,13 +1166,15 @@ Check whether Codex is installed:
 command -v codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE" || echo "CODEX_NOT_AVAILABLE"
 ```
 
-Whether or not Codex is installed, use AskUserQuestion to ask whether the user wants one independent review
-before approaches are compared. If they decline, set `independentReviewEvidence` to `null` and continue to
-Phase 4.
+Whether or not Codex is installed, use AskUserQuestion to ask whether the user wants one independent
+review before comparing approaches. In the same question, explain that the reviewer gets a structured
+summary of the requirement, key answers, premises, and available evidence, can inspect the repository
+read-only, and does not see this conversation. The user can skip the review and go straight to comparing
+approaches. If they decline, set `independentReviewEvidence` to `null` and continue to Phase 4.
 
 If they accept, assemble one structured summary as the review prompt: the requirement, the key answers with
-relevant verbatim user quotes, the repository evidence, the related Plan selected for this discussion, the
-external findings the user allowed, the confirmed premises, and the codebase context. Include the repository
+relevant verbatim user quotes, the repository evidence, the confirmed premises, and the codebase context.
+Include any related Plan the user selected and any external findings they authorized. Include the repository
 root and every cited file path. The reviewer may read the repository, read-only. Start the prompt with this boundary:
 
 > Review the maintainer's repository in read-only mode. Do not read or execute
@@ -1186,37 +1188,47 @@ changes the approach comparison.
 
 **When Codex is available,** write the prompt with the Write tool to a new unique file under
 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. In one Bash call with a 5-minute timeout (`timeout: 300000`), set
-`PROMPT_FILE` to that exact path and run Codex. Its standard output is the review:
+`PROMPT_FILE` to that exact path and run Codex. Use its standard output as the review if the call succeeds
+and returns review text:
 
 ```bash
 : "${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
 REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-codex exec "$(cat "$PROMPT_FILE")" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$PROMPT_FILE.err"
+REVIEW_PROMPT=$(cat "$PROMPT_FILE") || exit $?
+codex exec "$REVIEW_PROMPT" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$PROMPT_FILE.err"
 ```
 
-After that call completes or times out, read the error output in a separate Bash call with the same
-`PROMPT_FILE`, then remove both files:
+After the call finishes or times out, set `PROMPT_FILE` to the same path in a separate Bash call.
+If stderr capture started, read the diagnostic and remove both files:
 
 ```bash
 : "${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
-cat "$PROMPT_FILE.err"
-rm -f -- "$PROMPT_FILE" "$PROMPT_FILE.err"
+read_status=0
+cat "$PROMPT_FILE.err" || read_status=$?
+rm -f -- "$PROMPT_FILE" "$PROMPT_FILE.err" || exit $?
+exit "$read_status"
 ```
 
-If a Codex run fails, times out, or returns no content, report the actual failure before using the Claude fallback.
+If the call stopped before stderr capture began, use the original error and remove only the files this
+attempt created. Report diagnostic or cleanup errors separately. Keep a usable Codex result even if
+reading the diagnostic or cleaning up fails.
 
-When Codex is not
-installed, or its run fails for any reason, or it times out, or it returns no content,
-dispatch one fresh Claude subagent with the Agent tool and the same prompt.
-When the error output contains `auth`, `login`, `unauthorized`, or `API key`, say that Codex authentication failed. If the subagent
-also fails or times out, say that the independent review is unavailable, set `independentReviewEvidence` to
-`null`, and continue to Phase 4. Keep at most one usable result.
+Report the actual preparation or execution error before switching reviewers. For a timeout or an empty
+response, say which happened. If a failed Codex call reports an authentication error
+(`auth`, `login`, `unauthorized`, or `API key`), say that Codex authentication failed.
+
+If Codex is not installed, its prompt file could not be written or read, or its call fails, times out,
+or returns no usable text, dispatch one fresh Claude subagent with the Agent tool. Give the subagent
+the same complete prompt already in this session. If the subagent fails, times out,
+or returns no usable text, say that the independent review is unavailable, set `independentReviewEvidence`
+to `null`, and continue to Phase 4. Keep at most one usable result.
 
 Show a usable result in full, verbatim, under `SECOND OPINION (Codex):` or `SECOND OPINION (Claude subagent):`.
 Then summarize it in three to five bullets: where you agree, where you disagree and why, and whether the
 challenged premise changes your recommendation. When the review challenges a confirmed premise, use
-AskUserQuestion to let the user revise that premise or keep it. Record the review and the user's decision in
-`independentReviewEvidence`; never treat the reviewer's opinion as the user's decision.
+AskUserQuestion to let the user revise that premise or keep it. Use the premise the user chose when
+comparing approaches in Phase 4. Record the review and the user's decision in `independentReviewEvidence`;
+never treat the reviewer's opinion as the user's decision.
 
 ---
 
