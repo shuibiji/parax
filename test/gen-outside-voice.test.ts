@@ -24,9 +24,11 @@ describe("outside voice generator", () => {
         const output = genOutsideVoice({...ctx, hostName: "claude"});
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
         expect(output).toContain("latest strict readback");
-        expect(output).toContain("Apply only accepted changes");
+        expect(flat(output)).toContain("When the reviews disagree, include both claims and their evidence in that question.");
         expect(flat(output)).toContain("Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan Direction writers used earlier.");
-        expect(flat(output)).toContain("Run `parax-plan.ts read-revision \"$PLAN_TEMP\"` after every Plan writer");
+        expect(flat(output)).toContain('Run `parax-plan.ts read-revision "$PLAN_TEMP"` after each Plan write and retain the result as `PLAN_SNAPSHOT`.');
+        expect(flat(output)).toContain("recheck affected sections and review any previously skipped section that now applies");
+        expect(output).not.toContain("again before Phase 6");
         expect(output).toContain("Set `outsideVoice` to `null`");
         expect(output).toContain("Phase 6 strict transaction");
         expect(output).not.toContain('"type":"outside-voice"');
@@ -47,10 +49,9 @@ describe("outside voice generator", () => {
         expect(output).toContain('"consensus_confirmed":0,"consensus_disagree":0');
         expect(output).toContain("If no outside result is usable, do not write this record");
         expect(output).not.toContain('"source":"codex+subagent');
-        expect(output).toContain("Immediately execute the shared TODO policy");
-        expect(output).toContain("existing `check` to confirm the actual saved state");
-        expect(output).toContain("pause dependent steps");
-        expect(output).toContain("do not repeat an item already confirmed saved");
+        expect(flat(output)).toContain("use the shared TODO add policy now for that finding");
+        expect(flat(output)).toContain("Report the returned item ID, state, and write result");
+        expect(flat(output)).toContain("If it fails, follow that policy’s write-failure instructions");
     });
 
     test("engineering asks about every finding and tension with the four options", () => {
@@ -64,10 +65,10 @@ describe("outside voice generator", () => {
 
     test("engineering verifies a failed ledger write before any retry", () => {
         const output = flat(genOutsideVoice({...ctx, skillName: "plan-eng-review"}));
-        expect(output).toContain("If the write exits nonzero, retain its input and diagnostic and pause dependent steps.");
-        expect(output).toContain("Use the existing `read` command to check the exact Plan, phase, commit, and complete semantic values; a failed exit does not prove that nothing was saved.");
-        expect(output).toContain("If the record is confirmed saved, use it without appending again. Only if it is confirmed not saved, retry the same input once");
-        expect(output).toContain("If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is unconfirmed.");
+        expect(output).toContain("Use `read` to match the exact Plan, phase, commit, and all semantic values");
+        expect(output).toMatch(/at most once, and only if the first read confirms the record was not saved.*If the retry fails, read back once more without writing again/);
+        expect(output).toContain("Use a record confirmed by either read without appending it again");
+        expect(output).toContain("If the record is still missing or its status is unknown, report that outcome and pause only steps that depend on this record.");
     });
     test("engineering Outside Voice is absent on the Codex host", () => {
         expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toBe("");

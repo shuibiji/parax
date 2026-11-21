@@ -674,14 +674,17 @@ to modify the Plan.
 Present every substantive
 outside finding and tension with the primary review through its own AskUserQuestion with four options:
 A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
-return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals. Agreement never
-authorizes a Plan change. If a usable outside result has no tension with the primary review, note:
+return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.
+When the reviews disagree, include both claims and their evidence in that question. Explain what
+additional context could change the decision, if relevant. Agreement never authorizes a Plan change.
+If a usable outside result has no tension with the primary review, note:
 "No review tension — both reviewers agree."
 
 Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan
-Direction writers used earlier. Re-run every completed section affected by new content. Run
-`parax-plan.ts read-revision "$PLAN_TEMP"` after every Plan writer and again before Phase 6, retaining
-the latest result as `PLAN_SNAPSHOT`. Deferred findings join the Phase 6 TODO proposals; rejected
+Direction writers used earlier. Run `parax-plan.ts read-revision "$PLAN_TEMP"` after each Plan write
+and retain the result as `PLAN_SNAPSHOT`. Use that snapshot to recheck affected sections and review any
+previously skipped section that now applies, following the Phase 4 rules for review depth.
+Carry the latest snapshot into Phase 6. Deferred findings join the Phase 6 TODO proposals; rejected
 findings do not change formal state.
 
 Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt is usable. Otherwise retain exactly the actual

@@ -316,7 +316,7 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         const codex = genOutsideVoice(context({skillName: "plan-review", hostName: "codex"}));
         expect(claude).toContain("## Phase 5: Outside Voice");
         expect(claude).toContain("The current session performs the primary review and is not an Outside Voice");
-        expect(claude.indexOf("invoke it exactly once")).toBeLessThan(claude.indexOf("dispatch one fresh Claude"));
+        expect(claude).toMatch(/invoke it exactly once.*dispatch one fresh Claude/);
         expect(claude).toContain("same prompt from the same file");
         expect(claude).toContain("the latest strict PLAN_TEMP body");
         expect(claude).toContain("the complete current Plan Direction when one exists");

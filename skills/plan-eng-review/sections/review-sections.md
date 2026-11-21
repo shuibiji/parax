@@ -305,7 +305,9 @@ and reason:
 - C) Investigate first, then return to the same question
 - D) Record a TODO in TODOS.md
 
-If the user chooses D, the option label is not the action. Immediately execute the shared TODO policy that follows this section for that exact finding, then report the returned item ID and write result. Skip writes nothing. If the command fails, preserve its input and error, pause dependent steps, and use the shared TODO policy's existing `check` to confirm the actual saved state. A non-zero exit alone does not prove no write occurred; do not repeat an item already confirmed saved.
+If the user chooses D, use the shared TODO add policy now for that finding. Report the returned item ID,
+state, and write result on success. If it fails, follow that policy’s write-failure instructions and
+report the actual error.
 
 Agreement with the outside voice is evidence, not permission to act — the user decides.
 If a usable outside result has no tension with the primary review, note: "No review tension — both reviewers agree."
@@ -322,12 +324,12 @@ echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>",
 
 `plan` is the exact durable `PLAN_FILE` basename. `status` is `clean` when
 `findings` is zero and `issues_found` otherwise, including findings accepted and fixed in this run.
-If the write exits nonzero, retain its input and diagnostic and pause dependent steps. Use the existing
-`read` command to check the exact Plan, phase, commit, and complete semantic values; a failed exit does
-not prove that nothing was saved. If the record is confirmed saved, use it without appending again. Only if
-it is confirmed not saved, retry the same input once; if that retry fails, read back once more and STOP
-without retrying again. If reading fails, values conflict, or the result cannot be confirmed, STOP and
-report that saving is unconfirmed. Do not claim a rollback.
+If the write succeeds, use its receipt. On failure, keep the input and diagnostic.
+Use `read` to match the exact Plan, phase, commit, and all semantic values.
+Retry the same input at most once, and only if the first read confirms the record was not saved.
+If the retry fails, read back once more without writing again. Use a record confirmed by either read
+without appending it again. If the record is still missing or its status is unknown, report that outcome
+and pause only steps that depend on this record.
 
 ---
 
