@@ -1888,13 +1888,15 @@ harmless pattern can turn a clean diff into a blocked one. Do not raise:
 - **Anything the diff already addresses.** Read the FULL diff before writing a finding: a
   fix later in the same diff means there was never a finding.
 - **An accepted shortcut marked `parax-shortcut(<decision id>)`** that names how far it goes
-  and when to upgrade. First verify it with `bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active`:
-  when that id is an active decision, the gap is acknowledged debt, not a completeness gap, and
-  the simplification check honors it too. When the id is missing or no longer active, report the
-  gap normally and point out that the marker has no matching decision.
-  If the command fails, report its actual error and state that the marker is unverified.
-  Do not treat a read failure as a missing or inactive decision, or grant the verified-shortcut
-  suppression.
+  and when to upgrade. Use the current project's active-decision snapshot if you already have a current result;
+  otherwise run `bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active`. Report stderr diagnostics even on success,
+  and use the returned JSON array. If the read fails or stdout is not a valid JSON array, report the error and leave
+  the marker unverified; assess the gap on independent evidence and continue the review.
+  Honor the marker only if the exact ID matches an active user decision whose rationale covers this gap,
+  including its stated limit and upgrade trigger. The simplification check follows the same rule.
+  If the change or requirement shows that the agreed upgrade trigger has occurred, review the gap normally.
+  If the ID is missing or inactive, flag the unmatched marker and review the gap normally.
+  If the decision covers a different choice, explain the mismatch and review the gap normally.
 
 Each item above carries its own condition ("harmless", "already covers", "cannot occur").
 When an instance fails that condition — the redundancy hides a real bug, the edge case IS

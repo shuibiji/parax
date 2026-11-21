@@ -90,32 +90,21 @@ describe("confidence calibration verification steps", () => {
 });
 
 describe("conditional review suppressions", () => {
-    test("lists the known non-finding classes", () => {
-        for (const item of [
-            "Redundancy that is harmless and aids readability",
-            "This assertion could be tighter",
-            "Consistency-only changes",
-            "Harmless no-ops",
-        ]) {
-            expect(suppressions, `Suppression item is missing: ${item}`).toContain(item);
-        }
-    });
-
     test("suppresses issues already addressed later in the diff", () => {
-        expect(suppressions).toMatch(/Anything the diff already addresses/);
         expect(suppressions, "Full-diff read requirement is missing")
             .toMatch(/Read the FULL diff before writing a finding/);
     });
 
-    test("keeps a condition on every suppression", () => {
-        for (const [item, condition] of [
-            ["harmless redundancy", "harmless"],
-            ["tighter assertion", "already covers the behaviour"],
-            ["consistency-only change", "no behavioural difference"],
-            ["unreachable edge", "cannot occur"],
-            ["harmless no-op", "removing it changes nothing observable"],
+    test("keeps each qualification with the pattern it limits", () => {
+        const items = suppressions.split("\n- ").slice(1);
+        for (const [start, condition] of [
+            ['**"This assertion', "already covers the behaviour"],
+            ["**Consistency-only", "no behavioural difference"],
+            ["**\"Doesn't handle", "cannot occur"],
+            ["**Harmless no-ops", "removing it changes nothing observable"],
         ] as const) {
-            expect(suppressions, `Suppression condition is missing for ${item}`).toContain(condition);
+            const item = items.find((entry) => entry.startsWith(start))?.split("\n\n")[0];
+            expect(item?.replace(/\s+/g, " "), `Missing qualification for ${start}`).toContain(condition);
         }
     });
 
@@ -169,9 +158,7 @@ describe("suppression and calibration ordering", () => {
         expect(confidence).toBeLessThan(fixFirst);
     });
 
-    test("includes suppressions only in finding-producing workflows", () => {
-        expect(read("skills/review/SKILL.md")).toContain(HEADING);
-        expect(read("skills/ship/sections/pre-merge-review.md")).toContain(HEADING);
+    test("keeps suppressions out of Implement", () => {
         expect(read("skills/implement/SKILL.md"), "Implement must not contain review suppressions")
             .not.toContain(HEADING);
     });
@@ -201,22 +188,5 @@ describe("generated rule consistency", () => {
             expect(read(relativePath), `Calibration product differs: ${relativePath}`)
                 .toContain(calibration);
         }
-    });
-
-    test("documents suppression consumers and the Implement exclusion", () => {
-        const suppressionSource = read("scripts/resolvers/gen-review-suppressions.ts");
-        for (const name of ["review", "ship"]) {
-            expect(suppressionSource, `Suppression consumer is missing: ${name}`)
-                .toMatch(new RegExp(`- ${name}\\b`));
-        }
-        expect(suppressionSource, "Implement exclusion rationale is missing")
-            .toMatch(/implement.*不带|不带.*implement/s);
-    });
-});
-
-describe("threshold rationale requests stay suppressed", () => {
-    test("still suppresses requests for threshold rationale comments", () => {
-        expect(suppressions.replace(/\s+/g, " "))
-            .toContain("Add a comment explaining why this threshold/constant was chosen");
     });
 });

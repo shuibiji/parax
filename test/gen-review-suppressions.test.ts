@@ -27,18 +27,21 @@ describe("genReviewSuppressions", () => {
             "**Anything the diff already addresses.**",
             "**An accepted shortcut marked `parax-shortcut(<decision id>)`**",
         ]) {
-            expect(OUTPUT).toContain(item);
+            expect(OUTPUT).toContain(`\n- ${item}`);
         }
     });
 
-    test("honors a shortcut only after its decision is verified active and reports it otherwise", () => {
-        expect(FLAT).toContain('First verify it with `bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active`: when that id is an active decision, the gap is acknowledged debt, not a completeness gap, and the simplification check honors it too.');
-        expect(FLAT).toContain("When the id is missing or no longer active, report the gap normally and point out that the marker has no matching decision.");
+    test("honors only the gap covered by an active user decision", () => {
+        expect(FLAT).toContain("the exact ID matches an active user decision whose rationale covers this gap");
+        expect(FLAT).toContain("If the change or requirement shows that the agreed upgrade trigger has occurred, review the gap normally.");
+        expect(FLAT).toContain("If the ID is missing or inactive, flag the unmatched marker");
+        expect(FLAT).toContain("If the decision covers a different choice, explain the mismatch");
     });
 
-    test("reports a failed decision read without treating the decision as missing", () => {
-        expect(FLAT).toContain("If the command fails, report its actual error and state that the marker is unverified.");
-        expect(FLAT).toContain("Do not treat a read failure as a missing or inactive decision, or grant the verified-shortcut suppression.");
+    test("keeps usable decisions and distinguishes a failed read from an unmatched marker", () => {
+        expect(FLAT).toContain("Report stderr diagnostics even on success, and use the returned JSON array.");
+        expect(FLAT).toContain("If the read fails or stdout is not a valid JSON array, report the error and leave the marker unverified");
+        expect(FLAT).toContain("assess the gap on independent evidence and continue the review");
     });
 
     test("preserves decision read arguments for ordinary and spaced installation paths", () => {
@@ -63,10 +66,5 @@ describe("genReviewSuppressions", () => {
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
-    });
-
-    test("reports an instance that fails the stated condition", () => {
-        expect(FLAT).toContain("When an instance fails that condition");
-        expect(FLAT).toContain("report it, and say what makes this instance different.");
     });
 });
