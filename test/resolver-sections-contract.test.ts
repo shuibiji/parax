@@ -219,7 +219,6 @@ describe("review ledger write contract", () => {
     test("plan-eng-review keeps its existing standalone writer contract", () => {
         expect(engineeringReview).toContain("PLAN MODE EXCEPTION — ALWAYS RUN");
         expect(engineeringReview).toContain("an unlogged review equals an un-run review");
-        expect(engineeringReview).toContain("Only if confirmed not saved, retry the same input once. If that retry fails, read back once more and STOP; do not retry again.");
         expect(engineeringReview).toContain("requires planning-review records to carry a valid plan basename");
         expect(engineeringReview).toContain("generates the timestamp and current commit before publication");
         expect(engineeringReview).toContain('"critical_gaps":N');

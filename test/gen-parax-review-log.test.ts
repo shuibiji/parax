@@ -90,7 +90,6 @@ describe("gen-parax-review-log", () => {
         const output = genParaxReviewLog("plan-design-review");
         expect(output).toContain('"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}');
         expect(output).toContain("write-plan-design-review");
-        expect(output).toContain("No UI writes no row");
         expect(output).toContain("This Review Log status is separate from the caller's design-complete requirements.");
         expect(output).not.toContain("all six scored passes");
         expect(output).not.toContain("all seven passes reach 8");
@@ -109,25 +108,24 @@ describe("gen-parax-review-log", () => {
         expect(output).not.toContain("design_review_run_id");
         expect(output).not.toContain("approved_mockup_run_ids");
         expect(output).not.toContain("designEvidence");
-        expect(output).toContain("Only if confirmed not saved, retry the same input once");
         expect(output).toContain("FULL_REVIEW|SCOPE_REDUCED");
         expect(output).toContain('"status":"<clean|issues_open>"');
     });
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s verifies uncertain writes before continuing or retrying", (skill) => {
         const output = genParaxReviewLog(skill);
         const flat = output.replace(/\s+/g, " ");
-        expect(flat).toContain("A failed exit does not prove that nothing was saved.");
-        expect(output).toContain("existing `read` command");
-        expect(output).toContain("exact Plan, phase, commit, and complete semantic values");
-        expect(output).toContain("confirm every requested record");
-        expect(output).toContain("confirmed saved, use those real records without appending again");
-        expect(output).toContain("report that saving is\nunconfirmed");
-        expect(output).toContain("do not repeat them or claim a rollback");
+        expect(flat).toContain("If the diagnostic establishes that nothing was saved, say that this write did not save a record and skip the readback.");
+        expect(flat).toContain("use `read --branch` on the original branch");
+        expect(flat).toContain("Plan, commit at the time of the write, type, phase if present, and complete semantic values");
+        expect(flat).toContain("Confirm every requested row in a batch.");
+        expect(flat).toContain("If the complete result is confirmed saved, use those records and continue without another write.");
+        expect(flat).toContain("If reading fails, report the read error as well.");
+        expect(flat).toContain("report saving as unconfirmed and pause only the steps that need this result");
         if (skill === "plan-design-review") {
-            expect(output).toContain("do not retry automatically");
+            expect(flat).toContain("do not retry automatically");
         } else {
-            expect(output).toContain("Only if confirmed not saved, retry the same input once");
-            expect(output).toContain("read back once more and STOP; do not retry again");
+            expect(flat).toContain("Retry at most once, using the same valid input for the original Plan, branch, and commit, and only if the write was not saved and could now succeed.");
+            expect(flat).toContain("If the retry fails, apply the same readback rules; never write a third time.");
         }
     });
     test.each(["FULL_REVIEW", "SCOPE_REDUCED"])("engineering records and reports round-trip with mode %s", (mode) => {

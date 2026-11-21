@@ -467,13 +467,17 @@ This Review Log status is separate from the caller's design-complete requirement
 
 No UI writes no row. Retain the actual success result.
 
-If a write exits nonzero, retain its input and diagnostic and pause dependent steps. Use the
-existing `read` command to check the exact Plan, phase, commit, and complete semantic values.
-For a batch, confirm every requested record, not just one row. A failed exit does not prove that
-nothing was saved. If the complete result is confirmed saved, use those real records without appending again.
-If confirmed not saved, STOP and report the original error; do not retry automatically.
-If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is
-unconfirmed. Keep earlier successful writes; do not repeat them or claim a rollback.
+If a write fails, report the actual error and retain the input. If the diagnostic establishes that
+nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
+
+If saving is uncertain, use `read --branch` on the original branch. Match the Plan, commit at the time
+of the write, type, phase if present, and complete semantic values. Confirm every requested row in a batch.
+An older matching row alone does not confirm a new append. For a reusable batch, apply the writer's reuse rules.
+If the complete result is confirmed saved, use those records and continue without another write.
+If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
+report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.
+
+If the record was not saved, leave its dependent steps paused; do not retry automatically.
 
 Only after the required record is confirmed saved, continue with the shared
 Dashboard and Report from these frozen values.

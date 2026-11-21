@@ -618,13 +618,17 @@ Substitute every placeholder from this run's actual findings:
 parax-review-log write validates the semantic JSON, requires planning-review records to carry a valid
 plan basename, then generates the timestamp and current commit before publication.
 
-If a write exits nonzero, retain its input and diagnostic and pause dependent steps. Use the
-existing `read` command to check the exact Plan, phase, commit, and complete semantic values.
-For a batch, confirm every requested record, not just one row. A failed exit does not prove that
-nothing was saved. If the complete result is confirmed saved, use those real records without appending again.
-Only if confirmed not saved, retry the same input once. If that retry fails, read back once more and STOP; do not retry again.
-If reading fails, values conflict, or the result cannot be confirmed, STOP and report that saving is
-unconfirmed. Keep earlier successful writes; do not repeat them or claim a rollback.
+If a write fails, report the actual error and retain the input. If the diagnostic establishes that
+nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
+
+If saving is uncertain, use `read --branch` on the original branch. Match the Plan, commit at the time
+of the write, type, phase if present, and complete semantic values. Confirm every requested row in a batch.
+An older matching row alone does not confirm a new append. For a reusable batch, apply the writer's reuse rules.
+If the complete result is confirmed saved, use those records and continue without another write.
+If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
+report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.
+
+Retry at most once, using the same valid input for the original Plan, branch, and commit, and only if the write was not saved and could now succeed. If the retry fails, apply the same readback rules; never write a third time. If the record is still missing, leave its dependent steps paused.
 
 Downstream skills read the ledger record (not the REPORT) to decide
 whether a review has run; an unlogged review equals an un-run review, regardless
