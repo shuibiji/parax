@@ -5,7 +5,6 @@ import {describe, expect, test} from "bun:test";
 
 import type {BuildContext} from "../scripts/resolvers/index.ts";
 import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-adversarial-review.ts";
-import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
 /**
  * 构造指定宿主的最小构建上下文
@@ -16,21 +15,16 @@ function context(hostName: string): BuildContext {
 }
 
 describe("genPlanCaseAdversarialReview", () => {
-    test("embeds the plan-case-review preflight and pass for both hosts", () => {
+    test("uses the prepared Case inputs and hands actual results to the primary review on both hosts", () => {
         for (const host of ["claude", "codex"]) {
             const ctx = context(host);
             const output = genPlanCaseAdversarialReview(ctx);
-            expect(output.startsWith("Run a fresh independent plan-case-review")).toBe(true);
-            expect(output).toContain(genPlanningVoicePreflight(ctx));
-            expect(output).toContain(genPlanningVoicePass(ctx, "plan-case-review"));
-            expect(output).toContain("Retain the returned source and consensus counts for the outside-voice audit.");
-            expect(output).toContain("before the complete behavioral primary review");
-            expect(output).toContain("same complete saved independent CASE");
-            expect(output).toContain("Preparation checks are not the completed primary review");
-            expect(output).toContain("actual decisions, and open questions");
-            expect(output).toContain("If neither voice is usable");
-            expect(output.replace(/\s+/g, " ")).toContain("still perform that full review");
-            expect(output.replace(/\s+/g, " ")).toContain("do not use an embedded Plan CASE node");
+            const text = output.replace(/\s+/g, " ");
+            expect(text).toContain("after CASE preparation, save checks, and counter-evidence, before the complete behavioral primary review");
+            expect(text).toContain("the latest complete strict Plan revision and the same complete saved independent CASE at their exact paths");
+            expect(text).toContain("do not use an embedded Plan CASE node");
+            expect(text).toContain("Carry the observations and any usable outside opinions into the complete primary review");
+            expect(text).toContain("writes an outside-voice record only when a usable outside opinion was obtained");
         }
     });
 });

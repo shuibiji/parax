@@ -355,13 +355,13 @@ describe("planning outside-voice protocol", () => {
     }
 
     for (const host of ["claude", "codex"] as const) {
-        test(`${host}: plan-case-review wrapper owns a fresh standalone review`, () => {
+        test(`${host}: Case reuses Autoplan preflight and keeps standalone preflight before its challenge`, () => {
             const context = voiceContext(host);
             const output = genPlanCaseAdversarialReview(context);
-            expect(output).toContain(genPlanningVoicePreflight(context));
-            expect(output).toContain(genPlanningVoicePass(context, "plan-case-review"));
-            expect(output).not.toContain("invoked directly or from `autoplan`");
-            expect(output).not.toContain("caller already ran planning outside-voice preflight");
+            expect(output.replace(/\s+/g, " ")).toContain("Under Autoplan, reuse this run's preflight result and go directly to the phase challenge.");
+            const preflight = genPlanningVoicePreflight(context);
+            const pass = genPlanningVoicePass(context, "plan-case-review");
+            expect(output).toContain(`${preflight}\n\n${pass}`);
         });
 
         test(`${host}: Autoplan hands off instead of embedding plan-case-review`, () => {

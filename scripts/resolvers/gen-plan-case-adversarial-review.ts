@@ -16,20 +16,19 @@ import {
  * @returns 独立复核说明
  */
 export function genPlanCaseAdversarialReview(ctx: BuildContext): string {
-    return `Run a fresh independent plan-case-review after actual CASE preparation, save checks, and
-counter-evidence, before the complete behavioral primary review. Read the latest complete strict Plan
-revision and the same complete saved independent CASE at their exact paths; do not use an embedded Plan
-CASE node. Preparation checks are not the completed primary review. Keep the blind input free of primary-session
-analysis; contextual input contains only preparation observations, actual decisions, and open questions
-already available now, never conclusions from the primary review that has not run.
+    return `Run this Case challenge after CASE preparation, save checks, and counter-evidence, before the
+complete behavioral primary review. Use the latest complete strict Plan revision and the same complete
+saved independent CASE at their exact paths; do not use an embedded Plan CASE node.
+
+Under Autoplan, reuse this run's preflight result and go directly to the phase challenge.
+For a standalone Case review, run the preflight below.
 
 ${genPlanningVoicePreflight(ctx)}
 
 ${genPlanningVoicePass(ctx, "plan-case-review")}
 
-Retain the returned source and consensus counts for the outside-voice audit. The blind/contextual
-participants use the complete common-base block, fixed ordering, challenge, and degradation behavior.
-Pass their actual opinions into the subsequent complete primary review for verification; no outside opinion
-replaces that review. If neither voice is usable, say no outside opinion was obtained and still perform
-that full review. The owning workflow writes the audit during its normal completion, not as another pass.`;
+Carry the observations and any usable outside opinions into the complete primary review for verification.
+Retain the actual source, consensus counts, and any limitations. If no outside opinion was available,
+report that and continue the full review. At completion the owning workflow writes an outside-voice
+record only when a usable outside opinion was obtained.`;
 }

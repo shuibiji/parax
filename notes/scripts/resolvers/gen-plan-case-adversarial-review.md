@@ -4,17 +4,16 @@
 
 ## Purpose
 
-`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`，由 [plan-case-review](../../plan-case-review-doc.md#case-preparation-and-independent-review) 使用：实际用例准备、保存检查和反证完成后，完整行为主审开始前，按 [Planning Voice Protocol](gen-planning-voice-protocol.md#flow) 的 Case 分支（阶段名 `plan-case-review`）运行双路复核，次数、宿主、结果比较和不可用时的处理都按该协议。真实意见交后续主审逐项核实，不能替代完整主审。
+`{{PLAN_CASE_ADVERSARIAL_REVIEW}}`，由 [plan-case-review](../../plan-case-review-doc.md#case-preparation-and-independent-review) 使用：实际用例准备、保存检查和反证完成后，完整行为主审开始前，按 [Planning Voice Protocol](gen-planning-voice-protocol.md#flow) 的 Case 分支（阶段名 `plan-case-review`）执行本轮挑战。独立运行时使用本次预检，Autoplan 沿用本轮已有结果。参与方、次序、结果比较和不可用时的处理由共享协议负责。实际观察和可用外部意见交完整主审核实；只有取得有效外部意见，所属流程才在收尾写外审记录。
 
 ## Flow
 
 ```text
 实际用例准备、保存检查及反证完成 → 说明后续仍须完整主审
-复核前准备（genPlanningVoicePreflight）
-本轮最新的完整 Plan 工作稿和同一实际保存的 CASE → 两路共同读取的材料，保留准确路径和完整正文
-盲审不带主会话分析；接收准备阶段上下文的那一路只补已有准备观察、决定和待核问题，不伪造主审结论
+预检（genPlanningVoicePreflight）→ 独立运行：执行一次；Autoplan：沿用本轮结果，直接进入挑战
+本轮最新的完整 Plan 工作稿和同一实际保存的 CASE → 使用已取得的完整正文和准确路径
 复核执行（genPlanningVoicePass，阶段 plan-case-review）
-保留来源、公共协议返回的一致／分歧计数及实际意见 → 进入完整主审；审计在所属流程收尾时写
+保留真实来源、计数和限制 → 观察与有效意见交完整主审；有有效外部意见才由所属流程在收尾写外审记录
 ```
 
 ## Branches
@@ -22,8 +21,8 @@
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | plan-case-review 的复核 | 在实际用例准备后、完整主审前依次输出说明、准备、执行和交接 | `genPlanCaseAdversarialReview`（`:18`） | `test/gen-plan-case-adversarial-review.test.ts`：包含 plan-case-review 阶段的准备和执行文字 |
-| 输入材料 | 读取本轮最新的 Plan 工作稿和同一实际 CASE 的完整正文；上下文只包含当时已有的准备材料 | 使用本次实际路径和全文 | 拒绝旧 Plan、其他 Plan 用例、省略场景和虚构已完成主审 |
-| 两个宿主 | 准备和执行文字按宿主由复核协议生成 | 同上 | `test/gen-plan-case-adversarial-review.test.ts`：两个宿主都生成 |
+| 输入材料 | 使用本轮最新严格 Plan 和同一已保存 CASE 的完整正文及准确路径；适用的上下文仅来自实际准备 | 使用本次实际路径和全文 | 拒绝旧 Plan、其他 Plan 用例、省略场景和虚构已完成主审 |
+| 两个宿主 | 由共享协议给出宿主对应的挑战；Codex 的本地观察交完整主审，不作为外部意见 | 同上 | `test/gen-plan-case-adversarial-review.test.ts`：两个宿主都生成，校验外审记录的适用条件 |
 
 ## Dependencies
 
