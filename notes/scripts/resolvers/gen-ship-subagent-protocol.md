@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{SHIP_SUBAGENT_PROTOCOL:<片段>}}`，由 ship 使用：测试覆盖审计和计划完成度审计交给子任务做时，各宿主怎么派发、怎么收结果。片段有五个：coverage-dispatch、coverage-collect、completion-standalone、completion-dispatch、completion-collect。两类审计都在独立上下文里读取任务材料，主流程只接收最终结论，不带回中间的文件阅读过程。
+`{{SHIP_SUBAGENT_PROTOCOL:<片段>}}`，由 ship 使用：测试覆盖审计和计划完成度审计交给子任务做时，各宿主怎么派发、怎么收结果。片段有五个：coverage-dispatch、coverage-collect、completion-standalone、completion-dispatch、completion-collect。两类审计都在独立上下文里读取任务材料，主流程只把最终结论当作审计结果，不用过程消息或文件阅读记录代替结论。
 
 ## Flow
 
@@ -20,8 +20,11 @@ Codex：
   coverage-dispatch、completion-dispatch ─▶ 用 spawn_agent，完整提示放 message，fork_turns: "none"；
       task_name 分别为 coverage_audit、plan_completion_audit，记下返回的规范 task_name
   coverage-collect、completion-collect ─▶ 用 Sender 匹配已保存的规范任务名，只消费 FINAL_ANSWER 的 Payload；
-      已收到最终通知就直接使用，否则用 wait_agent（timeout_ms: 300000）等待，任务仍活跃就继续等，不轮询；
-      等待摘要、普通 MESSAGE、其他任务更新、超时和用户输入中断都不作为审计最终结果；失败或取消按调用方的失败处理规则执行
+      派发明确失败且未创建任务 → 报告错误，直接走本项已有的内联回退，不等待或解析不存在的结果
+      匹配的最终通知已到 → 立即交父流程解析；任务仍活跃 → 用 wait_agent（timeout_ms: 300000）等同一任务，每次返回再看匹配通知，不轮询
+      单次等待超时、状态摘要、普通 MESSAGE 或别的任务更新 → 不当作审计结果，不重派也不另起内联审计
+      用户中途发消息 → 先按实际要求处理；要求暂停、停止或改变审计时照办，其他情况继续收集原任务
+      审计本身失败、超时、被取消或已经结束但没有可用正文 → 报告实际情况；用户仍需要该项审计才走调用方的内联回退
   completion-standalone ─▶ do **not** call `spawn_agent` for Step 8
 ```
 
@@ -32,7 +35,7 @@ Codex：
 | 没给片段名 | 构建报错 | `genShipSubagentProtocol`（`:59`） | `test/gen-ship-subagent-protocol.test.ts`：缺片段名报错 |
 | 片段名不认识或是原型链上的属性名 | 构建报错 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：未知名字和 constructor 都报错 |
 | Claude 的五个片段 | 当前工作区前台派发、独立上下文只回传结论、收集为空、单独运行时不派发 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Claude 片段 |
-| Codex 的五个片段 | spawn_agent 派发、独立上下文、匹配最终通知，尚未收到时用 wait_agent 等待、单独运行时不派发 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Codex 片段 |
+| Codex 的五个片段 | 成功派发后才等同一任务，匹配最终正文才交父流程；单次等待结束不触发回退，尊重用户中途改变的要求；确认失败且仍需审计才内联，单独运行不派完成度审计 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Codex 片段 |
 
 ## Dependencies
 

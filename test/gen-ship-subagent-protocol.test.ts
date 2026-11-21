@@ -47,11 +47,15 @@ describe("genShipSubagentProtocol", () => {
             const dispatch = genShipSubagentProtocol(ctx, `${prefix}-dispatch`).replace(/\s+/g, " ");
             expect(dispatch).toContain("with `spawn_agent`.** Pass the complete prompt below as `message` and set `fork_turns: \"none\"`");
             expect(dispatch).toContain(`Use \`task_name: "${taskName}"\`.`);
-            expect(dispatch).toContain(`Save the returned canonical \`task_name\` as \`${task}\`. The parent sees only the final conclusion, not intermediate file reads.`);
+            expect(dispatch).toContain(`Save the returned canonical \`task_name\` as \`${task}\`.`);
             const collect = genShipSubagentProtocol(ctx, `${prefix}-collect`).replace(/\s+/g, " ");
-            expect(collect).toContain(`Use the \`Payload\` of the \`FINAL_ANSWER\` notification whose \`Sender\` matches \`${task}\`.`);
-            expect(collect).toContain("If it has already arrived, use it directly. Otherwise call `wait_agent` with `timeout_ms: 300000` and keep waiting while the audit is active.");
-            expect(collect).toContain("The wait returns only a summary; ordinary `MESSAGE` notifications, other tasks' updates, timeouts, and user-input interruptions do not supply this audit's final answer. Do not busy-poll. Use only the matching final answer below. A failed or cancelled task follows the fallback after Parent processing.");
+            expect(collect).toContain(`use the \`Payload\` of the \`FINAL_ANSWER\` notification whose \`Sender\` matches \`${task}\`.`);
+            expect(collect).toContain("If dispatch failed before creating a task, report the error and go straight to this audit's inline fallback.");
+            expect(collect).toContain("If that answer has already arrived, pass it to Parent processing without waiting.");
+            expect(collect).toContain("While the task is active, use `wait_agent` with `timeout_ms: 300000`");
+            expect(collect).toContain("A wait timeout, a status summary, an ordinary `MESSAGE`, or an update from another task is not an audit result.");
+            expect(collect).toContain("Handle any user input first. Honor requests to pause, stop, or change the audit; otherwise continue collecting the same task.");
+            expect(collect).toContain("If the audit itself fails, times out, is cancelled, or ends without a usable final answer, report what happened and use its inline fallback only if the audit is still requested.");
         }
         expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call `spawn_agent` for Step 8");
     });

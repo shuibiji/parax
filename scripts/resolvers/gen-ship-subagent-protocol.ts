@@ -29,13 +29,17 @@ the parent receives only the conclusion.`,
  * @returns 收集规则
  */
 function codexCollect(agentTask: string): string {
-    return `**Collect the audit result before parent processing.** Use the \`Payload\` of the \`FINAL_ANSWER\`
-notification whose \`Sender\` matches \`${agentTask}\`. If it has already arrived, use it
-directly. Otherwise call \`wait_agent\` with \`timeout_ms: 300000\` and keep waiting while
-the audit is active. The wait returns only a summary; ordinary \`MESSAGE\` notifications,
-other tasks' updates, timeouts, and user-input interruptions do not supply this audit's final
-answer. Do not busy-poll. Use only the matching final answer below.
-A failed or cancelled task follows the fallback after Parent processing.
+    return `**Collect the audit result before parent processing.** If dispatch failed before creating a task,
+report the error and go straight to this audit's inline fallback. After a successful dispatch, use the
+\`Payload\` of the \`FINAL_ANSWER\` notification whose \`Sender\` matches \`${agentTask}\`. If that answer
+has already arrived, pass it to Parent processing without waiting.
+
+While the task is active, use \`wait_agent\` with \`timeout_ms: 300000\` and look for the matching final
+answer each time the wait returns. A wait timeout, a status summary, an ordinary \`MESSAGE\`, or an update
+from another task is not an audit result. Do not busy-poll or start the inline fallback on that basis.
+Handle any user input first. Honor requests to pause, stop, or change the audit; otherwise continue
+collecting the same task. If the audit itself fails, times out, is cancelled, or ends without a usable final
+answer, report what happened and use its inline fallback only if the audit is still requested.
 
 `;
 }
@@ -45,13 +49,13 @@ const CODEX_FRAGMENTS: Record<string, string> = {
     "coverage-dispatch": `**Dispatch this step with \`spawn_agent\`.** Pass the complete prompt below as
 \`message\` and set \`fork_turns: "none"\` so the audit starts without the parent's prior
 conclusions. Use \`task_name: "coverage_audit"\`. Save the returned canonical \`task_name\` as
-\`COVERAGE_AGENT_TASK\`. The parent sees only the final conclusion, not intermediate file reads.`,
+\`COVERAGE_AGENT_TASK\`.`,
     "coverage-collect": codexCollect("COVERAGE_AGENT_TASK"),
     "completion-standalone": "do **not** call `spawn_agent` for Step 8",
     "completion-dispatch": `**Dispatch the pipeline audit with \`spawn_agent\`.** Pass the complete prompt
 below as \`message\` and set \`fork_turns: "none"\` so the audit starts without the parent's
 prior conclusions. Use \`task_name: "plan_completion_audit"\`. Save the returned canonical \`task_name\`
-as \`PLAN_AUDIT_AGENT_TASK\`. The parent sees only the final conclusion, not intermediate file reads.`,
+as \`PLAN_AUDIT_AGENT_TASK\`.`,
     "completion-collect": codexCollect("PLAN_AUDIT_AGENT_TASK"),
 };
 
