@@ -16,7 +16,7 @@ const NO_PLAN_ACTIONS = {
 type PlanSelectionMode = keyof typeof NO_PLAN_ACTIONS;
 
 // 正式 Plan 文件名的筛选规则
-const CANONICAL_PLAN_NAME = "'/[^/-]+(-[^/-]+)*--[^/-]+(-[^/-]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$'";
+const CANONICAL_PLAN_NAME = "'/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$'";
 
 // 从候选清单里取修改时间最新的正式 Plan，修改时间相同时取完整路径靠后的一份
 const NEWEST_CANONICAL_PLAN = `PLAN_FILE=$(
@@ -84,13 +84,13 @@ silently replacing it would act on a different requirement.
 PLAN_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
 PLAN_BRANCH="\${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
 PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -d "$PLAN_DIR" ]; then
+if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun "\${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
+  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
   ${NEWEST_CANONICAL_PLAN}
 fi
-if [ -z "$PLAN_FILE" ] && [ -d "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
+if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
+  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   ${NEWEST_CANONICAL_PLAN}
 fi
 if [ -z "$PLAN_FILE" ]; then
@@ -128,8 +128,8 @@ displaying choices:
 # PARAX_PLAN_CANDIDATE_LIST_BEGIN
 PLAN_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
 _PLAN_FOUND=false
-if [ -d "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
+if [ -e "$PLAN_DIR" ]; then
+  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
@@ -157,11 +157,12 @@ fi
 # PARAX_PLAN_CANDIDATE_LIST_END
 \`\`\`
 
-Only after the listing exits 0, show the choices below. On a non-zero exit, discard its partial output
-and follow the failure handling below.
+If the listing fails, discard its partial output and follow the failure handling below.
+If it returns \`NO_PLAN\`, follow this mode's no-plan action above.
 
-Show every returned exact path with its parsed \`planBase.sections.problemStatement\` and ask the user
-which exact Plan applies. Never choose a candidate by position, modification time, or \`Supersedes\`.
+For a successful, nonempty list, show each exact path with its parsed \`planBase.sections.problemStatement\`
+and ask the user which Plan to use. Set \`PLAN_FILE\` to the path they choose.
+Never choose a candidate by position, modification time, or \`Supersedes\`.
 
 For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
 with the block below. The default-selection block already returned its strict snapshot; retain it
@@ -189,8 +190,8 @@ none fields and skip Plan-dependent checks, reports and writebacks. Keep the fai
 diagnostic only; it is not a usable Plan binding.
 
 Only retain a snapshot for the Plan this task adopts.
-Exit 0 returns one canonical JSON snapshot. Retain that complete object as
+Each successful \`read-published\` call returns one canonical JSON snapshot. Retain that complete object as
 \`PLAN_SNAPSHOT\`, set \`PLAN_FILE\` from its exact \`planPath\`, and use only its \`body\` and typed
-fields for this run. A nullable field is absent, not malformed. Do not reopen the durable file, call a
+fields for this run. If an optional field is \`null\`, it has no content. Do not reopen the durable file, call a
 second node parser, rescan after selection, or use \`Supersedes\` to choose a Plan. ${finalUse}`;
 }

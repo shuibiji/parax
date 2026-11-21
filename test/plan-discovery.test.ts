@@ -74,7 +74,7 @@ describe("shared project Plan discovery", () => {
         const text = flat(genPlanSelectionPolicy("required"));
         expect(text).toContain("When step 2 applies, run this block once.");
         expect(text).toContain("PLAN_CANDIDATE=%s");
-        expect(text).toContain("Show every returned exact path with its parsed `planBase.sections.problemStatement` and ask the user which exact Plan applies.");
+        expect(text).toContain("show each exact path with its parsed `planBase.sections.problemStatement` and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.");
         expect(text).toContain("Never choose a candidate by position, modification time, or `Supersedes`.");
     });
 

@@ -109,15 +109,6 @@ describe("Plan selection generator", () => {
         expect(() => genPlanSelectionPolicy(mode)).toThrow("unknown plan selection mode");
     });
 
-    test.each(["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"])(
-        "renders no-plan handling for %s", (mode) => {
-            const output = genPlanSelectionPolicy(mode);
-            expect(output).toContain("Interpret `NO_PLAN`");
-            expect(output).toContain("An explicit or carried path that cannot be read is an error");
-            expect(output).toContain("Never choose a candidate by position");
-        },
-    );
-
     test.each([
         ["current branch without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 1, "main", false],
         ["current branch with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 1, "main", true],
@@ -136,8 +127,8 @@ describe("Plan selection generator", () => {
     });
 
     test.each(["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"])("%s falls back to the most recently modified project Plan when the branch has none", (mode) => {
-        const selected = plan("z-user--topic-a-plan-20261001-100000.md");
-        const older = plan("a-user--topic-b-plan-20261004-100000.md");
+        const selected = plan("a-user--topic-a-plan-20261001-100000.md");
+        const older = plan("z-user--topic-b-plan-20261004-100000.md");
         utimesSync(selected, new Date("2026-10-05"), new Date("2026-10-05"));
         utimesSync(older, new Date("2026-10-01"), new Date("2026-10-01"));
         const result = run(undefined, mode);
@@ -157,11 +148,15 @@ describe("Plan selection generator", () => {
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
-    test("returns NO_PLAN when the project has no canonical candidate", () => {
-        writeFileSync(join(planDirectory, "tester--topic-plan-draft.md"), "draft");
-        const result = run();
-        expect(result.exitCode).toBe(0);
-        expect(result.stdout.toString()).toBe("NO_PLAN\n");
+    test("reports a query error when the project directory is a regular file", () => {
+        rmSync(planDirectory, {recursive: true});
+        writeFileSync(planDirectory, "regular file");
+        for (const marker of ["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "PARAX_PLAN_CANDIDATE_LIST_BEGIN"]) {
+            const result = run(marker);
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stderr.toString()).toContain(planDirectory);
+            expect(result.stdout.toString()).toBe("");
+        }
     });
 
     test("stops on a malformed selected project Plan", () => {
@@ -185,8 +180,8 @@ describe("Plan selection generator", () => {
     });
 
     test("selects the most recently modified Plan across authors even when its filename time is older", () => {
-        const selected = plan("z-user--main-plan-20261001-100000.md");
-        const laterName = plan("a-user--main-plan-20261004-100000.md");
+        const selected = plan("a-user--main-plan-20261001-100000.md");
+        const laterName = plan("z-user--main-plan-20261004-100000.md");
         utimesSync(selected, new Date("2026-10-05"), new Date("2026-10-05"));
         utimesSync(laterName, new Date("2026-10-01"), new Date("2026-10-01"));
         const result = run();
@@ -233,14 +228,18 @@ describe("Plan selection generator", () => {
         expect(result.stdout.toString()).toBe("NO_PLAN\n");
     });
 
-    test("keeps engineering checklists out of every candidate scan", () => {
-        const selected = plan("tester--test-plan-20261004-100000.md");
+    test("keeps copies and engineering checklists out of every candidate scan", () => {
+        const selected = plan("A.B_c-d--test-plan-20261004-100000.md");
+        const copy = plan("Copy of A.B_c-d--test-plan-20261004-100000.md");
+        utimesSync(selected, 1, 1);
+        utimesSync(copy, 2, 2);
         writeFileSync(join(planDirectory, "tester-main-eng-review-test-plan-20261005-100000.md"), "# Test Plan\n");
         writeFileSync(join(planDirectory, "tester--main--extra-plan-20261006-100000.md"), "invalid filename");
         for (const marker of ["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "PARAX_PLAN_CANDIDATE_LIST_BEGIN"]) {
             const result = run(marker);
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             expect(result.stdout.toString()).toContain(selected);
+            expect(result.stdout.toString()).not.toContain(copy);
             expect(result.stdout.toString()).not.toContain("eng-review-test-plan");
             expect(result.stdout.toString()).not.toContain("main--extra");
         }

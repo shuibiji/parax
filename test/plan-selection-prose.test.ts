@@ -10,25 +10,23 @@ describe("shared project Plan selection prose", () => {
         const prose = genPlanSelectionPolicy("required");
         expect(prose).toContain("most recently modified");
         expect(prose).toContain("PLAN_SELECTED=%s");
-        expect(prose).toContain("tell the user the exact filename");
         expect(prose).toContain("planBase.sections.problemStatement");
-        expect(prose.indexOf("Confirm that the parsed Problem Statement and goal"))
-            .toBeLessThan(prose.indexOf("tell the user the exact filename"));
+        expect(prose).toMatch(/Confirm that the parsed Problem Statement and goal.*tell the user the exact filename/s);
     });
 
     test("lists Plans only when the user requests a list or another Plan", () => {
         const prose = genPlanSelectionPolicy("required");
         expect(prose).toContain("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
         expect(prose).toContain("PLAN_CANDIDATE=%s");
-        expect(prose).toContain("Show every returned exact path");
         expect(prose).toContain("Never choose a candidate by position");
-        expect(prose).toContain("Prerequisite Skill Offer");
+        expect(prose).toContain("`NO_PLAN` → go to the Prerequisite Skill Offer");
     });
 
     test("reads the exact selected Plan through the strict parser", () => {
         const prose = genPlanSelectionPolicy("required");
         const normalized = prose.replace(/\s+/g, " ");
-        expect(normalized).toContain("Exit 0 returns one canonical JSON snapshot.");
+        expect(normalized).toContain("Each successful `read-published` call returns one canonical JSON snapshot.");
+        expect(normalized).toContain("If an optional field is `null`, it has no content.");
         expect(normalized).toContain(
             "PLAN_SNAPSHOT=$(bun \"${PARAX_ROOT}/bin/parax-plan.ts\" \\ read-published \"$PLAN_FILE\")",
         );
@@ -75,8 +73,7 @@ describe("shared project Plan selection prose", () => {
             expect(prose).toContain("from direct requirements or an exact non-Plan source");
             expect(prose).toContain("use that consumer's existing standalone branch and inputs");
             expect(prose).toContain("For work that needs Plan selection, apply this precedence in order");
-            expect(prose.indexOf("Do not run Plan discovery for that choice"))
-                .toBeLessThan(prose.indexOf("1. If the user explicitly names a Plan path"));
+            expect(prose).toMatch(/Do not run Plan discovery for that choice.*1\. If the user explicitly names a Plan path/);
             expect(prose).toContain("An already adopted primary Plan remains binding for its task");
             expect(prose).toContain("supplementary non-Plan material");
             expect(prose).toContain("follow the consumer's existing source-change rules");
@@ -115,10 +112,11 @@ describe("shared project Plan selection prose", () => {
         },
     );
 
-    test("offers candidate choices only after the listing succeeds", () => {
+    test("asks for a choice only when the listing succeeds and returns candidates", () => {
         const prose = genPlanSelectionPolicy("required").replace(/\s+/g, " ");
-        expect(prose).toContain("Only after the listing exits 0, show the choices below");
-        expect(prose).toContain("On a non-zero exit, discard its partial output and follow the failure handling below");
+        expect(prose).toContain("If the listing fails, discard its partial output and follow the failure handling below.");
+        expect(prose).toContain("If it returns `NO_PLAN`, follow this mode's no-plan action above.");
+        expect(prose).toContain("For a successful, nonempty list, show each exact path");
     });
 
     test("rejects an unknown policy mode", () => {

@@ -104,7 +104,7 @@ describe("resolver registry matches template consumers", () => {
             expect(
                 product,
                 `${skill} omits the strict Plan snapshot`,
-            ).toMatch(/parax-plan\.ts\s*\\\s*read-published "\$PLAN_FILE"/);
+            ).toMatch(/parax-plan\.ts"\s*\\\s*read-published "\$PLAN_FILE"/);
             const normalized = product.replace(/\s+/g, " ");
             expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
             expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
