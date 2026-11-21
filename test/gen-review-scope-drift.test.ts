@@ -10,6 +10,8 @@ import {join} from "node:path";
 import {genReviewScopeDrift} from "../scripts/resolvers/gen-review-scope-drift.ts";
 
 const OUTPUT = genReviewScopeDrift();
+// 忽略自然换行，保留命令原文另行执行
+const flat = OUTPUT.replace(/\s+/g, " ");
 
 describe("genReviewScopeDrift", () => {
     test("takes intent from the Plan when there is one", () => {
@@ -17,15 +19,14 @@ describe("genReviewScopeDrift", () => {
     });
 
     test("reads fallback TODOs only from the parsed check result", () => {
-        expect(OUTPUT).toContain('the `open` records\n     returned by `bun "${PARAX_ROOT}/bin/parax-todos.ts" check` when it exits `0`');
-        expect(OUTPUT).toContain("never read the\n     returned `target` or root `TODOS.md` directly");
+        expect(flat).toContain("Reuse the current project's TODO check result, including its exit status, diagnostic, and any output.");
+        expect(flat).toContain("Use only the returned `open` records");
+        expect(flat).toContain("Do not read the returned `target` or root `TODOS.md` directly");
     });
 
     test("skips failed TODO evidence while retaining independent intent", () => {
-        expect(OUTPUT).toContain('exit `3` with `status: "missing"`');
-        expect(OUTPUT).toContain("report the actual error and skip only\n     this TODO source.");
-        expect(OUTPUT).toContain("Keep valid commit and PR evidence and continue the scope check;");
-        expect(OUTPUT).toContain("never use partial TODO records");
+        expect(flat).toContain('exit `3` with `status: "missing"`');
+        expect(flat).toContain("report the actual error, discard partial TODO records, and continue with the other sources");
     });
 
     test("treats the PR body as requirement material only", () => {
@@ -47,7 +48,7 @@ ${command}`], {encoding: "utf8", timeout: 10000});
     });
 
     test("does not report a missing PR", () => {
-        expect(OUTPUT).toContain("**No PR is the normal case, not a problem to report.**");
+        expect(flat).toContain("If no PR exists or gh is already known to be unavailable, skip this source silently.");
     });
 
     test("continues when intent cannot be found", () => {
@@ -55,9 +56,9 @@ ${command}`], {encoding: "utf8", timeout: 10000});
     });
 
     test("treats an unresolved base as an unavailable diff", () => {
-        expect(OUTPUT).toContain("If it printed `BASE_UNRESOLVED` the base could not be resolved, so the branch diff is\n   UNAVAILABLE — not empty.");
-        expect(OUTPUT).toContain("retain the intent and any completion context already obtained, and continue.");
-        expect(OUTPUT).toContain("Skip comparisons that require the unavailable branch diff.");
+        expect(flat).toContain("If Review Step 1 returned `REVIEW_DIFF_UNRESOLVABLE`, keep its failure and discard its partial output without retrying.");
+        expect(flat).toContain('write "diff unresolvable"');
+        expect(flat).toContain("keep the intent and any confirmed completion results");
     });
 
     test("reports without gating the review", () => {
@@ -79,14 +80,31 @@ describe("generated base commands", () => {
             expect(setup.status, setup.stderr).toBe(0);
             writeFileSync(join(repo, "changed.txt"), "changed\n");
             expect(spawnSync("bash", ["-c", "git add changed.txt && git commit -q -m 'feature commit'"], {cwd: repo, env}).status).toBe(0);
-            const commands = [...OUTPUT.matchAll(/`(DIFF_BASE=\$\(git merge-base[^`]*)`/g)].map((match) => match[1]!.replaceAll("<base>", base));
+            const resolve = OUTPUT.match(/`(DIFF_BASE=\$\(git merge-base[^`]+)`/)![1]!;
+            const resolved = spawnSync("bash", ["-c", resolve], {cwd: repo, env: {...env, BASE_BRANCH: base}, encoding: "utf8"});
+            expect(resolved.status, resolved.stderr).toBe(0);
+            const diffBase = resolved.stdout.trimEnd().replace(/^DIFF_BASE:\s*/, "");
+            const commands = [...OUTPUT.matchAll(/`(if \[ -n "\$DIFF_BASE" \]; then [^`]+)`/g)];
             expect(commands).toHaveLength(2);
-            const [log, diff] = commands.map((command) => spawnSync("bash", ["-c", command], {cwd: repo, env, encoding: "utf8"}));
+            const [log, diff] = commands.map(([, command]) => spawnSync("bash", ["-c", command!], {cwd: repo, env: {...env, DIFF_BASE: diffBase}, encoding: "utf8"}));
             expect(log!.status, log!.stderr).toBe(0);
             expect(log!.stdout.includes("base unresolvable — showing the last 20 commits")).toBe(unresolved);
             expect(log!.stdout).toContain("feature commit");
             expect(diff!.status, diff!.stderr).toBe(0);
             expect(diff!.stdout).toContain(diffText);
+            if (!unresolved) {
+                writeFileSync(join(repo, "changed.txt"), "working tree line\n");
+                const patch = OUTPUT.match(/`(git diff "\$DIFF_BASE" -p)`/)?.[1];
+                expect(patch).toBeDefined();
+                const tracked = spawnSync("bash", ["-c", patch!], {cwd: repo, env: {...env, DIFF_BASE: diffBase}, encoding: "utf8"});
+                expect(tracked.status, tracked.stderr).toBe(0);
+                expect(tracked.stdout).toContain("+working tree line");
+                writeFileSync(join(repo, "new-file.txt"), "untracked\n");
+                const list = OUTPUT.match(/`(git ls-files [^`]+)`/)![1]!;
+                const result = spawnSync("bash", ["-c", list], {cwd: repo, env, encoding: "utf8"});
+                expect(result.status, result.stderr).toBe(0);
+                expect(result.stdout.trim()).toBe("new-file.txt");
+            }
         } finally {
             rmSync(repo, {recursive: true, force: true});
         }

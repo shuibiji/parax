@@ -17,16 +17,10 @@ const SKILL_NAMES = readdirSync(join(ROOT, "skills"))
 const flat = output.replace(/\s+/g, " ");
 
 describe("unresolved diff base handling", () => {
-    test("both merge-base calls include fallback and empty-value handling", () => {
-        const calls = output.match(/git merge-base [^\n]*/g) ?? [];
-        expect(calls.length, "Fewer than two merge-base calls were found")
-            .toBeGreaterThanOrEqual(2);
-        for (const call of calls) {
-            expect(call, `merge-base call has no local-base fallback: ${call}`)
-                .toContain("|| git merge-base <base> HEAD");
-            expect(call, `merge-base call has no empty-string fallback: ${call}`)
-                .toContain('|| echo ""');
-        }
+    test("reuses the effective review target and resolves a missing base once", () => {
+        expect(flat).toContain("Reuse Review Step 1's tracked patch and the untracked files it read");
+        expect(flat).toContain("including an empty value");
+        expect(output.match(/DIFF_BASE=\$\(git merge-base/g)).toHaveLength(1);
     });
 
     test("forbids substituting worktree diff for branch diff", () => {
@@ -36,7 +30,7 @@ describe("unresolved diff base handling", () => {
 
     test("forbids git log with an empty base", () => {
         expect(flat, "git log with an empty base is not prohibited")
-            .toMatch(/never run `git log \.\.HEAD` with an empty base/);
+            .toMatch(/never run `git log \.\.HEAD` with an empty base/i);
     });
 });
 
@@ -59,19 +53,12 @@ describe("informational scope findings", () => {
     });
 });
 
-describe("unavailable intent sources", () => {
-    test("treats a missing pull request as normal", () => {
-        expect(flat, "A missing pull request can still be reported as a problem")
-            .toContain("No PR is the normal case, not a problem to report.");
-        expect(flat, "Review-before-Ship ordering rationale is missing")
-            .toContain("/parax-review is the gate that runs BEFORE /parax-ship");
-    });
-});
-
 describe("Scope Check output shape", () => {
     test("includes both intent and delivered lines", () => {
         expect(flat).toContain("Intent:");
         expect(flat).toContain("Delivered:");
+        expect(flat).toContain("Use CLEAN only after comparing known intent with the full target.");
+        expect(flat).toContain("leave the status blank and give the reason on the Intent or Delivered line");
     });
 });
 
