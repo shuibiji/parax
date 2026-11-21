@@ -1091,17 +1091,18 @@ Use the request, earlier answers, repository evidence, tests, and documentation 
 anything. Never ask again for information that is already settled. If the evidence is sufficient to compare
 approaches without guessing, ask nothing.
 
-Resolve only missing or contradictory information that could materially change one of these:
+Ask about a gap or contradiction only if the answer is needed to compare approaches and could materially
+affect one of the following:
 
 1. The behavior that must change.
 2. The behavior that must remain unchanged.
-3. The included boundary and explicit non-goals.
+3. What is in scope and what is explicitly out of scope.
 4. The evidence that will prove completion.
 
-Ask one unresolved decision at a time through AskUserQuestion, show what is already known, and explain which
-part of the Plan depends on the answer. After each question, STOP and wait for the user's answer before asking
-another. Do not turn repository facts into preference questions or ask the user to choose implementation
-details before the approach comparison.
+Ask about one unresolved point at a time using the AskUserQuestion Format. Explain what you already know
+and which part of the Plan depends on the answer. Wait while the question is pending. Once it is resolved,
+use the result to decide whether you need to ask anything else. Do not turn repository facts into preference
+questions or ask the user to choose implementation details before the approach comparison.
 
 A non-blocking unknown belongs in `openQuestions`. If the user declines further clarification, move every
 non-blocking unknown there. Stop only when a remaining unknown would make the approach comparison guesswork,

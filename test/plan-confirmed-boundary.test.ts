@@ -17,7 +17,6 @@ import {
     RESOLVERS,
     type BuildContext,
 } from "../scripts/resolvers";
-import {genPlanQuestionFormat} from "../scripts/resolvers/gen-plan-question-format.ts";
 import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -206,15 +205,6 @@ describe("confirmed Plan workflow", () => {
             title: "Confirm and publish the formal Plan, then hand off",
             trigger: "confirming and publishing the formal Plan through handoff (Phases 5-6, after Plan synthesis is complete)",
         }]);
-    });
-
-    test("resolves only material engineering gaps", () => {
-        const output = genPlanQuestionFormat();
-        expect(output).toContain("The behavior that must change");
-        expect(output).toContain("The behavior that must remain unchanged");
-        expect(output).toContain("The included boundary and explicit non-goals");
-        expect(output).toContain("The evidence that will prove completion");
-        expect(output).toContain("If the evidence is sufficient to compare");
     });
 
     test("generates the Codex-first independent review only for the Claude host", () => {

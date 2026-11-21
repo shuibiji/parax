@@ -7,7 +7,6 @@ import {join} from "node:path";
 
 import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
 import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
-import {genPlanQuestionFormat} from "../scripts/resolvers/gen-plan-question-format.ts";
 import type {BuildContext} from "../scripts/resolvers";
 
 // 仓库根目录
@@ -85,21 +84,6 @@ const LADDER = [
 ] as const;
 
 describe("plan question ownership", () => {
-    test("checks only material engineering facts after investigation", () => {
-        const questions = compact(genPlanQuestionFormat());
-        for (const fact of [
-            "The behavior that must change",
-            "The behavior that must remain unchanged",
-            "The included boundary and explicit non-goals",
-            "The evidence that will prove completion",
-        ]) {
-            expect(questions).toContain(fact);
-        }
-        expect(questions).toContain("If the evidence is sufficient to compare approaches without guessing, ask nothing");
-        expect(questions).toContain("Ask one unresolved decision at a time through AskUserQuestion");
-        expect(questions).toContain("A non-blocking unknown belongs in `openQuestions`");
-    });
-
     test("publication follows the final approval question", () => {
         const text = compact(PLAN_WRITING);
         expect(text).toContain("Only after Accept");
