@@ -1559,8 +1559,11 @@ against a diff), skip every check below.
 With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Run `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"` after the most
-   recent report publication and retain the returned strict snapshot.
+1. Confirm that this run's report was published to the selected `PLAN_FILE`. If publication is uncertain,
+   follow the report's recovery instructions first. Use the strict snapshot taken after the latest write to
+   that Plan, normally `REPORT_PLAN_SNAPSHOT`. If publication is confirmed but you have no such snapshot,
+   complete the strict readback with `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"`.
+   If that read failed earlier, resolve its error before retrying it.
 2. Use that snapshot's `body` to confirm there is exactly one `## PARAX REVIEW REPORT` section.
 3. Confirm `## PARAX REVIEW REPORT` is the final `## ` section and there is no
    `## PARAX CASE REPORT` node. CASE is an independent artifact.

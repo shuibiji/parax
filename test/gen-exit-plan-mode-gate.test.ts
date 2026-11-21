@@ -9,22 +9,23 @@ import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.
 describe("genExitPlanModeGate", () => {
     test("Case uses the generic writer with the shared planning report checks", () => {
         const output = genExitPlanModeGate("plan-case-review");
-        expect(output).toContain("Confirm `parax-review-log.ts write` succeeded");
+        expect(output).toContain("Confirm `parax-review-log.ts write` saved all records required for this run");
         expect(output).toContain('render-report "$PLAN_FILE"');
         expect(output).toContain("there is no\n   `## PARAX CASE REPORT` node");
         expect(output).not.toContain("before the optional CASE heading");
     });
 
     test("each planning review names its own ledger writer", () => {
-        expect(genExitPlanModeGate("plan-eng-review")).toContain("Confirm `parax-review-log.ts write` succeeded");
-        expect(genExitPlanModeGate("plan-review")).toContain("Confirm `parax-review-log.ts write-plan-review \"$PLAN_FILE\"` succeeded");
-        expect(genExitPlanModeGate("plan-design-review")).toContain("Confirm `parax-review-log.ts write-plan-design-review \"$PLAN_FILE\"` succeeded");
+        expect(genExitPlanModeGate("plan-eng-review")).toContain("Confirm `parax-review-log.ts write` saved all records required for this run");
+        expect(genExitPlanModeGate("plan-review")).toContain("Confirm `parax-review-log.ts write-plan-review \"$PLAN_FILE\"` saved all records required for this run");
+        expect(genExitPlanModeGate("plan-design-review")).toContain("Confirm `parax-review-log.ts write-plan-design-review \"$PLAN_FILE\"` saved all records required for this run");
     });
 
     test("planning reviews require the rendered report and its status line", () => {
         const output = genExitPlanModeGate("plan-review");
         expect(output.replace(/\s+/g, " ")).toContain("the exact unbolded `NO UNRESOLVED DECISIONS`, or a bullet of a final `**UNRESOLVED DECISIONS:**` block");
         expect(output).toContain("`parax-review-log.ts render-report \"$PLAN_FILE\"` succeeded");
+        expect(output.replace(/\s+/g, " ")).toContain("Use the successful write result or the ledger step's confirmation that the complete write was saved. Do not repeat a confirmed write.");
         expect(output).toContain("`REVIEW_OUTPUT.dashboard` was displayed before `REVIEW_OUTPUT.reportPath` was published");
     });
 
@@ -45,7 +46,13 @@ describe("genExitPlanModeGate", () => {
         expect(output).toContain("A successfully validated empty array is the optional no-review state");
     });
 
-    test("keeps the plan reader script path as one shell argument", () => {
+    test("reuses the latest strict snapshot and keeps the fallback read arguments intact", () => {
+        for (const skill of ["codex", "plan-review"]) {
+            const gate = genExitPlanModeGate(skill).replace(/\s+/g, " ");
+            expect(gate).toContain("Use the strict snapshot taken after the latest write to that Plan, normally `REPORT_PLAN_SNAPSHOT`.");
+            expect(gate).toContain("If publication is uncertain, follow the report's recovery instructions first.");
+            expect(gate).toContain("If publication is confirmed but you have no such snapshot, complete the strict readback with");
+        }
         const command = genExitPlanModeGate("codex").match(/`(bun [^`]+read-published "\$PLAN_FILE")`/)?.[1];
         expect(command).toBeDefined();
         const root = "/runtime with spaces";

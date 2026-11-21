@@ -78,8 +78,7 @@ describe("generated Skills enforce terminal unresolved status", () => {
 describe("gate generator remains blocking", () => {
     test("keeps all six checks and blocking language", () => {
         const gate = genExitPlanModeGate("codex");
-        expect(gate, "Check 1 selected-plan read is missing")
-            .toMatch(/after the most\s+recent report publication and retain the returned strict snapshot/);
+        expect(gate, "Check 1 must reuse the published snapshot").toContain("`REPORT_PLAN_SNAPSHOT`");
         expect(gate, "Check 1 artifact validation is missing")
             .toContain('parax-plan.ts" read-published');
         expect(gate, "Check 2 exact review-report count is missing")
@@ -134,14 +133,17 @@ describe("gate generator remains blocking", () => {
             .toMatch(/bolded one\s+does NOT count/);
     });
 
-    test("embeds each Skill's exact generator output", () => {
+    test("places each complete exit gate after the report or section self-check", () => {
         for (const skill of GATE_SKILLS) {
             const gate = rewriteClaudeSkillInvocations(genExitPlanModeGate(skill), SKILL_NAMES);
             const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-            expect(
-                markdown.includes(gate),
-                `${skill}/SKILL.md differs from genExitPlanModeGate output`,
-            ).toBe(true);
+            const before = skill === "codex"
+                ? rewriteClaudeSkillInvocations(genPlanFileReviewReport(skill), SKILL_NAMES)
+                : "## Section self-check";
+            const start = markdown.lastIndexOf(before);
+            expect(start, `${skill} report or section self-check is missing`).toBeGreaterThanOrEqual(0);
+            expect(markdown.indexOf(gate), `${skill} exit gate must follow its report or section self-check`)
+                .toBeGreaterThanOrEqual(start + before.length);
         }
     });
 });

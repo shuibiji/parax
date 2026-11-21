@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{EXIT_PLAN_MODE_GATE}}`，由 codex、plan-design-review、plan-eng-review、plan-review、plan-case-review 使用：调用 ExitPlanMode 之前必须通过的自查。这次调用的上下文里没有选中的 Plan 时（比如只对差异的 /codex consult），各项检查都跳过；有 Plan 时任何一项没通过，就先把缺的工作做完，不调用 ExitPlanMode。
+`{{EXIT_PLAN_MODE_GATE}}` 生成退出规划模式前的六项自查。plan-review、plan-design-review 和 plan-eng-review 在两个宿主使用规划版；plan-case-review 的注册项也返回规划版，未挂载此占位。Claude 的 codex Skill 使用通用版；Codex 宿主跳过自身入口。沿用调用方对报告是否适用的决定。本次没有选中 Plan 时跳过全部自查；本应发布报告时，任何一项缺失都先处理该项，再退出。
 
 ## Flow
 
@@ -12,12 +12,14 @@
 这次调用的上下文里没有选中的 Plan（比如只对差异的 /codex consult）─▶ 下面各项都跳过
 有 Plan ─▶ 逐项检查；任何一项没通过 ─▶ 先补做，不调用 ExitPlanMode
 四个规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）：
-  1 最近一次发布报告后，bun parax-plan.ts read-published "$PLAN_FILE"，保留命令读回并校验通过的完整 Plan
+  1 确认本轮报告已发布到所选 Plan；结果不明先按报告合同恢复。使用该 Plan 最后一次写入后的严格快照，通常是 REPORT_PLAN_SNAPSHOT
+    └─ 已确认发布但缺少这样的快照 → 用 read-published "$PLAN_FILE" 补读；已有读错误先解决，不重做发布
   2 快照 body 里恰好一个 ## PARAX REVIEW REPORT
   3 顺序：评审报告是最后一个 ## 节；不包含 PARAX CASE REPORT
   4 评审报告有 Runs / Status / Findings 表格，以及 VERDICT、MODE、SCOPE 三行
   5 评审报告正文最后一个非空行是不加粗的 NO UNRESOLVED DECISIONS，或最后一个 **UNRESOLVED DECISIONS:** 块里的条目
-  6 写记录成功：plan-eng-review 和 plan-case-review 用 parax-review-log.ts write，另两个用 write-<skill> "$PLAN_FILE"；
+  6 确认本轮所需记录已全部保存：沿用写入成功结果，或台账步骤按原规则确认完整落账的结果，不重复写入
+    plan-eng-review 和 plan-case-review 用 parax-review-log.ts write，另两个用 write-<skill> "$PLAN_FILE"；
     render-report "$PLAN_FILE" 成功；先展示 REVIEW_OUTPUT.dashboard，再经共享修订链发布 REVIEW_OUTPUT.reportPath 并严格读回；
     台账格式错、有歧义或读不了 ─▶ 不能退出，也不等同于空历史
 codex（通用版）：
@@ -33,9 +35,10 @@ codex（通用版）：
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 上下文里没有选中的 Plan | 各项检查都跳过 | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：两个版本都写明没有 Plan 时跳过 |
+| 本轮报告及快照 | 沿用同一 Plan 最后一次写入后严格读到的快照；发布状态不明先按报告合同恢复 | 确认发布后仍缺有效快照才补读；读错误解决后只补读 | 检查两版生成指令、带空格路径的补读参数及严格读取返回 |
 | 有 Plan 但某项没通过 | 先补做缺的工作，不调用 ExitPlanMode | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：没通过时阻止退出 |
-| plan-eng-review、plan-case-review | 写记录命令是 write | genExitPlanModeGate 的规划评审分支 | `test/gen-exit-plan-mode-gate.test.ts`：四个规划评审的写记录命令 |
-| plan-review、plan-design-review | 写记录命令是 write-<skill> "$PLAN_FILE" | 同上 | 同上 |
+| plan-eng-review、plan-case-review | write 成功或已按台账合同确认本轮记录全部保存，不重复写入 | genExitPlanModeGate 的规划评审分支 | `test/gen-exit-plan-mode-gate.test.ts`：四个规划评审的写记录命令 |
+| plan-review、plan-design-review | write-<skill> "$PLAN_FILE" 成功或台账已确认本轮完整写入，不重复写入 | 同上 | 同上 |
 | 四个规划评审的报告结尾 | 两种固定写法之一 | 同上 | `test/gen-exit-plan-mode-gate.test.ts`：结尾状态行和 render-report 输出 |
 | codex | 通用版六项 | `genExitPlanModeGate("codex")` | `test/gen-exit-plan-mode-gate.test.ts`：通用版六项 |
 | 台账出错 | 不能退出 | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：台账出错时阻止退出 |

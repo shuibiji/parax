@@ -5,7 +5,7 @@
 /**
  * 生成计划评审结束阶段的退出检查
  *
- * 由 codex、plan-review、plan-design-review、plan-eng-review 和 plan-case-review 消费
+ * 需求、设计和工程评审使用规划版；plan-case-review 可取得同一版本。Claude 的 codex Skill 使用通用版
  * @param skillName 当前 Skill 名称
  * @returns 计划产物台账和章节顺序的阻断检查
  */
@@ -21,8 +21,9 @@ export function genExitPlanModeGate(skillName: string): string {
 4. Confirm the review-report section has a Runs / Status / Findings table and a VERDICT line
    (CODEX / CROSS-MODEL absorbed when applicable).`;
     const ledgerCheck = planning
-        ? `6. Confirm \`parax-review-log.ts ${writer}\` succeeded and this run's
-   \`parax-review-log.ts render-report "$PLAN_FILE"\` succeeded. Confirm
+        ? `6. Confirm \`parax-review-log.ts ${writer}\` saved all records required for this run.
+   Use the successful write result or the ledger step's confirmation that the complete write was saved.
+   Do not repeat a confirmed write. Confirm this run's \`parax-review-log.ts render-report "$PLAN_FILE"\` succeeded and
    \`REVIEW_OUTPUT.dashboard\` was displayed before \`REVIEW_OUTPUT.reportPath\` was published through
    the shared Plan revision chain and strictly read back. A malformed, ambiguous, or unreadable
    Ledger blocks exit; it is never equivalent to an empty history.`
@@ -38,8 +39,11 @@ against a diff), skip every check below.
 With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
-1. Run \`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"\` after the most
-   recent report publication and retain the returned strict snapshot.
+1. Confirm that this run's report was published to the selected \`PLAN_FILE\`. If publication is uncertain,
+   follow the report's recovery instructions first. Use the strict snapshot taken after the latest write to
+   that Plan, normally \`REPORT_PLAN_SNAPSHOT\`. If publication is confirmed but you have no such snapshot,
+   complete the strict readback with \`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"\`.
+   If that read failed earlier, resolve its error before retrying it.
 2. Use that snapshot's \`body\` to confirm there is exactly one \`## PARAX REVIEW REPORT\` section.
 3. Confirm \`## PARAX REVIEW REPORT\` is the final \`## \` section and there is no
    \`## PARAX CASE REPORT\` node. CASE is an independent artifact.
