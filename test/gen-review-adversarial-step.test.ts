@@ -18,32 +18,30 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("baseState=worktree-only");
         expect(output).toContain("no-diff` remains unforceable");
     });
-    test("Codex switch gates both external passes and unknown diff is not small", () => {
-        const output = genReviewAdversarialStep();
-        expect(output).toContain("skip BOTH Codex passes");
-        expect(output).toContain("diffLines >= 200");
-        expect(output).toContain("the skip\nbranch must not fire");
-    });
     test("counts model sources rather than repeated passes", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("Pass 2 and Pass 3 are the same Codex source and cannot confirm each other.");
-        expect(output).toContain("If ALL passes failed, do NOT persist");
+        expect(output).toContain("If no pass produced usable review evidence, do NOT persist");
         expect(output).toContain("With one usable source both consensus counts are zero.");
     });
 
     test("reads the Codex switch and availability before any pass", () => {
         const output = genReviewAdversarialStep();
-        expect(output.indexOf("### Codex switch and availability (read before any pass)")).toBeLessThan(output.indexOf("### Pass 1"));
+        const switchIndex = output.indexOf("### Codex switch and availability (read before any pass)");
+        const passIndex = output.indexOf("### Pass 1");
+        expect([switchIndex, passIndex]).not.toContain(-1);
+        expect(switchIndex).toBeLessThan(passIndex);
     });
 
     test("both reviewers read the same material without the primary review or each other's output", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
-        expect(output).toContain("Pass 1 and Pass 2 read this same material.");
+        expect(output).toContain("an external installation's .claude/skills/ directory or agents/openai.yaml file");
         expect(output).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
         expect(output).toContain("The Codex adversarial pass reads the complete diff with `git diff --no-ext-diff \"$DIFF_BASE\"` and each untracked file in full, including tests and fixtures.");
-        expect(output).toContain("the Claude subagent reads non-test, non-fixture source in full with `git diff --no-ext-diff \"$DIFF_BASE\" -- . ':(exclude)*test*' ':(exclude)*fixture*' ':(exclude)*.spec.*'`");
-        expect(output).toContain("it reviews test and fixture changes in SUMMARY mode only");
-        expect(output).toContain("For an untracked symlink, use the link text as its contents; do not read the target.");
+        expect(output).toContain("classifies tracked and untracked paths using the repository's test and fixture directories and file naming conventions");
+        expect(output).toContain('git --literal-pathspecs diff --no-ext-diff "$DIFF_BASE" -- "${sources[@]}"');
+        expect(output).toContain("Read untracked source files in full");
+        expect(output).toContain("Both reviewers use only the link text for an untracked symlink, even in a summary; do not open its target.");
         expect(output).not.toContain("untracked files, which Pass 1 and Pass 2 read in full");
         expect(output).toContain("Run the inventory and file reads from the repository root.");
         expect(output).not.toContain("Contextual Review Context");
@@ -69,17 +67,16 @@ describe("gen-review-adversarial-step", () => {
     test("rechecks a P1 fix and respects Ship's project test setting", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("A) Investigate and fix now (recommended) B) Continue — the review still completes");
-        expect(output).toContain("Select A: address the findings, then re-run the structured check to verify.");
-        expect(output).toContain("In Ship, re-run project tests only when `ship_tests` is enabled and the run is authorized. If Ship skips project tests, report that they were not re-run.");
+        expect(output).toContain("Select A: fix the authorized findings. In Ship, re-run project tests only when `ship_tests` is enabled and the run is authorized. If Ship skips project tests, report why they were not re-run. Then re-run the structured check and use its result for the gate.");
     });
 
     test("synthesizes by source: confirmed first, disagreements listed, single-source findings by their own rule", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
-        expect(output).toContain("The same finding raised by both → **CONFIRMED**; fix these first.");
+        expect(output).toContain("The same finding raised by both → **CONFIRMED**; give it priority in Fix-First.");
         expect(output).toContain("Opposite judgments of the same point → **DISAGREE**; list both views.");
         expect(output).toContain("A finding raised by only one source follows that source's rule: Claude FIXABLE findings enter Fix-First; Claude INVESTIGATE findings and Pass 2 findings stay informational; Pass 3 findings follow the P1 gate above.");
-        expect(output).toContain("Claude FIXABLE findings and CONFIRMED findings enter Fix-First.");
-        expect(output).toContain("A finding raised by more than one of the primary review, the Claude subagent, and Codex is high confidence; fix these first.");
+        expect(output).toContain("Carry existing decisions into Fix-First. Agreement does not authorize a fix or reopen a decision to continue.");
+        expect(output).toContain("A finding raised by more than one of the primary review, the Claude subagent, and Codex is high confidence; give it priority.");
         expect(output).toContain("The two consensus counts still compare only the Claude subagent and Codex.");
         expect(output).not.toContain("Unresolved adversarial findings block APPROVE");
     });
@@ -97,7 +94,7 @@ describe("gen-review-adversarial-step", () => {
  * @param withoutTimeoutTool 是否让 PATH 里没有 gtimeout 和 timeout
  */
 function runStructuredReview(
-    mode: "p1" | "clean" | "empty" | "fail" | "hang" | "not-a-repo" | "missing-directory",
+    mode: "p1" | "clean" | "empty" | "fail" | "hang" | "not-a-repo" | "missing-directory" | "known-root" | "blocked-tmp",
     withoutTimeoutTool = false,
 ): {stdout: string; args: string[]} {
     const root = mkdtempSync(join(tmpdir(), "parax-structured-review-"));
@@ -114,6 +111,7 @@ function runStructuredReview(
         `printf '%s\\n' "$@" > "${argsFile}"`,
         'case "$FAKE_CODEX_MODE" in',
         "  p1) echo '- [P1] Unchecked input in parser.ts:12' ;;",
+        "  known-root) test \"$PWD\" = \"$EXPECTED_REPO\" || exit 9; echo 'No blocking findings.' ;;",
         "  clean) echo 'No blocking findings.' ;;",
         "  empty) ;;",
         "  fail) echo 'error: not logged in' >&2; exit 1 ;;",
@@ -128,6 +126,8 @@ function runStructuredReview(
         PARAX_STATE_ROOT: join(home, ".parax"),
         PATH: withoutTimeoutTool ? `${fakeBin}:${toolBin(root)}` : `${fakeBin}:${process.env["PATH"] ?? ""}`,
         FAKE_CODEX_MODE: mode,
+        _REPO_ROOT: mode === "known-root" ? repo : "",
+        EXPECTED_REPO: repo,
     };
     for (const key of Object.keys(env)) {
         if (key.startsWith("GIT_")) {
@@ -144,10 +144,14 @@ function runStructuredReview(
         if (mode === "missing-directory") {
             writeFileSync(join(fakeBin, "git"), '#!/bin/sh\nprintf "%s\\n" "$PWD/missing"\n', {mode: 0o755});
         }
+        if (mode === "blocked-tmp") {
+            mkdirSync(join(home, ".parax"));
+            writeFileSync(join(home, ".parax", "tmp"), "occupied\n");
+        }
         env.GIT_CEILING_DIRECTORIES = root;
-        const cwd = mode === "not-a-repo" ? home : repo;
+        const cwd = mode === "not-a-repo" || mode === "known-root" ? home : repo;
         const result = spawnSync("bash", ["-c", script], {cwd, env, encoding: "utf8", timeout: 20000});
-        expect(result.status, result.stderr).toBe(mode === "not-a-repo" || mode === "missing-directory" ? 1 : 0);
+        expect(result.status, result.stderr).toBe(["not-a-repo", "missing-directory", "blocked-tmp"].includes(mode) ? 1 : 0);
         return {stdout: result.stdout, args: existsSync(argsFile) ? readFileSync(argsFile, "utf8").trimEnd().split("\n") : []};
     } finally {
         rmSync(root, {recursive: true, force: true});
@@ -168,7 +172,7 @@ function toolBin(root: string): string {
     return dir;
 }
 
-test.each(["not-a-repo", "missing-directory"] as const)("reports failed startup without invoking Codex for %s", (mode) => {
+test.each(["not-a-repo", "missing-directory", "blocked-tmp"] as const)("reports failed startup without invoking Codex for %s", (mode) => {
     const {stdout, args} = runStructuredReview(mode);
     expect(stdout.trim()).toBe("STRUCTURED_REVIEW: failed | exit: 1");
     expect(args).toEqual([]);
@@ -183,6 +187,7 @@ test("stops a hung structured review at the deadline without a timeout tool", ()
 test.each([
     ["p1", "STRUCTURED_REVIEW: ok | has_p1: true"],
     ["clean", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["known-root", "STRUCTURED_REVIEW: ok | has_p1: false"],
     ["empty", "STRUCTURED_REVIEW: failed | exit: 0"],
     ["fail", "STRUCTURED_REVIEW: failed | exit: 1"],
 ] as const)("runs the generated structured review against the base branch with fake codex output %s", (mode, status) => {
@@ -274,6 +279,11 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         expect(block).toBeDefined();
         const script = block!.replaceAll("<base>", "main")
             .replaceAll("${PARAX_ROOT}", join(import.meta.dir, ".."));
+        const missingBase = spawnSync("bash", ["-c", block!.replaceAll("<base>", "missing-base")], {cwd: repo, env, encoding: "utf8"});
+        expect(missingBase.status).toBe(0);
+        expect(missingBase.stdout).toContain("baseState: unresolvable | diffLines: 0");
+        expect(missingBase.stderr).toContain("missing-base");
+        expect(missingBase.stderr).toContain("git merge-base failed (exit 128)");
         expect(run(["bash", "-c", script])).toContain("baseState: no-diff | diffLines: 0");
         writeFileSync(join(repo, "empty.ts"), "");
         run(["git", "add", "empty.ts"]);

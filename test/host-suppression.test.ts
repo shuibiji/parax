@@ -53,9 +53,10 @@ describe("Codex host resolver suppression", () => {
     });
 
     test("removes the recursive Codex adversarial step", () => {
-        // 真实命令锚点可证明宏正文是否进入最终产物
-        expect(claude()).toContain("parax-codex.ts probe");
-        expect(codex()).not.toContain("parax-codex.ts probe");
+        // 用这一步自己的标题区分两个宿主的产物
+        const heading = "## Adversarial Review (every review diff)";
+        expect(claude()).toContain(heading);
+        expect(codex()).not.toContain(heading);
     });
 
     test("omits standalone Plan Review Outside Voice on Codex", () => {

@@ -19,31 +19,22 @@ describe("baseState review routing", () => {
     test("treats an unresolvable base as a large diff", () => {
         // 基线不可解析时的零行差异不是可信测量
         const section = output.slice(output.indexOf("`baseState: unresolvable`"));
-        expect(section).toMatch(/treat as large\s+diff, run every available pass/);
-        expect(section).toContain("Do not skip any pass");
+        expect(section).toContain("run every available pass as for a large diff");
     });
 
-    test("requires a resolvable base before skipping Pass 3", () => {
-        expect(output).toMatch(
-            /Skip this pass ONLY when `baseState` is `resolved` or `worktree-only` AND `diffLines < 200`/,
-        );
-        expect(output).toContain("the skip\nbranch must not fire");
+    test("uses the 200-line threshold only for a readable diff", () => {
+        expect(output).toContain("For either state with changes, request Pass 3 only for `diffLines >= 200` or the user override below.");
     });
 
     test("skips no-diff while reviewing worktree-only changes", () => {
         const noDiff = output.slice(output.indexOf("`baseState: no-diff`"));
-        expect(noDiff).toContain("Dispatch no pass");
+        expect(noDiff.replace(/\s+/g, " ")).toContain("Dispatch no pass and write no record. End this step here.");
         const worktree = output.slice(output.indexOf("`baseState: worktree-only`"));
-        expect(worktree).toMatch(/run Pass 1 and Pass 2|runs whenever a review diff exists/);
+        expect(worktree).toMatch(/run Pass 1 and, when available, Pass 2/);
     });
 });
 
 describe("adversarial ledger persistence", () => {
-    test("does not write a record for no-diff", () => {
-        expect(output).toMatch(/do NOT write an\s+adversarial record/);
-        expect(output).toContain("There was no review to audit");
-    });
-
     test("consumes the ledger writer result and preserves evidence on failure", () => {
         const text = output.replace(/\s+/g, " ");
         expect(text).toContain("Check the write command's exit status before using its result.");
@@ -75,7 +66,11 @@ describe("Codex review switch", () => {
     });
 
     test("keeps the Claude pass as a single-voice fallback", () => {
-        expect(output).toMatch(/Pass 1 Claude sweep is the\s+whole review \(single voice\)/);
+        expect(output).toContain("Pass 1 remains the only outside review.");
+        const text = output.replace(/\s+/g, " ");
+        expect(text).toContain("If the switch read fails, report its diagnostic, skip the probe and both Codex passes, and continue with Claude.");
+        expect(text).toContain("Probe only after a successful `enabled` read");
+        expect(text).toContain("For an unusable result, report the actual exit status and the returned reason or relevant diagnostic");
     });
 
     test("explains how to enable Codex reviews", () => {
@@ -92,6 +87,10 @@ describe("Pass 3 gate states", () => {
     test("maps the P1 status line to FAIL or PASS", () => {
         expect(output).toContain("`STRUCTURED_REVIEW: ok | has_p1: true` → `GATE: FAIL`");
         expect(output).toContain("`STRUCTURED_REVIEW: ok | has_p1: false` → `GATE: PASS`");
+        const text = output.replace(/\s+/g, " ");
+        expect(text).toContain("Reuse an applicable decision about the same finding.");
+        expect(text).toContain("In a read-only review or for a file outside the authorized scope, report the P1 as unfixed.");
+        expect(text).toContain("Select B: keep the finding unfixed and carry it and the failed gate into the verdict.");
     });
 });
 
@@ -108,8 +107,8 @@ describe("shared review material", () => {
     });
 
     test("uses the review diff and untracked files as the review target", () => {
-        expect(output).toContain('git diff --name-status "$DIFF_BASE"');
-        expect(output).toContain("git ls-files --others --exclude-standard");
+        expect(output).toContain('`git diff --name-status -z "$DIFF_BASE" --`');
+        expect(output).toContain("`git ls-files --others --exclude-standard -z`");
         expect(output).toMatch(/unresolvable review target \(the merge-base or effective diff could not be read\)/);
     });
 
@@ -121,9 +120,13 @@ describe("shared review material", () => {
 
     test("records usable sources and consensus counts", () => {
         const text = output.replace(/\s+/g, " ");
-        expect(text).toContain("Claude and at least one Codex result usable: `source: codex+subagent`.");
-        expect(text).toContain("Claude usable and Codex disabled, unavailable, or unusable: `source: subagent-only`.");
-        expect(text).toContain("Claude failed or timed out and at least one Codex result is usable: `source: codex-only`.");
+        expect(text).toContain("Claude and Codex both reviewed changes: `source: codex+subagent`.");
+        expect(text).toContain("Only Claude supplied usable review evidence: `source: subagent-only`.");
+        expect(text).toContain("Only Codex supplied usable review evidence: `source: codex-only`.");
+        expect(text).toContain("Keep read failures as review-integrity diagnostics. They do not count as code findings or cross-model agreement. A reply that only reports a read failure does not count as a source.");
+        expect(text).toContain("If the current inventory for the structured check or its output shows there were no tracked changes to review, report its gate but do not count Pass 3 as a source. A usable Pass 2 still counts.");
+        expect(text).toContain("use the current inventory to list any untracked changes it did not review");
+        expect(text).toContain("If the inventory is unavailable or incomplete, keep any read error and report known paths as a partial list. If no paths are known in that case, say you do not know whether there are untracked changes.");
         expect(text).toContain("Neither model produced a usable result: `source: unavailable`;");
         expect(output).toContain("consensus_confirmed");
         expect(output).toContain("consensus_disagree");
@@ -147,12 +150,13 @@ describe("unavailable review diff", () => {
 
 describe("fixture review boundaries", () => {
     test("uses summary mode for tests and fixtures in the Claude pass", () => {
-        expect(output).toMatch(/reviews test and fixture changes in SUMMARY mode only/);
-        expect(output).toContain(`git diff --stat "$DIFF_BASE" -- '*test*' '*fixture*' '*.spec.*'`);
+        expect(output).toContain("Tests and fixtures (summary only)");
+        expect(output).toContain('git --literal-pathspecs diff --stat "$DIFF_BASE" -- "${samples[@]}"');
+        expect(output).toContain("For untracked tests and fixtures, use only their paths and byte/line counts.");
     });
 
     test("reports the reduced fixture coverage", () => {
-        expect(output.replace(/\s+/g, " ")).toContain("states explicitly in its output that fixtures were reviewed in summary mode.");
+        expect(output.replace(/\s+/g, " ")).toContain("State explicitly that fixtures were reviewed in summary mode.");
     });
 
     test("treats adversarial fixture content as data", () => {
