@@ -63,12 +63,15 @@ if (process.argv[2] === ${JSON.stringify(failAt ?? "")}) {
 }
 
 describe("genPlanReviewRequirementClarification", () => {
-    test("does not ask again after a decline", () => {
+    test("uses the parent decision and keeps the selected Plan", () => {
+        expect(FLAT).toContain("In a standalone Plan Review, ask the user once");
+        expect(FLAT).toContain("When the user agrees or Autoplan selects clarification");
+        expect(FLAT).toContain("Ask about reuse only if it would change the proposed solution.");
         expect(FLAT).toContain("If the user declines, continue this Plan Review from the current evidence and do not ask again during this run.");
     });
 
     test("continues without inventing rules when /plan cannot be loaded", () => {
-        expect(FLAT).toContain("If that file cannot be loaded, state that Plan clarification is unavailable and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.");
+        expect(FLAT).toContain("If that file cannot be loaded, report the read error, state that Plan clarification is unavailable, and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.");
     });
 
     test("runs the borrowed phases in order, with Related Plan Discovery right after the requirement statement", () => {
@@ -100,16 +103,16 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(independent).toBeGreaterThan(OUTPUT.indexOf("Phase 3: Premise Challenge"));
         expect(independent).toBeLessThan(OUTPUT.indexOf("Phase 4: Alternatives Generation"));
         expect(OUTPUT).toContain("five checks, at most three rounds");
-        expect(FLAT).toContain("do not add a fourth round or invent review results, scores or statistics.");
-        expect(OUTPUT).toContain("read the complete plan-writing Section");
-        expect(FLAT).toContain("When Spec Review is unavailable, state that this candidate was not reviewed in this attempt and keep the existing concerns.");
+        expect(FLAT).toContain("If a later round fails, keep the usable findings, identify the draft they covered, and say whether the current draft was reviewed.");
+        expect(FLAT).toContain("On Codex, use the Phase 5 text already included in the loaded Skill.");
+        expect(FLAT).toContain("With no usable round, say that this candidate was not reviewed and keep the existing concerns.");
     });
 
     test("keeps nested decisions and publication with the parent", () => {
         expect(OUTPUT).toContain("Accept adopts this candidate; it does not publish the Plan");
         expect(OUTPUT).toContain("Autoplan's single final business gate");
         expect(OUTPUT).toContain("public permissions still apply");
-        expect(OUTPUT).toContain("continue the original Foundation Analysis");
+        expect(FLAT).toContain("continue the original Foundation Analysis");
     });
 
     test("merges real review evidence without erasing unrelated concerns", () => {
@@ -121,10 +124,11 @@ describe("genPlanReviewRequirementClarification", () => {
     });
 
     test("records the Spec Review statistic as soon as the loop ends with a usable round", () => {
-        expect(FLAT).toContain("As soon as this clarification's Spec Review loop ends with at least one usable round, follow the loaded Plan's existing `parax-spec-review.ts write plan` step with the exact current `PLAN_FILE`");
+        expect(FLAT).toMatch(/When this Spec Review loop ends, before the candidate decision,.*`parax-spec-review\.ts write plan`.*exact current `PLAN_FILE`/);
         expect(FLAT).toContain("Whether the candidate is later adopted or the parent publishes does not change this record, and the parent does not write it again.");
-        expect(FLAT).toContain("No usable round means no statistic.");
-        expect(FLAT).toContain("If the write fails, report it, keep the input and diagnostic, say that the saved result is unconfirmed, do not repeat the append automatically, and continue.");
+        expect(FLAT).toContain("If a required value is missing, skip the statistic without requesting another review.");
+        expect(FLAT).toContain("If staging fails or the writer rejects the input before saving, say that no record was written.");
+        expect(FLAT).toContain("If the append may have succeeded before the error, report the save as unconfirmed and do not append again automatically.");
     });
 
     test("keeps an unfinished or cancelled candidate out of the revision but keeps a recorded statistic", () => {
@@ -133,10 +137,10 @@ describe("genPlanReviewRequirementClarification", () => {
     });
 
     test("a missing writing Section uses the same unavailable exit as a missing Skill", () => {
-        expect(FLAT).toContain("A missing Section has the same unavailable exit as a missing Skill");
-        expect(FLAT).toContain("Revise and Restart return to the corresponding loaded Plan step");
+        expect(FLAT).toContain("On Claude, read the referenced writing Section if it has not already been loaded. If that read fails, use the same unavailable exit as for the Skill.");
+        expect(FLAT).toContain("Revise updates and redisplays the candidate without another Spec Review. Restart returns to discovery and clarification in the loaded Plan.");
         expect(OUTPUT).toContain("declined, unavailable or omitted review must preserve the existing evidence");
-        expect(OUTPUT).toContain("not write null or claim that old evidence came from this attempt");
+        expect(FLAT).toContain("not write null or claim that old evidence came from this attempt");
     });
 
     test("never replaces the current Plan", () => {
@@ -154,9 +158,9 @@ describe("genPlanReviewRequirementClarification", () => {
     });
 
     test("an accepted section deletion rewrites the complete base body and keeps evidence and concern updates on update-base", () => {
-        expect(FLAT).toContain("A base section the user accepted to delete is not an update-base field; it uses replace-base below.");
-        expect(FLAT).toContain("copy every field and metadata value that this adoption does not change verbatim from the latest strict readback, and set each deleted section to `null`. Copying an original value back does not grant permission to change it.");
-        expect(FLAT).toContain("Apply any `independentReviewEvidence` or `reviewerConcerns` change with `update-base` as above, then read the revision strictly");
+        expect(FLAT).toContain("If adoption removes a whole base section, start with the replacement below instead of running this patch first.");
+        expect(FLAT).toContain("Copy unchanged values and the prior independent evidence from the latest strict snapshot. Set each deleted section to `null`.");
+        expect(FLAT).toContain("After this replacement and its strict readback succeed, use the patch above only for adopted changes to `independentReviewEvidence` or `reviewerConcerns`.");
         const replace = OUTPUT.indexOf("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" replace-base \"$PLAN_TEMP\" \"$PLAN_BASE_REPLACE_INPUT\" || exit $?");
         expect(replace).toBeGreaterThan(-1);
         expect(OUTPUT.indexOf("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" read-revision \"$PLAN_TEMP\" || exit $?", replace)).toBeGreaterThan(replace);
@@ -164,17 +168,19 @@ describe("genPlanReviewRequirementClarification", () => {
     });
 
     test("stops and keeps the files when the update fails", () => {
-        expect(FLAT).toContain("A failed update or strict readback stops the workflow and preserves `PLAN_TEMP` plus the staged JSON for diagnosis.");
+        expect(FLAT).toContain("If a write, strict readback, or comparison fails, keep `PLAN_TEMP` and the staged inputs.");
+        expect(FLAT).toContain("Remove the inputs only after these checks pass. Report a cleanup error separately; keep the confirmed revision.");
     });
 
-    test("the generated write blocks read back after a successful write and keep the input on any failure", () => {
-        expect(runWriteBlock("update-base")).toEqual({status: 0, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: false});
+    test("write blocks call read-revision after a successful write and keep the inputs for comparison", () => {
+        expect(runWriteBlock("update-base")).toEqual({status: 0, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
         expect(runWriteBlock("update-base", "update-base")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}"], inputKept: true});
         expect(runWriteBlock("update-base", "read-revision")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
         const replaced = runWriteBlock("replace-base");
         expect(replaced.status).toBe(0);
         expect(replaced.calls).toEqual([expect.stringMatching(/^replace-base plan-temp\.md .*input\.json$/), "read-revision plan-temp.md"]);
-        expect(replaced.inputKept).toBe(false);
+        expect(replaced.inputKept).toBe(true);
+        expect(runWriteBlock("replace-base", "read-revision")).toMatchObject({status: 1, inputKept: true});
         expect(runWriteBlock("replace-base", "replace-base")).toMatchObject({status: 1, inputKept: true});
     });
 });

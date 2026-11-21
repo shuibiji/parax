@@ -19,15 +19,15 @@ alone does not confirm it and suspicion alone does not reject it.
 
 ### Re-run Plan clarification when the requirement itself is wrong
 
-If the Premise Challenge shows that the problem definition or requested outcome must be worked out
-again, ask the user once whether to run the requirement-shaping part of `/parax:plan`. If the user declines,
-continue this Plan Review from the current evidence and do not ask again during this run.
-Inside Autoplan, use the parent's automatic decisions and User Challenges instead of adding a mid-run
-business confirmation. Preserve the user's original direction for unresolved challenges; public permissions still apply.
+Use this step only if the Premise Challenge shows that the problem definition or requested outcome needs more work.
+In a standalone Plan Review, ask the user once whether to run the requirement-shaping part of `/parax:plan`.
+If the user declines, continue this Plan Review from the current evidence and do not ask again during this run.
+Inside Autoplan, use the parent's automatic decisions and User Challenges without a mid-run business confirmation.
+Keep the user's original direction for unresolved challenges; public permissions still apply.
 
-If the user accepts, use the Read tool to load the complete
-`${PARAX_ROOT}/skills/plan/SKILL.md`. If that file cannot be loaded, state that Plan clarification is
-unavailable and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.
+When the user agrees or Autoplan selects clarification, use the Read tool to load the complete
+`${PARAX_ROOT}/skills/plan/SKILL.md`. If that file cannot be loaded, report the read error, state that Plan
+clarification is unavailable, and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.
 The parent `/parax:plan-review` controls this nested execution. Execute these existing steps:
 
 1. `Phase 1: Context Gathering`
@@ -40,18 +40,39 @@ The parent `/parax:plan-review` controls this nested execution. Execute these ex
 7. `Phase 4.5: Plan Synthesis`
 8. `Phase 5: Formal Plan`
 
-Before Phase 5, read the complete plan-writing Section required by the loaded Skill. A missing Section
-has the same unavailable exit as a missing Skill. Independent Review keeps its existing optionality,
-permission, host and unavailable branches; declined, unavailable or omitted review must preserve the existing evidence,
-not write null or claim that old evidence came from this attempt.
+Carry forward the answers already settled in the Premise Challenge. In Phase 2.5, treat related Plans as
+evidence for this Plan; do not ask the user to choose a different Plan or start fresh. Ask about reuse only
+if it would change the proposed solution. In Autoplan, route that choice through the parent. Keep the
+existing permission rules for external research and Independent Review.
+
+Before Phase 5, use the complete plan-writing instructions. On Codex, use the Phase 5 text already included
+in the loaded Skill. On Claude, read the referenced writing Section if it has not already been loaded. If
+that read fails, use the same unavailable exit as for the Skill. Apply the loaded Skill's self-check only to
+the steps borrowed here. Independent Review keeps its existing optionality, permission, host and unavailable
+branches; declined, unavailable or omitted review must preserve the existing evidence, not write null or
+claim that old evidence came from this attempt.
 
 Build the complete candidate from the latest strict revision plus proposed changes, preserving unrelated
-nodes. Run the existing Spec Review with its five checks, at most three rounds, repeated-issue stop and
-unavailable exit; do not add a fourth round or invent review results, scores or statistics. When Spec
-Review is unavailable, state that this candidate was not reviewed in this attempt and keep the existing
-concerns. Present actual results and the complete candidate, not only changed fields. Standalone uses Accept, Revise and Restart:
-Accept adopts this candidate; it does not publish the Plan. Revise and Restart return to the corresponding
-loaded Plan step. Inside Autoplan, use automatic decisions or Autoplan's single final business gate.
+nodes. Run the existing Spec Review with its five checks, at most three rounds and its repeated-issue stop.
+With no usable round, say that this candidate was not reviewed and keep the existing concerns. If a later
+round fails, keep the usable findings, identify the draft they covered, and say whether the current draft
+was reviewed. Report the actual limitation and retain outstanding concerns.
+
+When this Spec Review loop ends, before the candidate decision, record its results once if at least one
+round was usable and all five metrics are known. Use the loaded Plan's `parax-spec-review.ts write plan`
+step with the exact current `PLAN_FILE`; the record stores its filename. Use the actual number of usable
+rounds and distinct issues found, fixed and remaining, and the most recent integer score from 1 to 10.
+If a required value is missing, skip the statistic without requesting another review. If staging fails or
+the writer rejects the input before saving, say that no record was written. Report the actual error and
+keep any available input and diagnostic. If the append may have succeeded before the error, report the
+save as unconfirmed and do not append again automatically. If the writer succeeded and only input cleanup
+failed, keep the receipt and report the cleanup error. Continue the review. Whether the candidate is later
+adopted or the parent publishes does not change this record, and the parent does not write it again.
+
+Present actual results and the complete candidate, not only changed fields. Standalone uses Accept, Revise
+and Restart: Accept adopts this candidate; it does not publish the Plan. Revise updates and redisplays the
+candidate without another Spec Review. Restart returns to discovery and clarification in the loaded Plan.
+Inside Autoplan, use automatic decisions or Autoplan's single final business gate.
 If the candidate is unfinished or cancelled before adoption, state the unadopted work and keep the original
 revision; a statistic already recorded for this attempt stays as recorded.
 
@@ -61,10 +82,11 @@ Phase 2.5 is evidence only: this nested run cannot replace `PLAN_FILE`, create a
 the current Plan's identity. Return any unowned action to the parent. Borrowed reviews never replace the
 parent's own Outside Voice or Autoplan phase reviews.
 
-After adoption, compare the permitted fields against `PLAN_SNAPSHOT.planBase` and the latest strict
-`PLAN_TEMP` readback. Build one flat `PlanBaseUpdate` JSON object containing only fields whose confirmed non-empty string value actually
-changed. Allowed keys are the fourteen existing base fields plus `independentReviewEvidence` and `reviewerConcerns`.
-A base section the user accepted to delete is not an update-base field; it uses replace-base below.
+After adoption, compare the permitted fields with `PLAN_SNAPSHOT.planBase` from the latest strict readback
+of the same `PLAN_TEMP`. Build one flat `PlanBaseUpdate` JSON object for the patch below, containing
+only fields whose confirmed non-empty string value actually changed. Its allowed keys are the fourteen
+existing base fields plus `independentReviewEvidence` and `reviewerConcerns`.
+If adoption removes a whole base section, start with the replacement below instead of running this patch first.
 Update independent evidence only from a usable review and its actual decision. Update reviewer concerns
 only from actual Spec Review results and accepted handling; retain other valid concerns and Autoplan's
 Decision Audit Trail. Describe genuinely resolved concerns truthfully instead of inventing a node-clearing operation.
@@ -74,45 +96,36 @@ fields, the title, `supersedes`, `restorePoint`, failure modes, tasks, design no
 A finding outside these owned fields remains a concern for the parent, not a completed correction.
 An empty difference means no update command is needed.
 
-For a non-empty difference, use Write to stage the closed JSON in one unique managed input under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`, read it back, then update the same revision:
+For a non-empty patch, use Write to stage the JSON in one unique managed input under
+`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and update the same revision:
 
 ```bash
 : "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
 : "${PLAN_BASE_UPDATE_INPUT:?set PLAN_BASE_UPDATE_INPUT to the staged JSON path}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
-rm -f -- "$PLAN_BASE_UPDATE_INPUT"
 ```
 
-When the adopted candidate deletes a whole base section, write the base fields with the existing
-`replace-base` instead. Use Write to stage one complete base body as `PLAN_BASE_REPLACE_INPUT` under the
-same directory, with `supersedes`, `restorePoint`, all fourteen `sections` and
-`independentReviewEvidence`: copy every field and metadata value that this adoption does not change verbatim
-from the latest strict readback, and set each deleted section to `null`. Copying an original value back does
-not grant permission to change it. Apply any `independentReviewEvidence` or `reviewerConcerns` change with
-`update-base` as above, then read the revision strictly:
+For an accepted section deletion, stage the complete base body as `PLAN_BASE_REPLACE_INPUT` under the
+same directory: `supersedes`, `restorePoint`, all fourteen `sections` and `independentReviewEvidence`.
+Include the adopted changes to other base sections. Copy unchanged values and the prior independent
+evidence from the latest strict snapshot. Set each deleted section to `null`.
 
 ```bash
 : "${PLAN_BASE_REPLACE_INPUT:?set PLAN_BASE_REPLACE_INPUT to the staged base body path}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-base "$PLAN_TEMP" "$PLAN_BASE_REPLACE_INPUT" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
-rm -f -- "$PLAN_BASE_REPLACE_INPUT"
 ```
 
-Retain the successful readback as `PLAN_SNAPSHOT`. Check supplied values against the adopted content,
-unchanged fields against the prior revision, that every deleted section is gone, and the unchanged
-`PLAN_TEMP` path. A failed update or strict readback stops the workflow and preserves `PLAN_TEMP` plus
-the staged JSON for diagnosis. Do not claim rollback. On success or no changes, continue the original Foundation Analysis
-and all remaining Plan Review work.
+After this replacement and its strict readback succeed, use the patch above only for adopted changes to
+`independentReviewEvidence` or `reviewerConcerns`. Do not patch the base sections a second time.
 
-As soon as this clarification's Spec Review loop ends with at least one usable round, follow the loaded
-Plan's existing `parax-spec-review.ts write plan` step with the exact current `PLAN_FILE` and the actual
-iterations, issues found, fixed and remaining, and quality score. Whether the candidate is later adopted or
-the parent publishes does not change this record, and the parent does not write it again. No usable round
-means no statistic. If the write fails, report it, keep the input and diagnostic, say that the saved result is
-unconfirmed, do not repeat the append automatically, and continue. These values describe this clarification
-only, not all later parent edits, Plan Direction's `write plan-review` statistic or a phase Outside Voice record.
+Retain the last successful readback as `PLAN_SNAPSHOT`. Check the adopted values, the unchanged fields,
+that every deleted section is gone, and the unchanged `PLAN_TEMP` path. Remove the inputs only after these
+checks pass. Report a cleanup error separately; keep the confirmed revision. If a write, strict readback,
+or comparison fails, keep `PLAN_TEMP` and the staged inputs. Report what succeeded and stop the parent
+steps that depend on the unconfirmed revision; do not claim rollback. On success or no changes, continue
+the original Foundation Analysis where it left off, using the latest strict snapshot.
 
 ### Existing Code Leverage
 
