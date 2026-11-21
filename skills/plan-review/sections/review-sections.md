@@ -347,50 +347,53 @@ unconfirmed.
 ### Spec Review
 
 After the first strict readback, dispatch one fresh Claude with the Agent tool. Give that reviewer only the exact `PLAN_DIRECTION`
-content and ask it to check completeness, consistency, clarity, scope, and implementability. Require
-numbered issues, a specific correction for each issue, and a final `Quality score: N/10`. The
-reviewer is read-only and cannot call a writer or edit the artifact.
+content and ask it to check completeness, consistency, clarity, scope, and implementability. For each
+dimension, ask for `PASS` or numbered issues with a specific correction. Ask the reviewer to finish
+with an overall `Quality score: N/10`, where N is an integer from 1 to 10. The reviewer is read-only
+and cannot call a writer or edit the artifact.
 
 Run at most three review rounds. After each usable response:
 
 1. Fix wording, missing detail, or internal contradiction only when doing so preserves every Proposal,
    Effort, Decision, Accepted, Deferred, Skipped, and Vision decision already made by the user.
-2. Return any scope or direction change to this session and ask the user through one AskUserQuestion per
-   issue. Never let the reviewer silently change the meaning.
-3. When an accepted correction changes the artifact, update the complete semantic JSON with the Write
-   tool, run the same `parax-plan-direction.ts write` command, strictly read the returned path again,
-   and dispatch a new reviewer the same way for the next round.
+2. Ask the user about each new scope or direction change through one AskUserQuestion per issue.
+   Honor decisions already made, including decisions to defer or skip a proposal.
+3. End the loop if the reviewer reports no issues, no accepted correction changes the document,
+   two consecutive rounds report the same unresolved issue, or this is the third round. Apply accepted corrections to the
+   fields they affect. If the loop ends, also list any remaining issues in `reviewerConcerns`.
+4. If the content changed, use the Write tool to update the complete semantic JSON once, run the same
+   `parax-plan-direction.ts write` command, and strictly read the returned path. Otherwise keep the
+   last strict readback. Dispatch another reviewer only if the loop continues, using the updated content.
 
-Stop early when no issue remains. If two consecutive rounds report the same unresolved issue, or the
-third round still reports issues, stop the loop and write the remaining issues into
-`reviewerConcerns` in the complete semantic JSON with the Write tool, then run the same
-`parax-plan-direction.ts write` command and strictly read the returned path; do not run a further
-round. `## Reviewer Concerns` appears only when the final
-issue list is non-empty. A failed, timed-out, unavailable, or empty reviewer response does not block
-Plan Review: show `Spec Review unavailable`, keep the last strictly read Plan Direction and the
-results of the usable rounds so far, and continue without inventing a review result.
+`## Reviewer Concerns` appears only when the final issue list is non-empty. A failed, timed-out,
+unavailable, or empty reviewer response does not block Plan Review: show `Spec Review unavailable`,
+keep the last strictly read Plan Direction and the results of the usable rounds so far, and continue
+without inventing a review result.
 
-When the loop ends, tell the user how many rounds ran, how many issues were found and fixed, and the
-final quality score. With no usable round, say only that Spec Review was unavailable. Show the
-reviewer's full output only when the user asks for it.
+When the loop ends, report how many rounds ran and how many issues were found and fixed. Keep usable
+findings even when a round has no score. Report the last score actually given and its round, or say
+that no score was available. With no usable round, say only that Spec Review was unavailable.
+Show the reviewer's full output only when the user asks for it.
 
-After one or more usable rounds, stage one closed metrics object with the Write tool in the ParaX
-temporary directory. Supply only these fields in this order:
+If any required metric is unknown, skip the statistic without asking for another review. Otherwise,
+after one or more usable rounds, stage one metrics object with the Write tool in the ParaX temporary
+directory. Supply only these fields in this order:
 
 ```json
 {"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}
 ```
 
-`iterations` is 1-3; `issues_found`, `issues_fixed`, and `remaining` are non-negative integers;
-`quality_score` is 1-10. Count distinct issues across the usable rounds and use the final usable quality
-score. Then write the statistic:
+`iterations` counts usable rounds (1-3); `issues_found`, `issues_fixed`, and `remaining` are
+non-negative integers. Count distinct issues across the usable rounds. Use the most recent integer
+score from 1 to 10 for `quality_score`. If none was given, skip the statistic.
+If staging fails, report the error and tell the user that no statistic was written. Otherwise run:
 
 ```bash
 : "${SPEC_REVIEW_INPUT:?set SPEC_REVIEW_INPUT to the staged JSON path}"
 if SPEC_REVIEW_RESULT=$(bun "${PARAX_ROOT}/bin/parax-spec-review.ts" write plan-review \
   "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
   printf '%s\n' "$SPEC_REVIEW_RESULT"
-  rm -f -- "$SPEC_REVIEW_INPUT"
+  rm -f -- "$SPEC_REVIEW_INPUT" || printf 'Spec Review metrics saved; input cleanup failed: %s\n' "$SPEC_REVIEW_INPUT" >&2
 else
   SPEC_REVIEW_STATUS=$?
   printf 'Spec Review metrics unavailable: %s\n' "$SPEC_REVIEW_RESULT" >&2
@@ -400,11 +403,12 @@ fi
 
 TypeScript generates `skill`, `ts`, and the Plan basename, writes
 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl` with private canonical JSONL, and
-strictly reads it back. Standalone Plan Review never writes `via`. This write is best-effort: invalid
-input or a write failure reports the actual error and preserves the staged input for diagnosis. A failed
-exit does not prove that no record was saved; report saving as unconfirmed and do not automatically
-append the input again. The error does not affect Plan Direction,
-the formal Plan, Outside Voice, Ledger, Dashboard, or Review Report.
+strictly reads it back. Standalone Plan Review never writes `via`. This write is best-effort. On a
+writer error, report the diagnostic and keep the input. If the input was rejected before the append,
+report that no statistic was written. If the append may already have happened, report saving as
+unconfirmed and do not automatically append the input again. A successful writer result confirms the
+save even if input cleanup fails. A statistics error does not affect Plan Direction, the formal Plan,
+Outside Voice, Ledger, Dashboard, or Review Report.
 
 The exact Plan Direction from this run is input to every later Phase 4 scope check. If a Phase 4 or Phase 5
 user decision changes Vision, Proposal, Effort, Decision, Accepted, Deferred, Skipped, or Reviewer Concerns,

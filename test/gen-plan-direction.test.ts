@@ -136,6 +136,17 @@ process.exit(5);
             expect(result.stdout).toContain("recorded");
             expect(existsSync(join(dir, "input.json"))).toBe(false);
         });
+        runDirectionBlock('parax-spec-review.ts" write plan-review', {
+            "parax-spec-review.ts": `import {mkdirSync, renameSync} from "node:fs";
+renameSync("input.json", "saved-input.json");
+mkdirSync("input.json");
+process.stdout.write("recorded");
+`,
+        }, (result) => {
+            expect(result.status).toBe(0);
+            expect(result.stdout).toContain("recorded");
+            expect(result.stderr).toContain("Spec Review metrics saved; input cleanup failed");
+        });
     });
 
     test("keeps archive approval and bounded review", () => {
@@ -146,8 +157,8 @@ process.exit(5);
         expect(output).toContain("two consecutive rounds");
         expect(output).toContain("write plan-review");
         expect(output).toContain("does not affect Plan Direction");
-        expect(output).toContain("report saving as unconfirmed and do not automatically");
-        expect(output).toContain("append the input again");
+        expect(output.replace(/\s+/g, " ")).toContain("If the input was rejected before the append, report that no statistic was written.");
+        expect(output.replace(/\s+/g, " ")).toContain("If the append may already have happened, report saving as unconfirmed and do not automatically append the input again.");
         expect(output.replace(/\s+/g, " ")).toContain("If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps that depend on that result. Keep existing inputs and diagnostics. A failed write or move may already have changed files; report the actual saved state when it is established, otherwise say saving is unconfirmed.");
     });
     test("both hosts run the same spec review with a fresh-context reviewer", () => {
@@ -157,12 +168,16 @@ process.exit(5);
         expect(codex).toContain("dispatch one reviewer with `spawn_agent`: pass the review prompt as `message` and set `fork_turns: \"none\"` so it starts with a fresh context, then collect its terminal result with `wait_agent`");
         for (const output of [claude, codex]) {
             expect(output).toContain("check completeness, consistency, clarity, scope, and implementability");
-            expect(output).toContain("Return any scope or direction change to this session and ask the user through one AskUserQuestion per issue. Never let the reviewer silently change the meaning.");
+            expect(output).toContain("For each dimension, ask for `PASS` or numbered issues with a specific correction.");
+            expect(output).toContain("Ask the user about each new scope or direction change through one AskUserQuestion per issue.");
             expect(output).toContain("A failed, timed-out, unavailable, or empty reviewer response does not block Plan Review: show `Spec Review unavailable`");
-            expect(output).toContain("After one or more usable rounds, stage one closed metrics object");
-            expect(output).toContain("If two consecutive rounds report the same unresolved issue, or the third round still reports issues, stop the loop and write the remaining issues into `reviewerConcerns` in the complete semantic JSON with the Write tool, then run the same `parax-plan-direction.ts write` command and strictly read the returned path; do not run a further round.");
+            expect(output).toMatch(/no accepted correction changes the document.*two consecutive rounds report the same unresolved issue.*third round.*remaining issues in `reviewerConcerns`.*strictly read the returned path.*Dispatch another reviewer only if the loop continues/);
             expect(output).toContain("keep the last strictly read Plan Direction and the results of the usable rounds so far");
-            expect(output).toContain("tell the user how many rounds ran, how many issues were found and fixed, and the final quality score. With no usable round, say only that Spec Review was unavailable. Show the reviewer's full output only when the user asks for it.");
+            expect(output).toContain("Keep usable findings even when a round has no score.");
+            expect(output).toContain("Use the most recent integer score from 1 to 10 for `quality_score`. If none was given, skip the statistic.");
+            expect(output).toContain("If staging fails, report the error and tell the user that no statistic was written.");
+            expect(output).toContain("If any required metric is unknown, skip the statistic without asking for another review.");
+            expect(output).toContain("Show the reviewer's full output only when the user asks for it.");
             expect(output).toContain('parax-spec-review.ts" write plan-review');
         }
     });
