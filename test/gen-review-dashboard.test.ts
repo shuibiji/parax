@@ -15,12 +15,13 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("Replace only the trailing Plan artifact type");
         expect(output).toContain("not occurrences in the user or branch name");
         expect(output).not.toContain("cases/<plan-stem>/CASE.md");
+        expect(output).toContain("Use an existing CASE even if the report does not link to it yet.");
         expect(output).toContain("both file and reference absent");
         expect(output).toContain("Validate the actual full body");
         expect(output).toContain("checkCaseShape");
         expect(output).toContain("checkCaseVisualTargets");
         expect(output).toContain("complete current snapshot's approved mockup paths");
-        expect(output).not.toContain("DASHBOARD_PLAN_SNAPSHOT.caseReport");
+        expect(output).toContain("use the strict `PLAN_SNAPSHOT` retained when that Plan was selected");
     });
     test("planning Case evidence is informational and does not expand outside aggregation", () => {
         const output = genReviewDashboard("plan-case-review");
@@ -32,7 +33,7 @@ describe("gen-review-dashboard", () => {
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s uses the shared report renderer", (skill) => {
         const output = genReviewDashboard(skill);
         expect(output).toContain(`render-report "$PLAN_FILE" --review ${skill} \\\n  --cross-model "\${CROSS_MODEL:-}" || exit $?`);
-        expect(output.replace(/\s+/g, " ")).toContain("For each decision this review leaves open, add one `--unresolved '<item>'` argument before `|| exit $?`, one line per item in the user's language; add none when nothing is open.");
+        expect(output.replace(/\s+/g, " ")).toContain('Pass each open decision as one single-line argument in the user\'s language, for example `--unresolved "$OPEN_ITEM"` with the text stored in `OPEN_ITEM`.');
         expect(output).toContain("the Dashboard does not show them");
         expect(output.replace(/\s+/g, " ")).toContain("When both Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that overlap analysis in one line; otherwise leave it empty.");
         expect(output).toContain("the Dashboard does not show it");
@@ -66,7 +67,7 @@ describe("gen-review-dashboard", () => {
 
     test("reads existing history scoped to the current Plan or this branch's unbound rows", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
-        expect(output).toContain("Read the existing ledger and print a status table:");
+        expect(output).toContain('For a standalone `review`, `plan: "none"` means the record is not bound to a Plan.');
         expect(output).toContain("with a current Plan, keep only records whose `plan` matches its basename");
         expect(output).toContain("Without a current Plan, keep only this branch's records without a Plan binding.");
         expect(output).toContain("If the most recent record for a type has a `via` field, append it to the status label in parentheses.");
@@ -74,18 +75,23 @@ describe("gen-review-dashboard", () => {
 
     test("generic table merges same-kind reviews and marks only Eng Review required", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
-        expect(output).toContain("| Review | Runs | Last Run | Status | Required |");
+        const rows = [...genReviewDashboard("ship").matchAll(/^\| ([^|]+?)\s*\|\s*\d+\s*\|[^|]+\|[^|]+\|\s*(YES|no)\s*\|$/gm)];
+        expect(rows.map((row) => [row[1]!.trim(), row[2]])).toEqual([
+            ["Eng Review", "YES"], ["Plan Review", "no"], ["Design Review", "no"], ["Plan Case Review", "no"],
+            ["Page Design Review", "no"], ["Adversarial", "no"], ["Outside Voice", "no"],
+        ]);
         expect(output).toContain("For the Eng Review row, show whichever is more recent between `review` (diff-scoped code review) and `plan-eng-review` (plan-stage engineering review), and append \"(DIFF)\" or \"(PLAN)\"");
         expect(output).toContain("show whichever is more recent between `plan-design-review` (full Plan design review) and `design-review-lite` (code-level check), and append \"(FULL)\" or \"(LITE)\"");
         expect(output).toContain("For the Adversarial row, show whichever is more recent between `adversarial-review` and `codex-review`.");
-        expect(output).toContain("Only Eng Review is required.");
+        expect(output).toContain("Keep all scoped records from the last seven days for run counts and clearance. Select the latest only for display.");
     });
 
     test("clears on a clean engineering review within seven days or the global skip setting", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review');
         expect(output).toContain("**CLEARED** — within 7 days, at least one scoped `review` or `plan-eng-review` record has `status: \"clean\"`, or `skip_eng_review` is `true` (show the engineering row as `SKIPPED (global)`).");
-        expect(output).toContain("no scoped `review` or `plan-eng-review` record; only `issues_found` or `issues_open` records, so blocking findings remain; or every such record is older than 7 days.");
+        expect(output).toContain("If the setting read fails, report the exit status and error and keep the ledger rows. A fresh clean engineering record still clears the review; otherwise leave the verdict unconfirmed.");
+        expect(output).toContain("no scoped engineering record, all such records are older than seven days, or none of the fresh ones is clean.");
     });
 
     test("CASE results and commit distance never change the verdict", () => {
@@ -107,17 +113,19 @@ test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-re
         const command = commands[kind === "config" ? 1 : 0]!;
         const plan = join(root, "selected plan.md");
         const comparison = "Both found the same issue.";
+        const openItem = "Who's on call?";
+        const itemArgument = planning ? output.match(/`(--unresolved "\$OPEN_ITEM")`/)?.[1] : undefined;
         const args = planning
-            ? ["render-report", plan, "--review", kind, "--cross-model", comparison]
+            ? ["render-report", plan, "--review", kind, "--cross-model", comparison, "--unresolved", openItem]
             : kind === "read" ? ["read"] : ["get", "skip_eng_review"];
         for (const name of ["runtime", "runtime with spaces"]) {
             const runtime = join(root, name);
             mkdirSync(join(runtime, "bin"), {recursive: true});
             const script = kind === "config" ? "parax-config.ts" : "parax-review-log.ts";
             writeFileSync(join(runtime, "bin", script), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text()}));\n");
-            const result = spawnSync("bash", ["-c", command], {
+            const result = spawnSync("bash", ["-c", itemArgument ? command.replace(" || exit $?", ` ${itemArgument} || exit $?`) : command], {
                 cwd: root,
-                env: {...process.env, HOME: root, PARAX_ROOT: runtime, PLAN_FILE: plan, CROSS_MODEL: comparison},
+                env: {...process.env, HOME: root, PARAX_ROOT: runtime, PLAN_FILE: plan, CROSS_MODEL: comparison, OPEN_ITEM: openItem},
                 input: "",
                 encoding: "utf8",
                 timeout: 10000,

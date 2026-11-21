@@ -956,9 +956,9 @@ Show the command's actual error when it fails. Do not claim the summary was save
 After writing the current review record, generate the Dashboard and Review Report together. When both
 Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that
 overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
-line before VERDICT; the Dashboard does not show it. For each decision this review leaves open, add one
-`--unresolved '<item>'` argument before `|| exit $?`, one line per item in the user's language; add
-none when nothing is open. TypeScript lists these items in the report's final unresolved-decisions status
+line before VERDICT; the Dashboard does not show it. Pass each open decision as one single-line argument in the user's language,
+for example `--unresolved "$OPEN_ITEM"` with the text stored in `OPEN_ITEM`. Add one such argument per item
+before `|| exit $?`; omit the option when nothing is open. TypeScript lists these items in the report's final unresolved-decisions status
 together with the unresolved count from the other review types; the Dashboard does not show them.
 
 ```bash

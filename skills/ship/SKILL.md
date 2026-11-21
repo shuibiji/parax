@@ -1275,8 +1275,7 @@ commit hash. Parse the records BEFORE the marker as the ledger; take the line AF
 it as the current HEAD (the staleness check below needs it — do not shell out for it
 again).
 
-**Which records feed which row.** Records carry a `plan` field only when the review
-was bound to a plan:
+**Which records feed which row.** For a standalone `review`, `plan: "none"` means the record is not bound to a Plan.
 - `review` / `plan-review` / `plan-design-review` / `plan-eng-review` / `plan-case-review` — with a current
   Plan, keep only records whose `plan` matches its basename (records from a different plan and
   standalone records with `plan: "none"` are excluded — the basename is what prevents cross-plan
@@ -1288,10 +1287,9 @@ was bound to a plan:
   bound to another Plan, and exclude all Plan-bound rows when no Plan is selected. Rows without
   a `plan` field are branch-scoped; keep only those from the current branch.
 - `design-review-lite` / `adversarial-review` / `codex-review` — these carry NO `plan` field;
-  they are branch-scoped by nature. Take the most recent per type on this branch.
+  they are branch-scoped by nature. Use records from this branch.
 
-Then take the most recent record per type from the set you just scoped, and ignore
-records older than 7 days.
+Keep all scoped records from the last seven days for run counts and clearance. Select the latest only for display.
 
 **Rows.** For the Eng Review row, show whichever is more recent between `review` (diff-scoped code
 review) and `plan-eng-review` (plan-stage engineering review), and append "(DIFF)" or "(PLAN)" to the
@@ -1334,12 +1332,12 @@ cross-voice data). They get no table row and no consumer gates on them.
 +===========================================================================+
 ```
 
-**Independent CASE evidence.** With a current Plan, run `parax-plan.ts read-published` once against the
-exact selected Plan and retain the object as `DASHBOARD_PLAN_SNAPSHOT`. Read the exact independent CASE at
+**Independent CASE evidence.** With a current Plan, use the strict `PLAN_SNAPSHOT` retained when that Plan was selected. Read the exact independent CASE at
 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`.
 Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
 `-plan-` with `-case-`, not occurrences in the user or branch name; retain its date and time.
-Check its ordinary Markdown link in the Plan Case Review report row using the actual filename as the label.
+If the Plan Case Review report row links to the CASE, check the target and the filename used as its label.
+Use an existing CASE even if the report does not link to it yet.
 Do not select the latest file or read CASE from a Plan snapshot field. Only both file and reference absent
 means no CASE. A wrong reference, missing referenced file, unreadable body or malformed content is an error,
 not absence. Validate the actual full body with the existing `checkCaseShape` and `checkCaseVisualTargets`,
@@ -1352,19 +1350,21 @@ failure or a CASE error is reported on its own; neither CASE evidence nor a CASE
 bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review
 ```
 
+If the setting read fails, report the exit status and error and keep the ledger rows. A fresh clean
+engineering record still clears the review; otherwise leave the verdict unconfirmed. Do not assume the global skip is enabled or disabled.
+
 Judge from the scoped raw records you parsed above — no derived fields, no pre-computed verdict:
 
 - **CLEARED** — within 7 days, at least one scoped `review` or `plan-eng-review` record has
   `status: "clean"`, or `skip_eng_review` is `true` (show the engineering row as `SKIPPED (global)`).
-- **NOT CLEARED** — anything else. Say which: no scoped `review` or `plan-eng-review` record; only
-  `issues_found` or `issues_open` records, so blocking findings remain; or every such record is older than 7 days.
+- **NOT CLEARED** — with the global skip disabled, say why: no scoped engineering record, all such records are older than seven days, or none of the fresh ones is clean.
   List what is still needed (plan-eng-review at the plan stage, or review).
 
 Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.
 
 **Staleness notes** (shown after the table; they never change the verdict):
-- For each shown row, compare its `commit` against the HEAD read from the `---HEAD---` trailer. If they
-  differ, count the commits since: `git rev-list --count <stored-commit>..HEAD`.
+- For each row with a review record, compare its `commit` against the HEAD read from the `---HEAD---` trailer. If they
+  differ, count the commits since: `git rev-list --count <stored-commit>..<returned-head>`, using the commit from the trailer. If the trailer says `unknown`, report the distance as unknown without running that command.
   Display: "Note: {type} review from {date} may be stale — {N} commits since review."
 - If that count fails because the stored commit is no longer in the history, display
   "Note: {type} review from {date} — commit distance unknown, may be stale." Do not fail, and keep every other row.

@@ -33,9 +33,13 @@ function consumers(): Array<{skill: string; artifact: string}> {
 }
 
 describe("the verdict reaches every generated consumer", () => {
-    test("at least three consumers are discovered", () => {
-        expect(consumers().length, "No Skill uses {{REVIEW_DASHBOARD}}")
-            .toBeGreaterThanOrEqual(3);
+    test("discovers the four dashboard consumers", () => {
+        expect(consumers().map((item) => item.artifact)).toEqual([
+            "skills/plan-design-review/sections/review-sections.md",
+            "skills/plan-eng-review/sections/review-sections.md",
+            "skills/plan-review/sections/review-sections.md",
+            "skills/ship/SKILL.md",
+        ]);
     });
 
     test("every consumer contains the exact generated verdict", () => {

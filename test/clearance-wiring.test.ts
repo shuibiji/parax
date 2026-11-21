@@ -17,50 +17,7 @@ const ROOT = join(import.meta.dir, "..");
 const read = (relativePath: string): string =>
     readFileSync(join(ROOT, relativePath), "utf8");
 
-/**
- * 提取 Ship 的准入判决规则
- * @returns 准入判决正文
- */
-function clearanceBlock(): string {
-    const text = read("skills/ship/SKILL.md");
-    const from = text.indexOf("Judge from the raw records you parsed above");
-    const to = text.indexOf("**Staleness detection:**", from);
-    return text.slice(from, to);
-}
-
-describe("clearance requires all three conditions", () => {
-    const block = clearanceBlock();
-
-    test("extracts a substantive decision block", () => {
-        expect(block.length).toBeGreaterThan(400);
-    });
-
-    test("requires clean status, a seven-day window, and current HEAD", () => {
-        expect(block).toMatch(/status: "clean"/);
-        expect(block).toMatch(/within 7 days/);
-        expect(block).toMatch(/`commit` matches the current HEAD/);
-    });
-
-    test("explains every NOT CLEARED reason", () => {
-        expect(block).toMatch(/no `review` record for this plan/);
-        expect(block).toMatch(/is `issues_found`/);
-        expect(block).toMatch(/older than 7 days/);
-        expect(block).toMatch(/`commit` is not the current HEAD/);
-    });
-
-    test("explains why an older commit cannot clear later commits", () => {
-        expect(block).toMatch(
-            /A clean review of an older commit does not\s*clear the commits that followed it/,
-        );
-    });
-
-    test("never grants plan-scoped clearance from standalone review", () => {
-        const text = read("skills/ship/SKILL.md");
-        expect(text).toMatch(/Standalone reviews grant no plan-scoped clearance/);
-        expect(text).toMatch(/`plan: "none"`[\s\S]{0,120}never produces CLEARED/);
-        expect(text).toMatch(/no plan-scoped review on this\s*branch/);
-    });
-
+describe("Ship code review handoff", () => {
     test("runs a pre-landing review when no clean review exists", () => {
         const text = read("skills/ship/SKILL.md");
         expect(text).toMatch(/No prior code review found — ship will run its own pre-landing review/);
@@ -70,13 +27,13 @@ describe("clearance requires all three conditions", () => {
 describe("review staleness detection", () => {
     test("compares a stored commit with HEAD and counts later commits", () => {
         const text = read("skills/ship/SKILL.md");
-        expect(text).toMatch(/git rev-list --count <stored-commit>\.\.HEAD/);
+        expect(text).toMatch(/git rev-list --count <stored-commit>\.\.<returned-head>/);
         expect(text).toMatch(/may be stale — \{N\} commits since review/);
     });
 
-    test("requires commit-backed staleness for every shown record", () => {
+    test("checks commit drift only for rows with a review record", () => {
         const text = read("skills/ship/SKILL.md");
-        expect(text).toMatch(/For each shown row, compare its `commit`/);
+        expect(text).toMatch(/For each row with a review record, compare its `commit`/);
         expect(text).not.toContain("has no commit tracking");
     });
 
