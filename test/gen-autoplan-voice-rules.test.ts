@@ -27,9 +27,9 @@ describe("Autoplan voice fragments", () => {
     test.each(["claude", "codex"])("%s preserves four phases and one final business gate", (hostName) => {
         const own = {...ctx, hostName};
         const order = genAutoplanVoiceRules(own, "phase-order");
-        expect(order.indexOf("plan-case-review")).toBeGreaterThan(order.indexOf("plan-design-review"));
-        expect(order.indexOf("plan-eng-review")).toBeGreaterThan(order.indexOf("plan-case-review"));
-        expect(genAutoplanVoiceRules(own, "verification")).toContain("CASE");
+        expect(order).toContain("plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate");
+        expect(genAutoplanVoiceRules(own, "verification")).toContain("text-only or unavailable");
+        expect(genAutoplanVoiceRules(own, "final-summary")).toContain("If there was no UI scope, report only that the design phase was skipped.");
         expect(genAutoplanVoiceRules(own, "final-summary")).toContain("plan-case-review");
         const gates = genAutoplanVoiceRules(own, "important-gates").replace(/\s+/g, " ");
         expect(gates).toContain("One final business approval gate");
@@ -39,7 +39,11 @@ describe("Autoplan voice fragments", () => {
         expect(gates).toContain("Privacy and authorization for actual external actions follow their owning public permission rules, not this automatic business classification.");
         expect(genAutoplanVoiceRules(own, "verification").replace(/\s+/g, " ")).toContain("the approval is a Taste decision shown at the final gate");
         expect(genAutoplanVoiceRules(own, "plan-review")).toContain("before the eleven checks");
-        expect(genAutoplanVoiceRules(own, "eng-review")).toContain("before Architecture");
+        const engineering = genAutoplanVoiceRules(own, "eng-review");
+        expect(engineering).toContain("before Architecture");
+        expect(engineering.replace(/\s+/g, " ")).toContain("the exact CASE saved, read back, and reviewed in the preceding phase");
+        expect(engineering).toContain("omit the five-column failure modes section when there are no new code paths");
+        expect(genAutoplanVoiceRules(own, "plan-review")).toContain("omit the seven-column failure modes section when there are no entries");
         const setup = genAutoplanVoiceRules(own, "setup");
         expect(setup).toContain("after actual CASE preparation, save checks, and counter-evidence");
         expect(setup).toContain("before the complete behavioral primary review");
@@ -73,8 +77,9 @@ describe("Autoplan voice fragments", () => {
         expect(flat("outside-skip")).toContain("parent preflight and preceding requirement findings");
         expect(flat("outside-skip")).toContain("plan-case-review keeps its own review path");
         expect(flat("final-summary")).toContain("actual sources");
+        expect(flat("audit")).toContain("Use the two counts returned for that phase; both are zero when fewer than two voices were usable.");
         for (const [phase, total] of [["plan-review", 5], ["plan-eng-review", 6]] as const) {
-            expect(flat("final-summary")).toContain(`- ${phase}: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/${total} confirmed, or N/A for one voice>`);
+            expect(flat("final-summary")).toContain(`- ${phase}: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/${total} confirmed with both voices, otherwise N/A>`);
         }
     });
 

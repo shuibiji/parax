@@ -1602,8 +1602,8 @@ the change is shown at the final gate.
 A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile.
 
-**Required Plan Review outputs:** premise result · eleven-check findings and seven-column failure modes
-written into the plan body · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · consensus table.
+**Required Plan Review outputs:** premise result · eleven-check findings · seven-column failure modes in the Plan when present
+(omit the seven-column failure modes section when there are no entries) · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · actual outside-review source and any limitation; consensus table only with two usable opinions.
 
 After the accepted direction, premise, and scope edits are in `PLAN_TEMP`, retain the exact
 `PLAN_REVIEW_TASKS_INPUT` described in Phase 0. A zero-task input still records the completed Phase 1
@@ -1674,7 +1674,8 @@ accepts it at the final gate; retain the original requirement meanwhile.
   Auto-deciding a gap is NOT skipping the analysis.
 
 Run after Scope Challenge, before Architecture, Code Quality, Tests and Performance.
-Use the latest revision and the exact current CASE candidate as applicable evidence.
+Use the latest Plan revision and the exact CASE saved, read back, and reviewed in the preceding phase.
+If that CASE is missing, pause the engineering and publication steps that depend on it.
 
 ### engineering plan review — blind and contextual outside voices
 
@@ -1756,8 +1757,9 @@ A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile.
 
 **Required Engineering outputs:** architecture findings written to the plan body · auto-decision list retained for
-the final gate · five-column failure modes and data flow · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·
-engineering consensus table.
+the final gate · data flow · five-column failure modes for new code paths
+(omit the five-column failure modes section when there are no new code paths) · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·
+actual outside-review source and any limitation; consensus table only with two usable opinions.
 
 Once every Phase 3 output above exists in `PLAN_TEMP`, print exactly:
 
@@ -1774,13 +1776,13 @@ and produce it. Max 2 attempts, then proceed noting what's incomplete.
 
 - [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
-- [ ] plan-review: outside-voice result table produced with exact source and degradation status
-- [ ] plan-design-review: applicable seven passes and the current adopted images and notes (the approval is a Taste decision shown at the final gate), or explicit no-UI outcome
+- [ ] plan-review: record the actual outside-review source and any limitation; verify the consensus table only if both voices were usable
+- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check any adopted image references and notes (the approval is a Taste decision shown at the final gate). If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 - [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation
-- [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
-- [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table
+- [ ] plan-case-review: complete CASE candidate, current Plan coverage and any applicable visual associations
+- [ ] plan-eng-review: architecture findings and test-gap decisions; verify the consensus table only if both voices were usable
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
-- [ ] final Plan, CASE, approved images, applicable phase tasks and checklist agree
+- [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree
 - [ ] plan-review: `PLAN_REVIEW_TASKS_INPUT` exists and strictly represents the Phase 1 result
 - [ ] plan-design-review: seven pass scores + current design-run marker + visual status +
   `DESIGN_REVIEW_TASKS_INPUT`, or the exact no-UI marker with the fixed `none` input state
@@ -1817,10 +1819,10 @@ Phase 2, or Phase 3 artifacts exist. Resume this gate instead.
 ### Auto-Decided: M decisions
 
 ### Review Scores
-- plan-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/5 confirmed, or N/A for one voice>
-- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…> · design scorecard <actual results> · source <actual source> · limits <actual limits>
+- plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>
+- plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · design scorecard <actual results> · source <actual source> · limits <actual limits>
 - plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
-- plan-eng-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/6 confirmed, or N/A for one voice>
+- plan-eng-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/6 confirmed with both voices, otherwise N/A>
 
 ### Premise Gate
 - confirmed N · revised N · rejected N
@@ -2069,9 +2071,9 @@ must be corrected before Autoplan publishes the final Plan.
 
 Do not publish separate voice rows. Fill the fixed `planReviewVoice` and
 `engineeringReviewVoice` objects in `AUTOPLAN_REVIEW_INPUT` from the completed phase results.
-Set `status` to that phase's real verdict (`clean` or `issues_found`), `source` to the
-usable outside returns (`codex+subagent`, `codex-only`, `subagent-only`, or `unavailable`),
-and the two consensus counts to the exact totals from that phase's consensus table. The single
+Set `status` to that phase's real verdict (`clean` or `issues_found`) and `source` to the
+actual outside-review source (`codex+subagent`, `codex-only`, `subagent-only`, or `unavailable`).
+Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
 `write-autoplan` transaction validates and publishes both voice records with the review records.
 
 After the Plan publication, phase task publication, accepted TODO writes, and all required review/audit rows succeed, print exactly:

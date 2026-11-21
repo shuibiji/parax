@@ -43,12 +43,12 @@ function verificationChecklist(planReviewTable: string, designReviewTable: strin
     return `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 ${planReviewTable}
-- [ ] plan-design-review: applicable seven passes and the current adopted images and notes (the approval is a Taste decision shown at the final gate), or explicit no-UI outcome
+- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check any adopted image references and notes (the approval is a Taste decision shown at the final gate). If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 ${designReviewTable}
-- [ ] plan-case-review: complete CASE candidate, current Plan coverage and visual associations
+- [ ] plan-case-review: complete CASE candidate, current Plan coverage and any applicable visual associations
 ${engReviewTable}
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
-- [ ] final Plan, CASE, approved images, applicable phase tasks and checklist agree`;
+- [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree`;
 }
 
 /**
@@ -71,7 +71,7 @@ function finalSummary(planReviewScore: string, designReviewScore: string, engRev
 
 ### Review Scores
 ${planReviewScore}
-- plan-design-review: <summary or "skipped — no UI scope"> · visual status <…> · ${designReviewScore}
+- plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · ${designReviewScore}
 - plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
 ${engReviewScore}`;
 }
@@ -108,22 +108,22 @@ believe this is a security/feasibility risk, not just a preference."`,
      Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings,
      instead of standalone PDR's parallel review; plan-case-review keeps its own review path`,
     verification: verificationChecklist(
-        "- [ ] plan-review: outside-voice result table produced with exact source and degradation status",
+        "- [ ] plan-review: record the actual outside-review source and any limitation; verify the consensus table only if both voices were usable",
         "- [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation",
-        "- [ ] plan-eng-review: architecture findings + test-gap decisions + consensus table",
+        "- [ ] plan-eng-review: architecture findings and test-gap decisions; verify the consensus table only if both voices were usable",
     ),
     "final-summary": finalSummary(
-        "- plan-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/5 confirmed, or N/A for one voice>",
+        "- plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>",
         "design scorecard <actual results> · source <actual source> · limits <actual limits>",
-        "- plan-eng-review: <summary> · Voices: Codex <summary>, Claude subagent <summary>, source <actual source> · consensus <X/6 confirmed, or N/A for one voice>",
+        "- plan-eng-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/6 confirmed with both voices, otherwise N/A>",
     ),
     audit: `### Dual-voice audit values for final publication
 
 Do not publish separate voice rows. Fill the fixed \`planReviewVoice\` and
 \`engineeringReviewVoice\` objects in \`AUTOPLAN_REVIEW_INPUT\` from the completed phase results.
-Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`), \`source\` to the
-usable outside returns (\`codex+subagent\`, \`codex-only\`, \`subagent-only\`, or \`unavailable\`),
-and the two consensus counts to the exact totals from that phase's consensus table. The single
+Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`) and \`source\` to the
+actual outside-review source (\`codex+subagent\`, \`codex-only\`, \`subagent-only\`, or \`unavailable\`).
+Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
 \`write-autoplan\` transaction validates and publishes both voice records with the review records.`,
     "important-gates": IMPORTANT_GATES,
 };
@@ -227,8 +227,8 @@ ${genPlanningVoicePass(ctx, "plan-review")}
 ${decisionRule}
 ${DIRECTION_CHANGE}
 
-**Required Plan Review outputs:** premise result · eleven-check findings and seven-column failure modes
-written into the plan body · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "consensus table"}.`;
+**Required Plan Review outputs:** premise result · eleven-check findings · seven-column failure modes in the Plan when present
+(omit the seven-column failure modes section when there are no entries) · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "actual outside-review source and any limitation; consensus table only with two usable opinions"}.`;
     }
 
     if (fragment === "eng-review") {
@@ -239,7 +239,8 @@ the user's original direction stays the default and the change is shown at the f
 A direction change raised by only one voice is a Taste decision: the user's original direction stays the
 default and the change is shown at the final gate.`;
         return `Run after Scope Challenge, before Architecture, Code Quality, Tests and Performance.
-Use the latest revision and the exact current CASE candidate as applicable evidence.
+Use the latest Plan revision and the exact CASE saved, read back, and reviewed in the preceding phase.
+If that CASE is missing, pause the engineering and publication steps that depend on it.
 
 ${genPlanningVoicePass(ctx, "plan-eng-review")}
 
@@ -247,8 +248,9 @@ ${decisionRule}
 ${DIRECTION_CHANGE}
 
 **Required Engineering outputs:** architecture findings written to the plan body · auto-decision list retained for
-the final gate · five-column failure modes and data flow · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·
-${isCodex ? "host-only findings table" : "engineering consensus table"}.`;
+the final gate · data flow · five-column failure modes for new code paths
+(omit the five-column failure modes section when there are no new code paths) · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·
+${isCodex ? "host-only findings table" : "actual outside-review source and any limitation; consensus table only with two usable opinions"}.`;
     }
 
     return undefined;

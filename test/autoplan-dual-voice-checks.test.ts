@@ -192,9 +192,7 @@ describe("autoplan dual-voice checks", () => {
             expect(skill).toContain("<!-- parax-common-base:start -->");
             expect(skill).toContain("<!-- parax-common-base:end -->");
             expect(skill).toContain("copy that marked common-base block byte-for-byte");
-            expect(skill).toMatch(
-                /Do not write or prepare the contextual prompt before the foreground blind\s+Agent tool result has returned/,
-            );
+            expect(skill).toContain("Do not write or prepare the contextual prompt while the blind call is still running.");
             expect(skill).toContain("Do not include the blind reviewer's output in the contextual prompt");
             expect(skill).toContain('run review high < "$CONTEXTUAL_PROMPT_FILE"');
             expect(skill).toContain("intentionally different context");
