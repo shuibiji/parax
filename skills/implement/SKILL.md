@@ -1606,12 +1606,12 @@ Then build:
   commit those fixes before Step 3. A GREEN test suite does not replace this two-pass audit.
 
 **Anti-shortcut clause for implementation:** Don't delete or weaken a test
-to make the suite green. Don't skip verify before committing. Don't claim a
+to make the suite green. Run the agreed checks before committing. Don't claim a
 scenario is covered without reading the test that proves it. Don't mark work
-as done until the applicable real verification is complete: normal TDD work needs
-the real test command and its passing output; approved non-TDD work reports the
-agreed checks as they actually ran, never as a green test suite. Each of these is
-a shortcut — recognize it, and stop.
+as done until the applicable real verification is complete. For TDD work, report the actual command and whether the target and affected tests passed.
+Mark the work as verified only if all those tests passed.
+Report other failures and their actual disposition. A deferred failure still counts as a failed test.
+For approved non-TDD work, report how the agreed checks actually ran, without claiming a green test suite.
 
 When picking a library / API / version to write against, verify it before relying on it:
 

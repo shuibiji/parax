@@ -23,20 +23,23 @@ describe("genAntiShortcut", () => {
         const text = genAntiShortcut("implement").replace(/\s+/g, " ");
         expect(text.startsWith("**Anti-shortcut clause for implementation:**")).toBe(true);
         expect(text).toContain("Don't delete or weaken a test to make the suite green.");
-        expect(text).toContain("Don't skip verify before committing.");
+        expect(text).toContain("Run the agreed checks before committing.");
         expect(text).toContain("Don't claim a scenario is covered without reading the test that proves it.");
-        expect(text).toContain("normal TDD work needs the real test command and its passing output; approved non-TDD work reports the agreed checks as they actually ran, never as a green test suite.");
+        expect(text).toContain("Don't mark work as done until the applicable real verification is complete.");
+        expect(text).toContain("report the actual command and whether the target and affected tests passed. Mark the work as verified only if all those tests passed.");
+        expect(text).toContain("Report other failures and their actual disposition. A deferred failure still counts as a failed test.");
+        expect(text).toContain("For approved non-TDD work, report how the agreed checks actually ran, without claiming a green test suite.");
     });
 
     test("Review asks before deciding, fixes mechanical findings directly, and forbids the other shortcuts", () => {
         const output = genAntiShortcut("review");
         const text = output.replace(/\s+/g, " ");
         expect(text.startsWith("**Anti-shortcut clause:**")).toBe(true);
-        expect(text).toContain("A finding that needs a decision (ASK) follows the shared question flow, using AskUserQuestion or its existing unavailable-tool and failure exits, before any conclusion.");
-        expect(text).toContain("A mechanical fix (AUTO-FIX) is applied directly and then verified.");
+        expect(text).toContain("For an ASK finding, use the shared question flow when Fix-First calls for a new decision in this review. Use AskUserQuestion or the shared flow's existing unavailable-tool and failure exits.");
+        expect(text).toContain("Apply and verify a mechanical fix (AUTO-FIX) only within the scope authorized for this review.");
+        expect(text).toContain("If the review is read-only or the file is outside that scope, leave it unchanged and report the finding as unfixed.");
         expect(text).toContain("Writing findings straight into the record instead of handling them");
         expect(text).toContain("deleting or weakening a test to make the suite green, narrowing a check so it can no longer fire, or marking a box ticked without doing the work behind it.");
         expect(output).not.toBe(genAntiShortcut("plan-review"));
-        expect(output).not.toBe(genAntiShortcut("implement"));
     });
 });
