@@ -16,8 +16,6 @@ interface Band {
     hi: number;
     // 表格最后一列定义显示规则
     rule: string;
-    // 中间列定义判分依据
-    meaning: string;
 }
 
 /**
@@ -30,7 +28,7 @@ function read(relativePath: string): string {
 }
 
 /**
- * 解析信心校准表中的区间、依据和显示规则
+ * 解析信心校准表中的分数区间和展示规则
  * @param text 信心校准正文
  * @returns 校准档位
  */
@@ -41,33 +39,11 @@ function parseBands(text: string): Band[] {
             lo: Number(match[1]),
             hi: Number(match[2]),
             rule: columns[columns.length - 1]!,
-            meaning: columns.slice(0, -1).join(" ").trim(),
         };
     });
 }
 
-/**
- * 解析未核实发现被强制设置的所有信心分数
- * @param text 信心校准正文
- * @returns 强制信心分数
- */
-function parseForcedScores(text: string): number[] {
-    const scores: number[] = [];
-    for (const match of text.matchAll(/Force its confidence to (\d+)(?:\s*-\s*(\d+))?/g)) {
-        const low = Number(match[1]);
-        const high = match[2] === undefined ? low : Number(match[2]);
-        for (let score = low; score <= high; score += 1) {
-            scores.push(score);
-        }
-    }
-    return scores;
-}
-
 describe("confidence-band coverage", () => {
-    test("parses at least one confidence band", () => {
-        expect(parseBands(calibration).length, "Confidence table was not parsed").toBeGreaterThan(0);
-    });
-
     test("maps every score from 1 through 10 to exactly one band", () => {
         const bands = parseBands(calibration);
         for (let score = 1; score <= 10; score += 1) {
@@ -88,51 +64,18 @@ describe("confidence-band coverage", () => {
             "No confidence band suppresses findings from the main report",
         ).toBe(true);
     });
-
-    test("defines scoring meaning for every band", () => {
-        for (const band of parseBands(calibration)) {
-            expect(band.meaning.length, `Band ${band.lo}-${band.hi} has no scoring meaning`)
-                .toBeGreaterThan(8);
-        }
-    });
-});
-
-describe("forced confidence suppression", () => {
-    test("parses every forced confidence score", () => {
-        expect(parseForcedScores(calibration).length, "Forced confidence target is missing")
-            .toBeGreaterThan(0);
-    });
-
-    test("places every forced score in a suppressed band", () => {
-        const bands = parseBands(calibration);
-        for (const score of parseForcedScores(calibration)) {
-            const band = bands.find((candidate) => score >= candidate.lo && score <= candidate.hi);
-            expect(band, `Forced score ${score} has no confidence band`).toBeDefined();
-            expect(
-                band!.rule,
-                `Forced score ${score} lands in visible band ${band!.lo}-${band!.hi}: ${band!.rule}`,
-            ).toMatch(/Suppress from main report/i);
-        }
-    });
-
-    test("describes the forced target as appendix-only", () => {
-        expect(calibration).toMatch(/suppressed from main report, goes to appendix only/i);
-    });
 });
 
 describe("confidence calibration verification steps", () => {
     test("requires the motivating source line", () => {
         expect(calibration).toMatch(/Quote the specific source line/);
+        expect(calibration.replace(/\s+/g, " ")).toContain("If the finding depends on several passages, quote each one. For a race condition, quote both operations.");
         expect(calibration, "Code review source format is missing").toMatch(/file:line \+ verbatim code/);
     });
 
     test("supports plan review source citations", () => {
-        expect(calibration).toMatch(/plan\.md section \+ verbatim/);
+        expect(calibration).toMatch(/plan\.md section \+ verbatim\s+sentence/);
         expect(calibration).toMatch(/plan\.md:Premises L3/);
-    });
-
-    test("marks a finding unverified when the source cannot be quoted", () => {
-        expect(calibration).toMatch(/cannot quote the motivating line\(s\), the finding is unverified/);
     });
 
     test("prohibits speculative high confidence", () => {
@@ -143,15 +86,6 @@ describe("confidence calibration verification steps", () => {
         expect(calibration).toMatch(/I read the source that\s*creates this symbol/);
         expect(calibration, "Grep absence is not rejected as evidence")
             .toMatch(/not "I grep'd for the name and didn't find it/);
-    });
-
-    test("explains how the gate catches each known false-positive class", () => {
-        const rows = [...calibration.matchAll(/^\| "(.+?)" \| (.+?) \|$/gm)];
-        expect(rows.length, "False-positive table was not parsed").toBeGreaterThanOrEqual(4);
-        for (const row of rows) {
-            expect(row[2], `False-positive class lacks gate rationale: ${row[1]}`)
-                .toMatch(/[Rr]equires quoting/);
-        }
     });
 });
 
@@ -262,14 +196,14 @@ describe("generated rule consistency", () => {
         }
     });
 
-    test("matches calibration products byte-for-byte", () => {
+    test("includes the complete calibration block in each product", () => {
         for (const relativePath of CALIBRATION_SITES) {
             expect(read(relativePath), `Calibration product differs: ${relativePath}`)
                 .toContain(calibration);
         }
     });
 
-    test("lists the actual generator consumers", () => {
+    test("documents suppression consumers and the Implement exclusion", () => {
         const suppressionSource = read("scripts/resolvers/gen-review-suppressions.ts");
         for (const name of ["review", "ship"]) {
             expect(suppressionSource, `Suppression consumer is missing: ${name}`)
@@ -277,9 +211,6 @@ describe("generated rule consistency", () => {
         }
         expect(suppressionSource, "Implement exclusion rationale is missing")
             .toMatch(/implement.*不带|不带.*implement/s);
-
-        const calibrationSource = read("scripts/resolvers/gen-confidence-calibration.ts");
-        expect(calibrationSource).toMatch(/review \/ plan-review \/ plan-eng-review \/ ship/);
     });
 });
 

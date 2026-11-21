@@ -2429,7 +2429,8 @@ Every finding MUST include a confidence score (1-10):
 Before any finding is promoted to the report:
 1. Quote the specific source line that motivates the finding. For code reviews:
    file:line + verbatim code. For plan reviews: plan.md section + verbatim
-   sentence (e.g. plan.md:Premises L3).
+   sentence (e.g. plan.md:Premises L3). If the finding depends on several passages, quote each one.
+   For a race condition, quote both operations.
 2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4
    (suppressed from main report, goes to appendix only).
 3. Do not work around this by inventing speculative confidence 7+.
@@ -2446,28 +2447,29 @@ creates this symbol", not "I grep'd for the name and didn't find it."
 
 ### Known false-positive patterns
 
-The pre-emit gate kills these FP classes automatically:
+Use the source to decide whether the reported problem applies:
 
-| FP class | Why the gate catches it |
+| Potential finding | Evidence to quote and what to check |
 |---|---|
-| "field doesn't exist on model" | Requires quoting the model class body or Meta; the field's absence becomes obvious |
-| "dict.get() might be None" | Requires quoting the dict initialization |
-| "save() might lose fields" | Requires quoting the ORM signature or model definition |
-| "update_fields might miss X" | Requires quoting the field set; if X doesn't exist, the FP is self-evident |
+| "field doesn't exist on model" | Quote the model definition or framework declaration that would supply the field. Does it define the field? |
+| "dict.get() might be None" | Quote the dictionary initialization. Check the key and default at the lookup. |
+| "save() might lose fields" | Quote the ORM signature or model definition and check which fields this call saves. |
+| "update_fields might miss X" | Quote the field set used for this update and check whether it includes X. |
 
-**Calibration learning:** If you report a finding with confidence < 7 and the
-user confirms it IS a real issue, log the corrected pattern as a learning so
-future reviews catch it with higher confidence.
+**Calibration learning:** If the user confirms that a finding you reported with a score below 7
+is real, use the existing learning step at wrap-up to decide whether the pattern is worth recording.
 
 ### Finding format
 
 `[SEVERITY] (confidence: N/10) <source:line> — description`
 
 Code-review example:
-`[P1] (confidence: 9/10) src/auth/login.ts:42 — SQL injection via string interpolation`
+`[P1] (confidence: 9/10) src/billing/units.ts:12 — One dollar converts to ten cents.`
+> `const dollarsToCents = (dollars: number) => dollars * 10;`
 
 Plan-review example:
-`[HIGH] (confidence: 8/10) plan.md:Premises L3 — unverified claim`
+`[HIGH] (confidence: 8/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
+> "We have not measured client versions. We assume every client uses v2."
 
 ---
 
