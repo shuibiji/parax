@@ -1408,27 +1408,18 @@ and strict readback. Only proceed to their exit self-check after successful publ
 
 ## Plan File Review Report
 
-After the ledger has been read back in the step above (the Review Status dashboard
-in the plan reviews, or this skill's own ledger-read step), also update
-**plan.md** itself so review status is visible to anyone reading the plan.
-
-### Detect the plan file
-
-1. Use the exact project plan this run already selected (the active/user-named path or the
-   shared locator's safe selection).
-2. If this invocation never located one (e.g. a consult against a diff with no
-   plan), skip this section silently — not every review runs against a plan.
+Update the selected Plan only when the caller allows publication. If no Plan was selected or the user
+requested read-only output, skip this section silently.
 
 ### Generate the report
 
-Read the review log output you already have from the ledger-read step above.
-Parse the JSON array output (the records before `---HEAD---`). Each review
-type logs different fields:
+Use the caller's verified ledger array (the JSON before `---HEAD---`) and its selected Plan snapshot.
+Each review type logs different fields:
 
 - **plan-review**: `status`, `unresolved`, `critical_gaps`, `issues_found`, `mode`,
   `scope_proposed`, `scope_accepted`, `scope_deferred`, `commit`
-  → Findings: "{scope_proposed} proposals, {scope_accepted} accepted, {scope_deferred} deferred"
-  → If the scope fields are 0 or missing (HOLD_SCOPE or SCOPE_REDUCTION): "mode: {mode}, {critical_gaps} critical gaps"
+  → If `scope_proposed` is positive: "{scope_proposed} proposals, {scope_accepted} accepted, {scope_deferred} deferred"
+  → If `scope_proposed` is zero: "mode: {mode}, {critical_gaps} critical gaps"
 - **plan-design-review**:
   - Standalone: `status`, `initial_score`, `overall_score`, `unresolved`,
     `decisions_made`, `commit`
@@ -1470,10 +1461,10 @@ Produce this markdown table:
 basename. **Design Review row** — aggregate `type:"plan-design-review"` entries for the
 current plan basename and use the matching standalone or Autoplan field set above.
 **Plan Case Review row** — use actual `type:"plan-case-review"` records bound to this exact Plan.
-Check the selected Plan's existing report reference and its exact CASE path.
+Use the selected `PLAN_SNAPSHOT.body` to check the existing report reference against the exact CASE path.
 If both the file and its reference are absent, omit the link.
 Read an existing CASE before including its link. Report a mismatched reference, a missing referenced file,
-or an actual read failure; do not treat these errors as absence or choose another CASE.
+or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.
 For an existing readable CASE, preserve or regenerate the ordinary Markdown link to its actual absolute path
 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md` in Findings.
 Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
@@ -1493,8 +1484,10 @@ empty); **VERDICT** is always present:
 - **CODEX:** (only if codex-review ran) — one-line summary of codex findings
 - **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis
 - **VERDICT:** list reviews whose latest selected record has `status:"clean"` (e.g., "Plan + Eng CLEARED — ready to implement").
-  If the latest selected Eng Review record has no `status:"clean"` and engineering review is not skipped globally, append "eng review required". Read the setting with
-  `bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review`; it is skipped globally only when that prints `true`.
+  If the latest Eng Review is clean, no configuration lookup is needed. Otherwise, including when there is no
+  fresh Eng Review, use the current setting from this run or read it with
+  `bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review`. Append "eng review required" unless the successful result is `true`.
+  If the lookup fails, report its error, keep the verified rows, and leave the Plan unchanged until the verdict can be completed.
 
 **Unresolved-decisions status (MANDATORY — never omitted; the report's final non-whitespace
 line).** After VERDICT, end the report (content under the `## PARAX REVIEW REPORT`
@@ -1512,10 +1505,6 @@ DROP the current type's row; emit the sentinel only when both are zero.
 
 ### Write to the plan file
 
-**PLAN MODE EXCEPTION — ALWAYS RUN:** This writes to the plan file, which is the one
-file you are allowed to edit in plan mode. The plan file review report is part of the
-plan's living status.
-
 Stage the complete report BODY without the `## PARAX REVIEW REPORT` heading in one unique
 file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use the Write tool, not a shell heredoc,
 so report content is never interpreted by the shell. Before publication, read the staged body
@@ -1524,13 +1513,11 @@ back and confirm:
 - its final non-whitespace line is the unresolved-decisions status required above;
 - it contains no live `## ` heading.
 
-Then strictly read the current published Plan, prepare one complete revision, update only the staged Plan,
-and publish that full revision:
+Prepare a complete revision from the selected Plan:
 
 ```bash
 : "${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
 : "${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
@@ -1541,24 +1528,28 @@ Retain the returned exact `PLAN_TEMP` path, then publish:
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-review-report "$PLAN_TEMP" "$REPORT_TEMP" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
-rm -f -- "$REPORT_TEMP"
+REPORT_PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
+printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
+rm -f -- "$REPORT_TEMP" || printf 'Report published; temporary file cleanup failed: %s\n' "$REPORT_TEMP" >&2
 printf 'REVIEW_REPORT_PUBLISHED=%s\n' "$PLAN_FILE"
 ```
 
 Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
 `replace-review-report` validates the complete revision and builds the next staged content.
 `publish-revision` atomically replaces that one published Plan. The unique Review Report is the last second-level section;
-there is no `## PARAX CASE REPORT` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the Edit or Write tool. A
-parser or publication failure leaves the published Plan unchanged when publication has not begun and preserves
-`REPORT_TEMP` plus `PLAN_TEMP` for diagnosis.
+there is no `## PARAX CASE REPORT` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the Edit or Write tool.
 
-If a publication command fails, keep this run's input and the error, then read the exact Plan with
-`bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"` to check whether the report was
-published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
-and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
-retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
-stop and say the result is unconfirmed.
+On failure, keep the report input, any remaining revision file, and the diagnostic.
+If publication never started, say that this attempt did not publish and skip the readback.
+If the writer succeeded but the final read failed, report both results. Keep the report input;
+resume with the missing read, not another publication, once the read error is resolved.
+
+If the writer's outcome is unclear, use `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"`
+and compare the terminal report in its `body` with this run's report input. If the expected report is in place,
+retain that snapshot as `REPORT_PLAN_SNAPSHOT` and finish normal cleanup without another write.
+If the recovery read fails, report its diagnostic too. While the result remains unclear, stop only work
+that needs a verified report. Only after confirming that publication did not take place and resolving the cause
+may you finish the unfinished steps, at most once. If that attempt fails, apply the same outcome rules and make no further write.
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 

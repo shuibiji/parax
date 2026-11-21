@@ -69,11 +69,11 @@ describe("Plan snapshot lineage", () => {
         const resolver = genPlanFileReviewReport("codex");
         expectOrder(
             resolver,
-            'read-published "$PLAN_FILE"',
             'prepare-revision "$PLAN_FILE"',
             'replace-review-report "$PLAN_TEMP" "$REPORT_TEMP"',
             'read-revision "$PLAN_TEMP"',
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
+            'read-published "$PLAN_FILE"',
         );
     });
 

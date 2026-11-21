@@ -600,7 +600,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision \
   "$PLAN_FILE" "$REPORT_PLAN_TEMP" || exit $?
 REPORT_PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$REPORT_PLAN_SNAPSHOT"
-rm -f -- "$REVIEW_REPORT_TEMP"
+rm -f -- "$REVIEW_REPORT_TEMP" || printf 'Report published; temporary file cleanup failed: %s\n' "$REVIEW_REPORT_TEMP" >&2
 ```
 
 The existing Plan writer owns the unique terminal `## PARAX REVIEW REPORT` heading. Do not retain a
@@ -609,12 +609,17 @@ independent CASE file link in its Findings cell, labeled with its actual filenam
 Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.
 
-If a publication command fails, keep this run's input and the error, then read the exact Plan with
-`bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"` to check whether the report was
-published as intended. Confirmed published: do not redo it. Confirmed not published: keep the failure,
-and once its cause is resolved, finish only the unfinished publication steps, at most once; if that
-retry fails, read back again and stop. When the Plan cannot be read or the result cannot be confirmed,
-stop and say the result is unconfirmed.
+On failure, keep the report input, any remaining revision file, and the diagnostic.
+If publication never started, say that this attempt did not publish and skip the readback.
+If the writer succeeded but the final read failed, report both results. Keep the report input;
+resume with the missing read, not another publication, once the read error is resolved.
+
+If the writer's outcome is unclear, use `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"`
+and compare the terminal report in its `body` with this run's report input. If the expected report is in place,
+retain that snapshot as `REPORT_PLAN_SNAPSHOT` and finish normal cleanup without another write.
+If the recovery read fails, report its diagnostic too. While the result remains unclear, stop only work
+that needs a verified report. Only after confirming that publication did not take place and resolving the cause
+may you finish the unfinished steps, at most once. If that attempt fails, apply the same outcome rules and make no further write.
 
 _Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 

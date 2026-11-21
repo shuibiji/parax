@@ -265,8 +265,7 @@ describe("review report replacement keeps CASE independent", () => {
     test("publication validates the complete plan artifact", () => {
         expect(output).toContain('parax-plan.ts" read-revision "$PLAN_TEMP"');
         expect(output).toContain('parax-plan.ts" read-published "$PLAN_FILE"');
-        expect(output).toContain("leaves the published Plan unchanged when publication has not begun");
-        expect(output).toContain("preserves `REPORT_TEMP` plus `PLAN_TEMP`");
+        expect(output).toContain("keep the report input, any remaining revision file, and the diagnostic");
     });
 
     test("historical rows come only from the ledger", () => {

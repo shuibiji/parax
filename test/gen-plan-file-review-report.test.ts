@@ -9,21 +9,13 @@ import {basename, join} from "node:path";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 
 describe("gen-plan-file-review-report", () => {
-    test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "codex"])("%s preserves the independent CASE link and terminal report", (skill) => {
-        const output = genPlanFileReviewReport(skill);
-        expect(output).toContain("Plan Case Review");
-        expect(output).toContain("actual filename");
-        expect(output).toContain("Findings");
-        expect(output).not.toContain("preserves an optional terminal");
-        expect(output).not.toContain("places the review report immediately before it");
-    });
-
-
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s consumes the generated report without a second ledger read", (skill) => {
         const output = genPlanFileReviewReport(skill);
         expect(output).toContain("REVIEW_OUTPUT.reportPath");
         expect(output).toContain("Do not read the Ledger again");
         expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
+        expect(output.replace(/\s+/g, " ")).toContain("keeps the exact independent CASE file link in its Findings cell, labeled with its actual filename");
+        expect(output).toContain("unique terminal `## PARAX REVIEW REPORT`");
         const prepare = output.indexOf('parax-plan.ts" prepare-revision');
         const replace = output.indexOf('parax-plan.ts" replace-review-report');
         const publish = output.indexOf('parax-plan.ts" publish-revision');
@@ -45,7 +37,10 @@ describe("gen-plan-file-review-report", () => {
     });
     test("generic reporting reads existing CASE files and reports reference or read errors", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
-        expect(output).toContain("Read an existing CASE before including its link. Report a mismatched reference, a missing referenced file, or an actual read failure; do not treat these errors as absence or choose another CASE.");
+        expect(output).toContain("Read an existing CASE before including its link. Report a mismatched reference, a missing referenced file, or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.");
+        expect(output).toContain("Use the selected `PLAN_SNAPSHOT.body` to check the existing report reference");
+        expect(output).toContain("preserve or regenerate the ordinary Markdown link to its actual absolute path");
+        expect(output).toContain("Display the actual filename as the link text.");
     });
     test("generic verdict selects clean ledger records", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
@@ -64,14 +59,14 @@ describe("gen-plan-file-review-report", () => {
         for (const field of ["visual_status", "design_review_run_id", "approved_mockup_run_ids"]) {
             expect(pdr).not.toContain(field);
         }
-        expect(output).toContain("skip this section silently");
+        expect(output.replace(/\s+/g, " ")).toContain("If no Plan was selected or the user requested read-only output, skip this section silently.");
         expect(output).toContain("Never delete, append, or reorder");
     });
     test("generic reporting shows Plan Review scope counts, or mode and critical gaps without scope changes", () => {
         const output = genPlanFileReviewReport("codex");
         const planReview = output.split("- **plan-review**:")[1]!.split("- **plan-design-review**:")[0]!;
-        expect(planReview).toContain('"{scope_proposed} proposals, {scope_accepted} accepted, {scope_deferred} deferred"');
-        expect(planReview).toContain('"mode: {mode}, {critical_gaps} critical gaps"');
+        expect(planReview).toContain('If `scope_proposed` is positive: "{scope_proposed} proposals, {scope_accepted} accepted, {scope_deferred} deferred"');
+        expect(planReview).toContain('If `scope_proposed` is zero: "mode: {mode}, {critical_gaps} critical gaps"');
     });
     test("generic reporting preserves the distinct Autoplan design schema", () => {
         const output = genPlanFileReviewReport("codex");
@@ -85,11 +80,37 @@ describe("gen-plan-file-review-report", () => {
         expect(output).toContain("not occurrences in the user or branch name");
         expect(output).not.toContain("cases/<plan-stem>/CASE.md");
     });
-    test.each(["plan-review", "codex"])("%s checks a failed publication by reading the Plan back and retries the unfinished steps at most once", (skill) => {
+    test.each(["plan-review", "codex"])("%s recovers only unfinished publication work", (skill) => {
         const output = genPlanFileReviewReport(skill).replace(/\s+/g, " ");
-        expect(output).toContain("If a publication command fails, keep this run's input and the error, then read the exact Plan with `bun \"${PARAX_ROOT}/bin/parax-plan.ts\" read-published \"$PLAN_FILE\"` to check whether the report was published as intended.");
-        expect(output).toContain("Confirmed published: do not redo it. Confirmed not published: keep the failure, and once its cause is resolved, finish only the unfinished publication steps, at most once; if that retry fails, read back again and stop.");
-        expect(output).toContain("When the Plan cannot be read or the result cannot be confirmed, stop and say the result is unconfirmed.");
+        expect(output).toContain("If publication never started, say that this attempt did not publish and skip the readback.");
+        expect(output).toContain("If the writer succeeded but the final read failed, report both results.");
+        expect(output).toContain('read-published "$PLAN_FILE"` and compare the terminal report in its `body` with this run\'s report input.');
+        expect(output).toContain("If the expected report is in place, retain that snapshot as `REPORT_PLAN_SNAPSHOT` and finish normal cleanup without another write.");
+        expect(output).toContain("If the recovery read fails, report its diagnostic too.");
+        expect(output).toContain("Only after confirming that publication did not take place and resolving the cause may you finish the unfinished steps, at most once.");
+        expect(output).toContain("If that attempt fails, apply the same outcome rules and make no further write.");
+    });
+
+    test.each(["plan-review", "codex"])("%s keeps a verified publication when report cleanup fails", (skill) => {
+        const block = [...genPlanFileReviewReport(skill).matchAll(/```bash\n([\s\S]*?)```/g)]
+            .map((match) => match[1]!).find((value) => value.includes("publish-revision"))!;
+        const child = spawnSync("bash", ["-c", `bun() {
+    if [ "$2" = read-published ]; then
+        echo snapshot
+    fi
+}
+rm() {
+    echo 'fixture cleanup failure' >&2
+    return 17
+}
+${block}`], {
+            encoding: "utf8",
+            env: {...process.env, PARAX_ROOT: "/fixture", PLAN_FILE: "/plan", PLAN_TEMP: "/stage", REPORT_TEMP: "/body", REPORT_PLAN_TEMP: "/stage", REVIEW_REPORT_TEMP: "/body"},
+        });
+        expect(child.status, child.stderr).toBe(0);
+        expect(child.stdout).toContain("snapshot");
+        expect(child.stderr).toContain("fixture cleanup failure");
+        expect(child.stderr).toContain("Report published; temporary file cleanup failed: /body");
     });
 
     test("both versions carry this branch's Codex row", () => {
@@ -110,7 +131,10 @@ describe("gen-plan-file-review-report", () => {
 
     test("both versions require an engineering review only when it is not clean and not skipped globally", () => {
         expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("It appends `eng review required` when Eng Review is not clean and not skipped globally.");
-        expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("If the latest selected Eng Review record has no `status:\"clean\"` and engineering review is not skipped globally, append \"eng review required\". Read the setting with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get skip_eng_review`; it is skipped globally only when that prints `true`.");
+        const generic = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
+        expect(generic).toContain("If the latest Eng Review is clean, no configuration lookup is needed.");
+        expect(generic).toContain('get skip_eng_review`. Append "eng review required" unless the successful result is `true`.');
+        expect(generic).toContain("If the lookup fails, report its error, keep the verified rows, and leave the Plan unchanged until the verdict can be completed.");
     });
 });
 
