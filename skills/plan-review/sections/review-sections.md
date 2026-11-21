@@ -1058,8 +1058,6 @@ If the recovery read fails, report its diagnostic too. While the result remains 
 that needs a verified report. Only after confirming that publication did not take place and resolving the cause
 may you finish the unfinished steps, at most once. If that attempt fails, apply the same outcome rules and make no further write.
 
-The Report writer creates the only `## PARAX REVIEW REPORT`. It is terminal in a normal run and remains
-immediately before an existing `## PARAX CASE REPORT` on a manual rerun. It does not move or delete CASE.
 A Report failure preserves its temporary input and the already published earlier results.
 
 ### Capture reusable Learning
