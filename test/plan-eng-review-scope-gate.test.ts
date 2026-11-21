@@ -126,9 +126,9 @@ describe("auditable scope-gate exits", () => {
             .toMatch(/counter-evidence skipped — document project/);
         expect(output, "Software and mixed projects can bypass the gate")
             .toMatch(/Applicability: software \/ mixed project → run\./);
-        expect(output, "No-precedent exit is missing")
-            .toMatch(/Found nothing → say only that this search found no precedent/);
-        expect(output, "Unavailable-search exit is missing").toMatch(/Search unavailable → say the search was unavailable/);
+        expect(output, "No-match exit is missing")
+            .toMatch(/Say what you looked for and that this search found no match/);
+        expect(output, "Unavailable-search exit is missing").toMatch(/If the search tool is unavailable before you send a query/);
         expect(output, "Sourced-finding exit is missing")
             .toMatch(/record it as a finding WITH its source/);
         expect(output, "Default exit does not record the searches")
@@ -137,7 +137,7 @@ describe("auditable scope-gate exits", () => {
 
     test("continues the remaining checks when search is unavailable", () => {
         expect(section(GATE), "Unavailable-search handling is incorrect")
-            .toMatch(/say the search was unavailable and continue with the remaining checks/);
+            .toMatch(/If the search tool is unavailable before you send a query, say so and continue with the remaining checks/);
     });
 
     test("searches with generalized terms and asks no search-permission question", () => {
@@ -152,12 +152,7 @@ describe("auditable scope-gate exits", () => {
 describe("search absence is not nonexistence", () => {
     test("states that absence is not proof", () => {
         expect(section(GATE), "Absence-versus-proof rule is missing")
-            .toMatch(/Found nothing[^\n]*this search found no precedent\.[\s\S]*?not prove that none exists/);
-    });
-
-    test("prohibits nonexistence claims", () => {
-        expect(section(GATE), "Nonexistence prohibition is missing")
-            .toMatch(/never state that no precedent EXISTS/);
+            .toMatch(/this search found no match\.\s*Do not conclude that it does not exist\./);
     });
 });
 

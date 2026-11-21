@@ -173,9 +173,9 @@ Use the evidence standards in Search Before Building. Run this check before the 
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
    first principles).
-4. Found nothing → say only that this search found no precedent. Absence in these searches does
-   not prove that none exists; never state that no precedent EXISTS.
-5. Search unavailable → say the search was unavailable and continue with the remaining checks.
+4. Found nothing → Say what you looked for and that this search found no match.
+   Do not conclude that it does not exist.
+5. If the search tool is unavailable before you send a query, say so and continue with the remaining checks.
 6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
 7. Record support and counter-evidence separately, including the conditions under which each
    applies. If they point to the same outcome, resolve it without asking. A material unresolved

@@ -44,19 +44,20 @@ describe("counter-evidence generator", () => {
     test.each(CALLERS)("%s grades findings with the three knowledge layers and handles no result and no search", (skillName) => {
         const output = rule(skillName);
         expect(output).toContain("grade it with the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3 first principles)");
-        expect(output).toContain("Found nothing → say only that this search found no precedent.");
-        expect(output).toContain("never state that no precedent EXISTS");
-        expect(output).toContain("Search unavailable → say the search was unavailable and continue with the remaining checks.");
+        expect(output).toContain("Say what you looked for and that this search found no match.");
+        expect(output).toContain("Do not conclude that it does not exist.");
+        expect(output).toContain("If the search tool is unavailable before you send a query, say so and continue with the remaining checks.");
         expect(output).toContain("If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.");
         expect(output).toMatch(/Pure document project.*skip.*counter-evidence skipped — document project/);
     });
 
     test("engineering review checks built-ins, current practice and known problems, and names droppable work", () => {
         const output = rule("plan-eng-review");
-        for (const text of ["Three targeted searches", "**built-in**", "**current practice**", "**known problems**"]) {
+        for (const text of ["**built-in**", "**current practice**", "**known problems**"]) {
             expect(output).toContain(text);
         }
         expect(output).toContain("each architectural pattern, infrastructure component, or concurrency approach that remains after the reuse ladder");
+        expect(output).toContain("Use the example searches only for questions that still need public evidence.");
         expect(output).toContain("<pattern> best practice <current year>");
         expect(output).toContain("If the plan hand-rolls something the runtime or framework already ships, report which self-built work can be dropped and the conditions under which the built-in fits");
     });
