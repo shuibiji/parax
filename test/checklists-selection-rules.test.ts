@@ -22,22 +22,6 @@ const REPO = join(import.meta.dir, "..");
 const skill = (): string => readFileSync(join(REPO, "skills/checklists/SKILL.md"), "utf8");
 
 /**
- * 构建 Claude 与 Codex 的评审产物
- * @returns 两个宿主的评审正文
- */
-const reviewProducts = (): {claude: string; codex: string} => {
-    const claude = readFileSync(join(REPO, "skills/review/SKILL.md"), "utf8");
-    const generated = buildExternalSkill(
-        getHostConfig("codex"),
-        "review",
-        join(REPO, "skills/review/SKILL.md.tmpl"),
-        REPO,
-    );
-    const codex = generated.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
-    return {claude, codex};
-};
-
-/**
  * 提取清单选择规则章节
  * @returns 完整规则章节
  */
@@ -228,7 +212,7 @@ describe("review dispatch generator rules", () => {
 
 describe("checklist material handoff", () => {
     test("the Claude parent passes the full checklist in the domain review prompt", () => {
-        const {claude} = reviewProducts();
+        const claude = readFileSync(join(REPO, "skills/review/SKILL.md"), "utf8");
         const run = claude.slice(claude.indexOf("### Run LOADed checklists"), claude.indexOf("### Merge findings"));
         const prompt = run.indexOf("Each subagent's prompt:");
         expect(run.slice(0, prompt)).toContain("includes its full text in the matching reviewer's prompt");
@@ -237,7 +221,7 @@ describe("checklist material handoff", () => {
     });
 
     test("the Claude gap reviewer reads the supplied checklist path", () => {
-        const {claude} = reviewProducts();
+        const claude = readFileSync(join(REPO, "skills/review/SKILL.md"), "utf8");
         const gap = claude.slice(claude.indexOf("### Gap sweep (conditional)"), claude.indexOf("### Record hit rates"));
         const prompt = gap.indexOf("Prompt:");
         expect(gap.slice(0, prompt)).toContain("${PARAX_ROOT}/skills/checklists/references/gap-sweep.md");
@@ -247,7 +231,8 @@ describe("checklist material handoff", () => {
     });
 
     test("the Codex review has no checklist round", () => {
-        const {codex} = reviewProducts();
+        const generated = buildExternalSkill(getHostConfig("codex"), "review", join(REPO, "skills/review/SKILL.md.tmpl"), REPO);
+        const codex = generated.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
         expect(codex).not.toContain("### Run LOADed checklists");
     });
 });
@@ -265,11 +250,11 @@ describe("review dispatch for uncommitted implementation", () => {
     test("includes untracked files for checklist and gap-sweep workers", () => {
         expect(dispatch).toContain("git ls-files --others --exclude-standard");
         expect(dispatch.match(/Read every file listed by/g)?.length).toBe(2);
-        expect(dispatch).toMatch(/untracked implementation is not omitted/);
+        expect(dispatch).toContain("apply every checklist item to the full diff, including the untracked contents");
     });
 
     test("does not report a failed effective diff read as clean", () => {
-        expect(dispatch).toMatch(/merge-base or effective diff read failed/);
+        expect(dispatch).toContain("A failed size estimate does not establish that the review target is unreadable.");
         expect(dispatch.match(/Review state: \{baseState\}/g)?.length).toBe(2);
         expect(dispatch.match(/REVIEW_DIFF_UNRESOLVABLE/g)?.length).toBeGreaterThanOrEqual(2);
         expect(dispatch).toMatch(/cannot be read in full[\s\S]*review-integrity/);

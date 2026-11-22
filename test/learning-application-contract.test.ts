@@ -71,10 +71,12 @@ describe("prior learning application contract", () => {
         expect(completionAudit).toContain('parax-learning.ts" log');
         expect(completionAudit).toContain("|| exit $?");
         expect(completionAudit).toContain("otherwise report saving as unconfirmed");
+    });
 
+    test("keeps a selected checklist running when its learning lookup fails", () => {
         const checklistProse = genReviewParallelChecklists("review", "claude");
         expect(checklistProse).toContain('parax-learning.ts" search');
-        expect(checklistProse).toContain("say that no learnings were loaded for this checklist");
-        expect(checklistProse).toContain("must not influence checklist selection");
+        expect(checklistProse).toContain("If none are found, continue silently.");
+        expect(checklistProse).toContain("report the actual error, discard the partial output, and dispatch the checklist without learnings.");
     });
 });
