@@ -49,12 +49,4 @@ describe("Design Review Lite", () => {
         expect(CLAUDE).toContain("never replaces a full running-page Design review");
         expect(CLAUDE).toContain("parax-design.ts audit list");
     });
-
-    test("removing responsive coverage breaks the production fragment match", () => {
-        const source = HEADING + hostFragment("claude");
-        const mutated = CLAUDE.replace(/fixed widths without\s+responsive handling/, "fixed widths");
-        expect(mutated).not.toBe(CLAUDE);
-        expect(CLAUDE).toContain(source);
-        expect(mutated).not.toContain(source);
-    });
 });

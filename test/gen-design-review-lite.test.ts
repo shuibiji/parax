@@ -19,6 +19,18 @@ function flat(value: string): string {
     return value.replace(/\s+/g, " ");
 }
 
+/**
+ * 核对静态检查和顾问选取发现前要排除的来源
+ * @param text 待检查的指令
+ */
+function expectExemptions(text: string): void {
+    const rule = flat(text.split("\n\n").find(part => part.includes("test fixtures")) ?? "");
+    expect(rule).toMatch(/(?:do not report|exclude|skip).*?approv/i);
+    for (const source of ["third-party", "vendor", "reset", "normalize", "test fixtures", "generated", "minified"]) {
+        expect(rule).toContain(source);
+    }
+}
+
 describe("genDesignReviewLite", () => {
     test("skips diffs without frontend changes and writes nothing", () => {
         for (const output of [CLAUDE, CODEX]) {
@@ -50,42 +62,62 @@ describe("genDesignReviewLite", () => {
         expect(text).toContain("If required source or a known related test cannot be read, report the original diagnostic");
         expect(flat(CODEX)).toContain("Defer only judgments and fixes that need that evidence; retain other findings and continue the independent checks");
         expect(text).toContain("Report only problems introduced or worsened by this diff");
-        for (const category of [
-            "1. Formulaic design: purple-to-blue gradients, three columns of colored circle icon plus title plus two-line description, decorative colored circle icons, nearly everything centered, one large border radius on every element, and generic hero copy.",
-            "2. Typography: body text under 16px, more than 3 font families added by the change, skipped heading levels, and blacklisted fonts (Papyrus, Comic Sans, Lobster, Impact, Jokerman).",
-            "3. Spacing and layout: fixed widths without responsive handling, body text containers without a max width, new `!important`, overflow and clipping, and fixed positioning.",
-            "4. Interaction, states, and accessibility: interactive elements missing hover or focus states, `outline` removed without a replacement focus style, tap targets under 44px; loading, empty, error, disabled, and validation states the diff changed; semantic structure, labels, focus order, keyboard reachability, obvious contrast problems, and whether the page responds to a reduced-motion preference.",
-            "5. Drift from DESIGN.md, when it exists: colors outside the palette, fonts outside the type list, spacing outside the agreed values, and unconfirmed changes to fonts, colors, spacing, radius, shadow, or motion.",
-            "6. Whether the diff removes or bypasses existing visual or interaction tests.",
-        ]) {
-            expect(text).toContain(category);
+        const categories = [...CLAUDE.matchAll(/^[1-6]\. .+(?:\n +.+)*/gm)].map(([part]) => flat(part));
+        const checks = [
+            [/purple/i, /violet/i, /indigo/i, /gradient/i, /blue.to.purple/i, /three.column/i, /two.line description/i, /decorative.*icon/i, /hero copy/i,
+                /(?:over|more than|>)\s*60%[^.]*text containers[^.]*center/i, /(?:over|more than|>)\s*80%[^.]*border-radius[^.]*same[^.]*(?:at least|≥)\s*16px/i],
+            [/body text (?:under|below) 16px/i, /(?:more than|over) 3 font families/i, /skip\w* heading levels/i, /Papyrus/, /Comic Sans/, /Lobster/, /Impact/, /Jokerman/],
+            [/fixed widths?[^.]*responsive/i, /body text[^.]*(?:without a|with no) max(?:imum)?[- ]width/i, /wrapper[^.]*limit[^.]*line/i, /!important/, /overflow/, /clipping/, /fixed position/i],
+            [/hover/, /focus/, /outline[^.]*replacement/i, /(?:under|below) 44px/, /loading/, /empty/, /error/, /disabled/, /validation/, /semantic/, /labels/, /focus order/, /keyboard/, /contrast/, /reduced.motion/],
+            [/palette/, /fonts?[^.]*type list/i, /spacing/, /radius/, /shadow/, /motion/],
+            [/remov\w* or bypass\w*/i, /visual or interaction tests/i],
+        ];
+        expect(categories).toHaveLength(checks.length);
+        for (const [index, criteria] of checks.entries()) {
+            expect(criteria.filter(rule => !rule.test(categories[index]!)), categories[index]).toEqual([]);
         }
-        expect(text).toContain("Do not report patterns DESIGN.md explicitly approves, third-party or vendor styles, CSS reset or normalize files, test fixtures, or generated or minified styles.");
+        expectExemptions(CODEX);
     });
 
-    test("mechanical defects go to Fix-First without overriding Ship project test settings", () => {
+    test("only mechanical CSS fixes go to AUTO-FIX without overriding Ship project test settings", () => {
         const text = flat(CLAUDE);
-        expect(text).toContain("**AUTO-FIX**: a mechanical defect that needs no design choice, can be judged with certainty, and has a fixed remedy, such as `outline` removed without a replacement focus style, a new `!important`, or body text under 16px.");
+        const auto = text.split("**AUTO-FIX**:")[1]?.split("**ASK**:")[0] ?? "";
+        expect(auto).toMatch(/(?:only|limited to)\b[^.]*mechanical CSS|mechanical CSS[^.]*\bonly\b/i);
+        expect(auto).toMatch(/clear evidence/i);
+        expect(auto).toMatch(/(?:fixed|single) remedy/i);
+        expect(auto).toMatch(/no design (?:choice|judgment)/i);
+        for (const example of ["`outline`", "`!important`", "16px"]) {
+            expect(auto).toContain(example);
+        }
         expect(text).toContain("Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow");
         expect(text).toContain("when `ship_tests=false`, report the affected tests as not run");
     });
 
-    test("design trade-offs go to Fix-First as ASK with a recommended fix", () => {
+    test("design trade-offs and weakened test coverage go to ASK with a recommended fix", () => {
         const text = flat(CLAUDE);
-        expect(text).toContain("**ASK**: a finding with evidence whose fix needs a design choice");
+        const ask = text.split("**ASK**:")[1]?.split("**Visual recommendation**:")[0] ?? "";
+        expect(ask).toMatch(/remov\w* or bypass\w*[^.]*visual or interaction test/i);
+        expect(ask).toMatch(/confirmed findings|findings? with evidence/i);
+        expect(ask).toMatch(/design choices?/i);
         expect(text).toContain("raise each ASK finding with a recommended fix");
         expect(flat(CODEX)).toContain("show each finding with its `file:line`, the problem, and its disposition");
     });
 
-    test("visual intent guesses only name the location and recommend a running-page review", () => {
-        expect(flat(CLAUDE)).toContain("**Visual recommendation**: anything that can only guess at visual intent. Name the location and recommend `/parax-design-review` against the running page; do not fix it automatically.");
+    test("uncertain layout and tap target findings go to running-page review", () => {
+        const visual = flat(CLAUDE.split("**Visual recommendation**:")[1]?.split("\n\n")[0] ?? "");
+        expect(visual).toMatch(/source[^.]*unclear|source alone[^.]*suggest/i);
+        expect(visual).toMatch(/icon[^.]*tap target[^.]*size/i);
+        expect(visual).toContain("`/parax-design-review`");
+        expect(visual).toMatch(/do not fix[^.]*automatic/i);
     });
 
     test("writes one branch-scoped row with findings before the Codex check", () => {
         const text = flat(CLAUDE);
         expect(CLAUDE).toContain("echo '{\"type\":\"design-review-lite\",\"status\":\"<clean|issues_found>\",\"frontend_files\":N,\"findings\":N,\"mechanical_issues\":N,\"unresolved_visual_recommendations\":N}' | bun \"${PARAX_ROOT}/bin/parax-review-log.ts\" write");
+        expect(text).toMatch(/(?:show|report)[^.]*total[^.]*counts?[^.]*AUTO-FIX[^.]*ASK[^.]*visual recommendations/i);
+        expect(text).toMatch(/`frontend_files`[^.]*changed frontend implementation files/i);
         expect(text).toContain("`findings` is the total of this static pass: AUTO-FIX, ASK, and visual recommendations all count.");
-        expect(text).toContain("`mechanical_issues` is the number of mechanical defects actually fixed when the row is written");
+        expect(text).toMatch(/`mechanical_issues`[^.]*mechanical CSS[^.]*actually fixed[^.]*when the row is written/i);
         expect(text).toContain("With known scope and actual findings, write `issues_found` even if some checks remain open");
         expect(text).toContain("Write `clean` only when all applicable checks are complete and `findings` is zero");
         expect(text).toContain("omit the row if coverage is incomplete and there are no findings");
@@ -104,7 +136,7 @@ describe("genDesignReviewLite", () => {
         expect(CLAUDE).toContain("CODEX_TIMEOUT_MS=300000 bun \"${PARAX_ROOT}/bin/parax-codex.ts\" run consult high <<'PARAX_DESIGN_LITE'");
         expect(text).toContain("uses reasoning effort `high` and `web_search=\"cached\"`");
         expect(text).toContain("Use Bash timeout 360000, above the adapter's internal 300000ms clock.");
-        expect(text).toContain("Then give at most the 5 most important design findings, each citing file:line.");
+        expect(text).toMatch(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings[^.]*file:line/i);
         expect(text).toContain('Only `status:"ok"` with non-empty `agent_text`');
         expect(text).toContain("report its actual reason or diagnostic and keep the static findings");
         expect(text).toContain("Present usable output under `CODEX (design):`, merged with the static findings above");
@@ -134,9 +166,11 @@ describe("genDesignReviewLite", () => {
         const block = /```bash\n(CODEX_TIMEOUT_MS=300000 bun "\$\{PARAX_ROOT\}\/bin\/parax-codex\.ts" run[\s\S]*?)```/.exec(CLAUDE)![1]!;
         const untracked = ["src/new layout.css", "src/card\nview.css"];
         const paths = ["src/page.css", "src/deleted.css", ...untracked];
+        const design = {status: "canonical", content: "# Design System — Fixture\nViolet gradients are approved for banners."};
         const input = block.replace("<Ship comparison base>", "release-base")
             .replace("<frontend paths JSON>", JSON.stringify(paths))
-            .replace("<untracked frontend paths JSON>", JSON.stringify(untracked));
+            .replace("<untracked frontend paths JSON>", JSON.stringify(untracked))
+            .replace("<design system context JSON>", JSON.stringify(design));
         const runtime = mkdtempSync(join(tmpdir(), "parax lite runtime "));
         try {
             mkdirSync(join(runtime, "bin"));
@@ -156,6 +190,13 @@ await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({a
             const lines = call.input.split("\n");
             expect(lines).toContain(`Frontend paths: ${JSON.stringify(paths)}`);
             expect(lines).toContain(`Untracked frontend paths: ${JSON.stringify(untracked)}`);
+            const limit = call.input.search(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings/i);
+            expect(limit).toBeGreaterThan(0);
+            const beforeLimit = flat(call.input.slice(0, limit));
+            expect(lines).toContain(`Design system: ${JSON.stringify(design)}`);
+            expect(beforeLimit).toMatch(/missing[^.]*general principles/i);
+            expect(beforeLimit).toMatch(/failed[^.]*defer only[^.]*depend/i);
+            expectExemptions(call.input.slice(0, limit));
             expect(call.input).toContain("For a deletion, review the removed content in this diff");
             expect(call.input).toContain("For an untracked symlink, read its link text, not its target");
             expect(call.input).toContain("Judge the first check on the first screen");
