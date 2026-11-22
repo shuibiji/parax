@@ -40,11 +40,8 @@ This command uses Codex \`$imagegen\`, saves and validates the selected image, a
 list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
 existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still
 means variant-C.png.`
-        : consultation
-            ? `A/B/C must all succeed and complete inspection before the Board. An item whose retries are exhausted
-stays unfinished; report it and offer regeneration rather than publishing a smaller comparison.`
-            : `A/B/C must all be generated before the Board. An item whose generation retries are exhausted stays
-unfinished; report it and offer regeneration rather than publishing a smaller comparison.`;
+        : `Generate A, B and C before publishing the Board. If ${consultation ? "generation or inspection" : "generation"} still fails
+after the allowed retries, report the unfinished item and offer to regenerate it. Do not publish a smaller comparison.`;
     const inspectionFailure = shotgun || consultation
         ? "regenerate that image"
         : "flag that image with its issue and offer to regenerate it; when the user declines, keep the image for the Board";
@@ -109,7 +106,7 @@ inspection: ${inspectionFailure}. Retain one inspection result for every item:
 \`\`\`
 
 Use \`{"pass":false,"issues":"<concrete issue>"}\` for a failed inspection. ${inspectionRetry} If inspection is unavailable,
-use \`pass:true\` with an explicit skipped warning in \`issues\`; continuation proves no image quality.
+use \`pass:true\` and explain the skipped check in \`issues\`. The image can still go on the Board; its quality is unchecked.
 An output path or successful generation never substitutes for this inspection.`;
 }
 
@@ -167,8 +164,8 @@ without the conflict check. If you later resume a confirmed Taste write, run onl
 Set \`_DESIGN_IMAGES\` to the comma-separated exact paths of the current retained list, in display
 order. This list alone supplies the Board's images. Labels come from their filenames; ratings and
 selection retain those identities. ${keepsDeclinedImage
-        ? "Publish only after each listed item was generated and inspected; an image the user kept after a failed inspection stays in the list:"
-        : "Publish only after each listed item passed the steps above:"}
+        ? "Publish all three generated images once each has an inspection result. A recorded skip is enough when inspection was unavailable. Include any image the user chose to keep after a failed inspection:"
+        : "Publish the retained images after following the steps above:"}
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" compare \\
@@ -242,12 +239,10 @@ Only with a published Board, render without a new publication and reload the sam
 bun "\${PARAX_ROOT}/bin/parax-design.ts" compare \\
   --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
 bun "\${PARAX_ROOT}/bin/parax-design.ts" board reload \\
-  "$_DESIGN_DIR" "$BOARD_ID" --open "$BOARD_URL" || exit $?
+  "$_DESIGN_DIR" "$BOARD_ID" || exit $?
 \`\`\`
 
-Reload must return confirmed \`{"reloaded":true}\` before opening the same URL. A refused or unconfirmed
-reload stops; do not replay it. Opening failure preserves reload success: show the actual error and
-exact URL for manual opening, without another reload or generation. Wait again with the same URL.
+On \`{"reloaded":true}\`, wait for feedback at the same URL. If the reload is refused or unconfirmed, stop; do not replay it.
 If the page did not acknowledge feedback, the user can copy it into the chat. Keep an acknowledged
 final choice. Expiry or reader failure stops this Board loop.
 
@@ -316,6 +311,9 @@ export function genDesignOutsideVoices(ctx: BuildContext): string {
     }
     const review = ctx.skillName === "design-review";
     const consultation = ctx.skillName === "design-consultation";
+    if (!review && !consultation && ctx.skillName !== "plan-design-review") {
+        return "";
+    }
     // 各入口的时机和两路输入，PDR 按独立调用或 Autoplan 编排选择流程
     const opening = review
         ? `### Independent Frontend Source Check

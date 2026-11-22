@@ -1476,8 +1476,8 @@ rate-limited, wait a few seconds and retry, at most 3 times. Inspect each image 
 
 Preserve labels even when the input order changes. A file left by an earlier call is not proof of this
 call's success. Use only exact successful output paths from this round, or the explicit Revisit list.
-A/B/C must all be generated before the Board. An item whose generation retries are exhausted stays
-unfinished; report it and offer regeneration rather than publishing a smaller comparison.
+Generate A, B and C before publishing the Board. If generation still fails
+after the allowed retries, report the unfinished item and offer to regenerate it. Do not publish a smaller comparison.
 
 Read every actual image and compare it with its full brief: headings, labels and body copy are legible
 with no misspellings; every required element is present; the layout and interface are coherent and
@@ -1489,14 +1489,14 @@ inspection: flag that image with its issue and offer to regenerate it; when the 
 ```
 
 Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection. Apply the retry and failed-item rules to generation failures. If inspection is unavailable,
-use `pass:true` with an explicit skipped warning in `issues`; continuation proves no image quality.
+use `pass:true` and explain the skipped check in `issues`. The image can still go on the Board; its quality is unchecked.
 An output path or successful generation never substitutes for this inspection.
 
 ### Comparison Board
 
 Set `_DESIGN_IMAGES` to the comma-separated exact paths of the current retained list, in display
 order. This list alone supplies the Board's images. Labels come from their filenames; ratings and
-selection retain those identities. Publish only after each listed item was generated and inspected; an image the user kept after a failed inspection stays in the list:
+selection retain those identities. Publish all three generated images once each has an inspection result. A recorded skip is enough when inspection was unavailable. Include any image the user chose to keep after a failed inspection:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
@@ -1567,12 +1567,10 @@ Only with a published Board, render without a new publication and reload the sam
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
   --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" board reload \
-  "$_DESIGN_DIR" "$BOARD_ID" --open "$BOARD_URL" || exit $?
+  "$_DESIGN_DIR" "$BOARD_ID" || exit $?
 ```
 
-Reload must return confirmed `{"reloaded":true}` before opening the same URL. A refused or unconfirmed
-reload stops; do not replay it. Opening failure preserves reload success: show the actual error and
-exact URL for manual opening, without another reload or generation. Wait again with the same URL.
+On `{"reloaded":true}`, wait for feedback at the same URL. If the reload is refused or unconfirmed, stop; do not replay it.
 If the page did not acknowledge feedback, the user can copy it into the chat. Keep an acknowledged
 final choice. Expiry or reader failure stops this Board loop.
 

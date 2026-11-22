@@ -60,14 +60,14 @@ inspection: regenerate that image. Retain one inspection result for every item:
 ```
 
 Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection. Apply the same retry and failed-item rules to generation and inspection failures. If inspection is unavailable,
-use `pass:true` with an explicit skipped warning in `issues`; continuation proves no image quality.
+use `pass:true` and explain the skipped check in `issues`. The image can still go on the Board; its quality is unchecked.
 An output path or successful generation never substitutes for this inspection.
 
 ### Comparison Board
 
 Set `_DESIGN_IMAGES` to the comma-separated exact paths of the current retained list, in display
 order. This list alone supplies the Board's images. Labels come from their filenames; ratings and
-selection retain those identities. Publish only after each listed item passed the steps above:
+selection retain those identities. Publish the retained images after following the steps above:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
@@ -147,12 +147,10 @@ Only with a published Board, render without a new publication and reload the sam
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
   --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?
 bun "${PARAX_ROOT}/bin/parax-design.ts" board reload \
-  "$_DESIGN_DIR" "$BOARD_ID" --open "$BOARD_URL" || exit $?
+  "$_DESIGN_DIR" "$BOARD_ID" || exit $?
 ```
 
-Reload must return confirmed `{"reloaded":true}` before opening the same URL. A refused or unconfirmed
-reload stops; do not replay it. Opening failure preserves reload success: show the actual error and
-exact URL for manual opening, without another reload or generation. Wait again with the same URL.
+On `{"reloaded":true}`, wait for feedback at the same URL. If the reload is refused or unconfirmed, stop; do not replay it.
 If the page did not acknowledge feedback, the user can copy it into the chat. Keep an acknowledged
 final choice. Expiry or reader failure stops this Board loop.
 

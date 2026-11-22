@@ -136,7 +136,8 @@ describe("gen-design-runtime", () => {
         expect(() => genDesignRuntime(ctx, mode)).toThrow("DESIGN_RUNTIME requires");
     });
     test.each(["consultation", "shotgun"])("%s composes existing setup and loop", (mode) => {
-        expect(genDesignRuntime(ctx, mode)).toBe(`${genDesignSetup(ctx)}\n\n${genDesignShotgunLoop(ctx)}`);
+        const entry = {...ctx, skillName: `design-${mode}`};
+        expect(genDesignRuntime(entry, mode)).toBe(`${genDesignSetup(entry)}\n\n${genDesignShotgunLoop(entry)}`);
     });
     test("keeps the imagegen backend on both hosts", () => {
         expect(genDesignSetup(ctx)).toContain('parax-design.ts" imagegen');
@@ -146,14 +147,14 @@ describe("gen-design-runtime", () => {
     });
     test("only Shotgun may remove an explicitly rejected failed item", () => {
         expect(genDesignSetup({...ctx, skillName: "design-shotgun"})).toContain("Only after explicit user agreement");
-        expect(genDesignSetup({...ctx, skillName: "design-consultation"})).toContain("A/B/C must all succeed");
-        expect(genDesignSetup({...ctx, skillName: "plan-design-review"})).toContain("A/B/C must all be generated before the Board.");
+        expect(genDesignSetup({...ctx, skillName: "design-consultation"})).toContain("Generate A, B and C before publishing the Board");
+        expect(genDesignSetup({...ctx, skillName: "plan-design-review"})).toContain("Generate A, B and C before publishing the Board");
     });
     test("only PDR keeps an image the user declined to regenerate on the Board", () => {
         expect(genDesignShotgunLoop({...ctx, skillName: "plan-design-review"}).replace(/\s+/g, " "))
-            .toContain("an image the user kept after a failed inspection stays in the list");
+            .toMatch(/recorded skip.*user chose to keep after a failed inspection/);
         expect(genDesignShotgunLoop({...ctx, skillName: "design-consultation"}))
-            .toContain("Publish only after each listed item passed the steps above:");
+            .toContain("Publish the retained images after following the steps above:");
     });
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s retains feedback identity and applicable Taste", (skillName) => {
         const output = genDesignShotgunLoop({...ctx, skillName});
@@ -165,6 +166,9 @@ describe("gen-design-runtime", () => {
     });
     test.each(["design-review", "design-consultation", "plan-design-review"])("%s has no outside-voice block on Codex", (skillName) => {
         expect(genDesignOutsideVoices({...ctx, skillName, hostName: "codex"})).toBe("");
+    });
+    test("ordinary plan review has no design outside voices", () => {
+        expect(genDesignOutsideVoices(ctx)).toBe("");
     });
     test("running-page review checks frontend source and preserves browser evidence", () => {
         const output = genDesignOutsideVoices({...ctx, skillName: "design-review"});
@@ -178,7 +182,7 @@ describe("gen-design-runtime", () => {
     });
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s marks unavailable inspection without claiming quality", (skillName) => {
         const output = genDesignSetup({...ctx, skillName}).replace(/\s+/g, " ");
-        expect(output).toContain('use `pass:true` with an explicit skipped warning in `issues`; continuation proves no image quality.');
+        expect(output).toMatch(/If inspection is unavailable,.*`pass:true`.*skipped check in `issues`.*on the Board.*quality is unchecked/);
         expect(output).toContain('Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection');
         expect(output).toContain("A file left by an earlier call is not proof of this call's success");
         if (skillName === "design-shotgun") {
@@ -205,9 +209,8 @@ describe("gen-design-runtime", () => {
         const chat = output.indexOf("Without a Board, show the regenerated images");
         expect(chat).toBeGreaterThan(-1);
         expect(chat).toBeLessThan(compare);
-        expect(output).toContain('Reload must return confirmed `{"reloaded":true}` before opening the same URL');
-        expect(output).toContain("A refused or unconfirmed\nreload stops; do not replay it");
-        expect(output).toContain("without another reload or generation");
+        expect(output).toContain('On `{"reloaded":true}`, wait for feedback at the same URL.');
+        expect(output.replace(/\s+/g, " ")).toContain("If the reload is refused or unconfirmed, stop; do not replay it.");
     });
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s preserves completed images and writes after a later failure", (skillName) => {
         const setup = genDesignSetup({...ctx, skillName});
@@ -426,7 +429,6 @@ describe("generated design runtime commands", () => {
         const board = published[1];
         expect(board.sourceDir).toBe(fx.design);
         env.BOARD_ID = board.id;
-        env.BOARD_URL = board.url;
         const read = block(loop, 'parax-design.ts" feedback read');
         expect(JSON.parse(ok(fx, read, env))).toBeNull();
         const ratings = {A: 0, B: 0, C: 0};
@@ -440,8 +442,11 @@ describe("generated design runtime commands", () => {
         }
         ok(fx, block(loop, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
         expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
+        const regenerated = Buffer.concat([PNG, Buffer.from("round 2 A")]);
+        writeFileSync(images[0]!, regenerated);
         expect(last(ok(fx, block(loop, 'parax-design.ts" board reload'), env))).toEqual({reloaded: true});
-        expect(readFileSync(fx.opened, "utf8").trim().split("\n")).toEqual([board.url, board.url]);
+        expect(readFileSync(fx.opened, "utf8").trim().split("\n")).toEqual([board.url]);
+        expect(await (await fetch(board.url)).text()).toContain(regenerated.toString("base64"));
         const final = {preferred: "C", ratings: {...ratings, C: 5}, comments: {C: "Keep recovery"}, overall: null, regenerated: false};
         expect((await post(board.url, final)).status).toBe(200);
         expect(JSON.parse(ok(fx, read, env))).toMatchObject({...final, boardId: board.id});
