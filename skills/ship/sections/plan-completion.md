@@ -69,7 +69,7 @@ the audit is incomplete, so report it as such rather than concluding all items a
 **No items found:** if the selected Plan contains no extractable actionable items, skip with:
 "Plan file contains no actionable items — skipping completion audit."
 
-When the tracked patch does not settle a Plan item, check the current worktree. If the Plan names a path, check it directly. Otherwise locate the files relevant to the required behavior or test, including untracked files. Judge the item by what those files show. If the patch or required file is unreadable, report the read error and mark the affected items UNVERIFIABLE; continue independent checks.
+Use the patch and file contents already available for this worktree. If they leave a Plan item unresolved, check the path named in the Plan or, if it names none, locate the relevant implementation or tests, including untracked files. If a patch or file read fails, report the error and use any readable worktree evidence that settles the item. Mark only items that still need the missing evidence UNVERIFIABLE.
 
 The independent CASE artifact belonging to this exact Plan supplies the development scenarios. Step 9
 checks each scenario and writes the `cases` audit. Do not read an embedded CASE report or count
@@ -89,35 +89,36 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 **Verification dispatch:**
 
-- **DIFF-VERIFIABLE** → cross-reference against diff (next section).
-- **CROSS-REPO** → if the sibling repo is reachable on disk (try `~/Development/<repo>/`, `~/code/<repo>/`, the parent of the current repo), run `[ -f <path> ]` to check file existence. File missing → NOT DONE only when the requirement needs the file to exist (cite path). For removal requirements, verify the required removal; absence alone proves only an absence-only requirement. File exists → DONE only when file existence is the entire requirement. Otherwise verify the required content or functionality; use the CONTENT-SHAPE rule below for format requirements. Evidence that cannot establish the requirement remains UNVERIFIABLE. Path unreachable → UNVERIFIABLE (cite what needs manual check).
+- **DIFF-VERIFIABLE** → Use the evidence already available for this worktree. Compare against the branch diff only if the item still requires it.
+- **CROSS-REPO** → verify the requirement in the named sibling repo when it is accessible within the authorized scope (for example in the parent directory, `~/Development/<repo>/`, or `~/code/<repo>/`). If the sibling repo is unreachable, mark the item UNVERIFIABLE and name the manual check.
 - **EXTERNAL-STATE** → UNVERIFIABLE. Cite the system and the specific check the user must perform.
-- **CONTENT-SHAPE in another repo** → if the file exists, scan the target repo's `package.json` for any script matching `validate-*`, `lint-*`, `check-*`, or similar. If found, invoke it with the relevant path argument; for a multi-target validator (one run covers all targets, e.g. `--all`), run it once and reconcile per-item from the output. A passing validator promotes the item from UNVERIFIABLE to DONE; a failing one demotes to NOT DONE. No validator available: classify UNVERIFIABLE and cite both the file path and the convention to confirm.
+- **CONTENT-SHAPE in another repo** → Use the current file contents or an existing result for that file and convention first. If that evidence is inconclusive, look in the target repo's `package.json` for a read-only validator that checks the named file and the required convention (for example, an applicable `validate-*`, `lint-*`, or `check-*` script). Run it only within this run's authorization, using its supported arguments. Run a multi-target validator once and use the result for each item. If format is the only requirement, mark the item DONE when the file meets the convention, NOT DONE when it violates it, and UNVERIFIABLE when the evidence is inconclusive. If the item has other requirements, use this result only for the format requirement when classifying the whole item. For an unresolved check, name the file and convention. Report any read or validator error.
 
-**Path concreteness rule.** If a plan item names a *concrete filesystem path* (absolute, `~/...`, or `<sibling-repo>/<file>`), check it with `[ -f <path> ]` when its repository is reachable. A missing file is NOT DONE only when the requirement needs it to exist. For removal requirements, verify the required removal; absence alone proves only an absence-only requirement. An existing file completes only an existence-only requirement. Content and functionality requirements keep their own verification rules; file existence cannot override a failed check or turn UNVERIFIABLE into DONE. If the sibling root is unreachable, classify UNVERIFIABLE and cite what could not be checked. "I don't want to check" is not unreachable.
+**Path concreteness rule.** Reuse current evidence for the named path. Use `[ -f <path> ]` only if existence is still unknown and the repository is accessible. If the item only requires a file to exist, mark it DONE when the file is present and NOT DONE when it is missing. If removal is the only requirement, mark it DONE when the file is absent and NOT DONE when it is still present. Verify any remaining content or behavior separately. If the relevant evidence is unavailable, report what remains UNVERIFIABLE.
 
-**Honesty rule.** Do NOT classify an item as DONE just because related code shipped. Code that *handles* a deliverable is not the deliverable. Shipping a markdown-extraction library is not the same as shipping the markdown file. When in doubt between DONE and UNVERIFIABLE, prefer UNVERIFIABLE — better to surface a confirmation prompt than silently miss a deliverable.
+**Honesty rule.** Do NOT classify an item as DONE just because related code shipped. Code that *handles* a deliverable is not the deliverable. Shipping a markdown-extraction library is not the same as shipping the markdown file. When in doubt between DONE and UNVERIFIABLE, prefer UNVERIFIABLE.
 
 ### Cross-Reference Against Diff
 
-If this audit used fallback sources, reuse the base and branch log from the fallback step: set `DIFF_BASE` to its printed value (including empty) in the shell reading the diff. Otherwise, pass the previously reported branch name as `BASE_BRANCH` in that shell and run `DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD 2>/dev/null || echo "")`.
+Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read. Skip these comparisons for Review items already marked N/A by Step 1. Only if a comparison or an unread commit log needs a merge base and this target has no recorded lookup, set `BASE_BRANCH` to the previously reported branch name in this shell and run:
 
-- `DIFF_BASE` non-empty → use the tracked patch already read, or read `git diff "$DIFF_BASE" -p` if not yet obtained. If the branch log has not been read, run `git log "$DIFF_BASE"..HEAD --oneline`.
-- `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do NOT fall
-  back to `git diff HEAD` and treat the result as the branch: an empty diff there would mark
-  every DIFF-VERIFIABLE plan item NOT DONE and report a delivery gap that does not exist. Scope
-  this ONLY to DIFF-VERIFIABLE items — their verification depended on the branch diff, which is
-  now unavailable: say "diff base unresolvable — cannot verify these against the branch diff",
-  classify each UNVERIFIABLE (not NOT DONE), and handle it through the gate below.
-  CROSS-REPO and EXTERNAL-STATE items do NOT depend on the diff — keep verifying them by their
-  own dispatch. Check reachable concrete paths with `[ -f <path> ]` even when the branch diff is
-  unavailable, but that existence check does not replace content or functionality verification.
+```bash
+DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD) || {
+  printf 'git merge-base failed (exit %s)\n' "$?" >&2
+  DIFF_BASE=""
+}
+printf 'DIFF_BASE: %s\n' "$DIFF_BASE"
+```
 
-For each extracted plan item, run the verification dispatch, then classify:
+Set `DIFF_BASE` to the reported value in each shell that uses it, even when it is empty.
+- `DIFF_BASE` non-empty → use the current evidence. If the needed patch or branch log has not been read, use `git diff "$DIFF_BASE" -p` or `git log "$DIFF_BASE"..HEAD --oneline` respectively. If a read fails, report its diagnostic and keep the independent evidence; discard partial output from that read.
+- `DIFF_BASE` EMPTY (base unresolvable) → the branch diff is UNKNOWN, not empty. Do not substitute `git diff HEAD`. For items that still require the missing branch comparison, classify each UNVERIFIABLE (not NOT DONE), and handle it through the gate below. Continue checks that do not need the diff.
+
+Use each check only for the requirement it covers. Then assign one status to the item as a whole:
 
 - **DONE** — Clear evidence the item shipped. Cite the specific file(s) in the effective worktree target, or the verified requirement at the cited path for CROSS-REPO items. File existence alone proves only an existence-only requirement.
-- **PARTIAL** — Some work exists but is incomplete (e.g., model created but controller missing).
-- **NOT DONE** — Verification produced negative evidence (required file absent, required code absent from the verified worktree target, sibling-repo file that must exist confirmed absent).
+- **PARTIAL** — Some of the requested work was delivered, but the item is incomplete (e.g., the README link was added but the required guide is missing).
+- **NOT DONE** — Evidence from the verified target shows that none of the requested work was delivered. For example, the requested implementation is absent from the worktree, or the item's sole deliverable is a missing file in a sibling repo.
 - **CHANGED** — The item was implemented using a different approach than the plan described, but the same goal is achieved. Note the difference.
 - **UNVERIFIABLE** — The diff and any reachable sibling check cannot prove or disprove this. Always applies to EXTERNAL-STATE items and CROSS-REPO items where the sibling repo isn't reachable.
 
@@ -148,12 +149,12 @@ COMPLETION AUDIT — plan: <path>
 ## Implementation Items
   [DONE]         Create UserService — src/services/user.ts (+142)
   [PARTIAL]      Add validation — model validates, controller checks missing
-  [NOT DONE]     Add caching layer — no cache changes in diff
+  [NOT DONE]     Add caching layer — src/services/user.ts still fetches every repeated request from storage
   [CHANGED]      "Redis queue" → implemented with the existing job runner
 
 ## Test Items
   [DONE]         Test invalid-token rejection — test/auth.test.ts (+38)
-  [NOT DONE]     Test the rate-limit path — no test touches the limiter
+  [NOT DONE]     Test the rate-limit path — the current tests never send an over-limit request
 
 ## Migration Items
   [DONE]         Add `last_seen_at` to users — db/migrate/20260204_add_last_seen.rb
@@ -170,7 +171,7 @@ COMPLETION AUDIT — plan: <path>
 
 Only the parent workflow applies these gates, including after an inline audit. A dispatched audit returns the checklist, counts and evidence without asking questions or writing TODOs.
 
-Evaluate in priority order:
+Reuse a decision or manual confirmation that still applies to the same item and evidence. Ask only about undecided items, within this run's authorization. Evaluate in priority order:
 
 1. **Any NOT DONE items** (highest priority). AskUserQuestion with the checklist:
    A) Stop — implement the missing items before shipping.
@@ -182,8 +183,11 @@ Evaluate in priority order:
    RECOMMENDATION: 1-2 minor items (docs/config) → B; core functionality missing → A.
 
 2. **Any UNVERIFIABLE items** (silent gaps; fires after NOT DONE resolves).
-   **Confirm individually unless the user selects the explicit exception for more than five items below.** Loop one at a
-   time; each AskUserQuestion names the item's SPECIFIC manual check:
+   If more than 5 UNVERIFIABLE items still need manual confirmation, list those items by number first, then
+   ask whether to (1) confirm each individually (default and recommended), (2) stop and reduce scope,
+   or (3) explicitly accept blanket confirmation with a warning that individual checks will be skipped.
+   With five or fewer remaining items, use individual confirmation.
+   For individual confirmation, ask about each remaining item one at a time and name its specific manual check:
    Y) Confirmed done — cite what you verified (free text, embedded in PR body)
    N) Not done — mark the item NOT DONE and stop this run
    D) Intentionally dropped — note in PR body
@@ -194,12 +198,8 @@ Evaluate in priority order:
    Any N → STOP and list the items that were not done. All Y/D → continue; embed
    `## Plan Completion — Manual Verifications` in the PR body with each Y's evidence and each
    D as intentionally dropped.
-   **Cap:** more than 5 UNVERIFIABLE items → present them as a numbered list first, then
-   ask whether to (1) confirm each individually (default and recommended), (2) stop and
-   reduce scope, or (3) explicitly accept blanket confirmation with a warning that blanket
-   confirmation is the known failure shape.
 
-3. **Only PARTIAL items:** continue with a note in the PR body. Not blocking.
+3. **At least one PARTIAL item and no NOT DONE or UNVERIFIABLE items:** note what remains incomplete in the PR body and continue.
 
 4. **All DONE or CHANGED:** Only report a pass if the entire plan was audited. If so, report "Plan completion: PASS — all items addressed."
 
@@ -219,7 +219,7 @@ Keep the input, original diagnostic, decisions, and confirmed receipts when a TO
 
 If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
-Report the saved TODO's ID, including when the shared check confirmed the write. If the check confirms it was not saved, report the error and the unrecorded deferral; keep the other saved IDs.
+Choosing B is the Add decision for the listed items. Use the shared policy within the caller's write permissions. In the report, distinguish open deferrals from historical IDs and report any failed or unconfirmed deferrals alongside the confirmed ones.
 >
 > After your analysis, output a single JSON object on the LAST LINE of your response (no other
 > text after it):
@@ -273,52 +273,72 @@ Verify this Plan's own verification items with the read-only QA workflow.
 
 **1. Collect the verification items.** From the same `PLAN_PATH`, collect the items in this
 round's delivery scope: the Success Criteria, the **Verify** line of every P1 and P2 task in
-`## Implementation Tasks`, and any item that names an address to visit, a page to check, or an
-action to perform. Leave out explicitly deferred items, Non-goals, and P3 follow-up tasks.
+`## Implementation Tasks`, and checks from verification or testing sections such as `## Verification`.
+Include expected outcomes even when no action is specified. Elsewhere in the Plan, include an address,
+page or action only when it is part of a verification step. Leave out explicitly deferred items, Non-goals,
+and P3 follow-up tasks.
 
 No verification items → skip with "No verification steps found in plan — skipping auto-verification."
 
 **2. Find the page address** for items that need a page, in this order:
 
-1. The project instructions (`CLAUDE.md`, `AGENTS.md`): a documented dev URL or dev command.
+1. The project instructions (`CLAUDE.md`, `AGENTS.md`): use a documented dev URL or the URL or port specified in a dev command. If neither is given, check the Plan next.
 2. The Plan: an address named by the verification item.
 3. Common local ports, only when 1 and 2 found nothing:
 
 ```bash
-for _p in 3000 8080 5173 4000 4321 8000; do
-  _code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$_p" 2>/dev/null)
-  if [ -n "$_code" ] && [ "$_code" != "000" ]; then
-    echo "DEV_SERVER: http://localhost:$_p ($_code)"
-    break
+(
+  _port_error=0
+  for _p in 3000 8080 5173 4000 4321 8000; do
+    _reply=$(curl -sS -o /dev/null -w '%{http_code}' "http://localhost:$_p" 2>&1) || {
+      _rc=$?
+      if [ "$_rc" -eq 7 ]; then
+        continue
+      fi
+      printf '%s\n' "$_reply" >&2
+      if [ "$_rc" -eq 126 ] || [ "$_rc" -eq 127 ]; then
+        exit "$_rc"
+      fi
+      _port_error=$_rc
+      continue
+    }
+    if [ -n "$_reply" ] && [ "$_reply" != "000" ]; then
+      echo "DEV_SERVER: http://localhost:$_p ($_reply)"
+      exit 0
+    fi
+  done
+  if [ "$_port_error" -ne 0 ]; then
+    exit "$_port_error"
   fi
-done
-if [ -z "${_code:-}" ] || [ "${_code:-000}" = "000" ]; then
   echo "NO_SERVER"
-fi
+)
 ```
 
-With no page server, record each item that needs a page as SKIPPED and say that no page server
-was available.
+Use the `DEV_SERVER` address even if an earlier port reported an error.
+With `NO_SERVER`, record each item that needs a page as SKIPPED because no page server responded.
+If the probe fails, mark only the page checks SKIPPED and give the actual error as the reason.
+If no checks remain, go straight to step 5 with that reason, without loading qa-only.
 
-**3. Run them with qa-only.** Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read,
-skip with "Could not load /parax:qa-only — skipping plan verification." Otherwise follow its workflow
+**3. Run the remaining checks with qa-only.** Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read,
+skip with "Could not load /parax:qa-only — skipping plan verification." Include the actual read error in the skip reason. Otherwise follow its workflow
 with these changes: skip its preamble (Ship already ran it), report only and never fix, run only
 these verification items, and do not expand into a whole-site check. Use the page address selected in step 2 as the base URL for relative page paths.
 
 **4. Gate.**
 
 - All applicable items PASS → continue. "Plan verification: PASS."
-- Any FAIL → show the failures and their evidence, then AskUserQuestion:
+- Any FAIL → show the failures and their evidence. Reuse a decision that still applies to the same failure; otherwise ask:
   A) Fix the failures before shipping (recommended when functionality is broken)
   B) Ship anyway and list the known issues in the PR (recommended when the failures are cosmetic)
-- No FAIL, but an applicable item was not verified (QA recorded it UNVERIFIED, or it was SKIPPED
-  for lack of a page server) → continue. Count it as SKIPPED in this step and put the reason in the
-  PR; do not change QA's own records.
+  Keep this run's FAIL in the results for either choice.
+- No FAIL, but an applicable item was not verified → continue and report the skipped checks below.
 
-**5. PR body and ledger.** Add a `## Verification Results` section to the PR body: when verification
-ran, `Verification: N PASS, M FAIL, K SKIPPED`; when the step was skipped, the reason (no Plan, no
-verification items, no page server, or qa-only could not be loaded). Record `verification_result`
-for the Step 20 ledger record:
+**5. PR body and ledger.** Add a `## Verification Results` section to the PR body.
+If verification ran, write `Verification: N PASS, M FAIL, K SKIPPED`.
+Count each QA UNVERIFIED item and each page check skipped in step 2 once in K, even when another check failed.
+Give the reason for each skip and leave QA's own records unchanged.
+If the whole step was skipped, report why (no Plan, no verification items, no page server responded, the port probe failed, or qa-only could not be loaded).
+Record `verification_result` for the Step 20 ledger record:
 
 - any FAIL → `"fail"`;
 - no FAIL, but an applicable item was not verified, or nothing ran → `"skipped"`;
