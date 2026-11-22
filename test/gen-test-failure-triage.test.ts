@@ -28,27 +28,31 @@ function git(cwd: string, args: string[]): string {
  * 使用指定的基线分支运行 T1 生成的 Bash
  * @param cwd 临时仓库目录
  * @param base 已探测到的基线分支名
- * @returns 标准输出
+ * @returns 执行结果及 Git 诊断
  */
-function runChangedFiles(cwd: string, base: string): string {
+function runChangedFiles(cwd: string, base: string) {
     const block = OUTPUT.match(/```bash\n([\s\S]*?)\n\s*```/)![1]!;
     const result = spawnSync("bash", ["-c", block], {cwd, env: {...process.env, BASE_BRANCH: base}, encoding: "utf8"});
     expect(result.status, result.stderr).toBe(0);
-    return result.stdout;
+    return result;
 }
 
 describe("genTestFailureTriage", () => {
-    test("treats an unresolved base as unknown and attributes everything to the branch", () => {
+    test("uses one current file list per batch and handles an unknown list through T2", () => {
+        expect(OUTPUT).toContain("Collect the changed paths once for this batch.");
+        expect(OUTPUT).toContain("If a required read already failed for this target, keep its diagnostic and use the unknown-list rule below without retrying it.");
         expect(OUTPUT).toContain("`BASE_UNRESOLVED` means the branch's file list is **unknown**, NOT empty.");
         expect(OUTPUT).toContain("classify every failure as in-branch (T2)");
     });
 
     test("stops on in-branch failures and defaults ambiguous ones to the branch", () => {
-        expect(OUTPUT).toContain("**STOP.** These are your failures.");
+        expect(OUTPUT).toContain("**STOP.** Show these failures and do not proceed.");
+        expect(OUTPUT).toContain("If ownership is still unknown, say why.");
         expect(OUTPUT).toContain("**When ambiguous, default to in-branch.**");
     });
 
     test("lists pre-existing failures before three scored options and recommends fixing now", () => {
+        expect(OUTPUT).toContain("Group failures only when the available evidence points to the same pre-existing problem.");
         expect(OUTPUT).toContain("Reuse an explicit decision already made for the same failure group in this run.");
         expect(OUTPUT).toContain("one question per undecided failure group");
         const list = OUTPUT.indexOf("List each failure with file:line and a brief error description.");
@@ -72,30 +76,37 @@ describe("genTestFailureTriage", () => {
             git(repo, ["add", "base.ts"]);
             git(repo, ["commit", "-qm", "base"]);
             git(repo, ["switch", "-q", "-c", "feature"]);
-            git(repo, ["mv", "base.ts", "changed.ts"]);
+            expect(runChangedFiles(repo, "release(qa)").stdout.trim()).toBe("");
+            git(repo, ["mv", "base.ts", "指南.ts"]);
             git(repo, ["commit", "-qm", "change"]);
             const subdir = join(repo, "src");
             mkdirSync(subdir);
-            writeFileSync(join(repo, "new.test.ts"), "export {};\n");
-            expect(runChangedFiles(subdir, "release(qa)").trim().split("\n")).toEqual(["base.ts", "changed.ts", "new.test.ts"]);
-            expect(runChangedFiles(repo, "missing-base").trim()).toBe("BASE_UNRESOLVED");
+            writeFileSync(join(repo, "库存.test.ts"), "export {};\n");
+            expect(runChangedFiles(subdir, "release(qa)").stdout.trim().split("\n")).toEqual(["base.ts", "指南.ts", "库存.test.ts"]);
+            const missing = runChangedFiles(repo, "missing-base");
+            expect(missing.stdout.trim()).toBe("BASE_UNRESOLVED");
+            expect(missing.stderr).toContain("missing-base");
         } finally {
             rmSync(repo, {recursive: true, force: true});
         }
     });
 
-    test("verifies the fix before any permitted separate commit", () => {
+    test("verifies the repaired group before any permitted separate commit", () => {
         const fix = OUTPUT.slice(OUTPUT.indexOf("If **\"Investigate and fix now\"**:"), OUTPUT.indexOf("If **\"Add as P0 TODO\"**:"));
         expect(fix).toContain("- Root cause first, then minimal fix.");
-        const rerun = fix.indexOf("Re-run the tests and confirm they pass before continuing.");
+        const rerun = fix.indexOf("Re-run the relevant tests and confirm that this group's tests pass before continuing.");
         expect(rerun).toBeGreaterThan(-1);
+        expect(fix).toContain("Report the actual results for other groups and follow the decision for each.");
         expect(fix.indexOf("commit only this fix separately")).toBeGreaterThan(rerun);
         expect(fix).toContain("If the caller and this run permit commits");
         expect(fix).toContain("leave the fix in the working tree");
     });
 
-    test("records a TODO through the failure-mode policy", () => {
-        expect(OUTPUT).toContain(genTodosPolicy("failure"));
+    test("reuses an open P0 receipt for the same group before applying the failure policy", () => {
+        const add = OUTPUT.slice(OUTPUT.indexOf('If **"Add as P0 TODO"**:'), OUTPUT.indexOf('If **"Skip"**:'));
+        const reuse = add.indexOf("If a receipt from this run still confirms an open P0 TODO for this group, report the failure as deferred without preparing new input or running `add` again.");
+        expect(reuse).toBeGreaterThan(-1);
+        expect(add.indexOf(genTodosPolicy("failure"))).toBeGreaterThan(reuse);
     });
 
     test("notes a skipped failure", () => {

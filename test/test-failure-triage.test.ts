@@ -62,8 +62,9 @@ describe("failure category handling", () => {
         expect(t3, "Continue option is missing").toMatch(/non-blocking|continue/i);
     });
 
-    test("does not block release for a pre-existing failure", () => {
-        expect(output).toMatch(/treat the pre-existing failure as non-blocking/);
+    test("defers a failure after its P0 TODO is confirmed open and preserves the failed test result", () => {
+        expect(output).toContain("Treat the pre-existing failure as non-blocking only once its P0 deferral is confirmed open");
+        expect(output).toContain("The test itself still failed.");
     });
 });
 
@@ -73,19 +74,6 @@ describe("triage consumers share one generated contract", () => {
         ["review", "skills/review/SKILL.md"],
         ["ship", "skills/ship/sections/tests.md"],
     ] as const;
-
-    test("includes all three steps in every product", () => {
-        for (const [name, relativePath] of sites) {
-            const text = readFileSync(join(ROOT, relativePath), "utf8");
-            for (const anchor of [
-                "T1 — Classify each failure",
-                "T2 — Handle in-branch failures",
-                "T3 — Handle pre-existing failures",
-            ]) {
-                expect(text, `${name} lacks ${anchor}`).toContain(anchor);
-            }
-        }
-    });
 
     test("includes the complete generated triage in each product", () => {
         for (const [name, relativePath] of sites) {

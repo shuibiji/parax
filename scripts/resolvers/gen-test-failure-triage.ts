@@ -19,45 +19,43 @@ When tests fail, do NOT immediately stop. First, determine ownership.
 
 ### T1 — Classify each failure
 
+Collect the changed paths once for this batch. Reuse the test output and any evidence that still covers the same base and worktree. A complete list covers tracked changes from the branch point through the current worktree (both paths of a rename) and non-ignored untracked files. A full patch can supply the tracked paths; a commit-only summary misses worktree changes. A successful empty list is valid.
+
+If a required read already failed for this target, keep its diagnostic and use the unknown-list rule below without retrying it. Otherwise, run only the commands you still need: the diff for missing tracked paths and ls-files for missing untracked paths. For the diff, use the known \`DIFF_BASE\` in the shell that runs it. If the reported base is empty, the tracked comparison is unavailable; use the unknown-list rule instead of running the diff. Look up the base only if it is needed and has not been checked. Run the whole block only when the base and both path lists are missing. Set \`BASE_BRANCH\` to the detected branch name in the shell that runs the lookup.
+
+\`\`\`bash
+if DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD) &&
+   FILES=$(git -c core.quotePath=false diff --no-relative --no-renames --name-only "$DIFF_BASE" -- :/ && git -c core.quotePath=false ls-files --others --exclude-standard --full-name -- :/); then
+  printf '%s\\n' "$FILES"
+else
+  echo "BASE_UNRESOLVED"
+fi
+\`\`\`
+
+If a required command fails, report the Git diagnostic, discard partial output from that read, and treat the list as unknown.
+\`BASE_UNRESOLVED\` means the branch's file list is **unknown**, NOT empty. An unknown list clears nothing: classify every failure as in-branch (T2) for the purpose of deciding whether to proceed. Report that the changed paths are unknown.
+
 For each failing test:
 
-1. **Get the files changed in the current working tree since the branch point.** Pass the
-   value printed by "Detect platform and base branch" to this shell as BASE_BRANCH.
+- **In-branch** — the failing test file itself was modified on this branch,
+  OR the test output references code that was changed on this branch, OR you
+  can trace the failure to a change in the branch diff.
+- **Likely pre-existing** — neither the test file nor the code it tests was
+  modified on this branch, AND the failure is unrelated to any branch change
+  you can identify.
+- **When ambiguous, default to in-branch.** It is safer to stop than to let
+  a broken test ship. Only classify as pre-existing when you are confident.
 
-   \`\`\`bash
-   if DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD 2>/dev/null) &&
-      FILES=$(git diff --no-relative --no-renames --name-only "$DIFF_BASE" -- :/ && git ls-files --others --exclude-standard --full-name -- :/); then
-     printf '%s\\n' "$FILES"
-   else
-     echo "BASE_UNRESOLVED"
-   fi
-   \`\`\`
-
-   \`BASE_UNRESOLVED\` means the branch's file list is **unknown**, NOT empty. An
-   unknown list clears nothing: classify every failure as in-branch (T2) and say
-   "changed files unknown — cannot attribute failures; treating all as in-branch."
-   Never read that state as "no files changed on this branch".
-
-2. **Classify:**
-   - **In-branch** — the failing test file itself was modified on this branch,
-     OR the test output references code that was changed on this branch, OR you
-     can trace the failure to a change in the branch diff.
-   - **Likely pre-existing** — neither the test file nor the code it tests was
-     modified on this branch, AND the failure is unrelated to any branch change
-     you can identify.
-   - **When ambiguous, default to in-branch.** It is safer to stop than to let
-     a broken test ship. Only classify as pre-existing when you are confident.
-
-   This classification is heuristic — use your judgment reading the diff and
-   the test output; you do not have a programmatic dependency graph.
+This classification is heuristic — use your judgment reading the diff and
+the test output; you do not have a programmatic dependency graph.
 
 ### T2 — Handle in-branch failures
 
-**STOP.** These are your failures. Show them and do not proceed. The developer
-must fix their own broken tests before shipping.
+**STOP.** Show these failures and do not proceed. For a failure traced to the branch, cite the change that needs fixing. If ownership is still unknown, say why.
 
 ### T3 — Handle pre-existing failures
 
+Group failures only when the available evidence points to the same pre-existing problem. Handle independent problems separately.
 List each failure with file:line and a brief error description.
 Reuse an explicit decision already made for the same failure group in this run.
 Otherwise use AskUserQuestion (follow the AUQ format from the preamble), one question per undecided failure group:
@@ -72,11 +70,13 @@ Otherwise use AskUserQuestion (follow the AUQ format from the preamble), one que
 
 If **"Investigate and fix now"**:
 - Root cause first, then minimal fix.
-- Re-run the tests and confirm they pass before continuing.
+- Re-run the relevant tests and confirm that this group's tests pass before continuing. Report the actual results for other groups and follow the decision for each.
 - If the caller and this run permit commits, commit only this fix separately with the message
   \`fix: pre-existing test failure in <test-file>\`. Otherwise leave the fix in the working tree.
 
 If **"Add as P0 TODO"**:
+
+If a receipt from this run still confirms an open P0 TODO for this group, report the failure as deferred without preparing new input or running \`add\` again. Otherwise, follow the policy below for a first attempt or for the outcome of the previous write.
 
 ${genTodosPolicy("failure")}
 
