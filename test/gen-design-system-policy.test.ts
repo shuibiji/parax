@@ -258,6 +258,9 @@ describe("generated design system commands", () => {
         const published = last(ok(fx, block(output, 'parax-design.ts" system write').replace("<same-managed-system-input.json>", input)));
         expect(published).toMatchObject({status: "canonical", target, content: preview.content});
         expect(readFileSync(target, "utf8")).toBe(preview.content);
+        if (mode === "review") {
+            expect(published.content).toContain(`| 2026-09-10 | Earlier decision | Make blocked work easy to recover |\n${DECISION_ROW}`);
+        }
     });
 
     test.each(["html", "review"])("%s publish block exits nonzero when the writer fails while the reader would succeed", (mode) => {
