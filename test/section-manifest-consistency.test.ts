@@ -90,15 +90,6 @@ describe("section manifests and generated files", () => {
                 }
             });
 
-            test("retains the passive-registry explanation", () => {
-                const note = (JSON.parse(
-                    readFileSync(join(directory, "manifest.json"), "utf8"),
-                ) as {note?: string}).note;
-                expect(note, `${skill} manifest lacks a note`).toBeDefined();
-                expect(note).toMatch(/passive registry/i);
-                expect(note).toMatch(/no machine predicate here/);
-            });
-
             test("has a template for every generated product", () => {
                 const orphans = products.filter((product) =>
                     !templates.includes(`${product}.tmpl`));

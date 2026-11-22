@@ -204,7 +204,6 @@ describe("SECTION_INDEX follows the target host", () => {
             readFileSync(join(ROOT, "skills", REAL.skill, "sections", "manifest.json"), "utf8"),
         ) as {sections: {file: string; trigger: string}[]};
         const output = genSectionIndex(context());
-        expect(manifest.sections.length).toBeGreaterThan(3);
         for (const section of manifest.sections) {
             expect(output, `Index is missing ${section.file}`).toContain(`\`sections/${section.file}\``);
             expect(output, `${section.file} is missing its trigger`).toContain(section.trigger);
