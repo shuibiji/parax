@@ -80,13 +80,17 @@ describe("gen-design-html-policy", () => {
         expect(text).toContain("approved_variant");
         expect(text).toContain("metadata.html_file");
         expect(text).not.toContain("`finalized.*`");
+        expect(text).toMatch(/prior finalized page[^.]*hasn't said whether to evolve it or start fresh[^.]*ask/i);
         expect(text).toMatch(/Start fresh (uses|keeps) the (selected |approved )*image/);
         expect(text).not.toContain("Start fresh selects sources again");
         expect(text).toContain("**Case B — Plan and/or unapproved variants, no approval:**");
-        expect(text).toContain("Direct Plan-to-HTML requires an actual Plan");
+        expect(text).toMatch(/show the (?:candidate )?PNG inline before asking the user to choose a source/i);
+        expect(text).toContain("Offer direct Plan-to-HTML only when a formal Plan is available.");
         expect(text).toContain("**Case C — neither approval, Plan nor variants:**");
         expect(text).toContain("The variant listing is discovery, never image approval.");
-        expect(text).toContain("confirm which apply before combining them");
+        expect(text).toMatch(/combine sources from different screens or tasks[^.]*hasn't said which to use[^.]*exact paths[^.]*purpose[^.]*ask/i);
+        expect(text).toMatch(/published page[^.]*named directly[^.]*`parax-design\.ts finalized read "<exact-design-dir>"`/i);
+        expect(text).toMatch(/other prototype[^.]*read (?:its|the) source file in full/i);
         expect(text).toContain("preserves user edits");
     });
 
@@ -167,7 +171,9 @@ describe("gen-design-html-policy", () => {
         expect(tier).toBeGreaterThan(-1);
         expect(framework).toBeGreaterThan(tier);
         expect(output).toContain("Simple layout or Card/grid uses `prepare` plus `layout`; Chat/messaging uses `prepareWithSegments` plus `walkLineRanges`; Content-heavy uses `prepareWithSegments` plus `layoutNextLine`; Complex editorial uses the full engine with `layoutWithLines`.");
-        expect(output).toContain("Without one, generate standalone HTML without asking. With one, ask whether to generate standalone HTML (recommended) or a component for that framework; for a component, then ask TypeScript or JavaScript.");
+        expect(output).toContain("Without one, generate standalone HTML without asking.");
+        expect(output).toMatch(/no format was specified[^.]*standalone HTML \(recommended\) or a component/i);
+        expect(output).toMatch(/for a component[^.]*language[^.]*if none was specified[^.]*TypeScript or JavaScript/i);
         expect(output).toContain("@chenglou/pretext@0.0.8");
         expect(output).toMatch(/package.*lockfile.*approval.*@chenglou\/pretext@0\.0\.8/);
         const lines = output.slice(output.indexOf("`layoutWithLines(prepared"), output.indexOf("`walkLineRanges(prepared"));
@@ -177,7 +183,9 @@ describe("gen-design-html-policy", () => {
     test("offers a missing-root export without blocking the approved page", () => {
         const output = genDesignHtmlPolicy("claude");
         const text = output.replace(/\s+/g, " ");
-        expect(text).toMatch(/Only.*missing.*Create.*Skip/i);
+        expect(text).toMatch(/Offer root design-system export.*Create \/ Skip.*only if.*`missing`/);
+        expect(text).toMatch(/later saves.*`canonical` readback.*successful export/);
+        expect(text).toContain("Honor an earlier Skip unless the user changes that choice.");
         expect(text).toMatch(/export fails.*save the approved page/i);
         expect(text).not.toContain("stop on malformed output");
         for (const row of [
@@ -203,6 +211,7 @@ describe("gen-design-html-policy", () => {
         for (const field of ["source_mockup", "source_plan", "mode", "pretext_tier", "framework", "iterations", "screen"]) {
             expect(output).toContain("`" + field + "`");
         }
+        expect(output).toMatch(/haven't chosen one for this save, offer Copy to project \/ Iterate more \/ Done/i);
         expect(output.replace(/\s+/g, " ")).toMatch(/Copy.*existing target.*(new|create).*approval/i);
         expect(output).toContain("user-supplied PNG");
         expect(output.replace(/\s+/g, " ")).toMatch(/`source_mockup` and `source_plan`.*normalized absolute paths of the files actually used/i);
@@ -223,7 +232,9 @@ describe("gen-design-html-policy", () => {
         const saved = run(fx, commandBlock("finalized write").replace("<input.json>", fx.input).replace("<validated-staged-output>", fx.staged));
         expect(saved.status, saved.stderr).toBe(0);
         expect(JSON.parse(saved.stdout).metadata.screen).toBe(id);
-        expect(genDesignHtmlPolicy("claude")).toContain("Queue details");
+        const policy = genDesignHtmlPolicy("claude");
+        expect(policy).toContain("Queue details");
+        expect(policy).toMatch(/ask for a screen name only if neither the user nor the selected source/i);
     });
 
     test("a failed optional export for a missing root leaves finalized publication available", () => {

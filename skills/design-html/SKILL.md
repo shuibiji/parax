@@ -1086,24 +1086,27 @@ report it and skip only work that needs the root system, including export. Do no
   For an explicitly named directory without that result, use
   `parax-design.ts approval read "<exact-design-dir>"`. Read the exact `variant-<approved_variant>.png`
   pixels and use the feedback. Use an applicable formal Plan for design context, not to replace the
-  approved image. If there is a prior finalized page for this task, ask Evolve or Start fresh. For
-  Evolve, read the selected directory with `parax-design.ts finalized read "<exact-design-dir>"`
-  after the choice, so its `metadata` and complete `content` include later edits. Working from
-  that source preserves user edits. Start fresh keeps the selected approved image and applicable Plan.
+  approved image. If this task has a prior finalized page and the user hasn't said whether to evolve it or start fresh,
+  ask which they prefer.
+  Start fresh keeps the selected approved image and applicable Plan.
 - **Case B — Plan and/or unapproved variants, no approval:** use the selected Plan snapshot
-  if present and any actual variant pixels for context. Offer `/parax:design-shotgun`, direct
-  Plan-to-HTML, or a user-supplied PNG. Direct Plan-to-HTML requires an actual Plan;
-  an unapproved variant alone cannot authorize it or count as an approved reference.
+  if present. If a variant is available, read it for visual context and show the candidate PNG inline
+  before asking the user to choose a source. The variant is still unapproved. Offer `/parax:design-shotgun`
+  or a user-supplied PNG. Offer direct Plan-to-HTML only when a formal Plan is available.
 - **Case C — neither approval, Plan nor variants:** offer preceding design work or a
   freeform description. A prior prototype alone does not trigger Evolve automatically.
 
-If separately discovered sources concern different screens or tasks, show their exact paths
-and purposes and confirm which apply before combining them. A Plan's Approved Mockups row
+If you plan to combine sources from different screens or tasks and the user hasn't said which to use,
+show their exact paths, explain each source's purpose, and ask which belong on this page. A Plan's Approved Mockups row
 uses its recorded `screen`, `path`, `direction` and `notes`; Read the recorded PNG,
 not today's approval in its directory. A user-supplied PNG requires reading its pixels
 but not manufacturing an approval. If chosen for a new page, record its path in approved-mockup mode.
-Evolve with directly supplied prototype source reads that source in full; if selected metadata exists, a failed read is not permission
-to bypass it. Ask for a screen name when the selected source does not supply one.
+
+When evolving a published page from this skill, whether named directly or chosen from the list, run
+`parax-design.ts finalized read "<exact-design-dir>"` once for the selected directory. Use its `metadata`
+and complete `content`. Starting from that version preserves user edits. If the read fails, report the error
+and skip only work that needs that page. For any other prototype, read its source file in full.
+Ask for a screen name only if neither the user nor the selected source provides one.
 Show the actual mode, visual reference, Plan, design-system source and screen.
 
 Reading an old choice does not record new Taste. Evolve uses only sources actually read and
@@ -1132,8 +1135,9 @@ Read the Pretext patterns section in Step 1 before generating. DOM and Canvas ar
 rendering choices, not tiers. Keep accessible semantic DOM for controls and reading order.
 
 Then check the real project files for React, Svelte, or Vue. Without one,
-generate standalone HTML without asking. With one, ask whether to generate standalone HTML
-(recommended) or a component for that framework; for a component, then ask TypeScript or JavaScript.
+generate standalone HTML without asking. With a supported framework, use the format the user requested.
+If no format was specified, offer standalone HTML (recommended) or a component for that framework.
+For a component, use the requested language; if none was specified, ask whether to use TypeScript or JavaScript.
 Generate, preview and refine a separate staged file with the chosen extension. For Evolve, start it
 from the selected source. Use the staged file on Iterate more; only the writer publishes
 `finalized.html`, `finalized.tsx`, `finalized.jsx`, `finalized.svelte` or `finalized.vue` after page approval.
@@ -1212,16 +1216,17 @@ unavailable, the user reviews the existing preview, gives feedback, and confirms
 save. Fix the exact staged file with targeted edits and repeat affected checks.
 Before each feedback question, show the actual preview and the adopted PNG inline for comparison.
 With no adopted image, skip the picture. Use the same order after local edits and on Iterate more.
-At ten refinement rounds ask whether to continue or finish.
-Count only actual refinements after initial generation in this invocation.
+Count only actual refinements after initial generation in this invocation. When the user approves the page, proceed to Save.
+After ten refinements, ask whether to continue or finish only if the user has not already decided.
 
 ### Save and handoff
 
 Show the actual result, source paths, the four-width evidence (or the note that automatic viewport
 verification was not run) and any remaining limitations. After page approval:
-Only the shared root check's missing result calls for Create / Skip. Offer root design-system export
-here, using the separate preview and confirmation from Design System Policy. If the user skips it or
-export fails, save the approved page independently. Report any actual export error.
+Offer root design-system export (Create / Skip) only if the retained root check returned `missing`
+and the user has not already chosen. For Create, use the separate preview and confirmation from Design System Policy.
+On later saves, use the `canonical` readback from a successful export. Honor an earlier Skip unless the user changes that choice.
+If the user skips export or export fails, save the approved page independently. Report any actual export error.
 Stage one JSON input with exactly `source_mockup`, `source_plan`, `mode`, `pretext_tier`,
 `framework`, `iterations`, `screen`. Non-null `source_mockup` and `source_plan` must be the
 normalized absolute paths of the files actually used. Mode/source rules:
@@ -1246,9 +1251,9 @@ exact `metadata.html_file`. On failure, report the actual error, retain any succ
 and do not deliver an old page as this save. If the write outcome is unclear, use finalized read on the
 exact directory and compare the same fields and content before any retry. A match needs no new write.
 
-For a saved page, ask Copy to project / Iterate more / Done. For Copy, read an existing target before showing the integration change; for a new target show the proposed file. Obtain
-approval before creating or changing it. Iterate
-more preserves this invocation's mode and increments its actual refinement count. Done leaves project
+After saving, follow the user's stated next step. If they haven't chosen one for this save, offer Copy to project / Iterate more / Done.
+For Copy, read an existing target before showing the integration change; for a new target show the proposed file. Obtain
+approval before creating or changing it. Iterate more returns to the staged preview in the same mode. Done leaves project
 source unchanged. A later invocation modifying an existing artifact uses evolve, not historical counts.
 Never write TODOS.md from this skill. Recommend `/parax:design-review` without invoking it.
 

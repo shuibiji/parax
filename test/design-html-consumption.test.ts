@@ -162,12 +162,13 @@ describe("Design HTML artifact consumption", () => {
     });
 
     test("both hosts keep the ten-round decision and current invocation count", () => {
-        const decision = /At ten refinement rounds ask whether to continue\s+or finish\./;
+        const decision = /After ten refinements, ask whether to continue or finish\s+only if the user has not already decided\./;
         for (const body of [product("design-html"), readFileSync(codexSkillPath("design-html"), "utf8")]) {
+            expect(body).toContain("When the user approves the page, proceed to Save.");
             expect(body).toMatch(decision);
             expect(body).toContain("Count only actual refinements after initial generation in this invocation");
-            expect(body).toMatch(/Iterate\s+more preserves this invocation's mode and increments its actual refinement count/);
-            const mutated = body.replaceAll("At ten refinement rounds", "At eleven refinement rounds");
+            expect(body).toContain("Iterate more returns to the staged preview in the same mode.");
+            const mutated = body.replaceAll("After ten refinements", "After eleven refinements");
             expect(mutated).not.toBe(body);
             expect(mutated).not.toMatch(decision);
         }
