@@ -32,28 +32,31 @@ describe("genBaseBranchDetect", () => {
         }
     });
 
-    test("Codex substitutes the detected branch when a prompt uses the default base", () => {
+    test("Codex explains when to use the detected base and what happens if Git cannot resolve it", () => {
         const output = genBaseBranchDetect("codex");
         expect(output.startsWith("## Step 0.5 — Resolve the base branch")).toBe(true);
-        expect(output).toContain("When a prompt uses the default base, substitute the printed `BASE_BRANCH` for `<base>`.");
+        expect(output).toContain("When a prompt uses the default base, substitute the printed `BASE_BRANCH` for `<base>`");
+        expect(output).toMatch(/cannot resolve[^.\n]*,\s*it cannot compare the branches/);
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
     });
 
-    test("other Skills get the lookup order and both output lines", () => {
+    test("other Skills get the lookup order, output fields, and instructions for using the base", () => {
         const output = genBaseBranchDetect("review");
         expect(output.startsWith("## Detect platform and base branch")).toBe(true);
         const flat = output.replace(/\s+/g, " ");
         const order = [
             "current PR/MR's target branch",
-            "If it gets no target, it asks for the repo's default branch.",
+            "If it gets no target, it asks for the repo's default branch",
             "`git symbolic-ref refs/remotes/origin/HEAD`",
             "`origin/main`",
             "`origin/master`",
-            "If all fail, it falls back to `main`.",
+            "If all fail, it falls back to `main`",
         ].map((step) => flat.indexOf(step));
         expect(order.every((position) => position > -1)).toBe(true);
         expect([...order].sort((a, b) => a - b)).toEqual(order);
-        expect(output).toContain("It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.");
+        expect(output).toContain("`PLATFORM: github|gitlab|unknown`");
+        expect(output).toContain("`BASE_BRANCH: <name>`");
+        expect(flat).toMatch(/`git diff`[^.]*substitute[^.]*`BASE_BRANCH`[^.]*"the base branch"[^.]*`<base>`/);
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
     });
 });

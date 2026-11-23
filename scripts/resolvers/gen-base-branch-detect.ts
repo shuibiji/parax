@@ -43,7 +43,7 @@ If Git cannot resolve that base, it cannot compare the branches.`;
 /**
  * 生成工作流开始阶段的基线分支探测规则
  *
- * 由 implement plan-design-review review ship 和 codex Skills 在差异检查前消费
+ * 供引用 {{BASE_BRANCH_DETECT}} 的 Skill 在首次比较代码改动前使用
  * @param skillName Skill 名称
  * @returns 当前 Skill 的基线分支探测规则
  */
