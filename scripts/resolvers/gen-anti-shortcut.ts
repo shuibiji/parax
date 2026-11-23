@@ -21,7 +21,7 @@ for it.** Do not dump findings into a plan write instead of handling them.
 If a non-trivial finding still needs a decision, follow the shared question flow
 before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits.
 Reuse an existing applicable decision instead of asking again. Zero findings require no question.
-If you find yourself wanting to write the \`## PARAX REVIEW REPORT\` while a finding
+If you find yourself wanting to write the \`## PARAX REVIEW REPORT\` while a non-trivial finding
 still needs a decision, stop and follow that flow; a pending answer is not approval.`;
 
 // Implement 使用的测试和验证规则

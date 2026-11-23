@@ -12,11 +12,11 @@ describe("genAntiShortcut", () => {
             expect(genAntiShortcut(skill)).toBe(output);
         }
         const text = output.replace(/\s+/g, " ");
-        expect(text).toContain("**The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute for it.**");
+        expect(text).toContain("The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute for it.");
         expect(text).toContain("If a non-trivial finding still needs a decision, follow the shared question flow before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits.");
         expect(text).toContain("Reuse an existing applicable decision instead of asking again.");
         expect(text).toContain("Zero findings require no question.");
-        expect(text).toContain("while a finding still needs a decision, stop and follow that flow; a pending answer is not approval.");
+        expect(text).toContain("while a non-trivial finding still needs a decision, stop and follow that flow; a pending answer is not approval.");
     });
 
     test("Implement forbids weakening tests and requires the applicable real verification", () => {
