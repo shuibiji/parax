@@ -116,7 +116,7 @@ describe("durable decision logging", () => {
     test("a skill with its own Capture Decisions section follows that section", () => {
         const text = flat(OUTPUT);
         expect(text).toContain("If this skill has its own Capture Decisions section, follow that section's timing and rules instead.");
-        expect(text).toContain("If the question rules already recorded this decision in full, reuse that record and its ID instead of writing it again.");
+        expect(text).toContain("If this decision was already recorded in full for this question, reuse that record and its ID instead of writing it again.");
     });
 
     test("a failed decision write is reported and never claimed as recorded", () => {
@@ -154,8 +154,10 @@ describe("generated recovery commands", () => {
             const record = (plan: string) => JSON.stringify({type: "plan-eng-review", plan, status: "clean", unresolved: 0, critical_gaps: 0, issues_found: 1, mode: "FULL_REVIEW"});
             const commands = [...genContextRecovery(runtime).matchAll(/```bash\n([\s\S]*?)```/g)]
                 .map((match) => match[1]!);
-            expect(commands).toHaveLength(8);
-            const [progress, , , reviews, recent, search] = commands as [string, string, string, string, string, string, string, string];
+            const progress = commands.find((block) => block.includes("readContextCheckpoint"))!;
+            const reviews = commands.find((block) => block.includes("-reviews.jsonl"))!;
+            const recent = commands.find((block) => block.includes('parax-decision.ts" recent'))!;
+            const search = commands.find((block) => block.includes('parax-decision.ts" search'))!;
 
             const noRecords = run(["bash", "-c", reviews]);
             expect(noRecords.code, noRecords.err).toBe(0);
@@ -183,12 +185,15 @@ describe("generated recovery commands", () => {
             expect(run(["bun", `${root}/bin/parax-decision.ts`, "write"], JSON.stringify({decision: "Use the recovery fixture", rationale: "test", alternatives_considered: "none", scope: "repo", source: "user", confidence: 8})).code).toBe(0);
 
             const oldUnreadablePath = join(dirname(savedPaths[0]!), "20000101-000000-old.md");
+            const draftDirectory = join(dirname(savedPaths[0]!), "draft.md");
+            mkdirSync(draftDirectory);
             writeFileSync(oldUnreadablePath, "not a checkpoint\n");
             const listed = run(["bash", "-c", progress]);
             expect(listed.code, listed.err).toBe(0);
             expect(listed.out).not.toContain(basename(oldUnreadablePath));
             expect(listed.err).toBe("");
             rmSync(oldUnreadablePath);
+            rmSync(draftDirectory, {recursive: true});
             const checkpoint = JSON.parse(listed.out) as {path: string; checkpoint: {title: string}};
             expect(checkpoint.path).toBe(savedPaths.sort().at(-1)!);
             expect(checkpoint.checkpoint.title).toBe("Recovery fixture");
@@ -282,6 +287,7 @@ describe("generated recovery commands", () => {
     for (const [heading, file] of [
         ["1. Saved progress:", "checkpoints"],
         ["3. Review records on this branch:", "main-reviews.jsonl"],
+        ["3. Review records on this branch:", "missing-git-dir"],
     ]) {
         test(`reports the actual read failure without parsing empty output for ${file}`, () => {
             const root = join(import.meta.dir, "..");
@@ -294,12 +300,13 @@ describe("generated recovery commands", () => {
                 expect(Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: sandbox, env}).exitCode).toBe(0);
                 if (file === "checkpoints") {
                     writeFileSync(join(directory, file), "not a directory\n");
-                } else {
+                } else if (file !== "missing-git-dir") {
                     mkdirSync(join(directory, file!));
                 }
                 const command = genContextRecovery(root).split(heading!)[1]?.match(/```bash\n([\s\S]*?)```/)?.[1];
                 expect(command).toBeDefined();
-                const result = Bun.spawnSync(["bash", "-c", command!], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                const result = Bun.spawnSync(["bash", "-c", command!], {cwd: sandbox,
+                    env: file === "missing-git-dir" ? {...env, GIT_DIR: join(sandbox, file)} : env, stdout: "pipe", stderr: "pipe"});
                 expect(result.exitCode).not.toBe(0);
                 expect(result.stdout.toString()).toBe("");
                 expect(result.stderr.toString()).toContain(file!);
@@ -323,6 +330,7 @@ describe("generated recovery commands", () => {
             const directions = join(sandbox, "state", "projects", "recovery-errors", "plan-directions");
             const denied = scenario === "unreadable archive" ? join(directions, "archive") : directions;
             const directionPath = join(directions, "2026-10-01-readable-direction.md");
+            let directionDocument = "";
             try {
                 mkdirSync(join(sandbox, "home"));
                 mkdirSync(scenario === "non-directory parent" ? dirname(dirname(directions)) : dirname(directions), {recursive: true});
@@ -332,12 +340,13 @@ describe("generated recovery commands", () => {
                     writeFileSync(directions, "not a directory\n");
                 } else {
                     mkdirSync(denied, {recursive: true});
-                    writeFileSync(directionPath, renderPlanDirection({
+                    directionDocument = renderPlanDirection({
                         featureName: "Readable direction", featureSlug: "readable-direction", mode: "SCOPE_EXPANSION",
                         vision: {tenXCheck: "Read available context.", platonicIdeal: "Continue useful work."},
                         scopeDecisions: [{proposal: "Read saved direction", effort: "S", decision: "ACCEPTED", reasoning: "Available context"}],
                         reviewerConcerns: [],
-                    }, {date: "2026-10-01", branch: "main", repo: "owner/recovery"}));
+                    }, {date: "2026-10-01", branch: "main", repo: "owner/recovery"});
+                    writeFileSync(directionPath, directionDocument);
                 }
                 if (error === "Permission denied") {
                     chmodSync(denied, 0);
@@ -358,7 +367,8 @@ describe("generated recovery commands", () => {
                     const opened = Bun.spawnSync(["bash", "-c", readCommand!.replace("<exact path of the newest useful direction document>", directionPath)],
                         {cwd: sandbox, env, stdin: "ignore", stdout: "pipe", stderr: "pipe"});
                     expect(opened.exitCode, opened.stderr.toString()).toBe(0);
-                    expect(opened.stdout.toString()).toContain("# Plan Direction: Readable direction");
+                    const body = directionDocument.match(/^# Plan Direction: Readable direction[\s\S]*/m)![0].trimEnd();
+                    expect(opened.stdout.toString()).toContain(body);
                 }
             } finally {
                 if (error === "Permission denied") {
@@ -396,6 +406,7 @@ describe("generated recovery commands", () => {
             const missing = run(["bash", "-c", block!]);
             expect(missing.code, missing.err).toBe(0);
             expect(missing.out).toBe("");
+            expect(missing.err).toBe("");
             const slug = run(["bun", `${root}/bin/parax-slug.ts`]);
             expect(slug.code, slug.err).toBe(0);
             mkdirSync(join(env.PARAX_STATE_ROOT, "projects", slug.out.trim(), "plan-directions"), {recursive: true});
@@ -403,6 +414,7 @@ describe("generated recovery commands", () => {
             const empty = run(["bash", "-c", block!]);
             expect(empty.code, empty.err).toBe(0);
             expect(empty.out).toBe("");
+            expect(empty.err).toBe("");
 
             const written: string[] = [];
             for (const [index, slug] of ["first-direction", "second-direction", "third-direction", "fourth-direction"].entries()) {

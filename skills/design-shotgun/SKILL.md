@@ -548,7 +548,9 @@ const {contextCheckpointDirectory, readContextCheckpoint} = await import(process
 const directory = contextCheckpointDirectory(process.argv[2]);
 let names;
 try {
-    names = readdirSync(directory).filter((name) => name.endsWith(".md")).sort().reverse();
+    names = readdirSync(directory, {withFileTypes: true})
+        .filter((entry) => !entry.isDirectory() && entry.name.endsWith(".md"))
+        .map((entry) => entry.name).sort().reverse();
 } catch (error) {
     if (error.code === "ENOENT") {
         process.exit(0);
@@ -597,7 +599,21 @@ try {
 }
 ' "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$_SLUG/plan-directions") &&
 if [ -n "$_DIRECTIONS" ]; then
-  find "$_DIRECTIONS" -type f -name '*.md' -print0 | xargs -0 -r ls -t | head -n 3
+  find "$_DIRECTIONS" -type f -name '*.md' -print0 | bun -e '
+import {statSync} from "node:fs";
+const files = [];
+for (const path of (await Bun.stdin.text()).split("\0").filter(Boolean)) {
+    try {
+        files.push({path, time: statSync(path).mtimeMs});
+    } catch (error) {
+        console.error(error.message);
+    }
+}
+files.sort((a, b) => b.time - a.time);
+for (const file of files.slice(0, 3)) {
+    console.log(file.path);
+}
+'
 fi
 ```
 
@@ -628,7 +644,7 @@ const branch = Bun.spawnSync(["git", "branch", "--show-current"], {
 });
 if (branch.exitCode !== 0) {
     const error = branch.stderr.toString().trim();
-    if (error.includes("not a git repository")) {
+    if (error.startsWith("fatal: not a git repository (")) {
         console.log(0);
         process.exit(0);
     }
@@ -693,7 +709,7 @@ reversing an active decision), not a turn-level or trivial choice, record it. If
 own Capture Decisions section, follow that section's timing and rules instead. For skills without
 that section:
 
-If the question rules already recorded this decision in full, reuse that record and its ID instead
+If this decision was already recorded in full for this question, reuse that record and its ID instead
 of writing it again. Otherwise, serialize one decision in the JSON format below, with `source`
 set to `user` for a decision the user confirmed or
 `agent` for one you made within the authority the user gave you:
