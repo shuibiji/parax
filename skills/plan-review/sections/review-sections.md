@@ -710,11 +710,13 @@ When an outside opinion is available, report agreement without reopening settled
 user about any substantive disagreement that remains open. Wait for the user's decision before resolving
 that disagreement. Apply an outside recommendation to the Plan only if the user has explicitly approved that change.
 
-Present every substantive
-outside finding and tension with the primary review through its own AskUserQuestion with four options:
+Show every substantive outside finding and any disagreement with the primary review. If the user has
+already settled an item, report their decision without asking again unless new evidence could change it.
+For each item that needs a decision, use AskUserQuestion with four options:
 A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
 return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.
-When the reviews disagree, include both claims and their evidence in that question. Explain what
+When asking about a disagreement, include both claims and their evidence in the same question.
+Recommend A or B in that question and explain in one sentence why the evidence favors it. Explain what
 additional context could change the decision, if relevant. Agreement never authorizes a Plan change.
 If a usable outside result has no tension with the primary review, note:
 "No review tension — both reviewers agree."

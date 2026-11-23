@@ -8,6 +8,7 @@ import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
+import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
 
@@ -21,27 +22,39 @@ function flat(value: string): string {
 
 describe("outside voice generator", () => {
     test("Plan Review uses the single-result protocol and parent transaction", () => {
-        const output = genOutsideVoice({...ctx, hostName: "claude"});
+        const context = {...ctx, hostName: "claude"} as const;
+        const output = genOutsideVoice(context);
+        const preflightAt = output.indexOf(genPlanningVoicePreflight(context));
+        expect(preflightAt).toBeGreaterThanOrEqual(0);
+        expect(output.indexOf(genPlanningVoicePass(context, "plan-review"))).toBeGreaterThan(preflightAt);
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
         expect(output).toContain("latest strict readback");
-        expect(flat(output)).toContain("When the reviews disagree, include both claims and their evidence in that question.");
+        expect(flat(output)).toContain("include both claims and their evidence in the same question");
+        expect(flat(output)).toContain("Recommend A or B in that question and explain in one sentence why the evidence favors it.");
         expect(flat(output)).toContain("Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan Direction writers used earlier.");
         expect(flat(output)).toContain('Run `parax-plan.ts read-revision "$PLAN_TEMP"` after each Plan write and retain the result as `PLAN_SNAPSHOT`.');
         expect(flat(output)).toContain("recheck affected sections and review any previously skipped section that now applies");
         expect(output).not.toContain("again before Phase 6");
-        expect(output).toContain("Set `outsideVoice` to `null`");
+        expect(flat(output)).toContain("Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt is usable.");
         expect(output).toContain("Phase 6 strict transaction");
         expect(output).not.toContain('"type":"outside-voice"');
-        expect(flat(output)).toContain("Show the complete usable answer and retain the actual source and distinct findings for the parent's transaction.");
-        expect(flat(output)).toContain("Present every substantive outside finding and tension with the primary review through its own AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
+        expect(flat(output)).toContain("Show the complete usable answer");
+        expect(flat(output)).toContain("Retain the actual source and distinct findings for the parent's transaction.");
+        expect(flat(output)).toContain("If the user has already settled an item, report their decision without asking again unless new evidence could change it.");
+        expect(flat(output)).toContain("For each item that needs a decision, use AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
         expect(flat(output)).toContain("If a usable outside result has no tension with the primary review, note: \"No review tension — both reviewers agree.\"");
     });
     test("Plan Review omits the outside step on Codex", () => {
         expect(genOutsideVoice({...ctx, hostName: "codex"})).toBe("");
     });
     test("engineering review records its real result", () => {
-        const output = genOutsideVoice({...ctx, skillName: "plan-eng-review"});
-        expect(flat(output)).toContain("Show the complete usable answer and retain the actual source and distinct findings for the parent's transaction. Do not drop substantive findings.");
+        const context = {...ctx, skillName: "plan-eng-review"} as const;
+        const output = genOutsideVoice(context);
+        const preflightAt = output.indexOf(genPlanningVoicePreflight(context));
+        expect(preflightAt).toBeGreaterThanOrEqual(0);
+        expect(output.indexOf(genPlanningVoicePass(context, context.skillName))).toBeGreaterThan(preflightAt);
+        expect(flat(output)).toContain("Show the complete usable answer");
+        expect(flat(output)).toContain("Retain the actual source and distinct findings");
         expect(output).toContain('"phase":"plan-eng-review"');
         expect(output).toContain('"plan":"<basename>"');
         expect(output).toContain('"findings":N');
@@ -54,19 +67,21 @@ describe("outside voice generator", () => {
         expect(flat(output)).toContain("If it fails, follow that policy’s write-failure instructions");
     });
 
-    test("engineering asks about every finding and tension with the four options", () => {
+    test("engineering keeps settled decisions and offers four options for open findings", () => {
         const output = flat(genOutsideVoice({...ctx, skillName: "plan-eng-review"}));
-        expect(output).toContain("For every substantive outside finding and every tension with the primary review, use AskUserQuestion");
+        expect(output).toContain("If the user has already settled an item, report their decision without asking again unless new evidence could change it.");
+        expect(output).toContain("For each finding or disagreement that needs a decision, use AskUserQuestion");
         for (const option of ["A) Accept the outside finding and change the Plan", "B) Keep the current approach without re-arguing", "C) Investigate first, then return to the same question", "D) Record a TODO in TODOS.md"]) {
             expect(output).toContain(option);
         }
         expect(output).toContain("If a usable outside result has no tension with the primary review, note: \"No review tension — both reviewers agree.\"");
     });
 
-    test("engineering verifies a failed ledger write before any retry", () => {
+    test("engineering reports lock failure and verifies other failed writes before retrying", () => {
         const output = flat(genOutsideVoice({...ctx, skillName: "plan-eng-review"}));
-        expect(output).toContain("Use `read` to match the exact Plan, phase, commit, and all semantic values");
-        expect(output).toMatch(/at most once, and only if the first read confirms the record was not saved.*If the retry fails, read back once more without writing again/);
+        expect(output).toContain("If either attempt fails to acquire the write lock with exit 1, report the original error and state that this run was not recorded, even if an older record has identical values. Pause only steps that depend on this record.");
+        expect(output).toContain("For other write failures, use `read` to match the exact Plan, phase, commit, and all semantic values");
+        expect(output).toMatch(/at most once, and only if the first read confirms the record was not saved.*If the retry fails for another reason, read back once more without writing again/);
         expect(output).toContain("Use a record confirmed by either read without appending it again");
         expect(output).toContain("If the record is still missing or its status is unknown, report that outcome and pause only steps that depend on this record.");
     });

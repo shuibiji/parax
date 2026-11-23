@@ -43,11 +43,13 @@ ${genPlanningVoicePreflight(ctx)}
 
 ${genPlanningVoicePass(ctx, phase)}
 
-Present every substantive
-outside finding and tension with the primary review through its own AskUserQuestion with four options:
+Show every substantive outside finding and any disagreement with the primary review. If the user has
+already settled an item, report their decision without asking again unless new evidence could change it.
+For each item that needs a decision, use AskUserQuestion with four options:
 A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
 return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.
-When the reviews disagree, include both claims and their evidence in that question. Explain what
+When asking about a disagreement, include both claims and their evidence in the same question.
+Recommend A or B in that question and explain in one sentence why the evidence favors it. Explain what
 additional context could change the decision, if relevant. Agreement never authorizes a Plan change.
 If a usable outside result has no tension with the primary review, note:
 "No review tension — both reviewers agree."
@@ -80,9 +82,11 @@ echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>",
 \`plan\` is the exact durable \`PLAN_FILE\` basename. \`status\` is \`clean\` when
 \`findings\` is zero and \`issues_found\` otherwise, including findings accepted and fixed in this run.
 If the write succeeds, use its receipt. On failure, keep the input and diagnostic.
-Use \`read\` to match the exact Plan, phase, commit, and all semantic values.
+If either attempt fails to acquire the write lock with exit 1, report the original error and state that this run was not recorded, even if an older
+record has identical values. Pause only steps that depend on this record.
+For other write failures, use \`read\` to match the exact Plan, phase, commit, and all semantic values.
 Retry the same input at most once, and only if the first read confirms the record was not saved.
-If the retry fails, read back once more without writing again. Use a record confirmed by either read
+If the retry fails for another reason, read back once more without writing again. Use a record confirmed by either read
 without appending it again. If the record is still missing or its status is unknown, report that outcome
 and pause only steps that depend on this record.`;
 
@@ -105,9 +109,10 @@ REVIEW TENSION:
   evidence neutrally, then state what missing context could change the answer.
 \`\`\`
 
-Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
-outside finding and every tension with the primary review, use AskUserQuestion with your recommendation
-and reason:
+Outside findings are advisory — do NOT auto-apply them, even when you agree. Show every substantive
+outside finding. If the user has already settled an item, report their decision without asking again
+unless new evidence could change it. For each finding or disagreement that needs a decision, use
+AskUserQuestion with your recommendation and reason:
 - A) Accept the outside finding and change the Plan
 - B) Keep the current approach without re-arguing
 - C) Investigate first, then return to the same question

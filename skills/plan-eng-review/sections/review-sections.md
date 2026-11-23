@@ -301,9 +301,10 @@ REVIEW TENSION:
   evidence neutrally, then state what missing context could change the answer.
 ```
 
-Outside findings are advisory — do NOT auto-apply them, even when you agree. For every substantive
-outside finding and every tension with the primary review, use AskUserQuestion with your recommendation
-and reason:
+Outside findings are advisory — do NOT auto-apply them, even when you agree. Show every substantive
+outside finding. If the user has already settled an item, report their decision without asking again
+unless new evidence could change it. For each finding or disagreement that needs a decision, use
+AskUserQuestion with your recommendation and reason:
 - A) Accept the outside finding and change the Plan
 - B) Keep the current approach without re-arguing
 - C) Investigate first, then return to the same question
@@ -329,9 +330,11 @@ echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>",
 `plan` is the exact durable `PLAN_FILE` basename. `status` is `clean` when
 `findings` is zero and `issues_found` otherwise, including findings accepted and fixed in this run.
 If the write succeeds, use its receipt. On failure, keep the input and diagnostic.
-Use `read` to match the exact Plan, phase, commit, and all semantic values.
+If either attempt fails to acquire the write lock with exit 1, report the original error and state that this run was not recorded, even if an older
+record has identical values. Pause only steps that depend on this record.
+For other write failures, use `read` to match the exact Plan, phase, commit, and all semantic values.
 Retry the same input at most once, and only if the first read confirms the record was not saved.
-If the retry fails, read back once more without writing again. Use a record confirmed by either read
+If the retry fails for another reason, read back once more without writing again. Use a record confirmed by either read
 without appending it again. If the record is still missing or its status is unknown, report that outcome
 and pause only steps that depend on this record.
 
