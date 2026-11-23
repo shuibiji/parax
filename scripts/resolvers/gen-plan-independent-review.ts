@@ -27,8 +27,8 @@ command -v codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE" || echo "CODEX_NOT_AV
 Whether or not Codex is installed, use AskUserQuestion to ask whether the user wants one independent
 review before comparing approaches. In the same question, explain that the reviewer gets a structured
 summary of the requirement, key answers, premises, and available evidence, can inspect the repository
-read-only, and does not see this conversation. The user can skip the review and go straight to comparing
-approaches. If they decline, set \`independentReviewEvidence\` to \`null\` and continue to Phase 4.
+read-only, and does not see this conversation. Mention that the review usually takes 2–5 minutes and that the user
+can skip it and go straight to comparing approaches. If they decline, set \`independentReviewEvidence\` to \`null\` and continue to Phase 4.
 
 If they accept, assemble one structured summary as the review prompt: the requirement, the key answers with
 relevant verbatim user quotes, the repository evidence, the confirmed premises, and the codebase context.
@@ -65,8 +65,8 @@ rm -f -- "$PROMPT_FILE" "$PROMPT_FILE.err" || exit $?
 exit "$read_status"
 \`\`\`
 
-If the call stopped before stderr capture began, use the original error and remove only the files this
-attempt created. Report diagnostic or cleanup errors separately. Keep a usable Codex result even if
+If writing the prompt fails or the Bash call stops before stderr capture begins, use the original error
+and remove only files created by this attempt. Report diagnostic or cleanup errors separately. Keep a usable Codex result even if
 reading the diagnostic or cleaning up fails.
 
 Report the actual preparation or execution error before switching reviewers. For a timeout or an empty

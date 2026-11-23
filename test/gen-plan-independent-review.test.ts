@@ -2,7 +2,7 @@
  * @fileoverview 验证 /plan 可选独立复核的两条路径和结果处理
  */
 import {describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -32,7 +32,7 @@ describe("genPlanIndependentReview", () => {
     });
 
     test("records null when the user declines", () => {
-        expect(FLAT).toMatch(/In the same question, explain that the reviewer gets a structured summary .*can inspect the repository read-only/);
+        expect(FLAT).toMatch(/In the same question, explain that the reviewer gets a structured summary .*can inspect the repository read-only.*usually takes 2–5 minutes.*If they decline/);
         expect(FLAT).toContain("If they decline, set `independentReviewEvidence` to `null` and continue to Phase 4.");
     });
 
@@ -40,8 +40,6 @@ describe("genPlanIndependentReview", () => {
         expect(FLAT).toContain("the key answers with relevant verbatim user quotes");
         expect(OUTPUT).toContain("> " + FILESYSTEM_BOUNDARY.replace(/\n/g, "\n> "));
         expect(OUTPUT).toContain("(`timeout: 300000`)");
-        expect(OUTPUT).toContain("-s read-only -c 'model_reasoning_effort=\"high\"' -c 'web_search=\"cached\"'");
-        expect(OUTPUT).toContain("rm -f -- \"$PROMPT_FILE\" \"$PROMPT_FILE.err\"");
         expect(FLAT).toContain("set `PROMPT_FILE` to the same path in a separate Bash call");
     });
 
@@ -50,23 +48,29 @@ describe("genPlanIndependentReview", () => {
             const dir = mkdtempSync(join(tmpdir(), "parax-independent-review-"));
             try {
                 const repo = join(dir, "repo");
-                mkdirSync(repo);
-                Bun.spawnSync(["git", "init", "-q"], {cwd: repo});
+                const cwd = join(repo, "src");
+                mkdirSync(cwd, {recursive: true});
+                const prompt = join(dir, "prompt.md");
+                const env = {PATH: `${join(dir, "bin")}:${process.env.PATH ?? ""}`, HOME: dir, TMPDIR: dir, PROMPT_FILE: prompt};
+                expect(Bun.spawnSync(["git", "init", "-q"], {cwd: repo, env}).exitCode).toBe(0);
                 mkdirSync(join(dir, "bin"));
                 writeFileSync(join(dir, "bin", "codex"), `#!/bin/sh
-printf '%s' "$2" > "${join(dir, "prompt-seen.txt")}"
+printf '%s\\n' "$@" > "$PROMPT_FILE.args"
 printf '%s' "Review body"
 printf '%s' "${stderr}" >&2
 exit ${status}
 `);
                 chmodSync(join(dir, "bin", "codex"), 0o755);
-                const prompt = join(dir, "prompt.md");
                 writeFileSync(prompt, "Review this Plan.");
-                const env = {...process.env, PATH: `${join(dir, "bin")}:${process.env.PATH}`, PROMPT_FILE: prompt};
-                const child = Bun.spawnSync(["bash", "-c", run], {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
+                const child = Bun.spawnSync(["bash", "-c", run], {cwd, env, stdout: "pipe", stderr: "pipe"});
                 expect(child.exitCode).toBe(status);
                 expect(child.stdout.toString()).toBe("Review body");
-                expect(readFileSync(join(dir, "prompt-seen.txt"), "utf8")).toBe("Review this Plan.");
+                const args = readFileSync(`${prompt}.args`, "utf8");
+                expect(args.startsWith("exec\nReview this Plan.\n")).toBe(true);
+                expect(args).toContain(`\n-C\n${realpathSync(repo)}\n`);
+                expect(args).toContain("\n-s\nread-only\n");
+                expect(args).toContain('\n-c\nmodel_reasoning_effort="high"\n');
+                expect(args).toContain('\n-c\nweb_search="cached"\n');
                 const after = Bun.spawnSync(["bash", "-c", cleanup], {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
                 expect(after.exitCode).toBe(0);
                 expect(after.stdout.toString()).toBe(stderr);
@@ -81,8 +85,10 @@ exit ${status}
     test("reports unreadable inputs without invoking a reviewer or losing the cleanup error", () => {
         const dir = mkdtempSync(join(tmpdir(), "parax-review-read-"));
         const prompt = join(dir, "prompt.md");
-        const options = {cwd: import.meta.dir, env: {...process.env, PROMPT_FILE: prompt}, stdout: "pipe", stderr: "pipe"} as const;
+        const env = {PATH: process.env.PATH ?? "", HOME: dir, TMPDIR: dir, PROMPT_FILE: prompt};
+        const options = {cwd: dir, env, stdout: "pipe", stderr: "pipe"} as const;
         try {
+            expect(Bun.spawnSync(["git", "init", "-q"], options).exitCode).toBe(0);
             const missing = Bun.spawnSync(["bash", "-c", `codex() { echo 'Reviewer invoked'; }\n${run}`], options);
             expect(missing.exitCode).not.toBe(0);
             expect(missing.stdout.toString()).toBe("");
@@ -93,6 +99,13 @@ exit ${status}
             expect(after.exitCode).not.toBe(0);
             expect(after.stderr.toString()).toContain(`${prompt}.err`);
             expect(existsSync(prompt)).toBe(false);
+
+            writeFileSync(prompt, "Review this Plan.");
+            writeFileSync(`${prompt}.err`, "warning");
+            const removal = Bun.spawnSync(["bash", "-c", `rm() { echo 'Removal failed' >&2; return 7; }\n${cleanup}`], options);
+            expect(removal.exitCode).toBe(7);
+            expect(removal.stdout.toString()).toBe("warning");
+            expect(removal.stderr.toString()).toContain("Removal failed");
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }
@@ -104,7 +117,7 @@ exit ${status}
 
     test("falls back to a fresh Claude on any Codex failure and then to null", () => {
         expect(FLAT).toContain("Report the actual preparation or execution error before switching reviewers.");
-        expect(FLAT).toContain("dispatch one fresh Claude subagent with the Agent tool");
+        expect(FLAT).toContain("its call fails, times out, or returns no usable text, dispatch one fresh Claude subagent with the Agent tool");
         expect(FLAT).toContain("the same complete prompt already in this session");
         expect(FLAT).toContain("Keep a usable Codex result even if reading the diagnostic or cleaning up fails.");
         expect(FLAT).toMatch(/If the subagent fails, times out, or returns no usable text,.*`independentReviewEvidence` to `null`, and continue to Phase 4/);
@@ -116,6 +129,7 @@ exit ${status}
         expect(FLAT).toContain("summarize it in three to five bullets: where you agree, where you disagree and why, and whether the challenged premise changes your recommendation.");
         expect(FLAT).toContain("When the review challenges a confirmed premise, use AskUserQuestion to let the user revise that premise or keep it.");
         expect(FLAT).toContain("Use the premise the user chose when comparing approaches in Phase 4.");
+        expect(FLAT).toContain("Record the review and the user's decision in `independentReviewEvidence`");
         expect(OUTPUT).toContain("never treat the reviewer's opinion as the user's decision.");
     });
 });

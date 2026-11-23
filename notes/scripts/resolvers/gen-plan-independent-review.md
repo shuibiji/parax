@@ -9,9 +9,9 @@
 ## Flow
 
 ```text
-Codex 宿主 ─▶ 空
+Codex 宿主 ─▶ 生成器返回空字符串；正式 Plan 的 independentReviewEvidence 为 null
 检查 codex 是否安装（无论有没有，都问用户）
-只问一次：独立复核方会收到需求、关键回答、前提和已有证据的摘要，可只读查看仓库，不会收到整段会话；也可以跳过并直接比较方案
+只问一次：独立复核方会收到需求、关键回答、前提和已有证据的摘要，可只读查看仓库，不会收到整段会话；复核通常需要 2–5 分钟，用户也可以跳过并直接比较方案
  ├─ 拒绝 ─▶ independentReviewEvidence = null，进 Phase 4
  └─ 同意 ─▶ 整理需求、关键回答（保留相关用户原话）、仓库证据、已确认前提和代码上下文，附仓库最上层目录和引用的文件路径；相关 Plan 和外部发现仅带入本轮实际选定或获准取得的内容
             开头写 Planning Voice Protocol 的文件系统边界；复核方可以只读访问仓库
@@ -19,7 +19,7 @@ Codex 宿主 ─▶ 空
      Codex 可用 ─▶ 用 Write 把提示写到 ${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/ 下的唯一文件；Bash 限时 5 分钟
                    成功读取提示后才调用 codex exec … -C 仓库最上层目录 -s read-only -c model_reasoning_effort="high" -c web_search="cached"
                    成功返回的正文才是复核意见。调用结束或超时后，若已开始捕获 stderr，另起一次 Bash 用原路径读取诊断，再清理两个文件
-                   若尚未开始捕获，保留原错误，只清理实际生成的文件。诊断读取或清理失败时报告原错，保留有效正文
+                   若提示写入失败，或 Bash 在开始捕获 stderr 前退出，保留原错误，只清理本次实际生成的文件。诊断读取或清理失败时报告原错，保留有效正文
      Codex 未安装 ─▶ 用 Agent 工具派一个全新的 Claude，使用会话里已有的完整提示
      提示写入或读取失败，或 Codex 失败、超时、无正文 ─▶ 先说明实际原因，再用同一提示走 Claude 备用路径；调用失败且诊断指出认证问题时才说明认证失败
      Claude 失败、超时或没有可用正文 ─▶ 说明独立复核不可用，independentReviewEvidence = null，进 Phase 4
@@ -34,12 +34,12 @@ Codex 宿主 ─▶ 空
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Codex 宿主 | 空 | `genPlanIndependentReview`（`:15`） | `test/gen-plan-independent-review.test.ts`：Codex 宿主为空 |
-| 是否征询 | 同一问说明摘要内容、只读范围和跳过的结果；拒绝记 null，继续 Phase 4 | 同上 | `test/gen-plan-independent-review.test.ts`：征询说明和拒绝结果 |
+| Codex 宿主 | 生成器返回空字符串；正式 Plan 的 [`independentReviewEvidence`](../../plan-doc.md#5-formal-plan) 为 null | `genPlanIndependentReview`（`:15`） | `test/gen-plan-independent-review.test.ts`：Codex 宿主为空 |
+| 是否征询 | 同一问说明摘要内容、只读范围、通常耗时 2–5 分钟，以及跳过后直接比较方案；拒绝记 null，继续 Phase 4 | 同上 | `test/gen-plan-independent-review.test.ts`：征询说明和拒绝结果 |
 | Codex 可用 | 写好并成功读取完整提示才调用，5 分钟超时；取成功调用的可用正文 | stderr 捕获开始后另一步读诊断并清理；实际读错保留失败状态并清理，清理出错也报告；未开始捕获则不读诊断 | 隔离 Bash 核对调用参数、退出值、正文、诊断及清理 |
 | Codex 未安装、提示文件出错或调用失败 | 未安装直接改派；实际准备或调用失败、超时或无正文先说明原因。成功的有效意见不受诊断读取或清理错误影响 | 用 Agent 工具把会话中同一份完整提示交给一个全新的 Claude | 本体测试核对读取失败时未调用 Codex、备用调用及保留成果 |
-| Claude 失败、超时或没有可用正文 | 说明复核不可用，记 null，继续 Phase 4 | 同上 | 本体测试核对无结果时的交接 |
-| 有可用结果 | 原样展示并总结；质疑前提时由用户决定修改或保留，下一阶段按选定的前提比较方案 | 同上 | 本体测试核对展示、总结、前提选择及使用 |
+| Claude 失败、超时或没有可用正文 | 说明复核不可用，记 null，继续 Phase 4 | 由当前 Plan 会话收尾 | 本体测试核对无结果时的交接 |
+| 有可用结果 | 原样展示并总结；质疑前提时由用户决定修改或保留，下一阶段按选定的前提比较方案 | 当前 Plan 会话将复核意见记入 [`independentReviewEvidence`](../../plan-doc.md#5-formal-plan)；用户作出前提选择时，一并记录该选择 | 本体测试核对展示、总结、前提选择及使用 |
 
 ## Dependencies
 
