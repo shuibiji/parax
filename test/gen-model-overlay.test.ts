@@ -22,11 +22,11 @@ const RULES: Record<string, string[]> = {
         "**Todo-list discipline.**",
         "mark each task complete individually as you finish it. Do not batch-complete at the end.",
         "mark it skipped with a one-line reason.",
-        "For complex operations (refactors, migrations, non-trivial new features), briefly state your approach before executing.",
         "Prefer Read, Edit, Write, Glob, Grep over shell equivalents (cat, sed, find, grep).",
     ],
     "opus-4-7": [
         "**Pace questions to the skill.**",
+        "Use the question tool, stop, and wait for the user's response",
         "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
         "If a step in the skill's workflow tells you to `STOP. AskUserQuestion`, ask one question per turn",
         "Do not batch. A finding with an \"obvious fix\" is still a finding and still needs user approval",
@@ -169,6 +169,12 @@ describe("genModelOverlay", () => {
             expect(flat(output), model).toContain(model === "gpt-5.6-sol" ? SOL_NOTE : ORDINARY_NOTE);
             for (const rule of RULES[model]!) {
                 expect(flat(output), model).toContain(rule);
+            }
+            if (model === "claude") {
+                expect(flat(output), model).toMatch(/For complex operations(?: \([^)]*\))?, briefly state your approach before executing/);
+            }
+            if (model === "opus-4-7") {
+                expect(output, model).not.toContain("**Batch your questions.**");
             }
             expect(output).not.toContain("{{INHERIT:");
         }
