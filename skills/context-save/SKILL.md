@@ -712,7 +712,8 @@ When any of these conditions applies, give the answer and include any result the
 out optional term definitions, extra discussion of outcomes, and closing notes about user impact.
 A request for a brief answer or no explanation in the current message applies to that reply only.
 
-Otherwise, apply these four rules to AskUserQuestion prompts, replies to the user, and findings:
+Otherwise, apply these four rules to AskUserQuestion prompts, replies to the user, and findings.
+AskUserQuestion Format defines the structure of a question; these rules guide its wording.
 
 - The first time you use a curated term in this skill run, explain it in one short sentence in the
   user's language, even if the user has already used the term. On later uses in the same run, leave

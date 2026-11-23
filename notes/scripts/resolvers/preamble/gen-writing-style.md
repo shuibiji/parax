@@ -4,7 +4,7 @@
 
 ## Purpose
 
-生成 “Writing Style” 一节，只在二级前言里：适用于提问、回复和评审发现。默认构建的标题写明何时跳过四条写作规则：当前消息要求简短或不要解释，就只对这条回复跳过；否则沿用[本次会话已选的详略](gen-explain-prompt.md#flow)，选了简短就跳过。本次尚未选择时才看启动回显，`EXPLAIN_LEVEL: terse` 表示简短。
+生成 “Writing Style” 一节，只在二级前言里：适用于提问、回复和评审发现。应用这四条规则时，提问的结构沿用 AskUserQuestion Format，本节只管问题和选项的措辞。默认构建的标题写明何时跳过四条写作规则：当前消息要求简短或不要解释，就只对这条回复跳过；否则沿用[本次会话已选的详略](gen-explain-prompt.md#flow)，选了简短就跳过。本次尚未选择时才看启动回显，`EXPLAIN_LEVEL: terse` 表示简短。
 
 内容：
 
@@ -37,16 +37,16 @@
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 默认完整输出 | 按四条写作规则 | `genWritingStyle`（`:39`） | `test/preamble-assembly.test.ts`：四条写作规则都在 |
-| 当前消息要求简短或不要解释、本次会话已选简短，或尚无选择且启动回显为 `EXPLAIN_LEVEL: terse` | 跳过四条写作规则，直接给出答案和必要结果。当前消息提出的简短要求只对这条回复生效 | 同上 | `test/preamble-assembly.test.ts` 核对组装后的跳过条件；`test/gen-writing-style.test.ts` 核对当前消息的有效期和必要结果的说明 |
+| 当前消息要求简短或不要解释、本次会话已选简短，或尚无选择且启动回显为 `EXPLAIN_LEVEL: terse` | 跳过四条写作规则，直接给出答案和必要结果。当前消息提出的简短要求只对这条回复生效 | `genWritingStyle` 写出跳过条件，助手在回复时按条件处理 | `test/preamble-assembly.test.ts` 核对组装后的跳过条件；`test/gen-writing-style.test.ts` 核对当前消息的有效期和必要结果的说明 |
 | 术语表 | 内嵌在这一节，作为正式词表 | `JARGON`（`:8`） | `test/preamble-assembly.test.ts`：术语表内嵌 |
 | 术语表的格式和内容 | 固定的 77 个词、不重复、能解析 | 同上 | `test/preamble-assembly.test.ts`：词表与合同列出的 77 个词一致、不重复 |
 | 助手在本次运行中首次使用表内术语 | 用用户的语言附一句简短释义，即使用户已用过该词 | genWritingStyle 的第一条规则 | `test/gen-writing-style.test.ts` 核对生成的首次释义要求 |
 | 助手在同一次运行里再次使用该词 | 不重复附释义 | 同上 | `test/gen-writing-style.test.ts` 核对生成的后续用词说明 |
-| 构建时简洁模式 | 保留标题，正文缩成一行 | [前言](../gen-preamble.md#purpose) | `test/preamble-assembly.test.ts`：简洁构建只有标题和这一行 |
+| 构建时简洁模式 | 保留标题，正文缩成一行 | [前言](../gen-preamble.md#purpose)传入 `terse`，`genWritingStyle` 直接返回标题和一行正文 | `test/preamble-assembly.test.ts`：简洁构建只有标题和这一行 |
 
 ## Dependencies
 
-[回答详略提问](gen-explain-prompt.md#flow)给出的会话选择；尚无选择时用[启动脚本](gen-preamble-bash.md#flow)打印的 `EXPLAIN_LEVEL`；构建上下文的简洁模式（[前言](../gen-preamble.md#purpose)）。
+[回答详略提问](gen-explain-prompt.md#flow)给出的会话选择；尚无选择时用[启动脚本](gen-preamble-bash.md#flow)打印的 `EXPLAIN_LEVEL`；构建上下文的简洁模式（[前言](../gen-preamble.md#purpose)）。跳过本节四条写作规则时，[回答语气](gen-voice-directive.md#purpose)仍按前言等级生效。
 
 ## Tests
 

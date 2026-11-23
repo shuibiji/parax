@@ -15,8 +15,13 @@ describe("genWritingStyle", () => {
 
     test("uses the session choice before the startup setting and honors a brief request for one reply", () => {
         expect(FLAT).toContain("## Writing Style (skip the four writing rules if the current message asks for a brief answer or no explanation, if terse answers were chosen for this session, or if no choice was made and the preamble reports `EXPLAIN_LEVEL: terse`)");
-        expect(FLAT).toContain("A request for a brief answer or no explanation in the current message applies to that reply only. Otherwise, apply these four rules to AskUserQuestion prompts, replies to the user, and findings:");
+        expect(FLAT).toContain("A request for a brief answer or no explanation in the current message applies to that reply only.");
+        expect(FLAT).toContain("Otherwise, apply these four rules to AskUserQuestion prompts, replies to the user, and findings");
         expect(FLAT).toContain("When any of these conditions applies, give the answer and include any result the user needs. Leave out optional term definitions, extra discussion of outcomes, and closing notes about user impact.");
+    });
+
+    test("leaves question structure to AskUserQuestion Format", () => {
+        expect(FLAT).toContain("AskUserQuestion Format defines the structure of a question; these rules guide its wording.");
     });
 
     test("does not gloss the same term again in the same run", () => {
