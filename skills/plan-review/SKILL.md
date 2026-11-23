@@ -918,7 +918,7 @@ For a read-only review, cite what you inspected. To report that behavior works, 
 execution result, such as a passing test for the affected path, a command's exit status, an API
 response, or a QA observation.
 
-Escalate after 3 consecutive failed attempts. Also escalate if you are unsure about a
+Escalate after 3 failed attempts. Also escalate if you are unsure about a
 security-sensitive change or cannot verify part of the requested scope. Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.
 
 ## Operational Self-Improvement

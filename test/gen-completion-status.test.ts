@@ -14,15 +14,20 @@ const FLAT = OUTPUT.replace(/\s+/g, " ");
 
 describe("genCompletionStatus", () => {
     test("reports one of four statuses with evidence that fits the task", () => {
-        for (const status of ["**DONE**", "**DONE_WITH_CONCERNS**", "**BLOCKED**", "**NEEDS_CONTEXT**"]) {
-            expect(OUTPUT).toContain(status);
+        for (const entry of [
+            "**DONE** — completed with evidence",
+            "**DONE_WITH_CONCERNS** — completed, but list concerns",
+            "**BLOCKED** — cannot proceed; state blocker and what was tried",
+            "**NEEDS_CONTEXT** — missing info; state exactly what is needed",
+        ]) {
+            expect(FLAT).toContain(entry);
         }
         expect(FLAT).toContain("For a read-only review, cite what you inspected.");
         expect(FLAT).toContain("To report that behavior works, cite a relevant execution result, such as");
     });
 
     test("escalates with a fixed format", () => {
-        expect(FLAT).toContain("Escalate after 3 consecutive failed attempts. Also escalate if you are unsure about a security-sensitive change or cannot verify part of the requested scope.");
+        expect(FLAT).toContain("Escalate after 3 failed attempts. Also escalate if you are unsure about a security-sensitive change or cannot verify part of the requested scope.");
         expect(OUTPUT).toContain("Format: `STATUS`, `REASON`, `ATTEMPTED`, `RECOMMENDATION`.");
     });
 
@@ -35,6 +40,9 @@ describe("genCompletionStatus", () => {
         const template = /```bash\n([\s\S]*?)```/.exec(OUTPUT)![1]!;
         const json = /'(\{.+\})'/.exec(template)![1]!.replace("<1-10>", "7");
         const payload = JSON.parse(json) as Record<string, unknown>;
+        for (const field of ["key", "insight", "skill"]) {
+            expect(payload).toHaveProperty(field);
+        }
         payload.key = "completion-status-check";
         payload.insight = `The project's "quoted" $HOME path is literal`;
         payload.skill = "review";
