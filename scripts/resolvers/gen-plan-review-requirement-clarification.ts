@@ -9,12 +9,12 @@
  * @returns 借用步骤、字段权限、写回方式和复核统计规则
  */
 export function genPlanReviewRequirementClarification(): string {
-    return `### Re-run Plan clarification when the requirement itself is wrong
+    return `### Revisit requirements that need clarification
 
 Use this step only if the Premise Challenge shows that the problem definition or requested outcome needs more work.
 In a standalone Plan Review, ask the user once whether to run the requirement-shaping part of \`/parax-plan\`.
 If the user declines, continue this Plan Review from the current evidence and do not ask again during this run.
-Inside Autoplan, use the parent's automatic decisions and User Challenges without a mid-run business confirmation.
+Inside Autoplan, follow the parent's rules for automatic decisions, Taste, and User Challenges without asking for mid-run business confirmation.
 Keep the user's original direction for unresolved challenges; public permissions still apply.
 
 When the user agrees or Autoplan selects clarification, use the Read tool to load the complete
@@ -41,8 +41,9 @@ Before Phase 5, use the complete plan-writing instructions. On Codex, use the Ph
 in the loaded Skill. On Claude, read the referenced writing Section if it has not already been loaded. If
 that read fails, use the same unavailable exit as for the Skill. Apply the loaded Skill's self-check only to
 the steps borrowed here. Independent Review keeps its existing optionality, permission, host and unavailable
-branches; declined, unavailable or omitted review must preserve the existing evidence, not write null or
-claim that old evidence came from this attempt.
+branches; declined, unavailable or omitted review must preserve the existing evidence, not write null.
+When presenting the candidate in those cases, say that Independent Review added no new evidence and that
+any independent review evidence shown is from an earlier review.
 
 Build the complete candidate from the latest strict revision plus proposed changes, preserving unrelated
 nodes. Run the existing Spec Review with its five checks, at most three rounds and its repeated-issue stop.
@@ -54,8 +55,8 @@ When this Spec Review loop ends, before the candidate decision, record its resul
 round was usable and all five metrics are known. Use the loaded Plan's \`parax-spec-review.ts write plan\`
 step with the exact current \`PLAN_FILE\`; the record stores its filename. Use the actual number of usable
 rounds and distinct issues found, fixed and remaining, and the most recent integer score from 1 to 10.
-If a required value is missing, skip the statistic without requesting another review. If staging fails or
-the writer rejects the input before saving, say that no record was written. Report the actual error and
+If a required value is missing, skip the statistic without requesting another review. If staging fails,
+the host refuses to run the writer, or the writer rejects the input before saving, say that no record was written. Report the actual error and
 keep any available input and diagnostic. If the append may have succeeded before the error, report the
 save as unconfirmed and do not append again automatically. If the writer succeeded and only input cleanup
 failed, keep the receipt and report the cleanup error. Continue the review. Whether the candidate is later
@@ -63,10 +64,13 @@ adopted or the parent publishes does not change this record, and the parent does
 
 Present actual results and the complete candidate, not only changed fields. Standalone uses Accept, Revise
 and Restart: Accept adopts this candidate; it does not publish the Plan. Revise updates and redisplays the
-candidate without another Spec Review. Restart returns to discovery and clarification in the loaded Plan.
-Inside Autoplan, use automatic decisions or Autoplan's single final business gate.
-If the candidate is unfinished or cancelled before adoption, state the unadopted work and keep the original
-revision; a statistic already recorded for this attempt stays as recorded.
+candidate without another Spec Review. Restart returns to Phase 2: Requirement Clarification. Reuse answers
+that still apply and run Phase 2.5 as soon as you have the requirement statement.
+Inside Autoplan, use automatic decisions or Autoplan's single final business gate. Do not automatically adopt
+a change to the user's direction or a requirement the user has not confirmed.
+If clarification stops or is cancelled at any point before a candidate is adopted, state the unadopted work and keep the original
+revision; a statistic already recorded for this attempt stays as recorded. Resume the parent Plan Review
+where it paused, using the unchanged \`PLAN_TEMP\`.
 
 Skip the Plan Skill's Preamble, Prior Decisions, Prior Learnings, standalone Plan write,
 publication, Decision Log, Learning, Exit, Handoff, and next-step recommendation. A related Plan found by

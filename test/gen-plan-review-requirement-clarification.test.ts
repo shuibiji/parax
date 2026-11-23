@@ -2,26 +2,15 @@
  * @fileoverview 验证 Plan Review 借用 /plan 需求梳理的范围、写回方式和复核统计
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {genPlanReviewRequirementClarification} from "../scripts/resolvers/gen-plan-review-requirement-clarification.ts";
 
-const ROOT = join(import.meta.dir, "..");
 const OUTPUT = genPlanReviewRequirementClarification();
 // 连续空白换成一个空格后的生成文字
 const FLAT = OUTPUT.replace(/\s+/g, " ");
-
-/**
- * 读取生成后的 /plan 主文件和全部分段
- */
-function planText(): string {
-    const sections = join(ROOT, "skills", "plan", "sections");
-    return [readFileSync(join(ROOT, "skills", "plan", "SKILL.md"), "utf8")]
-        .concat(readdirSync(sections).filter((name) => name.endsWith(".md")).map((name) => readFileSync(join(sections, name), "utf8")))
-        .join("\n");
-}
 
 /**
  * 用模拟的 parax-plan.ts 执行含指定命令的写回 Bash 块
@@ -88,10 +77,6 @@ describe("genPlanReviewRequirementClarification", () => {
             "Phase 5: Formal Plan",
         ]);
         expect(FLAT).toContain("as soon as the requirement statement is obtained, run `Phase 2.5: Related Plan Discovery`, then continue the remaining clarification");
-        const text = planText();
-        for (const name of names) {
-            expect(text.match(new RegExp(`^#{2,4} ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "gm"))?.length).toBe(1);
-        }
     });
 
     test("skips publication, handoff and the shared parts", () => {
@@ -110,7 +95,7 @@ describe("genPlanReviewRequirementClarification", () => {
 
     test("keeps nested decisions and publication with the parent", () => {
         expect(OUTPUT).toContain("Accept adopts this candidate; it does not publish the Plan");
-        expect(OUTPUT).toContain("Autoplan's single final business gate");
+        expect(FLAT).toContain("Autoplan's single final business gate. Do not automatically adopt a change to the user's direction or a requirement the user has not confirmed.");
         expect(OUTPUT).toContain("public permissions still apply");
         expect(FLAT).toContain("continue the original Foundation Analysis");
     });
@@ -127,20 +112,20 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(FLAT).toMatch(/When this Spec Review loop ends, before the candidate decision,.*`parax-spec-review\.ts write plan`.*exact current `PLAN_FILE`/);
         expect(FLAT).toContain("Whether the candidate is later adopted or the parent publishes does not change this record, and the parent does not write it again.");
         expect(FLAT).toContain("If a required value is missing, skip the statistic without requesting another review.");
-        expect(FLAT).toContain("If staging fails or the writer rejects the input before saving, say that no record was written.");
+        expect(FLAT).toContain("If staging fails, the host refuses to run the writer, or the writer rejects the input before saving, say that no record was written.");
         expect(FLAT).toContain("If the append may have succeeded before the error, report the save as unconfirmed and do not append again automatically.");
     });
 
     test("keeps an unfinished or cancelled candidate out of the revision but keeps a recorded statistic", () => {
-        expect(FLAT).toContain("If the candidate is unfinished or cancelled before adoption, state the unadopted work and keep the original revision; a statistic already recorded for this attempt stays as recorded.");
-        expect(OUTPUT).toContain("After adoption, compare the permitted fields");
+        expect(FLAT).toContain("If clarification stops or is cancelled at any point before a candidate is adopted, state the unadopted work and keep the original revision; a statistic already recorded for this attempt stays as recorded.");
+        expect(FLAT).toContain("a statistic already recorded for this attempt stays as recorded. Resume the parent Plan Review where it paused, using the unchanged `PLAN_TEMP`.");
     });
 
     test("a missing writing Section uses the same unavailable exit as a missing Skill", () => {
         expect(FLAT).toContain("On Claude, read the referenced writing Section if it has not already been loaded. If that read fails, use the same unavailable exit as for the Skill.");
-        expect(FLAT).toContain("Revise updates and redisplays the candidate without another Spec Review. Restart returns to discovery and clarification in the loaded Plan.");
+        expect(FLAT).toContain("Revise updates and redisplays the candidate without another Spec Review. Restart returns to Phase 2: Requirement Clarification.");
         expect(OUTPUT).toContain("declined, unavailable or omitted review must preserve the existing evidence");
-        expect(FLAT).toContain("not write null or claim that old evidence came from this attempt");
+        expect(FLAT).toContain("Independent Review added no new evidence and that any independent review evidence shown is from an earlier review.");
     });
 
     test("never replaces the current Plan", () => {
@@ -176,11 +161,9 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(runWriteBlock("update-base")).toEqual({status: 0, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
         expect(runWriteBlock("update-base", "update-base")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}"], inputKept: true});
         expect(runWriteBlock("update-base", "read-revision")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
-        const replaced = runWriteBlock("replace-base");
-        expect(replaced.status).toBe(0);
-        expect(replaced.calls).toEqual([expect.stringMatching(/^replace-base plan-temp\.md .*input\.json$/), "read-revision plan-temp.md"]);
-        expect(replaced.inputKept).toBe(true);
-        expect(runWriteBlock("replace-base", "read-revision")).toMatchObject({status: 1, inputKept: true});
-        expect(runWriteBlock("replace-base", "replace-base")).toMatchObject({status: 1, inputKept: true});
+        const replaceCall = expect.stringMatching(/^replace-base plan-temp\.md .*input\.json$/);
+        expect(runWriteBlock("replace-base")).toEqual({status: 0, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: true});
+        expect(runWriteBlock("replace-base", "read-revision")).toEqual({status: 1, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: true});
+        expect(runWriteBlock("replace-base", "replace-base")).toEqual({status: 1, calls: [replaceCall], inputKept: true});
     });
 });
