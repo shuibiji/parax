@@ -1519,7 +1519,7 @@ give an explicit judgment and its evidence; if evidence is insufficient, say tha
 4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set `run_in_background: false`. Its
    instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
-   non-empty Claude result is usable.
+   non-empty Claude result is usable. If the blind reviewer reports a prompt read error, report that error and continue to step 5.
    Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
    `planning-voice-plan-case-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact

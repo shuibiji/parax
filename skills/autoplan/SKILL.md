@@ -1591,7 +1591,8 @@ Both still receive one byte-identical complete common-base block.
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
-   challenge: "Is the scope right for this requirement? Which premises hold up, and which still need evidence? Premises stated or assumed? Right problem? Alternatives dismissed too fast?
+   challenge: "Give a judgment on each dimension: Premises valid? · Right problem to solve? · Scope calibration correct? ·
+Alternatives sufficiently explored? · 6-month trajectory sound? Premises stated or assumed? Right problem? Alternatives dismissed too fast?
 6-month regret? For each finding, state what is wrong, its severity, and a concrete fix." If a required artifact cannot be read, report that error and
    skip both calls; both reviewers need the complete block.
 3. Write the blind prompt file named `planning-voice-plan-review-blind-<unique>.md` under that
@@ -1602,7 +1603,7 @@ at the repository root. Review the repository's own source, including its skills
 4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set `run_in_background: false`. Its
    instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
-   non-empty Claude result is usable.
+   non-empty Claude result is usable. If the blind reviewer reports a prompt read error, report that error and continue to step 5.
    Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
    `planning-voice-plan-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact
@@ -1644,7 +1645,10 @@ judgment from its own output: `CONFIRMED` when the two judgments agree, `DISAGRE
 differ (a taste decision). A critical finding raised by only one voice is still flagged. The table
 must label the blind and contextual inputs and state that they had intentionally different context.
 Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as
-the number of DISAGREE dimensions. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
+the number of DISAGREE dimensions.
+
+If either voice gives no clear judgment on a dimension, keep the row and say whose judgment is missing.
+Exclude that dimension from both counts. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
 When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
 This includes merging, splitting, adding, or removing a premise, scope item, or approach. If only one voice
@@ -1746,7 +1750,8 @@ Both still receive one byte-identical complete common-base block.
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory." Then include the complete latest strict Plan revision, its exact absolute path, and the repository root.
    Include the complete artifacts, not a summary or excerpt. End the block with this phase
-   challenge: "Does the Plan address performance risks? Are deployment risks manageable? Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
+   challenge: "Give a judgment on each dimension: Architecture sound? · Test coverage sufficient? · Performance risks addressed? ·
+Security threats covered? · Error paths handled? · Deployment risk manageable? Architecture sound? Coupling? Edge/error paths? Test gaps? Security surface?
 Hidden complexity? For each finding, state what is wrong, its severity, and a concrete fix." If a required artifact cannot be read, report that error and
    skip both calls; both reviewers need the complete block.
 3. Write the blind prompt file named `planning-voice-plan-eng-review-blind-<unique>.md` under that
@@ -1757,7 +1762,7 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
 4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set `run_in_background: false`. Its
    instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
-   non-empty Claude result is usable.
+   non-empty Claude result is usable. If the blind reviewer reports a prompt read error, report that error and continue to step 5.
    Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
    `planning-voice-plan-eng-review-contextual-<unique>.md` in the same directory, with the same unique suffix. Retain its exact
@@ -1799,7 +1804,10 @@ judgment from its own output: `CONFIRMED` when the two judgments agree, `DISAGRE
 differ (a taste decision). A critical finding raised by only one voice is still flagged. The table
 must label the blind and contextual inputs and state that they had intentionally different context.
 Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as
-the number of DISAGREE dimensions. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
+the number of DISAGREE dimensions.
+
+If either voice gives no clear judgment on a dimension, keep the row and say whose judgment is missing.
+Exclude that dimension from both counts. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
 When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
 If only one voice recommends that change, it is a Taste decision: the user's original direction stays the

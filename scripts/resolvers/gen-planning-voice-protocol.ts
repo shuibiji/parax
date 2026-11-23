@@ -85,7 +85,8 @@ interface SingleVoiceSpec {
 const SINGLE_VOICES: Record<"plan-review" | "plan-eng-review", SingleVoiceSpec> = {
     "plan-review": {
         title: "Plan Review outside voice",
-        intro: `The current session performs the primary review and is not an Outside Voice. If preflight skipped
+        intro: `Prepare the outside review prompt after all sections of the primary review are complete.
+The current session performs the primary review and is not an Outside Voice. If preflight skipped
 this section, do not probe, invoke either reviewer, or write an outside record.`,
         promptFile: "planning-voice-plan-review-closed-<unique>.md",
         inputs: `the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
@@ -94,8 +95,9 @@ its exact absolute path; the repository root; and the complete current Plan Dire
         exclude: "primary-review conclusions or another reviewer's output",
         closing: `
 
-Every substantive finding needs the user's decision. An external opinion is evidence, not permission
-to modify the Plan.`,
+When an outside opinion is available, report agreement without reopening settled decisions. Ask the
+user about any substantive disagreement that remains open. Wait for the user's decision before resolving
+that disagreement. Apply an outside recommendation to the Plan only if the user has explicitly approved that change.`,
     },
     "plan-eng-review": {
         title: "Engineering outside voice",
@@ -131,11 +133,10 @@ export function genPlanningVoicePreflight(ctx: BuildContext): string {
 
 Check \`bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews\` once for this review.
 If \`disabled\`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
-Print "Outside voice skipped (codex_reviews disabled)." and continue with the primary review's outputs.
+Print "Outside voice skipped (codex_reviews disabled). Re-enable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled\`." and continue with the primary review's outputs.
 If the configuration read fails, report the diagnostic and skip this entire Outside Voice section.
 Continue with the primary review without probing, dispatching a reviewer, or writing an outside record.
-If the command returns \`enabled\`, print: "Running the outside voice
-automatically (standard step). Disable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled\`." Then run
+If the command returns \`enabled\`, print: "Running the outside voice automatically (standard step). Disable: \`bun "\${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled\`." Then run
 \`bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe\` once and parse its JSON \`exitCode\`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
 \`available\` alone. Keep the concrete result for the single external attempt below.`;
@@ -202,12 +203,14 @@ ${voice.intro}
    timeout to wait for its terminal JSON. Only \`status:"ok"\` with non-empty \`agent_text\`
    is usable and gives \`source: codex-only\`. Do not dispatch Claude after a usable Codex result.
 4. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
-   fresh Claude subagent with the Agent tool. Set \`run_in_background: false\` and use the same prompt from the same file.
+   fresh Claude subagent with the Agent tool. Set \`run_in_background: false\`. Give Claude the absolute path
+   of the same prompt file (\`OUTSIDE_VOICE_PROMPT_FILE\`) and instruct it to read the file in full before reviewing the Plan.
    Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
    direct answer gives \`source: subagent-only\`. Partial or failed results are not usable. Do not retry
    either reviewer or request a third attempt.
-5. Show the complete usable answer and retain the actual source and distinct findings for the
-   parent's transaction. Do not drop substantive findings. There is at most one usable Outside Voice;
+5. Show the complete usable answer and name the reviewer who supplied it. If Claude supplied it and
+   the fallback has not already been explained, give the reason from the original Codex probe or call.
+   Retain the actual source and distinct findings for the parent's transaction. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    \`source: unavailable\`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
@@ -249,9 +252,8 @@ in the final report and retain that value with \`consensus_confirmed: 0\` and
     }
 
     // 两路复核都要回答本阶段汇总时比较的问题
-    const challenge = phase === "plan-review" ? `Is the scope right for this requirement? Which premises hold up, and which still need evidence? ${spec.challenge}`
-        : phase === "plan-eng-review" ? `Does the Plan address performance risks? Are deployment risks manageable? ${spec.challenge}`
-            : spec.challenge;
+    const challenge = phase === "plan-case-review" ? spec.challenge
+        : `Give a judgment on each dimension: ${spec.consensusDimensions} ${spec.challenge}`;
     // 共识表每一行的统计单位
     const comparisonUnit = phase === "plan-case-review" ? "check group" : "dimension";
     return `### ${spec.label} — blind and contextual outside voices
@@ -279,7 +281,7 @@ Both still receive one byte-identical complete common-base block.
 4. Invoke the blind reviewer as a Claude subagent (Agent tool, foreground) first. Set \`run_in_background: false\`. Its
    instruction must name only the absolute blind-prompt path and require it to read that file in full before
    reviewing the evidence. Wait for the attempt to return or fail before continuing. Only a complete,
-   non-empty Claude result is usable.
+   non-empty Claude result is usable. If the blind reviewer reports a prompt read error, report that error and continue to step 5.
    Do not write or prepare the contextual prompt while the blind call is still running.
 5. When preflight made Codex available, write
    \`planning-voice-${phase}-contextual-<unique>.md\` in the same directory, with the same unique suffix. Retain its exact
@@ -325,5 +327,8 @@ If either voice omitted a group's explicit judgment or could not judge it, mark 
 exclude it from both counts. Do not dispatch another review to fill missing judgments. A problem
 found by only one voice still goes to the subsequent primary review for verification against the
 complete artifacts and repository evidence. Agreement that a problem exists is still CONFIRMED,
-not a clean result.` : ""} With fewer than two usable outside voices, consensus is N/A and both counts are zero.`;
+not a clean result.` : `
+
+If either voice gives no clear judgment on a dimension, keep the row and say whose judgment is missing.
+Exclude that dimension from both counts.`} With fewer than two usable outside voices, consensus is N/A and both counts are zero.`;
 }

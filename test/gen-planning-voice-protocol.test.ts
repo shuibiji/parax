@@ -2,7 +2,7 @@
  * @fileoverview 验证规划复核共享协议的宿主、阶段和结果分支
  */
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {BuildContext} from "../scripts/resolvers";
@@ -19,31 +19,43 @@ function flat(value: string): string {
 }
 
 describe("planning voice protocol", () => {
-    test("generated commands preserve quoted paths and stage timeout budgets", () => {
+    test("generated commands preserve quoted paths, prompt input and stage timeout budgets", () => {
         const standalone = {...ctx, skillName: "plan-review"};
-        const commands = ([[ctx, "600000"], [standalone, "300000"]] as const).flatMap(([input, timeout]) => {
-            const output = [genPlanningVoicePreflight(input), genPlanningVoicePass(input, "plan-review")].join("\n");
-            return Array.from(output.matchAll(/`((?:CODEX_TIMEOUT_MS=\d+ )?bun [^`\n]+)`/g),
-                (match) => ({command: match[1]!, timeout}));
-        });
-        expect(commands).toHaveLength(8);
         const runtime = "/runtime with spaces";
-        for (const {command, timeout} of commands) {
-            const result = Bun.spawnSync(["bash", "-c", `bun() {
+        const home = mkdtempSync(join(tmpdir(), "parax-planning-voice-"));
+        try {
+            const shared = join(home, "standalone prompt.md");
+            const contextual = join(home, "contextual prompt.md");
+            writeFileSync(shared, "standalone input\n");
+            writeFileSync(contextual, "contextual input\n");
+            const cases = [[ctx, "600000", "contextual input"], [standalone, "300000", "standalone input"]] as const;
+            for (const [input, timeout, body] of cases) {
+                const output = [genPlanningVoicePreflight(input), genPlanningVoicePass(input, "plan-review")].join("\n");
+                const commands = Array.from(output.matchAll(/`((?:CODEX_TIMEOUT_MS=\d+ )?bun [^`\n]+)`/g), (match) => match[1]!)
+                    .filter((command) => !command.includes(" set codex_reviews "));
+                const actual = commands.map((command) => {
+                    const result = Bun.spawnSync(["bash", "-c", `bun() {
     printf '%s\\n' "$@"
-    printf 'timeout=%s\\n' "$CODEX_TIMEOUT_MS"
+    if [ "$2" = run ]; then
+        printf 'timeout=%s\\n' "$CODEX_TIMEOUT_MS"
+        cat
+    fi
 }
 ${command}`], {
-                env: {...process.env, PARAX_ROOT: runtime, CODEX_TIMEOUT_MS: "900000",
-                    OUTSIDE_VOICE_PROMPT_FILE: "/dev/null", CONTEXTUAL_PROMPT_FILE: "/dev/null"},
-                stdout: "pipe", stderr: "pipe",
-            });
-            expect(result.exitCode, result.stderr.toString()).toBe(0);
-            const script = command.includes("parax-config.ts") ? "parax-config.ts" : "parax-codex.ts";
-            expect(result.stdout.toString().split("\n")[0]).toBe(join(runtime, "bin", script));
-            if (command.includes(" run review high")) {
-                expect(result.stdout.toString().trimEnd().split("\n").at(-1)).toBe(`timeout=${timeout}`);
+                        env: {PATH: process.env.PATH, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
+                            CODEX_TIMEOUT_MS: "900000", OUTSIDE_VOICE_PROMPT_FILE: shared, CONTEXTUAL_PROMPT_FILE: contextual},
+                        stdin: "ignore", stdout: "pipe", stderr: "pipe",
+                    });
+                    expect(result.exitCode, result.stderr.toString()).toBe(0);
+                    return result.stdout.toString();
+                });
+                const config = join(runtime, "bin", "parax-config.ts");
+                const codex = join(runtime, "bin", "parax-codex.ts");
+                expect(actual).toEqual([`${config}\nget\ncodex_reviews\n`, `${codex}\nprobe\n`,
+                    `${codex}\nrun\nreview\nhigh\ntimeout=${timeout}\n${body}\n`]);
             }
+        } finally {
+            rmSync(home, {recursive: true, force: true});
         }
     });
 
@@ -69,6 +81,7 @@ ${command}`], {
     test("Claude preflight respects the switch and probe exitCode", () => {
         const output = genPlanningVoicePreflight(ctx);
         expect(output).toContain("If `disabled`, do not probe or invoke Codex");
+        expect(output).toContain('`bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`');
         expect(flat(output)).toContain("If the configuration read fails, report the diagnostic and keep the blind Claude review");
         expect(flat(output)).toContain("parse its JSON `exitCode`");
         expect(output).toContain("Never infer availability from the `available` field alone");
@@ -88,7 +101,7 @@ ${command}`], {
         expect(codex).toBeGreaterThan(-1);
         expect(fallback).toBeGreaterThan(codex);
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
-        expect(output).toContain("same prompt");
+        expect(flat(output)).toContain("save or open the shared prompt, report the error and take the no-result path in step 5.");
         expect(output).toContain("300000ms");
         expect(output).toContain("source: codex-only");
         expect(output).toContain("source: subagent-only");
@@ -98,8 +111,9 @@ ${command}`], {
         expect(output).not.toContain("## Contextual Review Context");
     });
     test.each(["plan-review", "plan-eng-review"])("%s announces the standard step and how to turn it off before probing", (skillName) => {
-        const output = flat(genPlanningVoicePreflight({...ctx, skillName}));
+        const output = genPlanningVoicePreflight({...ctx, skillName});
         const notice = output.indexOf('Running the outside voice automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled`.');
+        expect(output).toContain('`bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`');
         expect(notice).toBeGreaterThan(-1);
         expect(output.indexOf('parax-codex.ts" probe')).toBeGreaterThan(notice);
     });
@@ -154,13 +168,13 @@ ${command}`], {
     ] as const)("Autoplan %s compares the two voices on fixed dimensions", (phase, dimensions) => {
         const output = flat(genPlanningVoicePass(ctx, phase));
         const label = phase === "plan-review" ? "plan review" : "engineering plan review";
-        const question = phase === "plan-review" ? "Is the scope right for this requirement? Which premises hold up, and which still need evidence?" : "Does the Plan address performance risks? Are deployment risks manageable?";
-        expect(output).toContain(`End the block with this phase challenge: "${question}`);
+        expect(output).toContain(`End the block with this phase challenge: "Give a judgment on each dimension: ${dimensions}`);
         const present = `Present each usable outside output in full under its own header: Codex under \`CODEX SAYS (${label} — contextual review)\` and the blind Claude subagent under \`CLAUDE SUBAGENT (${label} — blind review)\`; with one usable voice, present that one.`;
         expect(output).toContain(present);
         expect(output.indexOf(present)).toBeLessThan(output.indexOf("build the consensus table only after both have returned"));
         expect(output).toContain(`with one row per fixed dimension: ${dimensions} For each dimension record each voice's judgment from its own output: \`CONFIRMED\` when the two judgments agree, \`DISAGREE\` when they differ (a taste decision). A critical finding raised by only one voice is still flagged.`);
         expect(output).toContain("Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as the number of DISAGREE dimensions.");
+        expect(output).toContain("keep the row and say whose judgment is missing. Exclude that dimension from both counts.");
         expect(output).not.toContain("The same issue raised from both");
     });
 
@@ -206,9 +220,10 @@ ${command}`], {
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
         expect(output).toContain("Only if Codex is unavailable or its attempt fails, times out, or returns empty output");
         expect(flat(output)).toContain("If neither attempt is usable, report the concrete failures and `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice record.");
-        expect(output).toContain("same prompt from the same file");
+        expect(flat(output)).toContain("Give Claude the absolute path of the same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full");
         expect(output).toContain("both consensus counts are zero");
         expect(output).toContain("300000ms");
+        expect(flat(output)).toContain("Wait for the user's decision before resolving that disagreement.");
         expect(output).not.toContain("parax-plan-review-voices.ts");
         expect(output).not.toContain("TaskOutput");
     });
@@ -218,13 +233,20 @@ ${command}`], {
         expect(genPlanningVoicePass(own, "plan-review")).toBe("");
     });
     test("Case preserves the later full primary review in the single-host branch", () => {
-        const output = genPlanningVoicePass({...ctx, hostName: "codex"}, "plan-case-review");
+        const own = {...ctx, skillName: "plan-case-review", hostName: "codex"};
+        expect(genPlanningVoicePreflight(own)).toContain("[external-claude-unavailable]");
+        const output = genPlanningVoicePass(own, "plan-case-review");
         expect(output).toContain("subsequent complete behavioral primary review");
         expect(output).toContain("this pass does not finish it");
         expect(output).toContain("source: unavailable");
     });
     test("Case keeps complete current independent inputs and its existing dual review", () => {
-        const output = genPlanningVoicePass(ctx, "plan-case-review");
+        const own = {...ctx, skillName: "plan-case-review", hostName: "claude"};
+        expect(flat(genPlanningVoicePreflight(own))).toContain("If `disabled`, do not probe or invoke Codex. Keep the Claude subagent only");
+        const output = genPlanningVoicePass(own, "plan-case-review");
+        expect(flat(output)).toContain("If the blind prompt cannot be saved, report the error and go straight to step 5 with the common block.");
+        expect(flat(output)).toContain("If the blind reviewer reports a prompt read error, report that error and continue to step 5.");
+        expect(flat(output)).toContain("If saving or opening this prompt for input fails, report the error and keep any usable blind result.");
         expect(output).toContain("latest strict Plan revision");
         expect(output).toContain("same independent CASE candidate body");
         expect(output).toContain("never obtain CASE from an embedded Plan node");
