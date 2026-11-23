@@ -1035,9 +1035,19 @@ silently replacing it would act on a different requirement.
 ```bash
 # PARAX_PLAN_DEFAULT_SELECTION_BEGIN
 PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+_PLAN_DIR_PRESENT=$(bun -e '
+  try {
+    require("node:fs").statSync(process.argv[1]);
+    console.log("yes");
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
+  }
+' "$PLAN_DIR") || exit $?
 PLAN_BRANCH="${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
 PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
+if [ -n "$PLAN_BRANCH" ] && [ -n "$_PLAN_DIR_PRESENT" ]; then
   PLAN_BRANCH_KEY=$(bun "${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
   PLAN_FILE=$(
@@ -1055,7 +1065,7 @@ if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
       }
   )
 fi
-if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
+if [ -z "$PLAN_FILE" ] && [ -n "$_PLAN_DIR_PRESENT" ]; then
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   PLAN_FILE=$(
     printf '%s\n' "$_PLAN_CANDIDATES" |
@@ -1106,19 +1116,33 @@ displaying choices:
 ```bash
 # PARAX_PLAN_CANDIDATE_LIST_BEGIN
 PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
+_PLAN_DIR_PRESENT=$(bun -e '
+  try {
+    require("node:fs").statSync(process.argv[1]);
+    console.log("yes");
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      throw error;
+    }
+  }
+' "$PLAN_DIR") || exit $?
 _PLAN_FOUND=false
-if [ -e "$PLAN_DIR" ]; then
+_PLAN_READ_EXIT=""
+if [ -n "$_PLAN_DIR_PRESENT" ]; then
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   while IFS= read -r _PLAN_CANDIDATE; do
-    _PLAN_FOUND=true
     _PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
       read-published "$_PLAN_CANDIDATE") || {
-      _PLAN_READ_EXIT=$?
+      _PLAN_READ_EXIT="${_PLAN_READ_EXIT:-$?}"
       printf 'Plan read failed: %s\n' "$_PLAN_CANDIDATE" >&2
-      exit "$_PLAN_READ_EXIT"
+      continue
     }
+    _PLAN_FOUND=true
     printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
-    printf '%s\n' "$_PLAN_SNAPSHOT"
+    bun -e '
+      const {planPath, planBase: {sections: {problemStatement}}} = await Bun.stdin.json();
+      console.log(JSON.stringify({planPath, planBase: {sections: {problemStatement}}}));
+    ' <<< "$_PLAN_SNAPSHOT" || exit $?
   done < <(
     printf '%s\n' "$_PLAN_CANDIDATES" |
       LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
@@ -1131,13 +1155,18 @@ if [ -e "$PLAN_DIR" ]; then
   )
 fi
 if [ "$_PLAN_FOUND" = false ]; then
+  if [ -n "$_PLAN_READ_EXIT" ]; then
+    exit "$_PLAN_READ_EXIT"
+  fi
   printf 'NO_PLAN\n'
 fi
 # PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-If the listing fails, discard its partial output and follow the failure handling below.
-If it returns `NO_PLAN`, follow this mode's no-plan action above.
+Report the path and diagnostic for each Plan that failed to read. If other Plans were read successfully,
+show those choices even when there were read errors. If directory enumeration fails or every candidate
+fails to read, follow the failure handling below. If the block returns `NO_PLAN`, follow this mode's
+no-plan action above.
 
 For a successful, nonempty list, show each exact path with its parsed `planBase.sections.problemStatement`
 and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.
@@ -1155,7 +1184,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 **Handle query and read failures by the current task's dependency on the Plan.**
 A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial candidate lists and malformed content, and do not relabel errors
+the non-zero result. Discard partial paths from a failed directory scan and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
