@@ -114,7 +114,7 @@ fi
 
 If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
 
-Report preference read errors from stderr; an empty preference value was not obtained, so skip its optional question and continue independent work. Other checks use the defaults shown in the script and continue.
+Report any preference read errors shown on stderr. If `ROUTING_DECLINED` is blank, skip the routing question for this run. If `EXPLAIN_LEVEL_SET` is blank, skip the question about how much detail the user wants. Continue independent work. Other checks use the defaults shown in the script and continue.
 ## Plan Mode Safe Operations
 
 In plan mode, allowed because they inform the plan: the ParaX browser command (`parax-browser.ts`), the ParaX design command (`parax-design.ts`), `codex exec`/`codex review`, writes to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), writes to the plan file, and `open` for generated artifacts.

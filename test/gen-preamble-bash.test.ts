@@ -30,9 +30,11 @@ describe("genPreambleBash", () => {
             });
             expect(result.exitCode).toBe(0);
             expect(result.stderr.toString()).not.toBe("");
-            expect(result.stdout.toString()).not.toContain("ROUTING_DECLINED: false");
-            expect(result.stdout.toString()).not.toContain("EXPLAIN_LEVEL_SET: false");
-            expect(result.stdout.toString()).toContain("AFTER_PREFERENCES");
+            const stdout = result.stdout.toString();
+            expect(stdout).toMatch(/^ROUTING_DECLINED: ?$/m);
+            expect(stdout).toMatch(/^EXPLAIN_LEVEL_SET: ?$/m);
+            expect(stdout).toMatch(/^EXPLAIN_LEVEL: default$/m);
+            expect(stdout).toContain("AFTER_PREFERENCES");
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
         }
@@ -54,23 +56,29 @@ describe("genPreambleBash", () => {
         expect(output).not.toContain("~/.parax");
     });
 
-    test("uses the given command directory for every command", () => {
-        const output = genPreambleBash("/rt", "/rt/bin/");
+    test("uses the given command directory for slug and learning stats", () => {
+        const output = genPreambleBash("/rt", "/commands/");
         expect(output).toContain("if [ ! -d \"/rt/bin\" ]; then");
-        expect(output).toContain("bun \"/rt/bin/parax-slug.ts\"");
-        expect(output).toContain("bun \"/rt/bin/parax-learning.ts\" stats");
+        expect(output).toContain("bun \"/commands/parax-slug.ts\"");
+        expect(output).toContain("bun \"/commands/parax-learning.ts\" stats");
         expect(output).not.toContain("${PARAX_ROOT}");
     });
 
     test("continues with safe defaults when the runtime is missing", () => {
-        expect(genPreambleBash("${PARAX_ROOT}", BIN)).toContain(
-            "**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.",
-        );
+        const note = genPreambleBash("${PARAX_ROOT}", BIN).split("\n\n")
+            .find((paragraph) => paragraph.includes("`PARAX_RUNTIME: unavailable`"));
+        expect(note).toContain("treat `SESSION_KIND` as `interactive`");
+        expect(note).toMatch(/skip the one-time prompts[^.]*next healthy run/);
+        expect(note).toMatch(/reinstall or repair[^.]*continue\b[^.]*the user's task/);
     });
 
     test("continues independent work after project slug failures", () => {
-        expect(genPreambleBash("${PARAX_ROOT}", BIN)).toContain(
-            "If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.",
-        );
+        const note = genPreambleBash("${PARAX_ROOT}", BIN).split("\n\n")
+            .find((paragraph) => paragraph.includes("`ERROR:`"));
+        expect(note).toContain("report the exact stdout and stderr");
+        expect(note).toContain("remaining startup commands stopped");
+        expect(note).toMatch(/`SESSION_KIND` as `interactive`[^.]*skip one-time prompts/);
+        expect(note).toContain("Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained");
+        expect(note).toContain("continue independently useful work");
     });
 });

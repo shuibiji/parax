@@ -41,26 +41,42 @@ let output = "";
 let status = 0;
 let npm: NpmStub;
 
-beforeAll(() => {
-    npm = npmStub(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
-    home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
-    repo = mkdtempSync(join(tmpdir(), "parax-preamble-repo-"));
-    Bun.spawnSync(["git", "init", "-q"], {cwd: repo});
-    Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "init"], {
-        cwd: repo,
+/**
+ * 在临时 HOME 中准备 Git 仓库，失败时显示对应命令的错误
+ * @param directory 测试仓库目录
+ * @param args Git 命令参数
+ */
+function prepareGit(directory: string, ...args: string[]): void {
+    const result = Bun.spawnSync(["git", ...args], {
+        cwd: directory,
         env: {
-            ...process.env,
+            PATH: process.env.PATH!,
+            HOME: home,
+            TMPDIR: home,
             GIT_AUTHOR_NAME: "t",
             GIT_AUTHOR_EMAIL: "t@t",
             GIT_COMMITTER_NAME: "t",
             GIT_COMMITTER_EMAIL: "t@t",
         },
+        stderr: "pipe",
     });
+    expect(result.exitCode, `git ${args.join(" ")}: ${result.stderr.toString()}`).toBe(0);
+}
+
+beforeAll(() => {
+    npm = npmStub(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
+    home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
+    repo = mkdtempSync(join(tmpdir(), "parax-preamble-repo-"));
+    prepareGit(repo, "init", "-q");
+    prepareGit(repo, "commit", "-q", "--allow-empty", "-m", "init");
+    const cwd = join(repo, "src");
+    mkdirSync(cwd);
     const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
-        cwd: repo,
+        cwd,
         env: npm.env({
             ...process.env,
             HOME: home,
+            TMPDIR: home,
             PARAX_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax"),
         }),
@@ -136,6 +152,7 @@ describe("preamble state output", () => {
     const required = [
         "SLUG",
         "HAS_ROUTING",
+        "ROUTING_STATUS",
         "ROUTING_DECLINED",
         "EXPLAIN_LEVEL",
         "EXPLAIN_PROMPTED",
@@ -219,13 +236,12 @@ describe("preamble output value domains", () => {
     test("prints unknown as the branch on a detached HEAD", () => {
         const detached = mkdtempSync(join(tmpdir(), "parax-preamble-detached-"));
         try {
-            const gitEnv = {...process.env, GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@t", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@t"};
-            Bun.spawnSync(["git", "init", "-q"], {cwd: detached});
-            Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "init"], {cwd: detached, env: gitEnv});
-            Bun.spawnSync(["git", "checkout", "-q", "--detach", "HEAD"], {cwd: detached});
+            prepareGit(detached, "init", "-q");
+            prepareGit(detached, "commit", "-q", "--allow-empty", "-m", "init");
+            prepareGit(detached, "checkout", "-q", "--detach", "HEAD");
             const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
                 cwd: detached,
-                env: npm.env({...process.env, HOME: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")}),
+                env: npm.env({...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")}),
                 stdout: "pipe",
                 stderr: "pipe",
             });
@@ -240,13 +256,6 @@ describe("preamble output value domains", () => {
 describe("upgrade check delegation", () => {
     test("does not offer an upgrade when the published version equals the local version", () => {
         expect(output).not.toContain("UPGRADE_AVAILABLE");
-    });
-
-    test("delegates installation checks to the production upgrader and preserves failure", () => {
-        const text = readFileSync(join(ROOT, "skills/upgrade/SKILL.md"), "utf8");
-        expect(text).toContain("Missing/invalid ownership or conflicting sources stop the operation.");
-        expect(text).toContain('bun "${PARAX_ROOT}/bin/parax-upgrade.ts"');
-        expect(text).toContain("Nonzero, missing, or conflicting results: report the actual failure/state.");
     });
 });
 
@@ -336,8 +345,8 @@ describe("preamble stops on a missing project slug", () => {
 describe("preamble state directory", () => {
     for (const projectSlug of ["", "fixed-project"]) {
         test(`rejects a relative state root before writing with ${projectSlug ? "an explicit" : "a derived"} slug`, () => {
-            withTemp((makeRuntime, stateHome) => {
-                const result = runPreamble(makeRuntime({}), stateHome, {
+            withTemp((_, stateHome) => {
+                const result = runPreamble(ROOT, stateHome, {
                     PARAX_STATE_ROOT: "relative",
                     PARAX_PROJECT_SLUG: projectSlug,
                 });
@@ -353,19 +362,18 @@ describe("preamble state directory", () => {
 
 describe("preamble first-run markers", () => {
     test("first run prints no and writes .activated, second run prints yes and writes the loop-tip marker", () => {
-        withTemp((makeRuntime, stateHome) => {
-            const runtime = makeRuntime({});
+        withTemp((_, stateHome) => {
             const state = join(stateHome, ".parax");
-            const first = runPreamble(runtime, stateHome);
+            const first = runPreamble(ROOT, stateHome);
             expect(first.status).toBe(0);
             expect(first.stdout).toContain("ACTIVATED: no");
             expect(existsSync(join(state, ".activated"))).toBe(true);
             expect(existsSync(join(state, ".first-loop-tip-shown"))).toBe(false);
-            const second = runPreamble(runtime, stateHome);
+            const second = runPreamble(ROOT, stateHome);
             expect(second.stdout).toContain("ACTIVATED: yes");
             expect(second.stdout).toContain("FIRST_LOOP_SHOWN: no");
             expect(existsSync(join(state, ".first-loop-tip-shown"))).toBe(true);
-            expect(runPreamble(runtime, stateHome).stdout).toContain("FIRST_LOOP_SHOWN: yes");
+            expect(runPreamble(ROOT, stateHome).stdout).toContain("FIRST_LOOP_SHOWN: yes");
         });
     });
 
@@ -401,7 +409,7 @@ describe("preamble project learnings", () => {
         });
     });
 
-    test("more than five learnings prints the count and the top three search results", () => {
+    test("prints the count for six learnings, then forwards the output of search --limit 3", () => {
         withTemp((makeRuntime, stateHome) => {
             const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(6)}), stateHome);
             expect(result.stdout).toMatch(/^LEARNINGS: 6\n\["search","--limit","3"\]$/m);

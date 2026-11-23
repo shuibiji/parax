@@ -100,7 +100,7 @@ parax-learning.ts stats 读本项目经验
 | 其他项目标识取得失败或返回空 | 打印 ERROR，退出 1，余下启动命令停止；模型原样报告标准输出和标准错误，会话按 interactive，跳过一次性提示；停止依赖不可用的 ParaX 状态或未取得启动值的步骤，继续已授权独立工作 | 生成的 Bash 块和失败说明 | `test/preamble-bash-execution.test.ts`：启动块取不到项目标识就停；`test/gen-preamble-bash.test.ts`：生成说明限定停止范围，保留独立工作继续 |
 | 路由检查退出 0、3、其他 | yes、no、error：找到路由即 yes；两处正常缺席为 no；未找到且存在读取失败为 error；有效结果保留已遇到的错误说明 | `parax-routing-write.ts status` | `test/routing-probe.test.ts`：两个宿主的全局、项目、都有、都没有、改过的一节和读不了几种情况 |
 | 会话类型不认识 | 当 interactive | `parax-session-kind.ts` | `test/preamble-bash-execution.test.ts`：只打印两种会话类型之一 |
-| 路由或详略偏好读取失败 | 保留错误；`ROUTING_DECLINED` 或 `EXPLAIN_LEVEL_SET` 没读到时留空，跳过对应问题。详略值读取失败用 `default` | `parax-config.ts get` 和 `is-set` | `test/gen-preamble-bash.test.ts`：用损坏的配置执行偏好片段，标准错误非空，两项都没有打印为 `false`，片段之后仍输出 `AFTER_PREFERENCES` |
+| 路由或详略偏好读取失败 | 保留错误；`ROUTING_DECLINED` 或 `EXPLAIN_LEVEL_SET` 没读到时留空，跳过对应问题。详略值读取失败用 `default` | `parax-config.ts get` 和 `is-set` | `test/gen-preamble-bash.test.ts`：用损坏的配置执行偏好片段，标准错误非空，`ROUTING_DECLINED` 和 `EXPLAIN_LEVEL_SET` 两行的值为空，`EXPLAIN_LEVEL` 为 `default`，片段之后仍输出 `AFTER_PREFERENCES` |
 | 正常偏好读取 | 采用实际值，首次未设置时仍可询问 | 同上 | `test/preamble-bash-execution.test.ts`：正常布尔偏好打印 true 或 false |
 | 提问偏好读取失败 | QUESTION_TUNING 使用 false，继续启动 | `parax-config.ts get question_tuning` | 生成 Bash 中的既有默认处理 |
 | 标记文件 | 存在打印 yes，否则 no | `[ -f ... ]` | `test/preamble-bash-execution.test.ts`：标记状态只打印 yes 或 no |
@@ -119,4 +119,4 @@ parax-learning.ts stats 读本项目经验
 
 ## Tests
 
-`test/gen-preamble-bash.test.ts`、`test/preamble-bash-execution.test.ts`、`test/slug.test.ts`。
+本工具的直接测试是 `test/gen-preamble-bash.test.ts` 和 `test/preamble-bash-execution.test.ts`。`test/slug.test.ts` 验证项目标识命令自身的行为。
