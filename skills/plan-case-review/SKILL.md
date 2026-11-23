@@ -1668,7 +1668,7 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
 JSON
 ```
 
-Exit zero confirms that the learning was saved. If logging fails, report the actual error,
+If the command exits with code 0, report that the learning was saved. If logging fails, report the actual error,
 skip this optional record, and continue independent work with the results already obtained.
 
 **key:** Use a short identifier with letters, digits, hyphens, and underscores only. To update a learning, reuse its type and key. The log keeps both entries; search returns the latest one.
@@ -1676,6 +1676,6 @@ skip this optional record, and continue independent work with the results alread
 **Confidence:** Use an integer from 1 to 10 (7.5 is rejected). Use 8–9 for a pattern you verified in the code, 4–5 for a tentative inference, and 10 for an explicit user statement.
 **Source:** Use `observed` for something you verified directly, `inferred` for a conclusion you drew, `user-stated` for something the user explicitly told you, or `cross-model` when models already agree on the finding. Scores for user-stated and cross-model records do not decay.
 **skill:** Keep the prefilled Skill name. It identifies where the learning came from; search does not match on it.
-**files:** Include the repository paths this learning refers to, or omit this field if there are none. When you run prune, /parax:learn flags references to files that no longer exist.
+**files:** Include the repository paths this learning refers to, or omit this field if there are none. Pruning flags references to files that no longer exist.
 **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
 whether a future session would save time by knowing it. One real insight beats ten generic notes.

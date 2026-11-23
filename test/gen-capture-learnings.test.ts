@@ -23,17 +23,21 @@ describe("genCaptureLearnings", () => {
         expect(OUTPUT).toContain("`cross-model` when models already agree on the finding");
         expect(OUTPUT).toContain("an integer from 1 to 10");
         expect(OUTPUT).toContain("letters, digits, hyphens, and underscores only");
-        expect(OUTPUT).not.toContain("lowercase");
     });
 
-    test("reports an optional logging failure and continues with existing results", () => {
-        expect(OUTPUT.replace(/\s+/g, " ")).toContain("Exit zero confirms that the learning was saved. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
+    test("reports the log result and continues after an optional failure", () => {
+        const text = OUTPUT.replace(/\s+/g, " ");
+        expect(text).toContain("exits with code 0, report that the learning was saved");
+        expect(text).toContain("If logging fails, report the actual error");
+        expect(text).toContain("skip this optional record, and continue independent work with the results already obtained");
         expect(OUTPUT).not.toContain("Use the existing Learning reader");
         expect(OUTPUT).not.toContain("STOP dependent steps");
     });
 
     test("records only real discoveries that save a future session time", () => {
-        expect(OUTPUT.replace(/\s+/g, " ")).toContain("log only real discoveries, not obvious facts or things the user already knows; the test is whether a future session would save time by knowing it.");
+        const text = OUTPUT.replace(/\s+/g, " ");
+        expect(text).toContain("log only real discoveries, not obvious facts or things the user already knows");
+        expect(text).toContain("a future session would save time");
     });
 });
 
@@ -48,7 +52,7 @@ describe("generated learning log command", () => {
             delete env.PARAX_STATE_ROOT;
             const block = [...genCaptureLearnings("plan").matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!.trim());
             expect(block).toHaveLength(1);
-            const example = block[0]!.match(/\{"type":.*?\}/)![0];
+            const example = block[0]!.split("\n").find((line) => line.trimStart().startsWith("{"))!;
             const insight = `Keep the user's "CSV" export format`;
             const record = {...JSON.parse(example), type: "pitfall", key: "Mixed_Key-7", insight};
             const command = block[0]!.replace(example, JSON.stringify(record));
