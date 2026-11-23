@@ -133,7 +133,7 @@ COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
 
 ## Migration Items
   [DONE]      (plan)     Add \`last_seen_at\` to users — db/migrate/20260204_add_last_seen.rb
-  [PARTIAL]   (plan)     Backfill existing rows — migration adds the column, no backfill step
+  [PARTIAL]   (plan)     Backfill active and archived users — only active users were backfilled
 
 ## Cross-Repo / External Items
   [DONE]      (plan)     sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
@@ -162,7 +162,7 @@ COMPLETION AUDIT — plan: <path>
 
 ## Migration Items
   [DONE]         Add \`last_seen_at\` to users — db/migrate/20260204_add_last_seen.rb
-  [PARTIAL]      Backfill existing rows — migration adds the column, no backfill step
+  [PARTIAL]      Backfill active and archived users — only active users were backfilled
 
 ## Cross-Repo / External Items
   [DONE]         sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
@@ -207,6 +207,7 @@ Reuse the results from Scope Drift for this target, including missing sources an
    fi
    \`\`\`
    If the log read fails, report the actual error and skip that source.
+   When the base is unknown, use recent commits as leads. Include a commit's intent only if the available evidence ties its work to this branch.
    - Commits with actionable verbs ("add", "implement", "fix", "create", "remove",
      "update") are intent signals — extract the intent BEHIND the commit, not its
      literal words.
@@ -336,6 +337,7 @@ CODE | TEST | MIGRATION | CONFIG | DOCS.`;
 const SHIP_GATE = `### Gate Logic
 
 Only the parent workflow applies these gates, including after an inline audit. A dispatched audit returns the checklist, counts and evidence without asking questions or writing TODOs.
+If the audit produces a checklist, the parent includes its \`COMPLETION\` line unchanged under \`## Plan Completion\` when preparing the PR.
 
 Reuse a decision or manual confirmation that still applies to the same item and evidence. Ask only about undecided items, within this run's authorization. Evaluate in priority order:
 
@@ -441,7 +443,7 @@ these verification items, and do not expand into a whole-site check. Use the pag
 **4. Gate.**
 
 - All applicable items PASS → continue. "Plan verification: PASS."
-- Any FAIL → show the failures and their evidence. Reuse a decision that still applies to the same failure; otherwise ask:
+- Any FAIL → show the failures and their evidence. If QA captured a screenshot for a failed page check, show it or give its location. Reuse a decision that still applies to the same failure; otherwise ask:
   A) Fix the failures before shipping (recommended when functionality is broken)
   B) Ship anyway and list the known issues in the PR (recommended when the failures are cosmetic)
   Keep this run's FAIL in the results for either choice.

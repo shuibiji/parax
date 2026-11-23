@@ -1646,6 +1646,7 @@ Reuse the results from Scope Drift for this target, including missing sources an
    fi
    ```
    If the log read fails, report the actual error and skip that source.
+   When the base is unknown, use recent commits as leads. Include a commit's intent only if the available evidence ties its work to this branch.
    - Commits with actionable verbs ("add", "implement", "fix", "create", "remove",
      "update") are intent signals — extract the intent BEHIND the commit, not its
      literal words.
@@ -1833,7 +1834,7 @@ COMPLETION AUDIT — source: {plan <path> | fallback (commits/TODOS/PR)}
 
 ## Migration Items
   [DONE]      (plan)     Add `last_seen_at` to users — db/migrate/20260204_add_last_seen.rb
-  [PARTIAL]   (plan)     Backfill existing rows — migration adds the column, no backfill step
+  [PARTIAL]   (plan)     Backfill active and archived users — only active users were backfilled
 
 ## Cross-Repo / External Items
   [DONE]      (plan)     sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md

@@ -47,7 +47,7 @@ Review 读取后备来源时，沿用[范围检查的取证流程](gen-review-sc
 ```text
 沿用 Review 第 1 步已读的跟踪差异和未跟踪文件内容；父流程已报告 REVIEW_DIFF_UNRESOLVABLE 时，保留其 BLOCKED 结论和依赖差异项的 N/A，不重读失败材料
 选来源：父流程已选定正式 Plan ─▶ 沿用选定的路径，从已有的 PLAN_SNAPSHOT.body 提取，提取不出条目按共用部分跳过；未选定 Plan ─▶ 从后备来源提取
-后备意图：从提交描述的实际工作、本分支相关的 open 待办和 PR 描述中提取交付意图；略过 WIP 等无关提交
+后备意图：从提交描述的实际工作、本分支相关的 open 待办和 PR 描述中提取交付意图；略过 WIP 等无关提交。基点未知时，近期提交只作线索；已有证据能把其中的工作归到本分支，才将它列入清单
   没有可用意图 ─▶ 各来源正常空缺时输出 “No intent sources — skipping completion audit.”；有来源读错则保留先前的诊断，只说明本审计跳过，两种情况都不向结论关卡添加发现
 每次只用一种来源，每条都标来源：(plan) 或 (fallback)
 PARTIAL、NOT DONE 的条目沿用已读的日志和代码，缺证据才查相关代码；有证据就说明原因，没有就写原因未知。输出 DISCREPANCY、INVESTIGATION、IMPACT 三行
@@ -70,6 +70,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 先用这个工作树已有的补丁和文件内容判断。仍缺证据时，Plan 写明路径就查该路径；没写路径就找对应的实现或测试，包括未跟踪文件。读取补丁或目标文件出错时保留原错，可读的工作树证据能判定的项照常判定；只有仍依赖缺失证据的项记 UNVERIFIABLE
 准确 Plan 对应的独立 CASE 场景由 Step 9 单独检查，这里不读取嵌入 CASE，也不重复计数
 没有可提取的条目 ─▶ 跳过并说明
+生成清单后，父流程编写 PR 时将清单的 COMPLETION 汇总行原样放入 `## Plan Completion`，保留超出 50 项时的范围说明
 只读子任务只返回分类、清单和证据。父流程（含内联审计）沿用同一项和当前证据下仍适用的决定或手工确认；只对未决项在本轮授权内提问，记录获准的待办和 PR 说明：
   1 有 NOT DONE ─▶ 提问：A 先补；B 照样发布：每条推迟的条目按 TODO 规则的 add 模式记成 P1 待办（写明 Deferred from plan 和 Plan 路径），PR 里列出推迟的条目；
        C 有意去掉：PR 里写明有意去掉的条目；1-2 条小的推荐 B，核心功能缺失推荐 A
@@ -89,7 +90,7 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
   还有可执行项 ─▶ 读取 qa-only Skill，只读执行剩余检查：相对页面路径沿用上一步选定的基址；跳过前言（Ship 已处理），只报告不修复，只做 Plan 里的验证项，不扩展成整站检查
     读不了 ─▶ 跳过，说明 “Could not load /parax-qa-only — skipping plan verification.” 并附实际读取错误
   全部适用的项 PASS ─▶ 继续
-  有 FAIL ─▶ 展示失败和证据，沿用对同一失败仍适用的决定；需要新决定时提问：A 先修再发布（功能问题推荐）；B 照样发布，PR 里写明已知问题（只是外观问题时推荐）；两种选择都保留本轮 fail
+  有 FAIL ─▶ 展示失败和证据。页面检查已有对应截图时，展示截图或给出其位置。沿用对同一失败仍适用的决定；需要新决定时提问：A 先修再发布（功能问题推荐）；B 照样发布，PR 里写明已知问题（只是外观问题时推荐）；两种选择都保留本轮 fail
   没有 FAIL，但有适用的项没验证 ─▶ 继续，在 PR 里报告跳过的检查
   PR 的 Verification Results：执行了就写 N PASS、M FAIL、K SKIPPED。QA 的 UNVERIFIED 项和查找页面地址时跳过的项，每项在 K 中计一次并写明原因；其他项出现 FAIL 也照此统计，QA 原记录不改。整步跳过就写实际原因（没有 Plan、没有验证内容、没有页面服务响应、端口探测失败、读不了 qa-only）
   verification_result：有 FAIL ─▶ fail；没有 FAIL 但有适用的项没验证，或什么都没执行 ─▶ skipped；全部适用的项都 PASS ─▶ pass
@@ -106,13 +107,13 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 | 要求内容格式或功能 | 验证实际要求，不只查文件是否存在 | 沿用各自验证规则，存在不覆盖失败或不可验证 | 两种模式的输出规则反例 |
 | 外库文件格式检查 | 只要求格式时按符合、违反或仍待核实，分别记 DONE、NOT DONE 或 UNVERIFIABLE；还有其他要求时，格式结果只是整条分类的一项依据 | 已有内容或结果能判定就不再查；需要时在授权内运行适用的只读脚本，多目标按项取结果 | 直接测试核对检查范围、仅要求格式和同时有其他要求的判法 |
 | 访问不到兄弟仓库 | 判 UNVERIFIABLE 并给需检查的内容 | 不冒充路径已验证 | 逐句核对生成文本 |
-| 输出汇总 | 分母和各状态数均来自所列条目 | Review 示例 4/11 DONE；Ship 示例 4/10 DONE | 两种生成输出逐行统计，不只匹配固定数字 |
+| 输出汇总 | 分母和各状态数均来自所列条目；Ship 有清单时将原汇总行交给父流程用于 PR 的 `## Plan Completion` | Review 示例 4/11 DONE；Ship 示例 4/10 DONE | 两种生成输出逐行统计，不只匹配固定数字 |
 | 基线解析不出 | Review 第 1 步已判 N/A 的保持；其他仍依赖未知差异的条目标 UNVERIFIABLE，独立项继续 | CROSS_REFERENCE（`:53`） | `test/gen-review-completion-audit.test.ts`：基线未知时不当作空差异 |
 | 选中的 Plan 提取不出条目 | 跳过审计并说明 | 两种模式共用的提取规则 | `test/gen-review-completion-audit.test.ts`：Plan 没有条目时跳过，不改用后备来源 |
-| Review 未选定正式 Plan | 从提交、本分支相关的 open 待办和 PR 描述推断意图 | [范围检查的取证流程](gen-review-scope-drift.md#flow)；[待办读取接口](gen-todos-policy.md#flow) | `test/gen-review-completion-audit.test.ts`：后备来源与待办记录的消费 |
+| Review 未选定正式 Plan | 从提交、本分支相关的 open 待办和 PR 描述推断意图；基点未知时略过已有证据无法归到本分支的提交 | [范围检查的取证流程](gen-review-scope-drift.md#flow)；[待办读取接口](gen-todos-policy.md#flow) | `test/gen-review-completion-audit.test.ts`：后备来源与待办记录的消费 |
 | 一路后备资料不可用，其他来源仍有意图 | 继续审计其他来源提供的条目 | REVIEW_HEAD | 直接测试核对来源读错后保留其他结果 |
 | 没有可用后备意图 | 正常无资料时跳过；若有读取失败，保留该来源已报告的诊断并说明审计跳过。两种情况都不向结论关卡添加发现 | 同上 | `test/gen-review-completion-audit.test.ts`：没有来源时跳过 |
-| 来源是 plan 的差异 | 记一条 pitfall，记录结果按 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 处理，用于审计汇报 | REVIEW_TAIL 及 `parax-learning.ts log` | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；记录失败后错误可见、已有经验保留、独立命令继续 |
+| 来源是 plan 的差异 | 记一条 pitfall，记录结果按 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 处理，用于审计汇报 | REVIEW_TAIL 及 `parax-learning.ts log` | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；记录失败时核对 log 的非零退出码、原错误、旧记录和测试 Shell 的后续输出 |
 | Review 正式 Plan 的高影响缺口选 B | B 即所列条目的 Add 决定；按[共享 add 规则](gen-todos-policy.md#flow)汇报已登记的开放项、历史编号及失败或未确认的写入，保留其他结果 | 同上 | `test/gen-review-completion-audit.test.ts`：推迟时嵌入 add 规则 |
 | review 关卡 | 只作信息展示；只有正式 Plan 的高影响缺口已经核实且仍需新决定才问 A/B/C，选 C 时在 Scope Check 注明有意放弃的条目；后备来源的高影响缺口在 Scope Check 写明影响后继续，不为此提问或登记 P1 待办；范围检查逐项写明 PARTIAL、NOT DONE 的来源、缺口及调查结果；UNVERIFIABLE 写明来源及手工检查，不逐条确认；越界改动列出证据 | REVIEW_GATE（`:304`） | `test/gen-review-completion-audit.test.ts`：review 关卡 |
 | ship 读父流程确定的 Plan | 只读 PLAN_PATH，Plan 读不了不输出计数；已有补丁和文件内容仍答不出才补读，读取失败保留原错和可判定的结果 | SHIP_HEAD（`:327`） | `test/gen-review-completion-audit.test.ts`：ship 只读父流程确定的 Plan |
@@ -121,7 +122,7 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 | Ship 计划验证 | 只从本轮交付范围收集：Success Criteria、P1 和 P2 任务的 Verify 行、验证或测试小节里的预期结果和检查，以及其他小节中用于验证的地址、页面或操作；推迟的、Non-goals 和 P3 不纳入；用 qa-only 只读执行，只做这些验证项 | `genShipPlanVerification`（`:390`）；qa-only Skill | `test/gen-review-completion-audit.test.ts`：验证项范围、只读执行和三种结果的判定 |
 | 计划验证跳过 | 没有验证内容时正常跳过；读不了 qa-only 时跳过并附实际错误；单个端口出错后仍使用后续找到的地址；最终未找到地址时只跳过页面项，区分正常无响应和查找错误；若无剩余项，保留相应原因，跳过 qa-only 加载 | 同上 | 跳过原因写进 PR |
 | 计划验证有项未验证 | 执行过验证时，QA 的 UNVERIFIED 项和查找页面地址时跳过的项各计一次 SKIPPED，实际原因写进 PR，QA 原记录不改；同时有 FAIL 就记整轮 fail，没有 FAIL 则继续并记 skipped | 同上 | 三种结果的判定 |
-| 计划验证失败 | 展示失败和证据，只在还需决定时问 A 先修或 B 在 PR 写明已知问题后发布，两种选择都保留本轮 fail | 同上 | 两个选项和推荐条件 |
+| 计划验证失败 | 展示失败和证据，页面检查附已有截图或其位置；只在还需决定时问 A 先修或 B 在 PR 写明已知问题后发布，两种选择都保留本轮 fail | 同上 | 两个选项和推荐条件 |
 
 ## Dependencies
 

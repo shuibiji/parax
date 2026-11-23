@@ -225,6 +225,7 @@ describe("ship audit", () => {
             "4. **All DONE or CHANGED:**",
         ].map((label) => SHIP.indexOf(label));
         expect(SHIP).toContain("Only the parent workflow applies these gates");
+        expect(SHIP.slice(0, positions[0])).toContain("its `COMPLETION` line unchanged under `## Plan Completion`");
         expect(SHIP).toContain("Reuse a decision or manual confirmation that still applies to the same item and evidence.");
         expect(SHIP).not.toContain("N) Not done — treat as NOT DONE and re-enter gate 1");
         expect(SHIP).not.toContain("never blanket-confirm");
@@ -281,7 +282,7 @@ describe("generated fallback commit command", () => {
         ["main", ["feature commit"], false],
         ["release(qa)", ["feature commit"], false],
         ["missing-base", ["feature commit", "base commit"], true],
-    ] as const)("with base %s lists the branch intent and never treats an unknown base as empty", (base, subjects, unresolved) => {
+    ] as const)("with base %s returns branch commits or recent history when the base is unknown", (base, subjects, unresolved) => {
         const repo = mkdtempSync(join(tmpdir(), "parax-completion-base-"));
         try {
             const env = {...process.env, BASE_BRANCH: base, GIT_AUTHOR_NAME: "fixture", GIT_AUTHOR_EMAIL: "fixture@example.test",
@@ -375,6 +376,7 @@ test.each(["invalid JSON", "unwritable ledger"] as const)("keeps prior learnings
         const projects = join(home, ".parax", "projects");
         const ledger = join(projects, readdirSync(projects)[0]!, "learnings.jsonl");
         const before = readFileSync(ledger, "utf8");
+        expect(before).toContain('"plan-delivery-gap-retained-learning"');
         try {
             let failedCommand = command;
             if (failure === "invalid JSON") {
@@ -383,14 +385,11 @@ test.each(["invalid JSON", "unwritable ledger"] as const)("keeps prior learnings
             } else {
                 chmodSync(ledger, 0o444);
             }
-            const result = spawnSync("bash", ["-c", `${failedCommand}\nprintf '%s\\n' INDEPENDENT_STEP`], {cwd: home, env, encoding: "utf8"});
+            const result = spawnSync("bash", ["-c", `${failedCommand}\nlog_status=$?\nprintf '%s\\n' INDEPENDENT_STEP\nexit "$log_status"`], {cwd: home, env, encoding: "utf8"});
+            expect(result.status).toBeGreaterThan(0);
             expect(result.stderr).toContain(failure === "invalid JSON" ? "learning: invalid JSON" : "EACCES");
             expect(readFileSync(ledger, "utf8")).toBe(before);
-            const found = spawnSync(process.execPath, [join(root, "bin", "parax-learning.ts"), "search", "--query", "plan-delivery-gap-retained-learning"], {cwd: home, env, encoding: "utf8"});
-            expect(found.status, found.stderr).toBe(0);
-            expect(JSON.parse(found.stdout).map((entry: {key: string}) => entry.key)).toEqual(["plan-delivery-gap-retained-learning"]);
             expect(result.stdout).toContain("INDEPENDENT_STEP");
-            expect(result.status).toBe(0);
         } finally {
             chmodSync(ledger, 0o600);
         }
