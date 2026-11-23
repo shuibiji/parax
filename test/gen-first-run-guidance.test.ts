@@ -22,8 +22,14 @@ describe("genFirstRunGuidance", () => {
     });
 
     test("shows the full loop once when only the loop tip is still pending", () => {
-        expect(OUTPUT).toContain("Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`");
-        expect(OUTPUT).toContain("**plan → autoplan → implement → review → ship**");
+        const loop = OUTPUT.slice(
+            OUTPUT.indexOf("Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`"),
+            OUTPUT.indexOf("Skip this section"),
+        );
+        expect(loop).toContain("**plan → autoplan → implement → review → ship**");
+        expect(loop.match(/\/parax-[\w-]+/g)).toEqual([
+            "/parax-plan", "/parax-autoplan", "/parax-implement", "/parax-review", "/parax-ship",
+        ]);
         expect(OUTPUT).toContain("Autoplan already includes Plan Case Review.");
         expect(OUTPUT).not.toContain("/parax-plan-case-review");
     });

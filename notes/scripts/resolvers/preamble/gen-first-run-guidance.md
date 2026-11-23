@@ -29,9 +29,11 @@ Skill 调用写法在构建时按宿主改写：Claude 是 `/parax:<名字>`，C
 
 ## Branches
 
+`genFirstRunGuidance` 在构建时生成整节文字。运行时，模型根据启动脚本打印的状态和项目分类决定展示哪条提示，或跳过提示。
+
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| `ACTIVATED=no` 且有可用的项目类型 | 按类型给一句提示，继续任务 | `genFirstRunGuidance` | `test/gen-first-run-guidance.test.ts`：五类项目各自的建议 |
+| `ACTIVATED=no` 且有可用的项目类型 | 按类型给一句提示，继续任务 | 模型 | `test/gen-first-run-guidance.test.ts`：五类项目各自的建议 |
 | `ACTIVATED=no`，`FIRST_TASK` 为空或 `nongit` | 不提示 | 同上 | `test/gen-first-run-guidance.test.ts`：没有类型时不提示 |
 | `ACTIVATED=yes` 且 `FIRST_LOOP_SHOWN=no` | 介绍完整流程，继续任务 | 同上 | `test/gen-first-run-guidance.test.ts`：完整流程的触发条件和顺序；`test/preamble-assembly.test.ts`：推荐流程不在 Autoplan 之后重复安排 Case |
 | 两个启动值均为 `yes` | 跳过 | 同上 | `test/gen-first-run-guidance.test.ts`：两个值均为 `yes` 时跳过 |
