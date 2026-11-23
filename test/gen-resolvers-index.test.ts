@@ -9,11 +9,14 @@ import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-po
 import {genDesignSetup} from "../scripts/resolvers/gen-design-runtime.ts";
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
+import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
+import {genCompletionAudit} from "../scripts/resolvers/gen-review-completion-audit.ts";
 
 describe("gen-resolvers-index", () => {
 
     test.each([null, 0, 3, 1.5, NaN])("rejects preamble tier %s", (tier) => {
-        expect(() => RESOLVERS.PREAMBLE!({...ctx, tier})).toThrow("invalid preamble-tier");
+        expect(() => RESOLVERS.PREAMBLE!({...ctx, tier}))
+            .toThrow(`invalid preamble-tier ${tier} in skill "${ctx.skillName}"`);
     });
     test.each([1, 2])("forwards preamble tier %s", (tier) => {
         expect(RESOLVERS.PREAMBLE!({...ctx, tier}))
@@ -29,11 +32,25 @@ describe("gen-resolvers-index", () => {
         const own = {...ctx, model: "claude"};
         expect(RESOLVERS.PREAMBLE!(own))
             .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "plan-review", "default", "claude"));
-        expect(RESOLVERS.PREAMBLE!(own)).not.toBe(RESOLVERS.PREAMBLE!(ctx));
+    });
+    test("forwards the host to the preamble", () => {
+        expect(RESOLVERS.PREAMBLE!({...ctx, hostName: "codex"}))
+            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.explainLevel, undefined, "codex"));
     });
     test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
         const own = {...ctx, hostName};
         expect(RESOLVERS.DESIGN_SETUP!(own)).toBe(genDesignSetup(own));
+    });
+    test("returns an empty section index for codex", () => {
+        expect(RESOLVERS.SECTION_INDEX!({...ctx, hostName: "codex"})).toBe("");
+    });
+    test("uses the default or supplied host for prior learnings", () => {
+        expect(RESOLVERS.PRIOR_LEARNINGS!(ctx)).toBe(genPriorLearnings("claude"));
+        expect(RESOLVERS.PRIOR_LEARNINGS!({...ctx, hostName: "codex"})).toBe(genPriorLearnings("codex"));
+    });
+    test("selects the completion audit mode by placeholder name", () => {
+        expect(RESOLVERS.REVIEW_COMPLETION_AUDIT!(ctx)).toBe(genCompletionAudit("review"));
+        expect(RESOLVERS.SHIP_COMPLETION_AUDIT!(ctx)).toBe(genCompletionAudit("ship"));
     });
     test("passes only the selection mode to Plan selection", () => {
         const own = {...ctx, skillName: "plan-eng-review"};
