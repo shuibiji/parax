@@ -13,10 +13,11 @@ describe("genMakeAiSpeakLikeAHuman", () => {
     test("asks for understanding before natural wording and a reread before returning", () => {
         const output = genMakeAiSpeakLikeAHuman().replace(/\s+/g, " ");
         expect(output).toContain("Understand what the user actually means before choosing words.");
-        expect(output).toContain("Never translate sentence by sentence");
+        expect(output).toContain("clear, direct, natural language with a tone that fits the user, audience, purpose, and situation");
+        expect(output).toContain("When paraphrasing, do not translate sentence by sentence");
         expect(output).toContain("Do not invent facts, change the user's position, add unsupported implications, or make the tone stronger or weaker without reason.");
         expect(output).toContain("Preserve factual claims and technical terms.");
-        expect(output).toContain("Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the wording changed the meaning, rewrite the complete thought instead of patching individual words.");
+        expect(output).toContain("Before you finish, reread the text you wrote or paraphrased. If it still sounds unnatural or AI-written, or if the wording changed the meaning, rewrite the complete thought instead of patching individual words.");
     });
 
     test("covers AI's own words and allowed paraphrases, and keeps verbatim content unchanged", () => {

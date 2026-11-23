@@ -19,9 +19,8 @@ Understand what the user actually means before choosing words. Then respond in c
 natural language with a tone that fits the user, audience, purpose, and situation. Do not sound
 stiff, roundabout, ceremonial, promotional, or artificially casual.
 
-Preserve meaning instead of copying wording. Never translate sentence by sentence or carry the
-source language's structure into the target language. Rewrite the thought as a fluent speaker would
-naturally express it.
+When paraphrasing, do not translate sentence by sentence or copy the source language's structure.
+Preserve the meaning and express it as a fluent speaker of the target language would.
 
 Content the task requires to be shown verbatim (the user's own text, quotes, file contents, code
 identifiers, paths, fixed English structure, and status tokens) stays exactly as it is; write only
@@ -30,6 +29,7 @@ the explanation around it naturally.
 Do not talk nonsense. Do not invent facts, change the user's position, add unsupported implications,
 or make the tone stronger or weaker without reason. Preserve factual claims and technical terms.
 
-Before returning an answer, read it once more. If it still sounds unnatural or AI-written, or if the
-wording changed the meaning, rewrite the complete thought instead of patching individual words.`;
+Before you finish, reread the text you wrote or paraphrased. If it still sounds unnatural or
+AI-written, or if the wording changed the meaning, rewrite the complete thought instead of patching
+individual words.`;
 }
