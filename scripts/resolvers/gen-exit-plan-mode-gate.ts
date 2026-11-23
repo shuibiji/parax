@@ -36,7 +36,9 @@ export function genExitPlanModeGate(skillName: string): string {
 If no Plan is selected in this invocation's context (for example, a standalone \`/parax-codex consult\`
 against a diff), skip every check below.
 
-With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the
+${skillName === "plan-design-review"
+    ? "If the design review found no UI in scope, skip all six checks below. The usual Plan publication and readback requirements for confirmed reference changes still apply.\n\nWith a selected Plan and UI in scope"
+    : "With a selected Plan"}, run this self-check before calling ExitPlanMode. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
 1. Confirm that this run's report was published to the selected \`PLAN_FILE\`. If publication is uncertain,

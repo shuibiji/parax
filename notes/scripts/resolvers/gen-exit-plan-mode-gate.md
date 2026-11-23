@@ -4,13 +4,14 @@
 
 ## Purpose
 
-`{{EXIT_PLAN_MODE_GATE}}` 生成退出规划模式前的六项自查。plan-review、plan-design-review 和 plan-eng-review 在两个宿主使用规划版；plan-case-review 的注册项也返回规划版，未挂载此占位。Claude 的 codex Skill 使用通用版；Codex 宿主跳过自身入口。沿用调用方对报告是否适用的决定。本次没有选中 Plan 时跳过全部自查；本应发布报告时，任何一项缺失都先处理该项，再退出。
+`{{EXIT_PLAN_MODE_GATE}}` 生成退出规划模式前的六项自查。plan-review、plan-design-review 和 plan-eng-review 在两个宿主使用规划版；plan-case-review 的注册项也返回规划版，未挂载此占位。Claude 的 codex Skill 使用通用版；Codex 宿主跳过自身入口。沿用调用方对报告是否适用的决定。本次没有选中 Plan 时跳过全部自查。plan-design-review 已选中 Plan 但本轮没有 UI 时，也跳过这六项自查；已确认的设计引用变化仍按[设计评审合同](../../plan-deisgn-review-doc.md)发布到 Plan 并回读。本应发布报告时，任何一项缺失都先处理该项，再退出。
 
 ## Flow
 
 ```text
 这次调用的上下文里没有选中的 Plan（比如只对差异的 /codex consult）─▶ 下面各项都跳过
-有 Plan ─▶ 逐项检查；任何一项没通过 ─▶ 先补做，不调用 ExitPlanMode
+有 Plan，plan-design-review 已判定本轮无 UI ─▶ 跳过以下六项；设计引用变化仍按入口合同处理
+有 Plan 且本轮应发布报告 ─▶ 逐项检查；任何一项没通过 ─▶ 先补做，不调用 ExitPlanMode
 四个规划评审（plan-review、plan-design-review、plan-eng-review、plan-case-review）：
   1 确认本轮报告已发布到所选 Plan；结果不明先按报告合同恢复。使用该 Plan 最后一次写入后的严格快照，通常是 REPORT_PLAN_SNAPSHOT
     └─ 已确认发布但缺少这样的快照 → 用 read-published "$PLAN_FILE" 补读；已有读错误先解决，不重做发布
@@ -36,7 +37,8 @@ codex（通用版）：
 |---|---|---|---|
 | 上下文里没有选中的 Plan | 各项检查都跳过 | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：两个版本都写明没有 Plan 时跳过 |
 | 本轮报告及快照 | 沿用同一 Plan 最后一次写入后严格读到的快照；发布状态不明先按报告合同恢复 | 确认发布后仍缺有效快照才补读；读错误解决后只补读 | 检查两版生成指令、带空格路径的补读参数及严格读取返回 |
-| 有 Plan 但某项没通过 | 先补做缺的工作，不调用 ExitPlanMode | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：没通过时阻止退出 |
+| plan-design-review 已选中 Plan，但本轮无 UI | 跳过六项自查，不补报告或主审日志 | 仅设计评审的生成指令 | `test/gen-exit-plan-mode-gate.test.ts`：无 UI 时跳过六项自查 |
+| 有 Plan，本轮应发布报告但某项没通过 | 先补做缺的工作，不调用 ExitPlanMode | 两个版本 | `test/gen-exit-plan-mode-gate.test.ts`：没通过时阻止退出 |
 | plan-eng-review、plan-case-review | write 成功或已按台账合同确认本轮记录全部保存，不重复写入 | genExitPlanModeGate 的规划评审分支 | `test/gen-exit-plan-mode-gate.test.ts`：四个规划评审的写记录命令 |
 | plan-review、plan-design-review | write-<skill> "$PLAN_FILE" 成功或台账已确认本轮完整写入，不重复写入 | 同上 | 同上 |
 | 四个规划评审的报告结尾 | 两种固定写法之一 | 同上 | `test/gen-exit-plan-mode-gate.test.ts`：结尾状态行和 render-report 输出 |

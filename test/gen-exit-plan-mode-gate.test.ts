@@ -29,6 +29,10 @@ describe("genExitPlanModeGate", () => {
         expect(output).toContain("`REVIEW_OUTPUT.dashboard` was displayed before `REVIEW_OUTPUT.reportPath` was published");
     });
 
+    test("design review skips all six checks when no UI is in scope", () => {
+        expect(genExitPlanModeGate("plan-design-review")).toContain("If the design review found no UI in scope, skip all six checks below.");
+    });
+
     test("both versions skip every check without a selected Plan and block exit when an item fails", () => {
         expect(genExitPlanModeGate("codex")).toContain("the exact unbolded `NO UNRESOLVED DECISIONS`");
         for (const skill of ["plan-review", "codex"]) {
@@ -52,6 +56,8 @@ describe("genExitPlanModeGate", () => {
             expect(gate).toContain("Use the strict snapshot taken after the latest write to that Plan, normally `REPORT_PLAN_SNAPSHOT`.");
             expect(gate).toContain("If publication is uncertain, follow the report's recovery instructions first.");
             expect(gate).toContain("If publication is confirmed but you have no such snapshot, complete the strict readback with");
+            expect(gate).toContain("exactly one `## PARAX REVIEW REPORT` section");
+            expect(gate).toContain("`## PARAX REVIEW REPORT` is the final `## ` section");
         }
         const command = genExitPlanModeGate("codex").match(/`(bun [^`]+read-published "\$PLAN_FILE")`/)?.[1];
         expect(command).toBeDefined();
@@ -72,7 +78,7 @@ ${command}`], {
 
     test("a broken ledger blocks exit in both versions", () => {
         for (const skill of ["plan-review", "codex"]) {
-            expect(genExitPlanModeGate(skill).replace(/\s+/g, " ")).toContain("it is never equivalent to an empty history");
+            expect(genExitPlanModeGate(skill).replace(/\s+/g, " ")).toMatch(/A malformed, ambiguous, or unreadable [Ll]edger blocks exit; it is never equivalent to an empty history/);
         }
     });
 });

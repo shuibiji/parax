@@ -1773,7 +1773,9 @@ If any check fails, stop at the exact missing boundary and report it.
 If no Plan is selected in this invocation's context (for example, a standalone `/parax:codex consult`
 against a diff), skip every check below.
 
-With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the
+If the design review found no UI in scope, skip all six checks below. The usual Plan publication and readback requirements for confirmed reference changes still apply.
+
+With a selected Plan and UI in scope, run this self-check before calling ExitPlanMode. If any item fails, do the
 missing work — do NOT call ExitPlanMode:
 
 1. Confirm that this run's report was published to the selected `PLAN_FILE`. If publication is uncertain,
