@@ -19,7 +19,7 @@ import {parsePlanDirectionInput} from "../bin/parax-plan-direction.ts";
 function runDirectionBlock(
     marker: string,
     stubs: Record<string, string>,
-    check: (result: {status: number; stdout: string; stderr: string; calls: string[]}, dir: string) => void,
+    check: (result: {status: number; stdout: string; stderr: string; calls: string[][]}, dir: string) => void,
 ): void {
     const block = [...genPlanDirection(ctx).matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]!)
@@ -35,7 +35,9 @@ function runDirectionBlock(
         const child = Bun.spawnSync(["bash", "-c", block], {
             cwd: dir,
             env: {
-                ...process.env,
+                PATH: process.env.PATH ?? "",
+                HOME: dir,
+                TMPDIR: dir,
                 PARAX_ROOT: dir,
                 CALLS: calls,
                 PLAN_FILE: join(dir, "plan.md"),
@@ -49,7 +51,9 @@ function runDirectionBlock(
             status: child.exitCode ?? -1,
             stdout: child.stdout.toString(),
             stderr: child.stderr.toString(),
-            calls: existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n") : [],
+            calls: existsSync(calls)
+                ? readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line) as string[])
+                : [],
         }, dir);
     } finally {
         rmSync(dir, {recursive: true, force: true});
@@ -57,7 +61,7 @@ function runDirectionBlock(
 }
 
 // 模拟命令开头用来记录调用参数的一行
-const RECORD = "await Bun.write(process.env.CALLS!, `${existsSync(process.env.CALLS!) ? readFileSync(process.env.CALLS!, \"utf8\") : \"\"}${process.argv.slice(2).join(\" \")}\\n`);\n";
+const RECORD = "await Bun.write(process.env.CALLS!, `${existsSync(process.env.CALLS!) ? readFileSync(process.env.CALLS!, \"utf8\") : \"\"}${JSON.stringify(process.argv.slice(2))}\\n`);\n";
 // 模拟命令需要的文件读取函数
 const RECORD_IMPORTS = "import {existsSync, readFileSync} from \"node:fs\";\n";
 
@@ -72,15 +76,27 @@ describe("gen-plan-direction", () => {
         expect(parsed.scopeDecisions[0]?.decision).toBe("ACCEPTED");
         expect(output.replace(/\s+/g, " ")).toContain("`featureName`, `featureSlug`, every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck` and a non-null `platonicIdeal` are non-empty and contain no Markdown headings.");
     });
+    test("history instructions read a supplied path directly and use latest only for discovery", () => {
+        const output = genPlanDirection(ctx).replace(/\s+/g, " ");
+        expect(output).toMatch(/exact path.*including.*PLAN_DIRECTION_ARCHIVED.*read <path>.*directly/);
+        expect(output).toMatch(/no path.*latest.*PLAN_DIRECTION=<path>.*read <path>.*PLAN_DIRECTION=none.*continue without a direction document/);
+    });
     test("the generated write block uses the returned path and preserves failed input", () => {
+        const body = "# Plan Direction: Cache\n\nCache repeated reads.\n";
         runDirectionBlock('parax-plan-direction.ts" write', {
             "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
-    process.stdout.write("PLAN_DIRECTION=/state/plan-directions/2026-10-24-cache.md\\n");
+    process.stdout.write("PLAN_DIRECTION=" + process.env.PARAX_ROOT + "/plan-directions/2026-10-24-cache.md\\n");
+} else if (process.argv[2] === "read") {
+    process.stdout.write(${JSON.stringify(body)});
 }
 `,
-        }, (result) => {
+        }, (result, dir) => {
             expect(result.status, result.stderr).toBe(0);
-            expect(result.calls).toEqual([expect.stringMatching(/^write .*input\.json$/), "read /state/plan-directions/2026-10-24-cache.md"]);
+            expect(result.calls).toEqual([
+                ["write", join(dir, "input.json")],
+                ["read", join(dir, "plan-directions", "2026-10-24-cache.md")],
+            ]);
+            expect(result.stdout).toContain(body);
         });
         for (const failurePoint of ["write", "read"]) {
             runDirectionBlock('parax-plan-direction.ts" write', {
@@ -96,7 +112,7 @@ if (process.argv[2] === "${failurePoint}") {
             }, (result, dir) => {
                 expect(result.status).toBe(7);
                 expect(result.stderr).toContain("direction readback failed");
-                expect(result.calls.map((call) => call.split(" ")[0]))
+                expect(result.calls.map((call) => call[0]))
                     .toEqual(failurePoint === "write" ? ["write"] : ["write", "read"]);
                 expect(readFileSync(join(dir, "saved.md"), "utf8")).toBe("direction fixture\n");
                 expect(existsSync(join(dir, "input.json"))).toBe(true);

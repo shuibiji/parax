@@ -48,7 +48,7 @@ Show the reviewer's full output only when the user asks for it.
 
 If any required metric is unknown, skip the statistic without asking for another review. Otherwise,
 after one or more usable rounds, stage one metrics object with the Write tool in the ParaX temporary
-directory. Supply only these fields in this order:
+directory. Supply only these fields:
 
 \`\`\`json
 {"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}
@@ -92,7 +92,8 @@ Outside Voice, Ledger, Dashboard, or Review Report.`;
 export function genPlanDirection(ctx: BuildContext): string {
     return `### Plan Direction artifact
 
-Run this section only for \`SCOPE_EXPANSION\` and \`SELECTIVE_EXPANSION\`. \`HOLD_SCOPE\` and
+Run this section only in \`SCOPE_EXPANSION\` or \`SELECTIVE_EXPANSION\`, after the user has decided
+which expansion proposals to accept, defer, or skip. \`HOLD_SCOPE\` and
 \`SCOPE_REDUCTION\` never create, update, read, or archive a Plan Direction during this phase.
 
 First ask TypeScript for archive candidates:
@@ -107,6 +108,7 @@ AskUserQuestion. Run \`parax-plan-direction.ts archive "<exact-path>"\` only aft
 approves that exact move. Never archive automatically, delete an artifact, or overwrite an existing
 same-name file in \`archive/\`.
 
+Derive \`featureSlug\` from the feature in the Plan under review. Reuse that slug when updating the same feature.
 Create one complete semantic JSON object with the Write tool in a unique file under
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. Use exactly these fields, with no others:
 
@@ -152,8 +154,12 @@ bun "\${PARAX_ROOT}/bin/parax-plan-direction.ts" read "$PLAN_DIRECTION" || exit 
 TypeScript generates the date, current Branch, Repo, Mode display, fixed Markdown, and exact path under
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/plan-directions/\`. Rewriting the same feature slug
 on the same day atomically replaces that active file; a later date creates a new file and preserves
-history. Retain the writer's exact \`PLAN_DIRECTION\` path for this run. On a later invocation,
-\`parax-plan-direction.ts latest\` finds the newest strict artifact matching the current Repo and Branch.
+history. Retain the writer's exact \`PLAN_DIRECTION\` path for this run. To read a previous direction
+at an exact path, including an archive path returned by \`PLAN_DIRECTION_ARCHIVED\`, run
+\`parax-plan-direction.ts read <path>\` directly for the full Markdown. If no path was supplied, use
+\`parax-plan-direction.ts latest\` to find the newest active direction matching the current Repo and
+Branch. For \`PLAN_DIRECTION=<path>\`, run \`parax-plan-direction.ts read <path>\` on that path. For
+\`PLAN_DIRECTION=none\`, continue without a direction document.
 Do not reconstruct the path, add a Plan field, bind the artifact one-to-one to \`PLAN_FILE\`, or copy it
 to the repository. Remove \`PLAN_DIRECTION_INPUT\` only after the final write and strict read succeed.
 
