@@ -35,8 +35,8 @@ describe("genDesignReviewLite", () => {
     test("skips diffs without frontend changes and writes nothing", () => {
         for (const output of [CLAUDE, CODEX]) {
             const text = flat(output);
-            expect(text).toContain("Use Ship's existing diff and actual changed frontend paths");
-            expect(text).toContain("only backend code, docs, tests, or generated metadata, skip silently without a ledger row");
+            expect(text).toContain("Use Ship's existing diff and actual changed frontend paths, including untracked frontend sources");
+            expect(text).toContain("Skip silently without a ledger row only if Ship found no changed frontend implementation paths");
             expect(text).toContain("If the diff is unavailable, report the error and leave this pass unrecorded");
         }
     });
@@ -56,6 +56,7 @@ describe("genDesignReviewLite", () => {
         const text = flat(CLAUDE);
         expect(text).toContain("Read changed regular frontend files in full");
         expect(text).toContain("For a deletion, review the removed content in this diff");
+        expect(flat(CODEX)).toContain("Treat untracked regular files as additions");
         expect(flat(CODEX)).toContain("For an untracked symlink, read its link text, not its target");
         expect(text).toContain("Use the related tests as context");
         expect(text).toContain("silently skip absent optional tests");
@@ -145,23 +146,6 @@ describe("genDesignReviewLite", () => {
         expect(CLAUDE.indexOf("### Codex design check")).toBeLessThan(CLAUDE.indexOf("Hand AUTO-FIX and ASK findings"));
     });
 
-    test("the Codex prompt uses the Plan Design Review litmus checks and hard rejections", () => {
-        for (const check of [
-            "1. Is the application, service, or screen purpose immediately recognizable?",
-            "2. Is there one strong visual anchor?",
-            "3. Can the page be understood by scanning headlines alone?",
-            "4. Does each section have one job?",
-            "5. Is every card necessary?",
-            "6. Does motion improve hierarchy or atmosphere?",
-            "7. Would the design still feel premium with all decorative shadows removed?",
-        ]) {
-            expect(CLAUDE).toContain(check);
-        }
-        for (const rejection of ["a generic SaaS card-grid first screen", "beautiful imagery with weak identity", "a strong headline without a clear action", "busy imagery behind text", "sections repeating the same mood or promotional claim", "a carousel without a narrative purpose", "app UI that stacks cards instead of providing a layout"]) {
-            expect(CLAUDE).toContain(rejection);
-        }
-    });
-
     test("the generated Codex check sends its prompt to the adapter through standard input", () => {
         const block = /```bash\n(CODEX_TIMEOUT_MS=300000 bun "\$\{PARAX_ROOT\}\/bin\/parax-codex\.ts" run[\s\S]*?)```/.exec(CLAUDE)![1]!;
         const untracked = ["src/new layout.css", "src/card\nview.css"];
@@ -193,6 +177,7 @@ await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({a
             const limit = call.input.search(/(?:up to|at most) (?:the )?(?:five|5)\b[^.]*findings/i);
             expect(limit).toBeGreaterThan(0);
             const beforeLimit = flat(call.input.slice(0, limit));
+            expect(beforeLimit).toContain("Limit findings to problems introduced or worsened by this diff");
             expect(lines).toContain(`Design system: ${JSON.stringify(design)}`);
             expect(beforeLimit).toMatch(/missing[^.]*general principles/i);
             expect(beforeLimit).toMatch(/failed[^.]*defer only[^.]*depend/i);
@@ -202,7 +187,20 @@ await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({a
             expect(call.input).toContain("Judge the first check on the first screen");
             expect(call.input).toContain("If a required read fails, report the original diagnostic and name the affected checks. Leave only those unanswered and answer the rest with YES or NO.");
             expect(call.input).toContain("Use readable evidence for hard rejections and findings.");
-            expect(call.input).toContain("7. Would the design still feel premium with all decorative shadows removed?");
+            for (const check of [
+                "1. Is the application, service, or screen purpose immediately recognizable?",
+                "2. Is there one strong visual anchor?",
+                "3. Can the page be understood by scanning headlines alone?",
+                "4. Does each section have one job?",
+                "5. Is every card necessary?",
+                "6. Does motion improve hierarchy or atmosphere?",
+                "7. Would the design still feel premium with all decorative shadows removed?",
+            ]) {
+                expect(call.input).toContain(check);
+            }
+            for (const rejection of ["a generic SaaS card-grid first screen", "beautiful imagery with weak identity", "a strong headline without a clear action", "busy imagery behind text", "sections repeating the same mood or promotional claim", "a carousel without a narrative purpose", "app UI that stacks cards instead of providing a layout"]) {
+                expect(call.input).toContain(rejection);
+            }
             expect(call.input).toContain("each citing file:line.");
             expect(call.timeout).toBe("300000");
         } finally {

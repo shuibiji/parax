@@ -24,8 +24,8 @@ export const HARD_REJECTIONS = [
     "app UI that stacks cards instead of providing a layout",
 ];
 
-// 两次源码检查都按同一规则处理删除项和未跟踪链接
-const FILE_CONTEXT = "For a deletion, review the removed content in this diff. For an untracked symlink, read its link text, not its target.";
+// 静态检查和顾问按相同规则读取删除项和未跟踪文件
+const FILE_CONTEXT = "For a deletion, review the removed content in this diff. Treat untracked regular files as additions. For an untracked symlink, read its link text, not its target.";
 
 // 静态审查与顾问意见使用相同的豁免范围
 const EXEMPTIONS = "Do not report patterns explicitly approved in DESIGN.md, third-party or vendor styles, CSS resets or normalize stylesheets, test fixtures, or generated or minified styles.";
@@ -53,10 +53,10 @@ Comparison base: <Ship comparison base>
 Frontend paths: <frontend paths JSON>
 Untracked frontend paths: <untracked frontend paths JSON>
 Design system: <design system context JSON>
-Review changes from that base through the current working tree on these paths, including committed, staged and unstaged changes. Read listed untracked regular files as additions. ${FILE_CONTEXT} Use existing regular files in full as context and cite only changes in this scope.
+Review changes from that base through the current working tree on these paths, including committed, staged and unstaged changes. ${FILE_CONTEXT} Use existing regular files in full as context and cite only changes in this scope.
 Use the supplied design system. If it is missing, use general principles. If its check failed, defer only judgments that depend on it. ${EXEMPTIONS}
 Judge the first check on the first screen. Answer these 7 litmus checks with YES or NO: ${litmus}
-If a required read fails, report the original diagnostic and name the affected checks. Leave only those unanswered and answer the rest with YES or NO. Use readable evidence for hard rejections and findings. List every hard rejection that applies: ${rejections}. Then report up to five design findings in order of importance, each citing file:line.
+If a required read fails, report the original diagnostic and name the affected checks. Leave only those unanswered and answer the rest with YES or NO. Use readable evidence for hard rejections and findings. List every hard rejection that applies: ${rejections}. Limit findings to problems introduced or worsened by this diff. Report up to five design findings in order of importance, each citing file:line.
 PARAX_DESIGN_LITE
 \`\`\`
 
@@ -78,9 +78,9 @@ export function genDesignReviewLite(hostName: string): string {
     return `## Design Review Lite — frontend diffs only
 
 Use Ship's existing diff and actual changed frontend paths, including untracked frontend sources.
-A scope flag alone can also match a frontend test. If the diff contains only backend code, docs,
-tests, or generated metadata, skip silently without a ledger row. If the diff is unavailable,
-report the error and leave this pass unrecorded.
+If the diff is unavailable, report the error and leave this pass unrecorded.
+A frontend test can also match the scope flag. Skip silently without a ledger row only if Ship
+found no changed frontend implementation paths.
 
 This is a static source pass, not a browser review. First run
 \`bun "\${PARAX_ROOT}/bin/parax-design.ts" system check\`:
