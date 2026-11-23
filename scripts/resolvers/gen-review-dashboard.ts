@@ -17,11 +17,11 @@ export function genReviewDashboard(skillName: string): string {
     if (["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName)) {
         return `## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together. When both
-Claude and Codex reviewed and this session shows how their findings compare, set \`CROSS_MODEL\` to that
-overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
-line before VERDICT; the Dashboard does not show it. Pass each open decision as one single-line argument in the user's language,
-for example \`--unresolved "$OPEN_ITEM"\` with the text stored in \`OPEN_ITEM\`. Add one such argument per item
+After writing the current review record, generate the Dashboard and Review Report together. If Claude and Codex both reviewed the Plan and both sets of findings are visible in this session,
+compare them and set \`CROSS_MODEL\` to one line describing the overlap or stating that there is none.
+Otherwise, leave it empty. TypeScript prints it as the report's CROSS-MODEL
+line before VERDICT; the Dashboard does not show it. Pass each open decision verbatim as a separate single-line argument.
+For example, use \`--unresolved "$OPEN_ITEM"\` with the text stored in \`OPEN_ITEM\`. Add one such argument per item
 before \`|| exit $?\`; omit the option when nothing is open. TypeScript lists these items in the report's final unresolved-decisions status
 together with the unresolved count from the other review types; the Dashboard does not show them.
 
@@ -166,10 +166,9 @@ Judge from the scoped raw records you parsed above — no derived fields, no pre
 Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.
 
 **Staleness notes** (shown after the table; they never change the verdict):
-- For each row with a review record, compare its \`commit\` against the HEAD read from the \`---HEAD---\` trailer. If they
-  differ, count the commits since: \`git rev-list --count <stored-commit>..<returned-head>\`, using the commit from the trailer. If the trailer says \`unknown\`, report the distance as unknown without running that command.
-  Display: "Note: {type} review from {date} may be stale — {N} commits since review."
-- If that count fails because the stored commit is no longer in the history, display
+- For each row with a review record, compare its \`commit\` against the HEAD read from the \`---HEAD---\` trailer. Run \`git rev-list --count <stored-commit>..<returned-head>\` only if the returned HEAD is known and differs from the stored commit.
+  If the count succeeds, display: "Note: {type} review from {date} may be stale — {N} commits since review."
+- If the returned HEAD is \`unknown\` or the count fails, display
   "Note: {type} review from {date} — commit distance unknown, may be stale." Do not fail, and keep every other row.
 - If every shown record matches the current HEAD, display no staleness notes.`;
 }

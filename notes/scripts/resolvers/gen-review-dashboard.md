@@ -23,7 +23,7 @@
 其他 → 严格 read → 本项目还没有评审账本文件 → 空历史；坏数据 → 停止
      → 筛出当前 Plan 或分支下七天内的全部记录，供计数和准入；各行只展示最新一条
      → 按七行显示：同类取较新的一条（工程评审、设计评审、对抗复核）；只有工程评审标为必须
-     → 有当前准确 Plan 时，复用选定它时的严格 PLAN_SNAPSHOT，读取独立 CASE：文件和引用都没有 → 正常略过；文件存在 → 即使报告尚无链接也校验并展示证据；错引用／缺目标／坏格式 → 报告具体错误
+     → 有当前准确 Plan 时，复用选定它时的严格 PLAN_SNAPSHOT，读取独立 CASE：文件和引用都没有 → 正常略过；文件存在 → 即使报告尚无链接也校验并展示证据；错引用／缺目标／读取失败／坏格式 → 报告具体错误
      → 准入：七天内 review 或 plan-eng-review 有 clean 记录，或 skip_eng_review 为 true → CLEARED（skip 时显示 SKIPPED (global)）；设置为 false 且无有效 clean 才给 NOT CLEARED；设置读取失败报实际错误，保留记录，有有效 clean 仍可放行，否则暂不下结论
      → 有记录的行 commit 变化 → 显示落后提交数；返回的 HEAD 未知则免算，算不出 → 显示未知并提示可能过期；未变 → 不提示
 ```
@@ -48,7 +48,7 @@
 
 ## Dependencies
 
-parax-review-log.ts read/render-report；parax-plan.ts read-published（[Formal Plan](../../plan-doc.md#formal-plan)）；独立 CASE 的消费与校验；账本输出 `---HEAD---` 后附的当前提交信息和 git rev-list。
+parax-review-log.ts read/render-report；parax-config.ts get skip_eng_review（通用分支读取一次）；parax-plan.ts read-published（[Formal Plan](../../plan-doc.md#formal-plan)）；独立 CASE 的消费与校验；账本输出 `---HEAD---` 后附的当前提交信息和 git rev-list。
 
 ## Tests
 

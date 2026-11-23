@@ -1368,10 +1368,9 @@ Judge from the scoped raw records you parsed above — no derived fields, no pre
 Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.
 
 **Staleness notes** (shown after the table; they never change the verdict):
-- For each row with a review record, compare its `commit` against the HEAD read from the `---HEAD---` trailer. If they
-  differ, count the commits since: `git rev-list --count <stored-commit>..<returned-head>`, using the commit from the trailer. If the trailer says `unknown`, report the distance as unknown without running that command.
-  Display: "Note: {type} review from {date} may be stale — {N} commits since review."
-- If that count fails because the stored commit is no longer in the history, display
+- For each row with a review record, compare its `commit` against the HEAD read from the `---HEAD---` trailer. Run `git rev-list --count <stored-commit>..<returned-head>` only if the returned HEAD is known and differs from the stored commit.
+  If the count succeeds, display: "Note: {type} review from {date} may be stale — {N} commits since review."
+- If the returned HEAD is `unknown` or the count fails, display
   "Note: {type} review from {date} — commit distance unknown, may be stale." Do not fail, and keep every other row.
 - If every shown record matches the current HEAD, display no staleness notes.
 

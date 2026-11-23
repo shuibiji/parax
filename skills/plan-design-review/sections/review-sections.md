@@ -518,11 +518,11 @@ Report any write error. If a write or readback fails, identify the affected deci
 
 ## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together. When both
-Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that
-overlap analysis in one line; otherwise leave it empty. TypeScript prints it as the report's CROSS-MODEL
-line before VERDICT; the Dashboard does not show it. Pass each open decision as one single-line argument in the user's language,
-for example `--unresolved "$OPEN_ITEM"` with the text stored in `OPEN_ITEM`. Add one such argument per item
+After writing the current review record, generate the Dashboard and Review Report together. If Claude and Codex both reviewed the Plan and both sets of findings are visible in this session,
+compare them and set `CROSS_MODEL` to one line describing the overlap or stating that there is none.
+Otherwise, leave it empty. TypeScript prints it as the report's CROSS-MODEL
+line before VERDICT; the Dashboard does not show it. Pass each open decision verbatim as a separate single-line argument.
+For example, use `--unresolved "$OPEN_ITEM"` with the text stored in `OPEN_ITEM`. Add one such argument per item
 before `|| exit $?`; omit the option when nothing is open. TypeScript lists these items in the report's final unresolved-decisions status
 together with the unresolved count from the other review types; the Dashboard does not show them.
 

@@ -33,9 +33,9 @@ describe("gen-review-dashboard", () => {
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s uses the shared report renderer", (skill) => {
         const output = genReviewDashboard(skill);
         expect(output).toContain(`render-report "$PLAN_FILE" --review ${skill} \\\n  --cross-model "\${CROSS_MODEL:-}" || exit $?`);
-        expect(output.replace(/\s+/g, " ")).toContain('Pass each open decision as one single-line argument in the user\'s language, for example `--unresolved "$OPEN_ITEM"` with the text stored in `OPEN_ITEM`.');
+        expect(output.replace(/\s+/g, " ")).toContain("Pass each open decision verbatim as a separate single-line argument.");
         expect(output).toContain("the Dashboard does not show them");
-        expect(output.replace(/\s+/g, " ")).toContain("When both Claude and Codex reviewed and this session shows how their findings compare, set `CROSS_MODEL` to that overlap analysis in one line; otherwise leave it empty.");
+        expect(output.replace(/\s+/g, " ")).toContain("If Claude and Codex both reviewed the Plan and both sets of findings are visible in this session, compare them and set `CROSS_MODEL` to one line describing the overlap or stating that there is none. Otherwise, leave it empty.");
         expect(output).toContain("the Dashboard does not show it");
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
         expect(output).toContain("A failure stops both outputs");
@@ -48,21 +48,22 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("If the inputs change, regenerate using the current exact Plan and review inputs.");
     });
     test("planning Dashboard describes both real design record shapes", () => {
-        const output = genReviewDashboard("plan-review");
-        expect(output).toContain("Standalone Plan Design Review");
+        const output = genReviewDashboard("plan-review").replace(/\s+/g, " ");
+        expect(output).toContain("Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and decisions made.");
         expect(output).toContain("Autoplan design records display their status and source without fabricated scores");
     });
     test("generic Outside Voice rows respect optional Plan ownership", () => {
-        const output = genReviewDashboard("ship");
-        expect(output).toContain("Exclude rows\n  bound to another Plan");
+        const output = genReviewDashboard("ship").replace(/\s+/g, " ");
+        expect(output).toContain("Exclude rows bound to another Plan");
         expect(output).toContain("exclude all Plan-bound rows when no Plan is selected");
-        expect(output).toContain("Rows without\n  a `plan` field are branch-scoped");
+        expect(output).toContain("Rows without a `plan` field are branch-scoped; keep only those from the current branch.");
     });
     test("design evidence never grants clearance and malformed history stops", () => {
-        const output = genReviewDashboard("design-review");
+        const output = genReviewDashboard("design-review").replace(/\s+/g, " ");
         expect(output).toContain("None grants ship clearance");
         expect(output).toContain("Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.");
-        expect(output).toContain("STOP and report the concrete");
+        expect(output).toContain("returns a validated empty array when the optional ledger family is absent");
+        expect(output).toContain("A non-zero exit means an existing ledger is malformed, ambiguous, or unreadable: STOP and report the concrete error.");
     });
 
     test("reads existing history scoped to the current Plan or this branch's unbound rows", () => {
@@ -98,7 +99,7 @@ describe("gen-review-dashboard", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
         expect(output).toContain("A Plan read failure or a CASE error is reported on its own; neither CASE evidence nor a CASE error changes the verdict.");
         expect(output).toContain("**Staleness notes** (shown after the table; they never change the verdict):");
-        expect(output).toContain("— commit distance unknown, may be stale.\" Do not fail, and keep every other row.");
+        expect(output).toContain('If the returned HEAD is `unknown` or the count fails, display "Note: {type} review from {date} — commit distance unknown, may be stale." Do not fail, and keep every other row.');
     });
 });
 
