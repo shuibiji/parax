@@ -1038,8 +1038,8 @@ DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun "${PARAX_ROOT}/bin/parax-
 ```
 
 Require `status:"preview"`. Show the exact `target` and complete returned `content` verbatim. For an existing system, include the complete diff between its canonical content and this rendered preview.
-If the user requests changes, render and present the revised result in the same way. Obtain final
-confirmation, then publish that same input:
+If the user requests changes, render and present the revised result in the same way. If the user declines publication at this point, skip the export and continue with page delivery (HTML) or the audit and report (Review).
+If the user confirms the preview, publish that same input:
 
 ```bash
 DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \

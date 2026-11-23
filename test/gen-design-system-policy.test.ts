@@ -35,9 +35,10 @@ function block(text: string, marker: string): string {
 }
 
 /**
- * 创建带一次提交的仓库、隔离状态目录、选中的 Plan 和一份本轮图片批准
+ * 准备隔离仓库、状态目录和选定的 Plan
+ * @param withImageApproval 是否准备本轮获批图片及其批准记录
  */
-function fixture() {
+function fixture(withImageApproval = false) {
     const root = mkdtempSync(join(tmpdir(), "gen-design-system-"));
     roots.push(root);
     const repo = join(root, "repo");
@@ -56,14 +57,16 @@ function fixture() {
     env.SLUG = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
     const project = join(state, "projects", env.SLUG);
     const design = join(project, "designs", "sample-queue-20260910");
-    mkdirSync(design, {recursive: true});
-    writeFileSync(join(design, "variant-A.png"), PNG);
+    mkdirSync(withImageApproval ? design : project, {recursive: true});
     const plan = join(project, `${env.SLUG}-main-plan-20260910-000000.md`);
     writeFileSync(plan, BASE);
-    const approval = join(state, "tmp", "approval.json");
-    writeFileSync(approval, JSON.stringify({approved_variant: "A", feedback: "Keep the compact recovery action", screen: "Sample queue"}));
-    const approved = spawnSync("bun", [join(ROOT, "bin/parax-design.ts"), "approval", "write", design, approval], {cwd: repo, env, encoding: "utf8"});
-    expect(approved.status, approved.stderr).toBe(0);
+    if (withImageApproval) {
+        writeFileSync(join(design, "variant-A.png"), PNG);
+        const approval = join(state, "tmp", "approval.json");
+        writeFileSync(approval, JSON.stringify({approved_variant: "A", feedback: "Keep the compact recovery action", screen: "Sample queue"}));
+        const approved = spawnSync("bun", [join(ROOT, "bin/parax-design.ts"), "approval", "write", design, approval], {cwd: repo, env, encoding: "utf8"});
+        expect(approved.status, approved.stderr).toBe(0);
+    }
     return {repo, state, design, plan, env};
 }
 
@@ -174,7 +177,7 @@ describe("gen-design-system-policy", () => {
 
 describe("generated design system commands", () => {
     test("a failed optional root read leaves the selected Plan and approved image available", () => {
-        const fx = fixture();
+        const fx = fixture(true);
         const target = join(fx.repo, "DESIGN.md");
         writeFileSync(target, "# Team notes\n");
         const check = block(genDesignSystemPolicy("consumer"), 'parax-design.ts" system check');
@@ -189,7 +192,7 @@ describe("generated design system commands", () => {
         expect(readFileSync(join(fx.design, "variant-A.png"))).toEqual(PNG);
     });
     test.each(["text", "image"])("consultation root output previews, writes with %s approval and reads back the same content", (approval) => {
-        const fx = fixture();
+        const fx = fixture(approval === "image");
         const output = genDesignSystemPolicy("consultation");
         const input = join(fx.state, "tmp", "system.json");
         writeFileSync(input, JSON.stringify(SYSTEM));
@@ -206,7 +209,7 @@ describe("generated design system commands", () => {
     });
 
     test.each(["text", "text with history", "image"])("consultation Plan output with %s approval stages, reads back, then publishes only the selected Plan", (approval) => {
-        const fx = fixture();
+        const fx = fixture(approval === "image");
         const output = genDesignSystemPolicy("consultation");
         const prior = approval === "text with history" ? renderDesignSystemInput({
             ...SYSTEM, decision: {...SYSTEM.decision, decision: "Keep Plan history"},
@@ -227,7 +230,8 @@ describe("generated design system commands", () => {
         expect(ok(fx, block(output, 'parax-plan.ts" replace-design-proposal'), env)).toBe("DESIGN_PROPOSAL_REPLACED\n");
         let direction = originalDirection;
         if (approval === "image") {
-            direction = `${fx.design}\n${join(fx.design, "variant-A.png")}\nKeep the compact recovery action.\n`;
+            direction = [fx.design, join(fx.design, "variant-A.png"), "Keep the compact recovery action.",
+                SYSTEM.typography, SYSTEM.color, SYSTEM.spacing, "Keep keyboard navigation."].join("\n") + "\n";
             env.DESIGN_DIRECTION_INPUT = join(fx.state, "tmp", "direction.txt");
             writeFileSync(env.DESIGN_DIRECTION_INPUT, direction);
             expect(ok(fx, block(output, 'parax-plan.ts" replace-design-direction'), env)).toBe("DESIGN_DIRECTION_REPLACED\n");
@@ -269,7 +273,7 @@ describe("generated design system commands", () => {
             .replace("<same-managed-system-input.json>", join(fx.state, "tmp", "missing-system.json"));
         expect(JSON.parse(ok(fx, publish.trim().split("\n").at(-1)!))).toMatchObject({status: "missing"});
         const result = spawnSync("bash", ["-u", "-o", "pipefail", "-c", publish], {cwd: fx.repo, env: fx.env, encoding: "utf8", timeout: 30_000});
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBeGreaterThan(0);
         expect(result.stdout).not.toContain('"status":"missing"');
         expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
     });

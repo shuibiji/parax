@@ -247,8 +247,10 @@ text follows the user's language. Use the available root system and selected Pla
 and apply the user's confirmed design choices.
 
 For root output, start from the validated `system check` result. For Plan output, start from
-the selected Plan's proposal. Merge still-valid section bodies with the confirmed choices and any
-actual approved-image values. Use other available design context for relevant constraints.
+the selected Plan's proposal. Keep confirmed choices and any rationale or constraints that still apply.
+For typography, color, and spacing, use values extracted from the approved image in place of earlier
+proposal values unless the user explicitly chose a different value for the final document.
+Use other available design context for relevant constraints.
 Stage one temporary JSON object with exactly these fields in order:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
 `layout`, `motion`, and `decision`. The nested `decision` fields, in order, are `date`, `decision`,
@@ -271,9 +273,14 @@ with the confirmed decisions and remaining constraints alongside. For Plan outpu
 and the complete merged proposal, including the ordered Decisions Log from that Plan's `proposedDesign`
 (if present) and this round's decision. Show the new image direction when approved this round;
 otherwise show that the existing `approvedDesignDirection` stays unchanged.
+Alongside either preview, point out any defaults in the candidate that the user has not explicitly confirmed.
 Obtain one final document confirmation before creating a Plan revision or writing root DESIGN.md.
-Reuse previously confirmed choices. If changes are requested, revise and show the complete result;
-retain the successful image, approval, and Taste while waiting. Do not publish an unconfirmed document.
+Reuse previously confirmed choices. If the user requests changes to root output, update the input,
+run `system render` again, and show its exact target and complete returned content verbatim.
+For Plan changes, apply any proposal edits to the existing JSON file at `DESIGN_PROPOSAL_INPUT` before showing the revised preview.
+Show the selected path, the complete proposal based on that input, and the updated or unchanged direction.
+Ask for final confirmation on the revised preview. Retain the successful image, approval, and Taste.
+If the user declines publication, do not write.
 
 **Root output:** use exactly one approval mode and the same semantic input that produced the approved preview:
 

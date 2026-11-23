@@ -39,8 +39,10 @@ export function genDesignSystemPolicy(rawMode?: string): string {
     let writePolicy: string;
     if (mode === "consultation") {
         writePolicy = `For root output, start from the validated \`system check\` result. For Plan output, start from
-the selected Plan's proposal. Merge still-valid section bodies with the confirmed choices and any
-actual approved-image values. Use other available design context for relevant constraints.
+the selected Plan's proposal. Keep confirmed choices and any rationale or constraints that still apply.
+For typography, color, and spacing, use values extracted from the approved image in place of earlier
+proposal values unless the user explicitly chose a different value for the final document.
+Use other available design context for relevant constraints.
 ${SYSTEM_INPUT_RULE}
 Use a managed temporary input path, retained as \`DESIGN_SYSTEM_STAGED\` for root output or
 \`DESIGN_PROPOSAL_INPUT\` for Plan output. Keep publication progress outside the document.
@@ -57,9 +59,14 @@ with the confirmed decisions and remaining constraints alongside. For Plan outpu
 and the complete merged proposal, including the ordered Decisions Log from that Plan's \`proposedDesign\`
 (if present) and this round's decision. Show the new image direction when approved this round;
 otherwise show that the existing \`approvedDesignDirection\` stays unchanged.
+Alongside either preview, point out any defaults in the candidate that the user has not explicitly confirmed.
 Obtain one final document confirmation before creating a Plan revision or writing root DESIGN.md.
-Reuse previously confirmed choices. If changes are requested, revise and show the complete result;
-retain the successful image, approval, and Taste while waiting. Do not publish an unconfirmed document.
+Reuse previously confirmed choices. If the user requests changes to root output, update the input,
+run \`system render\` again, and show its exact target and complete returned content verbatim.
+For Plan changes, apply any proposal edits to the existing JSON file at \`DESIGN_PROPOSAL_INPUT\` before showing the revised preview.
+Show the selected path, the complete proposal based on that input, and the updated or unchanged direction.
+Ask for final confirmation on the revised preview. Retain the successful image, approval, and Taste.
+If the user declines publication, do not write.
 
 **Root output:** use exactly one approval mode and the same semantic input that produced the approved preview:
 
@@ -132,8 +139,8 @@ DESIGN_SYSTEM_STAGED="<managed-system-input.json>" bun "\${PARAX_ROOT}/bin/parax
 \`\`\`
 
 Require \`status:"preview"\`. Show the exact \`target\` and complete returned \`content\` verbatim.${mode === "review" ? " For an existing system, include the complete diff between its canonical content and this rendered preview." : ""}
-If the user requests changes, render and present the revised result in the same way. Obtain final
-confirmation, then publish that same input:
+If the user requests changes, render and present the revised result in the same way. If the user declines publication at this point, skip the export and continue with page delivery (HTML) or the audit and report (Review).
+If the user confirms the preview, publish that same input:
 
 \`\`\`bash
 DESIGN_SYSTEM_STAGED="<same-managed-system-input.json>" DESIGN_SYSTEM_TEXT_APPROVED=true \\
@@ -144,7 +151,11 @@ ${check}
 ${ROOT_READBACK} Text confirmation creates no image approval. On export failure or mismatch,
 report the error, keep the page or report and continue its independent delivery.`;
     } else {
-        writePolicy = `This workflow is a consumer. Do not create or overwrite root \`DESIGN.md\`.`;
+        writePolicy = `This workflow is a consumer. Do not create or overwrite root \`DESIGN.md\`.
+For a visual brief, follow the root system's style constraints. If it is missing, explore different
+directions within the user's constraints and those of any selected Plan.
+For a frontend design check, judge changes against the root system. Do not flag a pattern it endorses
+as a design deviation. If the root system is missing, review the changes against general design principles.`;
     }
 
     const readPolicy = mode === "consultation"

@@ -32,6 +32,10 @@ text follows the user's language. Use the available root system and selected Pla
 and apply the user's confirmed design choices.
 
 This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
+For a visual brief, follow the root system's style constraints. If it is missing, explore different
+directions within the user's constraints and those of any selected Plan.
+For a frontend design check, judge changes against the root system. Do not flag a pattern it endorses
+as a design deviation. If the root system is missing, review the changes against general design principles.
 
 When the user explicitly selects a Plan, run:
 
