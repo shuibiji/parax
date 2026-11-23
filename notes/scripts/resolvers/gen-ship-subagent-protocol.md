@@ -11,9 +11,10 @@
 ```text
 没给片段名 ─▶ 构建报错
 按宿主选片段表；只认片段表中明确列出的名字（constructor、__proto__ 之类不认），不认识就构建报错
-Claude：
+Claude（未指定宿主时默认使用）：
   coverage-dispatch、completion-dispatch ─▶ Agent 工具支持在当前工作区前台运行（subagent_type: "general-purpose"）时派发；
-      不用工作区隔离或远程隔离，生成的测试和提交要落在当前分支；工具要求隔离时就不能派发，由主流程直接执行同一审计
+      不使用工作区隔离或远程隔离；工具要求隔离时，由主流程直接执行同一审计
+      覆盖审计将生成的测试留在当前工作区，供主流程提交；完成度审计读取已选定的 Plan 文件，并在当前工作区读取它引用的代码
   coverage-collect、completion-collect ─▶ 空（Agent 前台运行直接返回结果）
   completion-standalone ─▶ do **not** call an Agent for Step 8
 Codex：
@@ -34,8 +35,8 @@ Codex：
 |---|---|---|---|
 | 没给片段名 | 构建报错 | `genShipSubagentProtocol`（`:59`） | `test/gen-ship-subagent-protocol.test.ts`：缺片段名报错 |
 | 片段名不认识或是原型链上的属性名 | 构建报错 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：未知名字和 constructor 都报错 |
-| Claude 的五个片段 | 当前工作区前台派发、独立上下文只回传结论、收集为空、单独运行时不派发 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Claude 片段 |
-| Codex 的五个片段 | 成功派发后才等同一任务，匹配最终正文才交父流程；单次等待结束不触发回退，尊重用户中途改变的要求；确认失败且仍需审计才内联，单独运行不派完成度审计 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Codex 片段 |
+| Claude 的五个片段（含未指定宿主时） | 可在当前工作区前台执行时派发；工具要求隔离时，由主流程直接执行同一审计。独立上下文只回传结论，收集片段为空，单独运行时不派发 | 同上 | `test/gen-ship-subagent-protocol.test.ts` 检查显式 Claude 的五个片段；缺省时选择 Claude 见 `genShipSubagentProtocol` 的宿主分支 |
+| Codex 的五个片段 | 成功派发后才等同一任务，匹配最终正文才交父流程；单次等待结束不触发回退，尊重用户中途改变的要求；派发明确失败且未创建任务时，报告错误并直接走本项已有的内联回退；任务已创建后，审计失败、超时、被取消或结束却没有可用正文时，报告实际情况，用户仍需该审计才内联，单独运行不派完成度审计 | 同上 | `test/gen-ship-subagent-protocol.test.ts`：Codex 片段 |
 
 ## Dependencies
 

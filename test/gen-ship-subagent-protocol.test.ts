@@ -51,9 +51,10 @@ describe("genShipSubagentProtocol", () => {
             const collect = genShipSubagentProtocol(ctx, `${prefix}-collect`).replace(/\s+/g, " ");
             expect(collect).toContain(`use the \`Payload\` of the \`FINAL_ANSWER\` notification whose \`Sender\` matches \`${task}\`.`);
             expect(collect).toContain("If dispatch failed before creating a task, report the error and go straight to this audit's inline fallback.");
-            expect(collect).toContain("If that answer has already arrived, pass it to Parent processing without waiting.");
+            expect(collect).toMatch(/If that answer has already arrived, pass it to parent processing without waiting/i);
             expect(collect).toContain("While the task is active, use `wait_agent` with `timeout_ms: 300000`");
             expect(collect).toContain("A wait timeout, a status summary, an ordinary `MESSAGE`, or an update from another task is not an audit result.");
+            expect(collect).toContain("is not an audit result. Do not busy-poll or start the inline fallback");
             expect(collect).toContain("Handle any user input first. Honor requests to pause, stop, or change the audit; otherwise continue collecting the same task.");
             expect(collect).toContain("If the audit itself fails, times out, is cancelled, or ends without a usable final answer, report what happened and use its inline fallback only if the audit is still requested.");
         }
