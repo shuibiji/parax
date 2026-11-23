@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证 llms.txt 的生成形状、完整性和发布新鲜度
  */
-import {describe, expect, test} from "bun:test";
+import {beforeAll, describe, expect, test} from "bun:test";
 import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
@@ -11,15 +11,11 @@ import {generateLlmsTxt} from "../scripts/gen-llms-txt.ts";
 const ROOT = join(import.meta.dir, "..");
 
 /**
- * 建一个只含命令行依赖和两个 Skill 模板的隔离目录
+ * 创建包含两个 Skill 模板的临时目录
  * @returns 隔离目录路径
  */
 function isolatedTree(): string {
     const root = mkdtempSync(join(tmpdir(), "parax-llms-cli-"));
-    for (const file of ["scripts/gen-llms-txt.ts", "scripts/host-docs.ts", "lib/file-transaction.ts"]) {
-        mkdirSync(dirname(join(root, file)), {recursive: true});
-        copyFileSync(join(ROOT, file), join(root, file));
-    }
     for (const name of ["alpha", "beta"]) {
         mkdirSync(join(root, "skills", name), {recursive: true});
         writeFileSync(
@@ -36,13 +32,17 @@ function isolatedTree(): string {
  * @param args 命令行参数
  * @returns 退出码和输出
  */
-function runIsolatedCli(root: string, args: string[]): {exitCode: number; stderr: string} {
+function runIsolatedCli(root: string, args: string[]): {exitCode: number; stdout: string; stderr: string} {
+    for (const file of ["scripts/gen-llms-txt.ts", "scripts/host-docs.ts", "lib/file-transaction.ts"]) {
+        mkdirSync(dirname(join(root, file)), {recursive: true});
+        copyFileSync(join(ROOT, file), join(root, file));
+    }
     const result = Bun.spawnSync([process.execPath, join(root, "scripts", "gen-llms-txt.ts"), ...args], {
         cwd: root,
         stdout: "pipe",
         stderr: "pipe",
     });
-    return {exitCode: result.exitCode, stderr: result.stderr.toString()};
+    return {exitCode: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString()};
 }
 
 /**
@@ -60,27 +60,27 @@ function templateNames(root: string): string[] {
 }
 
 describe("gen-llms-txt — shape and completeness", () => {
-    const generated = generateLlmsTxt({root: ROOT, strict: true});
+    let generated: ReturnType<typeof generateLlmsTxt>;
 
-    test("emits the parax capability index without Browse or Design command sections", () => {
+    beforeAll(() => {
+        generated = generateLlmsTxt({root: ROOT, strict: true});
+    });
+
+    test("committed llms.txt matches the current templates", () => {
+        expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toBe(generated.content);
+    });
+
+    test("emits the capability index with the expected sections in order", () => {
         expect(generated.content.startsWith("# parax\n\n> ")).toBe(true);
         expect(generated.content.endsWith("\n")).toBe(true);
         expect(generated.content.endsWith("\n\n")).toBe(false);
         expect(generated.content.includes("\r")).toBe(false);
         expect(generated.content.match(/^# parax$/gm)).toHaveLength(1);
-        expect(generated.content.match(/^## Skills$/gm)).toHaveLength(1);
-        expect(generated.content.match(/^## More$/gm)).toHaveLength(1);
-        expect(generated.content.indexOf("Conventions:")).toBeLessThan(
-            generated.content.indexOf("## Skills"),
-        );
-        expect(generated.content.indexOf("## Skills")).toBeLessThan(
-            generated.content.indexOf("## More"),
-        );
+        const headings = generated.content.split("\n").filter((line) => line === "Conventions:" || line.startsWith("## "));
+        expect(headings).toEqual(["Conventions:", "## Skills", "## More"]);
         expect(generated.content).toContain("- Invoke a skill with `/parax:<name>` in Claude Code or `$parax-<name>` in Codex (Codex has no codex skill).");
         expect(generated.content).toContain("- Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex.");
         expect(generated.content).toContain("auto-generated");
-        expect(generated.content).not.toContain("## Browse Commands");
-        expect(generated.content).not.toContain("## Design Commands");
     });
 
     test("links to every template directory once in display-name order", () => {
@@ -91,6 +91,17 @@ describe("gen-llms-txt — shape and completeness", () => {
         expect(links.map((link) => link[2]!).sort((a, b) => a.localeCompare(b))).toEqual(templateNames(ROOT));
     });
 
+    test("skill descriptions stay on one bullet line", () => {
+        const skillsSection = generated.content.split("\n## Skills\n")[1]!.split("\n## More\n")[0]!;
+        const lines = skillsSection.split("\n").filter(Boolean);
+        expect(lines).toHaveLength(generated.skills.length);
+        for (const line of lines) {
+            expect(line).toMatch(/^- \[.+\]\(.+\): \S/);
+        }
+    });
+});
+
+describe("gen-llms-txt — template directories", () => {
     test("uses the template directory when the display name differs", () => {
         const root = isolatedTree();
         try {
@@ -115,18 +126,8 @@ describe("gen-llms-txt — shape and completeness", () => {
                 writeFileSync(join(directory, "SKILL.md.tmpl"), `---\nname: ${name}\ndescription: Ignored capability.\n---\n`);
             }
             expect(generateLlmsTxt({root, strict: true}).skills.map((skill) => skill.name)).toEqual(["alpha", "beta"]);
-            expect(templateNames(root)).toEqual(["alpha", "beta"]);
         } finally {
             rmSync(root, {recursive: true, force: true});
-        }
-    });
-
-    test("skill descriptions stay on one bullet line", () => {
-        const skillsSection = generated.content.split("## Skills")[1]!.split("## More")[0]!;
-        const lines = skillsSection.split("\n").filter(Boolean);
-        expect(lines).toHaveLength(generated.skills.length);
-        for (const line of lines) {
-            expect(line).toMatch(/^- \[.+\]\(.+\): \S/);
         }
     });
 });
@@ -236,22 +237,7 @@ describe("gen-llms-txt — published output", () => {
         }
     });
 
-    test("command-line dry run reports the committed file as current", () => {
-        const result = Bun.spawnSync([process.execPath, join(ROOT, "scripts", "gen-llms-txt.ts"), "--dry-run", "--strict"], {
-            cwd: ROOT,
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-        expect(result.exitCode, result.stderr.toString()).toBe(0);
-        expect(result.stdout.toString()).toContain("[gen-llms-txt] up to date");
-    });
-
-    test("committed llms.txt matches the current templates", () => {
-        const generated = generateLlmsTxt({root: ROOT, strict: true});
-        expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toBe(generated.content);
-    });
-
-    test("npm package includes llms.txt", () => {
+    test("package.json lists llms.txt in files", () => {
         const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {files?: unknown};
         expect(pkg.files).toBeArray();
         expect(pkg.files as unknown[]).toContain("llms.txt");
@@ -260,6 +246,17 @@ describe("gen-llms-txt — published output", () => {
 
 
 describe("llms CLI dry-run isolation", () => {
+    test("reports a matching index as current", () => {
+        const root = isolatedTree();
+        try {
+            writeFileSync(join(root, "llms.txt"), generateLlmsTxt({root, strict: true}).content);
+            const result = runIsolatedCli(root, ["--dry-run", "--strict"]);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(result.stdout).toContain("[gen-llms-txt] up to date");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
     test.each(["missing", "stale"])("rejects %s output without writing it", (state) => {
         const root = isolatedTree();
         try {
