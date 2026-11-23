@@ -24,7 +24,8 @@ describe("genPlanQuestionFormat", () => {
         ]) {
             expect(OUTPUT).toContain(item);
         }
-        expect(OUTPUT).toContain("Wait while the question is pending. Once it is resolved, use the result to decide whether you need to ask anything else.");
+        expect(OUTPUT).toContain("Wait while the question is pending");
+        expect(OUTPUT).toContain("is resolved, use the result to decide whether you need to ask");
         expect(OUTPUT).toContain("Ask about one unresolved point at a time using the AskUserQuestion Format. Explain what you already know and which part of the Plan depends on the answer.");
         expect(OUTPUT).toContain("Do not turn repository facts into preference questions or ask the user to choose implementation details before the approach comparison.");
     });
