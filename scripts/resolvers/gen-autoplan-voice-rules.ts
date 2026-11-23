@@ -28,8 +28,9 @@ auto-decide with a recommendation and surface it at the final gate. ${DIRECTION_
 // 两个宿主共用的最终业务批准关口
 const IMPORTANT_GATES = `- **One final business approval gate:** retain disputed premises and every User Challenge
   for the final gate. Do not add a premise-confirmation stop mid-run. Every other business question raised by
-  a loaded Skill follows the three-way classification; approving a design image is a Taste decision,
-  auto-decided and shown at the final gate. Privacy and authorization for actual external actions
+  a loaded Skill follows the three-way classification. If adopting a design image preserves the user's stated
+  direction, auto-decide its approval as Taste and show it at the final gate. If it would change that direction,
+  apply the user-challenge trigger and keep the original requirement until the user accepts the change at the final gate. Privacy and authorization for actual external actions
   follow their owning public permission rules, not this automatic business classification.`;
 
 /**
@@ -37,15 +38,16 @@ const IMPORTANT_GATES = `- **One final business approval gate:** retain disputed
  * @param planReviewTable Plan Review 结果表的检查项
  * @param designReviewTable 设计复核结果表的检查项
  * @param engReviewTable 工程评审结果表的检查项
+ * @param caseReviewNote 当前宿主需要核对的 Case 复核来源说明
  * @returns 完整检查清单
  */
-function verificationChecklist(planReviewTable: string, designReviewTable: string, engReviewTable: string): string {
-    return `- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
+function verificationChecklist(planReviewTable: string, designReviewTable: string, engReviewTable: string, caseReviewNote = ""): string {
+    return `- [ ] plan-review: verify the premise assessment and findings from the eleven checks. For each applicable check with no findings, verify that the review explains what it examined and why it flagged nothing.
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 ${planReviewTable}
-- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check any adopted image references and notes (the approval is a Taste decision shown at the final gate). If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
+- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 ${designReviewTable}
-- [ ] plan-case-review: complete CASE candidate, current Plan coverage and any applicable visual associations
+- [ ] plan-case-review: complete CASE candidate, current Plan coverage and any applicable visual associations${caseReviewNote}
 ${engReviewTable}
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
 - [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree`;
@@ -59,15 +61,15 @@ ${engReviewTable}
  * @returns 完整最终汇总骨架
  */
 function finalSummary(planReviewScore: string, designReviewScore: string, engReviewScore: string): string {
-    return `### Decisions: N total (M auto-decided · K taste · J user challenges)
+    return `### Decisions: N total (M mechanical · K taste · J user challenges)
 
 ### User Challenges  (proposed changes to your stated direction)
 <per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
 
 ### Your Choices  (taste decisions)
-<per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
+<per taste: Give the recommendation and reason. If another viable option was found, describe its downstream impact. Otherwise, mention any known limitation of the original approach.>
 
-### Auto-Decided: M decisions
+### Auto-Decided: A decisions
 
 ### Review Scores
 ${planReviewScore}
@@ -83,7 +85,7 @@ const CLAUDE_FRAGMENTS: Record<string, string> = {
 
 **User Challenge** — a proposed change to the user's stated direction (merge, split, add,
 remove a premise/scope/approach the user specified) that meets the user-challenge trigger: both
-voices recommend it. A change raised by only one voice is a Taste decision instead. A User
+voices recommend it. If only one voice recommends that change, it is a Taste decision instead. A User
 Challenge is qualitatively different from a taste decision and is NEVER auto-decided. It goes
 to the final gate with richer context:
 - **What the user said** (their original direction)
@@ -98,19 +100,19 @@ change, not the other way around.
 (not a preference), the final-gate framing says so explicitly: "Both voices
 believe this is a security/feasibility risk, not just a preference."`,
     "phase-order": "Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
-    "user-challenge-trigger": `when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision. ${DIRECTION_CHANGE}`,
+    "user-challenge-trigger": `when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision. ${DIRECTION_CHANGE}`,
     "eng-architecture-override": `- Architecture: explicit over clever (P5); codex disagrees with a valid reason without changing
-  the user's direction → TASTE; a change to the user's stated direction raised by both voices →
-  USER CHALLENGE; raised by only one voice → TASTE. ${DIRECTION_CHANGE}`,
+  the user's direction → TASTE; if both voices recommend the same change to the user's stated direction → USER CHALLENGE;
+  if only one voice recommends that change → TASTE. ${DIRECTION_CHANGE}`,
     "outside-skip": `   - the "## Outside Voice" section of plan-review and plan-eng-review (you run your OWN dual
      voices per phase below and use only the results actually usable in that phase — running the
      review's too would double the codex + subagent calls); plan-design-review uses the existing
      Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings,
      instead of standalone PDR's parallel review; plan-case-review keeps its own review path`,
     verification: verificationChecklist(
-        "- [ ] plan-review: record the actual outside-review source and any limitation; verify the consensus table only if both voices were usable",
+        "- [ ] plan-review: verify the actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable",
         "- [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation",
-        "- [ ] plan-eng-review: architecture findings and test-gap decisions; verify the consensus table only if both voices were usable",
+        "- [ ] plan-eng-review: verify the architecture findings, test-gap decisions, actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable",
     ),
     "final-summary": finalSummary(
         "- plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>",
@@ -150,20 +152,21 @@ for change, not the other way around.
 **Exception:** If the host review flags the change as a security or feasibility risk
 (not a preference), the final-gate framing says so explicitly. The user still decides.`,
     "phase-order": "Intake → cross-model availability → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
-    "user-challenge-trigger": `when both voices recommend changing the user's stated direction; this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision. ${DIRECTION_CHANGE}`,
+    "user-challenge-trigger": `when both voices recommend the same change to the user's stated direction; this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision. ${DIRECTION_CHANGE}`,
     "eng-architecture-override": `- Architecture: explicit over clever (P5); a plausible host-only concern that does not
   change the user's direction → TASTE; a host-only recommendation that changes the user's stated
   direction → TASTE, because the single-host review cannot trigger a USER CHALLENGE. ${DIRECTION_CHANGE}`,
-    "outside-skip": `   - the "## Outside Voice" section (the external cross-model voice is unavailable on
-     this host; autoplan runs each inline review once and never substitutes another local agent)`,
+    "outside-skip": `   - the "## Outside Voice" section of standalone plan-review and plan-eng-review only
+     (cross-model review is unavailable on this host; run each inline review once without substituting another local agent)`,
     verification: verificationChecklist(
         "- [ ] plan-review: host-only findings table produced with `Cross-model: N/A` and `[external-claude-unavailable]`",
         "- [ ] plan-design-review: actual host-only design checks with `Cross-model: N/A` when applicable",
         "- [ ] plan-eng-review: architecture findings + test-gap decisions + host-only findings table with the same tag",
+        "; verify that the Case findings identify the current host as their source and note that cross-model review was unavailable",
     ),
     "final-summary": finalSummary(
         "- plan-review: <summary> · Voices: host-only · Cross-model: N/A `[external-claude-unavailable]`",
-        "design checks <actual host-only results> · Cross-model: N/A",
+        "design checks <actual host-only results> · Cross-model: N/A · visual limits <what could not be checked, if anything>",
         "- plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A",
     ),
     audit: `### Cross-model availability values for final publication
@@ -190,7 +193,9 @@ function planningFragment(ctx: BuildContext, fragment: string): string | undefin
         const reviewMode = isCodex
             ? `The inline plan-review and plan-eng-review phases each complete one full single-host
 review. Run the availability preflight once and reuse its \`[external-claude-unavailable]\`
-downgrade status in all applicable phases, including design. Never substitute another local agent or second local Codex.`
+downgrade status in all applicable phases. If the Plan includes UI, use the existing Design Runtime entry's Autoplan branch after visual work and before the seven design checks.
+That branch uses the preflight result and the preceding requirement findings for the single-host review.
+Never substitute another local agent or second local Codex.`
             : `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
 then use the same blind-Agent/contextual-Codex participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
@@ -215,9 +220,9 @@ ${genPlanningVoicePreflight(ctx)}`;
         const decisionRule = isCodex
             ? `A single-host recommendation that changes the user's stated premise, scope, or approach is a
 Taste decision: the user's original direction stays the default and the change is shown at the final gate.`
-            : `When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
-This includes merging, splitting, adding, or removing a premise, scope item, or approach. A direction
-change raised by only one voice is a Taste decision: the user's original direction stays the default and
+            : `When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
+This includes merging, splitting, adding, or removing a premise, scope item, or approach. If only one voice
+recommends that change, it is a Taste decision: the user's original direction stays the default and
 the change is shown at the final gate.`;
         return `Run after premise, alternatives and scope investigation, before the eleven checks.
 Use the latest revision and only findings actually available now.
@@ -235,8 +240,8 @@ ${DIRECTION_CHANGE}
         const decisionRule = isCodex
             ? `A single-host recommendation that changes the user's stated direction is a Taste decision:
 the user's original direction stays the default and the change is shown at the final gate.`
-            : `When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
-A direction change raised by only one voice is a Taste decision: the user's original direction stays the
+            : `When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
+If only one voice recommends that change, it is a Taste decision: the user's original direction stays the
 default and the change is shown at the final gate.`;
         return `Run after Scope Challenge, before Architecture, Code Quality, Tests and Performance.
 Use the latest Plan revision and the exact CASE saved, read back, and reviewed in the preceding phase.

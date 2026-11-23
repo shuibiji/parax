@@ -1051,7 +1051,7 @@ accepts it at the final gate; retain the original requirement meanwhile. Three n
 
 **User Challenge** — a proposed change to the user's stated direction (merge, split, add,
 remove a premise/scope/approach the user specified) that meets the user-challenge trigger: both
-voices recommend it. A change raised by only one voice is a Taste decision instead. A User
+voices recommend it. If only one voice recommends that change, it is a Taste decision instead. A User
 Challenge is qualitatively different from a taste decision and is NEVER auto-decided. It goes
 to the final gate with richer context:
 - **What the user said** (their original direction)
@@ -1093,7 +1093,7 @@ question: you do, using the six principles, instead of the user.
    user's privacy decision. External-search permission is never auto-decided. Ask only when the first
    applicable inline review needs WebSearch. Reuse that answer for every later inline planning review
    in this run. Do not persist the permission beyond this Autoplan run.
-3. **User Challenges** — when both voices recommend changing the user's stated direction; a change raised by only one voice is handled as a Taste decision. A change to the user's stated direction is only a recommendation until the user
+3. **User Challenges** — when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision. A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile.
 
 **You MUST still:** read the actual code/diff/files each section references; produce
@@ -1606,9 +1606,9 @@ must label the blind and contextual inputs and state that they had intentionally
 Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as
 the number of DISAGREE dimensions. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
-When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
-This includes merging, splitting, adding, or removing a premise, scope item, or approach. A direction
-change raised by only one voice is a Taste decision: the user's original direction stays the default and
+When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
+This includes merging, splitting, adding, or removing a premise, scope item, or approach. If only one voice
+recommends that change, it is a Taste decision: the user's original direction stays the default and
 the change is shown at the final gate.
 A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile.
@@ -1676,8 +1676,8 @@ tiebreakers: P5 + P3).
   `AUTOPLAN_PLAN_SNAPSHOT` with the returned object. Review its `proposedDesign`,
   `approvedDesignDirection`, and `approvedMockups` alongside the rest of the Plan.
 - Architecture: explicit over clever (P5); codex disagrees with a valid reason without changing
-  the user's direction → TASTE; a change to the user's stated direction raised by both voices →
-  USER CHALLENGE; raised by only one voice → TASTE. A change to the user's stated direction is only a recommendation until the user
+  the user's direction → TASTE; if both voices recommend the same change to the user's stated direction → USER CHALLENGE;
+  if only one voice recommends that change → TASTE. A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile.
 - Scope: never reduce a sound plan's user-requested product outcome (P2). The technical simplicity
   ladder may replace an unnecessarily heavy implementation mechanism when the same outcome remains complete.
@@ -1761,8 +1761,8 @@ must label the blind and contextual inputs and state that they had intentionally
 Record `consensus_confirmed` as the number of CONFIRMED dimensions and `consensus_disagree` as
 the number of DISAGREE dimensions. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
-When both voices recommend changing the user's stated direction → USER CHALLENGE, never auto-decided.
-A direction change raised by only one voice is a Taste decision: the user's original direction stays the
+When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
+If only one voice recommends that change, it is a Taste decision: the user's original direction stays the
 default and the change is shown at the final gate.
 A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile.
@@ -1785,13 +1785,13 @@ Before the final gate, run `parax-plan.ts read-revision "$PLAN_TEMP"` and replac
 the three retained task inputs; do not inspect Markdown or JSON files directly. Any missing → go back
 and produce it. Max 2 attempts, then proceed noting what's incomplete.
 
-- [ ] plan-review: premise assessment + eleven-check findings (or "examined X, nothing flagged")
+- [ ] plan-review: verify the premise assessment and findings from the eleven checks. For each applicable check with no findings, verify that the review explains what it examined and why it flagged nothing.
 - [ ] plan-review: NOT-in-scope + What-already-exists written
-- [ ] plan-review: record the actual outside-review source and any limitation; verify the consensus table only if both voices were usable
-- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check any adopted image references and notes (the approval is a Taste decision shown at the final gate). If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
+- [ ] plan-review: verify the actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
+- [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 - [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation
 - [ ] plan-case-review: complete CASE candidate, current Plan coverage and any applicable visual associations
-- [ ] plan-eng-review: architecture findings and test-gap decisions; verify the consensus table only if both voices were usable
+- [ ] plan-eng-review: verify the architecture findings, test-gap decisions, actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
 - [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree
 - [ ] plan-review: `PLAN_REVIEW_TASKS_INPUT` exists and strictly represents the Phase 1 result
@@ -1819,15 +1819,15 @@ Phase 2, or Phase 3 artifacts exist. Resume this gate instead.
 ### Plan Summary
 <1-3 sentences>
 
-### Decisions: N total (M auto-decided · K taste · J user challenges)
+### Decisions: N total (M mechanical · K taste · J user challenges)
 
 ### User Challenges  (proposed changes to your stated direction)
 <per challenge: You said … / Recommendation and actual sources … / Why … / Might be missing … / Cost if wrong …>
 
 ### Your Choices  (taste decisions)
-<per taste: I recommend X (principle). Y is also viable: [1-line downstream impact]>
+<per taste: Give the recommendation and reason. If another viable option was found, describe its downstream impact. Otherwise, mention any known limitation of the original approach.>
 
-### Auto-Decided: M decisions
+### Auto-Decided: A decisions
 
 ### Review Scores
 - plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>
@@ -2100,8 +2100,9 @@ After the Plan publication, phase task publication, accepted TODO writes, and al
   Gate may reject or return the plan for revision.
 - **One final business approval gate:** retain disputed premises and every User Challenge
   for the final gate. Do not add a premise-confirmation stop mid-run. Every other business question raised by
-  a loaded Skill follows the three-way classification; approving a design image is a Taste decision,
-  auto-decided and shown at the final gate. Privacy and authorization for actual external actions
+  a loaded Skill follows the three-way classification. If adopting a design image preserves the user's stated
+  direction, auto-decide its approval as Taste and show it at the final gate. If it would change that direction,
+  apply the user-challenge trigger and keep the original requirement until the user accepts the change at the final gate. Privacy and authorization for actual external actions
   follow their owning public permission rules, not this automatic business classification.
 - **No silent auto-decisions.** Retain each one and present it at the final approval gate.
 - **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
