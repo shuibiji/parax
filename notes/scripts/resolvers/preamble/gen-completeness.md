@@ -35,7 +35,7 @@
 | 选项用途或方向不同，不能按覆盖程度比较 | 写固定说明句，不打分 | 同上 | `test/gen-completeness.test.ts`：不能按覆盖程度比较时的说明句 |
 | 简单和完整 | 两者兼顾，不扩展到无关工作 | 同上 | `test/gen-completeness.test.ts`：简单够用和完整并存 |
 | 模型类别是 gpt-5.6-sol | 用限定范围的版本，相关但不必要的工作只报告 | 同上，按构建的模型类别 | `test/gen-completeness.test.ts`：Sol 版本的边界和打分 |
-| 构建时简洁模式 | 不输出 | [前言](../gen-preamble.md#purpose) | `test/preamble-assembly.test.ts`：简洁构建没有这一节 |
+| 构建时简洁模式 | 不输出这一节 | `genCompleteness` 在判断模型前返回空字符串 | `test/gen-completeness.test.ts`：简洁模式下指定 Sol 也返回空字符串；`test/preamble-assembly.test.ts`：简洁构建没有这一节 |
 
 ## Dependencies
 

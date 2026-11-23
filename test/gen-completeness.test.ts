@@ -17,6 +17,10 @@ function flat(value: string): string {
 }
 
 describe("genCompleteness", () => {
+    test("returns an empty string in terse mode even for Sol", () => {
+        expect(genCompleteness("terse", "gpt-5.6-sol")).toBe("");
+    });
+
     test("defines the completeness scores when coverage differs", () => {
         expect(flat(OUTPUT)).toContain("When options differ in coverage, include `Completeness: X/10` (10 = all edge cases, 7 = happy path, 3 = shortcut).");
         expect(OUTPUT).toContain("Do not fabricate scores.");
