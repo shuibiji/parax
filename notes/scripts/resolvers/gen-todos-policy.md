@@ -4,7 +4,7 @@
 
 ## Purpose
 
-项目待办（仓库最上层目录的 `TODOS.md`）的公共规则。所有正式读写都由 `bin/parax-todos.ts` 完成：模型只决定要做哪种操作，并提供一份包含本次操作所需字段的临时 JSON；格式化的 Markdown 只由命令写入，模型从不直接读写它。
+项目待办（仓库最上层目录的 `TODOS.md`）的公共规则。所有正式读写都由 `bin/parax-todos.ts` 完成：模型选择操作，只在调用 add、annotate-fixed、complete 或 reorganize 时提供临时 JSON 文件；格式化的 Markdown 只由命令写入，模型从不直接读写它。
 
 这个文件提供两样东西：
 
@@ -12,7 +12,7 @@
 - [测试失败分流](gen-test-failure-triage.md#flow)为 implement、review、ship 引用 failure；[完成度审计](gen-review-completion-audit.md#flow)为 review、ship 引用 add。
 - `genTodosFormat` 由[文档构建入口](../gen-skill-docs.md#flow)写成 `docs/TODOS-format.md`，供两宿主查阅，不注入 Skill。
 
-评审或 QA 准备阶段已为本项目做过仍适用的 check，就沿用当次的退出状态、诊断和已有输出，即便没有 JSON 也不重读。交叉核对只报告相关条目，在调用方已有的待办处置步骤执行获准的写入。
+`review` 模式交叉核对待办时，若准备阶段已为本项目做过仍适用的 `check`，就沿用当次的退出状态、诊断和已有输出，即便没有 JSON 也不重读。交叉核对只报告相关条目，在调用方已有的待办处置步骤执行获准的写入。
 
 临时 JSON 由当前宿主的文件编辑器写入。在同一次 shell 调用中，先用单独一行把带引号的文件绝对路径赋给 `TODO_INPUT`，再运行写命令。每项沿用本轮已经作出的决定；已有成功回执的项不重写。
 
@@ -20,7 +20,7 @@
 
 ### 格式说明（`docs/TODOS-format.md` 的内容）
 
-开头说明：正式文件固定是仓库最上层目录的 `TODOS.md`，路径和文件名不变；Skill 决定做哪种操作，模型提供一份临时 JSON，所有正式读写都由 `bin/parax-todos.ts` 完成；使用方只用命令严格解析后返回的 JSON，不直接读正式文件。
+开头说明：正式文件固定是仓库最上层目录的 `TODOS.md`，路径和文件名不变；Skill 决定做哪种操作；只有 add、annotate-fixed、complete 和 reorganize 接受模型准备的临时 JSON 文件路径；所有正式读写都由 `bin/parax-todos.ts` 完成；使用方只用命令严格解析后返回的 JSON，不直接读正式文件。
 
 正式结构：
 
@@ -55,6 +55,10 @@
 
 ## Flow
 
+```text
+genTodosFormat() ─▶ 返回格式说明 ─▶ 文档构建入口写入 docs/TODOS-format.md ─▶ 两宿主查阅
+```
+
 读取（read 和 ship 运行 check；review 按相同规则处理准备阶段已有的适用结果，没有做过适用检查才运行）：
 
 ```text
@@ -72,17 +76,20 @@ completed 是历史记录
 
 ```text
 read ─▶ 只读正式快照，不新增、不标注、不完成待办
-add ─▶ 每项沿用已有决定。没有决定才说明具体工作，问一次 Add 或 Skip
+add ─▶ 每项沿用已有决定。尚未决定时，先说明要做什么、为什么值得登记，以及影响选择的已知代价或依赖，再问一次 Add 或 Skip
         Skip 不写；Add 按格式说明准备 JSON，sourceKey 包含提出者、Plan 或运行身份、具体发现
-        bun parax-todos.ts add "$TODO_INPUT" → 保留 id、state、changed；已有成功结果不再写
+        bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT" → 保留 id、state、changed；已有成功结果不再写
         true/open 报本次新建或更新，false/open 报已有开放项；false/completed 保留 Add 决定和历史编号，说明本次延期未登记为开放项
         已完成项内容冲突时报错；此模式不完成条目
-review ─▶ 准备阶段已做过适用检查就沿用当次结果，包括只有错误输出的情况；用 open 核对并报告，在调用方处置步骤才写，延期走逐项 add
-          本轮确实修好既有项 → 按格式说明的 annotate-fixed 输入提供准确编号、Skill、分支和 UTC 日期，只标待发布
+review ─▶ 准备阶段已做过适用检查就沿用当次结果，包括只有错误输出的情况；有规范快照时用 open 核对并报告；延期项留到调用方的待办处置步骤处理
+          处置时仍适用的 check 退出 2，且满足以下任一条件：返回 status 为 invalid；或仅在标准错误中明确指出目标是符号链接、非普通文件或含无效 UTF-8 → 沿用诊断，照常报告延期发现，保留已有决定；不问 Add/Skip、不写入这些项，继续其余评审工作
+          其他情况 → 延期项走逐项 add
+          本轮确实修好既有项 → 同一编号、Skill、分支和 UTC 日期已有本轮成功标注回执就沿用；否则按格式说明用这四项调用 annotate-fixed，只标待发布
           标注回执 → true/open 本次写入标注，false/open 同一标注已在，false/completed 已完成且本次未标注
           只修好一部分或缺少证据 → 保持开放，不标注
-failure ─▶ 父流程已判明是未解决的既有失败，且用户已选 Add → 准备 Tests/P0 及所需字段
-           context 用一行保留真实错误摘录、分支、命令和用例。调用 add，回执或按需核实确认当前 P0 项为 open 才按不阻塞继续；测试仍是失败
+failure ─▶ 父流程已判明是未解决的既有失败，且用户已选 Add
+           同一失败、相同输入已有本轮成功 add 回执 → 直接沿用；否则准备 Tests/P0 输入，context 用一行保留真实错误摘录、分支、命令和用例，再调用 add
+           回执或按需核实确认当前 P0 项为 open 才按不阻塞继续；测试仍是失败
            completed 回执只报告历史编号，本次开放延期待办未登记；保留 Add 决定，不重开或另造身份
            Skip 不写
 ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
@@ -110,9 +117,9 @@ ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
 | check 其他结果 | 报告错误，略过依赖项；只有带原文的 invalid 进入 Ship 整理判断 | CHECK、SHIP | 解析错误、有无原文的 CLI 返回 |
 | 写入失败 | 写前拒绝直接报告；不清楚且需判明才按身份、内容核实，保留其他结果 | WRITE_FAILURE | 原参数/输入错误；生成的核实规则 |
 | read | 只读，不标注、不完成 | `genTodosPolicy("read")` | 只读模式用例 |
-| add | 逐项决定，Skip 不写；按回执报告本次新建或更新、已有开放项、历史完成项。历史项不计为开放延期 | ADD | 临时输入路径、逐项批准和回执 |
-| review | 复用已有结果，在处置步骤标注；根据回执区分本次写入、原标注已在和已完成 | REVIEW | 标注时机、三种回执和注入命令 |
-| failure | 已获准的既有失败，单行 context，确认当前 P0 待办开放后按不阻塞继续；已完成回执记为历史，保留选择 | FAILURE | 字段、单行错误及实际命令参数 |
+| add | 沿用已有决定；尚未决定的项先说明登记理由及相关代价或依赖，再逐项询问，Skip 不写；按回执报告本次新建或更新、已有开放项、历史完成项。历史项不计为开放延期 | ADD | 临时输入路径、逐项批准和回执 |
+| review | 复用已有检查结果；处置时仍适用的 check 退出 2，且返回 invalid，或在同一退出状态下仅由标准错误明确指出符号链接、非普通文件或无效 UTF-8 时，只跳过延期登记：保留诊断和决定，报告发现，不问 Add/Skip、不写入这些项；标注沿用同一输入的本轮成功回执，没有才标注；根据回执区分本次写入、原标注已在和已完成 | REVIEW | 标注时机、三种回执和注入命令 |
+| failure | 已获准的既有失败沿用相同输入的本轮成功回执，没有才用单行 context 调用 add；确认当前 P0 待办开放后按不阻塞继续；已完成回执记为历史，保留选择 | FAILURE | 字段、单行错误及实际命令参数 |
 | Ship 缺失 | Create 后区分新建空文件与原有正式文件；Skip 不统计 | SHIP、init | 初始化回执、按需获取开放项 |
 | Ship 已有格式错的文件 | 表达不了原文或缺事实则不整理；可无损整理才问 Reorganize/Keep；整理后取快照，Keep 不统计 | SHIP、reorganize | 生成规则与整理命令的输入 |
 | Ship 正式文件 | 发布证据完整才 complete；单项冲突不阻断独立项。摘要按实际处置区分本轮变更、当前状态及未明项；剩余总数和分级数均取同一 stats | SHIP、complete、stats | 完成回执和统计用例 |

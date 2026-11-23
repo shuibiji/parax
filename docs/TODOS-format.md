@@ -1,6 +1,6 @@
 # TODOS Format
 
-ParaX and the user share one formal backlog at `<repository-root>/TODOS.md`. The path and filename are fixed. Skills decide which semantic operation is needed, the model supplies one temporary JSON object, and `bin/parax-todos.ts` performs every formal read or write. Consumers continue from the CLI's strictly parsed JSON response and never read the formal Markdown file directly.
+ParaX and the user share one formal backlog at `<repository-root>/TODOS.md`. The path and filename are fixed. Skills choose the operation. Only `add`, `annotate-fixed`, `complete`, and `reorganize` take the path to a temporary JSON file prepared by the model. `bin/parax-todos.ts` performs every formal read or write. Consumers continue from the CLI's strictly parsed JSON response and never read the formal Markdown file directly.
 
 ## Canonical structure
 
@@ -143,7 +143,7 @@ Every item carries the `add` fields. An item that already has an ID in the origi
 - `reorganize <input-json-path>`: for a malformed existing file only. Rewrite the whole file in the canonical structure from the input, publish it with one atomic replacement, and strictly read it back. Items with `id` keep it; the others derive their ID from `component` and `sourceKey`. Only the listed items are written. Use the returned original text, including notes outside items: if the input cannot preserve it without inventing missing facts, leave the file untouched. A file that is already canonical is left unchanged, and a missing file is rejected.
 - `stats`: strictly parse the canonical file and return open, completed, and open-priority counts. Missing or malformed input is rejected.
 
-`reorganize` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke `complete` and `reorganize`; other Skills can propose or approve `add`, and a workflow with proven implementation evidence can invoke `annotate-fixed`.
+`reorganize` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke `complete` and `reorganize`; other Skills may propose an item and run `add` after the user approves it, and a workflow with proven implementation evidence can invoke `annotate-fixed`.
 
 ## Publication and failures
 

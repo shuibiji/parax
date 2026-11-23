@@ -250,7 +250,7 @@ If **"Add as P0 TODO"**:
 
 If a receipt from this run still confirms an open P0 TODO for this group, report the failure as deferred without preparing new input or running `add` again. Otherwise, follow the policy below for a first attempt or for the outcome of the previous write.
 
-Use this only after triage confirms that a pre-existing failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Keep the context on a single line: include the actual error, branch, command, and failing case. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
+Use this only after triage confirms that a pre-existing failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. If this run already has a successful `add` receipt for the same failure and input, use that receipt without writing again. Otherwise, prepare the input below and run `add`. Keep the context on a single line: include the actual error, branch, command, and failing case. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```json
 {

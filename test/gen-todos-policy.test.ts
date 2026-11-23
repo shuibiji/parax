@@ -23,8 +23,8 @@ describe("genTodosPolicy", () => {
     test("reuses decisions and confirmed receipts for individual items", () => {
         const output = genTodosPolicy("add");
         expect(output).toContain("one item at a time");
-        expect(output).toContain("For an undecided item, show the concrete work and ask once for Add or Skip. Skip writes nothing.");
-        expect(output).not.toContain("Never batch several independent items behind one approval");
+        expect(output).toContain("why it is worth tracking");
+        expect(output).toContain("ask once for Add or Skip. Skip writes nothing.");
         expect(output).toContain("For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again.");
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"');
         expect(output).toContain("`true/open` means the open item was created or updated");
@@ -37,11 +37,15 @@ describe("genTodosPolicy", () => {
         const output = genTodosPolicy("review");
         expect(output).toContain("if preparation already ran an applicable `check` for this project");
         expect(output).toContain("reuse its exit status, diagnostic, and any output even if it returned no JSON");
-        expect(output).toContain("at the caller's TODO disposition step");
+        const disposition = output.split("\n\n").find((paragraph) => paragraph.includes("at the caller's TODO disposition step"));
+        expect(disposition).toContain('exited `2` with either `status: "invalid"` or a stderr-only diagnostic identifying a symlink, a non-regular file, or invalid UTF-8');
+        expect(disposition).toContain("Continue the review without asking Add/Skip or calling `add` for those findings.");
+        expect(output).toContain("If `annotate-fixed` fails or returns no receipt, follow the write failure rules above.");
         expect(output).toContain("`changed: true, state: open` records a new annotation");
         expect(output).toContain("`false/open` means the same annotation was already present");
         expect(output).toContain("`false/completed` means no annotation was made");
         expect(output).toContain(genTodosPolicy("add"));
+        expect(output).toContain("successful `annotate-fixed` receipt for the same ID, Skill, branch, and UTC date, report that receipt without writing again");
         expect(output).toContain('the `annotate-fixed` input in `${PARAX_ROOT}/docs/TODOS-format.md`');
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" annotate-fixed "$TODO_INPUT"');
         expect(output).toContain("Only Ship moves an item to `## Completed`");
@@ -49,6 +53,7 @@ describe("genTodosPolicy", () => {
 
     test("failure mode preserves real diagnostics in a single-line P0 input", () => {
         const output = genTodosPolicy("failure");
+        expect(output).toContain("successful `add` receipt for the same failure and input, use that receipt without writing again");
         expect(output).toContain('"component": "Tests"');
         expect(output).toContain('"priority": "P0"');
         expect(output).toContain("single line");
@@ -138,7 +143,7 @@ console.log(JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.
                     const shell = needsInput ? [`TODO_INPUT="$1"\n${command}`, "bash", input] : [command];
                     const result = spawnSync("bash", ["-c", ...shell], {
                         cwd: root,
-                        env: {PATH: process.env.PATH, HOME: root, TMPDIR: tmpdir(), PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(root, "state")},
+                        env: {PATH: process.env.PATH, HOME: root, TMPDIR: root, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(root, "state")},
                         input: "", encoding: "utf8", timeout: 10000,
                     });
                     expect(result.status, result.stderr).toBe(0);

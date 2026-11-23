@@ -21,7 +21,7 @@ const WRITE_FAILURE = `Keep the input, original diagnostic, decisions, and confi
 If the write result is unclear and a dependent step or retry needs it, pass \`check\` as the only argument to the same \`parax-todos.ts\` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, \`sourceKey\` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.`;
 
 // 已批准待办的单项新增规则
-const ADD = `Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful \`add\` receipt from this run (including \`false/completed\`) without writing again. For an undecided item, show the concrete work and ask once for Add or Skip. Skip writes nothing.
+const ADD = `Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful \`add\` receipt from this run (including \`false/completed\`) without writing again. For an undecided item, explain the work, why it is worth tracking, and any known cost or dependency that affects the choice. Then ask once for Add or Skip. Skip writes nothing.
 
 After an explicit Add decision, prepare one temporary JSON file with the fields and order in \`\${PARAX_ROOT}/docs/TODOS-format.md\`. Do not stage formal Markdown. Use a stable \`sourceKey\` derived from the producing Skill, selected Plan or run identity, and finding identity. ${INPUT_PATH}
 
@@ -38,20 +38,20 @@ const REVIEW = `For cross-reference, if preparation already ran an applicable \`
 
 ${CHECK}
 
-Cross-reference the returned \`open\` records against the exact files and evidence under review. Report related items here. Handle each deferred finding at the caller's TODO disposition step using the one-item Add/Skip flow below:
+Cross-reference the returned \`open\` records against the exact files and evidence under review. Report related items here. If the applicable \`check\` at the caller's TODO disposition step exited \`2\` with either \`status: "invalid"\` or a stderr-only diagnostic identifying a symlink, a non-regular file, or invalid UTF-8, report the deferred findings and retain the diagnostic and any decisions already made. Continue the review without asking Add/Skip or calling \`add\` for those findings. Otherwise, use the one-item Add/Skip flow below:
 
 ${ADD}
 
-At that same step, when the current change demonstrably fixes an existing open item, use its exact returned \`id\`. Follow the \`annotate-fixed\` input in \`\${PARAX_ROOT}/docs/TODOS-format.md\` with the current Skill, branch, and UTC date. ${INPUT_PATH}
+At that same step, when the current change demonstrably fixes an existing open item, use its exact returned \`id\`. If this run already has a successful \`annotate-fixed\` receipt for the same ID, Skill, branch, and UTC date, report that receipt without writing again. Otherwise, follow the \`annotate-fixed\` input in \`\${PARAX_ROOT}/docs/TODOS-format.md\` with the current Skill, branch, and UTC date. ${INPUT_PATH}
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-todos.ts" annotate-fixed "$TODO_INPUT"
 \`\`\`
 
-Report the returned ID: \`changed: true, state: open\` records a new annotation value; \`false/open\` means the same annotation was already present; \`false/completed\` means no annotation was made because the item is already complete. A pending-ship annotation leaves the item open. Only Ship moves an item to \`## Completed\`. If the fix is uncertain or partial, leave the item open and unannotated.`;
+If \`annotate-fixed\` fails or returns no receipt, follow the write failure rules above. On success, report the returned ID: \`changed: true, state: open\` records a new annotation value; \`false/open\` means the same annotation was already present; \`false/completed\` means no annotation was made because the item is already complete. A pending-ship annotation leaves the item open. Only Ship moves an item to \`## Completed\`. If the fix is uncertain or partial, leave the item open. Do not add or change its \`Fixed\` annotation.`;
 
 // 无法解决的真实失败写入待办规则
-const FAILURE = `Use this only after triage confirms that a pre-existing failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. Keep the context on a single line: include the actual error, branch, command, and failing case. ${INPUT_PATH}
+const FAILURE = `Use this only after triage confirms that a pre-existing failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. If this run already has a successful \`add\` receipt for the same failure and input, use that receipt without writing again. Otherwise, prepare the input below and run \`add\`. Keep the context on a single line: include the actual error, branch, command, and failing case. ${INPUT_PATH}
 
 \`\`\`json
 {
@@ -136,7 +136,7 @@ export function genTodosPolicy(mode: string | undefined): string {
 export function genTodosFormat(): string {
     return `# TODOS Format
 
-ParaX and the user share one formal backlog at \`<repository-root>/TODOS.md\`. The path and filename are fixed. Skills decide which semantic operation is needed, the model supplies one temporary JSON object, and \`bin/parax-todos.ts\` performs every formal read or write. Consumers continue from the CLI's strictly parsed JSON response and never read the formal Markdown file directly.
+ParaX and the user share one formal backlog at \`<repository-root>/TODOS.md\`. The path and filename are fixed. Skills choose the operation. Only \`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` take the path to a temporary JSON file prepared by the model. \`bin/parax-todos.ts\` performs every formal read or write. Consumers continue from the CLI's strictly parsed JSON response and never read the formal Markdown file directly.
 
 ## Canonical structure
 
@@ -279,7 +279,7 @@ Every item carries the \`add\` fields. An item that already has an ID in the ori
 - \`reorganize <input-json-path>\`: for a malformed existing file only. Rewrite the whole file in the canonical structure from the input, publish it with one atomic replacement, and strictly read it back. Items with \`id\` keep it; the others derive their ID from \`component\` and \`sourceKey\`. Only the listed items are written. Use the returned original text, including notes outside items: if the input cannot preserve it without inventing missing facts, leave the file untouched. A file that is already canonical is left unchanged, and a missing file is rejected.
 - \`stats\`: strictly parse the canonical file and return open, completed, and open-priority counts. Missing or malformed input is rejected.
 
-\`reorganize\` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke \`complete\` and \`reorganize\`; other Skills can propose or approve \`add\`, and a workflow with proven implementation evidence can invoke \`annotate-fixed\`.
+\`reorganize\` is the only whole-file rewrite and takes semantic JSON. Only Ship may invoke \`complete\` and \`reorganize\`; other Skills may propose an item and run \`add\` after the user approves it, and a workflow with proven implementation evidence can invoke \`annotate-fixed\`.
 
 ## Publication and failures
 

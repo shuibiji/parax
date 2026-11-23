@@ -1176,9 +1176,9 @@ bun "${PARAX_ROOT}/bin/parax-todos.ts" check
 
 Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state: skip optional context silently. Any other exit or malformed response: report the diagnostic and skip work that needs those records. Only Ship can reorganize an invalid file from its returned text. Completed records are history, not current work.
 
-Cross-reference the returned `open` records against the exact files and evidence under review. Report related items here. Handle each deferred finding at the caller's TODO disposition step using the one-item Add/Skip flow below:
+Cross-reference the returned `open` records against the exact files and evidence under review. Report related items here. If the applicable `check` at the caller's TODO disposition step exited `2` with either `status: "invalid"` or a stderr-only diagnostic identifying a symlink, a non-regular file, or invalid UTF-8, report the deferred findings and retain the diagnostic and any decisions already made. Continue the review without asking Add/Skip or calling `add` for those findings. Otherwise, use the one-item Add/Skip flow below:
 
-Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again. For an undecided item, show the concrete work and ask once for Add or Skip. Skip writes nothing.
+Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again. For an undecided item, explain the work, why it is worth tracking, and any known cost or dependency that affects the choice. Then ask once for Add or Skip. Skip writes nothing.
 
 After an explicit Add decision, prepare one temporary JSON file with the fields and order in `${PARAX_ROOT}/docs/TODOS-format.md`. Do not stage formal Markdown. Use a stable `sourceKey` derived from the producing Skill, selected Plan or run identity, and finding identity. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
@@ -1192,13 +1192,13 @@ Keep the input, original diagnostic, decisions, and confirmed receipts when a TO
 
 If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
-At that same step, when the current change demonstrably fixes an existing open item, use its exact returned `id`. Follow the `annotate-fixed` input in `${PARAX_ROOT}/docs/TODOS-format.md` with the current Skill, branch, and UTC date. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
+At that same step, when the current change demonstrably fixes an existing open item, use its exact returned `id`. If this run already has a successful `annotate-fixed` receipt for the same ID, Skill, branch, and UTC date, report that receipt without writing again. Otherwise, follow the `annotate-fixed` input in `${PARAX_ROOT}/docs/TODOS-format.md` with the current Skill, branch, and UTC date. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" annotate-fixed "$TODO_INPUT"
 ```
 
-Report the returned ID: `changed: true, state: open` records a new annotation value; `false/open` means the same annotation was already present; `false/completed` means no annotation was made because the item is already complete. A pending-ship annotation leaves the item open. Only Ship moves an item to `## Completed`. If the fix is uncertain or partial, leave the item open and unannotated.
+If `annotate-fixed` fails or returns no receipt, follow the write failure rules above. On success, report the returned ID: `changed: true, state: open` records a new annotation value; `false/open` means the same annotation was already present; `false/completed` means no annotation was made because the item is already complete. A pending-ship annotation leaves the item open. Only Ship moves an item to `## Completed`. If the fix is uncertain or partial, leave the item open. Do not add or change its `Fixed` annotation.
 
 ## Shared QA Baseline
 
