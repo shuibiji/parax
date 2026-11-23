@@ -574,7 +574,7 @@ export function buildExternalSkill(
     content = rewriteCrossSkillPaths(content, host);
     content = applyPathRewrites(content, host);
     content = applyToolRewrites(content, host);
-    if (host.name === "codex") {
+    if (host.generation.metadataFormat === "openai.yaml") {
         content = rewriteCodexSkillInvocations(content, templateDirectories(repoRoot));
     }
 

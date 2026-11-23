@@ -48,6 +48,21 @@ function skillDirectoryNames(): string[] {
 }
 
 /**
+ * 读取检查所需的数据，失败时记下路径和原始错误
+ * @param path 正在读取的路径
+ * @param problems 当前检查的问题清单
+ * @param read 本次读取操作
+ */
+function readForCheck<T>(path: string, problems: string[], read: () => T): T | undefined {
+    try {
+        return read();
+    } catch (error) {
+        problems.push(`${path}: ${String(error)}`);
+        return undefined;
+    }
+}
+
+/**
  * 逐个检查外部宿主临时生成的技能目录
  * @param skillsRoot 生成的技能目录
  * @param skillNames 有主模板的 Skill 名称
@@ -61,7 +76,8 @@ function transientSkillProblems(skillsRoot: string, skillNames: readonly string[
     // 残留的 Claude 调用写法，后面紧跟文件名字符的不算
     const leftovers = skillNames.flatMap((name) => [`/parax-${name}`, `/parax:${name}`])
         .map((form) => new RegExp(`${form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9._/-])`));
-    for (const entry of readdirSync(skillsRoot, {withFileTypes: true})) {
+    const entries = readForCheck(skillsRoot, problems, () => readdirSync(skillsRoot, {withFileTypes: true}));
+    for (const entry of entries ?? []) {
         if (!entry.isDirectory()) {
             continue;
         }
@@ -70,7 +86,11 @@ function transientSkillProblems(skillsRoot: string, skillNames: readonly string[
             problems.push(`${entry.name}: missing SKILL.md`);
             continue;
         }
-        readFileSync(skillFile, "utf8").split("\n").forEach((line, index) => {
+        const text = readForCheck(`${entry.name}/SKILL.md`, problems, () => readFileSync(skillFile, "utf8"));
+        if (text === undefined) {
+            continue;
+        }
+        text.split("\n").forEach((line, index) => {
             const location = `${entry.name}/SKILL.md:${index + 1}`;
             const leftover = leftovers.find((pattern) => pattern.test(line));
             if (leftover) {
@@ -128,17 +148,20 @@ function checkHostBuild(host: string, skillNames: readonly string[]): HostBuildC
 
 /**
  * 列出仓库里全部技能主文件和分段文件
+ * @param names 本次发现的技能目录名
+ * @param problems 分段目录的读取错误
  * @returns 相对仓库最上层目录的文件路径
  */
-function skillDocuments(): string[] {
+function skillDocuments(names: readonly string[], problems: string[]): string[] {
     const files: string[] = [];
-    for (const name of skillDirectoryNames()) {
+    for (const name of names) {
         if (existsSync(join(SKILLS_DIR, name, "SKILL.md"))) {
             files.push(join("skills", name, "SKILL.md"));
         }
         const sectionsDir = join(SKILLS_DIR, name, "sections");
         if (existsSync(sectionsDir)) {
-            for (const file of readdirSync(sectionsDir).filter((fileName) => fileName.endsWith(".md")).sort()) {
+            const entries = readForCheck(sectionsDir, problems, () => readdirSync(sectionsDir));
+            for (const file of (entries ?? []).filter((fileName) => fileName.endsWith(".md")).sort()) {
                 files.push(join("skills", name, "sections", file));
             }
         }
@@ -147,64 +170,77 @@ function skillDocuments(): string[] {
 }
 
 /**
+ * 从 bash 示例中取出浏览器调用和脚本所在的行号
+ * @param block 代码块正文
+ * @param firstLine 正文首行在文件中的行号
+ */
+function* browserCalls(block: string, firstLine: number): Generator<{line: number; argv: string[]}> {
+    let line = firstLine;
+    let call: {line: number; argv: string[]} | undefined;
+    let redirectTarget = false;
+    // 引号里的文字按一个参数读取，注释只在词首生效
+    const tokens = /#[^\n]*|\\\n|\n|[;&|()]|\d*[<>]{1,2}&?|(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|\\[\s\S]|[^\s'"\\;&|()<>])+/g;
+    for (const [raw] of `${block}\n`.matchAll(tokens)) {
+        const start = line;
+        line += raw.split("\n").length - 1;
+        if (raw === "\n" || /^[;&|()]$/.test(raw)) {
+            if (call && call.argv.length > 0) {
+                yield call;
+            }
+            call = undefined;
+            redirectTarget = false;
+        } else if (raw.startsWith("#") || raw === "\\\n") {
+            continue;
+        } else if (/^\d*[<>]/.test(raw)) {
+            redirectTarget = true;
+        } else if (redirectTarget) {
+            redirectTarget = false;
+        } else {
+            const word = raw.replace(/'([^']*)'|"((?:\\[\s\S]|[^"\\])*)"|\\\n/g,
+                (_part, single: string | undefined, double: string | undefined) => single ?? double?.replace(/\\\n/g, "") ?? "");
+            if (call) {
+                call.argv.push(word);
+            } else if (/(?:^|\/)parax-browser\.ts$/.test(word)) {
+                call = {line: start, argv: []};
+            }
+        }
+    }
+}
+
+/**
  * 检查技能文件 bash 代码块中的浏览器调用
  * @param files 相对仓库最上层目录的技能文件
- * @returns 带文件和行号的问题
+ * @param problems 接收读取错误和带行号的调用问题
  */
-function browserCallProblems(files: readonly string[]): string[] {
+function checkBrowserCalls(files: readonly string[], problems: string[]): void {
     const commands = new Set<string>(BROWSER_COMMANDS);
-    const problems: string[] = [];
     for (const file of files) {
-        let inBash = false;
-        readFileSync(join(ROOT, file), "utf8").split("\n").forEach((line, index) => {
-            const fence = line.trimStart();
-            if (fence.startsWith("```")) {
-                inBash = !inBash && fence.startsWith("```bash");
-                return;
+        const text = readForCheck(file, problems, () => readFileSync(join(ROOT, file), "utf8"));
+        if (text === undefined) {
+            continue;
+        }
+        const lines = text.split(/\r?\n/);
+        for (let i = 0; i < lines.length; i++) {
+            if (!lines[i]!.trimStart().startsWith("```bash")) {
+                continue;
             }
-            if (!inBash) {
-                return;
+            const start = ++i;
+            while (i < lines.length && !lines[i]!.trimStart().startsWith("```")) {
+                i++;
             }
-            // 同一行有多处调用时，参数取到下一处调用之前
-            for (const match of line.matchAll(/parax-browser\.ts["']?\s+([^\s|&;()<>]+)((?:(?!parax-browser\.ts)[^\n])*)/g)) {
-                const location = `${file}:${index + 1}`;
-                const command = match[1]!;
+            for (const {line, argv} of browserCalls(lines.slice(start, i).join("\n"), start + 1)) {
+                const command = argv[0]!;
                 if (!commands.has(command)) {
-                    problems.push(`${location}: unknown browser command '${command}'`);
-                    continue;
-                }
-                if (command !== "snapshot") {
-                    continue;
-                }
-                // 只取 shell 分隔符、重定向和注释之前的参数，不展开占位说明或变量
-                const args: string[] = [];
-                for (const token of match[2]!.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) {
-                    const raw = token[3];
-                    if (raw === undefined) {
-                        args.push(token[1] ?? token[2]!);
-                        continue;
+                    problems.push(`${file}:${line}: unknown browser command '${command}'`);
+                } else if (command === "snapshot") {
+                    const parsed = parseBrowserArgv(argv, {});
+                    if (!parsed.ok) {
+                        problems.push(`${file}:${line}: ${parsed.error}`);
                     }
-                    if (raw.startsWith("#") || /^\d+>/.test(raw)) {
-                        break;
-                    }
-                    const separator = raw.search(/[|&;()<>]/);
-                    if (separator === -1) {
-                        args.push(raw);
-                        continue;
-                    }
-                    if (separator > 0) {
-                        args.push(raw.slice(0, separator));
-                    }
-                    break;
-                }
-                const parsed = parseBrowserArgv([command, ...args], {});
-                if (!parsed.ok) {
-                    problems.push(`${location}: ${parsed.error}`);
                 }
             }
-        });
+        }
     }
-    return problems;
 }
 
 process.stdout.write("\n=== skill:check ===\n");
@@ -218,18 +254,20 @@ const transientBuilt = hostChecks
     .filter(({mode}) => mode === "transient")
     .every(({exit, problems}) => exit === 0 && problems.length === 0);
 const sourceOutputAbsent = !existsSync(join(ROOT, ".agents"));
-const browserProblems = browserCallProblems(skillDocuments());
+const directories = skillDirectoryNames();
+const browserProblems: string[] = [];
+checkBrowserCalls(skillDocuments(directories, browserProblems), browserProblems);
 
 // 没有模板也没有生成标记的手写技能只提醒，带生成标记的旧产物由构建入口的只读比对判失败
-const retired = new Set(reconcileClaudeOrphans(SKILLS_DIR, new Set(skillNames)));
-const handwritten = skillDirectoryNames()
-    .filter((name) => !skillNames.includes(name)
-        && existsSync(join(SKILLS_DIR, name, "SKILL.md"))
-        && !retired.has(`${name}/SKILL.md`))
-    .sort();
+const classificationProblems: string[] = [];
+const retired = readForCheck(SKILLS_DIR, classificationProblems,
+    () => new Set(reconcileClaudeOrphans(SKILLS_DIR, new Set(skillNames))));
+const handwritten = retired ? directories.filter((name) => !skillNames.includes(name)
+    && existsSync(join(SKILLS_DIR, name, "SKILL.md"))
+    && !retired.has(`${name}/SKILL.md`)).sort() : [];
 
 // 统计 Skill 和命令数量
-const skills = skillDirectoryNames().length;
+const skills = directories.length;
 const bins = readdirSync(join(ROOT, "bin"))
     .filter((file) => file.endsWith(".ts")).length;
 
@@ -245,6 +283,9 @@ process.stdout.write(`  [${browserProblems.length === 0 ? "✓" : "✗"}] browse
 for (const problem of browserProblems) {
     process.stdout.write(`      ${problem}\n`);
 }
+for (const problem of classificationProblems) {
+    process.stdout.write(`  [✗] handwritten skill classification: ${problem}\n`);
+}
 for (const name of handwritten) {
     process.stdout.write(`  [!] handwritten skill without a template: skills/${name}\n`);
 }
@@ -253,6 +294,7 @@ process.stdout.write(
 );
 process.stdout.write(`  skills: ${skills} | bin commands: ${bins}\n`);
 
-const ok = trackedFresh && transientBuilt && sourceOutputAbsent && browserProblems.length === 0;
+const ok = trackedFresh && transientBuilt && sourceOutputAbsent
+    && browserProblems.length === 0 && classificationProblems.length === 0;
 process.stdout.write(ok ? "\nHEALTHY\n" : "\nFAILED\n");
 process.exit(ok ? 0 : 1);
