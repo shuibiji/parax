@@ -23,18 +23,19 @@ formal path, filename, metadata, Markdown headings, heading order, and publicati
 | 5 | \`nonGoals\` | \`## Non-goals\` | Work explicitly excluded from this Plan |
 | 6 | \`premises\` | \`## Premises\` | Engineering premises confirmed by the user |
 | 7 | \`independentReviewEvidence\` | \`## Independent Review Evidence\` | The one usable optional review and the user's decision on each premise it challenged |
-| 8 | \`approachesConsidered\` | \`## Approaches Considered\` | The two or three compared engineering approaches, including relative effort |
+| 8 | \`approachesConsidered\` | \`## Approaches Considered\` | Summarize the two or three engineering approaches already compared and their relative effort. For each approach the user explicitly ruled out during the discussion, use one line to name it, mark it as rejected, and include the reason if one was given. |
 | 9 | \`recommendedApproach\` | \`## Recommended Approach\` | The approach selected by the user and the reason for that choice |
 | 10 | \`risksAndDrawbacks\` | \`## Risks & Drawbacks\` | Risks, costs, and limits of the selected approach |
 | 11 | \`dependencies\` | \`## Dependencies\` | Dependencies required for implementation |
 | 12 | \`openQuestions\` | \`## Open Questions\` | Questions still unresolved at publication |
 | 13 | \`successCriteria\` | \`## Success Criteria\` | Verifiable conditions that define completion |
 | 14 | \`distributionPlan\` | \`## Distribution Plan\` | How the change reaches its real use environment |
-| 15 | \`nextSteps\` | \`## Next Steps\` | Concrete implementation tasks in order: what to build first, second, and third |
+| 15 | \`nextSteps\` | \`## Next Steps\` | Concrete implementation tasks in order |
 
 These fields define the fixed catalog and order of possible Plan sections, not fifteen mandatory Markdown
 sections. Pass \`null\` when a field has no confirmed content or only restates what is already settled;
-otherwise, pass a non-empty string. TypeScript
+otherwise, pass a non-empty string. Give each confirmed decision its own bullet and include the reason
+if one was given in the discussion. TypeScript
 omits \`null\` fields and renders every present section in the fixed order, including fields that gain content
 in a later revision. Do not invent content, emit empty sections, or use placeholders such as \`None.\`.`;
 }
