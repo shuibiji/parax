@@ -139,8 +139,8 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(genPhaseTasksPublish("plan-case-review")).toContain('read "$PHASE_TASKS_FILE"');
         expect(genTasksSectionEmit("plan-case-review")).toContain("No new tasks from plan-case-review.");
         expect(() => genTasksSectionEmit()).toThrow();
-        expect(() => genTasksSectionEmit("plan-ceo-review")).toThrow();
-        expect(() => genPhaseTasksPublish("plan-ceo-review")).toThrow();
+        expect(() => genTasksSectionEmit("unknown-phase")).toThrow();
+        expect(() => genPhaseTasksPublish("unknown-phase")).toThrow();
     });
 
     test("keeps Plan publication before deferred phase publication", () => {
@@ -175,8 +175,6 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
         expect(output).toMatch(/implementationTasks[^.]*after (?:this|the) merge/i);
         expect(output).toContain("read-revision");
         expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
-        expect(output.indexOf("ERROR: missing current phase input")).toBeLessThan(output.indexOf('parax-phase-tasks.ts" publish'));
-        expect(output).toContain("DESIGN_REVIEW_TASKS_INPUT=none");
     });
 
     test("leaves JSONL discovery parsing and Plan rendering to TypeScript", () => {
@@ -261,7 +259,7 @@ if (args[0] === "publish") {
                     writeFileSync(path, "{}\n");
                 }
                 writeFileSync(calls, "");
-                const result = spawnSync("bash", ["-c", blocks.join("\n")], {
+                const options = {
                     cwd: root,
                     env: {
                         ...process.env, HOME: root, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(root, "state"),
@@ -269,17 +267,35 @@ if (args[0] === "publish") {
                         PLAN_REVIEW_TASKS_INPUT: inputs["plan-review"],
                         PLAN_CASE_REVIEW_TASKS_INPUT: inputs["plan-case-review"],
                         PLAN_ENG_REVIEW_TASKS_INPUT: inputs["plan-eng-review"],
-                        DESIGN_REVIEW_TASKS_INPUT: phase === "yes" ? inputs["plan-design-review"] : "none",
+                        DESIGN_REVIEW_TASKS_INPUT: phase === "yes" ? inputs["plan-design-review"] : undefined,
                         UI_SCOPE: phase, MOCK_CALLS: calls, MOCK_ARTIFACT: artifact,
                     },
-                    input: "", encoding: "utf8", timeout: 10000,
-                });
+                    input: "", encoding: "utf8" as const, timeout: 10000,
+                };
+                let script = blocks.join("\n");
+                if (kind === "emit") {
+                    const created = spawnSync("bash", ["-c", blocks[0]!], {
+                        ...options, env: {...options.env, PLAN_TEMP: undefined},
+                    });
+                    expect(created.status, created.stderr).toBe(0);
+                    const semanticInput = created.stdout.match(/^IMPLEMENTATION_TASKS_INPUT=(.+)$/m)?.[1];
+                    expect(semanticInput).toBeDefined();
+                    options.env.IMPLEMENTATION_TASKS_INPUT = semanticInput!;
+                    script = blocks.slice(1).join("\n");
+                } else if (kind === "aggregate" && phase === "no" && name === "runtime") {
+                    const missingInput = join(root, "missing engineering tasks.json");
+                    const missing = spawnSync("bash", ["-c", script], {
+                        ...options, env: {...options.env, PLAN_ENG_REVIEW_TASKS_INPUT: missingInput},
+                    });
+                    expect(missing.status).toBeGreaterThan(0);
+                    expect(missing.stderr).toContain(missingInput);
+                    expect(readFileSync(calls, "utf8")).toBe("");
+                }
+                const result = spawnSync("bash", ["-c", script], options);
                 expect(result.status, result.stderr).toBe(0);
                 let expected: string[][];
                 if (kind === "emit") {
-                    const semanticInput = result.stdout.match(/^IMPLEMENTATION_TASKS_INPUT=(.+)$/m)?.[1];
-                    expect(semanticInput).toBeDefined();
-                    expected = [["parax-plan.ts", "replace-tasks", staged, semanticInput!]];
+                    expected = [["parax-plan.ts", "replace-tasks", staged, options.env.IMPLEMENTATION_TASKS_INPUT]];
                 } else if (kind === "publish") {
                     expected = [["parax-phase-tasks.ts", "publish", phase, plan, plan]];
                     if (phase === "plan-design-review" || phase === "plan-case-review") {

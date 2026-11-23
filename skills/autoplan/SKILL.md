@@ -1923,8 +1923,8 @@ AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)
 if [ "$UI_SCOPE" = "yes" ]; then
   : "${DESIGN_REVIEW_TASKS_INPUT:?retain the plan-design-review task input}"
   AUTOPLAN_PHASES=(plan-review plan-design-review plan-case-review plan-eng-review)
-elif [ "$UI_SCOPE" != "no" ] || [ "$DESIGN_REVIEW_TASKS_INPUT" != "none" ]; then
-  printf '%s\n' 'ERROR: no-UI Autoplan requires UI_SCOPE=no and DESIGN_REVIEW_TASKS_INPUT=none' >&2
+elif [ "$UI_SCOPE" != "no" ]; then
+  printf '%s\n' 'ERROR: UI_SCOPE must be yes or no' >&2
   exit 1
 fi
 for PHASE_INPUT in "$PLAN_REVIEW_TASKS_INPUT" "$PLAN_CASE_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT"

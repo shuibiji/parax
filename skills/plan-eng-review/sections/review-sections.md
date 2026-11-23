@@ -443,7 +443,6 @@ node heading, ordering, checkbox grammar, task IDs, separators, and final Markdo
 Create one transient semantic input under the ParaX temporary directory:
 
 ```bash
-: "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
 IMPLEMENTATION_TASKS_INPUT=$(mktemp "$PLAN_TMP_DIR/implementation-tasks.XXXXXXXX.json") || exit $?
@@ -451,7 +450,8 @@ printf 'IMPLEMENTATION_TASKS_INPUT=%s\n' "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
 Use the host's file editor to write exactly one JSON object at the printed path. In a new shell,
-set `IMPLEMENTATION_TASKS_INPUT` to that same printed path before running the writer. If the input
+set `IMPLEMENTATION_TASKS_INPUT` to that same printed path and `PLAN_TEMP` to the working Plan path
+before running the writer. If the input
 write fails, keep the error and pause staging. Do not use a heredoc, redirection, `jq`, or
 hand-written Markdown for this Plan node. With tasks, use:
 
@@ -484,6 +484,7 @@ lines. Preserve array order: the TypeScript
 writer assigns `T1`, `T2`, and later IDs from that order. Then stage exactly one fixed node:
 
 ```bash
+: "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
   "$PLAN_TEMP" "$IMPLEMENTATION_TASKS_INPUT" || exit $?
 ```
