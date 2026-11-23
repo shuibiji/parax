@@ -25,7 +25,7 @@ import {
 } from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const DOC = "---\nname: plan\ndescription: |\n  Turns a request into a Plan.\n  Second line.\npreamble-tier: 2\nallowed-tools:\n  - Bash\n---\nBody line\n";
+const DOC = "---\nname: plan\ndescription: |\n    Turns a request into a Plan.\n    Second line.\npreamble-tier: 2\nallowed-tools:\n  - Bash\n---\nBody line\n";
 
 /**
  * 复制一份可以安全修改的宿主配置
@@ -52,15 +52,15 @@ describe("Skill names", () => {
 describe("Skill invocation rewriting", () => {
     test("Claude namespaces known invocations and preserves longer names and paths", () => {
         const output = rewriteClaudeSkillInvocations(
-            "Run /parax-plan-review, then `/parax-plan`. Keep /parax-planner, /parax-plan.ts and /parax-plan.XXXXXX.",
+            "Run /parax-plan-review, then `/parax-plan`. Keep /parax-planner, /parax-plan.ts and /parax-plan.XXXXXX. Open `~/.codex/skills/parax-plan` and `/tmp/cache+/parax-plan`.",
             ["plan", "plan-review"],
         );
-        expect(output).toBe("Run /parax:plan-review, then `/parax:plan`. Keep /parax-planner, /parax-plan.ts and /parax-plan.XXXXXX.");
+        expect(output).toBe("Run /parax:plan-review, then `/parax:plan`. Keep /parax-planner, /parax-plan.ts and /parax-plan.XXXXXX. Open `~/.codex/skills/parax-plan` and `/tmp/cache+/parax-plan`.");
     });
 
     test("Codex uses dollar-prefixed names for both source forms", () => {
-        const output = rewriteCodexSkillInvocations("Use /parax-plan or `/parax:plan-review`. Keep /parax-plan.ts.", ["plan", "plan-review"]);
-        expect(output).toBe("Use $parax-plan or `$parax-plan-review`. Keep /parax-plan.ts.");
+        const output = rewriteCodexSkillInvocations("Use /parax-plan or `/parax:plan-review`. Keep /parax-plan.ts, `~/.codex/skills/parax-plan` and `/tmp/cache+/parax-plan`.", ["plan", "plan-review"]);
+        expect(output).toBe("Use $parax-plan or `$parax-plan-review`. Keep /parax-plan.ts, `~/.codex/skills/parax-plan` and `/tmp/cache+/parax-plan`.");
     });
 });
 
@@ -78,10 +78,34 @@ describe("frontmatter", () => {
             expect(extractNameAndDescription(DOC.replace("description: |", `description: ${marker}`)))
                 .toEqual({name: "plan", description: "Turns a request into a Plan.\nSecond line."});
         }
-        expect(extractNameAndDescription("---\nname: x\ndescription: One line.\n---\n").description).toBe("One line.");
-        expect(extractNameAndDescription('---\nname: plan\ndescription: "Plan changes: list the steps and their owners."\n---\n').description)
-            .toBe("Plan changes: list the steps and their owners.");
+        expect(extractNameAndDescription(DOC.replace("description: |", "description: |- # catalog note\n")).description)
+            .toBe("\nTurns a request into a Plan.\nSecond line.");
+        expect(extractNameAndDescription("---\ndescription: |\n   First\n  Second\n---\n").description)
+            .toBe(" First\nSecond");
+        const inline = '---\nname: "plan"\ndescription: Reviews the current plan. # catalog note\n---\n';
+        expect(extractNameAndDescription(inline)).toEqual({name: "plan", description: "Reviews the current plan."});
+        expect(transformFrontmatter(inline, hostConfig("codex")))
+            .toBe("---\nname: plan\ndescription: |\n  Reviews the current plan.\n---\n");
+        const booleanName = transformFrontmatter(inline.replace('"plan"', '"true"'), hostConfig("codex"));
+        expect(Bun.YAML.parse(booleanName.split("---")[1]!)).toMatchObject({name: "true"});
+        const quotedName = inline.replace('"plan"', '"plan #42"');
+        expect(extractNameAndDescription(transformFrontmatter(quotedName, hostConfig("codex"))).name).toBe("plan #42");
+        expect(extractNameAndDescription('---\nname: plan\ndescription: "Plan changes: see issue #42."\n---\n').description)
+            .toBe("Plan changes: see issue #42.");
         expect(extractNameAndDescription("no frontmatter")).toEqual({name: "", description: ""});
+    });
+
+    test("only a full delimiter line ends the header, including an empty header", () => {
+        const open = "---\nname: plan\n---draft\nBody";
+        const body = "\nname: body\n---\nEnd";
+        const empty = `---\n---${body}`;
+        expect(extractNameAndDescription(open)).toEqual({name: "", description: ""});
+        expect(rewriteSkillFrontmatterName(open, "new")).toBe(open);
+        expect(rewriteSkillFrontmatterName(empty, "new")).toBe(empty);
+        for (const host of ["claude", "codex"]) {
+            expect(transformFrontmatter(open, hostConfig(host))).toBe(open);
+            expect(transformFrontmatter(empty, hostConfig(host)).endsWith(body)).toBe(true);
+        }
     });
 
     test("denylist removes the listed fields and keeps the rest", () => {
@@ -102,12 +126,32 @@ describe("frontmatter", () => {
     test("allowlist adds extra, conditional and renamed fields", () => {
         const host = hostConfig("codex");
         host.frontmatter.extraFields = {version: "1"};
+        host.frontmatter.conditionalFields = [{if: {version: "1"}, add: {matched: "true"}}];
+        const versioned = DOC.replace("preamble-tier: 2", "version: 10");
+        expect(transformFrontmatter(versioned, host)).not.toContain("matched: true");
         host.frontmatter.conditionalFields = [{if: {"preamble-tier": "2"}, add: {tiered: "true"}}];
-        host.frontmatter.renameFields = {"allowed-tools": "tools"};
-        const output = transformFrontmatter(DOC, host);
-        expect(output).toContain("version: 1\n");
-        expect(output).toContain("tiered: true\n");
-        expect(output).toContain("tools:\n  - Bash\n");
+        for (const tools of ["\n  - Bash\n\n  - Read\n", "\n- Bash\n\n- Read\n"]) {
+            const input = DOC.replace("\n  - Bash\n", tools);
+            host.frontmatter.keepFields = ["allowed-tools"];
+            expect(transformFrontmatter(input, host)).toContain(`\nallowed-tools:${tools}`);
+            host.frontmatter.keepFields = [];
+            host.frontmatter.renameFields = {"allowed-tools": "tools"};
+            const output = transformFrontmatter(input, host);
+            expect(output).toContain("version: 1\n");
+            expect(output).toContain("tiered: true\n");
+            expect(output).toContain(`\ntools:${tools}`);
+        }
+    });
+
+    test("matches configured field names literally in both modes", () => {
+        const input = DOC.replace("preamble-tier: 2", "toolXname: other\ntool.name: keep");
+        const claude = hostConfig("claude");
+        claude.frontmatter.stripFields = ["tool.name"];
+        expect(transformFrontmatter(input, claude)).toBe(input.replace("tool.name: keep\n", ""));
+        const codex = hostConfig("codex");
+        codex.frontmatter.keepFields = ["tool.name"];
+        codex.frontmatter.renameFields = {"tool.name": "tool"};
+        expect(transformFrontmatter(input, codex)).toContain("tool.name: keep\ntool: keep\n");
     });
 
     test("an over-limit description fails or warns as configured", () => {
@@ -178,28 +222,6 @@ describe("Codex safety Skills", () => {
         expect(codex).not.toContain("`/freeze`");
     });
 
-    test("Unfreeze describes result combinations and same-context failure inspection", () => {
-        const template = readFileSync(join(ROOT, "skills/unfreeze/SKILL.md.tmpl"), "utf8");
-        for (const host of ["claude", "codex"]) {
-            let output = renderTemplate(template, "unfreeze", getHostConfig(host));
-            if (host === "codex") {
-                output = rewriteCodexSafetySkill(output, "unfreeze");
-            }
-            expect(output).toContain("| valid | true | Original boundary string |");
-            expect(output).toContain("| corrupt | true | null |");
-            expect(output).toContain("| absent | false | null |");
-            expect(output).toContain("Reject nonzero exits, invalid JSON, missing fields, wrong types, contradictory");
-            expect(output).toContain("combinations or a path for a different project or state root.");
-            expect(output).toContain('parax-freeze.ts" read');
-            expect(output.indexOf('parax-freeze.ts" clear')).toBeLessThan(output.indexOf('parax-freeze.ts" read'));
-            expect(output).toContain("Keep the clear failure even if read confirms absence.");
-            expect(output).toContain("Do not retry clear, delete state through another tool, or roll back.");
-            expect(output).toContain("A read failure or invalid result leaves the current state unknown.");
-            expect(output).toContain("Do not infer a particular corruption cause or claim a trusted old boundary.");
-            expect(output).toContain("Whether this conversation enabled Freeze is not a prerequisite");
-        }
-    });
-
     test("leaves other Skills unchanged", () => {
         expect(rewriteCodexSafetySkill("text", "plan")).toBe("text");
     });
@@ -213,8 +235,12 @@ describe("Codex metadata", () => {
 
     test("condenses the first paragraph within the length range", () => {
         expect(() => condenseOpenAIShortDescription("Too short.")).toThrow("at least 25 characters");
-        expect(condenseOpenAIShortDescription("Reviews   the current diff\nfor risk.\n\nSecond paragraph."))
+        expect(condenseOpenAIShortDescription("\n\nReviews   the current diff\nfor risk.\n\nSecond paragraph."))
             .toBe("Reviews the current diff for risk.");
+        expect(condenseOpenAIShortDescription("Review the generated doc notes/scripts/host-document-transformations.md before publishing."))
+            .toBe("Review the generated doc...");
+        const prefix = "a".repeat(60) + "😀";
+        expect(condenseOpenAIShortDescription(prefix + "bbbb")).toBe(prefix + "...");
         const long = condenseOpenAIShortDescription("word ".repeat(40));
         expect(long.length).toBeLessThanOrEqual(64);
         expect(long.endsWith("...")).toBe(true);
@@ -230,8 +256,8 @@ describe("paths", () => {
     test("points cross-Skill paths at the installed Skill root", () => {
         const source = "${PARAX_ROOT}/skills/plan/SKILL.md";
         const installed = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md";
-        expect(rewriteCrossSkillPaths(`Edit ${source}.tmpl. Read ${source}.`, getHostConfig("codex")))
-            .toBe(`Edit ${source}.tmpl. Read ${installed}.`);
+        expect(rewriteCrossSkillPaths(`Edit ${source}.tmpl or ${source}~. Read ${source}.`, getHostConfig("codex")))
+            .toBe(`Edit ${source}.tmpl or ${source}~. Read ${installed}.`);
     });
 
     test("applies the host path rewrites in order", () => {

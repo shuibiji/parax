@@ -43,7 +43,7 @@ export function rewriteClaudeSkillInvocations(
         const current = `/${externalSkillName(skillName)}`;
         const escaped = current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         content = content.replace(
-            new RegExp(`${escaped}(?![a-z0-9._/-])`, "g"),
+            new RegExp(`(?<![\\w./~}+-])${escaped}(?![a-z0-9._/-])`, "g"),
             `/parax:${skillName}`,
         );
     }
@@ -68,7 +68,7 @@ export function rewriteCodexSkillInvocations(
         ]) {
             const escaped = current.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
             content = content.replace(
-                new RegExp(`${escaped}(?![a-z0-9._/-])`, "g"),
+                new RegExp(`(?<![\\w./~}+-])${escaped}(?![a-z0-9._/-])`, "g"),
                 `$${externalSkillName(skillName)}`,
             );
         }
@@ -86,12 +86,24 @@ export function rewriteSkillFrontmatterName(content: string, name: string): stri
     if (!content.startsWith("---\n")) {
         return content;
     }
-    const frontmatterEnd = content.indexOf("\n---", 4);
+    const frontmatterEnd = content.search(/\n---(?=\n|$)/);
     if (frontmatterEnd === -1) {
         return content;
     }
     const frontmatter = content.slice(0, frontmatterEnd);
     return frontmatter.replace(/^name:.*$/m, `name: ${name}`) + content.slice(frontmatterEnd);
+}
+
+/**
+ * 读取头部字段的单行文字
+ * @param source 冒号后的原文
+ */
+function readInlineText(source: string): string {
+    const text = source.trim();
+    if (/^["']/.test(text)) {
+        return (Bun.YAML.parse(text) as string).trim();
+    }
+    return text.replace(/(?:^|[ \t]+)#.*$/, "");
 }
 
 /**
@@ -104,41 +116,39 @@ export function extractNameAndDescription(content: string): {name: string; descr
     if (frontmatterStart !== 0) {
         return {name: "", description: ""};
     }
-    const frontmatterEnd = content.indexOf("\n---", frontmatterStart + 4);
+    const frontmatterEnd = content.search(/\n---(?=\n|$)/);
     if (frontmatterEnd === -1) {
         return {name: "", description: ""};
     }
 
     const frontmatter = content.slice(frontmatterStart + 4, frontmatterEnd);
     const nameMatch = frontmatter.match(/^name:[ \t]*(.+)$/m);
-    const name = nameMatch ? nameMatch[1]!.trim() : "";
+    const name = nameMatch ? readInlineText(nameMatch[1]!) : "";
 
     let description = "";
     const lines = frontmatter.split("\n");
     let inDescription = false;
     const descriptionLines: string[] = [];
     for (const line of lines) {
-        if (line.match(/^description:\s*(?:[|>]-?)?\s*$/)) {
+        if (line.match(/^description:\s*(?:[|>]-?(?:\s+#.*)?)?\s*$/)) {
             inDescription = true;
             continue;
         }
         if (line.match(/^description:\s*\S/)) {
-            description = line.replace(/^description:\s*/, "").trim();
-            if (/^["']/.test(description)) {
-                description = (Bun.YAML.parse(description) as string).trim();
-            }
+            description = readInlineText(line.slice("description:".length));
             break;
         }
         if (inDescription) {
             if (line === "" || line.match(/^\s/)) {
-                descriptionLines.push(line.replace(/^ {2}/, ""));
+                descriptionLines.push(line);
             } else {
                 break;
             }
         }
     }
     if (descriptionLines.length > 0) {
-        description = descriptionLines.join("\n").trim();
+        const indent = descriptionLines.find((line) => /[^ ]/.test(line))?.search(/[^ ]/) ?? 0;
+        description = descriptionLines.map((line) => line.slice(indent)).join("\n").trimEnd();
     }
 
     return {name, description};
@@ -157,14 +167,14 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
     if (frontmatterStart !== 0) {
         return content;
     }
-    const frontmatterEnd = content.indexOf("\n---", frontmatterStart + 4);
+    const frontmatterEnd = content.search(/\n---(?=\n|$)/);
     if (frontmatterEnd === -1) {
         return content;
     }
     if (frontmatterConfig.mode === "denylist") {
         let header = content.slice(0, frontmatterEnd + 1);
         for (const field of frontmatterConfig.stripFields ?? []) {
-            header = header.replace(new RegExp(`^${field}:.*\\n`, "m"), "");
+            header = header.replace(new RegExp(`^${RegExp.escape(field)}:.*\\n`, "m"), "");
         }
         return header + content.slice(frontmatterEnd + 1);
     }
@@ -190,7 +200,7 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
     }
 
     const indentedDescription = description.split("\n").map((line) => `  ${line}`).join("\n");
-    let newFrontmatter = `---\nname: ${name}\ndescription: |\n${indentedDescription}\n`;
+    let newFrontmatter = `---\nname: ${Bun.YAML.stringify(name)}\ndescription: |\n${indentedDescription}\n`;
 
     if (frontmatterConfig.extraFields) {
         for (const [key, value] of Object.entries(frontmatterConfig.extraFields)) {
@@ -201,10 +211,12 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
     }
 
     if (frontmatterConfig.conditionalFields) {
+        const lines = frontmatter.split("\n");
         for (const rule of frontmatterConfig.conditionalFields) {
-            const match = Object.entries(rule.if).every(([key, value]) =>
-                new RegExp(`^${key}:\\s*${value}`, "m").test(frontmatter),
-            );
+            const match = Object.entries(rule.if).every(([key, value]) => {
+                const line = lines.find((text) => text.startsWith(`${key}:`));
+                return line !== undefined && readInlineText(line.slice(key.length + 1)) === value;
+            });
             if (match) {
                 for (const [key, value] of Object.entries(rule.add)) {
                     newFrontmatter += `${key}: ${value}\n`;
@@ -219,7 +231,7 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
                 continue;
             }
             const fieldMatch = frontmatter.match(
-                new RegExp(`^${field}:(.*(?:\\n(?:[ \\t]+.+))*)`, "m"),
+                new RegExp(`^${RegExp.escape(field)}:(.*(?:\\n(?=\\s|$|-(?:\\s|$)).*)*)`, "m"),
             );
             if (fieldMatch) {
                 newFrontmatter += `${field}:${fieldMatch[1]}\n`;
@@ -230,7 +242,7 @@ export function transformFrontmatter(content: string, hostConfig: HostConfig): s
     if (frontmatterConfig.renameFields) {
         for (const [oldName, newName] of Object.entries(frontmatterConfig.renameFields)) {
             const fieldMatch = frontmatter.match(
-                new RegExp(`^${oldName}:(.*(?:\\n(?:[ \\t]+.+))*)`, "m"),
+                new RegExp(`^${RegExp.escape(oldName)}:(.*(?:\\n(?=\\s|$|-(?:\\s|$)).*)*)`, "m"),
             );
             if (fieldMatch) {
                 newFrontmatter += `${newName}:${fieldMatch[1]}\n`;
@@ -528,23 +540,24 @@ export function formatOpenAIDisplayName(skillName: string): string {
  * @returns 符合 Codex 长度要求的单行短说明
  */
 export function condenseOpenAIShortDescription(description: string): string {
-    const firstParagraph = description.split(/\n\s*\n/)[0] ?? description;
+    const firstParagraph = description.trimStart().split(/\n\s*\n/)[0] ?? description;
     const collapsed = firstParagraph.replace(/\s+/g, " ").trim();
-    if (collapsed.length < OPENAI_SHORT_DESCRIPTION_MIN) {
+    const characters = [...collapsed];
+    if (characters.length < OPENAI_SHORT_DESCRIPTION_MIN) {
         throw new Error(
             `Codex short description must be at least ${OPENAI_SHORT_DESCRIPTION_MIN} characters after normalization`,
         );
     }
-    if (collapsed.length <= OPENAI_SHORT_DESCRIPTION_MAX) {
+    if (characters.length <= OPENAI_SHORT_DESCRIPTION_MAX) {
         return collapsed;
     }
 
-    const truncated = collapsed.slice(0, OPENAI_SHORT_DESCRIPTION_MAX - 3);
+    const truncated = characters.slice(0, OPENAI_SHORT_DESCRIPTION_MAX - 3);
     const lastSpace = truncated.lastIndexOf(" ");
-    const safe = lastSpace >= OPENAI_SHORT_DESCRIPTION_MIN
+    const safe = lastSpace + 1 >= OPENAI_SHORT_DESCRIPTION_MIN
         ? truncated.slice(0, lastSpace)
         : truncated;
-    return `${safe.trimEnd()}...`;
+    return `${safe.join("")}...`;
 }
 
 /**
@@ -578,7 +591,7 @@ export function rewriteCrossSkillPaths(content: string, hostConfig: HostConfig):
     const skillsRoot = hostConfig.install.globalSkillRoot
         ?? hostConfig.globalRoot.split("/").slice(0, -1).join("/");
     return content.replace(
-        /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md(?![\w/-]|\.\w)/g,
+        /\$\{PARAX_ROOT\}\/skills\/([^/\s`]+)\/SKILL\.md(?![\w/~-]|\.\w)/g,
         (_match, skill: string) =>
             `\${PARAX_SKILLS_ROOT:-$HOME/${skillsRoot}}/${generatedSkillName(skill, hostConfig)}/SKILL.md`,
     );

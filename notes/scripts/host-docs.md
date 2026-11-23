@@ -40,14 +40,14 @@ generatedSkillName：宿主要求加前缀（install.prefixable）才加
 Skill 调用改写（按已知名字从长到短匹配）
  ├─ Claude：/parax-<名字> ─▶ /parax:<名字>
  └─ Codex：/parax-<名字> 和 /parax:<名字> ─▶ $parax-<名字>
- 后面紧跟小写字母、数字、. _ / - 的不改：保护 /parax-plan.ts、/parax-planner 这类文件名和更长的名字。
+ 路径里的目录名保持原样，例如 ~/.codex/skills/parax-plan。调用名后面紧跟小写字母、数字、. _ / - 时也不改，保留 /parax-plan.ts、/parax-planner 这类文件名和更长的名字。
  两宿主共用并需要改写的 Skill 调用写成 /parax-<名字>，裸写的 /plan 这类名字不会被改写；调用名后面要接英文句点 `.` 的，先用反引号把调用名括起来。
 
 rewriteSkillFrontmatterName：只改 frontmatter 里的 name 行；没有 frontmatter 或没有 name 行就原样返回
 
-extractNameAndDescription：从 frontmatter 读 name 和 description；description 可以写在同一行，也可以用 |、|-、>、>- 写成多行块；行内带引号时取实际文字并去掉首尾空白，块式说明保留块内换行，空块的说明为空；没有 frontmatter 就返回两个空字符串
+extractNameAndDescription：从 frontmatter 读 name 和 description。单行值取实际文字并去掉首尾空白；引号内的 # 保留，行尾的 YAML 注释不属于字段值。description 也可以用 |、|-、>、>- 写成多行块，去掉基础缩进，保留块内换行和相对缩进；空块的说明为空。没有 frontmatter 就返回两个空字符串
 
-transformFrontmatter：没有开头的 frontmatter 就原样返回；两种模式都保留正文
+transformFrontmatter：以独占一行的 --- 结束头部。没有开头的 frontmatter 或头部未闭合时原样返回；两种模式都保留正文
  ├─ denylist（Claude）：只在 frontmatter 内删掉 stripFields 指定的字段行（Claude 删 preamble-tier），其余原样保留
  └─ allowlist（Codex）：重新写 frontmatter
       先写 name 和多行块形式的 description
@@ -86,9 +86,10 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | 宿主不要求前缀 | 用原名 | `generatedSkillName`（`:25`） | `test/host-docs.test.ts`：按宿主要求决定前缀 |
 | Claude 调用改写，名字有长有短 | 长名字先改，改成 `/parax:<名字>` | `rewriteClaudeSkillInvocations`（`:61`） | `test/host-docs.test.ts`：短名和长名各自改成完整的 Claude 调用名 |
 | Codex 调用改写，两种写法都有 | 都改成 `$parax-<名字>` | `rewriteCodexSkillInvocations`（`:74`） | `test/host-docs.test.ts`：Codex 两种写法都改成美元符号写法 |
-| 调用后面紧跟小写字母、数字或 `. _ / -` | 不改 | 两个改写函数 | `test/host-docs.test.ts`：`/parax-plan.ts`、`/parax-plan.XXXXXX`、`/parax-planner` 保持不变 |
+| 名字出现在目录路径中，或调用后紧跟小写字母、数字或 `. _ / -` | 不改 | 两个改写函数 | `test/host-docs.test.ts`：安装目录、文件名和更长的名字保持不变 |
 | 改 frontmatter 的 name | 只改 frontmatter 的 name 行；没有 frontmatter 或没有 name 就原样返回 | `rewriteSkillFrontmatterName`（`:100`） | `test/host-docs.test.ts`：只改 frontmatter 的 name 行 |
 | description 是同一行、多行块、空块，或没有 frontmatter | 读取实际说明并保留块内正文换行；空块返回空说明，没有 frontmatter 返回两个空字符串 | `extractNameAndDescription`（`:120`） | `test/host-docs.test.ts`：读单行和四种多行块说明；`test/llms-txt-shape.test.ts`：空块按缺说明处理 |
+| 整理 frontmatter 时没有开头的头部，或头部未闭合 | 两种模式都原样返回全文 | `transformFrontmatter` 在选择模式前返回 | 比对返回全文；空头部后有分隔线时正文保持不变 |
 | denylist | 只删头部列出的字段，保留同名的正文示例 | `transformFrontmatter`（`:168`） | `test/host-docs.test.ts`：denylist 删掉列出的字段 |
 | allowlist，未配置额外、条件或改名字段 | 输出 name、description 及 keepFields；当前 Codex 只留前两项 | 同上 | `test/host-docs.test.ts`：allowlist 只按保留字段重写 |
 | allowlist 配了 extraFields、conditionalFields、renameFields | 依次加上；改名字段的值可以跨多行 | 同上 | `test/host-docs.test.ts`：额外、条件和改名字段 |
@@ -100,7 +101,8 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | 显示名 | 每段首字母大写，固定词用固定写法 | `formatOpenAIDisplayName`（`:398`） | `test/host-docs.test.ts`：固定词写法 |
 | 短说明太短、正常、太长 | 报错、原样、在前 61 个字符里按词截断（没有合适空格就保留 61 个字符）后加 `...` | `condenseOpenAIShortDescription`（`:412`） | `test/host-docs.test.ts`：短说明长度范围 |
 | 写 Codex 元数据 | 固定四项内容 | `generateOpenAIYaml`（`:439`） | `test/host-docs.test.ts`：写出调用元数据 |
-| 跨 Skill 路径 | 指向安装后的 Skill 目录 | `rewriteCrossSkillPaths`（`:459`） | `test/host-docs.test.ts`：指向安装后的 Skill 目录 |
+| 跨 Skill 路径指向 `SKILL.md` | 返回安装路径；使用时优先取 `PARAX_SKILLS_ROOT`，未设置或为空时用 `$HOME` 下的 `globalSkillRoot`；缺这项配置则用 `globalRoot` 的上一级目录 | `rewriteCrossSkillPaths` | 核对返回文字中的生成名和根目录回退表达式 |
+| 跨 Skill 路径指向 `SKILL.md.tmpl` | 本步保留源模板路径 | `rewriteCrossSkillPaths` | `test/host-docs.test.ts`：同一输入中的模板路径保留，正式文件路径改写 |
 | 宿主路径替换 | 按 Flow 中的配置顺序逐项替换 | `applyPathRewrites`（`:485`） | `test/host-docs.test.ts`：按顺序替换路径；Codex 产物里的项目说明文件写作 `AGENTS.md` |
 
 ## Dependencies
