@@ -12,6 +12,7 @@
 生成面向当前完整 Plan 实施步骤的分析说明
   ├─ Claude ─▶ 可以用 Claude Code 的 Agent 工具加 isolation: "worktree"，或并行工作区
   └─ Codex ─▶ 只说分到不同的 git 工作区或并行工作区；不派发任何工作
+两个宿主的建议都只写在评审输出里，不写进 Plan 的任何章节
 ```
 
 ## Branches

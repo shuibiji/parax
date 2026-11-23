@@ -29,6 +29,7 @@ describe("genImplementationParallelismAdvisory", () => {
 
     test("Codex neither mentions the Agent tool nor dispatches work", () => {
         const output = genImplementationParallelismAdvisory(context("codex"));
+        expect(output).toContain("split the build work across separate git worktrees or parallel workspaces");
         expect(output).not.toContain("Agent tool");
         expect(output).toContain("do NOT dispatch work");
     });
@@ -36,7 +37,7 @@ describe("genImplementationParallelismAdvisory", () => {
     test("both hosts keep the advice out of the Plan", () => {
         for (const host of ["claude", "codex"]) {
             const output = genImplementationParallelismAdvisory(context(host)).replace(/\s+/g, " ");
-            expect(output).toContain("This is advisory only — present it in the review output;");
+            expect(output).toMatch(/\badvisory only\W+present it in the review output\b/i);
             expect(output).toMatch(/do NOT (?:dispatch work or )?write it into `## Implementation Tasks` or any other plan\.md section/);
         }
     });
