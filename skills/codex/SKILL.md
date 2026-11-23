@@ -1497,6 +1497,7 @@ Produce this markdown table:
 | Review | Trigger | Why | Runs | Status | Findings |
 |--------|---------|-----|------|--------|----------|
 | Plan Review   | `/parax:plan-review`        | Direction, premises, scope      | {runs} | {status} | {findings} |
+| Outside Voice | Plan Review or Eng Review | Independent feedback on the selected Plan | {runs} | {status} | {findings} |
 | Design Review | `/parax:plan-design-review` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
 | Plan Case Review | `/parax:plan-case-review` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | `/parax:plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
@@ -1506,6 +1507,10 @@ Produce this markdown table:
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
 basename. **Design Review row** — aggregate `type:"plan-design-review"` entries for the
 current plan basename and use the matching standalone or Autoplan field set above.
+**Outside Voice row** — use only the selected Plan's `type:"outside-voice"` records with
+`phase:"plan-review"` or `phase:"plan-eng-review"`. Exclude branch audits and audit records from the
+paired external reviews run during orchestration. Count both phases together within the seven-day window
+and show Status and Findings from the latest qualifying record. If none qualify, mark the row as not run.
 **Plan Case Review row** — use actual `type:"plan-case-review"` records bound to this exact Plan.
 Use the selected `PLAN_SNAPSHOT.body` to check the existing report reference against the exact CASE path.
 If both the file and its reference are absent, omit the link.
@@ -1527,11 +1532,11 @@ Render the `gate` field (pass | fail | advisory) in the Status column.
 Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
 empty); **VERDICT** is always present:
 
-- **CODEX:** (only if codex-review ran) — one-line summary of codex findings
+- **CODEX:** Summarize the fixes from the latest record selected for the Codex Review row in one line. Omit this line if the row has no selected record. If only counts are available, say how many findings were fixed out of the total.
 - **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis
 - **VERDICT:** list reviews whose latest selected record has `status:"clean"` (e.g., "Plan + Eng CLEARED — ready to implement").
   If the latest Eng Review is clean, no configuration lookup is needed. Otherwise, including when there is no
-  fresh Eng Review, use the current setting from this run or read it with
+  fresh Eng Review, reuse this run's successful `skip_eng_review` result if available. Only if there is no such result, read it with
   `bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review`. Append "eng review required" unless the successful result is `true`.
   If the lookup fails, report its error, keep the verified rows, and leave the Plan unchanged until the verdict can be completed.
 
@@ -1553,11 +1558,7 @@ DROP the current type's row; emit the sentinel only when both are zero.
 
 Stage the complete report BODY without the `## PARAX REVIEW REPORT` heading in one unique
 file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use the Write tool, not a shell heredoc,
-so report content is never interpreted by the shell. Before publication, read the staged body
-back and confirm:
-- it has the Runs / Status / Findings table and a VERDICT line;
-- its final non-whitespace line is the unresolved-decisions status required above;
-- it contains no live `## ` heading.
+so report content is never interpreted by the shell. Keep all second-level headings out of the report body.
 
 Prepare a complete revision from the selected Plan:
 
@@ -1586,7 +1587,7 @@ Retain the successful `read-published` object as `REPORT_PLAN_SNAPSHOT`.
 there is no `## PARAX CASE REPORT` node. Keep the independent CASE unchanged. Never delete, append, or reorder these sections with the Edit or Write tool.
 
 On failure, keep the report input, any remaining revision file, and the diagnostic.
-If publication never started, say that this attempt did not publish and skip the readback.
+If publication never started or the writer explicitly rejected the revision without writing to the Plan, report that this attempt did not publish and skip the readback.
 If the writer succeeded but the final read failed, report both results. Keep the report input;
 resume with the missing read, not another publication, once the read error is resolved.
 

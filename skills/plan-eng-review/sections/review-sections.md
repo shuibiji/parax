@@ -729,7 +729,7 @@ Other review updates preserve or regenerate that same correct link without copyi
 for diagnosis; do not remove it before publication and strict readback succeed.
 
 On failure, keep the report input, any remaining revision file, and the diagnostic.
-If publication never started, say that this attempt did not publish and skip the readback.
+If publication never started or the writer explicitly rejected the revision without writing to the Plan, report that this attempt did not publish and skip the readback.
 If the writer succeeded but the final read failed, report both results. Keep the report input;
 resume with the missing read, not another publication, once the read error is resolved.
 
