@@ -21,7 +21,8 @@ describe("genUpgradeCheck", () => {
     });
 
     test("points an available upgrade at the upgrade Skill's inline flow", () => {
-        expect(OUTPUT).toContain("If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/upgrade/SKILL.md` and follow its \"Inline upgrade flow\".");
+        expect(OUTPUT).toContain("If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read and follow the \"Inline upgrade flow\" section in `${PARAX_ROOT}/skills/upgrade/SKILL.md`.");
+        expect(OUTPUT.indexOf("JUST_UPGRADED")).toBeLessThan(OUTPUT.indexOf("UPGRADE_AVAILABLE"));
         expect(readFileSync(join(ROOT, "skills", "upgrade", "SKILL.md.tmpl"), "utf8")).toContain("## Inline upgrade flow");
     });
 

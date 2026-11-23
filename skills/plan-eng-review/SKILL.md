@@ -143,7 +143,7 @@ If the preamble output shows `JUST_UPGRADED <from> <to>`: tell the user in their
 that ParaX is now running v{to} and was just updated. Keep the version value unchanged. Do NOT halt
 the current task.
 
-If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read `${PARAX_ROOT}/skills/upgrade/SKILL.md` and follow its "Inline upgrade flow".
+If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read and follow the "Inline upgrade flow" section in `${PARAX_ROOT}/skills/upgrade/SKILL.md`.
 
 When the inline flow finishes, return to the current task and continue according to its result.
 ## Answer detail preference (one-time)
