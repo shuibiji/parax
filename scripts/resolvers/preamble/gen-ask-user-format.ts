@@ -57,8 +57,10 @@ call.** Same information as the tool format below, different structure
    line plus the \`(recommended)\` marker on that choice.
 
 Start with the current question's D-number and title. Say that the tool was
-unavailable or returned no answer, and ask the user to reply with a letter. Give the issue ELI10, the
-Recommendation line, then ONE paragraph per choice with 2-4 sentences of
+unavailable or returned no answer, and ask the user to reply with a letter. If more
+mutually exclusive alternatives remain, tell the user they can ask to see the next batch
+if none of the current choices fits. Give the issue ELI10, the Recommendation line,
+then ONE paragraph per choice with 2-4 sentences of
 reasoning — never a bare bullet list. Mark only the recommended choice.
 Close with a \`Net:\` line. Ask the current question only: one batch of
 alternatives or one item from a split chain. Then STOP and wait for the reply.
@@ -129,11 +131,13 @@ NOT drop or merge them. Show every real option first, then pick a compliant shap
   requires. Ask about the remaining alternatives only if none of the current ones fits.
 - **Split per-option** — for independent scope items (e.g. "build E1..E6?").
   Fire N sequential calls, one per option. Default to this when unsure.
+  If an item depends on another, explain that dependency in the item's ELI10.
 
 Per-option call shape: \`D<N>.k\` header (e.g. D3.1..D3.5), ELI10 per option,
 Recommendation, kind-note (no completeness score — Include/Defer/Cut/Hold are
 decision actions), and 4 buckets:
 **A) Include**, **B) Defer**, **C) Cut**, **D) Hold** (stop chain, discuss).
+After a Hold, resume only when the user asks to continue or names the next item.
 
 If the selections conflict, ask about the conflict on its own before confirming
 the set. In \`D<N>.final\`, summarize the choices and any consequences the user
@@ -161,18 +165,18 @@ question contains CJK.
 
 ### Self-check before emitting
 
-Before calling AskUserQuestion, verify:
+Before sending a question, check the items that apply to its format:
 - [ ] D<N> header present
-- [ ] ELI10 paragraph present (stakes line too)
+- [ ] The ELI10 explains the stakes. Tool questions also include the separate stakes line.
 - [ ] Recommendation line present with concrete reason
 - [ ] Completeness scored (coverage) OR kind-note present (kind)
-- [ ] Every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape)
+- [ ] Tool questions: every option has ≥2 ✅ and ≥1 ❌, each ≥40 chars (or hard-stop escape). For prose, give each choice one paragraph with 2-4 sentences of reasoning.
 - [ ] (recommended) label on one option (even for neutral-posture)
 - [ ] Dual-scale effort labels on effort-bearing options (human / AI)
 - [ ] Net line closes the decision
-- [ ] You are calling the tool, not writing prose — unless the documented failure
-  fallback applies (then explain the issue, score coverage or give the no-score
-  note, mark the recommended choice and say why, ask for a letter, then wait)
+- [ ] For a question you are about to send, use the tool unless the interactive prose fallback
+  above applies. In that case, explain the issue, score coverage or give the no-score note,
+  mark the recommended choice and say why, ask for a letter, then wait.
 - [ ] Non-ASCII characters (CJK / accents) written directly, NOT \\u-escaped
 - [ ] If you had 5+ options, you showed them all and split or asked four at a time — did NOT drop any
 - [ ] If you split, you checked dependencies between options before firing the chain
