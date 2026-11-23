@@ -12,9 +12,14 @@ describe("genPlanMode", () => {
         );
     });
 
-    test("both tiers treat skill questions as part of plan mode and as ending the turn", () => {
+    test("both tiers list safe operations before skill invocation and allow skill questions to end the turn", () => {
         for (const tier of [1, 2]) {
             const output = genPlanMode(tier);
+            const lines = output.split("\n");
+            const safeOperations = lines.indexOf("## Plan Mode Safe Operations");
+            const skillInvocation = lines.indexOf("## Skill Invocation During Plan Mode");
+            expect(safeOperations).toBeGreaterThan(-1);
+            expect(skillInvocation).toBeGreaterThan(safeOperations);
             expect(output).toContain("Every AskUserQuestion the skill fires is the workflow operating within plan mode, not a violation of it");
             expect(output).toContain("any AskUserQuestion variant (`mcp__*__AskUserQuestion` or native) satisfies plan mode's end-of-turn requirement");
             expect(output).toContain("may go unasked when the skill's conditions hold");

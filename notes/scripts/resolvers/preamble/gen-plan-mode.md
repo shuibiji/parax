@@ -14,13 +14,14 @@
 ## Flow
 
 ```text
-用户在计划模式下调用 Skill
- ─▶ Skill 优先，按文件顺序执行
- ─▶ Skill 发起的提问照常问，不算违反计划模式；提问满足结束当前回合的要求
- ─▶ Skill 写明可以自行决定的问题，按 Skill 写的条件处理，符合条件时可以不问
- ─▶ 遇到 STOP 就停，不继续、不调用 ExitPlanMode
- ─▶ 标了 PLAN MODE EXCEPTION — ALWAYS RUN 的命令照常执行
- ─▶ 流程走完、用户要求取消 Skill 或要求离开计划模式 ─▶ 调用 ExitPlanMode
+一级、二级前言依次生成两节规则：
+1. Plan Mode Safe Operations：计划模式下允许正文所列的六类操作，无需先调用 Skill
+2. Skill Invocation During Plan Mode：用户在计划模式下调用 Skill 时，Skill 优先，按文件顺序执行
+   ├─ Skill 发起提问 ─▶ 照常问，满足计划模式对结束当前回合的要求
+   ├─ Skill 写明可以自行决定，且条件成立 ─▶ 可以不问
+   ├─ 遇到 STOP ─▶ 立即停在这里，不继续、不调用 ExitPlanMode
+   ├─ 遇到标有 PLAN MODE EXCEPTION — ALWAYS RUN 的命令 ─▶ 照常执行该命令
+   └─ 流程走完、用户要求取消 Skill 或要求离开计划模式 ─▶ 调用 ExitPlanMode
 提问不可用或失败（规则见上文链接的提问格式 Flow）
  ├─ 等级 1 ─▶ 在本节展开失败处理
  └─ 等级 2 ─▶ 引用已有的提问格式一节
