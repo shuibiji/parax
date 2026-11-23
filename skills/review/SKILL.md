@@ -2374,13 +2374,13 @@ permanently as the bug it replaced.
 
 Use the evidence standards in Search Before Building. Run this check before recommending or adopting the fix.
 
-0. Applicability: software / mixed project → run. Pure document project (no code, nothing
-   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
+0. Skip this check only for a documentation-only project with no code to verify and no technical information
+   that could be out of date. If you skip it, mark 🟡 "counter-evidence skipped — document project".
 1. Reuse results from this run when the same query still applies; search only for what remains unanswered.
    If the calling workflow manages search permission, follow its decision before making a new query.
    Do not add a search-permission question here. If public search was declined, skip new searches
    and continue with the evidence already available.
-   Search public sources with generalized terms only — no project name or internal identifiers.
+   Use WebSearch with general terms only. Leave out project names and internal identifiers.
 2. Does the fix fit the framework version in use, and is it still recommended for that version? Does a newer version ship a built-in that makes the workaround unnecessary? Do the API signatures you are proposing match the current documentation?
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3

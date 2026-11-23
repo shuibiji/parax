@@ -25,7 +25,7 @@ describe("counter-evidence generator", () => {
         expect(output).toContain("Do not add a search-permission question here.");
         expect(output).toContain("If public search was declined, skip new searches and continue with the evidence already available.");
         expect(output).toContain("Reuse results from this run when the same query still applies; search only for what remains unanswered.");
-        expect(output).toContain("Search public sources with generalized terms only — no project name or internal identifiers.");
+        expect(output).toContain("Use WebSearch with general terms only. Leave out project names and internal identifiers.");
     });
 
     test.each([
@@ -48,7 +48,7 @@ describe("counter-evidence generator", () => {
         expect(output).toContain("Do not conclude that it does not exist.");
         expect(output).toContain("If the search tool is unavailable before you send a query, say so and continue with the remaining checks.");
         expect(output).toContain("If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.");
-        expect(output).toMatch(/Pure document project.*skip.*counter-evidence skipped — document project/);
+        expect(output).toMatch(/Skip this check only for a documentation-only project with no code to verify and no technical information that could be out of date\..*counter-evidence skipped — document project/);
     });
 
     test("engineering review checks built-ins, current practice and known problems, and names droppable work", () => {
@@ -63,11 +63,18 @@ describe("counter-evidence generator", () => {
     });
 
     test("each caller checks its own object", () => {
-        expect(rule("plan-review")).toContain("Is there a now-standard alternative the plan ignored?");
-        expect(rule("plan-case-review")).toContain("these cases miss");
+        const plan = rule("plan-review");
+        expect(plan).toContain("Is there a now-standard alternative the plan ignored?");
+        expect(plan).toContain("why the usual approach works or fails in this setting");
+        expect(plan).toContain("To decide whether the usual approach fits, weigh established practice and any available search results against what this plan's constraints imply.");
+        expect(plan).toContain("Use the findings to test the plan's assumptions, identify what can be reused, clarify the intended outcome, and compare approaches.");
+        const caseReview = rule("plan-case-review");
+        expect(caseReview).toContain("these cases miss");
+        expect(caseReview).toContain("Include any gaps you find in the input to the upcoming adversarial review.");
         expect(rule("implement")).toContain("the library / API / version chosen while writing the code");
         expect(rule("implement")).toContain("Is this library/API current and non-deprecated? Right version and signature?");
-        expect(rule("implement")).toMatch(/If a query fails, .*If the evidence resolves the question, proceed\. If the user still needs to make a choice, show the evidence and get their decision before relying on it\./);
+        const paragraphs = genCounterEvidence({...ctx, skillName: "implement"}).split("\n\n");
+        expect(paragraphs).toContain("If the evidence resolves the question, proceed. If the user still needs to make a choice, show the evidence and get their decision before relying on it.");
         const review = rule("review");
         expect(review).toContain("Does the fix fit the framework version in use, and is it still recommended for that version?");
         expect(review).toContain("Does a newer version ship a built-in");
@@ -76,7 +83,13 @@ describe("counter-evidence generator", () => {
 
     test("pairs support and counter-evidence into one question only for the two planning reviews", () => {
         for (const skillName of CALLERS) {
-            expect(rule(skillName).includes("ask one AskUserQuestion")).toBe(["plan-review", "plan-eng-review"].includes(skillName));
+            const output = rule(skillName);
+            const isPlanningReview = ["plan-review", "plan-eng-review"].includes(skillName);
+            expect(output.includes("ask one AskUserQuestion")).toBe(isPlanningReview);
+            if (isPlanningReview) {
+                expect(output).toContain("If only a technical fact is in doubt, note what remains unverified and continue with the remaining checks without asking.");
+                expect(output).toContain("If a material conflict remains and requires a decision from the user, ask one AskUserQuestion");
+            }
         }
     });
 

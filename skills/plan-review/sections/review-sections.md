@@ -166,14 +166,17 @@ its own AskUserQuestion.
 
 Use the evidence standards in Search Before Building. Run this check before the scope review.
 
-0. Applicability: software / mixed project → run. Pure document project (no code, nothing
-   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
+0. Skip this check only for a documentation-only project with no code to verify and no technical information
+   that could be out of date. If you skip it, mark 🟡 "counter-evidence skipped — document project".
 1. Reuse results from this run when the same query still applies; search only for what remains unanswered.
    If the calling workflow manages search permission, follow its decision before making a new query.
    Do not add a search-permission question here. If public search was declined, skip new searches
    and continue with the evidence already available.
-   Search public sources with generalized terms only — no project name or internal identifiers.
+   Use WebSearch with general terms only. Leave out project names and internal identifiers.
 2. Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
+   If the evidence leaves it unclear why the usual approach works or fails in this setting, look into that question.
+   To decide whether the usual approach fits, weigh established practice and any available search results against what this plan's constraints imply.
+   Use the findings to test the plan's assumptions, identify what can be reused, clarify the intended outcome, and compare approaches.
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
    first principles).
@@ -182,8 +185,9 @@ Use the evidence standards in Search Before Building. Run this check before the 
 5. If the search tool is unavailable before you send a query, say so and continue with the remaining checks.
 6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
 7. Record support and counter-evidence separately, including the conditions under which each
-   applies. If they point to the same outcome, resolve it without asking. A material unresolved
-   conflict is one issue: ask one AskUserQuestion that presents both sides, the deciding condition,
+   applies. If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt, note what remains unverified
+   and continue with the remaining checks without asking. If a material conflict remains and requires a decision
+   from the user, ask one AskUserQuestion that presents both sides, the deciding condition,
    and a recommendation. Do not ask one question for support and another for counter-evidence.
 
 ## Confidence Calibration

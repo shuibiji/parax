@@ -1337,13 +1337,13 @@ research a heavier component that has already been removed.
 
 Use the evidence standards in Search Before Building. Run this check inside the scope check, before the formal engineering review starts.
 
-0. Applicability: software / mixed project → run. Pure document project (no code, nothing
-   to be dated or deprecated) → skip, mark 🟡 "counter-evidence skipped — document project".
+0. Skip this check only for a documentation-only project with no code to verify and no technical information
+   that could be out of date. If you skip it, mark 🟡 "counter-evidence skipped — document project".
 1. Reuse results from this run when the same query still applies; search only for what remains unanswered.
    If the calling workflow manages search permission, follow its decision before making a new query.
    Do not add a search-permission question here. If public search was declined, skip new searches
    and continue with the evidence already available.
-   Search public sources with generalized terms only — no project name or internal identifiers.
+   Use WebSearch with general terms only. Leave out project names and internal identifiers.
 2. Check three things for each architectural pattern,
    infrastructure component, or concurrency approach that remains after the reuse ladder.
    Use the example searches only for questions that still need public evidence.
@@ -1363,8 +1363,9 @@ Use the evidence standards in Search Before Building. Run this check inside the 
 5. If the search tool is unavailable before you send a query, say so and continue with the remaining checks.
 6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
 7. Record support and counter-evidence separately, including the conditions under which each
-   applies. If they point to the same outcome, resolve it without asking. A material unresolved
-   conflict is one issue: ask one AskUserQuestion that presents both sides, the deciding condition,
+   applies. If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt, note what remains unverified
+   and continue with the remaining checks without asking. If a material conflict remains and requires a decision
+   from the user, ask one AskUserQuestion that presents both sides, the deciding condition,
    and a recommendation. Do not ask one question for support and another for counter-evidence.
 
 Act on what you find, here, before Step 1:
