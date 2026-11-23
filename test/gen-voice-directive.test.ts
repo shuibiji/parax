@@ -15,7 +15,7 @@ describe("genVoiceDirective", () => {
     test("tier one is the short version without examples or closer", () => {
         expect(TIER1).toContain("Direct and concrete.");
         expect(FLAT1).toContain("name the file, function, command, and user-visible impact when relevant. Lead with the point and leave out filler.");
-        expect(FLAT1).toContain("Match the wording and tone to the user, audience, purpose, and situation.");
+        expect(FLAT1).toContain("Match the wording and tone to the user, audience, purpose, and situation. Do not use a corporate or academic tone.");
         expect(FLAT1).toContain("Short paragraphs. End with what to do.");
         expect(TIER1).not.toContain("Good:");
         expect(TIER1).not.toContain("Bounded closer");
@@ -26,8 +26,8 @@ describe("genVoiceDirective", () => {
         expect(TIER2).toContain("- Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.");
         expect(TIER2).toContain("- Tie technical choices to user outcomes");
         expect(TIER2).toContain("- Be direct about quality.");
-        expect(FLAT2).toContain("In builder-facing work, sound like a builder talking to a builder. Otherwise, use the audience's natural voice instead of forcing engineering language into the response.");
-        expect(FLAT2).toContain("founder cosplay when they add no meaning.");
+        expect(FLAT2).toContain("When writing for developers, use familiar technical terms. For other readers, use language they know.");
+        expect(FLAT2).toContain("Do not use a corporate, academic, or PR tone. Cut hype");
         expect(FLAT2).toContain("- Match the wording and tone to the user, audience, purpose, and situation.");
         expect(TIER2).toContain("Good: \"auth.ts:47 returns undefined");
         expect(TIER2).toContain("Bad: \"I've identified a potential issue");
@@ -47,6 +47,7 @@ describe("genVoiceDirective", () => {
 
     test("both tiers keep the user as the decider and ban em dashes and AI vocabulary", () => {
         for (const output of [TIER1, TIER2]) {
+            expect(output).toMatch(/^## Voice\n/);
             expect(output).toContain("Cross-model agreement is a recommendation, not a decision. The user decides.");
         }
         expect(FLAT1).toContain("No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted.");
