@@ -826,6 +826,7 @@ option text otherwise. Never use the displayed choice letter in place of the opt
 Registered option keys for this skill:
 - `plan-review-mode`: `expand`, `selective`, `hold`, `reduce`
 - `plan-review-expansion-proposal`: `accept`, `defer`, `skip`
+- `plan-review-large-expansion-proposal`: `accept`, `defer`, `skip`
 - `plan-review-premise-revise`: `revise`, `hold`
 - `preamble-routing-injection`: `accept`, `decline`
 - `preamble-cross-project-learnings`: `accept`, `reject`

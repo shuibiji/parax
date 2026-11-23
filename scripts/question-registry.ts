@@ -85,6 +85,15 @@ const REGISTRY: Record<string, QuestionDef> = {
         options: ["accept", "defer", "skip"],
         description: "Bring this single expansion proposal into the Plan, defer it, or skip it?",
     },
+    // 纳入后预计增加超过一天工作量的需求评审扩展
+    "plan-review-large-expansion-proposal": {
+        id: "plan-review-large-expansion-proposal",
+        skill: "plan-review",
+        category: "cherry-pick",
+        door_type: "one-way",
+        options: ["accept", "defer", "skip"],
+        description: "This expansion would add more than a day of work for the coding assistant: include it in the Plan, defer it, or skip it?",
+    },
     // 独立复核挑战已确认前提
     "plan-review-premise-revise": {
         id: "plan-review-premise-revise",
@@ -224,7 +233,7 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "one-way",
         options: ["fix-now", "add-p0-todo", "ack-and-ship"],
-        description: "A test failure needs a decision: investigate and fix it now, add a P0 TODO, or ship knowing about it?",
+        description: "A test failure needs a decision: investigate and fix it now, add a P0 TODO, or acknowledge it and continue?",
     },
     // 没有 TODOS.md 时是否创建
     "ship-todos-create": {
@@ -304,7 +313,7 @@ const REGISTRY: Record<string, QuestionDef> = {
         category: "approval",
         door_type: "two-way",
         options: ["accept", "reject"],
-        description: "Clear the selected question preference or all preferences in this project?",
+        description: "Do you want to clear the preferences in the selected scope?",
     },
     // 清理标记的经验
     "learn-prune-remove": {

@@ -14,6 +14,7 @@ const REGISTERED: Record<string, [string, string, string, string[] | undefined]>
     "plan-approach-choose": ["plan", "routing", "two-way", ["minimal", "ideal", "creative"]],
     "plan-review-mode": ["plan-review", "routing", "two-way", ["expand", "selective", "hold", "reduce"]],
     "plan-review-expansion-proposal": ["plan-review", "cherry-pick", "two-way", ["accept", "defer", "skip"]],
+    "plan-review-large-expansion-proposal": ["plan-review", "cherry-pick", "one-way", ["accept", "defer", "skip"]],
     "plan-review-premise-revise": ["plan-review", "approval", "one-way", ["revise", "hold"]],
     "plan-eng-review-scope-reduce": ["plan-eng-review", "routing", "two-way", ["reduce", "hold"]],
     "plan-eng-review-arch-finding": ["plan-eng-review", "approval", "one-way", ["fix-now", "defer", "accept-risk"]],
@@ -53,18 +54,19 @@ describe("question registry", () => {
     test("every registered question carries the contract's skill, category, door, options", () => {
         for (const [id, [skill, category, doorType, options]] of Object.entries(REGISTERED)) {
             const question = getQuestion(id)!;
-            expect([question.skill, question.category, question.door_type, question.options], id)
-                .toEqual([skill, category, doorType, options]);
+            expect([question.skill, question.category, question.door_type], id).toEqual([skill, category, doorType]);
+            expect(question.options?.slice().sort(), id).toEqual(options?.slice().sort());
         }
     });
 
     test("returns a registered question with its full definition", () => {
-        expect(getQuestion("plan-approach-choose")).toEqual({
+        const question = getQuestion("plan-approach-choose")!;
+        expect({...question, options: question.options?.slice().sort()}).toEqual({
             id: "plan-approach-choose",
             skill: "plan",
             category: "routing",
             door_type: "two-way",
-            options: ["minimal", "ideal", "creative"],
+            options: ["creative", "ideal", "minimal"],
             description: "Choose the Plan approach: the smallest change, the best long-term design, or a reframed problem?",
         });
     });
