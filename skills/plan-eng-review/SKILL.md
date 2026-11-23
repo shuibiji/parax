@@ -1274,18 +1274,19 @@ produce the plan — skip plan's Preamble block (already in your context) and
 its Phase 6: Handoff section (that's /parax:plan's hand-off to its own next stage; you're
 only borrowing /parax:plan here, so resume this skill's work instead).
 
-If /parax:plan fails to load or does not return both the published Plan's exact path and its complete
-snapshot, explain what happened and stop the work that depends on that Plan.
+If /parax:plan fails to load or does not return the exact path to the Plan it published for this request,
+explain what happened and stop the work that depends on that Plan.
 
-On success, keep its exact canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`. Do not re-run default selection or scan the Plan directory.
+Use the returned `PLAN_FILE` even if the accompanying snapshot is missing or incomplete.
+Do not re-run default selection or scan the Plan directory.
 Continue the plan check above through its carried exact-path branch: run
-`read-published` against that same `PLAN_FILE`. If the read succeeds, replace `PLAN_SNAPSHOT` with
-the complete returned object, and continue this skill from the step after the
+`read-published` against that same `PLAN_FILE`. If the read succeeds, set `PLAN_SNAPSHOT` to
+the complete returned object and continue this skill from the step after the
 plan check above.
 
-If they choose B: stop cleanly. "Run /parax:plan when ready, then re-run this skill."
-Do not re-offer later in the session — if the plan check finds no plan
-again after a declined offer, stop with "No matching plan — run /parax:plan first."
+If they choose B: stop cleanly. "Once your plan is ready, re-run this skill."
+Do not re-offer later in the session. If the plan check returns `NO_PLAN` again,
+stop with "No matching plan found. Re-run this skill when the plan is ready."
 
 ## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE, run it BEFORE the six dimensions
 

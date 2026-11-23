@@ -24,17 +24,17 @@ describe("genBenefitsFrom", () => {
     test("running /plan inline skips its preamble and handoff and reuses its Plan", () => {
         expect(OUTPUT).toContain("Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline");
         expect(OUTPUT).toContain("skip plan's Preamble block (already in your context) and its Phase 6: Handoff section");
-        expect(OUTPUT).toContain("keep its exact canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`");
+        expect(OUTPUT).toContain("Use the returned `PLAN_FILE` even if the accompanying snapshot is missing or incomplete.");
         expect(OUTPUT).toContain("Do not re-run default selection or scan the Plan directory.");
-        expect(OUTPUT).toContain("run `read-published` against that same `PLAN_FILE`. If the read succeeds, replace `PLAN_SNAPSHOT` with the complete returned object, and continue this skill from the step after the plan check above.");
+        expect(OUTPUT).toContain("run `read-published` against that same `PLAN_FILE`. If the read succeeds, set `PLAN_SNAPSHOT` to the complete returned object and continue this skill from the step after the plan check above.");
     });
 
-    test("stops Plan-dependent work before using a missing handoff", () => {
-        expect(OUTPUT).toMatch(/fails to load or does not return both the published Plan's exact path and its complete snapshot, .*?stop the work that depends on that Plan\..*?`read-published`/);
+    test("stops Plan-dependent work when the skill fails to load or returns no exact path", () => {
+        expect(OUTPUT).toMatch(/fails to load or does not return the exact path to the Plan it published for this request, .*?stop the work that depends on that Plan\..*?`read-published`/);
     });
 
     test("stops at once after a decline and does not offer again", () => {
-        expect(OUTPUT).toContain("If they choose B: stop cleanly.");
-        expect(OUTPUT).toContain("Do not re-offer later in the session — if the plan check finds no plan again after a declined offer, stop with \"No matching plan — run /parax-plan first.\"");
+        expect(OUTPUT).toContain("If they choose B: stop cleanly. \"Once your plan is ready, re-run this skill.\"");
+        expect(OUTPUT).toContain("Do not re-offer later in the session. If the plan check returns `NO_PLAN` again, stop with \"No matching plan found. Re-run this skill when the plan is ready.\"");
     });
 });
