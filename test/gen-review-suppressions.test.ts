@@ -34,8 +34,8 @@ describe("genReviewSuppressions", () => {
     test("honors only the gap covered by an active user decision", () => {
         expect(FLAT).toContain("the exact ID matches an active user decision whose rationale covers this gap");
         expect(FLAT).toContain("If the change or requirement shows that the agreed upgrade trigger has occurred, review the gap normally.");
-        expect(FLAT).toContain("If the ID is missing or inactive, flag the unmatched marker");
-        expect(FLAT).toContain("If the decision covers a different choice, explain the mismatch");
+        expect(FLAT).toContain("If the ID is missing or inactive, flag the unmatched marker and review the gap normally.");
+        expect(FLAT).toContain("If the decision covers a different choice, explain the mismatch and review the gap normally.");
     });
 
     test("keeps usable decisions and distinguishes a failed read from an unmatched marker", () => {

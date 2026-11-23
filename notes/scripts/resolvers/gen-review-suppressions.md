@@ -31,9 +31,9 @@
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 属于十类之一且满足条件 | 不报告 | `genReviewSuppressions`（`:14`） | `test/gen-review-suppressions.test.ts`：核对十类排除项的标题 |
-| 未查到有效决定、取舍不符或补全条件已到 | 按实际依据评审缺口；区分无对应决定、决定不匹配和已到补全时机 | `parax-decision.ts read-active` | `test/gen-review-suppressions.test.ts`：核实不了的捷径照常报告 |
+| 未查到有效决定、取舍不符或补全条件已到 | 按实际依据评审缺口；区分无对应决定、决定不匹配和已到补全时机 | 评审者结合当前项目仍适用的决定快照和本次改动或需求判断；没有可用快照时才调用 `parax-decision.ts read-active` | `test/gen-review-suppressions.test.ts`：核对无有效 ID、取舍不符、补全条件已到时照常评审缺口的提示 |
 | 有效数组伴随诊断 | 报告诊断，保留可用决定，按对应记录判断 | `parax-decision.ts read-active` | 生成规则检查成功时的诊断处理 |
-| 读取失败或输出不是数组 | 报告真实错误，标记尚未核实；根据独立证据评审缺口，继续其余检查 | `parax-decision.ts read-active` 的退出码和错误 | `test/gen-review-suppressions.test.ts`：读取失败规则 |
+| 读取失败或输出不是数组 | 报告真实错误，标记尚未核实；根据独立证据评审缺口，继续其余检查 | 检查 `parax-decision.ts read-active` 的退出状态；命令成功时检查 stdout 是否为有效 JSON 数组 | `test/gen-review-suppressions.test.ts`：读取失败规则 |
 | 不满足条件 | 照常报告并说明不同 | `genReviewSuppressions`（`:14`） | `test/review-noise-floor.test.ts`：核对四条限定语是否属于对应条目，并检查条件不成立时照常报告的提示 |
 
 ## Dependencies
