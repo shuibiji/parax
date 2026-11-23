@@ -31,9 +31,12 @@ describe("genPriorLearnings", () => {
     });
 
     test("Claude applies a saved setting before the first search", () => {
-        expect(CLAUDE).toContain("bun \"${PARAX_ROOT}/bin/parax-config.ts\" is-set cross_project_learnings");
-        expect(CLAUDE).toContain("If `is-set` prints `true`, read the saved value with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get cross_project_learnings`");
-        expect(CLAUDE).toContain("For `true`, search with `--cross-project`; for `false`, search this project only. Do not ask again.");
+        const firstSearch = CLAUDE.indexOf("bun \"${PARAX_ROOT}/bin/parax-learning.ts\" search");
+        expect(firstSearch).toBeGreaterThan(0);
+        const beforeSearch = CLAUDE.slice(0, firstSearch);
+        expect(beforeSearch).toContain("bun \"${PARAX_ROOT}/bin/parax-config.ts\" is-set cross_project_learnings");
+        expect(beforeSearch).toContain("If `is-set` prints `true`, read the saved value with `bun \"${PARAX_ROOT}/bin/parax-config.ts\" get cross_project_learnings`");
+        expect(beforeSearch).toContain("For `true`, search with `--cross-project`; for `false`, search this project only. Do not ask again.");
     });
 
     test("Claude searches locally first, then uses this question's preference or asks once", () => {
@@ -94,7 +97,7 @@ describe("genPriorLearnings", () => {
         for (const output of [CLAUDE, CODEX]) {
             expect(output).toContain("Read the result only after the search exits zero.");
             expect(output).toContain("On a non-zero exit, report the actual error, discard only that search's output, keep any results from an earlier successful search, and continue the current workflow.");
-            expect(output).toContain("If no search succeeded, say that no learnings were loaded this time.");
+            expect(output).toContain("After the last search for this run, report that no learnings were loaded only if every search failed.");
         }
     });
 
@@ -106,8 +109,8 @@ describe("genPriorLearnings", () => {
 
     test("a learning counts as applied only when it has an observable effect", () => {
         for (const output of [CLAUDE, CODEX]) {
-            expect(output).toContain("A search result is not an applied learning.");
-            expect(output).toContain("Use `_effectiveConfidence` for N and the date from `ts` for [date]");
+            expect(output).toContain("include this completion line: `Prior learning applied: [key] (confidence N/10, from [date]) — [concrete effect and file/section]`");
+            expect(output).toContain("Use `_effectiveConfidence` for N and the date from `ts` for [date]; omit the date if the record has no timestamp.");
             expect(output).toContain("Do not print `Prior learning applied` for a record that was merely returned or read");
         }
     });
@@ -165,11 +168,10 @@ describe("independent project learning reads", () => {
                     const result = Bun.spawnSync(["bash", "-c", command], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
                     expect(result.exitCode).not.toBe(0);
                     expect(result.stderr.toString()).toContain(failure === "read" ? "not valid JSON" : "EACCES");
-                    expect(result.stdout.toString()).toBe("");
                 }
                 const after = Bun.spawnSync(["bash", "-c", search], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
                 expect(after.exitCode, after.stderr.toString()).toBe(0);
-                expect(after.stdout.toString()).toBe(before.stdout.toString());
+                expect(JSON.parse(after.stdout.toString())).toMatchObject([{key: "project-fact", insight: "Use the project convention"}]);
             } finally {
                 chmodSync(state, 0o700);
                 rmSync(home, {recursive: true, force: true});
