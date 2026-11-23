@@ -32,7 +32,7 @@ function summaryCommand(): string {
     return command.replace(/^\{.*\}$/m, (json) => {
         const row = JSON.parse(json);
         row.decision = row.decision.replace("<MODE>", "HOLD").replace("<SCOPE_SUMMARY>", "3 items");
-        row.rationale = "Keep the accepted scope";
+        row.rationale = row.rationale.replace("<VERDICT>", "Keep the accepted scope");
         row.alternatives_considered = 'Keep "Export"\nor reduce the scope';
         return JSON.stringify(row);
     });
