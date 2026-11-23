@@ -1082,11 +1082,13 @@ report the error, keep the page or report and continue its independent delivery.
 - Reduce competing emphasis, reorganize related content, and delete clutter. Clarity beats consistency
   when the two conflict.
 - Keep navigation visible, mark the current section, and use breadcrumbs for deep pages. Users should
-  know the application, page, major sections, options at this level, location, and search entry.
+  be able to identify the application, current page, and major sections from the navigation alone.
+  Show the options at this level, the user's location, and where to search.
 - Hidden prices or limits, punitive formatting requirements, irrelevant questions, forced tours, and
   careless presentation damage trust. Make the task obvious, disclose limits, save steps, explain
   errors, and provide recovery to restore it.
-- Mobile retains discoverable actions and touch targets of at least 44px.
+- On mobile, keep actions discoverable and touch targets at least 44px. Put urgent actions within
+  easy reach and give less frequent tasks a clear path.
 
 ## Running-page Review Policy
 

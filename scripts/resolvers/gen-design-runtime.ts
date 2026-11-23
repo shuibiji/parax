@@ -76,7 +76,8 @@ complete design brief, exact design directory, and original-label/path list are 
 round's successful capability check. Keep those inputs and every actual command result through this
 loop. The entry determines its count and direction differences. All formal images, the Board, its
 feedback, and the approval live in this run's design directory under
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/\`, as \`variant-<LABEL>.png\`; Taste lives in
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/\`. Only images use \`variant-<LABEL>.png\`. The Board is \`design-board.html\`,
+and the approval is \`approved.json\`. Taste lives in
 \`taste-profile.json\` in the same project directory.
 
 ${backend}
@@ -179,11 +180,12 @@ this Board, opens its URL, and returns. Stdout has two separate JSON objects: th
 \`url\` as \`BOARD_URL\`, and verify \`sourceDir\` equals this directory. HTML alone is not publication.
 
 Successful publication replaces older Boards for this directory only after full validation. Other
-directories remain available. Capacity, active-version conflicts, invalid discovery, and HTML or
+directories remain available. ${keepsDeclinedImage ? "In standalone PDR, capacity" : "Capacity"}, active-version conflicts, invalid discovery, and HTML or
 publication errors stop at their actual failure. An old URL is not evidence of new publication.
 ${keepsDeclinedImage
-        ? `If the Board server cannot start, Read the actual images. Standalone PDR collects a chat choice
-and feedback with AskUserQuestion; PDR inside Autoplan follows its automatic choice below.`
+        ? `If the Board server cannot start, standalone PDR shows the images and collects the choice and feedback
+in chat with AskUserQuestion. If only the Board step fails inside Autoplan, report the error and continue
+with the automatic choice below using this run's valid images and original labels, without a Board URL.`
         : `If the Board server cannot start, Read the actual images and collect a chat choice and feedback with
 AskUserQuestion, then follow the same confirmation and approval below.`}
 ${keepsDeclinedImage ? `
@@ -212,13 +214,15 @@ printf '%s\\n' "$DESIGN_FEEDBACK"
 
 The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
 \`null\`. It strictly parses other-Board files before ignoring them and does not delete them. A bad
-file stops the loop. Consume only this reader result. Its ratings keys must exactly match the current retained label set;
-stop on a mismatch. Preferred, comment keys, and \`more_like_<variant>\` references must belong to that set.
+file stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
+Stop if a supplied rating, choice, comment key, or \`more_like_<variant>\` reference names a label outside the retained set.
 
 - \`regenerated:false\`: consume \`preferred\`, all ratings (0 means unscored), actual comments,
   and \`overall\`; proceed to final confirmation.
 - \`regenerated:true\`: retain the complete request, including \`regenerateAction\`; preferred may
   be null. Actions include \`different\`, \`match\`, \`more_like_<variant>\`, \`custom\`, and user text.
+  When the request names a source variant for each design element, carry those choices into the new
+  brief using the original labels. Use the mapping in \`remixSpec\` when the request supplies one.
 - JSON \`null\`: use an explicit choice or regeneration request from the direct reply. Otherwise keep
   waiting. A direct reply needs no feedback file.
 ${rejection}
@@ -248,6 +252,10 @@ final choice. Expiry or reader failure stops this Board loop.
 
 ### Confirm and Save Approval
 ${keepsDeclinedImage ? "\nStandalone PDR follows this manual confirmation; Autoplan goes directly to the shared approval input below.\n" : ""}
+When the caller supplies an existing approval as input, use the approval read command below with its
+exact design directory. Use the returned label to locate the selected PNG. Reading that choice does
+not create a new approval or update Taste.
+
 For submitted feedback, a direct final choice after reader null, or server-start-failure chat feedback,
 show the actual summary with \`Preferred\`, \`Ratings\`, \`Comments\`, and \`Direction\`. Preserve missing
 ratings or comments as not supplied. Use AskUserQuestion to confirm before saving. Confirm the exact
@@ -327,8 +335,8 @@ subagent independently checks cross-file spacing, color, breakpoints and accessi
 without reading Codex's conclusions. Both return concrete issue, impact, severity, correction and
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
-Include these criteria in both complete inputs. First classify marketing/landing, app UI or
-hybrid, then apply its relevant design rules and answer all seven litmus checks:
+Give Codex the following checks: classify the page as marketing/landing, app UI, or hybrid,
+apply the matching design rules, and answer all seven litmus checks:
 ${LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join("\n")}
 Check seven hard rejections separately: ${HARD_REJECTIONS.join("; ")}. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
@@ -343,8 +351,10 @@ suggestions with one AskUserQuestion. Supply both calls with complete task conte
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
 mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
-from domain conventions with reasons tied to the task. The Claude subagent receives those complete
-inputs independently, without the main proposal or Codex's output.`
+from domain conventions with reasons tied to the task. Ask Codex to describe the first-screen composition
+and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the Claude
+subagent what its design should make the user feel in the first three seconds. It receives the complete
+context independently, without the main proposal or Codex's output.`
         : `After every visual target is settled, or the established text path ends the visual step, run
 independent design checks before the seven passes using the applicable branch below. Both calls read the
 complete current Plan at the exact \`PLAN_TEMP\` path. Codex receives the full Hard Rejections, Seven
@@ -494,9 +504,11 @@ export function genUXPrinciples(): string {
 - Reduce competing emphasis, reorganize related content, and delete clutter. Clarity beats consistency
   when the two conflict.
 - Keep navigation visible, mark the current section, and use breadcrumbs for deep pages. Users should
-  know the application, page, major sections, options at this level, location, and search entry.
+  be able to identify the application, current page, and major sections from the navigation alone.
+  Show the options at this level, the user's location, and where to search.
 - Hidden prices or limits, punitive formatting requirements, irrelevant questions, forced tours, and
   careless presentation damage trust. Make the task obvious, disclose limits, save steps, explain
   errors, and provide recovery to restore it.
-- Mobile retains discoverable actions and touch targets of at least 44px.`;
+- On mobile, keep actions discoverable and touch targets at least 44px. Put urgent actions within
+  easy reach and give less frequent tasks a clear path.`;
 }

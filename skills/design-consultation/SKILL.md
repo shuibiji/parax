@@ -1059,8 +1059,10 @@ suggestions with one AskUserQuestion. Supply both calls with complete task conte
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
 mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
-from domain conventions with reasons tied to the task. The Claude subagent receives those complete
-inputs independently, without the main proposal or Codex's output.
+from domain conventions with reasons tied to the task. Ask Codex to describe the first-screen composition
+and specify colors for the background, surfaces, primary text, muted text, and accents. Ask the Claude
+subagent what its design should make the user feel in the first three seconds. It receives the complete
+context independently, without the main proposal or Codex's output.
 
 If declined, continue to the proposal without a call or a check log. If
 accepted, check availability with `command -v codex`. When Codex is unavailable, report the reason,

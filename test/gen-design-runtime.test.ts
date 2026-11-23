@@ -159,7 +159,7 @@ describe("gen-design-runtime", () => {
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s retains feedback identity and applicable Taste", (skillName) => {
         const output = genDesignShotgunLoop({...ctx, skillName});
         expect(output).toContain('feedback read "$_DESIGN_DIR" "$BOARD_ID"');
-        expect(output).toContain("ratings keys must exactly match");
+        expect(output).toContain("Ratings may cover only some retained images.");
         expect(output).toContain("Use AskUserQuestion to confirm before saving");
         expect(output.includes("taste approved")).toBe(skillName === "design-shotgun");
         expect(output.includes("taste rejected")).toBe(skillName === "design-shotgun");
@@ -355,6 +355,7 @@ describe("gen-design-runtime", () => {
     });
     test.each(["claude", "codex"])("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName) => {
         const output = genDesignShotgunLoop({...ctx, skillName: "plan-design-review", hostName}).replace(/\s+/g, " ");
+        expect(output).toContain("If only the Board step fails inside Autoplan, report the error and continue with the automatic choice below");
         expect(output).toContain("When PDR runs inside Autoplan, first read the actual retained images");
         expect(output).toContain("Do not wait for manual Board input or ask for another summary confirmation");
         expect(output).toContain("Keep the selected image, reasoning, and impact for the final gate");
@@ -563,7 +564,8 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         writeFileSync(plan, "# Plan\n\n## Problem Statement\nImprove the sample queue.\n\n## Constraints\nKeep keyboard navigation.\n");
         const source = block(genDesignOutsideVoices({...ctx, skillName}), command)
             .replace('<clean|issues_found>', "issues_found").replace("<source>", "codex-only");
-        ok(fx, source, {PLAN_FILE: plan});
+        const readback = ok(fx, source, {PLAN_FILE: plan});
+        expect(readback.trim()).not.toBe("");
         const records = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read').split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
         expect(records).toHaveLength(1);
         expect(records[0]).toMatchObject({type: "design-outside-voices", status: "issues_found", source: "codex-only"});

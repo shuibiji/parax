@@ -14,7 +14,8 @@ complete design brief, exact design directory, and original-label/path list are 
 round's successful capability check. Keep those inputs and every actual command result through this
 loop. The entry determines its count and direction differences. All formal images, the Board, its
 feedback, and the approval live in this run's design directory under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`, as `variant-<LABEL>.png`; Taste lives in
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`. Only images use `variant-<LABEL>.png`. The Board is `design-board.html`,
+and the approval is `approved.json`. Taste lives in
 `taste-profile.json` in the same project directory.
 
 If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as `'\''`:
@@ -103,13 +104,15 @@ printf '%s\n' "$DESIGN_FEEDBACK"
 
 The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
 `null`. It strictly parses other-Board files before ignoring them and does not delete them. A bad
-file stops the loop. Consume only this reader result. Its ratings keys must exactly match the current retained label set;
-stop on a mismatch. Preferred, comment keys, and `more_like_<variant>` references must belong to that set.
+file stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
+Stop if a supplied rating, choice, comment key, or `more_like_<variant>` reference names a label outside the retained set.
 
 - `regenerated:false`: consume `preferred`, all ratings (0 means unscored), actual comments,
   and `overall`; proceed to final confirmation.
 - `regenerated:true`: retain the complete request, including `regenerateAction`; preferred may
   be null. Actions include `different`, `match`, `more_like_<variant>`, `custom`, and user text.
+  When the request names a source variant for each design element, carry those choices into the new
+  brief using the original labels. Use the mapping in `remixSpec` when the request supplies one.
 - JSON `null`: use an explicit choice or regeneration request from the direct reply. Otherwise keep
   waiting. A direct reply needs no feedback file.
 
@@ -155,6 +158,10 @@ If the page did not acknowledge feedback, the user can copy it into the chat. Ke
 final choice. Expiry or reader failure stops this Board loop.
 
 ### Confirm and Save Approval
+
+When the caller supplies an existing approval as input, use the approval read command below with its
+exact design directory. Use the returned label to locate the selected PNG. Reading that choice does
+not create a new approval or update Taste.
 
 For submitted feedback, a direct final choice after reader null, or server-start-failure chat feedback,
 show the actual summary with `Preferred`, `Ratings`, `Comments`, and `Direction`. Preserve missing

@@ -105,8 +105,8 @@ subagent independently checks cross-file spacing, color, breakpoints and accessi
 without reading Codex's conclusions. Both return concrete issue, impact, severity, correction and
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
-Include these criteria in both complete inputs. First classify marketing/landing, app UI or
-hybrid, then apply its relevant design rules and answer all seven litmus checks:
+Give Codex the following checks: classify the page as marketing/landing, app UI, or hybrid,
+apply the matching design rules, and answer all seven litmus checks:
 1. Is the application, service, or screen purpose immediately recognizable?
 2. Is there one strong visual anchor?
 3. Can the page be understood by scanning headlines alone?
