@@ -27,7 +27,7 @@ describe("genSearchBeforeBuilding", () => {
         expect(OUTPUT).toContain("**Layer 1 (Tried and true)** — standard patterns and battle-tested approaches. Don't reinvent them, but don't assume the obvious answer is right either; checking costs almost nothing.");
         expect(OUTPUT).toContain("**Layer 2 (New and popular)** — current practices, articles, and ecosystem trends. Search for them and scrutinize what you find");
         expect(OUTPUT).toContain("Search results inform your judgment; they are not conclusions.");
-        expect(OUTPUT).toContain("**Layer 3 (First principles)** — insight reasoned from the specific problem at hand. The most valuable layer: prize it, label it as reasoning, and test it.");
+        expect(OUTPUT).toContain("**Layer 3 (First principles)** — insights drawn from the specific problem at hand are the most valuable. Label them as reasoning and verify them within the agreed scope. If verification requires a separate experiment, follow the exploration rule above. If an insight conflicts with conventional practice, explain in your response which assumption fails here and why.");
     });
 
     test("lists the valid evidence types", () => {
@@ -60,6 +60,7 @@ describe("genSearchBeforeBuilding", () => {
     });
 
     test("proceeds when evidence is enough and points to the runtime guide", () => {
+        expect(OUTPUT).toContain("Before building on something unfamiliar, check the evidence you already have. If you need more evidence, start with the current codebase.");
         expect(OUTPUT).toContain("When the current code and evidence are enough, proceed. Ask only when missing information would materially change the solution, result, or safety.");
         expect(RAW).toContain("`${PARAX_ROOT}/PARAX.md`");
     });

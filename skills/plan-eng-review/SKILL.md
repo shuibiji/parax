@@ -858,7 +858,8 @@ prove. Use direct evidence to settle technical questions within the agreed requi
 evidence reveals a conflict that requires the user to make a tradeoff, explain the conflict and
 ask for their decision.
 
-Start with the current codebase. As needed, check what the language, runtime, platform, framework,
+Before building on something unfamiliar, check the evidence you already have. If you need more evidence,
+start with the current codebase. As needed, check what the language, runtime, platform, framework,
 or installed dependencies already provide. Look for outside examples if the local evidence is insufficient.
 Precedent is evidence, not authority: verify that its assumptions and conditions fit the current
 problem. If you find no sufficiently similar, reliable precedent, say so. If the user explicitly
@@ -888,8 +889,10 @@ code before their second-opinion pass. Whatever it turns up is judged by these s
 2. **Layer 2 (New and popular)** — current practices, articles, and ecosystem trends. Search for
    them and scrutinize what you find: people misjudge new things as easily as old ones. Search
    results inform your judgment; they are not conclusions.
-3. **Layer 3 (First principles)** — insight reasoned from the specific problem at hand. The most
-   valuable layer: prize it, label it as reasoning, and test it.
+3. **Layer 3 (First principles)** — insights drawn from the specific problem at hand are the most valuable.
+   Label them as reasoning and verify them within the agreed scope. If verification requires a separate
+   experiment, follow the exploration rule above. If an insight conflicts with conventional practice,
+   explain in your response which assumption fails here and why.
 
 Good work avoids reinventing the wheel and still makes observations outside the usual patterns.
 
