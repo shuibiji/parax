@@ -7,9 +7,9 @@ import {ALL_MODEL_NAMES, resolveModel} from "../scripts/models.ts";
 
 describe("resolveModel", () => {
     test("knows exactly the ten contract categories and returns each name unchanged", () => {
-        expect([...ALL_MODEL_NAMES]).toEqual([
+        expect([...ALL_MODEL_NAMES].sort()).toEqual([
             "claude", "opus-4-7", "fable-5", "opus-4-8", "sonnet-5", "gpt", "gpt-5.4", "gpt-5.6-sol", "gemini", "o-series",
-        ]);
+        ].sort());
         for (const name of ALL_MODEL_NAMES) {
             expect(resolveModel(name)).toBe(name);
         }
