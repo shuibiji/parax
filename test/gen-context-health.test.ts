@@ -9,7 +9,7 @@ const OUTPUT = genContextHealth("default");
 
 describe("genContextHealth", () => {
     test("writes periodic progress summaries with three items", () => {
-        expect(OUTPUT).toContain("periodically write a brief `[PROGRESS]` summary: done, next, surprises.");
+        expect(OUTPUT).toContain("During long-running skill sessions, periodically write a brief `[PROGRESS]` summary: done, next, surprises.");
     });
 
     test("stops when looping and offers handing off or saving progress", () => {
