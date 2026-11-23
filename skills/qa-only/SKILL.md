@@ -1420,6 +1420,8 @@ and unverified findings and any comparable page score change in this report's Fi
 Reuse available results; with no selected baseline skip the comparison. If the selected baseline cannot be
 read or matched, retain the diagnostic and current results. Do not replay historical failures or substitute
 another baseline to make finalization succeed.
+If the final page score is lower than a comparable score already available from before the fix or from the selected baseline,
+highlight the drop in Fixes and Regression and give both scores.
 Use required terminal executions for Final Status: FAIL takes precedence over
 UNVERIFIED, otherwise PASS. Every selected scope needs a terminal record; the run as a whole needs at least
 one required terminal record. Fill all eight sections from the actual records; put that status first under Final Status.

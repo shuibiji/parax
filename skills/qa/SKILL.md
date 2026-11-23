@@ -1444,6 +1444,8 @@ and unverified findings and any comparable page score change in this report's Fi
 Reuse available results; with no selected baseline skip the comparison. If the selected baseline cannot be
 read or matched, retain the diagnostic and current results. Do not replay historical failures or substitute
 another baseline to make finalization succeed.
+If the final page score is lower than a comparable score already available from before the fix or from the selected baseline,
+highlight the drop in Fixes and Regression and give both scores.
 Use required terminal executions for Final Status: FAIL takes precedence over
 UNVERIFIED, otherwise PASS. Every selected scope needs a terminal record; the run as a whole needs at least
 one required terminal record. Fill all eight sections from the actual records; put that status first under Final Status.
@@ -1473,6 +1475,7 @@ the existing Fix now or Defer decision; ask only if it is undecided. UNVERIFIED 
 If the Plan or CASE requirement is wrong, stop only the affected checks and return it to the planning
 stage that owns it; QA never edits Plan or CASE.
 
+When choosing the next fix, start with the most severe issue among those approved and ready to fix.
 For Fix now, leave unrelated files and their staging alone. When resuming this fix, keep its authorized edits
 and continue with the next unfinished step. If a target file has other uncommitted changes, follow the
 decision for those changes or ask if none was made.
@@ -1491,7 +1494,8 @@ for the actual touched scope. Reuse an existing regression or acceptance proof t
 run it to observe RED. If none fits, add the narrowest meaningful RED regression or acceptance proof and
 observe its expected failure. Put any new automated regression test in a new file for this issue. Leave
 existing tests and CI configuration unchanged. Make the smallest production fix. Run GREEN, the exact failing boundary
-and affected adjacent checks. Use the baseline's retry rule without replaying an uncertain business action.
+and affected adjacent checks. For a page retest, compare the original screenshot with the retest screenshot from the same page state.
+Check for new console errors and record what changed in the report. Use the baseline's retry rule without replaying an uncertain business action.
 If this fix introduces a regression, withdraw only this issue's changes. If committed, revert the exact issue
 commit. In either case, rerun the original failing check and the check that exposed the regression against the restored code.
 Record both results in the same run and mark the issue deferred. Keep the original failure and evidence.

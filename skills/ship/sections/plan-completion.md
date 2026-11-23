@@ -485,7 +485,7 @@ required terminal executions with status UNVERIFIED, even when the overall resul
 For FAIL, follow the decision already made for this same sealed result in this Ship invocation. If there
 is no decision yet, show the failures and their evidence and use AskUserQuestion: A) Fix the failures before shipping
 (recommended for functional, security, or data-integrity failures) or B) Ship anyway and state the known
-issues in the PR body. With A, keep the sealed result and pause the release before its ledger or PR handoff.
+issues in the PR body (recommended if all failures are cosmetic). With A, keep the sealed result and pause the release before its ledger or PR handoff.
 With B, continue and disclose the known failures. UNVERIFIED asks no question: continue with the actual count
 and reasons. The result stays UNVERIFIED and never becomes PASS.
 

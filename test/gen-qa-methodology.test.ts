@@ -107,6 +107,8 @@ describe("gen-qa-methodology", () => {
     test("baseline separates execution boundaries and read-only owners", () => {
         const text = genQaMethodology("baseline").replace(/\s+/g, " ");
         expect(text).toContain("browser | http | command | visual");
+        expect(text).toMatch(/HTTP\/RPC[^.;]*bounded real request/i);
+        expect(text).toMatch(/\bmodule\b[^.;]*\bCLI\b[^.;]*\bbuild\b[^.;]*argv-based project command or test/i);
         expect(text).toContain("PASS | FAIL | UNVERIFIED | NOT_APPLICABLE");
         expect(text).toContain("Never run load or DoS tests");
         expect(text).toContain("Mixed behavior requires every applicable boundary. One passing boundary never covers another.");
@@ -296,8 +298,18 @@ describe("gen-qa-methodology", () => {
         const text = genQaMethodology("repair").replace(/\s+/g, " ");
         expect(text).toMatch(/reuse (?:an|the) existing[^.]*regression[^.]*run it[^.]*RED/i);
         expect(text).toMatch(/introduces a regression[^.]*only this issue's changes/i);
-        expect(text).toContain("revert the exact issue commit. In either case, rerun the original failing check and the check that exposed the regression against the restored code.");
-        expect(text).toContain("Record both results in the same run and mark the issue deferred.");
+        const revert = text.search(/revert[^.]*exact issue commit/i);
+        const rerun = text.search(/\brerun\b/i);
+        const results = text.indexOf("both results");
+        expect(revert).toBeGreaterThanOrEqual(0);
+        expect(rerun).toBeGreaterThan(revert);
+        expect(results).toBeGreaterThan(rerun);
+        const retests = text.slice(revert, text.indexOf("If the exact retest is blocked"));
+        expect(retests).toContain("original failing check");
+        expect(retests).toContain("exposed the regression");
+        expect(retests).toMatch(/\brestor\w* (?:the )?code\b/i);
+        expect(retests).not.toMatch(/\bbefore\b[^.]*restor/i);
+        expect(text.slice(results)).toMatch(/both results[^.]*same run[^.]*deferred/i);
         const commit = text.match(/`(git commit [^`]+)`/);
         expect(commit?.index ?? -1).toBeGreaterThan(text.indexOf("Run GREEN"));
         expect(commit?.[1]).toContain("--only");
@@ -311,12 +323,20 @@ describe("gen-qa-methodology", () => {
     });
     test("final verification runs once after dispositions and before marking the existing TODO", () => {
         const text = genQaMethodology("repair").replace(/\s+/g, " ");
-        const finalSet = text.indexOf("After all dispositions are settled, run the final selected set once under the original permissions if this run has a fix to verify.");
-        expect(finalSet).toBeGreaterThanOrEqual(0);
-        expect(text).toMatch(/all issues were deferred[^.]*without rerunning/i);
+        const dispositions = text.search(/\bdispositions?\b/i);
         const todo = text.indexOf("as pending Ship");
-        expect(todo).toBeGreaterThan(finalSet);
-        expect(text.slice(finalSet, todo)).toMatch(/regression[^.]*withdraw[^.]*retest[^.]*defer/i);
+        expect(dispositions).toBeGreaterThanOrEqual(0);
+        expect(todo).toBeGreaterThan(dispositions);
+        expect(text).toMatch(/all issues were deferred[^.]*without rerunning/i);
+        const finalStep = text.slice(dispositions, todo);
+        expect(finalStep).toMatch(/\brun\b/i);
+        expect(finalStep).toMatch(/\bfinal\b/i);
+        expect(finalStep).toMatch(/\bselected\b/i);
+        expect(finalStep).toMatch(/\b(?:once|one)\b/i);
+        expect(finalStep).not.toMatch(/\bper fix\b/i);
+        expect(finalStep).toContain("original permissions");
+        expect(finalStep).toContain("fix to verify");
+        expect(finalStep).toMatch(/regression[^.]*withdraw[^.]*retest[^.]*defer/i);
     });
     test.each(["baseline", "ship"])("%s keeps partial visual evidence without submitting a subset", (mode) => {
         const text = genQaMethodology(mode).replace(/\s+/g, " ");
@@ -358,7 +378,7 @@ describe("gen-qa-methodology", () => {
         expect(fail).toMatch(/(?:follow|reuse|honor|use)[^.]*\b(?:decision|choice)\b[^.]*\b(?:result|invocation)\b/i);
         expect(fail).toMatch(/(?:no (?:decision|choice)|undecided)[^.]*evidence[^.]*AskUserQuestion/i);
         expect(text).toContain("A) Fix the failures before shipping (recommended for functional, security, or data-integrity failures)");
-        expect(text).toContain("B) Ship anyway and state the known issues in the PR body");
+        expect(text).toMatch(/B\) Ship anyway[^.]*PR body[^.]*recommended if all failures are cosmetic/i);
         const handoff = text.match(/[^.]*\b(?:carry|pass|write)\b[^.]*three (?:QA )?fields[^.]*ledger[^.]*\bPR\b[^.]*/i);
         expect(handoff?.index ?? -1).toBeGreaterThan(text.indexOf("B)"));
         expect(text).toMatch(/\bA,\s*[^.]*\bpause\b[^.]*\bbefore\b[^.]*\bledger\b[^.]*\bPR\b/i);

@@ -259,6 +259,8 @@ and unverified findings and any comparable page score change in this report's Fi
 Reuse available results; with no selected baseline skip the comparison. If the selected baseline cannot be
 read or matched, retain the diagnostic and current results. Do not replay historical failures or substitute
 another baseline to make finalization succeed.
+If the final page score is lower than a comparable score already available from before the fix or from the selected baseline,
+highlight the drop in Fixes and Regression and give both scores.
 ${REPORT_STATUS} Finalize that file:
 
 \`\`\`bash
@@ -278,6 +280,7 @@ the existing Fix now or Defer decision; ask only if it is undecided. UNVERIFIED 
 If the Plan or CASE requirement is wrong, stop only the affected checks and return it to the planning
 stage that owns it; QA never edits Plan or CASE.
 
+When choosing the next fix, start with the most severe issue among those approved and ready to fix.
 For Fix now, leave unrelated files and their staging alone. When resuming this fix, keep its authorized edits
 and continue with the next unfinished step. If a target file has other uncommitted changes, follow the
 decision for those changes or ask if none was made.
@@ -296,7 +299,8 @@ for the actual touched scope. Reuse an existing regression or acceptance proof t
 run it to observe RED. If none fits, add the narrowest meaningful RED regression or acceptance proof and
 observe its expected failure. Put any new automated regression test in a new file for this issue. Leave
 existing tests and CI configuration unchanged. Make the smallest production fix. Run GREEN, the exact failing boundary
-and affected adjacent checks. Use the baseline's retry rule without replaying an uncertain business action.
+and affected adjacent checks. For a page retest, compare the original screenshot with the retest screenshot from the same page state.
+Check for new console errors and record what changed in the report. Use the baseline's retry rule without replaying an uncertain business action.
 If this fix introduces a regression, withdraw only this issue's changes. If committed, revert the exact issue
 commit. In either case, rerun the original failing check and the check that exposed the regression against the restored code.
 Record both results in the same run and mark the issue deferred. Keep the original failure and evidence.
@@ -413,7 +417,7 @@ required terminal executions with status UNVERIFIED, even when the overall resul
 For FAIL, follow the decision already made for this same sealed result in this Ship invocation. If there
 is no decision yet, show the failures and their evidence and use AskUserQuestion: A) Fix the failures before shipping
 (recommended for functional, security, or data-integrity failures) or B) Ship anyway and state the known
-issues in the PR body. With A, keep the sealed result and pause the release before its ledger or PR handoff.
+issues in the PR body (recommended if all failures are cosmetic). With A, keep the sealed result and pause the release before its ledger or PR handoff.
 With B, continue and disclose the known failures. UNVERIFIED asks no question: continue with the actual count
 and reasons. The result stays UNVERIFIED and never becomes PASS.
 
