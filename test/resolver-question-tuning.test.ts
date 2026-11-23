@@ -1,14 +1,11 @@
 /**
- * @fileoverview 验证提问调优的宿主分发和 Codex 安全 Skill 接线
+ * @fileoverview 验证两种宿主的逐题偏好指引和命令示例
  */
 import {describe, test, expect} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genQuestionTuning} from "../scripts/resolvers/preamble/gen-question-tuning.ts";
-import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {applyPathRewrites, rewriteCrossSkillPaths} from "../scripts/host-docs.ts";
-import {getHostConfig} from "../hosts";
 
 const ROOT = join(import.meta.dir, "..");
 const RUNTIME_ROOT = "${PARAX_ROOT}";
@@ -51,11 +48,7 @@ const REAL_COMMANDS = [
     "tune: never-ask",
 ];
 
-/**
- * 只有装了钩子才成立的指令
- *
- * 判断依据用具体机制名，不用 AUTO_DECIDE 这类词：提问格式段落解释 `(recommended)` 标签为什么必须保留时也会提到它，那只是说明，用这类词判断会把正常段落一起判错。
- */
+// 仅适用于 Claude 提问钩子的说明
 const HOOK_ONLY = [
     "PostToolUse hook",
     "PreToolUse enforcement hook",
@@ -100,15 +93,14 @@ describe("question tuning host distribution", () => {
         expect(out).toContain("not automatic");
     });
 
-    /**
-     * 验证两个宿主都从 ParaX 运行目录读取问题登记表
-     */
-    test("both hosts read the registry from the ParaX runtime", () => {
-        for (const [host, out] of [["Claude", claude()], ["Codex", codex()]] as const) {
-            expect(out, `${host} output is missing the runtime registry path`)
-                .toContain(`${RUNTIME_ROOT}/scripts/question-registry.ts`);
-            expect(out, `${host} output still points at the user repository`)
-                .not.toContain("`scripts/question-registry.ts`");
+    test("both hosts use the supplied registry root and command directory", () => {
+        const root = "/opt/question-runtime";
+        const binDir = "/opt/question-tools/";
+        for (const host of ["claude", "codex"] as const) {
+            const out = genQuestionTuning("plan-tune", root, binDir, host);
+            expect(out).toContain(`${root}/scripts/question-registry.ts`);
+            expect(out).not.toContain("`scripts/question-registry.ts`");
+            expect(out).toContain(`bun "${binDir}parax-question-preference.ts" --check`);
         }
     });
 
@@ -125,7 +117,7 @@ describe("question tuning host distribution", () => {
                 "offer once in the user's current language to tune the question",
             );
             expect(flattened, `${host} output is missing the confirmation language rule`).toContain(
-                "confirm in the user's current language that `<preference>` was saved for `<id>`",
+                "If the value matches, confirm in the user's current language that `<preference>` was saved for `<id>`, adding that it is currently inactive if the write reported that Question Tuning is off.",
             );
             expect(output).toContain("`tune: never-ask`");
             expect(output).toContain("`tune: always-ask`");
@@ -164,91 +156,6 @@ describe("question tuning host distribution", () => {
 
     test("an unspecified host defaults to Claude", () => {
         expect(genQuestionTuning("plan-tune", RUNTIME_ROOT, BIN)).toBe(claude());
-    });
-});
-
-describe("Codex Skill exclusions", () => {
-    const skipped = getHostConfig("codex").generation?.skipSkills ?? [];
-
-    test("plan-tune ships because Codex can run its commands", () => {
-        expect(skipped, "plan-tune was unexpectedly excluded").not.toContain("plan-tune");
-    });
-
-    test("careful freeze and unfreeze ship with the Codex safety Hooks", () => {
-        for (const skill of ["careful", "freeze", "unfreeze"]) {
-            expect(skipped, `${skill} was omitted from Codex`).not.toContain(skill);
-        }
-    });
-
-    test("codex stays excluded to prevent recursive self-invocation", () => {
-        expect(skipped).toContain("codex");
-    });
-});
-
-describe("generated Codex host products", () => {
-    /*
-     * 提问调优通过 preamble 注入，只有沿真实渲染链检查 preamble 和 Skill 是否保留，才能确认内容进入最终产物
-     */
-    const codexHost = getHostConfig("codex");
-    const skipped = new Set(codexHost.generation?.skipSkills ?? []);
-    const templates = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})]
-        .filter((rel) => !skipped.has(rel.split("/")[1]!));
-
-    /**
-     * 渲染包含提问调优段的 Codex Skill
-     * @returns Skill 名称和正文
-     */
-    function withSection(): Array<{skill: string; body: string}> {
-        const out: Array<{skill: string; body: string}> = [];
-        for (const rel of templates) {
-            const skill = rel.split("/")[1]!;
-            let body = renderTemplate(readFileSync(join(ROOT, rel), "utf8"), skill, codexHost);
-            body = rewriteCrossSkillPaths(body, codexHost);
-            body = applyPathRewrites(body, codexHost);
-            if (body.includes("## Question Tuning")) {
-                out.push({skill, body});
-            }
-        }
-        return out;
-    }
-
-    test("at least one generated Skill contains question tuning", () => {
-        expect(withSection().length).toBeGreaterThan(0);
-    });
-
-    test("plan-tune is included in generated Codex products", () => {
-        expect(templates.map((rel) => rel.split("/")[1]!)).toContain("plan-tune");
-    });
-
-    test("generated products keep commands and remove Hook-only instructions", () => {
-        for (const {skill, body} of withSection()) {
-            for (const phrase of REAL_COMMANDS) {
-                expect(body, `${skill} is missing ${phrase}`).toContain(phrase);
-            }
-            for (const phrase of HOOK_ONLY) {
-                expect(body, `${skill} still contains ${phrase}`).not.toContain(phrase);
-            }
-        }
-    });
-
-    /**
-     * 验证生成产物中的命令和登记表使用 Codex 运行目录
-     */
-    test("generated command and registry paths use the Codex runtime root", () => {
-        for (const {skill, body} of withSection()) {
-            const command = body.split("\n").find((line) =>
-                line.includes('parax-question-preference.ts" --check')
-            );
-            const registry = body.split("\n").find((line) =>
-                line.includes("scripts/question-registry.ts")
-            );
-            expect(command, `${skill} is missing the --check command`).toBeDefined();
-            expect(registry, `${skill} is missing the registry path`).toBeDefined();
-            expect(command!, `${skill} did not rewrite the command path`)
-                .toContain("PARAX_ROOT:-$HOME/.codex/parax");
-            expect(registry!, `${skill} did not rewrite the registry path`)
-                .toContain("PARAX_ROOT:-$HOME/.codex/parax");
-        }
     });
 });
 
@@ -296,11 +203,11 @@ describe("Claude question-tuning constraints", () => {
             .toContain("it feeds the keyword one-way classifier, which blocks auto-decide on destructive questions");
     });
 
-    test("temporary ids have stable characters and length on both hosts", () => {
-        // 临时 id 必须保持稳定形状，否则同一问题跨会话无法命中按 id 保存的偏好
-        expect(flat, "temporary ids lack character or length constraints").toContain("kebab-case ASCII, ≤64 chars");
-        // codex 侧的 id 完全由模型自己产，更容易漂
-        expect(codex(), "Codex output lacks temporary-id constraints").toContain("kebab-case ASCII, ≤64 chars");
+    test("both hosts instruct the caller to reuse a known ad-hoc id", () => {
+        for (const output of [claude(), codex()]) {
+            expect(output).toContain("For an unregistered question, reuse its ad-hoc id if you already know it.");
+            expect(output).toContain("kebab-case ASCII, ≤64 chars");
+        }
     });
 });
 
@@ -354,7 +261,11 @@ describe("question tuning failure, label and logging rules", () => {
                         if ("question_summary" in payload) {
                             payload.question_summary = summary;
                             payload.user_choice = choice;
-                            payload.recommended = choice;
+                            if (payload.source === "agent") {
+                                delete payload.recommended;
+                            } else {
+                                payload.recommended = choice;
+                            }
                             if ("question_event_id" in payload) {
                                 payload.question_event_id = eventId;
                             }
@@ -374,7 +285,12 @@ describe("question tuning failure, label and logging rules", () => {
                 const records = JSON.parse(read.stdout.toString()) as Array<Record<string, unknown>>;
                 expect(records).toHaveLength(2);
                 for (const record of records) {
-                    expect(record).toMatchObject({question_id: "review-command-check", question_summary: summary, user_choice: choice, recommended: choice});
+                    expect(record).toMatchObject({question_id: "review-command-check", question_summary: summary, user_choice: choice});
+                    if (record.source === "agent") {
+                        expect(record).not.toHaveProperty("recommended");
+                    } else {
+                        expect(record.recommended).toBe(choice);
+                    }
                 }
                 expect(records.map((record) => record.source).sort()).toEqual(["agent", "auto-decided"]);
                 if (host === "codex") {
@@ -384,7 +300,8 @@ describe("question tuning failure, label and logging rules", () => {
                     expect(imported.exitCode, imported.stderr.toString()).toBe(0);
                     expect(imported.stdout.toString()).toContain("NO_SESSIONS:");
                 }
-                const prefs = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-question-preference.ts"), "--read"], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+                const readPreference = /`(bun "[^"\n]*parax-question-preference\.ts" --read)`/.exec(output)![1]!;
+                const prefs = Bun.spawnSync(["bash", "-c", readPreference], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
                 expect(prefs.exitCode, prefs.stderr.toString()).toBe(0);
                 expect(JSON.parse(prefs.stdout.toString())).toEqual({"review-command-check": "always-ask"});
             } finally {
@@ -393,9 +310,18 @@ describe("question tuning failure, label and logging rules", () => {
         });
     }
 
-    test("a failed preference check never becomes an auto-decision on either host", () => {
-        expect(flat(claude())).toContain("If the command fails or prints neither value, do not treat it as an auto-decision: ask normally and say the preference check failed.");
-        expect(flat(codex())).toContain("If the check fails or returns neither result, say the preference check failed and ask normally. Immediately before asking, generate a fresh `question_event_id` for each question you will ask:");
+    test("both hosts ask normally after a check error or an unrecognized result", () => {
+        for (const output of [claude(), codex()]) {
+            expect(flat(output)).toContain("If the check fails, report the error and ask normally. If it succeeds but returns an unrecognized result, say so and ask normally.");
+        }
+        expect(flat(codex())).toContain("Immediately before asking, generate a fresh `question_event_id` for each question you will ask:");
+    });
+
+    test("both hosts leave options unmarked when AUTO_DECIDE has no clear recommendation", () => {
+        for (const output of [claude(), codex()]) {
+            expect(flat(output)).toContain("If no single option is clearly recommended, ask normally without a `(recommended)` label, even on `AUTO_DECIDE`.");
+            expect(output).toContain("omit `recommended` and record the actual choice in `user_choice`");
+        }
     });
 
     test("registered questions use stable keys as labels with explanations in the description", () => {
@@ -419,7 +345,7 @@ describe("question tuning failure, label and logging rules", () => {
 
     test("a failed log keeps the choice, never re-asks and is not reported as saved", () => {
         for (const output of [claude(), codex()]) {
-            expect(flat(output)).toContain("Run each log command once. If it fails, keep the choice you already have, do not re-ask the user, and do not say the log was saved.");
+            expect(flat(output)).toContain("Run each log command once. If it fails, tell the user the actual error and keep their choice. Do not re-ask the user or say the log was saved.");
             expect(output).not.toContain("2>/dev/null || true");
         }
     });

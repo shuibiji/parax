@@ -26,8 +26,7 @@ export function genQuestionTuning(
         .map((question) => `- \`${question.id}\`: ${(question.options ?? []).map((option) => `\`${option}\``).join(", ")}`);
     const codex = hostName !== undefined && hostName !== "claude";
     const askLine = codex
-        ? `\`ASK_NORMALLY\` → ask normally. If the check fails or returns neither result, say the
-preference check failed and ask normally. Immediately before asking, generate a fresh
+        ? `Immediately before asking, generate a fresh
 \`question_event_id\` for each question you will ask:
 
 \`\`\`bash
@@ -43,8 +42,7 @@ JSONL. A missed direct log can be recovered with
 still run the log command after every answer. Both the direct log and the
 recovery importer must use the same question_event_id; do not generate a new
 one after the answer.`
-        : `\`ASK_NORMALLY\` → ask via the tool as usual. If the command fails or prints neither value, do
-not treat it as an auto-decision: ask normally and say the preference check failed.
+        : `When asking normally, use the question tool as usual.
 
 **Embed the question_id as a marker in the question text.** Append
 \`<parax-qid:{question_id}>\` at the end of the rendered question — it does not
@@ -92,9 +90,9 @@ ${codex ? `
 Log the result when you choose automatically or the user answers. Write a preference only
 when the user asks to change it.
 ` : ""}
-Before asking, pick a \`question_id\` for each question: a registered id from
-\`${registryPath}\` when one matches, else ad-hoc \`{skill}-{slug}\`
-(kebab-case ASCII, ≤64 chars). Then check the user's preference with a one-line summary of at most 200 characters:
+Before asking, use the matching registered \`question_id\` from \`${registryPath}\` if there is one.
+For an unregistered question, reuse its ad-hoc id if you already know it. Otherwise choose an id of the form
+\`{skill}-{slug}\` (kebab-case ASCII, ≤64 chars). Then check the user's preference with a one-line summary of at most 200 characters:
 
 Pass the summary as one literal argument. For log and preference writes, serialize the whole record
 as JSON and pass it as one literal argument. When using a shell, quote each literal argument for the shell
@@ -108,7 +106,11 @@ bun "${binDir}parax-question-preference.ts" --check "<question_id>" "<one-line q
 Always pass the summary — for ids not in the registry it feeds the keyword
 one-way classifier, which blocks auto-decide on destructive questions.
 
-Ask normally if a question has no single clear recommendation, even when the check returns \`AUTO_DECIDE\`.
+Ask normally on \`ASK_NORMALLY\`. If the check fails, report the error and ask normally.
+If it succeeds but returns an unrecognized result, say so and ask normally.
+
+If no single option is clearly recommended, ask normally without a \`(recommended)\` label, even on \`AUTO_DECIDE\`.
+When asking with a single clear recommendation, add the \`(recommended)\` suffix to that option only.
 If any question in a multi-question call needs a user answer, ask the whole set normally.
 
 When you act on \`AUTO_DECIDE\`, choose the recommended option. Tell the user in their current language that the
@@ -116,8 +118,6 @@ question was auto-decided, name the one-line summary and selected option, explai
 preference caused it, and say that \`/parax-plan-tune\` can change it.
 
 ${askLine}
-
-Mark exactly one option per question with the \`(recommended)\` label suffix, as required by the AskUserQuestion Format section.
 
 For registered questions, use only the options that apply this time. Use the matching stable key
 as the option label, or the actual option text if there is no matching key. Write the explanation
@@ -128,10 +128,12 @@ option text otherwise. Never use the displayed choice letter in place of the opt
 Registered option keys for this skill:
 ${optionKeyLines.join("\n")}` : ""}
 
+When logging a user's answer to a question with no recommended option, omit \`recommended\` and record the actual choice in \`user_choice\`.
+
 ${logging}
 
-Run each log command once. If it fails, keep the choice you already have, do not re-ask the user,
-and do not say the log was saved.
+Run each log command once. If it fails, tell the user the actual error and keep their choice.
+Do not re-ask the user or say the log was saved.
 
 For two-way questions, offer once in the user's current language to tune the question after it is
 answered; never offer it for one-way questions. Keep the literal command inputs \`tune: never-ask\`
@@ -148,7 +150,10 @@ bun "${binDir}parax-question-preference.ts" --write '{"question_id":"<id>","pref
 \`\`\`
 
 Exit code 2 = rejected as not user-originated; do not retry. Any other failure → report the actual
-error and do not say the preference took effect. On success, confirm in the user's current
-language that \`<preference>\` was saved for \`<id>\`. If the command reports that Question Tuning is
-off, say that the saved preference is currently inactive.`;
+error and do not say the preference took effect. If the write exits with code 0, run
+\`bun "${binDir}parax-question-preference.ts" --read\` and look up \`<id>\` in the result.
+If the read fails, report the error. If the entry is missing or its value differs, report what you found for that id.
+In either case, do not write again or claim the preference was saved.
+If the value matches, confirm in the user's current language that \`<preference>\` was saved for \`<id>\`,
+adding that it is currently inactive if the write reported that Question Tuning is off.`;
 }
