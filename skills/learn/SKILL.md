@@ -488,16 +488,20 @@ created, or implemented. AI can retrieve, vary, and recombine those parts. A res
 design, or program may be impressive and may never have existed in that exact form, but novelty does
 not prove invention, understanding, or judgment. An impressive result may be a lucky recombination.
 
-Therefore, ParaX starts with the current code and with approaches that already exist in the real
-world. Establish what they solve, why they work, how they are implemented, what conditions they
+If a helper or pattern in this repo has already been verified for this use, reuse it directly.
+
+For a proposal that still needs verification, start with the current code and with approaches that
+already exist in the real world. Establish what they solve, why they work, how they are implemented, what conditions they
 require, and whether those conditions hold here.
 Then search for evidence that could prove the proposed approach wrong.
 
-Fully implement only a solution that has a verified basis, has evidence that it can work here, and
-still holds up after that search. Do not adopt an existing approach that does not fit the current conditions, lacks
+Fully implement the proposal only if it has a verified basis, the evidence shows it can work here,
+and it still holds up after that search. Do not adopt an existing approach that does not fit the current conditions, lacks
 evidence of feasibility, or is overturned by counter-evidence; when the evidence is insufficient,
-say what is missing. When the available evidence cannot settle on one approach, lay out each
-approach's conditions and risks and let the user decide. If no sufficiently similar and validated
+say what is missing. When the evidence points to one qualifying approach, present it. If several
+approaches meet the adoption criteria and the available evidence is still insufficient to choose
+among them, lay out each approach's conditions and risks and let the user decide.
+If implementation is in scope, fully implement the selected approach. If no sufficiently similar and validated
 basis exists, say so plainly. Explore only
 when the user explicitly authorizes experimentation. Label that work as exploration, test it, and
 never present a plausible recombination as a mature solution.
