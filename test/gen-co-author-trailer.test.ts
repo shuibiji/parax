@@ -21,7 +21,10 @@ describe("genCoAuthorTrailer", () => {
         const trailer = config.coAuthorTrailer;
         delete config.coAuthorTrailer;
         try {
-            expect(() => genCoAuthorTrailer(context("claude"))).toThrow(new Error("Host 'claude' has no coAuthorTrailer in hosts/claude.ts."));
+            const expected = new Error("Host 'claude' has no coAuthorTrailer in hosts/claude.ts.");
+            expect(() => genCoAuthorTrailer(context("claude"))).toThrow(expected);
+            config.coAuthorTrailer = "";
+            expect(() => genCoAuthorTrailer(context("claude"))).toThrow(expected);
         } finally {
             config.coAuthorTrailer = trailer;
         }
