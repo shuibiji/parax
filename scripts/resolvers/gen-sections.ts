@@ -162,7 +162,7 @@ export function genSectionIndex(ctx: BuildContext, skillArg?: string): string {
     const sectionDir = manifest.skill === ctx.skillName ? "sections" : `${ctx.runtimeRootVar}/skills/${manifest.skill}/sections`;
     for (const section of manifest.sections) {
         readFileSync(join(SKILLS_DIR, manifest.skill, "sections", `${section.file}.tmpl`), "utf8");
-        lines.push(`| ${section.trigger} | \`${sectionDir}/${section.file}\` |`);
+        lines.push(`| ${section.trigger.replaceAll("|", "\\|")} | \`${sectionDir}/${section.file}\` |`);
     }
     return lines.join("\n");
 }

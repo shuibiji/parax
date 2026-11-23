@@ -46,7 +46,6 @@ const REAL = {
     skill: "ship",
     id: "tests",
     file: "tests.md",
-    trigger: "running the test suites (Steps 4-5)",
 };
 
 // 临时清单使用的最小有效形状
@@ -56,7 +55,7 @@ const VALID_MANIFEST = {
         id: "tests",
         file: "tests.md",
         title: "Tests",
-        trigger: "running tests",
+        trigger: "running `bun test | tee test.log`",
     }],
 };
 
@@ -86,20 +85,23 @@ async function renderIndexWithManifest(raw: string): Promise<string> {
 }
 
 describe("Claude host emits section pointers", () => {
-    test("pointer includes STOP trigger and full section path", () => {
-        const output = genSection(context(), REAL.id);
-        expect(output).toContain("**STOP.**");
-        expect(output).toContain(REAL.trigger);
-        expect(output).toContain(`\${PARAX_ROOT}/skills/${REAL.skill}/sections/${REAL.file}`);
-        expect(output.replace(/\s*\n>\s*/g, " ")).toContain(
-            `Before ${REAL.trigger}, Read \`\${PARAX_ROOT}/skills/${REAL.skill}/sections/${REAL.file}\` and execute it in full.`,
-        );
-    });
-
-    test("Codex mode pointers trigger before running the selected mode", () => {
-        const ctx = context({skill: "codex"});
-        for (const id of ["review-mode", "challenge-mode", "consult-mode"]) {
-            expect(genSection(ctx, id), id).toContain("Before starting the selected ");
+    test("pointers use the selected manifest entry's trigger and install path", () => {
+        for (const [skill, ids] of [
+            [REAL.skill, [REAL.id]],
+            ["codex", ["review-mode", "challenge-mode", "consult-mode"]],
+        ] as const) {
+            const ctx = context({skill});
+            const {sections} = JSON.parse(
+                readFileSync(join(ROOT, "skills", skill, "sections", "manifest.json"), "utf8"),
+            ) as {sections: {id: string; file: string; trigger: string}[]};
+            for (const id of ids) {
+                const output = genSection(ctx, id).replace(/\s*\n>\s*/g, " ");
+                const entry = sections.find((section) => section.id === id)!;
+                const path = `${ctx.runtimeRootVar}/skills/${skill}/sections/${entry.file}`;
+                expect(output, `${skill}/${id}`).toContain(
+                    `**STOP.** Before ${entry.trigger}, Read \`${path}\` and execute it in full.`,
+                );
+            }
         }
     });
 
@@ -112,17 +114,6 @@ describe("Claude host emits section pointers", () => {
         const claude = genSection(context({host: "claude"}), REAL.id);
         expect(noHost).toBe(claude);
     });
-
-    test("pointer does not contain section body", () => {
-        const output = genSection(context(), REAL.id);
-        const body = readFileSync(
-            join(ROOT, "skills", REAL.skill, "sections", `${REAL.file}.tmpl`),
-            "utf8",
-        );
-        const firstRealLine = body.split("\n")
-            .find((line) => line.trim().length > 20 && !line.startsWith("<!--"))!;
-        expect(output).not.toContain(firstRealLine.trim());
-    });
 });
 
 describe("non-Claude hosts inline section bodies", () => {
@@ -133,16 +124,6 @@ describe("non-Claude hosts inline section bodies", () => {
             "utf8",
         );
         expect(output).toBe(body.trimEnd());
-    });
-
-    test("inlined content has no STOP pointer", () => {
-        const output = genSection(context({host: "codex"}), REAL.id);
-        expect(output).not.toContain("**STOP.** Before");
-    });
-
-    test("inlined content has no section file path", () => {
-        const output = genSection(context({host: "codex"}), REAL.id);
-        expect(output).not.toContain(`sections/${REAL.file}\``);
     });
 });
 
@@ -166,14 +147,20 @@ describe("invalid section references fail during generation", () => {
         expect(production.genSectionIndex(codex)).toBe("");
         const template = join(sectionsDir, "tests.md.tmpl");
         writeFileSync(template, "Section body.\n\n{{BASE_BRANCH_DETECT}}\nLast line.\n\n");
-        expect(production.genSection(claude, "tests")).toContain("**STOP.**");
+        const pointer = production.genSection(claude, "tests");
+        expect(pointer).toContain(`**STOP.** Before ${VALID_MANIFEST.sections[0].trigger}, Read`);
+        expect(pointer).not.toContain("Section body.");
         expect(production.genSection(codex, "tests")).toBe("Section body.\n\n{{BASE_BRANCH_DETECT}}\nLast line.");
-        expect(production.genSectionIndex(claude)).toContain("sections/tests.md");
+        expect(Bun.markdown.html(production.genSectionIndex(claude))).toContain(
+            "<tr><td>running <code>bun test | tee test.log</code></td><td><code>sections/tests.md</code></td></tr>",
+        );
         rmSync(template);
         mkdirSync(template);
         expect(() => production.genSection(claude, "tests")).toThrow();
         expect(() => production.genSectionIndex(claude)).toThrow();
         rmSync(join(sectionsDir, "manifest.json"));
+        expect(() => production.genSection(claude, "tests"))
+            .toThrow(/ENOENT.*broken\/sections\/manifest\.json/);
         expect(production.genSectionIndex(codex)).toBe("");
         mkdirSync(join(sectionsDir, "manifest.json"));
         expect(() => production.genSectionIndex(claude)).toThrow(/broken\/sections\/manifest\.json.*EISDIR/);
@@ -187,11 +174,6 @@ describe("invalid section references fail during generation", () => {
         expect(() => genSection(context(), "no-such-section"))
             .toThrow(/no section "no-such-section"/);
     });
-
-    test("a Skill without a manifest cannot use SECTION", () => {
-        expect(() => genSection(context({skill: "review"}), "tests"))
-            .toThrow(/ENOENT.*review\/sections\/manifest\.json/);
-    });
 });
 
 describe("SECTION_INDEX follows the target host", () => {
@@ -203,10 +185,9 @@ describe("SECTION_INDEX follows the target host", () => {
         const manifest = JSON.parse(
             readFileSync(join(ROOT, "skills", REAL.skill, "sections", "manifest.json"), "utf8"),
         ) as {sections: {file: string; trigger: string}[]};
-        const output = genSectionIndex(context());
+        const lines = genSectionIndex(context()).replaceAll("\\|", "|").split("\n");
         for (const section of manifest.sections) {
-            expect(output, `Index is missing ${section.file}`).toContain(`\`sections/${section.file}\``);
-            expect(output, `${section.file} is missing its trigger`).toContain(section.trigger);
+            expect(lines, `Index row for ${section.file}`).toContain(`| ${section.trigger} | \`sections/${section.file}\` |`);
         }
     });
 

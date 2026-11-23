@@ -4,13 +4,15 @@
 
 `scripts/resolvers/gen-sections.ts`：按宿主生成分段指针、正文和索引。
 
-genSection(ctx,id) 读取清单里的准确分段。Claude 返回安装后完整路径的 STOP/Read 指针，其他宿主内联 .tmpl 交主构建器继续替换占位。genSectionIndex 只给 Claude 展示自然语言触发条件和文件表，其他宿主为空。
+genSection(ctx,id) 读取清单里的准确分段。Claude 返回安装后完整路径的 STOP/Read 指针，其他宿主内联 .tmpl 交主构建器继续替换占位。genSectionIndex 只给 Claude 展示自然语言触发条件和文件表，其他宿主为空。省略 `ctx.hostName` 时，两个入口都按 Claude 处理。
 
-清单保存在 `skills/<skill>/sections/manifest.json`，必需结构包含 `skill` 和 `sections`。`skill` 与所属 Skill 名一致；`sections` 是数组，每项包含四个非空字符串：`id` 用于准确查找分段，`file` 是生成后的分段文件名（如 `tests.md`，对应模板为 `tests.md.tmpl`），`title` 是分段标题，`trigger` 描述即将执行的步骤：同一段文字既接在指针的 `Before` 后面，也显示在索引的 `When` 栏。
+清单保存在 `skills/<skill>/sections/manifest.json`，必需结构包含 `skill` 和 `sections`。`skill` 与所属 Skill 名一致；`sections` 是数组，每项包含四个非空字符串：`id` 用于准确查找分段，`file` 是生成后的分段文件名（如 `tests.md`，对应模板为 `tests.md.tmpl`），`title` 是分段标题，`trigger` 描述即将执行的步骤：同一段文字既接在指针的 `Before` 后面，也显示在索引的 `When` 栏。生成索引时，触发语中的竖线按 Markdown 表格规则转义，使分段路径留在第二列；指针沿用清单原文。
 
 ## Flow
 
 ```text
+两个入口省略 ctx.hostName 时，都走图中的 Claude 分支。
+
 SECTION
  ├─ 无 id → 抛错，结束
  └─ 有 id → 读取 manifest → 校验 skill、sections 和 id/file/title/trigger，确认 id/file 各自不重复且没有供机器判断的条件
@@ -28,6 +30,8 @@ SECTION_INDEX
 ```
 
 ## Branches
+
+表中的 Claude 分支也适用于省略 `ctx.hostName` 的调用。
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
