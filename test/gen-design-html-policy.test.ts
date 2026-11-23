@@ -3,7 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
@@ -146,34 +146,54 @@ describe("gen-design-html-policy", () => {
 
     test("requires the local Pretext bundle and real four-width preview", () => {
         const output = genDesignHtmlPolicy("claude");
-        expect(output).toContain(genBrowserCapabilityProbe("design-html", "claude"));
+        const probe = genBrowserCapabilityProbe("design-html", "claude");
+        const probeStart = output.indexOf(probe);
+        expect(probeStart).toBeGreaterThanOrEqual(0);
+        expect(output.indexOf('`parax-browser.ts load-html "<staged-finalized.html>"`')).toBeGreaterThanOrEqual(probeStart + probe.length);
         expect(output).toContain("committed `assets/pretext/pretext.js`");
         expect(output).toContain("https://esm.sh/@chenglou/pretext");
         expect(output).toContain("<!-- FALLBACK:");
         expect(output).toContain("`targetPath`");
         expect(output).toMatch(/bundle (?:is )?missing or unreadable/);
-        expect(output).toContain('375,768,1024,1440');
+        const fx = fixture();
+        // 打印传给浏览器的参数，实际创建截图目录
+        const capture = run(fx, `bun() { printf '%s\\n' "$@"; }\n${commandBlock(" responsive ")}`);
+        expect(capture.status, capture.stderr).toBe(0);
+        const [, action, directory, ...widths] = capture.stdout.trimEnd().split("\n");
+        expect(action).toBe("responsive");
+        expect(directory!.startsWith(`${fx.env.TMPDIR}/`)).toBe(true);
+        expect(statSync(directory!).isDirectory()).toBe(true);
+        expect(widths).toEqual(["--widths", "375,768,1024,1440"]);
         expect(output).toContain("component source is not a webpage");
     });
 
     test("without a browser the user reviews the existing preview before export and save", () => {
         const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
-        const preview = text.indexOf("Open the actual preview for the user and give its exact address: a local HTTP server or the staged file for vanilla, the actual rendered preview URL for framework code.");
-        expect(preview).toBeGreaterThan(-1);
-        expect(text.indexOf("When the browser is available, load that page")).toBeGreaterThan(preview);
-        expect(text).toContain("When the browser is unavailable, the user reviews the existing preview, gives feedback, and confirms it before export and save.");
-        expect(text).toContain("the four-width evidence (or the note that automatic viewport verification was not run)");
+        const preview = text.indexOf("local HTTP server");
+        const load = text.indexOf('`parax-browser.ts load-html "<staged-finalized.html>"`');
+        expect(preview).toBeGreaterThanOrEqual(0);
+        expect(load).toBeGreaterThan(preview);
+        const addresses = text.slice(preview, load);
+        expect(addresses).toContain("staged file");
+        expect(addresses).toMatch(/rendered preview URL.*when the browser is available, load\b/i);
+        expect(text).toMatch(/browser is unavailable[^.]*existing preview[^.]*confirms it before export and save/i);
+        expect(text).toContain("automatic viewport verification was not run");
     });
     test("chooses the Pretext tier before deciding standalone HTML or a framework component", () => {
         const output = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
-        const tier = output.indexOf("First choose the Pretext layout tier from the page type and state why");
-        const framework = output.indexOf("Then check the real project files for React, Svelte, or Vue");
-        expect(tier).toBeGreaterThan(-1);
+        const tier = output.indexOf("Simple layout");
+        const framework = output.indexOf("React, Svelte, or Vue");
+        expect(tier).toBeGreaterThanOrEqual(0);
         expect(framework).toBeGreaterThan(tier);
-        expect(output).toContain("Simple layout or Card/grid uses `prepare` plus `layout`; Chat/messaging uses `prepareWithSegments` plus `walkLineRanges`; Content-heavy uses `prepareWithSegments` plus `layoutNextLine`; Complex editorial uses the full engine with `layoutWithLines`.");
+        const routing = output.slice(tier, framework);
+        expect(routing).toMatch(/Simple layout[^;.]*Card\/grid[^;.]*`prepare`[^;.]*`layout`/i);
+        expect(routing).toMatch(/Chat\/messaging[^;.]*`prepareWithSegments`[^;.]*`walkLineRanges`/i);
+        expect(routing).toMatch(/Content-heavy[^;.]*`prepareWithSegments`[^;.]*`layoutNextLine`/i);
+        expect(routing).toMatch(/Complex editorial[^;.]*`layoutWithLines`/i);
+        expect(output).toMatch(/For Evolve[^.]*source's format and language[^.]*unless the user requests a change/i);
         expect(output).toContain("Without one, generate standalone HTML without asking.");
         expect(output).toMatch(/no format was specified[^.]*standalone HTML \(recommended\) or a component/i);
-        expect(output).toMatch(/for a component[^.]*language[^.]*if none was specified[^.]*TypeScript or JavaScript/i);
+        expect(output).toMatch(/TypeScript or JavaScript only if the language is still undecided/i);
         expect(output).toContain("@chenglou/pretext@0.0.8");
         expect(output).toMatch(/package.*lockfile.*approval.*@chenglou\/pretext@0\.0\.8/);
         const lines = output.slice(output.indexOf("`layoutWithLines(prepared"), output.indexOf("`walkLineRanges(prepared"));

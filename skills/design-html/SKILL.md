@@ -1113,6 +1113,9 @@ report it and skip only work that needs the root system, including export. Do no
 - **Case C — neither approval, Plan nor variants:** offer preceding design work or a
   freeform description. A prior prototype alone does not trigger Evolve automatically.
 
+If the user chooses Shotgun in Case B or a design skill in Case C, tell them which skill to run
+and to return here afterward. End this invocation before asking for a screen name or preparing a directory.
+
 If you plan to combine sources from different screens or tasks and the user hasn't said which to use,
 show their exact paths, explain each source's purpose, and ask which belong on this page. A Plan's Approved Mockups row
 uses its recorded `screen`, `path`, `direction` and `notes`; Read the recorded PNG,
@@ -1141,6 +1144,8 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" finalized prepare "<screen-id>"
 Retain the returned `designDir` as `DESIGN_DIR`. Analyze the exact source into colors, font choices,
 spacing, components, hierarchy and layout. Define the primary interaction, key states, keyboard path,
 accessible names and acceptance checks before generating.
+When building a new page from an approved PNG, match its layout and dimensions rather than changing them to simplify the code.
+Honor the user's requested changes and use the applicable root design tokens for system-wide styles.
 
 ### Pretext and preview
 
@@ -1151,10 +1156,11 @@ editorial uses the full engine with `layoutWithLines`. Record the chosen tier as
 Read the Pretext patterns section in Step 1 before generating. DOM and Canvas are
 rendering choices, not tiers. Keep accessible semantic DOM for controls and reading order.
 
-Then check the real project files for React, Svelte, or Vue. Without one,
+For Evolve, keep the selected source's format and language unless the user requests a change.
+For a new page, check the project for React, Svelte, or Vue. Without one,
 generate standalone HTML without asking. With a supported framework, use the format the user requested.
-If no format was specified, offer standalone HTML (recommended) or a component for that framework.
-For a component, use the requested language; if none was specified, ask whether to use TypeScript or JavaScript.
+If no format was specified for the new page, offer standalone HTML (recommended) or a component for that framework.
+For a component, use the requested language or keep the source language. Ask about TypeScript or JavaScript only if the language is still undecided.
 Generate, preview and refine a separate staged file with the chosen extension. For Evolve, start it
 from the selected source. Use the staged file on Iterate more; only the writer publishes
 `finalized.html`, `finalized.tsx`, `finalized.jsx`, `finalized.svelte` or `finalized.vue` after page approval.
@@ -1172,22 +1178,25 @@ use the network import in the staged HTML instead:
 `import { prepare, layout, prepareWithSegments, walkLineRanges, layoutNextLine, layoutWithLines } from 'https://esm.sh/@chenglou/pretext'`.
 Add an `<!-- FALLBACK: ... -->` comment giving the actual bundle error. For a template or output error,
 report the original diagnostic and fix the affected stage; do not switch to the CDN.
-For a framework component, explain the package and lockfile changes, then obtain approval before adding
-`@chenglou/pretext@0.0.8` with the package manager matching the project's lockfile (bun, pnpm, or yarn;
-npm when there is none). Use an exact dependency version and import from `@chenglou/pretext`. Keep the
+For a framework component, reuse Pretext without reinstalling it if the project already pins version 0.0.8
+and the component can import it. Otherwise, explain the package and lockfile changes and obtain approval before installing
+`@chenglou/pretext@0.0.8` with the package manager that matches the project's lockfile.
+Use bun, pnpm, or yarn for their respective lockfiles. Otherwise use npm, including when the project
+has only a package-lock.json or has no lockfile. Use an exact dependency version and import from `@chenglou/pretext`. Keep the
 component in the design directory; do not attach a business route unless the user later chooses Copy.
 
 Pretext signatures:
 - `prepare(text, font, options?)` and `layout(prepared, maxWidth, lineHeight)` for measurements.
 - `prepareWithSegments(text, font, options?)` and `layoutWithLines(prepared, maxWidth, lineHeight)`
-  for line text. Returned lines have `text`, `width`, `start`, `end`; calculate placement yourself
-  and use `result.lines.length * lineHeight` for the height of these positioned lines.
+  for line text. Returned lines have `text`, `width`, `start`, `end`; place each line at a vertical offset of
+  `i * lineHeight` from the top, where `i` starts at zero. The total height is `result.lines.length * lineHeight`.
 - `walkLineRanges(prepared, maxWidth, onLine)` calls the callback for each line range.
 - `layoutNextLine(prepared, cursor, maxWidth)` returns a line or null; start with
   `{segmentIndex: 0, graphemeIndex: 0}` and advance with `line.end`. Vary maxWidth to follow a shape.
 Do not invent x/y/state properties.
 Wait for `document.fonts.ready`, rerun on `ResizeObserver`, and observe editable text changes with
-`MutationObserver`. Preserve dark-mode intent and respect `prefers-reduced-motion`.
+`MutationObserver`. In standalone HTML, make text editable with `contenteditable` and have the observer
+prepare the changed text again and lay it out using the selected Pretext tier. Preserve dark-mode intent and respect `prefers-reduced-motion`.
 
 ### Browser capability gate
 
@@ -1224,13 +1233,17 @@ the actual rendered preview URL for framework code. When the browser is availabl
 (vanilla also via `parax-browser.ts load-html "<staged-finalized.html>"`) and capture all four widths:
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-browser.ts" responsive "$DESIGN_DIR/screenshots" --widths "375,768,1024,1440"
+PREVIEW_SHOTS=$(mktemp -d) &&
+  bun "${PARAX_ROOT}/bin/parax-browser.ts" responsive "$PREVIEW_SHOTS" --widths "375,768,1024,1440"
 ```
 
 Inspect screenshots, Console, network and DOM at each width. Exercise the primary interaction,
-keyboard focus, labels, required states, navigation, text wrapping and overflow. When the browser is
+keyboard focus, labels, required states, navigation, text wrapping and overflow. During the browser check for
+standalone HTML, temporarily lengthen the text in one editable element and check that it reflows without clipping.
+Restore that element's original text before showing the preview to the user. When the browser is
 unavailable, the user reviews the existing preview, gives feedback, and confirms it before export and
 save. Fix the exact staged file with targeted edits and repeat affected checks.
+Before asking for feedback the first time, show any available viewport screenshots inline.
 Before each feedback question, show the actual preview and the adopted PNG inline for comparison.
 With no adopted image, skip the picture. Use the same order after local edits and on Iterate more.
 Count only actual refinements after initial generation in this invocation. When the user approves the page, proceed to Save.
@@ -1270,8 +1283,8 @@ exact directory and compare the same fields and content before any retry. A matc
 
 After saving, follow the user's stated next step. If they haven't chosen one for this save, offer Copy to project / Iterate more / Done.
 For Copy, read an existing target before showing the integration change; for a new target show the proposed file. Obtain
-approval before creating or changing it. Iterate more returns to the staged preview in the same mode. Done leaves project
-source unchanged. A later invocation modifying an existing artifact uses evolve, not historical counts.
+approval before creating or changing it. Iterate more keeps the current staged preview and mode. When you leave the preview for good,
+stop only the temporary preview server you started for this invocation. Done leaves project source unchanged. A later invocation modifying an existing artifact uses evolve, not historical counts.
 Never write TODOS.md from this skill. Recommend `/parax:design-review` without invoking it.
 
 Only if the selected source is a Plan, a Plan is carried, or default discovery has no exact
