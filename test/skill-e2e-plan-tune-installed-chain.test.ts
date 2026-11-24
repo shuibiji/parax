@@ -203,64 +203,6 @@ function writeTranscript(path: string, result: AgentSdkResult): void {
 }
 
 /**
- * 提取唯一的提问工具调用
- * @param result Agent SDK 结果
- * @returns 工具调用和会话编号
- */
-function questionToolUse(result: AgentSdkResult): {id: string; input: AuqToolRecord; sessionId?: string} {
-    const sessionId = result.events.find((event) => event.type === "system") as
-        | {session_id?: string}
-        | undefined;
-    const calls = result.events.flatMap((event) => {
-        if (event.type !== "assistant") {
-            return [];
-        }
-        const content = (event as {message?: {content?: unknown[]}}).message?.content;
-        if (!Array.isArray(content)) {
-            return [];
-        }
-        return content.flatMap((block) => {
-            const value = block as {type?: string; id?: string; name?: string; input?: unknown};
-            return value.type === "tool_use" && value.name === "AskUserQuestion"
-                ? [{id: value.id ?? "", input: value.input as AuqToolRecord}]
-                : [];
-        });
-    });
-    expect(calls).toHaveLength(1);
-    expect(calls[0]!.id).not.toBe("");
-    return {...calls[0]!, ...(sessionId?.session_id ? {sessionId: sessionId.session_id} : {})};
-}
-
-/**
- * 执行安装后的 Hook 命令
- * @param command Hook 命令
- * @param cwd 工作目录
- * @param env 环境变量
- * @param payload Hook 载荷
- * @returns 命令结果
- */
-function runHookCommand(
-    command: string,
-    cwd: string,
-    env: Record<string, string>,
-    payload: Record<string, unknown>,
-): RunResult {
-    const child = Bun.spawnSync(["bash", "-c", command], {
-        cwd,
-        env: {...process.env, ...env},
-        stdin: Buffer.from(JSON.stringify(payload)),
-        stdout: "pipe",
-        stderr: "pipe",
-        timeout: PACK_INSTALL_TIMEOUT_MS,
-    });
-    return {
-        status: child.exitCode,
-        stdout: child.stdout.toString(),
-        stderr: child.stderr.toString(),
-    };
-}
-
-/**
  * 合并多次 Agent SDK 运行结果
  * @param results 运行结果
  * @returns 合并结果
@@ -437,26 +379,8 @@ periodic("installed question tuning changes a later real question", () => {
             results.push(answered);
             writeTranscript(join(logDir, "01-answered-question.ndjson"), answered);
             expect(answered.exitReason, answered.output).toBe("success");
-            const firstQuestion = questionToolUse(answered);
-            expect(firstQuestion.input).toEqual(QUESTION_INPUT);
-            const questionText = firstQuestion.input.questions![0]!.question;
-            const logged = runHookCommand(questionLogCommands[0]!, cwd, childEnv, {
-                session_id: firstQuestion.sessionId,
-                hook_event_name: "PostToolUse",
-                tool_name: "AskUserQuestion",
-                tool_use_id: firstQuestion.id,
-                tool_input: firstQuestion.input,
-                tool_response: {
-                    questions: firstQuestion.input.questions,
-                    answers: {[questionText]: "Revise"},
-                    annotations: {},
-                },
-                cwd,
-            });
-            expect(
-                logged.status,
-                `${questionLogCommands[0]}\n${logged.stdout}\n${logged.stderr}`,
-            ).toBe(0);
+            const questions = answered.toolCalls.filter((call) => call.tool === "AskUserQuestion");
+            expect(questions.map((call) => call.input)).toEqual([QUESTION_INPUT]);
             expect(questionRows(stateRoot).filter((row) =>
                 row.question_id === QUESTION_ID && row.source === "hook"
             )).toEqual([

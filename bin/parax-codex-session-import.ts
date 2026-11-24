@@ -294,7 +294,7 @@ function questionRecords(stream: SessionEvent[], sessionId: string): ImportRecor
         let answer = "";
         for (let next = position + 1; next < stream.length; next++) {
             const candidate = userText(stream[next]!.event);
-            if (candidate) {
+            if (candidate !== null) {
                 answer = candidate;
                 break;
             }

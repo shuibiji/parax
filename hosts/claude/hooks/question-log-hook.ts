@@ -7,7 +7,7 @@ import {spawnSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {appendFileSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, join, resolve} from "node:path";
+import {join, resolve} from "node:path";
 import {getConfigValue} from "../../../bin/parax-config.ts";
 import {optionLabels, resolveOptionKey} from "../../../lib/option-key.ts";
 import {loadQuestionLookup} from "../../../lib/registry-load.ts";
@@ -240,8 +240,7 @@ function extractUserChoices(
  * @param cwd 当前工作目录
  */
 function spawnLog(payload: Record<string, unknown>, cwd?: string): void {
-    const here = dirname(new URL(import.meta.url).pathname);
-    const repoRoot = resolve(here, "..", "..", "..");
+    const repoRoot = resolve(import.meta.dir, "..", "..", "..");
     const bin = join(repoRoot, "bin", "parax-question-log.ts");
     const result = spawnSync("bun", [bin, JSON.stringify(payload)], {
         encoding: "utf-8",

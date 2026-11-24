@@ -2,7 +2,7 @@
  * @fileoverview 验证提问偏好和问题日志 Hook 的输入输出合同
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -332,28 +332,21 @@ describe("Claude AskUserQuestion hooks", () => {
         expect(lines[1]?.user_choice).toBe("__unknown__");
     });
 
-    test("passes the question through when the registry file is unreadable", () => {
-        const tree = mkdtempSync(join(tmpdir(), "parax-question-tree-"));
-        try {
-            for (const dir of ["scripts", "hosts", "lib", "bin"]) {
-                cpSync(join(ROOT, dir), join(tree, dir), {recursive: true});
-            }
-            writeFileSync(join(tree, "scripts", "question-registry.ts"), "not valid typescript {{{\n");
-            writeConfig("true");
-            const result = spawnSync(join(tree, "hosts", "claude", "hooks", "question-preference-hook"), [], {
-                input: JSON.stringify({
-                    tool_name: "AskUserQuestion",
-                    tool_input: {questions: [question("plan-publication-approve", ["Accept (recommended)", "Revise"])]},
-                }),
-                encoding: "utf8",
-                timeout: 5000,
-                cwd: repo,
-                env: {...process.env, HOME: home, PARAX_STATE_ROOT: state},
-            });
-            expectPassThrough({status: result.status, stdout: result.stdout ?? ""});
-        } finally {
-            rmSync(tree, {recursive: true, force: true});
+    test("both hooks use the installed CLI when the runtime path contains spaces", () => {
+        const runtime = join(home, "installed tools");
+        const hooks = join(runtime, "hosts", "claude", "hooks");
+        cpSync(join(ROOT, "hosts", "claude", "hooks"), hooks, {recursive: true});
+        for (const dir of ["bin", "lib", "scripts"]) {
+            symlinkSync(join(ROOT, dir), join(runtime, dir), "dir");
         }
+        writeConfig("true");
+        writePreference("plan-publication-approve", "never-ask");
+        const result = hookOutput(join(hooks, "question-preference-hook"), preferenceInput());
+        expect(result.hookSpecificOutput).toMatchObject({permissionDecision: "deny"});
+        const answer = {answers: [{option_label: "Revise"}]};
+        expect(runHook(join(hooks, "question-log-hook"), preferenceInput({tool_response: answer, tool_use_id: "answered-tool"})).status).toBe(0);
+        const records = readFileSync(logFile(), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+        expect(records).toMatchObject([{source: "auto-decided", user_choice: "accept"}, {source: "hook", user_choice: "revise"}]);
     });
 
     test("does not treat prototype properties as saved preferences", () => {

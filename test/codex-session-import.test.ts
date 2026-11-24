@@ -356,6 +356,16 @@ describe("session event pairing", () => {
         expect(importedEvents()).toEqual([]);
     });
 
+    test("leaves a question unanswered when the next user message is blank", () => {
+        const session = writeSessionFile([
+            agentMessage("D1 — Question <parax-qid:test-question>\nA) Foo\nB) Bar"),
+            userMessage(" "),
+            userMessage("B"),
+        ]);
+        expect(runImport([session]).exitCode).toBe(0);
+        expect(importedEvents()).toEqual([]);
+    });
+
     test("imports two question-answer pairs in order", () => {
         const session = writeSessionFile([
             agentMessage("D1 — First <parax-qid:first-question>\nA) Foo (recommended)\nB) Bar"),

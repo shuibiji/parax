@@ -220,6 +220,9 @@ for (const [host, output] of outputs) {
             expect(rejected.code).toBe(2);
             expect(rejected.stdout).toBe("");
             expect(json(output, "Clear preferences")).toEqual({"first-question": "never-ask", "second-question": "always-ask"});
+            const missingScope = execute(output, "Clear preferences", {QUESTION_ID: undefined}, 1);
+            expect(missingScope.code).not.toBe(0);
+            expect(json(output, "Clear preferences")).toEqual({"first-question": "never-ask", "second-question": "always-ask"});
             const cleared = execute(output, "Clear preferences", {QUESTION_ID: "first-question"}, 1);
             expect(cleared.code, cleared.stderr).toBe(0);
             expect(JSON.parse(cleared.stdout.slice(cleared.stdout.indexOf("{")))).toEqual({"second-question": "always-ask"});

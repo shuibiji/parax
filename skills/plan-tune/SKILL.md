@@ -16,7 +16,7 @@ metadata:
 
 ## When to invoke this skill
 
-Use to stop, require, or limit repeat questions without changing project code.
+Use to stop, require, or limit repeat questions for the current project.
 
 
 ## Preamble (run first)
@@ -980,7 +980,7 @@ project files allowed in plan mode.
 Manage explicit per-question preferences and recorded questions for the current
 project. Interpret the user's intent in their language; shortcuts are optional.
 This skill runs independently, with or without a Plan and regardless of whether
-upstream work exists or has finished. It does not modify project business code.
+upstream work exists or has finished.
 
 Use the same business working directory and startup environment throughout. The
 existing tools derive the project slug and keep project state under
@@ -1219,7 +1219,7 @@ no mutation. After accept, set `QUESTION_ID` to the confirmed id, or empty only 
 confirmed clear-all, then run:
 
 ```bash
-if [ -n "$QUESTION_ID" ]; then
+if [ -n "${QUESTION_ID?Set QUESTION_ID to the confirmed scope}" ]; then
   bun "${PARAX_ROOT}/bin/parax-question-preference.ts" --clear "$QUESTION_ID" || exit $?
 else
   bun "${PARAX_ROOT}/bin/parax-question-preference.ts" --clear || exit $?

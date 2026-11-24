@@ -6,7 +6,7 @@
 import {spawnSync} from "node:child_process";
 import {appendFileSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, join, resolve as resolvePath} from "node:path";
+import {join, resolve as resolvePath} from "node:path";
 
 import {getConfigValue} from "../../../bin/parax-config.ts";
 import {optionLabels, resolveOptionKey} from "../../../lib/option-key.ts";
@@ -106,8 +106,7 @@ function deny(reason: string): void {
  */
 function readPreferences(cwd: string | undefined): Record<string, string> | null {
     try {
-        const here = dirname(new URL(import.meta.url).pathname);
-        const repoRoot = resolvePath(here, "..", "..", "..");
+        const repoRoot = resolvePath(import.meta.dir, "..", "..", "..");
         const bin = join(repoRoot, "bin", "parax-question-preference.ts");
         const result = spawnSync("bun", [bin, "--read"], {
             cwd: cwd || process.cwd(),
@@ -187,8 +186,7 @@ function logAutoDecided(
     cwd: string | undefined,
 ): string | undefined {
     try {
-        const here = dirname(new URL(import.meta.url).pathname);
-        const repoRoot = resolvePath(here, "..", "..", "..");
+        const repoRoot = resolvePath(import.meta.dir, "..", "..", "..");
         const bin = join(repoRoot, "bin", "parax-question-log.ts");
         // 登记选项键保证下游读取和界面文字变化相互独立
         const key = (resolveOptionKey(registryKeys, recommended, options) ?? recommended).slice(0, 64);
