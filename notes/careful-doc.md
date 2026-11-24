@@ -49,7 +49,8 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
 
 后续 Hook 事件
  ├─ 空原始输入 → Claude PASS；Codex 共享入口 block，不签发 token
- ├─ 非空输入损坏或必要检查失败 → MEDIUM
+ ├─ 非空原始输入的 JSON 解析失败 → Claude MEDIUM；Codex 共享入口 block，不签发 token
+ ├─ 必要命令检查失败 → MEDIUM
  └─ 输入可解析
       ├─ Codex 原生事件无法识别或结构无效 → block，不签发 token
       ├─ Codex 的 SessionEnd → 清理当前会话状态 → 成功则结束；失败则报告未确认解除
@@ -103,7 +104,7 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
 
 Claude 的 Careful 检查由本 Skill frontmatter 声明 `PreToolUse(Bash)` Hook，调用本 Skill 后由宿主挂载并随本会话生效；Skill 返回后其他轮次的 Bash 调用同样经过检查，会话结束时宿主结束这个作用域。Hook 命令定位安装后的 `hosts/claude/hooks/careful-hook`，由 TS 调用共享命令判定。其他 Skill 的调用不挂载 Careful。
 
-Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入口先执行：
+Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入口先用已安装运行时的绝对路径替换示例中的 `${PARAX_ROOT}`，路径含空格时用引号括住整个脚本路径，再单独执行这条命令。Hook 在 Shell 展开变量前读取命令原文。
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
@@ -194,13 +195,13 @@ Codex 的 `PASS` 输出 `{}`；需要暂停或拒绝时输出：
 {"decision":"block","reason":"[careful] <specific reason>"}
 ```
 
-`MEDIUM` 使用“准确命令、一次批准、原样重试一次”的宿主适配。检查失败且无法取得准确命令时，只返回说明限制的 block，不签发 token；取得准确输入后重新走正常检查。先由 Hook 保存待批准命令，再向用户展示准确命令和风险；只有真实批准后才执行：
+`MEDIUM` 使用“准确命令、一次批准、原样重试一次”的宿主适配。检查失败且无法取得准确命令时，只返回说明限制的 block，不签发 token；取得准确输入后重新走正常检查。先由 Hook 保存待批准命令，再向用户展示准确命令和风险。用户明确同意后，原样执行 Hook 本次返回的独立批准命令，其中已填入安装路径和本次 token。命令格式如下：
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 ```
 
-`careful-approve` 同样只认安装目录中该入口的完整独立调用。批准必须对应当前会话中正在等待的准确 token。错 token、拒绝或未回答都不构成批准。重试时重新执行命令分类：`HIGH` 始终拒绝；仍为 `MEDIUM` 才可消费相符的一次批准；命令改变则不能借原批准通过。获批的准确命令重试时若变为 PASS，也要消费该命令相符的批准及待批准记录，防止一次许可留给后续调用；其他普通命令不消费不相符的批准。批准控制 CLI 的成功输出只代表控制请求，实际放行由 Hook 判定。重试后的其他命令仍按正常规则检查。
+`careful-approve` 同样只认安装目录中该入口的完整独立调用。批准必须对应当前会话中正在等待的准确 token。错 token、拒绝或未回答都不构成批准。重试时重新判定原命令：`HIGH` 始终拒绝；仍为 `MEDIUM` 时，完整命令和 token 均匹配才使用这次批准并清除两条记录，随后交给宿主处理。若重试变为 `PASS`，清除与该命令相符的批准和待批准记录后，交给宿主处理。其他命令按各自的判定结果处理，不使用这次批准。批准控制 CLI 的成功输出只代表控制请求，实际放行由 Hook 判定。重试后的其他命令仍按正常规则检查。
 
 `HIGH` 使用相同的 Codex `block` 输出表达拒绝，不签发可用于这次 HIGH 重试的批准。两宿主权限输出不同，三种业务结果及先检查后执行的顺序相同。
 
@@ -230,7 +231,8 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | 清理失败 | 保留未确认解除 | 报告真实失败 | 不声称已清理，不扩大删除范围 |
 | 空原始输入 | Claude PASS；Codex block | Claude 返回 `{}`；Codex 共享入口说明事件无法解析，不签发 token | 分别验证两宿主的结果 |
 | Codex 原生事件无法识别或结构无效 | block | 共享入口说明检查未完成，不签发 token | 不把可解析 JSON 当作合法原生事件 |
-| 非空坏 JSON、必要检查失败 | MEDIUM | 说明不能完成安全检查 | 不静默放行，不伪造危险匹配 |
+| 非空原始输入的 JSON 解析失败 | Claude MEDIUM；Codex block | Claude 询问；Codex 在解析阶段停止，不签发 token | 两个宿主均说明解析失败 |
+| 必要命令检查失败 | MEDIUM | 说明未完成的检查 | 不静默放行，不伪造危险匹配 |
 | 可识别非 Bash 事件或明确未激活 | PASS | 不追加 Careful 命令限制 | 不影响正常会话和其他 Hook 职责 |
 | 合法 Bash 事件中的 command 缺失、为空或非字符串 | 不追加 Careful 限制 | 保留其他 Hook 的职责 | 与损坏或无法识别的原生事件分开 |
 | IFS、含 base64 解码的命令替换或解码后交给 shell 的混淆形态 | MEDIUM | 在 HIGH 和清理例外之前判断 | 命令文本只识别、不执行 |
