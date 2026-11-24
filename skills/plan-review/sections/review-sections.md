@@ -1,556 +1,5 @@
 <!-- AUTO-GENERATED from plan-review/sections/review-sections.md.tmpl — do not edit directly -->
-## Phase 2: Foundation Analysis
-
-Use the latest strict `PLAN_SNAPSHOT`, repository evidence, and relevant prior Plan Direction. The fixed
-Plan base fields are `problemStatement`, `motivation`, `constraints`, `narrowestWedge`, `nonGoals`,
-`premises`, `approachesConsidered`, `recommendedApproach`, `risksAndDrawbacks`, `dependencies`,
-`openQuestions`, `successCriteria`, `distributionPlan`, `nextSteps`, and
-`independentReviewEvidence`.
-
-For every finding, name the exact field and quote its current text when present. If content is absent,
-name the missing field. When code contradicts the Plan, cite both the field and `file:line` evidence.
-
-### Premise Challenge
-
-Confirm that the Plan addresses the real problem and user outcome, what happens if nothing changes,
-and which existing behaviors, interfaces, compatibility guarantees, and persisted data must remain
-unchanged. Classify every material premise as confirmed, revised, or rejected from evidence. Agreement
-alone does not confirm it and suspicion alone does not reject it.
-
-### Revisit requirements that need clarification
-
-Use this step only if the Premise Challenge shows that the problem definition or requested outcome needs more work.
-In a standalone Plan Review, ask the user once whether to run the requirement-shaping part of `/parax:plan`.
-If the user declines, continue this Plan Review from the current evidence and do not ask again during this run.
-Inside Autoplan, follow the parent's rules for automatic decisions, Taste, and User Challenges without asking for mid-run business confirmation.
-Keep the user's original direction for unresolved challenges; public permissions still apply.
-
-When the user agrees or Autoplan selects clarification, use the Read tool to load the complete
-`${PARAX_ROOT}/skills/plan/SKILL.md`. If that file cannot be loaded, report the read error, state that Plan
-clarification is unavailable, and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.
-The parent `/parax:plan-review` controls this nested execution. Execute these existing steps:
-
-1. `Phase 1: Context Gathering`
-2. `Phase 2: Requirement Clarification`: as soon as the requirement statement is obtained, run
-   `Phase 2.5: Related Plan Discovery`, then continue the remaining clarification
-3. `Phase 2.75: External Practices`
-4. `Phase 3: Premise Challenge`
-5. `Independent Review (optional)`
-6. `Phase 4: Alternatives Generation`
-7. `Phase 4.5: Plan Synthesis`
-8. `Phase 5: Formal Plan`
-
-Carry forward the answers already settled in the Premise Challenge. In Phase 2.5, treat related Plans as
-evidence for this Plan; do not ask the user to choose a different Plan or start fresh. Ask about reuse only
-if it would change the proposed solution. In Autoplan, route that choice through the parent. Keep the
-existing permission rules for external research and Independent Review.
-
-Before Phase 5, use the complete plan-writing instructions. On Codex, use the Phase 5 text already included
-in the loaded Skill. On Claude, read the referenced writing Section if it has not already been loaded. If
-that read fails, use the same unavailable exit as for the Skill. Apply the loaded Skill's self-check only to
-the steps borrowed here. Independent Review keeps its existing optionality, permission, host and unavailable
-branches; declined, unavailable or omitted review must preserve the existing evidence, not write null.
-When presenting the candidate in those cases, say that Independent Review added no new evidence and that
-any independent review evidence shown is from an earlier review.
-
-Build the complete candidate from the latest strict revision plus proposed changes, preserving unrelated
-nodes. Run the existing Spec Review with its five checks, at most three rounds and its repeated-issue stop.
-With no usable round, say that this candidate was not reviewed and keep the existing concerns. If a later
-round fails, keep the usable findings, identify the draft they covered, and say whether the current draft
-was reviewed. Report the actual limitation and retain outstanding concerns.
-
-When this Spec Review loop ends, before the candidate decision, record its results once if at least one
-round was usable and all five metrics are known. Use the loaded Plan's `parax-spec-review.ts write plan`
-step with the exact current `PLAN_FILE`; the record stores its filename. Use the actual number of usable
-rounds and distinct issues found, fixed and remaining, and the most recent integer score from 1 to 10.
-If a required value is missing, skip the statistic without requesting another review. If staging fails,
-the host refuses to run the writer, or the writer rejects the input before saving, say that no record was written. Report the actual error and
-keep any available input and diagnostic. If the append may have succeeded before the error, report the
-save as unconfirmed and do not append again automatically. If the writer succeeded and only input cleanup
-failed, keep the receipt and report the cleanup error. Continue the review. Whether the candidate is later
-adopted or the parent publishes does not change this record, and the parent does not write it again.
-
-Present actual results and the complete candidate, not only changed fields. Standalone uses Accept, Revise
-and Restart: Accept adopts this candidate; it does not publish the Plan. Revise updates and redisplays the
-candidate without another Spec Review. Restart returns to Phase 2: Requirement Clarification. Reuse answers
-that still apply and run Phase 2.5 as soon as you have the requirement statement.
-Inside Autoplan, use automatic decisions or Autoplan's single final business gate. Do not automatically adopt
-a change to the user's direction or a requirement the user has not confirmed.
-If clarification stops or is cancelled at any point before a candidate is adopted, state the unadopted work and keep the original
-revision; a statistic already recorded for this attempt stays as recorded. Resume the parent Plan Review
-where it paused, using the unchanged `PLAN_TEMP`.
-
-Skip the Plan Skill's Preamble, Prior Decisions, Prior Learnings, standalone Plan write,
-publication, Decision Log, Learning, Exit, Handoff, and next-step recommendation. A related Plan found by
-Phase 2.5 is evidence only: this nested run cannot replace `PLAN_FILE`, create a successor Plan, or change
-the current Plan's identity. Return any unowned action to the parent. Borrowed reviews never replace the
-parent's own Outside Voice or Autoplan phase reviews.
-
-After adoption, compare the permitted fields with `PLAN_SNAPSHOT.planBase` from the latest strict readback
-of the same `PLAN_TEMP`. Build one flat `PlanBaseUpdate` JSON object for the patch below, containing
-only fields whose confirmed non-empty string value actually changed. Its allowed keys are the fourteen
-existing base fields plus `independentReviewEvidence` and `reviewerConcerns`.
-If adoption removes a whole base section, start with the replacement below instead of running this patch first.
-Update independent evidence only from a usable review and its actual decision. Update reviewer concerns
-only from actual Spec Review results and accepted handling; retain other valid concerns and Autoplan's
-Decision Audit Trail. Describe genuinely resolved concerns truthfully instead of inventing a node-clearing operation.
-
-Merge still-valid original content before replacing each complete field. Do not include `null`, unchanged
-fields, the title, `supersedes`, `restorePoint`, failure modes, tasks, design nodes, Review Report or CASE.
-A finding outside these owned fields remains a concern for the parent, not a completed correction.
-An empty difference means no update command is needed.
-
-For a non-empty patch, use Write to stage the JSON in one unique managed input under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and update the same revision:
-
-```bash
-: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
-: "${PLAN_BASE_UPDATE_INPUT:?set PLAN_BASE_UPDATE_INPUT to the staged JSON path}"
-bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT" || exit $?
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
-```
-
-For an accepted section deletion, stage the complete base body as `PLAN_BASE_REPLACE_INPUT` under the
-same directory: `supersedes`, `restorePoint`, all fourteen `sections` and `independentReviewEvidence`.
-Include the adopted changes to other base sections. Copy unchanged values and the prior independent
-evidence from the latest strict snapshot. Set each deleted section to `null`.
-
-```bash
-: "${PLAN_BASE_REPLACE_INPUT:?set PLAN_BASE_REPLACE_INPUT to the staged base body path}"
-bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-base "$PLAN_TEMP" "$PLAN_BASE_REPLACE_INPUT" || exit $?
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
-```
-
-After this replacement and its strict readback succeed, use the patch above only for adopted changes to
-`independentReviewEvidence` or `reviewerConcerns`. Do not patch the base sections a second time.
-
-Retain the last successful readback as `PLAN_SNAPSHOT`. Check the adopted values, the unchanged fields,
-that every deleted section is gone, and the unchanged `PLAN_TEMP` path. Remove the inputs only after these
-checks pass. Report a cleanup error separately; keep the confirmed revision. If a write, strict readback,
-or comparison fails, keep `PLAN_TEMP` and the staged inputs. Report what succeeded and stop the parent
-steps that depend on the unconfirmed revision; do not claim rollback. On success or no changes, continue
-the original Foundation Analysis where it left off, using the latest strict snapshot.
-
-### Existing Code Leverage
-
-Map every sub-problem to existing production code, types, scripts, configuration, documents, tests, and
-prior artifacts. State what can be reused, what would be duplicated, and why replacement is justified.
-Do not propose a parallel mechanism when the current production path can be extended safely.
-
-### Dream State Mapping
-
-Describe the technically ideal state twelve months from now and the exact delta delivered by this Plan:
-
-```text
-CURRENT STATE -> THIS PLAN -> 12-MONTH IDEAL
-```
-
-Keep the ideal tied to the requirement. It is evidence for the later scope decision, not permission to
-expand the Plan silently.
-
-### Implementation Alternatives
-
-Compare at least two genuinely different, implementable approaches when two exist. Include the narrowest
-complete approach and the best long-term structure, with equal consideration. For each approach state the
-change boundary, existing code reused, overall effort as `S | M | L | XL`, benefits, drawbacks, main risk,
-dependency order, and verification. This effort describes the whole approach, not individual tasks.
-
-When only one approach survives, name the rejected alternatives and the concrete reason each is not
-viable; do not manufacture a fake option. Recommend the approach that best serves the requirement, not
-automatically the smallest. Any change to the accepted Plan direction is a substantive finding and needs
-its own AskUserQuestion.
-
-### Counter-evidence and Confidence
-
-**Counter-evidence — try to falsify the approach's maturity and precedent**
-
-Use the evidence standards in Search Before Building. Run this check before the scope review.
-
-0. Skip this check only for a documentation-only project with no code to verify and no technical information
-   that could be out of date. If you skip it, mark 🟡 "counter-evidence skipped — document project".
-1. Reuse results from this run when the same query still applies; search only for what remains unanswered.
-   If the calling workflow manages search permission, follow its decision before making a new query.
-   Do not add a search-permission question here. If public search was declined, skip new searches
-   and continue with the evidence already available.
-   Use WebSearch with general terms only. Leave out project names and internal identifiers.
-2. Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
-   If the evidence leaves it unclear why the usual approach works or fails in this setting, look into that question.
-   To decide whether the usual approach fits, weigh established practice and any available search results against what this plan's constraints imply.
-   Use the findings to test the plan's assumptions, identify what can be reused, clarify the intended outcome, and compare approaches.
-3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
-   the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
-   first principles).
-4. Found nothing → Say what you looked for and that this search found no match.
-   Do not conclude that it does not exist.
-5. If the search tool is unavailable before you send a query, say so and continue with the remaining checks.
-6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
-7. Record support and counter-evidence separately, including the conditions under which each
-   applies. If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt, note what remains unverified
-   and continue with the remaining checks without asking. If a material conflict remains and requires a decision
-   from the user, ask one AskUserQuestion that presents both sides, the deciding condition,
-   and a recommendation. Do not ask one question for support and another for counter-evidence.
-
-## Confidence Calibration
-
-Every finding MUST include a confidence score (1-10):
-
-| Score | Meaning (when to assign it) | Display rule |
-|-------|---------------------------|-------------|
-| 9-10  | The cited code or plan text directly demonstrates the issue. | Show normally |
-| 7-8   | High confidence pattern match. Very likely correct. | Show normally |
-| 5-6   | Moderate. Could be a false positive. | Show with caveat: "Medium confidence, verify this is actually an issue" |
-| 3-4   | Low confidence. The pattern is suspicious but may well be fine. | Suppress from main report. Include in appendix only. |
-| 1-2   | Speculation. | Only report if severity would be P0. |
-
-### Pre-emit verification gate
-
-Before any finding is promoted to the report:
-1. Quote the specific source line that motivates the finding. For code reviews:
-   file:line + verbatim code. For plan reviews: plan.md section + verbatim
-   sentence (e.g. plan.md:Premises L3). If the finding depends on several passages, quote each one.
-   For a race condition, quote both operations.
-2. If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4
-   (suppressed from main report, goes to appendix only).
-3. Do not work around this by inventing speculative confidence 7+.
-
-### Framework-meta awareness
-
-When the symbol is generated by a framework metaclass, descriptor, ORM Meta
-inner-class, or migration history (Django `Meta`, Rails `has_many`/`scope`,
-SQLAlchemy `relationship`/`Column`, TypeORM decorators, Sequelize `init`/
-`belongsTo`, Prisma generated client), quote the meta-construct (the `Meta`
-block, the migration, the decorator, the schema file) instead of expecting the
-literal name in the class body. The verification is "I read the source that
-creates this symbol", not "I grep'd for the name and didn't find it."
-
-### Known false-positive patterns
-
-Use the source to decide whether the reported problem applies:
-
-| Potential finding | Evidence to quote and what to check |
-|---|---|
-| "field doesn't exist on model" | Quote the model definition or framework declaration that would supply the field. Does it define the field? |
-| "dict.get() might be None" | Quote the dictionary initialization. Check the key and default at the lookup. |
-| "save() might lose fields" | Quote the ORM signature or model definition and check which fields this call saves. |
-| "update_fields might miss X" | Quote the field set used for this update and check whether it includes X. |
-
-**Calibration learning:** If the user confirms that a finding you reported with a score below 7
-is real, use the existing learning step at wrap-up to decide whether the pattern is worth recording.
-
-### Finding format
-
-`[SEVERITY] (confidence: N/10) <source:line> — description`
-For an appendix entry without a quote, include any known file, section, or line number. Omit the location if none is known.
-
-Code-review example:
-`[P1] (confidence: 9/10) src/billing/units.ts:12 — One dollar converts to ten cents.`
-> `const dollarsToCents = (dollars: number) => dollars * 10;`
-
-Plan-review example:
-`[HIGH] (confidence: 9/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
-> "We have not measured client versions. We assume every client uses v2."
-
-Apply counter-evidence and confidence to the premise, reuse, ideal-state, and alternative conclusions.
-For every substantive foundation finding, show `CRITICAL GAP`, `WARNING`, or `OK`, call AskUserQuestion
-once, and wait. Accepted changes join the staged Plan update; deferred work joins the later TODO proposals;
-rejected findings do not change formal state. Finish every question before entering Phase 3.
-
----
-
-## Phase 3: Scope Review and Plan Direction
-
-### Select one scope mode
-
-Use exactly one mode:
-
-- `SCOPE_EXPANSION`: propose a more valuable complete version and decide every addition separately
-- `SELECTIVE_EXPANSION`: keep the current Plan as the baseline and offer optional additions separately
-- `HOLD_SCOPE`: add no functionality and make the accepted scope technically complete
-- `SCOPE_REDUCTION`: find the smallest scope that still delivers the core user value
-
-Recommend `SCOPE_EXPANSION` for a new feature, `SELECTIVE_EXPANSION` for an iteration on an existing
-system, and `HOLD_SCOPE` for a bug fix or refactor. When the Plan touches more than 15 files, recommend
-`SCOPE_REDUCTION`. If the user already explicitly asked to expand, selectively expand, hold, or reduce
-scope, adopt that mode without asking again. Otherwise present the four modes through one
-AskUserQuestion. These choices differ in kind, not completeness; do not score them as shortcuts.
-
-Once selected, do not drift to another mode silently.
-
-### Run the selected scope review
-
-For `SCOPE_EXPANSION`, describe the 10x version, the Platonic Ideal, and at least five concrete value
-opportunities. For `SELECTIVE_EXPANSION`, first run the Hold Scope complexity check, then surface optional
-expansions; when more than eight exist, show the most important five or six first and state that the rest
-are available on request. For `HOLD_SCOPE`, test whether the same result needs fewer files or components;
-when it touches more than eight files or adds more than two classes or services, raise a complexity
-challenge. For `SCOPE_REDUCTION`, identify the minimum that ships user value and distinguish work that
-must land together from work that can follow.
-
-For each concrete addition or removal proposal, use one AskUserQuestion and record exactly one result:
-`ACCEPTED`, `DEFERRED`, or `SKIPPED`. Accepted proposals enter the current Plan. Deferred proposals enter
-the Phase 6 TODO write without being asked again. In expansion modes, skipped proposals remain only in
-Plan Direction. Hold and Reduction create no Plan Direction and do not persist skipped proposals
-elsewhere. A skipped Reduction removal stays in the original formal Plan scope.
-
-Track `scope_proposed`, `scope_accepted`, and `scope_deferred` from explicit expansion-mode decisions.
-All three values are zero for Hold and Reduction. Before proceeding, walk foundations, core logic,
-integration, and tests or rollout for Expansion, Selective Expansion, and Hold, then ask each unresolved
-implementation decision now. Reduction already defines its minimum boundary and skips this extra walk.
-
-### Plan Direction artifact
-
-Run this section only in `SCOPE_EXPANSION` or `SELECTIVE_EXPANSION`, after the user has decided
-which expansion proposals to accept, defer, or skip. `HOLD_SCOPE` and
-`SCOPE_REDUCTION` never create, update, read, or archive a Plan Direction during this phase.
-
-First ask TypeScript for archive candidates:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" archive-candidates || exit $?
-```
-
-A candidate is eligible only when it is older than 30 days or its recorded branch is merged or deleted.
-The command only lists candidates. Present each candidate and its reasons through a separate
-AskUserQuestion. Run `parax-plan-direction.ts archive "<exact-path>"` only after the user explicitly
-approves that exact move. Never archive automatically, delete an artifact, or overwrite an existing
-same-name file in `archive/`.
-
-Derive `featureSlug` from the feature in the Plan under review. Reuse that slug when updating the same feature.
-Create one complete semantic JSON object with the Write tool in a unique file under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use exactly these fields, with no others:
-
-```json
-{
-  "featureName": "...",
-  "featureSlug": "lowercase-kebab-case",
-  "mode": "SCOPE_EXPANSION",
-  "vision": {
-    "tenXCheck": "...",
-    "platonicIdeal": "..."
-  },
-  "scopeDecisions": [
-    {
-      "proposal": "...",
-      "effort": "M",
-      "decision": "ACCEPTED",
-      "reasoning": "..."
-    }
-  ],
-  "reviewerConcerns": []
-}
-```
-
-Use `SCOPE_EXPANSION | SELECTIVE_EXPANSION` for `mode`; Proposal effort is only `S | M | L`;
-and Decision is only `ACCEPTED | DEFERRED | SKIPPED`. `platonicIdeal` is a non-empty string only
-for `SCOPE_EXPANSION` and must be `null` for `SELECTIVE_EXPANSION`. `featureName`, `featureSlug`,
-every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck`
-and a non-null `platonicIdeal` are non-empty and contain no Markdown headings. Initially use an empty
-`reviewerConcerns` array. Accepted and Deferred lists are derived from `scopeDecisions`; do not
-supply duplicate lists or fixed Markdown.
-
-Write and strictly read the artifact:
-
-```bash
-: "${PLAN_DIRECTION_INPUT:?set PLAN_DIRECTION_INPUT to the staged JSON path}"
-PLAN_DIRECTION_LINE=$(bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" write "$PLAN_DIRECTION_INPUT") || exit $?
-printf '%s\n' "$PLAN_DIRECTION_LINE"
-PLAN_DIRECTION=${PLAN_DIRECTION_LINE#PLAN_DIRECTION=}
-bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "$PLAN_DIRECTION" || exit $?
-```
-
-TypeScript generates the date, current Branch, Repo, Mode display, fixed Markdown, and exact path under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/plan-directions/`. Rewriting the same feature slug
-on the same day atomically replaces that active file; a later date creates a new file and preserves
-history. Retain the writer's exact `PLAN_DIRECTION` path for this run. To read a previous direction
-at an exact path, including an archive path returned by `PLAN_DIRECTION_ARCHIVED`, run
-`parax-plan-direction.ts read <path>` directly for the full Markdown. If no path was supplied, use
-`parax-plan-direction.ts latest` to find the newest active direction matching the current Repo and
-Branch. For `PLAN_DIRECTION=<path>`, run `parax-plan-direction.ts read <path>` on that path. For
-`PLAN_DIRECTION=none`, continue without a direction document.
-Do not reconstruct the path, add a Plan field, bind the artifact one-to-one to `PLAN_FILE`, or copy it
-to the repository. Remove `PLAN_DIRECTION_INPUT` only after the final write and strict read succeed.
-
-If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps
-that depend on that result. Keep existing inputs and diagnostics. A failed write or move may already
-have changed files; report the actual saved state when it is established, otherwise say saving is
-unconfirmed.
-
-### Spec Review
-
-After the first strict readback, dispatch one fresh Claude with the Agent tool. Give that reviewer only the exact `PLAN_DIRECTION`
-content and ask it to check completeness, consistency, clarity, scope, and implementability. For each
-dimension, ask for `PASS` or numbered issues with a specific correction. Ask the reviewer to finish
-with an overall `Quality score: N/10`, where N is an integer from 1 to 10. The reviewer is read-only
-and cannot call a writer or edit the artifact.
-
-Run at most three review rounds. After each usable response:
-
-1. Fix wording, missing detail, or internal contradiction only when doing so preserves every Proposal,
-   Effort, Decision, Accepted, Deferred, Skipped, and Vision decision already made by the user.
-2. Ask the user about each new scope or direction change through one AskUserQuestion per issue.
-   Honor decisions already made, including decisions to defer or skip a proposal.
-3. End the loop if the reviewer reports no issues, no accepted correction changes the document,
-   two consecutive rounds report the same unresolved issue, or this is the third round. Apply accepted corrections to the
-   fields they affect. If the loop ends, also list any remaining issues in `reviewerConcerns`.
-4. If the content changed, use the Write tool to update the complete semantic JSON once, run the same
-   `parax-plan-direction.ts write` command, and strictly read the returned path. Otherwise keep the
-   last strict readback. Dispatch another reviewer only if the loop continues, using the updated content.
-
-`## Reviewer Concerns` appears only when the final issue list is non-empty. A failed, timed-out,
-unavailable, or empty reviewer response does not block Plan Review: show `Spec Review unavailable`,
-keep the last strictly read Plan Direction and the results of the usable rounds so far, and continue
-without inventing a review result.
-
-When the loop ends, report how many rounds ran and how many issues were found and fixed. Keep usable
-findings even when a round has no score. Report the last score actually given and its round, or say
-that no score was available. With no usable round, say only that Spec Review was unavailable.
-Show the reviewer's full output only when the user asks for it.
-
-If any required metric is unknown, skip the statistic without asking for another review. Otherwise,
-after one or more usable rounds, stage one metrics object with the Write tool in the ParaX temporary
-directory. Supply only these fields:
-
-```json
-{"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}
-```
-
-`iterations` counts usable rounds (1-3); `issues_found`, `issues_fixed`, and `remaining` are
-non-negative integers. Count distinct issues across the usable rounds. Use the most recent integer
-score from 1 to 10 for `quality_score`. If none was given, skip the statistic.
-If staging fails, report the error and tell the user that no statistic was written. Otherwise run:
-
-```bash
-: "${SPEC_REVIEW_INPUT:?set SPEC_REVIEW_INPUT to the staged JSON path}"
-if SPEC_REVIEW_RESULT=$(bun "${PARAX_ROOT}/bin/parax-spec-review.ts" write plan-review \
-  "$PLAN_FILE" "$SPEC_REVIEW_INPUT" 2>&1); then
-  printf '%s\n' "$SPEC_REVIEW_RESULT"
-  rm -f -- "$SPEC_REVIEW_INPUT" || printf 'Spec Review metrics saved; input cleanup failed: %s\n' "$SPEC_REVIEW_INPUT" >&2
-else
-  SPEC_REVIEW_STATUS=$?
-  printf 'Spec Review metrics unavailable: %s\n' "$SPEC_REVIEW_RESULT" >&2
-  printf 'Spec Review metrics exit: %s\n' "$SPEC_REVIEW_STATUS" >&2
-fi
-```
-
-TypeScript generates `skill`, `ts`, and the Plan basename, writes
-`${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl` with private canonical JSONL, and
-strictly reads it back. Standalone Plan Review never writes `via`. This write is best-effort. On a
-writer error, report the diagnostic and keep the input. If the input was rejected before the append,
-report that no statistic was written. If the append may already have happened, report saving as
-unconfirmed and do not automatically append the input again. A successful writer result confirms the
-save even if input cleanup fails. A statistics error does not affect Plan Direction, the formal Plan,
-Outside Voice, Ledger, Dashboard, or Review Report.
-
-The exact Plan Direction from this run is input to every later Phase 4 scope check. If a Phase 4 or Phase 5
-user decision changes Vision, Proposal, Effort, Decision, Accepted, Deferred, Skipped, or Reviewer Concerns,
-rewrite the full semantic input through `parax-plan-direction.ts write` and strictly read the returned exact
-path before continuing.
-
----
-
 ## Phase 4: Review Sections
-
-Use the latest strict `PLAN_SNAPSHOT`, all accepted scope decisions, and the exact current Plan Direction
-when one exists. Sections 1-10 always run. Run Section 11 only when `UI_SCOPE=yes`; otherwise state
-`OK: skipped because the Plan has no UI scope`. Never combine sections or save all questions for the end.
-
-Use this finding shape:
-
-```text
-[CRITICAL GAP | WARNING | OK] (confidence: N/10) <section> — <problem and impact>
-Plan field: <field name>
-Plan evidence: "<exact text>" | MISSING
-Code evidence: <file:line> | N/A
-Recommendation: <specific correction and reason>
-```
-
-Every substantive finding receives its own AskUserQuestion. After each Section, finish all its questions,
-state the result, and pause before moving to the next Section. Count every substantive primary-review
-finding in `issues_found`, including findings fixed later. Outside Voice findings never enter this count.
-
-### 1. Architecture
-
-Evaluate and diagram component boundaries, dependencies, the happy, missing, empty, and upstream-error
-paths of each new flow, state transitions including invalid transitions, coupling, 10x and 100x pressure,
-single points of failure, security boundaries, integration failures, and rollback posture. Check every
-accepted scope change for architectural fit. Produce the full system architecture diagram. Resolve each
-finding, state the Section result, and pause.
-
-### 2. Error & Rescue
-
-Map every fallible method, service, command, and code path to the exact failure or error type, whether it
-is rescued, the rescue action, what the user sees, the proving test, and whether diagnostic evidence is
-logged. Flag catch-all handling, swallowed errors, unsafe retries, malformed or empty external responses,
-partial writes, and failure reported as success. For model calls, treat malformed output, empty output,
-invalid JSON, refusal, and timeout as distinct paths. Resolve each finding, state the Section result, and
-pause.
-
-### 3. Security
-
-Evaluate attack surfaces, input validation, authorization and object ownership, IDOR, secrets,
-dependencies, data classification, command, SQL, template and prompt injection, and audit logging. For each
-finding state threat, likelihood, impact, and mitigation status. Use concrete inputs and paths. Resolve each
-finding, state the Section result, and pause.
-
-### 4. Data Flow & Interaction
-
-Trace every flow as `input -> validate -> transform -> persist -> output`, including nil, empty, wrong type,
-oversized input, stale data, duplicate work, timeout, OOM, conflict, lock, encoding, and partial success.
-For visible interactions, check repeated actions, navigation during work, slow connections, retries while
-in flight, back navigation, zero or huge results, stale state, and partial background completion. Produce
-the Data Flow and applicable State Machine diagrams. Resolve each finding, state the Section result, and
-pause.
-
-### 5. Code Quality
-
-Check organization, current module conventions, reuse, duplication, naming, error placement, branch
-complexity, over-design, and under-design. Cite the current production pattern whenever the Plan conflicts
-with it. Resolve each finding, state the Section result, and pause.
-
-### 6. Tests
-
-Inventory every new UX flow, data flow, code branch, asynchronous operation, integration, recovery path,
-and failure mode. Map each to unit, integration, system, E2E, malicious-input, chaos, or load coverage as
-applicable. Require the happy path, specific failure, boundary values, and concurrency where the behavior
-allows it. Identify time, randomness, ordering, network, and external-service flakiness. For prompt or
-model work, name the repository's actual eval suite and baseline. Resolve each finding, state the Section
-result, and pause.
-
-### 7. Performance
-
-Check query multiplication, maximum memory, indexes, cache validity, expensive recomputation, background
-work size and retries, slow paths, p99 behavior, and connection-pool pressure. State what breaks first at
-10x and 100x. Do not invent numeric targets without evidence. Resolve each finding, state the Section
-result, and pause.
-
-### 8. Observability
-
-For every production path, identify structured logs, metrics, traces, alerts, Dashboard panels, debugging
-evidence, administrative tools, and Runbook response. Check that sensitive values are not logged and that
-partial success differs from full success. `logged:no` or `logged:partial` in a Failure Mode creates an
-Observability finding even when it does not independently create a Critical Gap. Resolve each finding,
-state the Section result, and pause.
-
-### 9. Deployment
-
-Check migration safety, compatibility, feature controls, rollout order, mixed-version behavior, rollback,
-environment parity, pre-release verification, smoke tests, and the first post-deploy checks. Map failed
-migration, partial rollout, and rollback data compatibility. Produce Deployment and Rollback diagrams.
-Resolve each finding, state the Section result, and pause.
-
-### 10. Long-Term Trajectory
-
-Identify technical, operational, test, and documentation debt, path dependence, knowledge concentration,
-ecosystem fit, and one-year readability. Rate reversibility from 1 to 5. For expansion modes, verify that
-accepted additions form one coherent direction and that the architecture supports likely follow-up work.
-Resolve each finding, state the Section result, and pause.
-
-### 11. Design & UX
-
-When `UI_SCOPE=yes`, check information order, loading, empty, error, success, and partial states; the user
-journey; design-system fit; responsive behavior; keyboard and screen-reader behavior; contrast; touch
-targets; and trust-sensitive actions. Produce the applicable user-flow or state-transition diagram. This
-is Plan-level intent, not a rendered-pixel audit. Resolve each finding, state the Section result, and pause.
 
 ### Anti-shortcut clause
 
@@ -562,23 +11,91 @@ Reuse an existing applicable decision instead of asking again. Zero findings req
 If you find yourself wanting to write the `## PARAX REVIEW REPORT` while a non-trivial finding
 still needs a decision, stop and follow that flow; a pending answer is not approval.
 
+Use the latest strict `PLAN_SNAPSHOT` and this run's Plan Direction when available. Sections 1–10 always run at the depth in the mode table below. Evaluate Section 11 only for current UI scope outside Reduction; explain a skip. Recompute `UI_SCOPE` after any accepted scope change: check newly applicable sections in full and revisit affected checks.
+
+For each substantive primary finding, including ones later fixed, count one `issues_found`; exclude outside findings. State the severity, Plan field and quoted evidence (or `MISSING`), code `file:line` (or `N/A`), impact, specific correction and the engineering preference behind it. Use the preamble's question format. Number issues, letter options, include doing nothing when reasonable. Reuse applicable decisions; ask one AskUserQuestion for each unsettled substantive finding and wait for the answer. When there are no issues, say `No issues, moving on` and continue. Apply each accepted change with the writers below and strictly read the same revision before the next question. Do not implement code.
+
+### 1. Architecture
+
+Draw the entire system with new and existing component boundaries, dependencies before and after, coupling, all four data-flow paths and state machines including invalid transitions. Identify bottlenecks at 10x and 100x, single points of failure, authorization at interfaces and mutations, one realistic failure per integration, and how long rollback would take. In expansion modes check clarity and reusable infrastructure; in Selective check the architectural fit of accepted additions.
+
+### 2. Error & Rescue
+
+Build a table per fallible method, service or path: failure and exception class, whether rescued, response, user-visible result and test. Flag catch-alls, swallowed errors and generic logs without operation, argument and request context. Identify appropriate backoff, visible degradation or rethrow with context; specify the missing response for each gap. Distinguish malformed output, empty response, invalid JSON and refusal for model calls.
+
+### 3. Security
+
+Check new interfaces, parameters, paths and jobs; input validation for missing, empty, wrong-type, oversized and Unicode values; ownership and authorization on data access; secret storage and rotation; dependency history; sensitive data handling; injection boundaries and audit trails. Give threat, likelihood, impact and mitigation status for each finding.
+
+### 4. Data Flow & Interaction
+
+Diagram `input -> validate -> transform -> persist -> output` with missing, empty, wrong type, oversized, exception, timeout, memory, duplicate key, lock, stale, partial and encoding paths. State how each is handled and tested. Check repeat submissions, stale tokens, deploy-time submits, navigation, slow network, retries in flight, changing pages of results, zero or large result sets, partially completed jobs, duplicate jobs and backlog. Give a correction for each unhandled case.
+
+### 5. Code Quality
+
+Check module conventions, duplication with file and line, naming by purpose, error handling patterns and specific missing cases. Flag premature abstraction and fragile happy-path logic. Propose simplifying new methods with more than five branches.
+
+### 6. Tests
+
+Diagram new user interactions, data flows, code paths, asynchronous jobs, external calls and error handling. For each show existing or planned unit, integration, system or E2E coverage; give a missing test's title, happy path, specific failure and edge case. Identify release-confidence, deliberately adverse and chaos tests, an inverted pyramid, timing/randomness/network/order dependencies and load coverage for frequent or heavy paths. For model or prompt files identified in CLAUDE.md, name the evals, cases and comparison baseline.
+
+### 7. Performance
+
+Check association preloading, production data size, indexes, caches, worst-case job payload, runtime and retries. Identify the three slowest paths and estimated p99; assess connection-pool pressure for databases, Redis and HTTP.
+
+### 8. Observability
+
+Check structured entry, exit and branch logs, healthy and failure metrics, trace IDs, alerts, day-one dashboard panels, reconstruction of a reported failure weeks later, administrative tooling and runbook response. A Failure Mode with `logged:no` or `logged:partial` is an observability finding. Apply the mode's operating standard, including accepted additions.
+
+### 9. Deployment
+
+Check backwards-compatible migrations and locks, feature flags, rollout order, mixed versions, staging, first five minutes and first hour checks, and automated smoke tests. Draw deployment and rollback diagrams. Consider release infrastructure in Expansion and the deployment risk of additions in Selective.
+
+### 10. Long-Term Trajectory
+
+Identify code, operational, test and documentation debt, harder future changes, onboarding needs, ecosystem direction and readability in twelve months. Rate reversibility from 1 (one-way) to 5 (easy to reverse). For expansion modes check future stages and reusable capabilities; in Selective check whether a rejected proposal was a prerequisite of an accepted one.
+
+### 11. Design & UX
+
+Only when `UI_SCOPE=yes` and mode is not `SCOPE_REDUCTION`, run the design-system consumer below with the latest strict `PLAN_SNAPSHOT`. Skip both the consumer and this check otherwise.
+
+## Design System Artifact Policy
+
+Use this section before drafting visual briefs or when a code review reaches a frontend design check. For code with no visual impact, skip this section.
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-design.ts" system check
+```
+
+Exit zero with `status:"missing"` is the optional no-data state. Exit zero with
+`status:"canonical"` returns the validated `project`, complete `content`, and all eight
+fixed `sections`. A failed read does not mean missing. Report the actual error, leave the root file
+untouched, and continue work that does not need it. Do not read root `DESIGN.md` directly.
+
+When a Plan is selected, use `PLAN_SNAPSHOT.proposedDesign` and `PLAN_SNAPSHOT.approvedDesignDirection`
+from the shared snapshot. A `null` field is absent. If a required Plan read fails, stop the work
+that depends on that Plan; do not switch targets or reopen the Plan for separate section reads.
+
+The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typography`,
+`Color`, `Spacing`, `Layout`, `Motion`, and `Decisions Log` in that order. Semantic body
+text follows the user's language. Use the available root system and selected Plan as context,
+and apply the user's confirmed design choices.
+
+This workflow is a consumer. Do not create or overwrite root `DESIGN.md`.
+For a visual brief, follow the root system's style constraints. If it is missing, explore different
+directions within the user's constraints and those of any selected Plan.
+For a frontend design check, judge changes against the root system. Do not flag a pattern it endorses
+as a design deviation. If the root system is missing, review the changes against general design principles.
+
+Use the returned project design system together with `proposedDesign` and `approvedDesignDirection` from that same snapshot. These are read-only. Check information order, loading/empty/error/success/partial states, coherent journeys, generic UI choices, design consistency, responsive behavior, keyboard and screen-reader use, contrast and touch targets. Draw screen and state transitions. In expansion modes consider the natural flow and small thoughtful improvements. This is Plan intent; rendered pages are reviewed after implementation.
+
 ### Stage every accepted primary change
 
-Before Outside Voice, apply all user-accepted Phase 2-4 changes to the same `PLAN_TEMP`.
+Use these writers at the point of each decision, not as a batch before Outside Voice:
 
-1. Strictly read the latest complete revision. Build one flat `PlanBaseUpdate` containing only changed,
-   non-empty base-field strings. Each value is the complete new field body. Omit unchanged fields; never
-   provide `null`, an empty object, headings, unknown fields, or tail-node content. Stage the JSON with the
-   Write tool, then pass it to `parax-plan.ts update-base "$PLAN_TEMP"` through stdin. Skip only this command
-   when no base field changed. Strictly read `PLAN_TEMP` immediately after a successful update.
-2. Stage the complete accepted Failure Modes array with objects containing exactly `codePath`, `failure`,
-   `rescued`, `rescueAction`, `userSees`, `test`, and `logged`. Both `rescued` and `logged` allow only
-   `yes | no | partial`. Use `parax-plan.ts replace-failure-modes "$PLAN_TEMP" "$FAILURE_MODES_INPUT"`,
-   then strictly read `PLAN_TEMP`. A row with `rescued:no`, no test, and a silent user result is a
-   `CRITICAL GAP`; logging status contributes to Observability rather than deciding that gap alone.
-3. Create the complete accepted Implementation Tasks through the typed rule below. Task-level human and
-   Claude Code effort use only `~<positive integer><min|h|d|w>` such as `~15min`, `~2h`, `~3d`, or `~1w`.
-   Scheme-level `S/M/L/XL` and proposal-level `S/M/L` never enter a task.
+1. Stage only the changed non-empty base fields as a flat JSON object. Each string contains the complete new field body. Pass it on stdin to `parax-plan.ts update-base "$PLAN_TEMP"`; skip the command when none changed. Only nested requirement clarification can change `independentReviewEvidence` and `reviewerConcerns`, under its own adoption rules.
+2. Submit the complete seven-field Failure Modes array (`codePath`, `failure`, `rescued`, `rescueAction`, `userSees`, `test`, `logged`) to `parax-plan.ts replace-failure-modes "$PLAN_TEMP" "$FAILURE_MODES_INPUT"`. Use `yes | no | partial` for `rescued` and `logged`. An empty array removes this section. A row with `rescued:no`, no test, and a silent user result is a `CRITICAL GAP`. Preserve the separate engineering registry.
+3. Keep the complete task input for accepted implementable work only; exclude deferred and rejected work. Use the task writer below, including its empty-task form.
 
 Synthesize findings into build-actionable semantic task records. Rejected and deferred
 findings do not become tasks. The model supplies only the values; the Plan writer owns the
@@ -640,11 +157,7 @@ after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. If a finding produced no actionable task, do not invent one.
 
-After the task writer succeeds, run `parax-plan.ts read-revision "$PLAN_TEMP"` and retain the result as the
-latest `PLAN_SNAPSHOT`. Preserve all semantic input files until the durable Plan publishes. Any writer or
-strict-read failure stops here, leaves `PLAN_FILE` unchanged, and preserves the staged inputs for diagnosis.
-
----
+Immediately after each node write, `parax-plan.ts read-revision "$PLAN_TEMP"` replaces `PLAN_SNAPSHOT`. Preserve inputs and stop on a node-write or readback error. In Autoplan retain the exact phase input for the parent; do not run standalone Phase 5 or publication and handoff.
 
 ## Phase 5: Outside Voice
 
@@ -738,78 +251,33 @@ not be persisted as an Outside Voice record.
 
 ## Phase 6: Finalize and Publish
 
+On the Codex host use `outsideVoice:null`. On Claude carry the single real result or null from Phase 5. Never count it as a primary finding.
+
 ### Required Outputs
 
-Before formal publication, display all of the following in the session using the user's language for
-semantic content and the fixed English labels shown here:
+Display `NOT in scope` with a reason for each exclusion, `What already exists` and what will be reused, `Dream state delta`, the complete `Error & Rescue Registry`, and the `Failure Modes Registry` with critical gaps. In expansion modes show `Scope Expansion Decisions` (accepted, deferred, skipped) from Plan Direction without reopening them. Show applicable `Architecture`, `Data Flow`, `State Machine`, `Error Flow`, `Deployment`, and `Rollback` diagrams; give a reason for each N/A. Include the `Stale Diagram Audit` of ASCII diagrams in affected files and `Implementation Tasks`.
 
-- `NOT in scope`
-- `What already exists`
-- `Dream state delta`
-- `Error & Rescue Registry`
-- `Failure Modes Registry`
-- `TODO proposals`
-- `Scope Expansion Decisions`
-- `Architecture`, `Data Flow`, `State Machine`, `Error Flow`, `Deployment`, and `Rollback` diagrams
-- `Stale Diagram Audit`
-- `Implementation Tasks`
-- `Completion Summary`
-- `Unresolved Decisions`
-
-Audit every existing diagram in files the Plan touches and state whether it remains accurate. Mark a
-required diagram `N/A` only when that flow truly does not exist and give the reason.
-
-Persist accepted semantic content only in existing owned locations. `NOT in scope` goes to `nonGoals`.
-Existing code that changed the choice goes to `approachesConsidered`; implementation that must be reused
-goes to `recommendedApproach`. Dream-state delta goes to `recommendedApproach`, `successCriteria`, or
-`nextSteps`. Architecture, Data Flow, and State Machine go to `recommendedApproach`. Error Flow and Error
-& Rescue go to typed Failure Modes and `risksAndDrawbacks`. Deployment and Rollback go to
-`distributionPlan`. Unresolved decisions go to `openQuestions` and the Ledger count. Scope proposals and
-their reasons stay in Plan Direction. Accepted scope enters the relevant base fields and Implementation
-Tasks. Deferred work goes to `TODOS.md`. Do not add a new second-level Plan heading.
+Persist accepted decisions in existing Plan fields: `nonGoals` for exclusions; `approachesConsidered` and `recommendedApproach` for compared and reused code; `recommendedApproach`, `successCriteria` or `nextSteps` for the ideal-state delta; `recommendedApproach` for architecture, flows and states; Failure Modes and `risksAndDrawbacks` for error handling; `distributionPlan` for deployment and rollback; `openQuestions` for unresolved decisions. Keep approved task work in the relevant fields and tasks. Do not add headings for session summaries or edit design, engineering or CASE artifacts.
 
 ### TODO proposals
 
-Do not ask again about an item already marked `DEFERRED` in Phase 3; it is already approved for the TODO
-write. For every other candidate, show What, Why, Pros, Cons, Context, `S | M | L | XL` effort, priority,
-and dependencies, then ask separately:
+Keep already approved Phase 3 deferrals for the TODO writer. For every undecided candidate present What, Why, Pros, Cons, Context (motivation, current state and starting point), human/Claude Code effort (S→S, M→S, L→M, XL→L), P1/P2/P3 and dependencies or blockers. Ask separately: **A)** Add to TODOS.md; **B)** Skip; **C)** Build in this Plan. Build changes the Plan and task input, not implementation code. Write and strictly read each change, revisit affected sections including previously skipped ones that now apply, and update this run's Plan Direction only if it exists and vision or scope changed. Redisplay affected final outputs, diagrams and tasks.
 
-- A. Add to TODOS.md
-- B. Skip
-- C. Build it in the current Plan
+### Completion Summary
 
-Choice C adds the work to the current Plan and Implementation Tasks; it never writes implementation code
-inside this review. If any choice changes a completed Section, re-run that Section. Update the Plan
-Direction through its TypeScript writer when Vision or scope changed. Then rebuild the affected base field,
-Failure Modes, or complete task input through the same TypeScript writers and strictly read `PLAN_TEMP`
-after every write.
-
-### Lake Score
-
-Display exactly `Lake Score: X/Y recommendations chose complete option`. Count only recommendations in
-this run that explicitly offered a complete solution and a shortcut. Do not count the scope mode or normal
-TODO choices. This score is session-only, is not a gate, and is not written to the Plan, Plan Direction,
-Ledger, Dashboard, or Review Report.
+Before publication, display the mode, audit, approach and scope decisions; for each of the eleven sections, its counts, severity, checks or skip reason (include reversibility for Section 10). Summarize exclusions, reuse and ideal-state delta; error and failure registry counts and critical gaps; TODO proposals; scope counts and direction status; actual Outside Voice source or unavailability; diagrams and stale diagrams; all unanswered decisions without defaulting them. Display `Lake Score: X/Y recommendations chose complete option` for explicit complete-vs-shortcut recommendations only; exclude mode and TODO choices. Keep the summary and score in the session. Freeze these main-review counts for the Ledger.
 
 ### Final staging check and durable publication
 
-1. Strictly read the complete latest revision:
+Include all Phase 5–6 accepted implementable work in the final task input. If it changed, emit and strictly read it again. Retain that same input for phase publication. Check all accepted changes, the requirement registry (absent when empty), tasks, unchanged identity and preserved nodes in the latest revision.
 
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-   ```
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+```
 
-2. Confirm accepted base changes, the complete seven-field Failure Modes Registry, and complete
-   Implementation Tasks are present, with no new second-level heading and no change to Plan identity.
-3. Atomically publish the same Plan:
-
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-   bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
-   ```
-
-Retain the successful strict published object as `PLAN_SNAPSHOT`. A failure stops before every later
-business record. Never repair the durable Plan with a direct edit, shell redirection, copy, or rename.
+A failed publish stops downstream writes. If publication succeeded and only strict readback is outstanding, retry only `read-published` on that same `PLAN_FILE`. Retain the published `PLAN_SNAPSHOT` before proceeding.
 
 ### Publish phase tasks
 
@@ -841,9 +309,11 @@ even when its contents match an older artifact. Each task retains both effort va
 phase, Plan, commit, current branch, and task count appear once in the file-level record. A completed
 zero-task phase contains only that `phase-complete` record with `task_count:0`.
 
-A failure preserves the published Plan and retained task input so an exact rerun can finish this boundary.
+Retain the exact path in `PHASE_TASKS_PUBLISHED` for handoff to Case. Preserve the published Plan and final input on a phase publication error.
 
 ### Persist approved TODOs
+
+Pass only approved deferrals and Add choices. If restricted plan mode prohibits writing root TODOS.md, retain them, state that they are not yet saved, and continue through the Ledger, report and exit gate. Run this same add step after leaving plan mode with the original decisions.
 
 Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again. For an undecided item, explain the work, why it is worth tracking, and any known cost or dependency that affects the choice. Then ask once for Add or Skip. Skip writes nothing.
 
@@ -859,10 +329,7 @@ Keep the input, original diagnostic, decisions, and confirmed receipts when a TO
 
 If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
 
-Write only the Phase 3 deferrals and later additions the user approved. A failed TODO write stops, reports
-the actual error, and does not claim later outputs succeeded.
-
-### Persist the strict Review Ledger transaction
+### Persist the Review Ledger transaction
 
 ### Ledger write
 
@@ -914,64 +381,7 @@ Retry at most once, using the same valid input for the original Plan, branch, an
 Downstream
 consumers use the Ledger rather than the Plan report to determine whether Plan Review ran.
 
-Supply `outsideVoice:null` only when neither Outside Voice produced usable evidence. Otherwise supply
-exactly `source`, `findings`, `consensus_confirmed`, and `consensus_disagree`. Persisted `source` allows
-only `codex+subagent`, `subagent-only`, or `codex-only`; a single usable output requires both consensus
-counts to be zero. The one transaction writes the optional Outside Voice record and main Plan Review
-record together; an invalid member writes neither.
-
-## Capture Decisions
-
-Apply this rule throughout this skill, from its first step: as soon as a durable decision forms — an architecture, scope, tool, or vendor choice that should constrain future work or sessions, or a reversal of an existing durable decision — record it before continuing the current step. This covers decisions the user explicitly confirmed and decisions you made within the authority the user gave you. An explicit confirmation is enough; do not ask for it again. Skip ordinary one-round choices, drafts, unapproved suggestions, and a decision the question rules already recorded in full (reuse that record and its id). Do not record every design option, image approval, or finding as a durable decision. No `PLAN_FILE`, `PLAN_SNAPSHOT`, or saved artifact is required.
-
-For each durable decision, send one JSON object to the writer on stdin. Set `source` to `user` for a decision the user confirmed or `agent` for one you made within the authority the user gave you. Use these fields:
-
-```json
-{"decision":"...","rationale":"...","alternatives_considered":"...","scope":"repo","source":"<user|agent>","confidence":8}
-```
-
-Use `scope:"branch"` for a decision that applies only to the current branch, or `scope:"issue"` with an explicit `issue` value for an issue-only decision. In the same Bash call, assign the exact serialized string to `DECISION_JSON`, then run:
-
-```bash
-printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write
-```
-
-When a decision replaces an active row, pass that row's exact id through `supersede` instead:
-
-```bash
-printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" supersede "<target-id>"
-```
-
-A successful write or replacement returns the saved event and its id. If the outcome is unclear, do not automatically write again or use an older entry with the same text as confirmation.
-
-After each write attempt, read the active snapshot:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active
-```
-
-Report any diagnostics on stderr, even when the read succeeds. On success, use the JSON array to check the relevant records; the snapshot includes active decisions from across the project. If the command fails or stdout is not a JSON array, explain why the snapshot could not be read. A readback error does not undo a confirmed write.
-
-Report any write error. If a write or readback fails, identify the affected decision and continue the current step. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.
-
-### Plan Review direction summary
-
-After the accepted Plan is published and the Plan Review Ledger is written successfully, write one branch-scoped summary of the settled review direction. It is recorded separately from the durable decisions above.
-
-Fill in the fields below with this run's mode, scope outcome, final verdict, and alternatives actually compared. For the scope, give the accepted count or say what was held or cut. Serialize the completed object as one line of JSON and pass it directly to the writer:
-
-```bash
-if ! bun "${PARAX_ROOT}/bin/parax-decision.ts" write <<'JSON'
-{"decision":"Plan review (<MODE>): <SCOPE_SUMMARY>","rationale":"<VERDICT>","alternatives_considered":"<ALTERNATIVES_CONSIDERED>","scope":"branch","source":"skill","confidence":8}
-JSON
-then
-  printf '%s\n' 'Decision Log write failed; the published Plan remains valid.' >&2
-fi
-```
-
-Show the command's actual error when it fails. Do not claim the summary was saved and do not roll back, block, or invalidate the already published Plan. Ordinary findings, risks, and tasks stay in their own outputs.
-
-### Display the Dashboard
+After successful Ledger publication, execute the Plan Review direction summary defined under Capture Decisions, separately from earlier durable decisions. Use the actual mode, accepted scope, verdict and alternatives compared.
 
 ## Review Status
 
@@ -1017,8 +427,6 @@ the Dashboard in model output.
 
 A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
 hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.
-
-### Publish the Review Report
 
 ## Plan File Review Report
 
@@ -1080,9 +488,13 @@ If the recovery read fails, report its diagnostic too. While the result remains 
 that needs a verified report. Only after confirming that publication did not take place and resolving the cause
 may you finish the unfinished steps, at most once. If that attempt fails, apply the same outcome rules and make no further write.
 
-A Report failure preserves its temporary input and the already published earlier results.
+### Next review choice
 
-### Capture reusable Learning
+Use the Dashboard for this exact Plan. When UI is in scope, recommend Design first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer Plan Design Review to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
+
+Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Unless `skip_eng_review=true`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case; allow a direct engineering choice. When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
+
+In one AskUserQuestion present only applicable choices in manual order (Design, Case, Engineering), plus finish here. Retain the selection. Finish Learning, section self-check, exit gate and any deferred TODO write first. Then load and execute only the selected complete generated Skill by the host's normal invocation or loading mechanism. Pass the exact `PLAN_FILE` and `REPORT_PLAN_SNAPSHOT` from the report publication, plus the path from `PHASE_TASKS_PUBLISHED` when handing directly to Case. If the user chose to stop, finish here.
 
 _Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 
@@ -1104,25 +516,17 @@ skip this optional record, and continue independent work with the results alread
 **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
 whether a future session would save time by knowing it. One real insight beats ten generic notes.
 
-Write a Learning only for a durable, non-generic insight that will help a later session. Ordinary findings,
-scope choices, tasks, risks, and Review Ledger values are not Learning records.
+### Mode depth reference
 
-### Completion Summary and next review choice
-
-Display the current mode and System Audit summary; every Section's finding or gap count; counts for NOT in
-scope, existing implementation, Dream state delta, Error & Rescue, Failure Modes, TODOs, diagrams, stale
-diagrams, and unresolved decisions; expansion proposal, accepted, and deferred counts when applicable;
-Plan Direction status; Outside Voice as `codex+subagent`, `subagent-only`, `codex-only`, or
-`unavailable`; whether Claude and Codex were each usable; consensus counts when both were usable;
-Implementation Task count; and the Lake Score.
-
-Use the strict Dashboard to decide which optional next review to show. If the current Plan already has a
-fresh engineering review, do not ask for it again. If it does not and `skip_eng_review=false`, strongly
-recommend `/parax:plan-eng-review` but do not block or alter this Plan Review's `clean | issues_open`
-status. When `skip_eng_review=true`, do not ask about engineering review. Recommend
-`/parax:plan-design-review` when `UI_SCOPE=yes`, except in `SCOPE_REDUCTION`. If both apply, present
-engineering review first. Always include an option to finish here.
-
-Show options only and do not start another Skill. Finish with `DONE` only after every required boundary
-above succeeded; otherwise report the exact completed boundary and actual failure without inventing later
-success.
+| Check | Expansion | Selective | Hold | Reduction |
+|---|---|---|---|---|
+| 10x check / ideal | Both | 10x as option | Optional 10x | Skip |
+| Small improvements | Ask each | Offer each | Note if seen | Skip |
+| Style references | Yes | Yes | Skip | Skip |
+| Implementation decisions | Full | Full | Key decisions | Skip |
+| Observability | Easy to operate | Easy to operate including additions | Debuggable | Detect breakage |
+| Deployment | Include deploy infrastructure | Safe release and additions' risks | Safe release and rollback | Simplest release |
+| Error map | Full plus chaos | Full plus chaos for additions | Full | Critical paths |
+| Current Plan Direction | Write | Write | Skip | Skip |
+| Follow-up stages | Plan accepted work | Plan accepted work | Note | Skip |
+| Design & UX | If UI, include natural flow | If UI | If UI | Skip |

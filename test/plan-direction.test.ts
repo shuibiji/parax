@@ -112,8 +112,8 @@ function input(
             {
                 proposal: "Add automatic recovery",
                 effort: "M",
-                decision: "ACCEPTED",
                 reasoning: "Required for the complete workflow",
+                decision: "ACCEPTED",
             },
             {
                 proposal: "Add operator dashboard",
@@ -175,7 +175,7 @@ describe("Plan Direction artifact", () => {
         expect(initial).toContain("### Platonic Ideal\nEvery cache path has deterministic recovery.");
         expect(initial).toContain("| 1 | Add automatic recovery | M | ACCEPTED | Required for the complete workflow |");
         expect(initial).toContain("## Accepted Scope (added to this plan)\n- Add automatic recovery");
-        expect(initial).toContain("## Deferred to TODOS.md\n- Add operator dashboard");
+        expect(initial).toContain("## Deferred to TODOS.md\n- Add operator dashboard: Useful after the recovery path ships\n");
         expect(initial).toContain("## Reviewer Concerns\n- Recovery ownership remains unclear");
         expect(initial).not.toContain("\n- Replace the cache backend\n");
 
@@ -192,6 +192,15 @@ describe("Plan Direction artifact", () => {
         expect(changed.exitCode, changed.stderr.toString()).toBe(0);
         expect(outputPath(changed.stdout.toString(), "PLAN_DIRECTION")).toBe(path);
         expect(readFileSync(path, "utf8")).toContain("Recover without operator intervention.");
+    });
+
+    test("returns none for empty history in a local repository without an origin", () => {
+        const value = fixture();
+        git(value, "remote", "remove", "origin");
+        const latest = run(value, ["env", "PARAX_PROJECT_SLUG=acme-widget", "bun", CLI, "latest"]);
+        expect(latest.exitCode, latest.stderr.toString()).toBe(0);
+        expect(latest.stdout.toString().trim()).toBe("PLAN_DIRECTION=none");
+        expect(existsSync(value.directionDir)).toBe(false);
     });
 
     test("omits Platonic Ideal for selective expansion and reads the latest matching branch", () => {
@@ -299,6 +308,9 @@ describe("Plan Direction artifact", () => {
         expect(readFileSync(archivedPath, "utf8")).toContain(`on ${oldDate}`);
 
         const archivedBefore = readFileSync(archivedPath, "utf8");
+        const restored = run(value, ["bun", CLI, "read", archivedPath]);
+        expect(restored.exitCode, restored.stderr.toString()).toBe(0);
+        expect(restored.stdout.toString()).toBe(archivedBefore);
         writeFileSync(old, archivedBefore);
         const collision = run(value, ["bun", CLI, "archive", old]);
         expect(collision.exitCode).toBe(1);

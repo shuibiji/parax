@@ -24,98 +24,133 @@ metadata:
 
 {{PREAMBLE}}
 
+{{BASE_BRANCH_DETECT}}
+
 # Plan Review
-
-Review one selected formal Plan. Do not implement code. Keep the Plan's identity and update that same
-file only after the user has decided every proposed change.
-
-Every formal Plan change goes through the existing TypeScript writers and the one staged revision.
-Never use Write, Edit, shell redirection, copy, or rename to modify `PLAN_FILE` or construct its fixed
-headings. The Write tool may create only the semantic JSON and prompt inputs explicitly required below.
-Whenever a writer modifies `PLAN_TEMP`, immediately run `parax-plan.ts read-revision "$PLAN_TEMP"` and
-retain the successful complete object as the new `PLAN_SNAPSHOT`. The model never edits the durable Plan.
-
----
 
 {{PRIOR_DECISIONS}}
 
----
+{{CAPTURE_DECISIONS}}
 
-{{PRIOR_LEARNINGS}}
+## Review rules
 
----
+Review one existing formal Plan; do not implement code. Outside Autoplan, ask about each unsettled substantive issue separately. Reuse applicable decisions. The user controls each addition and removal; raise scope concerns in Phases 2–3 and respect the selected mode thereafter.
 
-## Phase 1: Context Gathering
+In Autoplan, use its selected Plan and latest shared `PLAN_TEMP`. Skip standalone selection and preparation. Run the full investigation, approach and scope analysis, eleven checks at their specified depth, Failure Modes and phase task preparation. Route decisions through Autoplan; after choosing scope and before the checks, use its planning voices in place of standalone Phase 5. Return the latest revision and exact phase task input to Autoplan without standalone publication, exit or handoff.
+
+Name each failure, its trigger, handler, user-visible result and test. Treat silent failures as serious defects. Trace normal, missing, empty and upstream-error paths and visible interaction states (repeated actions, navigation, slow network, stale state, Back). Include observability, alerts and runbooks in scope. Use ASCII diagrams for new flows, state machines, pipelines, dependencies and decisions; update diagrams the change makes stale. Record approved deferrals in TODOS.md. Consider the six-month cost and propose replacing the approach when a fundamentally better one exists.
+
+Tie recommendations to engineering preferences: flag repetition, demand sufficient tests, favor explicit behavior, cover meaningful edge cases, and avoid fragile code and premature abstraction. Size changes to the requirement, including necessary rewrites. Plan diagnostics and threat modeling for new paths, mixed deployments, rollback and feature flags, and diagram complex designs in code comments. Under context pressure prioritize Phases 2–3, system audit, error/rescue map, test diagram, failure modes, then recommendations. Always complete Phases 2–3, system audit, error/rescue map and failure modes.
+
+## Phase 1: System Audit
 
 ### Select and stage the formal Plan
 
-1. {{PLAN_SELECTION_POLICY:plan-review}}
-2. Set `PLAN_FILE` to the exact selected durable Plan path and prepare one complete revision:
+{{PLAN_SELECTION_POLICY:plan-review}}
 
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
-   ```
+Use the exact selected `PLAN_FILE`. If it has `Supersedes:`, identify it as a revised Plan. Prepare one revision:
 
-   Retain all three identities:
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+```
 
-   - `PLAN_FILE`: the selected durable Plan
-   - `PLAN_TEMP`: the exact staged revision path returned by TypeScript
-   - `PLAN_SNAPSHOT`: the latest strict complete readback object
+Retain the returned `PLAN_FILE` and `PLAN_TEMP`. Strictly read that exact revision:
 
-3. Strictly read the staged revision:
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+```
 
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-   ```
+Retain the complete result as `PLAN_SNAPSHOT`. If preparation or strict reading fails, stop before later artifacts and records; preserve the revision and diagnostic. A thin Plan is reviewable: identify missing content rather than inventing it.
 
-A non-zero prepare or read means the Plan is unreadable, malformed, or outside its canonical directory.
-STOP without writing any later artifact or record. Preserve `PLAN_TEMP` when it exists. A thin Plan is
-still reviewable: name a missing field instead of inventing text.
-
-### Gather the review evidence
-
-Load the current project TODO state before the first business question:
+Throughout Phases 2–6, before the next question, write each accepted change into this same `PLAN_TEMP` using the corresponding TypeScript writer and immediately `read-revision` to replace `PLAN_SNAPSHOT`. Use `update-base` on stdin for complete changed field bodies, `replace-failure-modes` for the seven-column requirement registry and `replace-tasks` for the complete accepted task input. Only the nested clarification step may update independent evidence or reviewer concerns. On a write or readback failure keep inputs and stop the dependent steps. The model never edits the durable Plan. Use Write only for required semantic inputs and prompts; preserve title, Supersedes, restore point, engineering failure modes, design nodes and independent CASE.
 
 {{TODOS_POLICY:read}}
 
-Read the user's complete request, repository instructions, `CLAUDE.md`, `TODOS.md`, relevant architecture
-documents, prior decisions and learnings, and any retrospective records related to this Plan. Inspect the
-latest 30 commits, current branch difference, stash list, recently touched files, and relevant
-`TODO | FIXME | HACK | XXX` markers. Trace the current production entry points, callers, downstream
-consumers, persisted paths, configuration, and tests for every behavior the Plan proposes to change.
-
-Ask TypeScript for the newest strict Plan Direction matching this Repo and Branch:
+Use the returned open TODOs to identify work this Plan touches, blocks, enables or depends on, including earlier deferrals and known pain points. Inspect the current production entry points, callers and direct dependencies. Verify claims against the source; state what evidence is missing.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan-direction.ts latest || exit $?
+git log --oneline -30
+git diff "$BASE_BRANCH" --stat
+git stash list
+grep -r 'TODO\|FIXME\|HACK\|XXX' -l --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git . | head -30
+git log --since=30.days --name-only --format="" | sort | uniq -c | sort -rn | head -20
 ```
 
-When it returns a path, retain that exact path and run
-`parax-plan-direction.ts read "<exact-path>"`; use the content as historical direction evidence. When it
-returns `none`, continue with no prior Plan Direction. Do not derive another path or bind that artifact to
-the selected Plan.
+Read repository instructions, `CLAUDE.md` and existing architecture documents. Report current behavior, work in flight (branches, PRs, stashes), pain points and TODOs in affected files. Revisit areas previously reverted or refactored after review; surface recurring problems as architecture findings.
 
-Determine whether the Plan changes screens, components, visible states, interaction flows, responsive
-behavior, accessibility, or the design system. Retain this as `UI_SCOPE=yes|no` for the Design & UX check
-and the final recommendation. Collect credible counter-evidence to the Plan's premise and direction under
-the preamble's search-permission and evidence rules. A search that finds nothing is not proof that no
-counterexample exists.
+In every mode, query `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest`. On `PLAN_DIRECTION=none`, continue without historical direction. For a returned path, use `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact returned path>"`. On either error report the diagnostic and skip judgments that depend on that evidence. Use successful relevant history in Foundation Analysis, not as approval, current requirements or a one-to-one Plan binding. This historical lookup never writes or archives a direction.
 
-Before Phase 2, state the current behavior, the requested outcome, the Plan's affected boundary, what
-already exists, and which evidence remains uncertain. Every code claim uses `file:line` evidence.
+Set `UI_SCOPE=yes` if the latest strict revision changes screens, components, user flows, frontend frameworks, visible states, mobile/responsive behavior or the design system; otherwise set `UI_SCOPE=no`. Recompute after a scope-changing decision. If expansion or selective expansion was explicitly chosen before this audit, identify two or three good repository patterns and one or two counterexamples; report them before Phase 2. If the mode is undecided defer that investigation; skip it for Hold and Reduction.
 
----
+### Landscape Check
+
+Run three separate searches using general category terms: one for the current landscape, one for alternatives to the key capability, and one for why the conventional approach succeeds or fails. If unavailable, say `Search unavailable — proceeding with in-distribution knowledge only.` Otherwise distinguish established practice, what the results show, and where that practice may fail for this requirement. Use the findings for the premise and ideal-state analysis; in expansion modes surface applicable differences as options.
+
+{{PRIOR_LEARNINGS}}
+
+Report the audit findings and applicable evidence before continuing.
 
 {{SECTION_INDEX:plan-review}}
+
+## Phase 2: Foundation Analysis
+
+Use the latest strict `PLAN_SNAPSHOT` and relevant prior direction. For each finding name the Plan field, quote its current text when present, or name the missing field. For a code contradiction also cite `file:line`.
+
+### Premise Challenge
+
+Is this the right problem? Would another framing be simpler or deliver a better outcome? Identify the real user outcome, the consequence of doing nothing, and the behaviors, interfaces, compatibility guarantees and stored data to preserve. Distinguish evidence from assumptions.
+
+{{PLAN_REVIEW_REQUIREMENT_CLARIFICATION}}
+
+### Existing Code Leverage
+
+Map every sub-problem to existing production code and flows. Identify reusable outputs and explain why a replacement would be better than extending the existing path.
+
+### Dream State Mapping
+
+Describe `CURRENT STATE -> THIS PLAN -> 12-MONTH IDEAL` and whether this Plan moves toward it.
+
+### Implementation Alternatives
+
+Compare at least two genuinely different, implementable approaches when two exist; prefer three for a non-trivial Plan. Give the smallest viable change and the best long-term architecture equal consideration. For each give its name, short summary, effort (S/M/L/XL), risk (Low/Med/High), pros, cons and reuse. When only one approach survives, explain specifically why the alternatives fail.
+
+{{COUNTER_EVIDENCE}}
+
+{{CONFIDENCE_CALIBRATION}}
+
+Apply those rules to premises, reuse, ideal state and alternatives. Give `RECOMMENDATION: Choose [X] because [reason].` tied to an engineering preference. Present the approaches in one AskUserQuestion. **STOP before Phase 3 until the user chooses**, even if the recommendation keeps the current direction.
+
+## Phase 3: Scope Review and Plan Direction
+
+### Select one scope mode
+
+Recommend `SCOPE_EXPANSION` for a new feature, `SELECTIVE_EXPANSION` for an iteration, `HOLD_SCOPE` for a fix or refactor, and `SCOPE_REDUCTION` for over 15 affected files unless the user objects. Adopt an explicitly requested mode without asking again; otherwise use one categorical AskUserQuestion with a recommendation. Confirm which selected approach fits the mode. If expansion is first selected here, collect and report the style references from Phase 1 now; do not repeat an earlier investigation.
+
+### Run the selected scope review
+
+In both expansion modes, lead each proposal with its user-visible outcome, then describe the implementation, give separate estimates for human and Claude Code effort, and explain the impact.
+
+- **SCOPE_EXPANSION:** Describe a 10x result for twice the effort and an ideal experience unconstrained by time. List at least five 30-minute improvements. Recommend valuable additions individually.
+- **SELECTIVE_EXPANSION:** First perform the Hold complexity check and identify the minimum baseline. Then consider the 10x outcome, at least five 30-minute improvements and capabilities other features could reuse. Offer each option neutrally, with S/M/L effort and risk. For more than eight candidates show the top five or six first and offer the remainder on request.
+- **HOLD_SCOPE:** Add no functionality. When more than eight files or more than two new classes/services are involved, challenge the complexity. Identify the minimum changes and what can wait without blocking the goal.
+- **SCOPE_REDUCTION:** Identify the smallest version that delivers the outcome, distinguish what must ship together from follow-ups and decide each reduction. If the user rejects a removal, retain the original scope; do not list it as excluded.
+
+Ask once per expansion proposal: add to Plan (`ACCEPTED`), defer to TODOS.md (`DEFERRED`), or skip (`SKIPPED`). Review the new accepted scope; retain deferrals for the TODO writer without asking twice. Put skipped proposals in `NOT in scope` with reasons. Count `scope_proposed`, `scope_accepted` and `scope_deferred` for expansion modes only; all three are zero for Hold and Reduction.
+
+{{PLAN_DIRECTION}}
+
+Use this run's strictly read direction in the checks and Outside Voice. If a later decision changes its vision or scope, update and strictly read the same direction before continuing. Hold and Reduction produce no current direction.
+
+### Implementation decisions
+
+For expansion modes, walk hour 1 foundations, hours 2–3 core logic, hours 4–5 integration, and hour 6+ polish and tests. Compare the human team's six hours with roughly 30–60 minutes using Claude Code. Resolve the decisions now. Hold addresses key choices only; Reduction skips this walk.
 
 {{SECTION:review-sections}}
 
 ## Section self-check
 
-Confirm that you read the generated `sections/review-sections.md` named by the Section index and executed
-its Phases 2-6 in order. Confirm every applicable review section ran, every substantive finding received
-its own AskUserQuestion, all accepted main-review changes reached the latest strict `PLAN_TEMP` before
-Outside Voice, the durable Plan published before later business records, and the Ledger-backed Report
-published before Learning and completion. If any check fails, stop at that exact boundary and report it.
+Confirm the full review section was obtained (read the pointed-to file on Claude; use the inline text on Codex) and the eleven checks, Required Outputs and Review Report followed it. If the summary or report was produced without the full section, stop, obtain it and redo the review from it.
 
 {{EXIT_PLAN_MODE_GATE}}
+
+After actually leaving restricted plan mode, save any pending approved TODOs using the same add inputs and decisions. Report actual receipts. Then execute the selected handoff, or finish if the user chose to stop.

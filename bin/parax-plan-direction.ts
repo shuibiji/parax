@@ -72,7 +72,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 /**
  * 校验对象字段与闭集完全一致
  * @param value 待检查对象
- * @param expected 固定字段顺序
+ * @param expected 允许的字段名
  * @param label 错误标签
  */
 function assertExactFields(
@@ -81,8 +81,8 @@ function assertExactFields(
     label: string,
 ): void {
     const actual = Object.keys(value);
-    if (JSON.stringify(actual) !== JSON.stringify(expected)) {
-        throw new Error(`${label} fields must be exactly and in order: ${expected.join(", ")}`);
+    if (actual.length !== expected.length || actual.some((key) => !expected.includes(key))) {
+        throw new Error(`${label} fields must be exactly: ${expected.join(", ")}`);
     }
 }
 
@@ -309,7 +309,7 @@ export function renderPlanDirection(
         "## Deferred to TODOS.md",
         listBody(input.scopeDecisions
             .filter(({decision}) => decision === "DEFERRED")
-            .map(({proposal}) => proposal)),
+            .map(({proposal, reasoning}) => `${proposal}: ${reasoning}`)),
     );
     if (input.reviewerConcerns.length > 0) {
         lines.push("", "## Reviewer Concerns", listBody(input.reviewerConcerns));
@@ -535,6 +535,7 @@ function readArtifact(path: string): PlanDirectionArtifact {
         return {
             proposal: decodeTableCell(match[2]!),
             decision: match[4] as ScopeDecision,
+            reasoning: decodeTableCell(match[5]!),
         };
     });
     const accepted = parseListBody(
@@ -554,7 +555,7 @@ function readArtifact(path: string): PlanDirectionArtifact {
         .map(({proposal}) => proposal);
     const expectedDeferred = decisions
         .filter(({decision}) => decision === "DEFERRED")
-        .map(({proposal}) => proposal);
+        .map(({proposal, reasoning}) => `${proposal}: ${reasoning}`);
     if (
         JSON.stringify(accepted) !== JSON.stringify(expectedAccepted)
         || JSON.stringify(deferred) !== JSON.stringify(expectedDeferred)
@@ -654,25 +655,27 @@ function writeDirection(inputPath: string): string {
  * @returns 正式产物路径或 none
  */
 function latestDirection(): string {
+    const paths = artifactPaths();
+    if (paths.length === 0) {
+        return "none";
+    }
     const branch = currentBranch();
     const repo = repositoryIdentity();
-    return withFileLock(directionLockTarget(), "Plan Direction latest read", () => {
-        const matching = artifactPaths()
-            .map((path) => readArtifact(path))
-            .filter((artifact) => artifact.branch === branch && artifact.repo === repo)
-            .sort((left, right) => {
-                const byDate = left.date.localeCompare(right.date);
-                if (byDate !== 0) {
-                    return byDate;
-                }
-                const leftTime = lstatSync(left.path).mtimeMs;
-                const rightTime = lstatSync(right.path).mtimeMs;
-                return leftTime === rightTime
-                    ? basename(left.path).localeCompare(basename(right.path))
-                    : leftTime - rightTime;
-            });
-        return matching.at(-1)?.path ?? "none";
-    });
+    const matching = paths
+        .map((path) => readArtifact(path))
+        .filter((artifact) => artifact.branch === branch && artifact.repo === repo)
+        .sort((left, right) => {
+            const byDate = left.date.localeCompare(right.date);
+            if (byDate !== 0) {
+                return byDate;
+            }
+            const leftTime = lstatSync(left.path).mtimeMs;
+            const rightTime = lstatSync(right.path).mtimeMs;
+            return leftTime === rightTime
+                ? basename(left.path).localeCompare(basename(right.path))
+                : leftTime - rightTime;
+        });
+    return matching.at(-1)?.path ?? "none";
 }
 
 /**

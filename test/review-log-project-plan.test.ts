@@ -194,8 +194,8 @@ afterEach(() => {
 describe("standalone Plan Review records", () => {
     test("atomically binds the main review and optional outside voice to one Plan", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = join(project, "review-fixture--main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
         const input = planReviewInput({}, {
             source: "codex-only",
             findings: 2,
@@ -646,8 +646,8 @@ describe("standalone Plan Review records", () => {
 
     test("runs the planning Review Status and report publication blocks as generated", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = join(project, "review-fixture--main-plan-20260820-100000.md");
+        writeFileSync(plan, "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         const analysis = "Both flagged the cache gap.";
         const status = [...genReviewDashboard("plan-eng-review").matchAll(/```bash\n([\s\S]*?)```/g)]
