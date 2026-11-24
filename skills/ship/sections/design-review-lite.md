@@ -118,8 +118,8 @@ and keep the static findings. Present usable output under `CODEX (design):`, mer
 findings above. Apply the same scope, design-system exemptions and three disposition paths.
 
 Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: apply the mechanical CSS fixes there and
-raise each ASK finding with a recommended fix. Follow Ship's existing setting and authorization for
-project tests after fixes; when `ship_tests=false`, report the affected tests as not run.
+raise each ASK finding with a recommended fix. Run the verification required by each fix under the existing authorization.
+`ship_tests=false` skips only project test reruns for missing or stale records.
 
 Before the static pass, list finalized running-page audits:
 

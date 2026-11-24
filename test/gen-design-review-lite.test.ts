@@ -91,7 +91,8 @@ describe("genDesignReviewLite", () => {
             expect(auto).toContain(example);
         }
         expect(text).toContain("Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow");
-        expect(text).toContain("when `ship_tests=false`, report the affected tests as not run");
+        expect(text).toContain("Run the verification required by each fix under the existing authorization");
+        expect(text).toContain("`ship_tests=false` skips only project test reruns for missing or stale records");
     });
 
     test("design trade-offs and weakened test coverage go to ASK with a recommended fix", () => {

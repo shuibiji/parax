@@ -25,7 +25,7 @@ Ship 用无参占位 `{{DESIGN_REVIEW_LITE}}` 生成静态设计检查。沿用�
 
 Claude 宿主通过适配器做一次只读 `run consult high`，使用缓存搜索，内部限时 300000ms，外层 360000ms。传入 Ship 已取的比较起点，并将前端相对路径及其中未跟踪的路径分别作为紧凑的单行 JSON 数组传入，空数组为 `[]`。同一份提示带上本轮已有的根规范结果，用单行 JSON 传入：有效时给 `status` 和完整 `content`，缺失时给 `missing` 状态，读取失败时给原始诊断字符串。顾问按上述规则读取删除项和链接，先用已有规范校准并排除豁免项，再挑选发现。规范缺失时按通用原则判断，读取失败只暂缓依赖规范的判断。检查同一范围的已提交、暂存、未暂存和未跟踪改动。按[七项设计判断](../../plan-deisgn-review-doc.md#seven-litmus-checks)逐项答是或否，第一项看首屏。顾问读取必需证据失败时报告原错并指出受影响的项，只将这些项留作未答，其余照常回答。依据可读证据列出适用的[硬性拒绝项](../../plan-deisgn-review-doc.md#hard-rejections)，最多给五条设计发现，引用文件和行号。适配器自行判断可用性；未安装就略过，认证失败、超时、空响应等真实错误说明原因。只消费 `status:"ok"` 且有 `agent_text` 的意见，在 `CODEX (design):` 下与静态发现一起展示，沿用相同范围、豁免和分流。Codex 宿主不生成这一段。
 
-将 AUTO-FIX 和 ASK 交给 Ship [统一处置](../../ship-doc.md#order-and-disposition)。修复后的项目测试沿用 Ship 已读的[测试开关](../../ship-doc.md#project-test-setting)和本轮权限；关闭时说明受影响的测试未运行。
+将 AUTO-FIX 和 ASK 交给 Ship [统一处置](../../ship-doc.md#order-and-disposition)。修复本身需要的验证按已有授权执行；[项目测试开关](../../ship-doc.md#project-test-setting)关闭时，只跳过因测试记录缺失或过期引起的补跑。
 
 ## Flow
 
@@ -41,7 +41,7 @@ Claude 宿主通过适配器做一次只读 `run consult high`，使用缓存搜
 Claude → 一次可选源码意见（实际比较起点、前端路径、未跟踪子集、本轮根规范结果）；先排除豁免项再选最多五条；必需证据读错只留受影响项未答，其他项继续；未安装略过，调用出错说明原因
 Codex → 无额外意见
 合并发现 → 机械 CSS 修复归 AUTO-FIX，其余已查实的问题归 ASK，交统一处置；视觉建议交运行页面评审
-修复后的项目测试按 Ship 开关和权限执行，关闭时记录未运行
+修复后按已有授权验证；关闭 Ship 项目测试开关只跳过记录缺失或过期引起的补跑
 ```
 
 ## Branches

@@ -164,6 +164,6 @@ claim the dashboard has this result until persistence is confirmed. If the resul
 check the current branch record before any retry.${hostName === "codex" ? "" : codexDesignCheck()}
 
 Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: apply the mechanical CSS fixes there and
-raise each ASK finding with a recommended fix. Follow Ship's existing setting and authorization for
-project tests after fixes; when \`ship_tests=false\`, report the affected tests as not run.`;
+raise each ASK finding with a recommended fix. Run the verification required by each fix under the existing authorization.
+\`ship_tests=false\` skips only project test reruns for missing or stale records.`;
 }
