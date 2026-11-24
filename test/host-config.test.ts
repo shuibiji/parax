@@ -166,16 +166,14 @@ describe("entry points with an invalid host config", () => {
             }
             mkdirSync(join(source, "skills"));
             symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
-            for (const [host, name] of [["claude", "Claude Code"], ["codex", "OpenAI Codex CLI"]]) {
-                const file = join(source, "hosts", `${host}.ts`);
-                const original = readFileSync(file, "utf8");
-                expect(original).toContain(`displayName: "${name}"`);
-                writeFileSync(file, original.replace(`displayName: "${name}"`, 'displayName: ""'));
+            for (const host of ["claude", "codex"]) {
+                const config = hostConfig(host);
+                config.displayName = "";
+                if (host === "codex") {
+                    config.install.globalSkillRoot = "";
+                }
+                writeFileSync(join(source, "hosts", `${host}.ts`), `export default ${JSON.stringify(config)};\n`);
             }
-            const codexFile = join(source, "hosts", "codex.ts");
-            const codexSource = readFileSync(codexFile, "utf8");
-            expect(codexSource).toContain('globalSkillRoot: ".codex/skills"');
-            writeFileSync(codexFile, codexSource.replace('globalSkillRoot: ".codex/skills"', 'globalSkillRoot: ""'));
             const env = lifecycleEnvironment(sandbox);
             const installed = [
                 join(env.CLAUDE_CONFIG_DIR, "skills", "parax", "SKILL.md"),
@@ -196,16 +194,18 @@ describe("entry points with an invalid host config", () => {
                 });
                 expect(result.exitCode, entry).toBe(1);
                 expect(result.stdout.toString(), entry).toBe("");
-                expect(result.stderr.toString(), entry).toBe(
-                    "host-config: [claude] displayName is required\nhost-config: [codex] displayName is required\n"
-                    + "host-config: [codex] install.globalSkillRoot '' must be a non-empty relative path"
-                    + " without '.'/'..' segments or a leading '/'\n",
-                );
+                const errorLines = result.stderr.toString().replace(/\n$/, "").split("\n").sort();
+                expect(errorLines, entry).toEqual([
+                    "host-config: [claude] displayName is required",
+                    "host-config: [codex] displayName is required",
+                    "host-config: [codex] install.globalSkillRoot '' must be a non-empty relative path"
+                    + " without '.'/'..' segments or a leading '/'",
+                ]);
                 for (const file of installed) {
                     expect(readFileSync(file, "utf8"), `${entry}: ${file}`).toBe("installed\n");
                 }
+                expect([listTree(env.HOME), listTree(env.PARAX_STATE_ROOT)], entry).toEqual(before);
             }
-            expect([listTree(env.HOME), listTree(env.PARAX_STATE_ROOT)]).toEqual(before);
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
         }

@@ -7,7 +7,7 @@
 定义宿主配置的结构 `HostConfig`，并校验配置是否合法。两个宿主的实际配置在 `hosts/claude.ts` 和 `hosts/codex.ts`，由 `hosts/index.ts` 注册；宿主名单和按名称查找的映射都从这一份登记表得出。
 
 - 按名称取配置时只认登记表里登记的宿主名；命令行参数先按宿主名、再按别名解析；都对不上就报错并列出合法宿主。
-- [构建入口](gen-skill-docs.md#flow)在前言检查和生成名单准备后，对非 Claude 宿主调用 `validateHostConfig`；有错就逐条打印并退出，不检查输出目录或写文件。
+- [构建入口](gen-skill-docs.md#flow)在检查输出目录前调用 `validateHostConfig` 校验非 Claude 宿主配置；有错就逐条打印并退出，不检查输出目录或写文件。
 - 安装入口处理帮助请求、检查技能目录后再调用 `validateAllConfigs`；卸载和平台探测在实际操作前调用它。三个入口有错就逐条打印 `host-config: <错误>` 并以 1 结束，不再往下执行（`setup.ts`、`bin/parax-uninstall.ts`、`bin/parax-platform-detect.ts`）；体检只读配置（`bin/parax-doctor.ts`）。
 
 字段按用途分：
@@ -111,14 +111,14 @@ runtimeRoot.globalSymlinks／globalFiles ─▶ 安装流程复制到运行时�
 | `install.globalSkillRoot` 没提供 | 跳过这一项 | 同上 | Claude 配置不带该字段也通过 |
 | 路径字段含非法字符 | 记错 | 同上 | `test/host-config.test.ts`：拒绝非法字符 |
 | 路径为空（包括提供了空的 `install.globalSkillRoot`）、含 `.` 或 `..` 段、以 `/` 开头 | 记错 | `pathTraversalError`（`:116`） | `test/host-config.test.ts`：拒绝上级段、点段、空路径和绝对路径；空的 `install.globalSkillRoot` 同样报错 |
-| 运行时资源路径越出运行时目录 | 记错，合法项不报 | 同上 | `test/host-config.test.ts`：运行时资源留在运行时目录内 |
+| `runtimeRoot.globalSymlinks` 的条目或 `globalFiles` 的目录、文件路径为空，含 `.` 或 `..` 段，或以 `/` 开头 | 记错，合法项不报 | 同上 | `test/host-config.test.ts`：检查资源条目、目录和文件的非法路径，接受合法条目 |
 | frontmatter 模式或安装方式不认识 | 记错 | `validateHostConfig` | `test/host-config.test.ts`：拒绝未知模式和安装方式 |
 | 屏蔽的占位名不在占位注册表中 | 记错 | 同上 | 拼错的屏蔽名返回错误，已登记的不报 |
 | 构建入口生成非 Claude 宿主前配置有错 | 逐条打印，以 1 结束 | `scripts/gen-skill-docs.ts`，见[构建入口](gen-skill-docs.md) | `test/host-config.test.ts` 核对错误数组；打印和退出见构建入口的错误分支 |
 | 全部宿主一起校验 | 没有错误 | `validateAllConfigs` | `test/host-config.test.ts`：已注册宿主一起通过 |
 | `name`、`hostSubdir` 或 `globalRoot` 重复 | 记错，写明两个宿主 | 同上 | `test/host-config.test.ts`：报告三种重复 |
 | 单个配置有错 | 错误前加宿主名 | 同上 | `test/host-config.test.ts`：错误带宿主名前缀 |
-| 安装、卸载、平台探测时配置有错 | 逐条打印 `host-config: <错误>`，以 1 结束，不再继续 | `setup.ts`、`bin/parax-uninstall.ts`、`bin/parax-platform-detect.ts` 开头 | 配置有错时三个入口都以 1 结束，安装目录不变 |
+| `validateAllConfigs` 返回错误 | 逐条打印 `host-config: <错误>`，以 1 结束，不再继续 | `setup.ts` 先处理帮助请求，继续安装时检查技能目录，再校验配置；`bin/parax-uninstall.ts` 和 `bin/parax-platform-detect.ts` 在实际操作前校验 | 三个入口各自在校验报错后以 1 结束，安装目录不变 |
 | Claude 安装 Skill | `${PARAX_ROOT}` 换成运行时目录（用户主目录下的 `globalRoot`）的绝对路径 | 安装流程的 `rewriteClaudeSkill` | 安装后的 Claude Skill 不再含 `${PARAX_ROOT}`，路径指向运行时目录 |
 | 生成 Codex Skill | `${PARAX_ROOT}` 换成 `${PARAX_ROOT:-$HOME/.codex/parax}` | `pathRewrites`，见 [host-docs](host-docs.md) | `test/host-docs.test.ts`：Codex 路径改写带默认运行时目录 |
 | `generation.includeSkills` 不为空 | 只取名单里的 Skill，再去掉 `skipSkills` 里的 | 构建入口在生成技能之前，见[构建入口](gen-skill-docs.md) | 名单外和被排除的 Skill 不生成 |

@@ -49,7 +49,7 @@ export interface HostConfig {
     generation: {
         // 是否生成伴生元数据文件
         generateMetadata: boolean;
-        // 元数据文件格式
+        // 体检时查找的元数据文件名
         metadataFormat?: string | null;
         // 不生成的 Skill 目录
         skipSkills?: string[];
@@ -118,17 +118,17 @@ export function validateHostConfig(config: HostConfig): string[] {
     const errors: string[] = [];
 
     if (!NAME_REGEX.test(config.name)) {
-        errors.push(`name '${config.name}' must be lowercase alphanumeric with hyphens`);
+        errors.push(`name '${config.name}' must start with a lowercase letter and contain only lowercase letters, digits, or hyphens`);
     }
     if (!config.displayName) {
         errors.push("displayName is required");
     }
     if (!CLI_REGEX.test(config.cliCommand)) {
-        errors.push(`cliCommand '${config.cliCommand}' contains invalid characters`);
+        errors.push(`cliCommand '${config.cliCommand}' must start with a lowercase letter and contain only lowercase letters, digits, underscores, or hyphens`);
     }
     for (const alias of config.cliAliases ?? []) {
         if (!CLI_REGEX.test(alias)) {
-            errors.push(`cliAlias '${alias}' contains invalid characters`);
+            errors.push(`cliAlias '${alias}' must start with a lowercase letter and contain only lowercase letters, digits, underscores, or hyphens`);
         }
     }
     if (!(ALL_MODEL_NAMES as readonly string[]).includes(config.defaultModel)) {
