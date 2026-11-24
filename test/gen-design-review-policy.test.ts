@@ -23,6 +23,8 @@ function blockWith(marker: string): string {
 describe("gen-design-review-policy", () => {
     test("verifies actual target and after images in the existing finding", () => {
         const output = genDesignReviewPolicy("claude");
+        const beforeVerify = output.slice(0, output.indexOf('verify --mockup')).replace(/\s+/g, " ");
+        expect(beforeVerify).toContain("existing PNG designated for that fix");
         expect(output).toContain('parax-design.ts" verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"');
         const comparison = output.slice(output.indexOf('verify --mockup'), output.indexOf("In report-only mode")).replace(/\s+/g, " ");
         expect(comparison).toMatch(/(?:at least 70|70 or higher)\b[^.]*\b(?:and|with)\b[^.]*no high[- ]severity difference/i);
@@ -51,7 +53,8 @@ describe("gen-design-review-policy", () => {
         const fixes = output.slice(output.indexOf('audit baseline-write "<report-path>"'), output.indexOf("verify --mockup"));
         expect(fixes).toMatch(/authorized fix/i);
         expect(fixes.replace(/\s+/g, " ")).toMatch(/confirm[^.]*browser evidence[^.]*before edit|before edit[^.]*confirm[^.]*browser evidence/i);
-        expect(output.replace(/\s+/g, " ")).toContain("For Regression, and in any other mode when this project already has an earlier baseline for the same URL, once this round's audit and baseline grades are complete");
+        const beforeRead = output.slice(positions[0], positions[1]).replace(/\s+/g, " ");
+        expect(beforeRead).toMatch(/no earlier baseline for the same URL[^.]*skip the read and comparison/i);
         expect(output.replace(/\s+/g, " ")).toContain("a baseline for another URL is not comparable");
         expect(output.replace(/\s+/g, " ")).toContain("Compare category grade changes, new findings, and resolved findings");
         expect(output.replace(/\s+/g, " ")).toContain("the writer preserves the Phase 6 columns");
@@ -74,7 +77,7 @@ describe("gen-design-review-policy", () => {
         expect(references).toMatch(/compare .*selected .*actual screenshots of the corresponding page and state/i);
         expect(references).toContain("Record the specific observations");
         expect(references).toMatch(/already-read .*point to different images for the same comparison, report the difference and its effect even if the comparison stays unfinished/i);
-        expect(references).toMatch(/pixels conflict with .*approved constraints.*leave that visual comparison unfinished.*keep the Plan/i);
+        expect(references).toMatch(/pixels of any selected image[^.]*conflict with .*approved constraints.*leave that visual comparison unfinished.*keep the Plan/i);
         expect(output).toContain("Source fixes require a clean worktree and separate authorization");
         expect(references).toMatch(/report-only skips source, test, CI and documentation writes/i);
         expect(output).toContain("never create it just for this Review");
@@ -162,8 +165,8 @@ if (command === "viewport" && rest.length === 0) {
     test("distinguishes an optional comparison failure from incomplete Regression publication", () => {
         const text = genDesignReviewPolicy("claude").replace(/\s+/g, " ");
         const baseline = text.slice(text.indexOf('audit report-section "<report-path>" Regression'), text.indexOf('audit baseline-write "<report-path>"'));
-        expect(baseline).toMatch(/old baseline read fails.*report the error/i);
-        expect(baseline).toMatch(/same (?:file|path).*leave it untouched.*read and compared/i);
+        expect(baseline).toMatch(/old baseline read fails[^.]*Regression section fails to save[^.]*report the error/i);
+        expect(baseline).toMatch(/same file[^.]*leave it untouched[^.]*read and compared[^.]*Regression section has been saved/i);
         expect(baseline).toMatch(/different (?:files?|paths?).*skip only (?:that|the) comparison/i);
         expect(baseline).toMatch(/(?:without|no)\b[^.]*\b(?:comparison|baseline)\b[^.]*Regression[^.]*unpublished[^.]*\b(?:retain|keep)\b[^.]*audit/i);
         expect(baseline).toMatch(/current baseline write fails.*retain the audit.*defer .*fixes, final grades, and publication/i);
@@ -193,6 +196,7 @@ if (command === "viewport" && rest.length === 0) {
             expect(text.split(`**${mode}:**`)[1]?.split("- **")[0]).toMatch(scope);
         }
         expect(text).toMatch(/feature branch without .*target.*frontend diff.*Diff-aware/i);
+        expect(text.slice(text.indexOf("On a feature branch"), text.indexOf("On the main branch"))).toContain("If you cannot find it there, ask only for the running URL.");
         expect(text).toMatch(/main .*without a target.*ask for the running URL/i);
     });
     test("preserves the browser session and waits for confirmed handoff", () => {
@@ -210,9 +214,12 @@ if (command === "viewport" && rest.length === 0) {
         expect(create).toBeGreaterThan(-1);
         expect(finding).toBeGreaterThan(create);
         expect(finalize).toBeGreaterThan(finding);
-        expect(output.replace(/\s+/g, " ")).toContain("A new finding takes the next unused `FINDING-NNN` ID in this report; later updates reuse that finding's ID as its disposition changes.");
+        const findingPolicy = output.slice(create, finding).replace(/\s+/g, " ");
+        expect(findingPolicy).toContain("next unused `FINDING-NNN`");
+        expect(findingPolicy).toContain("reuse that finding's ID");
         expect(output).toContain('audit report-finding "<report-path>" "<FINDING-NNN>" "<finding-input.json>"');
-        expect(output.replace(/\s+/g, " ")).toContain("Use `high`, `medium`, or `polish` for `impact` and one of the ten `categoryGrades` keys below for `category`.");
+        expect(findingPolicy).toMatch(/`high`[^.]*`medium`[^.]*`polish`[^.]*`impact`/);
+        expect(findingPolicy).toMatch(/`categoryGrades`[^.]*`category`/);
         expect(output.replace(/\s+/g, " ")).toMatch(/`commitSha` only for an actual commit.*`filesChanged` as a nonempty list of nonblank paths/);
         const fixes = output.slice(output.indexOf('audit baseline-write "<report-path>"'), output.indexOf("verify --mockup"));
         expect(fixes).toMatch(/if .*committed.*commit ID|commit only (?:if|when)/is);

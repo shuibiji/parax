@@ -25,7 +25,7 @@ approved direction, applicable image or directory feedback with actual screensho
 page and state. Record the specific observations and coverage limits in the report. When the already-read Plan
 and directory approvals point to different images for the same comparison, report the difference
 and its effect even if the comparison stays unfinished. Keep the Plan's recorded image and name its
-exact path if used. If its pixels conflict with the Plan's
+exact path if used. If the pixels of any selected image you have read conflict with the Plan's
 approved constraints, report the conflict and leave that visual comparison unfinished. Keep the Plan
 and continue the independent page audit.
 
@@ -43,10 +43,14 @@ default to Full. Record the mode by its exact name in Scope:
 - **Quick:** homepage plus two key pages, first impression, inferred system and a reduced checklist;
 - **Deep:** 10–15 pages and every in-scope interaction flow;
 - **Diff-aware:** changed routes plus shared-system impact, when reviewing a feature branch;
-- **Regression:** complete current audit plus comparison against a selected old baseline.
+- **Regression:** complete current audit plus comparison against a selected old baseline for the same URL when available.
 
 On a feature branch without an exact target, inspect the frontend diff for affected routes and default
-to Diff-aware if no mode was requested. On the main branch without a target, ask for the running URL.
+to Diff-aware if no mode was requested. If the app's address is unknown, locate the running project
+on the usual local development ports. If you cannot find it there, ask only for the running URL.
+Keep the agreed mode and page scope. Resolve the affected routes against the running app's actual
+base URL before creating Scope, and use those page URLs for navigation. On the main branch without
+a target, ask for the running URL.
 A start command must have a real
 readiness signal. Source fixes require a clean worktree and separate authorization; report-only
 skips source, test, CI and documentation writes, not the audit or report. A depth choice never
@@ -121,6 +125,9 @@ if [ -n "$DESIGN_AUDIT_ORIGINAL" ] && [ "$DESIGN_AUDIT_ORIGINAL" != "$DESIGN_AUD
 fi
 \`\`\`
 
+Open each captured PNG to inspect it and show it to the user inline. Show all three responsive views
+when available; if a capture fails, show the ones already captured.
+
 For a confirmed page that is still accessible, collect console and network diagnostics independently,
 even if a screenshot or the other diagnostic failed. Keep successful results and report the actual error.
 
@@ -139,8 +146,7 @@ states, loading/error/empty states, keyboard and pointer flows, Console errors, 
 consistency with root/Plan DESIGN sources. For an in-scope interaction flow, use real
 click/fill/select/hover/type/press/scroll actions; static screenshots do not prove interaction behavior.
 
-Open each captured PNG to inspect it and show it to the user inline. Show all three responsive views
-when available; if a capture fails, show the ones already captured. Use the returned path in the corresponding finding's
+Use the returned path in the corresponding finding's
 \`evidence\`, \`before\`, or \`after\` fields; a proposed filename is not proof that the screenshot
 exists. For each page/state and finding use a distinct unused screenshot path, including when the
 date directory already contains a different domain's evidence. Check the path before capture;
@@ -172,17 +178,23 @@ bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-section "<report-path>" "<
 In Phase 6 write real baseline grades and rationale. In the final audit update only final grades; the
 writer preserves the Phase 6 columns. Supply \`designScore\`, \`aiSlopScore\`, all ten
 \`categoryGrades\`, and \`rationale\` in the scores JSON. The ten keys are hierarchy, typography, spacing,
-color, interaction, responsive, content, aiSlop, motion and performance:
+color, interaction, responsive, content, aiSlop, motion and performance.
+
+Use the same grading method for baseline and final scores. Start each category at A. Within that
+category, deduct one letter grade per high-impact finding and half a grade per medium-impact finding,
+with F as the minimum. Record polish findings without a deduction. For the design score, weight
+hierarchy, typography and spacing at 15% each; color, interaction, responsive and content at 10% each;
+and aiSlop, motion and performance at 5% each. Grade the headline AI slop score independently and
+explain it in the rationale.
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-scores "<report-path>" baseline "<scores-input.json>"
 \`\`\`
 
-For Regression, and in any other mode when this project already has an earlier baseline for the same
-URL, once this round's audit and baseline grades are complete, select an actual old baseline for the
-same URL and read it in full. A candidate file alone is not a selected baseline; a
-baseline for another URL is not comparable. Read a selected same-day baseline before its fixed path
-is overwritten:
+After this round's audit and baseline grades are complete, use the same rule in every mode: if there
+is no earlier baseline for the same URL, skip the read and comparison. Otherwise, select an old
+baseline for that URL and read it in full before replacing it. A candidate file alone is not a
+selected baseline; a baseline for another URL is not comparable.
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" audit baseline-read "<selected-old-baseline.json>"
@@ -200,10 +212,11 @@ instead. Only for a valid comparison, write the Regression section:
 bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-section "<report-path>" Regression "<comparison-input.json>"
 \`\`\`
 
-If an old baseline read fails, report the error. If the old baseline and this round's destination are
-different files, skip only the comparison. If they are the same file, leave it untouched until you have
-read and compared it. Without a valid comparison, keep Regression mode's report unpublished and retain
-the current audit. Other modes can finish when their own artifacts are complete.
+If an old baseline read fails or the Regression section fails to save, report the error and retain the audit.
+If the old baseline and this round's destination are different files, skip only the comparison.
+If they are the same file, leave it untouched until the old baseline has been read and compared and the
+Regression section has been saved. Without a saved comparison, keep Regression mode's report unpublished
+and retain the current audit. Other modes can finish when their own artifacts are complete.
 
 When the destination is ready, persist this round's six-field baseline before any fixes or final grades.
 If the current baseline write fails, report the error and retain the audit. Defer fixes, final grades,
@@ -213,13 +226,18 @@ and publication until the new baseline is saved; do not switch paths:
 bun "\${PARAX_ROOT}/bin/parax-design.ts" audit baseline-write "<report-path>"
 \`\`\`
 
-For authorized fixes, confirm an issue from browser evidence before editing. Handle one issue at a
-time. Record the changed files, before/after screenshots, and verification or deferral in the same
-finding. If the fix was committed, include its commit ID. Do not claim a successful fix from source edits alone. A DESIGN.md change
+For authorized fixes, handle high-impact findings first, then medium, then polish. If a source change
+cannot resolve a finding, mark it deferred on the same ID and record why. Confirm each issue from
+browser evidence before editing. If you have an existing PNG designated for that fix or a PNG generated
+for it, use it to guide the change. After each fix, retest the affected page in the
+browser. Record the changed files, before/after screenshots and outcome in the same finding
+before starting the next fix. If the fix was committed, include its commit ID. Do not claim a successful fix from source edits alone. A DESIGN.md change
 is a proposal until the user approves it through the shared Design System writer.
 
-During the final page recheck, when a target image was generated for a finding, compare that exact target
-against the actual after screenshot of the same page and state:
+During the final page recheck, revisit every affected page within the agreed scope. Record any pages
+you could not recheck as coverage limits. If the finding has a target but the after screenshot of the
+same page and state is missing, record that reason in the finding's Fix Result and skip the comparison.
+When both images are available, compare that exact target with the actual after screenshot:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"
@@ -232,13 +250,15 @@ the analysis and derives pass only when the 0–100 score is at least 70 and the
 A valid \`pass:false\` means a mismatch, not a failed command. An unavailable comparison, failed command or
 invalid response means unverified; record the actual reason, not a fabricated score or pass/fail.
 
-Write both exact image paths, the actual outcome and concrete differences into the original finding's
-Fix Result. No target means no mandatory comparison. This does not replace browser retesting, final scoring or authorization.
+For an attempted comparison, write both exact image paths and the actual outcome into the original finding's
+Fix Result. Include the concrete differences when the result is valid. No target means no mandatory comparison. This does not replace browser retesting, final scoring or authorization.
 
 In report-only mode there are no source changes and no post-fix recheck: record each unfixed issue as
 deferred with its actual reason, and write final scores only when they were actually assessed.
 
-After the final browser audit, when final scores were actually assessed:
+After the final browser audit, write final scores only if they were actually assessed. If either the
+design score or the AI slop score fell, call out that score's baseline and final grades in the report.
+Use this round's pre-fix grades for that comparison:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-scores "<report-path>" final "<final-scores-input.json>"
@@ -253,7 +273,7 @@ bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-finalize "<report-path>"
 \`\`\`
 
 On success the writer has strictly read back the report and checked the project's index against the
-same report path and summary. Use its \`reportPath\`, full \`content\`, \`sections\`, \`findings\`, \`scores\`
+same report path and summary. Give the user that same summary. Use the returned \`reportPath\`, full \`content\`, \`sections\`, \`findings\`, \`scores\`
 and \`indexPath\` for handoff. If publication is uncertain, inspect the exact report with
 \`parax-design.ts audit report-read "<report-path>"\` and the known index, if available, before any retry.
 Report an unfinished index separately; a saved report alone does not establish index publication.
