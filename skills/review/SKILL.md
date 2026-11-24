@@ -2040,9 +2040,9 @@ TEST_FW=""
 if [ -f package.json ] && bun -e '
   const script = (await Bun.file("package.json").json()).scripts?.test;
   const words = typeof script === "string"
-    ? script.replace(/"[^"]*"|\x27[^\x27]*\x27|(?<=^|[\s;&|()<>])#.*/g, "_")
+    ? script.replace(/\\ |"[^"]*"|\x27[^\x27]*\x27|(?<=^|[\s;&|()<>])#.*/g, "_")
     : "";
-  const bunTest = /(?:^|[;&|])\s*(?:[A-Za-z_]\w*=[^\s;&|]*\s+)*bun[ \t]+test(?:[\s;&|<>]|$)/m;
+  const bunTest = /(?:^|[;&|])\s*(?:\(\s*)?(?:[A-Za-z_]\w*=[^\s;&|]*\s+)*bun[ \t]+test(?:[\s;&|<>)]|$)/m;
   process.exit(bunTest.test(words) ? 0 : 1);
 '; then
   TEST_FW="${TEST_FW}bun "
@@ -2171,7 +2171,7 @@ checklist also runs when the small-diff rule skipped the round (it runs sequenti
 — see Run). Exception: `no-diff` — an empty effective diff has nothing to check, so nothing
 can be forced against it.
 
-Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)."
+Print the selection: "Running N checklists: [names]. Skipped: [names] (scope). Gated: [names] (0 findings in N+ reviews)." For a small diff, use "Skipped: [names] (small-diff)" and omit the gated list.
 
 If the scope command failed, do not use partial signals or treat them as false. Keep the always-on, size-based, and forced selections under the rules above; scope-based selection uses only known signals.
 
@@ -2203,7 +2203,7 @@ On a failed lookup, report the actual error, discard the partial output, and dis
   Use the tracked patch from DIFF_BASE in REPO_ROOT and the full contents of untracked files (link text for symlinks).
   Reuse what the main review has already read for this target. For anything missing, follow the corresponding target-read instructions in the reviewer prompt below.
   If the target is unreadable, report the same CRITICAL `review-integrity` finding and mark each affected check as `error`. Keep the original diagnostic.
-  Read each selected checklist in full, apply it to that target and cite file:line. Use the material-read error rule above and send completed results through the same merge and ledger. No subagents.
+  Read each selected checklist in full and apply it to that target. Give the path for each finding and include the line number when available. Use the matching result format below: one JSON object per finding or suggestion, or just `NO FINDINGS` if the check succeeds with none. Use the material-read error rule above and send completed results through the same merge and ledger. No subagents.
 
 **Parallel dispatch.** If `baseState` is `unresolvable` or `diffLines >= 50`, launch all selected checklist reviewers in one message (multiple Agent tool calls, each with `run_in_background: false`).
 
@@ -2217,7 +2217,7 @@ On a failed lookup, report the actual error, discard the partial output, and dis
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as `{dispatched:false, reason:"error"}` (NOT `dispatched:true, findings:0`) so a failed run is not counted as a real 0-finding dispatch
 
-  Each subagent's prompt:
+  Each subagent's prompt: send the shared text below, then append one result format. Use the simplification format for that checklist and the ordinary findings format for all others.
 	  "Domain learnings: {valid records supplied by the parent, if any}.
 	  Review state: {baseState}. Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}. Selection diagnostic: {actual diagnostic, if any}.
 	  Apply the full checklist below to the diff.
@@ -2243,7 +2243,12 @@ If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read
 	  Stack context: {STACK}. Test framework: {TEST_FW}.
 	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
-	  When this checklist is `simplification`, report only structure the request did not need: an
+	  Output nothing except the requested result.
+  CHECKLIST:
+  {full checklist text}"
+
+  **Simplification result format:**
+  Report only structure the request did not need: an
 	  abstraction with one implementation, an extra wrapper, configuration nobody sets, a hand-written
 	  copy of a standard library or platform capability, or code that can be shortened without changing
 	  behavior. Name the exact location, what can be removed and what replaces it; name the real
@@ -2264,7 +2269,8 @@ If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read
 	  evidence, lines_removable (the expected net lines removed if adopted, not a
 	  change already made).
 
-	  For every other checklist, use severity CRITICAL or INFORMATIONAL and output each finding as one JSON object per line. Example:
+	  **Ordinary findings format:**
+  Use severity CRITICAL or INFORMATIONAL and output each finding as one JSON object per line. Example:
 	  `{"severity":"INFORMATIONAL","confidence":8,"path":"src/report.ts","line":24,"category":"correctness","summary":"An empty report counts as one row.","fix":"Return zero for an empty report.","checklist":"correctness","test_stub":"expect(rowCount([])).toBe(0)"}`
 	  Required fields: severity, confidence, path, category, summary, checklist.
 	  Optional: line, fix, evidence, test_stub.
@@ -2275,8 +2281,6 @@ If the command prints `REVIEW_DIFF_UNRESOLVABLE` or a listed file cannot be read
 	  empty value (reclassification keys on the field being PRESENT).
 	  If no findings, output `NO FINDINGS` on a single line and nothing else.
 	  Output NOTHING else — no preamble, no summary.
-  CHECKLIST:
-  {full checklist text}"
 
   Subagent fails/times out → log and continue; partial results beat none. Record it
   `{dispatched:false, reason:"error"}` (see Record hit rates) — never `dispatched:true, findings:0`.
@@ -2303,7 +2307,7 @@ CHECKLIST REVIEW: N findings (X critical, Y informational) from Z checklists
 
 [For each normal finding, in order: CRITICAL first, then INFORMATIONAL, sorted by confidence descending;
  simplification suggestions last, each labeled [ADVISORY] in place of the severity]
-[SEVERITY] (confidence: N/10, checklist: name) path:line — summary
+[SEVERITY] (confidence: N/10, checklist: name) path[:line] — summary
   Fix: recommended fix
   [If MULTI-CHECKLIST CONFIRMED: show the confirming checklists]
 

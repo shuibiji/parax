@@ -48,6 +48,7 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("dispatch NOTHING (force flags included) and OMIT the `checklists` object.");
         expect(output).toContain("**No checklist runs** (nothing force-flagged) → OMIT the `checklists` object entirely");
         expect(output).toContain('If any checklists are forced on, include `checklists`. Record each forced check that completed successfully as `dispatched:true`, each failed check as `{dispatched:false, reason:"error"}`, and checks skipped for the small diff as `{dispatched:false, reason:"small-diff"}`.');
+        expect(output).toContain("Skipped: [names] (small-diff)");
         expect(output).toContain("LOAD all eight checklists and the simplification material");
         expect(genChecklistSelection()).not.toContain("simplification");
     });
@@ -72,7 +73,9 @@ describe("gen-review-parallel-checklists", () => {
     });
 
     test("the simplification reviewer reports only unrequested structure in its own output shape", () => {
-        const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
+        const text = genReviewParallelChecklists("review");
+        const formats = text.split('{full checklist text}"')[1]!;
+        const output = formats.split("**Ordinary findings format:**")[0]!.replace(/\s+/g, " ");
         expect(output).toContain("Categories: `delete` (dead code, unused extension points or speculative features that need no replacement), `stdlib`, `native`, `speculative` (a one-implementation abstraction, configuration nobody sets, or a layer with one caller), `shrink` (the same behavior in at least five fewer lines; show the shorter form).");
         expect(output).toContain("Keep tests, error paths, boundary handling, input validation, security measures and accessibility guarantees; necessary smoke tests, self-checks and explicitly required structure are not deletion targets.");
         expect(output).toContain("This checklist is advisory only: it reports structure suggestions, never defects; functional, security, compatibility and data defects belong to the other checklists. Output NO FINDINGS when there is no suggestion.");
@@ -142,6 +145,7 @@ describe("gen-review-parallel-checklists", () => {
         const sequential = output.slice(output.indexOf("any that were force-flagged on run"), output.indexOf("launch all selected checklist reviewers"));
         expect(sequential).toContain("Use the tracked patch from DIFF_BASE in REPO_ROOT and the full contents of untracked files");
         expect(sequential).toContain("report the same CRITICAL `review-integrity` finding and mark each affected check as `error`");
+        expect(sequential).toContain("Use the matching result format below: one JSON object per finding or suggestion, or just `NO FINDINGS` if the check succeeds with none.");
         expect(sequential).toContain("Use the material-read error rule above and send completed results through the same merge and ledger.");
         expect(gap).toContain("If the checklist read fails, return the read error instead of findings.");
         expect(output).toContain("Include the gap sweep when it activates, even if its checklist could not be read.");
@@ -301,6 +305,8 @@ test("detects the Bun test runner from the test script rather than the lockfile"
             ["bun run skill:check && bun test", true],
             ["bun run prepare\nbun test", true],
             ["CI=1 bun test", true],
+            ["bun run prepare && (bun test --coverage)", true],
+            ["NODE_OPTIONS=--require\\ ./setup.cjs bun test", true],
             ['RUNNER="bun test" vitest run', false],
             ["vitest run # CI uses Vitest; bun test is for local experiments", false],
         ] as const) {
