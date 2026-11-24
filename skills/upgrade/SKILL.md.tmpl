@@ -37,12 +37,7 @@ notice.
 ## Standalone invocation
 
 For an explicit request to upgrade ParaX, run one forced check, even if a previous
-preamble already printed an upgrade line. When calling from a source checkout,
-run this check with PARAX_ROOT set to an owned installation: the current host's
-Runtime if installed, otherwise the other installed host's Runtime. Use the owned
-legacy Codex location if it is the only installation. This makes the notification
-report the installed version. If no Runtime is installed, keep the checkout path;
-the production upgrader will report the missing installation.
+preamble already printed an upgrade line:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-upgrade-check.ts" --force
