@@ -13,7 +13,9 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
+
+import {PLAN_BASE_SECTION_FIELDS} from "../lib/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-spec-review.ts");
@@ -33,9 +35,10 @@ type Fixture = {
  * 在隔离目录运行子进程
  * @param fixture 测试夹具
  * @param command 命令参数
+ * @param stdin 发布计划时使用的语义输入
  * @returns 子进程结果
  */
-function run(fixture: Fixture, command: string[]) {
+function run(fixture: Fixture, command: string[], stdin?: string) {
     return Bun.spawnSync(command, {
         cwd: fixture.repo,
         env: {
@@ -44,7 +47,7 @@ function run(fixture: Fixture, command: string[]) {
             PARAX_STATE_ROOT: fixture.state,
             TMPDIR: fixture.tmp,
         },
-        stdin: "ignore",
+        stdin: stdin === undefined ? "ignore" : Buffer.from(stdin),
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -80,12 +83,7 @@ function fixture(): Fixture {
         home,
         state,
         tmp,
-        plan: join(
-            state,
-            "projects",
-            "acme-widget",
-            "review-fixture-main-plan-20260905-100000.md",
-        ),
+        plan: "",
         analytics: join(state, "analytics", "spec-review.jsonl"),
     };
     git(value, "init", "-q", "-b", "main");
@@ -95,8 +93,18 @@ function fixture(): Fixture {
     writeFileSync(join(repo, "README.md"), "fixture\n");
     git(value, "add", "README.md");
     git(value, "commit", "-qm", "seed");
-    mkdirSync(join(state, "projects", "acme-widget"), {recursive: true});
-    writeFileSync(value.plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+    const accepted = {
+        ...Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field]) => [field, null])),
+        title: "Review the proposed change",
+        problemStatement: "Save the review result with the accepted Plan.",
+        independentReviewEvidence: null,
+        reviewerConcerns: null,
+    };
+    const published = run(value, ["bun", join(ROOT, "bin/parax-plan.ts"), "publish"], JSON.stringify(accepted));
+    expect(published.exitCode, published.stderr.toString()).toBe(0);
+    const receipt = published.stdout.toString().split("\n")[0]!;
+    expect(receipt).toStartWith("PLAN_PUBLISHED=");
+    value.plan = receipt.slice("PLAN_PUBLISHED=".length);
     return value;
 }
 
@@ -137,7 +145,7 @@ describe("Spec Review analytics", () => {
         expect(output.analyticsPath).toBe(value.analytics);
         expect(output.record).toMatchObject({
             skill: "plan-review",
-            plan: "review-fixture-main-plan-20260905-100000.md",
+            plan: basename(value.plan),
             iterations: 2,
             issues_found: 4,
             issues_fixed: 3,
@@ -179,7 +187,7 @@ describe("Spec Review analytics", () => {
         const output = JSON.parse(result.stdout.toString()) as {record: Record<string, unknown>};
         expect(output.record).toMatchObject({
             skill: "plan",
-            plan: "review-fixture-main-plan-20260905-100000.md",
+            plan: basename(value.plan),
         });
     });
 
@@ -197,7 +205,7 @@ describe("Spec Review analytics", () => {
         const row = `${JSON.stringify({
             skill: "plan-review",
             ts: "2026-09-05T10:00:00.000Z",
-            plan: "review-fixture-main-plan-20260905-100000.md",
+            plan: basename(value.plan),
             iterations: 2,
             issues_found: 4,
             issues_fixed: 3,
@@ -244,8 +252,8 @@ describe("Spec Review analytics", () => {
         expect(readFileSync(value.analytics, "utf8")).toBe(before);
 
         rmSync(value.analytics);
-        const outside = join(value.tmp, "outside-plan-20260905-100000.md");
-        writeFileSync(outside, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const outside = join(value.tmp, basename(value.plan));
+        writeFileSync(outside, readFileSync(value.plan));
         const rejected = run(value, ["bun", CLI, "write", "plan-review", outside, input(value)]);
         expect(rejected.exitCode).toBe(1);
         expect(existsSync(value.analytics)).toBe(false);

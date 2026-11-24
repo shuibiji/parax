@@ -25,8 +25,8 @@ function template(): string {
 describe("Plan Skill publication wiring", () => {
     test("routes related Plan discovery and accepted publication through TypeScript", () => {
         const text = template().replace(/\s+/g, " ");
-        expect(text).toContain("parax-plan.ts find-related");
-        expect(text).toContain("parax-plan.ts publish");
+        expect(text).toContain("parax-plan.ts\" find-related");
+        expect(text).toContain("parax-plan.ts\" publish");
         expect(text).toContain("Retain that exact path as `PLAN_FILE`");
         expect(text).toContain("use the returned snapshot");
         expect(text).toContain("Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`");
@@ -35,10 +35,10 @@ describe("Plan Skill publication wiring", () => {
     test("publishes accepted Plan fields only after approval", () => {
         const text = template().replace(/\s+/g, " ");
         const approval = text.indexOf("Ask for one final decision through AskUserQuestion");
-        const publication = text.indexOf("parax-plan.ts publish");
+        const publication = text.indexOf("parax-plan.ts\" publish");
         expect(text).toContain("serialize the accepted complete Plan fields as one JSON string");
-        expect(text).toContain("parax-plan.ts publish");
-        expect(text).toContain("printf '%s' \"$PLAN_JSON\" | bun ${PARAX_ROOT}/bin/parax-plan.ts publish");
+        expect(text).toContain("parax-plan.ts\" publish");
+        expect(text).toContain("printf '%s' \"$PLAN_JSON\" | bun \"${PARAX_ROOT}/bin/parax-plan.ts\" publish");
         expect(text).toContain("Do not write an intermediate semantic file");
         expect(text).not.toContain("exactly two top-level fields");
         expect(approval).toBeGreaterThan(-1);
@@ -47,30 +47,44 @@ describe("Plan Skill publication wiring", () => {
     });
 
     test("preserves the typed publication chain in both host products", () => {
+        const main = readFileSync(CLAUDE_PRODUCT, "utf8");
+        const writing = readFileSync(CLAUDE_WRITING, "utf8");
+        expect(main).toContain("Read `${PARAX_ROOT}/skills/plan/sections/plan-writing.md`");
+        expect(main).not.toContain("## Phase 5: Formal Plan");
         const products = [
-            {
-                name: "claude",
-                text: `${readFileSync(CLAUDE_PRODUCT, "utf8")}\n${readFileSync(CLAUDE_WRITING, "utf8")}`,
-            },
-            {name: "codex", text: readFileSync(CODEX_PRODUCT, "utf8")},
+            {name: "claude", text: `${main}\n${writing}`, invocation: "/parax:"},
+            {name: "codex", text: readFileSync(CODEX_PRODUCT, "utf8"), invocation: "$parax-"},
         ];
-        for (const {name, text} of products) {
-            expect(text, name).toContain("parax-plan.ts find-related");
-            expect(text, name).toContain("parax-plan.ts publish");
+        for (const {name, text, invocation} of products) {
+            const body = text.replace(/\s+/g, " ");
+            expect(body, name).toContain("**Spec Review.** Before showing the first draft");
+            expect(body, name).toContain("each unresolved issue in `reviewerConcerns`");
+            expect(body, name).toContain("If the exact target path is known to belong to this attempt");
+            expect(body, name).toContain('parax-plan.ts" read-published "<exact-plan-path>"');
+            expect(body, name).toContain("resume only unfinished steps");
+            expect(body, name).toContain("For a standalone `spawned` session, recommend");
+            for (const [option, skill] of [["A", "autoplan"], ["B", "plan-eng-review"], ["C", "plan-review"]]) {
+                expect(body, name).toContain(`${option}) Run \`${invocation}${skill}\` now`);
+            }
+            expect(body, name).toContain("D) Not now.");
+            expect(text, name).toContain("parax-plan.ts\" find-related");
+            expect(text, name).toContain("parax-plan.ts\" publish");
             expect(text, name).toContain("returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT`");
             expect(text, name).toContain("Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`");
         }
     });
 
-    test("orders related Plan discovery before the first clarifying question", () => {
+    test("runs discovery as soon as the requirement is known during clarification", () => {
         const text = template();
         const context = text.indexOf("## Phase 1: Context Gathering");
         const discover = text.indexOf("## Phase 2.5: Related Plan Discovery");
         const questions = text.indexOf("## Phase 2: Requirement Clarification");
         const premises = text.indexOf("## Phase 3: Premise Challenge");
         expect(context).toBeGreaterThan(-1);
-        expect(context).toBeLessThan(discover);
-        expect(discover).toBeLessThan(questions);
-        expect(questions).toBeLessThan(premises);
+        expect(context).toBeLessThan(questions);
+        expect(questions).toBeLessThan(discover);
+        expect(discover).toBeLessThan(premises);
+        expect(text).toContain("before the first clarifying question");
+        expect(text).toContain("immediately after the first answer");
     });
 });

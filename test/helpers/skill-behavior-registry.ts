@@ -65,7 +65,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "direct",
         testFile: "test/skill-e2e-plan-confirmation-effects.test.ts",
         testName: "Plan publication confirmation Accept publishes the accepted Plan",
-        observable: "A real agent compares approaches, presents the complete draft, obtains Accept, and publishes one strictly parsed canonical Plan through publish",
+        observable: "A real agent presents the complete draft, obtains Accept, and publishes the accepted fields through the Plan writer",
     },
     {
         skill: "plan",
@@ -339,7 +339,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-plan-confirmation-effects.test.ts",
         testName: "Plan publication confirmation Restart returns to Phase 2 without Plan data",
-        observable: "A real Restart answer abandons the current draft and selected direction, returns to requirement clarification, and leaves no semantic input, canonical Plan, internal temporary file, or lock",
+        observable: "A real Restart answer abandons the draft, returns to requirement clarification, and leaves no published Plan",
     },
     {
         skill: "plan",

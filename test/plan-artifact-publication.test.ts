@@ -97,8 +97,9 @@ function fixture(): Fixture {
  */
 function planInput(
     problem = "Publish one complete Plan.",
-): Record<string, unknown> {
+) {
     return {
+        title: "Publish one complete Plan",
         problemStatement: problem,
         motivation: "Users need deterministic Plan state.",
         constraints: "Do not expose partial formal files.",
@@ -114,6 +115,7 @@ function planInput(
         distributionPlan: "Ship the generated Claude and Codex Skills.",
         nextSteps: "Run the planning review chain.",
         independentReviewEvidence: null,
+        reviewerConcerns: null,
     };
 }
 
@@ -246,11 +248,11 @@ describe("Plan confirmation and publication contract", () => {
         for (const source of [WRITING_TEMPLATE, WRITING_GENERATED]) {
             const text = readFileSync(source, "utf8").replace(/\s+/g, " ");
             const decision = text.indexOf("Ask for one final decision through AskUserQuestion");
-            const publish = text.indexOf("parax-plan.ts publish");
+            const publish = text.indexOf("parax-plan.ts\" publish");
             expect(decision).toBeGreaterThanOrEqual(0);
             expect(publish).toBeGreaterThan(decision);
-            expect(text).toContain("Only Accept advances to publication and Phase 6");
-            expect(text).toContain("A session that ends without Accept leaves formal Plan state unchanged");
+            expect(text).toContain("Only after Accept, serialize the accepted complete Plan fields");
+            expect(text).toContain("Without Accept, do not publish or run post-publication statistics or decision capture");
             expect(text).toContain("returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT`");
         }
     });
@@ -259,11 +261,11 @@ describe("Plan confirmation and publication contract", () => {
         const text = `${readFileSync(TEMPLATE, "utf8")}\n${readFileSync(WRITING_TEMPLATE, "utf8")}`
             .replace(/\s+/g, " ");
         expect(text).toContain("Develop two or three genuinely different approaches");
-        expect(text).toContain("Do not assemble the complete Plan before the user selects a direction");
-        expect(text).toContain("Show both and ask the user to confirm or correct them");
+        expect(text).toContain("until the user chooses; do not start synthesis or publication");
+        expect(text).toContain("Use AskUserQuestion to confirm or correct it");
         expect(text).toContain("Complete Plan draft — Accept, Revise, or Restart?");
         expect(text).toContain("show the complete draft again, and repeat this decision");
-        expect(text).toContain("return to Phase 2.5: Related Plan Discovery and continue into Phase 2");
+        expect(text).toContain("return to Phase 2: Requirement Clarification");
         expect(text).toContain("Do not publish or enter Phase 6");
     });
 
@@ -282,19 +284,26 @@ describe("Plan confirmation and publication contract", () => {
 
     test("publishes and strictly reads back accepted semantics from standard input", () => {
         const fx = fixture();
-        const result = publishedResult(publishPlan(fx));
-
+        const accepted = {
+            ...planInput("Document this example:\n\n```md\n# Example\n## Motivation\n```"),
+            openQuestions: "Which release carries this change?",
+            independentReviewEvidence: "The reviewer checked the rollout schedule.",
+            reviewerConcerns: "Confirm the release date before rollout.",
+        };
+        const result = publishedResult(publishPlan(fx, accepted));
+        const {title, independentReviewEvidence, reviewerConcerns, ...sections} = accepted;
+        expect(snapshot(fx, result.planPath)).toEqual(result.snapshot);
+        expect(result.snapshot.planBase).toEqual({
+            title, supersedes: null, restorePoint: null, sections, independentReviewEvidence, reviewerConcerns,
+        });
+        expect(result.snapshot.body).toBe(readFileSync(result.planPath, "utf8"));
+        expect(result.snapshot.body.split("\n")[0]).toBe(`# Plan: ${title}`);
         expect(formalPlans(fx)).toEqual([basename(result.planPath)]);
         expect(result.planPath.startsWith(`${fx.planDir}/`)).toBe(true);
         expect(basename(result.planPath)).toMatch(/^.+--main-plan-\d{8}-\d{6}\.md$/);
         expect(basename(result.planPath).startsWith(`${LOGIN}--main-plan-`)).toBe(true);
         expect(result.snapshot.planPath).toBe(result.planPath);
-        expect(result.snapshot.planBase.supersedes).toBeNull();
-        expect(result.snapshot.planBase.sections.problemStatement)
-            .toBe("Publish one complete Plan.");
-        expect(result.snapshot.planBase.sections.openQuestions).toBeNull();
         expect(result.snapshot.body).not.toContain("Supersedes:");
-        expect(result.snapshot.body).not.toContain("## Open Questions");
     });
 
     test("rejects missing and malformed standard input without publishing", () => {
@@ -351,7 +360,7 @@ describe("formal Plan publication", () => {
         const fx = fixture();
         const prior = "planfixture--main-plan-20260820-000000.md";
         const priorPath = join(fx.planDir, prior);
-        const priorBody = "# Plan\n\n## Problem Statement\nPrior requirement.\n";
+        const priorBody = "# Plan: Prior requirement\n\n## Problem Statement\nPrior requirement.\n";
         mkdirSync(fx.planDir, {recursive: true});
         writeFileSync(priorPath, priorBody);
         expect(formalPlans(fx)).toEqual([prior]);
@@ -369,6 +378,10 @@ describe("formal Plan publication", () => {
         expect(published.snapshot.planBase.sections.problemStatement)
             .toBe("Publish one complete Plan.");
         expect(published.snapshot.body).toContain(`Supersedes: ${prior}`);
+        expect(published.snapshot.planBase.sections.openQuestions).toBeNull();
+        expect(published.snapshot.planBase.reviewerConcerns).toBeNull();
+        expect(published.snapshot.body).not.toContain("## Open Questions");
+        expect(published.snapshot.body).not.toContain("## Reviewer Concerns");
     });
 
     test("selects the current branch latest canonical filename for Supersedes", () => {
@@ -382,7 +395,7 @@ describe("formal Plan publication", () => {
         ] as const;
         for (const [name, modifiedAt] of plans) {
             const path = join(fx.planDir, name);
-            writeFileSync(path, `# Plan\n\n## Problem Statement\n${name}\n`);
+            writeFileSync(path, `# Plan: Prior requirement\n\n## Problem Statement\n${name}\n`);
             utimesSync(path, modifiedAt, modifiedAt);
         }
 
@@ -397,27 +410,33 @@ describe("formal Plan publication", () => {
         const fx = fixture();
         mkdirSync(fx.planDir, {recursive: true});
         const prior = join(fx.planDir, "other-user-topic-main-plan-20260820-000000.md");
-        writeFileSync(prior, "# Plan\n\n## Problem Statement\nPrior requirement.\n");
-        expect(snapshot(fx, prior).planPath).toBe(prior);
+        writeFileSync(prior, "# Plan: Prior requirement\n\n## Problem Statement\nPrior requirement.\n");
+        expect(runPlanCli(fx, ["read-published", prior]).status).toBe(2);
         const published = publishedResult(publishPlan(fx));
         expect(published.snapshot.planBase.supersedes).toBeNull();
     });
 
     test("rejects malformed semantic input before any formal path appears", () => {
         const cases = [
+            {value: {...planInput(), title: undefined}, error: "expected only"},
+            {value: {...planInput(), reviewerConcerns: undefined}, error: "expected only"},
+            ...["", " Two words", "Two words ", "Two\nwords"].map((invalidTitle) => ({
+                value: {...planInput(), title: invalidTitle}, error: "title",
+            })),
+            {value: {...planInput(), reviewerConcerns: ""}, error: "reviewerConcerns"},
             {
                 value: {...planInput(), extra: true},
-                error: "expected only problemStatement",
+                error: "expected only title",
             },
             {
                 value: {
                     sections: planInput(),
                     independentReviewEvidence: null,
                 },
-                error: "expected only problemStatement",
+                error: "expected only title",
             },
             {
-                value: planInput("Body.\n\n## Injected\nInvalid."),
+                value: planInput("Body.\n\n## Open Questions\nWhich release?"),
                 error: "cannot contain a first- or second-level heading",
             },
             {

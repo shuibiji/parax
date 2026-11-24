@@ -88,12 +88,12 @@ describe("plan question ownership", () => {
         const text = compact(PLAN_WRITING);
         expect(text).toContain("Only after Accept");
         expect(text).toContain("Accept, Revise, or Restart");
-        expect(text).toContain("return to Phase 2.5: Related Plan Discovery");
+        expect(text).toContain("return to Phase 2: Requirement Clarification");
         expect(text).toContain("Do not publish or enter Phase 6");
-        expect(text).toContain("parax-plan.ts publish");
+        expect(text).toContain("parax-plan.ts\" publish");
         expect(text.match(/<parax-qid:plan-publication-approve>/g)).toHaveLength(1);
         expect(text.indexOf("<parax-qid:plan-publication-approve>"))
-            .toBeLessThan(text.indexOf("parax-plan.ts publish"));
+            .toBeLessThan(text.indexOf("parax-plan.ts\" publish"));
     });
 
     test("material independent-review challenges return the premise decision to the user", () => {

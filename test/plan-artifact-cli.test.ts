@@ -14,8 +14,9 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
+import {PLAN_BASE_SECTION_FIELDS} from "../lib/plan-artifact.ts";
 import type {DesignSystemInput} from "../lib/design-system-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -32,16 +33,15 @@ interface PlanFixture {
     home: string;
     dir: string;
     plan: string;
-    body: string;
 }
 
 const fixtures: PlanFixture[] = [];
 
 /**
- * 创建计划产物夹具
- * @returns 计划和分段文件路径
+ * 在隔离仓库中发布供修订的计划
+ * @param fields 本份计划使用的语义内容
  */
-function fixture(): PlanFixture {
+function fixture(fields: Record<string, string> = {}): PlanFixture {
     const root = mkdtempSync(join(tmpdir(), "parax-plan-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -60,20 +60,23 @@ function fixture(): PlanFixture {
     expect(Bun.spawnSync(["git", "add", "README.md"], {cwd: repo}).exitCode).toBe(0);
     expect(Bun.spawnSync(["git", "commit", "-qm", "fixture"], {cwd: repo}).exitCode).toBe(0);
     const env = {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
-    const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
+    const published = Bun.spawnSync([process.execPath, CLI, "publish"], {
         cwd: repo,
         env,
+        stdin: Buffer.from(JSON.stringify({
+            ...Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field]) => [field, null])),
+            title: "Build it",
+            problemStatement: "Build it.",
+            independentReviewEvidence: null,
+            reviewerConcerns: null,
+            ...fields,
+        })),
         stdout: "pipe",
         stderr: "pipe",
     });
-    expect(slugResult.exitCode, slugResult.stderr.toString()).toBe(0);
-    const dir = join(home, ".parax", "projects", slugResult.stdout.toString().trim());
-    mkdirSync(dir, {recursive: true});
-    const plan = join(dir, "tester-main-plan-20260820-000000.md");
-    const body = join(root, "case-body.md");
-    writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
-    writeFileSync(body, "### S1: Build it\nGiven valid input\nWhen it runs\nThen it returns HTTP 200\n");
-    const created = {root, repo, home, dir, plan, body};
+    expect(published.exitCode, published.stderr.toString()).toBe(0);
+    const plan = published.stdout.toString().split("\n")[0]!.slice("PLAN_PUBLISHED=".length);
+    const created = {root, repo, home, dir: dirname(plan), plan};
     fixtures.push(created);
     return created;
 }
@@ -154,7 +157,7 @@ function captureRestore(plan: string): string {
  * @param content 修订正文
  * @returns 修订正文路径
  */
-function stageRevision(plan: string, content: string): {body: string} {
+function stageRevision(plan: string, content?: string): {body: string} {
     const prepared = run("prepare-revision", plan);
     expect(prepared.status, prepared.stderr).toBe(0);
     const values = Object.fromEntries(prepared.stdout.trim().split("\n").map((line) => {
@@ -162,7 +165,10 @@ function stageRevision(plan: string, content: string): {body: string} {
         return [line.slice(0, index), line.slice(index + 1)];
     }));
     const body = values["PLAN_TEMP"]!;
-    writeFileSync(body, content);
+    expect(values["PLAN_FILE"]).toBe(plan);
+    if (content !== undefined) {
+        writeFileSync(body, content);
+    }
     return {body};
 }
 
@@ -221,133 +227,11 @@ afterEach(() => {
 });
 
 describe("plan artifact CLI", () => {
-    test("replaces one embedded CASE in a revision", () => {
-        const {plan, body} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
-        expect(run("replace-case-report", staged.body, body)).toEqual({
-            status: 0,
-            stdout: "CASE_REPLACED\n",
-            stderr: "",
-        });
-        const snapshot = JSON.parse(run("read-revision", staged.body).stdout);
-        expect(snapshot.caseReport.trimEnd()).toBe(readFileSync(body, "utf8").trim());
-        expect(run("publish-revision", plan, staged.body).status).toBe(0);
-    });
-
-    test("returns strictly parsed Plan bodies and review-owned node data", () => {
-        const {plan} = fixture();
-        const content = [
-            "# Plan",
-            "",
-            "## Problem Statement",
-            "Build it.",
-            "",
-            "## Failure Modes",
-            "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
-            "|-----------|-------------------|----------|---------------|-----------|-------|---------|",
-            "| create | Storage fails | yes | Show error | Clear error | failure test | partial |",
-            "",
-            "## Implementation Tasks",
-            "- [ ] **T1 (P1)** — storage — Handle failed writes",
-            "  - Surfaced by: plan-eng-review — Storage can fail",
-            "  - Human effort: ~2h",
-            "  - Claude Code effort: ~45min",
-            "  - Files: src/storage.ts",
-            "  - Verify: bun test test/storage.test.ts",
-            "",
-        ].join("\n");
-        writeFileSync(plan, content);
-
-        const snapshotResult = run("read-published", plan);
-        expect(snapshotResult.status, snapshotResult.stderr).toBe(0);
-        const snapshot = JSON.parse(snapshotResult.stdout);
-        expect(Object.keys(snapshot)).toEqual([
-            "planPath",
-            "body",
-            "planBase",
-            "failureModes",
-            "engFailureModes",
-            "implementationTasks",
-            "caseReport",
-            "approvedMockups",
-            "proposedDesign",
-            "approvedDesignDirection",
-        ]);
-        expect(snapshot.planPath).toBe(plan);
-        expect(snapshot.body).toBe(content);
-        expect(snapshot.planBase).toEqual({
-            supersedes: null,
-            restorePoint: null,
-            sections: {
-                problemStatement: "Build it.",
-                motivation: null,
-                constraints: null,
-                narrowestWedge: null,
-                nonGoals: null,
-                premises: null,
-                approachesConsidered: null,
-                recommendedApproach: null,
-                risksAndDrawbacks: null,
-                dependencies: null,
-                openQuestions: null,
-                successCriteria: null,
-                distributionPlan: null,
-                nextSteps: null,
-            },
-            independentReviewEvidence: null,
-        });
-        expect(snapshot.failureModes[0]).toMatchObject({
-            codePath: "create",
-            logged: "partial",
-        });
-        expect(snapshot.engFailureModes).toBeNull();
-        expect(snapshot.implementationTasks.tasks[0].id).toBe("T1");
-        expect(snapshot.caseReport).toBeNull();
-        expect(snapshot.approvedMockups).toEqual([]);
-        expect(snapshot.proposedDesign).toBeNull();
-        expect(snapshot.approvedDesignDirection).toBeNull();
-        expect(snapshotResult.stdout.endsWith("\n")).toBe(true);
-    });
-
-    test("rejects malformed embedded CASE data from a durable snapshot", () => {
-        const {plan} = fixture();
-        writeFileSync(plan, [
-            "# Plan",
-            "",
-            "## Problem Statement",
-            "Build it.",
-            "",
-            "## PARAX CASE REPORT",
-            "",
-            "### S1: Partial",
-            "Given input",
-            "When it runs",
-            "",
-        ].join("\n"));
-
-        const result = run("read-published", plan);
-
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain("INVALID_CASE");
-        expect(result.stdout).toBe("");
-    });
-
-    test("rejects an invalid CASE before changing the revision", () => {
-        const {plan, body} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
-        const before = readFileSync(staged.body, "utf8");
-        writeFileSync(body, "### S1: Partial\nGiven input\nWhen it runs\n");
-        const result = run("replace-case-report", staged.body, body);
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain("INVALID_CASE");
-        expect(readFileSync(staged.body, "utf8")).toBe(before);
-    });
-
     test("atomically replaces a complete validated plan", () => {
         const {dir, plan} = fixture();
         const before = statSync(plan).ino;
         const text = [
-            "# Plan",
+            "# Plan: Build it",
             "",
             "## Problem Statement",
             "Build the corrected requirement.",
@@ -355,13 +239,6 @@ describe("plan artifact CLI", () => {
             "## PARAX REVIEW REPORT",
             "",
             "NO UNRESOLVED DECISIONS",
-            "",
-            "## PARAX CASE REPORT",
-            "",
-            "### S1: Build it",
-            "Given valid input",
-            "When it runs",
-            "Then it returns HTTP 200",
             "",
         ].join("\n");
         const staged = stageRevision(plan, text);
@@ -381,7 +258,7 @@ describe("plan artifact CLI", () => {
     test("preserves the durable mode and creates private revision staging files", () => {
         const {plan} = fixture();
         chmodSync(plan, 0o640);
-        const revised = "# Plan\n\n## Problem Statement\nPreserve the file mode.\n";
+        const revised = "# Plan: Build it\n\n## Problem Statement\nPreserve the file mode.\n";
         const staged = stageRevision(plan, revised);
 
         expect(statSync(staged.body).mode & 0o777).toBe(0o600);
@@ -422,11 +299,11 @@ describe("plan artifact CLI", () => {
         const fx = fixture();
         writeFileSync(
             fx.plan,
-            `# Plan\n\n## Problem Statement\n${"x".repeat(2 * 1024 * 1024)}\n`,
+            `# Plan: Build it\n\n## Problem Statement\n${"x".repeat(2 * 1024 * 1024)}\n`,
         );
         const report = join(fx.dir, "review.md");
         writeFileSync(report, "NO UNRESOLVED DECISIONS\n");
-        const staged = stageRevision(fx.plan, readFileSync(fx.plan, "utf8"));
+        const staged = stageRevision(fx.plan);
         const options = {
             cwd: fx.repo,
             env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")},
@@ -483,7 +360,7 @@ describe("plan artifact CLI", () => {
         const direction = join(dir, "direction.md");
         writeFileSync(
             plan,
-            `# Plan\n\n## Problem Statement\n${"x".repeat(8 * 1024 * 1024)}\n`,
+            `# Plan: Build it\n\n## Problem Statement\n${"x".repeat(8 * 1024 * 1024)}\n`,
         );
         writeFileSync(review, "NO UNRESOLVED DECISIONS\n");
         writeDesignInput(proposal, "Concurrent Fixture", "Concurrent context.");
@@ -491,7 +368,7 @@ describe("plan artifact CLI", () => {
             direction,
             `${join(dir, "designs/design-system-20260910/variant-A.png")}\nPreserve every section\n`,
         );
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const staged = stageRevision(plan);
 
         const children = [
             ["replace-review-report", review],
@@ -527,17 +404,10 @@ describe("plan artifact CLI", () => {
         const {plan} = fixture();
         const before = readFileSync(plan, "utf8");
         const invalid = [
-            "# Plan",
+            "# Plan: Build it",
             "",
-            "## PARAX CASE REPORT",
-            "",
-            "### S1: Build it",
-            "Given input",
-            "When it runs",
-            "Then it works",
-            "",
-            "## Notes",
-            "Misplaced after CASE.",
+            "## Unknown Node",
+            "Misplaced text.",
             "",
         ].join("\n");
         const staged = stageRevision(plan, invalid);
@@ -551,17 +421,10 @@ describe("plan artifact CLI", () => {
         expect(JSON.parse(run("read-published", plan).stdout).planPath).toBe(plan);
 
         const corrected = [
-            "# Plan",
+            "# Plan: Build it",
             "",
             "## Problem Statement",
             "Build the corrected requirement.",
-            "",
-            "## PARAX CASE REPORT",
-            "",
-            "### S1: Build it",
-            "Given input",
-            "When it runs",
-            "Then it returns HTTP 200",
             "",
         ].join("\n");
         writeFileSync(staged.body, corrected);
@@ -577,7 +440,7 @@ describe("plan artifact CLI", () => {
 
     test("replaces approved mockups in a revision", () => {
         const {home, dir, plan} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const staged = stageRevision(plan);
         const input = join(home, ".parax", "tmp", "approved-mockups.json");
         const mockups = [{
             screen: "Settings",
@@ -597,7 +460,7 @@ describe("plan artifact CLI", () => {
         const snapshot = JSON.parse(readback.stdout);
         expect(snapshot.approvedMockups).toEqual(mockups);
         expect(snapshot.body).toContain("| Screen/Section | Mockup Path | Direction | Notes |");
-        expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(readFileSync(plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         const published = run("read-published", plan);
         expect(published.status, published.stderr).toBe(0);
@@ -609,7 +472,7 @@ describe("plan artifact CLI", () => {
         const proposal = join(dir, "proposal.json");
         const current = readFileSync(plan, "utf8");
         writeDesignInput(proposal, "Staged Fixture", "Staged context.");
-        const staged = stageRevision(plan, current);
+        const staged = stageRevision(plan);
 
         const stagedAgainstDurable = run("replace-design-proposal", plan, proposal);
         expect(stagedAgainstDurable.status).toBe(2);
@@ -629,11 +492,16 @@ describe("plan artifact CLI", () => {
     });
 
     test("renders the fixed Plan base and restore metadata from closed semantic input", () => {
-        const {root, plan} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const {root, plan} = fixture({
+            constraints: "Retire this constraint.",
+            independentReviewEvidence: "The outside review challenged the failure path.",
+            reviewerConcerns: "Keep the deployment concern.",
+        });
+        const original = readFileSync(plan, "utf8");
+        const staged = stageRevision(plan);
         const input = join(root, "plan-base.json");
         const restore = captureRestore(plan);
-        writeFileSync(input, `${JSON.stringify({
+        const replacement = {
             supersedes: null,
             restorePoint: restore,
             sections: {
@@ -652,8 +520,9 @@ describe("plan artifact CLI", () => {
                 distributionPlan: "Ship the generated Skills.",
                 nextSteps: "Run the planning review chain.",
             },
-            independentReviewEvidence: "The outside voice challenged the failure path.",
-        })}\n`);
+            independentReviewEvidence: "The outside review challenged the failure path.",
+        };
+        writeFileSync(input, JSON.stringify(replacement));
 
         expect(run("set-restore-point", staged.body, restore)).toEqual({
             status: 0,
@@ -666,68 +535,62 @@ describe("plan artifact CLI", () => {
             stderr: "",
         });
         expect(JSON.parse(run("read-revision", staged.body).stdout).planBase).toEqual({
-            supersedes: null,
-            restorePoint: restore,
-            sections: {
-                problemStatement: "Build the reliable behavior.",
-                motivation: "Users need deterministic results.",
-                constraints: null,
-                narrowestWedge: "Publish one complete revision.",
-                nonGoals: null,
-                premises: "The repository is writable.",
-                approachesConsidered: "Compare the typed and ad hoc writers.",
-                recommendedApproach: "Use the typed Plan writer.",
-                risksAndDrawbacks: "Malformed drafts are rejected.",
-                dependencies: "None.",
-                openQuestions: null,
-                successCriteria: "The semantic input round-trips exactly.",
-                distributionPlan: "Ship the generated Skills.",
-                nextSteps: "Run the planning review chain.",
-            },
-            independentReviewEvidence: "The outside voice challenged the failure path.",
+            ...replacement,
+            title: "Build it",
+            reviewerConcerns: "Keep the deployment concern.",
         });
 
-        expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(readFileSync(plan, "utf8")).toBe(original);
         const rendered = readFileSync(staged.body, "utf8");
+        expect(rendered).not.toContain("## Constraints");
         expect(rendered).toContain(
-            `# Plan\n\n<!-- /autoplan restore point: ${restore} -->\n\n## Problem Statement`,
+            `# Plan: Build it\n\n<!-- /autoplan restore point: ${restore} -->\n\n## Problem Statement`,
         );
         expect(rendered).toContain(
             "## Problem Statement\n\nBuild the reliable behavior.",
         );
         expect(rendered).toContain(
-            "## Independent Review Evidence\n\nThe outside voice challenged the failure path.",
+            "## Independent Review Evidence\n\nThe outside review challenged the failure path.",
         );
         expect(run("read-revision", staged.body).status).toBe(0);
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(rendered);
     });
 
+    test("removes the last section without treating a field terminator as content", () => {
+        const expected = "Keep this hard break.  \n    Indented example.  ";
+        const {plan, root} = fixture({problemStatement: `${expected}\n`, nextSteps: "Remove this step."});
+        const {body} = stageRevision(plan);
+        const {sections, supersedes, restorePoint, independentReviewEvidence} = JSON.parse(run("read-revision", body).stdout).planBase;
+        expect(sections.problemStatement).toBe(expected);
+        const input = join(root, "base.json");
+        writeFileSync(input, JSON.stringify({supersedes, restorePoint, independentReviewEvidence, sections: {...sections, nextSteps: null}}));
+        expect(run("replace-base", body, input).status).toBe(0);
+        expect(run("publish-revision", plan, body).status).toBe(0);
+        const result = JSON.parse(run("read-published", plan).stdout);
+        expect(result.body.endsWith(`${expected}\n`)).toBe(true);
+        expect(result.planBase.sections.problemStatement).toBe(expected);
+        expect(result.planBase.sections.nextSteps).toBeNull();
+    });
+
     test("updates only supplied Plan base fields from standard input", () => {
-        const {plan} = fixture();
-        const original = [
-            "# Plan",
-            "",
-            "## Problem Statement",
-            "Build the original behavior.",
-            "",
-            "## Motivation",
-            "Preserve this motivation.",
-            "",
-            "## Implementation Tasks",
-            "_No new tasks from plan-review._",
-            "",
-            "## PARAX REVIEW REPORT",
-            "",
-            "NO UNRESOLVED DECISIONS",
-            "",
-        ].join("\n");
-        writeFileSync(plan, original);
-        const staged = stageRevision(plan, original);
+        const {plan, root} = fixture({
+            problemStatement: "Build the original behavior.",
+            motivation: "Preserve this motivation.",
+        });
+        const original = readFileSync(plan, "utf8");
+        const staged = stageRevision(plan);
+        const tasks = join(root, "tasks.json");
+        writeFileSync(tasks, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-review."}));
+        expect(run("replace-tasks", staged.body, tasks).status).toBe(0);
+        const report = join(root, "report.md");
+        writeFileSync(report, "NO UNRESOLVED DECISIONS\n");
+        expect(run("replace-review-report", staged.body, report).status).toBe(0);
         const input = JSON.stringify({
             problemStatement: "Build the revised behavior.",
             constraints: "Keep publication atomic.",
             independentReviewEvidence: "The independent check confirmed the boundary.",
+            reviewerConcerns: "Check the rollout schedule.",
         });
 
         expect(runWithInput(input, "update-base", staged.body)).toEqual({
@@ -737,6 +600,9 @@ describe("plan artifact CLI", () => {
         });
         expect(readFileSync(plan, "utf8")).toBe(original);
         const revised = JSON.parse(run("read-revision", staged.body).stdout);
+        expect(revised.planPath).toBe(staged.body);
+        expect(revised.planBase.title).toBe("Build it");
+        expect(revised.planBase.reviewerConcerns).toBe("Check the rollout schedule.");
         expect(revised.planBase.sections).toMatchObject({
             problemStatement: "Build the revised behavior.",
             motivation: "Preserve this motivation.",
@@ -757,12 +623,15 @@ describe("plan artifact CLI", () => {
         );
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(revised.body);
+        const published = run("read-published", plan);
+        expect(published.status, published.stderr).toBe(0);
+        expect(JSON.parse(published.stdout)).toEqual({...revised, planPath: plan});
     });
 
     test("rejects invalid partial Plan base input without changing either Plan copy", () => {
         const {plan} = fixture();
         const original = readFileSync(plan, "utf8");
-        const staged = stageRevision(plan, original);
+        const staged = stageRevision(plan);
         const cases = [
             {input: "{}", error: "requires at least one field"},
             {input: "null", error: "expected object"},
@@ -770,6 +639,7 @@ describe("plan artifact CLI", () => {
             {input: JSON.stringify({motivation: "  "}), error: "must be a non-empty string"},
             {input: JSON.stringify({motivation: 1}), error: "must be a non-empty string"},
             {input: JSON.stringify({unknown: "value"}), error: "expected only"},
+            {input: JSON.stringify({title: "Changed title"}), error: "expected only"},
             {
                 input: JSON.stringify({motivation: "Body.\n\n## Injected\nInvalid."}),
                 error: "cannot contain a first- or second-level heading",
@@ -798,7 +668,7 @@ describe("plan artifact CLI", () => {
 
     test("rejects invalid restore metadata paths without changing either Plan copy", () => {
         const {root, dir, plan} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const staged = stageRevision(plan);
         const outside = join(root, "tester-main-autoplan-restore-20260820-000001.md");
         const wrongName = join(dir, "restore.md");
         const missing = join(dir, "tester-main-autoplan-restore-20260820-000002.md");
@@ -839,7 +709,7 @@ describe("plan artifact CLI", () => {
 
         const staleFixture = fixture();
         const staleStage = stageRevision(staleFixture.plan, readFileSync(staleFixture.plan, "utf8"));
-        writeFileSync(staleFixture.plan, "# Plan\n\n## Problem Statement\nChanged concurrently.\n");
+        writeFileSync(staleFixture.plan, "# Plan: Build it\n\n## Problem Statement\nChanged concurrently.\n");
         const staleRestore = captureRestore(staleFixture.plan);
         const staleBefore = readFileSync(staleStage.body, "utf8");
         const stale = run("set-restore-point", staleStage.body, staleRestore);
@@ -848,9 +718,9 @@ describe("plan artifact CLI", () => {
         expect(readFileSync(staleStage.body, "utf8")).toBe(staleBefore);
     });
 
-    test("renders fixed engineering nodes from closed semantic JSON inputs", () => {
+    test("publishes engineering nodes from semantic input and returns all nine strict snapshot keys", () => {
         const {root, plan} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const staged = stageRevision(plan);
         const failureInput = join(root, "failure-modes.json");
         const taskInput = join(root, "implementation-tasks.json");
         writeFileSync(failureInput, `${JSON.stringify([{
@@ -887,7 +757,7 @@ describe("plan artifact CLI", () => {
             stdout: "IMPLEMENTATION_TASKS_REPLACED\n",
             stderr: "",
         });
-        expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(readFileSync(plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
         const rendered = readFileSync(staged.body, "utf8");
         expect(rendered.match(/^## Failure Modes$/gm)).toHaveLength(1);
         expect(rendered.match(/^## Implementation Tasks$/gm)).toHaveLength(1);
@@ -912,11 +782,61 @@ describe("plan artifact CLI", () => {
 
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         expect(readFileSync(plan, "utf8")).toBe(rendered);
+
+        const snapshotResult = run("read-published", plan);
+        expect(snapshotResult.status, snapshotResult.stderr).toBe(0);
+        const snapshot = JSON.parse(snapshotResult.stdout);
+        expect(Object.keys(snapshot)).toEqual([
+            "planPath",
+            "body",
+            "planBase",
+            "failureModes",
+            "engFailureModes",
+            "implementationTasks",
+            "approvedMockups",
+            "proposedDesign",
+            "approvedDesignDirection",
+        ]);
+        expect(snapshot.planPath).toBe(plan);
+        expect(snapshot.body).toBe(rendered);
+        expect(snapshot.planBase).toEqual({
+            title: "Build it",
+            supersedes: null,
+            restorePoint: null,
+            sections: {
+                problemStatement: "Build it.",
+                motivation: null,
+                constraints: null,
+                narrowestWedge: null,
+                nonGoals: null,
+                premises: null,
+                approachesConsidered: null,
+                recommendedApproach: null,
+                risksAndDrawbacks: null,
+                dependencies: null,
+                openQuestions: null,
+                successCriteria: null,
+                distributionPlan: null,
+                nextSteps: null,
+            },
+            independentReviewEvidence: null,
+            reviewerConcerns: null,
+        });
+        expect(snapshot.failureModes[0]).toMatchObject({
+            codePath: "create",
+            logged: "partial",
+        });
+        expect(snapshot.engFailureModes).toBeNull();
+        expect(snapshot.implementationTasks.tasks[0].id).toBe("T1");
+        expect(snapshot.approvedMockups).toEqual([]);
+        expect(snapshot.proposedDesign).toBeNull();
+        expect(snapshot.approvedDesignDirection).toBeNull();
+        expect(snapshotResult.stdout.endsWith("\n")).toBe(true);
     });
 
     test("replaces the engineering review failure-mode node as a whole and removes it for an empty input", () => {
         const {root, plan} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const staged = stageRevision(plan);
         const input = join(root, "eng-failure-modes.json");
         const rows = [
             {codePath: "create", failure: "Storage times out", test: "yes", errorHandling: "yes", userSees: "clear"},
@@ -949,13 +869,13 @@ describe("plan artifact CLI", () => {
         expect(run("replace-eng-failure-modes", staged.body, input).status).toBe(0);
         const removed = JSON.parse(run("read-revision", staged.body).stdout);
         expect(removed.engFailureModes).toBeNull();
-        expect(removed.body).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
-        expect(readFileSync(plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(removed.body).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
+        expect(readFileSync(plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
     });
 
     test("removes the failure-mode node when the input array is empty", () => {
         const {root, plan} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const staged = stageRevision(plan);
         const input = join(root, "failure-modes.json");
         writeFileSync(input, `${JSON.stringify([{
             codePath: "create",
@@ -977,12 +897,24 @@ describe("plan artifact CLI", () => {
         });
         const removed = JSON.parse(run("read-revision", staged.body).stdout);
         expect(removed.failureModes).toBeNull();
-        expect(removed.body).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(removed.body).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
+    });
+
+    test("keeps the readable revision when the resulting Plan exceeds the size limit", () => {
+        const {plan} = fixture();
+        const {body} = stageRevision(plan);
+        const before = readFileSync(body, "utf8");
+        const result = runWithInput(JSON.stringify({motivation: "a".repeat(16 * 1024 * 1024 - 24)}), "update-base", body);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("exceeds 16777216 bytes");
+        const readback = run("read-revision", body);
+        expect(readback.status, readback.stderr).toBe(0);
+        expect(JSON.parse(readback.stdout).body).toBe(before);
     });
 
     test("rejects malformed semantic JSON without changing staged or durable Plan bytes", () => {
         const {root, plan} = fixture();
-        const staged = stageRevision(plan, readFileSync(plan, "utf8"));
+        const staged = stageRevision(plan);
         const input = join(root, "invalid-semantic-input.json");
         const cases = [
             {
@@ -1249,7 +1181,7 @@ describe("plan artifact CLI", () => {
 
     test("preserves concurrent base and tail staged writes", async () => {
         const fx = fixture();
-        const staged = stageRevision(fx.plan, readFileSync(fx.plan, "utf8"));
+        const staged = stageRevision(fx.plan);
         const baseInput = join(fx.root, "plan-base.json");
         const failureInput = join(fx.root, "failure-modes.json");
         writeFileSync(baseInput, `${JSON.stringify({
@@ -1315,21 +1247,19 @@ describe("plan artifact CLI", () => {
         });
         expect(concurrentSnapshot.failureModes).toHaveLength(1);
         expect(run("read-revision", staged.body).status).toBe(0);
-        expect(readFileSync(fx.plan, "utf8")).toBe("# Plan\n\n## Problem Statement\nBuild it.\n");
+        expect(readFileSync(fx.plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
     });
 
-    test("drops the embedded CASE when the staged review report is replaced and publishes the report last", () => {
-        const {dir, plan, body} = fixture();
+    test("publishes the report last and leaves the independent CASE outside the Plan", () => {
+        const {dir, plan} = fixture();
+        const casePath = plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+        const scenario = "### S1: Build it\nGiven valid input\nWhen it runs\nThen it returns HTTP 200\n";
+        writeFileSync(casePath, scenario);
         const current = readFileSync(plan, "utf8");
         const report = join(dir, "review.md");
-        writeFileSync(report, "NO UNRESOLVED DECISIONS\n");
-        const staged = stageRevision(plan, current);
+        writeFileSync(report, `Case artifact: ${casePath}\n`);
+        const staged = stageRevision(plan);
 
-        expect(run("replace-case-report", staged.body, body)).toEqual({
-            status: 0,
-            stdout: "CASE_REPLACED\n",
-            stderr: "",
-        });
         expect(run("replace-review-report", staged.body, report)).toEqual({
             status: 0,
             stdout: "REVIEW_REPORT_REPLACED\n",
@@ -1341,10 +1271,12 @@ describe("plan artifact CLI", () => {
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         const published = run("read-published", plan);
         expect(published.status, published.stderr).toBe(0);
-        const snapshot = JSON.parse(published.stdout) as {body: string; caseReport: string | null};
+        const snapshot = JSON.parse(published.stdout);
         expect((snapshot.body.match(/^## .+$/gm) ?? []).at(-1)).toBe("## PARAX REVIEW REPORT");
-        expect(snapshot.body).not.toContain("## PARAX CASE REPORT");
-        expect(snapshot.caseReport).toBeNull();
+        expect(snapshot).not.toHaveProperty("caseReport");
+        expect(snapshot.body).toContain(`Case artifact: ${casePath}`);
+        expect(snapshot.body).not.toContain("### S1: Build it");
+        expect(readFileSync(casePath, "utf8")).toBe(scenario);
     });
 
     test("rejects an empty staged Plan revision without changing the selected Plan", () => {

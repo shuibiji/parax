@@ -3,13 +3,14 @@
  */
 
 import {isAbsolute} from "node:path";
+import {parseDesignSystem} from "./design-system-artifact.ts";
 
 // 规范计划文件名及其时间戳
-export const PLAN_FILE_PATTERN = /^.+-plan-(\d{8}-\d{6})\.md$/;
+export const PLAN_FILE_PATTERN = /^[A-Za-z0-9._]+(?:-[A-Za-z0-9._]+)*--[a-z0-9]+(?:-[a-z0-9]+)*-plan-(\d{8}-\d{6})\.md$/;
 // 计划评审报告的固定二级标题
 export const REVIEW_REPORT_HEADING = "## PARAX REVIEW REPORT";
-// 计划 CASE 报告的固定二级标题
-export const CASE_REPORT_HEADING = "## PARAX CASE REPORT";
+// 草稿评审遗留问题的固定二级标题
+const REVIEWER_CONCERNS_HEADING = "## Reviewer Concerns";
 // 已批准设计稿的固定二级标题
 export const APPROVED_MOCKUPS_HEADING = "## Approved Mockups";
 // 拟议设计系统的固定二级标题
@@ -46,23 +47,20 @@ const PLAN_BODY_HEADINGS = [
     ...PLAN_BASE_SECTION_FIELDS.slice(0, 6).map(([, heading]) => heading),
     INDEPENDENT_REVIEW_EVIDENCE_HEADING,
     ...PLAN_BASE_SECTION_FIELDS.slice(6).map(([, heading]) => heading),
+    REVIEWER_CONCERNS_HEADING,
     PROPOSED_DESIGN_HEADING,
     APPROVED_DESIGN_DIRECTION_HEADING,
     APPROVED_MOCKUPS_HEADING,
     FAILURE_MODES_HEADING,
     ENG_FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
+    REVIEW_REPORT_HEADING,
 ] as const;
 // 工程评审失败模式表格的固定表头和分隔行
 const ENG_FAILURE_MODES_TABLE_HEADER = [
     "| CODE PATH | WHAT CAN GO WRONG | TEST? | ERROR HANDLING? | USER SEES |",
     "|-----------|-------------------|-------|-----------------|-----------|",
 ] as const;
-// 条件生成且不得重复的计划章节
-const PLAN_SINGLETON_HEADINGS = [
-    INDEPENDENT_REVIEW_EVIDENCE_HEADING,
-] as const;
-
 // 计划中记录的一行已批准设计稿
 export interface ApprovedMockup {
     screen: string;
@@ -131,14 +129,16 @@ export type PlanBaseSectionField = (typeof PLAN_BASE_SECTION_FIELDS)[number][0];
 
 // 由模型提供且由写入器渲染的计划基础正文
 export interface PlanBaseDraft {
+    title: string;
     supersedes: string | null;
     restorePoint: string | null;
     sections: Record<PlanBaseSectionField, string | null>;
     independentReviewEvidence: string | null;
+    reviewerConcerns: string | null;
 }
 
 // 现有计划可局部更新的基础正文字段
-export type PlanBaseUpdateField = PlanBaseSectionField | "independentReviewEvidence";
+export type PlanBaseUpdateField = PlanBaseSectionField | "independentReviewEvidence" | "reviewerConcerns";
 
 // 现有计划中由模型提供的基础正文变更
 export type PlanBaseUpdate = Partial<Record<PlanBaseUpdateField, string>>;
@@ -159,31 +159,31 @@ interface MarkdownSection {
  */
 function secondLevelSections(text: string): MarkdownSection[] {
     const found: Array<Omit<MarkdownSection, "end">> = [];
-    let fence: {char: string; len: number} | null = null;
+    let fence: {char: string; len: number; indent: number} | null = null;
     let start = 0;
     while (start <= text.length) {
         const newline = text.indexOf("\n", start);
         const lineEnd = newline < 0 ? text.length : newline;
         const raw = text.slice(start, lineEnd);
         const line = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
-        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
+        // 列表标记占用的缩进也属于围栏；关闭时按同一列表项对齐
+        const marker: RegExpExecArray | null = (fence === null
+            ? /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})?)(`{3,}|~{3,})(.*)$/
+            : /^( *)(`{3,}|~{3,})(.*)$/).exec(line);
         if (marker !== null) {
-            const markerCharacter = marker[1]![0]!;
-            const markerLength = marker[1]!.length;
+            const prefix: string = marker[1]!;
+            const token: string = marker[2]!;
             if (fence === null) {
-                fence = {char: markerCharacter, len: markerLength};
+                if (token[0] !== "`" || !marker[3]!.includes("`")) {
+                    fence = {char: token[0]!, len: token.length, indent: prefix.trim() ? prefix.length : 0};
+                }
             } else if (
-                markerCharacter === fence.char
-                && markerLength >= fence.len
-                && marker[2]!.trim() === ""
+                token[0] === fence.char && token.length >= fence.len && !marker[3]!.trim()
+                && prefix.length >= fence.indent && prefix.length <= fence.indent + 3
             ) {
                 fence = null;
             }
-        } else if (
-            fence === null
-            && /^ {0,3}##(?:[ \t]|$)/.test(line)
-            && !/^ {0,3}###(?:[ \t]|$)/.test(line)
-        ) {
+        } else if (fence === null && /^ {0,3}##(?:[ \t]|$)/.test(line)) {
             found.push({
                 heading: line.trim(),
                 start,
@@ -194,6 +194,9 @@ function secondLevelSections(text: string): MarkdownSection[] {
             break;
         }
         start = newline + 1;
+    }
+    if (fence !== null) {
+        throw new Error("Plan body contains an unclosed Markdown fence");
     }
     return found.map((section, index) => ({
         ...section,
@@ -228,6 +231,16 @@ function onlySection(text: string, heading: string): MarkdownSection | null {
 }
 
 /**
+ * 取出节点原文，只去掉标题和相邻节点的分隔换行
+ * @param text 完整计划正文
+ * @param section 节点的位置
+ */
+function sectionContent(text: string, section: MarkdownSection): string {
+    const raw = text.slice(section.bodyStart, section.end).replace(/^\n/, "");
+    return raw.replace(section.end === text.length ? /\n$/ : /\n\n?$/, "");
+}
+
+/**
  * 读取指定二级段落的规范化正文
  *
  * @param text 完整的计划 Markdown
@@ -239,25 +252,38 @@ function sectionBody(text: string, heading: string): string | null {
     if (section === null) {
         return null;
     }
-    const body = text.slice(section.bodyStart, section.end).trim();
+    const body = sectionContent(text, section);
     return body === "" ? "" : `${body}\n`;
+}
+
+/**
+ * 检查计划标题是否为首尾无空白的单行文字
+ * @param title 计划标题
+ */
+function checkPlanTitle(title: string): void {
+    if (!title || title.trim() !== title || /[\r\n\0]/.test(title)) {
+        throw new Error("Plan title must be a non-empty line without surrounding whitespace");
+    }
 }
 
 /**
  * 读取计划标题前缀中的固定元数据
  * @param text 完整计划正文
  * @param sections 已定位的二级节点
- * @returns 关联计划和恢复点
+ * @returns 标题、上版计划文件名和恢复点
  */
 function planPrefixMetadata(
     text: string,
     sections: readonly MarkdownSection[],
-): {supersedes: string | null; restorePoint: string | null} {
-    const prefix = text.slice(0, sections[0]?.start ?? text.length).trimEnd();
+): Pick<PlanBaseDraft, "title" | "supersedes" | "restorePoint"> {
+    const prefix = text.slice(0, sections[0]?.start ?? text.length).replace(/\n+$/, "");
     const blocks = prefix.split("\n\n");
-    if (blocks.shift() !== "# Plan") {
-        throw new Error("Plan artifact must start with the fixed # Plan heading");
+    const heading = blocks.shift()!;
+    if (!heading.startsWith("# Plan: ")) {
+        throw new Error("Plan artifact must start with # Plan: <title>");
     }
+    const title = heading.slice("# Plan: ".length);
+    checkPlanTitle(title);
     let supersedes: string | null = null;
     let restorePoint: string | null = null;
     for (const block of blocks) {
@@ -276,56 +302,84 @@ function planPrefixMetadata(
         }
         throw new Error("Plan artifact contains invalid or reordered title metadata");
     }
-    return {supersedes, restorePoint};
+    return {title, supersedes, restorePoint};
 }
 
 /**
- * 读取 TypeScript 所有的计划基础正文
+ * 读取计划标题、元数据和各基础字段
  * @param text 完整计划正文
- * @returns 关联元数据、独立复核证据和十四个可选正文节点
  */
 export function extractPlanBase(text: string): PlanBaseDraft {
     const sections = secondLevelSections(text);
     const metadata = planPrefixMetadata(text, sections);
-    const baseSections = Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field, heading]) => {
-        const body = sectionBody(text, heading);
-        return [field, body === null ? null : body.trimEnd()];
-    })) as Record<PlanBaseSectionField, string | null>;
-    const independent = sectionBody(text, INDEPENDENT_REVIEW_EVIDENCE_HEADING);
+    const fields = new Map(sections.map((section) => [section.heading, sectionContent(text, section).replace(/\n+$/, "")]));
     return {
         ...metadata,
-        sections: baseSections,
-        independentReviewEvidence: independent === null ? null : independent.trimEnd(),
+        sections: Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field, heading]) => [
+            field, fields.get(heading) ?? null,
+        ])) as PlanBaseDraft["sections"],
+        independentReviewEvidence: fields.get(INDEPENDENT_REVIEW_EVIDENCE_HEADING) ?? null,
+        reviewerConcerns: fields.get(REVIEWER_CONCERNS_HEADING) ?? null,
     };
+}
+
+/**
+ * 核对 Markdown 解析出的一级和二级标题，引用和列表里的标题都属于正文
+ * @param text 待检查的 Markdown 原文
+ * @param expected 固定标题和各个节点的标题总数，单独检查字段时为零
+ */
+function hasUnexpectedHeadings(text: string, expected: number): boolean {
+    let count = 0;
+    let nested = false;
+    const checkNested = (children: string) => {
+        nested ||= children.includes("\0");
+        return "";
+    };
+    Bun.markdown.render(text, {
+        heading: (_, {level}) => {
+            if (level <= 2) {
+                count++;
+                return "\0";
+            }
+            return "";
+        },
+        blockquote: checkNested,
+        list: checkNested,
+    });
+    return nested || count !== expected;
 }
 
 /**
  * 校验模型提供的节点正文不会接管固定二级结构
  * @param value 节点语义正文
  * @param label 字段名称
- * @returns 去除两端空白的正文
+ * @returns 校验后的原文
  */
 function semanticSectionBody(value: string, label: string): string {
-    const body = value.trim();
-    if (body === "" || body.includes("\0") || body.includes("\r")) {
-        throw new Error(`${label} must be non-empty LF-only Markdown`);
+    if (!value.trim()) {
+        throw new Error(`${label} cannot be empty`);
     }
-    if (secondLevelSections(`${body}\n`).length > 0 || /^#(?:[ \t]|$)/m.test(body)) {
+    if (/[\r\0]/.test(value)) {
+        throw new Error(`${label} must be LF-only Markdown`);
+    }
+    if (secondLevelSections(`\n${value}`).length > 0 || hasUnexpectedHeadings(value, 0)) {
         throw new Error(`${label} cannot contain a first- or second-level heading`);
     }
-    return body;
+    return value.replace(/\n+$/, "");
 }
 
 /**
  * 用结构化语义数据替换计划基础正文并保留机器尾部
  * @param text 完整计划正文
- * @param draft 关联元数据、独立复核证据和十四个可选正文节点
+ * @param draft 标题、元数据和完整的基础正文
  * @returns 固定标题和固定顺序的完整计划正文
  */
 export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
-    const blocks = ["# Plan"];
+    const sections = secondLevelSections(text);
+    checkPlanTitle(draft.title);
+    const blocks = [`# Plan: ${draft.title}`];
     if (draft.supersedes !== null) {
-        if (!PLAN_FILE_PATTERN.test(draft.supersedes) || /[/\\]/.test(draft.supersedes)) {
+        if (!PLAN_FILE_PATTERN.test(draft.supersedes)) {
             throw new Error("Plan supersedes must be one canonical Plan filename");
         }
         blocks.push(`Supersedes: ${draft.supersedes}`);
@@ -352,7 +406,9 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
         }
     }
 
-    const sections = secondLevelSections(text);
+    if (draft.reviewerConcerns !== null) {
+        blocks.push(`${REVIEWER_CONCERNS_HEADING}\n\n${semanticSectionBody(draft.reviewerConcerns, "Plan reviewerConcerns")}`);
+    }
     const tailHeadings = new Set([
         PROPOSED_DESIGN_HEADING,
         APPROVED_DESIGN_DIRECTION_HEADING,
@@ -361,11 +417,10 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
         ENG_FAILURE_MODES_HEADING,
         IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
     ]);
     const tailStart = sections.find((section) => tailHeadings.has(section.heading));
     if (tailStart !== undefined) {
-        blocks.push(text.slice(tailStart.start).trim());
+        blocks.push(text.slice(tailStart.start).replace(/\n$/, ""));
     }
     return `${blocks.join("\n\n")}\n`;
 }
@@ -388,17 +443,11 @@ export function updatePlanBase(text: string, update: PlanBaseUpdate): string {
             sections[field] = value;
         }
     }
-    let independentReviewEvidence = current.independentReviewEvidence;
-    if (Object.hasOwn(update, "independentReviewEvidence")) {
-        if (typeof update.independentReviewEvidence !== "string") {
-            throw new Error("Plan independentReviewEvidence must be a non-empty string");
-        }
-        independentReviewEvidence = update.independentReviewEvidence;
-    }
     return replacePlanBase(text, {
         ...current,
         sections,
-        independentReviewEvidence,
+        independentReviewEvidence: update.independentReviewEvidence ?? current.independentReviewEvidence,
+        reviewerConcerns: update.reviewerConcerns ?? current.reviewerConcerns,
     });
 }
 
@@ -623,7 +672,7 @@ export function replaceFailureModes(
     rows: readonly FailureMode[],
 ): string {
     if (rows.length === 0) {
-        return `${removeSections(text, new Set([FAILURE_MODES_HEADING]))}\n`;
+        return removeSection(text, FAILURE_MODES_HEADING);
     }
     const body = [
         "| CODE PATH | WHAT CAN GO WRONG | RESCUED? | RESCUE ACTION | USER SEES | TEST? | LOGGED? |",
@@ -647,12 +696,11 @@ export function replaceFailureModes(
             return `| ${values.join(" | ")} |`;
         }),
     ].join("\n");
-    const without = removeSections(text, new Set([FAILURE_MODES_HEADING]));
+    const without = removeSection(text, FAILURE_MODES_HEADING);
     return insertSectionBefore(without, FAILURE_MODES_HEADING, body, [
         ENG_FAILURE_MODES_HEADING,
         IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
     ]);
 }
 
@@ -667,7 +715,7 @@ export function replaceEngFailureModes(
     rows: readonly EngFailureMode[],
 ): string {
     if (rows.length === 0) {
-        return `${removeSections(text, new Set([ENG_FAILURE_MODES_HEADING]))}\n`;
+        return removeSection(text, ENG_FAILURE_MODES_HEADING);
     }
     const body = [
         ...ENG_FAILURE_MODES_TABLE_HEADER,
@@ -691,11 +739,10 @@ export function replaceEngFailureModes(
             return `| ${values.join(" | ")} |`;
         }),
     ].join("\n");
-    const without = removeSections(text, new Set([ENG_FAILURE_MODES_HEADING]));
+    const without = removeSection(text, ENG_FAILURE_MODES_HEADING);
     return insertSectionBefore(without, ENG_FAILURE_MODES_HEADING, body, [
         IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
     ]);
 }
 
@@ -762,29 +809,24 @@ export function replaceImplementationTasks(
             ].join("\n");
         }).join("\n");
     }
-    const without = removeSections(text, new Set([IMPLEMENTATION_TASKS_HEADING]));
+    const without = removeSection(text, IMPLEMENTATION_TASKS_HEADING);
     return insertSectionBefore(without, IMPLEMENTATION_TASKS_HEADING, body, [
         REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
     ]);
 }
 
 /**
- * 从计划中移除指定标题的全部二级段落
- *
- * @param text 完整的计划 Markdown
- * @param headings 要移除的完整二级标题集合
- * @returns 移除目标段落后的计划文本
+ * 移除指定节点，保留相邻节点的内容和换行
+ * @param text 完整计划正文
+ * @param heading 要移除的二级标题
  */
-function removeSections(text: string, headings: ReadonlySet<string>): string {
-    const ranges = secondLevelSections(text)
-        .filter((section) => headings.has(section.heading))
-        .sort((left, right) => right.start - left.start);
-    let result = text;
-    for (const range of ranges) {
-        result = `${result.slice(0, range.start).trimEnd()}\n${result.slice(range.end).trimStart()}`;
+function removeSection(text: string, heading: string): string {
+    const section = onlySection(text, heading);
+    if (section === null) {
+        return text;
     }
-    return result.trimEnd();
+    const before = text.slice(0, section.start);
+    return section.end === text.length ? before.replace(/\n\n$/, "\n") : before + text.slice(section.end);
 }
 
 /**
@@ -796,8 +838,7 @@ function removeSections(text: string, headings: ReadonlySet<string>): string {
  * @returns 追加段落后的计划文本
  */
 function appendSection(text: string, heading: string, body: string): string {
-    const content = body.trim();
-    return `${text.trimEnd()}\n\n${heading}${content === "" ? "" : `\n\n${content}`}\n`;
+    return `${text.replace(/\n$/, "")}\n\n${heading}\n\n${body}\n`;
 }
 
 /**
@@ -822,10 +863,7 @@ function insertSectionBefore(
     if (anchor === undefined) {
         return appendSection(text, heading, body);
     }
-    const before = text.slice(0, anchor.start).trimEnd();
-    const after = text.slice(anchor.start).trimStart();
-    const content = body.trim();
-    return `${before}\n\n${heading}${content === "" ? "" : `\n\n${content}`}\n\n${after.trimEnd()}\n`;
+    return `${text.slice(0, anchor.start)}${heading}\n\n${body}\n\n${text.slice(anchor.start)}`;
 }
 
 /**
@@ -852,11 +890,14 @@ export function extractProposedDesign(text: string): string | null {
  */
 export function replaceProposedDesign(text: string, body: string): string {
     const content = body.trim();
-    if (!/^# Design System — .+/m.test(content)) {
-        throw new Error("Proposed DESIGN.md must contain a Design System title");
+    const without = removeSection(text, PROPOSED_DESIGN_HEADING);
+    // 外层围栏要比设计正文里的波浪线围栏长，里面的标题才会留在提案中
+    let length = 4;
+    for (const marker of content.matchAll(/^ {0,3}(~{3,})/gm)) {
+        length = Math.max(length, marker[1]!.length + 1);
     }
-    const without = removeSections(text, new Set([PROPOSED_DESIGN_HEADING]));
-    const fenced = `~~~~markdown\n${content}\n~~~~`;
+    const fence = "~".repeat(length);
+    const fenced = `${fence}markdown\n${content}\n${fence}`;
     return insertSectionBefore(without, PROPOSED_DESIGN_HEADING, fenced, [
         APPROVED_DESIGN_DIRECTION_HEADING,
         APPROVED_MOCKUPS_HEADING,
@@ -864,7 +905,6 @@ export function replaceProposedDesign(text: string, body: string): string {
         ENG_FAILURE_MODES_HEADING,
         "## Implementation Tasks",
         REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
     ]);
 }
 
@@ -886,18 +926,14 @@ export function extractApprovedDesignDirection(text: string): string | null {
  * @returns 替换设计方向后的计划文本
  */
 export function replaceApprovedDesignDirection(text: string, body: string): string {
-    const content = body.trim();
-    if (!content) {
-        throw new Error("Approved Design Direction cannot be empty");
-    }
-    const without = removeSections(text, new Set([APPROVED_DESIGN_DIRECTION_HEADING]));
+    const content = semanticSectionBody(body, "Approved Design Direction").replace(/\n+$/, "");
+    const without = removeSection(text, APPROVED_DESIGN_DIRECTION_HEADING);
     return insertSectionBefore(without, APPROVED_DESIGN_DIRECTION_HEADING, content, [
         APPROVED_MOCKUPS_HEADING,
         FAILURE_MODES_HEADING,
         ENG_FAILURE_MODES_HEADING,
         "## Implementation Tasks",
         REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
     ]);
 }
 
@@ -972,7 +1008,7 @@ export function extractApprovedMockups(text: string): ApprovedMockup[] {
     }
     const lines = body.trim().split("\n");
     if (
-        lines.length < 2
+        lines.length < 3
         || lines[0] !== "| Screen/Section | Mockup Path | Direction | Notes |"
         || lines[1] !== "|----------------|-------------|-----------|-------|"
     ) {
@@ -1001,17 +1037,15 @@ export function extractApprovedMockups(text: string): ApprovedMockup[] {
  */
 export function replaceApprovedMockups(text: string, input: unknown): string {
     const rows = parseApprovedMockupsInput(input);
-    const existing = onlySection(text, APPROVED_MOCKUPS_HEADING);
-    const without = existing === null ? text : text.slice(0, existing.start) + text.slice(existing.end);
+    const without = removeSection(text, APPROVED_MOCKUPS_HEADING);
     if (rows.length === 0) {
-        return `${without.trimEnd()}\n`;
+        return without;
     }
     return insertSectionBefore(without, APPROVED_MOCKUPS_HEADING, approvedMockupTable(rows), [
         FAILURE_MODES_HEADING,
         ENG_FAILURE_MODES_HEADING,
         IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
     ]);
 }
 
@@ -1022,7 +1056,7 @@ export function replaceApprovedMockups(text: string, input: unknown): string {
  * @returns 当前 CASE 正文，不存在时返回空值
  */
 export function extractCaseReport(text: string): string | null {
-    return sectionBody(text, CASE_REPORT_HEADING);
+    return sectionBody(text, "## PARAX CASE REPORT");
 }
 
 /**
@@ -1036,36 +1070,14 @@ export function extractReviewReport(text: string): string | null {
 }
 
 /**
- * 替换唯一的当前 CASE，并把已有评审报告保留在它前面
- *
- * @param text 完整的计划 Markdown
- * @param body 新的 CASE 正文
- * @returns 替换 CASE 后的计划文本
- */
-export function replaceCaseReport(text: string, body: string): string {
-    onlySection(text, CASE_REPORT_HEADING);
-    const review = sectionBody(text, REVIEW_REPORT_HEADING);
-    let result = removeSections(
-        text,
-        new Set([CASE_REPORT_HEADING, ...(review === null ? [] : [REVIEW_REPORT_HEADING])]),
-    );
-    if (review !== null) {
-        result = appendSection(result, REVIEW_REPORT_HEADING, review);
-    }
-    return appendSection(result, CASE_REPORT_HEADING, body);
-}
-
-/**
- * 替换评审报告并去掉 Plan 里嵌入的 CASE，评审报告放在最后
- *
+ * 替换计划末尾的评审报告
  * @param text 完整的计划 Markdown
  * @param body 新的评审报告正文
  * @returns 替换评审报告后的计划文本
  */
 export function replaceReviewReport(text: string, body: string): string {
-    onlySection(text, REVIEW_REPORT_HEADING);
-    const result = removeSections(text, new Set([REVIEW_REPORT_HEADING, CASE_REPORT_HEADING]));
-    return appendSection(result, REVIEW_REPORT_HEADING, body);
+    const result = removeSection(text, REVIEW_REPORT_HEADING);
+    return appendSection(result, REVIEW_REPORT_HEADING, semanticSectionBody(body, "PARAX REVIEW REPORT").replace(/\n+$/, ""));
 }
 
 /**
@@ -1117,128 +1129,40 @@ export function checkPlanArtifactShape(text: string): string[] {
         return ["Plan artifact must use LF and exactly one final newline"];
     }
     const problems: string[] = [];
-    const sections = secondLevelSections(text);
+    let sections: MarkdownSection[];
     try {
-        extractPlanBase(text);
+        sections = secondLevelSections(text);
+        planPrefixMetadata(text, sections);
     } catch (error) {
-        problems.push((error as Error).message);
+        return [(error as Error).message];
     }
-    const knownHeadings = new Set<string>([
-        ...PLAN_BODY_HEADINGS,
-        REVIEW_REPORT_HEADING,
-        CASE_REPORT_HEADING,
-    ]);
+    if (hasUnexpectedHeadings(text, sections.length + 1)) {
+        problems.push("Plan body cannot contain a first- or second-level heading");
+    }
+    const knownHeadings = new Set<string>(PLAN_BODY_HEADINGS);
     for (const section of sections) {
+        const body = text.slice(section.bodyStart, section.end);
         if (!knownHeadings.has(section.heading)) {
             problems.push(`unknown Plan section: ${section.heading}`);
+        } else if (!body.trim()) {
+            problems.push(`${section.heading.slice(3)} cannot be empty`);
         }
     }
     problems.push(...orderedSectionProblems(sections, PLAN_BODY_HEADINGS));
-    for (const heading of PLAN_SINGLETON_HEADINGS) {
-        const matches = sections.filter((section) => section.heading === heading);
-        if (matches.length > 1) {
-            problems.push(`${heading.slice(3)} appears ${matches.length} times`);
-        }
-    }
-    const mockups = sections.filter(
-        (section) => section.heading === APPROVED_MOCKUPS_HEADING,
-    );
-    const proposedDesigns = sections.filter(
-        (section) => section.heading === PROPOSED_DESIGN_HEADING,
-    );
-    const approvedDirections = sections.filter(
-        (section) => section.heading === APPROVED_DESIGN_DIRECTION_HEADING,
-    );
-    const reviews = sections.filter(
-        (section) => section.heading === REVIEW_REPORT_HEADING,
-    );
-    const cases = sections.filter(
-        (section) => section.heading === CASE_REPORT_HEADING,
-    );
-    const failureModes = sections.filter(
-        (section) => section.heading === FAILURE_MODES_HEADING,
-    );
-    const engFailureModes = sections.filter(
-        (section) => section.heading === ENG_FAILURE_MODES_HEADING,
-    );
-    const implementationTasks = sections.filter(
-        (section) => section.heading === IMPLEMENTATION_TASKS_HEADING,
-    );
-    const tasks = implementationTasks[0];
-    for (const [matches, parse] of [
-        [failureModes, extractFailureModes],
-        [engFailureModes, extractEngFailureModes],
-        [implementationTasks, extractImplementationTasks],
-    ] as const) {
-        if (matches.length === 1) {
-            try {
-                parse(text);
-            } catch (error) {
-                problems.push((error as Error).message);
-            }
-        }
-    }
-    if (proposedDesigns.length === 1) {
-        if (tasks && proposedDesigns[0]!.start > tasks.start) {
-            problems.push("Proposed DESIGN.md must precede Implementation Tasks");
-        }
+    try {
+        extractFailureModes(text);
+        extractEngFailureModes(text);
+        extractImplementationTasks(text);
+        extractApprovedMockups(text);
         const proposal = extractProposedDesign(text);
-        if (!proposal?.trim().startsWith("# Design System — ")) {
-            problems.push("Proposed DESIGN.md must contain a Design System title");
+        if (proposal !== null) {
+            parseDesignSystem(proposal);
+        }
+    } catch (error) {
+        const message = (error as Error).message;
+        if (!problems.includes(message)) {
+            problems.push(message);
         }
     }
-    if (approvedDirections.length === 1) {
-        if (tasks && approvedDirections[0]!.start > tasks.start) {
-            problems.push("Approved Design Direction must precede Implementation Tasks");
-        }
-        if (!extractApprovedDesignDirection(text)?.trim()) {
-            problems.push("Approved Design Direction cannot be empty");
-        }
-        if (
-            proposedDesigns.length === 1
-            && approvedDirections[0]!.start < proposedDesigns[0]!.start
-        ) {
-            problems.push("Approved Design Direction must follow Proposed DESIGN.md");
-        }
-    }
-    if (mockups.length === 1) {
-        const tasks = sections.find((section) => section.heading === "## Implementation Tasks");
-        if (tasks !== undefined && mockups[0]!.start > tasks.start) {
-            problems.push("Approved Mockups must precede Implementation Tasks");
-        }
-        try {
-            extractApprovedMockups(text);
-        } catch (error) {
-            problems.push((error as Error).message);
-        }
-    }
-    if (reviews.length > 1) {
-        problems.push(`PARAX REVIEW REPORT appears ${reviews.length} times`);
-    } else if (
-        reviews.length === 1
-        && sectionBody(text, REVIEW_REPORT_HEADING)?.trim() === ""
-    ) {
-        problems.push("PARAX REVIEW REPORT cannot be empty");
-    }
-    if (cases.length > 1) {
-        problems.push(`PARAX CASE REPORT appears ${cases.length} times`);
-    }
-    if (cases.length === 1 && sections.at(-1) !== cases[0]) {
-        problems.push("PARAX CASE REPORT must be the final second-level section");
-    }
-    if (reviews.length === 1) {
-        const expected = cases.length === 1 ? sections.at(-2) : sections.at(-1);
-        if (expected !== reviews[0]) {
-            if (cases.length === 1) {
-                problems.push(
-                    "PARAX REVIEW REPORT must immediately precede PARAX CASE REPORT",
-                );
-            } else {
-                problems.push(
-                    "PARAX REVIEW REPORT must be the final second-level section when CASE is absent",
-                );
-            }
-        }
-    }
-    return [...new Set(problems)];
+    return problems;
 }

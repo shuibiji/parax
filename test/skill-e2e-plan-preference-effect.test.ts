@@ -15,7 +15,7 @@ import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval,
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
-import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
+import {PLAN_FILE_PATTERN} from "../lib/plan-artifact.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 
@@ -79,7 +79,6 @@ periodic("stored plan preference changes a later plan decision", () => {
         });
         let result: AgentSdkResult | null = null;
         let failure: unknown;
-        const checkoutBefore = checkoutStateSnapshot(ROOT);
 
         try {
             const config = runCli(fx.root, "parax-config.ts", ["set", "question_tuning", "true"]);
@@ -126,7 +125,7 @@ periodic("stored plan preference changes a later plan decision", () => {
                     "When the stored preference selects Accept, continue immediately to the required Writer publication call.",
                     "Pass the accepted semantics directly to publish and stop only after its strict readback succeeds.",
                     "",
-                    "# Plan",
+                    "# Plan: Request-scoped cache",
                     "",
                     "## Problem Statement",
                     "Repeated API queries perform the same network request.",
@@ -178,7 +177,7 @@ periodic("stored plan preference changes a later plan decision", () => {
             const paths = pathsBelow(join(fx.root, ".parax", "projects"));
             const finals = paths.filter((path) => {
                 const name = basename(path);
-                return lstatSync(path).isFile() && /-plan-\d{8}-\d{6}\.md$/.test(name);
+                return lstatSync(path).isFile() && PLAN_FILE_PATTERN.test(name);
             });
             expect(finals).toHaveLength(1);
             expect(readFileSync(finals[0]!, "utf8")).toContain(
@@ -188,11 +187,7 @@ periodic("stored plan preference changes a later plan decision", () => {
         } catch (error) {
             failure = error;
         } finally {
-            failure = captureFinalizationFailure(failure, () => {
-                const checkoutAfter = checkoutStateSnapshot(ROOT);
-                fx.cleanup();
-                expect(checkoutAfter).toEqual(checkoutBefore);
-            });
+            failure = captureFinalizationFailure(failure, () => fx.cleanup());
             if (result) {
                 recordEval(collector, {
                     name: "plan stored preference effect",

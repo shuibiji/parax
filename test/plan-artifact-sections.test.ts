@@ -1,20 +1,22 @@
 /**
- * @fileoverview 验证计划中的评审与 CASE 生成章节顺序
+ * @fileoverview 验证正式计划的字段、章节顺序和修订结果
  */
 import {describe, expect, test} from "bun:test";
 import {
-    CASE_REPORT_HEADING,
+    PLAN_FILE_PATTERN,
     ENG_FAILURE_MODES_HEADING,
     FAILURE_MODES_HEADING,
     IMPLEMENTATION_TASKS_HEADING,
     REVIEW_REPORT_HEADING,
     checkPlanArtifactShape,
-    extractCaseReport,
+    extractApprovedDesignDirection,
+    extractProposedDesign,
     extractEngFailureModes,
     extractFailureModes,
     extractImplementationTasks,
     extractPlanBase,
-    replaceCaseReport,
+    replaceApprovedDesignDirection,
+    replaceProposedDesign,
     replaceEngFailureModes,
     replaceFailureModes,
     replaceImplementationTasks,
@@ -24,7 +26,20 @@ import {
     updatePlanBase,
 } from "../lib/plan-artifact.ts";
 
-const PLAN = `# Plan
+const DESIGN = [
+    "# Design System — Fixture", "",
+    "## Product Context", "Review records.", "",
+    "## Aesthetic Direction", "Calm.", "",
+    "## Typography", "Use a readable face.", "",
+    "## Color", "Blue.", "",
+    "## Spacing", "~~~~markdown", "## Example spacing", "~~~~", "",
+    "## Layout", "One column.", "",
+    "## Motion", "None.", "",
+    "## Decisions Log", "| Date | Decision | Rationale |", "|------|----------|-----------|",
+    "| 2026-08-20 | Use blue | Keep contrast |", "",
+].join("\n");
+
+const PLAN = `# Plan: Reliable flow
 
 ## Problem Statement
 Build the behavior.
@@ -38,19 +53,9 @@ ${REVIEW_REPORT_HEADING}
 NO UNRESOLVED DECISIONS
 `;
 
-const CASE_A = `### S1: Existing behavior
-Given an existing record
-When the user reads it
-Then the service returns HTTP 200`;
-
-const CASE_B = `### S1: Missing behavior
-Given no matching record
-When the user reads it
-Then the service returns HTTP 404`;
-
-describe("embedded plan CASE sections", () => {
+describe("formal Plan structure", () => {
     test("rejects noncanonical Plan bytes", () => {
-        const valid = "# Plan\n\n## Problem Statement\nBuild the behavior.\n";
+        const valid = "# Plan: Reliable flow\n\n## Problem Statement\nBuild the behavior.\n";
         const mutations = [
             valid.slice(0, -1),
             `${valid}\n`,
@@ -65,40 +70,22 @@ describe("embedded plan CASE sections", () => {
         }
     });
 
-    test("extracts only the terminal CASE body", () => {
-        const text = replaceCaseReport(PLAN, CASE_A);
-        expect(extractCaseReport(text)).toBe(`${CASE_A}\n`);
-        expect(text).toContain(`${REVIEW_REPORT_HEADING}\n\n| Runs`);
-        expect(text.indexOf(REVIEW_REPORT_HEADING)).toBeLessThan(text.indexOf(CASE_REPORT_HEADING));
-        expect(checkPlanArtifactShape(text)).toEqual([]);
+    test("matches only canonical Plan filenames and captures the timestamp", () => {
+        const stamp = "20260820-000000";
+        expect(PLAN_FILE_PATTERN.exec(`Jane.Doe_1--feature-x-plan-${stamp}.md`)?.slice(1)).toEqual([stamp]);
+        for (const name of ["tester-main", "tester---main", "tester--feature--one", "tester--", "--main", "../tester--main", "tester--feature_test"]) {
+            expect(PLAN_FILE_PATTERN.test(`${name}-plan-${stamp}.md`)).toBe(false);
+        }
     });
 
-    test("replaces the current CASE without retaining the old body", () => {
-        const first = replaceCaseReport(PLAN, CASE_A);
-        const second = replaceCaseReport(first, CASE_B);
-        expect(second.match(/^## PARAX CASE REPORT$/gm)).toHaveLength(1);
-        expect(second).not.toContain("Existing behavior");
-        expect(extractCaseReport(second)).toBe(`${CASE_B}\n`);
-        expect(checkPlanArtifactShape(second)).toEqual([]);
-    });
-
-    test("keeps the review report before CASE when writing CASE and drops CASE when writing the review report", () => {
-        const malformedOrder = `# Plan\n\n${REVIEW_REPORT_HEADING}\n\nold review\n\n## Open Questions\nlate notes\n`;
-        const withCase = replaceCaseReport(malformedOrder, CASE_A);
-        expect(withCase).toMatch(/## Open Questions\nlate notes\n\n## PARAX REVIEW REPORT\n\nold review\n\n## PARAX CASE REPORT/);
-
-        const rewritten = replaceReviewReport(withCase, "new review\n\nNO UNRESOLVED DECISIONS");
-        expect(rewritten).not.toContain("old review");
-        expect(rewritten).not.toContain(CASE_REPORT_HEADING);
-        expect(rewritten).toEndWith("## PARAX REVIEW REPORT\n\nnew review\n\nNO UNRESOLVED DECISIONS\n");
-        expect(checkPlanArtifactShape(rewritten)).toEqual([]);
-    });
-
-    test("ignores special headings inside Markdown fences", () => {
-        const fenced = `# Plan\n\n## Open Questions\n\n\`\`\`markdown\n${CASE_REPORT_HEADING}\n### S0: Example only\n\`\`\`\n`;
-        expect(extractCaseReport(fenced)).toBeNull();
-        expect(checkPlanArtifactShape(fenced)).toEqual([]);
-        expect(extractCaseReport(replaceCaseReport(fenced, CASE_A))).toBe(`${CASE_A}\n`);
+    test("rejects empty nodes, embedded CASE, and invalid document titles", () => {
+        for (const heading of ["## Open Questions", "## Independent Review Evidence", "## Reviewer Concerns", REVIEW_REPORT_HEADING]) {
+            expect(checkPlanArtifactShape(`# Plan: Read records\n\n${heading}\n`).length).toBeGreaterThan(0);
+        }
+        expect(checkPlanArtifactShape(`${PLAN}\n## PARAX CASE REPORT\n\nStandalone cases.\n`)).toContain("unknown Plan section: ## PARAX CASE REPORT");
+        for (const heading of ["# Plan", "# Plan: ", "# Plan:  Leading", "# Plan: Trailing "]) {
+            expect(checkPlanArtifactShape(`${heading}\n`).length).toBeGreaterThan(0);
+        }
     });
 
     /**
@@ -106,7 +93,7 @@ describe("embedded plan CASE sections", () => {
      */
     test("reports duplicate and reordered Plan template sections", () => {
         const malformed = [
-            "# Plan",
+            "# Plan: Reliable flow",
             "",
             "## Recommended Approach",
             "Build the second direction.",
@@ -130,7 +117,7 @@ describe("embedded plan CASE sections", () => {
      */
     test("reports duplicate independent evidence", () => {
         const malformed = [
-            "# Plan",
+            "# Plan: Reliable flow",
             "",
             "## Problem Statement",
             "Build the requirement.",
@@ -156,7 +143,7 @@ describe("embedded plan CASE sections", () => {
      */
     test("reports duplicate and reordered engineering tail sections", () => {
         const malformed = [
-            "# Plan",
+            "# Plan: Reliable flow",
             "",
             "## Problem Statement",
             "Build the requirement.",
@@ -192,7 +179,7 @@ describe("embedded plan CASE sections", () => {
      */
     test("reports reordered design evidence and malformed mockup columns", () => {
         const malformed = [
-            "# Plan",
+            "# Plan: Reliable flow",
             "",
             "## Approved Mockups",
             "",
@@ -202,9 +189,9 @@ describe("embedded plan CASE sections", () => {
             "",
             "## Proposed DESIGN.md",
             "",
-            "~~~~markdown",
-            "# Design System — Fixture",
-            "~~~~",
+            "````markdown",
+            DESIGN.trimEnd(),
+            "````",
             "",
             "## Approved Design Direction",
             "Use the approved hierarchy.",
@@ -222,21 +209,27 @@ describe("embedded plan CASE sections", () => {
         ]);
     });
 
-    /**
-     * 验证重复或错位的生成章节会报告错误
-     */
-    test("reports duplicate and misplaced generated sections", () => {
-        const duplicate = `${PLAN}\n${CASE_REPORT_HEADING}\n\n${CASE_A}\n\n${CASE_REPORT_HEADING}\n\n${CASE_B}\n`;
-        expect(checkPlanArtifactShape(duplicate)).toContain("PARAX CASE REPORT appears 2 times");
+    test("round-trips a full design proposal and fenced direction without creating Plan nodes", () => {
+        const direction = "Use the selected layout.\n\n```markdown\n# Preview\n## Next Steps\n```";
+        const plan = replaceApprovedDesignDirection(replaceProposedDesign(PLAN, DESIGN), direction);
+        expect(checkPlanArtifactShape(plan)).toEqual([]);
+        expect(extractProposedDesign(plan)).toBe(DESIGN);
+        expect(extractApprovedDesignDirection(plan)).toBe(`${direction}\n`);
+        expect(checkPlanArtifactShape(plan.replace("## Layout\nOne column.\n\n", "")).length).toBeGreaterThan(0);
+    });
 
-        const trailing = `${PLAN}\n${CASE_REPORT_HEADING}\n\n${CASE_A}\n\n## Notes\nlate\n`;
-        expect(checkPlanArtifactShape(trailing)).toContain("PARAX CASE REPORT must be the final second-level section");
+    test("keeps the review report last", () => {
+        expect(checkPlanArtifactShape(`${PLAN}\n## Open Questions\nLater.\n`).length).toBeGreaterThan(0);
+        const revised = replaceReviewReport(PLAN, "New findings.\n\nNO UNRESOLVED DECISIONS");
+        expect(revised).toEndWith("## PARAX REVIEW REPORT\n\nNew findings.\n\nNO UNRESOLVED DECISIONS\n");
+        expect(revised).not.toContain("| 1 | clean | none |");
+        expect(checkPlanArtifactShape(revised)).toEqual([]);
     });
 });
 
 describe("review-owned Plan node bodies", () => {
     const body = [
-        "# Plan",
+        "# Plan: Reliable flow",
         "",
         "## Problem Statement",
         "Build the requirement.",
@@ -282,7 +275,7 @@ describe("review-owned Plan node bodies", () => {
     });
 
     test("allows the optional review-owned nodes to be absent", () => {
-        const plan = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        const plan = "# Plan: Reliable flow\n\n## Problem Statement\nBuild it.\n";
         expect(extractFailureModes(plan)).toBeNull();
         expect(extractEngFailureModes(plan)).toBeNull();
         expect(extractImplementationTasks(plan)).toBeNull();
@@ -410,17 +403,19 @@ describe("TypeScript-owned Plan base rendering", () => {
     };
 
     test("renders metadata, optional sections, and evidence in fixed order", () => {
-        const rendered = replacePlanBase("# Plan\n", {
-            supersedes: "tester-main-plan-20260820-000000.md",
+        const rendered = replacePlanBase("", {
+            title: "Reliable flow",
+            reviewerConcerns: null,
+            supersedes: "tester--main-plan-20260820-000000.md",
             restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
             sections,
             independentReviewEvidence: "The outside voice challenged one premise.",
         });
 
         expect(rendered).toBe([
-            "# Plan",
+            "# Plan: Reliable flow",
             "",
-            "Supersedes: tester-main-plan-20260820-000000.md",
+            "Supersedes: tester--main-plan-20260820-000000.md",
             "",
             "<!-- /autoplan restore point: /state/tester-main-autoplan-restore-20260820-000001.md -->",
             "",
@@ -474,7 +469,9 @@ describe("TypeScript-owned Plan base rendering", () => {
             "",
         ].join("\n"));
         expect(extractPlanBase(rendered)).toEqual({
-            supersedes: "tester-main-plan-20260820-000000.md",
+            title: "Reliable flow",
+            reviewerConcerns: null,
+            supersedes: "tester--main-plan-20260820-000000.md",
             restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
             sections,
             independentReviewEvidence: "The outside voice challenged one premise.",
@@ -484,11 +481,13 @@ describe("TypeScript-owned Plan base rendering", () => {
 
     test("preserves machine-owned tail nodes and makes an exact rerun a byte no-op", () => {
         const withTasks = replaceImplementationTasks(
-            "# Plan\n\n## Problem Statement\nOld requirement.\n",
+            "# Plan: Reliable flow\n\n## Problem Statement\nOld requirement.\n",
             [],
             "No new tasks from plan-review.",
         );
         const draft = {
+            title: "Reliable flow",
+            reviewerConcerns: null,
             supersedes: null,
             restorePoint: null,
             sections,
@@ -508,7 +507,9 @@ describe("TypeScript-owned Plan base rendering", () => {
     });
 
     test("replaces only the restore point through the typed base renderer", () => {
-        const plan = replacePlanBase("# Plan\n", {
+        const plan = replacePlanBase("", {
+            title: "Reliable flow",
+            reviewerConcerns: null,
             supersedes: null,
             restorePoint: null,
             sections,
@@ -520,7 +521,7 @@ describe("TypeScript-owned Plan base rendering", () => {
         );
 
         expect(updated).toContain(
-            "# Plan\n\n<!-- /autoplan restore point: /state/tester-main-autoplan-restore-20260820-000001.md -->",
+            "# Plan: Reliable flow\n\n<!-- /autoplan restore point: /state/tester-main-autoplan-restore-20260820-000001.md -->",
         );
         expect(updated).toContain("## Problem Statement\n\nBuild a reliable flow.");
         expect(checkPlanArtifactShape(updated)).toEqual([]);
@@ -529,8 +530,10 @@ describe("TypeScript-owned Plan base rendering", () => {
     test("updates only supplied base nodes and inserts missing nodes in fixed order", () => {
         const initial = replaceReviewReport(
             replaceImplementationTasks(
-                replacePlanBase("# Plan\n", {
-                    supersedes: "tester-main-plan-20260820-000000.md",
+                replacePlanBase("", {
+                    title: "Reliable flow",
+                    reviewerConcerns: null,
+                    supersedes: "tester--main-plan-20260820-000000.md",
                     restorePoint: "/state/tester-main-autoplan-restore-20260820-000001.md",
                     sections,
                     independentReviewEvidence: null,
@@ -548,7 +551,7 @@ describe("TypeScript-owned Plan base rendering", () => {
         });
         const parsed = extractPlanBase(updated);
 
-        expect(parsed.supersedes).toBe("tester-main-plan-20260820-000000.md");
+        expect(parsed.supersedes).toBe("tester--main-plan-20260820-000000.md");
         expect(parsed.restorePoint).toBe(
             "/state/tester-main-autoplan-restore-20260820-000001.md",
         );
@@ -572,8 +575,80 @@ describe("TypeScript-owned Plan base rendering", () => {
         expect(checkPlanArtifactShape(updated)).toEqual([]);
     });
 
+    test("retains each Markdown field and fixes concerns between the base and extensions", () => {
+        const body = "   Indented text.  \n\n````markdown\n# Example\n## Next Steps\n```\n````\n  Last line.  ";
+        const draft = {...extractPlanBase(PLAN), reviewerConcerns: body};
+        const inline = "```literal `code` span```";
+        expect(extractPlanBase(updatePlanBase(PLAN, {motivation: inline})).sections.motivation).toBe(inline);
+        const rendered = replacePlanBase(PLAN, draft);
+        const updated = updatePlanBase(rendered, {independentReviewEvidence: body, nextSteps: body});
+        const parsed = extractPlanBase(updated);
+        expect(checkPlanArtifactShape(updated)).toEqual([]);
+        expect(Object.keys(parsed)).toEqual(["title", "supersedes", "restorePoint", "sections", "independentReviewEvidence", "reviewerConcerns"]);
+        expect(parsed.sections.nextSteps).toBe(body);
+        expect(parsed.independentReviewEvidence).toBe(body);
+        expect(parsed.reviewerConcerns).toBe(body);
+        expect(updated.indexOf("## Reviewer Concerns")).toBeLessThan(updated.indexOf(REVIEW_REPORT_HEADING));
+        expect(extractPlanBase(updatePlanBase(updated, {reviewerConcerns: "Remaining issue."})).reviewerConcerns).toBe("Remaining issue.");
+        expect(parsed.title).toBe(draft.title);
+    });
+
+    test("keeps surrounding fields byte-for-byte when adding or removing an extension", () => {
+        const body = "    ## Literal heading  ";
+        const base = replacePlanBase("", {...extractPlanBase(PLAN), reviewerConcerns: body});
+        const direction = replaceApprovedDesignDirection(base, `${body}\n`);
+        const report = replaceReviewReport(direction, "Approved.\n");
+        expect(extractPlanBase(report).reviewerConcerns).toBe(body);
+        expect(extractApprovedDesignDirection(report)).toBe(`${body}\n`);
+        expect(checkPlanArtifactShape(report)).toEqual([]);
+        const withModes = replaceEngFailureModes(base, [{
+            codePath: "read", failure: "Missing", test: "yes", errorHandling: "yes", userSees: "clear",
+        }]);
+        expect(replaceEngFailureModes(withModes, [])).toBe(base);
+    });
+
+    test("rejects Setext headings but preserves thematic breaks and fenced examples", () => {
+        for (const underline of ["===", "---"]) {
+            const value = `Additional heading\n${underline}`;
+            expect(() => updatePlanBase(PLAN, {reviewerConcerns: value})).toThrow("heading");
+            expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Open Questions\n\n${value}\n`).length).toBeGreaterThan(0);
+        }
+        const notes = "Before.\n\n---\n\n```markdown\nAdditional heading\n---\n```\n\n- One item\n---";
+        const revised = updatePlanBase(PLAN, {reviewerConcerns: notes});
+        expect(checkPlanArtifactShape(revised)).toEqual([]);
+        expect(extractPlanBase(revised).reviewerConcerns).toBe(notes);
+    });
+
+    test("rejects headings nested in quotes or lists on write and strict read", () => {
+        for (const value of ["> ## Follow-up", "- Main item\n\n  ## Next Steps\n  Confirm."]) {
+            expect(() => updatePlanBase(PLAN, {problemStatement: value})).toThrow("heading");
+            expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Problem Statement\n\n${value}\n`).length).toBeGreaterThan(0);
+        }
+    });
+
+    test("keeps heading-like code inside a list item's fenced block on write and strict read", () => {
+        const value = "- ```sh\n  # dry-run\n  ## Next Steps\n  ```";
+        const body = `# Plan: Read records\n\n## Reviewer Concerns\n\n${value}\n`;
+        expect(checkPlanArtifactShape(body)).toEqual([]);
+        const revised = updatePlanBase(PLAN, {reviewerConcerns: value});
+        expect(checkPlanArtifactShape(revised)).toEqual([]);
+        expect(extractPlanBase(revised).reviewerConcerns).toBe(value);
+        expect(extractPlanBase(revised).sections.nextSteps).toBeNull();
+    });
+
+    test("rejects escaping headings and unclosed fences on write and read", () => {
+        for (const value of ["An example.\n   # Document", "## Next Steps\nEscaped node.", "~~~md\n## Next Steps\n```", "````md\n# Example\n```", "```js\nlet x = 2;"]) {
+            expect(() => updatePlanBase(PLAN, {problemStatement: value})).toThrow();
+            expect(() => replaceApprovedDesignDirection(PLAN, value)).toThrow();
+            expect(() => replaceReviewReport(PLAN, value)).toThrow();
+            if (!value.startsWith("## Next Steps")) {
+                expect(checkPlanArtifactShape(`# Plan: Read records\n\n## Constraints\n${value}\n`).length).toBeGreaterThan(0);
+            }
+        }
+    });
+
     test("rejects invalid partial base update bodies", () => {
-        const plan = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        const plan = "# Plan: Reliable flow\n\n## Problem Statement\nBuild it.\n";
         expect(() => updatePlanBase(
             plan,
             {problemStatement: "Revised body.\n\n## Injected\nInvalid."},
@@ -585,10 +660,12 @@ describe("TypeScript-owned Plan base rendering", () => {
     });
 
     test("rejects unknown or model-owned fixed structure", () => {
-        expect(checkPlanArtifactShape("# Plan\n\n## Unknown\nValue.\n")).toContain(
+        expect(checkPlanArtifactShape("# Plan: Reliable flow\n\n## Unknown\nValue.\n")).toContain(
             "unknown Plan section: ## Unknown",
         );
-        expect(() => replacePlanBase("# Plan\n", {
+        expect(() => replacePlanBase("", {
+            title: "Reliable flow",
+            reviewerConcerns: null,
             supersedes: null,
             restorePoint: null,
             sections: {...sections, problemStatement: "Body.\n\n## Injected\nOwned by model."},
@@ -598,7 +675,7 @@ describe("TypeScript-owned Plan base rendering", () => {
 });
 
 describe("TypeScript-owned Plan node rendering", () => {
-    const base = "# Plan\n\n## Problem Statement\nBuild it.\n";
+    const base = "# Plan: Reliable flow\n\n## Problem Statement\nBuild it.\n";
 
     test("renders fixed engineering nodes in canonical order from semantic records", () => {
         const withTasks = replaceImplementationTasks(base, [{

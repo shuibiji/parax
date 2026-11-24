@@ -9,10 +9,10 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
-import {slugify} from "../bin/parax-slug.ts";
+import {PLAN_BASE_SECTION_FIELDS} from "../lib/plan-artifact.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan.ts");
@@ -22,7 +22,6 @@ type Fixture = {
     repo: string;
     home: string;
     state: string;
-    planDir: string;
 };
 
 type Result = {status: number; stdout: string; stderr: string};
@@ -40,44 +39,46 @@ function fixture(): Fixture {
     mkdirSync(repo, {recursive: true});
     mkdirSync(home, {recursive: true});
     mkdirSync(state, {recursive: true});
-    const initialized = spawnSync("git", ["init", "-q", repo], {encoding: "utf8"});
+    const initialized = spawnSync("git", ["init", "-q", "-b", "main", repo], {encoding: "utf8"});
     expect(initialized.status, initialized.stderr).toBe(0);
     return {
         repo,
         home,
         state,
-        planDir: join(state, "projects", slugify(repo)),
     };
 }
 
 /**
- * 写入一个固定文件名的计划候选
+ * 发布供搜索的正式计划并取回快照
  * @param fx 搜索夹具
- * @param stamp 文件时间戳
- * @param problem Problem Statement 正文
- * @returns 计划路径
+ * @param fields 本份计划的标题和待匹配正文
  */
-function writePlan(fx: Fixture, stamp: string, problem: string): string {
-    mkdirSync(fx.planDir, {recursive: true});
-    const path = join(fx.planDir, `tester-main-plan-${stamp}.md`);
-    writeFileSync(
-        path,
-        `# Plan\n\n## Problem Statement\n${problem}\n\n## Recommended Approach\nUse the existing local convention.\n`,
-    );
-    return path;
+function publish(fx: Fixture, fields: Record<string, string>): {planPath: string} {
+    const input = {
+        ...Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field]) => [field, null])),
+        independentReviewEvidence: null,
+        reviewerConcerns: null,
+        ...fields,
+    };
+    const result = run(fx, ["publish"], JSON.stringify(input));
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout.trimEnd().split("\n")[1]!.slice("PLAN_SNAPSHOT=".length));
 }
 
 /**
  * 运行相关计划搜索命令
  * @param fx 搜索夹具
  * @param args Plan 产物命令参数
+ * @param input 发布时传入的 JSON 正文
  * @returns 子进程结果
  */
 function run(
     fx: Fixture,
     args: string[] = ["find-related", "button"],
+    input?: string,
 ): Result {
     const result = spawnSync("bun", [CLI, ...args], {
+        input,
         cwd: fx.repo,
         env: {
             ...process.env,
@@ -110,37 +111,50 @@ describe("related published Plan discovery", () => {
 
     test("returns only fixed-string matches as closed strict snapshots", () => {
         const fx = fixture();
-        const expected = writePlan(fx, "20260830-120000", "Change the primary button color.");
-        writePlan(fx, "20260830-120001", "Add a background worker.");
-        const result = run(fx, ["find-related", "button", "rounded"]);
-        expect(result.status, result.stderr).toBe(0);
-        const parsed = JSON.parse(result.stdout) as {plans: Array<Record<string, unknown>>};
-        expect(parsed.plans).toHaveLength(1);
-        expect(Object.keys(parsed.plans[0]!)).toEqual([
-            "planPath",
-            "body",
-            "planBase",
-            "failureModes",
-            "engFailureModes",
-            "implementationTasks",
-            "caseReport",
-            "approvedMockups",
-            "proposedDesign",
-            "approvedDesignDirection",
-        ]);
-        expect(parsed.plans[0]).toMatchObject({planPath: expected});
-        expect(parsed.plans[0]!.body).toContain("Change the primary button color.");
+        const current = publish(fx, {
+            title: "Rounded controls: ΟΣ",
+            problemStatement: "Change the primary button color.",
+            independentReviewEvidence: "The keyboard audit found a focus issue.",
+        });
+        const branch = spawnSync("git", ["switch", "--orphan", "accessibility"], {cwd: fx.repo, encoding: "utf8"});
+        expect(branch.status, branch.stderr).toBe(0);
+        const other = publish(fx, {title: "Control layout", reviewerConcerns: "Check contrast in sunlight."});
+        const planDir = dirname(current.planPath);
+        writeFileSync(join(planDir, "tester-main-eng-review-test-plan-20260830-120002.md"), "# Engineering checklist\n");
+        writeFileSync(join(planDir, "tester-main-plan-20260830-120003.md"), "# Ambiguous filename\n");
+        for (const [keywords, expected] of [
+            [["BUTTON"], [current]],
+            [["keyboard"], [current]],
+            [["Σ"], [current]],
+            [[".*"], []],
+            [["round", "SUNLIGHT"], [other, current]],
+            [["reviewerConcerns", "problemStatement"], []],
+        ] as const) {
+            const result = run(fx, ["find-related", ...keywords]);
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual({plans: expected});
+        }
+    });
+
+    test("rejects a damaged formal Plan even when its content would not match", () => {
+        const fx = fixture();
+        const current = publish(fx, {title: "Button layout"});
+        writeFileSync(join(dirname(current.planPath), "tester--other-plan-20260830-120002.md"), "# Damaged\n");
+        const result = run(fx);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("INVALID_PLAN_ARTIFACT");
+        expect(result.stdout).toBe("");
     });
 
     test("rejects invalid keyword arguments before reading candidates", () => {
         for (const args of [
             ["find-related"],
             ["find-related", "button", "BUTTON"],
+            ["find-related", "Σ", "ς"],
             ["find-related", " button"],
             ["find-related", "a", "b", "c", "d", "e", "f"],
         ]) {
             const fx = fixture();
-            writePlan(fx, "20260830-120000", "Change the primary button color.");
             const result = run(fx, args);
             expect(result.status).toBe(2);
             expect(result.stdout).toBe("");

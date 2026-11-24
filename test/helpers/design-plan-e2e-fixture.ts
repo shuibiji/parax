@@ -17,7 +17,7 @@ import type {SkillFixture} from "./e2e-fixture.ts";
  */
 export function publishedCheckoutPlan(fx: SkillFixture, browserTmp: string): {planPath: string; mockup: string} {
     const planDir = join(fx.root, ".parax", "projects", slugify(fx.root));
-    const planPath = join(planDir, "fixture-main-plan-20260925-010203.md");
+    const planPath = join(planDir, "fixture--main-plan-20260925-010203.md");
     const mockup = join(planDir, "designs", "checkout-20260925", "variant-A.png");
     mkdirSync(dirname(mockup), {recursive: true});
     const source = join(fx.root, "checkout-mockup.html");
@@ -31,7 +31,8 @@ export function publishedCheckoutPlan(fx: SkillFixture, browserTmp: string): {pl
     }
     expect(readImageMetadata(mockup)).toMatchObject({mimeType: "image/png", width: 768});
     rmSync(source);
-    const base = replacePlanBase("# Plan\n", {
+    const base = replacePlanBase("", {
+        title: "Checkout recovery", reviewerConcerns: null,
         supersedes: null, restorePoint: null, independentReviewEvidence: null,
         sections: {
             problemStatement: "Build one checkout recovery page that preserves the basket after a failed payment.",

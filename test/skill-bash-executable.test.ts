@@ -88,12 +88,15 @@ describe("generated Bash syntax", () => {
     }
 
     test("Plan related discovery uses the strict artifact command", () => {
-        const block = bashBlocks("plan").find((value) =>
-            value.includes("parax-plan.ts find-related"),
-        );
+        const block = bashBlocks("plan").find((value) => value.includes('parax-plan.ts" find-related'));
         expect(block, "Plan related-discovery block is missing").toBeDefined();
-        expect(block).toContain('"<keyword1>" "<keyword2>" "<keyword3>"');
-        expect(PLACEHOLDER.test(block!)).toBe(true);
+        const command = block!.replace("<keyword1>", "$PLAN_FILE").replace("<keyword2>", "build").replace("<keyword3>", "lint");
+        const result = Bun.spawnSync(["bash", "-c", command], {
+            cwd: repo,
+            env: {...process.env, HOME: home, PARAX_ROOT: ROOT, PLAN_FILE: ""},
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(JSON.parse(result.stdout.toString())).toEqual({plans: []});
     });
 
     test("checks a substantive set of complete blocks", () => {

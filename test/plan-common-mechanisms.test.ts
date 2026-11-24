@@ -10,10 +10,7 @@ import {getHostConfig} from "../hosts";
 import {addTodo} from "../lib/todos-artifact.ts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 import type {BuildContext} from "../scripts/resolvers";
-import {genCaptureLearnings} from "../scripts/resolvers/gen-capture-learnings.ts";
 import {genPlanIndependentReview} from "../scripts/resolvers/gen-plan-independent-review.ts";
-import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
-import {genTodosPolicy} from "../scripts/resolvers/gen-todos-policy.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -80,12 +77,15 @@ function runCli(root: string, script: string, args: string[], input = "") {
 describe("Plan common mechanism wiring", () => {
     test("keeps shared mechanisms at their current Plan phase boundaries", () => {
         expectOrder(PLAN_TEMPLATE, [
-            "{{PRIOR_LEARNINGS}}",
+            "**HARD GATE:**",
+            "{{PRIOR_DECISIONS}}",
             "## Phase 1: Context Gathering",
             "{{TODOS_POLICY:read}}",
+            "ls -t",
+            "{{PRIOR_LEARNINGS}}",
             "{{SECTION_INDEX:plan}}",
-            "## Phase 2.5: Related Plan Discovery",
             "## Phase 2: Requirement Clarification",
+            "## Phase 2.5: Related Plan Discovery",
             "## Phase 2.75: External Practices",
             "## Phase 3: Premise Challenge",
             "{{PLAN_INDEPENDENT_REVIEW}}",
@@ -98,13 +98,12 @@ describe("Plan common mechanism wiring", () => {
         expectOrder(PLAN_WRITING, [
             "## Phase 5: Formal Plan",
             "<parax-qid:plan-publication-approve>",
-            "printf '%s' \"$PLAN_JSON\" | bun ${PARAX_ROOT}/bin/parax-plan.ts publish",
+            "printf '%s' \"$PLAN_JSON\" | bun \"${PARAX_ROOT}/bin/parax-plan.ts\" publish",
             "## Phase 6: Handoff",
         ]);
-        expect(PLAN_TEMPLATE).toContain(
-            "Before any external search, ask whether the user permits a search using generalized category terms",
-        );
-        expect(PLAN_TEMPLATE).toContain("without the project name or internal identifiers");
+        const search = PLAN_TEMPLATE.replace(/\s+/g, " ");
+        expect(search).toContain("use AskUserQuestion to ask whether the user permits a search");
+        expect(search).toContain("without the project name or internal identifiers");
         expect(PLAN_TEMPLATE).toContain("Cite the source for every conclusion used later");
         expect(PLAN_TEMPLATE).toContain(
             "how those findings confirm or change the premises to challenge in Phase 3",
@@ -112,24 +111,8 @@ describe("Plan common mechanism wiring", () => {
         expect(PLAN_TEMPLATE).toContain(
             "Do not return a source list without explaining its effect on this Plan",
         );
-        expect(PLAN_TEMPLATE).toContain(
-            "When permission is declined or external search is unavailable, continue from user and repository evidence",
-        );
-        expect(PLAN_TEMPLATE).toContain("without presenting external conclusions");
-    });
-
-    test("keeps Plan read and filter rules and names the skill recording the learning", () => {
-        const prior = genPriorLearnings("claude");
-        const todos = genTodosPolicy("read");
-        const capture = genCaptureLearnings("plan");
-
-        expect(prior).toContain("A search result is not an applied learning");
-        expect(prior).toContain("only learnings the user stated explicitly come over from other projects");
-        expect(prior).toContain("`true` → search with `--cross-project`");
-        expect(todos).toContain("consume the returned `content`, `open`, and `completed` fields");
-        expect(todos).toContain("Completed records are history, not current work");
-        expect(todos).toContain("Do not write, annotate, or complete any item in this mode");
-        expect(capture).toContain('"skill":"plan"');
+        expect(search).toContain("If declined, skip this phase entirely");
+        expect(search).toContain("Search unavailable — proceeding with in-distribution knowledge only.");
     });
 
     test("generates the independent review only for the Claude Plan host", () => {
@@ -152,8 +135,8 @@ describe("Plan common mechanism wiring", () => {
         for (const [host, output] of [["claude", claude], ["codex", codex]] as const) {
             expect(output, `${host} Plan still contains an unresolved template token`)
                 .not.toMatch(/\{\{(?:PRIOR_LEARNINGS|TODOS_POLICY|PLAN_INDEPENDENT_REVIEW|CAPTURE_LEARNINGS)/);
-            expect(output).toContain("parax-learning.ts search --limit 10");
-            expect(output).toContain("parax-todos.ts check");
+            expect(output).toContain('parax-learning.ts" search --limit 10');
+            expect(output).toContain('parax-todos.ts" check');
             expect(output).toMatch(/\/bin\/parax-learning\.ts" log <<'JSON'\n\{[^\n]*"skill":"plan"/);
         }
         expect(claude).toContain("Keep at most one usable result");

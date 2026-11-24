@@ -20,7 +20,8 @@ let env: Record<string, string | undefined>;
  */
 function plan(name: string, problemStatement = name): string {
     const path = join(planDirectory, name);
-    writeFileSync(path, replacePlanBase("# Plan\n", {
+    writeFileSync(path, replacePlanBase("", {
+        title: "Select the current Plan", reviewerConcerns: null,
         supersedes: null, restorePoint: null, independentReviewEvidence: null,
         sections: {
             problemStatement, motivation: null, constraints: null,

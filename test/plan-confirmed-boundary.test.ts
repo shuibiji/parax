@@ -112,8 +112,8 @@ describe("confirmed Plan workflow", () => {
     test("keeps the investigation phases in order in the main template", () => {
         expectOrder(PLAN_TEMPLATE, [
             "## Phase 1: Context Gathering",
-            "## Phase 2.5: Related Plan Discovery",
             "## Phase 2: Requirement Clarification",
+            "## Phase 2.5: Related Plan Discovery",
             "## Phase 2.75: External Practices",
             "## Phase 3: Premise Challenge",
             "## Phase 4: Alternatives Generation",
@@ -125,7 +125,7 @@ describe("confirmed Plan workflow", () => {
         expect(PLAN_TEMPLATE.match(/\{\{TODOS_POLICY:read}}/g)).toHaveLength(1);
         expect(PLAN_TEMPLATE).toContain("This skill produces an engineering Plan, not implementation");
         expect(PLAN_TEMPLATE).toContain("Do not write code, scaffold a");
-        expect(PLAN_TEMPLATE).not.toContain("parax-plan.ts publish");
+        expect(PLAN_TEMPLATE).not.toContain("parax-plan.ts\" publish");
     });
 
     test("lists existing Plans, continues past discovery errors, and checks its own sections", () => {
@@ -133,10 +133,10 @@ describe("confirmed Plan workflow", () => {
         expect(allowedTools).toContain("- Write");
         expect(allowedTools).not.toMatch(/^[ \t]+- Edit$/m);
         expect(PLAN_TEMPLATE).toContain(
-            'ls -t "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$(bun ${PARAX_ROOT}/bin/parax-slug.ts)"/*-plan-*.md',
+            '"/*--*-plan-*.md',
         );
         expect(PLAN_TEMPLATE).toContain(
-            "If the command fails, show its actual error and\ncontinue as if no related Plan was found",
+            "If the command fails, show its actual error and\ncontinue the current investigation without using prior Plans",
         );
         expect(PLAN_TEMPLATE).toContain(
             "If first-principles reasoning shows that the conventional approach does not hold here",
@@ -146,6 +146,7 @@ describe("confirmed Plan workflow", () => {
             "{{SECTION:plan-writing}}",
             "## Section self-check (before you finish)",
             "{{CAPTURE_LEARNINGS}}",
+            "## Important Rules",
         ]);
     });
 
@@ -153,16 +154,18 @@ describe("confirmed Plan workflow", () => {
         expectOrder(PLAN_WRITING, [
             "**Spec Review.**",
             "Show the complete formal Plan exactly as it will be written",
-            "parax-plan.ts publish",
-            "parax-spec-review.ts write plan",
+            "parax-plan.ts\" publish",
+            "parax-spec-review.ts\" write plan",
             "{{CAPTURE_DECISIONS}}",
         ]);
         for (const dimension of ["Completeness", "Consistency", "Clarity", "Scope", "Feasibility"]) {
             expect(PLAN_WRITING).toContain(`**${dimension}**`);
         }
         const text = PLAN_WRITING.replace(/\s+/g, " ");
+        expect(text).toContain("an integer quality score from 1 to 10");
         expect(text).toContain("for at most three rounds in total");
-        expect(text).toContain("move the remaining issues into the draft's `openQuestions`");
+        expect(text).toContain("two consecutive rounds repeat an issue or the third round still leaves issues");
+        expect(text).toContain("each unresolved issue in `reviewerConcerns`");
         expect(text).toContain("Spec Review unavailable — the draft below is unreviewed.");
         expect(text).toContain("A Revise does not repeat Spec Review.");
         expect(text).toContain("A session that ends without Accept writes no statistic.");
@@ -178,11 +181,9 @@ describe("confirmed Plan workflow", () => {
         expect(PLAN_WRITING).not.toContain("{{PLAN_SECTIONS}}");
         expect(PLAN_WRITING).toContain("Show the complete formal Plan exactly as it will be written");
         expect(PLAN_WRITING).toContain("Complete Plan draft — Accept, Revise, or Restart?");
-        expect(PLAN_WRITING).toContain("Only Accept advances to publication and Phase 6");
-        expect(PLAN_WRITING).toContain(
-            "return to Phase 2.5: Related Plan Discovery and continue into Phase 2: Requirement Clarification",
-        );
-        expect(PLAN_WRITING).toContain("parax-plan.ts publish");
+        expect(PLAN_WRITING).toContain("Without Accept, do not publish");
+        expect(PLAN_WRITING).toContain("return to Phase 2: Requirement Clarification");
+        expect(PLAN_WRITING).toContain("parax-plan.ts\" publish");
         expect(getQuestion("plan-publication-approve")).toEqual({
             id: "plan-publication-approve",
             skill: "plan",
@@ -234,8 +235,8 @@ describe("confirmed Plan workflow", () => {
         const claude = `${claudeMain}\n${claudeWriting}`;
         const workflowHeadings = [
             "## Phase 1: Context Gathering",
-            "## Phase 2.5: Related Plan Discovery",
             "## Phase 2: Requirement Clarification",
+            "## Phase 2.5: Related Plan Discovery",
             "## Phase 2.75: External Practices",
             "## Phase 3: Premise Challenge",
             "## Phase 4: Alternatives Generation",
@@ -265,15 +266,17 @@ describe("confirmed Plan semantic contract", () => {
         sections.problemStatement = "One confirmed problem.";
         sections.recommendedApproach = "One accepted approach.";
 
-        const rendered = replacePlanBase("# Plan\n", {
+        const rendered = replacePlanBase("", {
+            title: "Cache invalidation",
             supersedes: null,
             restorePoint: null,
             sections,
             independentReviewEvidence: null,
+            reviewerConcerns: null,
         });
 
         expect(rendered).toBe([
-            "# Plan",
+            "# Plan: Cache invalidation",
             "",
             "## Problem Statement",
             "",
@@ -289,18 +292,22 @@ describe("confirmed Plan semantic contract", () => {
     });
 
     test("renders and strictly reads every fixed node in canonical order", () => {
-        const rendered = replacePlanBase("# Plan\n", {
-            supersedes: "tester-main-plan-20260830-000000.md",
+        const rendered = replacePlanBase("", {
+            title: "Cache invalidation",
+            supersedes: "tester--main-plan-20260830-000000.md",
             restorePoint: null,
             sections: sectionBodies(),
             independentReviewEvidence: "One usable review result.",
+            reviewerConcerns: "Remaining review issue.",
         });
-        expectOrder(rendered, HEADINGS);
+        expectOrder(rendered, [...HEADINGS, "## Reviewer Concerns"]);
         expect(Object.keys(extractPlanBase(rendered))).toEqual([
+            "title",
             "supersedes",
             "restorePoint",
             "sections",
             "independentReviewEvidence",
+            "reviewerConcerns",
         ]);
         expect(extractPlanBase(rendered).sections).toEqual(sectionBodies());
     });

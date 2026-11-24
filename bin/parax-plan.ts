@@ -12,10 +12,8 @@ import {
     readdirSync,
     rmSync,
 } from "node:fs";
-import {homedir, userInfo} from "node:os";
-import {basename, dirname, join, resolve} from "node:path";
-import {checkCaseShape} from "../lib/bdd-case-shape.ts";
-import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
+import {userInfo} from "node:os";
+import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 import {
     type DurableAtomicWriteLifecycle,
     withFileLock,
@@ -31,7 +29,7 @@ import {
     parsePlanRestoreArtifact,
     parsePlanRestoreFilename,
 } from "../lib/plan-restore-artifact.ts";
-import {collaborationPaths} from "../lib/project-settings.ts";
+import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
 import {
     type EngFailureMode,
     type FailureMode,
@@ -43,7 +41,6 @@ import {
     type PlanBaseUpdateField,
     checkPlanArtifactShape,
     extractApprovedDesignDirection,
-    extractCaseReport,
     extractApprovedMockups,
     extractEngFailureModes,
     extractFailureModes,
@@ -53,7 +50,6 @@ import {
     isImplementationEffort,
     replaceApprovedDesignDirection,
     replaceApprovedMockups,
-    replaceCaseReport,
     replaceEngFailureModes,
     replaceFailureModes,
     replaceImplementationTasks,
@@ -104,7 +100,6 @@ interface PlanSnapshot {
     failureModes: ReturnType<typeof extractFailureModes>;
     engFailureModes: ReturnType<typeof extractEngFailureModes>;
     implementationTasks: ReturnType<typeof extractImplementationTasks>;
-    caseReport: ReturnType<typeof extractCaseReport>;
     approvedMockups: ReturnType<typeof extractApprovedMockups>;
     proposedDesign: ReturnType<typeof extractProposedDesign>;
     approvedDesignDirection: ReturnType<typeof extractApprovedDesignDirection>;
@@ -174,16 +169,6 @@ function loginName(): string {
     } catch {
         return "unknown";
     }
-}
-
-/**
- * 读取 ParaX 状态根目录
- * @returns 规范状态根目录
- */
-function stateRoot(): string {
-    return resolve(
-        process.env["PARAX_STATE_ROOT"] ?? join(process.env.HOME ?? homedir(), ".parax"),
-    );
 }
 
 /**
@@ -274,7 +259,7 @@ function cleanupPlanAtomicTemps(path: string): void {
  * 清理计划修订暂存目录中可识别的中断临时文件
  */
 function cleanupPlanStagedAtomicTemps(): void {
-    const directory = join(stateRoot(), "tmp");
+    const directory = join(paraxStateRoot(), "tmp");
     if (!existsSync(directory)) {
         return;
     }
@@ -348,7 +333,7 @@ function validateRestorePointPath(rawRestorePath: string, expectedPlan: string):
 function validateStagedPlanIdentity(rawPlanPath: string): string {
     const planPath = resolve(rawPlanPath);
     if (
-        dirname(planPath) !== join(stateRoot(), "tmp")
+        dirname(planPath) !== join(paraxStateRoot(), "tmp")
         || !/^plan-revision-[1-9]\d*-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/.test(basename(planPath))
     ) {
         throw new Error("PLAN: INVALID_STAGED_PLAN_PATH");
@@ -381,7 +366,7 @@ function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
         const current = read(planPath, "PLAN");
         assertPlanShape(current);
         const token = `${process.pid}-${randomUUID()}`;
-        const bodyPath = join(stateRoot(), "tmp", `plan-revision-${token}.md`);
+        const bodyPath = join(paraxStateRoot(), "tmp", `plan-revision-${token}.md`);
         try {
             writeFileAtomic(bodyPath, current, 0o600);
             const persistedBody = read(bodyPath, "PLAN_REVISION");
@@ -445,11 +430,10 @@ function publishPlan(input: string): PlanSnapshot {
     const planDir = projectPlanDir(root);
     const allocationLock = join(planDir, ".parax-plan-create");
 
-    const planPath = withFileLock(allocationLock, "parax plan allocation", () => {
+    return withFileLock(allocationLock, "parax plan allocation", () => {
         cleanupPlanFamilyAtomicTemps(planDir);
         const supersedes = latestBranchPlanFilename(planDir, branchKey);
-        const content = replacePlanBase("# Plan\n", {...draft, supersedes});
-        assertPlanShape(content);
+        const content = replacePlanBase("", {...draft, supersedes});
         const now = Date.now();
         for (let offset = 0; offset < PLAN_ALLOCATION_ATTEMPTS; offset++) {
             const stamp = planTimestamp(new Date(now + offset * 1_000));
@@ -457,12 +441,10 @@ function publishPlan(input: string): PlanSnapshot {
             if (existsSync(planPath)) {
                 continue;
             }
-            writeVerifiedPlan(planPath, content);
-            return planPath;
+            return planSnapshotFromBody(planPath, writeVerifiedPlan(planPath, content));
         }
         throw new Error("PLAN: NAME_ALLOCATION_EXHAUSTED");
     });
-    return snapshotDurablePlan(planPath);
 }
 
 /**
@@ -710,7 +692,7 @@ function parseNullablePlanSection(value: unknown, field: string): string | null 
  * @param value 待校验的语义值
  * @returns 关联元数据、独立复核证据和十四个可选正文节点
  */
-function parsePlanBaseDraft(value: unknown): PlanBaseDraft {
+function parsePlanBaseDraft(value: unknown): Omit<PlanBaseDraft, "title" | "reviewerConcerns"> {
     const root = closedObject(
         value,
         ["supersedes", "restorePoint", "sections", "independentReviewEvidence"],
@@ -752,6 +734,7 @@ function parsePlanBaseUpdate(value: unknown): PlanBaseUpdate {
     const fields: PlanBaseUpdateField[] = [
         ...PLAN_BASE_SECTION_FIELDS.map(([field]) => field),
         "independentReviewEvidence",
+        "reviewerConcerns",
     ];
     const record = value as Record<string, unknown>;
     const actual = Object.keys(record);
@@ -776,8 +759,11 @@ function parsePlanBaseUpdate(value: unknown): PlanBaseUpdate {
  */
 function parseAcceptedPlanInput(value: unknown): PlanBaseDraft {
     const sectionFields = PLAN_BASE_SECTION_FIELDS.map(([field]) => field);
-    const fields = [...sectionFields, "independentReviewEvidence"];
+    const fields = ["title", ...sectionFields, "independentReviewEvidence", "reviewerConcerns"];
     const root = closedObject(value, fields, "PLAN_INPUT");
+    if (typeof root["title"] !== "string") {
+        throw new Error("INVALID_PLAN_INPUT: title must be a string");
+    }
     const sections = Object.fromEntries(
         sectionFields.map((field) => [
             field,
@@ -785,6 +771,7 @@ function parseAcceptedPlanInput(value: unknown): PlanBaseDraft {
         ]),
     ) as PlanBaseDraft["sections"];
     return {
+        title: root["title"],
         supersedes: null,
         restorePoint: null,
         sections,
@@ -792,6 +779,7 @@ function parseAcceptedPlanInput(value: unknown): PlanBaseDraft {
             root["independentReviewEvidence"],
             "independentReviewEvidence",
         ),
+        reviewerConcerns: parseNullablePlanSection(root["reviewerConcerns"], "reviewerConcerns"),
     };
 }
 
@@ -800,29 +788,8 @@ function parseAcceptedPlanInput(value: unknown): PlanBaseDraft {
  * @param path 语义输入路径
  * @returns 关联元数据、独立复核证据和十四个可选正文节点
  */
-function readPlanBaseDraft(path: string): PlanBaseDraft {
+function readPlanBaseDraft(path: string): ReturnType<typeof parsePlanBaseDraft> {
     return parsePlanBaseDraft(readJson(path, "PLAN_INPUT"));
-}
-
-/**
- * 校验 CASE 正文和视觉目标
- * @param body CASE 正文
- * @param plan 可选计划正文
- * @returns CASE 问题列表
- */
-function caseProblems(body: string, plan?: string): string[] {
-    const shape = checkCaseShape(body).map((problem) =>
-        `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}`
-    );
-    const approvedPaths = plan === undefined
-        ? undefined
-        : extractApprovedMockups(plan).map((mockup) => mockup.path);
-    return [
-        ...shape,
-        ...checkCaseVisualTargets(body, approvedPaths).map((problem) =>
-            `INVALID_CASE_VISUAL_TARGET: ${problem}`
-        ),
-    ];
 }
 
 /**
@@ -841,7 +808,10 @@ function assertPlanShape(text: string): void {
  * @param path 计划路径
  * @param content 规范计划正文
  */
-function writeVerifiedPlan(path: string, content: string): void {
+function writeVerifiedPlan(path: string, content: string): string {
+    if (Buffer.byteLength(content, "utf8") > MAX_PLAN_TEXT_BYTES) {
+        throw new Error(`INVALID_PLAN: exceeds ${MAX_PLAN_TEXT_BYTES} bytes`);
+    }
     assertPlanShape(content);
     cleanupPlanAtomicTemps(path);
     let mode = 0o600;
@@ -864,6 +834,26 @@ function writeVerifiedPlan(path: string, content: string): void {
     if (persisted !== content) {
         throw new Error("PLAN: WRITE_VERIFICATION_FAILED");
     }
+    return persisted;
+}
+
+/**
+ * 用已读回的正文生成计划快照
+ * @param planPath 正式计划或工作稿的路径
+ * @param body 已核对的计划正文
+ */
+function planSnapshotFromBody(planPath: string, body: string): PlanSnapshot {
+    return {
+        planPath,
+        body,
+        planBase: extractPlanBase(body),
+        failureModes: extractFailureModes(body),
+        engFailureModes: extractEngFailureModes(body),
+        implementationTasks: extractImplementationTasks(body),
+        approvedMockups: extractApprovedMockups(body),
+        proposedDesign: extractProposedDesign(body),
+        approvedDesignDirection: extractApprovedDesignDirection(body),
+    };
 }
 
 /**
@@ -877,25 +867,7 @@ function snapshotPlan(planPath: string): PlanSnapshot {
         cleanupPlanAtomicTemps(resolvedPlanPath);
         const body = read(resolvedPlanPath, "PLAN");
         assertPlanShape(body);
-        const caseReport = extractCaseReport(body);
-        if (caseReport !== null) {
-            const problems = caseProblems(caseReport, body);
-            if (problems.length > 0) {
-                throw new Error(problems.join("\n"));
-            }
-        }
-        return {
-            planPath: resolvedPlanPath,
-            body,
-            planBase: extractPlanBase(body),
-            failureModes: extractFailureModes(body),
-            engFailureModes: extractEngFailureModes(body),
-            implementationTasks: extractImplementationTasks(body),
-            caseReport,
-            approvedMockups: extractApprovedMockups(body),
-            proposedDesign: extractProposedDesign(body),
-            approvedDesignDirection: extractApprovedDesignDirection(body),
-        };
+        return planSnapshotFromBody(resolvedPlanPath, body);
     });
 }
 
@@ -909,11 +881,11 @@ export function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
 }
 
 /**
- * 校验相关计划搜索使用的关键词参数
+ * 校验关键词并生成忽略大小写的字面匹配规则
  * @param values 一至五个固定字符串关键词
- * @returns 已校验的关键词
+ * @returns 匹配正文的关键词表达式
  */
-function validateRelatedPlanKeywords(values: readonly string[]): string[] {
+function relatedPlanPatterns(values: readonly string[]): RegExp[] {
     if (
         values.length < 1
         || values.length > 5
@@ -921,10 +893,14 @@ function validateRelatedPlanKeywords(values: readonly string[]): string[] {
     ) {
         throw new Error("INVALID_RELATED_PLAN_KEYWORDS: expected 1-5 trimmed strings");
     }
-    if (new Set(values.map((keyword) => keyword.toLocaleLowerCase("en-US"))).size !== values.length) {
-        throw new Error("INVALID_RELATED_PLAN_KEYWORDS: keywords must be unique");
-    }
-    return [...values];
+    return values.map((value, index) => {
+        const literal = RegExp.escape(value);
+        const sameWord = new RegExp(`^${literal}$`, "iu");
+        if (values.slice(0, index).some((prior) => sameWord.test(prior))) {
+            throw new Error("INVALID_RELATED_PLAN_KEYWORDS: keywords must be unique");
+        }
+        return new RegExp(literal, "iu");
+    });
 }
 
 /**
@@ -958,15 +934,12 @@ function listDurablePlanSnapshots(): PlanSnapshot[] {
  * @returns 按文件名排序的相关计划快照
  */
 function relatedPlans(values: readonly string[]): PlanSnapshot[] {
-    const keywords = validateRelatedPlanKeywords(values)
-        .map((keyword) => keyword.toLocaleLowerCase("en-US"));
+    const patterns = relatedPlanPatterns(values);
     const plans = listDurablePlanSnapshots();
     return plans.filter(({planBase}) => {
-        const searchable = JSON.stringify({
-            sections: planBase.sections,
-            independentReviewEvidence: planBase.independentReviewEvidence,
-        }).toLocaleLowerCase("en-US");
-        return keywords.some((keyword) => searchable.includes(keyword));
+        const values = [planBase.title, ...Object.values(planBase.sections),
+            planBase.independentReviewEvidence, planBase.reviewerConcerns];
+        return values.some((value) => value !== null && patterns.some((pattern) => pattern.test(value)));
     });
 }
 
@@ -1009,7 +982,7 @@ function rewrite(
  */
 function replaceMockups(planPath: string, inputPath: string): void {
     const path = resolve(inputPath);
-    if (dirname(path) !== join(stateRoot(), "tmp") || !basename(path).endsWith(".json")) {
+    if (dirname(path) !== join(paraxStateRoot(), "tmp") || !basename(path).endsWith(".json")) {
         throw new Error("INVALID_APPROVED_MOCKUPS_INPUT: expected a managed JSON path");
     }
     const input = readJson(path, "APPROVED_MOCKUPS_INPUT");
@@ -1027,13 +1000,6 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
     withFileLock(canonicalBody, "parax staged plan publication", () => {
         const revised = read(canonicalBody, "PLAN_REVISION");
         assertPlanShape(revised);
-        const caseBody = extractCaseReport(revised);
-        if (caseBody !== null) {
-            const problems = caseProblems(caseBody);
-            if (problems.length > 0) {
-                throw new Error(problems.join("\n"));
-            }
-        }
         withFileLock(canonicalPlan, "parax plan revision", () => {
             const current = read(canonicalPlan, "PLAN");
             assertPlanShape(current);
@@ -1050,6 +1016,10 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
  * @returns 进程退出码
  */
 async function main(): Promise<number> {
+    const override = process.env.PARAX_STATE_ROOT;
+    if (override !== undefined && !isAbsolute(override)) {
+        throw new Error("ParaX state root must be absolute");
+    }
     const command = process.argv[2] ?? "";
     // 发布用户确认的新计划
     if (command === "publish") {
@@ -1091,7 +1061,7 @@ async function main(): Promise<number> {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [input-file]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [input-file]",
         );
     }
     // 读取并校验已发布计划
@@ -1150,7 +1120,10 @@ async function main(): Promise<number> {
         // 替换基础计划节点
         if (command === "replace-base") {
             const input = readPlanBaseDraft(bodyPath);
-            rewritePlan(target, (plan) => replacePlanBase(plan, input));
+            rewritePlan(target, (plan) => {
+                const {title, reviewerConcerns} = extractPlanBase(plan);
+                return replacePlanBase(plan, {...input, title, reviewerConcerns});
+            });
             process.stdout.write("PLAN_BASE_REPLACED\n");
             return 0;
         }
@@ -1203,25 +1176,8 @@ async function main(): Promise<number> {
     }
     if (bodyPath === "" || process.argv.length !== 5) {
         throw new Error(
-            "usage: parax-plan.ts <replace-case-report|replace-review-report|replace-design-proposal|replace-design-direction> <revision.md> <body.md>",
+            "usage: parax-plan.ts <replace-review-report|replace-design-proposal|replace-design-direction> <revision.md> <body.md>",
         );
-    }
-    // 替换验收案例报告
-    if (command === "replace-case-report") {
-        const target = validateStagedPlanPath(planPath);
-        const body = read(bodyPath, "CASE");
-        withFileLock(target, "parax plan artifact", () => {
-            const plan = read(target, "PLAN");
-            assertPlanShape(plan);
-            const problems = caseProblems(body, plan);
-            if (problems.length > 0) {
-                throw new Error(problems.join("\n"));
-            }
-            const next = replaceCaseReport(plan, body);
-            writeVerifiedPlan(target, next);
-        });
-        process.stdout.write("CASE_REPLACED\n");
-        return 0;
     }
     // 替换计划评审报告
     if (command === "replace-review-report") {
