@@ -18,29 +18,30 @@
 | 行为检查对象 | [Behavior Review](plan-case-review-doc.md#behavior-review) | 共用结构、来源、覆盖、语义和视觉关联标准 |
 | 完成状态与经验 | [Preamble](scripts/resolvers/gen-preamble.md)、[Capture Learnings](scripts/resolvers/gen-capture-learnings.md) | 使用既有规则，不另定成功状态 |
 
-前言、[适用决定](scripts/resolvers/gen-prior-decisions.md)、[经验](scripts/resolvers/gen-prior-learnings.md)和用户提问沿用现有公共内容。参考 Design Review 的先核对实际产物、报告与修正分离、获准后最小修改及复查顺序；本 Skill 的对象是用例，不把浏览器审查或设计评分搬进来。只复用行为判断标准，不重复主审的反证搜索和独立模型复核，不消费规划任务发布、主审日志或 Plan 报告的写入步骤。
+新复审先执行公共前言，在调查或首次业务提问前读取[适用决定](scripts/resolvers/gen-prior-decisions.md#flow)，在行为检查前读取并核实[相关经验](scripts/resolvers/gen-prior-learnings.md#flow)。用户提问沿用公共前言。参考 Design Review 的先核对实际产物、报告与修正分离、获准后最小修改及复查顺序；本 Skill 的对象是用例，不把浏览器审查或设计评分搬进来。只复用行为判断标准，不重复主审的反证搜索和独立模型复核，不消费规划任务发布、主审日志或 Plan 报告的写入步骤。
 
 ## Flow
 
 ```text
 Same-run return → verify retained identity / actual content / checks / permission / save results → first unfinished own step
-New review → Entry → existing preparation → exact formal Plan and its exact existing case file
-  ├─ Missing input → explain and stop; do not generate a replacement
-  ├─ Unconfirmed ownership or unreadable required source → stop or ask for the exact input
-  └─ Read complete formal Plan and actual case file, confirm the corresponding name and existing link
-       → full review by default; requested subset → state that scope and include affected relationships
-       → existing structure and behavior checks
-       ├─ Readable malformed CASE → audit the actual errors, not an absent file
-       ├─ Formal Plan is clear and CASE is wrong or outdated → review the actual errors; authorized same-path correction
-       ├─ Unpublished primary decision or inconsistent Plan/mockup source → report the owning review; no guessed source or dependent save
-       ├─ Image unavailable → use confirmed Plan constraints and state the visual limitation
-       └─ Actual review scope → findings
+New review → Preamble → Prior Decisions before investigation or the first business question → exact formal Plan
+  ├─ Plan missing, or both its CASE and report link absent → explain and stop; do not generate a replacement
+  ├─ Wrong link, missing linked target or unreadable required source → report the error; stop dependent work
+  ├─ Ownership unclear → ask for the exact input; do not select another file
+  └─ Read complete formal Plan and its actual CASE even if the report has no link yet
+       → read applicable upstream tasks: exact phase file when handed off; separate source view when aggregation is needed
+       → full review by default; requested subset → validate mockup associations against the formal Plan's complete approvedMockups first, then state the requested scope and check its semantics and affected relationships
+       → Prior Learnings: verify relevant experience → perform structure, full approvedMockups association, and scoped behavior checks
+       ├─ Readable malformed CASE, or CASE wrong or outdated against a clear Plan → include actual errors in findings
+       ├─ Unpublished primary decision or inconsistent Plan/mockup source → report to the owner; exclude dependent fixes
+       └─ Image unavailable → continue semantic checks against confirmed Plan constraints; state the visual limitation
+       → findings and limits for the actual review scope
             ├─ No finding → explain the actual checks and limits
             ├─ Requirement change → report for the owning review; do not change Plan
             ├─ Report only, no permission or declined fix → leave formal business artifacts unchanged
-             └─ Authorized source-consistent fix → read current complete CASE → complete checks for this save
-                  ├─ Still invalid or beyond permission → do not save; explain remaining work
-                  └─ Shared same-path CASE save → actual-file comparison and recheck; no whole-run copy
+            └─ Authorized source-consistent fix → read current complete CASE → complete checks for this save
+                 ├─ Still invalid or beyond permission → do not save; explain remaining work
+                 └─ Shared same-path CASE save → actual-file comparison and recheck; no whole-run copy
        → explain actual findings, saved fixes, open issues and affected earlier Engineering → existing shared learning and completion rules
 Publication failure or cancellation → stop subsequent writes, preserve actual results and diagnostics
 Continuation:
@@ -56,12 +57,14 @@ Continuation:
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Missing Plan or CASE | 不自动生成 | 说明缺少的准确输入 | 不转成主审或创建空 CASE |
-| Unconfirmed ownership or I/O failure | 不换另一份文件凑数 | 按 Case Artifact 从准确正式 Plan 名称核对唯一用例路径与链接；错误等待准确输入或报告 | 不根据相似标题、mtime、当前分支或本次复审时间猜来源 |
+| Missing Plan or absent CASE | 缺 Plan，或对应 CASE 和报告链接都没有时停止 | 说明缺少的输入，不自动生成 | 不转成主审或创建空 CASE |
+| Existing CASE | 从准确正式 Plan 名称取得唯一用例路径；有报告链接时核对指向 | 即使报告尚无链接，也读取已有文件全文 | 不将文件存在当作主审已完成 |
+| Broken link, unclear ownership or I/O failure | 链接错指、链接目标缺失或必要文件不可读时报告实际错误，停止依赖步骤；归属不明时询问准确输入 | 保留原路径，不另选文件 | 不按相似标题、mtime、当前分支或复审时间猜来源 |
+| Applicable upstream tasks | 按 [Primary Inputs](plan-case-review-doc.md#upstream-consumption) 读取同一 Plan 的适用任务 | 准确阶段路径读该文件；需要跨阶段汇总时读单独的临时来源视图 | 任务只作行为检查的来源，不覆盖正式 Plan |
 | Malformed readable CASE | 错误内容也是评审对象 | 使用原文和现有校验器的真实结果 | 不把格式错当作没有文件 |
 | Confirmed scope change | 已取消行为对应的旧用例是审查对象，不因文件仍在而成为现行需求 | 默认报告；获准后更新受影响场景和标记。Plan 或批准图尚未同步时交原生产者，不代写 | 同一 CASE 保留仍有效内容，完整关联校验使用当前 Plan 的全部图片目标，不过滤路径或伪造覆盖 |
 | Missing image | 保留已确认语义并说明限制 | 不猜图像，不声称视觉通过 | 不因没有像素证据而编造要求 |
-| Full or selected scope | 默认整份，用户指定局部则如实标明 | 检查指定范围及受影响关系 | 局部通过不等于完整通过 |
+| Full or selected scope | 默认整份，用户指定局部则如实标明 | 即使局部且只出报告，也先按正式 Plan 的完整 approvedMockups 核对图片关联，再将语义检查限定在指定范围及受影响关系 | 写权限不变；局部通过不等于完整通过，不缩小图片校验清单 |
 | No finding | 不编造问题 | 说明实际检查范围 | 不伪造修正或应用测试结果 |
 | Requirement or source conflict | 不替用户决定新需求，也不替未完成主审发布 Plan | 正式来源明确时，普通用例错误按授权修正；涉及未发布业务决定或来源自身矛盾时报告所属评审并停止依赖改写 | 不拿未发布工作稿或旧报告覆盖正式来源，也不把普通用例错误误作禁止修正的来源冲突 |
 | Report only or declined fix | 不修改 CASE、正式 Plan 及其他业务产物 | 交付发现和建议；临时文件与公共经验记录按已有规则处理 | 不进入 CASE 保存流程，不扩大其他产物的写入权限 |
@@ -75,11 +78,11 @@ Continuation:
 
 ## Intake and Review
 
-使用主审实际交接或用户明确指定的准确正式 Plan 与用例路径。按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从该 Plan 的规范文件名取得同一用户、分支、日期和时间对应的用例名，直接读取项目状态目录中的实际文件，并核对已有报告链接；不采用当前用户或复审时间，不搜索最新用例，也不从 Plan 快照取正文。缺少明确来源时先补齐，不把需求覆盖检查降成无来源的格式检查。
+使用主审实际交接或用户明确指定的准确正式 Plan。按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从该 Plan 的规范文件名取得同一用户、分支、日期和时间对应的用例名，若交接或用户也给出了用例路径，核对它与此路径一致。直接读取项目状态目录中的实际文件；报告已有链接时核对指向，尚无链接也照常读取已有 CASE。不采用当前用户或复审时间，不搜索最新用例，也不从 Plan 快照取正文。缺少明确来源时先补齐，不把需求覆盖检查降成无来源的格式检查。
 
 读取完整正式 Plan、实际完整 CASE，以及同一 Plan 的适用任务、两类失败模式、设计文字和批准图片。文件已经保存不代表主审已完成；不读取主审尚未发布的工作稿来替代正式要求，也不因旧报告曾通过就跳过当前内容。上游任务使用准确文件读取或临时 Plan 聚合视图，不给单任务文件 reader 传 Plan 路径，不创建新的读取模式。
 
-默认检查整份用例。用户只要求检查部分时，明确范围并检查受影响的关系；未检查部分不说通过。检查遗漏、擅自增加需求、前后矛盾、含糊预期、重复场景、独立性、抽象层级和视觉关联。
+默认检查整份用例。用户只要求检查部分（包括只出报告的局部复审）时，仍先按正式 Plan 完整的 `approvedMockups` 核对图片关联，再明确局部范围并将语义审查限定在该范围及受影响关系；写权限保持不变，未检查部分不说通过。检查遗漏、擅自增加需求、前后矛盾、含糊预期、重复场景、独立性、抽象层级和视觉关联。
 
 每项问题说明准确场景或原文、对应来源、影响和建议，不强凑数量，不另生成永久问题身份。可读的格式错误使用现有校验器核对，语义问题由实际来源支撑；程序检查通过不等于语义检查完成。
 
@@ -99,7 +102,7 @@ Continuation:
 
 向用户说明实际检查范围、问题及其来源、确实保存的修正、仍未处理的事项和检查限制。没有修改时明确说 CASE 未改，没有运行应用测试时不写测试通过。
 
-复审说明在当前会话中交付，主审日志和 Plan 内报告保持不变。下一次复审仍重新读取实际来源，不把上次的结论当作内容没有变化的证明。旧主审日志和 Plan 报告不因本次修正自动变成新复审结果；后续实际读取保存后的 CASE。若修正揭示旧工程清单未覆盖的已确认行为，按 [Later material changes](plan-doc.md#recommended-manual-flow) 说明影响并给适用建议，不改写工程清单或自动重跑。
+复审说明在当前会话中交付，主审日志和 Plan 内报告保持不变。下一次复审仍重新读取实际来源，不把上次的结论当作内容没有变化的证明。旧主审日志和 Plan 报告不因本次修正自动变成新复审结果。[Implement](implement-doc.md#consume-the-inputs) 读取同一实际 CASE 和完整 Plan 指导实施与验收；[工程评审](plan-eng-review-doc.md#test-plan-artifact) 全文读取并校验 CASE，再参考适用行为设计测试。若旧工程结论或 QA 清单与当前确认范围有实质差异，例如漏掉现行行为或仍要求已取消的行为，按 [Later material changes](plan-doc.md#recommended-manual-flow) 说明实际影响并给适用建议，不代改清单或自动重跑。
 
 发生保存错误时报告准确失败步骤及实际已保存内容，保留诊断，不假称回滚。公共 Learning 和完成状态按各自规则处理，不掩盖未完成的工作。
 
