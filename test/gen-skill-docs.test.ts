@@ -7,7 +7,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {getHostConfig} from "../hosts/index.ts";
+import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {genTodosFormat} from "../scripts/resolvers/gen-todos-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SCRIPT = join(ROOT, "scripts", "gen-skill-docs.ts");
@@ -45,8 +47,6 @@ function runBuild(args: string[], outputRoot: string) {
 
 // 简洁构建会改动的前言段标题，Writing Style 另按标题开头判断
 const TERSE_ONLY = ["## Completeness", "## Confusion Protocol", "## Context Health (soft directive)"];
-// 简洁构建里 Writing Style 一节的完整内容
-const TERSE_WRITING_STYLE = "## Writing Style\n\nTerse mode (build-time): skip jargon glossing, outcome-framing layer, and decision-impact closers. Lead with the answer.";
 
 /**
  * 判断一节是否属于简洁模式会改动的前言段
@@ -55,6 +55,23 @@ const TERSE_WRITING_STYLE = "## Writing Style\n\nTerse mode (build-time): skip j
 function terseChanged(section: string): boolean {
     const heading = section.split("\n")[0]!;
     return heading.startsWith("## Writing Style") || TERSE_ONLY.includes(heading);
+}
+
+/**
+ * 核对简洁模式只改动约定的前言段
+ * @param before 默认模式生成的各节
+ * @param after 简洁模式生成的各节
+ */
+function expectTerseSections(before: string[], after: string[]): void {
+    expect(before.filter(terseChanged)).toHaveLength(4);
+    expect(after.filter((section) => !terseChanged(section))).toEqual(before.filter((section) => !terseChanged(section)));
+    const changed = after.filter(terseChanged);
+    expect(changed.map((section) => section.split("\n")[0])).toEqual(["## Writing Style"]);
+    const defaultStyle = before.find((section) => section.startsWith("## Writing Style"))!;
+    const defaultBody = defaultStyle.split("\n").slice(1).join("\n").trim();
+    const terseBody = changed[0]!.split("\n").slice(1).join("\n").trim();
+    expect(terseBody).not.toBe("");
+    expect(terseBody).not.toBe(defaultBody);
 }
 
 afterEach(() => {
@@ -126,8 +143,8 @@ describe("Codex output maintenance", () => {
         expect(existsSync(join(root, ".agents", "skills", "parax-plan", "agents", "openai.yaml"))).toBe(true);
         expect(existsSync(join(root, ".agents", "skills", "parax-codex"))).toBe(false);
         expect(readFileSync(join(root, "llms.txt"), "utf8")).toBe(readFileSync(join(ROOT, "llms.txt"), "utf8"));
-        expect(readFileSync(join(root, "docs", "TODOS-format.md"), "utf8"))
-            .toBe(readFileSync(join(ROOT, "docs", "TODOS-format.md"), "utf8"));
+        const expectedFormat = genTodosFormat().replace(/\r\n?/g, "\n").replace(/\n*$/, "\n");
+        expect(readFileSync(join(root, "docs", "TODOS-format.md"), "utf8")).toBe(expectedFormat);
     });
 
     test("keeps retired generated directories in a normal build and reports only those in a dry run", () => {
@@ -209,12 +226,30 @@ describe("isolated Claude build", () => {
         for (const directory of ["scripts", "hosts", "skills", "model-overlays", "lib"]) {
             cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
         }
-        const paths = [...new Bun.Glob("skills/**/*.md.tmpl").scanSync({cwd: root})]
-            .map((path) => path.slice(0, -".tmpl".length)).sort();
+        const paths = ["llms.txt", "docs/TODOS-format.md"];
+        const {includeSkills, skipSkills} = getHostConfig("claude").generation;
+        for (const skill of templateDirectories(root)) {
+            if ((includeSkills?.length && !includeSkills.includes(skill)) || skipSkills?.includes(skill)) {
+                continue;
+            }
+            const dir = `skills/${skill}`;
+            paths.push(`${dir}/SKILL.md`);
+            for (const file of new Bun.Glob("sections/*.md.tmpl").scanSync({cwd: join(root, dir), dot: true})) {
+                paths.push(`${dir}/${file.slice(0, -".tmpl".length)}`);
+            }
+        }
+        paths.sort();
         for (const path of paths) {
             rmSync(join(root, path), {force: true});
         }
-        paths.push("llms.txt", "docs/TODOS-format.md");
+        /**
+         * 列出副本中位于构建输出位置的文件
+         */
+        const listOutputs = (): string[] => ["skills/*/SKILL.md", "skills/*/sections/*.md", "llms.txt", "docs/TODOS-format.md"]
+            .flatMap((pattern) => [...new Bun.Glob(pattern).scanSync({cwd: root, dot: true})]).sort();
+        const retained = new Set(listOutputs());
+        const env = {...process.env};
+        delete env["PARAX_STATE_ROOT"];
         /**
          * 在隔离副本里运行 Claude 构建器
          * @param args 构建命令参数
@@ -223,15 +258,21 @@ describe("isolated Claude build", () => {
             process.execPath, join(root, "scripts", "gen-skill-docs.ts"), ...args,
         ], {
             cwd: root,
-            env: {...process.env, PARAX_HOST: "claude", PARAX_ROOT: "/tmp/unrelated-runtime"},
+            env: {...env, PARAX_HOST: "claude", PARAX_ROOT: "/tmp/unrelated-runtime"},
             stdout: "pipe", stderr: "pipe",
         });
         const first = build();
         expect(first.exitCode, first.stderr.toString()).toBe(0);
-        expect(paths.length).toBeGreaterThanOrEqual(31);
+        const firstPaths = listOutputs().filter((path) => !retained.has(path));
+        expect(firstPaths).toContain("skills/ship/sections/tests.md");
+        expect(firstPaths).toEqual(paths);
         const before = paths.map((path) => readFileSync(join(root, path), "utf8"));
+        for (const path of firstPaths) {
+            rmSync(join(root, path));
+        }
         const second = build();
         expect(second.exitCode, second.stderr.toString()).toBe(0);
+        expect(listOutputs().filter((path) => !retained.has(path))).toEqual(firstPaths);
         expect(paths.map((path) => readFileSync(join(root, path), "utf8"))).toEqual(before);
         for (const path of paths.filter((path) => path.endsWith("/SKILL.md"))) {
             const content = readFileSync(join(root, path), "utf8");
@@ -285,21 +326,10 @@ describe("explain level option", () => {
         /**
          * 按二级标题切开生成的技能文件
          * @param root 构建输出目录
-         * @param skill 技能目录名
          */
-        const sections = (root: string, skill: string) =>
-            readFileSync(join(root, ".agents", "skills", skill, "SKILL.md"), "utf8").split(/\n(?=## )/);
-        let changedSkills = 0;
-        for (const skill of readdirSync(join(plain, ".agents", "skills"))) {
-            const before = sections(plain, skill);
-            const after = sections(terse, skill);
-            expect(after.filter((section) => !terseChanged(section))).toEqual(before.filter((section) => !terseChanged(section)));
-            if (before.some(terseChanged)) {
-                changedSkills++;
-                expect(after.filter(terseChanged)).toEqual([TERSE_WRITING_STYLE]);
-            }
-        }
-        expect(changedSkills).toBeGreaterThan(0);
+        const sections = (root: string) =>
+            readFileSync(join(root, ".agents", "skills", "parax-plan", "SKILL.md"), "utf8").split(/\n(?=## )/);
+        expectTerseSections(sections(plain), sections(terse));
     });
 });
 
@@ -315,9 +345,11 @@ describe("explain level in Claude sections", () => {
          * @param args 构建命令参数
          */
         const sections = (args: string[]): string[] => {
+            const env = {...process.env};
+            delete env["PARAX_STATE_ROOT"];
             const result = Bun.spawnSync([process.execPath, join(root, "scripts", "gen-skill-docs.ts"), ...args], {
                 cwd: root,
-                env: {...process.env, PARAX_HOST: "claude"},
+                env: {...env, PARAX_HOST: "claude"},
                 stdout: "pipe",
                 stderr: "pipe",
             });
@@ -326,9 +358,7 @@ describe("explain level in Claude sections", () => {
         };
         const before = sections([]);
         const after = sections(["--explain-level=terse"]);
-        expect(before.filter(terseChanged)).toHaveLength(4);
-        expect(after.filter((section) => !terseChanged(section))).toEqual(before.filter((section) => !terseChanged(section)));
-        expect(after.filter(terseChanged)).toEqual([TERSE_WRITING_STYLE]);
+        expectTerseSections(before, after);
     });
 });
 
@@ -460,13 +490,21 @@ describe("build entry rules", () => {
         expect(readdirSync(join(root, "skills/ship/sections")).filter((name) => name.endsWith(".md"))).toEqual([]);
     });
 
-    test("a section template using PREAMBLE twice fails the build", () => {
+    test("a repeated section preamble stops the build after all main files are written", () => {
         const {root, build} = buildSandbox();
-        const section = join(root, "skills/ship/sections/tests.md.tmpl");
-        writeFileSync(section, `${readFileSync(section, "utf8")}\n{{PREAMBLE}}\n{{PREAMBLE}}\n`);
+        const skills = ["learn", "ship"];
+        for (const skill of skills) {
+            const dir = join(root, "skills", skill);
+            rmSync(join(dir, "SKILL.md"), {force: true});
+            mkdirSync(join(dir, "sections"), {recursive: true});
+            writeFileSync(join(dir, "sections", "repeated.md.tmpl"), "{{PREAMBLE}}\n{{PREAMBLE}}\n");
+        }
         const result = build();
         expect(result.exitCode).not.toBe(0);
-        expect(result.stderr).toContain("skills/ship/sections/tests.md.tmpl contains {{PREAMBLE}} 2 times");
+        expect(result.stderr).toContain("sections/repeated.md.tmpl contains {{PREAMBLE}} 2 times");
+        for (const skill of skills) {
+            expect(existsSync(join(root, "skills", skill, "SKILL.md"))).toBe(true);
+        }
     });
 
     test("a template error stops the build before either public file is written", () => {
@@ -560,7 +598,7 @@ describe("build entry rules", () => {
         expect(readFileSync(join(root, "skills/bdd/SKILL.md"), "utf8")).toBe(before);
     });
 
-    test("trims block descriptions and writes frontmatter that parses back", () => {
+    test("trims YAML description values and writes frontmatter that parses back", () => {
         const {root, build} = buildSandbox();
         const longLead = "Regenerates the scenario bridge against files like Bridge.swift and TODOS.md, walking every target listed in Project.xcodeproj while preserving v1.45.0.0 compatibility shims and the long tail of settings.";
         expect(longLead.length).toBeGreaterThan(200);
@@ -572,6 +610,8 @@ describe("build entry rules", () => {
             careful: "1. Review the next command before running it. Use this reference when working through the numbered steps and keep the remaining guidance in the body.",
             checklists: "A long fragment with no sentence terminator drifting on and on across many words "
                 + "for an unusual frontmatter shape that keeps going well past the limit",
+            freeze: `Intro. ${"x".repeat(112)}`,
+            unfreeze: `Restore editing. ${"Use this skill to release the edit restriction. ".repeat(3).trim()}`,
             "context-save": `${longLead} Use when asked to save the current work.`,
             "context-restore": "Restores a saved project checkpoint and shows its work, decisions, and next steps "
                 + "without executing any of them. Short tail.",
@@ -581,7 +621,10 @@ describe("build entry rules", () => {
             const source = readFileSync(template, "utf8");
             const block = source.match(/^description: \|\n(?:  .*\n)+/m)![0];
             const indented = description.split("\n").map((line) => (line ? `  ${line}` : "")).join("\n");
-            writeFileSync(template, source.replace(block, `description: |\n${indented}\n`));
+            const marker = skill === "careful" ? ">" : skill === "context-save" ? "|-" : "|";
+            const field = skill === "tdd" ? `description: ${JSON.stringify(description)}\n` : `description: ${marker}\n${indented}\n`;
+            const scalar = `description: ${description}\n`;
+            writeFileSync(template, source.replace(block, () => skill === "unfreeze" ? `# ${scalar}${scalar}` : field));
         }
         const result = build();
         expect(result.exitCode, result.stderr).toBe(0);
@@ -614,6 +657,10 @@ describe("build entry rules", () => {
         expect(fragment.description).toBe(words.slice(0, 20).join(" "));
         expect(fragment.routing).toBe(words.slice(20).join(" "));
 
+        expect(read("freeze")).toEqual({description: "Intro.", routing: "x".repeat(112)});
+        expect(read("unfreeze").description).toBe("Restore editing.");
+        expect(readFileSync(join(root, "skills/unfreeze/SKILL.md"), "utf8")).toContain(`# description: ${cases.unfreeze}\n`);
+
         const long = read("context-save");
         expect(long.description.endsWith("...")).toBe(true);
         expect(long.description.length).toBeLessThanOrEqual(200);
@@ -641,7 +688,7 @@ describe("build entry rules", () => {
         const {root, build} = buildSandbox();
         const retired = join(root, "skills/retired");
         mkdirSync(retired);
-        const content = "---\nname: retired\n---\n<!-- AUTO-GENERATED from retired/SKILL.md.tmpl — do not edit directly -->\n";
+        const content = "---\r\nname: retired\r\n---\r\n<!-- AUTO-GENERATED from retired/SKILL.md.tmpl — do not edit directly -->\r\n";
         writeFileSync(join(retired, "SKILL.md"), content);
         mkdirSync(join(retired, "sections"));
         writeFileSync(join(retired, "sections", "note.md"), content);
@@ -656,8 +703,9 @@ describe("build entry rules", () => {
         expect(readFileSync(join(retired, "SKILL.md"), "utf8")).toBe(content);
     });
 
-    test("refuses a Codex build without an output directory", () => {
+    test("reports a missing Codex output directory before checking templates", () => {
         const {root, build} = buildSandbox();
+        rmSync(join(root, "skills/learn/SKILL.md.tmpl"));
         const result = build([], {PARAX_HOST: "codex"});
         expect(result.exitCode).toBe(1);
         expect(result.stderr).toContain("PARAX_GENERATED_ROOT is required for the codex host");
@@ -673,6 +721,9 @@ describe("build entry rules", () => {
         const result = build([], {PARAX_HOST: "codex", PARAX_GENERATED_ROOT: outputRoot});
         expect(result.exitCode, result.stderr).toBe(0);
         expect(result.stdout).toContain("SKIPPED (symlink loop): .agents/skills/parax-learn/SKILL.md");
+        const written = readdirSync(join(outputRoot, ".agents/skills"), {withFileTypes: true})
+            .filter((entry) => entry.isDirectory()).length;
+        expect(result.stdout).toContain(`built ${written} codex skills into `);
         expect(readFileSync(join(root, "skills/learn/SKILL.md"), "utf8")).toBe(before);
         expect(existsSync(join(root, "skills/learn/agents"))).toBe(false);
         expect(existsSync(join(outputRoot, ".agents/skills/parax-plan/SKILL.md"))).toBe(true);

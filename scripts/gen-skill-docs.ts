@@ -314,25 +314,21 @@ function applyCatalogTrim(content: string): string {
         return content;
     }
     const frontmatter = content.slice(4, close.index);
-    // 多行块可以用空行分段，空行后面要接着缩进的正文
-    const block = frontmatter.match(/^description:\s*\|\s*\n((?:[ \t]{2,}.*(?:\n|$)|[ \t]*\n(?=(?:[ \t]*\n)*[ \t]{2,}\S))+)/m);
-    const inline = block ? null : frontmatter.match(/^description:\s+(.+)$/m);
-    const match = block ?? inline;
-    if (!match) {
+    // 只替换简介字段，断句时使用 YAML 读出的文字
+    const descriptionField = /^description:[^\n]*(?:\n+[ \t]+[^\n]*)*/m;
+    if (!descriptionField.test(frontmatter)) {
         return content;
     }
-    const description = block
-        ? block[1]!.split("\n").map((line) => line.replace(/^[ \t]{2}/, "")).join("\n").trim()
-        : inline![1]!.trim();
-    if (description.length < 120) {
+    const {description} = Bun.YAML.parse(frontmatter) as {description?: unknown};
+    if (typeof description !== "string" || description.length < 120) {
         return content;
     }
     const parts = splitCatalogDescription(description);
     if (parts.lead.length >= description.length - 20) {
         return content;
     }
-    const descriptionLine = `description: ${toYamlInlineScalar(parts.lead)}${block ? "\n" : ""}`;
-    const nextFrontmatter = frontmatter.replace(match[0], () => descriptionLine);
+    const descriptionLine = `description: ${toYamlInlineScalar(parts.lead)}`;
+    const nextFrontmatter = frontmatter.replace(descriptionField, () => descriptionLine);
     let next = `---\n${nextFrontmatter}${content.slice(close.index)}`;
     const bodyStart = 4 + nextFrontmatter.length + close[0].length;
     // 只跳过构建入口自己加的生成标记，这一节紧跟在标记后面
@@ -431,8 +427,8 @@ const GENERATED_MARKER = "<!-- AUTO-GENERATED from ";
  * @returns 带生成来源提示的文档内容
  */
 function addGeneratedHeader(content: string, source: string, host: string): string {
-    const hint = host === "codex" ? "with PARAX_GENERATED_ROOT set to the output directory, run " : "";
-    const header = `${GENERATED_MARKER}${source} — do not edit directly -->\n<!-- Regenerate: ${hint}PARAX_HOST=${host} bun run build -->\n`;
+    const hint = host === "codex" ? " Keep PARAX_GENERATED_ROOT set to the same output directory." : "";
+    const header = `${GENERATED_MARKER}${source} — do not edit directly -->\n<!-- Regenerate: Run PARAX_HOST=${host} bun run build with the original build options, omitting --dry-run.${hint} -->\n`;
     if (!content.startsWith("---\n")) {
         return header + content;
     }
@@ -460,14 +456,16 @@ interface GeneratedFile {
  * @param content 文件内容
  */
 function hasGeneratedHeader(content: string): boolean {
-    if (!content.startsWith("---\n")) {
+    const opening = /^---\r?\n/.exec(content);
+    if (!opening) {
         return content.startsWith(GENERATED_MARKER);
     }
-    const close = content.slice(4).match(/^---[ \t]*(?:\r?\n|$)/m);
+    const start = opening[0].length;
+    const close = content.slice(start).match(/^---[ \t]*(?:\r?\n|$)/m);
     if (!close || close.index === undefined) {
         return false;
     }
-    const lineEnd = content.indexOf("\n", 4 + close.index);
+    const lineEnd = content.indexOf("\n", start + close.index);
     return lineEnd !== -1 && content.startsWith(GENERATED_MARKER, lineEnd + 1);
 }
 
@@ -556,6 +554,8 @@ export function reconcileClaudeOrphans(
  * @param templatePath 技能模板的绝对路径
  * @param repoRoot 仓库最上层目录
  * @param outputRoot 生成文件根目录
+ * @param templateContent 已统一换行的主模板，未传时从模板路径读取
+ * @param skillNames 本次发现的完整技能名单，供 Codex 改写调用名
  * @returns 外部技能名、待生成文件，以及输出位置是否经符号链接指回 Claude 产物
  */
 export function buildExternalSkill(
@@ -564,9 +564,10 @@ export function buildExternalSkill(
     templatePath: string,
     repoRoot: string,
     outputRoot = repoRoot,
+    templateContent = readTemplate(templatePath),
+    skillNames?: string[],
 ): {extName: string; files: GeneratedFile[]; symlinkLoop: boolean} {
     const extName = generatedSkillName(dirName, host);
-    const templateContent = readTemplate(templatePath);
     let content = renderTemplate(templateContent, dirName, host);
     if (host.name === "codex") {
         content = rewriteCodexSafetySkill(content, dirName);
@@ -575,7 +576,7 @@ export function buildExternalSkill(
     content = applyPathRewrites(content, host);
     content = applyToolRewrites(content, host);
     if (host.generation.metadataFormat === "openai.yaml") {
-        content = rewriteCodexSkillInvocations(content, templateDirectories(repoRoot));
+        content = rewriteCodexSkillInvocations(content, skillNames ?? templateDirectories(repoRoot));
     }
 
     content = rewriteSkillFrontmatterName(content, extName);
@@ -619,16 +620,31 @@ function main(): void {
     // 根据 PARAX_HOST 选择目标宿主，默认使用 Claude
     const host = getHostConfig(process.env.PARAX_HOST ?? "claude");
     const repoRoot = join(import.meta.dir, "..");
+    let outputRoot: string | undefined;
+    if (host.name !== "claude") {
+        const configErrors = validateHostConfig(host);
+        if (configErrors.length > 0) {
+            for (const error of configErrors) {
+                console.error(`host-config [${host.name}]: ${error}`);
+            }
+            process.exit(1);
+        }
+        if (!process.env.PARAX_GENERATED_ROOT) {
+            console.error(`gen-skill-docs: PARAX_GENERATED_ROOT is required for the ${host.name} host; nothing was written.`);
+            process.exit(1);
+        }
+        outputRoot = resolve(process.env.PARAX_GENERATED_ROOT);
+    }
     // 构建开始时生成两个公共文件的内容，技能文件都处理完后才写入
     const llms = generateLlmsTxt({root: repoRoot, strict: true});
     const todosFormat = genTodosFormat();
     // 动态发现有主模板的技能目录
     const skillNames = templateDirectories(repoRoot);
+    const templates = new Map(skillNames.map((skillName) => [
+        skillName, readTemplate(join(SKILLS_DIR, skillName, "SKILL.md.tmpl")),
+    ] as const));
     const preambleErrors = [
-        ...skillNames.flatMap((skillName) => skillPreambleContractErrors(
-            readTemplate(join(SKILLS_DIR, skillName, "SKILL.md.tmpl")),
-            skillName,
-        )),
+        ...skillNames.flatMap((skillName) => skillPreambleContractErrors(templates.get(skillName)!, skillName)),
         ...Object.keys(SKILL_PREAMBLE_TIERS)
             .filter((skillName) => !skillNames.includes(skillName))
             .map((skillName) => `${skillName}: fixed preamble assignment has no production template`),
@@ -644,20 +660,7 @@ function main(): void {
     const sizes: SizeEntry[] = [];
 
     // 将非 Claude 宿主产物写入调用方指定的独立目录
-    if (host.name !== "claude") {
-        // 先校验宿主配置，再生成外部宿主文件
-        const configErrors = validateHostConfig(host);
-        if (configErrors.length > 0) {
-            for (const error of configErrors) {
-                console.error(`host-config [${host.name}]: ${error}`);
-            }
-            process.exit(1);
-        }
-        if (!process.env.PARAX_GENERATED_ROOT) {
-            console.error(`gen-skill-docs: PARAX_GENERATED_ROOT is required for the ${host.name} host; nothing was written.`);
-            process.exit(1);
-        }
-        const outputRoot = resolve(process.env.PARAX_GENERATED_ROOT);
+    if (outputRoot !== undefined) {
         // 构建仅覆盖期望文件，只读模式另行报告退役目录
         const stale: string[] = [];
         const expectedDirs = new Set<string>();
@@ -684,16 +687,18 @@ function main(): void {
                 templatePath,
                 repoRoot,
                 outputRoot,
+                templates.get(skillName)!,
+                skillNames,
             );
             expectedDirs.add(generated.extName);
             const main = generated.files[0]!;
             recordSize(sizes, main.rel, canonicalGeneratedContent(main.content));
             if (generated.symlinkLoop) {
                 console.log(`SKIPPED (symlink loop): ${main.rel}`);
-            } else {
-                for (const file of generated.files) {
-                    emit(file);
-                }
+                continue;
+            }
+            for (const file of generated.files) {
+                emit(file);
             }
             built++;
         }
@@ -704,10 +709,11 @@ function main(): void {
                 if (!entry.isDirectory() || expectedDirs.has(entry.name)) {
                     continue;
                 }
+                if (!entry.name.startsWith("parax-") && !skillNames.includes(entry.name)) {
+                    continue;
+                }
                 const skillFile = join(generatedSkillsRoot, entry.name, "SKILL.md");
-                const owned = existsSync(skillFile)
-                    && hasGeneratedHeader(readFileSync(skillFile, "utf8"));
-                if (owned && (entry.name.startsWith("parax-") || skillNames.includes(entry.name))) {
+                if (existsSync(skillFile) && hasGeneratedHeader(readFileSync(skillFile, "utf8"))) {
                     stale.push(`orphan: ${host.hostSubdir}/skills/${entry.name}`);
                 }
             }
@@ -749,11 +755,8 @@ function main(): void {
         stale.push(...reconcileClaudeOrphans(SKILLS_DIR, generatedSkills).map((path) => `orphan: skills/${path}`));
     }
 
-    for (const skillName of skillNames) {
-        if (!generatedSkills.has(skillName)) {
-            continue;
-        }
-        const template = readTemplate(join(SKILLS_DIR, skillName, "SKILL.md.tmpl"));
+    for (const skillName of generatedSkills) {
+        const template = templates.get(skillName)!;
         const rendered = rewriteClaudeSkillInvocations(
             applyToolRewrites(renderTemplate(template, skillName, host), host),
             skillNames,
@@ -770,9 +773,13 @@ function main(): void {
         emitGenerated({path: join(SKILLS_DIR, skillName, "SKILL.md"), content: output, rel: skillRel}, stale);
         recordSize(sizes, skillRel, canonicalGeneratedContent(output));
         built++;
-        // 为 Claude 生成独立分段，其他宿主已内联相同内容
+    }
+
+    // 所有主文件处理完后，再按所属 Skill 的上下文生成分段
+    for (const skillName of generatedSkills) {
         const sectionsDir = join(SKILLS_DIR, skillName, "sections");
         if (existsSync(sectionsDir)) {
+            const tier = readTier(templates.get(skillName)!);
             for (const fileName of readdirSync(sectionsDir)) {
                 if (!fileName.endsWith(".md.tmpl")) {
                     continue;
@@ -781,7 +788,7 @@ function main(): void {
                 assertSinglePreamble(sectionTemplate, `skills/${skillName}/sections/${fileName}`);
                 const sectionRendered = rewriteClaudeSkillInvocations(
                     applyToolRewrites(
-                        renderTemplate(sectionTemplate, skillName, host, readTier(template)),
+                        renderTemplate(sectionTemplate, skillName, host, tier),
                         host,
                     ),
                     skillNames,

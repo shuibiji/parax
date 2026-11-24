@@ -17,7 +17,7 @@ metadata:
   version: "1.0.0"
 ---
 <!-- AUTO-GENERATED from review/SKILL.md.tmpl — do not edit directly -->
-<!-- Regenerate: PARAX_HOST=claude bun run build -->
+<!-- Regenerate: Run PARAX_HOST=claude bun run build with the original build options, omitting --dry-run. -->
 
 ## When to invoke this skill
 
