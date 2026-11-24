@@ -10,7 +10,7 @@
 
 - 固定目录、命名、Markdown 节点、JSON/JSONL 字段、状态及正式读写归对应 TypeScript 能力；模型负责理解、判断和用户决定的语义，不手工修补正式记录。
 - 公共前言使用 tier 2，公共动态构建按独立合同和既有接口引用。产物身份和正式读写由所属能力管理。
-- 正式 Plan、CASE、设计报告、测试清单和 QA run 各有生产者。读取失败、内容冲突、接口不满足合同不是“没有产物”，停止依赖该输入的步骤并报告准确原因。
+- 正式产物由各自生产者管理。可选材料缺席正常略过；真错误保留原诊断，跳过受影响的可选输入或暂停必需输入所依赖的步骤，其余工作继续。
 - 正常 `/ship` 请求授权约定的普通交付动作；项目或本轮明确限制优先。保护分支、行为取舍、重大版本、冲突、破坏性操作和额外付费仍遵守真实权限。
 - 只按具名文件暂存和提交，不全量暂存，不使用 force push，不提交秘密、临时证据或无关改动。
 - 区分实际通过、实际失败、未验证、不适用和执行失败。用户接受风险不改变原始结果，历史绿色不覆盖本轮失败。
@@ -22,7 +22,7 @@
 |---|---|---|
 | Plan | [Plan](plan-doc.md#formal-plan) | 冻结准确正式路径，完整读取九字段快照，核对完整需求 |
 | Plan Review | [Plan Review](plan-review-doc.md) | 消费已正式写回的需求、范围和失败处理，不强制前序全跑 |
-| PDR and design producers | [PDR](plan-deisgn-review-doc.md)、[Consultation](design-consultation-doc.md)、[Shotgun](design-shotgun-doc.md) | 使用选定 Plan 的批准方向、准确图片和文字约束，不更改批准 |
+| PDR and design producers | [Approved Mockups](plan-deisgn-review-doc.md#pdr-15)、[Consultation](design-consultation-doc.md)、[Shotgun](design-shotgun-doc.md) | 使用选定 Plan 每屏最终采用行的准确 PNG、方向和备注，不更改批准 |
 | Engineering Review | [Engineering](plan-eng-review-doc.md) | 消费工程失败模式、Implementation Tasks 及实际交付的工程清单 |
 | CASE | [Case Planning](plan-case-review-doc.md)、[Case Review](case-review-doc.md) | 读取准确独立 CASE，逐场景核实现与断言 |
 | Autoplan | [Autoplan](autoplan-doc.md#publication-and-handoff) | 使用正式交接的准确路径；中间保存不冒充整轮完成 |
@@ -38,30 +38,31 @@
 | Item | Identity and location | Consumption |
 |---|---|---|
 | Repository scope | 当前仓库、准确分支、实际 base、提交及工作树改动 | 分支安全、合并、测试、完整差异、最终验证和交付 |
-| Ship test setting | 全局 `config.json` 的 `ship_tests`，`true/false`，默认 `true` | 只控制 Ship 项目测试步骤；由本地正文读取，不改变其他 Skill |
+| Ship test setting | 全局 `config.json` 的 `ship_tests`，默认 `true` | 只决定是否因项目测试记录缺失或过期补跑 |
 | Test run records | 项目状态目录的 `<branch>-evidence.jsonl` 及 `logs/` | `parax-evidence.ts run/check`；测试阶段记录，最终验证检查准确命令和内容是否仍适用 |
 | Formal Plan | `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md` | 同一次严格快照的完整正文和结构字段 |
 | Independent CASE | 同一正式文件名只将末尾产物类型 `plan` 替换为 `case` | 完整场景及每个 Then，不是 Plan 快照的附加字段 |
+| Phase tasks | 可选的 `projects/<slug>/tasks-<phase>-<YYYYMMDD>-<HHMMSS>.jsonl`，见[阶段产物](autoplan-doc.md#artifact-ownership) | 需要追溯任务时使用交接的准确路径及 `parax-phase-tasks.ts read` 快照，核对 `metadata.plan`、`metadata.phase`、`tasks`、相关文件与 Verify；不发布或重新聚合 |
 | Engineering test plan | 上游交付的准确 `*-eng-review-test-plan-*.md` | 完整四节内容只作相关依据，不改名成 Ship 产物 |
 | Design evidence | 选定报告、索引所指报告、baseline、PNG 或明确选用的 HTML | 各自 reader 和实际内容，核对范围及适用性 |
 | Coverage audit | 本轮私有临时 JSON 的 `coverage_pct/gaps/diagram/tests_added` | 真实覆盖、实际新增测试和 PR 原样插入 |
 | Ship test plan | 项目状态目录的 `<user>-<branch>-ship-test-plan-<datetime>.md` | 覆盖审计后生成，QA、QA-only 通过同一正式 reader 读取 |
 | Completion audit | 私有临时 JSON 的计数和 `summary`，或真实 `audit_failed/reason` | 全 Plan 完成度、Verify、PR 和 Ship 记录 |
 | Ship QA | `projects/<slug>/qa-runs/<uuid>/run.json`、同目录 `report.md` 和 `evidence/` | 准确 owner、源输入、执行结果和 currentness |
-| Release files | 既有版本路径、项目根 package.json（存在时）、CHANGELOG.md、根 TODOS.md | 所属 writer 和真实交付差异 |
+| Release files | 项目版本来源、指定或固定的 npm manifest 及其已有 npm 锁文件、CHANGELOG.md、根 TODOS.md | 在适用且获准的版本写入和具名提交阶段使用 |
 | Review and Ship records | 项目状态目录的既有 `<branch>-reviews.jsonl` | `parax-review-log.ts write/read`，以严格写入和回读为准 |
-| Delivery | 远端实际提交及准确 PR/MR URL | 查询远端和平台核实，不从本地 Ledger 推定 |
+| Delivery | 远端实际提交及准确 PR/MR URL | 消费本次实际平台回执；仅在结果未明且需用时查询，不从 Ledger 推定 |
 
-根 DESIGN.md、TODOS.md 固定在项目根目录，其余正式产物按所属 slug 状态目录合同。临时审计 JSON 和 PR 正文只服务本轮；项目测试记录及日志按下文固定目录保存。上述材料均不提交到仓库。
+根 DESIGN.md、TODOS.md 固定在项目根目录，其余 ParaX 正式产物按所属 slug 状态目录合同保存。私有审计、PR 正文、运行记录及日志不入库。版本文件、CHANGELOG 和根 TODO 的获准变更按具名提交处理。
 
 ## Execution Flow
 
 ```text
-进入 /ship：tier 2 前言、真实项目约束、base、Section 索引
-  ├─ 只做方案或禁止所需写入 → 不执行真实交付
-  ├─ 明确仓库交付以外的发行目标 → 区分目标；无完整获准流程则停止该交付
-  └─ 仓库交付 → 选择 Plan 并冻结模式和准确路径
-      ├─ 合法且相关 Plan → pipeline，一次完整严格读取
+进入 /ship：同轮续做先定位首个未完步骤，沿用准确输入、决定和回执；新调用执行 tier 2 前言、真实项目约束、base、Section 索引
+  ├─ 只要求方案 → 仅交方案；已授权但宿主暂限项目写入 → 待写，先做独立检查，实际可写后续原步骤
+  ├─ 只要求商店上架或第三方代办 → 说明范围，不代做也不改为仓库交付
+  └─ 仓库交付 → 明确直接需求沿 standalone；需要选择 Plan 才用公共选择
+      ├─ 合法且相关 Plan → pipeline，复用完整严格快照
       ├─ 公共选择结果允许独立继续 → standalone，保留真实缺席或错误说明
       ├─ 需用户选定目标 → 沿公共候选选择，未决定停选择依赖
       └─ 公共选择结果要求停止或等待 → 只停依赖该 Plan 的步骤
@@ -70,161 +71,138 @@
       ├─ 保护分支 → 按既有命名策略确认并校验；冲突复用须明确确认
       ├─ 项目限制不允许所需动作 → 停止，不绕过
       ├─ dirty／untracked／范围变化 → 核对归属，不全收、丢弃或自动 stash
-      └─ 无差异、未推提交或 PR 更新 → 无交付内容，不造版本或 shipped 行
+      └─ 既无交付差异、也无待推提交和 PR 更新 → 无交付内容，不造版本或 shipped 行
     → 完整输入与 Dashboard
       ├─ CASE 真缺席 → 仍审完整 Plan
-      ├─ CASE 存在 → 正式读取、全部批准图、逐场景和 Then
-      ├─ 可选清单／设计／历史 QA 缺席 → 按已有合法材料继续
-      ├─ 部分上游／未收尾报告／旧证据 → 消费合法内容并保留适用限制
+      ├─ CASE 存在 → 复用本轮完整 CASE 正文及对同一 Plan 完整批准列表的关联校验结果，只补缺项；按场景和 Then 审代码及断言
+      ├─ 可选清单／设计／历史 QA 缺席 → 略过；选定来源读取失败报原错，只停受影响的核对
+      ├─ 部分上游／未收尾报告／旧证据 → 消费仍适用内容；有阶段任务交接时按需读准确文件，设计按每屏最终采用行
       └─ 选定输入坏了／悬空引用／reader 不足 → 停依赖
     → 分发流水线
       ├─ 已有或不适用 → 继续
-      └─ 缺失 → 明确补充／延期记 PR／不需要，补充只在获准范围
-    → fetch 实际 base并 merge → 失败或冲突停止，成功才测试
-    → Ship本地读取全局ship_tests，未设置默认true
-      ├─ 读取失败或输出非法 → 停测试依赖，不猜开关值
-      ├─ false → 跳初始化、补测、项目测试及重跑，不写bootstrap拒绝标记；转只读覆盖分析
-      └─ true → tests Section：读取项目文档及真实测试证据
-          ├─ 已有测试 → 使用项目命令，读2–3个邻近测试；命令不明先确认并保存到Testing节
-          └─ 确实无测试 → 用既有bootstrap-status读取同一项目标记
-              ├─ 标记已拒绝 → 跳过初始化，如实未测试
-              ├─ 标记读写失败 → 停初始化依赖，报告真实错误和保存状态
-              └─ 未拒绝 → 运行时不明先确认，未决定暂停初始化
-                  → 研究并比较框架：搜索可用用真实资料；不可用说明已有知识依据
-                  → 选择框架及初始化方案
-                    ├─ 拒绝 → bootstrap-decline保存同一标记，跳过初始化
-                    ├─ 未决定 → 暂停初始化，不记成拒绝
-                    └─ 批准 → 多运行时先选先后或依次初始化，再安装
-                        → 最小配置、setup示例、1–5个真实测试、验证、适用CI、两份测试文档、独立提交
-                        ├─ 安装或验证失败 → 只处理本轮改动，保留用户内容和真实失败
-                        ├─ CI 不支持 → 说明人工接线
-                        └─ 文档已有／缺少 → 先读后补／创建规定内容，保留无关内容
-    → ship_tests=true：有可执行套件才经run分别执行和记录；无测试或无许可保留未执行
+      └─ 缺失 → 明确补充／延期登记根 TODO／不需要，补充只在获准范围
+    → fetch 实际 base 并 merge → 仅在权限内处理无歧义的简单冲突；失败、复杂或有歧义保留现场，合并成功才测试
+    → tests Section：合并后的代码上准备项目测试，读取项目文档及真实测试证据
+      ├─ 有测试 → 按既有准确命令准备；无测试或命令不明 → 按 QA 测试准备分支和实际权限处理
+      └─ 真失败或受限 → 报实际原因，只停依赖项；已有测试和成功回执照常使用
+    → 有适用且获准的测试套件就经 run 分别执行和记录；无测试或无许可保留未执行
       ├─ 工具参数错误 → 修正调用，不当作测试退出；环境继承，不自动加载认证文件
       ├─ 命令敏感或无法安全扫描 → 遮蔽入账文本，不保存原敏感命令
       ├─ 日志或记录保存失败 → 警告，保留命令真实结果，不伪称已保存
       ├─ 日志截断或旧日志 → 0600、2MiB及仅30天前测试日志清理，保留真实限制
       ├─ 测试中内容变化 → 保留退出和日志，不认证变化后的代码
       ├─ 启动失败 → 127及真实诊断，不当作测试通过
-      ├─ 通过 → coverage
-      └─ 失败 → TEST_FAILURE_TRIAGE
-          ├─ 本轮造成或归属不明 → 停发布
-          └─ 确认既有失败 → 公共修复／TODO／明确跳过；不改写成通过
-    → coverage：两种设置都按实际差异审计和画图；仅true可补测，保留既有上限及未审范围
+      ├─ 通过 → 进入项目评测
+      └─ 失败 → TEST_FAILURE_TRIAGE：本轮造成或归属不明则停发布
+          └─ 确认既有失败 → 按公共规则修复、登记 TODO 或明确跳过；处置完保留真实失败和决定，进入项目评测
+    → 项目评测：执行受影响且已获准的既有套件，失败停发布；无适用套件、未获准或评测通过则进入 coverage。PR 保留真实结果、未执行原因及已有费用
+    → coverage：按实际差异审计和画图；按权限补测，按下文覆盖审计上限执行并说明未审范围
       ├─ 纯测试差异 → 跳过整步覆盖审计及本轮Ship清单，直达完成度
-      ├─ ship_tests=false → inline只读分析，tests_added为空数组，注明未执行，不派可写测试任务
-      ├─ true但派发不可用／失败／非法 JSON → inline；仍不完整则报告未知和缺口
+      ├─ 派发或收集依公共协议走 inline 时 → 执行同一审计；仍不完整则报告未知和缺口
       └─ 实际审计 → 记录补测前测试文件数，逐路径标记覆盖、缺口和测试质量
-          ├─ 发现本次改动造成的回归 → true且获准时立即优先写回归证明；false只记录发现及待补测试，真实失败仍回处置
-          ├─ 跨组件或mock遮蔽真实边界等 → 标记E2E；true且获准才补测，其他保留未执行
+          ├─ 发现本次改动造成的回归 → 获准时优先写回归测试；真实失败仍回处置
+          ├─ 跨组件或 mock 遮蔽真实边界等 → 标记 E2E，获准才补测，其他保留未执行
           ├─ 提示词、系统指令、工具定义或关键LLM调用 → 标记EVAL
-          │   ├─ ship_tests=true、有项目评测框架且获准 → 按已有框架补充并执行
-          │   └─ false、无框架或未获准 → 保留人工待评测或未执行说明，进入图和PR
+          │   ├─ 有项目评测框架且获准 → 按已有框架补充并执行
+          │   └─ 无框架或未获准 → 保留人工待评测或未执行说明，进入图和 PR
           ├─ 无框架且已拒绝bootstrap → 只分析和画图，明确未生成测试
           ├─ 补测需要初始化 → 返回测试准备，取得批准再执行
-          ├─ 新增测试通过 → 具名提交；失败只修正一次
+          ├─ 执行新增测试 → 保留实际通过结果供父流程具名提交；失败只修正一次
           │   └─ 仍失败 → 错误试建只撤本轮改动并标缺口；真实产品失败保留并回发现处置
-          └─ 汇总前后测试文件数、逐路径质量及实际缺口 → 保存原始JSON及完整diagram
+          └─ 汇总前后测试文件数、逐路径质量及实际缺口 → 保存原始 JSON 及完整 diagram；父流程用 gaps 汇报缺口，按 tests_added 与通过结果具名提交
           → 覆盖率决定：项目Minimum/Target，缺省60%/80%
             ├─ 达Target → 继续
             ├─ 达Minimum未达Target → 明确补测／接受风险／有意不覆盖
             ├─ 低于Minimum → 明确补测／override
-            ├─ 选择补测但开关关闭 → 用户明确开启后回测试准备；未开启保持未执行
             ├─ 获准补测 → 生成合计最多两轮，包含首次；仍不足则明确决定，不无限重试
             └─ 百分比未知 → 说明跳过比例门，保留未知；实际决定写入PR
     → Ship Test Plan：覆盖分析后生成四节清单，严格回读并展示准确路径
-      ├─ 无 Plan／无 CASE／无新测试、无缺口或ship_tests=false → 仍写真实适用检查，不适用写原因
-      └─ writer缺失／写入或回读失败／同名冲突 → 停止，不冒充工程清单
+      ├─ 无 Plan／无 CASE／无新测试或无缺口 → 仍写真实适用检查，不适用写原因
+      └─ writer 缺失／写入或回读失败／同名冲突 → 保留审计，只停清单依赖
     → plan-completion、适用Verify和只读QA：不受ship_tests控制，继续各自权限与结果规则
       ├─ standalone → 不派完成度，计数0，Verify skipped，Ship QA NOT_APPLICABLE
       └─ pipeline → 完整 Plan完成度
-          ├─ 派发失败 → inline；仍失败由用户明确跳过或停止，未知计数-1
+          ├─ 按公共派发规则需要 inline → 执行同一审计；仍失败由用户明确跳过或停止，未知计数 -1
           ├─ NOT DONE／PARTIAL／UNVERIFIABLE → 按公共规则逐项处置
           ├─ 上游范围或产物错误 → 返回准确生产者；未正式解决保留未决
           └─ Verify → 实际 pass／fail／skipped
-              ├─ FAIL → 先停止，把条目改NOT DONE并返回完成度最高优先级处置；按公共决定继续时仍保留本轮fail
+              ├─ FAIL → 沿用或取得先修／披露继续的决定，保留 fail；适用项未执行且无 FAIL 则记 skipped
               └─ 已完成适用处置 → 后续检查
               → CASE有界QA
                 ├─ 真无CASE → NOT_APPLICABLE，不造run
                 └─ 有CASE → owner=ship、同一八节报告、准确映射的只读执行
-                    ├─ 需写操作／缺条件 → UNVERIFIED
-                    ├─ 执行与证据产生 → 更新同一报告并读回
-                    ├─ 报告保存或finalize错误／无合法输出 → 保留诊断，用既有read核实准确run
-                    │   ├─ 确认finalized → 保持封存，核对真实结果并继续消费者处置
-                    │   ├─ 确认open → 按原恢复规则只补未完成步骤
-                    │   └─ 无法读取或确认 → 停依赖，说明结果未确认
-                    ├─ 功能／安全／数据FAIL → 停发布
-                    └─ UNVERIFIED → 明确风险决定；未接受停，接受仍非PASS
+                    ├─ 需写操作／缺条件 → UNVERIFIED；真实执行和证据进入同一报告
+                    ├─ 报告或封存出错 → 沿公共 QA 保存规则只补未完成项；结果未明且需用才核实
+                    ├─ finalized 且仍适用 → 消费同一结果；open 且仍适用 → 续做；状态未明仅停依赖
+                    └─ FAIL 按同一结果的先修／披露继续决定；UNVERIFIED 披露数量和原因后继续
     → 两种模式都加载经验和 Scope Drift
     → pre-merge-review：完整主清单、Plan／CASE、置信度
       → design-review-lite，在技术清单和统一修复之前
         ├─ 非前端 → 跳过且不写记录
-        ├─ 根规范missing／canonical／invalid → 通用原则／完整结果／停止
+        ├─ 根规范 missing／canonical／读取错误 → 通用原则／完整结果／只缓依赖项，继续有独立依据的检查
         ├─ 机械缺陷 → 同一Fix-First
         └─ 视觉判断 → 建议实际页面检查；无设计报告不构成额外发布门
       → 技术清单、去重、Fix-First
         ├─ 必需清单或完整目标不可读 → 停止
         ├─ AUTO-FIX → 授权内修复并验证
         ├─ ASK → 用户修复或明确接受，未回答不放行
-        ├─ 有修复 → 具名提交、同轮重审；true才重跑项目测试，false保留未验证；最多三轮，第3轮仍修则停止
+        ├─ 有修复 → 具名提交，验证修复并同轮重审；最多三轮，第 3 轮仍修则停止
         └─ 一轮无新增修复且必要处置完成 → 真实via=ship review记录
     → 可选PR反馈
-      ├─ 无PR／读取或保护失败／无相关评论 → 跳过，不裸读
+      ├─ 无 PR 或无适用评论 → 略过；读取或保护失败 → 报原错，只跳过该路
       ├─ 有效问题 → 同一处置和受影响验证
       └─ 误报／已修／抑制／回复无权限／POST或历史半写 → 按Review既有合同
-    → adversarial：既有公共独立复核
+    → adversarial：仅在宿主生成该步骤时按公共独立复核执行
       ├─ 不可用 → 保留限制，不造成功记录
-      └─ 有效新发现 → 同一处置，更新受影响证据，不新增外审轮次
+      └─ 按公共结果区分展示与需处置项；更新受影响证据，复查仅依公共规则
     → 按本分支主功能再次检索经验（一个字母数字或连字符关键词，limit 5）
       ├─ 合法命中 → 核对适用性，仅采用适用且未被反证的教训；没有适用项则说明并继续
       ├─ 无命中 → 如实继续
       └─ 查询非零或结果非法 → 报实际错误，跳过失败材料，继续版本及CHANGELOG处理
-    → version classify
-      ├─ FRESH → 兼容性判级：patch自动，minor／major明确决定；从base排号
+    → ParaX 首次正式 npm 发布成功前的普通 Ship → 沿用当前版本，不排号、不自动改版，直接按实际版本进入 CHANGELOG；首次正式发布准备使用 1.0.0，实际 publish 另需最终批准
+    → 其余适用版本流程：version classify
+      ├─ FRESH → 破坏性变更或里程碑询问 major；否则有新增功能信号或差异达到 500 行时询问 patch 或 minor，其余兼容修复、文档或配置用 patch；从 base 排号
       ├─ ALREADY_BUMPED → 从base核队列；变化则明确重排或保留
-      ├─ DRIFT_STALE_PKG → repair，不再bump或排号
+      ├─ DRIFT_STALE_PKG → repair 对应的 manifest 与已有 npm 锁文件，不再 bump 或排号
       └─ DRIFT_UNEXPECTED／非法结果 → 停止
       → queue：成功用真实槽位；usage错误停；真offline本地计算并警告
       → 活跃其他工作区冲突：明确前移或停止同步
       → write失败或半写：保留真实状态，重新classify走合法路径
       → FRESH成功写入版本后、CHANGELOG前 → 既有decision write记录实际版本、级别和理由，再read-active核对
           ├─ 写入和读回成功 → 使用实际记录继续
-          └─ 写入或读回失败／结果无法确认 → 警告并保留实际版本，继续；不自动重复写入
+          └─ 已有写入回执但读取失败／写入未确认 → 分别报告已保存和未确认，均保留真实版本并继续
       → ALREADY_BUMPED或repair → 跳过常规发布决定记录
     → CHANGELOG：同版本更新同一节，不重复
-    → TODOS_POLICY:ship：missing明确Create/Skip；Create后init，Skip不写
-      → invalid停路径；准确what全满足且已有fixed的项才complete
-      → 相同完成重试无改动，版本或日期冲突停止，最后stats进入汇总
-    → 逻辑拆分及具名提交；失败或新变化停止，保留现场
+    → TODOS_POLICY:ship：按公共缺席／格式错／正式开放项分流；用本次交付和完整 what 核对并按编号 complete
+      → 只停失败的待办操作，继续独立项和发布；用实际回执与 stats 汇总
+    → 按逻辑具名提交；本轮改过的正式 TODO 和版本、CHANGELOG 放最终组，失败保留现场
     → 最终Verification Gate
-      ├─ ship_tests=false → 不调用测试run/check补跑，交付未测试说明，不覆盖既有FAIL
-      ├─ true且有应执行的测试 → check逐标签绑定准确命令、可解析且年龄0–24小时的时间、当前内容
-      │   ├─ 全部FRESH → 复用对应结果；同内容提交有效，仅获准发布元数据变化可例外
-      │   ├─ STALE／MISSING／记录不可验证 → 按原权限实际执行对应命令，失败或执行中内容再次变化停发布
-      │   └─ 参数错误或无合法输出 → 保留错误，修正调用后再判断，不当FRESH
-      ├─ true但确无测试或初始化已拒绝 → 如实未测试，不虚构预期标签
+      ├─ 按每个预期标签及准确命令消费 check；已知真实失败沿原处置，不用过期掩盖
+      ├─ FRESH → 复用；MISSING／STALE → ship_tests 默认 true 时按原权限补跑，false 只跳本次补跑并披露
+      ├─ 读取设置或记录报错 → 报原错，只停依赖判断；check 的参数错误先纠正
+      └─ 确无测试或初始化已拒绝 → 如实未测试，不虚构预期标签
       ├─ 有build → 按项目及本轮权限执行，不用改名绕过测试开关
       ├─ 必要验证失败或未完成 → 不push；记录保存失败本身不改写真实测试结果
       ├─ 所需Ship QA已不current → 最终checkout新只读run，走相同结果分支
       └─ currentness错误 → 停止，不手改身份
     → 再次分支检查及普通push
-      ├─ 远端同SHA → 不重复push
-      ├─ 成功 → 回查实际远端
+      ├─ 远端指向同一提交 → 不重复 push
+      ├─ 首次推送建立 upstream；成功 → 确认准确远端结果
       └─ 拒绝／失败／保护状态变化／不一致 → 停止，禁止force
     → push后、PR前的可选文档同步
-      ├─ 完整入口可用且获准 → 完整执行；新提交重新核对交付与证据
+      ├─ 完整入口可用且获准 → 完整执行；按文档回执的文件和提交核对受影响验证；沿用实际推送结果，再准备 PR
       ├─ 无变化 → 不造文档节
       └─ 不可用／失败／非法结果 → 警告，保留部分成功，不冒称同步
     → PR/MR
-      ├─ 开放条目已有／确认没有 → 更新／创建
+      ├─ 开放条目已有／确认没有 → 更新／创建；适用审计用原 JSON，无覆盖／合法跳过则披露原因，只对仍必需的缺失停发送
       ├─ 查询失败／正文插入错误 → 停平台写入，不当不存在
       ├─ 无CLI → 交付实际已推分支和人工创建方法，交接部分成功；PR/MR未核实完成前不写shipped
-      └─ 写入或必需回读失败 → 保留实际结果并交接部分成功，只补失败动作；未核实完成前不写shipped
+      └─ 更新遇指定平台退役错误 → 同一权限及内容走既有平台替代接口；其他平台写入或回读失败只补未完成动作，不写 shipped
     → 实际PR/MR交付及必需平台核实完成 → 正式Ship记录：真实字段、严格write/read
-      ├─ schema不接通／写读失败 → 报记录未完成，不回滚已交付结果
+      ├─ schema不接通／写读失败 → 停止记录，不重开 PR 或补造成功行；直接交付真实 PR/MR URL、原错和账本停点
       └─ 成功 → Section自检、适用plan-tune提示、经验、准确交接
-    → 中断恢复读准确停点及当前测试开关；新一次调用重审，版本／push／PR按真实状态幂等
-      ├─ 只读QA输入或checkout变化／已finalized → 新run，不改旧身份
+    → 同轮从首个未完步骤续做；新调用按当前来源重审，版本、push、PR 依实际状态幂等
+      ├─ 同次仍适用的 finalized → 直接消费；输入或 checkout 已变且需验证当前状态 → 新 run
       └─ 只补报告、Ledger或平台保存 → 不重放成功检查和副作用
 ```
 
@@ -232,19 +210,21 @@
 
 ### Selection, Branch and Scope
 
-引用 `BASE_BRANCH_DETECT`、`PLAN_SELECTION_POLICY:standalone` 和 `SECTION_INDEX:ship`。选定Plan后向现有消费者传递 `SHIP_MODE=pipeline`、准确绝对路径 `PLAN_PATH` 和该路径的basename `PLAN_BASE`；standalone传递 `SHIP_MODE=standalone`、空 `PLAN_PATH` 与 `PLAN_BASE=none`，后续阶段复用同一组值。Plan 选择、相关性、缺席和失败处理统一消费 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的结果；只有成功快照进入 pipeline，公共结果允许独立继续时使用上述 standalone 值。模式冻结后复用同一组值。
+新调用先区分[实际宿主模式](scripts/resolvers/preamble/gen-plan-mode.md#flow)和本轮业务授权。只要求方案时仅做方案；项目政策禁止的操作不执行。已授权的源码、测试、版本、根 TODO、Git 或交付操作受宿主暂限时，保留准确目标、原输入、决定和停点；先做许可内的读取、检查与状态目录记录，待写不挡正常退出。实际可写后回原步骤按既有授权续做，不重问、不重放；不执行规划评审的退出门。
+
+需要选择 Plan 时引用 `BASE_BRANCH_DETECT`、`PLAN_SELECTION_POLICY:standalone` 和 `SECTION_INDEX:ship`。已明确按直接需求或准确非 Plan 来源独立交付时直接使用该输入；已有主要 Plan 再补材料仍受原 Plan 约束。其余按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 消费已有来源与完整快照。pipeline 传 `SHIP_MODE=pipeline`、准确 `PLAN_PATH` 与 basename `PLAN_BASE`；standalone 传 `SHIP_MODE=standalone`、空 `PLAN_PATH` 与 `PLAN_BASE=none`。确认改用新来源时，按实际交付路径严格读取，一次更新 `SHIP_MODE/PLAN_PATH/PLAN_BASE` 及快照；新来源只影响相关下游。
 
 `parax-branch-policy.ts status` 的合法闭集结果控制保护分支、命名与校验。detached、未知base、命令错误或未知远端不当普通分支。ask由用户给名称，smart才用既有suggest；validate的无效名称、查询失败、已存在名称分开处理，复用须确认。项目禁止建分支时不换worktree绕过。
 
-读取完整staged、unstaged、untracked差异和分支提交，核对归属。用户改动不丢弃、不自动stash、不因“ship all”收进未知或无关文件。无差异、未推提交或PR更新时说明无交付内容，不制造版本或shipped行。Dashboard只作准备信息，缺Review不跳过本轮评审，已有clean也不能代替它。
+读取完整 staged、unstaged、untracked 差异和分支提交，核对归属。用户改动不丢弃、不自动 stash。不把未知或无关改动加入交付。只有既无待交付差异、也无待推提交和 PR 更新时，才结束。按[通用 Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) 读取实际账本，仅以准确 Plan 或独立分支的结果作准备信息；保留本轮对同一 Plan 和 CASE 已取得的完整正文与关联校验结果，供下游直接使用。缺工程记录说明本轮仍做预审，大差异按实际范围提示工程评审；相关前端缺设计记录说明本轮静态检查及可选页面审查。不写规划 Dashboard 或改写 Plan Review Report，历史 clean 不代替本轮评审。
 
-新独立CLI、库或工具按实际发行要求检查流水线，不强迫每个应用改动新增发布系统。缺失时明确补充、延期记PR或不需要；补充只在批准范围，不借此写回Plan或执行发行。在测试前fetch实际base并merge；fetch失败不声称已更新，冲突保留现场，不改写历史。
+新独立 CLI、库或工具按实际发行要求检查流水线。缺失时选择在授权内补充、延期登记根 TODO 或不需要。延期按已批准的决定使用[根 TODO writer](scripts/resolvers/gen-todos-policy.md#flow)，只在 PR 说明实际保存结果；不借此写回 Plan 或执行发行。在测试前 fetch 实际 base 并 merge；只在已有授权内处理无歧义的简单冲突；fetch 失败、复杂或有歧义的冲突保留现场，不改写历史。
 
-明确仓库交付以外的发行目标时，先区分交付类型；没有对应完整获准流程就说明限制，准确交接实际完成的PR/MR及尚未完成的发行。
+Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办不在本入口范围；仅请求这些目标时说明范围，不自行改为仓库交付。混合请求只办理已授权的仓库部分，实际 npm publish 另需最终批准。
 
 ### Plan and Partial Upstream Work
 
-通过 `parax-plan.ts read-published` 获取完整严格快照：`planPath/body/planBase/failureModes/engFailureModes/implementationTasks/approvedMockups/proposedDesign/approvedDesignDirection`。正文、约束和验收都要消费，任务不是完整需求替代，快照仅使用上述九字段，CASE和测试清单作为独立产物消费。
+沿用选定 Plan 时 `parax-plan.ts read-published` 返回的[完整快照](plan-doc.md#formal-plan)，读取正文、完整需求、约束、验收和实际节点，分别处理 `failureModes` 与 `engFailureModes`。`implementationTasks` 与已交接的阶段任务仅辅助定位；CASE 和清单独立消费。
 
 已发布的需求、设计及工程修改按实际内容使用，不因推荐链未跑完一律拒绝，也不以中途文件存在宣布上游完成。工程问题、失败模式和限制进入实际发布判断，Implement的准入不机械复制成Ship入口门。Autoplan只交接实际正式路径，不用工作稿或候选替代。
 
@@ -252,29 +232,27 @@
 
 ### Independent CASE
 
-从准确正式Plan文件名取得同一用户、完整分支、日期和时间，只替换末尾产物类型，使用Case合同的正式reader。校验使用完整approvedMockups，不筛掉不匹配行。文件存在就完整读，不因报告未收尾而忽略；文件和引用都无才是真缺席。错链、悬空引用、坏结构、不可读或图关联错误均停依赖，工作稿不冒充正式文件。
+按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确正式 Plan 推出独立 CASE 的准确文件名，同时核对 Plan 报告中的普通链接。文件和引用均无才按缺席；有文件即使报告没有链接也使用它。沿用本轮 Dashboard 已取得的同一 CASE 全文及对该 Plan 完整 `approvedMockups` 的关联校验结果。缺全文才读准确文件，缺关联结果才按[正式关联校验](plan-case-review-doc.md#case-preparation-and-independent-review)使用 `parax-case-validate.ts`；摘要不代全文，不筛图放行。错链、悬空引用、坏结构或不可读只停相关依赖，工作稿不冒充正式文件。
 
 每场景和每个Then分别核实现与真实断言，保存 `id/implemented/asserted`；false保留为发现，不抄历史true。CASE之外的要求仍由完整Plan完成度承担。
 
 ### Design and QA Evidence
 
-消费所选Plan的设计文字、批准方向、准确PNG和适用根系统。Plan提案不是根规范，目录当前批准不替换Plan图片，同一路径不证明旧像素还在。
+消费选定 Plan 的设计文字和适用根系统；按 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 取每屏最终采用行的准确 PNG、方向和 Notes。同屏其他批准组、目录后来选中的图片均不替代该行。缺图时保留该项未验证，独立文字和行为照常检查；正式 CASE 的关联校验仍用完整列表。
 
 页面报告只取明确选用或准确交接的产物；`parax-design.ts audit report-read <report>`读取完整报告，需要旧基线才用 `audit baseline-read <baseline>`，另读真实截图。核对URL、页面、范围、实现和各项 `verified/best-effort/reverted/deferred`，不从分数或文件存在推导PASS。HTML仅在选作参考时读真实源码和元数据，不当截图，不自动生图或改批准。
 
 没有可选设计报告不构成额外发布门。完整Plan明确要求的视觉验收仍进入完成度、发现处置及适用QA；设计报告按真实来源和内容消费。静态检查、运行页面审查和QA视觉执行分别保留真实意义。
 
-历史QA/QA-only使用明确选定run、同一报告和既有check-current核对，没选历史run不强制补QA。FAIL是实际发现，过期或UNVERIFIED保留限制；修复或产物变化后不沿用旧current=true。历史owner不改成ship，有CASE时仍须本轮Ship检查。读取或currentness错误停依赖，不从部分字段凑成功。
+历史 QA/QA-only 只取准确选定运行；引用报告证据才读取同一报告。按 [Finalization and Ledger](qa-doc.md#finalization-and-ledger) 对已知目录消费 `check-current` 与适用的 `QA_TARGET_REVISION`，保留实际目标、版本和覆盖限制。真实 FAIL 作发现，过期或 UNVERIFIED 保留限制；读取或当前性错误只停依赖该证据的核对。有 CASE 时仍须本轮 Ship 检查，不改历史 owner。
 
 ## Tests, Coverage and Test Plan
 
 ### Project Test Setting
 
-全局配置使用既有 `parax-config.ts` 的 `ship_tests`：闭集 `true/false`，默认 `true`，存于 `${PARAX_STATE_ROOT:-$HOME/.parax}/config.json`。既有交互配置、`get/set/reset/list/defaults/is-set` 使用同一键；`reset` 恢复默认开启。Ship在本地正文、测试准备之前读取，恢复未完成轮次时重新读取。配置命令失败或返回非法值时保留诊断并停测试依赖，不将错误当成默认值，不由模型直接改配置文件。
+Ship 使用全局 `${PARAX_STATE_ROOT:-$HOME/.parax}/config.json` 的布尔键 `ship_tests`，默认 `true`；沿用 `parax-config.ts get/set/reset/list/defaults/is-set`，reset 恢复默认。最终验证需要决定是否因记录缺失或过期补跑时取当前值；读取失败或非法值报告原错，只暂停依赖开关的决定，不手改配置。
 
-`true` 执行下述项目测试准备、补测、测试及适用重跑，仍受项目命令和本轮权限约束。`false` 跳过这些动作，不写项目的 `no-test-bootstrap`，不派发可写测试的覆盖任务，也不因运行记录缺失或过期触发补跑。已经发生的测试和失败仍保留；PR及交接准确说明哪些步骤未执行、实际原因和限制，关闭不表示通过。该键只控制Ship，其他Skill不读取它来改变自身测试规则。
-
-两种设置都保留静态覆盖分析、覆盖率决定及适用Ship清单、完整Plan完成度、Plan Verify、只读CASE QA、发布前评审和build。Plan、CASE或项目构建明确要求的检查仍按所属合同和本轮权限执行；不能将Ship测试套件改名搬进这些步骤绕过开关。明确必需但未完成的项目验证、已知产品FAIL仍按原规则阻止交付。用户选择补测时，先明确开启该设置，再回测试准备；风险接受不自动开启或补跑。
+`false` 只跳过因项目测试记录缺失或过期触发的补跑。常规测试准备和初跑、获准的回归测试及修复验证、覆盖审计、Plan Verify、静态评审、只读 QA、build 和其他 Skill 照原职责执行。提交、PR 和交接分别说明哪些测试实际执行、失败或未验证，以及跳过了哪项补跑。已发生的真实失败按原规则处置。
 
 ### Test Run Records
 
@@ -287,107 +265,73 @@ bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" check --label <label> --
 
 `run` 在实际项目工作目录执行：单字符串按 `bash -c`，多参数按原argv；标准输入继承，标准输出及错误流实时转发，真实子进程退出码原样返回，启动失败为127。工具自身参数错误为2；运行后的退出2仍是被测命令退出，按子命令及真实输出区分。工具用 `--no-env-file` 启动，保留调用者显式环境，不自动注入、读取或复制真实认证文件，不替被测命令决定环境加载方式。
 
-正式目录、文件名及记录由TS取得当前项目和分支并写入，模型不追加JSONL。分支使用既有分支文件名清理规则。账本追加同一分支的实际运行，每次日志独立创建且不覆盖；时间按ISO字符串取值，文件名中的冒号和点替换为连字符，命令hash前缀取前8位，碰撞仅使用原规则的`-1`、`-2`后缀。
-
-```text
-${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<branch>-evidence.jsonl
-${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/logs/<timestamp>-<label>-<pid>-<command-hash-prefix>.log
-```
+TS 在当前项目的 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<branch>-evidence.jsonl` 追加运行行，同一项目 `logs/` 下每次单独保存日志，返回实际路径，不覆盖旧日志。分支沿用既有文件名清理规则。
 
 | Field | Source and meaning |
 |---|---|
-| ts, label | 实际结束时间；清理后的测试标签，只用字母、数字、点、下划线和连字符 |
-| command, cmd_sha256 | 原准确命令的安全显示文本及原字符串的SHA-256；不归一化空格来伪装相同命令 |
-| exit, duration_s | 真实退出码、实际持续秒数 |
-| commit, tree, dirty | 可取得时保存当前HEAD、提交tree和已跟踪工作树是否有改动；不是独立通过证明 |
-| wtree | 可取得且测试前后相同的工作树内容身份，包含已跟踪及未忽略的新文件；测试期间内容变化则不写此字段 |
-| log_path | 成功创建的实际本地日志路径；未创建就不填 |
-| redacted | 命令显示文本已遮蔽时为true，命令匹配仍使用原字符串身份 |
+| ts, label | 实际结束时间和测试标签 |
+| command, redacted | 准确命令的安全显示文本；敏感内容遮蔽时标 true |
+| exit, duration_s | 真实退出码和耗时 |
+| commit, dirty | 可取得时的实际提交及待测工作树状态，用于解释已有变更证据 |
+| log_path | 实际保存成功的日志路径 |
 
 命令入账复用既有 `scanSensitive`，有HIGH发现或无法安全扫描时保存遮蔽文本和 `redacted=true`，不写原敏感命令。日志及账本权限0600，日志正文最多2MiB，截断或保存失败明确说明，控制台输出继续；原规则仅清理超过30天的测试日志。日志不自动上传或进入PR，交付前仍按保密规则检查。保存失败只警告，不改变真实测试退出码，也不宣称记录完整。记录不是通用脱敏保证。
 
-工作树身份服务于旧测试结果能否复用：同内容提交不使结果失效，新增未忽略源码、内容改变或测试过程中改变均不能借旧结果放行。取得Git内容时不改真实index、HEAD或业务文件，临时索引使用具名文件；无法取得合法内容身份就保留真实结果但不判FRESH。
+`check` 不执行测试。按每个预期标签消费最新记录：核对退出、可解析且年龄为 0–24 小时的结束时间、准确命令及待推内容。用本轮已经取得的测试范围和 Git 差异判断适用性，包括已暂存、未暂存和未忽略的新文件；同内容提交可复用，已知测试中改动、未经验证的差异、遮蔽后无法匹配的命令或缺少适用依据均不判 FRESH。只用注册的命令文本及实际差异，不生成另一个内容标识。
 
-`check` 不执行测试，逐标签读取最后一次记录并绑定各自 `--expect-cmd`；只有实际exit=0、时间可解析且满足 `0 ≤ 当前时间−ts ≤ 24小时`、准确命令相同且内容仍适用才是FRESH。缺记录是MISSING；失败记录、未来或不可解析的时间、过期、命令或内容改变、缺少合法内容身份是STALE；时间无效时保留准确诊断。坏记录、不可读或Git检查失败必须显示真实诊断并保持不可验证，不伪装正常缺席或FRESH。全部指定标签FRESH才退出0；存在STALE/MISSING或记录不可验证退出1；参数错误退出2。`--all`只检查已存在标签，不能代替Ship显式列出的预期测试。结果按每个标签显示状态、退出、时间、实际日志路径及原因；缺日志或日志截断另行保留限制，不声称有完整日志。
+无记录为 MISSING，超时或已不适用为 STALE，失败行保留真实退出和原因。不可读、坏记录或 Git 读取失败报原错，保留未知；不当作正常缺席。所有指定标签 FRESH 退出 0，有 STALE/MISSING 或不可验证退出 1，调用参数错误退出 2。`--all` 只覆盖已有标签，Ship 显式列预期套件；报告逐标签给出结果、时间、日志及限制。
 
-仅发布元数据变化时，`--allow-paths` 可以列出本轮实际版本文件、CHANGELOG.md及根package.json；调用前核对差异只含发布元数据，包含依赖、脚本或行为变化的文件不列入例外。例外只用于测试结果复用，不改变QA的 `check-current`。STALE/MISSING表示需要真实验证，不等于产品测试已经失败；最终阶段在开关开启且获准时实际执行相应命令，核对执行期间及其后待推内容未变后消费本次真实结果；内容再次变化就停止推送并说明尚未验证，不靠旧绿色继续。账本再次保存失败仍只警告，不为获取FRESH无限重跑。
+仅发布元数据变化时，可以用 `--allow-paths` 列入本轮实际版本文件、CHANGELOG.md 及根 package.json；已有差异包含脚本、依赖或行为变化时不豁免。此例外不适用于 QA。最终是否补跑与真实失败的处置见 [Verification and Push](#verification-and-push)。
 
 ### Test Preparation
 
-`ship_tests=true` 时，测试准备完整复用 [Browser and Test Preparation](qa-doc.md#browser-and-test-preparation) 的测试准备职责，执行范围仍由本合同及本轮授权决定。先读项目CLAUDE.md、TESTING.md，再看运行时、配置、声明脚本、make目标和真实测试，包括源码内测试。有既有测试证据就使用它；命令不明先确认，把准确命令保存到CLAUDE.md的Testing节，保留无关内容。读取2–3个邻近测试学习命名、导入、断言和setup，不通过猜测命令试跑来检测测试基础。
-
-确实无测试时，使用既有 `parax-design.ts audit bootstrap-status` 查询同一项目的 `no-test-bootstrap`。已拒绝则跳过初始化；标记只约束初始化，已有测试仍按实际命令执行。运行时不明先确认，未决定则暂停初始化。先按实际生态研究和比较框架；搜索可用时使用真实资料，不可用时说明依据已有生态知识。随后选择框架及初始化方案，多运行时在选定方案后、安装前决定先做哪一种或按顺序分别初始化。
-
-初始化方案包含依赖、最小配置、setup示例、1–5个真实行为测试、适用CI、TESTING.md、CLAUDE.md Testing节和独立bootstrap提交，批准后按已定顺序执行。拒绝时用既有 `audit bootstrap-decline` 保存同一标记；未回答保持未决定。标记读写失败停止初始化依赖，报告真实错误和保存状态。TESTING.md及Testing节按所引用合同写明已验证命令、目录、测试层次、约定和测试要求；已有文档先读后补充，缺少时创建规定内容，保留无关内容。
-
-安装或验证失败保留诊断，只处理本轮获准改动。错误试建与真实产品回归分别处理，保留证明产品缺陷的测试；已有或不受支持的CI说明实际接线情况和需人工完成的步骤。初始化的真实验证、文档和具名提交单独说明，执行仍受本轮权限约束。
+测试准备引用 [Browser and Test Preparation](qa-doc.md#browser-and-test-preparation) 的项目测试分支：从项目文档和真实测试取得准确命令与相邻用例；需初始化时使用同一项目的 bootstrap-status/decline、方案和批准。实际执行、文档和具名提交受本轮权限约束，保留未运行原因、各自回执及独立工作。
 
 经 `parax-evidence.ts run` 执行真实测试并保留命令、退出和结果；各套测试分别记录。失败用 `TEST_FAILURE_TRIAGE`：本轮或归属不明停止，确认既有失败才按公共修复、TODO或明确跳过。延期不是通过，最终验证实际失败仍不push。付费、真实服务和破坏性测试按项目及本轮授权。
 
+测试后、覆盖前，若改动影响已有项目评测，按项目的真实依赖选择受影响套件；本轮获准才执行，失败即停，未获付费许可明确标未执行。PR 列套件、真实结果和可得的实际费用。没有适用评测就略过；与覆盖阶段为新路径补充评测分开。
+
 ### Coverage Audit
 
-`ship_tests=true` 时使用 `SHIP_SUBAGENT_PROTOCOL:coverage-dispatch/collect`，只在允许的当前工作区协议下派发；要求隔离、不可用、失败或非法结果则inline，不新建worktree。任务只授权测试文件，不借审计改生产行为、push或建PR。`false` 时使用同一审计内容的inline只读分析，不派发可写测试任务；本轮未补测时 `tests_added=[]`，新增数量为0，保留开关关闭及未执行说明，静态存在的测试不冒充本轮通过。
+使用 [Ship Subagent Protocol](scripts/resolvers/gen-ship-subagent-protocol.md#flow) 的 `coverage-dispatch/collect`；按所属宿主协议决定派发、收集及需要的 inline，不另建 worktree。任务只授权测试文件，不改生产行为、push 或建 PR。实际未补测时 `tests_added=[]`，静态存在测试不冒充执行通过。
 
-检查当前差异的完整代码、调用路径和用户流程，逐路径标记已测、缺口、未知、不适用及对应测试。测试质量按实际断言区分：★★★覆盖行为及边界、错误路径；★★只覆盖正常行为；★只有冒烟、存在性或简单不报错检查。补测前后按同一口径统计已跟踪测试文件数，汇总质量分布及实际缺口。保留既有审计和探索上限，超出明确未审。
+检查当前差异的完整代码、调用路径和用户流程，逐路径标记已测、缺口、未知、不适用及对应测试。测试质量按实际断言区分：★★★覆盖行为及边界、错误路径；★★只覆盖正常行为；★只有冒烟、存在性或简单不报错检查。补测前后按同一口径统计已跟踪测试文件数，汇总质量分布及实际缺口。最多审计 30 条代码路径；代码和用户流程合计最多新增 20 个测试。每个测试的探索时间最多 2 分钟，超出上限的范围注明未审或未补测。
 
-跨组件、mock遮蔽边界及认证、付款、删除按现有规则标记E2E，不将mock通过说成真实集成。关键LLM调用、提示词、系统指令和工具定义的改动标记EVAL，核对实际效果是否达到质量要求。`ship_tests=true`、有项目评测框架且获准时使用该框架；没有框架则标记人工待评测，开关关闭或未获执行授权则保留未执行原因，相关说明进入覆盖图和PR。普通单测通过不替代这类效果证据。
+跨组件、mock遮蔽边界及认证、付款、删除按现有规则标记E2E，不将mock通过说成真实集成。关键LLM调用、提示词、系统指令和工具定义的改动标记EVAL，核对实际效果是否达到质量要求。有项目评测框架且获准时使用该框架；没有框架则标记人工待评测，未获执行授权则保留未执行原因，相关说明进入覆盖图和PR。普通单测通过不替代这类效果证据。
 
-一旦确认原本正常的行为因本次改动发生回归，`ship_tests=true` 且获准时立即优先编写回归测试，不等覆盖率选择再处理；`false` 时保留发现、影响和待补测试，不自动编写或执行，真实产品失败仍回发现处置。新增测试沿邻近测试写法，检查真实行为；通过同一run记录真实执行后按具名文件提交，失败只修正一次。仍失败时，错误试建仅撤回本轮获准改动并在图中保留缺口；真实产品失败保留测试和证据，回同一发现处置，验证通过后才按原规则提交。
+一旦确认原本正常的行为因本次改动发生回归，获准时立即优先编写回归测试，不等覆盖率选择再处理；未获执行许可时保留发现、影响和待补测试，不自动编写或执行，真实产品失败仍回发现处置。新增测试沿邻近测试写法，检查真实行为；经同一 run 记录实际执行结果，交给父流程确定提交文件，失败只修正一次。仍失败时，错误试建仅撤回本轮获准改动并在图中保留缺口；真实产品失败保留测试和证据，回同一发现处置，验证通过后才按原规则提交。
 
-框架缺失且已拒绝bootstrap时，只作覆盖分析和图，说明没有生成测试；需要补测而须初始化时，回准备阶段取得相应批准。未知覆盖是-1，不是0。无新路径仍说明审计依据，不说全项目满覆盖。纯测试差异沿整步快速出口跳过覆盖审计和本轮Ship清单，交接明确本轮没有产生清单。合法结果保存私有JSON的 `coverage_pct/gaps/diagram/tests_added`；逐路径覆盖、质量汇总、测试文件数前后变化及E2E/EVAL缺口合入现有diagram文本，原样供PR插入。派发失败inline；仍不完整则说明范围，不造成功对象。
+框架缺失且已拒绝bootstrap时，只作覆盖分析和图，说明没有生成测试；需要补测而须初始化时，回准备阶段取得相应批准。未知覆盖是-1，不是0。无新路径仍说明审计依据，不说全项目满覆盖。纯测试差异沿整步快速出口跳过覆盖审计和本轮Ship清单，交接明确本轮没有产生清单。合法结果保存私有JSON的 `coverage_pct/gaps/diagram/tests_added`；父流程用 `gaps` 向用户汇报缺口，用 `tests_added` 和对应的通过结果确定具名提交文件。逐路径覆盖、质量汇总、测试文件数前后变化及E2E/EVAL缺口合入现有diagram文本，原样供PR插入。按公共协议执行后仍不完整则说明范围，不造成功对象。
 
 ### Coverage Decision
 
-读取项目CLAUDE.md的Test Coverage节中Minimum与Target，缺省分别60%和80%，比例来自本轮覆盖图。达到Target直接继续；达到Minimum但低于Target时，明确选择补测、接受风险或有意不覆盖；低于Minimum时明确选择补测或override。补测遵守全局开关：关闭时用户明确开启后才回测试准备，否则保留未执行及实际风险决定。测试生成合计最多两轮，包含首次生成；总轮数用尽后仍未达要求就再次取得真实风险决定，未决定停止发布。
+读取项目CLAUDE.md的Test Coverage节中Minimum与Target，缺省分别60%和80%，比例来自本轮覆盖图。达到Target直接继续；达到Minimum但低于Target时，明确选择补测、接受风险或有意不覆盖；低于Minimum时明确选择补测或override。明确选择补测时按原权限回测试准备。测试生成合计最多两轮，包含首次生成；总轮数用尽后仍未达要求就再次取得真实风险决定，未决定停止发布。
 
 PR保留实际比例和用户接受、intentionally uncovered或OVERRIDDEN的决定，不能因接受改写覆盖值。无法得到可信百分比时说明跳过比例门，覆盖值保持未知；这不取消其他真实检查或把审计失败变成成功。纯测试差异按整步快速出口处理。
 
 ### Ship Test Plan Artifact
 
-在本轮实际执行覆盖审计并完成覆盖率决定后、Plan完成度之前生成QA清单。依据本轮完整要求、准确Plan和CASE（存在时）、实际受影响代码及测试、适用设计约束和已确认决定，写到哪里检查、操作什么、应观察到什么。工程清单只能作为相关输入，不能机械复制或覆盖它；清单不代表测试已写或执行通过。无Plan、无CASE、无新测试、无覆盖缺口或关闭项目测试都不取消产出；非页面使用真实API、CLI、worker或库入口，不适用项写N/A及原因。
+在本轮实际执行覆盖审计并完成覆盖率决定后、Plan完成度之前生成QA清单。依据本轮完整要求、准确Plan和CASE（存在时）、实际受影响代码及测试、适用设计约束和已确认决定，写到哪里检查、操作什么、应观察到什么。工程清单只能作为相关输入，不能机械复制或覆盖它；清单不代表测试已写或执行通过。无Plan、无CASE、无新测试、无覆盖缺口都不取消产出；非页面使用真实API、CLI、worker或库入口，不适用项写N/A及原因。
 
 ```text
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>-<branch>-ship-test-plan-<datetime>.md
 ```
 
-```markdown
-# Test Plan
-Generated by /ship on <YYYY-MM-DD>
-Branch: <actual-branch>
-Repo: <owner/repo>
+使用 [TypeScript Writer and Reader](plan-eng-review-doc.md#typescript-writer-and-reader) 的四数组语义 JSON 通过 stdin 交入 `parax-test-plan.ts write --source ship`。使用同次写入严格读回的快照 `path` 作为 `TEST_PLAN_FILE`，`body` 作为清单正文，交付完整四节及准确路径；与工程来源共用 reader，不改写工程清单。适用路径、操作预期、边界和关键流程内容按本轮真实范围生成。
 
-## Affected Pages/Routes
-- <entry, scope and reason>
-
-## Key Interactions to Verify
-- <operation and observable behavior>
-
-## Edge Cases
-- <applicable boundary or error>
-
-## Critical Paths
-- <critical end-to-end flow>
-```
-
-共享 [TypeScript Writer and Reader](plan-eng-review-doc.md#typescript-writer-and-reader) 的四数组closed JSON、路径规则、固定格式和完整回读。Ship调用 `parax-test-plan.ts write --source ship`；工程评审调用同一write的 `--source eng-review`。来源为闭集，TS据此生成规范文件名和generatedBy；模型不填时间、路径或Markdown结构，不添加Plan绑定字段。
-
-同一 `read <file.md>` 接受这两种规范来源，校验文件名、generatedBy、项目目录、三行元数据、四节和条目的一致性，返回完整快照。writer使用既有文件锁和原子写入，成功后严格回读比对；同名冲突、非法输入、读写或回读失败停止并报告，不静默覆盖、加随机编号或返回成功。
-
-成功后展示实际返回的 `TEST_PLAN_FILE` 和内容。后续修复、范围决定或基线变化影响检查重点时，返回覆盖分析，按相同writer生成当前清单并保留最后一次成功路径；没有变化不为保存重跑业务。清单保存失败保留已成功审计，只补保存，不自动重复测试提交。
-
-QA和QA-only都按准确来源与实际相关性消费这两种清单。显式路径、本轮交接优先；候选经正式reader读取，再核对实际入口与预期，歧义由用户选择，不能以最新时间证明Plan归属。Ship清单用于后续或再次QA，不自动触发QA，也不代替本轮有界Ship QA的准确CASE映射。
+同名冲突、写入或回读失败报告原错；保留已完成审计，只暂停依赖清单的步骤。结果未明且需补交时按原路径核实，只补未完成保存。范围、修复或基线变化影响检查重点才更新清单。[QA](qa-doc.md#test-plan-context) 与 [QA-only](qa-only-doc.md#inputs-and-partial-upstream-work) 按准确交接及实际相关性使用清单；它不自动触发 QA，也不替代本轮 Ship QA 的 CASE 映射。
 
 ## Completion, Verification and Bounded QA
 
-standalone不派完成度，计数0、Verify skipped、Ship QA NOT_APPLICABLE；仍做经验、Scope Drift、代码评审和交付。pipeline以 `SHIP_COMPLETION_AUDIT` 和completion三片段只读审完整Plan、CASE及差异；分类遵守公共DONE/PARTIAL/NOT DONE/CHANGED/UNVERIFIABLE定义。存在只证明存在要求，超过上限不豁免完整需求。
+standalone 不派完成度，计数 0、Verify skipped、Ship QA NOT_APPLICABLE；仍做经验、Scope Drift、评审和交付。pipeline 在父流程确定的 `PLAN_PATH` 上调用 [Completion and Verify](scripts/resolvers/gen-review-completion-audit.md#flow) 及 completion 三片段。审计按上限列实际 Plan 条目和覆盖范围，独立 CASE 留给预审和有界 QA，不重复计入完成度。
 
-合法结果保存 `total_items/done/partial/not_done/changed/unverifiable/summary`，summary原样保留。派发失败inline，仍失败时明确跳过或停止；跳过时未知计数-1，不伪装没有Plan。NOT DONE、PARTIAL和UNVERIFIABLE沿公共规则逐项处理；范围变化由生产者正式处理。`SHIP_PLAN_VERIFICATION`真实执行适用Verify；任一FAIL先停止，把对应条目改为NOT DONE并返回公共最高优先级关卡。只有公共规则允许且用户已明确完成处置后才继续，记录仍保留本轮fail；无执行为skipped，全通过才pass。
+保留 `total_items/done/partial/not_done/changed/unverifiable/summary`，PR 原样使用实际汇总。降级按[派发协议](scripts/resolvers/gen-ship-subagent-protocol.md#flow)；仍失败则沿已有决定跳过或停止，跳过保留 `audit_failed/reason`、未知计数 -1。分类、手工确认、延期和 Verify 均用公共流程；Verify FAIL 沿用或取得先修／披露后继续的决定。PR 报实际 PASS、FAIL、SKIPPED 及原因，Ledger 保留原 `pass/fail/skipped`，不回填完成度再问一次。
 
-`QA_METHODOLOGY:ship`在Verify之后。standalone或合法Plan真无CASE不建run，使用 `none/NOT_APPLICABLE/0`；有CASE每次新建owner=ship、report-only运行，仅执行准确CASE映射，不探索整个站点。复用QA正式init/read/record/annotate/finalize/check-current和browser/http/command/visual能力，需写操作或缺条件的映射保留UNVERIFIED，不借检查改源码、测试、TODO、Git、部署或迁移。
+Verify 后按 [QA Methodology](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) 的 Ship 分支执行。有合法 CASE 的新一次 Ship 创建 `owner=ship` 只读运行，使用 init 回执的 `runDir` 和 `run.runId`，按实际依赖顺序检查每个映射和 Then，限定在已授权目标，不探索整站或修改项目。无 Plan 或合法 Plan 真无 CASE 时不建 run，三项取 `none/NOT_APPLICABLE/0`；错引或读取错误只停依赖。
 
-init后立即在同一report.md建立Run Identity、Requested Behavior and Scope、Scenario Coverage、Executions、Findings、Fixes and Regression、Deferred Work、Final Status八节，随执行和证据更新并读回，最后finalize同一报告。合法退出0/2/3分别是已封存的PASS/FAIL/UNVERIFIED。报告保存或finalize错误、无合法输出时，按公共QA合同保留报告、证据、输入和诊断，先用既有read核实准确run：确认finalized则保持封存并核对真实结果，继续既有消费者处置；确认open才按原恢复规则只补未完成步骤；不可读或无法确认则停依赖并说明结果未确认。功能、安全、数据完整性FAIL阻发布；UNVERIFIED须明确风险决定，接受仍保留原结果、数量、原因及缓解。
+在同一目录创建并更新 [QA 八节报告](qa-doc.md#fixed-report)，执行和证据进同一 run；按公共报告生命周期处理写入、恢复与封存。正常消费准确 finalized 回执和对应 0/PASS、2/FAIL、3/UNVERIFIED。明确写前拒绝保留诊断；仅结果未明且需续做才读取准确目录。仍适用的 finalized 直接消费，open 且工作区未变才从原停点续做。FAIL 沿同一结果已选的先修或披露继续，未决定才问；UNVERIFIED 直接披露数量和原因并继续。PR 和 Ledger 取同一封存运行的 ID、overall、必需终态未验证数，即使总体 FAIL 仍保留实际数量。
 
-只读运行期间checkout不变。其后代码、版本提交、源产物或工作树变化按现有check-current判断；失效则在最终checkout新建只读运行，不人为豁免版本文件、不改source/checkout、不带旧true放行。只补报告或消费者保存失败时，不为补档重跑成功检查。
+最终待交付的 checkout、源产物或部署版本依据变化时，按[当前性接口](qa-doc.md#finalization-and-ledger)判断；旧结果失效且需验证当前状态才新建只读 run。保留旧身份和证据；只补保存时不重做已成功检查。
 
 ## Pre-Landing Review and Findings
 
@@ -397,64 +341,66 @@ init后立即在同一report.md建立Run Identity、Requested Behavior and Scope
 
 使用 `REVIEW_SUPPRESSIONS` 和 `CONFIDENCE_CALIBRATION`，缺陷提供准确文件行、触发原文和实际后果，框架生成字段追实际来源。实际命令失败和必需检查未完成也不能压成可忽略猜测。
 
-design-review-lite Section位于技术清单与统一Fix-First之前，引用现有 `DESIGN_REVIEW_LITE`。非前端跳过且不写行；根规范经正式check，合法missing用通用原则、canonical用完整结果、invalid停止。机械问题并入同一处置，视觉偏好建议真实页面检查，不制造浏览器或截图通过。它不写设计主审记录。
+在技术清单与统一 Fix-First 前调用 [Design Review Lite](scripts/resolvers/gen-design-review-lite.md#flow)。沿用实际前端范围、同次规范结果和公共静态记录。无前端实现变更不写行；规范或相关材料读取失败仅暂缓依赖判断。将有据的机械修复、需决定的发现与运行页面建议分别交给后续处置，不把静态检查当运行页面证据，不写设计主审记录。
 
 随后执行 `REVIEW_PARALLEL_CHECKLISTS`，共享清单及评审专用材料引用 [Checklists Contract](checklists-doc.md)；选择、强制项、小差异、统计、宿主派发、失败降级、质量分和本轮发现合并沿公共合同，不把失败派发记成功。按实际普通发现输出分级汇总，简化建议单列。
 
 按主清单AUTO-FIX/ASK区分机械修复与真实决定；行为、安全、并发、设计、删除或test_stub先问，未回答不是批准。获准修复最小实现并验证，不削弱测试。需求、CASE或批准设计错误按 [Planning Problems and Return](review-doc.md#planning-problems-and-return) 返回生产者，不由Ship直接改正式文件。
 
-有修复时按准确文件提交，然后同次调用重新做发布前评审；`ship_tests=true` 时用同一run重跑项目测试，`false` 时保留修复后的未验证说明，不用修复流程绕过设置。适用Plan验收、只读QA和build仍按各自规则更新。最多三轮修复；第三轮仍有修复停止并报告未收敛，不要求用户重新输入Ship。无新增修复且必要处置完成才继续。本次调用内已确认且仍适用的决定继续沿用。
+有修复时按准确文件提交，然后同次调用重新做发布前评审；修复本身要求的验证按原授权经同一 run 执行；仅因记录缺失或过期触发的项目测试补跑才受设置控制。适用Plan验收、只读QA和build仍按各自规则更新。最多三轮修复；第三轮仍有修复停止并报告未收敛，不要求用户重新输入Ship。无新增修复且必要处置完成才继续。本次调用内已确认且仍适用的决定继续沿用。
 
 上游返回成功按实际路径重读：原地修订读原路径，新Plan读实际新路径，重新核CASE、设计、工程清单、Ship清单及QA；不由目录最新或Supersedes换目标。失败、取消或无正式交付保留未决和成功结果，不假装跨文件回滚。
 
 ### Records, PR Feedback and Independent Review
 
-发布前Review写 `type=review/via=ship`，其他字段沿 [Review Record](review-doc.md#review-record)。计数是剩余未决，已接受项按skipped保存但CASE false、QA限制和测试失败不改写。质量分和清单统计取公共真实结果，不制造评分。
+预审本阶段完成就写 `type=review/via=ship`，字段形状沿 [Review Record](review-doc.md#review-record)。只统计本阶段仍未解决的实际问题，已接受项保留 skipped；CASE 布尔值、QA 三项和测试结果保留实情。质量分和清单统计取公共结果。消费 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的严格写入回执 `ledgerPath/records`；结果未明且需要时按原分支 `read --branch` 核本次身份，旧同值行不作本次回执；外审记录归外审流程，PR 汇总后续发现，不用阶段 clean 代替最终交付。
 
-可选PR反馈位于发布前评审后、独立复核前，完整复用 [Optional PR Feedback](review-doc.md#optional-pr-feedback)：既有gh读取、确定性不可信包装、有效/已修/误报/抑制分类、决定、回复和五列历史。无PR、获取或保护失败、无适用评论跳过，不裸读、不装服务或改认证。有效问题回同一处置；回复须真实授权，只引用真实提交。POST和历史半写分别保留，不重发成功动作。
+可选 PR 反馈位于发布前评审后、独立复核前，沿 [Optional PR Feedback](review-doc.md#optional-pr-feedback) 消费过滤、分类、回复与历史回执。无 PR 或无相关评论跳过，读取或保护失败报原错只跳该路。需处置项按已有决定处理，获准回复只引用实际提交；保留部分成功，不重发。
 
-adversarial Section先展开 `REVIEW_ADVERSARIAL_STEP`。输入含准确目标、完整Plan、存在的独立CASE及本轮发现；规模、来源、遍数、分歧和记录归公共合同，不换成规划评审单份意见。不可用保留限制、不造成功行；有效新发现回相同处置，更新受影响验证和清单，不自动重派所有阶段或新增总循环。
+adversarial Section 展开 [Independent Review](scripts/resolvers/gen-review-adversarial-step.md#flow)。父流程保留完整 Plan、CASE 和本轮发现用于综合；独立渠道按公共合同取得各自输入，不向盲审泄露主审结论或给结构化命令另加参数。仅处置公共分流中需行动的新发现，展示项仅披露。修复后更新受影响证据和清单，结构化 P1 已选择修复时，修前项目测试记录如已过期或缺失，其补跑按当前测试设置和权限；结构化复查仍按公共步骤执行。不可用保留限制。PR 汇总各阶段实际结果，前一阶段 clean 不替代后续判断。
 
 外审及其发现处置完成后、版本分类和 CHANGELOG 之前，从本分支交付的主功能、模块或改动二进制提取一个关键词，只含字母、数字和连字符；其他字符简化为词干。沿本地正文调用既有 `bun "${PARAX_ROOT}/bin/parax-learning.ts" search --query "<keyword>" --limit 5`，再次检索针对本次功能的经验。返回合法记录时核对当前任务与仓库证据，只将适用且未被反证的具体教训用于版本选择或 CHANGELOG 表述，并说明实际影响；只有读过或命中不算已应用。合法无命中或返回项均不适用时，如实说明并继续。查询非零或结果非法时报告准确错误，舍弃失败或部分结果，继续版本和 CHANGELOG 处理。此处与核心评审前的经验准备各有自己的输入和时机。
 
 ## Version, Changelog and Commits
 
-`parax-version-bump.ts classify --base <base>`的合法JSON是状态来源。版本路径由既有`.parax/version-path`或默认VERSION确定，根package.json支持范围不冒称涵盖所有嵌套包与锁文件。
+ParaX 首次正式 npm 发布成功前，普通开发、提交、推送和 Ship 均沿用当前真实版本；不自动排号、升版、repair 或记录未发生的版本决定。首次正式 npm 版本为 `1.0.0`；显式准备首发时按该版本准备，普通 Ship、版本准备、push 和 PR 均不授权 `npm publish`，实际发布须取得最终批准。项目已有的发行决定或正式发布结果作为依据，不用 VERSION 或 package.json 已写 1.0.0 推定发布成功。
+
+其余适用常规版本流程时，`parax-version-bump.ts classify --base <base>` 的合法 JSON 是状态来源。版本路径由 `.parax/version-path` 或默认 VERSION 确定，npm manifest 以本轮明确指定或项目固定的单个路径为准，未指定使用根 package.json；只同步该 manifest 及其已有的 package-lock.json、npm-shrinkwrap.json，不创建缺席锁文件或遍历多包。
 
 | State | Handling |
 |---|---|
-| FRESH | 按兼容性选级，从未变化baseVersion排号后write |
+| FRESH | 按下述常规规则确定级别，从未变化baseVersion排号后write |
 | ALREADY_BUMPED | 从baseVersion重核期望槽位，变化时明确重排或保留，不重复加一次 |
-| DRIFT_STALE_PKG | repair同步根package.json，不bump、不排号 |
+| DRIFT_STALE_PKG | repair 同步实际 manifest 及相应已有 npm 锁文件，不 bump、不排号 |
 | DRIFT_UNEXPECTED | 停止并报告VERSION/base/package.json的实际矛盾 |
 
-patch用于兼容修复、文档或配置；minor兼容新增和major破坏性或里程碑须明确决定，行数不定级。只用major/minor/patch并沿用本轮已有选择。next-version以baseVersion为基础并排除本分支PR，usage exit2不当offline；真离线才本地计算并警告。展示真实队列，其他活跃工作区冲突明确前移或停止同步，不改对方工作区。
+首次正式 npm 发布成功后的常规 `FRESH` 流程只用 `major/minor/patch`，沿用本轮已有的级别决定。需要选级时，破坏性变更或里程碑先询问是否选 `major`；其余变更有新增功能信号或差异达到 500 行，就请用户选 `patch` 或 `minor`，不按行数自动升 `minor`。未触发这些条件的兼容修复、文档或配置改动用 `patch`。next-version以baseVersion为基础并排除本分支PR，usage exit2不当offline；真离线才本地计算并警告。展示真实队列，其他活跃工作区冲突明确前移或停止同步，不改对方工作区。
 
-版本写入只用既有write，失败或半写报告实际状态，重新classify处理，不承诺跨文件回滚。额外manifest、锁文件和版本生成按项目已存在的发布约束核实；能力不足停相关写入。
+版本写入使用版本 writer；失败或半写报告实际状态，从 classify 返回的状态处理。现有 writer 未支持项目明确的目标或对应已有锁文件时，说明准确路径和能力缺口，只停依赖这次版本写入的动作，不声称已同步。
 
-FRESH路径成功完成版本写入后、进入CHANGELOG前，在Ship本地正文通过既有 `parax-decision.ts write` 保存一条发布意图：`{"decision":"Ship <version> (<level>)","rationale":"<actual-reason>","scope":"repo","source":"skill","confidence":9}`。版本、级别和理由取本次真实结果，自动patch仍是Skill判断；时间及id由writer取得。写后用既有 `read-active` 核对实际记录。写入或读回失败时保留错误，说明未保存或保存结果未确认，警告后继续CHANGELOG，保留已经写入的版本；不自动重复写入或再次bump。ALREADY_BUMPED和repair路径跳过这条常规记录。该记录说明版本选择，不代表后续PR/MR已经交付。
+FRESH路径成功完成版本写入后、进入CHANGELOG前，在Ship本地正文通过既有 `parax-decision.ts write` 保存一条发布意图：`{"decision":"Ship <version> (<level>)","rationale":"<actual-reason>","scope":"repo","source":"skill","confidence":9}`。版本、级别和理由取本次真实结果，自动patch仍是Skill判断；时间及id由writer取得。写后用既有 `read-active` 核对实际记录。已确认的写入遇有效记录读取失败时仍保留写入回执，报原错；写入未确认时说明实际状态，警告后继续CHANGELOG，保留已经写入的版本；不自动重复写入或再次bump。ALREADY_BUMPED和repair路径跳过这条常规记录。该记录只说明实际版本选择。
 
-changelog Section依据所有实质提交、diff和修复写同一版本节，日期YYYY-MM-DD；同版本已有则更新，不重复头，不把元数据、延期或未实现工作当功能。随后 `TODOS_POLICY:ship` 只消费严格check结果：missing时明确选择Create或Skip，Create才调用init，Skip不写；invalid停路径。正式文件中，准确id的what全部满足、有fixed标注且属于实际交付范围时才complete，不确定或缺fixed保持open。相同完成重试无改动，同一id的版本或日期不同是冲突；最后stats的完成id和剩余优先级数量进入汇总。
+changelog Section 依据实质提交、差异和修复写实际版本节，日期 YYYY-MM-DD；同版本已有则更新同一节，不把延期或元数据当交付功能。随后使用 [TODO Policy](scripts/resolvers/gen-todos-policy.md#flow) 的 ship 分支处理缺席、格式错及开放项。仅按本次交付完整满足的 what 完成准确编号；新完成编号取 `complete` 的实际回执，剩余总数和优先级取 `stats`。保留失败和未知，继续独立项及发布。
 
-提交按逻辑依赖拆分，行为与对应测试一起，版本及CHANGELOG元数据放适当最后一组；引用 `CO_AUTHOR_TRAILER` 的实际宿主结果。具名文件和staged diff逐一核对，失败保留index和工作树。
+按逻辑依赖拆分提交，行为与对应测试一起。本轮实际变更的版本、CHANGELOG 和根 TODOS.md 放在最后一组；版本说明和 `CO_AUTHOR_TRAILER` 使用最终组的实际宿主结果。暂存和提交只取获准的具名内容，不夹带已有其他暂存或同文件无关改动；失败保留 index 和工作树。
 
 ## Final Verification and Delivery
 
 ### Verification and Push
 
-最终验证针对实际推送内容。`ship_tests=true` 且有应执行的测试时，按 [Test Run Records](#test-run-records) 对每个准确标签和命令执行check；全部FRESH才复用，STALE/MISSING或记录不可验证时在原权限内实际运行相应测试并记录。参数错误或无合法输出先报告并修正调用，不当FRESH。真实执行失败或执行中内容再次变化停止发布；只有记录保存失败则警告并保留当次真实结果，不把保存问题伪装成测试失败或循环补跑。确无测试或初始化已拒绝时保留未测试原因，不虚构标签，也不把缺记录当执行授权。
+最终验证针对实际待推内容。对各预期标签与准确命令用 [Test Run Records](#test-run-records) 的 `check`，沿用已有且仍适用的回执；FRESH 可复用。MISSING/STALE 引起的补跑按[项目测试设置](#project-test-setting)：开启且获准时针对对应套件执行，关闭时仅略过这项补跑，说明具体套件及原因。真实失败先按实际结果处置，最终实际测试失败不推送；不把真实失败抹作缺记录。读取或参数错误报实际诊断，不以工具错误当作过期或通过。确无测试、初始化已拒绝或未获许可时保留真实限制。
 
-`ship_tests=false` 不调用测试run/check来补跑，按实际状态交付未测试说明，既有FAIL继续处置。有build仍按项目及本轮权限运行，发布元数据满足项目约束；明确必要的验证失败或未完成时不push。重核完整输入、测试清单和本轮QA适用性；所需QA失效则最终checkout新只读run，currentness错误停止，不放宽身份校验。测试记录的元数据例外不扩散到QA。
+有 build 按项目及本轮权限运行；必要验证失败、未完成，或测试后待推代码再次变化尚未验证，不 push。沿用当前有效的输入、清单和 QA 结果，涉及变化才更新；测试记录的元数据例外不扩到 QA。记录保存失败保留当次真实执行结果，不为保存重复测试。
 
-push前重核分支政策、base、分支和HEAD；准确远端ref同SHA就不重复，否则普通push。拒绝、失败、保护变化或不一致停止，禁止force；成功后回查远端SHA。
+push 前核对分支政策、base 和待推提交；远端准确 ref 已指向同一提交则不重复，否则对准确远端普通 push，首次推送建立 upstream，并确认实际远端结果。拒绝、失败、保护变化或不一致停止，不 force。
 
 ### Documentation and PR
 
-文档同步在push后、PR创建前，完整入口真实可用且获准才沿其完整流程执行，不用简化内联摘要冒充。无变化省略文档节；不可用、失败或非法结果警告继续，保留实际部分成功。产生新提交时重新核HEAD、远端、所需QA和受影响验证，再生成PR。
+文档同步在 push 后、PR 创建前，已授权且有完整入口才执行；不可用或失败报实际限制并继续。有文档改动时，父流程按回执的 `files_updated` 报告实际改动的文档，使用 `commit_sha` 对应的新提交核对受影响的验证和 QA。依 `pushed` 衔接既有推送：已推到目标远端就沿用结果，不重复推送；尚未推送则完成必要验证及普通 push，确认远端后再交付 PR。无改动的回执为 `files_updated=[]`、`commit_sha=null`、`pushed=false`、`documentation_section=null`，直接继续 PR，不为文档另行提交、推送或生成文档节。
 
-平台查询成功但无开放条目才创建，已有则更新；认证、网络、命令或JSON失败停平台写入，不变成NO_PR。正文以本轮结果重建，覆盖所有实质提交，按适用性保留Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确Ship清单路径在交接中提供，私有本地路径不伪装成可公开访问的附件。
+平台查询成功但无开放条目才创建，已有则更新；认证、网络、命令或JSON失败停平台写入，不变成NO_PR。正文以本轮结果重建，覆盖所有实质提交，按适用性保留Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确Ship清单路径在交接中提供，私有本地路径不伪装成可公开访问的附件。适用时一并列出设计、项目评测、PR 反馈、TODO 汇总，以及文档同步返回的 `documentation_section` 原文；无变化省略对应文档节。
 
-coverage diagram和completion summary由确定性替换从合法JSON原样插入，每个适用token恰好一次且不残留 `__PARAX_STEP`。standalone用无Plan的真实说明；缺结果、JSON坏了或替换失败停发送，不让模型重写审计绕过。最终正文读回检查秘密，用同一文件内容传gh/glab。未运行不填“无问题”“全覆盖”，测试节只列真实命令、结果、记录及日志保存限制；开关关闭明确说明项目测试未执行，不以Plan Verify、QA或build结果冒充项目测试通过。
+有覆盖图或完成度汇总时，分别保留 `STEP7_AUDIT_FILE`、`STEP8_AUDIT_FILE`，编写 PR 时从各自合法 JSON 原样插入一次；已有逐项手工确认附其真实依据，不残留 `__PARAX_STEP`。纯测试差异未作覆盖审计、standalone 无 Plan、无可提取条目或按规定已明确跳过或只取得部分内容的审计，按真实状态与原因生成对应说明，不要求不存在的图或汇总。须有的审计结果缺失、非法或插入失败时停发送，不以跳过说明覆盖真正的问题。仅在 GitHub 更新遇已知 `repository.pullRequest.projectCards` 退役错误时，在原授权内用 GitHub REST 更新同一已检查的正文或标题，沿原回执继续，其他错误不套此分支。创建和更新都检查实际标题与最终正文，使用同一已检查内容。测试节区分实际执行、已知失败、未验证和跳过的补跑。
 
 标题 `v<version> <type>: <summary>` 用 `parax-pr-title-rewrite.ts`，写后回读，不符按既有规则补一次，仍失败报告。创建、正文及标题分别核实，部分成功只补失败动作。无CLI时交付实际已推分支、远端及人工创建方法，说明本轮只有部分成功，不造URL、不称PR已完成，也不写shipped。只有实际PR/MR交付及必需平台核实完成后，才进入正式Ship记录；查询、创建、更新或必需回读尚未完成时，同样保留实际停点。
 
@@ -462,7 +408,7 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 
 ### Ship Record
 
-实际PR/MR交付及必需平台核实完成后，使用既有 `parax-review-log.ts write/read` 写入shipped；只有推送成功或平台动作尚未核实时，交接部分成功和待补动作。正式时间、commit、目录、闭集与序列化归CLI，模型不追加JSONL。Ship语义字段如下：
+实际 PR/MR 交付及必需平台核实完成后，按 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的通用 `write` 保存 shipped。消费该 writer 严格读回的 `ledgerPath/records`；失败及结果未明按公共规则处理，不额外重复读取。只有 push 或平台未核实时交接部分成功。正式时间、commit、目录和序列化归 CLI。
 
 | Field | Source |
 |---|---|
@@ -472,100 +418,94 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | coverage_pct | 真实百分比，未知-1 |
 | plan_items_total, plan_items_done | 实际总数、DONE+CHANGED；无Plan为0，无法审计为-1 |
 | verification_result | Plan Verify的真实pass/fail/skipped；不用于保存项目测试开关或替代项目测试结果 |
-| qa_run_id, qa_result, qa_unverified | 准确Ship run和终态、未验证数；只在不适用时none/NOT_APPLICABLE/0 |
+| qa_run_id, qa_result, qa_unverified | 同一封存 Ship run 的 runId、overall 和必需且仍为终态的 UNVERIFIED 数；无适用 QA 时 none/NOT_APPLICABLE/0 |
 
 字段无来源、schema不接通或写读失败停止记录，明确未完成，不删除校验或伪造输入。已push或建PR不因Ledger失败回滚；恢复先核实际平台和记录，只补保存。新一次完整Ship可追加相同plan/version/commit审计行，该行不决定外部动作幂等。
 
 ### Recovery
 
-同轮恢复重新读取当前ship_tests，读准确已选路径、临时审计、清单、测试运行记录、报告、run和真实Git/平台状态，从实际停点续做；无法确认保存成功先查询。只读QA源输入或checkout变化新建run，finalized不续写，不改初始身份。只有推送成功或平台步骤部分成功时，先核实实际PR/MR和必需平台动作，完成缺项后才写正式shipped记录。只补报告、清单、Ledger或平台保存时不重放成功测试、提交或外部动作。
+同轮从首个未完成步骤续做，沿用仍适用的路径、模式、开关决定、审计、清单、报告、QA 状态和 Git/平台回执；剩余补跑需按当前开关决定时读取当前值。输入改变或保存未明且依赖时才核实准确对象。当前仍适用的 finalized QA 直接消费，不续写。平台动作部分完成时，只补缺项，核实后才写 shipped；只补报告、清单、账本或平台保存不重放已成功的测试、提交和外部操作。
 
 新一次Ship重新做本轮选择、base，按当前开关处理测试，再做覆盖和清单、完成度、评审及有界QA；版本、push、PR依真实外部状态幂等，不靠旧clean或PR存在跳检查。
 
 ### Handoff
 
-交付真实到达阶段、版本、验证与限制、准确Plan/CASE/Ship清单/QA路径、远端提交及PR/MR URL。只有推送成功或平台动作尚未核实则交接部分成功，不写shipped；无URL、文档失败、正式记录未完成明确写出，不把push等同PR完成。Section自检确认适用段确实已读执行，漏读回准确阶段但不盲目重放已成功动作。成功后沿既有marker及配置显示适用plan-tune提示，最后按 `CAPTURE_LEARNINGS` 保存有价值经验，无内容不凑，失败如实说明。
+交付真实到达阶段、版本、验证与限制、准确Plan/CASE/Ship清单/QA路径、远端提交及PR/MR URL。只有推送成功或平台动作尚未核实则交接部分成功，不写shipped；无URL、文档失败、正式记录未完成明确写出。平台已交付但账本写读失败时，仍交付真实 URL、原错和账本停点，不把push等同PR完成。Section自检确认适用段确实已读执行，漏读回准确阶段但不盲目重放已成功动作。成功后沿既有marker及配置显示适用plan-tune提示，最后按 `CAPTURE_LEARNINGS` 保存有价值经验，无内容不凑，失败如实说明。
 
 ## Branch Table
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 方案或禁止写入／非仓库发行目标 | 按真实权限与能力交接 | 入口约束与实际完整流程 | 仅执行约定并获准的交付动作 |
-| Plan 选择结果 | 成功绑定／允许独立继续／等待选择／仅停依赖步骤 | 消费 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的结果 | 成功快照保留完整字段与准确路径；缺席和错误如实说明 |
+| 只要方案／商店或第三方代办／宿主暂限已准操作 | 仅交方案／说明范围／保留原输入、权限和待写步骤 | 先做允许的独立检查，不挡退出 | 实际可写后续原步骤，不重放 |
+| 同轮续做／明确独立来源／Plan 选择或明确换源 | 原停点／standalone／按公共选择结果使用准确主要来源 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) | 补充材料不换主来源；仅对变化的下游更新准确参数和快照 |
 | detached／未知base／策略错／保护分支或冲突 | 停止或明确选合法分支 | status/suggest/validate | 不绕过项目禁令、不自动复用冲突 |
 | dirty、untracked或范围变化／无交付内容 | 核归属／说明无事可发 | 完整Git状态与PR状态 | 不全收、丢弃或造版本记录 |
-| 部分上游／未收尾／可选产物缺席 | 用合法实际材料并保留限制 | 各生产者reader | 不强制全链、不冒称上游完成 |
-| CASE存在／真缺席／错误 | 全文场景／全Plan／停依赖 | 正式reader与全部批准图 | 每Then及false保留，不筛图 |
-| 工程清单或选定设计、历史QA有效／错误 | 相关消费／停依赖 | 正式read、实际图片、currentness | 不改来源、不拿时间或路径证明适用 |
-| 设计报告未选或真缺席／Plan明确视觉要求 | 无额外audit门／完整要求检查 | 静态检查、完成度及适用QA | 不制造旧运行编号或视觉PASS |
-| 分发流水线已有或不适用／缺失 | 继续／明确补充、延期、不需要 | 实际CI及获准操作 | 不写回Plan或自动发行 |
-| fetch或merge失败、冲突 | 停止并保留现场 | 实际base操作 | 成功后才测试 |
-| ship_tests未设置／true／false | 默认开启／按权限执行／跳初始化补测及项目测试重跑 | 既有全局配置、本地读取；false不写项目拒绝标记 | 不影响其他Skill，静态分析、清单、Plan验收、只读QA及build保留 |
-| 设置读取失败／非法返回／恢复时值变化 | 停测试依赖／按当前值处理后续步骤 | get及闭集校验，恢复重读 | 不猜值、不自动改配置、不抹掉已发生测试和FAIL |
+| 部分上游／材料缺席或可选读取失败 | 复用准确路径和有效快照；缺席略过，真失败报原错只停受影响项 | 各生产者 reader | 不强制规划全链或新加报告门 |
+| CASE存在／真缺席／错误 | 全文场景／全Plan／停依赖 | 复用本轮全文及完整批准列表的校验结果，只补缺项 | 每Then及false保留，不筛图 |
+| 阶段任务、工程清单或选定设计、历史 QA | 沿用准确交接和 reader；可选缺席略过，错误仅停依赖项 | 实际路径、来源、相关性与运行当前性 | 不发布阶段任务，不混淆两种清单及真实执行结果 |
+| 多组批准图／无报告／缺图 | 正式 Plan 每屏只采用最终一行的 PNG、方向和备注；缺图不影响独立文字和行为 | 实际读图和有界 QA | 不用其他组替代或制造视觉 PASS |
+| 分发流水线已有或不适用／缺失 | 继续／明确补充、延期登记根 TODO 或不需要 | 实际流水线、授权和 TODO 回执 | PR 只披露实际结果，不自动发行 |
+| fetch 或 merge 失败／简单冲突／复杂或有歧义 | 报错／在已有权限内解决／保留现场等决定 | 实际 base 操作 | 确认合并完成才测试，不擅改用户工作 |
+| `ship_tests` 未设置／true／false | 默认 true；只在因项目测试记录缺失或过期需要补跑时据此执行或略过 | 全局配置由本地正文读取；保留实际失败 | 初跑、修复验证、覆盖、Plan 验收、静态评审、只读 QA、build 和其他 Skill 不变 |
+| 设置读取失败／非法返回／恢复需决定补跑 | 保留原错／按当前值处理待办决定 | 仅暂停依赖开关的动作 | 不猜值，不抹掉已发生测试和 FAIL |
 | run成功／实际失败／启动失败 | 真实结果／失败处置／127及诊断 | 按标签执行准确命令，流式输出及实际退出 | 参数错误2与子进程退出2按子命令和输出区分 |
 | 记录或日志保存失败／截断／旧日志清理 | 警告并保留真实命令结果及限制 | 0600、2MiB、仅30天前测试日志 | 不改测试退出、不假称完整记录、不自动上传 |
-| 多套测试／命令变化／同内容提交／运行中变化 | 独立核对／STALE／可FRESH／不认证新代码 | 逐标签、准确命令、前后工作树内容身份 | 一套绿色不遮盖其他失败，新增未忽略源码可使旧结果过期；最终执行中内容再变停止推送 |
+| 多套测试／命令、代码或待推范围变化 | 按标签核对命令和实际变更；同内容提交可复用；依据不足保留未验证 | 用已取得的 Git 差异及测试范围，包括新增未忽略源码 | 一套绿色不遮盖其他失败，最终内容仍在变化不推送 |
 | command含HIGH信息或扫描失败／环境继承 | 遮蔽命令／保留调用者环境 | 既有scanSensitive及--no-env-file | 不保存原敏感命令，不读复制真实认证文件 |
-| ship_tests=true且已有测试／命令不明 | 使用项目测试／确认后保存准确命令 | 项目文档、真实测试、Testing节及2–3个邻近测试 | 不猜探跑、不重复bootstrap，保留无关文档 |
-| 确实无测试／标记已拒绝／运行时不明 | 读同一标记／跳初始化／确认后继续 | 既有bootstrap-status，未决定暂停初始化 | 标记只约束初始化，未测试不造PASS |
-| 搜索可用／不可用 | 真实资料研究／说明已有知识依据 | 先比较框架再选择方案 | 不伪称已搜索，不以研究代替安装批准 |
-| 方案拒绝／未决定／多运行时 | 保存拒绝／暂停初始化／先决定执行顺序 | 既有bootstrap-decline，选定方案后、安装前决定先后 | 不重复造标记，不把未回答当拒绝 |
-| 标记读写失败 | 停初始化依赖，说明实际保存状态 | 既有命令及原始诊断 | 不假称已拒绝或已保存 |
-| bootstrap获准／失败／CI不支持 | 最小搭建及1–5个真实测试／只处理本轮／人工接线 | 验证、两份测试文档、具名独立提交 | 不覆盖用户内容或删真实回归 |
-| 测试文档已有／缺少 | 先读后补／创建规定内容 | TESTING.md及CLAUDE.md Testing节，按QA准备合同 | 已验证命令、目录、层次、约定和要求准确，不重复节 |
+| 测试准备：已有命令、命令不明、需初始化、已拒绝或受限 | 沿 [QA 测试准备](qa-doc.md#browser-and-test-preparation) 处理，保留真实许可、拒绝标记和结果 | 仅在 Ship 授权范围准备并执行 | 不重复 bootstrap；没有实际运行就不报通过 |
 | 本轮或不明测试失败／确认既有失败 | 停止／公共决定 | TEST_FAILURE_TRIAGE | 延期不改写成通过 |
-| 覆盖成功／关闭测试／不可派发或失败／未知或上限 | 真结果／inline只读／inline退路／保留限制 | 开启用coverage协议，关闭不派可写任务；完整代码分析 | 合法JSON、原样图；未补测时路径数组为空、数量为0，静态有测试不等于本轮通过 |
+| 覆盖审计派发、降级、未知或上限 | 按公共分流处理真实审计范围，未补测则新增数量为 0 | 真实覆盖 JSON 与原样图 | 静态有测试不算本轮通过 |
 | 实际路径已有测试／存在缺口 | 核对覆盖及三档质量，记录前后测试文件数 | 实际断言、同口径统计、质量汇总和diagram | 冒烟不当完整行为覆盖，统计和PR原样内容一致 |
-| 本次改动造成回归 | 开启且获准时立即优先写回归证明；关闭时保留发现及待补项 | 真实失败保留并回发现处置 | 不因比例接受或关闭开关清除FAIL，执行通过后才提交测试 |
-| E2E或EVAL适用／关闭测试、无评测框架或未获授权 | 开启且获准时按项目框架补测／人工待评测或未执行 | 跨组件边界、关键LLM调用及提示/工具改动 | 图和PR保留实际缺口，不以单测绿色代替质量证据 |
+| 本次改动造成回归 | 获准时优先写回归测试；未获准保留发现与待补项 | 真实失败回发现处置 | 不因比例接受而清除 FAIL |
+| 受影响的已有 EVAL／覆盖审计发现 E2E 或 EVAL 缺口 | 已有套件在普通测试后按权限执行；新缺口按原覆盖规则处理 | 受影响套件和实际执行证据；无框架或未获准注明 | 已执行评测失败停发布，PR 保留真实结果、限制和可得费用 |
 | 新增测试通过／失败／修正一次仍失败 | 提交／修正一次／按真实原因处置 | 错误试建只撤本轮改动；产品失败保留并回发现处置 | 保留缺口和失败证据，不为绿色删除真实回归 |
 | 无框架且已拒绝bootstrap | 只分析和画图，说明未生成测试 | 需要初始化补测时回准备阶段取得批准 | 不擅自安装框架或虚报测试 |
 | 纯测试差异 | 跳过整步覆盖和本轮Ship清单，进入完成度 | 既有快速出口 | 不冒称本轮生成清单 |
-| 达Target／达Minimum未达Target／低于Minimum | 继续／明确补测、接受或有意不覆盖／明确补测或override | 项目阈值60%/80%；关闭时须先明确开启再补测，生成合计最多两轮含首次 | PR保留真实比例与决定，未决定停止 |
+| 达Target／达Minimum未达Target／低于Minimum | 继续／明确补测、接受或有意不覆盖／明确补测或override | 项目阈值60%/80%；生成合计最多两轮含首次 | PR保留真实比例与决定，未决定停止 |
 | 比例未知／两轮补测后仍不足 | 说明跳过比例门／再次取得风险决定 | 真实覆盖结果与轮数 | 未知不写0，其他检查不因此取消 |
-| Ship清单有或无Plan、CASE、新测试、缺口或关闭项目测试 | 覆盖后仍产出真实四节 | write --source ship及严格回读 | 文件名、generatedBy、四节和准确path |
-| 清单无适用项／接口缺失、坏输入、冲突或保存失败 | N/A原因／停止 | 同一writer/reader | 不冒充工程产物、不覆写或加随机名 |
-| 后续变化影响清单／只是补保存 | 回覆盖更新清单／只补保存 | 同一固定格式，最后成功路径 | 不自动重做已成功测试提交 |
+| 覆盖审计已执行，有无 Plan、CASE、新测试或缺口 | 输出真实四节 | write --source ship | 使用成功快照的 path、body |
+| 清单无适用项／接口缺失、冲突或保存失败 | N/A 原因／停依赖 | 沿共享 writer/reader | 不冒充工程清单，不为补档重做审计 |
+| 清单需更新／保存结果未明且需用 | 范围变化回覆盖／按准确已知路径只核实所需清单 | 已有成功快照直接消费 | 不重做成功的测试和提交 |
 | QA读取两种清单／多候选／无相关清单 | 准确消费／真实选择／按已有要求 | 同一read，内容相关性 | 清单不是执行结果、不自动启动QA |
-| standalone完成度／pipeline | 0和skipped／完整审计 | completion三片段、公共审计，不受ship_tests控制 | 经验与Scope Drift仍执行；不以验收结果伪称项目测试已跑 |
-| 完成度派发及inline失败 | 明确跳过或停止 | 公共决定 | 未知计数-1，不说成无Plan |
-| NOT DONE、PARTIAL、UNVERIFIABLE／Verify结果 | 逐项处置；Verify FAIL先停止并回NOT DONE最高优先级关卡 | 公共完成度与验证；获准继续仍保留本轮fail | 不越过失败处置，保留skipped及未决 |
+| standalone／pipeline 完成度 | 0 和 skipped／按当前准确 Plan 及公共条目上限审计 | completion 三片段；CASE 在预审和 QA 单独核 | 超限披露，经验和 Scope Drift 照常执行 |
+| 完成度派发或 inline 失败 | 沿公共协议及已有决定跳过或停止 | 保留实际原因和审计停点 | 失败时未知计数 -1，不说成无 Plan |
+| 完成度未决／Verify FAIL 或有适用项未执行 | 按各自公共分流处置，不把 Verify 失败改记为 NOT DONE 再问 | 先修或披露继续；按实际结果交付 | 保留本轮 fail 或 skipped、数量与原因 |
 | 无CASE的Ship QA／有CASE | 不建run／新owner=ship只读run | QA_METHODOLOGY:ship | 仅准确映射和真实NOT_APPLICABLE |
 | QA需写或缺条件 | UNVERIFIED | 同一八节报告及准确映射 | 无越权、无伪造终态 |
-| QA报告保存或finalize错误／无合法输出 | 保留诊断，先核实真实run状态 | 既有read；合法0/2/3仍分别是已封存PASS/FAIL/UNVERIFIED | 不仅凭报错认定open |
-| 错误后确认finalized／open／无法确认 | 保持封存并按实际结果交付／只补未完成步骤／停依赖 | 公共QA保存核实及原恢复规则 | 不改已封存状态，不重放成功业务，不伪造保存结果 |
-| QA功能安全数据FAIL／UNVERIFIED | 阻发布／明确风险决定 | 原始证据和缓解 | 接受不改成PASS |
+| QA 报告或封存失败 | 明确写前拒绝保留原错；结果未明且需用才读准确 run | [Report Lifecycle](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) | ID、finalized、overall 及退出一致才消费 |
+| 同轮 finalized／open／状态未明 | 仍适用直接消费／输入未变续原步骤／仅停依赖 | 输入或 checkout 已变且需测新状态才新建 | 不重放成功检查 |
+| 封存 FAIL／UNVERIFIED | 按公共决定先修或披露继续／不追问，披露原因 | Ledger 与 PR 消费同一运行三项字段 | 原结果、未验证数及原因保留 |
 | 必需清单或目标不可读 | 停止 | 主清单与完整输入 | 不算零问题 |
-| 静态设计非前端／规范missing、canonical、invalid | 跳过／通用、完整结果、停止 | DESIGN_REVIEW_LITE | 无浏览器假证据或额外audit门 |
+| 静态设计非前端／规范 missing、canonical、读取错误 | 略过／通用原则、完整结果、仅缓依赖项 | DESIGN_REVIEW_LITE | 继续独立检查，不造浏览器证据或额外发布门 |
 | 机械发现／视觉判断 | 同一Fix-First／页面检查建议 | 静态设计及技术清单 | 时机在统一处置前 |
 | AUTO-FIX／ASK／未回答 | 最小验证修复／决定／不放行 | 主清单、权限和公共去重 | 保留真实skipped及CASE false |
-| 有修复／零新修复／第三轮仍修 | 同轮提交重审，开启才重跑项目测试／继续／停止 | 最多三轮修复，其余验证按各自规则 | 关闭保留未验证，不要求重输Ship、不清除真实失败 |
+| 有修复／零新修复／第三轮仍修 | 同轮具名提交、验证修复并重审／继续／停止 | 最多三轮修复 | 不重问、不清除真实失败 |
 | 上游成功／失败取消 | 按实际身份重读／保留未决 | 对应生产者及准确交接 | 不篡改正式文件或沿用旧绑定 |
-| PR反馈不可读或不安全／有效、误报、已修、抑制 | 跳过／完整既有处置 | Review反馈合同 | 无裸读、无越权回复、真实历史 |
+| PR 反馈无评论／读取或保护失败／有效评论 | 跳过／报原错只跳该路／沿 Review 反馈规则 | 复用过滤、处置和回复回执 | 无裸读或越权回复 |
 | 回复或历史部分失败 | 保留成功、补失败 | 实际API和文件结果 | 不重发或假原子回滚 |
-| 外审不可用／有效新发现 | 限制无成功行／相同处置 | REVIEW_ADVERSARIAL_STEP | 不新增轮次，更新受影响清单证据 |
+| 外审不可用／展示项／需处置项 | 保留限制不落成功行／展示／按公共分流处理 | REVIEW_ADVERSARIAL_STEP | 结构化 P1 处置和复查归公共步骤，更新受影响的清单和证据 |
 | 主功能经验命中／无命中／查询失败 | 核实后采用／如实继续／报错并跳过失败材料后继续 | 外审及处置后，以一个合法关键词调用现有search --query、limit 5 | 只采用真实适用且未被反证的记录，无适用项说明后继续；未产生实际影响不称已应用，失败不当作无命中 |
-| 版本四状态／非法结果 | 版本表分流／停止 | classify/write/repair | 真实根版本一致性 |
-| patch／minor、major／队列变化或冲突 | 自动／决定／明确重排保留或停 | 兼容性及baseVersion排号 | 不以行数定级，不重复加号 |
+| ParaX 首次正式 npm 发布成功前／其余适用常规版本流程 | 普通 Ship 沿用真实版本，不自动升；首次正式发布准备为 1.0.0／按版本四状态处理 | 常规交付、首发准备和实际 publish 权限分开 | 实际 publish 须最终批准；日常不排号、不写升版决定 |
+| 常规 FRESH 选级／队列变化或冲突 | 破坏性变更或里程碑询问 major；否则有新增功能信号或差异达到 500 行时询问 patch 或 minor，其余兼容修复、文档或配置用 patch／明确重排、保留或停止 | 沿用本轮已有决定，从 baseVersion 排号 | 不因行数自动升 minor，不重复加号 |
 | queue usage错误／真offline／版本半写 | 停止／本地并警告／重新classify | 既有工具退出和实际状态 | 不藏错、不承诺跨文件回滚 |
-| 额外版本来源不受支持 | 停相关写入 | 项目既有发布约束 | 核实发布约束及未完成的写入范围 |
-| FRESH成功写入版本／ALREADY_BUMPED或repair | 记录实际版本、级别和理由／跳过常规记录 | 既有decision write，成功版本写入后、CHANGELOG前；read-active核对 | source=skill、实际语义，不重复记录或伪称用户投票 |
-| 发布决定写入或读回失败／结果未确认 | 警告并继续CHANGELOG，保留实际版本 | 原始错误及既有writer/reader | 不宣称已保存，不自动重写或再次bump |
-| CHANGELOG同版／TODO missing、invalid、满足、未满足 | 更新／Create或Skip、停、complete、保留 | Create才init，what全满足且有fixed才complete；最后stats | 相同完成重试无改动，版本或日期冲突停止，真实汇总 |
+| 项目使用明确或固定的 npm manifest／writer 未覆盖所需目标 | 仅同步选定包和对应已有 npm 锁，不新建缺席锁文件／停相关写入 | 既有版本 writer，报告实际路径 | 不假称完成，不遍历多包 |
+| 常规 FRESH 成功写版／已改版或 repair | 保存实际版本决定／跳过常规记录 | decision write 的事件与 ID；read-active 只核相关记录 | 不重复记录 |
+| 版本决定已保存但读取失败／写入结果未明 | 保留实际写入回执及读取错误／说明未确认 | 两者都继续 CHANGELOG | 不重写或再次 bump |
+| 同版本 CHANGELOG／根 TODO 缺席、格式错、可完成项及写入失败 | 更新同一版本节／沿公共 ship 分流；失败只影响该项 | 实际变更及完整 what；complete 回执和 stats | 新完成编号和剩余数量各取对应结果，独立项及发布继续 |
 | 逻辑提交／失败或新变化 | 具名代码与测试一起／保留现场 | staged diff、真实署名 | 不改写用户历史或吞无关内容 |
-| 最终记录全部FRESH／STALE、MISSING或不可验证 | 复用／开启且获准时实际执行对应测试 | 每个预期标签绑定准确命令、可解析且年龄0–24小时的时间及当前内容 | --all不证明全部预期已跑，保存失败不无限重跑 |
-| check参数错误、无合法输出／确无测试或初始化拒绝 | 修正调用后再判断／保留未测试原因 | 真实输出与退出0/1/2 | 不当FRESH，不虚构标签或执行授权 |
+| 最终检查 FRESH／记录缺失或过期／真实非零退出 | 复用／按当前设置决定相应补跑／按真实失败处置 | 逐标签、准确命令、0–24 小时和实际内容依据 | 关闭时只跳本次补跑，不覆盖失败或称已验证 |
+| check 参数错误、记录不可读或无合法输出／确无套件或初始化拒绝 | 报原错、停依赖判断／保留未测试原因 | 区分工具错误、真实退出和正常缺席 | 不当 FRESH，不虚构执行授权 |
 | 仅发布元数据变化／包含行为变化 | 核实后准确文件例外／不列入例外 | 实际版本文件、CHANGELOG.md、根package.json | 不用整目录放宽，不改变QA currentness |
-| 最终开关关闭／build存在／必要验证失败未完成 | 不补跑项目测试／按原规则运行／不push | Verification Gate及当前设置 | 不覆盖既有FAIL，不把build、QA或Plan Verify冒充项目测试 |
+| 最终开关关闭／build存在／必要验证失败未完成 | 只跳缺失或过期记录触发的补跑／按原规则运行／不push | Verification Gate及当前设置 | 不覆盖既有FAIL，不把build、QA或Plan Verify冒充项目测试 |
 | Ship QA不current／currentness错误 | 新只读run／停止 | 既有检查 | 不改身份、不加版本豁免 |
-| 远端同SHA／不同／push失败或状态变 | 不重复／普通push／停止 | ref查询和成功回查 | 无force，真实远端 |
+| 远端同一提交／不同／push失败或状态变 | 不重复／普通push／停止 | ref查询和成功回查 | 无force，真实远端 |
 | 文档入口可用／无变化／不可用失败 | 完整获准流程／省节／警告 | push后PR前 | 不冒充同步，新提交重核证据 |
 | 开放PR已有／确认无／查询失败 | 更新／创建／停写 | gh/glab真实结果 | 不把错误当NO_PR |
-| 审计插入非法／无CLI／部分平台失败 | 停发送／人工交接部分成功／只补失败动作 | 确定性替换及同一正文、真实平台查询与回读 | 未核实PR/MR及必需平台动作完成前不写shipped；无残留token、假URL或成功声明 |
-| 标题正确／不符／回读仍失败 | 不改／helper修正／报告 | 写后核对、最多补一次 | 真实版本前缀 |
+| 无适用覆盖或完成度汇总／适用结果插入失败／平台部分成功 | 按实际原因说明／停发送／只补失败动作 | 保留适用原始结果和 PR 内容 | 不要求快速出口虚构审计对象；无假 URL，PR/MR 未核实不写 shipped |
+| 标题正确／不符／GitHub 更新特定 GraphQL 退役错误 | 不改／helper 修正／以同一权限和已检查内容走 REST | 原平台核实与部分成功规则 | 分开保留标题、正文回执，其他错误不套此替代路径 |
 | PR/MR及必需平台动作已核实完成 | 写本轮真实shipped记录 | 既有正式write/read | 推送成功本身不足以进入本分支 |
-| Ledger无来源、schema不通或写读失败 | 停记录、保留已交付结果 | 正式write/read | 不造字段、不重复外部动作 |
-| 同轮恢复／新调用／只读QA变化或finalized | 重读设置后准确续做／按设置重审／新run | 真实产物、测试记录、Git、平台 | 平台缺项完成并核实后才写shipped；幂等外部动作，不改旧身份 |
+| Ledger无来源、schema不通或写读失败 | 停记录，交接已有真实 URL、原错和停点 | 正式write/read | 不造字段、不重复外部动作 |
+| 同轮恢复／新调用 | 续首个未完成步骤／按真实输入重审 | 已有准确回执优先；必要时核实状态 | 只补未完成操作，仍适用的封存 QA 不重建；真实交付后才写 shipped |
 | 漏读Section／成功提示／无经验或保存失败 | 回准确阶段／marker规则／如实说明 | 现有分段、配置、学习 | 不重放成功动作、不凑记录 |
 
 ## Shared Building Blocks
@@ -576,10 +516,10 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | BASE_BRANCH_DETECT | 差异和合并前 | [Base](scripts/resolvers/gen-base-branch-detect.md) |
 | PLAN_SELECTION_POLICY:standalone | 冻结模式与路径 | [Selection](scripts/resolvers/gen-plan-selection-policy.md) |
 | SECTION_INDEX:ship, SECTION | 索引及九个分段触发点 | [Sections](scripts/resolvers/gen-sections.md) |
-| REVIEW_DASHBOARD | 准备信息 | [Dashboard](scripts/resolvers/gen-review-dashboard.md) |
+| REVIEW_DASHBOARD | 范围预检消费通用 read 的状态表和诊断；不生成规划报告 | [Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) |
 | SHIP_SUBAGENT_PROTOCOL | coverage-dispatch/collect，completion-standalone/dispatch/collect | [Protocol](scripts/resolvers/gen-ship-subagent-protocol.md) |
 | SHIP_COMPLETION_AUDIT, SHIP_PLAN_VERIFICATION | 全Plan审计及Verify | [Completion](scripts/resolvers/gen-review-completion-audit.md) |
-| QA_METHODOLOGY:ship | Verify后、最终失效仍按相同规则 | [QA](scripts/resolvers/gen-qa-methodology.md) |
+| QA_METHODOLOGY:ship | Verify 后；同轮续做和最终当前性沿 Ship 分支 | [QA](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) |
 | PRIOR_LEARNINGS, REVIEW_SCOPE_DRIFT | 两种模式核心评审前 | [Learnings](scripts/resolvers/gen-prior-learnings.md)、[Scope](scripts/resolvers/gen-review-scope-drift.md) |
 | 既有parax-learning.ts search本地调用 | 外审及处置后、版本和CHANGELOG前，主功能关键词、limit 5 | [Learnings](scripts/resolvers/gen-prior-learnings.md) 的读取与实际应用规则；本合同规定此处输入及调用时机 |
 | REVIEW_SUPPRESSIONS, CONFIDENCE_CALIBRATION | 核心判断及后续输出 | [Suppressions](scripts/resolvers/gen-review-suppressions.md)、[Confidence](scripts/resolvers/gen-confidence-calibration.md) |
@@ -587,80 +527,13 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | REVIEW_PARALLEL_CHECKLISTS | 技术清单及本轮发现合并 | [Checklists](scripts/resolvers/gen-review-parallel-checklists.md) |
 | TEST_FAILURE_TRIAGE | 真实非预期测试失败 | [Failure](scripts/resolvers/gen-test-failure-triage.md) |
 | REVIEW_ADVERSARIAL_STEP | PR反馈后、版本前 | [Adversarial](scripts/resolvers/gen-review-adversarial-step.md) |
-| 既有parax-decision.ts write/read-active本地调用 | FRESH成功写入版本后、CHANGELOG前 | 本合同Version阶段；既有决定writer/reader负责语义记录与实际回读 |
+| 既有 parax-decision.ts write/read-active 本地调用 | 适用常规 FRESH 路径成功写入版本后、CHANGELOG 前 | 本合同 Version 阶段；沿真实版本决定与回执 |
 | TODOS_POLICY:ship | CHANGELOG后、最终提交前 | [TODO](scripts/resolvers/gen-todos-policy.md) |
 | CO_AUTHOR_TRAILER, CAPTURE_LEARNINGS | 提交署名、最后经验 | [Co-author](scripts/resolvers/gen-co-author-trailer.md)、[Capture](scripts/resolvers/gen-capture-learnings.md) |
 
 主模板、九组Section模板、manifest和实际生成正文一起核对。manifest只登记；Claude读指针、Codex既有构建内联，同一业务、各自真实宿主能力。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；ship_tests的读取及parax-evidence的run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
 
 前言间接的slug、base、配置、会话、升级、路由、问题偏好、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；仅构建成功不证明接通。无法满足时报告并停依赖。
-
-## Reference Alignment
-
-对照对象是gstack Ship主模板、生成正文、manifest及九组分段模板和生成正文。双方占位、实际绑定、命令、前言等级和跨Skill消费者从源文件枚举，不只看名称。允许差异仅为去角色视角、参考自己的产品业务、明确不要的功能、同一机制用TS收紧、已要求业务及ParaX公共动态构建。
-
-### Flow and Artifact Pairing
-
-| Reference | ParaX | Boundary |
-|---|---|---|
-| 主入口、base、Dashboard、分支及分发检查 | Entry、准确Plan与branch-policy | 正式输入和真实项目权限 |
-| ship/sections/tests.md.tmpl:7–28、ship/SKILL.md.tmpl:374–414及bin/gstack-evidence的运行记录和最终check | Test Run Records及Verification Gate，本地调用parax-evidence.ts | 目录、记录字段、真实退出、命令与内容绑定、24小时及逐标签消费；新增全局开关是已要求业务，只影响Ship测试步骤 |
-| testing.ts:55、71–185的tests及bootstrap、failure triage | 既有tests正文、QA准备合同的同一职责及公共分流 | 确认命令后保存；研究、方案选择、多运行时顺序、真实测试、文档和独立提交按原时机 |
-| test-coverage.md:97–186的覆盖、回归优先及原样PR图 | 覆盖正文、既有派发、临时JSON | 质量分档、前后计数、限次补测、E2E/EVAL及人工退路；同一diagram原样插入 |
-| test-coverage.md:221-249的Ship清单 | Ship Test Plan Artifact | 相同目录形状、命名、四节、生成时机；同一TS writer/read收紧结构 |
-| qa:111-122、qa-only:61-72的清单消费 | 两种来源的正式read及实际相关性选择 | 准确路径与内容校验，不以时间证明归属 |
-| plan-completion、Verify | 完整Plan、独立CASE、公共审计 | 已要求的有界Ship QA独立执行 |
-| review-army和设计静态检查 | pre-merge-review、Design Lite、技术清单 | 去角色，设计在统一修复前 |
-| 同轮修复重测重审、最多三轮 | Fix-First | 不要求用户重新调用 |
-| greptile、adversarial及主功能经验检索 | Review既有反馈合同、公共独立复核、现有learning search | 外审后按主功能关键词再次查经验，再进入版本和CHANGELOG；查询失败说明错误并跳过失败材料，继续后续步骤 |
-| version、changelog、TODO、bisectable commits | 现有工具与对应阶段 | 三段SemVer、正式根TODO、真实版本来源 |
-| ship/SKILL.md.tmpl:206–210的发布决定 | 既有decision write/read-active，由Ship本地正文调用 | 成功FRESH写版本后、CHANGELOG前；ALREADY_BUMPED及repair跳过，保存失败警告继续 |
-| verification、push | 实际执行、既有currentness、普通push | 实际执行与已有currentness，普通push及回查 |
-| document-release、PR | 完整入口可用则执行，否则真实警告；最终PR | 时机保持push后PR前，不造缩水流程 |
-| metrics、提示、经验 | 正式Ship行、marker和CAPTURE_LEARNINGS | 真实交付记录、适用提示及经验 |
-
-### Placeholder Pairing
-
-| Reference placeholder | ParaX placeholder or existing location |
-|---|---|
-| PREAMBLE, BASE_BRANCH_DETECT | 同名能力，前言tier 2 |
-| SECTION_INDEX:ship | SECTION_INDEX:ship |
-| SECTION:tests/test-coverage/plan-completion/adversarial/changelog/pr-body | 同名六分段 |
-| SECTION:review-army | SECTION:pre-merge-review |
-| SECTION:greptile | 可选反馈正文，复用Review合同 |
-| REVIEW_DASHBOARD, CO_AUTHOR_TRAILER | 同名能力 |
-| ADVERSARIAL_STEP, LEARNINGS_LOG | REVIEW_ADVERSARIAL_STEP、CAPTURE_LEARNINGS |
-| CHANGELOG_WORKFLOW | 既有changelog正文 |
-| PLAN_COMPLETION_AUDIT_SHIP, PLAN_VERIFICATION_EXEC | SHIP_COMPLETION_AUDIT、completion三片段、SHIP_PLAN_VERIFICATION |
-| LEARNINGS_SEARCH:query=release ship version changelog merge pr | PRIOR_LEARNINGS |
-| SCOPE_DRIFT, CONFIDENCE_CALIBRATION | REVIEW_SCOPE_DRIFT、CONFIDENCE_CALIBRATION |
-| DESIGN_REVIEW_LITE | 同名公共能力及既有设计分段 |
-| REVIEW_ARMY | REVIEW_PARALLEL_CHECKLISTS |
-| TEST_COVERAGE_AUDIT_SHIP | 覆盖正文、coverage两片段及本地清单writer调用 |
-| TEST_BOOTSTRAP, TEST_FAILURE_TRIAGE | tests正文、TEST_FAILURE_TRIAGE |
-| ParaX独有Plan选择、QA、抑制、TODO分段 | PLAN_SELECTION_POLICY:standalone、QA_METHODOLOGY:ship、REVIEW_SUPPRESSIONS、SECTION:todos、TODOS_POLICY:ship |
-
-### Command Pairing
-
-| Reference responsibility | ParaX consumer |
-|---|---|
-| base、slug、config、分支 | parax-base-branch、parax-slug、parax-config、parax-branch-policy |
-| Plan搜索、正文、CASE | 公共选择、parax-plan read-published、Case正式reader |
-| 日志、范围、统计、清单派发 | parax-review-log、parax-diff-scope、parax-checklist-stats、现有公共协议 |
-| 外部复核 | parax-codex和公共宿主协议 |
-| 设计规范、报告和图片 | parax-design正式system/approval/audit readers及实际读图 |
-| QA执行与视觉结果 | parax-qa-run、已有执行器及所属视觉输入合同 |
-| 测试清单文件写读 | parax-test-plan write --source eng-review或ship；同一read |
-| 测试、build、bootstrap及共享拒绝标记 | 项目真实命令、既有tests正文及parax-design audit bootstrap-status/bootstrap-decline |
-| 测试run/check与日志 | parax-evidence.ts run --label及check --label/--expect-cmd/--max-age/--allow-paths；准确目录和字段由TS管理 |
-| 已要求的Ship测试设置 | 既有parax-config.ts接口中的ship_tests，默认true，本地正文读取，只控制Ship |
-| 版本及PR标题 | parax-version-bump、parax-next-version、parax-pr-title-rewrite |
-| 版本写入后的发布意图记录 | 既有parax-decision write/read-active，实际版本、级别和理由；时间及id归writer |
-| TODO | parax-todos与公共ship分支 |
-| Git、gh/glab | 同类普通操作、真实权限、平台响应及回读 |
-| document-release | 完整入口真实可用才调用，不伪造同步 |
-| 主功能经验再次检索 | 现有parax-learning.ts search --query "<keyword>" --limit 5；本地adversarial正文，位于版本及CHANGELOG前 |
-| 学习、提示和前言间接能力 | parax-learning、parax-config、既有marker及Preamble合同 |
 
 ## Verification
 
@@ -669,18 +542,18 @@ coverage diagram和completion summary由确定性替换从合法JSON原样插入
 | Area | Required verification |
 |---|---|
 | Contract consistency | 正文、流程图、分支表一致；共享内部分支引用所属合同 |
-| Alignment | 双方主模板、所有分段、实际展开、占位、绑定、命令、消费者和前言层级逐项配对 |
+| Stage wiring | 主模板、适用分段、两宿主展开和真实能力与上述接线一致 |
 | Upstream combinations | 无Plan、Plan无CASE、部分上游、未收尾、坏引用、缺图、错来源、未发布、reader失败真实区分 |
 | Full consumption | 完整九字段、独立CASE所有Then、完整批准图、选定报告截图、两种测试清单的实际用途；逐一对接Plan、需求/设计/工程评审、Autoplan、Case及Case Review、Implement、Review、设计HTML/Review、QA/QA-only合同，完整及部分交付都核对 |
 | Test plan roundtrip | 两种source闭集、路径和generatedBy匹配、三行元数据、四节、全部快照字段、同名冲突、结构错误、读写失败；两QA消费者接受Ship清单且不当执行结果 |
-| Project test setting | 默认true、set/reset及非法值、读取失败、关闭与恢复变化；关闭时不初始化、不补测、不执行或重跑，不写共享拒绝标记；所有回路及记录缺失都不绕过；Plan Verify、CASE QA、build和四节清单仍按原合同 |
-| Test run records | 对照参考evidence.test.ts的真实子进程、退出、保存失败、0600、日志唯一性/截断/清理、多标签、准确命令、可解析且年龄0–24小时的时间窗及未来/非法/过期时间、未跟踪文件和测试中修改；同内容提交有效；坏记录/Git错误不判FRESH；关闭不开run/check补跑；隔离夹具验证显式环境保留且包装器不加载认证文件 |
+| Project test setting | 默认 true、设置读取错误及恢复；关闭只跳缺失或过期记录触发的补跑，保留真实失败；常规项目测试、Plan Verify、CASE QA、静态评审和 build 原规则不变 |
+| Test run records | 实际命令、退出、每套独立记录及日志、多标签、24 小时、命令与差异适用性；遮蔽后的命令或待测内容缺少匹配依据时不判 FRESH，确认同内容可复用；保存失败保留当次结果 |
 | Test preparation | 已有测试、未知命令、未知或多运行时、搜索可用或降级、拒绝与未决定、同一标记及读写失败；研究后选择方案，再决定多运行时先后；批准后真实测试、已验证文档及独立提交；已有文档保留、缺少时创建规定内容 |
 | Coverage detail | 逐路径证据、三档质量及汇总、同口径前后计数、立即回归证明、单测失败只修一次、错误试建与真实产品失败分开；已有上限及超出说明；E2E/EVAL、无框架人工退路及未授权不执行；完整diagram经原JSON进入PR |
 | Review sequence | 不重复bootstrap；设计在统一处置前；同轮修复重测重审；三轮未收敛停止；可选页面报告与明确视觉要求分开；外审及处置后、版本前执行主功能关键词经验检索，合法命中须核实采用，无命中继续，查询失败报告后跳过材料并继续 |
-| Ship QA | 准确owner、只读映射、同一八节报告、真实退出、UNVERIFIED决定、最终currentness与新run；保存或finalize报错后read核实finalized/open/无法确认，已落盘但返回失败不重放、不改旧状态 |
-| Release | 四版本状态、base排号、usage与offline、半写；FRESH成功写版本后的决定记录及读回、ALREADY_BUMPED/repair跳过、保存失败警告继续且不重复写或bump；具名逻辑提交、真实远端、PR更新与查询失败、原样正文和标题回读 |
+| Ship QA | 只读 CASE 映射；同一八节报告；准确封存回执、三项字段与当前性；FAIL 依原决定、UNVERIFIED 如实披露，正常回执和封存结果不重读或重放 |
+| Release | 首次正式 npm 1.0.0、成功前日常不自动升版、实际 publish 最终批准；其余常规流程按四状态、队列、半写、决定回执及版本文件归属；具名提交及真实远端和 PR 回执 |
 | Records and recovery | 真实闭集字段与计数；严格回读；部分成功只补失败保存；新调用重审但外部动作幂等 |
 | Public integration | 不改冻结生成器；消费者和runtime reader须按产物合同接通；生产及测试各查孤儿，不以只有测试调用认作生产使用 |
 
-实施时先读参考同类测试再做定向验证。全量单测、Browser和付费E2E按真实授权；同版免费和付费各完整两轮才是产品验收，失败、跳过和没跑不拼成完成。本合同静态核查不算产品测试轮次。
+实施时先核对同类测试的真实输入、步骤和断言，再做定向验证。全量单测、浏览器和付费 E2E 按实际授权；同版免费和已批付费测试各完整两轮才是产品验收。合同静态核查不计产品测试轮次。
