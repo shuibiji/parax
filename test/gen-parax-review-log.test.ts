@@ -37,7 +37,7 @@ function ledgerRepo(): {directory: string; env: Record<string, string>; plan: st
     mkdirSync(project, {recursive: true});
     const plan = "tester--main-plan-20261005-120000.md";
     const planPath = join(project, plan);
-    writeFileSync(planPath, "# Plan\n\n## Problem Statement\nRecord the review.\n");
+    writeFileSync(planPath, "# Plan: Review ledger fixture\n\n## Problem Statement\nRecord the review.\n");
     return {directory, env, plan, planPath};
 }
 
@@ -54,6 +54,13 @@ function readLedger(directory: string, env: Record<string, string>): Record<stri
 }
 
 describe("gen-parax-review-log", () => {
+    test("pending project TODOs do not block the three review ledgers in restricted Plan Mode", () => {
+        for (const skill of ["plan-review", "plan-case-review", "plan-design-review"]) {
+            const instructions = genParaxReviewLog(skill);
+            expect(instructions).toContain("Normally, save approved TODOs before this ledger write.");
+            expect(instructions).toContain("continue with the ledger and report; save those TODOs after exiting Plan Mode");
+        }
+    });
     test("Plan Review records only the one usable outside result", () => {
         const output = genParaxReviewLog("plan-review");
         expect(output).toContain('"source":"<subagent-only|codex-only>"');
@@ -66,7 +73,7 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain('"type":"plan-case-review"');
         expect(output).toContain('"phase":"plan-case-review"');
         expect(output).toContain('"unresolved":N,"issues_found":N');
-        expect(output).toContain("Only after the independent CASE, Plan, phase tasks and accepted TODOs");
+        expect(output).toContain("After publishing the independent CASE, Plan and phase tasks");
         expect(output).toContain('- `via` — omit it for standalone Case records. For an Autoplan Case main record, add `"via":"autoplan"` to the JSON sent to this same `write` command.');
         expect(output).toContain("No usable\nresult means no outside record");
         expect(output).not.toContain('"mode":');

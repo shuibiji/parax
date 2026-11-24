@@ -10,6 +10,7 @@
  * @returns 当前评审类型的台账字段和写入规则
  */
 export function genParaxReviewLog(skillName: string): string {
+    const todoTiming = "Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again.";
     const writeFailure = `If a write fails, report the actual error and retain the input. If the diagnostic establishes that
 nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
 
@@ -27,7 +28,7 @@ ${skillName === "plan-design-review"
         return `### Ledger write
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
-the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selected Plan, phase tasks, and accepted TODOs have been published.
+the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selected Plan and phase tasks have been published. ${todoTiming}
 
 Use the seven verified values from this run's Completion Summary for \`planReview\`.
 Pass one batch object with only the fields shown below. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
@@ -71,8 +72,8 @@ consumers use the Ledger rather than the Plan report to determine whether Plan R
 If the Plan has no UI, skip this ledger write.
 
 **PLAN MODE EXCEPTION:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
-After publishing the Plan, phase tasks, and any approved TODOs, use the four verified values from the
-Completion Summary. Pass only the fields shown below:
+After publishing the Plan and phase tasks, use the four verified values from the
+Completion Summary. ${todoTiming} Pass only the fields shown below:
 
 \`\`\`bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'
@@ -133,7 +134,7 @@ the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`, user state, not p
 the preamble's own state writes. The Review Status dashboard and downstream steps that check
 whether this review ran use this record.
 
-${caseReview ? "Only after the independent CASE, Plan, phase tasks and accepted TODOs have been published, use this existing single-row writer. Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.\n\n" : ""}Persist the review record before the dashboard and report. The write lands in the current
+${caseReview ? `After publishing the independent CASE, Plan and phase tasks, use this existing single-row writer. ${todoTiming} Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.\n\n` : ""}Persist the review record before the dashboard and report. The write lands in the current
 branch's JSONL file; \`read\` later merges plan-bound rows from every branch log so this evidence
 continues to match the selected project plan after a branch switch.
 

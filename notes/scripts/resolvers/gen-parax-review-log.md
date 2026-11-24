@@ -15,10 +15,10 @@ Plan Review 和工程评审的 issues_found 只统计主审发现，包含本轮
 ## Flow
 
 ```text
-plan-review → 发布 Plan／任务／获准 TODO → 沿用完成摘要的七个主审值，另取可用外审结果 → 核对真实计数和两条范围计数规则 → 一次事务写主审和可选外审
+plan-review → 发布 Plan／任务，按宿主权限处理获准 TODO → 沿用完成摘要的七个主审值，另取可用外审结果 → 核对真实计数和两条范围计数规则 → 一次事务写主审和可选外审
 plan-design-review → 无 UI → 不写；有 UI → 沿用完成摘要中已核实的四个数字 → 写入状态目录（Plan Mode 下照常写）→ 展示
 plan-eng-review → 完成摘要中已核实的主审发现、全部未决／关键缺口和范围模式 → 单行 write → 展示
-plan-case-review → 已发布 CASE／Plan／任务／获准 TODO → 按实际调用方式写主审
+plan-case-review → 已发布 CASE／Plan／任务，按宿主权限处理获准 TODO → 按实际调用方式写主审
   ├─ 独立运行 → 通用单行 write，省略 via
   └─ Autoplan 编排 → 父流程通用单行 write，via=autoplan
   → 有效外部意见按 outside-voice 格式独立 write
@@ -38,6 +38,7 @@ Autoplan → 使用五对象批量入口；Case 另用通用 write；各自产�
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
+| Plan Review、PDR、Plan Case 的获准 TODO | 普通会话先保存；宿主计划模式禁止写项目 TODO 时保留原决定和输入，说明尚未保存 | 继续账本、看板、报告和退出步骤，实际退出后按原决定保存 TODO | 待写 TODO 不阻塞账本，也不重复提问 |
 | Plan Review | 七个主审值和可选 outsideVoice；接受加延期不超过提出，HOLD_SCOPE、SCOPE_REDUCTION 时三个范围计数为 0 | write-plan-review；单份外审共识为零；unavailable 不写记录 | 输出字段及命令；不符合两条范围规则的输入被写入命令拒绝（`test/review-log-project-plan.test.ts`） |
 | 主审发现与外部未决 | Plan Review／工程分别记录真实计数，不用主审发现数限制未决或关键缺口 | 保持非负整数和各自的状态规则，外部发现不混入 issues_found | 主审零发现、外部未决或关键缺口非零时可以记录，且不能派生 clean |
 | PDR | 初末分数 0–10，非负 unresolved 和 decisions_made；设计完成要求引用 [Completion Summary](../../plan-deisgn-review-doc.md#pdr-19) | write-plan-design-review；overall>=8 且 unresolved=0 才 clean，不混用两种完成条件 | 四字段、账本阈值及完成条件区别断言 |

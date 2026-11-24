@@ -867,7 +867,7 @@ the actual error, and does not claim later outputs succeeded.
 ### Ledger write
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
-the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) after the selected Plan, phase tasks, and accepted TODOs have been published.
+the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) after the selected Plan and phase tasks have been published. Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again.
 
 Use the seven verified values from this run's Completion Summary for `planReview`.
 Pass one batch object with only the fields shown below. Set `outsideVoice` to `null` when the pass is disabled or neither permitted attempt produced usable evidence;
