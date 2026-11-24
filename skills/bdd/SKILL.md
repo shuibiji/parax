@@ -5,8 +5,8 @@ allowed-tools:
   - Read
 when_to_use: |
   Use /parax:plan-case-review to write or check Given/When/Then scenarios.
-  Opening /parax:bdd directly only explains the rule reference and recommends
-  `/parax:plan-case-review`.
+  If the user opens /parax:bdd directly, explain what these rules are for and
+  recommend `/parax:plan-case-review`.
 metadata:
   version: "1.0.0"
 ---
@@ -15,7 +15,7 @@ metadata:
 
 ## When to invoke this skill
 
-Use plan-case-review to write or check behavior scenarios; opening bdd directly explains this reference and points to plan-case-review.
+Use plan-case-review to write or check behavior scenarios. If you open bdd directly, it explains its role and points you to plan-case-review.
 
 
 ## Make AI Speak Like a Human
@@ -117,16 +117,16 @@ mandatory group headings.
 - **Concrete, realistic data**: real names/amounts/dates/identifiers. Do NOT use `foo`/`bar`/`lorem`
   unless the scenario is specifically about generic, invalid, or nonsensical input.
 - Target **< 10 steps**. Longer → split behaviors or use a table.
-- **(acceptance)** Prefer state over navigation ("Given the user is signed in as \"Editor\"") over
-  imperative click-by-click UI tours, unless the interaction path is the behavior under test.
+- **(acceptance)** Describe the starting state, such as `Given the user is signed in as "Editor"`.
+  Skip the click-by-click setup unless the interaction path is the behavior under test.
 - **(acceptance)** Keep UI/API/DB/selector mechanics out of steps unless the behavior is inherently
   at that layer.
 
 ## Steps — language + semantics (universal)
 
 - Treat **Given/When/Then = Arrange/Act/Assert**: Given sets context, When performs the one action,
-  Then verifies outcomes. **Strict Given → When → Then order**; never repeat a phase inside one
-  scenario (split into separate case instead).
+  Then verifies outcomes. **Strict Given → When → Then order**: if a phase starts again,
+  split the behaviors into separate scenarios.
 - One Given+When → exactly one Then-outcome (use `And` to continue the same phase).
 - Third person, present tense, subject–predicate. Use `And` to continue a phase; `But` sparingly for
   contrast. **Never `Or`** as a step keyword. Different branches need separate scenarios;
@@ -153,7 +153,7 @@ mandatory group headings.
 - Use a step data table to pass a list/set of inputs instead of a long `And` chain; concise
   kebab-case headers; keep it to one screen.
 - Use a Scenario Outline + `Examples` table ONLY when the **same behavior** needs multiple input
-  variations. If inputs do not change the behavior, use a plain scenario.
+  variations. Use a plain scenario when one example is enough.
 
 ## Vocabulary (ubiquitous language)
 
@@ -163,8 +163,8 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 ## Anti-patterns to avoid
 
 - `Then` describing an action instead of a terminal state.
-- One scenario covering multiple behaviors, or bundling unrelated concerns (functional + performance
-  + a11y) — split into separate case.
+- A scenario that combines unrelated behaviors. Give functional, performance, and accessibility
+  requirements separate scenarios when they describe independent behaviors.
 - Bloated `Given` setting up context the scenario never uses.
 - Vague assertions with no observable signal.
 - Placeholder data (`foo`/`bar`) that does not read like a real example, except when those values

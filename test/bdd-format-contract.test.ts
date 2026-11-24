@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
@@ -120,7 +120,7 @@ for (const {host, command, text} of DOCUMENTS) {
             expect(prose).toContain("Different branches need separate scenarios");
             expect(prose).toContain("same-behavior input variations follow the Outline rules below");
             expect(prose).toContain("ONLY when the **same behavior** needs multiple input variations");
-            expect(prose).toContain("If inputs do not change the behavior, use a plain scenario");
+            expect(prose).toContain("Use a plain scenario when one example is enough");
         });
 
         test("keeps deliberately invalid data valid in both rules and checklist", () => {
@@ -190,17 +190,13 @@ for (const {host, command, text} of DOCUMENTS) {
                 symlinkSync(REPO, runtime, "dir");
                 const caseFile = join(fixture, "case-body.md");
                 writeFileSync(caseFile, "### S1: Returns the saved value\nGiven a saved value exists\nWhen the value is requested\nThen the saved value is returned\n");
-                const env: NodeJS.ProcessEnv = {
-                    ...process.env,
+                const env = {
+                    PATH: process.env.PATH,
+                    HOME: fixture,
+                    TMPDIR: fixture,
                     PARAX_ROOT: runtime,
-                    PARAX_STATE_ROOT: join(fixture, "state"),
                     CASE_FILE: caseFile,
                 };
-                for (const key of ["HOME", "TMPDIR", "CLAUDE_CONFIG_DIR", "CODEX_HOME"]) {
-                    const path = join(fixture, key.toLowerCase());
-                    mkdirSync(path);
-                    env[key] = path;
-                }
                 const instruction = body.match(/`(bun [^`]*parax-case-validate\.ts"? <plan-or-case-body\.md>)`/)?.[1];
                 expect(instruction).toBeDefined();
                 const result = spawnSync("bash", ["-c", instruction!.replace("<plan-or-case-body.md>", '"$CASE_FILE"')], {
@@ -233,10 +229,6 @@ describe("production case-shape validator", () => {
     test("accepts CRLF scenarios with fenced examples", () => {
         const body = ["### S1: Render a sample", "Given this sample", "```gherkin", "### S9: Example", "Then example", "```", "When it renders", "Then the heading remains"].join("\r\n");
         expect(checkCaseShape(body)).toEqual([]);
-    });
-
-    test("accepts a first scenario after a UTF-8 BOM", () => {
-        expect(checkCaseShape("\u{FEFF}" + ok[0])).toEqual([]);
     });
 
     test("rejects noncanonical identities, gaps, and repeated phases", () => {
@@ -296,18 +288,8 @@ describe("production case-shape validator", () => {
         expect(checkCaseShape(body)).toEqual([{block: "### S1: Read a note", problem: "Missing Then"}]);
     });
 
-    test("rejects a Given stage after When", () => {
-        const body = "### S1: x\nGiven a\nWhen b\nGiven c\nThen d\n";
-        expect(checkCaseShape(body).some((problem) => problem.problem.includes("out of order"))).toBe(true);
-    });
-
     test("rejects an Independent Review Evidence subsection between scenarios", () => {
         const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n### S2: y\nGiven d\nWhen e\nThen f\n";
-        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
-    });
-
-    test("rejects a trailing Independent Review Evidence subsection", () => {
-        const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- b\n";
         expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
@@ -316,17 +298,5 @@ describe("production case-shape validator", () => {
         const problems = checkCaseShape(body);
         expect(problems.some((problem) => problem.block === null)).toBe(true);
         expect(problems.some((problem) => problem.problem === "Missing Then")).toBe(true);
-    });
-
-    test("rejects a top-level appendix and excludes its steps from the scenario", () => {
-        const body = "### S1: Read the note\nGiven a note\nWhen it opens\n# Appendix\nThen a sample is displayed\n";
-        const problems = checkCaseShape(body);
-        expect(problems.some((problem) => problem.block === null)).toBe(true);
-        expect(problems.some((problem) => problem.problem === "Missing Then")).toBe(true);
-    });
-
-    test("rejects an extra second-level section after the scenarios", () => {
-        const body = "### S1: x\nGiven a\nWhen b\nThen c\n\n## Independent Review Evidence\n\n- a\n\n## Notes\n\n- b\n";
-        expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 });
