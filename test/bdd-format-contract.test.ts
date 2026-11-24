@@ -230,6 +230,15 @@ describe("production case-shape validator", () => {
         });
     }
 
+    test("accepts CRLF scenarios with fenced examples", () => {
+        const body = ["### S1: Render a sample", "Given this sample", "```gherkin", "### S9: Example", "Then example", "```", "When it renders", "Then the heading remains"].join("\r\n");
+        expect(checkCaseShape(body)).toEqual([]);
+    });
+
+    test("accepts a first scenario after a UTF-8 BOM", () => {
+        expect(checkCaseShape("\u{FEFF}" + ok[0])).toEqual([]);
+    });
+
     test("rejects noncanonical identities, gaps, and repeated phases", () => {
         const invalid = [
             "### 用户登录失败\nGiven a\nWhen b\nThen c\n",
@@ -282,6 +291,11 @@ describe("production case-shape validator", () => {
         }
     });
 
+    test("does not count keyword names in prose as scenario steps", () => {
+        const body = "### S1: Read a note\nGiven a note\nWhen it opens\nGiven/When/Then are step names\nThen/Else are example labels\n";
+        expect(checkCaseShape(body)).toEqual([{block: "### S1: Read a note", problem: "Missing Then"}]);
+    });
+
     test("rejects a Given stage after When", () => {
         const body = "### S1: x\nGiven a\nWhen b\nGiven c\nThen d\n";
         expect(checkCaseShape(body).some((problem) => problem.problem.includes("out of order"))).toBe(true);
@@ -297,9 +311,18 @@ describe("production case-shape validator", () => {
         expect(checkCaseShape(body).some((problem) => problem.problem.includes("Unexpected `##` group"))).toBe(true);
     });
 
-    test("does not let trailing records complete an incomplete scenario", () => {
-        const body = "### S1: Only Given and When\nGiven a\nWhen b\n\n## Independent Review Evidence\n\nThen this is a review note\n";
-        expect(checkCaseShape(body).some((problem) => problem.problem.startsWith("Missing"))).toBe(true);
+    test.each(["##", "####"])("does not let a %s review record complete an incomplete scenario", (level) => {
+        const body = `### S1: Only Given and When\nGiven a\nWhen b\n\n${level} Independent Review Evidence\n\nThen this is a review note\n`;
+        const problems = checkCaseShape(body);
+        expect(problems.some((problem) => problem.block === null)).toBe(true);
+        expect(problems.some((problem) => problem.problem === "Missing Then")).toBe(true);
+    });
+
+    test("rejects a top-level appendix and excludes its steps from the scenario", () => {
+        const body = "### S1: Read the note\nGiven a note\nWhen it opens\n# Appendix\nThen a sample is displayed\n";
+        const problems = checkCaseShape(body);
+        expect(problems.some((problem) => problem.block === null)).toBe(true);
+        expect(problems.some((problem) => problem.problem === "Missing Then")).toBe(true);
     });
 
     test("rejects an extra second-level section after the scenarios", () => {

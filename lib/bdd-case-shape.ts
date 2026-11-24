@@ -5,7 +5,7 @@
 /**
  * CASE 产物中的机器结构问题
  */
-export interface CaseShapeProblem {
+interface CaseShapeProblem {
     // 场景内问题的标题或文件级问题的空值
     block: string | null;
     // 违反结构规则的说明
@@ -19,6 +19,9 @@ interface Block {
     title: string;
     body: string;
 }
+
+// 场景外的分组标题和独立评审记录标题
+const GROUP_HEADING = /^ {0,3}(?:#{1,2}(?:[ \t]|$)|#{4,6}[ \t]+Independent Review Evidence(?:[ \t]+#+)?[ \t]*$)/;
 
 /**
  * 标记 Markdown 围栏和 Gherkin 文档字符串内的非结构行
@@ -58,19 +61,15 @@ function inertLines(lines: readonly string[]): boolean[] {
 
 /**
  * 提取顶层 CASE 场景块
- * @param text CASE 文本
+ * @param lines CASE 正文各行
+ * @param inert 围栏和文档字符串中需跳过的行
  * @returns 场景块列表
  */
-function blocks(text: string): Block[] {
-    const lines = text.split("\n");
-    const inert = inertLines(lines);
+function blocks(lines: readonly string[], inert: readonly boolean[]): Block[] {
     const parsedBlocks: Block[] = [];
     let current: Block | null = null;
     for (const [index, line] of lines.entries()) {
         if (inert[index]) {
-            if (current) {
-                current.body += `${line}\n`;
-            }
             continue;
         }
         if (/^ {0,3}### /.test(line)) {
@@ -80,7 +79,7 @@ function blocks(text: string): Block[] {
             current = {title: line.trim(), body: ""};
             continue;
         }
-        if (/^ {0,3}##(?:[ \t]|$)/.test(line) && !/^ {0,3}###/.test(line)) {
+        if (GROUP_HEADING.test(line)) {
             if (current) {
                 parsedBlocks.push(current);
                 current = null;
@@ -104,7 +103,7 @@ function blocks(text: string): Block[] {
  */
 export function checkCaseShape(text: string): CaseShapeProblem[] {
     const problems: CaseShapeProblem[] = [];
-    const lines = text.split("\n");
+    const lines = text.replace(/^\u{FEFF}/u, "").split(/\r?\n/);
     const inert = inertLines(lines);
     const groups: string[] = [];
     const scenarioHeadings: Array<{line: number; title: string; id: number | null}> = [];
@@ -112,7 +111,7 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
         if (inert[index]) {
             continue;
         }
-        if (/^ {0,3}##(?:[ \t]|$)/.test(line) && !/^ {0,3}###/.test(line)) {
+        if (GROUP_HEADING.test(line)) {
             groups.push(line.trim());
         }
         if (/^ {0,3}###(?:[ \t]|$)/.test(line)) {
@@ -133,7 +132,7 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
     for (const group of groups) {
         problems.push({
             block: null,
-            problem: `Unexpected \`##\` group; the case contract requires a flat sequence: ${group}`,
+            problem: `Unexpected \`${group.split(/\s/, 1)[0]}\` group; the case contract requires a flat sequence: ${group}`,
         });
     }
     if (scenarioHeadings.length === 0) {
@@ -157,16 +156,11 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
         }
     });
 
-    const parsed = blocks(text);
+    const parsed = blocks(lines, inert);
     for (const block of parsed) {
-        const bodyLines = block.body.split("\n");
-        const inertBody = inertLines(bodyLines);
         const sequence: string[] = [];
-        for (const [index, line] of bodyLines.entries()) {
-            if (inertBody[index]) {
-                continue;
-            }
-            const match = /^\s*(?:\*\*)?(Given|When|Then)\b/.exec(line);
+        for (const line of block.body.split("\n")) {
+            const match = /^\s*(?:\*\*)?(Given|When|Then)(?:\*\*)?(?=\s|$)/.exec(line);
             if (match) {
                 sequence.push(match[1]!);
             }
