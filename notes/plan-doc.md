@@ -55,7 +55,7 @@
 | [Plan Independent Review](scripts/resolvers/gen-plan-independent-review.md) | Phase 3 后、Phase 4 前，需求、关键回答、前提、外部证据和仓库概况 | 返回证据进入 independentReviewEvidence，并用于方案比较 |
 | [Plan Sections](scripts/resolvers/gen-plan-sections.md) | Phase 4.5，已选方案和确认内容 | 填写其十五个语义字段；reviewerConcerns 由 Phase 5 填写 |
 | [Sections](scripts/resolvers/gen-sections.md) | 主模板的索引与 plan-writing 分段 | 在 Phase 5 前取得完整分段正文 |
-| [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) | Accept 发布并取得快照后，`plan` | 保存本轮用户确认的长期决定，再进入 Handoff |
+| [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) | Accept 发布并取得快照后，`plan` | 把本轮长期决定交由 Capture Decisions 按公共规则筛选和记录，再进入 Handoff |
 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) | Section self-check 后，`plan` | 如实报告经验记录结果 |
 | [Skill Docs](scripts/gen-skill-docs.md)、[Host Docs](scripts/host-docs.md)、[Host Config](scripts/host-config.md) | 构建主模板和分段 | 生成各宿主产物；不在本合同重写构建和安装规则 |
 
@@ -374,7 +374,7 @@ Spec Review 在第一次展示草稿之前运行：
 
 ### Capture Decisions
 
-位于 Phase 5 之后、Phase 6 之前，引用 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md)，当前 Skill 为 `plan`。只在 Accept 发布成功并拿到严格快照之后进入；把本轮用户确认、应约束未来工作的信息交给公共步骤处理。独立调用继续 Handoff；借用新 Plan 完成应做收尾后返回父流程；仅借用需求重梳时由父流程记录决定。
+位于 Phase 5 之后、Phase 6 之前，引用 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md)，当前 Skill 为 `plan`。只在 Accept 发布成功并拿到严格快照之后进入；把本轮长期决定交由 Capture Decisions 按公共规则筛选和记录。独立调用继续 Handoff；借用新 Plan 完成应做收尾后返回父流程；仅借用需求重梳时由父流程记录决定。
 
 Revise、Restart、没有 Accept 的草稿和发布前中断都不执行这一步。决定筛选、字段、命令、作用域、替代、回读和失败处理只由公共合同定义，不在本合同重复。
 
@@ -535,7 +535,7 @@ approvedMockups, proposedDesign, approvedDesignDirection
 | HARD GATE 后 | 读取适用决定，作为本次需求调查的约束 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) |
 | 用户作决定时 | 提供本轮真实选择，使用公共决定记录格式 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) |
 | 需要解释以前的决定时 | 查询证据，不把旧记录当指令 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) |
-| Accept 发布成功后 | 提供本轮确认的长期决定；独立调用进入 Phase 6，借用新 Plan 按调用边界返回 | [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) |
+| Accept 发布成功后 | 把本轮长期决定交由 Capture Decisions 按公共规则筛选和记录；独立调用进入 Phase 6，借用新 Plan 按调用边界返回 | [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) |
 
 决定日志的事件、存储、作用域和维护命令不属于 `/plan` 自有产物合同。
 
