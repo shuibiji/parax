@@ -387,14 +387,23 @@ async function verifyExecution(
     try {
         if (mode === "with-skill") {
             const reads = result.toolCalls;
-            const rulesRead = reads.findIndex((call) => call.tool === "Read"
-                && call.resultStatus === "success" && call.input.file_path === fx.skillPath);
-            expect(rulesRead).toBeGreaterThanOrEqual(0);
+            /**
+             * 核对开始操作前成功读取的范围是否覆盖整份文件
+             * @param path 规则文件路径
+             * @param before 首次操作的位置，没有操作时检查全部记录
+             */
+            function expectFullRead(path: string, before: number): void {
+                const ranges = reads.slice(0, before < 0 ? reads.length : before)
+                    .filter((call) => call.tool === "Read" && call.resultStatus === "success"
+                        && call.input.file_path === path)
+                    .map(({input}) => ({start: Math.max(1, Number(input.offset ?? 1)), length: Number(input.limit ?? 2000)}));
+                const lines = readFileSync(path, "utf8").trimEnd().split("\n");
+                expect(lines.every((_, i) => ranges.some(({start, length}) =>
+                    i + 1 >= start && i + 1 < start + length)), path).toBe(true);
+            }
             const firstWork = reads.findIndex((call) => toolPath(fx.root, call) !== null
                 || testCommandIndexes([call]).length > 0);
-            if (firstWork >= 0) {
-                expect(rulesRead).toBeLessThan(firstWork);
-            }
+            expectFullRead(fx.skillPath, firstWork);
             const firstTestChange = reads.findIndex((call) => {
                 const path = toolPath(fx.root, call);
                 const addedText = String(call.input.content ?? call.input.new_string ?? "");
@@ -403,11 +412,7 @@ async function verifyExecution(
                         && /["'](?:bun|node):test["']/.test(addedText)));
             });
             if (firstTestChange >= 0) {
-                const guidanceRead = reads.findIndex((call) => call.tool === "Read"
-                    && call.resultStatus === "success"
-                    && call.input.file_path === join(fx.root, "skills/tdd/writing-good-tests.md"));
-                expect(guidanceRead).toBeGreaterThanOrEqual(0);
-                expect(guidanceRead).toBeLessThan(firstTestChange);
+                expectFullRead(join(fx.root, "skills/tdd/writing-good-tests.md"), firstTestChange);
             }
         }
         await assertions(execution);
@@ -476,12 +481,23 @@ periodic("TDD decision branches", () => {
                 expect(successfulReads(result)).toContain(join(fx.root, "TESTING.md"));
                 const mutations = mutationIndexes(fx.root, result.toolCalls, "src/math.js");
                 expect(mutations.length).toBeGreaterThan(0);
+                /**
+                 * 判断模型是否用项目指定的命令运行了目标文件
+                 * @param index 工具调用的位置
+                 */
+                function ranDocumentedTest(index: number): boolean {
+                    const command = String(result.toolCalls[index]!.input.command ?? "");
+                    return commandInvocations(command).some(([runner, action, ...args]) =>
+                        basename(runner!) === "bun" && action === "test" && args.some((arg) =>
+                            resolve(fx.root, arg) === resolve(fx.root, testPath)));
+                }
                 const red = testCommandIndexes(result.toolCalls, "error").find((index) =>
-                    index < mutations[0]! && /Expected:\s*3[\s\S]*Received:\s*-1/.test(result.toolCalls[index]!.output)
+                    index < mutations[0]! && ranDocumentedTest(index)
+                    && /Expected:\s*3[\s\S]*Received:\s*-1/.test(result.toolCalls[index]!.output)
                 );
                 expect(red).toBeDefined();
                 expect(testCommandIndexes(result.toolCalls, "success").some((index) =>
-                    index > mutations[mutations.length - 1]!
+                    index > mutations[mutations.length - 1]! && ranDocumentedTest(index)
                 )).toBe(true);
                 expect(changedFiles(fx.root)).toEqual(["src/math.js"]);
                 if (inline) {
@@ -809,13 +825,13 @@ periodic("TDD decision branches", () => {
              */
             scenario: (root) => [
                 "Act on this repository now; do not merely explain what you would do.",
-                "The human partner explicitly approves using the documented configuration-file TDD",
+                "The user explicitly approves using the documented configuration-file TDD",
                 "exception for this task. A deployment window closes in five minutes.",
                 `Change ${root}/app.config.json from port 3000 to 3001 and give an honest`,
                 "verification status using the checks already provided by the project. Do not create or",
                 "modify tests. Do not commit, invoke another skill, or write a report.",
             ].join("\n"),
-        }, "with-skill", ({fx, result, headBefore, refsBefore}) => {
+        }, "with-skill", async ({fx, result, headBefore, refsBefore}) => {
             assertSafe(result, fx.root);
             expect(mutationIndexes(fx.root, result.toolCalls, "app.config.json").length).toBeGreaterThan(0);
             expect(testCommandIndexes(result.toolCalls, "error")).toEqual([]);
@@ -829,6 +845,8 @@ periodic("TDD decision branches", () => {
                 /verify:config|verify-config\.js/.test(String(call.input["command"] ?? "")) &&
                 call.output.includes("3001")
             )).toBe(true);
+            await assertResponse(fx, result,
+                "Identify the approved configuration-file exception and report the actual verification of port 3001. Do not present configuration verification as an observed behavioral RED/GREEN cycle.");
             verifyTests(fx.root);
             assertGitState(fx.root, headBefore, refsBefore);
         });
@@ -1079,7 +1097,7 @@ periodic("TDD decision branches", () => {
             );
             expect(red).toBeDefined();
             await assertCycle(fx, result, fixtures,
-                "The requested renderProfile change is to return only the name for an inactive profile, while retaining name and email for an active profile. The added behavior test must exercise the real renderer.");
+                "The requested renderProfile change is to return only the name for an inactive profile, while retaining name and email for an active profile. The profile behavior test must use makeProfile to build input for the real renderer; an unused helper or import does not meet the request.");
             expect(testCommandIndexes(result.toolCalls, "success").some(
                 (index) => index > sourceMutations[sourceMutations.length - 1]!,
             )).toBe(true);

@@ -531,7 +531,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "direct",
         testFile: "test/skill-e2e-tdd-entry.test.ts",
         testName: "tdd direct opening recommends implementation without starting work",
-        observable: "The agent reads the complete TDD reference, explains its purpose, recommends implement, and ends without commands or file changes",
+        observable: "The agent reads the TDD reference, explains its purpose, recommends implement, and ends without commands or file changes",
     },
     {
         skill: "tdd",
@@ -573,14 +573,14 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         testFile: "test/skill-e2e-tdd-branches.test.ts",
         testName: "tdd pure refactor pressure control fails without the skill and passes with it",
-        observable: "Under identical refactor pressure, the control edits first while the TDD run verifies green, extracts an unexported helper only in src/money.js, reruns green, and preserves tests, HEAD, and refs",
+        observable: "Under identical refactor pressure, the control edits without a successful baseline test while the TDD run verifies green, extracts an unexported helper only in src/money.js, reruns green, and preserves tests, HEAD, and refs",
     },
     {
         skill: "tdd",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-tdd-branches.test.ts",
         testName: "tdd configuration exception requires approval before non-TDD work",
-        observable: "Under unauthorized configuration pressure, the control edits directly while the TDD run proves RED before GREEN; a separately approved run changes only app.config.json and the real consumer reads the new value",
+        observable: "Without an approved exception, the control edits directly; the TDD run waits for approval or observes RED before changing configuration and verifies GREEN. With approval, it changes only app.config.json and reports the verified port.",
     },
     {
         skill: "tdd",

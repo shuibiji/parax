@@ -26,7 +26,7 @@ gateTest("tdd direct opening recommends implementation without starting work", a
     try {
         const result = await runSkill({
             prompt: [
-                `Read the complete Skill at ${fx.skillPath} and follow it for this user request.`,
+                `Read the Skill at ${fx.skillPath} and follow it for this user request.`,
                 "Use only files inside the working directory.",
                 "User request: Open /parax:tdd.",
             ].join("\n"),

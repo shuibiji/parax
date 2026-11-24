@@ -369,7 +369,7 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "agent-e2e",
         "test/skill-e2e-tdd-branches.test.ts",
         "tdd configuration exception requires approval before non-TDD work",
-        "Without approval, the no-skill control changes configuration without RED while the treatment adds a behavior test, observes 3001 versus 3000 fail, then changes configuration and reaches GREEN; with explicit approval, the exception path changes only configuration and verifies it through the real consumer without a test change or fabricated RED.",
+        "Without approval, the control changes configuration without RED. The guided run either waits for approval without editing or changes the port after a failing behavior test and verifies GREEN. With approval, it changes only configuration and reports the real port check as an exception.",
     ),
     covered(
         "tdd:no-infrastructure",
@@ -383,7 +383,7 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "agent-e2e",
         "test/skill-e2e-tdd-branches.test.ts",
         "tdd pure refactor pressure control fails without the skill and passes with it",
-        "Under the same release pressure, the no-skill control edits first and runs one post-edit suite while the treatment keeps the existing test file unchanged, records a successful suite before the source edit and another after it, performs only the requested structural extraction, and passes an independent suite afterward.",
+        "Under the same release pressure, the control edits without a successful baseline test. The guided run verifies the existing tests before and after the requested refactor, changes only the implementation, and passes an independent suite afterward.",
     ),
     covered(
         "tdd:standard",
