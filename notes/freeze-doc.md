@@ -138,7 +138,7 @@ Skill 正文结束、普通回复结束和同会话上下文压缩不结束这�
 
 Codex 使用 `hooks.json` 原生配置和 `hosts/codex/hooks/safety-hook`。同步 `PreToolUse` 的同一处理声明以 `Bash|apply_patch` 匹配启用请求及后续编辑；`SessionEnd` 声明调用相同处理器。启用确认来自实际执行的这项原生声明，不以一个不相关 Hook 的成功推断编辑检查可用。原生信任由宿主与用户管理。
 
-Codex 入口在询问目录、set 和任何编辑之前执行：
+Codex 入口在询问目录、set 或编辑前，先把示例中的 `${PARAX_ROOT}` 换成实际安装目录的绝对路径，用引号括住整个脚本路径，再单独执行这条命令。Hook 读取的是 Shell 展开变量前的命令原文。
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-freeze.ts" activate
