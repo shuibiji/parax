@@ -483,6 +483,16 @@ mock.module("node:fs", () => ({...original, rmSync: (...args) => {
     expect(invocations(npmLog)).toEqual(["view parax-skills version"]);
   });
 
+  test("force reports a consumed upgrade notice even when snooze cleanup fails", () => {
+    writeHomeState("just-upgraded-from", "1.1.0\n");
+    mkdirSync(homeState("update-snoozed"));
+    const result = run(["--force"], {FAKE_NPM_VERSION: "1.4.0"});
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toBe("JUST_UPGRADED 1.1.0 1.2.3\nUPGRADE_AVAILABLE 1.2.3 1.4.0\n");
+    expect(result.stderr).toContain("update-snoozed");
+    expect(existsSync(homeState("just-upgraded-from"))).toBe(false);
+  });
+
   test("consumes a prior upgrade notice and still reports the next release", () => {
     writeHomeState("just-upgraded-from", "1.1.0\n");
     const result = run([], {FAKE_NPM_VERSION: "1.4.0"});

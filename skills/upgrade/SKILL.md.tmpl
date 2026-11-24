@@ -1,15 +1,13 @@
 ---
 name: upgrade
 description: |
-  Upgrades ParaX while preserving its recorded global npm, npx, or Git installation
-  mode. Use to update ParaX itself; it does not release or upgrade the current project.
+  Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
 allowed-tools:
   - Bash
   - Read
   - AskUserQuestion
 when_to_use: |
-  Use when the user explicitly wants the installed ParaX runtime updated, such as
-  “upgrade ParaX”. Do not use to update project dependencies or prepare a ParaX release.
+  Use when the user asks to upgrade ParaX or another skill reports a new ParaX release.
 metadata:
   version: "1.0.0"
 ---
@@ -39,7 +37,12 @@ notice.
 ## Standalone invocation
 
 For an explicit request to upgrade ParaX, run one forced check, even if a previous
-preamble already printed an upgrade line:
+preamble already printed an upgrade line. When calling from a source checkout,
+run this check with PARAX_ROOT set to an owned installation: the current host's
+Runtime if installed, otherwise the other installed host's Runtime. Use the owned
+legacy Codex location if it is the only installation. This makes the notification
+report the installed version. If no Runtime is installed, keep the checkout path;
+the production upgrader will report the missing installation.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-upgrade-check.ts" --force
@@ -64,6 +67,10 @@ source verification.
 
 Other skills read this section after their preamble. Do not rerun the standalone
 forced check. If SESSION_KIND is spawned, skip this automatic flow silently.
+If the caller requested inspection only or installation writes are prohibited,
+return to the original task without installing or changing preferences, even when
+auto-upgrade is enabled. Use the caller's Runtime path for the commands below;
+when the shell has no PARAX_ROOT, set it to that path in the same shell call.
 
 The preamble has already handled JUST_UPGRADED. Continue with the pending release:
 
@@ -207,9 +214,9 @@ Consume the real exit code and exact result, not an incidental word like "succes
 ## Show what's new
 
 Only after PARAX_UPGRADE_OK, read CHANGELOG.md from the verified new installed
-Runtime, not an old package or Git checkout. Use the current host's Runtime
-(Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`), which may differ from
-a source-checkout PARAX_ROOT.
+Runtime, not an old package or Git checkout. Read from a host that was actually
+updated (Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`). Prefer the
+calling host if it was updated; otherwise use the other updated host.
 
 Summarize only real entries in `(old, new]`. Prefer 5–7 user-visible changes grouped
 by theme, but do not invent extra bullets when there is less material or dress up

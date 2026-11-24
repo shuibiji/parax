@@ -424,10 +424,14 @@ describe("installation-mode preserving upgrade", () => {
         }
     });
 
-    test("fast-forwards a clean verified Git source and repairs from it", () => {
+    test.each([false, true])("fast-forwards the configured upstream with remapped tracking ref: %s", (remap) => {
         const fx = fixture("parax-upgrade-git-");
         try {
             const source = gitSource(fx);
+            if (remap) {
+                git(fx, source.source, "config", "remote.origin.fetch", "+refs/heads/main:refs/remotes/origin/release");
+                git(fx, source.source, "update-ref", "refs/remotes/origin/release", source.oldHead);
+            }
             writeOldRuntime(fx, {method: "git", source: source.source});
             const result = run(fx, [process.execPath, UPGRADE]);
             expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
@@ -741,6 +745,7 @@ describe("installation-mode preserving upgrade", () => {
     test.each([
         [{ok: true, running: false}, false, ""],
         [{ok: true, running: true, runtimeVersion: REMOTE_VERSION, active: false, stopping: false}, false, ""],
+        [{ok: true, running: true, runtimeVersion: "10.0.0", active: false, stopping: false}, false, ""],
         [{ok: true, running: false, staleRecovered: true}, false, "registration was cleared"],
         [{ok: true, running: true, runtimeVersion: PACKAGE.version, active: false, stopping: false}, true, ""],
         [{ok: true, running: true, runtimeVersion: PACKAGE.version, active: true, stopping: false}, false, "after the current work finishes"],

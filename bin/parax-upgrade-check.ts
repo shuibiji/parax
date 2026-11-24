@@ -231,9 +231,6 @@ function snoozeExpired(remoteVer: string): boolean {
  * @returns 写入后的暂缓条目
  */
 function writeSnooze(remoteVer: string): SnoozeEntry {
-    if (!looksLikeVersion(remoteVer)) {
-        throw new Error(`invalid snooze version '${remoteVer}'`);
-    }
     return withFileLock(CACHE_FILE, "parax update state", () => {
         const current = readSnooze();
         const level = current?.version === remoteVer
@@ -346,26 +343,25 @@ function parseVersionMarker(content: string): string | null {
 }
 
 /**
- * 在更新状态锁内消费一次性升级标记
- * @returns 规范的升级前版本，标记不存在或非法时返回 null
+ * 消费一次性升级标记并输出已确认的版本变化
+ * @param local 当前版本
  */
-function consumeUpgradeMarker(): string | null {
+function consumeUpgradeMarker(local: string): void {
     try {
-        return withFileLock(CACHE_FILE, "parax update state", () => {
+        withFileLock(CACHE_FILE, "parax update state", () => {
             if (!existsSync(MARKER_FILE)) {
-                return null;
+                return;
             }
             const content = readFileSync(MARKER_FILE, "utf8");
             const oldVersion = parseVersionMarker(content);
             rmSync(MARKER_FILE, {force: true});
             if (oldVersion) {
+                process.stdout.write(`JUST_UPGRADED ${oldVersion} ${local}\n`);
                 rmSync(SNOOZE_FILE, {force: true});
             }
-            return oldVersion;
         });
     } catch (error) {
-        console.warn(`parax-upgrade-check: upgrade notice was not consumed: ${(error as Error).message}`);
-        return null;
+        console.warn(`parax-upgrade-check: upgrade notice cleanup failed: ${(error as Error).message}`);
     }
 }
 
@@ -462,12 +458,8 @@ function main(): void {
         process.exit(0);
     }
 
-    // 先消费一次性升级标记
-    const oldVersion = consumeUpgradeMarker();
-    if (oldVersion) {
-        process.stdout.write(`JUST_UPGRADED ${oldVersion} ${local}\n`);
-        // 升级标记不替代本次远端检查
-    }
+    // 告知刚完成的升级后，继续检查远端版本
+    consumeUpgradeMarker(local);
 
     // 优先使用仍在有效期内的缓存
     const cached = force ? null : readCache();
@@ -481,12 +473,9 @@ function main(): void {
             process.exit(0);
         }
         if (cached.token === "UPGRADE_AVAILABLE" && ageMin < CACHE_TTL_UPGRADE) {
-            if (cached.remote && !snoozeExpired(cached.remote)) {
-                // 暂缓期内不重复提示
-                process.exit(0);
-            }
-            if (cached.remote && looksLikeVersion(cached.remote)) {
-                process.stdout.write(`UPGRADE_AVAILABLE ${local} ${cached.remote}\n`);
+            const remote = cached.remote!;
+            if (snoozeExpired(remote)) {
+                process.stdout.write(`UPGRADE_AVAILABLE ${local} ${remote}\n`);
             }
             process.exit(0);
         }
@@ -499,13 +488,8 @@ function main(): void {
         process.exit(0);
     }
 
-    if (local === remote) {
-        writeCache({token: "UP_TO_DATE", local, ts: Date.now()});
-        process.exit(0);
-    }
-
     if (!remoteIsNewer(local, remote)) {
-        // 本地版本较新时不提示降级
+        // 远端版本相同或更低时不提示升级
         writeCache({token: "UP_TO_DATE", local, ts: Date.now()});
         process.exit(0);
     }

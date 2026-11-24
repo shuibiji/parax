@@ -204,6 +204,7 @@ case "$1 $2" in
     cp ${JSON.stringify(newSkill)} ${JSON.stringify(sourceSkill)}
     cp ${JSON.stringify(newTemplate)} ${JSON.stringify(sourceTemplate)}
     cp ${JSON.stringify(newManifest)} ${JSON.stringify(join(packageRoot, "package.json"))}
+    printf '\\n## ${REMOTE_VERSION}\\n\\n- ${NEW}\\n' >> ${JSON.stringify(join(packageRoot, "CHANGELOG.md"))}
     ;;
   "root --global") printf '%s\\n' ${JSON.stringify(npmRoot)} ;;
   *) exit 91 ;;
@@ -250,8 +251,7 @@ function codexPlan(): string {
     return readFileSync(join(
         home,
         ".codex",
-        "parax",
-        "codex-skills",
+        "skills",
         "parax-plan",
         "SKILL.md",
     ), "utf8");
@@ -402,6 +402,7 @@ describe("npm upgrade repairs every installed host", () => {
             'import {writeFileSync} from "node:fs";',
             'import {join} from "node:path";',
             'writeFileSync(join(process.env.HOME!, ".parax", "runtime", "sentinel"), "damaged\\n");',
+            'console.error("fixture repair failed after runtime write");',
             "process.exit(1);",
             "",
         ].join("\n"));
@@ -421,6 +422,7 @@ esac
             env(fakeBin, failureHome, failureState),
         );
         expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain("fixture repair failed after runtime write");
         expect(result.stdout).not.toContain("PARAX_UPGRADE_OK");
         expect(readFileSync(join(runtime, "sentinel"), "utf8")).toBe("old\n");
         expect(existsSync(join(failureState, "just-upgraded-from"))).toBe(false);
@@ -448,7 +450,7 @@ esac
 
     test("both repaired runtimes receive the package changelog", () => {
         const changelog = readFileSync(join(packageRoot, "CHANGELOG.md"), "utf8");
-        expect(changelog.length).toBeGreaterThan(0);
+        expect(changelog).toContain(`## ${REMOTE_VERSION}\n\n- ${NEW}`);
         for (const runtime of [join(home, ".parax", "runtime"), join(home, ".codex", "parax")]) {
             expect(existsSync(join(runtime, "CHANGELOG.md"))).toBe(true);
             expect(readFileSync(join(runtime, "CHANGELOG.md"), "utf8")).toBe(changelog);

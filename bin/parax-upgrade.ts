@@ -440,9 +440,6 @@ function verifyRepairedRuntimes(
  * @param oldVersion 升级前版本
  */
 function recordSuccess(oldVersion: string): void {
-    if (!VERSION_PATTERN.test(oldVersion)) {
-        throw new Error(`invalid previous ParaX version '${oldVersion}'`);
-    }
     const cacheFile = join(STATE_ROOT, "last-update-check");
     withFileLock(cacheFile, "parax update state", () => {
         writeFileAtomic(join(STATE_ROOT, "just-upgraded-from"), `${oldVersion}\n`);
@@ -511,6 +508,9 @@ function retireOldBrowser(root: string, version: string): void {
         if (typeof status.runtimeVersion !== "string" || !VERSION_PATTERN.test(status.runtimeVersion)
             || typeof status.active !== "boolean" || typeof status.stopping !== "boolean") {
             throw new Error("browser status is unknown");
+        }
+        if (compareVersions(status.runtimeVersion, version) > 0) {
+            return;
         }
         if (status.stopping) {
             console.warn("parax upgrade: the old browser is stopping; its version switch is not yet confirmed.");
@@ -664,17 +664,10 @@ function upgradeGit(
         uiText("upgrade.checkingGit"),
         uiText("upgrade.gitChecked"),
         () => {
-            const upstream = requireCommand(
-                "Git upstream lookup",
-                ["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"],
-                source,
-            );
-            const match = /^([^/]+)\/(.+)$/.exec(upstream);
-            if (!match) {
-                throw new Error(`unsupported Git upstream ${upstream}`);
-            }
-            const [, remote, branch] = match;
-            requireCommand("Git fetch", ["git", "fetch", "--no-tags", remote!, branch!], source);
+            const branch = requireCommand("Git branch lookup", ["git", "branch", "--show-current"], source);
+            const remote = requireCommand("Git upstream lookup", ["git", "config", "--get", `branch.${branch}.remote`], source);
+            const upstreamRef = requireCommand("Git upstream lookup", ["git", "config", "--get", `branch.${branch}.merge`], source);
+            requireCommand("Git fetch", ["git", "fetch", "--no-tags", remote, upstreamRef], source);
             const current = requireCommand("Git HEAD lookup", ["git", "rev-parse", "HEAD"], source);
             const next = requireCommand(
                 "Git fetched commit lookup",

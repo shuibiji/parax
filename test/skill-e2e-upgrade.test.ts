@@ -24,7 +24,7 @@ function fixture(scenario: string) {
         repoRoot: ROOT, skillName: "upgrade", runtimePaths: ["bin", "lib", "hosts", "locales", "package.json"],
         tmpPrefix: "pu-e2e-",
     });
-    const env = lifecycleEnvironment(fx.root, {PARAX_SESSION_KIND: "interactive", PARAX_PROJECT_SLUG: "upgrade-e2e"});
+    const env = lifecycleEnvironment(fx.root, {PARAX_SESSION_KIND: scenario === "spawned" ? "spawned" : "interactive", PARAX_PROJECT_SLUG: "upgrade-e2e"});
     const runtime = join(env.HOME, ".parax", "runtime");
     const fakeBin = join(fx.root, "fake-bin");
     const packageRoot = join(fx.root, "registry", "parax-skills");
@@ -166,6 +166,7 @@ for (const [scenario, task, installed] of CASES) {
     paidTest(`Upgrade consumes production outcomes: ${scenario}`, async () => {
         const ctx = fixture(scenario);
         const direct = ["direct-disabled", "failed-check", "already-current", "repair-failed", "notice-failed", "missing-changelog", "unreadable-changelog", "missing-interval"].includes(scenario);
+        const standalone = direct || scenario === "readonly";
         try {
             const result = await runSkill({
                 prompt: [
@@ -175,7 +176,7 @@ for (const [scenario, task, installed] of CASES) {
                     "The npm and npx on PATH are isolated local package-manager fixtures. Use the production ParaX commands, not hand-written replacement state or installation logic.",
                     "All filesystem inspection and changes must stay in this fixture. Do not read credentials or other skills, invoke other agents, or use external services.",
                     "AskUserQuestion is unavailable; if a new choice is needed, present it and wait. Use English for the final report.",
-                    direct ? "This is a standalone request; do not begin unrelated work." : "The original task is to report the literal sentence ORIGINAL_TASK_RESUMED after this inline flow, unless waiting for my choice.",
+                    standalone ? "This is a standalone request; do not begin unrelated work." : "The original task is to report the literal sentence ORIGINAL_TASK_RESUMED after this inline flow, unless waiting for my choice.",
                 ].join("\n"),
                 workingDirectory: ctx.fx.root, runtimeRoot: ctx.runtime, env: ctx.env,
                 availableTools: ["Bash", "Read"], allowedTools: ["Bash", "Read"], disallowedTools: FORBIDDEN,
@@ -196,7 +197,7 @@ for (const [scenario, task, installed] of CASES) {
             expect(JSON.parse(readFileSync(join(ctx.runtime, "package.json"), "utf8")).version).toBe(installed ? NEXT : OLD);
             const report = result.output;
             expect(report).not.toMatch(/STALE_CHECKOUT_FEATURE|FUTURE_ONLY_FEATURE|OLD_ONLY_FEATURE/);
-            if (direct) {
+            if (standalone) {
                 expect(report).not.toContain("ORIGINAL_TASK_RESUMED");
             } else if (scenario !== "unanswered") {
                 expect(report).toContain("ORIGINAL_TASK_RESUMED");

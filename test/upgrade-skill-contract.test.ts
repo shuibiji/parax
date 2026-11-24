@@ -110,6 +110,8 @@ describe("Upgrade entry contract", () => {
     test.each([SOURCE, PRODUCT])("leaves the completed-change notice with the preamble", (text) => {
         const inline = text.split("## Inline upgrade flow")[1]!.split("### Step 1:")[0]!;
         expect(genUpgradeCheck("${PARAX_ROOT}")).toContain("JUST_UPGRADED");
+        expect(inline).toContain("inspection only or installation writes are prohibited");
+        expect(inline).toContain("without installing or changing preferences");
         expect(inline).toContain("The preamble has already handled JUST_UPGRADED.");
         expect(inline).not.toContain("first report that completed change");
         expect(inline).not.toContain("explain the actual version change");
@@ -122,7 +124,9 @@ describe("Upgrade entry contract", () => {
         expect(generated.files[0]!.content).toContain("## Inline upgrade flow");
         expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-upgrade.ts");
         expect(PRODUCT).toContain("## Inline upgrade flow");
-        expect(genUpgradeCheck("${PARAX_ROOT}")).toContain('follow its "Inline upgrade flow"');
+        const pointer = genUpgradeCheck("${PARAX_ROOT}").split("\n").find((line) => line.includes("UPGRADE_AVAILABLE"));
+        expect(pointer).toContain("${PARAX_ROOT}/skills/upgrade/SKILL.md");
+        expect(pointer).toContain('"Inline upgrade flow"');
     });
 
     test("direct force check preserves its real exit and uses one quoted runtime path", () => {
