@@ -1,8 +1,7 @@
 ---
 name: learn
 description: |
-  Searches, summarizes, exports, or prunes project learning records. Use to inspect
-  and maintain stored learnings; it is not an implementation phase.
+  Searches, summarizes, exports, or prunes project learning records.
 allowed-tools:
   - Bash
   - Read
@@ -12,7 +11,7 @@ allowed-tools:
   - Glob
 when_to_use: |
   Use when the user wants to search, inspect, add, export, or prune stored project
-  learnings, such as “have we seen this problem before?” or “clean up stale learnings”. Do not use to implement code.
+  learnings, such as “have we seen this problem before?” or “clean up stale learnings”.
 preamble-tier: 2
 metadata:
   version: "1.0.0"
@@ -52,8 +51,7 @@ deletions, stats, or exports.
 Clarify an unknown or ambiguous operation, or a search with no substantive keywords.
 Use already explicit input without asking again. For necessary choices, follow Ask
 User Format and Question Tuning. If the user cancels or an explicit choice cannot be
-obtained, stop at that choice; a pending question remains pending, not permission to
-choose for them.
+obtained, stop at that choice.
 
 ## Operations
 
@@ -119,8 +117,8 @@ check only this returned batch:
 1. Treat each files entry as a literal path in the current repository. Characters
    such as `*`, `?`, and brackets do not authorize a Glob pattern. Flag a stale
    reference only after confirming the repository file does not exist; show the
-   path and record identity. Outside-repository, unlocatable, permission-denied, or
-   failed checks are unconfirmed, not deleted files. With no files, skip this check.
+   path and record identity. If a path is outside the repository, cannot be located,
+   or a check fails, report the path as unconfirmed. With no files, skip this check.
 2. Compare visible records sharing a key for an actual semantic contradiction.
    Show both type/key identities and their original insights. Superseded history
    and wording differences alone are not contradictions. Continue this comparison
@@ -277,7 +275,8 @@ A zero exit confirms log success; no response JSON is required. Do not invent a
 returned record ID, path, or timestamp. For failed log or remove, preserve the input
 and original error, STOP dependent operations, and use the existing reader to verify
 the exact identity and complete content. Partial search results cannot prove a write
-was absent or all history removed. Report confirmed results with the original error,
+was absent or all history removed. A visible match may predate the failed write.
+Report only what the evidence confirms, with the original error,
 or say the result is unconfirmed. Do not automatically repeat writes or promise rollback.
 
 Finish with the shared Completion Status experience review and true status. Distinguish

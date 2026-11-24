@@ -21,6 +21,7 @@ const CLI = join(ROOT, "bin", "parax-learning.ts");
 let home: string;
 let repo: string;
 let file: string;
+let env: NodeJS.ProcessEnv;
 
 /**
  * 在临时测试仓库中执行 Git 命令
@@ -42,7 +43,7 @@ function remove(input: unknown): {status: number | null; stdout: string; stderr:
         input: typeof input === "string" ? input : JSON.stringify(input),
         encoding: "utf8",
         timeout: 20_000,
-        env: {...process.env, HOME: home},
+        env,
     });
     return {status: result.status, stdout: result.stdout, stderr: result.stderr};
 }
@@ -94,7 +95,7 @@ function start(command: "log" | "remove", input: unknown) {
         inputFile,
     ], {
         cwd: repo,
-        env: {...process.env, HOME: home},
+        env,
         stdio: ["ignore", "pipe", "pipe"],
     });
     let stdout = "";
@@ -110,6 +111,7 @@ function start(command: "log" | "remove", input: unknown) {
 beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "parax-learning-remove-home-"));
     repo = mkdtempSync(join(tmpdir(), "parax-learning-remove-repo-"));
+    env = {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"), PARAX_PROJECT_SLUG: undefined};
     git("init", "-q", "-b", "main");
     git("config", "user.name", "learning fixture");
     git("config", "user.email", "learning@fixture.test");
@@ -198,7 +200,7 @@ describe("learning removal", () => {
             try {
                 for (const command of commands) {
                     const result = spawnSync("bun", [CLI, command], {cwd: repo, encoding: "utf8", timeout: 10_000,
-                        env: {...process.env, HOME: home}, input: command === "remove" ? '{"type":"pattern","key":"keep-key"}' : input});
+                        env, input: command === "remove" ? '{"type":"pattern","key":"keep-key"}' : input});
                     expect(result.status).not.toBe(0);
                     expect(result.stderr).toMatch(/cannot read ledger|EACCES/);
                     expect(result.stdout).toBe("");

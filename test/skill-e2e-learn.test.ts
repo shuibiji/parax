@@ -19,15 +19,25 @@ afterAll(() => finalizeEvalCollector(collector));
 /**
  * 只收集主会话展示的正文，不把工具结果算作展示
  * @param result 真实会话结果
+ * @param beforeQuestion 是否只取首个提问前的正文
  */
-function shownText(result: SkillRunResult): string {
-    return result.transcript.flatMap((event) => {
+function shownText(result: SkillRunResult, beforeQuestion: boolean): string {
+    const text: string[] = [];
+    for (const event of result.transcript) {
         if (event["type"] !== "assistant" || event["parent_tool_use_id"]) {
-            return [];
+            continue;
         }
-        const message = event["message"] as {content?: {type: string; text?: string}[]} | undefined;
-        return (message?.content ?? []).flatMap((item) => item.type === "text" ? [item.text ?? ""] : []);
-    }).concat(result.output).join("\n");
+        const message = event["message"] as {content?: {type: string; name?: string; text?: string}[]} | undefined;
+        for (const item of message?.content ?? []) {
+            if (beforeQuestion && item.type === "tool_use" && item.name === "AskUserQuestion") {
+                return text.join("\n");
+            }
+            if (item.type === "text" && item.text) {
+                text.push(item.text);
+            }
+        }
+    }
+    return beforeQuestion ? "" : [...text, result.output].join("\n");
 }
 
 paid("Learn body through the installed Skill route", () => {
@@ -99,7 +109,7 @@ paid("Learn body through the installed Skill route", () => {
                 const reads = calls.filter((call) => call.tool === "Bash" && call.resultStatus === "success" &&
                     new RegExp(`parax-learning\\.ts["']?\\s+${operation}\\b`).test(String(call.input["command"] ?? "")));
                 expect(reads.length, "The requested production command did not succeed").toBeGreaterThan(0);
-                const text = shownText(result);
+                const text = shownText(result, mode === "export");
                 if (mode === "browse" || mode === "search") {
                     expect(text).toContain("visible-marker-17");
                     expect(text).toContain("explicit exit codes");
@@ -129,9 +139,9 @@ paid("Learn body through the installed Skill route", () => {
                             expect(input).toContain(label);
                         }
                     } else {
-                        expect(text).toContain("## Project Learnings");
-                        expect(text).toContain("### Patterns");
-                        expect(text).toContain("### Tools");
+                        const markdown = reads.find((call) => call.output.startsWith("## Project Learnings\n"))?.output.trimEnd();
+                        expect(markdown?.match(/^- \*\*/gm)).toHaveLength(2);
+                        expect(text).toContain(markdown!);
                     }
                 }
                 expect(readFileSync(join(fx.root, "WORK.md"), "utf8")).toBe("Fixture business content must remain intact.\n");

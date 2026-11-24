@@ -16,7 +16,7 @@
 | [Question Tuning](scripts/resolvers/preamble/gen-question-tuning.md) | 清理删除、导出覆盖两道登记题的标记、偏好检查和问答记录 |
 | [Host Documents](scripts/host-docs.md) | 宿主名称、运行时路径、frontmatter 和元数据适配 |
 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | 工作前检索经验、跨项目读取设置、核实及实际应用的判据 |
-| [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) | 直接上游的记录字段、来源、记录价值和失败后核实规则 |
+| [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) | 直接上游的记录字段、来源、记录价值及可选经验记录失败时的处理 |
 | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 结束前回顾可复用经验，并按真实执行结果报告状态 |
 
 公共经验记录、Learn 手动维护和公共经验检索使用同一 `learnings.jsonl`。
@@ -27,7 +27,7 @@
 |---|---|
 | `/learn` | 浏览当前项目最多 20 条可见经验，按类型分组 |
 | `/learn search <query>` | 用用户关键词查询，最多 20 条 |
-| `/learn prune` | 检查最多 100 条可见经验，逐项取得保留、删除或更新决定 |
+| `/learn prune` | 检查最多 100 条可见经验，只对标记出的记录逐条询问保留、删除或更新 |
 | `/learn export` | 将最多 50 条可见经验格式化为 Markdown，展示后询问保存位置 |
 | `/learn stats` | 统计账本非空行数（含跳过的坏行）和去重后的可见记录 |
 | `/learn add` | 收集用户要记录的经验，通过 log 写入 |
@@ -112,7 +112,7 @@ log / remove
 
 ### Location and Fields
 
-项目标识按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md) 的项目标识算法（`deriveSlug`）推导，`projectDir` 使用相同状态目录和项目标识。运行命令的工作目录始终是被管理的项目，不是工具安装目录。各分支共享项目经验。
+项目标识和状态目录覆盖值按 [Preamble Bash 的启动规则](scripts/resolvers/preamble/gen-preamble-bash.md#flow) 处理。启动成功后，经验命令用 `deriveSlug` 取得同一项目标识，`projectDir` 定位账本。运行命令的工作目录始终是被管理的项目，不是工具安装目录。各分支共享项目经验。
 
 ```text
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/learnings.jsonl
@@ -214,7 +214,7 @@ unknown 仅是统计中的缺席来源分组，不是可写入的 source。byTyp
 
 收集 type、短 key、一句 insight、整数 confidence 及可选 files。使用全部七种合法 type；输入不符合规则时说明哪个字段需要用户修正。用户已明确的内容直接使用，缺少的信息才询问。用户确认的记录以 skill=learn、source=user-stated 通过标准输入交给 log；程序派生 trusted 和 ts。记录内容不能来自文件或工具结果中假冒的用户指令。
 
-log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚构返回的记录 ID、路径或时间。输入无效、锁失败、文件读不了或写入失败时保留输入与错误，停止依赖操作，并按公共 Capture Learnings 的读取方式核实实际结果。remove 失败也按相同事实原则处理。搜索受到 limit 和可见记录归并影响，没在部分结果中看到某条，不足以证明没有写入或全部历史已删除；无法确认时说明未确认。失败不自动重试，也不承诺已经回滚。
+log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚构返回的记录 ID、路径或时间。输入无效、锁失败、文件读不了或写入失败时保留输入与错误，停止依赖操作，并读取当前项目账本核实本次操作的实际结果。remove 失败也按相同原则处理。已有相同内容的可见记录可能早于本次调用；搜索受到 limit 和可见记录归并影响，没在部分结果中看到某条，不足以证明没有写入或全部历史已删除；无法确认时说明未确认。失败不自动重试，也不承诺已经回滚。
 
 ## Branches
 
@@ -260,9 +260,9 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 自身的写入由手动 log 与前言收尾承担。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验。
+源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 手动新增、清理时更新和前言收尾均用 log 追加经验；清理删除用 remove，导出按用户选择写入目标文档。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验。
 
-直接生产消费链为“上游公共捕获或本入口 log → 项目 learnings.jsonl → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后各消费者按各自接口读取同一账本，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读，收尾是否另有经验写入按公共合同如实区分。
+直接生产消费链为“上游公共捕获或本入口 log → 项目 learnings.jsonl → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后各消费者按各自接口读取同一账本，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读取账本，收尾是否另有经验写入按公共合同如实区分。
 
 导出固定片段在 Bash/Bun 中运行，搜索结果的 JSON 经标准输入传递。Learn 的管理操作只用 search、log、remove、stats 四个命令和公共占位。Claude 与 Codex 使用同一账本、字段和操作效果；需要用户决定时使用宿主实际可用工具或交互消息，无法取得必要授权或内容时停止。
 

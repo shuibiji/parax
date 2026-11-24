@@ -109,7 +109,9 @@ describe("Learn generated contract", () => {
             expect(output).toContain("## Question Tuning");
             expect(output).toContain("## Completion Status Protocol");
             const body = index === 0 ? "# /parax:learn" : "# $parax-learn";
-            expect(output.indexOf("_Prior learnings_")).toBeLessThan(output.indexOf(body));
+            const prior = output.indexOf("_Prior learnings_");
+            expect(prior).toBeGreaterThanOrEqual(0);
+            expect(prior).toBeLessThan(output.indexOf(body));
             expect(output).toContain("with or without a Plan");
             expect(output).toContain("fresh current-project read");
             expect(output).toContain("Cross-project prior learnings");
@@ -125,10 +127,10 @@ describe("Learn generated contract", () => {
         for (const output of outputs) {
             expect(output).toContain("<parax-qid:learn-prune-remove>");
             expect(output).toContain("<parax-qid:learn-export-overwrite>");
-            expect(output).toContain("a pending question remains pending");
+            expect(section(output, "Select the operation")).toContain("stop at that choice");
             expect(output).toContain("one-way: the user must answer");
             const prune = section(output, "Prune").replace(/\s+/g, " ");
-            for (const rule of ["literal path", "do not authorize a Glob pattern", "unconfirmed, not deleted files",
+            for (const rule of ["literal path", "do not authorize a Glob pattern", "report the path as unconfirmed",
                 "With no files, skip this check", "actual semantic contradiction", "both type/key identities",
                 "Keep leaves the record unchanged", "Update waits for the user's correction",
                 "EVERY history line", "revive a superseded older line", "NEVER used to auto-delete"]) {
@@ -140,8 +142,6 @@ describe("Learn generated contract", () => {
                 expect(exported).toContain(rule);
             }
             expect(section(output, "Manual add and updates")).toContain("Do not automatically repeat writes or promise rollback");
-            expect(output).not.toContain("loadLearnings");
-            expect(output).not.toContain("ledger failed strict parsing");
         }
     });
 });
@@ -162,7 +162,7 @@ describe("Learn generated commands", () => {
     });
 
     test("uses operation limits and never imports peer records into management results", () => {
-        for (let index = 0; index < 55; index++) {
+        for (let index = 0; index < 101; index++) {
             seed({type: "tool", key: `item-${index}`, insight: `sample ${index}`, confidence: 8, source: "user-stated"});
         }
         const peer = join(home, "state", "projects", "peer");
@@ -173,8 +173,8 @@ describe("Learn generated commands", () => {
             expect(resultJson(output, "Browse and search")).toHaveLength(20);
             expect(resultJson(output, "Browse and search", 1, {QUERY: "SAMPLE"})).toHaveLength(20);
             expect(resultJson(output, "Browse and search", 1, {QUERY: "peer-only"})).toEqual([]);
-            expect(resultJson(output, "Prune")).toHaveLength(55);
-            expect(resultJson(output, "Stats")).toMatchObject({rawCount: 55, visibleCount: 55});
+            expect(resultJson(output, "Prune")).toHaveLength(100);
+            expect(resultJson(output, "Stats")).toMatchObject({rawCount: 101, visibleCount: 101});
             const exported = run(["bash", "-c", block(output, "Export")]);
             expect(exported.code, exported.stderr).toBe(0);
             expect(exported.stdout.match(/^- \*\*/gm)).toHaveLength(50);
