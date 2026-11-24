@@ -4,7 +4,7 @@
 
 ## Invocation Modes
 
-独立调用时执行本文完整流程，Focus 等业务问题等待用户决定；无 UI 时按 [UI Scope](#pdr-05) 区分无需改动与已确认取消影响旧批准图的情况，只在后一种情况下沿已有 writer 发布引用变更。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 使用同一最新工作稿：先通过系统审计核对当前确认范围及已有批准图，有 UI 再完整执行 Focus、适用视觉流程、七项检查和 post-pass；中间业务决定包括图片选择和批准，按编排已有决定规则处理；图片生成、批准保存和读回仍使用公共接口；设计外审通过原 `DESIGN_OUTSIDE_VOICES` 使用 Design Runtime 的 Autoplan 分支，消费父级预检和前序需求发现。无 UI 不执行视觉和七项评审；必要的原引用更新留在共用 `PLAN_TEMP`，不删除它，也不生成设计任务或主审记录。任务语义输入保留交编排，正式发布、日志、报告、下一步选择及退出不在本阶段重复执行。
+独立调用时执行本文完整流程，Focus 等业务问题等待用户决定；无 UI 时按 [UI Scope](#pdr-05) 区分无需改动与已确认取消影响旧批准图的情况，只在后一种情况下沿已有 writer 发布引用变更。作为 Autoplan 阶段时按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 使用同一最新工作稿：先通过系统审计核对当前确认范围及已有批准图，有 UI 再完整执行 Focus、适用视觉流程、七项检查和 post-pass；中间业务决定包括图片选择和批准，按编排已有决定规则处理；图片生成、批准保存和读回仍使用公共接口；设计外审通过原 `DESIGN_OUTSIDE_VOICES` 使用 Design Runtime 的 Autoplan 分支，消费父级预检和前序需求发现。无 UI 不执行视觉和七项评审；必要的原引用更新留在共用 `PLAN_TEMP`，不删除它，也不生成设计任务或主审记录。有 UI 时交本轮主审与视觉结果及任务输入；无 UI 时任务输入为 `none`、`designReview=null`。正式发布、日志、报告、下一步选择及退出不在本阶段重复执行。
 
 <a id="contract-relations"></a>
 
@@ -45,14 +45,14 @@
 | [gen-prior-decisions](scripts/resolvers/gen-prior-decisions.md) | 当前项目 | Phase 1 | 适用的长期决定 |
 | [gen-capture-decisions](scripts/resolvers/gen-capture-decisions.md) | plan-design-review / 本轮长期决定 | Phase 1 的 Prior Decisions 后展开一次，贯穿后续业务 | 按公共规则即时处理；不以 Plan、图片或日志发布为前提 |
 | [gen-plan-selection-policy](scripts/resolvers/gen-plan-selection-policy.md) | plan-design-review | Phase 1 | 准确 PLAN_FILE 与完整 PLAN_SNAPSHOT |
-| [gen-todos-policy](scripts/resolvers/gen-todos-policy.md) | read；批准延期事项用 add | 系统审计；Plan 和阶段任务发布回读后 | open 项及本次新增结果 |
+| [gen-todos-policy](scripts/resolvers/gen-todos-policy.md) | read；批准延期事项用 add | 系统审计；按[第十七节](#pdr-17)保存获准 Add | open 项及本次新增结果 |
 | [gen-design-system-policy](scripts/resolvers/gen-design-system-policy.md) | consumer / 当前 Plan 快照 | 系统审计 | 严格读取的项目设计规范、同版 Proposed DESIGN.md 与 Approved Design Direction；只读不写 |
-| [gen-anti-shortcut](scripts/resolvers/gen-anti-shortcut.md) | plan-design-review | Review Section 开头、Learning 和 Pass 1 前 | 七项检查的公共交付约束 |
-| [gen-prior-learnings](scripts/resolvers/gen-prior-learnings.md) | 当前任务关键词 | Review Section 开头、Pass 1 前 | 实际相关经验 |
+| [gen-anti-shortcut](scripts/resolvers/gen-anti-shortcut.md) | plan-design-review | 主模板进入 Review Section 前、Learning 之前 | 七项检查的公共交付约束 |
+| [gen-prior-learnings](scripts/resolvers/gen-prior-learnings.md) | 当前任务关键词 | 主模板反捷径条款之后、进入 Review Section 前 | 实际相关经验 |
 | [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | PDR 上下文、target brief、准确设计目录与图片列表；Autoplan 外审另带父级已有预检及需求阶段实际发现 | UI gate 后只检查能力；Phase 3 输入就绪后生成和逐图检查，视觉结束后按调用方式执行独立意见 | 批准目录、准确 PNG、实际反馈或自动决定说明，以及独立意见、设计对照表和来源 |
 | [gen-tasks-section](scripts/resolvers/gen-tasks-section.md) | plan-design-review | Phase 5 暂存任务及正式 Plan 发布后的阶段发布 | 严格任务产物和准确路径 |
 | [gen-parax-review-log](scripts/resolvers/gen-parax-review-log.md) | plan-design-review | Completion Summary 后 | 四个冻结数字对应的真实记录 |
-| [gen-review-dashboard](scripts/resolvers/gen-review-dashboard.md) | plan-design-review / PLAN_FILE | Review Log 成功后 | REVIEW_OUTPUT.dashboard 和 reportPath |
+| [gen-review-dashboard](scripts/resolvers/gen-review-dashboard.md) | plan-design-review / PLAN_FILE、本轮逐条未决及适用的双路发现比对 | Review Log 成功后 | REVIEW_OUTPUT.dashboard 和 reportPath |
 | [gen-plan-file-review-report](scripts/resolvers/gen-plan-file-review-report.md) | 同一 REVIEW_OUTPUT | Dashboard 显示后 | 正式 Plan 内的报告 |
 | [gen-capture-learnings](scripts/resolvers/gen-capture-learnings.md) | plan-design-review | 报告发布后 | 可复用经验的实际保存结果 |
 | [gen-exit-plan-mode-gate](scripts/resolvers/gen-exit-plan-mode-gate.md) | 本轮 Plan、日志和报告 | Handoff / self-check 后 | 退出条件 |
@@ -253,48 +253,53 @@ Design Shotgun 的完整入口、视觉选择与可选 Plan 写回见 [Design Sh
 ## 2. Execution Flow
 
 ```text
-Invocation mode
-  ├─ Autoplan inline → latest shared PLAN_TEMP → check existing mockup scope / apply confirmed reference changes → no UI: return shared draft without design review; UI: full PDR with parent image decisions and the public inline outside-review path → retain phase inputs → return to Autoplan
+Same run → first unfinished step (§22); inline → resume under the original Autoplan invocation
+New run → invocation mode
+  ├─ Autoplan inline → latest shared PLAN_TEMP → check existing mockup scope / apply confirmed reference changes → no UI: return shared draft without design review; UI: full PDR with parent image decisions and the public inline outside-review path → return task input, main review status and counts, visual outcome and outside-review source → return to Autoplan
   └─ Standalone → follow the standalone flow below
 Standalone:
 Phase 1: public context / prior decisions / immediate decision capture / Plan selection → one revision → system audit → current scope / existing mockups → UI gate → existing public image capability check
   no Plan → recommend Plan
-  affected existing mockups → confirmed removal / keep still-valid references → existing whole-list writer / readback
+  affected existing mockups → confirmed removal / keep valid images and update approved Notes as needed → existing whole-list writer / readback
     unconfirmed scope or unresolved reference conflict → report owning decision; no inconsistent publication
   no UI + no reference change → discard own unpublished revision and stop
   no UI + confirmed reference change → Plan publish/read only → explain CASE / Engineering impact and stop; no design completion record
 Phase 2: score / reuse / targets → Focus decision
 Phase 3:
-  visual → confirmed full briefs / target directory / image list → public Generate and Inspect (reuse successful capability check) → Board and approval
+  visual → per requested set: full brief / own directory / A/B/C → public Generate and Inspect (reuse successful capability check) → own Board and approval
+    single set → use its approved image; multiple sets for one screen → once each set has a selection, use the final set named in feedback or settle it in the same conversation (inline: parent Taste)
   explicit text-only / backend unavailable → public text exit
   → public optional independent advice
 Phase 4: learning input → seven passes → findings / TODO decisions / accepted revision updates
   rerun 8+ → quick pass; lower → full; Pass 7 → decisions only
   findings present → final pass result / feedback wait before next pass; zero findings → evidence and continue
-  applicable below-7 example → user choice; important visual change → regenerate or keep Notes
-Phase 5: final Plan / complete mockups → Plan publish/read → tasks publish/read → approved TODO
-Phase 6: summary → log / dashboard / report / learning → handoff choice: optional BDD / engineering / applicable design work / done; warn on outdated Engineering → self-check / exit
+  visual path only: below-7 example by consent; Pass 4 redraw accepted → revise / inspect / feedback / approval → resume Pass 4
+  post-pass: important visual change → regenerate or keep Notes
+Phase 5: complete mockups → emit tasks to same revision → Plan publish/read → tasks publish/read → approved TODOs: save when allowed, otherwise retain as unsaved
+Phase 6: summary → log / dashboard / report / learning → handoff choice: optional BDD / engineering / applicable design work / done; warn on outdated Engineering → self-check / exit → save permission-deferred TODOs after actual exit from Plan Mode
 ```
 
 公共节点的具体分支直接引用 [Contract Dependencies](#dynamic-contracts) 中的对应合同；下表只定义本 Skill 的业务分支和消费责任。
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Autoplan inline | 按 Invocation Modes 执行适用业务，不执行独立入口及收尾 | 共用准确 Plan 与最新工作稿；必要的原引用更新由 PDR 写入该稿 | 无 UI 保留共用稿，无设计任务或主审记录；有 UI 完整评审；图片决定和设计外审按公共 Autoplan 分支，原批准接口和实际读回不变 |
+| 同轮续做 | 用本轮路径、决定和回执定位首个未完成步骤 | 独立入口按[第二十二节](#pdr-22)继续；内联由原编排续做 | 不重选 Plan、重做成功步骤或重问已答问题 |
+| Autoplan inline | 按 Invocation Modes 执行适用业务，不执行独立入口及收尾 | 共用准确 Plan 与最新工作稿；必要的原引用更新由 PDR 写入该稿 | 无 UI 保留共用稿，无设计任务或主审记录；有 UI 完整评审并交主审状态、实际发现与未决计数、视觉结果和任务输入；图片决定和设计外审按公共 Autoplan 分支，原批准接口和实际读回不变 |
 | 正式 Plan | 缺失推荐 /plan；选定后本轮不换 Plan | 引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md)，成功后创建唯一修订 | 完整快照和准确临时路径；错误不当缺席 |
-| UI scope | 无 UI 不进入视觉或七项评审 | 无引用变化丢弃本入口未发布修订；有已确认引用变化只发布 Plan 并回读，再说明 CASE／工程影响 | 不生图、不评分、不写设计任务、TODO、主审日志或报告，不把引用更新冒充设计完成 |
+| UI scope | 无 UI 不进入视觉或七项评审 | 无引用变化丢弃本入口未发布修订；获准移除引用或更新仍适用图片的 Notes 时只发布 Plan 并回读，再说明 CASE／工程影响 | 不生图、不评分、不写设计任务、TODO、主审日志或报告，不把引用更新冒充设计完成 |
 | 系统与复用 | 已有系统作为约束；缺失只推荐 Consultation | System Policy consumer 严格读取项目设计规范与同版 Plan 设计节点；系统审计核对组件证据 | 损坏不是缺失；不直接打开或创建该文件，不混读 Plan 版本 |
 | Assessment 与 Focus | 列 targets 和评分，等待 Focus 决定；方向疑点留到收尾按条件推荐 | 一次提问后才继续；低分或方向疑点本身不提前结束本轮评审 | 即使重点改变仍执行七项；真实业务冲突沿 Scope 的停止规则 |
-| 视觉路径 | UI gate 后只查能力；Focus 和完整输入确认后默认进入视觉；明确 text-only 或不可用走公共出口 | 把已批准范围、完整 target briefs、准确目录和图片列表传 [Design Runtime](scripts/resolvers/gen-design-runtime.md)，执行已有 Generate and Inspect 与后续流程，复用本轮成功的能力检查 | 消费实际批准图片，不用残留文件冒充本轮输出 |
+| 视觉路径 | UI gate 后只查能力；Focus 和完整输入确认后默认进入视觉；明确 text-only 或不可用走公共出口 | 默认一组，同屏明确要求多组时逐组处理；把各组已确认的 brief、独立目录和 A/B/C 图片列表传给 [Design Runtime](scripts/resolvers/gen-design-runtime.md)，执行已有 Generate and Inspect 与后续流程，复用本轮成功的能力检查 | 每组独立 Board，沿公共出口选图；单组直接采用，同屏多组各自选完并按[第九节](#pdr-09)确定最终采用组后，才进入独立意见和七项检查 |
 | 独立意见 | 视觉结束后、七项检查前，按独立或 Autoplan 调用方式引用公共分支 | 准确完整 Plan 交 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；编排内另交父级预检和前序需求发现 | 只执行对应分支一次；真实意见和设计对照表进入对应 pass，编排内再将来源交父级汇总，不替代检查 |
 | 重跑评分 | Pass 1–6 达 8 快查，低于 8 完整查；Pass 7 始终完整 | 每轮重新取证与评分；新 finding 回到完整处理 | 快查仍有本轮证据，不沿用旧通过 |
-| 低分示例 | 低于 7 且后端可用时询问；同意才出示例 | 按 Rating Method 生成临时示例 | 不进入正式批准、目录或 Approved Mockups |
+| 低分示例 | 本轮走视觉路径且低于 7 时询问；同意才出示例 | 按 Rating Method 生成临时示例 | 不进入正式批准、目录或 Approved Mockups |
 | finding 决定 | Apply、Defer 或 Keep | 一问题一决定；对应 Plan 字段更新并严格回读 | 保留无关内容，未答复不擅写 |
 | 评分与零 finding | Pass 1–6 重评至 10 或明确接受；Pass 7 计决定数 | 独立模式有 finding 时展示本项最终结果并等待反馈；零 finding 列实际 screen/state/file/字段证据后继续 | 不得省略任何一项；已有最终继续答复不重复问；Autoplan 段末反馈沿父级规则 |
-| TODO 决定 | 当前 finding 内决定 Add、Skip 或 Build | Build 回当前 Plan；Add 的真实写入在 Phase 5 | post-pass 后不重新展开此前决定 |
+| TODO 决定 | 当前 finding 内决定 Add、Skip 或 Build | Build 回当前 Plan；普通会话在 Phase 5 写 Add，宿主 Plan Mode 禁写根 TODO 时留待实际退出后写 | 不重问；按实际回执报告，单项失败或受限待写不挡独立收尾 |
+| Pass 4 重画 | 发现实际图片有问题时提出修改；同意才重画 | 在该图所属组的原目录走既有检查、反馈和批准，回到当前检查 | 使用实际结果；末尾 post-pass 仍只执行一次 |
 | post-pass | 无重要变化保留；有变化选 Regenerate 或 Keep | 重新引用视觉步骤，或只合并已确认 Notes | 只有一次 post-pass；文本出口不重启生图 |
-| mockups 合并 | 按本轮批准新增或替换，保留未受影响且仍有效的 screen；取消范围涉及的记录按明确决定移除 | 当前范围核对与最终合并共用已有完整列表 writer；空列表移除节点；未确认或仍冲突不发布不一致引用 | 不删图片文件、不撤销图片批准，不从旧目录加回已取消记录，Notes 变化不重复批准 |
-| Plan 与任务发布 | 完整设计评审先发布并读回 Plan，再发布阶段任务；无 UI 引用更新只走 UI Scope 的 Plan 保存 | 引用正式 Plan 接口与 Phase Tasks，不另设发布入口 | 完整评审的真实零任务按公共合同完成；无 UI 不伪造零任务或设计完成记录 |
+| mockups 合并 | 按每个 screen 最终采用的批准图新增或替换一行，保留未受影响且仍有效的 screen；取消范围涉及的记录按明确决定移除 | 当前范围核对与最终合并共用已有完整列表 writer；空列表移除节点；未确认或仍冲突不发布不一致引用 | 不删图片文件、不撤销图片批准，不从旧目录加回已取消记录，Notes 变化不重复批准 |
+| Plan 与任务发布 | 完整设计评审先将本轮任务暂存于同一修订，再发布并读回 Plan，再发布阶段任务；无 UI 引用更新只走 UI Scope 的 Plan 保存 | 引用正式 Plan 接口与 Phase Tasks，不另设发布入口 | 完整评审的真实零任务按公共合同完成；无 UI 不伪造零任务或设计完成记录 |
 | 完成状态 | 打分项全部至少 8 才 design-complete；否则说明未决 | 冻结 Summary 数字，再交公共日志和报告 | 失败不改已成功产物、不宣布后续完成 |
 | Handoff | 按手动链提供可选 Case、工程、方向问题及视觉产物的适用选择，始终可结束 | 公共提问格式；只推荐，之后 self-check 和公共 exit | Case 由用户选；尊重工程开关；缺少可选产物不补造 |
 | Earlier Engineering | 本次重要设计变化可能未被旧工程结论和 QA 清单覆盖时，明确提醒 | Handoff 按既有工程开关给重评建议 | 依据实际确认的变化说明旧工程结论及 QA 清单的适用范围 |
@@ -302,21 +307,23 @@ Phase 6: summary → log / dashboard / report / learning → handoff choice: opt
 ### Branch Paths
 
 ```text
-Autoplan inline → 共用最新工作稿，必要的原引用更新留在该稿；无 UI 不执行设计评审，有 UI 完整执行，图片决定和设计外审按公共 Autoplan 分支，发布归编排
+同轮续做 → 原路径、决定和回执定位首个未完步骤；内联由原编排续做
+Autoplan inline → 共用最新工作稿，必要的原引用更新留在该稿；无 UI 不执行设计评审，有 UI 完整执行，图片决定和设计外审按公共 Autoplan 分支，交本轮主审与视觉结果、任务输入及外审来源，发布归编排
 正式 Plan → 缺失推荐 /plan；选定后本轮不换 Plan
-UI scope → 无 UI 不做视觉或七项评审；无引用变化丢弃本入口未发布稿，有已确认变化只发布 Plan 引用并回读，再说明 CASE／工程影响
+UI scope → 无 UI 不做视觉或七项评审；无引用变化丢弃本入口未发布稿，获准移除引用或更新 Notes 时只发布 Plan 引用并回读，再说明 CASE／工程影响
 系统与复用 → 已有系统作为约束；缺失只推荐 Consultation
 Assessment 与 Focus → 列 targets 和评分，等待 Focus 决定；低分或方向疑点本身不提前结束评审，收尾按条件推荐；真实业务冲突沿 Scope 的停止规则
-视觉路径 → UI gate 后只查能力；Focus 和完整输入确认后执行公共生成检查，复用成功检查；明确 text-only 或不可用走公共出口
+视觉路径 → UI gate 后只查能力；Focus 和完整输入确认后逐组生成 A/B/C，各组独立目录和 Board，单组直接采用；同屏多组各自选完，独立调用沿原反馈确定最终采用组，内联沿父级 Taste，再进独立意见和七项；复用成功的能力检查，明确 text-only 或不可用走公共出口
 独立意见 → 视觉结束后、七项检查前按调用方式引用公共分支；Autoplan 另交父级预检和前序需求发现，实际结果交检查与父级汇总
 重跑评分 → Pass 1–6 达 8 快查，低于 8 完整查；Pass 7 始终完整
-低分示例 → 低于 7 且后端可用时询问；同意才出示例
+低分示例 → 本轮走视觉路径且低于 7 时询问；同意才出示例
 finding 决定 → Apply、Defer 或 Keep
 评分与零 finding → Pass 1–6 重评至 10 或明确接受；Pass 7 计决定数；独立模式有 finding 时展示最终结果并等反馈，已有最终继续答复不重复问；零 finding 列证据后继续；Autoplan 沿父级规则
-TODO 决定 → 当前 finding 内决定 Add、Skip 或 Build
+TODO 决定 → 当前 finding 内决定 Add、Skip 或 Build；普通会话在 Plan 和阶段任务读回后写 Add，受限时标待写，实际退出后按原决定写
+Pass 4 重画 → 同意后沿该图所属组的原目录重画、检查、收反馈并批准，再继续当前检查
 post-pass → 无重要变化保留；有变化选 Regenerate 或 Keep
 mockups 合并 → 按当前确认范围新增、保留、替换或移除记录，完整列表沿已有 writer 写回；未确认或仍冲突不发布，不删图片或撤销批准
-Plan 与任务发布 → 完整设计评审先正式 Plan 严格回读再发布阶段任务；无 UI 引用更新只保存 Plan
+Plan 与任务发布 → 完整设计评审先暂存本轮任务，发布并严格读回正式 Plan 后再发布阶段任务；无 UI 引用更新只保存 Plan
 完成状态 → 打分项全部至少 8 才 design-complete；否则说明未决
 Handoff → 按手动链提供可选 Case、工程和其他适用选择，始终可结束
 Earlier Engineering → 重要设计变化可能未被旧工程结论及 QA 清单覆盖时提醒，按工程开关给重评建议
@@ -326,7 +333,7 @@ Earlier Engineering → 重要设计变化可能未被旧工程结论及 QA 清�
 
 ## 3. Plan Selection and Revision
 
-入口按 [Base Branch](scripts/resolvers/gen-base-branch-detect.md)、[Prior Decisions](scripts/resolvers/gen-prior-decisions.md) 取得项目证据，随后展开一次 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) 的 `plan-design-review` 即时规则，贯穿后续步骤；适用决定、写入和失败处理沿公共合同。再引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的 `plan-design-review` 模式，消费准确路径与完整快照。
+同轮返回先按[第二十二节](#pdr-22)定位停点。新一轮独立评审按 [Base Branch](scripts/resolvers/gen-base-branch-detect.md)、[Prior Decisions](scripts/resolvers/gen-prior-decisions.md) 取得项目证据，随后展开一次 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) 的 `plan-design-review` 即时规则，贯穿后续步骤；适用决定、写入和失败处理沿公共合同。再引用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md) 的 `plan-design-review` 模式，消费准确路径与完整快照。
 
 本 Skill 必须消费一份正式 Plan：保留返回的准确 `PLAN_FILE` 和完整 `PLAN_SNAPSHOT`，核对 Problem Statement 与本次任务。无正式 Plan 时不进入六阶段，推荐 /plan。
 
@@ -392,7 +399,7 @@ Design-related TODOs
 
 UI 判断同时核对最新 Plan 的已确认范围与 `PLAN_SNAPSHOT.approvedMockups`。取消页面或功能的决定必须已反映在这一版 Plan；尚未确认或正文仍矛盾时交回需求所属流程，不凭无 UI 分类、文件时间或目录内容推断移除。没有 UI 变化也不等于全部旧图自动作废。
 
-被已确认取消范围影响的记录，沿已有 finding／mockup 决定规则明确保留或移除；原决定已明确覆盖对应记录时不重复询问，未获准时不擅改。保留未受影响且仍有效的记录；部分 screen 仍有效时按现有 regenerate／Keep Notes 分支处理，不因一个功能取消就丢掉整张仍适用的图。引用修改使用 [Approved Mockups](#pdr-15) 的完整列表和 `replace-mockups`，随后严格回读。移除的是当前 Plan 的目标引用，不删除图片文件、历史记录或撤销 Design Runtime 的真实批准。已取消的记录不能因为目录里还留着批准图片而重新合入。
+被已确认取消范围影响的记录，沿已有 finding／mockup 决定规则明确保留或移除；原决定已明确覆盖对应记录时不重复询问，未获准时不擅改。保留未受影响且仍有效的记录；部分 screen 仍有效且无需重画时，保留原图并按确认结果更新 Notes；有 UI 且需要重画的目标进入后续视觉流程，不因一个功能取消就丢掉整张仍适用的图。引用修改使用 [Approved Mockups](#pdr-15) 的完整列表和 `replace-mockups`，随后严格回读。移除的是当前 Plan 的目标引用，不删除图片文件、历史记录或撤销 Design Runtime 的真实批准。已取消的记录不能因为目录里还留着批准图片而重新合入。
 
 Autoplan 中，原引用变更沿既有业务决定分类暂存在共享工作稿，最终业务关口决定是否发布，不另设中途业务确认；未接受的 User Challenge 不当成已取消需求。图片选择和批准沿编排规则，工具自身权限与已有保存、读回接口不变；Plan 引用移除不调用图片批准或撤销操作。确认不足或原引用仍与当前范围冲突时，说明具体记录及所属决定，不把不一致来源交给 Case 冒充已同步。
 
@@ -446,7 +453,7 @@ Focus Areas
 
 ## 7. Design Files
 
-本 Skill 每次处理一个 screen 或 section。进入视觉生成时，由本入口为当前 target 准备准确目录 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/<screen-name>-YYYYMMDD/`；`<screen-name>` 对应当前 screen 或 section，`YYYYMMDD` 使用本地当天日期。把该目录、完整 brief 和 A/B/C 原标签图片列表交给 [Design Runtime](scripts/resolvers/gen-design-runtime.md)，固定图片名和公共文件操作仍由它负责。每个 target 保留自己的准确目录、图片列表和返回路径；post-pass 沿用同一目录，不重新按日期选目录。这些产物保存在上述项目状态目录。
+每个 screen 或 section 默认生成一组方案。用户明确要求同一 screen 多组时，按要求的组数逐组处理。在 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/` 下，第一组用 `<screen>-YYYYMMDD/`，同屏后续组依次用 `<screen>-2-YYYYMMDD/`、`<screen>-3-YYYYMMDD/`；`<screen>` 使用小写字母、数字和连字符组成的页面名，日期取本地当天。每组把自己的准确目录、完整 brief 和 A/B/C 原标签图片列表交给 [Design Runtime](scripts/resolvers/gen-design-runtime.md)，保留该组的返回路径；重画时沿用对应组的原目录。
 
 本 Skill 最终消费批准图片的准确路径、方向与确认反馈，合入 [Approved Mockups](#pdr-15)；Board 身份不进入 Plan。目录里的批准记录不是历史图片快照，不能证明同名图片从未被后续写入覆盖。
 
@@ -456,25 +463,25 @@ Focus Areas
 
 UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 text-only 时遵从；实际生成、质量检查、后端、失败和无图出口直接引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)。
 
-每个 target 的 brief 来自最新严格 Plan 快照中已经批准的范围、适用 DESIGN.md、仓库可复用模式和用户确认决定；未确认 finding 或模型新增范围不进入 brief。本入口提供 A/B/C 三个方向：原始 brief、更大胆、更克制。Focus 与上述完整输入就绪后执行公共 Generate and Inspect，沿用本轮已成功的能力检查。数量限制、原标签、当前生成成功与残留文件的区别、串行生成及检查由公共合同执行。
+每组方案的 brief 来自最新严格 Plan 快照中已经批准的范围、适用 DESIGN.md、仓库可复用模式和用户确认决定；未确认 finding 或模型新增范围不进入 brief。每组提供 A/B/C 三个方向：原始 brief、更大胆、更克制。Focus 与上述完整输入就绪后执行公共 Generate and Inspect，沿用本轮已成功的能力检查。数量限制、原标签、当前生成成功与残留文件的区别、串行生成及检查由公共合同执行。
 
-消费公共步骤返回的实际图像和检查结果，不用文件存在代替视觉证据；每个 target 完成后再处理下一个。
+消费公共步骤返回的实际图像和检查结果，不用文件存在代替视觉证据；完成当前组的生成、检查和选择后再处理下一组。
 
 <a id="pdr-09"></a>
 
 ## 9. Board and Approval
 
-每个 target 调用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的公共 Board/feedback/approval 流程，传入本轮实际图片列表和准确目录，保留其返回的 Board ID、URL、批准目录、准确 PNG 与确认反馈。
+每组单独调用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的公共 Board/feedback/approval 流程，用该组的实际图片和准确目录发布独立 Board，只有发布成功才保留该组的 ID 和 URL。独立调用时服务起不来就沿公共对话反馈出口；Autoplan 仅 Board 渲染或发布失败时沿公共自动选择出口。两种调用均消费实际批准回执、准确目录、PNG 和反馈。
 
 网页选择、等待、反馈字段、reader 优先级、重新生成、同 URL reload、聊天出口、批准 schema 和失败恢复全部按该动态合同执行。独立调用由用户选择和确认；Autoplan 内的图片决定按 [Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 处理，公共接口消费对应的实际决定。
 
-本 Skill 用严格批准结果核对本 target 的选择，把准确 PNG 和约束交给 Approved Mockups 合并；共享步骤成功不代表七项评审已完成。
+逐组用严格批准回执核对选择和准确 PNG。单组直接采用该组的批准图。同屏多组各自选完后，独立调用沿用用户在本轮反馈中已明确的最终采用组；尚未明确，就在原反馈对话中取得该 screen 采用哪一组的决定。内联调用按父级 Taste 规则决定。直接用所选组的批准图作为该 screen 的视觉依据，把对应 PNG、方向和约束交给 Approved Mockups，不再出图、发布 Board 或另行确认。
 
 <a id="design-outside-voices"></a>
 
 ### Design Outside Voices
 
-所有 target 完成视觉选择，或本轮按既定文本出口结束视觉步骤后、七项检查前，通过 `DESIGN_OUTSIDE_VOICES` 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的对应 PDR 分支。独立调用按公共选做规则；Autoplan 使用其编排内分支，在最新完整 Plan 之外交入父级保留的预检结果和需求阶段实际发现。宿主、调用顺序、等待、降级、展示及记录均由公共合同定义，实际设计对照表和来源交本阶段使用，编排内再交父级汇总。
+所有 target 均已完成组内选图、同屏多组也已确定最终采用组，或本轮按既定文本出口结束视觉步骤后、七项检查前，通过 `DESIGN_OUTSIDE_VOICES` 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的对应 PDR 分支。独立调用按公共选做规则；Autoplan 使用其编排内分支，在最新完整 Plan 之外交入父级保留的预检结果和需求阶段实际发现。宿主、调用顺序、等待、降级、展示及记录均由公共合同定义，实际设计对照表和来源交本阶段使用，编排内再交父级汇总。
 
 本 Skill 把实际一致问题带入对应 pass，把不同判断并列呈现；Hard Rejection 放在 Pass 1 前。独立意见作为各项检查的证据，Plan 修改仍按 finding 决定执行。
 
@@ -482,7 +489,7 @@ UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 t
 
 ## 10. Rating Method
 
-七项检查前，在 Review Section 的反捷径条款之后、Pass 1 之前引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)。本 Skill 核对经验与当前 Plan/仓库的关系；读取、跨项目选择和失败规则按公共合同。
+主模板进入 Review Section 前先展开反捷径条款，再引用一次 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)。本 Skill 核对经验与当前 Plan/仓库的关系；读取、跨项目选择和失败规则按公共合同。
 
 Pass 1–6 每项都执行：
 
@@ -503,9 +510,9 @@ Pass 7 不打分：逐项列出未决定的设计问题，每项按第十二节�
 
 重新运行 `/parax:plan-design-review` 时，先重新评分 Pass 1–6。本轮评分达到 8 分及以上的项目执行快速检查，确认原有结论仍符合当前 Plan、仓库和视觉证据；低于 8 分的项目和不打分的 Pass 7 执行完整检查。快速检查仍然是一项正式检查，必须给出本轮证据和分数；发现新问题时恢复完整 finding 流程。
 
-Pass 1–6 中某一项低于 7/10 且第五节检查到图片后端可用时，使用一次 AskUserQuestion 询问是否生成一个“达到 10/10”的视觉示例。用户同意后，图片后端和宿主调用方式引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；本阶段提供当前维度达到 10/10 的 brief，输出为 `${TMPDIR:-/tmp}/parax-ideal-<dimension>.png`，其中 `<dimension>` 使用当前检查名称的 kebab-case。
+本轮走视觉路径且 Pass 1–6 中某项低于 7/10 时，使用一次 AskUserQuestion 询问是否生成一个“达到 10/10”的视觉示例。用户同意后，图片后端和宿主调用方式引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；本阶段提供当前维度达到 10/10 的 brief，输出为 `${TMPDIR:-/tmp}/parax-ideal-<dimension>.png`，其中 `<dimension>` 使用当前检查名称的 kebab-case。
 
-当前宿主通过 Read 向用户展示实际图片。这张图片只说明该检查达到 10/10 时的视觉结果，属于临时文件，不写入 `designs/`、Approved Mockups 或 `approved.json`。用户接受其中的设计方向时，把确认的要求写入 Plan；正式图片仍通过 A/B/C、Comparison Board 和批准流程产生。
+明确 text-only 或后端不可用时只用文字说明改进，不询问生图。视觉路径中，当前宿主通过 Read 向用户展示实际图片。这张图片只说明该检查达到 10/10 时的视觉结果，属于临时文件，不写入 `designs/`、Approved Mockups 或 `approved.json`。用户接受其中的设计方向时，把确认的要求写入 Plan；正式图片仍通过 A/B/C、Comparison Board 和批准流程产生。
 
 ---
 
@@ -565,7 +572,7 @@ STEP | USER DOES | USER FEELS | PLAN SPECIFIES?
 
 Plan 必须具体说明 typography、color、spacing、layout、content hierarchy 和 motion。表单字段有值时 label 仍可见，body text 至少 16px，正文满足 WCAG AA 对比度。
 
-如果生成了 mockups，读取每张实际图片并按这些规则评估。发现问题时提供具体修改方向并询问是否重新生成。
+如果生成了 mockups，读取每张实际图片并按这些规则评估。发现问题时提供具体修改方向并询问是否重新生成。同意后按[第八、九节](#pdr-08)在该图所属组的原目录完成重画、检查、反馈和批准，用实际结果继续本项检查；拒绝则保留已有图片。
 
 ### Pass 5: Design System Alignment
 
@@ -650,7 +657,7 @@ Board 等待和反馈摘要确认不计入 design finding 或 `decisions_made`�
 
 存在重要变化时，使用一次 AskUserQuestion 询问是否重新生成：
 
-- **Regenerate**：把最终约束和相同 screen 目录交给 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的生成、Board feedback 和批准流程，消费新的实际批准图片；
+- **Regenerate**：把最终约束和该 screen 最终采用组的原目录交给 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的生成、Board feedback 和批准流程，消费新的实际批准图片；
 - **Keep current mockups**：保留当前批准图片和方向，把用户已经确认、但图片没有表达的最终约束合入 Plan 中该记录的 Notes；仍有效的既有约束保留。只更新文字说明，不重新生成图片，也不重复批准当前图片。
 
 这是一次更新，不再嵌套新的 post-pass 循环。
@@ -706,7 +713,7 @@ PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP") 
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-Writer 只接受当前 Plan base fields，至少包含一个实际变化的非空字段。没有提供的章节保持不变；提供的章节必须保留仍然有效的既有内容，只修改用户本次确认改变的内容。每次写入后完整严格回读。
+`update-base` 的字段与替换规则见 [Formal Plan](plan-doc.md#formal-plan)。本阶段保留章节中仍有效的设计内容，严格回读并核对已确认的变更。
 
 ---
 
@@ -726,7 +733,7 @@ Writer 只接受当前 Plan base fields，至少包含一个实际变化的非�
 
 固定规则：
 
-- 每个 screen 或 section 最多一行；
+- 每个 screen 或 section 最多一行；同屏多组只写最终采用的批准图，`screen` 仍为原页面名；
 - `Mockup Path` 保存 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 流程实际批准的准确绝对图片路径；保留已有图片时沿用原路径。本 Skill 新生成的标签仍为 A/B/C，[Design Shotgun](design-shotgun-doc.md#shotgun-publication) 可选写回时使用其实际批准结果，不另造图片路径；
 - `Direction` 是批准方向的一句话说明；
 - `Notes` 保存七项检查和 post-pass 更新带来的实施约束；
@@ -734,7 +741,7 @@ Writer 只接受当前 Plan base fields，至少包含一个实际变化的非�
 - 没有新批准图片时不创建新的 Approved Mockups 章节；
 - 已有 Approved Mockups 的图片替换、Notes 更新和记录移除按当前调用方式取得决定；保留图片时保持原图片路径和方向。
 
-模型先读取最新 `PLAN_SNAPSHOT.approvedMockups`，并按 [UI Scope](#pdr-05) 核对当前确认范围，再按 `screen` 合入本轮结果。没有涉及且仍有效的 screen 保留原记录；取消范围涉及的记录不算未涉及。同一 screen 有新批准图片时用新结果替换；决定保留仍适用的当前图片时，保持 `screen`、`path` 和 `direction`，只把本轮确认的实施约束合入 `notes`，保留仍有效的约束。Notes 更新沿用已有批准，不重复 `approval write`。只有明确决定移除的记录才从列表删除。closed JSON 中的 `mockups` 是写入后应当存在的完整最终列表：
+模型先读取最新 `PLAN_SNAPSHOT.approvedMockups`，并按 [UI Scope](#pdr-05) 核对当前确认范围，再按 `screen` 合入本轮结果。没有涉及且仍有效的 screen 保留原记录；取消范围涉及的记录不算未涉及。同一 screen 采用新批准图片时，用最终采用组的结果替换；决定保留仍适用的当前图片时，保持 `screen`、`path` 和 `direction`，只把本轮确认的实施约束合入 `notes`，保留仍有效的约束。Notes 更新沿用已有批准，不重复 `approval write`。只有明确决定移除的记录才从列表删除。closed JSON 中的 `mockups` 是写入后应当存在的完整最终列表：
 
 ```json
 {
@@ -749,7 +756,7 @@ Writer 只接受当前 Plan base fields，至少包含一个实际变化的非�
 }
 ```
 
-写入受管 `APPROVED_MOCKUPS_INPUT` 后执行：
+无论是否有 UI，先在 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` 下预留 `.json` 输入文件，把准确路径作为 `APPROVED_MOCKUPS_INPUT`；将完整最终列表写入该文件后执行：
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups \
@@ -775,7 +782,7 @@ TypeScript 严格解析 JSON，根据完整最终列表生成 heading、四列�
 }
 ```
 
-Approved Mockups 的正式身份是当前 `PLAN_FILE` 中的准确图片路径和文字约束。
+回读修订和正式 Plan 时，按原 screen 核对最终采用的那一行及四列内容。Approved Mockups 的正式身份是当前 `PLAN_FILE` 中的准确图片路径和文字约束。
 
 ---
 
@@ -818,7 +825,7 @@ Build in the current Plan
 
 `Build in the current Plan` 表示在当前 finding 的处理过程中，把接受的设计决定写入同一个 `PLAN_TEMP`，严格回读，并沿用现有检查和重新评分步骤处理该要求，再结束当前检查；对应实施工作纳入最终阶段任务输入。已经取得的决定不重复询问，原有七项检查仍全部执行；不在 `/plan-design-review` 中编写应用代码。
 
-TODO 决定在对应 finding 内完成；实际新增在正式 Plan 和阶段任务发布回读后，引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，提供此前批准的语义输入并消费返回结果。固定格式、来源键、CLI、严格读写和重试按公共合同，不在本 Skill 复制。Skip 不写；Build 已在当前修订内处理，不重复提问。
+普通会话在正式 Plan 和阶段任务发布回读后，沿 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 逐项保存已批准提案。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-completion-status.md#flow)时，保留原 Add 决定和语义输入，说明根 `TODOS.md` 尚未写入；继续独立收尾，实际退出 Plan Mode 后再沿原决定调用 `add`。待写项不作为退出条件。按已有回执报告保存结果；单项失败或未确认时保留其输入和原诊断，继续其他独立项和收尾，不重写成功项。Skip 不写；Build 已在当前修订内处理，不重复提问。
 
 <a id="pdr-18"></a>
 
@@ -835,7 +842,7 @@ TODO 决定在对应 finding 内完成；实际新增在正式 Plan 和阶段任
 5. 原子发布到同一个 `PLAN_FILE`；
 6. 使用 `read-published` 读取完整正式 Plan；
 7. 使用正式 Plan 发布前保留的同一份任务输入，发布本阶段任务文件，保留返回的准确路径并通过 `parax-phase-tasks.ts read` 严格回读；
-8. 写入用户批准的 TODO；
+8. 按[第十七节](#pdr-17)处理批准的 TODO，受限待写、单项失败或未确认均按实际情况进入摘要；
 9. 生成 Completion Summary；
 10. 写 Review Log；
 11. 调用一次共享 `render-report`，保留完整 `REVIEW_OUTPUT`，原样显示其中的 Dashboard；
@@ -843,7 +850,7 @@ TODO 决定在对应 finding 内完成；实际新增在正式 Plan 和阶段任
 13. 写入符合共享门槛的 Learning；
 14. 按公共提问格式选择适用下一步，Case 由用户选，旧工程结论及 QA 清单可能未覆盖本次设计变化时明确提醒；
 15. 执行 Section self-check；
-16. 执行 Exit Plan Mode gate。
+16. 执行 Exit Plan Mode gate。此前因宿主限制待写的 TODO，在实际退出后按第十七节保存并报告结果。
 
 Plan 发布：
 
@@ -863,7 +870,7 @@ Shell 不直接编辑正式 Plan，不用重定向、复制或 `mv` 管理正式
 
 ## 19. Completion Summary
 
-Plan、阶段任务和 TODO 成功写入后显示 Completion Summary：
+Plan 和阶段任务已发布并回读后，按实际 TODO 处理结果显示 Completion Summary；区分已保存、待退出写入、失败和未确认：
 
 ```text
 DESIGN PLAN REVIEW — COMPLETION SUMMARY
@@ -879,7 +886,7 @@ Pass 6 (Responsive)  | initial/10 → final/10 after fixes
 Pass 7 (Decisions)   | N resolved, N deferred
 NOT in scope         | written (N items)
 What already exists  | written
-TODOS.md updates     | N items proposed
+TODOS.md updates     | N items proposed; actual save outcomes
 Approved Mockups     | N generated, N approved
 Decisions made       | N added to plan
 Decisions deferred   | N (listed below)
@@ -917,7 +924,7 @@ Completion Summary 冻结后引用 [Review Log](scripts/resolvers/gen-parax-revi
 
 ## 21. Dashboard and Review Report
 
-Review Log 成功后，引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 `plan-design-review` 分支，保留同一次调用返回的完整 `REVIEW_OUTPUT`，原样显示 `dashboard`。
+Review Log 成功后，引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 `plan-design-review` 分支，向同一次 `render-report` 提供本轮评审身份、逐条未决，以及 Claude 和 Codex 的实际发现均可见时的一行比对结果。保留返回的完整 `REVIEW_OUTPUT`，原样显示 `dashboard`。
 
 再引用 [Plan Review Report](scripts/resolvers/gen-plan-file-review-report.md)，把同一 `reportPath` 交给其发布流程；不重新读取日志或重新计算报告数字。报告字段、窗口、排序、Case 结果及产物链接、状态汇总和写入方式以两个公共合同为准，不在 PDR 另写一套表格或判断规则。
 
@@ -929,7 +936,19 @@ Review Log 成功后，引用 [Review Dashboard](scripts/resolvers/gen-review-da
 
 公共失败和恢复按实际调用的具体合同执行：Plan 选择见 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md)；视觉步骤见 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；TODO 见 [TODO Policy](scripts/resolvers/gen-todos-policy.md)；任务见 [Phase Tasks](scripts/resolvers/gen-tasks-section.md)；日志、报告和完成分别见 [Contract Dependencies](#dynamic-contracts)。
 
-PDR 自己的中断边界：业务 Plan 发布前不发布阶段任务或评审结果；正式 Plan 成功后，后续失败不能抹掉已经发布的内容。重新发起评审属于新一轮，重新选择并严格读 Plan、建立修订、按本轮证据重新评分；这与公共工具内部一次调用失败后的恢复不是同一个层次。
+独立入口同轮继续时，核对同一项目、分支和准确 `PLAN_FILE`，用原路径、已答问题、原输入、实际回执和严格快照定位第一个未完成步骤。成功写入只缺读回时补对应 reader；结果未明按所属接口核实，不重放成功步骤。缺少必需的路径、决定或回执时说明具体缺项，停在依赖它的步骤；可选操作失败保留原错和已有结果，继续独立工作。
+
+| Stopping point | Next action in this run |
+|---|---|
+| 选定 Plan、准备修订或处理 finding | 沿用选定路径、已有 `PLAN_TEMP` 和最新严格快照；修订或变更已写成时只补缺失的读回。回到未完的 Focus、当前 pass、反馈或 post-pass，不重问、不重复已接受的变更。 |
+| 已生成部分图片、已发布 Board 或已有重画请求 | 沿原 target 中首个未完成组的 brief、标签和准确路径只完成缺少的图或检查；已发布的 Board 沿原 ID 和 URL 处理反馈、当前请求和未完成的 reload。聊天出口沿原对话继续，不另发 Board。 |
+| 已批准图片或外审已发出 | 使用本轮批准回执与准确 PNG；确认写成只缺回执时按 Design Runtime 补读，再续首个未完成组。同屏多组已各自选完、只差最终采用组时，独立调用只在原反馈对话中补该决定，内联由原编排按父级 Taste 续做；已有决定直接沿用，不重开 Board 或重做组内批准。已在途的外审等原调用结束后综合，不重复派发或记账。 |
+| 任务已暂存、业务 Plan 或阶段文件已发布 | 业务发布前沿同一修订和任务输入继续；已发布的 Plan 只补 `read-published`，不重建业务稿。阶段文件已发布则按回执路径补读核对；无 UI 的仅引用更新读回后按第五节结束。 |
+| TODO 已有决定、部分回执或受限待写 | 沿第十七节从首个可处理的未完项继续；已保存的不再写，受限项待实际退出后保存，失败或未明仅影响该项。 |
+| 摘要、日志、看板或报告已完成一部分 | 沿用已冻结数字和已确认的日志。已有 `REVIEW_OUTPUT` 就继续未完的 Dashboard 展示或同一 `reportPath` 发布；报告修订使用自身路径，已发布只补末次严格快照，不复活旧业务稿。 |
+| 报告已读回、已有下一步选择或已实际退出 | 继续未完的 Learning、Handoff、self-check、退出检查或退出后的 TODO；不重复成功记录或重问已有选择。 |
+
+内联中断由[原 Autoplan](autoplan-doc.md#same-run-continuation)按共享稿和阶段结果续做。用户明确发起新评审时才重新选择并严格读 Plan、建立新修订，按本轮证据重新评分。
 
 <a id="questions-and-waiting"></a>
 
@@ -943,7 +962,9 @@ Focus、finding、段末反馈、TODO、mockup 更新和下一步推荐使用 [Q
 
 ## 23. Artifact Handoff
 
-当前 Skill 向用户交付准确 `PLAN_FILE`、严格回读的 Approved Mockups 和独立阶段任务路径。再次评审时，仍通过 `read-published` 和 `read-revision` 取得当前 Plan 的字段、图片路径、方向与约束。
+内联调用将本阶段实际的 `status`、`unresolved`、`issuesFound`、`visualStatus` 和保留的任务输入交给[父级](autoplan-doc.md#publication-and-handoff)；无 UI 沿其 `designReview=null` 和 `DESIGN_REVIEW_TASKS_INPUT=none`，不做独立交付。
+
+独立调用向用户交付准确 `PLAN_FILE`、严格回读的 Approved Mockups 和独立阶段任务路径。再次评审时，仍通过 `read-published` 和 `read-revision` 取得当前 Plan 的字段、图片路径、方向与约束。
 
 Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation Intake](design-consultation-doc.md#consultation-workflow) 和 [Shotgun Inputs](design-shotgun-doc.md#shotgun-workflow)；Shotgun 的可选 Plan 写回见 [Plan Writeback](design-shotgun-doc.md#shotgun-publication)。
 
@@ -964,7 +985,7 @@ Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation In
 
 实现完成后运行 `/parax:design-review` 做视觉 QA 的提醒在 Completion Summary 中给出（第十九节），缺少 `DESIGN.md` 时推荐 `/parax:design-consultation` 在系统审计中给出（第四节）。
 
-用户选择后，完成 Section self-check 和 Exit Plan Mode gate，并给出要运行的准确命令。
+用户选择后，完成 Section self-check 和 Exit Plan Mode gate；若先前因宿主限制待写根 TODO，在实际退出 Plan Mode 后按[第十七节](#pdr-17)保存并报告。给出用户所选入口的准确命令。
 
 Section self-check：确认 Claude 已读取 Section index 指向的生成版 `sections/review-sections.md`，Codex 已执行主 Skill 中内联的同一 Review Section；七项检查、Required Outputs 和 Review Report 都已完整执行。凭记忆产出问题或报告时，停下并读取 Section。流程顺序由各步骤本身规定，报告和日志另由 Exit Plan Mode gate 检查。
 
@@ -976,7 +997,7 @@ self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan
 
 本 Skill 的公共调用逐项见 [Contract Dependencies](#dynamic-contracts)，每行直接链接具体动态合同。
 
-主模板负责 Phase 1–3、Section index 和明确的 Section trigger；Prior Decisions 后展开一次 `{{CAPTURE_DECISIONS}}`。设计调用在 UI gate 后检查能力，在 Phase 3 接入视觉，在视觉结束后按调用方式接入公共独立意见；进入 Phase 4 前用 `{{SECTION:review-sections}}` 装载完整评审分段。Review Section 负责 Phase 4–6，收尾依次调用 Review Log、Dashboard、Report 和 Learning。
+主模板先区分同轮续做和新一轮，再处理适用的 Phase 1–3、Section index 和明确的 Section trigger；Prior Decisions 后展开一次 `{{CAPTURE_DECISIONS}}`。设计调用在 UI gate 后检查能力，在 Phase 3 接入视觉，在视觉结束后按调用方式接入公共独立意见；进入 Phase 4 前依次展开 `{{ANTI_SHORTCUT}}`、`{{PRIOR_LEARNINGS}}` 各一次，再用 `{{SECTION:review-sections}}` 装载完整评审分段。Review Section 负责 Phase 4–6，收尾依次调用 Review Log、Dashboard、Report 和 Learning。根 TODO 在 Review Section 按第十七节保存或标为待写；主模板在 self-check、公共退出检查和实际退出之后才处理因权限待写的 TODO。
 
 源文件为 `skills/plan-design-review/SKILL.md.tmpl`、`sections/review-sections.md.tmpl` 与 manifest。Section 指针/内联、前言拼装、参数传递、宿主 frontmatter、安装目录、元数据与生成新鲜度分别引用 [Sections](scripts/resolvers/gen-sections.md)、[Preamble](scripts/resolvers/gen-preamble.md)、[Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)。
 
@@ -988,7 +1009,7 @@ self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan
 
 图片数量、生成与检查、Board 发布、反馈、reload、批准、失败恢复和宿主分支全部引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Flow 与 Branches。PDR 流程图中的“公共视觉步骤”展开到该合同。
 
-本 Skill 先沿已有 Plan writer 核对并更新受已确认范围变化影响的原批准图引用；只有有 UI 才进入 Design Runtime、Focus 与七项评审。视觉评审仍为默认视觉或用户明确 text-only，按 target 组织 A/B/C briefs，全部视觉步骤或文本出口结束后，按独立或 Autoplan 调用方式进入公共意见和七项评审；最终图片只通过本 Skill 的完整 Approved Mockups 列表进入 Plan。
+本 Skill 先沿已有 Plan writer 核对并更新受已确认范围变化影响的原批准图引用；只有有 UI 才进入 Design Runtime、Focus 与七项评审。视觉评审仍为默认视觉或用户明确 text-only，按 target 及其明确要求的组数分别组织 A/B/C briefs 和独立 Board，各组分别选完且同屏多组已确定最终采用组，或文本出口结束后，按独立或 Autoplan 调用方式进入公共意见和七项评审；最终图片只通过本 Skill 的完整 Approved Mockups 列表进入 Plan。
 
 <a id="pdr-26"></a>
 
@@ -1001,13 +1022,15 @@ self-check 通过后引用 [Exit Plan Mode Gate](scripts/resolvers/gen-exit-plan
 | 入口与 Plan | 当前 Skill 上下文、入口一次即时决定规则、正确选择模式、严格快照及本轮唯一修订；无 Plan 停止 |
 | 系统审计与 UI gate | 严格读取的项目设计规范与同版 Plan 设计节点、实际组件证据；UI 成立后只执行已有能力检查；无 UI 无引用变化时清理本入口暂存，有获准变化时仅发布 Plan 引用，均无设计评审完成记录 |
 | Assessment | 评分、复用依据、targets 及真实 Focus 决定 |
-| 视觉调用 | Focus、完整 briefs、准确目录和图片列表确认后才执行 Generate and Inspect，复用本轮成功的能力检查；已批准范围进入 brief，target 与实际批准图片对应；公共返回被真正用于 Plan，不以调用文字冒充结果 |
+| 视觉调用 | Focus、完整 briefs、准确目录和图片列表确认后才执行 Generate and Inspect，复用本轮成功的能力检查；已批准范围进入 brief，同屏多组各有准确目录、A/B/C、独立 Board 和批准回执，各组分别选完且最终采用组已定才进独立意见和七项检查；Plan 回读该 screen 最终采用的一行，不以调用文字冒充结果 |
 | Autoplan image decisions | 图片选择和批准按父流程已有规则自动处理，原批准写读及完整图片证据保留，最终关口展示选择；独立调用仍等待真实用户反馈和确认 |
 | 独立意见 | 正确调用时机与完整 Plan 输入；独立调用选做，Autoplan 经原入口消费父级预检及需求阶段实际发现，实际意见、设计对照表和来源用于后续检查与父级汇总，不重复外审或替代七项检查 |
 | 七项检查 | Pass 1–6 评分和重评，Pass 7 决定；一 finding 一问题，零 finding 有证据；8+ 重跑检查规则 |
 | finding 与 TODO 决定 | 接受后改对应 Plan 字段并读回；Add/Skip/Build 在对应检查中处理，不在 post-pass 后重问 |
 | post-pass | 只在最终设计变化时询问更新；Keep 保留图片并合并 Notes；text-only 不重启视觉流程 |
 | 产物交接 | 完整 mockups 列表保留未受影响且仍有效的 screen；部分取消只处理对应记录，全部获准移除用既有空数组；不删除图片或撤销批准；完整设计评审的 Plan 发布回读后再发任务，真实数字进入日志和报告 |
+| 同轮续做 | 沿原稿、路径、决定与回执只续首个未完步骤；在途外审不重派，成功发布及保存不重写；内联归原编排 |
+| TODO 收尾 | 普通会话任务读回后写；受限时说明尚未保存，实际退出后沿原决定写；失败或未确认只影响该项 |
 | 收尾 | 确切路径、Case 可选且位于推荐链的工程之前、工程开关和结束选项；先工程后设计发生重要变化时提醒旧清单可能过期；self-check 后引用公共退出门 |
 | Scope change handoff | 有 UI 到无 UI、取消部分页面、仍有效图片保留、未确认／拒绝移除、写入失败；Case 读取同步后的完整图片列表；独立入口只建议后续，Autoplan 不提前发布或删除共享稿，不把引用更新计作设计阶段运行 |
 | 文本与生成 | 本 Skill 的 Section trigger、参数、阶段顺序及宿主实际消费，按既有构建合同检查 |
