@@ -12,6 +12,7 @@ Conventions:
 - [autoplan](skills/autoplan/SKILL.md): Runs every applicable review for an existing Plan in order, then presents the final approval decision.
 - [bdd](skills/bdd/SKILL.md): Provides the BDD writing rules used by plan-case-review.
 - [careful](skills/careful/SKILL.md): Checks destructive Bash commands for the rest of the current conversation.
+- [case-review](skills/case-review/SKILL.md): Reviews an existing CASE against the confirmed behavior in its formal Plan.
 - [checklists](skills/checklists/SKILL.md): Provides shared technical quality rules for writing code and reviewing changes.
 - [codex](skills/codex/SKILL.md): Asks the local Codex CLI for a code review, adversarial challenge, or open consultation.
 - [context-restore](skills/context-restore/SKILL.md): Restores a saved project checkpoint and shows its work, decisions, and next steps without executing them.

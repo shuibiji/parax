@@ -100,6 +100,7 @@ export const SKILL_PREAMBLE_TIERS = {
     autoplan: 2,
     bdd: null,
     careful: null,
+    "case-review": 2,
     checklists: null,
     codex: 2,
     "context-restore": 2,

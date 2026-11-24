@@ -1,0 +1,170 @@
+---
+name: case-review
+description: |
+  Reviews an existing CASE against the confirmed behavior in its formal Plan. Use for
+  a second look at all or selected scenarios. Report findings by default; edit only with permission.
+allowed-tools:
+  - Bash
+  - Read
+  - Write
+  - AskUserQuestion
+when_to_use: |
+  Use when the user asks to recheck existing behavior cases against their Plan, including
+  a report on selected scenarios. Use plan-case-review to prepare the first CASE.
+preamble-tier: 2
+metadata:
+  version: "1.0.0"
+---
+
+<!-- parax-decision:route:direct -->
+
+On return to the same run, follow **Resume and report** first. Continue from the first unfinished
+step without repeating startup. Only a new review starts below.
+
+{{PREAMBLE}}
+
+{{PRIOR_DECISIONS}}
+
+## Read the review inputs
+
+Use the exact formal Plan from the handoff or the user's request as `PLAN_FILE`. If ownership is
+unclear, ask which exact input to review. If the Plan is missing, explain and stop. Do not choose a
+substitute by title, latest timestamp, user or current branch. Read the entire published snapshot
+and its actual CASE together:
+
+```bash
+bun -e '
+const [root, file] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {snapshotDurablePlan} = await import(`${root}/bin/parax-plan.ts`);
+const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const plan = snapshotDurablePlan(file);
+const found = readPlanCase(basename(plan.planPath), plan.body, basename(dirname(plan.planPath)));
+console.log(JSON.stringify({plan, case: found}));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
+```
+
+Use the returned `case.path` as `CASE_FILE` and its full `body` as the current review input,
+including when the Plan review report has no CASE link
+yet. The lookup keeps the Plan's user, branch and timestamp; any supplied CASE path and existing
+Plan Case Review report link must point to that same file. Wrong link, missing linked file, or I/O
+failure: report the actual error and stop dependent work. If both the derived file and link are
+absent, explain that there is no existing CASE and stop. Never generate a replacement. A saved file
+does not establish that primary review finished. Keep readable malformed text for review.
+
+Use the formal requirements, applicable requirement and engineering failure modes, design text,
+approved mockups and actual tasks. Risks and current failures do not prescribe a desired `Then`.
+Read available approved images. When an image is unavailable, use confirmed textual constraints,
+report the missing visual evidence, and leave its path in the association check.
+
+For an exact phase-task file from the handoff, read its metadata and tasks. Compare `metadata.plan`
+with the exact `PLAN_FILE` basename; report a mismatch and stop using that input:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$TASK_FILE" || exit $?
+```
+
+If cross-phase tasks are needed, prepare a separate source view. Use the exact `PLAN_TEMP` value
+returned by this command as `SOURCE_PLAN_TEMP`:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
+```
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$SOURCE_PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$SOURCE_PLAN_TEMP" || exit $?
+```
+
+Consume its aggregated tasks, then remove only this source view after successful consumption:
+
+```bash
+rm -- "$SOURCE_PLAN_TEMP"
+```
+
+On failure, keep diagnostics and stop dependent work. Do not publish the view or replace confirmed
+requirements with tasks. Skip absent optional sources; engineering review is not a prerequisite.
+
+{{PRIOR_LEARNINGS}}
+
+## Check the existing cases
+
+Read `${PARAX_ROOT}/skills/bdd/SKILL.md` for scenario quality and structure. Even for a report on
+one scenario, first check the full file's structure and associations against **all** `approvedMockups`
+from the formal snapshot. Never filter to selected or available images. For readable invalid CASE
+text, include the validator's actual errors in findings; do not discard the file.
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"
+```
+
+Default to the entire CASE. For a requested subset, state it and check its semantics and affected
+relationships without passing the unchecked remainder. Trace confirmed behavior to scenarios and
+scenarios back to sources. Check missing, invented, duplicated or contradictory behavior, including
+applicable boundaries, failures and state changes. Verify that each scenario is independent, at
+the right abstraction level and ends in an observable outcome. Delivery tasks are not scenarios.
+For each finding, quote the scenario or missing requirement, cite its source, and give its impact
+and suggested correction. If there are none, say what was checked and what evidence was unavailable.
+
+## Decide whether to save
+
+Report-only, declined or absent permission: deliver findings in the conversation and leave all
+business artifacts untouched. A decision cancelling a feature does not grant permission to edit
+its cases. A new requirement, unpublished primary decision or conflict within the Plan or its
+approved image references goes to the owning review. Identify the affected source and do not save
+changes that depend on that decision. Do not run the owning Skill.
+
+With explicit permission covering the correction and a clear, consistent formal source, reread
+the full current CASE. Preserve user edits and unaffected scenarios. Correct missing behavior,
+reversed expectations or ambiguity; split mixed behaviors and remove confirmed duplicates. For a
+cancelled feature remove cases used solely by it, update shared cases and their visual markers,
+and keep the still-valid behaviors. Renumber and correct markers as needed within the authorization.
+Check the complete proposed body, all formal mockup associations and affected semantics before
+saving. If invalid or beyond permission, explain what remains and leave the current file intact.
+
+For this authorized save only, allocate one semantic input, use Write to put the complete reviewed
+body at the returned `CASE_INPUT`, and never edit the formal file directly:
+
+```bash
+CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p -- "$CASE_TMP_DIR" || exit $?
+CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
+printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
+```
+
+Use the shared writer for the selected formal Plan. It checks the complete input, saves atomically
+under the same-path lock, reads back, compares the full text and rechecks shape and image associations:
+
+```bash
+bun -e '
+const [root, file, input] = process.argv.slice(1);
+const {snapshotDurablePlan} = await import(`${root}/bin/parax-plan.ts`);
+const {savePlanCase} = await import(`${root}/lib/case-artifact.ts`);
+const plan = snapshotDurablePlan(file);
+console.log(JSON.stringify(savePlanCase(plan.planPath, plan.body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
+```
+
+Use the returned actual `path` and `body` to recheck affected semantics against the confirmed
+source. Retain this input and its actual result for any outstanding comparison. Report a correction
+only after the comparison and recheck. Do not maintain a
+whole-run copy. On cancellation or save failure stop subsequent writes; report the actual stage,
+saved changes and diagnostics without promising rollback.
+
+## Resume and report
+
+On a same-run return, verify the retained exact Plan, CASE, review scope, permission, previous
+answers, completed checks and save results against the current files. Continue at the first
+unfinished step. If the writer succeeded, complete only its outstanding readback and checks.
+If the write result is unknown, inspect actual content before deciding what remains. Show changes
+since the earlier read and recheck affected content under the existing authority; never overwrite
+it with an old conclusion. Missing required evidence: use NEEDS_CONTEXT and name the missing
+input. Missing permission: stay report-only or wait under the shared question rules. Report an
+unreadable input or invalid claimed result. Do not repeat answered questions, recreate consumed
+temporary inputs, or repeat successful learning writes. A new review starts from current sources.
+
+Deliver findings, actual scope, verified saved fixes, remaining issues and limits in this session.
+When unchanged, say so. Implement and Engineering consume the actual CASE; name any material effect
+on earlier engineering conclusions or their QA checklist and recommend the applicable manual
+follow-up. Do not change the Plan, tasks, approved images, review ledger, Plan report or checklist,
+run application tests, or grant implementation or Ship clearance.
+
+{{CAPTURE_LEARNINGS}}

@@ -1,0 +1,178 @@
+/**
+ * @fileoverview 验证独立用例复审读取正式来源并按授权保存原文件
+ */
+import {afterEach, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, dirname, join} from "node:path";
+import {getHostConfig} from "../hosts/index.ts";
+import {applyPathRewrites} from "../scripts/host-docs.ts";
+import {rewriteClaudeSkill} from "../setup.ts";
+import {replaceApprovedMockups, replaceReviewReport} from "../lib/plan-artifact.ts";
+import {caseReviewBlock as block, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const roots: string[] = [];
+
+/**
+ * 创建复审使用的隔离仓库和正式计划
+ */
+function fixture() {
+    const repo = mkdtempSync(join(tmpdir(), "case review "));
+    roots.push(repo);
+    const env: NodeJS.ProcessEnv = {...process.env, HOME: join(repo, "home"), TMPDIR: join(repo, "tmp"), PARAX_ROOT: ROOT};
+    delete env.PARAX_STATE_ROOT;
+    mkdirSync(env.HOME!);
+    mkdirSync(env.TMPDIR!);
+    for (const args of [["init", "-q", "-b", "main"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "fixture"]]) {
+        const git = spawnSync("git", args, {cwd: repo, env, encoding: "utf8"});
+        expect(git.status, git.stderr).toBe(0);
+    }
+    const plan = publishCaseReviewPlan(repo, env);
+    env.PLAN_FILE = plan;
+    return {repo, plan, env};
+}
+
+/**
+ * 在夹具中运行一段真实入口命令
+ * @param fx 隔离仓库和计划
+ * @param text 入口命令块
+ */
+function run(fx: ReturnType<typeof fixture>, text: string) {
+    return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", text], {cwd: fx.repo, env: fx.env, encoding: "utf8"});
+}
+
+const PRODUCT = join(ROOT, "skills/case-review/SKILL.md");
+
+/**
+ * 读取成功的生产命令输出
+ * @param result 实际命令结果
+ */
+function output(result: ReturnType<typeof run>): string {
+    expect(result.status, result.stderr).toBe(0);
+    return result.stdout.trimEnd();
+}
+
+afterEach(() => {
+    for (const root of roots.splice(0)) {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
+test("reads the published CASE and saves an authorized correction to the same file", () => {
+    const fx = fixture();
+    const intake = block(PRODUCT, "const {readPlanCase}");
+    const validate = block(PRODUCT, 'parax-case-validate.ts" "$PLAN_FILE"');
+    const before = readFileSync(fx.plan, "utf8");
+    expect(JSON.parse(output(run(fx, intake))).case).toBeNull();
+    const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
+    const current = JSON.parse(output(run(fx, intake)));
+    expect(current.plan.body).toBe(before);
+    expect(current.case).toEqual(saved);
+    expect(output(run(fx, validate))).toBe("VALID_CASE");
+    expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
+    const input = output(run(fx, block(PRODUCT, "CASE_INPUT=$(mktemp"))).slice("CASE_INPUT=".length);
+    fx.env.CASE_INPUT = input;
+    const save = block(PRODUCT, "const {savePlanCase}");
+    writeFileSync(input, "### S1: Incomplete\nGiven two items\nWhen payment fails\n");
+    const invalid = run(fx, save);
+    expect(invalid.status).not.toBe(0);
+    expect(invalid.stderr).toContain("Missing Then");
+    expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
+    const revised = saved.body.replace("the basket is emptied", "both items remain in the basket");
+    writeFileSync(input, revised);
+    const result = JSON.parse(output(run(fx, save)));
+    expect(result).toEqual({path: saved.path, body: revised});
+    expect(JSON.parse(output(run(fx, intake))).case).toEqual(result);
+    expect(output(run(fx, validate))).toBe("VALID_CASE");
+    expect(readFileSync(saved.path, "utf8")).toBe(readFileSync(input, "utf8"));
+    expect(readFileSync(fx.plan, "utf8")).toBe(before);
+});
+
+test.each(["claude", "codex"] as const)("%s reads and repairs the existing CASE without a runtime override", (host) => {
+    const fx = fixture();
+    const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
+    const directory = join(fx.env.HOME!, ".codex");
+    if (host === "codex") {
+        mkdirSync(directory);
+        symlinkSync(ROOT, join(directory, "parax"), "dir");
+    }
+    delete fx.env.PARAX_ROOT;
+    /**
+     * 按对应宿主的安装规则展开命令路径
+     * @param text 生成产物中的命令块
+     */
+    const rewrite = (text: string) => host === "claude" ? rewriteClaudeSkill(text, ROOT) : applyPathRewrites(text, getHostConfig(host));
+    expect(JSON.parse(output(run(fx, rewrite(block(PRODUCT, "const {readPlanCase}"))))).case).toEqual(saved);
+    fx.env.CASE_INPUT = join(fx.repo, "corrected.md");
+    const revised = saved.body.replace("the basket is emptied", "both items remain in the basket");
+    writeFileSync(fx.env.CASE_INPUT, revised);
+    expect(JSON.parse(output(run(fx, rewrite(block(PRODUCT, "const {savePlanCase}")))))).toEqual({path: saved.path, body: revised});
+    expect(readFileSync(saved.path, "utf8")).toBe(revised);
+});
+
+test("distinguishes wrong report links and missing linked targets from an absent CASE", () => {
+    const fx = fixture();
+    const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
+    const intake = block(PRODUCT, "const {readPlanCase}");
+    const original = readFileSync(fx.plan, "utf8");
+    const report = `| Plan Case Review | Manual | Review | 1 | clean | [CASE](<${saved.path}>) |\n\nNO UNRESOLVED DECISIONS`;
+    writeFileSync(fx.plan, replaceReviewReport(original, report.replace(saved.path, `${saved.path}.other`)));
+    const wrong = run(fx, intake);
+    expect(wrong.status).not.toBe(0);
+    expect(wrong.stderr).toContain("link does not match");
+    writeFileSync(fx.plan, replaceReviewReport(original, report));
+    expect(JSON.parse(output(run(fx, intake))).case).toEqual(saved);
+    rmSync(saved.path);
+    const missing = run(fx, intake);
+    expect(missing.status).not.toBe(0);
+    expect(missing.stderr).toContain("referenced CASE file is missing");
+    expect(existsSync(saved.path)).toBe(false);
+});
+
+test("retains readable malformed scenarios and reports associations for the complete Plan", () => {
+    const fx = fixture();
+    const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
+    const mockup = join(dirname(fx.plan), "checkout.png");
+    writeFileSync(fx.plan, replaceApprovedMockups(readFileSync(fx.plan, "utf8"), {mockups: [{
+        screen: "Checkout", path: mockup, direction: "Show Retry payment", notes: "Keep both items visible",
+    }]}));
+    const malformed = "### S1: Retry payment\r\nGiven the basket has two items\r\nWhen payment fails\r\n";
+    writeFileSync(saved.path, malformed);
+    const current = JSON.parse(output(run(fx, block(PRODUCT, "const {readPlanCase}"))));
+    expect(current.case.body).toBe(malformed);
+    expect(current.plan.approvedMockups[0].path).toBe(mockup);
+    const invalid = run(fx, block(PRODUCT, 'parax-case-validate.ts" "$PLAN_FILE"'));
+    expect(invalid.status).toBe(2);
+    expect(invalid.stderr).toContain("Missing Then");
+    expect(invalid.stderr).toContain(`Approved visual target has no CASE scenario: ${mockup}`);
+    expect(readFileSync(saved.path, "utf8")).toBe(malformed);
+});
+
+test("reads handed-off tasks and aggregates a separate source view without publishing it", () => {
+    const fx = fixture();
+    const before = readFileSync(fx.plan, "utf8");
+    const prepare = block(PRODUCT, 'prepare-revision "$PLAN_FILE"');
+    const source = output(run(fx, prepare)).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    fx.env.SOURCE_PLAN_TEMP = source;
+    const draft = output(run(fx, prepare)).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    fx.env.DRAFT = draft;
+    const tasks = join(dirname(draft), "implementation-tasks.fixture.json");
+    fx.env.INPUT = tasks;
+    writeFileSync(tasks, JSON.stringify({tasks: [{checked: false, priority: "P1", component: "Checkout",
+        title: "Preserve the basket", surfacedBy: "plan-review — Payment recovery", effortHuman: "~1h",
+        effortCc: "~15min", files: ["checkout.ts"], verify: "The basket retains its items after payment fails."}], placeholder: null}));
+    output(run(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" replace-tasks "$DRAFT" "$INPUT"'));
+    const receipt = output(run(fx, 'bun "$PARAX_ROOT/bin/parax-phase-tasks.ts" publish plan-review "$PLAN_FILE" "$DRAFT"'));
+    fx.env.TASK_FILE = receipt.match(/^PHASE_TASKS_PUBLISHED=(.+)$/m)![1]!;
+    const phase = JSON.parse(output(run(fx, block(PRODUCT, 'read "$TASK_FILE"'))));
+    expect(phase.metadata.plan).toBe(basename(fx.plan));
+    expect(phase.tasks[0].title).toBe("Preserve the basket");
+    const aggregate = output(run(fx, block(PRODUCT, 'aggregate-staged "$PLAN_FILE"')));
+    expect(JSON.parse(aggregate.split("\n").at(-1)!).implementationTasks.tasks[0].title).toBe("Preserve the basket");
+    output(run(fx, block(PRODUCT, 'rm -- "$SOURCE_PLAN_TEMP"')));
+    expect(existsSync(source)).toBe(false);
+    expect(existsSync(draft)).toBe(true);
+    expect(readFileSync(fx.plan, "utf8")).toBe(before);
+});

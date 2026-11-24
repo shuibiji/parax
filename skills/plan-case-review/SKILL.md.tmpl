@@ -91,7 +91,7 @@ printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
 const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
-console.log(JSON.stringify(readPlanCase(basename(plan), (await Bun.stdin.json()).body, basename(dirname(plan)))));' "$PARAX_ROOT" "$PLAN_FILE" || exit $?
+console.log(JSON.stringify(readPlanCase(basename(plan), (await Bun.stdin.json()).body, basename(dirname(plan)))));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
 The reader returns `{path,body}` or `null` only when the derived file and its report link are both absent. A wrong link, missing referenced file, wrong ownership or unreadable required file stops dependent work. A readable malformed or outdated CASE is review input: preserve valid passages and user edits, identify the exact problems, and resolve blocking findings under their existing authority. Never select another file by time or title.
@@ -127,7 +127,7 @@ Use the retained exact paths and latest complete strict snapshot. The writer che
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan, input] = process.argv.slice(1);
 const {savePlanCase} = await import(`${root}/lib/case-artifact.ts`);
-console.log(JSON.stringify(savePlanCase(plan, (await Bun.stdin.json()).body, await Bun.file(input).text())));' "$PARAX_ROOT" "$PLAN_FILE" "$CASE_INPUT" || exit $?
+console.log(JSON.stringify(savePlanCase(plan, (await Bun.stdin.json()).body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
 ```
 
 Use the returned actual `path` as `CASE_FILE` and recheck the affected semantics against the confirmed decisions. Preserve the input and result for continuation. The canonical CASE lives alongside the formal Plan; only the final `-plan-YYYYMMDD-HHMMSS.md` changes to `-case-YYYYMMDD-HHMMSS.md`. The external reviews and Engineering read that actual file. On any save or readback failure, report the actual error and stop dependent work. Preparation alone does not establish full behavior coverage.

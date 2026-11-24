@@ -1921,7 +1921,11 @@ export function readPlanCase(
         }
         return null;
     }
-    return {path, body: readStrictText(path, "CASE")};
+    const body = readReviewText(path, "CASE");
+    if (body.includes("\0")) {
+        throw new Error(`CASE contains NUL: ${path}`);
+    }
+    return {path, body};
 }
 
 /**
