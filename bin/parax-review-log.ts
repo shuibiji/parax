@@ -569,7 +569,6 @@ export const REVIEW_LOG_SUBCOMMANDS = [
     "write-plan-design-review",
     "write-design-outside-voices",
     "write-autoplan",
-    "read-plan-case",
     "render-report",
     "read",
 ] as const;
@@ -1444,8 +1443,7 @@ export function parseReviewLogArgv(argv: readonly string[]): ReviewLogArgvParseR
         };
     }
     if (
-        rawCmd === "read-plan-case"
-        || rawCmd === "write-plan-review"
+        rawCmd === "write-plan-review"
         || rawCmd === "write-plan-design-review"
         || rawCmd === "write-design-outside-voices"
     ) {
@@ -1889,6 +1887,16 @@ function reportRow(
 }
 
 /**
+ * 按正式计划文件名取得同一项目中的用例路径
+ * @param planBasename 计划的规范文件名
+ * @param slug 项目标识
+ */
+export function planCasePath(planBasename: string, slug: string): string {
+    const caseName = planBasename.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+    return join(paraxStateRoot(), "projects", slug, caseName);
+}
+
+/**
  * 按准确计划找到对应的独立 CASE，并核对评审报告里的链接
  * @param planBasename 计划的规范文件名
  * @param planBody 计划正文
@@ -1900,9 +1908,7 @@ export function readPlanCase(
     planBody: string,
     slug: string,
 ): {path: string; body: string} | null {
-    // 只替换规范文件名末尾的产物类型
-    const caseName = planBasename.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
-    const path = join(paraxStateRoot(), "projects", slug, caseName);
+    const path = planCasePath(planBasename, slug);
     const rows = (extractReviewReport(planBody) ?? "").split("\n").filter((line) => /^\|\s*Plan Case Review\s*\|/.test(line));
     const links = rows.flatMap((row) => [...row.matchAll(/\[[^\]]+\]\((?:<([^>]+)>|([^\s)]+))\)/g)]
         .map((match) => match[1] ?? match[2]));
@@ -2086,101 +2092,6 @@ function writeReviewReportTemp(content: string): string {
         throw new Error("REVIEW_REPORT: STRICT_READBACK_MISMATCH");
     }
     return path;
-}
-
-interface PlanCaseReviewState {
-    state: "absent" | "ready" | "unresolved";
-    olderThanSevenDays: boolean;
-    record: Record<string, unknown> | null;
-}
-
-/**
- * 返回指定计划和类型的最新严格评审记录
- * @param records 已严格解析的全部记录
- * @param planBasename 计划文件名
- * @param type 评审类型
- * @returns 最新匹配记录或空值
- */
-function latestPlanReviewRecord(
-    records: readonly Record<string, unknown>[],
-    planBasename: string,
-    type: "plan-review" | "plan-eng-review",
-): Record<string, unknown> | null {
-    return records
-        .filter((record) => record["type"] === type && record["plan"] === planBasename)
-        .sort((left, right) => String(left["ts"]).localeCompare(String(right["ts"])))
-        .at(-1) ?? null;
-}
-
-/**
- * 将最新规划评审记录归类为固定就绪状态
- * @param record 最新评审记录
- * @returns 就绪状态和严格记录
- */
-function planCaseReviewState(record: Record<string, unknown> | null): PlanCaseReviewState {
-    if (record === null) {
-        return {state: "absent", olderThanSevenDays: false, record: null};
-    }
-    const state = record["status"] === "clean" ? "ready" : "unresolved";
-    return {
-        state,
-        olderThanSevenDays: Date.now() - Date.parse(String(record["ts"])) > 7 * 24 * 60 * 60 * 1000,
-        record,
-    };
-}
-
-/**
- * 计算最新评审提交落后当前提交的数量
- * @param commit 评审记录提交编号
- * @returns 提交差数量
- */
-function commitsSinceReview(commit: string): number {
-    const result = Bun.spawnSync(["git", "rev-list", "--count", `${commit}..HEAD`], {
-        cwd: repositoryRoot(),
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    const count = result.exitCode === 0 ? result.stdout.toString().trim() : "";
-    if (!/^\d+$/.test(count)) {
-        throw new Error("PLAN_CASE: CANNOT_CHECK_REVIEW_COMMIT");
-    }
-    return Number(count);
-}
-
-/**
- * 严格读取 Plan Case 使用的规划评审状态
- * @param slug 项目标识
- * @param plan 规范计划状态
- * @returns 固定字段顺序的评审状态
- */
-function readPlanCaseState(
-    slug: string,
-    plan: BoundReviewPlan,
-): Record<string, unknown> {
-    const records = readProjectReviewLedgers(slug).flatMap((ledger) => ledger.records);
-    const planReview = latestPlanReviewRecord(records, plan.planBasename, "plan-review");
-    const engineeringReview = latestPlanReviewRecord(
-        records,
-        plan.planBasename,
-        "plan-eng-review",
-    );
-    const newestReview = [planReview, engineeringReview]
-        .filter((record): record is Record<string, unknown> => record !== null)
-        .sort((left, right) => String(left["ts"]).localeCompare(String(right["ts"])))
-        .at(-1) ?? null;
-    return {
-        planPath: plan.planPath,
-        planBasename: plan.planBasename,
-        planReview: planCaseReviewState(planReview),
-        engineeringReview: planCaseReviewState(engineeringReview),
-        newestReview: newestReview === null
-            ? null
-            : {
-                ts: newestReview["ts"],
-                commit: newestReview["commit"],
-                commitsSince: commitsSinceReview(String(newestReview["commit"])),
-            },
-    };
 }
 
 /**
@@ -2411,24 +2322,6 @@ function dispatch(argv: readonly string[]): number {
                 },
             );
             process.stdout.write(output);
-            return 0;
-        } catch (error) {
-            process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
-            return 1;
-        }
-    }
-
-    if (cmd === "read-plan-case") {
-        try {
-            const state = withFileLock(
-                parsed.value.planPath!,
-                "Plan Case review readiness",
-                () => {
-                    const plan = validateReviewPlan(parsed.value.planPath!);
-                    return readPlanCaseState(slug, plan);
-                },
-            );
-            process.stdout.write(`${JSON.stringify(state)}\n`);
             return 0;
         } catch (error) {
             process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);

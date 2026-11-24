@@ -1,16 +1,11 @@
 /**
  * @fileoverview 验证 CASE 场景与正式 Plan 中准确批准图片路径的对应关系
  */
-import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
-import {tmpdir} from "node:os";
-import {basename, dirname, join} from "node:path";
-
+import {describe, expect, test} from "bun:test";
 import {
     checkCaseVisualTargets,
     extractCaseVisualTargets,
 } from "../lib/case-visual-target.ts";
-import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 
 const READY = "/designs/dashboard-ready-20260908/variant-A.png";
 const EMPTY = "/designs/dashboard-empty-20260908/variant-B.png";
@@ -27,13 +22,6 @@ Given the account has no records
 When the user opens the dashboard
 Then the empty state action is visible
 `;
-
-const roots: string[] = [];
-afterEach(() => {
-    for (const root of roots.splice(0)) {
-        rmSync(root, {recursive: true, force: true});
-    }
-});
 
 describe("CASE visual target binding", () => {
     test("binds each scenario to one exact approved image path", () => {
@@ -88,73 +76,12 @@ Then the API returns HTTP 404
         expect(checkCaseVisualTargets(plain, [])).toEqual([]);
     });
 
-    test("published and staged snapshots check the same Plan's complete approved image set", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-case-snapshot-"));
-        roots.push(root);
-        const env = {...process.env, HOME: join(root, "home"), PARAX_STATE_ROOT: join(root, "state")};
-        mkdirSync(env.HOME);
-        const initialized = Bun.spawnSync(["git", "init", "-q", "-b", "main", root], {
-            cwd: root, env, stdout: "pipe", stderr: "pipe",
-        });
-        expect(initialized.exitCode, initialized.stderr.toString()).toBe(0);
-        const planPath = join(env.PARAX_STATE_ROOT, "projects", basename(root), "tester--main-plan-20261017-120000.md");
-        mkdirSync(dirname(planPath), {recursive: true});
-        const cli = join(import.meta.dir, "..", "bin", "parax-plan.ts");
-        /**
-         * 运行隔离计划的读取或修订命令
-         * @param args 命令参数
-         */
-        const run = (...args: string[]) => Bun.spawnSync([process.execPath, cli, ...args], {
-            cwd: root, env, stdout: "pipe", stderr: "pipe",
-        });
-        const content = replaceApprovedMockups(`# Plan\n\n## Problem Statement\nShow the dashboard.\n\n## PARAX CASE REPORT\n\n${WITH_TARGETS}`, {
-            mockups: [READY, EMPTY].map((path, index) => ({screen: `Dashboard ${index + 1}`, path, direction: "Compact", notes: "Show the requested state"})),
-        });
-        writeFileSync(planPath, content);
-        const prepared = run("prepare-revision", planPath);
-        expect(prepared.exitCode, prepared.stderr.toString()).toBe(0);
-        const stagedPath = prepared.stdout.toString().split("\n").find((line) => line.startsWith("PLAN_TEMP="))!.slice("PLAN_TEMP=".length);
-        for (const [command, path] of [["read-published", planPath], ["read-revision", stagedPath]]) {
-            const valid = run(command!, path!);
-            expect(valid.exitCode, valid.stderr.toString()).toBe(0);
-            expect(JSON.parse(valid.stdout.toString()).approvedMockups.map((mockup: {path: string}) => mockup.path))
-                .toEqual([READY, EMPTY]);
-            for (const [body, diagnostic] of [
-                [content.replace(`<!-- parax-visual-target: ${READY} -->`, `<!-- parax-visual-target: ${CHECKOUT} -->`), "references unknown visual target"],
-                [content.replace(`<!-- parax-visual-target: ${EMPTY} -->\n`, ""), "Approved visual target has no CASE scenario"],
-            ]) {
-                writeFileSync(path!, body!);
-                const invalid = run(command!, path!);
-                expect(invalid.exitCode, invalid.stdout.toString()).toBe(2);
-                expect(invalid.stderr.toString()).toContain("INVALID_CASE_VISUAL_TARGET:");
-                expect(invalid.stderr.toString()).toContain(diagnostic!);
-            }
-            writeFileSync(path!, content);
+    test("ignores example headings and markers in fences and doc strings", () => {
+        for (const delimiter of ['"""', "```", "~~~~"]) {
+            const example = [delimiter, "### S7: Example", `<!-- parax-visual-target: ${CHECKOUT} -->`, delimiter];
+            const content = WITH_TARGETS.replace("When the data finishes loading", [...example, "When the data finishes loading"].join("\n"));
+            expect(checkCaseVisualTargets(content, [READY, EMPTY])).toEqual([]);
+            expect(checkCaseVisualTargets(content, [READY, EMPTY, CHECKOUT])).toEqual([`Approved visual target has no CASE scenario: ${CHECKOUT}`]);
         }
-    });
-
-    test("the CASE validator checks coverage against the embedded Plan", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-case-visual-target-"));
-        roots.push(root);
-        const body = `### S1: Dashboard ready
-<!-- parax-visual-target: ${READY} -->
-Given the user opens the dashboard
-When the data finishes loading
-Then the summary cards are visible
-`;
-        const plan = replaceApprovedMockups(`# Plan\n\n## PARAX CASE REPORT\n\n${body}`, {
-            mockups: [{screen: "Dashboard", path: READY, direction: "Compact", notes: "Keep the summary visible"}],
-        });
-        const path = join(root, "plan.md");
-        const cli = join(import.meta.dir, "..", "bin", "parax-case-validate.ts");
-        writeFileSync(path, plan);
-        const valid = Bun.spawnSync([process.execPath, cli, path], {cwd: root});
-        expect(valid.exitCode, valid.stderr.toString()).toBe(0);
-        expect(valid.stdout.toString()).toContain("VALID_CASE");
-
-        writeFileSync(path, plan.replace(`<!-- parax-visual-target: ${READY} -->\n`, ""));
-        const missing = Bun.spawnSync([process.execPath, cli, path], {cwd: root});
-        expect(missing.exitCode).toBe(2);
-        expect(missing.stderr.toString()).toContain(`Approved visual target has no CASE scenario: ${READY}`);
     });
 });

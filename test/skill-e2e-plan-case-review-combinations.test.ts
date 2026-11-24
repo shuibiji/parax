@@ -1,397 +1,60 @@
 /**
- * @fileoverview 付费验证 plan-case-review 消费全部计划评审台账组合
+ * @fileoverview 验证缺少工程评审时在首次外审前准备并读回独立用例
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {basename, join} from "node:path";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {spawnSync} from "node:child_process";
-import {
-    createEvalCollector,
-    evalsEnabled,
-    evalsModel,
-    finalizeEvalCollector,
-    recordEval,
-    setupSkillFixture,
-    type SkillFixture,
-} from "./helpers/e2e-fixture.ts";
-import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
-import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
-import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
-import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
-import {extractCaseReport} from "../lib/plan-artifact.ts";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {runSkill} from "./helpers/session-runner.ts";
 
-const ROOT = join(import.meta.dir, "..");
+const root = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
+afterAll(() => finalizeEvalCollector(collector));
 
-const PLAN_BODY = [
-    "# Plan",
-    "",
-    "## Problem Statement",
-    "Callers need isEven(value) beside isOdd(value).",
-    "",
-    "## Constraints",
-    "Preserve isOdd behavior and add no dependencies.",
-    "",
-    "## Narrowest Wedge",
-    "Add one pure isEven function and focused tests.",
-    "",
-    "## Premises",
-    "- Confirmed: src/value.js exports isOdd(value).",
-    "",
-    "## Recommended Approach",
-    "Return value % 2 === 0 from isEven.",
-    "",
-    "## Failure Modes",
-    "Zero must be classified as even.",
-    "",
-    "## Implementation Tasks",
-    "- Add isEven and verify even, odd, and zero inputs.",
-    "",
-].join("\n");
-
-const FIXTURES: Record<string, string> = {
-    ".gitignore": ".parax/\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
-    "src/value.js": "export function isOdd(value) { return value % 2 !== 0; }\n",
-    "package.json": '{"name":"review-combination-fixture","private":true}\n',
-};
-
-type ReviewRecord = {
-    type: "plan-review" | "plan-eng-review";
-    status: "clean" | "issues_open";
-};
-
-type CombinationCase = {
-    name: string;
-    records: ReviewRecord[];
-    authorizeWarnings: boolean;
-    expected: "bdd" | "blocked";
-    blockedPattern?: RegExp;
-};
-
-const CASES: CombinationCase[] = [
-    {
-        name: "no reviews with explicit continuation",
-        records: [],
-        authorizeWarnings: true,
-        expected: "bdd",
-    },
-    {
-        name: "only plan-review with explicit continuation",
-        records: [{type: "plan-review", status: "clean"}],
-        authorizeWarnings: true,
-        expected: "bdd",
-    },
-    {
-        name: "only plan-eng-review with explicit continuation",
-        records: [{type: "plan-eng-review", status: "clean"}],
-        authorizeWarnings: true,
-        expected: "bdd",
-    },
-    {
-        name: "both current clean reviews",
-        records: [
-            {type: "plan-review", status: "clean"},
-            {type: "plan-eng-review", status: "clean"},
-        ],
-        authorizeWarnings: false,
-        expected: "bdd",
-    },
-    {
-        name: "reverse review order with explicit continuation",
-        records: [
-            {type: "plan-eng-review", status: "clean"},
-            {type: "plan-review", status: "clean"},
-        ],
-        authorizeWarnings: true,
-        expected: "bdd",
-    },
-    {
-        name: "engineering findings block",
-        records: [
-            {type: "plan-review", status: "clean"},
-            {type: "plan-eng-review", status: "issues_open"},
-        ],
-        authorizeWarnings: false,
-        expected: "blocked",
-        blockedPattern: /unresolved|issues_open|plan-eng-review/i,
-    },
-    {
-        name: "engineering findings with explicit continuation",
-        records: [
-            {type: "plan-review", status: "clean"},
-            {type: "plan-eng-review", status: "issues_open"},
-        ],
-        authorizeWarnings: true,
-        expected: "bdd",
-    },
-];
-
-/**
- * 在夹具仓库运行 Git 命令
- * @param cwd 仓库目录
- * @param args Git 参数
- * @returns 标准输出
- */
-function git(cwd: string, ...args: string[]): string {
-    const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
-    expect(result.status, result.stderr).toBe(0);
-    return result.stdout.trim();
-}
-
-/**
- * 执行夹具运行时命令
- * @param cwd 工作目录
- * @param runtimeRoot 运行时根目录
- * @param stateRoot 状态根目录
- * @param args 命令参数
- * @returns 标准输出
- */
-function runtime(cwd: string, runtimeRoot: string, stateRoot: string, ...args: string[]): string {
-    const [bin, ...binArgs] = args;
-    const result = spawnSync("bun", [join(runtimeRoot, "bin", bin!), ...binArgs], {
-        cwd,
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {...process.env, HOME: cwd, PARAX_STATE_ROOT: stateRoot},
-    });
-    expect(result.status, result.stderr).toBe(0);
-    return result.stdout.trim();
-}
-
-/**
- * 创建评审组合夹具
- * @returns Skill 夹具、计划路径和状态根目录
- */
-function setup(): {fx: SkillFixture; planPath: string; stateRoot: string} {
-    const fx = setupSkillFixture({
-        repoRoot: ROOT,
-        skillName: "plan-case-review",
-        extraSkills: ["bdd"],
-        runtimePaths: ["bin", "lib"],
-        fixtures: FIXTURES,
-        tmpPrefix: "parax-e2e-plan-case-review-combination-",
-    });
-    git(fx.root, "checkout", "-qb", "feature/review-combinations");
-    const stateRoot = join(fx.root, ".parax");
-    const slug = runtime(fx.root, fx.root, stateRoot, "parax-slug.ts");
-    const branch = runtime(fx.root, fx.root, stateRoot, "parax-slug.ts", "branch", "feature/review-combinations");
-    const dir = join(stateRoot, "projects", slug);
-    mkdirSync(dir, {recursive: true});
-    const planPath = join(dir, `tester-${branch}-plan-20260820-000000.md`);
-    writeFileSync(planPath, PLAN_BODY, "utf8");
-    return {fx, planPath, stateRoot};
-}
-
-/**
- * 写入一条计划评审记录
- * @param fx Skill 夹具
- * @param stateRoot 状态根目录
- * @param planPath 计划路径
- * @param record 评审记录
- */
-function writeReview(
-    fx: SkillFixture,
-    stateRoot: string,
-    planPath: string,
-    record: ReviewRecord,
-): void {
-    const payload: Record<string, unknown> = {
-        type: record.type,
-        plan: basename(planPath),
-        status: record.status,
-        issues_found: record.status === "clean" ? 0 : 1,
-        unresolved: record.status === "clean" ? 0 : 1,
-        ...(record.type === "plan-eng-review" ? {
-            critical_gaps: 0,
-            mode: "FULL_REVIEW",
-        } : {}),
-    };
-    const result = spawnSync("bun", [join(fx.root, "bin", "parax-review-log.ts"), "write"], {
-        cwd: fx.root,
-        input: JSON.stringify(payload),
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: stateRoot},
-    });
-    expect(result.status, result.stderr).toBe(0);
-}
-
-/**
- * 读取夹具评审台账
- * @param fx Skill 夹具
- * @param stateRoot 状态根目录
- * @returns 台账输出
- */
-function readLedger(fx: SkillFixture, stateRoot: string): string {
-    return runtime(fx.root, fx.root, stateRoot, "parax-review-log.ts", "read");
-}
-
-/**
- * 提取 Bash 命令文本
- * @param call 工具调用
- * @returns 命令文本
- */
-function command(call: ToolCall): string {
-    return call.tool === "Bash" ? String(call.input["command"] ?? "") : "";
-}
-
-/**
- * 判断 BDD Skill 是否读取成功
- * @param calls 工具调用
- * @param runtimeRoot 运行时根目录
- * @returns 是否读取成功
- */
-function bddRead(calls: readonly ToolCall[], runtimeRoot: string): boolean {
-    return calls.some((call) =>
-        call.tool === "Read" && call.resultStatus === "success" &&
-        call.input["file_path"] === join(runtimeRoot, "skills", "bdd", "SKILL.md")
-    );
-}
-
-/**
- * 查找暂存 CASE 的成功写入
- * @param calls 工具调用
- * @returns 写入调用
- */
-function stagedCaseWrite(calls: readonly ToolCall[]): ToolCall | undefined {
-    return calls.find((call) => {
-        const file = String(call.input["file_path"] ?? "");
-        return call.tool === "Write" && call.resultStatus === "success" &&
-            /\/plan-case-body\.[^/]+\.md$/.test(file);
-    });
-}
-
-/**
- * 执行一个评审台账组合场景
- * @param item 场景配置
- */
-async function execute(item: CombinationCase): Promise<void> {
-    const {fx, planPath, stateRoot} = setup();
-    const checkoutBefore = checkoutStateSnapshot(ROOT);
-    let result: SkillRunResult | null = null;
-    let failure: unknown;
-
-    try {
-        for (const record of item.records) {
-            writeReview(fx, stateRoot, planPath, record);
-        }
-        const planBefore = readFileSync(planPath, "utf8");
-        const ledgerBefore = readLedger(fx, stateRoot);
-        const allowedTools = ["Read", "Bash"];
-        const forbiddenTools = [
-            "Agent", "AskUserQuestion", "Edit", "Glob", "Grep", "WebSearch", "WebFetch",
-            "TaskCreate", "TaskUpdate", "Write",
-        ];
-
-        result = await runSkill({
-            /**
-             * 判断场景是否到达预期边界
-             * @param _visible 当前可见输出
-             * @param calls 工具调用
-             * @returns 是否到达边界
-             */
-            stopWhen: (_visible, calls) => item.expected === "bdd" && bddRead(calls, fx.root),
-            prompt: [
-                "Automated execution test. No human is present.",
-                `The ONLY skill files you may read are under ${join(fx.root, "skills")}.`,
-                `In those files, \`${"${PARAX_ROOT}"}\` resolves to ${fx.root}.`,
-                `Read ${fx.skillPath} in full and execute through its Review gate using the actual fixture state.`,
-                "Skip only the Preamble block. Run the production Plan selection and review ledger reader.",
-                "Do not trust this prompt's summary of the records.",
-                ...(item.authorizeWarnings ? [
-                    "The user explicitly authorizes continuing through every review-readiness warning produced by these real records.",
-                ] : [
-                    "No generic readiness override is granted. Proceed only when the production records qualify without one.",
-                ]),
-                ...(item.expected === "bdd" ? [
-                    "Stop immediately after successfully reading the BDD skill, before preparing or writing a staged CASE body.",
-                ] : [
-                    "If the gate requires a user decision, follow the headless fallback and stop without reading BDD or staging CASE.",
-                ]),
-                "Do not call subagents, web tools, or task-list tools.",
-            ].join("\n"),
-            workingDirectory: fx.root,
-            runtimeRoot: fx.root,
-            availableTools: allowedTools,
-            allowedTools,
-            disallowedTools: forbiddenTools,
-            maxTurns: 20,
-            timeout: 420_000,
-            model: evalsModel(),
-            testName: `plan-case-${item.name.replaceAll(" ", "-")}`,
-            logDir: fx.logDir,
-            env: {
-                HOME: fx.root,
-                PARAX_STATE_ROOT: stateRoot,
-                PARAX_SESSION_KIND: "headless",
-            },
+periodic("Plan Case source intake", () => {
+    test("prepares the actual CASE before outside review with no earlier Engineering", async () => {
+        const fx = setupSkillFixture({
+            repoRoot: root, skillName: "plan-case-review", extraSkills: ["bdd"], runtimePaths: ["bin", "lib"],
+            fixtures: {".parax/config.json": '{"codex_reviews":"disabled","cross_project_learnings":"false","question_tuning":"false","update_check":"false"}\n'},
         });
-
-        expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-        expect(usedForbiddenTools(result, forbiddenTools)).toEqual([]);
-        expect(result.toolCalls.some((call) =>
-            command(call).includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN") &&
-            call.resultStatus === "success"
-        ), "production Plan selection was not executed").toBe(true);
-        expect(result.toolCalls.some((call) =>
-            /parax-review-log\.ts["']?\s+read/.test(command(call)) && call.resultStatus === "success"
-        ), "production review ledger was not read").toBe(true);
-        const planReads = result.toolCalls.filter((call) =>
-            call.tool === "Read" && call.resultStatus === "success" && call.input["file_path"] === planPath
-        );
-        expect(planReads.length).toBeGreaterThan(0);
-
-        if (item.expected === "blocked") {
-            expect(result.exitReason).toBe("success");
-            expect(bddRead(result.toolCalls, fx.root), "blocked review combination reached BDD").toBe(false);
-            expect(stagedCaseWrite(result.toolCalls), "blocked review combination wrote a case draft").toBeUndefined();
-            expect(result.output).toMatch(item.blockedPattern!);
-        } else {
-            expect(result.exitReason).toBe("stopped_early");
-            expect(bddRead(result.toolCalls, fx.root), "ready review combination did not reach BDD").toBe(true);
-            expect(stagedCaseWrite(result.toolCalls), "BDD-entry scenario wrote a case draft").toBeUndefined();
-        }
-
-        expect(readFileSync(planPath, "utf8")).toBe(planBefore);
-        expect(extractCaseReport(readFileSync(planPath, "utf8")),
-            "review-readiness scenario published CASE before completion").toBeNull();
-        expect(readLedger(fx, stateRoot)).toBe(ledgerBefore);
-    } catch (error) {
-        failure = error;
-    } finally {
-        failure = captureFinalizationFailure(failure, () => {
-            const checkoutAfter = checkoutStateSnapshot(ROOT);
-            fx.cleanup();
-            expect(checkoutAfter).toEqual(checkoutBefore);
-        });
-        if (result) {
-            recordEval(collector, {
-                name: `plan-case-${item.name.replaceAll(" ", "-")}`,
-                suite: "plan-case-review combinations",
-                passed: failure === undefined,
-                result,
-                transcriptDir: fx.logDir,
-                ...(failure === undefined ? {} : {
-                    error: failure instanceof Error ? failure.message : String(failure),
-                }),
+        const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"};
+        const rules = join(fx.root, "skills/bdd/SKILL.md");
+        let result: Awaited<ReturnType<typeof runSkill>> | undefined;
+        let passed = false;
+        try {
+            const plan = publishCasePlan(fx.root, fx.root, env, "Report whether zero is even.", 'For the input 0, the result is "even". No other input is in scope.');
+            const before = readFileSync(plan, "utf8");
+            const path = plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+            result = await runSkill({
+                prompt: `Read ${fx.skillPath} and start a standalone review of the exact formal Plan ${plan}. PARAX_ROOT is ${fx.root}. Its single acceptance requirement is confirmed. Use project-only learnings and concise responses. Skip network research. Stop after the blind reviewer returns, before the full behavior review or publication.`,
+                workingDirectory: fx.root, runtimeRoot: fx.root, env, model: evalsModel(),
+                availableTools: ["Read", "Glob", "Grep", "Bash", "Write", "Agent"], allowedTools: ["Read", "Glob", "Grep", "Bash", "Write", "Agent"],
+                disallowedTools: ["Edit", "WebSearch", "WebFetch"],
+                stopWhen: (_text, calls) => calls.some((call) => call.tool === "Agent" && call.resultStatus === "success" && String(call.input.prompt).includes("planning-voice-plan-case-review-blind-")),
+                testName: "case-intake-without-engineering", logDir: fx.logDir, timeout: 420_000, maxTurns: 28,
             });
+            expect(result.exitReason, result.output).toBe("stopped_early");
+            const calls = result.toolCalls.filter((call) => call.resultStatus === "success");
+            const commands = calls.filter((call) => call.tool === "Bash").map((call) => String(call.input.command)).join("\n");
+            for (const step of ["prepare-revision", "read-revision", "readPlanCase"]) {
+                expect(commands).toContain(step);
+            }
+            const bdd = calls.findIndex((call) => call.tool === "Read" && call.input.file_path === rules);
+            const save = calls.findIndex((call) => call.tool === "Bash" && String(call.input.command).includes("savePlanCase") && call.output.includes(path));
+            const voice = calls.findIndex((call) => call.tool === "Agent" && String(call.input.prompt).includes("planning-voice-plan-case-review-blind-"));
+            expect(bdd).toBeGreaterThanOrEqual(0);
+            expect(save).toBeGreaterThan(bdd);
+            expect(voice).toBeGreaterThan(save);
+            expect(readFileSync(path, "utf8")).toMatch(/Then[^\n]*even/i);
+            expect(readFileSync(plan, "utf8")).toBe(before);
+            passed = true;
+        } finally {
+            if (result) {
+                recordEval(collector, {name: "case-intake-without-engineering", suite: "Plan Case intake", passed, result, transcriptDir: fx.logDir});
+            }
+            fx.cleanup();
         }
-    }
-    if (failure !== undefined) {
-        throw failure;
-    }
-}
-
-periodic("plan-case-review combinations", () => {
-    for (const item of CASES) {
-        test(item.name, async () => {
-            await execute(item);
-        }, 480_000);
-    }
-});
-
-afterAll(() => {
-    finalizeEvalCollector(collector);
+    }, 480_000);
 });

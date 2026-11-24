@@ -1,12 +1,14 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 校验独立 CASE 正文或计划产物中的 CASE 终章
+ * @fileoverview 校验独立 CASE 正文或正式计划对应的用例
  */
 
 import {readFileSync} from "node:fs";
-import {checkCaseShape} from "../lib/bdd-case-shape.ts";
-import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
-import {checkPlanArtifactShape, extractApprovedMockups, extractCaseReport} from "../lib/plan-artifact.ts";
+import {basename, dirname} from "node:path";
+import {checkPlanCaseBody} from "../lib/case-artifact.ts";
+import {PLAN_FILE_PATTERN} from "../lib/plan-artifact.ts";
+import {snapshotDurablePlan} from "./parax-plan.ts";
+import {readPlanCase} from "./parax-review-log.ts";
 
 /**
  * 输出校验错误并终止进程
@@ -24,47 +26,32 @@ function main(): void {
     if (process.argv.length !== 3 || !process.argv[2]) {
         fail("usage: parax-case-validate.ts <plan-or-case-body.md>");
     }
-    let text: string;
-    try {
-        text = readFileSync(process.argv[2], "utf8");
-    } catch {
-        fail(`UNREADABLE_CASE: ${process.argv[2]}`);
-    }
+    const input = process.argv[2];
     let caseBody: string;
     let approvedPaths: string[] | undefined;
-    try {
-        const embedded = extractCaseReport(text);
-        if (embedded === null) {
-            caseBody = text;
-        } else {
-            const artifactProblems = checkPlanArtifactShape(text);
-            if (artifactProblems.length > 0) {
-                for (const problem of artifactProblems) {
-                    process.stderr.write(`INVALID_PLAN_ARTIFACT: ${problem}\n`);
-                }
-                process.exit(2);
+    if (PLAN_FILE_PATTERN.test(basename(input))) {
+        try {
+            const plan = snapshotDurablePlan(input);
+            const found = readPlanCase(basename(plan.planPath), plan.body, basename(dirname(plan.planPath)));
+            if (found === null) {
+                fail(`MISSING_CASE: ${plan.planPath}`);
             }
-            caseBody = embedded;
-            approvedPaths = extractApprovedMockups(text).map((mockup) => mockup.path);
+            caseBody = found.body;
+            approvedPaths = plan.approvedMockups.map((mockup) => mockup.path);
+        } catch (error) {
+            fail((error as Error).message);
         }
+    } else {
+        try {
+            caseBody = readFileSync(input, "utf8");
+        } catch {
+            fail(`UNREADABLE_CASE: ${input}`);
+        }
+    }
+    try {
+        checkPlanCaseBody(caseBody, approvedPaths);
     } catch (error) {
-        fail(`INVALID_PLAN_ARTIFACT: ${(error as Error).message}`);
-    }
-    const problems = checkCaseShape(caseBody);
-    if (problems.length > 0) {
-        for (const problem of problems) {
-            process.stderr.write(
-                `INVALID_CASE${problem.block ? ` ${problem.block}` : ""}: ${problem.problem}\n`,
-            );
-        }
-        process.exit(2);
-    }
-    const visualProblems = checkCaseVisualTargets(caseBody, approvedPaths);
-    if (visualProblems.length > 0) {
-        for (const problem of visualProblems) {
-            process.stderr.write(`INVALID_CASE_VISUAL_TARGET: ${problem}\n`);
-        }
-        process.exit(2);
+        fail((error as Error).message);
     }
     process.stdout.write("VALID_CASE\n");
 }

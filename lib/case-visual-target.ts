@@ -3,6 +3,7 @@
  */
 
 import {isAbsolute} from "node:path";
+import {inertLines} from "./bdd-case-shape.ts";
 
 /**
  * CASE 场景关联的视觉目标
@@ -34,20 +35,11 @@ function parseTargets(text: string): ParsedTargets {
     const seenScenarios = new Set<string>();
     let currentScenario: string | null = null;
     let currentMarkers = 0;
-    let fence: {char: string; length: number} | null = null;
+    const lines = text.split(/\r?\n/);
+    const inert = inertLines(lines);
 
-    for (const line of text.split(/\r?\n/)) {
-        const fenceLine = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (fenceLine) {
-            const marker = fenceLine[1]!;
-            if (fence === null) {
-                fence = {char: marker[0]!, length: marker.length};
-            } else if (marker[0] === fence.char && marker.length >= fence.length && fenceLine[2]!.trim() === "") {
-                fence = null;
-            }
-            continue;
-        }
-        if (fence !== null) {
+    for (const [index, line] of lines.entries()) {
+        if (inert[index]) {
             continue;
         }
 

@@ -1,0 +1,13 @@
+{
+  "$schema": "https://parax.dev/schemas/section-manifest.json",
+  "skill": "plan-case-review",
+  "version": 1,
+  "sections": [
+    {
+      "id": "review-sections",
+      "file": "review-sections.md",
+      "title": "Behavior review, findings, publication and handoff",
+      "trigger": "after CASE preparation, counter-evidence and independent review, before the full behavior review"
+    }
+  ]
+}

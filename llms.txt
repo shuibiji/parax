@@ -24,7 +24,7 @@ Conventions:
 - [implement](skills/implement/SKILL.md): Use to implement either a selected Plan or a direct request through TDD and shared checklists.
 - [learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
 - [plan](skills/plan/SKILL.md): Investigates a general engineering requirement and turns it into an accepted, evidence-backed Plan with explicit scope, premises, alternatives, risks, and verification.
-- [plan-case-review](skills/plan-case-review/SKILL.md): Adds one current BDD/Gherkin behavior contract to the end of an existing Plan.
+- [plan-case-review](skills/plan-case-review/SKILL.md): Review a formal Plan's behavior against concrete BDD scenarios.
 - [plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
 - [plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes, tests, and complexity.
 - [plan-review](skills/plan-review/SKILL.md): Reviews one existing formal Plan as a standalone workflow.

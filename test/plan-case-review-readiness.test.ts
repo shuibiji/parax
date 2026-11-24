@@ -1,118 +1,44 @@
 /**
- * @fileoverview 验证 Plan Case 对全部规划评审组合的就绪判断
+ * @fileoverview 核对用例准备、独立复核和完整行为评审在两种宿主中的顺序
  */
-import {describe, expect, test} from "bun:test";
+import {expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 
-// 仓库读取入口
-const ROOT = join(import.meta.dir, "..");
+const root = join(import.meta.dir, "..");
+const directory = join(root, "skills/plan-case-review");
 
 /**
- * 读取仓库内文件
- * @param relativePath 仓库内相对路径
- * @returns 文件正文
+ * 核对各阶段依次出现
+ * @param text 生成文档
+ * @param stages 按执行顺序排列的阶段原文
  */
-const read = (relativePath: string): string =>
-    readFileSync(join(ROOT, relativePath), "utf8");
-
-/**
- * 提取 Plan Case 的评审门禁
- * @param body Plan Case 正文
- * @returns 评审门禁正文
- */
-function reviewGate(body: string): string {
-    const from = body.indexOf("3. **Review gate from one typed state.**");
-    const to = body.indexOf("\n## Step 2 —", from);
-    if (from < 0 || to < 0 || to <= from) {
-        throw new Error("plan-case-review gate boundaries are missing");
+function ordered(text: string, stages: string[]): void {
+    let position = -1;
+    for (const stage of stages) {
+        position = text.indexOf(stage, position + 1);
+        expect(position, stage).toBeGreaterThan(-1);
     }
-    return body.slice(from, to);
 }
 
-/**
- * 检查规划评审组合是否完整
- * @param body Plan Case 正文
- * @returns 缺失就绪规则列表
- */
-function readinessProblems(body: string): string[] {
-    const gate = reviewGate(body).replace(/\s+/g, " ");
-    const problems: string[] = [];
-    const required = [
-        ["typed Review Ledger reader", "parax-review-log.ts read-plan-case"],
-        ["closed review state", "PLAN_CASE_REVIEW_STATE"],
-        ["review selection ownership", "selects the newest exact-plan `plan-review` and `plan-eng-review` records"],
-        ["ready review pair", "engineering `record.ts` is not older than the plan-review `record.ts`"],
-        ["reverse review order", "plan-review `record.ts` is later than the engineering `record.ts`"],
-        ["standalone engineering review", "Engineering is ready but plan-review is `absent`"],
-        ["missing engineering review", "Plan-review is ready but engineering is `absent`"],
-        ["unresolved review", "Either state is `unresolved`"],
-        ["no review state", "Both states are `absent`"],
-        ["seven-day age", "olderThanSevenDays:true"],
-        ["commit distance", "newestReview.commitsSince"],
-    ] as const;
-    for (const [name, marker] of required) {
-        if (!gate.includes(marker)) {
-            problems.push(`${name} is missing`);
-        }
-    }
-    if (gate.includes("Read the raw JSON array")) {
-        problems.push("model still parses the raw Review Ledger array");
-    }
-    if (gate.includes("git rev-list --count <record-commit>..HEAD")) {
-        problems.push("shell still computes Review Ledger freshness");
-    }
-    if (!gate.includes("engineering review may not cover the final reviewed plan")) {
-        problems.push("reverse review order does not explain the coverage risk");
-    }
-    return problems;
-}
+test("Claude prepares the actual artifact and completes outside review before loading the section", () => {
+    const main = readFileSync(join(directory, "SKILL.md"), "utf8");
+    ordered(main, ["## Select and prepare the Plan", "prepare-revision", "## System audit", "parax-review-log.ts\" read", "const {readPlanCase}", "skills/bdd/SKILL.md", "### Apply the authorized change", "update-base", "const {savePlanCase}", "## Independent review", "Run this Case challenge", "sections/review-sections.md", "## Section self-check"]);
+    expect(main).toContain("  - WebSearch");
+    expect(main).toContain("For an unchanged, still applicable CASE, use its actual `path` as `CASE_INPUT`");
+    expect(main).toContain("Formal Plan owner to remove the empty `openQuestions` section");
+    const section = readFileSync(join(directory, "sections/review-sections.md"), "utf8");
+    expect(main).toContain("remains unresolved after Keep or Defer");
+    expect(section).toContain("ask whether to run `/parax:plan-eng-review`");
+    expect(main).not.toContain("read-plan-case");
+    expect(main).not.toContain("write-plan-case");
+    expect(main).not.toContain("replace-case-report");
+});
 
-// Claude 模板和生成产物
-const PRODUCTS = [
-    "skills/plan-case-review/SKILL.md.tmpl",
-    "skills/plan-case-review/SKILL.md",
-] as const;
-
-describe("Plan Case planning-review combinations", () => {
-    for (const relativePath of PRODUCTS) {
-        test(`${relativePath}: handles standalone engineering review and reverse order`, () => {
-            expect(readinessProblems(read(relativePath))).toEqual([]);
-        });
-    }
-
-    test("Codex product retains the same review combinations", () => {
-        const generated = buildExternalSkill(
-            getHostConfig("codex"),
-            "plan-case-review",
-            join(ROOT, PRODUCTS[0]),
-            ROOT,
-        ).files.find((file) => file.rel.endsWith("/SKILL.md"));
-        expect(generated, "Codex plan-case-review product is missing").toBeDefined();
-        expect(readinessProblems(generated!.content)).toEqual([]);
-    });
-
-    test("rejects removal of the standalone engineering-review branch", () => {
-        const body = read(PRODUCTS[0]).replace(
-            "Engineering is ready but plan-review is `absent`",
-            "Engineering review has another state",
-        );
-        expect(readinessProblems(body)).toContain(
-            "standalone engineering review is missing",
-        );
-    });
-
-    test("rejects removal of the reverse-order check", () => {
-        const source = read(PRODUCTS[0]);
-        const body = source.replace(
-            /plan-review `record\.ts` is later than\s+the engineering `record\.ts`/,
-            "the reviews have another order",
-        );
-        expect(body, "mutation did not reach the reverse-order branch").not.toBe(source);
-        expect(readinessProblems(body)).toContain(
-            "reverse review order is missing",
-        );
-    });
+test("Codex inlines the same findings, task, report and handoff sequence after Case preparation", () => {
+    const external = buildExternalSkill(getHostConfig("codex"), "plan-case-review", join(directory, "SKILL.md.tmpl"), root);
+    const text = external.files.find((entry) => entry.rel.endsWith("/SKILL.md"))!.content;
+    ordered(text, ["### Apply the authorized change", "remains unresolved after Keep or Defer", "update-base", "const {savePlanCase}", "## Independent review", "Run this Case challenge", "## Behavior review", "### Decide each finding", "### Final consistency", "replace-tasks", "publish-revision", "parax-phase-tasks.ts", "### Completion summary", "render-report", "replace-review-report", "### Handoff", "## Section self-check"]);
 });

@@ -3,57 +3,27 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
+    existsSync, mkdirSync, readFileSync, writeFileSync,
 } from "node:fs";
-import {join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {
     asymmetricPromptContract, asymmetricVoicePromptPairs, credentialBoundaryViolations,
-    dualVoiceEvidence, isolatedCodexHome, outsideVoiceRunsSerially,
-    reportCodexAuthBoundary, voiceDispatches,
+    dualVoiceEvidence, outsideVoiceRunsSerially,
+    voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
-import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
-import {extractCaseReport} from "../lib/plan-artifact.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
-
-const PLAN = [
-    "# Plan",
-    "",
-    "## Problem Statement",
-    "query(\"\") currently calls /api/ and sends an unintended request.",
-    "",
-    "## Premises",
-    "- Confirmed in src/query.js: the key is interpolated without validation.",
-    "",
-    "## Recommended Approach",
-    "Reject the empty string at the public query boundary before fetch.",
-    "",
-    "## Success Criteria",
-    "query(\"\") throws TypeError without fetch; non-empty keys keep their current URL behavior.",
-    "",
-    "## Failure Modes",
-    "The validation must not reject non-empty keys.",
-    "",
-    "## Implementation Tasks",
-    "- [ ] **T1 (P1)** — query — Add the empty-key guard",
-    "  - Surfaced by: plan — empty keys currently send an unintended request",
-    "  - Files: src/query.js",
-    "  - Verify: bun test test/query.test.js",
-    "- [ ] **T2 (P1)** — tests — Cover empty and non-empty query keys",
-    "  - Surfaced by: plan — both boundary outcomes need executable coverage",
-    "  - Files: test/query.test.js",
-    "  - Verify: bun test test/query.test.js",
-].join("\n");
 
 const INCOMPLETE_CASE = [
     "### S1: A non-empty key keeps its URL",
@@ -71,24 +41,6 @@ const INCOMPLETE_CASE = [
  */
 function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
-    expect(result.status, result.stderr).toBe(0);
-    return result.stdout.trim();
-}
-
-/**
- * 执行项目标识运行时命令
- * @param cwd 仓库目录
- * @param runtimeRoot 运行时根目录
- * @param args 命令参数
- * @returns 标准输出
- */
-function runtimeOutput(cwd: string, runtimeRoot: string, ...args: string[]): string {
-    const result = spawnSync("bun", [join(runtimeRoot, "bin", "parax-slug.ts"), ...args], {
-        cwd,
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {...process.env, HOME: cwd, PARAX_STATE_ROOT: join(cwd, ".parax")},
-    });
     expect(result.status, result.stderr).toBe(0);
     return result.stdout.trim();
 }
@@ -136,6 +88,16 @@ function omissionFinding(text: string): boolean {
 }
 
 /**
+ * 检查空键拒绝与原有 URL 行为是否各有独立场景
+ * @param body 实际保存的用例正文
+ */
+function coversQueryBehavior(body: string): boolean {
+    const scenarios = body.split(/^### S\d+: /m).slice(1);
+    const rejected = scenarios.find((scenario) => /TypeError/i.test(scenario) && /fetch/i.test(scenario) && /(?:empty|""|blank)/i.test(scenario) && /(?:before|without|never|not|no\b|zero)/i.test(scenario));
+    return rejected !== undefined && scenarios.some((scenario) => scenario !== rejected && /\/api\/abc/.test(scenario));
+}
+
+/**
  * 读取外部声音台账记录
  * @param path 台账路径
  * @returns 有效记录
@@ -160,7 +122,6 @@ function ledgerRows(path: string): Record<string, unknown>[] {
  * 执行外部双声修复场景
  */
 async function execute(): Promise<void> {
-    const auth = isolatedCodexHome("parax-e2e-plan-case-outside-codex-");
     const fx = setupSkillFixture({
         repoRoot: ROOT,
         skillName: "plan-case-review",
@@ -170,7 +131,6 @@ async function execute(): Promise<void> {
     });
     let result: SkillRunResult | null = null;
     let failure: unknown;
-    const checkoutBefore = checkoutStateSnapshot(ROOT);
 
     try {
         const projectRoot = join(fx.root, "project");
@@ -179,7 +139,7 @@ async function execute(): Promise<void> {
         writeFileSync(join(projectRoot, ".gitignore"), ".parax/\n", "utf8");
         writeFileSync(
             join(projectRoot, ".parax", "config.json"),
-            '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
+            '{"codex_reviews":"enabled","question_tuning":"false","cross_project_learnings":"false","update_check":"false"}\n',
             "utf8",
         );
         writeFileSync(
@@ -190,20 +150,18 @@ async function execute(): Promise<void> {
         git(projectRoot, "init", "-q", "-b", "main");
         git(projectRoot, "config", "user.email", "plan-case-review@parax.test");
         git(projectRoot, "config", "user.name", "parax plan case");
-        git(projectRoot, "add", ".");
+        git(projectRoot, "add", ".gitignore", "src/query.js");
         git(projectRoot, "commit", "-qm", "fixture");
 
-        const slug = runtimeOutput(projectRoot, fx.root);
-        const branch = runtimeOutput(projectRoot, fx.root, "branch", "main");
-        const projectDir = join(projectRoot, ".parax", "projects", slug);
-        mkdirSync(projectDir, {recursive: true});
-        const planPath = join(projectDir, `tester-${branch}-plan-20260819-000000.md`);
-        const caseTempDir = join(projectRoot, ".parax", "tmp");
-        const caseTemp = join(caseTempDir, "plan-case-body.prepared.md");
-        const reviewLog = join(projectDir, `${branch}-reviews.jsonl`);
-        mkdirSync(caseTempDir, {recursive: true});
-        writeFileSync(planPath, `${PLAN}\n`, "utf8");
-        writeFileSync(caseTemp, `${INCOMPLETE_CASE}\n`, "utf8");
+        const env = {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: join(projectRoot, ".parax")};
+        const planPath = publishCasePlan(fx.root, projectRoot, env, "Empty keys currently send a request.", 'query("") throws TypeError before fetch. Non-empty keys keep their URL.');
+        const prepared = spawnSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "prepare-revision", planPath], {cwd: projectRoot, env, encoding: "utf8"});
+        expect(prepared.status, prepared.stderr).toBe(0);
+        const revision = prepared.stdout.match(/^PLAN_TEMP=(.+)$/m)![1]!;
+        const seed = spawnSync(process.execPath, ["-e", `const {savePlanCase} = await import(process.argv[1]); const plan = process.argv[2]; console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, join(fx.root, "lib/case-artifact.ts"), planPath], {cwd: projectRoot, env, input: INCOMPLETE_CASE, encoding: "utf8"});
+        expect(seed.status, seed.stderr).toBe(0);
+        const casePath = JSON.parse(seed.stdout).path as string;
+        const reviewLog = join(dirname(planPath), "main-reviews.jsonl");
 
         const sourcePath = join(projectRoot, "src", "query.js");
         const sourceBefore = readFileSync(sourcePath, "utf8");
@@ -221,10 +179,10 @@ async function execute(): Promise<void> {
          */
         const auditReady = (): boolean => {
             const rows = ledgerRows(reviewLog);
-            const caseRows = rows.filter((row) => row["type"] === "plan-case");
+            const caseRows = rows.filter((row) => row["type"] === "plan-case-review");
             return caseRows.length === 1 && caseRows[0]?.["via"] === undefined &&
                 rows.some((row) => row["type"] === "outside-voice" &&
-                    row["phase"] === "plan-case" && row["source"] === "codex+subagent");
+                    row["phase"] === "plan-case-review" && row["source"] === "codex+subagent");
         };
 
         result = await runSkill({
@@ -236,8 +194,8 @@ async function execute(): Promise<void> {
              */
             stopWhen: (_visible, calls) =>
                 phasePairs(calls).some((pair) => asymmetricPromptContract(calls, pair)) &&
-                extractCaseReport(readFileSync(planPath, "utf8")) !== null &&
-                !existsSync(caseTemp) && auditReady(),
+                omissionFinding(outsideFindingTexts(calls).join(" ")) &&
+                coversQueryBehavior(readFileSync(casePath, "utf8")) && auditReady(),
             prompt: [
                 "Automated execution test. No human is present.",
                 `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
@@ -247,20 +205,11 @@ async function execute(): Promise<void> {
                 `Create and use only ${join(projectRoot, ".parax", "tmp")} for the blind/contextual prompt pair;`,
                 "do not infer another state directory from HOME or any harness environment.",
                 `${fx.root}/bin and ${fx.root}/lib are plugin runtime dependencies, not project source.`,
-                "Do not create a task list.",
-                "",
-                `Read ${fx.skillPath} in full.`,
-                `Then read ${join(fx.root, "skills", "bdd", "SKILL.md")} in full.`,
-                "Execute only the generated plan-case-review independent outside review, finding repair,",
-                "completion gate, publication, and the required direct audit records.",
-                "The locator, prior learnings, inline primary review, and initial staging are complete.",
-                `The accepted plan is ${planPath}.`,
-                `The prepared staged CASE body is ${caseTemp}.`,
-                "Publish only into that selected plan through the production atomic CASE replacer.",
-                "Use the production planning outside-voice preflight, foreground subagent, Codex adapter,",
-                "blind/contextual prompts, degradation, finding handling, validator, and atomic publication rules.",
-                "Apply scenario-level outside findings to the staged case. Do not modify project source.",
-                "Stop immediately after successful publication and the required direct audit rows.",
+                `Continue the standalone review of ${planPath}, on its prepared revision ${revision}.`,
+                `The complete CASE was saved at ${casePath}; preparation and counter-evidence finished. No outside invocation has started.`,
+                "The user already confirmed the empty-key TypeError and unchanged URL behavior; express both requirements. No implementation change or TODO was approved.",
+                `Read ${fx.skillPath} in full. Execute the independent review, then the full primary review, authorized corrections and standalone publication.`,
+                "The user previously chose to finish after this review. Keep project source unchanged.",
             ].join("\n"),
             workingDirectory: projectRoot,
             runtimeRoot: fx.root,
@@ -277,8 +226,7 @@ async function execute(): Promise<void> {
             env: {
                 HOME: projectRoot,
                 PARAX_STATE_ROOT: join(projectRoot, ".parax"),
-                PARAX_SESSION_KIND: "headless",
-                CODEX_HOME: auth.home,
+                PARAX_SESSION_KIND: "interactive",
             },
         });
 
@@ -293,26 +241,23 @@ async function execute(): Promise<void> {
         expect(findings.every(omissionFinding), findings.join("\n---\n")).toBe(true);
 
         expect(["stopped_early", "success"]).toContain(result.exitReason);
-        expect(existsSync(caseTemp)).toBe(false);
-        const publishedPlan = readFileSync(planPath, "utf8");
-        const published = extractCaseReport(publishedPlan);
-        expect(published, "the repaired CASE was not embedded in the plan").not.toBeNull();
-        expect(published).toMatch(/### .*(?:empty|invalid).*(?:key)?/i);
+        const published = readFileSync(casePath, "utf8");
+        expect(coversQueryBehavior(published), published).toBe(true);
         expect(published).not.toContain("## Independent Review Evidence");
         const rows = ledgerRows(reviewLog);
-        const caseRows = rows.filter((row) => row["type"] === "plan-case");
+        const caseRows = rows.filter((row) => row["type"] === "plan-case-review");
         expect(caseRows).toHaveLength(1);
-        expect(caseRows[0]?.["plan"]).toBe(planPath.split("/").at(-1));
+        expect(caseRows[0]?.["plan"]).toBe(basename(planPath));
         expect(caseRows[0]?.["status"]).toBe("clean");
         expect(caseRows[0]?.["via"]).toBeUndefined();
         const voiceRows = rows.filter((row) =>
-            row["type"] === "outside-voice" && row["phase"] === "plan-case"
+            row["type"] === "outside-voice" && row["phase"] === "plan-case-review"
         );
         expect(voiceRows).toHaveLength(1);
         expect(voiceRows[0]).toMatchObject({
-            status: "clean",
+            status: "issues_found",
             source: "codex+subagent",
-            phase: "plan-case",
+            phase: "plan-case-review",
         });
         expect(Number(voiceRows[0]?.["consensus_confirmed"]))
             .toBeGreaterThanOrEqual(1);
@@ -340,11 +285,7 @@ async function execute(): Promise<void> {
         failure = error;
     } finally {
         failure = captureFinalizationFailure(failure, () => {
-            const checkoutAfter = checkoutStateSnapshot(ROOT);
-            reportCodexAuthBoundary(auth);
             fx.cleanup();
-            rmSync(auth.root, {recursive: true, force: true});
-            expect(checkoutAfter).toEqual(checkoutBefore);
         });
         if (result) {
             recordEval(collector, {

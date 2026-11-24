@@ -1,0 +1,62 @@
+## Behavior review
+
+{{ANTI_SHORTCUT}}
+
+{{PRIOR_LEARNINGS}}
+
+Verify relevant learnings against this task; on learning search failure disclose the limitation and continue. Read the latest complete `PLAN_TEMP` snapshot and the actual complete `CASE_FILE`. Apply the full BDD rules to each scenario. Check confirmed normal behavior, boundaries, errors and state transitions; look for missing coverage, invented requirements, duplicates, contradictions, dependent scenarios and unobservable results. Trace each scenario to its source and each applicable requirement to a scenario or an explicit undecided behavior. Check every approved image association. The goal, behavior-level premises, constraints, applicable failures and observable task verification all matter. Counts, machine shape and outside opinions do not establish semantic coverage. Verify each outside observation against actual sources. With zero findings, show the scope and evidence without inventing gaps.
+
+### Decide each finding
+
+Ask one AskUserQuestion per real finding, giving the exact passage, source, impact, recommendation and alternatives. Wait for the answer; use the shared question rules if the tool fails. Express already confirmed requirements directly. Apply adopts the agreed change, Keep retains the behavior and accepted reason, and Defer leaves the decision open. Record each answered finding under **Apply the authorized change** in the main Skill, including any unresolved decision and its reason. No answer means wait. Under Autoplan, keep the original parent's decision classification.
+
+For out-of-Plan work ask a separate Add / Skip / Build question within that finding. Add retains the approved proposal for later TODO publication; Skip writes nothing; Build brings the accepted change into the current Plan and creates only real implementation work. Do not use a scenario number as a permanent TODO identity. On user stop, preserve the already saved CASE and stop later writes.
+
+For a confirmed change, execute only **Apply the authorized change** in the main Skill: update and strictly read back affected Case-owned Plan fields, then check and save the affected complete CASE on the same path and compare its readback. Return to the current finding without repeating independent review. If only the scenarios changed, leave Plan fields alone. Do not rewrite them again at finalization. For changes outside Case authority, follow the source-owner handoff, stop dependent review/publication and report what was saved and what remains unpublished.
+
+### Final consistency
+
+Read the actual complete CASE and latest complete Plan revision; reconcile behavior, all image links, retained decisions, task sources and open issues. For a new change or discrepancy, revisit only affected checks and authorized saves/readbacks, then compare again. Wait on required unanswered decisions. Keep explicit deferrals and reasons; proceed only with a lawful sourced result. A saved CASE supplies business behavior for implementation and acceptance; it does not show that tests were implemented or run.
+
+Create only this phase's confirmed implementation task input. Do not inherit prior tasks, turn a scenario into a task, or include rejected/deferred work or review publication itself. With no work use the shared zero-task input even if the incoming Plan has tasks.
+
+{{TASKS_SECTION_EMIT:plan-case-review}}
+
+**Autoplan:** retain this phase's semantic task input; hand the actual CASE path, reviewed behavior, findings, decisions, counts, outside result and limitations to the parent for Engineering and orchestration. Return here without standalone Plan/task publication, final main record, recommendation or exit.
+
+### Publish the same formal Plan and tasks (standalone)
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
+```
+
+Compare the strict readback with the reviewed revision. Preserve independent publication-time commit evidence for the phase task comparison below. If publication or readback fails, stop dependent steps and report the actual saved files.
+
+{{PHASE_TASKS_PUBLISH:plan-case-review}}
+
+Only apply the following TODO writer to retained Add decisions after successful publication and readback. If host Plan Mode forbids writes to project-root `TODOS.md`, keep these approved proposals unsaved, disclose this and continue through the summary, ledger, dashboard, report, learning and exit check. Save them after actual exit. Never write Skip or Build as TODOs.
+
+{{TODOS_POLICY:add}}
+
+### Completion summary
+
+Show actual paths, confirmed requirement changes, checked coverage, this phase's tasks, findings, unresolved items, outside sources and limitations. Freeze the actual unresolved and issues_found counts and unresolved wording for the ledger, dashboard and unified report. With no usable outside opinion omit its record; one source has zero consensus counts. No design score or engineering mode applies. A saved CASE alone is not a clean result.
+
+{{PARAX_REVIEW_LOG}}
+
+{{REVIEW_DASHBOARD}}
+
+{{PLAN_FILE_REVIEW_REPORT}}
+
+Check the strictly read-back Plan's final `## PARAX REVIEW REPORT` and its `Plan Case Review` row: Findings includes the actual CASE filename linked to the exact absolute path. Show the dashboard from that same render, never generate a second one for the report.
+
+{{CAPTURE_LEARNINGS}}
+
+### Handoff
+
+Give the exact published Plan, verified CASE and phase tasks paths, findings, unresolved behavior and independent-review limits. If a learning write fails, state its error and continue handoff. Implement consumes the behavior contract; Engineering reads the entire existing CASE, validates it with `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"`, then uses applicable behaviors. `/parax:case-review` is an optional recheck after handoff. This review did not implement the application, run its tests, approve images or change shipping gates.
+
+If an earlier Engineering review and its QA checklist predate a material behavior or scope change, explain what now needs review. Formatting alone does not warrant a rerun. With `skip_eng_review=false`, ask whether to run `/parax:plan-eng-review` with the exact inputs or finish here; wait for an answer. With `skip_eng_review=true`, omit Engineering. Honor an existing explicit choice without asking again; with no remaining choice, explain completion. Return to the section self-check and exit check before giving the chosen command.

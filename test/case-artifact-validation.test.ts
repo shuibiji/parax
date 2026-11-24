@@ -47,25 +47,6 @@ describe("plan-case-review production shape validator", () => {
         expect(result.stdout.trim()).toBe("VALID_CASE");
     });
 
-    test("extracts and validates the terminal CASE section from a plan", () => {
-        const result = validate([
-            "# Plan",
-            "",
-            "## Problem Statement",
-            "Build it.",
-            "",
-            "## PARAX REVIEW REPORT",
-            "",
-            "NO UNRESOLVED DECISIONS",
-            "",
-            "## PARAX CASE REPORT",
-            "",
-            VALID,
-        ].join("\n"));
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout.trim()).toBe("VALID_CASE");
-    });
-
     test("rejects partial, empty, and grouped files with the concrete problem", () => {
         for (const [text, problem] of [
             ["### S1 partial\nGiven x\nWhen y\n", "Missing Then"],
@@ -119,47 +100,5 @@ describe("plan-case-review production shape validator", () => {
             }
             rmSync(dir, {recursive: true, force: true});
         }
-    });
-});
-
-describe("the producer and consumers use the same case validator", () => {
-    test("plan-case-review completes review before validating and atomically publishing the staged body", () => {
-        const text = readFileSync(join(ROOT, "skills", "plan-case-review", "SKILL.md"), "utf8");
-        const stagedValidation = text.indexOf('parax-case-validate.ts "$CASE_TEMP"');
-        const publication = text.indexOf('parax-plan.ts replace-case-report "$PLAN_TEMP" "$CASE_TEMP"');
-        const planValidation = text.indexOf('parax-case-validate.ts "$PLAN_FILE"', publication);
-        const finalSnapshot = text.indexOf('parax-plan.ts read-published "$PLAN_FILE"', planValidation);
-        const ledgerTransaction = text.indexOf("parax-review-log.ts write-plan-case", finalSnapshot);
-        const completionGate = text.indexOf("## Step 4.5 — Completion Gate");
-        expect(stagedValidation).toBeGreaterThan(-1);
-        expect(completionGate).toBeGreaterThan(stagedValidation);
-        expect(publication).toBeGreaterThan(completionGate);
-        expect(planValidation).toBeGreaterThan(publication);
-        expect(finalSnapshot).toBeGreaterThan(planValidation);
-        expect(ledgerTransaction).toBeGreaterThan(finalSnapshot);
-        expect(text).not.toContain("echo '{\"type\":\"plan-case\"");
-        expect(text).not.toContain("echo '{\"type\":\"outside-voice\"");
-    });
-
-    for (const skill of ["implement", "review"] as const) {
-        test(`${skill} consumes the validated CASE from the selected Plan snapshot`, () => {
-            const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-            expect(text).toContain("PLAN_SNAPSHOT.caseReport");
-            expect(text).toContain("PLAN_SNAPSHOT");
-            expect(text).toContain("/plan-case-review");
-            expect(text).toMatch(/STOP|BLOCKED|strongly recommend/);
-            expect(text).not.toMatch(/\$CASE(?:\"|\s)/);
-        });
-    }
-
-    test("ship revalidates embedded CASE during its own pre-landing review", () => {
-        const review = readFileSync(
-            join(ROOT, "skills", "ship", "sections", "pre-merge-review.md"),
-            "utf8",
-        );
-        expect(review).toContain("## Step 9: Pre-Landing Review");
-        expect(review).toContain("PLAN_SNAPSHOT.caseReport");
-        expect(review).toContain("already passed complete Plan, CASE-shape");
-        expect(review).toContain("Any false result is an ASK finding");
     });
 });

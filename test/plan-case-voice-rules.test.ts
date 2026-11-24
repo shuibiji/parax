@@ -144,10 +144,10 @@ function planningPhases(host: Host): PlanningPhase[] {
         {
             name: "plan-case-review",
             voicePhase: "plan-case-review",
-            output: between(planCase, "## Step 4 — Validate + adversarial", "## Step 4.5 — Completion Gate"),
+            output: between(planCase, "Run this Case challenge", "Retain the actual opinions, sources"),
             challenge: [
                 /Does every Then make a testable claim\?/i,
-                /Does every scenario faithfully express a requirement from the plan doc\?/i,
+                /Does every scenario faithfully express\s+a requirement from the plan doc\?/i,
                 /Are there gaps a fresh reader would spot\?/i,
             ],
         },

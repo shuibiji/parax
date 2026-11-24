@@ -28,7 +28,7 @@ const GROUP_HEADING = /^ {0,3}(?:##(?:[ \t]|$)|#{4,6}[ \t]+Independent Review Ev
  * @param lines CASE 文本行
  * @returns 每行是否忽略结构解析
  */
-function inertLines(lines: readonly string[]): boolean[] {
+export function inertLines(lines: readonly string[]): boolean[] {
     const inert: boolean[] = [];
     let fence: {char: string; len: number} | null = null;
     let inDocString = false;

@@ -286,7 +286,7 @@ function cleanupPlanStagedAtomicTemps(): void {
  * @param rawPlanPath 待校验的计划路径
  * @returns 规范计划路径
  */
-function validateExistingPlanPath(rawPlanPath: string): string {
+export function validateExistingPlanPath(rawPlanPath: string): string {
     const root = repositoryRoot();
     const planPath = resolve(rawPlanPath);
     if (

@@ -1,220 +1,178 @@
-#!/usr/bin/env bun
 /**
- * @fileoverview 验证持续计划中的 CASE 分阶段原子发布命令
+ * @fileoverview 验证独立用例从正式计划到阶段任务、统一报告和下游读取的完整路径
  */
-
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, beforeEach, expect, test} from "bun:test";
+import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
-import {spawnSync} from "node:child_process";
-import {extractCaseReport} from "../lib/plan-artifact.ts";
+import {basename, join} from "node:path";
+
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const TEMPLATE = join(ROOT, "skills", "plan-case-review", "SKILL.md.tmpl");
-const GENERATED = join(ROOT, "skills", "plan-case-review", "SKILL.md");
-const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
-const SLUG_CLI = join(ROOT, "bin", "parax-slug.ts");
-const dirs: string[] = [];
-const VALID_CASE = [
-    "### S1: Returns the saved value",
-    "Given a saved value exists",
-    "When the value is requested",
-    "Then the saved value is returned",
-    "",
-].join("\n");
+const skill = join(ROOT, "skills/plan-case-review/SKILL.md.tmpl");
+const body = "### S1: A saved value is returned\nGiven the value is 42\nWhen a caller reads it\nThen the caller receives 42\n";
+let repo: string;
+let env: NodeJS.ProcessEnv;
+let plan: string;
+let revision: string;
+let input: string;
 
-interface Fixture {
-    root: string;
-    home: string;
-    stateRoot: string;
-    repo: string;
-    plan: string;
-    body: string;
-    planTemp: string;
+/**
+ * 在隔离仓库中执行命令
+ * @param argv 程序与参数
+ * @param stdin 输入正文
+ */
+function run(argv: string[], stdin?: string) {
+    return spawnSync(argv[0]!, argv.slice(1), {cwd: repo, env, input: stdin, encoding: "utf8"});
 }
 
 /**
- * 提取唯一的 CASE 发布命令块
- * @param text Skill 产物正文
- * @returns CASE 发布命令
+ * 运行生产命令并返回实际输出
+ * @param bin 入口名
+ * @param args 命令参数
+ * @param stdin 输入正文
  */
-function publicationBlock(text: string): string {
-    const blocks = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
-    const found = blocks.filter((block) => block.includes("parax-plan.ts replace-case-report"));
-    expect(found, "expected one production CASE publication block").toHaveLength(1);
-    return found[0]!;
+function cli(bin: string, args: string[], stdin?: string): string {
+    const out = run([process.execPath, join(ROOT, `bin/parax-${bin}.ts`), ...args], stdin);
+    expect(out.status, out.stderr).toBe(0);
+    return out.stdout.trim();
 }
 
 /**
- * 运行夹具仓库中的命令
- * @param fixture 发布命令夹具
- * @param command 命令及参数
- * @returns 子进程结果
+ * 执行生成文档中的实际读取或保存步骤
+ * @param method 生成命令调用的函数
  */
-function command(fixture: Fixture, command: string[]) {
-    return spawnSync(command[0]!, command.slice(1), {
-        cwd: fixture.repo,
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {
-            ...process.env,
-            HOME: fixture.home,
-            PARAX_STATE_ROOT: fixture.stateRoot,
-        },
-    });
+function step(method: string) {
+    const block = [...readFileSync(skill, "utf8").matchAll(/```bash\n([\s\S]*?)```/g)]
+        .find((match) => match[1]!.includes(`const {${method}}`));
+    expect(block, method).toBeDefined();
+    env.PLAN_SNAPSHOT = cli("plan", ["read-revision", revision]);
+    return run(["bash", "-eu", "-o", "pipefail", "-c", block![1]!]);
 }
 
-/**
- * 为当前正式计划准备一组修订暂存文件
- * @param fixture 发布命令夹具
- */
-function prepareRevision(fixture: Fixture): void {
-    const result = command(fixture, [process.execPath, PLAN_CLI, "prepare-revision", fixture.plan]);
-    expect(result.status, result.stderr).toBe(0);
-    const values = Object.fromEntries(result.stdout.trim().split("\n").map((line) => {
-        const separator = line.indexOf("=");
-        return [line.slice(0, separator), line.slice(separator + 1)];
-    }));
-    fixture.planTemp = values["PLAN_TEMP"]!;
-}
-
-/**
- * 创建隔离的正式计划和 CASE 暂存文件
- * @returns 发布命令夹具
- */
-function fixture(): Fixture {
-    const root = mkdtempSync(join(tmpdir(), "parax-case-publication-"));
-    dirs.push(root);
-    const home = join(root, "home");
-    const stateRoot = join(home, ".parax");
-    const repo = join(root, "repo");
+beforeEach(() => {
+    repo = mkdtempSync(join(tmpdir(), "parax-case-artifact-"));
+    const home = join(repo, "home");
     mkdirSync(home);
-    mkdirSync(repo);
-    const created: Fixture = {
-        root,
-        home,
-        stateRoot,
-        repo,
-        plan: "",
-        body: join(root, "case-body.md"),
-        planTemp: "",
-    };
-    for (const args of [
-        ["git", "init", "-q", "-b", "main"],
-        ["git", "config", "user.name", "case fixture"],
-        ["git", "config", "user.email", "case@fixture.test"],
-    ]) {
-        const result = command(created, args);
+    env = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+    delete env.PARAX_STATE_ROOT;
+    for (const args of [["init", "-qb", "plan-branch"], ["config", "user.name", "plan user"],
+        ["config", "user.email", "plan@example.test"], ["commit", "--allow-empty", "-qm", "fixture"]]) {
+        const result = run(["git", ...args]);
         expect(result.status, result.stderr).toBe(0);
     }
-    writeFileSync(join(repo, "README.md"), "fixture\n");
-    expect(command(created, ["git", "add", "README.md"]).status).toBe(0);
-    expect(command(created, ["git", "commit", "-qm", "fixture"]).status).toBe(0);
-    const slug = command(created, [process.execPath, SLUG_CLI]);
-    expect(slug.status, slug.stderr).toBe(0);
-    const projectDir = join(stateRoot, "projects", slug.stdout.trim());
-    mkdirSync(projectDir, {recursive: true});
-    created.plan = join(projectDir, "tester-main-plan-20260830-010203.md");
-    writeFileSync(created.plan, [
-        "# Plan",
-        "",
-        "## Problem Statement",
-        "Build it.",
-        "",
-        "## PARAX REVIEW REPORT",
-        "",
-        "NO UNRESOLVED DECISIONS",
-        "",
-    ].join("\n"));
-    writeFileSync(created.body, VALID_CASE);
-    prepareRevision(created);
-    return created;
-}
-
-/**
- * 执行 Skill 中的 CASE 发布命令
- * @param fixture 发布命令夹具
- * @param block Bash 命令块
- * @returns 子进程结果
- */
-function run(fixture: Fixture, block: string) {
-    return spawnSync("bash", ["-u", "-o", "pipefail", "-c", block], {
-        cwd: fixture.repo,
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {
-            ...process.env,
-            HOME: fixture.home,
-            PARAX_STATE_ROOT: fixture.stateRoot,
-            PARAX_ROOT: ROOT,
-            PLAN_FILE: fixture.plan,
-            PLAN_TEMP: fixture.planTemp,
-            CASE_TEMP: fixture.body,
-        },
-    });
-}
-
-afterEach(() => {
-    for (const dir of dirs.splice(0)) {
-        rmSync(dir, {recursive: true, force: true});
-    }
+    plan = publishCasePlan(ROOT, repo, env, "Return the saved value to its caller.", "Reading a saved value of 42 returns 42.");
+    revision = cli("plan", ["prepare-revision", plan]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    input = join(repo, "input.md");
+    writeFileSync(input, body);
+    Object.assign(env, {PLAN_FILE: plan, CASE_INPUT: input});
 });
 
-describe("embedded CASE publication", () => {
-    test("template and generated product execute the same publication block", () => {
-        const fromTemplate = publicationBlock(readFileSync(TEMPLATE, "utf8"));
-        expect(publicationBlock(readFileSync(GENERATED, "utf8"))).toBe(fromTemplate);
+afterEach(() => rmSync(repo, {recursive: true, force: true}));
 
-        const current = fixture();
-        const before = readFileSync(current.plan, "utf8");
-        expect(extractCaseReport(before)).toBeNull();
-        const result = run(current, fromTemplate);
-        expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).toContain(`CASE_PUBLISHED_IN_PLAN=${current.plan}`);
-        expect(existsSync(current.body)).toBe(false);
-        expect(extractCaseReport(readFileSync(current.plan, "utf8"))).toBe(VALID_CASE);
-        expect(readFileSync(current.plan, "utf8")).toMatch(
-            /## PARAX REVIEW REPORT[\s\S]*## PARAX CASE REPORT[\s\S]*$/,
-        );
-    });
+test.each([0, 2])("publishes the reviewed CASE, %i current tasks and matching report without inheriting earlier tasks", (count) => {
+    const tasks = join(repo, "tasks.json");
+    const task = {checked: false, priority: "P1", component: "storage", title: "Read the saved value", surfacedBy: "plan-review — Value is missing", effortHuman: "~1h", effortCc: "~15min", files: ["src/store.ts"], verify: "Read returns 27."};
+    writeFileSync(tasks, JSON.stringify({tasks: [task], placeholder: null}));
+    cli("plan", ["replace-tasks", revision, tasks]);
+    cli("plan", ["publish-revision", plan, revision]);
+    revision = cli("plan", ["prepare-revision", plan]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    const before = readFileSync(plan, "utf8");
+    expect(step("readPlanCase").stdout.trim()).toBe("null");
+    const saved = step("savePlanCase");
+    expect(saved.status, saved.stderr).toBe(0);
+    const path = plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+    expect(JSON.parse(saved.stdout)).toEqual({path, body});
+    expect(readFileSync(plan, "utf8")).toBe(before);
+    expect(readFileSync(path, "utf8")).toBe(body);
 
-    test("an invalid staged body leaves the current plan unchanged", () => {
-        const current = fixture();
-        const block = publicationBlock(readFileSync(TEMPLATE, "utf8"));
-        const before = readFileSync(current.plan, "utf8");
-        writeFileSync(current.body, "### S1: Incomplete\nGiven input\nWhen it runs\n");
-        const result = run(current, block);
+    cli("plan", ["update-base", revision], JSON.stringify({successCriteria: "Reading a saved value of 27 returns 27."}));
+    const updated = body.replaceAll("42", "27");
+    writeFileSync(input, updated);
+    expect(JSON.parse(step("savePlanCase").stdout)).toEqual({path, body: updated});
+    expect(JSON.parse(step("readPlanCase").stdout)).toEqual({path, body: updated});
+    const current = ["Restore the saved number", "Return the stored number"].slice(0, count).map((title) => ({...task, title, surfacedBy: `plan-case-review — ${title}`}));
+    writeFileSync(tasks, JSON.stringify({tasks: current, placeholder: count ? null : "No new tasks from plan-case-review."}));
+    cli("plan", ["replace-tasks", revision, tasks]);
+    cli("plan", ["publish-revision", plan, revision]);
+    const snapshot = JSON.parse(cli("plan", ["read-published", plan]));
+    expect(snapshot.planBase.sections.successCriteria).toContain("27");
+    const commit = run(["git", "rev-parse", "HEAD"]).stdout.trim();
+    const phase = cli("phase-tasks", ["publish", "plan-case-review", plan, plan]).slice("PHASE_TASKS_PUBLISHED=".length);
+    const phaseResult = JSON.parse(cli("phase-tasks", ["read", phase]));
+    expect(snapshot.body).not.toContain(task.surfacedBy);
+    expect(phaseResult.tasks).toEqual(current.map((row) => ({kind: "task", priority: row.priority, component: row.component, files: row.files, effort_human: row.effortHuman, effort_cc: row.effortCc, title: row.title, source_finding: row.title, verify: row.verify})));
+    expect(phaseResult.metadata).toMatchObject({plan: basename(plan), phase: "plan-case-review", task_count: count, commit});
+    cli("review-log", ["write"], JSON.stringify({type: "plan-case-review", plan: basename(plan), status: "clean", unresolved: 0, issues_found: 1}));
+    const rendered = JSON.parse(cli("review-log", ["render-report", plan, "--review", "plan-case-review", "--cross-model", ""]));
+    const reportRevision = cli("plan", ["prepare-revision", plan]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    cli("plan", ["replace-review-report", reportRevision, rendered.reportPath]);
+    cli("plan", ["publish-revision", plan, reportRevision]);
+    const final = JSON.parse(cli("plan", ["read-published", plan]));
+    expect(final.body.split("## PARAX REVIEW REPORT")).toHaveLength(2);
+    expect(final.body.split("\n").find((line: string) => line.startsWith("| Plan Case Review |"))).toContain(`[${basename(path)}](<${path}>)`);
+    expect(cli("case-validate", [plan])).toBe("VALID_CASE");
+    expect(readFileSync(path, "utf8")).toBe(updated);
+});
+
+test("rejects invalid structure or incomplete image coverage before changing a saved CASE", () => {
+    const saved = step("savePlanCase");
+    expect(saved.status, saved.stderr).toBe(0);
+    const {path} = JSON.parse(saved.stdout);
+    writeFileSync(input, body.replace("Then the caller receives 42", ""));
+    expect(step("savePlanCase").stderr).toContain("Missing Then");
+    expect(readFileSync(path, "utf8")).toBe(body);
+    const image = "/design/reading.png";
+    const mockups = join(env.HOME!, ".parax/tmp/mockups.json");
+    writeFileSync(mockups, JSON.stringify({mockups: [{screen: "Result", path: image, direction: "Reading", notes: "Display the value"}]}));
+    cli("plan", ["replace-mockups", revision, mockups]);
+    writeFileSync(input, body);
+    expect(step("savePlanCase").stderr).toContain(`Approved visual target has no CASE scenario: ${image}`);
+    const withImage = body.replace("Given", `<!-- parax-visual-target: ${image} -->\nGiven`);
+    writeFileSync(input, withImage);
+    expect(JSON.parse(step("savePlanCase").stdout)).toEqual({path, body: withImage});
+    expect(run([process.execPath, join(ROOT, "bin/parax-case-validate.ts"), plan]).stderr).toContain("unknown visual target");
+    cli("plan", ["publish-revision", plan, revision]);
+    expect(cli("case-validate", [plan])).toBe("VALID_CASE");
+});
+
+test("validates a CRLF body but preserves the strict formal file on a rejected save", () => {
+    const {path} = JSON.parse(step("savePlanCase").stdout);
+    writeFileSync(input, body.replaceAll("\n", "\r\n"));
+    expect(cli("case-validate", [input])).toBe("VALID_CASE");
+    const rejected = step("savePlanCase");
+    expect(rejected.status).not.toBe(0);
+    expect(rejected.stderr).toContain("CASE must use LF text without NUL");
+    expect(readFileSync(path, "utf8")).toBe(body);
+});
+
+test("rejects a working revision as the formal CASE identity", () => {
+    env.PLAN_FILE = revision;
+    const result = step("savePlanCase");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain("INVALID_PLAN_PATH");
+    expect(existsSync(join(env.HOME!, ".parax/projects/tmp", basename(revision)))).toBe(false);
+});
+
+test("reads a malformed CASE for review and stops on a broken or mismatched report link", () => {
+    const saved = step("savePlanCase");
+    expect(saved.status, saved.stderr).toBe(0);
+    const {path} = JSON.parse(saved.stdout);
+    writeFileSync(path, "unstructured user text\n");
+    expect(JSON.parse(step("readPlanCase").stdout).body).toBe("unstructured user text\n");
+    expect(JSON.parse(step("savePlanCase").stdout).body).toBe(body);
+    const reportFile = join(repo, "review.md");
+    for (const target of [`${path}.other`, path]) {
+        const report = `| Plan Case Review | 1 | clean | [${basename(target)}](<${target}>) |\n\nNO UNRESOLVED DECISIONS\n`;
+        writeFileSync(reportFile, report);
+        cli("plan", ["replace-review-report", revision, reportFile]);
+        if (target === path) {
+            rmSync(path);
+        }
+        const result = step("savePlanCase");
         expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("INVALID_CASE");
-        expect(readFileSync(current.plan, "utf8")).toBe(before);
-        expect(existsSync(current.body)).toBe(true);
-    });
-
-    test("staging a rerun cannot expose a partial replacement", () => {
-        const current = fixture();
-        const block = publicationBlock(readFileSync(TEMPLATE, "utf8"));
-        expect(run(current, block).status).toBe(0);
-        const published = readFileSync(current.plan, "utf8");
-        const replacement = join(current.root, "replacement.md");
-        writeFileSync(replacement, VALID_CASE.replaceAll("saved value", "updated value"));
-        expect(readFileSync(current.plan, "utf8")).toBe(published);
-        expect(extractCaseReport(published)).toBe(VALID_CASE);
-    });
-
-    test("a same-plan rerun replaces the one current CASE", () => {
-        const current = fixture();
-        const block = publicationBlock(readFileSync(TEMPLATE, "utf8"));
-        expect(run(current, block).status).toBe(0);
-        const replacement = join(current.root, "replacement.md");
-        const updated = VALID_CASE.replaceAll("saved value", "updated value");
-        writeFileSync(replacement, updated);
-        current.body = replacement;
-        prepareRevision(current);
-        const second = run(current, block);
-        expect(second.status, second.stderr).toBe(0);
-        const plan = readFileSync(current.plan, "utf8");
-        expect(extractCaseReport(plan)).toBe(updated);
-        expect(plan.match(/^## PARAX CASE REPORT$/gm)).toHaveLength(1);
-    });
+        expect(result.stderr).toContain(target === path ? "referenced CASE file is missing" : "does not match");
+    }
+    expect(existsSync(path)).toBe(false);
 });
