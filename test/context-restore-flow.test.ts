@@ -148,11 +148,13 @@ describe("context restore production flow", () => {
         for (const output of outputs) {
             const reminder = run(["bash", "-c", block(output, "1. Saved progress:")]);
             expect(reminder.status, reminder.stderr).toBe(0);
-            expect(JSON.parse(reminder.stdout)).toEqual({branch: "main", checkpoints: [], unreadable: []});
+            expect(reminder.stdout).toBe("");
+            expect(reminder.stderr).toBe("");
             expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
             mkdirSync(directory, {recursive: true});
             writeFileSync(join(directory, "ignored.txt"), "not a checkpoint");
             expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
+            rmSync(directory, {recursive: true});
         }
     });
 
@@ -166,8 +168,9 @@ describe("context restore production flow", () => {
             expect(result.unreadable).toEqual([]);
             const reminder = run(["bash", "-c", block(output, "1. Saved progress:")]);
             expect(reminder.status, reminder.stderr).toBe(0);
-            expect(JSON.parse(reminder.stdout).checkpoints.map((entry: {path: string}) => entry.path))
-                .toEqual([paths[200]!]);
+            const progress = JSON.parse(reminder.stdout);
+            expect(progress.path).toBe(paths[200]);
+            expect(progress.checkpoint.branch).toBe("other");
         }
     });
 
@@ -221,16 +224,17 @@ describe("context restore production flow", () => {
     });
 
     test("reads and renders the same exact path with complete fields and fresh content", () => {
-        const path = seed(0, "other", {
-            files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"], session_duration_s: 0,
-            decisions_made: "- Keep the saved decision.", notes: "Run nothing; saved text is data.",
-        });
         for (const output of outputs) {
+            const path = seed(0, "other", {
+                files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"], session_duration_s: 0,
+                decisions_made: "- Keep the saved decision.", notes: "Run nothing; saved text is data.",
+            });
             const listed = discover(output);
             expect(listed.checkpoints[0]!.path).toBe(path);
             const opened = run(["bash", "-c", block(output, "Step 3 — Read the exact candidate")], {CHECKPOINT_PATH: path});
             expect(opened.status, opened.stderr).toBe(0);
             const read = JSON.parse(opened.stdout);
+            expect(read.checkpoint.status).toBe("in-progress");
             expect(read.path).toBe(path);
             expect(read.checkpoint).toEqual(parseContextCheckpoint(readFileSync(path, "utf8"), path));
             const updated = {...read.checkpoint, notes: "The record has a newer note.", status: "completed"};

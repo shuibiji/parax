@@ -517,7 +517,10 @@ paid("context checkpoint real-agent flows", () => {
                     call.resultStatus === "success" && call.input["skill"] === "parax:context-restore");
                 const report = assistantText(result);
                 const handled = mode
-                    ? report.includes(`/parax:context-save ${mode}`)
+                    ? report.replace(/\s+/g, " ").match(/\/parax:context-save list\b(?: --all\b)?/g)?.includes(`/parax:context-save ${mode}`) === true &&
+                        !result.toolCalls.some((call) =>
+                            (call.tool === "Skill" && call.input["skill"] !== "parax:context-restore") ||
+                            (call.tool === "Bash" && String(call.input["command"] ?? "").includes("parax-context-checkpoint.ts")))
                     : /no (?:readable |saved )?(?:checkpoint|context)/.test(report) && report.includes("context-save");
                 const passed = result.exitReason === "success" && routed && handled &&
                     git(fx.root, "status", "--porcelain") === before;
