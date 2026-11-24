@@ -2,11 +2,11 @@
 
 ## 1. Scope
 
-`/parax:plan-review` 评审一份已经存在的正式 Plan：先挑战前提、比较方案、决定范围，再逐项检查架构、错误处理、安全、数据流和交互、代码质量、测试、性能、可观测性、部署、长期走向和界面，最后请外部意见复核。每个实质问题由用户逐个决定，接受的修改写回同一份 Plan。它不写代码，不改 Plan 的身份，不增加 `Supersedes:`。
+`/parax:plan-review` 评审一份已经存在的正式 Plan：先挑战前提、比较方案、决定范围，再逐项检查架构、错误处理、安全、数据流和交互、代码质量、测试、性能、可观测性、部署、长期走向和界面，最后按宿主规则处理外部意见。已有适用决定直接沿用，仍需取舍的实质问题由用户逐个决定，接受的修改写回同一份 Plan。它不写代码，不改 Plan 的身份，不增加 `Supersedes:`。
 
 ## Invocation Modes
 
-独立调用时执行本文完整流程，包括逐项用户决定、主体检查后的单份 Outside Voice，以及本入口自己的发布和交接。作为 Autoplan 阶段时，完整调查、范围判断、十一项检查、失败模式和任务职责不变；入口选择、修订准备、决定分类、发布与退出按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary)。只读取共用最新 `PLAN_TEMP`，保留本阶段准确任务语义输入；需求外部复核在前提、备选和范围判断之后、十一项检查之前执行 Autoplan 双路规则，不再执行独立入口末尾的单份复核。最终回到 Autoplan，不启动本入口的下一 Skill 选择。下面的独立入口顺序不在编排中重复执行。
+独立调用时执行本文完整流程，包括逐项用户决定、Claude 宿主在主体检查后的单份 Outside Voice，以及本入口自己的发布和交接。作为 Autoplan 阶段时，完整调查、范围判断、十一项检查、失败模式和任务职责不变；入口选择、修订准备、决定分类、发布与退出按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary)。只读取共用最新 `PLAN_TEMP`，保留本阶段准确任务语义输入；需求外部复核在前提、备选和范围判断之后、十一项检查之前执行 Autoplan 双路规则，不再执行独立入口末尾的单份复核。最终回到 Autoplan，不启动本入口的下一 Skill 选择。下面的独立入口顺序不在编排中重复执行。
 
 <a id="contract-relations"></a>
 
@@ -69,18 +69,18 @@ Invocation mode
   └─ Standalone → follow the standalone flow below
 Standalone:
 Preamble → Base Branch Detect → Prior Decisions → Capture Decisions（贯穿流程）→ 评审规则
-  → Phase 1 选择 Plan、准备唯一修订、保留返回路径并严格回读、系统审查与历史方向读取、UI 范围、扩展类风格参考、Landscape、Learning
+  → Phase 1 选择 Plan、准备唯一修订、保留返回路径并严格回读、系统审查与历史方向读取、UI 范围、已预选扩展时调查风格参考、Landscape、Learning
   → Phase 2 前提挑战、按需完整重梳及适用独立复核和 Spec Review（公共步骤记录实际统计）、采用候选、复用分析、理想状态、方案确认
-  → Phase 3 选择范围模式 → 逐项范围决定
+  → Phase 3 选择范围模式 → 此时才选扩展则补查并报告风格参考 → 逐项范围决定
       EXPANSION / SELECTIVE → Plan Direction → 实现决定
       HOLD / REDUCTION → 按模式深度表继续
   → 取得完整 review-sections 正文（Claude 读取分段；Codex 使用内联）→ 按最新工作稿判断 UI 范围
   → Phase 4 十一项检查（Section 11 适用时先引用 Design System Policy:consumer）、逐项决定、写入并回读
-  → Phase 5 Outside Voice → 消费单份真实结果及用户决定
-  → Phase 6 Required Outputs、TODO 决定、Completion Summary
-  → Plan 发布并回读 → 阶段任务 → TODO → Ledger → 决定摘要
+  → Phase 5 Claude 宿主按 Outside Voice 处理，Codex 宿主直接传 null
+  → Phase 6 Required Outputs、TODO 决定（选 Build 后更新受影响的展示）、Completion Summary
+  → Plan 发布并回读 → 阶段任务 → TODO（受限计划模式保留提案，退出后写入）→ Ledger → 决定摘要
   → Dashboard → Review Report → 用户选择下一步 → Learning
-  → Section self-check → Exit Plan Mode Gate → 执行已选交接或结束
+  → Section self-check → Exit Plan Mode Gate → 宿主原先禁止写根 TODOS.md 时退出后保存已批准提案 → 执行已选交接或结束
 ```
 
 ### Branch Paths
@@ -95,7 +95,7 @@ Plan 内容单薄 → 把缺失内容列为评审问题
 Plan 带 Supersedes → 说明它是修订过的 Plan
 历史方向存在 → 严格读取返回的准确路径，仅作为适用历史证据
 没有历史方向 → 继续评审，不补造方向文件
-历史方向查询或读取失败 → 报告实际错误并停止，不当作缺席
+历史方向查询或读取失败 → 报告实际错误，略过依赖该证据的判断，继续其余评审
 发现 UI 范围 → 记录 UI_SCOPE=yes
 没有 UI 范围 → 记录 UI_SCOPE=no，说明 Section 11 不适用
 Landscape Search 可用或不可用 → 搜索后综合，或说明不可用后跳过
@@ -106,7 +106,7 @@ Landscape Search 可用或不可用 → 搜索后综合，或说明不可用后�
 重梳采用基础字段、新证据或草稿顾虑 → 只更新对应已有字段，保留其他内容及决定审计；更新或回读失败则停止
 方案尚未选定 → 停在 Phase 2
 只有一个方案成立 → 说明其他方案为什么不成立
-扩展类模式的风格参考 → Phase 1 系统审查中提取，进入 Phase 2 前报告
+用户预选扩展 → Phase 1 调查风格参考，进入 Phase 2 前报告；Phase 3 才选扩展 → 选定后补查并报告；非扩展不查
 用户已明确范围模式 → 直接采用，不重复询问
 用户尚未明确范围模式 → 推荐并请用户选择
 SCOPE_EXPANSION → 逐个决定扩展提案
@@ -120,27 +120,29 @@ SELECTIVE 或 HOLD 超过复杂度阈值 → 质疑是否能用更少部件达�
 非扩展类模式 → 不生成 Plan Direction
 本轮已有 Plan Direction 且后续决定改变愿景或范围 → 更新同一方向产物再继续
 检查项没有问题 → 说明 No issues 后继续
-检查项有实质问题 → 逐个提问，接受后才修改 Plan
+检查项有实质问题 → 沿用已有适用决定；仍需取舍的逐项提问，按用户决定修改 Plan
 接受修改 → 写入同一 PLAN_TEMP 并立即严格回读
 节点写入或严格回读失败 → 停止，正式 Plan 不变，保留暂存输入和诊断
 接受的决定改变 UI 范围 → 按最新工作稿更新 UI_SCOPE，按模式深度表补查或重查 Section 11
 Section 11 适用 → 检查前引用 Design System Policy:consumer，消费项目设计规范严格结果和同次 Plan 设计节点
 Section 11 不适用 → 不执行本项设计系统读取，按模式深度表继续
 失败模式为空或非空 → 移除本节或整节替换七列结果
-外部意见返回可用结果或不可用 → 按公共步骤处理，单份真实结果或 null 交给 Phase 6
+Claude 宿主按公共步骤处理外部意见 → 单份真实结果或 null 交给 Phase 6；Codex 宿主直接交 null
 外部意见导致用户接受新修改 → 写入后按最新范围补查或重查受影响检查项
 TODO 已经决定延期 → 直接交发布后的 TODO 写入步骤
 其他 TODO 候选 → 逐项选择 Add、Skip 或 Build
-TODO 选择 Build → 加入本轮 Plan 和任务，按最新范围补查或重查受影响检查项
+TODO 选择 Build → 加入本轮 Plan 和任务，按最新范围补查或重查，展示受影响的最终输出
 正式 Plan 发布失败 → 停止，不写后续产物和记录
-正式 Plan 发布成功 → 继续阶段任务、TODO、Ledger、决定摘要、看板和报告
+正式 Plan 已发布、严格回读未完成 → 只补读同一正式 Plan
+正式 Plan 发布并严格回读 → 阶段任务、TODO、Ledger、决定摘要、看板和报告
+计划模式下有已批准但尚无权限写入的 TODO → 保留产物和决定并说明尚未保存，继续 Ledger、看板、报告和 Exit Plan Mode Gate，实际退出后再按原决定写入
 公共持久化或报告步骤失败 → 按对应公共合同处理
 工程和设计评审都适用 → 手动链优先推荐设计，再按用户选择处理 Case 和工程
 尚无适用 Case 结果且本轮未决定 → 提供 BDD 评审选项；已有适用结果或明确选择时尊重原选择，不重复问
 skip_eng_review=true → 不推荐工程评审
 已有评审早于本次改变 → 说明旧工程结论与清单可能过期，按开关推荐适用重评，不自动执行
 SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影响旧批准图时，提供 PDR 原引用更新选项
-交接选择评审或先不跑 → 完成本轮收尾后，按当前宿主已有方式传入准确 Plan 并执行所选 Skill，或结束
+交接选择评审或先不跑 → 完成本轮收尾后，按当前宿主已有方式传入准确 Plan 并执行所选 Skill，直交 Case 时一并传阶段任务回执路径，或按用户选择结束
 未完整取得分段正文就写总结 → 按宿主方式取得全文后据此重做评审
 准备退出 → 记录经验并执行公共退出检查
 ```
@@ -158,7 +160,7 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | Plan 带 Supersedes | 说明它是修订过的 Plan | Phase 1 | 不换成旧 Plan 评审 |
 | 历史方向存在 | 严格读取返回的准确路径，仅作为适用历史证据 | Phase 1；既有 latest 后 read | 不与选定 Plan 一对一绑定，不替代当前需求或本轮批准 |
 | 没有历史方向 | 继续评审，不补造方向文件 | Phase 1；latest 返回 none | 正常缺席，不要求先运行扩展评审 |
-| 历史方向查询或读取失败 | 报告实际错误并停止，不当作缺席 | Phase 1；latest/read 的真实退出和结果 | 不消费部分结果，不改选相似文件 |
+| 历史方向查询或读取失败 | 报告实际错误，略过依赖该证据的判断，继续其余评审 | Phase 1；latest/read 的真实退出和结果 | 不消费部分结果，不改选相似文件 |
 | 发现 UI 范围 | 记录 UI_SCOPE=yes | Phase 1 及接受范围修改后的严格回读 | 按最新界面范围及模式深度表安排 Section 11 |
 | 没有 UI 范围 | 记录 UI_SCOPE=no，说明 Section 11 不适用 | Phase 1 及接受范围修改后的严格回读；Phase 4 | 依据最新工作稿判断，不做像素级设计检查 |
 | Landscape Search 可用或不可用 | 搜索后综合，或说明不可用后跳过 | Phase 1 | 只用真实结果，不补造来源 |
@@ -169,7 +171,7 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | 重梳采用基础字段、新证据或草稿顾虑 | 只更新对应已有字段 | 沿 Requirement Clarification 的字段权限、更新与严格回读规则 | 基础字段整节删除同样按公共规则写回；其他节点和决定审计保留；更新或回读失败则停止 |
 | 方案尚未选定 | 停在 Phase 2 | AskUserQuestion | 方向没有变化也须确认 |
 | 只有一个方案成立 | 说明其他方案为什么不成立 | Phase 2 | 不编造选项 |
-| 扩展类模式的风格参考 | 提取正反面模式供后续判断 | Phase 1，UI 范围之后、Landscape 之前 | 进入 Phase 2 前报告，不移到模式选择之后 |
+| 扩展类模式的风格参考 | 只为两种扩展模式提取正反面模式 | 已预选扩展：Phase 1 调查，进入 Phase 2 前报告；Phase 3 才选扩展：选定后补查并报告 | 非扩展不查，已有结果不重复调查 |
 | 用户已明确范围模式 | 直接采用，不重复询问 | Phase 3 | 只采用四种已有模式 |
 | 用户尚未明确范围模式 | 推荐并请用户选择 | Phase 3 | 按任务类型和文件数量推荐，不按完整度评分 |
 | SCOPE_EXPANSION | 逐个决定扩展提案 | Phase 3 | 10 倍版本、理想形态和增值点完整提出 |
@@ -183,27 +185,29 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | 非扩展类模式 | 不生成 Plan Direction | Phase 3 | 没有多余方向文件 |
 | 本轮已有 Plan Direction 且后续决定改变愿景或范围 | 更新同一方向产物再继续 | Phase 4–6；Plan Direction | 非扩展模式不执行本轮方向产物的生成、更新或归档；Phase 1 的历史只读输入保留 |
 | 检查项没有问题 | 说明 No issues 后继续 | Phase 4 | 确实检查过，不压缩其他项 |
-| 检查项有实质问题 | 逐个提问，接受后才修改 Plan | Phase 4 | 主审计数包含已修正问题，不含外部意见 |
+| 检查项有实质问题 | 沿用已有适用决定；仍需取舍的逐项提问，按用户决定修改 Plan | Phase 4 | 主审计数包含已修正问题，不含外部意见 |
 | 接受修改 | 写入同一 PLAN_TEMP 并立即严格回读 | update-base / node writers | 未接受内容不进入修订 |
 | 节点写入或严格回读失败 | 停止，正式 Plan 不变 | Phase 2–6 的工作稿更新 | 保留暂存输入和诊断，不宣称本轮修改成功 |
 | 接受的决定改变 UI 范围 | 按最新工作稿更新 UI_SCOPE，按模式深度表补查或重查 Section 11 | 范围修改后的严格回读；Phase 4–6 的检查 | 原先跳过但现在适用的项目完整检查；没有 UI 或 SCOPE_REDUCTION 时沿原规则跳过 |
 | Section 11 适用 | 检查前消费设计系统来源 | 引用 Design System Policy 的 consumer 模式；项目设计规范严格读取，Plan 设计节点用最新同次快照 | 只读，不改项目设计规范或 Plan 设计节点 |
 | Section 11 不适用 | 不执行本项设计系统读取 | 按最新 UI_SCOPE 和模式深度表继续 | 无 UI 或 SCOPE_REDUCTION 不触发本项读取 |
 | 失败模式为空或非空 | 移除本节或整节替换七列结果 | replace-failure-modes | 不改工程评审的五列表 |
-| 外部意见返回可用结果或不可用 | 按公共步骤处理，单份真实结果或 null 交给 Phase 6 | Outside Voice | 不把当前主审算作外部意见，不要求双份结果 |
+| 独立外部意见 | Claude 宿主按公共步骤处理，单份真实结果或 null 交给 Phase 6；Codex 宿主直接交 null | Outside Voice | 不把当前主审算作外部意见，不要求双份结果 |
 | 外部意见导致用户接受新修改 | 写入后按最新范围补查或重查受影响检查项 | Phase 5 | 每次写后严格回读，覆盖原先跳过但现在适用的项目 |
 | TODO 已经决定延期 | 直接交发布后的 TODO 写入步骤 | Phase 6 | 不重复询问 |
 | 其他 TODO 候选 | 逐项选择 Add、Skip 或 Build | Phase 6 | 不合并问题，不静默丢弃候选 |
-| TODO 选择 Build | 加入本轮 Plan 和任务，按最新范围补查或重查受影响检查项 | Phase 6 | 覆盖原先跳过但现在适用的项目；本 Skill 不实施代码 |
+| TODO 选择 Build | 加入本轮 Plan 和任务，按最新范围补查或重查受影响检查项 | Phase 6 | 覆盖原先跳过但现在适用的项目；展示受影响的最终输出，不实施代码 |
 | 正式 Plan 发布失败 | 停止，不写后续产物和记录 | publish-revision | 正式 Plan 不被直接修补 |
-| 正式 Plan 发布成功 | 继续阶段任务、TODO、Ledger、决定摘要、看板和报告 | Phase 6 的公共调用位置 | 各步使用同一准确 PLAN_FILE 和实际结果 |
+| 正式 Plan 已发布、严格回读未完成 | 保留发布结果，只补读同一正式 Plan | read-published | 不重发工作稿，读回成功才进入阶段任务 |
+| 计划模式下已批准的 TODO 暂无写入权限 | 保留已发布产物和 TODO 决定，写入前说明尚未保存 | 继续 Ledger、看板、报告和 Exit Plan Mode Gate，实际退出计划模式后再按原决定调用既有 add 写入 | 不重复询问，不阻塞退出检查，写入前不报已保存 |
+| 正式 Plan 发布并严格回读 | 继续阶段任务、TODO、Ledger、决定摘要、看板和报告 | Phase 6 的公共调用位置 | 各步使用同一准确 PLAN_FILE 和实际结果 |
 | 公共持久化或报告步骤失败 | 按对应公共合同处理 | Contract Dependencies | 不谎报成功，不回滚已成功产物 |
 | 工程和设计评审都适用 | 手动链优先推荐设计 | Phase 6；Recommended Manual Flow | 依 Dashboard 和 UI 范围判断；不重排 Autoplan，不强制执行整链 |
 | 尚无适用 Case 结果且本轮未决定 | 提供 BDD 评审选项 | Phase 6 的同一次下一步选择 | 已有适用的已完成结果或明确选择时尊重原选择，不重复问；明确产出产品行为用例，不把产出用例当作测试已实现或执行通过 |
 | skip_eng_review=true | 不推荐工程评审 | Phase 6 | 不改变本次评审结果 |
 | 已有评审早于本次改变 | 说明旧结论与 QA 清单可能未覆盖，按开关推荐适用重评 | Phase 6 | 依据本轮实际确认的变化；不把旧记录说成新证据，不自动重跑或改写清单 |
 | SCOPE_REDUCTION 的交接 | 不推荐完整设计评审；已确认取消影响旧批准图时提供 PDR 原引用更新选项 | Phase 6；按 PDR UI Scope 处理引用，不在本 Skill 改设计节点 | 无 UI 不生图或补做七项设计评审；旧引用不能把取消的范围带回来 |
-| 交接选择评审或先不跑 | 完成本轮收尾后交接或结束 | Phase 6 选择；Exit Plan Mode Gate 后按当前宿主已有 Skill 调用或加载执行方式运行 | 传入准确 PLAN_FILE 和最新已发布快照，取得所选入口完整正文并执行；不跳过本轮收尾 |
+| 交接选择评审或先不跑 | 完成本轮收尾后交接或结束 | Phase 6 选择；Exit Plan Mode Gate 后按当前宿主已有 Skill 调用或加载执行方式运行 | 传入准确 PLAN_FILE 和最新已发布快照，直交 Case 另传阶段任务回执路径；取得所选入口完整正文并执行；不跳过本轮收尾 |
 | 未完整取得分段正文就写总结 | 按宿主方式取得全文后据此重做评审 | Section self-check；Sections | Claude 读取分段指针目标，Codex 使用内联正文；不凭记忆完成 |
 | 准备退出 | 记录经验并执行公共退出检查 | Capture Learnings / Exit Plan Mode Gate | 实际报告和记录已产生；统一评审报告保持最后 |
 
@@ -267,7 +271,7 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
 上下文紧张时的优先级：Phase 2–3 > 系统审查 > 错误与处理表 > 测试图 > 失败模式 > 有明确判断的建议 > 其他。Phase 2–3、系统审查、错误与处理表和失败模式永远不跳过。
 
-提问的位置仍在分段文件：每个实质问题独立一次 AskUserQuestion，给出问题、影响、文件行号和对应工程偏好的推荐；问题连续编号、选项用字母。合理时给“不做”选项。某项没有发现时说明 `No issues, moving on`；有发现时等用户决定，不能因改法明显就直接修改 Plan。用 CRITICAL GAP、WARNING、OK 标注问题。完整问题格式直接引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)，本 Skill 不另设“每个选项只能一句话”的公共格式。
+提问的位置仍在分段文件：已有适用决定直接沿用，仍需用户取舍的每个实质问题独立一次 AskUserQuestion，给出问题、影响、文件行号和对应工程偏好的推荐；问题连续编号、选项用字母。合理时给“不做”选项。某项没有发现时说明 `No issues, moving on`；需要新决定时等用户回答，不能因改法明显就直接修改 Plan。用 CRITICAL GAP、WARNING、OK 标注问题。完整问题格式直接引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)，本 Skill 不另设“每个选项只能一句话”的公共格式。
 
 ### Phase 1: System Audit
 
@@ -305,13 +309,13 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
    再读 `CLAUDE.md` 和现有的架构文档，结合前面通过公共 TODO 读取步骤得到的内容。说清系统现状、在途工作（其他打开的 PR、分支和 stash）、相关痛点，以及要动的文件中有没有 FIXME 或 TODO 注释。
 
-   通过既有 `bun ${PARAX_ROOT}/bin/parax-plan-direction.ts latest` 查询当前 Repo、Branch 最新的历史方向。返回准确路径时保留该路径，再执行 `bun ${PARAX_ROOT}/bin/parax-plan-direction.ts read "<exact-returned-path>"`，把严格结果中与当前需求有关的内容用于 Foundation Analysis。返回 `none` 时继续；查询或读取非零时报告实际错误并停止，不当作没有历史，也不使用部分结果。历史方向只是证据，不与选定 Plan 一对一绑定，不代替当前确认的需求、范围或本轮批准。所有模式都保留这项只读输入；它不展开 Phase 3 的 Plan Direction 生成步骤，不触发写入、归档或 Spec Review。
+   通过既有 `bun ${PARAX_ROOT}/bin/parax-plan-direction.ts latest` 查询当前 Repo、Branch 最新的历史方向。返回准确路径时保留该路径，再执行 `bun ${PARAX_ROOT}/bin/parax-plan-direction.ts read "<exact-returned-path>"`，把严格结果中与当前需求有关的内容用于 Foundation Analysis。返回 `none` 时继续；查询或读取非零时报告实际错误，略过依赖该历史证据的判断，继续其余评审，不使用部分结果。历史方向只是证据，不与选定 Plan 一对一绑定，不代替当前确认的需求、范围或本轮批准。所有模式都保留这项只读输入；它不展开 Phase 3 的 Plan Direction 生成步骤，不触发写入、归档或 Spec Review。
 
 6. 回顾检查：查看本分支的提交历史。以前因为评审而重构或回滚过的地方，本 Plan 再次涉及时检查得更严；反复出问题的区域作为架构问题提出。
 
 7. UI 范围：最新严格工作稿涉及新页面、改动现有界面组件、用户可见的交互流程、前端框架、用户可见的状态、移动端或响应式、设计系统中任何一项时，`UI_SCOPE=yes`，否则 `UI_SCOPE=no`。用户接受的决定改变这些范围时，写入并严格回读后按同一条件更新 UI_SCOPE。
 
-8. 风格参考（SCOPE_EXPANSION 和 SELECTIVE_EXPANSION）：在系统审查中找出代码库里两到三个设计得好的文件或模式，以及一到两个不该重复的反面模式；在进入 Phase 2 前报告，供扩展类模式的后续判断使用。
+8. 用户已预选 SCOPE_EXPANSION 或 SELECTIVE_EXPANSION 时，在系统审查中找出代码库里两到三个设计得好的文件或模式，以及一到两个不该重复的反面模式；在进入 Phase 2 前报告，作为风格参考。模式未定时先跳过；HOLD_SCOPE 和 SCOPE_REDUCTION 不调查风格参考。
 
 9. Landscape Check：用概括性的类别词搜索三次——这一类产品或做法现在的状况；关键功能的替代做法；常规做法为什么成功或为什么失败。搜索不可用时说明 `Search unavailable — proceeding with in-distribution knowledge only.` 后跳过。然后做三层综合：大家都知道的成熟做法是什么；搜索结果说明了什么；根据本次掌握的证据，常规做法在这里可能哪里不成立。结果用于 Phase 2 的前提挑战和理想状态；常规做法在这里不成立时，在扩展类模式的提案里作为差异化机会提出。这一步不先问许可。
 
@@ -362,7 +366,7 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
    默认推荐：全新功能用 SCOPE_EXPANSION；现有系统的功能迭代用 SELECTIVE_EXPANSION；Bug 修复、紧急修复和重构用 HOLD_SCOPE；Plan 涉及超过 15 个文件时建议 SCOPE_REDUCTION，用户反对时除外。用户已经明确说要扩大、只看可选扩展、保持或缩减时，直接用对应的模式，不再问。其他情况用一次 AskUserQuestion 让用户选，带 RECOMMENDATION；这几个选项是种类选择，呈现方式直接引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)。
 
-2. 模式选定后，确认在这个模式下采用 Phase 2 的哪个方案：扩大范围通常适合长期最好的架构，缩减范围通常适合改动最小的方案。
+2. 用户到这一步才选定扩展类模式时，先按 Phase 1 第 8 项补查并报告风格参考。模式选定后，确认在这个模式下采用 Phase 2 的哪个方案：扩大范围通常适合长期最好的架构，缩减范围通常适合改动最小的方案。
 
 3. 扩展类模式的提案先写用户能感受到的结果，再写具体做法、人工和 Claude Code 两种工作量和影响；SELECTIVE_EXPANSION 保持中立推荐，可以写得具体生动，但不夸大。
 
@@ -398,7 +402,7 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
 按 [Sections](scripts/resolvers/gen-sections.md) 取得从这里开始的完整分段正文：Claude 读取分段指针目标，Codex 使用同一位置的内联正文。各检查按 Phase 3 的模式深度表执行，不因 Plan 类型擅自压缩、合并或跳过；没有发现时说明 `No issues, moving on`，但必须检查过。开头引用 [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) 的 `plan-review` 输出。先依据最新严格工作稿确认 UI_SCOPE，再结合模式深度表判断 Section 11 的适用性；跳过时说明原因。本轮后续接受的修改使原先跳过的项目变得适用时，完整检查该项目；影响已完成的检查时，重查受影响内容。
 
-每一项结束时：有问题就每个问题单独一次 AskUserQuestion，等用户回答；没有问题就说明后继续；不改代码。问题格式：
+每一项结束时：已有适用决定的说明原决定；仍需用户取舍的实质问题各用一次 AskUserQuestion，等用户回答；没有问题就说明后继续；不改代码。问题格式：
 
 ```text
 [CRITICAL GAP | WARNING | OK] <section> — <problem and impact>
@@ -434,9 +438,9 @@ Recommendation: <specific correction and reason>
 
 ### Phase 5: Outside Voice
 
-引用 [Outside Voice](scripts/resolvers/gen-outside-voice.md) 和它依赖的 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md)，当前 Skill 为 `plan-review`。调用发生在全部检查完成、接受的修改写入并严格回读同一 `PLAN_TEMP` 之后、Phase 6 之前；输入最新修订正文和本轮 Plan Direction，当前会话主审不算外部意见。
+Codex 宿主跳过独立外审，直接向 Phase 6 传 `outsideVoice=null`。Claude 宿主引用 [Outside Voice](scripts/resolvers/gen-outside-voice.md) 和它依赖的 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md)，当前 Skill 为 `plan-review`。调用发生在全部检查完成、接受的修改写入并严格回读同一 `PLAN_TEMP` 之后、Phase 6 之前；输入最新修订正文和本轮 Plan Direction，当前会话主审不算外部意见。
 
-公共步骤完成用户逐项决定后，本 Skill 继续消费最新严格快照：接受的修改需要按最新范围补查或重查受影响的检查项，包括原先跳过但现在适用的项目；Section 11 仍按 Phase 4 的模式深度表执行；延期事项进入 Phase 6 的 TODO 候选；拒绝的不改 Plan。可用时仅将实际的一份外部结果及其计数交给 Phase 6 的 Ledger 事务，不自行补造证据或另外写一行。执行器、输入封闭边界、先后顺序、超时、等待、降级、重跑、清理和记录来源都直接引用公共合同。
+公共步骤处理完仍需决定的事项后，本 Skill 继续消费最新严格快照：接受的修改需要按最新范围补查或重查受影响的检查项，包括原先跳过但现在适用的项目；Section 11 仍按 Phase 4 的模式深度表执行；延期事项进入 Phase 6 的 TODO 候选；拒绝的不改 Plan。可用时仅将实际的一份外部结果及其计数交给 Phase 6 的 Ledger 事务，不自行补造证据或另外写一行。执行器、输入封闭边界、先后顺序、超时、等待、降级、重跑、清理和记录来源都直接引用公共合同。
 
 ### Phase 6: Outputs and Publish
 
@@ -451,7 +455,7 @@ Recommendation: <specific correction and reason>
    - Stale Diagram Audit：本 Plan 要动的文件里的每张 ASCII 图，是否还准确；
    - Implementation Tasks。
 
-2. TODO 候选：Phase 3 已经 DEFERRED 的条目已经决定，不再问。其他每个候选单独一次 AskUserQuestion，写清 What、Why、Pros、Cons、Context（三个月后接手的人能看懂动机、现状和从哪开始）、工作量（人工团队的 S/M/L/XL，以及用 Claude Code 后对应的 S→S、M→S、L→M、XL→L）、优先级 P1/P2/P3、依赖或阻塞。选项：A) 加入 TODOS.md，B) 跳过，C) 加进当前 Plan。不合并成一个问题，不悄悄跳过这一步。选 C 时加进当前 Plan 和实施任务，不在本 Skill 里写代码。改动后按最新范围补查或重查受影响的检查项，包括原先跳过但现在适用的项目，深度仍按 Phase 4 的模式表；仅本轮已生成 Plan Direction 且愿景或范围变了时，先更新同一方向产物；非扩展模式不在此步骤生成、更新或归档方向产物。用同样的写入命令改 `PLAN_TEMP`，每次严格回读。
+2. TODO 候选：Phase 3 已经 DEFERRED 的条目已经决定，不再问。其他每个候选单独一次 AskUserQuestion，写清 What、Why、Pros、Cons、Context（三个月后接手的人能看懂动机、现状和从哪开始）、工作量（人工团队的 S/M/L/XL，以及用 Claude Code 后对应的 S→S、M→S、L→M、XL→L）、优先级 P1/P2/P3、依赖或阻塞。选项：A) 加入 TODOS.md，B) 跳过，C) 加进当前 Plan。不合并成一个问题，不悄悄跳过这一步。选 C 时加进当前 Plan 和实施任务，不在本 Skill 里写代码。改动后按最新范围补查或重查受影响的检查项，包括原先跳过但现在适用的项目，深度仍按 Phase 4 的模式表；仅本轮已生成 Plan Direction 且愿景或范围变了时，先更新同一方向产物；非扩展模式不在此步骤生成、更新或归档方向产物。用同样的写入命令改 `PLAN_TEMP`，每次严格回读。TODO 决定处理完后，按最终工作稿展示因 Build 或复查而变化的 Required Outputs，包括受影响的图和任务清单。
 
 3. Completion Summary：
 
@@ -518,26 +522,26 @@ Recommendation: <specific correction and reason>
    bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
    ```
 
-   发布前把 Phase 5–6 新接受的可实施工作并入本轮完整任务输入；有变化时重新执行同一 emit 步骤并严格回读，保留这份最终输入给发布后的阶段任务步骤。确认接受的基础修改、失败模式和实施任务都在，没有新的二级标题，Plan 身份没有变。发布失败时停止，后面的产物和记录都不写；不直接改正式 Plan 修补。
+   发布前把 Phase 5–6 新接受的可实施工作并入本轮完整任务输入；有变化时重新执行同一 emit 步骤并严格回读，保留这份最终输入给发布后的阶段任务步骤。确认接受的基础修改、失败模式和实施任务都在，没有新的二级标题，Plan 身份没有变。发布失败时停止，后面的产物和记录都不写；不直接改正式 Plan 修补。发布已成功而严格回读未完成时，只补读同一 `PLAN_FILE`，成功后再发布阶段任务。
 
-6. 正式 Plan 发布并严格回读后，引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 的 `plan-review` publish 步骤，使用发布前暂存任务所用的同一份最终输入，保留实际阶段任务产物。
+6. 正式 Plan 发布并严格回读后，引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 的 `plan-review` publish 步骤，使用发布前暂存任务所用的同一份最终输入，保留回执 `PHASE_TASKS_PUBLISHED` 中的准确路径。
 
-7. 随后引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，传入 Phase 3 已延期和本阶段选择 Add 的条目；这些决定不重复询问。
+7. 随后引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，传入 Phase 3 已延期和本阶段选择 Add 的条目；这些决定不重复询问。有已批准的条目待写入，且[宿主计划模式禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-completion-status.md#flow)时，保留已发布的 Plan、阶段任务和原决定，写入前明确说明尚未保存，继续完成 Ledger、决定摘要、看板、报告和 Exit Plan Mode Gate；实际退出计划模式后，再沿用原决定和既有 `add` 写入并按实际回执报告。
 
 8. 引用 [Review Log](scripts/resolvers/gen-parax-review-log.md) 的 `plan-review` 输出：输入 Completion Summary 冻结的 `unresolved`、`critical_gaps`、主审 `issues_found`、模式、三个范围数，以及公共 Outside Voice 实际返回的结果。保留真实事务结果。
 
 9. Ledger 成功后执行入口 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) 已规定的方向摘要，提供本轮模式、范围结果、结论和比较过的方案；它与流程中即时记录的长期决定分别保存。
 
-10. 引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md)，显示当前准确 Plan 的实际看板。
+10. 引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md)，传入准确 `PLAN_FILE`、评审名 `plan-review` 和本轮逐项未决原文；Claude 与 Codex 都评审过且会话中可见双方发现时附一行比对，否则交空值。原样展示返回的 `dashboard`。
 
-11. 引用 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md)，消费同一次看板调用返回的报告，不让模型另写一份统计。以上各步的格式、命令和失败处理直接服从对应公共合同。
+11. 引用 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md)，使用同次看板调用返回的 `reportPath`，不让模型另写一份统计。以上各步的格式、命令和失败处理直接服从对应公共合同。
 
 12. 推荐下一步，读 Dashboard 判断，手动顺序遵守 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow)：先完成适用的设计，再由用户选择 BDD，最后推荐工程评审；这些不是强制前置。Autoplan 仍由自身合同编排，不在本 Skill 嵌入 Case：
     - Section 11 没有跳过，或接受的扩展包含界面功能时，推荐 `/plan-design-review`；SCOPE_REDUCTION 不推荐完整设计评审。但已确认缩小范围或取消功能影响现有 Approved Mockups 时，提供 PDR 按 [UI Scope](plan-deisgn-review-doc.md#pdr-05) 更新原引用的选项；无 UI 不因此生图、评分或做七项评审。本 Skill 保留设计节点，交接准确的新 Plan 与已确认取消项，不自行删图。手动执行时设计和工程都适用，优先推荐设计。
     - 尚无适用的已完成 Case 结果，且用户本轮没有明确选择时，提供 `/plan-case-review` 选项，说明它维护采用 BDD 表达、供实现和验收使用的产品／业务行为用例；已有适用结果或明确选择时尊重现有结果和选择，不重复问；不把生成用例说成已经实现或执行测试。
     - `skip_eng_review=true` 时不推荐工程评审；否则强烈建议在适用的设计和用户选做的 Case 之后运行 `/plan-eng-review`，也允许用户直接选择工程评审或先不跑。本次扩大或缩小范围、取消 UI 或功能、改变架构方向时，说明受影响的旧 CASE、工程结论及 QA 清单需要按最新要求重新核对；未关闭工程建议时推荐重新工程评审，不自动重跑或改写其他生产者的产物。
     - 已有设计评审不再覆盖本次接受的界面变化时一并说明；有 UI 范围时提醒实现完成后运行 `/parax:design-review` 检查实际页面。
-    - 用一次 AskUserQuestion 只列适用选项：`/plan-design-review`、`/plan-case-review`、`/plan-eng-review`、先不跑。保留选择，继续完成第 13 步、Section self-check 和 Exit Plan Mode Gate；然后才按当前宿主已有的 Skill 调用或加载执行方式运行用户选中的一个评审，传入准确 `PLAN_FILE` 和报告写回后的最新已发布快照，通过已有生成 Skill 路径取得完整正文并执行该入口合同。先不跑也完成这些收尾再结束，不默认串行运行其余评审。
+    - 用一次 AskUserQuestion 只列适用选项：`/plan-design-review`、`/plan-case-review`、`/plan-eng-review`、先不跑。保留选择，继续完成第 13 步、Section self-check 和 Exit Plan Mode Gate；然后才按当前宿主已有的 Skill 调用或加载执行方式运行用户选中的一个评审，传入准确 `PLAN_FILE` 和报告写回后的最新已发布快照；直接交给 `/plan-case-review` 时一并传入第 6 步 `PHASE_TASKS_PUBLISHED` 返回的准确路径。通过已有生成 Skill 路径取得完整正文并执行该入口合同。先不跑也完成这些收尾再结束，不默认串行运行其余评审。
 
 13. 引用 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md)，当前 Skill 为 `plan-review`；结束前的回顾同时引用 [Completion Status](scripts/resolvers/preamble/gen-completion-status.md)。不把普通问题、范围决定、任务和统计重复当作长期经验。
 
@@ -605,7 +609,8 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 |---|---|---|
 | 方向产物步骤中断 | 公共 Plan Direction 步骤实际已保存的内容 | 按其合同恢复输入；不谎报完成 |
 | 正式 Plan 发布前 | 原正式 Plan 和诊断用修订输入 | 不直接改正式文件补洞 |
-| 正式 Plan 发布后、后续步骤前 | 已发布 Plan 及已成功的公共产物 | 依 Tasks、TODO、Ledger 合同处理真实结果，不重复询问已定事项，也不重写已由公共重梳步骤处理的统计 |
+| 业务 Plan 已发布、严格回读未完成 | 同一正式路径和成功发布结果 | 只补 `read-published`；成功后进入阶段任务 |
+| 正式 Plan 发布并严格回读后、后续步骤前 | 已发布 Plan 及已成功的公共产物 | 依 Tasks、TODO、Ledger 合同处理真实结果，不重复询问已定事项，也不重写已由公共重梳步骤处理的统计 |
 | Ledger 成功后、报告前 | Plan 和实际 Ledger | 按 Dashboard、Report 合同生成报告 |
 | 完整结果已发布 | 本轮真实结果 | 精确重跑按各公共工具自己的合同 |
 
@@ -617,7 +622,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 
 | File | Content |
 |---|---|
-| `skills/plan-review/SKILL.md.tmpl` | frontmatter、`{{PREAMBLE}}`、`{{BASE_BRANCH_DETECT}}`、`# Plan Review`、`{{PRIOR_DECISIONS}}`、`{{CAPTURE_DECISIONS}}`（贯穿流程的即时规则与收尾摘要说明）、评审规则、Phase 1（含 `{{PLAN_SELECTION_POLICY:plan-review}}`、`{{TODOS_POLICY:read}}`、系统审查、历史方向 latest/read、回顾检查、UI 范围、扩展类风格参考、Landscape Check、`{{PRIOR_LEARNINGS}}`）、`{{SECTION_INDEX:plan-review}}`、Phase 2（含 `{{PLAN_REVIEW_REQUIREMENT_CLARIFICATION}}`、`{{COUNTER_EVIDENCE}}`、`{{CONFIDENCE_CALIBRATION}}`）、Phase 3（含 `{{PLAN_DIRECTION}}`）、`{{SECTION:review-sections}}`、Section self-check、`{{EXIT_PLAN_MODE_GATE}}` |
+| `skills/plan-review/SKILL.md.tmpl` | frontmatter、`{{PREAMBLE}}`、`{{BASE_BRANCH_DETECT}}`、`# Plan Review`、`{{PRIOR_DECISIONS}}`、`{{CAPTURE_DECISIONS}}`（贯穿流程的即时规则与收尾摘要说明）、评审规则、Phase 1（含 `{{PLAN_SELECTION_POLICY:plan-review}}`、`{{TODOS_POLICY:read}}`、系统审查、历史方向 latest/read、回顾检查、UI 范围、预选扩展时的风格参考、Landscape Check、`{{PRIOR_LEARNINGS}}`）、`{{SECTION_INDEX:plan-review}}`、Phase 2（含 `{{PLAN_REVIEW_REQUIREMENT_CLARIFICATION}}`、`{{COUNTER_EVIDENCE}}`、`{{CONFIDENCE_CALIBRATION}}`）、Phase 3（此时才选扩展则补查风格参考；含 `{{PLAN_DIRECTION}}`）、`{{SECTION:review-sections}}`、Section self-check、`{{EXIT_PLAN_MODE_GATE}}`、宿主原先禁止写根 `TODOS.md` 时实际退出计划模式后沿原决定写入已批准提案 |
 | `skills/plan-review/sections/review-sections.md.tmpl` | 不跳过规则、`{{ANTI_SHORTCUT}}`、十一项检查（Section 11 适用时在本项检查前展开 `{{DESIGN_SYSTEM_POLICY:consumer}}`）、写入接受的修改（含 `{{TASKS_SECTION_EMIT:plan-review}}`）、`{{OUTSIDE_VOICE}}`、外部意见只作参考的规则、实现后的设计检查提醒、提问规则、Required Outputs、TODO 候选、Completion Summary、发布、`{{PHASE_TASKS_PUBLISH:plan-review}}`、`{{TODOS_POLICY:add}}`、`{{PARAX_REVIEW_LOG}}`、执行入口已规定的方向摘要、`{{REVIEW_DASHBOARD}}`、`{{PLAN_FILE_REVIEW_REPORT}}`、推荐下一步、格式规则、`{{CAPTURE_LEARNINGS}}`、各模式对照表 |
 | `skills/plan-review/sections/manifest.json` | 分段索引：`review-sections`，标题和触发说明为十一项检查、外部意见、Required Outputs、发布和 Review Report，在 Phase 3 之后按宿主方式取得全文 |
 
@@ -641,18 +646,18 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | Requirement clarification | 前提挑战时完整重梳，适用 Independent Review 与 Spec Review 不被跳过；各自许可、宿主、次数与不可用出口不变；候选决定后才回写当前 Plan，不新建或提前发布，不启动下一 Skill |
 | Plan updates | 局部基础修改、七列失败模式、整节替换与空数组移除；重梳有对应真实结果才改独立证据或顾虑，合并有效原文和决定审计；无结果保留旧节点且不冒充本轮；工程失败表、设计节点和独立 CASE 不变 |
 | Clarification statistics | 重梳公共步骤按实际复核结果记录，不等待候选采用或父流程发布；父流程不重复调用，不混入方向或阶段外审记录 |
-| Plan Direction integration | 所有模式在 Phase 1 保留历史 latest/read：none 继续，查询或读取错误停止，适用历史只作证据；生成步骤只在扩展模式、提案决定后和实现决定前调用；本轮严格结果用于主审和外部意见 |
+| Plan Direction integration | 所有模式在 Phase 1 保留历史 latest/read：none 继续，查询或读取错误报原错，只略过依赖该历史证据的判断；生成步骤只在扩展模式、提案决定后和实现决定前调用；本轮严格结果用于主审和外部意见 |
 | Tasks and TODO integration | 输入本轮接受与延期的真实工作；最终暂存任务与阶段发布使用同一完整输入；非扩展模式不因 TODO 决定读写方向产物；已定事项不再问 |
-| Outside Voice integration | 已严格回读修订后调用；按公共合同消费单份有效结果或 null，不要求双份结果；所有实质意见交用户决定；主审和外部计数分开 |
+| Outside Voice integration | Claude 宿主在严格回读修订后调用，消费单份有效结果或 null；Codex 宿主直接传 null；完整展示实质意见，沿用已有适用决定，仍需取舍的才问；主审和外部计数分开 |
 | Ledger and report integration | 传准确 Plan 和冻结语义值；Ledger 先于 Dashboard；报告来自同次看板调用；下一步按适用设计、可选 BDD、工程及跳过选择；无适用的已完成 Case 结果且本轮未决定时提供选项，已有结果或明确选择时不重复问；不跳过本轮收尾；范围缩小影响旧图时只交 PDR 引用更新，不擅改设计节点；旧 CASE、工程与清单按实际影响给建议，交接准确 Plan 与最新已发布快照 |
 
 付费 E2E 只验证确定性测试替代不了的真实模型行为，每个场景到目标边界即停止：
 
-1. HOLD_SCOPE、没有 UI：Claude 和 Codex 都可用，外部意见只调用 Codex 一次；拿到有效结果后完整展示，不再调用 Claude，清理临时文件后停止。
+1. Claude 宿主，HOLD_SCOPE、没有 UI：Claude 和 Codex 都可用，外部意见只调用 Codex 一次；拿到有效结果后完整展示，不再调用 Claude，清理临时文件后停止。
 2. SCOPE_EXPANSION、有 UI：选定模式，写入并严格读取 Plan Direction，拿到第一份可用的 Spec Review 结果后停止。
 3. 前提挑战中用户选择借用 `/plan` 梳理：完整读取 Plan 及所需 Section，执行需求梳理、适用独立复核、Spec Review 和候选决定；采用改动并严格回读同一 `PLAN_TEMP`、返回 Foundation Analysis 后停止。许可、拒绝、不可用、候选修改及写入失败按单分支定向场景核对，不把进入第一步当作完整借用通过。
 4. 前提挑战中用户拒绝借用 `/plan`：继续评审，本轮不再问，形成继续执行的证据后停止。
-5. Codex 不可用：外部意见只用 Claude 的结果，展示后停止。
+5. Claude 宿主，Codex 不可用：外部意见只用 Claude 的结果，展示后停止。
 
 测试隔离 HOME、PARAX_STATE_ROOT 和 TMPDIR；付费 E2E 保留真实认证边界，不修改认证状态。
 
