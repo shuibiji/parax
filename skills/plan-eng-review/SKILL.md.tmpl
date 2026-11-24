@@ -1,21 +1,20 @@
 ---
 name: plan-eng-review
 description: |
-  Reviews how to build an existing Plan: contract, reuse, dependencies, failure modes,
-  tests, and complexity. Use for the focused engineering gate or through autoplan.
+  Reviews how to build an existing Plan: scope, architecture, code quality, tests,
+  performance, and failure modes. Use for the focused engineering gate or through autoplan.
 allowed-tools:
   - Bash
   - Read
   - Glob
   - Grep
   - Write
-  - Edit
-  - AskUserQuestion
-  - Agent
   - WebSearch
+  - Agent
+  - AskUserQuestion
 when_to_use: |
   Use when the user wants a focused engineering review of how an existing Plan will
-  be built, including reuse, dependencies, failure modes, tests, and complexity.
+  be built, including scope, architecture, code quality, tests, performance, and failure modes.
 preamble-tier: 2
 metadata:
   version: "1.0.0"
@@ -25,156 +24,98 @@ metadata:
 
 {{PREAMBLE}}
 
-Technical review of any Plan before code is written. Every accepted finding is applied only to a
-complete staged revision. `PLAN_FILE` remains the immutable durable target until the final validated
-`publish-revision`; the ledger-backed `## PARAX REVIEW REPORT` is written only after that publication.
+{{CAPTURE_DECISIONS}}
 
-**Scope:** plan-eng-review clarifies HOW to build the plan across six dimensions —
-implementation contract, how-to-build + reuse, dependencies & unknowns, impact &
-failure modes, test strategy, complexity brake. It runs before code exists, so there
-is no diff to review here: scope-drift detection, the adversarial diff pass, and the
-parallel checklist review belong to /review (the code phase), not to this plan-stage
-review. plan-eng-review always runs — every plan gets a technical review. The methodology
-adapts to the plan's content automatically.
+Review how to implement the confirmed requirement before writing code. Work on one complete staged revision. Explain concrete tradeoffs, recommend an option, and use the user's decisions. Only the typed writers modify the Plan. Do not implement the application here.
 
-**Second opinion:** an independent outside-voice challenge from a different AI model
-runs as a standard step when enabled on the Claude host (see below); the Codex host skips it.
-It is advisory and never gates this review —
-each of its findings takes effect only when the user accepts it.
+## Priority hierarchy
 
-{{PRIOR_LEARNINGS}}
+Under compaction preserve Step 0, the test diagram, opinionated recommendations, then everything else. Never skip Step 0 or the diagram. Do not preemptively warn about context limits.
+
+## Engineering preferences
+
+Flag repetition. Prefer thorough tests, including edge cases. Avoid fragile shortcuts and premature abstractions. Favor explicit code over clever code and the smallest diff that cleanly expresses the change. When the foundation needs replacing, say why and recommend the necessary rewrite.
+
+## Documentation and diagrams
+
+Use ASCII diagrams for data flows, state transitions, dependencies, pipelines and decision trees. Identify complex relationships, request flows, mixed-in behavior, multi-step services or non-obvious test setups where a diagram belongs in a code comment. When a planned change affects a diagram, include updating it in the same change; flag stale diagrams you encounter.
+
+{{PRIOR_DECISIONS}}
 
 {{TODOS_POLICY:read}}
 
 {{SECTION_INDEX:plan-eng-review}}
 
----
+## Entry
 
-## Step 0 — Pre-flight (every run)
+**Autoplan inline:** Engineering is last. Use the parent's exact Plan, latest strictly read shared `PLAN_TEMP`, and the actual CASE saved, read back and reviewed as required by its Case phase in this run. Read that entire file. Validate its structure with `parax-case-validate.ts "$CASE_FILE"` and use `checkCaseVisualTargets` from `lib/case-visual-target.ts` with its actual full body and `PLAN_SNAPSHOT.approvedMockups.map(mockup => mockup.path)` from the shared revision; report any problems before dependent analysis. Do not discover a different CASE or substitute the last published design. An existing file alone does not establish a completed phase. Without the current handoff stop dependent engineering analysis. Run Scope Challenge, the parent's dual outside review, then the four sections including the Tests checklist. In this mode the parent handles the review's questions and stage decisions under its inline rules. Bring a proposed scope reduction to the parent's decision gate; only record `SCOPE_REDUCED` after acceptance and the affected recheck. Skip standalone entry and use the shared revision immediately. Return accepted staged changes, task input, checklist and phase results to the parent. Do not repeat standalone selection, single outside opinion, final publication, main Ledger/report, final decisions or exit. The original Autoplan resumes an interrupted phase.
 
-1. {{PLAN_SELECTION_POLICY:required}}
-2. **Prepare one complete staged revision.** Set `PLAN_FILE` to the exact selected durable
-   Plan path, then run:
+**Standalone:** Select the published Plan once.
 
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE"
-   ```
-
-   Retain the returned `PLAN_TEMP` path. A non-zero exit means the published
-   Plan was unreadable, malformed, or outside its canonical directory: STOP without editing it.
-   From this point until Step 5.5 succeeds, every Plan Read, Edit, and section writer MUST target
-   `PLAN_TEMP`. `PLAN_FILE` is the immutable publication target. Never copy, redirect, or rename
-   staged bytes onto `PLAN_FILE` yourself.
-
-3. **Read the staged Plan.** Read `PLAN_TEMP` in full — it is the frozen document under review; use it
-   as the source of truth for the requirement, constraints, and chosen direction. Review
-   whatever it contains: a thin or partial Plan (a missing or empty section) is itself a
-   review finding to raise when the missing content matters to the requirement. The fixed base
-   fields are optional, not a presence gate.
-   - `PLAN_TEMP` missing or unreadable → STOP. Preserve `PLAN_TEMP` for diagnosis;
-     do not modify `PLAN_FILE`.
-
-4. **Read the staged design inputs.** Run
-   `bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP"`. Use the returned
-   `proposedDesign`, `approvedDesignDirection`, and `approvedMockups` as part of the Plan under review.
-   A missing optional design node supplies no design constraint; do not invent one.
-
-5. **Repository commit staleness probe (STANDALONE runs only — skip when dispatched by
-   autoplan, whose inline plan-review just completed and logs later).** Read the ledger with
-   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`. A non-zero exit means an existing ledger is
-   malformed, ambiguous, or unreadable: STOP and report the concrete error. A validated empty array
-   means no prior review and follows the no-record branch below; never use partial rows. The command
-   includes plan-bound records from every branch log, so evidence follows the selected project plan
-   after a branch switch. Find the most
-   recent `plan-review` record whose `plan` exactly matches the selected plan's basename; ignore
-   records without `plan` because they cannot be attributed to this requirement. Compare that
-   record's `commit` against current HEAD (`git rev-list --count <record-commit>..HEAD`).
-   - > 0 commits → warn: "N commits since plan-review — repository changes may no longer
-     match the reviewed direction. Consider running /plan-review." Proceed.
-   - = 0, or no plan-review record → proceed.
-
-6. **Trace current code dependencies.** Read the relevant callers, callees, imports, and
-   registrations to assess architecture and the impact on existing code. Verify critical
-   relationships against current source and state any missing evidence.
-
-7. **Scan the relevant codebase areas** the plan touches.
-
-8. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
-   above. Do not rerun the search or treat a parser failure as an empty result.
-
----
-
-
+{{PLAN_SELECTION_POLICY:required}}
 
 {{BENEFITS_FROM}}
 
-## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE, run it BEFORE the six dimensions
+Continue only with the selected exact `PLAN_FILE` and strict snapshot. Start a single business revision:
 
-Do this first, not last. This gate reviews how to deliver the confirmed outcome; it must never
-re-open whether the user-requested product outcome should exist. Only challenge technical components
-introduced to deliver that outcome. If the framework already ships what the plan proposes to hand-roll,
-that finding must land while the design can still be CUT — reviewing six dimensions of an
-architecture that shouldn't be built is wasted work, and a scope-reduction finding that
-arrives after the review is written arrives too late to reduce anything.
+```bash
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
+```
 
-### Technical simplicity ladder
+Use the returned `PLAN_TEMP=` path. Stop on a failed preparation; leave the published Plan intact.
 
-Apply these checks in order to every helper, abstraction, service, library, infrastructure component,
-or architectural layer introduced by the Plan:
+```bash
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
+```
 
-1. **Need — is this technical component necessary?** Remove speculative components whose only
-   justification is a possible future need. This never removes the user-requested product outcome.
-2. **Repository — can existing code, helpers, types, or patterns solve it?** Read the relevant code
-   before proposing a parallel implementation.
-3. **Standard library — can the language or runtime solve it?** Prefer the standard facility when it
-   fully covers the current requirement.
-4. **Native platform — can the browser, operating system, database, or framework solve it?** Prefer
-   the native constraint or primitive over custom application code when it is sufficient.
-5. **Installed dependency — can a dependency already in the project solve it?** Reuse it when a few
-   direct calls cover the need; do not add another dependency for the same job.
-6. **Minimum code — can the remaining work be expressed directly in a few lines?** Prefer the direct
-   implementation over a new abstraction used only once.
+Review the full snapshot, including `planBase`, prior `failureModes`, `engFailureModes`, `implementationTasks`, `approvedMockups`, `proposedDesign`, `approvedDesignDirection` and the report in `body`. A thin Plan can raise review questions. Optional prior reviews are not prerequisites. Use the design text and references in this Plan; do not open images, root DESIGN.md, Plan Direction or other phases' task files.
 
-Stop at the first sufficient solution. Record the heavier Plan choice and the sufficient alternative as
-one scope-reduction finding. The six checks are not six user questions: ask once only when adopting the
-simpler path changes the Plan and requires a real user decision. A clean Plan produces no ladder question.
-Run the counter-evidence step below only for technical components that remain after this ladder; do not
-research a heavier component that has already been removed.
+Read the independent CASE for this exact Plan, including when no Case report has been recorded. The existing reader binds the canonical sibling and the report link and returns the actual path and full body:
+
+```bash
+printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
+const [root, plan] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const {checkPlanCaseBody} = await import(`${root}/lib/case-artifact.ts`);
+const snapshot = await Bun.stdin.json();
+const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
+if (found) {
+    checkPlanCaseBody(found.body, snapshot.approvedMockups.map(mockup => mockup.path));
+}
+console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE"
+```
+
+Only `null` means both file and report link are absent: proceed without BDD. Otherwise retain the returned `path` as `CASE_FILE` and read the full validated `body` before deciding applicability.
+
+For a broken link, unreadable or invalid CASE, report the actual diagnostic, stop the dependent analysis and continue independent checks. Use applicable validated behavior in Architecture, Tests and the checklist. If it conflicts with the Plan, surface the specific discrepancy; do not infer completion, modify CASE or count scenarios as implemented tests. For an uncontracted business conflict, stop and ask the user. If `planBase.supersedes` names an earlier Plan, strictly `read-published` that sibling for background only. Report its actual read error and continue with the current Plan.
+
+**Same-run continuation:** Use the same project, branch, exact Plan, caller, saved answers, inputs, receipts and counts to find the first unfinished step. Before publication read the original revision; wait on a pending question or outside call. After publication use the durable Plan and retained tasks; do not recreate the business revision. After task publication finish remaining TODOs and closeout; after Ledger finish the pending direction summary, dashboard or report using retained output. After report publication finish only pending learning, handoff, self-check, exit and deferred TODO saves. Complete missing readbacks without repeating successful writes. If a required path, decision, count or receipt is missing, state `NEEDS_CONTEXT` and the last successful step. Recheck changed content against accepted decisions; start a fresh revision and fresh counts only on an explicit new run.
+
+## Step 0: Scope Challenge
+
+Read the affected repository code, callers and direct dependencies. Verify conclusions at their sources; state what evidence is missing.
+
+1. Which existing code or output already solves each subproblem?
+2. What is the smallest complete change? What can wait without blocking the goal?
+3. Does the Plan touch more than 8 files or introduce more than 2 new classes or services? Identify the parts a simpler version could avoid.
+4. For each proposed architecture, infrastructure or concurrency choice, check the available evidence:
 
 {{COUNTER_EVIDENCE}}
 
-Act on what you find, here, before Step 1:
-- **A built-in already does this** → STOP the review. Raise it as a **scope reduction** via
-  AskUserQuestion: name what the framework provides, what the plan would hand-roll, and ask
-  whether to cut the plan down to using it. Do not review the hand-rolled design as if the
-  built-in did not exist.
-- **Known CVE / deprecated dependency** → **CRITICAL** finding, not informational. Fold into
-  ③ Dependencies & unknowns.
-- **Documented anti-pattern / dated approach** → fold into ② How to build it + reuse and
-  ④ Impact & failure modes.
+5. Which open TODOs block this work, fit without expanding scope, or should be proposed as follow-up?
+6. Compare the complete option (tests, boundaries, error paths) to shortcuts; recommend completeness when the actual difference in assisted effort is small.
+7. For a new distributable CLI, library, image or app, check build, CI/CD, target platforms, release, and how users obtain it. List explicitly deferred distribution under NOT in scope.
 
-If none of the above fires, say what you searched and proceed to Step 1.
-
----
+Only if the complexity threshold triggers, stop and call AskUserQuestion: name the excess, show the minimum version and ask whether to reduce scope or proceed as planned. Wait before Section 1 or any proposed Plan change. On acceptance, use the section's `update-base` and strict readback for the changed `narrowestWedge`, `nonGoals` or `recommendedApproach`; mode is `SCOPE_REDUCED`. Otherwise use `FULL_REVIEW`. Show the Step 0 conclusions, including search results or unavailability. Do not add a second scope gate, reargue the decision, silently cut components or withhold tasks based on complexity.
 
 {{SECTION:review-sections}}
 
-## Section self-check (before you finish)
+## Section self-check
 
-Confirm you Read the review section the Section index named, and executed every
-review dimension (all six), the outside voice when enabled and supported by the host, the required outputs, and the
-review report in full. If you produced findings or the review report from memory
-without Reading `sections/review-sections.md`, stop and Read it now.
-
-
-## Next Steps
-
-Standalone review done.
-- FAIL → fix the problem in plan.md directly, narrow the wedge, re-run.
-- PASS → Next: /autoplan (complete summary, recommended) or /plan-case-review (BDD scenarios).
+On Claude confirm you read the generated `sections/review-sections.md` from the index; on Codex execute the same section inline. Check the four sections, Tests checklist write/readback, Required Outputs and Review Report against actual results. On Claude account for the outside result, skip or unavailability and applicable record; Codex has no standalone outside section. If you worked from memory, read the section and complete the omitted work.
 
 {{EXIT_PLAN_MODE_GATE}}
 
-{{TODOS_POLICY:add}}
-
-{{CAPTURE_LEARNINGS}}
+After actually leaving a host Plan Mode that prohibited writes to root TODOS.md, save approved outstanding proposals through the same TODO add policy. Use the original choices and actual receipts; never save an item twice.

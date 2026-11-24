@@ -1,196 +1,54 @@
 /**
- * @fileoverview 验证工程计划评审范围闸的顺序、审计痕迹和反证分支
+ * @fileoverview 核对工程评审的范围决定、四段顺序和产物交接
  */
-import {describe, expect, test} from "bun:test";
+import {expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {getHostConfig} from "../hosts";
+import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 
-const REPO = join(import.meta.dir, "..");
-const GATE = "## Step 0.5 — Counter-evidence";
-const DISPATCH = "> **STOP.** Before running the six-dimension review";
-
-/**
- * 读取工程计划评审技能正文
- * @returns 技能正文
- */
-function skill(): string {
-    return readFileSync(join(REPO, "skills/plan-eng-review/SKILL.md"), "utf8");
-}
+const directory = join(import.meta.dir, "../skills/plan-eng-review");
+const entry = readFileSync(join(directory, "SKILL.md"), "utf8");
+const section = readFileSync(join(directory, "sections/review-sections.md"), "utf8");
 
 /**
- * 查找代码围栏之外的二级标题边界
- * @param text Markdown 正文
- * @returns 二级标题对应的段落边界
+ * 检查标记是否依次出现在正文中
+ * @param text 生成后的正文
+ * @param markers 按执行顺序排列的标记
  */
-function sectionBounds(text: string): Array<{start: number; end: number}> {
-    const headings: number[] = [];
-    let fence: {char: string; len: number} | null = null;
+function expectOrder(text: string, markers: string[]): void {
     let offset = 0;
-    while (offset <= text.length) {
-        const newline = text.indexOf("\n", offset);
-        const line = text.slice(offset, newline < 0 ? text.length : newline);
-        const match = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (match) {
-            const char = match[1]![0]!;
-            const len = match[1]!.length;
-            const info = match[2]!;
-            if (fence === null) {
-                fence = {char, len};
-            } else if (char === fence.char && len >= fence.len && info.trim() === "") {
-                fence = null;
-            }
-        } else if (fence === null && /^ {0,3}##[ \t]/.test(line)) {
-            headings.push(offset);
-        }
-        if (newline < 0) {
-            break;
-        }
-        offset = newline + 1;
+    for (const marker of markers) {
+        const index = text.indexOf(marker, offset);
+        expect(index, marker).toBeGreaterThanOrEqual(offset);
+        offset = index + marker.length;
     }
-    return headings.map((start, index) => ({
-        start,
-        end: index + 1 < headings.length ? headings[index + 1]! - 1 : text.length,
-    }));
 }
 
-/**
- * 提取代码围栏之外的指定二级标题段落
- * @param headingPrefix 标题前缀
- * @returns 段落正文
- */
-function section(headingPrefix: string): string {
-    const text = skill();
-    const from = text.indexOf(headingPrefix);
-    if (from < 0) {
-        throw new Error(`Missing section: ${headingPrefix}`);
-    }
-    const own = sectionBounds(text).find((bounds) => bounds.start === from);
-    if (!own) {
-        throw new Error(`Section heading is inside a code fence: ${headingPrefix}`);
-    }
-    const body = text.slice(own.start, own.end);
-    if (body.trim().length < 400) {
-        throw new Error(`Section is unexpectedly short: ${headingPrefix} (${body.length})`);
-    }
-    return body;
-}
-
-describe("scope gate ordering", () => {
-    test("heading declares execution before the six dimensions", () => {
-        expect(skill(), "Gate heading no longer declares its ordering")
-            .toMatch(/^## Step 0\.5 — Counter-evidence \(falsification\) — a SCOPE GATE, run it BEFORE the six dimensions$/m);
-    });
-
-    test("explains why late scope findings waste review work", () => {
-        const output = section(GATE);
-        expect(output, "Late scope-reduction consequence is missing")
-            .toMatch(/arrives after the review is written arrives too late to reduce anything/);
-        expect(output, "Wasted-review consequence is missing")
-            .toMatch(/reviewing six dimensions of an\s*architecture that shouldn't be built is wasted work/);
-    });
-
-    test("runs during scope checking before the formal engineering review", () => {
-        expect(section(GATE), "Engineering review timing is missing")
-            .toMatch(/Run this check inside the scope check, before the formal engineering review starts\./);
-    });
-
-    test("places the six-dimension dispatch after the gate", () => {
-        const text = skill();
-        const gate = text.indexOf(GATE);
-        expect(gate, "Scope gate section is missing").toBeGreaterThan(-1);
-        const dispatch = text.indexOf(DISPATCH);
-        expect(dispatch, "Six-dimension dispatch pointer is missing").toBeGreaterThan(-1);
-        expect(dispatch, "Six-dimension dispatch precedes the scope gate").toBeGreaterThan(gate);
-        expect(text.slice(dispatch, dispatch + 400), "Dispatch does not require the completed gate")
-            .toMatch(/only after Step 0 pre-flight and the Step 0\.5 scope gate/);
-    });
+test("scope choice precedes the four sections and accepted reductions are staged", () => {
+    expect(entry.slice(0, entry.indexOf("\n---", 3))).not.toContain("  - Edit");
+    expectOrder(entry, ["## Capture Decisions", "prepare-revision", 'read-revision "$PLAN_TEMP"', "## Step 0: Scope Challenge", "more than 8 files", "more than 2 new classes or services", "AskUserQuestion", "SCOPE_REDUCED", "FULL_REVIEW", "sections/review-sections.md"]);
 });
 
-describe("auditable scope-gate exits", () => {
-
-    test("keeps the gate contiguous through the dispatch pointer", () => {
-        const text = skill();
-        const gate = text.indexOf(GATE);
-        const dispatch = text.indexOf(DISPATCH);
-        expect(dispatch, "Six-dimension dispatch pointer is missing").toBeGreaterThan(gate);
-        const between = text.slice(gate + GATE.length, dispatch);
-        const strayHeadings = [...between.matchAll(/^ {0,3}## .*$/gm)].map((match) => match[0]);
-        expect(strayHeadings, `Unexpected headings truncate the gate: ${strayHeadings.join(" | ")}`)
-            .toEqual([]);
-        expect(section(GATE).length, "Gate body is unexpectedly short").toBeGreaterThan(3800);
-    });
-
-    test("retains every exit path", () => {
-        const output = section(GATE);
-        expect(output, "Document-project exit is missing")
-            .toMatch(/counter-evidence skipped — document project/);
-        expect(output, "Software and mixed projects can bypass the gate")
-            .toMatch(/Applicability: software \/ mixed project → run\./);
-        expect(output, "No-match exit is missing")
-            .toMatch(/Say what you looked for and that this search found no match/);
-        expect(output, "Unavailable-search exit is missing").toMatch(/If the search tool is unavailable before you send a query/);
-        expect(output, "Sourced-finding exit is missing")
-            .toMatch(/record it as a finding WITH its source/);
-        expect(output, "Default exit does not record the searches")
-            .toMatch(/If none of the above fires, say what you searched and proceed to Step 1/);
-    });
-
-    test("continues the remaining checks when search is unavailable", () => {
-        expect(section(GATE), "Unavailable-search handling is incorrect")
-            .toMatch(/If the search tool is unavailable before you send a query, say so and continue with the remaining checks/);
-    });
-
-    test("searches with generalized terms and asks no search-permission question", () => {
-        const output = section(GATE);
-        expect(output, "Generalized-term restriction is missing")
-            .toMatch(/Search public sources with generalized terms only — no project name or internal identifiers\./);
-        expect(output).toMatch(/Do not add a search-permission question here/);
-        expect(output).not.toMatch(/Privacy gate/);
-    });
+test("standalone CASE validation uses the staged snapshot and inline tasks exist before handoff", () => {
+    expectOrder(entry, ["const {readPlanCase}", "const {checkPlanCaseBody}", "checkPlanCaseBody(found.body, snapshot.approvedMockups.map"]);
+    expectOrder(section, ['replace-tasks', 'PLAN_ENG_REVIEW_TASKS_INPUT', 'publish-revision "$PLAN_FILE" "$PLAN_TEMP"']);
 });
 
-describe("search absence is not nonexistence", () => {
-    test("states that absence is not proof", () => {
-        expect(section(GATE), "Absence-versus-proof rule is missing")
-            .toMatch(/this search found no match\.\s*Do not conclude that it does not exist\./);
-    });
+test("the checklist follows the coverage diagram before performance and the outside opinion", () => {
+    expectOrder(section, ["### 1. Architecture", "### 2. Code Quality", "### 3. Tests", "COVERAGE", "QUALITY", 'parax-test-plan.ts" write --source eng-review', "TEST_PLAN_FILE", "Prompt/LLM changes", "### 4. Performance", "## Required Outputs"]);
 });
 
-describe("built-in scope reduction", () => {
-    test("stops the review and asks the user", () => {
-        const output = section(GATE);
-        expect(output, "Built-in discovery does not stop the review")
-            .toMatch(/\*\*A built-in already does this\*\* → STOP the review/);
-        expect(output, "Scope-reduction question is missing")
-            .toMatch(/Raise it as a \*\*scope reduction\*\* via\s*AskUserQuestion/);
-    });
+test("Codex inlines Tests without dispatching the standalone outside opinion", () => {
+    const output = buildExternalSkill(getHostConfig("codex"), "plan-eng-review", join(directory, "SKILL.md.tmpl"), join(directory, "../.."));
+    const body = output.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
+    expectOrder(body, ["## Step 0: Scope Challenge", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Required Outputs"]);
+    expect(body).not.toContain("## Outside Voice — Independent Challenge");
+    expect(section).toContain("## Outside Voice — Independent Challenge");
+});
 
-    test("prohibits reviewing as if the built-in did not exist", () => {
-        expect(section(GATE), "Hand-rolled review prohibition is missing")
-            .toMatch(/Do not review the hand-rolled design as if the\s+built-in did not exist/);
-    });
-
-    test("presents the built-in comparison before asking", () => {
-        expect(section(GATE), "Built-in comparison requirements are missing")
-            .toMatch(/name what the framework provides, what the plan would hand-roll, and ask\s*whether to cut/);
-    });
-
-    test("routes documented anti-pattern findings", () => {
-        expect(section(GATE), "Anti-pattern routing is missing")
-            .toMatch(/\*\*Documented anti-pattern \/ dated approach\*\* → fold into ② How to build it \+ reuse and\s*④ Impact & failure modes/);
-    });
-
-    test("treats CVEs and deprecations as critical", () => {
-        expect(section(GATE), "CVE and deprecation severity is not critical")
-            .toMatch(/\*\*Known CVE \/ deprecated dependency\*\* → \*\*CRITICAL\*\* finding, not informational/);
-    });
-
-    test("retains all three searches and their trigger", () => {
-        const output = section(GATE);
-        expect(output, "Built-in search is missing").toMatch(/\*\*built-in\*\*/);
-        expect(output, "Current-practice search is missing").toMatch(/\*\*current practice\*\*/);
-        expect(output, "Known-problems search is missing").toMatch(/\*\*known problems\*\*/);
-        expect(output, "Searches must cover the remaining technical choices")
-            .toMatch(/each architectural pattern,\s*infrastructure component, or concurrency approach that remains after the reuse ladder/);
-    });
+test("publishes engineering findings separately from requirements and hands off the exact artifacts", () => {
+    expectOrder(section, ['replace-eng-failure-modes', "Step | Modules touched | Depends on", "replace-tasks", 'publish-revision "$PLAN_FILE" "$PLAN_TEMP"', 'read-published "$PLAN_FILE"', 'PHASE_TASKS_PUBLISHED', "## Completion Summary", "git log", '"type":"plan-eng-review"', "Eng review (<MODE>):", "render-report", "## Next Steps"]);
+    expect(section).not.toContain("replace-failure-modes");
+    expect(section).toContain('parax-test-plan.ts" read "$TEST_PLAN_FILE"');
 });
