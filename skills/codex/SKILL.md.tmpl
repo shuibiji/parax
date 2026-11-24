@@ -109,7 +109,7 @@ bun -e '
   let section = "";
   for (const line of fs.readFileSync(path.join(home, "config.toml"), "utf8").split("\n")) {
     if (/^\s*\[/.test(line)) {
-      section = line.trim();
+      section = line.split("#", 1)[0].trim();
       if (section === "[notice.model_migrations]") {
         selected.push(line);
       }

@@ -128,8 +128,8 @@ describe("Codex generated Review commands", () => {
     });
 
     test("custom uncommitted Review includes staged, unstaged, and untracked files", () => {
-        writeFileSync(join(repo, "staged.txt"), "staged marker\n");
-        git("add", "staged.txt");
+        writeFileSync(join(repo, "tracked.txt"), "staged marker\n");
+        git("add", "tracked.txt");
         writeFileSync(join(repo, "tracked.txt"), "unstaged marker\n");
         writeFileSync(join(repo, "untracked's file.txt"), "untracked marker\n");
         const prompt = join(home, "prompt.txt");
@@ -137,8 +137,8 @@ describe("Codex generated Review commands", () => {
             CODEX_BOUNDARY: "BOUNDARY", CODEX_FOCUS: "scope", PROMPT_FILE: prompt});
         expect(result.code, result.stderr).toBe(0);
         const text = readFileSync(prompt, "utf8");
-        for (const marker of ["staged marker", "unstaged marker", "untracked marker"]) {
-            expect(text).toContain(marker);
+        for (const line of ["+staged marker", "-staged marker", "+unstaged marker", "+untracked marker"]) {
+            expect(text.split("\n")).toContain(line);
         }
     });
 
@@ -164,7 +164,7 @@ describe("Codex generated state commands", () => {
     test("model recovery returns only the selected model and migration", () => {
         mkdirSync(env.CODEX_HOME!);
         const file = join(env.CODEX_HOME!, "config.toml");
-        const content = 'model = "old-model"\nother = "not-output"\n[notice.model_migrations]\n"old-model" = "new-model"\n[other]\nvalue = "not-output"\n';
+        const content = 'model = "old-model"\nother = "not-output"\n[notice.model_migrations] # model replacements\n"old-model" = "new-model"\n[other]\nvalue = "not-output"\n';
         writeFileSync(file, content);
         const result = execute(ENTRY, "## Model rejection");
         expect(result.code, result.stderr).toBe(0);

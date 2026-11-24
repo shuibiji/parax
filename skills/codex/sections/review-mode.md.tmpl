@@ -68,7 +68,8 @@ bun -e '
   } else if (scope === "commit") {
     diff = git(["show", "--format=", "--binary", ref, "--"]);
   } else if (scope === "uncommitted") {
-    diff = git(["diff", "--binary", "HEAD", "--"]);
+    diff = "Staged:\n" + git(["diff", "--cached", "--binary", "--"])
+      + "\nUnstaged:\n" + git(["diff", "--binary", "--"]) + "\nUntracked:\n";
     for (const file of git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean)) {
       const result = cp.spawnSync("git", ["diff", "--no-index", "--binary", "--", "/dev/null", file], {encoding: "utf8"});
       if (result.error || ![0, 1].includes(result.status)) {

@@ -71,7 +71,7 @@ interface CodexOutputAnalysis {
     terminal_failed: boolean;
     malformed_lines: number;
     agent_text: string;
-    // 仅保留回复文本和执行命令，不收录可能含敏感值的命令输出
+    // 只保留过程说明和命令，不收录命令输出
     trace: string;
     tokens: CodexTokenUsage | null;
     // 可用于恢复上下文的会话标识
@@ -398,7 +398,6 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             const text = item["text"];
             if (typeof text === "string" && text.length > 0) {
                 contents.push(text);
-                traceParts.push(text);
             }
             continue;
         }
@@ -577,8 +576,7 @@ function git(args: string[], cwd?: string): string {
  * @param codexArgv 拼好的完整 codex 命令（run 和 resume 的差异部分由调用处拼好）
  * @param mode 本次调用的用途标签（review、challenge 或 consult），原样写回结果，供调用处区分
  * @param prompt 要问 codex 的内容，从标准输入传给它
- * @param repoRoot 仓库最上层目录，用来确定对话存档写到哪里
- * @param cwd codex 运行时所在的目录；resume 子命令不支持用 -C 指定仓库，只能靠这个目录定位仓库，不传则不指定
+ * @param repoRoot 运行 Codex 和定位会话存档的仓库根目录
  * @returns 退出码：成功为 0，其余为 1
  */
 function execCodexToStdout(
@@ -586,7 +584,6 @@ function execCodexToStdout(
     mode: string,
     prompt: string,
     repoRoot: string,
-    cwd?: string,
 ): number {
     // 认证方式决定失败后的恢复提示
     const hasApiKey = preferredCodexApiKey() !== null;
@@ -620,7 +617,7 @@ function execCodexToStdout(
             timeout: TIMEOUT_MS,
             killSignal: "SIGKILL",
             env: codexChildEnv(),
-            ...(cwd ? {cwd} : {}),
+            cwd: repoRoot,
         });
         stdout = result.stdout ? result.stdout.toString() : "";
         stderrOut = result.stderr ? result.stderr.toString() : "";
@@ -1105,7 +1102,7 @@ function dispatch(argv: readonly string[]): number {
                     "codex", "exec", "review", ...args.scope, "-c", 'sandbox_mode="read-only"',
                     "-c", `model_reasoning_effort="${args.effort}"`, "-c", 'web_search="cached"',
                     "--json", ...(args.model ? ["--model", args.model] : []),
-                ], args.mode, "", repoRoot, repoRoot);
+                ], args.mode, "", repoRoot);
             }
             return execCodexToStdout(
                 [
@@ -1125,7 +1122,6 @@ function dispatch(argv: readonly string[]): number {
                 ],
                 args.mode,
                 prompt,
-                repoRoot,
                 repoRoot,
             );
         }
@@ -1154,7 +1150,6 @@ function dispatch(argv: readonly string[]): number {
                 ],
                 "consult",
                 prompt,
-                repoRoot,
                 repoRoot,
             );
         }

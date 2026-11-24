@@ -837,9 +837,9 @@ describe("Codex production event parsing", () => {
     test("preserves the full answer while excluding command output from the capped trace", () => {
         const answer = "Complete public answer. ".repeat(1200);
         const result = replay([
-            {type: "item.completed", item: {type: "reasoning", text: "Public progress"}},
-            {type: "item.completed", item: {type: "command_execution", command: "git diff", aggregated_output: "PRIVATE_COMMAND_OUTPUT"}},
             {type: "item.completed", item: {type: "agent_message", text: answer}},
+            {type: "item.completed", item: {type: "command_execution", command: "git diff", aggregated_output: "PRIVATE_COMMAND_OUTPUT"}},
+            {type: "item.completed", item: {type: "reasoning", text: "Public progress. ".repeat(1500)}},
             {type: "turn.completed"},
         ]);
         expect(result.json.status).toBe("ok");
