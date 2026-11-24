@@ -447,8 +447,11 @@ This seven-pass threshold is separate from Review Log's whole-Plan clean rule.
 
 ### Review Log
 
-After publishing and strictly reading the Plan, phase tasks, and approved TODOs, use the four frozen
-Completion Summary numbers. Pass only this closed semantic object:
+If the Plan has no UI, skip this ledger write.
+
+**PLAN MODE EXCEPTION:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
+After publishing the Plan, phase tasks, and any approved TODOs, use the four verified values from the
+Completion Summary. Pass only the fields shown below:
 
 ```bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'
@@ -466,14 +469,14 @@ basename, `status`, and current short `commit`, then writes the current branch's
 Status is `clean` when `overall_score >= 8` and `unresolved = 0`; otherwise `issues_open`.
 This Review Log status is separate from the caller's design-complete requirements.
 
-No UI writes no row. Retain the actual success result.
+Retain the actual success result.
 
 If a write fails, report the actual error and retain the input. If the diagnostic establishes that
 nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
 
 If saving is uncertain, use `read --branch` on the original branch. Match the Plan, commit at the time
-of the write, type, phase if present, and complete semantic values. Confirm every requested row in a batch.
-An older matching row alone does not confirm a new append. For a reusable batch, apply the writer's reuse rules.
+of the write, type, phase if present, and complete semantic values.
+An older matching row alone does not confirm a new append.
 If the complete result is confirmed saved, use those records and continue without another write.
 If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
 report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.

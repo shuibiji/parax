@@ -597,8 +597,8 @@ zero-task phase contains only that `phase-complete` record with `task_count:0`.
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
 the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`, user state, not project files) — the same place as
-the preamble's own state writes. The Review Status dashboard and every
-downstream ledger gate depend on this data; skipping this write breaks them.
+the preamble's own state writes. The Review Status dashboard and downstream steps that check
+whether this review ran use this record.
 
 Persist the review record before the dashboard and report. The write lands in the current
 branch's JSONL file; `read` later merges plan-bound rows from every branch log so this evidence
@@ -608,7 +608,7 @@ continues to match the selected project plan after a branch switch.
 echo '{"type":"plan-eng-review","plan":"<basename>","status":"<clean|issues_open>","unresolved":N,"critical_gaps":N,"issues_found":N,"mode":"<FULL_REVIEW|SCOPE_REDUCED>"}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
-Substitute every placeholder from this run's actual findings:
+Use the verified counts and scope mode from this run's Completion Summary:
 - `plan` — the plan-file basename this review ran against (a plan review always
   has one; downstream scopes records to their plan by this field).
 - `status` — "clean" if 0 unresolved decisions AND 0 critical gaps; otherwise "issues_open".
@@ -627,8 +627,8 @@ If a write fails, report the actual error and retain the input. If the diagnosti
 nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
 
 If saving is uncertain, use `read --branch` on the original branch. Match the Plan, commit at the time
-of the write, type, phase if present, and complete semantic values. Confirm every requested row in a batch.
-An older matching row alone does not confirm a new append. For a reusable batch, apply the writer's reuse rules.
+of the write, type, phase if present, and complete semantic values.
+An older matching row alone does not confirm a new append.
 If the complete result is confirmed saved, use those records and continue without another write.
 If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
 report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.

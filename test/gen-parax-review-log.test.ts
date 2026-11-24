@@ -83,6 +83,7 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain("same Plan, commit, and semantic values");
         expect(output).toContain("latest valid record for each review type and phase");
         expect(output).toContain("even when older history matches");
+        expect(output).toContain("every requested row in the batch");
         expect(output.replace(/\s+/g, " ")).toContain("Any invalid main or Outside Voice value rejects the whole batch before publication.");
         expect(output.replace(/\s+/g, " ")).toContain("returns the saved records; retain the actual success result.");
     });
@@ -95,7 +96,8 @@ describe("gen-parax-review-log", () => {
         expect(output).not.toContain("all seven passes reach 8");
         const flat = output.replace(/\s+/g, " ");
         expect(flat).toContain("Both are integers from 0–10.");
-        expect(flat).toContain("No UI writes no row. Retain the actual success result.");
+        expect(output.split("```bash")[0]).toContain("If the Plan has no UI, skip this ledger write.");
+        expect(flat).toContain("Retain the actual success result.");
         expect(flat).toContain("Only after the required record is confirmed saved, continue with the shared Dashboard and Report from these frozen values.");
         expect(flat).toContain("Status is `clean` when `overall_score >= 8` and `unresolved = 0`; otherwise `issues_open`.");
         expect(output).not.toContain("approved_mockup_run_ids");
@@ -117,7 +119,6 @@ describe("gen-parax-review-log", () => {
         expect(flat).toContain("If the diagnostic establishes that nothing was saved, say that this write did not save a record and skip the readback.");
         expect(flat).toContain("use `read --branch` on the original branch");
         expect(flat).toContain("Plan, commit at the time of the write, type, phase if present, and complete semantic values");
-        expect(flat).toContain("Confirm every requested row in a batch.");
         expect(flat).toContain("If the complete result is confirmed saved, use those records and continue without another write.");
         expect(flat).toContain("If reading fails, report the read error as well.");
         expect(flat).toContain("report saving as unconfirmed and pause only the steps that need this result");
@@ -164,8 +165,9 @@ describe("gen-parax-review-log", () => {
             expect(output.dashboard).toContain("codex-only; 3 findings; 0 confirmed; 0 disagree");
             expect(output.dashboard).toContain("| Plan Eng Review | 1 |");
             const report = readFileSync(output.reportPath, "utf8");
-            expect(report).toContain("| Outside Voice | automatic | Independent plan challenge | 1 | issues_found | 3 findings");
-            expect(report).toContain("| Plan Eng Review | /parax:plan-eng-review | Architecture and tests | 1 | issues_open | 2 issues · 0 critical gaps |");
+            const lines = report.split("\n");
+            expect(lines.find((line) => line.startsWith("| Outside Voice |"))).toContain("| 1 | issues_found | 3 findings");
+            expect(lines.find((line) => line.startsWith("| Plan Eng Review |"))).toContain("| 1 | issues_open | 2 issues · 0 critical gaps |");
             for (const invalid of [
                 {...input, mode: "unknown"},
                 {...input, status: "issues_found"},
@@ -287,6 +289,14 @@ describe("gen-parax-review-log", () => {
             const records = readLedger(directory, env);
             expect(records.map((record) => record.type)).toEqual(types);
             expect(records.every((record) => record.plan === plan)).toBe(true);
+            if (skill === "plan-design-review") {
+                expect(records[0]).toMatchObject({status: "issues_open", initial_score: 0, overall_score: 0,
+                    unresolved: 0, decisions_made: 0});
+            }
+            if (skill === "plan-case-review") {
+                expect(records[1]).toMatchObject({status: "clean", phase: "plan-case-review", source: "codex+subagent",
+                    findings: 0, consensus_confirmed: 0, consensus_disagree: 0});
+            }
         } finally {
             rmSync(directory, {recursive: true, force: true});
         }
@@ -309,10 +319,10 @@ describe("gen-parax-review-log", () => {
                 }
             }
             const source = readFileSync(CLI, "utf8");
-            const anchor = "            persisted = readReviewLedger(path);\n";
+            const anchor = "persisted = readReviewLedger(path);";
             expect(source.split(anchor)).toHaveLength(2);
             const faulty = join(bin, "parax-review-log.ts");
-            writeFileSync(faulty, source.replace(anchor, "            throw new Error(\"injected readback failure\");\n"));
+            writeFileSync(faulty, source.replace(anchor, "throw new Error(\"injected readback failure\");"));
             /**
              * 运行账本命令
              * @param cli 命令脚本路径
@@ -325,10 +335,15 @@ describe("gen-parax-review-log", () => {
 
             const row = JSON.stringify({type: "plan-eng-review", plan, status: "issues_open",
                 unresolved: 1, critical_gaps: 0, issues_found: 2, mode: "FULL_REVIEW"});
+            const head = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
+                cwd: directory, env, stdout: "pipe", stderr: "pipe",
+            });
+            expect(head.exitCode, head.stderr.toString()).toBe(0);
+            const commit = head.stdout.toString().trim();
             const failedRow = run(faulty, ["write"], row);
             expect(failedRow.exitCode).toBe(1);
             expect(failedRow.stderr.toString()).toContain("injected readback failure");
-            expect(readLedger(directory, env)).toMatchObject([JSON.parse(row)]);
+            expect(readLedger(directory, env)).toMatchObject([{...JSON.parse(row), commit}]);
 
             const batchPath = join(directory, "autoplan-review.json");
             writeFileSync(batchPath, `${JSON.stringify({
@@ -345,6 +360,10 @@ describe("gen-parax-review-log", () => {
             const saved = readLedger(directory, env);
             expect(saved.slice(1).map((record) => record.type))
                 .toEqual(["plan-review", "autoplan-voices", "plan-eng-review", "autoplan-voices"]);
+            expect(saved[1]).toMatchObject({plan, commit, status: "clean", unresolved: 0, critical_gaps: 0,
+                issues_found: 1, mode: "HOLD_SCOPE", scope_proposed: 0, scope_accepted: 0, scope_deferred: 0});
+            expect(saved[3]).toMatchObject({plan, commit, status: "clean", unresolved: 0, critical_gaps: 0,
+                issues_found: 1, mode: "FULL_REVIEW"});
             expect(run(CLI, ["write-autoplan", planPath, batchPath]).exitCode).toBe(0);
             expect(readLedger(directory, env)).toEqual(saved);
         } finally {

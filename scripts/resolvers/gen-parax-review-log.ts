@@ -14,8 +14,8 @@ export function genParaxReviewLog(skillName: string): string {
 nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
 
 If saving is uncertain, use \`read --branch\` on the original branch. Match the Plan, commit at the time
-of the write, type, phase if present, and complete semantic values. Confirm every requested row in a batch.
-An older matching row alone does not confirm a new append. For a reusable batch, apply the writer's reuse rules.
+of the write, type, phase if present, and complete semantic values.
+An older matching row alone does not confirm a new append.
 If the complete result is confirmed saved, use those records and continue without another write.
 If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
 report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.
@@ -29,8 +29,8 @@ ${skillName === "plan-design-review"
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
 the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selected Plan, phase tasks, and accepted TODOs have been published.
 
-Pass one closed batch object in this exact field order. \`planReview\` contains the seven main-review
-values. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
+Use the seven verified values from this run's Completion Summary for \`planReview\`.
+Pass one batch object with only the fields shown below. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
 otherwise provide exactly \`source\`, \`findings\`, \`consensus_confirmed\`, and
 \`consensus_disagree\`:
 
@@ -56,7 +56,8 @@ Main status is \`clean\` only when both \`unresolved\` and
 An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record for each review type and phase
 in that Plan's history, and only when it belongs to the current branch. Otherwise publish a new record,
 even when older history matches. Any invalid main or Outside Voice value
-rejects the whole batch before publication.
+rejects the whole batch before publication. If saving is uncertain, apply these reuse rules when checking
+every requested row in the batch.
 
 ${writeFailure}
 
@@ -67,8 +68,11 @@ consumers use the Ledger rather than the Plan report to determine whether Plan R
     if (skillName === "plan-design-review") {
         return `### Review Log
 
-After publishing and strictly reading the Plan, phase tasks, and approved TODOs, use the four frozen
-Completion Summary numbers. Pass only this closed semantic object:
+If the Plan has no UI, skip this ledger write.
+
+**PLAN MODE EXCEPTION:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
+After publishing the Plan, phase tasks, and any approved TODOs, use the four verified values from the
+Completion Summary. Pass only the fields shown below:
 
 \`\`\`bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'
@@ -86,7 +90,7 @@ basename, \`status\`, and current short \`commit\`, then writes the current bran
 Status is \`clean\` when \`overall_score >= 8\` and \`unresolved = 0\`; otherwise \`issues_open\`.
 This Review Log status is separate from the caller's design-complete requirements.
 
-No UI writes no row. Retain the actual success result.
+Retain the actual success result.
 
 ${writeFailure}
 
@@ -126,8 +130,8 @@ Dashboard and Report from these frozen values.`;
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** This command writes review metadata to
 the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`, user state, not project files) — the same place as
-the preamble's own state writes. The Review Status dashboard and every
-downstream ledger gate depend on this data; skipping this write breaks them.
+the preamble's own state writes. The Review Status dashboard and downstream steps that check
+whether this review ran use this record.
 
 ${caseReview ? "Only after the independent CASE, Plan, phase tasks and accepted TODOs have been published, use this existing single-row writer. Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.\n\n" : ""}Persist the review record before the dashboard and report. The write lands in the current
 branch's JSONL file; \`read\` later merges plan-bound rows from every branch log so this evidence
@@ -137,7 +141,7 @@ continues to match the selected project plan after a branch switch.
 echo '{"type":"${skillName}","plan":"<basename>","status":"<clean|${engineeringReview ? "issues_open" : "issues_found"}>",${counts}}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
-Substitute every placeholder from this run's actual findings:
+${engineeringReview ? "Use the verified counts and scope mode from this run's Completion Summary:" : "Substitute every placeholder from this run's actual findings:"}
 - \`plan\` — the plan-file basename this review ran against (a plan review always
   has one; downstream scopes records to their plan by this field).
 ${statusRule}
@@ -162,7 +166,8 @@ After a usable independent review, write its actual Plan-bound outside result th
 echo '{"type":"outside-voice","status":"<clean|issues_found>","plan":"<exact Plan basename>","phase":"plan-case-review","source":"<codex+subagent|codex-only|subagent-only>","findings":N,"consensus_confirmed":N,"consensus_disagree":N}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
-Use the returned real source and counts; a single usable source has zero consensus counts. No usable
+Set the outside record's status from its own findings: use \`clean\` for zero and \`issues_found\` otherwise.
+Use the returned source and counts; a single usable source has zero consensus counts. No usable
 result means no outside record. Keep the exact same Plan binding. Each write has its own real success
 or failure; do not claim the main and outside writes form one atomic transaction.` : ""}`;
 }

@@ -4,9 +4,9 @@
 
 `scripts/resolvers/gen-parax-review-log.ts`：生成规划评审账本写入规则。
 
-输入 Skill 名。Plan Review 用一次事务保存只含约定字段的主审和可选外部复核记录；Plan Design Review 只写完成摘要中已核实、后续直接沿用的四个数字；design-complete 按 [Completion Summary](../../plan-deisgn-review-doc.md#pdr-19) 判断，与账本 clean 分开；工程评审使用单行记录，提供计划名、状态、实际发现计数和 mode。mode 为 FULL_REVIEW 或 SCOPE_REDUCED；unresolved 与 critical_gaps 均为零时 clean，否则 issues_open。plan-case-review 使用通用单行 write：准确 plan、type、status、unresolved、issues_found；没有未决且没有阻塞发现才 clean，否则 issues_found。计数含本轮已修正的问题。Case 主审独立运行时省略 `via`；由 Autoplan 编排时，父流程在这条通用写入的语义输入中传入 `via:"autoplan"`，写入器校验、保存并读回；`via` 出现时只接受 `autoplan`。有效外部意见按 outside-voice 字段绑定同一 Plan 与 phase=plan-case-review，单路共识为零，不可用不写。生成器只提供指令，不能把构建成功当作账本已写入。
+输入 Skill 名。Plan Review 用一次事务保存只含约定字段的主审和可选外部复核记录；Plan Design Review 只写完成摘要中已核实、后续直接沿用的四个数字；design-complete 按 [Completion Summary](../../plan-deisgn-review-doc.md#pdr-19) 判断，与账本 clean 分开；工程评审使用单行记录，提供计划名、状态、实际发现计数和 mode。mode 为 FULL_REVIEW 或 SCOPE_REDUCED；unresolved 与 critical_gaps 均为零时 clean，否则 issues_open。plan-case-review 使用通用单行 write：准确 plan、type、status、unresolved、issues_found；没有未决且没有阻塞发现才 clean，否则 issues_found。计数含本轮已修正的问题。Case 主审独立运行时省略 `via`；由 Autoplan 编排时，父流程在这条通用写入的语义输入中传入 `via:"autoplan"`，写入器校验、保存并读回；`via` 出现时只接受 `autoplan`。有效外部意见按 outside-voice 字段绑定同一 Plan 与 phase=plan-case-review；外审发现数为零时记 clean，有发现时记 issues_found。单路共识为零，不可用不写。生成器只提供指令，不能把构建成功当作账本已写入。
 
-评审记录由 `parax-review-log.ts` 写入 `<state>/projects/<slug>/<branch-key>-reviews.jsonl`。状态目录使用 `PARAX_STATE_ROOT`，未设置时为 `$HOME/.parax`；分支名按现有安全命名规则生成。默认 `read` 返回当前分支的全部记录，以及本项目其他分支绑定 Plan 的记录；调用方从返回结果中按本次准确 Plan、阶段、提交和完整语义内容消费。
+评审记录由 `parax-review-log.ts` 写入 `<state>/projects/<slug>/<branch-key>-reviews.jsonl`。状态目录使用 `PARAX_STATE_ROOT`，未设置时为 `$HOME/.parax`；分支名按现有安全命名规则生成。默认 `read` 返回当前分支的全部记录，以及本项目其他分支绑定 Plan 的记录；调用方按所选 Plan 和所需的评审类型或阶段取用记录。
 
 Plan Review 和工程评审的 issues_found 只统计主审发现，包含本轮已经修正的主审问题，不计外部意见；unresolved 统计本轮仍未解决的决定，critical_gaps 统计仍存在的关键缺口，两者都不能漏掉外部复核带来的未决项。因此 unresolved、critical_gaps 不以 issues_found 为上限；主审零发现而外部问题仍未解决是合法输入。各计数仍为非负整数，状态根据各自的规则派生，外部发现仍单独记录，不重复计数。Plan Review 的三个范围计数里，接受数加延期数不能超过提出数；范围模式是 HOLD_SCOPE 或 SCOPE_REDUCTION 时，三个范围计数都必须是 0。
 
@@ -15,8 +15,8 @@ Plan Review 和工程评审的 issues_found 只统计主审发现，包含本轮
 ## Flow
 
 ```text
-plan-review → 发布 Plan／任务／TODO → 七个主审值和可选外部记录 → 分别核对真实计数和两条范围计数规则 → 原子写两类记录
-plan-design-review → 无 UI → 不写；有 UI → 完成摘要中已核实的四个数字 → 严格写入 → 展示
+plan-review → 发布 Plan／任务／获准 TODO → 沿用完成摘要的七个主审值，另取可用外审结果 → 核对真实计数和两条范围计数规则 → 一次事务写主审和可选外审
+plan-design-review → 无 UI → 不写；有 UI → 沿用完成摘要中已核实的四个数字 → 写入状态目录（Plan Mode 下照常写）→ 展示
 plan-eng-review → 完成摘要中已核实的主审发现、全部未决／关键缺口和范围模式 → 单行 write → 展示
 plan-case-review → 已发布 CASE／Plan／任务／获准 TODO → 按实际调用方式写主审
   ├─ 独立运行 → 通用单行 write，省略 via
@@ -48,7 +48,7 @@ Autoplan → 使用五对象批量入口；Case 另用通用 write；各自产�
 | 其他调用名 | 通用单行格式 | write，由 CLI 校验类型 | 输出分支 |
 | 写入失败但确认已保存 | 使用实际记录并继续，不重复追加 | 保存不明才用原分支的 `read --branch`，核对本次身份及完整语义，批内逐条核实 | 生成说明和写后回读失败的受控 CLI 用例 |
 | 确认未保存 | 写前拒绝免回读，无效输入不原样重送；PDR 不自动重试 | Plan Review／通用仅在原 Plan、分支和提交上重送同一有效输入仍可能成功时重试一次；重试失败按相同规则核实，已保存就继续，否则只停依赖 | 写前拒绝、重试次数及按结果继续的指引 |
-| 读取失败、冲突或结果不明 | 写入与读取的实际错误均报告，说明保存未确认 | 保留输入和已成功的其他写入，只停依赖步骤 | 原分支与默认消费范围分别核对，不把旧同值行当成本次追加的回执 |
+| 读取失败、冲突或结果不明 | 写入与读取的实际错误均报告，说明保存未确认 | 保留输入和已成功的其他写入，只停依赖步骤 | 四个入口的生成文字均要求在原分支使用 `read --branch`；CLI 用例在隔离仓库的 `main` 分支执行默认 `read`。旧同值行不作本次追加的回执 |
 
 ## Dependencies
 
@@ -56,4 +56,4 @@ parax-review-log.ts 允许的记录类型、write 系列和 read 命令（write�
 
 ## Tests
 
-test/gen-parax-review-log.test.ts。工程评审除生成文本断言外，还在隔离仓库中执行实际账本写入和读取。分别核对主审计数与外部未决、写前拒绝、写后回读失败、已保存不重写、确认未保存才重试、PDR 不自动重试及结果无法确认；生成说明和实际 writer 的验证范围分开记录。 Case 主审分别验证独立调用省略来源标记、Autoplan 标记的保存与读回、看板展示，以及不合法来源被拒绝且已有记录保持不变。
+test/gen-parax-review-log.test.ts。工程评审除生成文本断言外，还在隔离仓库中执行实际账本写入和读取。分别核对主审计数与外部未决、写前拒绝、写后回读失败、已保存不重写、确认未保存才重试、PDR 不自动重试及结果无法确认；四个入口均检查生成文字中的原分支 `read --branch` 指引；写后回读失败用例在隔离仓库的 `main` 分支执行默认 `read`，核对实际保存的记录。Case 主审分别验证独立调用省略来源标记、Autoplan 标记的保存与读回、看板展示，以及不合法来源被拒绝且已有记录保持不变。
