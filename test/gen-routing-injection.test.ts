@@ -36,7 +36,11 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).toContain(routingBlockForHost("claude"));
         expect(CLAUDE).toContain("Treat the write as done only when the command exits zero and prints one complete JSON object");
         expect(CLAUDE.replace(/\s+/g, " ")).toContain("On any failure, report the error and do not say routing was enabled.");
-        expect(CLAUDE).toContain("`HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`");
+        expect(CLAUDE).toContain([
+            "If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:",
+            "- If the preference for this question has already resolved to `accept`, follow the `accept` step without asking.",
+            "- Otherwise, ask once with AskUserQuestion",
+        ].join("\n"));
         expect(CLAUDE).not.toContain("git add");
     });
 
@@ -106,14 +110,18 @@ describe("generated routing commands", () => {
                     PARAX_ROOT: runtime,
                     PARAX_STATE_ROOT: join(sandbox, "state"),
                 };
-                for (const binDir of [`${runtime}/bin/`, "${PARAX_ROOT}/bin/"]) {
+                const expectedPath = host === "codex"
+                    ? join(env.CODEX_HOME, "AGENTS.md")
+                    : join(env.CLAUDE_CONFIG_DIR, "CLAUDE.md");
+                for (const [index, binDir] of [`${runtime}/bin/`, "${PARAX_ROOT}/bin/"].entries()) {
                     const output = genRoutingInjection(binDir, host);
                     const write = output.split("\n").find((line) => line.startsWith("bun ") && line.includes("parax-routing-write.ts"))!;
                     expect(write).toBeDefined();
                     const written = Bun.spawnSync(["bash", "-c", write], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
                     expect(written.exitCode, written.stderr.toString()).toBe(0);
-                    const result = JSON.parse(written.stdout.toString()) as {path: string};
-                    expect(readFileSync(result.path, "utf8")).toContain(routingBlockForHost(host));
+                    const result = JSON.parse(written.stdout.toString());
+                    expect(result).toMatchObject({path: expectedPath, changed: index === 0});
+                    expect(readFileSync(expectedPath, "utf8")).toContain(routingBlockForHost(host));
 
                     const choices = [...output.matchAll(/`(bun [^`]*parax-config\.ts"? set routing_declined (true|false))`/g)];
                     expect(choices).toHaveLength(2);

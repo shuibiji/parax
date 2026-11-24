@@ -210,7 +210,9 @@ Otherwise, report any read errors in `ROUTING_STATUS`, even when another file su
 If `ROUTING_DECLINED` has no value, skip this optional question and continue independent work.
 Skip the question if `HAS_ROUTING` is `yes` or `ROUTING_DECLINED` is `true`.
 
-If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`: ask once with AskUserQuestion, in the
+If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:
+- If the preference for this question has already resolved to `accept`, follow the `accept` step without asking.
+- Otherwise, ask once with AskUserQuestion, in the
 user's current language, whether to add the ParaX routing rules to the global instruction file or
 keep invoking Skills manually. This is the registered question `preamble-routing-injection`: the
 option labels are the stable keys `accept` and `decline`, and each option's description explains
