@@ -71,7 +71,7 @@ Every finding MUST include a confidence score (1-10):
 
 | Score | Meaning (when to assign it) | Display rule |
 |-------|---------------------------|-------------|
-| 9-10  | Verified by reading the specific code. Concrete bug demonstrated. | Show normally |
+| 9-10  | The cited code or plan text directly demonstrates the issue. | Show normally |
 | 7-8   | High confidence pattern match. Very likely correct. | Show normally |
 | 5-6   | Moderate. Could be a false positive. | Show with caveat: "Medium confidence, verify this is actually an issue" |
 | 3-4   | Low confidence. The pattern is suspicious but may well be fine. | Suppress from main report. Include in appendix only. |
@@ -115,13 +115,14 @@ is real, use the existing learning step at wrap-up to decide whether the pattern
 ### Finding format
 
 `[SEVERITY] (confidence: N/10) <source:line> — description`
+For an appendix entry without a quote, include any known file, section, or line number. Omit the location if none is known.
 
 Code-review example:
 `[P1] (confidence: 9/10) src/billing/units.ts:12 — One dollar converts to ten cents.`
 > `const dollarsToCents = (dollars: number) => dollars * 10;`
 
 Plan-review example:
-`[HIGH] (confidence: 8/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
+`[HIGH] (confidence: 9/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`
 > "We have not measured client versions. We assume every client uses v2."
 
 ### Selection (rules, no script)

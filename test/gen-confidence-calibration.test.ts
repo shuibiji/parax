@@ -9,39 +9,50 @@ const OUTPUT = genConfidenceCalibration();
 
 describe("genConfidenceCalibration", () => {
     test("maps each score band to a display rule", () => {
-        const rows = OUTPUT.split("\n").filter((line) => /^\|\s*\d/.test(line));
+        const rows = OUTPUT.split("\n")
+            .filter((line) => /^\|\s*\d/.test(line))
+            .map((line) => line.split("|").slice(1, -1).map((cell) => cell.trim()));
         expect(rows).toEqual([
-            "| 9-10  | Verified by reading the specific code. Concrete bug demonstrated. | Show normally |",
-            "| 7-8   | High confidence pattern match. Very likely correct. | Show normally |",
-            '| 5-6   | Moderate. Could be a false positive. | Show with caveat: "Medium confidence, verify this is actually an issue" |',
-            "| 3-4   | Low confidence. The pattern is suspicious but may well be fine. | Suppress from main report. Include in appendix only. |",
-            "| 1-2   | Speculation. | Only report if severity would be P0. |",
+            ["9-10", expect.stringContaining("code or plan text directly demonstrates the issue"), "Show normally"],
+            ["7-8", expect.stringContaining("High confidence pattern match"), "Show normally"],
+            ["5-6", expect.stringContaining("false positive"), expect.stringContaining("Show with caveat")],
+            ["3-4", expect.stringContaining("Low confidence"), expect.stringContaining("Suppress from main report. Include in appendix only")],
+            ["1-2", expect.stringContaining("Speculation"), expect.stringContaining("Only report if severity would be P0")],
         ]);
     });
 
-    test("sets unquoted findings to 4 and puts them in the appendix", () => {
-        expect(OUTPUT.replace(/\s+/g, " ")).toContain("If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4 (suppressed from main report, goes to appendix only).");
+    test("requires source quotes before reporting and sends unquoted findings to the appendix", () => {
+        const text = OUTPUT.replace(/\s+/g, " ");
+        expect(text).toMatch(/Before any finding is promoted to the report:.*?Quote the specific source line/);
+        expect(text).toContain("file:line + verbatim code");
+        expect(text).toContain("plan.md section + verbatim sentence");
+        expect(text).toContain("depends on several passages, quote each one");
+        expect(text).toContain("race condition, quote both operations");
+        expect(text).toContain("If you cannot quote the motivating line(s), the finding is unverified. Force its confidence to 4 (suppressed from main report, goes to appendix only).");
     });
 
     test("quotes the construct behind framework-generated symbols", () => {
-        expect(OUTPUT).toContain("quote the meta-construct");
+        for (const framework of ["Django", "Rails", "SQLAlchemy", "TypeORM", "Sequelize", "Prisma"]) {
+            expect(OUTPUT).toContain(framework);
+        }
+        expect(OUTPUT).toMatch(/quote the meta-construct\s*\([^)]*the schema file\)/);
     });
 
     test("uses the evidence to assess each potential false positive", () => {
-        expect(OUTPUT).toContain("Use the source to decide whether the reported problem applies:");
-        expect(OUTPUT).toContain(`| "field doesn't exist on model" | Quote the model definition or framework declaration that would supply the field. Does it define the field? |`);
-        expect(OUTPUT).toContain(`| "dict.get() might be None" | Quote the dictionary initialization. Check the key and default at the lookup. |`);
-        expect(OUTPUT).toContain(`| "save() might lose fields" | Quote the ORM signature or model definition and check which fields this call saves. |`);
-        expect(OUTPUT).toContain(`| "update_fields might miss X" | Quote the field set used for this update and check whether it includes X. |`);
+        expect(OUTPUT).toMatch(/"field doesn't exist on model"\s*\|[^|\n]*Quote the model definition or framework declaration[^|\n]*Does it define the field/);
+        expect(OUTPUT).toMatch(/"dict\.get\(\) might be None"\s*\|[^|\n]*Quote the dictionary initialization[^|\n]*Check the key and default/);
+        expect(OUTPUT).toMatch(/"save\(\) might lose fields"\s*\|[^|\n]*Quote the ORM signature or model definition[^|\n]*which fields this call saves/);
+        expect(OUTPUT).toMatch(/"update_fields might miss X"\s*\|[^|\n]*Quote the field set[^|\n]*whether it includes X/);
     });
 
     test("directs confirmed low-confidence findings to the existing learning step", () => {
         expect(OUTPUT.replace(/\s+/g, " ")).toContain("If the user confirms that a finding you reported with a score below 7 is real, use the existing learning step at wrap-up to decide whether the pattern is worth recording.");
     });
 
-    test("shows the source quote with each example finding", () => {
+    test("shows quoted findings and explains how to locate unquoted appendix entries", () => {
         expect(OUTPUT).toContain("`[SEVERITY] (confidence: N/10) <source:line> — description`");
-        expect(OUTPUT).toContain("`[P1] (confidence: 9/10) src/billing/units.ts:12 — One dollar converts to ten cents.`\n> `const dollarsToCents = (dollars: number) => dollars * 10;`");
-        expect(OUTPUT).toContain('`[HIGH] (confidence: 8/10) plan.md:Premises L3 — The plan assumes every client uses v2 without measuring client versions.`\n> "We have not measured client versions. We assume every client uses v2."');
+        expect(OUTPUT).toMatch(/Code-review example:\n`\[[A-Z0-9]+\] \(confidence: (?:[1-9]|10)\/10\) \S+:\d+ — .+\n> .+\S/);
+        expect(OUTPUT).toMatch(/Plan-review example:\n`\[[A-Z0-9]+\] \(confidence: 9\/10\) plan\.md:(?!L?\d+(?:[-–]L?\d+)?[ \t]+—)\S[^\n—]* — .+\n> .+\S/);
+        expect(OUTPUT).toMatch(/appendix entry without a quote[^\n]*include any known file, section, or line number[^\n]*Omit the location if none is known/);
     });
 });
