@@ -24,8 +24,9 @@ explain the rules; a finding still needs evidence from this task.
 - /parax-implement reads the selected standards before coding and checks the result afterward.
   Its test-first work follows `/parax-tdd`.
 - /parax-qa reads the standards for the scope of an authorized repair.
-- /parax-review and /parax-ship use the shared review step after their core checks. That step owns
-  review selection, execution, merging, confidence, scoring, actions, and records.
+- On Claude, /parax-review and /parax-ship use the shared review step after their core checks.
+  It handles review selection, execution, merging, confidence, scoring, actions, and records.
+  Codex skips this checklist round.
 - Standalone use explains rules or checks the user's explicit target, as described below.
 
 ## Choose the task

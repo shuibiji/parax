@@ -3,9 +3,8 @@
 applies-to: write-time — the plan touches backend code or an API;
 review-time — SCOPE_BACKEND=true OR SCOPE_API=true
 
-Logic, concurrency, and failure-handling defects that make code behave wrong or
-fail unsafely. For each item that applies to the diff, cite `file:line` and the
-offending code. Skip items the diff does not touch.
+Apply these logic, concurrency, and failure-handling checks to the confirmed task
+or code under review. For each finding, cite `file:line` and the offending code.
 
 ## Boundaries & indexing
 

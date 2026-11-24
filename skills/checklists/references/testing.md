@@ -14,7 +14,7 @@ the calling workflow owns full requirement and CASE acceptance.
 - **Failure/negative paths untested** — error, rejection, invalid-input, permission-denied branches with no test. [ISTQB: negative testing]
 - **Coverage gap** — new public function with zero tests; changed function still only tested for old behavior. For a utility used in several places, check whether caller tests actually cover its own contract or a direct behavior test is missing. [Google: tests belong in the same change]
 - **Relevant input and concurrency cases** — single-element collections, Unicode and special characters, and concurrent access are covered where the actual interface permits them. [ISTQB CTFL 4.2.1–4.2.2; CWE-362]
-- **Security enforcement untested** — authentication and authorization denial, rate limits that must block, input sanitization, and applicable CSRF/CORS configuration have execution evidence. [OWASP WSTG]
+- **Security enforcement untested** — no test exercises a required security behavior, such as rejecting unauthenticated or unauthorized requests, enforcing a rate limit, sanitizing input, or applying the project's CSRF/CORS policy. [OWASP WSTG]
 
 ## Assertion quality
 

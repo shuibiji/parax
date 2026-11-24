@@ -8,9 +8,9 @@ Does this change break an existing consumer — an API caller, an older client t
 cannot force-update, a webhook subscriber, or code importing a public interface?
 Grounded in Semantic Versioning, RFC 9457, and the Azure REST guidelines'
 compatibility principle ("already-running customer workloads must not break").
-For each item whose scenario the diff touches, cite `file:line`.
+Check the interface in scope and cite `file:line` for each finding.
 
-## Breaking changes (the diff alters a public interface)
+## Breaking changes
 
 - **Removed or renamed** — a field, endpoint, or public function/parameter that existing callers still use. [SemVer 8; Azure]
 - **Changed shape or type** — response/return type changed (string→number, object→array), serialization format changed. [SemVer 8]

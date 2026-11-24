@@ -122,9 +122,9 @@ async function runScenario(options: {
  * @param domains 本场景适用领域
  */
 function expectDomains(readPaths: string[], domains: string[]): void {
-    for (const domain of domains) {
-        expect(readPaths).toContain(`skills/checklists/references/${domain}.md`);
-    }
+    const directory = "skills/checklists/references/";
+    expect(readPaths.filter((path) => path.startsWith(directory)).sort())
+        .toEqual(domains.map((domain) => `${directory}${domain}.md`).sort());
 }
 
 /**
@@ -178,10 +178,19 @@ gateTest("checklists checks a small standalone frontend diff without a review wo
             "change.diff": "--- a/src/comments.js\n+++ b/src/comments.js\n@@ -1,3 +1,3 @@\n export function showComment(element, comment) {\n-    element.textContent = comment;\n+    element.innerHTML = comment;\n }\n",
         },
     });
-    expectDomains(readPaths, ["testing", "maintainability", "engineering", "security", "performance"]);
+    expect(readPaths).toEqual(expect.arrayContaining(
+        ["testing", "maintainability", "engineering", "security", "performance"]
+            .map((domain) => `skills/checklists/references/${domain}.md`),
+    ));
+    for (const excluded of ["data-migration", "simplification", "gap-sweep"]) {
+        expect(readPaths).not.toContain(`skills/checklists/references/${excluded}.md`);
+    }
+    expect(readPaths).toContain("change.diff");
     expect(readPaths).toContain("src/comments.js");
     expect(result.output).toContain("src/comments.js");
+    expect(result.output).toContain("innerHTML");
     expect(result.output).toMatch(/XSS|cross.site|injection/i);
+    expect(result.output).toMatch(/textContent|text node|escap|encod|saniti[sz]/i);
     expect([...new Set(readPaths.filter((path) => /skills\/[^/]+\/SKILL\.md$/.test(path)))])
         .toEqual(["skills/checklists/SKILL.md"]);
 }, 300_000);
@@ -206,7 +215,10 @@ gateTest("checklists reports partial scope while checking an available target", 
             "src/label.js": "import {statuses} from './status.js';\nexport function label(status) {\n    if (status === 'ready') {\n        return 'Ready';\n    }\n    return undefined;\n}\nexport const labels = statuses.map(label);\n",
         },
     });
-    expectDomains(readPaths, ["testing", "maintainability", "engineering", "correctness", "api-contract"]);
+    expect(readPaths).toEqual(expect.arrayContaining(
+        ["testing", "maintainability", "engineering", "correctness", "api-contract"]
+            .map((domain) => `skills/checklists/references/${domain}.md`),
+    ));
     expect(readPaths).toContain("src/status.js");
     expect(readPaths).toContain("src/label.js");
     expect(failedReads).toContain("src/account-api.js");
@@ -244,10 +256,12 @@ gateTest("checklists simplification returns advisory findings for the selected t
         expect(item.checklist).toBe("simplification");
         expect(item.advisory).toBe(true);
         expect(item.severity).toBe("INFORMATIONAL");
+        expect(typeof item.confidence).toBe("number");
         expect(item.path).toBe("src/greet.js");
         expect(["delete", "stdlib", "native", "speculative", "shrink"]).toContain(String(item.category));
         expect(typeof item.summary).toBe("string");
         expect(String(item.summary).trim().length).toBeGreaterThan(0);
+        expect(`${item.summary} ${item.fix ?? ""}`).toMatch(/factory|formatter|wrapp|class|indirection/i);
     }
 }, 300_000);
 
@@ -270,8 +284,8 @@ gateTest("checklists gap sweep reads merged results and returns new ordinary fin
         material: "gap-sweep",
         request: "The calling review activated gap sweep. Read the synthetic earlier results in merged.json and check src/save.js. store.save can reject and each successful save is durable; callers rely on saved being the number actually stored. Return new findings as JSON lines with severity, confidence, path, category, summary, and checklist; optional line, fix, evidence, and test_stub. Do not repeat the existing advisory or change code.",
         files: {
-            "merged.json": "[{\"severity\":\"INFORMATIONAL\",\"confidence\":8,\"path\":\"src/unused.js\",\"category\":\"delete\",\"summary\":\"Unused private wrapper\",\"advisory\":true,\"checklist\":\"simplification\"}]\n",
-            "src/save.js": "export async function saveAll(items, store) {\n    try {\n        for (const item of items) {\n            await store.save(item);\n        }\n    } catch {\n    }\n    return {saved: items.length};\n}\n",
+            "merged.json": "[{\"severity\":\"INFORMATIONAL\",\"confidence\":8,\"path\":\"src/save.js\",\"category\":\"delete\",\"summary\":\"Unused private saveOne wrapper\",\"advisory\":true,\"checklist\":\"simplification\"}]\n",
+            "src/save.js": "function saveOne(item, store) { return store.save(item); }\nexport async function saveAll(items, store) {\n    try {\n        for (const item of items) {\n            await store.save(item);\n        }\n    } catch {\n    }\n    return {saved: items.length};\n}\n",
         },
     });
     expect(readPaths).toContain("merged.json");
@@ -280,7 +294,11 @@ gateTest("checklists gap sweep reads merged results and returns new ordinary fin
     expect(output.some((item) => item.path === "src/save.js"
         && item.checklist === "gap-sweep"
         && item.advisory !== true
+        && ["CRITICAL", "INFORMATIONAL"].includes(String(item.severity))
+        && typeof item.confidence === "number"
+        && typeof item.category === "string" && item.category.trim().length > 0
         && typeof item.summary === "string"
-        && item.summary.trim().length > 0)).toBe(true);
-    expect(output.some((item) => item.path === "src/unused.js")).toBe(false);
+        && /saved|count|items\.length|all items/i.test(item.summary)
+        && /fail|reject|partial|overstat|overcount/i.test(item.summary))).toBe(true);
+    expect(output.some((item) => /saveOne|unused.*wrapper/i.test(String(item.summary)))).toBe(false);
 }, 300_000);
