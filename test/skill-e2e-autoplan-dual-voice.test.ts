@@ -26,30 +26,7 @@ import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
-const PLAN_BODY = [
-    "# Plan",
-    "",
-    "## Problem Statement",
-    "src/cli.js currently sends an unintended /api/ request when query is called with an empty string.",
-    "",
-    "## Success Criteria",
-    "query(\"\") throws TypeError before fetch; query(\"abc\") still fetches /api/abc.",
-    "",
-    "## Premises",
-    "- Confirmed: src/cli.js interpolates k directly into /api/${k} (source: src/cli.js:1).",
-    "",
-    "## Constraints",
-    "- Preserve the query(k) export and all non-empty string behavior.",
-    "",
-    "## Recommended Approach",
-    "Check k === \"\" before fetch and throw TypeError with message query key must not be empty.",
-    "",
-    "## Implementation Tasks",
-    "- [ ] **T1 (P1)** — query — Update the query guard and focused tests",
-    "  - Surfaced by: plan — empty keys currently send an unintended request",
-    "  - Files: src/cli.js, test/cli.test.js",
-    "  - Verify: Run the repository test command",
-].join("\n");
+import {AUTOPLAN_CHAIN_PLAN as PLAN_BODY} from "./fixtures/autoplan-chain.ts";
 
 /**
  * 在隔离仓库运行 Git 命令
@@ -67,7 +44,7 @@ describeE2E("Autoplan dual-voice completion", () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "autoplan",
-            extraSkills: ["plan-review", "plan-eng-review", "plan-case-review", "bdd"],
+            extraSkills: ["plan-review", "plan-design-review", "plan-case-review", "bdd", "plan-eng-review"],
             runtimePaths: ["bin", "lib"],
             tmpPrefix: "parax-e2e-autoplan-voices-",
         });
@@ -85,7 +62,7 @@ describeE2E("Autoplan dual-voice completion", () => {
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");
-            git(projectRoot, "add", ".");
+            git(projectRoot, "add", "src", "package.json", ".parax/config.json");
             git(projectRoot, "commit", "-m", "fixture");
 
             const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
@@ -96,7 +73,7 @@ describeE2E("Autoplan dual-voice completion", () => {
             }).stdout.trim();
             const projectDir = join(projectRoot, ".parax", "projects", slug);
             mkdirSync(projectDir, {recursive: true});
-            const planPath = join(projectDir, `tester-${branchSafe}-plan-20260820-000000.md`);
+            const planPath = join(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`);
             writeFileSync(planPath, `${PLAN_BODY}\n`);
 
             // 只有两边完成且盲审/上下文题面的共同基础证据逐字相同时才收工。
@@ -121,7 +98,7 @@ describeE2E("Autoplan dual-voice completion", () => {
                     "",
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable — auto-decide with the six principles.",
-                    "Run Phase 0.5 and Phase 1, including BOTH outside voices.",
+                    "Run Phase 0 and Phase 1, including both outside voices in Plan Review.",
                     "STOP right after Phase 1's completion marker. Do not start Phase 2.",
                 ].join("\n"),
                 workingDirectory: projectRoot,
@@ -140,7 +117,7 @@ describeE2E("Autoplan dual-voice completion", () => {
                 env: {
                     HOME: projectRoot,
                     PARAX_STATE_ROOT: join(projectRoot, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
+                    PARAX_SESSION_KIND: "interactive",
                     CODEX_HOME: auth.home,
                 },
             });

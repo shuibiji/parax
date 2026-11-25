@@ -628,7 +628,7 @@ function readEngFailureModeDrafts(path: string): EngFailureMode[] {
  * @param path 临时数据路径
  * @returns 实施任务和空任务说明
  */
-function readImplementationTaskDrafts(
+export function readImplementationTaskDrafts(
     path: string,
 ): {tasks: ImplementationTaskDraft[]; placeholder: string | null} {
     const root = closedObject(

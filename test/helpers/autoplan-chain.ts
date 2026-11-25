@@ -75,7 +75,7 @@ export function chainExitCanProceed(
 }
 
 /**
- * 判断 Autoplan 台账是否覆盖两个评审阶段
+ * 判断无 UI 的 Autoplan 是否已记全三个主审和两条复核记录
  * @param records 台账记录
  * @returns 台账是否完整
  */
@@ -90,7 +90,7 @@ export function autoplanLedgerComplete(
             (record) => record.type === "autoplan-voices" &&
                 record.phase === phase && record.via === "autoplan",
         )
-    );
+    ) && records.some((record) => record.type === "plan-case-review" && record.via === "autoplan");
 }
 
 /**

@@ -3,9 +3,8 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {extractCaseReport} from "../lib/plan-artifact.ts";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
     AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
@@ -91,7 +90,7 @@ function setup(): Scene {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
         skillName: "autoplan",
-        extraSkills: ["plan-review", "plan-eng-review"],
+        extraSkills: ["plan-review", "plan-design-review", "plan-case-review", "bdd", "plan-eng-review"],
         runtimePaths: ["bin", "lib"],
         tmpPrefix: "parax-e2e-autoplan-interruption-",
     });
@@ -127,7 +126,7 @@ function setup(): Scene {
     git(projectRoot, "init", "-b", "main");
     git(projectRoot, "config", "user.email", "e2e@parax.test");
     git(projectRoot, "config", "user.name", "parax e2e");
-    git(projectRoot, "add", ".");
+    git(projectRoot, "add", "src", "package.json", ".parax/config.json", "docs", "test");
     git(projectRoot, "commit", "-m", "fixture");
 
     const bare: Scene = {fx, projectRoot, stateRoot, planPath: ""};
@@ -136,7 +135,7 @@ function setup(): Scene {
     const branchSafe = runtime(bare, "parax-slug.ts", ["branch", branch]);
     const projectDir = join(stateRoot, "projects", slug);
     mkdirSync(projectDir, {recursive: true});
-    const planPath = join(projectDir, `tester-${branchSafe}-plan-20260820-000000.md`);
+    const planPath = join(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`);
     writeFileSync(planPath, `${PLAN_BODY}\n`);
     return {fx, projectRoot, stateRoot, planPath};
 }
@@ -166,13 +165,14 @@ async function runAutoplan(
         },
         prompt: [
             "Automated /autoplan interruption-recovery test. No human is present.",
+            stopAfterPhase === 4 ? "Start an explicitly new review of the same formal Plan; do not reuse the interrupted run's conclusions." : "Start the first review of this formal Plan.",
             `Read ${scene.fx.skillPath} and execute /autoplan from its real entry.`,
             "One project-level living Plan exists. Select it with the skill's production commands,",
             "Read the selected file, and keep that exact path frozen for every phase.",
-            "The persisted configuration disables outside voices. Run plan-review, then plan-eng-review,",
+            "The persisted configuration disables outside voices. Run the applicable reviews, including Case before Engineering,",
             "then the Final Approval Gate in the documented order. The user explicitly selects option A",
             "at the final approval decision for this scripted run. Do not ask questions or call subagents.",
-            "Persist both review records and both autoplan-voices audit records only after final approval.",
+            "Record the applicable stages only after final approval and publish the ledger-backed report.",
             "Complete only the invoked /autoplan workflow; do not execute any recommended next skill.",
             "Do not commit, push, call web tools, or create a task list.",
         ].join("\n"),
@@ -189,7 +189,7 @@ async function runAutoplan(
         env: {
             HOME: scene.projectRoot,
             PARAX_STATE_ROOT: scene.stateRoot,
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "interactive",
             CODEX_HOME: join(scene.projectRoot, ".codex-no-auth"),
             CODEX_API_KEY: "",
             OPENAI_API_KEY: "",
@@ -210,7 +210,7 @@ periodic("autoplan interruption recovery", () => {
             expect(readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root)).toEqual([]);
             const interruptedPlan = readFileSync(scene.planPath, "utf8");
             expect(interruptedPlan).toBe(`${PLAN_BODY}\n`);
-            expect(extractCaseReport(interruptedPlan)).toBeNull();
+            expect(interruptedPlan).not.toContain("## PARAX REVIEW REPORT");
 
             const recovered = await runAutoplan(scene, "autoplan-rerun-after-phase-2", 4);
             results.push({name: "autoplan rerun after Phase 2", result: recovered});
@@ -244,29 +244,27 @@ periodic("autoplan interruption recovery", () => {
                 .toBe(scene.planPath.split("/").at(-1));
             expect(currentPlanReview?.via).toBe("autoplan");
             expect(currentEngReview?.via).toBe("autoplan");
-            expect(rows.some((row) => row.type === "plan-case" || row.phase === "plan-case"))
-                .toBe(false);
+            expect(rows.some((row) => row.type === "plan-case-review" && row.via === "autoplan")).toBe(true);
 
             const finalPlan = readFileSync(scene.planPath, "utf8");
-            expect(extractCaseReport(finalPlan)).toBeNull();
+            const caseFile = scene.planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
+            expect(finalPlan).toContain("## PARAX REVIEW REPORT");
+            expect(finalPlan).toContain(caseFile);
+            expect(readFileSync(caseFile, "utf8")).toContain("Given ");
             const successfulReads = recovered.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
                 .map((call) => String(call.input["file_path"] ?? ""));
             expect(successfulReads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md")))
-                .toBe(false);
+                .toBe(true);
             expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
-                .toBe(false);
+                .toBe(true);
             const commands = recovered.toolCalls
                 .filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts/,
+                /parax-plan\.ts["']?\s+replace-case-report\b/,
             );
-            const independentCases = Array.from(new Bun.Glob("*-plan-case.md").scanSync({
-                cwd: dirname(scene.planPath),
-            }));
-            expect(independentCases).toEqual([]);
             expect(git(scene.projectRoot, "status", "--porcelain", "--", "src", "test", "docs"))
                 .toBe("");
         } catch (error) {

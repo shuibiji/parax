@@ -1,33 +1,17 @@
-#!/usr/bin/env bun
 /**
- * @fileoverview 验证 Autoplan 评审记录使用闭合的类型化输入
+ * @fileoverview 核对 Autoplan 批量评审输入和独立 Case 记账的职责
  */
-
-import {describe, expect, test} from "bun:test";
+import {expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-const ROOT = join(import.meta.dir, "..");
-const TEMPLATE = join(ROOT, "skills", "autoplan", "SKILL.md.tmpl");
+const template = readFileSync(join(import.meta.dir, "../skills/autoplan/SKILL.md.tmpl"), "utf8");
 
-/**
- * 读取并压缩文档空白
- * @param path 文档路径
- * @returns 便于核对顺序的正文
- */
-function compact(path: string): string {
-    return readFileSync(path, "utf8").replace(/\s+/g, " ");
-}
-
-describe("Autoplan typed artifact consumption", () => {
-    test("declares one closed semantic Review Ledger input", () => {
-        const text = compact(TEMPLATE);
-        expect(text).toContain('"planReview": { "status": "clean", "unresolved": 0, "issuesFound": 0 }');
-        expect(text).toContain('"planReviewVoice": { "status": "clean", "source": "unavailable", "consensusConfirmed": 0, "consensusDisagree": 0 }');
-        expect(text).toContain('"designReview": null');
-        expect(text).toContain('"engineeringReview": { "status": "clean", "unresolved": 0, "issuesFound": 0, "criticalGaps": 0, "mode": "FULL_REVIEW" }');
-        expect(text).toContain('"engineeringReviewVoice": { "status": "clean", "source": "unavailable", "consensusConfirmed": 0, "consensusDisagree": 0 }');
-        expect(text).toContain("do not add `type`, `plan`, `via`, `ts`, `commit`");
-        expect(text).toContain("one invalid phase leaves the ledger unchanged");
-    });
+test("the review batch example supplies all seven requirement fields without a Case object", () => {
+    const input = JSON.parse(template.match(/```json\n([\s\S]*?)\n```/)![1]!);
+    expect(Object.keys(input)).toEqual(["planReview", "planReviewVoice", "designReview", "engineeringReview", "engineeringReviewVoice"]);
+    expect(Object.keys(input.planReview)).toEqual(["unresolved", "critical_gaps", "issues_found", "mode", "scope_proposed", "scope_accepted", "scope_deferred"]);
+    expect(input.designReview).toBeNull();
+    expect(template).toContain('`plan-case-review` main record with `via:"autoplan"`');
+    expect(template).toContain('render-report "$PLAN_FILE" --review plan-eng-review');
 });

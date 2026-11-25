@@ -76,8 +76,8 @@ function fixture(): Fixture {
     }).stdout.toString().trim();
     const directory = join(home, ".parax", "projects", slug);
     mkdirSync(directory, {recursive: true});
-    const plan = join(directory, "tester-main-plan-20260829-010203.md");
-    writeFileSync(plan, "# Plan\n\n## Problem Statement\n\nKeep the saved requirement.\n");
+    const plan = join(directory, "tester--main-plan-20260829-010203.md");
+    writeFileSync(plan, "# Plan: Preserve the saved requirement\n\n## Problem Statement\n\nKeep the saved requirement.\n");
     return {root, repo, home, directory, plan, env};
 }
 
@@ -123,7 +123,7 @@ describe("autoplan restore publication", () => {
         const template = readFileSync(TEMPLATE, "utf8");
         const generated = readFileSync(GENERATED, "utf8");
         for (const text of [template, generated]) {
-            expect(text).toContain('parax-plan-restore.ts capture "$PLAN_FILE"');
+            expect(text).toContain('parax-plan-restore.ts" capture "$PLAN_FILE"');
             expect(text).toContain("immutable manual-recovery record");
             expect(text).not.toContain("restore_temp=");
             expect(text).not.toContain("printf '# /autoplan Restore Point");
@@ -156,7 +156,6 @@ describe("autoplan restore publication", () => {
             originalPlan: before,
         });
         expect(parsed.commit).toMatch(/^[a-f0-9]{40}$/);
-        expect(parsed.originalPlanSha256).toMatch(/^[a-f0-9]{64}$/);
     });
 
     test("concurrent captures allocate distinct immutable restore files", async () => {
@@ -201,7 +200,7 @@ describe("autoplan restore publication", () => {
 
     test("rejects a Plan outside the current SLUG directory", () => {
         const fx = fixture();
-        const outside = join(fx.root, "tester-main-plan-20260829-010203.md");
+        const outside = join(fx.root, "tester--main-plan-20260829-010203.md");
         writeFileSync(outside, readFileSync(fx.plan, "utf8"));
 
         const result = run(fx, "capture", outside);

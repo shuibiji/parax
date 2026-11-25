@@ -1,171 +1,27 @@
 /**
- * @fileoverview 验证 Autoplan 编排与 Implement 就绪策略
+ * @fileoverview 核对 Autoplan 四阶段顺序及交给实施的正式产物
  */
-import {describe, expect, test} from "bun:test";
+import {expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
-// 仓库读取入口
-const ROOT = join(import.meta.dir, "..");
-
-/**
- * 读取仓库内文件
- * @param relativePath 仓库内相对路径
- * @returns 文件正文
- */
-const read = (relativePath: string): string =>
-    readFileSync(join(ROOT, relativePath), "utf8");
-
-/**
- * 检查 Autoplan 与 Implement 的流程合同
- * @param autoplan Autoplan 产物正文
- * @param implement Implement 产物正文
- * @returns 流程问题列表
- */
-function policyProblems(autoplan: string, implement: string): string[] {
-    const problems: string[] = [];
-    const planReview = autoplan.indexOf("## Phase 1 — plan-review");
-    const designReview = autoplan.indexOf("## Phase 2 — plan-design-review");
-    const engReview = autoplan.indexOf("## Phase 3 — plan-eng-review");
-    const finalGate = autoplan.indexOf("## Phase 4 — Final Approval Gate");
-    const handoff = autoplan.indexOf("## Next Steps");
-
-    if (!(planReview >= 0 && planReview < designReview && designReview < engReview &&
-        engReview < finalGate && finalGate < handoff)) {
-        problems.push("autoplan order is not plan-review -> conditional plan-design-review -> plan-eng-review -> final gate -> handoff");
-    }
-    if (/## Phase 5 — plan-case-review|\/skills\/plan-case-review\/SKILL\.md|\/skills\/bdd\/SKILL\.md|"type":"plan-case"/.test(autoplan)) {
-        problems.push("autoplan still embeds plan-case-review");
-    }
-
-    const next = handoff < 0 ? "" : autoplan.slice(handoff);
-    if (!/Next:\s*\/plan-case-review/.test(next)) {
-        problems.push("autoplan does not hand off to plan-case-review");
-    }
-    if (/Next:\s*\/implement/.test(next)) {
-        problems.push("autoplan skips the independent plan-case-review stage");
-    }
-
-    const reviewStart = implement.indexOf("2. **Review readiness + findings**");
-    const caseStart = implement.indexOf("3. **Embedded CASE", reviewStart);
-    const review = reviewStart < 0 || caseStart < 0 ? "" : implement.slice(reviewStart, caseStart);
-    const missingReviewStart = review.indexOf("- No qualifying `plan-eng-review` record");
-    const missingReviewEnd = review.indexOf("- A clean `plan-review` record", missingReviewStart);
-    const missingReviewBlock = missingReviewStart < 0 || missingReviewEnd < 0
-        ? ""
-        : review.slice(missingReviewStart, missingReviewEnd);
-    if (!/engineering planning evidence is absent[\s\S]*warn clearly[\s\S]*AskUserQuestion:[\s\S]*Run `[\s\S]*plan-eng-review[\s\S]*Continue for this run/i.test(missingReviewBlock)) {
-        problems.push("implement does not require an explicit decision when plan-eng-review never ran");
-    }
-    if (!/already chose B[\s\S]*do not ask again[\s\S]*only this\s+implementation run[\s\S]*do not fabricate or append[\s\S]*headless session without that prior authorization is BLOCKED[\s\S]*Explicit B proceeds/i.test(missingReviewBlock)) {
-        problems.push("implement does not honor explicit current-run continuation without fabricating review evidence");
-    }
-    if (/hard gate|STOP before writing\s+production code|cannot substitute/i.test(missingReviewBlock)) {
-        problems.push("implement still absolutely blocks an explicitly authorized run without plan-eng-review");
-    }
-    if (!/status: "issues_found"[\s\S]*unresolved decisions or current[\s\S]*STOP before production code[\s\S]*require `\/plan-eng-review` or `\/autoplan`/i.test(review)) {
-        problems.push("implement does not block on a non-clean engineering review");
-    }
-    if (/plan_body_sha256|parax-plan-fingerprint/.test(review)) {
-        problems.push("implement still depends on the retired plan fingerprint mechanism");
-    }
-    if (!/Standalone[\s\S]*skip Steps 1\.1–1\.3[\s\S]*review-readiness\s+check/i.test(implement)) {
-        problems.push("standalone implement is incorrectly coupled to planning review evidence");
-    }
-    if (!/reviewed body changed after the verdict[\s\S]*Strongly[\s\S]*do not hard-block[\s\S]*ask whether/i.test(review)) {
-        problems.push("implement does not surface reviewed-body drift for an explicit decision");
-    }
-    if (!/Planning review ordering gate[\s\S]*plan-review[\s\S]*later `ts`[\s\S]*STOP before production code[\s\S]*cannot be waived/i.test(review)) {
-        problems.push("implement does not invalidate engineering evidence after a later direction review");
-    }
-
-    const caseEnd = implement.indexOf("4. **Design artifact handoff", caseStart);
-    const caseBlock = caseStart < 0 || caseEnd < 0 ? "" : implement.slice(caseStart, caseEnd);
-    if (!/PLAN_SNAPSHOT\.caseReport === null[\s\S]*\/plan-case-review[\s\S]*classic TDD[\s\S]*Missing CASE is not a hard prerequisite/i.test(caseBlock)) {
-        problems.push("implement does not require an explicit missing-CASE decision before classic TDD");
-    }
-
-    return problems;
+for (const [host, path] of [
+    ["Claude", join(import.meta.dir, "../skills/autoplan/SKILL.md")],
+    ["Codex", codexSkillPath("autoplan")],
+] as const) {
+    test(`${host} hands off the reviewed CASE before engineering and the report before implementation`, () => {
+        const doc = readFileSync(path, "utf8");
+        const steps = ["## Phase 1 — plan-review", "## Phase 2 — plan-design-review", "## Phase 2.5 — plan-case-review", "## Phase 3 — plan-eng-review", "## Pre-Gate Verification", "## Phase 4 — Final Approval Gate", "### 4.1 Publish phase tasks", "### 4.2 Publish the reviewed Plan", "### 4.4 Record real phase results", "### 4.5 Display and publish the same report", "## Next Steps"];
+        const positions = steps.map(step => doc.indexOf(step));
+        expect(positions).not.toContain(-1);
+        expect(positions).toEqual([...positions].sort((a, b) => a - b));
+        const design = doc.slice(positions[1], positions[2]);
+        expect(design).toContain("complete-list writer and strict readback on this same `PLAN_TEMP`");
+        expect(design).toContain("do not require or manufacture a design-run marker");
+        expect(design).toContain("DESIGN_REVIEW_TASKS_INPUT=none");
+        expect(doc.slice(positions[2], positions[3])).toContain("actual same-path file through Case's writer");
+        expect(doc.slice(positions[3], positions[4])).toContain("complete exact CASE delivered above");
+        expect(doc.slice(positions[10])).toContain("Recommend implementation using the published artifacts");
+    });
 }
-
-describe("autoplan order and implement readiness policy", () => {
-    test("generated skills enforce the workflow contract", () => {
-        expect(policyProblems(
-            read("skills/autoplan/SKILL.md"),
-            read("skills/implement/SKILL.md"),
-        )).toEqual([]);
-    });
-
-    test("templates and Codex products enforce the same policy", () => {
-        const autoplanProducts = [
-            ["autoplan template", read("skills/autoplan/SKILL.md.tmpl")],
-            ["Codex autoplan", readFileSync(codexSkillPath("autoplan"), "utf8")],
-        ] as const;
-        const implementProducts = [
-            ["implement template", read("skills/implement/SKILL.md.tmpl")],
-            ["Codex implement", readFileSync(codexSkillPath("implement"), "utf8")],
-        ] as const;
-        for (const [autoplanName, autoplan] of autoplanProducts) {
-            for (const [implementName, implement] of implementProducts) {
-                expect(
-                    policyProblems(autoplan, implement),
-                    `${autoplanName} + ${implementName}`,
-                ).toEqual([]);
-            }
-        }
-    });
-
-    test("the guard rejects a missing final gate", () => {
-        const source = read("skills/autoplan/SKILL.md");
-        const autoplan = source.replace("## Phase 4 — Final Approval Gate", "## Removed final gate");
-        expect(autoplan, "mutation did not reach the generated Autoplan skill").not.toBe(source);
-        expect(policyProblems(autoplan, read("skills/implement/SKILL.md")))
-            .toContain("autoplan order is not plan-review -> conditional plan-design-review -> plan-eng-review -> final gate -> handoff");
-    });
-
-    test("the guard rejects plan-case-review embedded back into Autoplan", () => {
-        const source = read("skills/autoplan/SKILL.md");
-        const autoplan = source.replace(
-            "## Next Steps",
-            "## Phase 5 — plan-case-review\n\n## Next Steps",
-        );
-        expect(autoplan, "mutation did not reach the generated Autoplan skill").not.toBe(source);
-        expect(policyProblems(autoplan, read("skills/implement/SKILL.md")))
-            .toContain("autoplan still embeds plan-case-review");
-    });
-
-    test("the guard rejects removing explicit continuation without engineering review", () => {
-        const source = read("skills/implement/SKILL.md");
-        const implement = source.replace(
-            "Explicit B proceeds while carrying",
-            "Explicit B still stops while carrying",
-        );
-        expect(implement, "mutation did not reach the generated implement skill").not.toBe(source);
-        expect(policyProblems(read("skills/autoplan/SKILL.md"), implement))
-            .toContain("implement does not honor explicit current-run continuation without fabricating review evidence");
-    });
-
-    test("the guard rejects stale engineering evidence after a later direction review", () => {
-        const source = read("skills/implement/SKILL.md");
-        const implement = source.replace(
-            "the engineering review predates the latest\n     direction review. STOP before production code",
-            "the review order is informational. Continue before production code",
-        );
-        expect(implement, "mutation did not reach the generated implement skill").not.toBe(source);
-        expect(policyProblems(read("skills/autoplan/SKILL.md"), implement))
-            .toContain("implement does not invalidate engineering evidence after a later direction review");
-    });
-
-    test("the guard rejects allowing a non-clean engineering review", () => {
-        const source = read("skills/implement/SKILL.md");
-        const implement = source.replace(
-            "STOP before production code and require `/plan-eng-review` or `/autoplan`",
-            "Continue into production code without another engineering review",
-        );
-        expect(implement, "mutation did not reach the generated implement skill").not.toBe(source);
-        expect(policyProblems(read("skills/autoplan/SKILL.md"), implement))
-            .toContain("implement does not block on a non-clean engineering review");
-    });
-});

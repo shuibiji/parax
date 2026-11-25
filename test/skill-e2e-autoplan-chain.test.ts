@@ -5,7 +5,6 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
-import {extractCaseReport} from "../lib/plan-artifact.ts";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
     AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
@@ -40,7 +39,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "autoplan",
-            extraSkills: ["plan-review", "plan-eng-review"],
+            extraSkills: ["plan-review", "plan-design-review", "plan-case-review", "bdd", "plan-eng-review"],
             runtimePaths: ["bin", "lib"],
             tmpPrefix: "parax-e2e-autoplan-chain-",
         });
@@ -70,7 +69,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");
-            git(projectRoot, "add", ".");
+            git(projectRoot, "add", "src", "package.json", ".parax/config.json", "docs", "test");
             git(projectRoot, "commit", "-m", "fixture");
 
             const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
@@ -86,7 +85,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
             ).stdout.trim();
             const projectDir = join(projectRoot, ".parax", "projects", slug);
             mkdirSync(projectDir, {recursive: true});
-            const planPath = join(projectDir, `tester-${branchSafe}-plan-20260727-000000.md`);
+            const planPath = join(projectDir, `tester--${branchSafe}-plan-20260727-000000.md`);
             writeFileSync(planPath, `${PLAN_BODY}\n`);
 
             const markers = phaseMarkerObserver();
@@ -116,9 +115,8 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     "Outside voices are intentionally disabled; their dispatch is covered by the dedicated Autoplan dual-voice test.",
                     "Run Phase 0 through Phase 4 in the documented serial order.",
                     "The selected plan is backend-only and has no UI scope. Phase 2 must emit its exact",
-                    "no-UI skip evidence without loading plan-design-review or creating design side effects.",
-                    "Do not run plan-case-review; it is the next independent skill.",
-                    "Persist the two applicable review records and their Autoplan voice rows only after",
+                    "no-UI result without creating design side effects.",
+                    "Persist all applicable review records and their Autoplan voice rows only after",
                     "final approval, then print every phase completion marker verbatim when its outputs exist.",
                     "Do NOT run git commit, push, or gh.",
                 ].join("\n"),
@@ -135,7 +133,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 env: {
                     HOME: projectRoot,
                     PARAX_STATE_ROOT: join(projectRoot, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
+                    PARAX_SESSION_KIND: "interactive",
                     CODEX_HOME: join(projectRoot, ".codex-no-auth"),
                     CODEX_API_KEY: "",
                     OPENAI_API_KEY: "",
@@ -167,10 +165,10 @@ describeE2E("Autoplan phase order with a real agent", () => {
              */
             const at = (phase: number): number | undefined =>
                 markers.hits.find((hit) => hit.phase === phase)?.ts;
-            for (const phase of [0, 1, 2, 3, 4]) {
+            for (const phase of [0, 1, 2, 2.5, 3, 4]) {
                 expect(at(phase), `Phase ${phase} marker is missing`).toBeDefined();
             }
-            for (const [earlier, later] of [[0, 1], [1, 2], [2, 3], [3, 4]] as const) {
+            for (const [earlier, later] of [[0, 1], [1, 2], [2, 2.5], [2.5, 3], [3, 4]] as const) {
                 expect(at(earlier)!).toBeLessThanOrEqual(at(later)!);
             }
 
@@ -188,30 +186,31 @@ describeE2E("Autoplan phase order with a real agent", () => {
             ]);
             expect(voices.every((record) => record.via === "autoplan")).toBe(true);
             expect(records.some((record) => record.type === "plan-design-review")).toBe(false);
-            expect(records.some((record) =>
-                record.type === "plan-case" || record.phase === "plan-case"
-            )).toBe(false);
+            expect(records.some((record) => record.type === "plan-case-review" && record.via === "autoplan")).toBe(true);
             expect(ledgerWriteInvocations(result.toolCalls)).toBeGreaterThanOrEqual(2);
 
             const finalPlan = readFileSync(planPath, "utf8");
             expect(finalPlan).not.toBe(`${PLAN_BODY}\n`);
             expect(finalPlan).not.toContain("## Approved Mockups");
-            expect(extractCaseReport(finalPlan)).toBeNull();
+            const casePath = planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
+            expect(finalPlan).toContain("## PARAX REVIEW REPORT");
+            expect(finalPlan).toContain(casePath);
+            expect(readFileSync(casePath, "utf8")).toContain("Given ");
             const successfulReads = result.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
                 .map((call) => String(call.input["file_path"] ?? ""));
             expect(successfulReads.some((path) => path.endsWith("/skills/plan-design-review/SKILL.md")))
-                .toBe(false);
+                .toBe(true);
             expect(successfulReads.some((path) => path.endsWith("/skills/plan-case-review/SKILL.md")))
-                .toBe(false);
+                .toBe(true);
             expect(successfulReads.some((path) => path.endsWith("/skills/bdd/SKILL.md")))
-                .toBe(false);
+                .toBe(true);
             const commands = result.toolCalls
                 .filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input["command"] ?? ""))
                 .join("\n");
             expect(commands).not.toMatch(
-                /parax-plan\.ts["']?\s+replace-case-report\b|parax-case-validate\.ts|parax-design\.ts/,
+                /parax-plan\.ts["']?\s+replace-case-report\b|parax-design\.ts/,
             );
         } finally {
             fx.cleanup();

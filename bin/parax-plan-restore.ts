@@ -3,7 +3,6 @@
  * @fileoverview 捕获并严格读取 Autoplan 恢复点 Markdown
  */
 
-import {createHash} from "node:crypto";
 import {existsSync, readFileSync} from "node:fs";
 import {basename, dirname, join, resolve} from "node:path";
 
@@ -178,15 +177,6 @@ function captureRestore(planPath: string, root: string): string {
 }
 
 /**
- * 计算原始计划摘要
- * @param content 原始计划正文
- * @returns 十六进制 SHA-256
- */
-function planSha256(content: string): string {
-    return createHash("sha256").update(content).digest("hex");
-}
-
-/**
  * 执行恢复点命令
  * @param argv 命令参数
  * @returns 进程退出码
@@ -212,7 +202,6 @@ function dispatch(argv: readonly string[]): number {
                 captured: restored.captured,
                 branch: restored.branch,
                 commit: restored.commit,
-                originalPlanSha256: planSha256(restored.originalPlan),
                 originalPlan: restored.originalPlan,
             })}\n`);
             return 0;

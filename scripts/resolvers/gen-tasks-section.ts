@@ -145,13 +145,12 @@ zero-task phase contains only that \`phase-complete\` record with \`task_count:0
  * @returns 严格任务选择和计划合并规则
  */
 export function genTasksSectionAggregate(): string {
-    return `Before presenting the final approval gate, use the caller's UI decision and each completed phase's
-retained input. Match the tasks selected for that phase to its final decisions. A file from another
-phase is not a zero-task result. If any required input is missing or disagrees, keep the results and
-pause publication and aggregation; history cannot fill the gap. A skipped phase publishes nothing.
+    return `Before presenting the final approval gate, preview only this run's completed phases from their
+retained semantic inputs. Match each phase's input to its final decisions. Keep a real zero-task input;
+exclude a skipped phase and its old files. A missing required input stops the preview. Historical tasks
+cannot fill the gap. This step changes only the working Plan, never the durable Plan or phase JSONL.
 
-Run the following in one Bash call. Each phase replaces only the working Plan's task node, then
-publishes it using the formal Plan path for identity. This does not publish or approve the Plan.
+Run the following in one Bash call:
 
 \`\`\`bash
 : "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
@@ -180,6 +179,7 @@ if [ "$UI_SCOPE" = "yes" ] && [ ! -f "$DESIGN_REVIEW_TASKS_INPUT" ]; then
   exit 1
 fi
 
+PHASE_INPUTS=()
 for PHASE in "\${AUTOPLAN_PHASES[@]}"
 do
   case "$PHASE" in
@@ -188,29 +188,15 @@ do
     plan-case-review) PHASE_INPUT="$PLAN_CASE_REVIEW_TASKS_INPUT" ;;
     plan-eng-review) PHASE_INPUT="$PLAN_ENG_REVIEW_TASKS_INPUT" ;;
   esac
-  bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks "$PLAN_TEMP" "$PHASE_INPUT" || exit $?
-  bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+  PHASE_INPUTS+=("$PHASE" "$PHASE_INPUT")
 done
-bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "\${AUTOPLAN_PHASES[@]}" || exit $?
+bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "\${PHASE_INPUTS[@]}" || exit $?
 \`\`\`
 
-Keep each successful publication path. If a step fails, keep its diagnostic and prior successes;
-resume only the unfinished work for unchanged inputs. Aggregate only after all required phases have
-published, passing the entire applicable phase list. Read an individual file at its returned path
-only when its contents are needed to resolve a specific missing detail.
-
-The TypeScript consumer reads the published phase JSONL family. It selects the latest record for each
-applicable phase of this Plan on this branch within the last five commits. It deduplicates by component,
-sorted files and title, keeping the highest priority and breaking ties in phase order. It writes the
-ordered tasks to the working Plan and assigns their final IDs. A real zero-task result replaces that
-phase's old work. With no UI, design history stays on disk and is excluded from this aggregation.
-Independent historical aggregation without phase arguments keeps its existing scope.
-
-For the gate, use \`implementationTasks\` from a strict snapshot of the working Plan taken after the merge.
-Reuse that snapshot if available; otherwise run \`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"\`.
-The \`tasks\` or \`empty\` receipt alone does not contain the list. Compare the merged node with this
-Plan and the retained phase results; present its tasks or its actual empty result. If the snapshot
-read fails, keep the merge and diagnostic; only the dependent check and handoff wait. Take real
-semantic conflicts back to the caller's reassessment step; never edit the combined list by hand.
-Keep all phase inputs and \`PLAN_TEMP\` on failure. Clean up the inputs only after final Plan publication.`;
+Use \`implementationTasks\` from the strict working Plan snapshot after the merge, or run
+\`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"\` if the snapshot is not available.
+The \`tasks\` or \`empty\` receipt does not contain the list. Compare it with the retained inputs and
+present the ordered, deduplicated tasks or the actual empty result. Keep all phase inputs and
+\`PLAN_TEMP\` on failure. Return semantic conflicts to their owning phase. The parent publishes and
+rereads the phase artifacts only after final acceptance; standalone historical aggregation is unchanged.`;
 }

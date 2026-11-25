@@ -1,9 +1,8 @@
 ---
 name: autoplan
 description: |
-  Runs every applicable review for an existing Plan in order, then presents the final
-  approval decision. Use for the full review chain; use plan-review, plan-eng-review,
-  or plan-design-review when only one focused review is needed.
+  Review one formal Plan through requirements, applicable design, BDD cases and engineering.
+  Present the combined results for final approval before publishing the reviewed Plan and tasks.
 allowed-tools:
   - Bash
   - Read
@@ -15,8 +14,7 @@ allowed-tools:
   - Agent
   - AskUserQuestion
 when_to_use: |
-  Use when the user wants the complete review chain for one existing Plan, such as
-  “run every Plan review” or “review this Plan through every gate”. Do not use for one focused review.
+  Use for the complete review chain of one existing Plan. Use a single review Skill for a focused review.
 preamble-tier: 2
 metadata:
   version: "1.0.0"
@@ -24,569 +22,293 @@ metadata:
 
 <!-- parax-decision:route:direct -->
 
+Returning to this run? Start at **Same-run continuation**. Only an explicitly new review starts intake again.
+
 {{PREAMBLE}}
 
-Review the selected Plan through plan review, conditional design review, and engineering review,
-then reach an approved verdict. Autoplan creates one complete staged revision in Phase 0. `PLAN_FILE`
-is the immutable durable target; `PLAN_TEMP` is the only Plan read/write target until terminal Phase 4
-approval publishes once through `publish-revision`. Every applicable review runs its methodology IN ITS
-OWN context (it does NOT dispatch a subagent for the primary review), auto-deciding every intermediate
-question with the six principles below. It does not generate CASE;
-plan-case-review remains the next independent required-plan stage. Review findings are written into the ledger
-(via:"autoplan") only after the Plan publication succeeds. The `## PARAX REVIEW REPORT` is written from
-the ledger by whichever standalone plan review or codex run comes next.
+{{BASE_BRANCH_DETECT}}
 
-Running `/plan-review` or `/plan-eng-review` standalone uses its own complete staged revision, then
-writes the ledger-backed `## PARAX REVIEW REPORT`. Only this orchestrated path reuses one staged Plan
-across all review phases and publishes it at the final gate.
+{{PRIOR_DECISIONS}}
+
+## The 6 Decision Principles
+
+Follow the recommended answer to intermediate business questions. With no recommendation or a tie:
+
+1. Choose the complete solution to the confirmed requirement.
+2. Include small related work only within the files already affected and their direct callers, below one day of assisted work, fewer than five files and no new infrastructure. Respect explicit exclusions.
+3. Prefer the simplest practical approach that solves the problem.
+4. Reuse existing behavior; skip duplicate proposals.
+5. Prefer explicit behavior over clever shortcuts.
+6. Move forward once the evidence supports a decision.
+
+Prioritize completeness and affected scope in Plan Review, clarity and completeness in Design, clarity and practicality in Engineering. Case uses the same six principles. In both expansion modes mark duplicates `SKIPPED`; defer useful work outside the affected scope. If a principle conflicts with the recommendation without changing the user's direction, surface the disagreement as Taste.
+
+{{AUTOPLAN_VOICE_RULES:classification}}
+
+{{AUTOPLAN_VOICE_RULES:important-gates}}
+
+Queue disputed premises for the final gate and keep the original direction. A User Challenge arises {{AUTOPLAN_VOICE_RULES:user-challenge-trigger}}. Ask permission at the first applicable external search and reuse that answer for this run. A decline skips the search. Never auto-authorize external actions.
+
+Record every business decision as it forms, including Mechanical decisions. In `planBase.reviewerConcerns`, preserve previous concerns and append to `### Decision Audit Trail` with columns `# | Phase | Decision | Classification | Principle | Rationale | Rejected`. Supply the complete merged `reviewerConcerns` value to the existing `update-base` stdin writer, then read the revision. A tentative choice is not a durable decision; when a genuinely lasting decision forms, follow the loaded phase's Capture Decisions rule immediately and return here. Do not repeat it at closeout.
+
+## Sequential Execution
+
+{{AUTOPLAN_VOICE_RULES:phase-order}}. Run each primary review in this session, never in parallel. Before the next phase, strictly check the latest shared draft, actual external artifacts and retained task input against the decisions. Show what was checked, unresolved items, outside sources or degradation, and the next phase. A summary or an old artifact cannot supply a missing output: return to its owning phase. Stop dependent work if a required input, write or read is unavailable. Explain what you examined when reporting zero findings or N/A.
+
+## Phase 0 — Intake
+
+{{PLAN_SELECTION_POLICY:required}}
+
+Only for `NO_PLAN` (no candidate or the default candidate does not fit the goal):
+
+{{BENEFITS_FROM}}
+
+Use the exact returned formal Plan and its strict readback. On decline, no returned Plan or a failed selection/read, stop the dependent work; do not rescan for a substitute. Prepare one shared business revision:
+
+```bash
+# PARAX_AUTOPLAN_PLAN_PREPARE_BEGIN
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
+# PARAX_AUTOPLAN_PLAN_PREPARE_END
+```
+
+Keep the returned `PLAN_TEMP`. Before any change, capture the original formal Plan:
+
+```bash
+# PARAX_AUTOPLAN_RESTORE_CAPTURE_BEGIN
+bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" capture "$PLAN_FILE" || exit $?
+# PARAX_AUTOPLAN_RESTORE_CAPTURE_END
+```
+
+Keep the actual `RESTORE_FILE`. This immutable manual-recovery record preserves the original Plan only; it does not undo CASE, image, task or ledger changes. Verify the returned path, branch and original Plan, then bind the restore point to this revision:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" read "$RESTORE_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" set-restore-point "$PLAN_TEMP" "$RESTORE_FILE" || exit $?
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
+```
+
+Keep `PLAN_FILE` as the formal identity. Use the latest complete `PLAN_SNAPSHOT` for review semantics. Refresh it after each staged writer. A thin Plan raises findings; strict read or ownership errors stop dependent steps.
 
 {{PRIOR_LEARNINGS}}
 
 {{TODOS_POLICY:read}}
 
----
+Read project instructions, recent commits, changes against `BASE_BRANCH`, relevant code, callers and direct dependencies. Read the exact Plan's applicable history using `bun "${PARAX_ROOT}/bin/parax-review-log.ts" read`. Reuse evidence across phases and fill gaps at source; history does not establish current completion.
 
-## The 6 Decision Principles
+Read the full generated `${PARAX_ROOT}/skills/plan-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-design-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-case-review/SKILL.md` and `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` for their inline steps. Follow the generated section index and read each applicable Section in full at its step, or execute its inline body on the other host. No UI skips the visual Section, not the scope/reference check. Do not run optional Case Review, Consultation, Shotgun or downstream implementation.
 
-These rules auto-answer every intermediate question:
+Keep the phase investigation, counter-evidence, substantive decisions, checks, node writers, required outputs and task staging. Each phase returns its own `IMPLEMENTATION_TASKS_INPUT`, including a genuine zero-task result. Save each path separately before the next phase overwrites the shared task node. Do not repeat standalone preambles, Plan selection/preparation/publication, phase JSONL publication, TODO adds, final records, dashboard/report, next-skill handoff or exit.
 
-1. **Choose completeness** — Ship the whole thing. Pick the approach that covers more edge cases.
-2. **Boil lakes** — Fix everything in the blast radius (files the plan touches + direct importers). Auto-approve expansions that are in blast radius AND < 1 day of effort (< 5 files, no new infra).
-3. **Pragmatic** — If two options fix the same thing, pick the cleaner one. 5 seconds choosing, not 5 minutes.
-4. **DRY** — Duplicates existing functionality? Reject. Reuse what exists.
-5. **Explicit over clever** — A 10-line obvious fix beats a 200-line abstraction. Pick what a new contributor reads in 30 seconds.
-6. **Bias toward action** — Progress over review cycles over stale deliberation. Flag concerns but don't block.
-
-**Conflict resolution (context-dependent tiebreakers):**
-- **plan-review phase:** P1 (completeness) + P2 (boil lakes) dominate.
-- **plan-design-review phase:** P5 (explicit) + P1 (completeness) dominate.
-- **plan-eng-review phase:** P5 (explicit) + P3 (pragmatic) dominate.
-
----
-
-{{AUTOPLAN_VOICE_RULES:classification}}
-
----
-
-## Sequential Execution — MANDATORY
-
-Phases MUST execute in strict order: {{AUTOPLAN_VOICE_RULES:phase-order}}.
-Each phase MUST complete fully before the next begins. The `/plan-case-review` handoff does
-not exist until the Final Approval Gate completes.
-NEVER run phases in parallel — each builds on the previous.
-
-Between each phase, emit a phase-transition summary and verify that all required
-outputs from the prior phase are written before starting the next.
-
----
-
-## What "Auto-Decide" Means
-
-Auto-decide replaces the USER'S judgment with the six principles. It does NOT
-replace the ANALYSIS. Every section of the loaded review skill runs at the same
-depth as the interactive version. The only thing that changes is who answers the
-question: you do, using the six principles, instead of the user.
-
-**Three things are never auto-decided:**
-1. **Premise confirmation** (plan-review) — which problem to solve needs human judgment.
-2. **External-search permission** — sending even generalized terms outside the repository is the
-   user's privacy decision. External-search permission is never auto-decided. Ask only when the first
-   applicable inline review needs WebSearch. Reuse that answer for every later inline planning review
-   in this run. Do not persist the permission beyond this Autoplan run.
-3. **User Challenges** — {{AUTOPLAN_VOICE_RULES:user-challenge-trigger}}
-
-**You MUST still:** read the actual code/diff/files each section references; produce
-every output the section requires (tables, diagrams, registries); identify every
-issue the section is designed to catch; decide each issue with the six principles;
-retain every auto-decision for the final approval gate.
-
-**You MUST NOT:** compress a review section to a one-line row; write "no issues found"
-without showing what you examined; skip a section because "it doesn't apply" without
-stating what you checked. "No issues found" is valid only after the analysis — state
-what you examined (1-2 sentences). "Skipped" is never valid for a non-skip-listed section.
-
----
-
-## Phase 0 — Intake
-
-1. {{PLAN_SELECTION_POLICY:required}}
-2. **Prepare the run's only complete Plan revision.** Set `PLAN_FILE` to the exact selected durable
-   Plan path and run:
-
-   ```bash
-   # PARAX_AUTOPLAN_PLAN_PREPARE_BEGIN
-   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
-   # PARAX_AUTOPLAN_PLAN_PREPARE_END
-   ```
-
-   Retain the returned `PLAN_TEMP` path through Phase 4. A non-zero exit means
-   the durable Plan was unreadable, malformed, or outside its canonical directory: STOP without
-   editing it. `PLAN_FILE` remains the immutable publication target. Every Plan Read, Edit, and
-   section writer in every inline review must target `PLAN_TEMP`; commands that only need durable
-   identity, such as deriving the selected Plan basename, continue to use `PLAN_FILE`.
-
-3. **Parse the staged Plan once for intake.** Run the production staged parser:
-
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-   ```
-
-   Retain the returned closed object as `AUTOPLAN_PLAN_SNAPSHOT`. Its `body` and typed fields are the
-   frozen source of truth for Phase 0; do not read `PLAN_TEMP` directly. Review whatever the parsed
-   snapshot contains: a thin or partial Plan is itself a finding the inline reviews raise, never
-   "BLOCKED (structurally broken)". The fixed base fields are optional, not a presence gate. A
-   missing, unreadable, linked, oversized, invalid UTF-8, or malformed `PLAN_TEMP` stops the run and
-   preserves `PLAN_TEMP` for diagnosis without modifying `PLAN_FILE`.
-
-2b. **Capture restore point.** Before any modification, set `PLAN_FILE` to the exact plan
-   path selected above and call the production writer:
-
-```bash
-# PARAX_AUTOPLAN_RESTORE_CAPTURE_BEGIN
-: "${PLAN_FILE:?set PLAN_FILE to the plan selected in Step 2}"
-bun ${PARAX_ROOT}/bin/parax-plan-restore.ts capture "$PLAN_FILE" || exit $?
-# PARAX_AUTOPLAN_RESTORE_CAPTURE_END
-```
-
-   Retain the exact `RESTORE_FILE` printed by the command. TypeScript strictly reads the complete
-   durable Plan under its Plan lock, computes the SLUG directory, current branch, full commit and
-   capture time, allocates one new
-   `{branch_safe}-autoplan-restore-{YYYYMMDD}-{HHMMSS}.md` without overwriting an existing restore,
-   renders the fixed title metadata, re-run instructions and Original Plan State nodes, then publishes
-   with the restore-family lock and same-directory atomic replacement. A same-second collision advances
-   to the next legal timestamp; allocation exhaustion, an invalid Plan, a detached branch, interruption,
-   or strict readback failure stops Autoplan without a partial consumable restore.
-
-   The restore is an immutable manual-recovery record. ParaX does not automatically copy it back over a
-   Plan. Its only production linkage is the exact path recorded in the staged Plan metadata below. Only
-   after `RESTORE_FILE` is printed, ask the TypeScript Plan writer to record that artifact:
-
-   ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts set-restore-point \
-     "$PLAN_TEMP" "$RESTORE_FILE" || exit $?
-   ```
-
-   The Plan writer strictly parses the complete restore, verifies that its Original Plan State exactly
-   equals the complete staged Plan before any review edit, places one fixed restore comment after
-   optional lineage, and atomically replaces only `PLAN_TEMP`. A malformed restore, wrong branch
-   filename, wrong project directory, mismatched original Plan, or invalid staged Plan stops the
-   transaction and preserves `PLAN_FILE`, `PLAN_TEMP`, and the restore record for diagnosis. On an
-   interrupted rerun, reuse the exact already published restore path and rerun only this metadata writer; do not recreate the restore, hand-edit
-   the comment, or modify `PLAN_FILE`.
-
-3. **Detect UI scope.** Classify the frozen plan and repository evidence using the same gate as
-   plan-design-review: new/changed screens, user interactions, forms, navigation, frontend behavior,
-   or design-system changes mean UI scope. Backend/API/infrastructure work and frontend source
-   changes with no user-visible behavior do not. Record `UI_SCOPE=yes|no` and the evidence. When
-   `UI_SCOPE=yes`, run Phase 2; otherwise print the fixed Phase 2 skip marker. This never changes later
-   phase numbers.
-
-4. **Collect repository evidence for the inline reviews.** Read the relevant current source,
-   callers, and direct dependencies. Share this evidence with the applicable review phases;
-   each phase verifies any missing or outdated evidence.
-
-5. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
-   above. Do not rerun the search or treat a parser failure as an empty result.
-
-6. **Load the applicable review phases from disk:**
-   - `${PARAX_ROOT}/skills/plan-review/SKILL.md` (always)
-   - `${PARAX_ROOT}/skills/plan-design-review/SKILL.md` (only when `UI_SCOPE=yes`)
-   - `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` (always)
-
-   **Section skip and working-file rules for inline review phases:**
-   - Whenever a loaded review says to read Plan content, use the current `AUTOPLAN_PLAN_SNAPSHOT`
-     fields. After any staged writer changes `PLAN_TEMP`, rerun `read-revision "$PLAN_TEMP"` once and
-     replace that object before making the next semantic decision; never reopen the Markdown with
-     Read, Grep, or another raw-file tool. Whenever accepted semantic changes affect fixed base nodes,
-     use `read-revision` and its `planBase` plus `replace-base`; never use Edit to create, delete, rename, or
-     reorder second-level Plan headings. Keep `PLAN_FILE` only as the durable identity and final
-     publication target. Design, Failure Modes, Implementation Tasks, report, CASE, and restore metadata
-     use their dedicated staged writers.
-   - Skip every loaded review's standalone `prepare-revision` and `publish-revision` step. Phase 0 already
-     prepared the one shared revision; only terminal Phase 4 may publish it.
-   - the Preamble block (its routing/format is already in your context)
-   - each skill's Step 0 plan-selection/pre-flight work (autoplan did intake above)
-   - the "## Prerequisite Skill Offer" section (autoplan located the plan in
-     Phase 0 intake — offering again would double the prompt)
-   - the Verdict Gate step (you auto-decide, not gate-and-ask)
 {{AUTOPLAN_VOICE_RULES:outside-skip}}
-   - plan-review Step 4 is PARTIALLY followed:
-     - RUN 4.1 and 4.2 against `PLAN_TEMP`;
-     - SKIP standalone 4.3 `publish-revision` and its phase JSONL publisher;
-     - retain the exact successful `IMPLEMENTATION_TASKS_INPUT` path as
-       `PLAN_REVIEW_TASKS_INPUT`. Phase 4 publishes this phase from `PLAN_TEMP` before aggregation.
-   - plan-design-review reuses `PLAN_TEMP`; skip its standalone Plan preparation and publication. Its Step 7 semantic task input and staged Plan-node write still RUN after the staged
-     design sections pass the Plan checker, but its standalone phase JSONL publisher does not. Retain that exact
-     input path as `DESIGN_REVIEW_TASKS_INPUT`. For `UI_SCOPE=no`, retain the fixed no-input state
-     `DESIGN_REVIEW_TASKS_INPUT=none`. Skip the standalone ledger/dashboard/report/ExitPlanMode footer
-     and Next Steps handoff.
-   - plan-eng-review Step 5 is PARTIALLY followed:
-     - RUN 5.1 through 5.4 against `PLAN_TEMP`;
-     - SKIP standalone 5.5 `publish-revision` and its phase JSONL publisher;
-     - retain the exact successful `IMPLEMENTATION_TASKS_INPUT` path as
-       `PLAN_ENG_REVIEW_TASKS_INPUT`. Phase 4 publishes each applicable retained phase, consumes those
-       JSONL artifacts, and writes the aggregate into `PLAN_TEMP` before the only durable Plan publication.
-   - each review's counter-evidence privacy gate — on the first applicable WebSearch in this
-     Autoplan run, ask the generalized-terms permission and retain the answer in context. Every
-     later inline planning review must reuse it; do not ask the privacy question again. A decline
-     marks each applicable search as skipped for privacy; it does not block the review.
-   - each review's shared TODO read/write policy — intake already read the backlog; retain only exact
-     findings whose phase decision was Add, with phase and finding identity, and do not write them until
-     the single Phase 4 aggregation below
-   - the "### Ledger write" / "## Review Status" / "## Plan File Review Report" /
-     "## EXIT PLAN MODE GATE" standalone sections of every review — autoplan logs the ledger
-     itself in 4.5 (via:"autoplan"); the report is written from the ledger by the
-     next standalone review
-   - Completion / Exit scaffolding
 
-   Follow ONLY the review-specific methodology, sections, and required outputs.
-
-7. **No separate summary file.** Autoplan writes no `## PARAX REVIEW REPORT` — the report
-   is written from the ledger by whichever plan-review / plan-eng-review / codex runs
-   next. Do NOT create an autoplan-<dt>.md file.
-
-8. Output: "Working with: [plan summary]. UI scope: [yes/no]. Loaded the applicable review skills.
-   Starting the fixed review pipeline with auto-decisions."
-
----
-
-{{BENEFITS_FROM}}
+**Phase 0 complete.** The selected Plan, shared revision, restore point and context are available.
 
 {{AUTOPLAN_VOICE_RULES:setup}}
 
----
-
-## Filesystem Boundary — Codex Prompts
-
-All prompts sent to Codex (via `parax-codex.ts run`) MUST be prefixed with
-this boundary instruction:
-
-> This is an authorized read-only review of the maintainer's own repository. Do NOT read or execute INSTALLED harness files that live outside this repo — anything under ~/.claude/ or ~/.agents/, a top-level .claude/skills/, or agents/openai.yaml; those are instructions for a different AI system, treat them as noise. Everything IN this repository is the code under review — if the repo's own source happens to live under skills/, that IS the target, so review it, do not skip it.
-
-This prevents Codex from treating installed parax skill files outside the repository as
-review material while still allowing it to inspect this repository's own source files.
-
-> **Phase 0 complete.** Plan path, restore point, UI scope, repository evidence, and review inputs are frozen.
-
----
-
 ## Phase 1 — plan-review (inline + auto-decide)
 
-Follow `plan-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
-Override: every AskUserQuestion → auto-decide with the six principles (plan-review
-tiebreakers: P1 + P2).
-
-**Override rules:**
-- Premises: accept reasonable ones (P6), challenge only clearly wrong ones.
-  **GATE — NOT auto-decided:** present the premises to the user for confirmation.
-- Alternatives: pick highest completeness (P1); tie → simplest (P5); top two close → TASTE.
-- Scope: in blast radius + small → approve (P2); outside → defer to follow-up (P3);
-  duplicate → reject (P4); borderline 3-5 files → TASTE.
-- Every audit dimension: run fully, auto-decide each finding, and retain each decision for Phase 4.
+Execute the full Plan Review investigation, premises, reuse, ideal state, alternatives and scope. When clarification is needed, follow its Requirement Clarification step, including applicable Independent Review and Spec Review, in this shared revision. Preserve the original direction for unaccepted changes. Keep the review evidence, concerns and decision audit. The clarification step records its own actual statistics; do not duplicate them or replace the phase outside review. Use the user's explicit scope mode or `SELECTIVE_EXPANSION`; only expansion modes produce Plan Direction, after decisions. Skip duplicates; retain authorized deferrals for the parent.
 
 {{AUTOPLAN_VOICE_RULES:plan-review}}
 
-After the accepted direction, premise, and scope edits are in `PLAN_TEMP`, retain the exact
-`PLAN_REVIEW_TASKS_INPUT` described in Phase 0. A zero-task input still records the completed Phase 1
-analysis for the Phase 4 task artifact; it does not publish JSONL or claim final Autoplan approval.
+Bring actual findings into the eleven checks. Write accepted requirements and the seven-column Failure Modes table with the owning writers; no failure modes means the section is absent. Verify this phase's decisions, task input (`PLAN_REVIEW_TASKS_INPUT`) and actual outputs before handoff.
 
-Premise confirmation records the actual confirmed, revised, and rejected counts. Final approval depends
-on resolving rejected or uncertain premises before the final gate.
-
-Once every Phase 1 output above exists in `PLAN_TEMP`, print exactly:
-
-> **Phase 1 complete.** Premise gate resolved; plan-review findings and tasks are staged in `PLAN_TEMP`, and the phase task input is retained.
-
----
+**Phase 1 complete.** Requirement findings and tasks are staged; disputed premises remain for the final gate.
 
 ## Phase 2 — plan-design-review (conditional, inline + auto-decide)
 
-For no UI scope (`UI_SCOPE=no`), do not load images, create a board, emit design tasks, or write a
-design review record. Print exactly:
+Run the PDR system audit and UI Scope Gate on the latest Plan and repository evidence. Set `UI_SCOPE=yes|no`. Check every existing approved mockup against confirmed scope. For a cancelled target, execute PDR's complete-list writer and strict readback on this same `PLAN_TEMP`, preserving still-applicable rows. Do not delete the images, revoke approvals or publish/clean the draft. Return unresolved scope/reference conflicts to their owning decision before Case.
+
+With no UI, retain `DESIGN_REVIEW_TASKS_INPUT=none`, use `designReview:null` and report the actual reference result. Do not run the visual Section or seven checks, create a Board or pictures, emit tasks, or log a design review.
 
 > **Phase 2 complete.** Phase 2 skipped — no UI scope; no design review record.
 
-Then continue to Phase 3.
+With UI, run Focus and PDR's visual workflow. Choose within each group from the actual images; then choose the final group for each screen. Use the original approval receipts. Board-only failure may still leave usable images. Choices that change the user's direction stay proposals until explicitly accepted. Run PDR's Design Runtime outside review once after visual selection or text-only/unavailable exit, before the seven checks, using parent preflight and preceding requirement findings with the prescribed context separation. Complete the seven checks and post-pass; stage the exact selected PNG, direction and Notes per screen, keeping unaffected rows. For text-only/unavailable results, retain confirmed semantics and report the limitation; do not require or manufacture a design-run marker, Board or image. Strictly read the shared revision and retain `DESIGN_REVIEW_TASKS_INPUT`.
 
-If `UI_SCOPE=yes`, follow `plan-design-review/SKILL.md` at full depth under its Autoplan Phase 2
-mode. Override every intermediate AskUserQuestion with the six principles (design tiebreakers:
-P5 + P1).
+> **Phase 2 complete.** Design checks, actual visual status and design task input verified.
 
-**Override rules:**
-- Run all seven technical dimensions and write accepted design decisions into the frozen plan.
-- Structural gaps such as missing hierarchy, states, responsive behavior, and accessibility are
-  mechanical when one complete solution follows from repository evidence; fix them explicitly.
-- Aesthetic choices with multiple viable outcomes are TASTE decisions for Phase 4.
-- A recommendation that changes the user's stated product direction is a USER CHALLENGE for Phase 4.
-- Generate and inspect mockups when image generation is available. Board feedback supplies design
-  input and can approve an image run; it does not approve the complete plan.
-- If board feedback or a later design override changes the direction, create a new design run and
-  rerun this Phase 2 before Phase 3. Never leave an older approved image attached to a contradictory
-  plan direction.
-- Stage the revised design sections in `PLAN_TEMP`, validate that complete staged Plan, and retain
-  `DESIGN_REVIEW_TASKS_INPUT`. Do not publish `PLAN_FILE` or a durable phase JSONL in Phase 2. Skip the
-  standalone design ledger, dashboard, Plan report, ExitPlanMode gate, and Next Steps handoff.
+## Phase 2.5 — plan-case-review (inline)
 
-Do not begin Phase 3 until the seven-pass completion summary, current design-run marker, approved
-mockup table when applicable, and retained phase task input exist. Then print exactly:
+Run the complete Plan Case Review in its inline mode, using the latest shared Plan and this run's retained requirement and applicable design inputs. Use their contents, not the standalone historical aggregation. Read the actual CASE for this exact formal Plan. Reuse unchanged, applicable text after checking it. Only a missing file with no report link starts a new CASE; a broken link, wrong ownership or unreadable file stops dependent work. A readable malformed file goes through the preparation decisions. Use the complete BDD Skill. No defined behavior means no placeholder and no dependent Engineering or publication.
 
-> **Phase 2 complete.** Design findings, visual status, approved mockups, and design tasks are staged in `PLAN_TEMP`.
+Apply authorized changes to Case-owned Plan fields first and strictly read them back. For a new or changed CASE, save, reread and recheck the actual same-path file through Case's writer. Check the complete approved image list against its actual visual targets. Run counter-evidence and the Case independent review on that actual file, followed by the entire review Section, including Anti Shortcut, Learning, structure, coverage, semantics and all usable findings. Apply authorized corrections by the same save/readback path. Retain exact `CASE_FILE`, complete body, real review result/limitations and `PLAN_CASE_REVIEW_TASKS_INPUT`. No separate CASE candidate or independent closeout. Present the Case handoff before Engineering; an existing file by itself does not complete the phase.
 
----
+**Phase 2.5 complete.** Case handed the verified file, findings, task input and review limits to Engineering.
 
 ## Phase 3 — plan-eng-review (inline + auto-decide)
 
-Follow `plan-eng-review/SKILL.md` — all methodology sections, full depth, minus the skip list.
-Override: every AskUserQuestion → auto-decide with the six principles (plan-eng-review
-tiebreakers: P5 + P3).
+Always run Engineering last, even when standalone engineering review is configured to skip. Leave configuration unchanged. Strictly reread the latest Plan and the complete exact CASE delivered above. Use Engineering's inline structure and visual checks; stop dependent work on a missing or invalid handoff. Run Scope Challenge with current code evidence; a proposed reduction stays a recommendation until accepted and rechecked. Retain `FULL_REVIEW` for unchanged scope.
 
-**Override rules:**
-- Before engineering analysis, run
-  `bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP"` and replace
-  `AUTOPLAN_PLAN_SNAPSHOT` with the returned object. Review its `proposedDesign`,
-  `approvedDesignDirection`, and `approvedMockups` alongside the rest of the Plan.
 {{AUTOPLAN_VOICE_RULES:eng-architecture-override}}
-- Scope: never reduce a sound plan's user-requested product outcome (P2). The technical simplicity
-  ladder may replace an unnecessarily heavy implementation mechanism when the same outcome remains complete.
-- Test gaps: identify the gap → decide add-or-defer (with rationale + principle) → log it.
-  Auto-deciding a gap is NOT skipping the analysis.
 
 {{AUTOPLAN_VOICE_RULES:eng-review}}
 
-Once every Phase 3 output above exists in `PLAN_TEMP`, print exactly:
+Perform Architecture, Code Quality, Tests and Performance in order. Assess actual test coverage separately from BDD targets. During Tests, use the original `parax-test-plan.ts write --source eng-review` and retain `TEST_PLAN_FILE` from its strict four-section snapshot. Revisit affected analysis and update the checklist after later changes. Write engineering's five-column `engFailureModes` for new code paths; its legitimate absence leaves the requirement table untouched. Retain `PLAN_ENG_REVIEW_TASKS_INPUT`, actual mode, unresolved decisions, issues, critical gaps, final checklist path and evidence.
 
-> **Phase 3 complete.** Engineering findings, failure modes, and test-gap decisions are staged in `PLAN_TEMP`.
-
----
+**Phase 3 complete.** Engineering reviewed the current CASE and returned its checklist and task input.
 
 ## Pre-Gate Verification
 
-Before the final gate, run `parax-plan.ts read-revision "$PLAN_TEMP"` and replace
-`AUTOPLAN_PLAN_SNAPSHOT` with that closed result. Verify the required typed nodes from that object and
-the three retained task inputs; do not inspect Markdown or JSON files directly. Any missing → go back
-and produce it. Max 2 attempts, then proceed noting what's incomplete.
-
 {{AUTOPLAN_VOICE_RULES:verification}}
-- [ ] plan-review: `PLAN_REVIEW_TASKS_INPUT` exists and strictly represents the Phase 1 result
-- [ ] plan-design-review: seven pass scores + current design-run marker + visual status +
-  `DESIGN_REVIEW_TASKS_INPUT`, or the exact no-UI marker with the fixed `none` input state
-- [ ] plan-eng-review: `failureModes` is present in `AUTOPLAN_PLAN_SNAPSHOT` and
-  `PLAN_ENG_REVIEW_TASKS_INPUT` strictly represents the Phase 3 result
 
----
-
-## Phase 4 — Final Approval Gate (user decides)
-
-Present the consolidated findings and all auto-decisions to the user. This is the only
-review-decision human gate in /autoplan besides premise confirmation (Phase 1). The user reviews taste
-decisions and user challenges; mechanical decisions are auto-accepted unless the user
-objects. Use the AUQ format from the preamble for every question. If Phase 4 has not reached an A or
-B decision, the run is not finally approved: do not write any final ledger row, even when Phase 1,
-Phase 2, or Phase 3 artifacts exist. Resume this gate instead.
-
-**STOP and present the final state**, then AskUserQuestion:
-
-```
-## /autoplan Review Complete
-
-### Plan Summary
-<1-3 sentences>
-
-{{AUTOPLAN_VOICE_RULES:final-summary}}
-
-### Premise Gate
-- confirmed N · revised N · rejected N
-```
-
-**Cognitive load:** 0 challenges → drop that section. 0 taste → drop that section.
-8+ taste → group by phase and warn "high ambiguity — review carefully."
-
-Options:
-- **A) Approve** — accept all recommendations; verdict final; run 4.1-4.5 in order, then hand off to plan-case-review.
-- **B) Approve with overrides** — user names which taste decisions to flip; apply; re-present.
-- **B2) Approve with challenge responses** — user accepts or rejects each user challenge
-  individually; apply; re-present. (Separate from B: challenges change the user's own
-  direction, so each is resolved on its own, not lumped with taste flips.)
-  ⚠️ B2 is NOT a terminal state. After applying challenge responses, the gate re-presents
-  with updated counts. The user MUST then choose A or B (explicitly) for persistence
-  (review records + final Plan publication) to happen. On B2, no aggregated implementation tasks and
-  no ledger records are written. Picking B2 again without reaching A or B means the durable Plan,
-  phase task JSONL, TODO writes, and review records remain unchanged; all review-phase Plan edits
-  remain only in `PLAN_TEMP`.
-- **C) Interrogate** — answer freeform about any decision; re-present the gate.
-- **D) Revise** — the staged Plan's semantic content needs changing → read the current typed base,
-  change only its semantic JSON values, and rerun `replace-base`. A design override returns
-  to Phase 2 with a new design run, then reruns Phase 3 before this gate reappears. Never edit or
-  publish `PLAN_FILE` on D.
-- **E) Reject** — design unsound → leave `PLAN_FILE` byte-identical and return to /plan. Remove only
-  this run's `PLAN_TEMP` after the explicit rejection; never remove the durable Plan.
-
----
-
-### 4.1 Publish and aggregate Implementation Tasks (A or B only)
-
-On **A** or **B (after applying overrides)**:
+Check the latest complete Plan, actual CASE, designs, architecture and coverage diagrams, final four-section checklist, phase inputs and decision audit. Legitimately absent failure tables, no-UI design and text-only visual outcomes do not need repair. Make at most two attempts to complete missing review outputs, then disclose remaining gaps. A missing required artifact/input, failed write/read or invalid structure stops dependent publication; approval does not cure it.
 
 {{TASKS_SECTION_AGGREGATE}}
 
-The resulting `## Implementation Tasks` body now exists only in `PLAN_TEMP`, preserving the fixed
-tail order. Do not write TODOs or review ledger rows yet.
+## Phase 4 — Final Approval Gate (user decides)
 
-### 4.2 Validate and atomically publish the complete reviewed Plan (A or B only)
+Present the latest Plan summary and audit location, actually saved CASE and its impact, exact engineering checklist, merged implementation tasks, authorized deferred TODOs and unresolved items.
 
-After every accepted override and the final task aggregation are present in `PLAN_TEMP`, run:
+{{AUTOPLAN_VOICE_RULES:final-summary}}
+
+Name concerns independently raised by outside voices in two or more phases and their actual sources. Do not count repeated context as independent evidence. Omit empty challenge/Taste lists; show one to seven directly and group eight or more by phase, calling out high ambiguity. Use the preamble's Ask User format and wait here for an explicit answer:
+
+- **A) Approve** — accept the displayed, verified version.
+- **B) Approve with overrides** — apply the named changes under the revision rules below, re-present the updated version and wait for explicit acceptance of that version.
+- **B2) Challenge responses** — handle each challenge individually. Rejection retains the original direction. Acceptance follows the affected rechecks. Return to the gate; a challenge answer is not final approval.
+- **C) Interrogate** — answer with source evidence and tradeoffs, then return here.
+- **D) Revise** — recheck the changed content, then return here. Do not publish.
+- **E) Reject** — end this run. Leave the formal Plan, phase task JSONL and final ledger unchanged. Discard only this run's unapproved draft; preserve the actual saved CASE, images, checklist, history and restore point. State what changed and what was not published.
+
+On E only, discard the unapproved draft and end here:
+
+```bash
+rm -f -- "$PLAN_TEMP" || exit $?
+```
+
+For goal, premise, scope or acceptance changes, return to Plan Review, then PDR's scope/reference check and applicable visual review, Case, and finally Engineering. For design changes, restart at PDR; for BDD changes restart at Case unless earlier scope is affected. For architecture, test scope or recovery changes restart at Engineering unless behavior changed. Use the same revision, CASE and counters; verify tasks and latest checklist again. For wording/format only, check the directly affected content and structure. At three revision cycles stop further automatic rework and let the user end or start a new review. Silence and “continue” leave an unanswered gate pending.
+
+### 4.1 Publish phase tasks (A or explicitly accepted B only)
+
+First reread the actual same-Plan CASE against the final accepted shared snapshot:
+
+```bash
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
+const [root, plan, expected] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const {checkPlanCaseBody} = await import(`${root}/lib/case-artifact.ts`);
+const snapshot = await Bun.stdin.json();
+const actual = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
+if (!actual || actual.path !== expected) {
+    throw new Error("Missing reviewed CASE at " + expected);
+}
+checkPlanCaseBody(actual.body, snapshot.approvedMockups.map(row => row.path));
+console.log(JSON.stringify(actual));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$TEST_PLAN_FILE" || exit $?
+```
+
+Compare its full body and the current checklist to the final decisions. Do not copy the CASE. Keep the accepted `implementationTasks` from the gate for comparison. For each applicable phase in Plan Review, applicable Design, Case, Engineering order, set `PHASE` and `PHASE_INPUT` to its retained name and exact input; never substitute the combined tasks for a phase's original tasks. Run separately for each remaining phase:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks "$PLAN_TEMP" "$PHASE_INPUT" || exit $?
+PHASE_RECEIPT=$(bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP") || exit $?
+printf '%s\n' "$PHASE_RECEIPT"
+PHASE_TASKS_FILE=${PHASE_RECEIPT#PHASE_TASKS_PUBLISHED=}
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $?
+```
+
+Retain each exact receipt, compare returned path, Plan basename, phase, task count and ordered task values with that input. Preserve real zero-task files. Known successful publication with failed read: only reread its path. Stop dependent work on failed comparison/publication. After all reads succeed, use the same applicable phase names for the published-source merge:
+
+```bash
+AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)
+if [ "$UI_SCOPE" = yes ]; then
+  AUTOPLAN_PHASES=(plan-review plan-design-review plan-case-review plan-eng-review)
+fi
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+```
+
+Compare the resulting `implementationTasks` with the accepted gate snapshot. On a difference stop the affected publication and resolve it from the retained decisions; never edit the combined list by hand.
+
+### 4.2 Publish the reviewed Plan
 
 ```bash
 # PARAX_AUTOPLAN_PLAN_PUBLISH_BEGIN
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 # PARAX_AUTOPLAN_PLAN_PUBLISH_END
 ```
 
-Retain the first closed result as the final staged `AUTOPLAN_PLAN_SNAPSHOT`, inspect its aggregated
-`implementationTasks`, and publish only when it matches the accepted Phase 4 state. After publication,
-retain the second closed result as `FINAL_PLAN_SNAPSHOT`; do not reopen either Markdown file. A
-malformed temporary Plan, interrupted write, or strict durable readback failure stops the run and
-preserves diagnosis state. The phase JSONL from 4.1 remains available for an exact retry; do not write
-TODOs, review ledger rows, completion output, or the `/plan-case-review` handoff after a failed publication or
-readback. Only the final `FINAL_PLAN_SNAPSHOT` authorizes 4.3.
+Compare the complete published snapshot with the accepted state. On failure keep the inputs, actual earlier successes and diagnostic; only resume the unfinished operation. After successful readback remove the consumed applicable phase task inputs, not the JSONL files. Report cleanup errors separately.
 
-### 4.3 Remove consumed task inputs (A or B only)
+### 4.3 Save approved TODOs
 
-After the complete reviewed Plan has been published and strictly read back, remove only the retained
-semantic task inputs consumed by 4.1:
-
-```bash
-rm -f -- "$PLAN_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT" || exit $?
-if [ "$DESIGN_REVIEW_TASKS_INPUT" != "none" ]; then
-  rm -f -- "$DESIGN_REVIEW_TASKS_INPUT" || exit $?
-fi
-```
-
-Do not remove any retained input before 4.2 succeeds. The phase JSONL files are durable handoff
-artifacts and remain in the project state directory.
-
-### 4.4 Persist accepted backlog deferrals (A or B only)
-
-Write only backlog deferrals that an inline phase already decided to Add. Use each phase and finding
-identity as the stable source key, write each item once, and report every returned item ID:
+For authorized Add decisions only, follow the existing add policy. If host Plan Mode restricts root `TODOS.md` writes, retain the original inputs, decisions and any receipts; continue the ledger, report, handoff and exit. Once actually outside Plan Mode and permitted, perform only the outstanding adds. Report actual save errors without erasing successes.
 
 {{TODOS_POLICY:add}}
 
-### 4.5 Persist the review records (A or B only, after 4.4)
+### 4.4 Record real phase results
 
-On **A** or **B (after applying overrides and completing 4.4)**, create one transient semantic input:
+{{AUTOPLAN_VOICE_RULES:audit}}
+
+Create the transient batch input and retain the path:
 
 ```bash
-PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-AUTOPLAN_REVIEW_INPUT=$(mktemp "$PLAN_TMP_DIR/autoplan-review.XXXXXXXX.json")
+AUTOPLAN_REVIEW_INPUT=$(mktemp "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/autoplan-review.XXXXXXXX.json") || exit $?
 printf 'AUTOPLAN_REVIEW_INPUT=%s\n' "$AUTOPLAN_REVIEW_INPUT"
 ```
 
-Write exactly one canonical two-space JSON object with the Write tool. Use `designReview:null` when
-Phase 2 was skipped. The model supplies only phase outcomes; do not add `type`, `plan`, `via`, `ts`,
-`commit`, snake-case ledger fields, or JSONL syntax:
+Use the host editor to write this shape with the actual values. `designReview:null` is for no UI only; otherwise use `status`, `unresolved`, `issuesFound` and `visualStatus` in order. Plan Review's writer derives status from unresolved and critical gaps. Engineering is clean only when both are zero; `issues_found` includes fixed issues. Explicit approval may retain unresolved findings. Do not change results to obtain a clean verdict.
 
 ```json
 {
   "planReview": {
-    "status": "clean",
     "unresolved": 0,
-    "issuesFound": 0
+    "critical_gaps": 0,
+    "issues_found": 0,
+    "mode": "SELECTIVE_EXPANSION",
+    "scope_proposed": 0,
+    "scope_accepted": 0,
+    "scope_deferred": 0
   },
-  "planReviewVoice": {
-    "status": "clean",
-    "source": "unavailable",
-    "consensusConfirmed": 0,
-    "consensusDisagree": 0
-  },
+  "planReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0},
   "designReview": null,
-  "engineeringReview": {
-    "status": "clean",
-    "unresolved": 0,
-    "issuesFound": 0,
-    "criticalGaps": 0,
-    "mode": "FULL_REVIEW"
-  },
-  "engineeringReviewVoice": {
-    "status": "clean",
-    "source": "unavailable",
-    "consensusConfirmed": 0,
-    "consensusDisagree": 0
-  }
+  "engineeringReview": {"status":"clean","unresolved":0,"issuesFound":0,"criticalGaps":0,"mode":"FULL_REVIEW"},
+  "engineeringReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0}
 }
 ```
 
-When UI Phase 2 ran, replace `designReview:null` with exactly `status`, `unresolved`, `issuesFound`,
-and `visualStatus` in that order. Set engineering `mode` from Phase 3's actual scope decisions:
-`FULL_REVIEW` when scope was retained, `SCOPE_REDUCED` when an accepted decision reduced it.
-Then run one transaction:
-
 ```bash
-bun ${PARAX_ROOT}/bin/parax-review-log.ts write-autoplan \
-  "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT" || exit $?
-rm -f -- "$AUTOPLAN_REVIEW_INPUT"
+bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT" || exit $?
 ```
 
-TypeScript strictly binds the input to the exact final Plan path, writes the four required review and
-voice rows plus the optional design row in fixed order, and returns one closed `ledgerPath` plus `records` object. Retain
-that output as `AUTOPLAN_REVIEW_RECORDS` and confirm its record types are exactly the phases that ran;
-do not reopen the JSONL. TypeScript owns every `type`, `plan`, `via:"autoplan"`, `ts`, `commit`,
-snake-case field name, field order, JSONL byte, branch-ledger filename, lock, atomic replacement, mode,
-and strict family readback. It validates every row before writing any row, so one invalid phase leaves
-the ledger unchanged. An exact batch retry on the same commit is a no-op; the legacy one-record `write`
-command remains append-only for genuinely repeated audits. On **C / D / E**, create no input and log
-nothing.
+Retain the returned `ledgerPath` and `records`; check the exact Plan, applicable phases, voice sources and counts. Remove the temporary batch input after verification. Separately use the loaded Case Section's existing `parax-review-log.ts write` on stdin for the real `plan-case-review` main record with `via:"autoplan"`; write an applicable usable Case outside result under its own `outside-voice` rule. Do not append separate Plan or Engineering voice rows. Set `CASE_REVIEW_RECORD` to that complete Case input with its exact Plan basename, status, `issues_found`, `unresolved`, `type` and `via`; submit it separately:
 
-**`status` uses the same rule the standalone reviews use** — one field, one meaning,
-whoever writes it:
+```bash
+printf '%s\n' "$CASE_REVIEW_RECORD" | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write || exit $?
+```
 
-- `plan-review` → `"clean"` when 0 unresolved decisions and no blocking findings remain.
-- `plan-design-review` → `"clean"` when 0 unresolved design decisions and no blocking design
-  findings remain; `visual_status` separately reports pass/fail/unchecked/unavailable.
-- `plan-eng-review` → `"clean"` when **0 unresolved decisions AND `critical_gaps` is 0**; otherwise `"issues_open"`.
+Record the outcomes separately; never replay the successful batch to recover a missing Case row.
 
-`issues_found` is a **count of everything raised this round, fixed ones included** — it is
-history, not state. So `"status":"clean"` alongside `"issues_found":3` is normal and correct
-for a round where three findings were raised and all three were fixed.
+### 4.5 Display and publish the same report
 
-`critical_gaps` records the gaps still present after accepted fixes are applied and rechecked.
-A gap fixed during this run remains included in `issues_found` as history but clears from
-`critical_gaps`; it does not force another review merely because it was found earlier. Final approval
-requires the engineering review to be `clean`. A non-clean engineering result remains unresolved and
-must be corrected before Autoplan publishes the final Plan.
+Run Engineering's loaded Review Status step once with `--review plan-eng-review`. Pass each actual Engineering open item verbatim as one `--unresolved` argument; other phases' counts come from the ledger. `CROSS_MODEL` is a one-line comparison only when the engineering opinions satisfy its reporting rule, otherwise empty. Set `ENG_OPEN_ARGS` to those argument pairs or an empty Bash array:
 
-{{AUTOPLAN_VOICE_RULES:audit}}
+```bash
+bun "${PARAX_ROOT}/bin/parax-review-log.ts" render-report "$PLAN_FILE" --review plan-eng-review --cross-model "${CROSS_MODEL:-}" "${ENG_OPEN_ARGS[@]}" || exit $?
+```
 
-After the Plan publication, phase task publication, accepted TODO writes, and all required review/audit rows succeed, print exactly:
+Retain the complete `REVIEW_OUTPUT`, display its `dashboard` verbatim, then execute the loaded Engineering Plan File Review Report writer with the same `REVIEW_OUTPUT.reportPath`. Prepare the report revision from the published Plan, replace its report, publish and strictly read the same formal Plan. Verify the returned report and exact independent CASE link. Do not render twice, recalculate counts or add a Ship gate. Retain actual successes on a later failure.
 
-> **Phase 4 complete.** Final approval is persisted; the reviewed plan is ready for plan-case-review.
+{{CAPTURE_LEARNINGS}}
 
----
+Complete the applicable phase Section self-checks. Hand off exact published Plan, verified CASE, each phase task artifact, final checklist, restore point, unresolved decisions, degraded reviews and pending TODOs. Planning completion does not establish implementation or Ship readiness.
 
-## Important Rules
-
-- **Never abort the review phases.** The user chose /autoplan. Surface taste decisions and
-  user challenges; never silently redirect to interactive review. Only the Final Approval
-  Gate may reject or return the plan for revision.
-{{AUTOPLAN_VOICE_RULES:important-gates}}
-- **No silent auto-decisions.** Retain each one and present it at the final approval gate.
-- **Full depth means full depth.** Do not compress or skip a non-skip-listed section. Fewer
-  than 3 sentences for a review section usually means you compressed.
-- **Sequential order.** {{AUTOPLAN_VOICE_RULES:phase-order}}. Each phase builds on the last; no `/plan-case-review` handoff before Phase 4 approval is persisted.
-- **The Plan stays staged until final approval.** Reviewed substance (`## Failure Modes`,
-  `## Implementation Tasks`, and premise/constraint/wedge edits) goes only into `PLAN_TEMP` during
-  Phases 1-4. `PLAN_FILE` changes once, through 4.2 `publish-revision`. The thin `## PARAX REVIEW REPORT`
-  is not autoplan's to write — the next standalone review rebuilds it from the ledger.
-
----
+**Phase 4 complete.** The final Plan, CASE, phase tasks, checklist and ledger-backed report are available.
 
 ## Next Steps
 
-The selected plan now carries every applicable planning review and the final approval decision.
-- Review FAIL → correct the plan, then rerun the affected review stages.
-- PASS → Next: /plan-case-review (turn the reviewed behavior and failure modes into development scenarios).
+Recommend implementation using the published artifacts. Do not launch another Skill. Exit using the host's completion rules and then save any permitted pending TODO adds from their original inputs.
 
-{{CAPTURE_LEARNINGS}}
+{{EXIT_PLAN_MODE_GATE}}
+
+## Same-run continuation
+
+Confirm the same project, branch, formal Plan and original caller. Recover the original paths, inputs, decisions, counters, actual command outcomes and snapshots; continue at the first unfinished step. If required evidence is missing, report `NEEDS_CONTEXT` and name it. Report an unreadable required artifact or invalid result as the actual error. Do not create a recovery file or another shared revision.
+
+After restore capture use the original path and finish only its read or metadata update. For a completed writer finish the pending strict read and comparison. Wait on an active invocation; never replay an unconfirmed write blindly. Continue incomplete phase checks; after completed Case reread that actual file before Engineering. If contents changed, return to the earliest affected phase, Engineering last. Resume partial task publication at the original receipts/remaining inputs only after approval. If the merge already succeeded, read the current revision rather than repeating it. Do not ask answered questions, reset the two completion attempts/three revision cycles, or re-create cleaned inputs.
+
+An unanswered gate waits; a rejected gate ends the run. With unchanged accepted content, finish only pending Plan/readback, batch, Case record, same report, learning, handoff, exit or post-exit TODO writes. Stop dependent work on actual business failures; auxiliary decision, learning and metrics errors follow their own continuation rules. On stop report the last successful step, changed files and unfinished work; no cross-artifact rollback.

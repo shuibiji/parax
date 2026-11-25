@@ -164,17 +164,14 @@ describe("TASKS_SECTION_EMIT generator", () => {
 describe("TASKS_SECTION_AGGREGATE generator", () => {
     const output = genTasksSectionAggregate();
 
-    test("uses the same applicable phases for publication and aggregation", () => {
+    test("previews only the retained inputs without publishing phase artifacts", () => {
         expect(output).toContain("AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)");
         expect(output).toContain("AUTOPLAN_PHASES=(plan-review plan-design-review plan-case-review plan-eng-review)");
-        expect(output).toContain('if [ "$UI_SCOPE" = "yes" ]; then');
-        expect(output).toContain('for PHASE in "${AUTOPLAN_PHASES[@]}"');
-        expect(output).toContain('replace-tasks "$PLAN_TEMP" "$PHASE_INPUT"');
-        expect(output).toContain('publish "$PHASE" "$PLAN_FILE" "$PLAN_TEMP"');
-        expect(output).not.toContain('read "$PHASE_TASKS_FILE" || exit $?');
-        expect(output).toMatch(/implementationTasks[^.]*after (?:this|the) merge/i);
+        expect(output).toContain('PHASE_INPUTS+=("$PHASE" "$PHASE_INPUT")');
+        expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${PHASE_INPUTS[@]}"');
+        expect(output).not.toMatch(/parax-phase-tasks\.ts" publish/);
+        expect(output).toContain("implementationTasks");
         expect(output).toContain("read-revision");
-        expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
     });
 
     test("leaves JSONL discovery parsing and Plan rendering to TypeScript", () => {
@@ -193,11 +190,8 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
         }
     });
 
-    test("keeps failed publication and aggregation diagnostic inputs", () => {
-        const normalized = output.replace(/\s+/g, " ");
-        expect(normalized).toContain("reads the published phase JSONL family");
-        expect(normalized).toContain("Keep all phase inputs and `PLAN_TEMP` on failure");
-        expect(normalized).toContain("keep its diagnostic and prior successes");
+    test("retains the working Plan and phase inputs after preview failure", () => {
+        expect(output.replace(/\s+/g, " ")).toContain("Keep all phase inputs and `PLAN_TEMP` on failure");
     });
 });
 
@@ -303,11 +297,7 @@ if (args[0] === "publish") {
                     }
                 } else {
                     const applicable = phases.filter((name) => phase === "yes" || name !== "plan-design-review");
-                    expected = applicable.flatMap((name) => [
-                        ["parax-plan.ts", "replace-tasks", staged, inputs[name]!],
-                        ["parax-phase-tasks.ts", "publish", name, plan, staged],
-                    ]);
-                    expected.push(["parax-phase-tasks.ts", "aggregate-staged", plan, staged, ...applicable]);
+                    expected = [["parax-phase-tasks.ts", "aggregate-staged", plan, staged, ...applicable.flatMap(name => [name, inputs[name]!])]];
                 }
                 const actual = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line));
                 expect(actual).toEqual(expected.map(([tool, ...args]) => ({tool, args, input: ""})));

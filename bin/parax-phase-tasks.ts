@@ -23,8 +23,10 @@ import {
     checkPlanArtifactShape,
     extractImplementationTasks,
     isImplementationEffort,
+    replaceImplementationTasks,
 } from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
+import {readImplementationTaskDrafts} from "./parax-plan.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 // 允许发布阶段任务产物的规划评审阶段
@@ -731,67 +733,89 @@ function selectTasks(
             latest.set(artifact.metadata.phase, artifact);
         }
     }
+    return mergeTasks([...latest.values()].map((artifact) => ({
+        phase: artifact.metadata.phase,
+        tasks: artifact.tasks.map((task) => ({
+            checked: false,
+            priority: task.priority,
+            component: task.component,
+            title: task.title,
+            surfacedBy: `${artifact.metadata.phase} — ${task.source_finding}`,
+            effortHuman: task.effort_human,
+            effortCc: task.effort_cc,
+            files: task.files,
+            verify: task.verify,
+        })),
+    })));
+}
+
+/**
+ * 按优先级和评审顺序合并各阶段的任务
+ * @param groups 本次采用的阶段及其任务
+ */
+function mergeTasks(groups: Array<{phase: PhaseTaskPhase; tasks: ImplementationTaskDraft[]}>): ImplementationTaskDraft[] {
     const priorityOrder = {P1: 0, P2: 1, P3: 2} as const;
     const phaseOrder = {"plan-review": 0, "plan-design-review": 1, "plan-case-review": 2, "plan-eng-review": 3} as const;
-    const candidates = [...latest.values()].flatMap((artifact) => (
-        artifact.tasks.map((task, index) => ({
-            ...task,
-            phase: artifact.metadata.phase,
+    const candidates = groups.flatMap(({phase, tasks}) => (
+        tasks.map((task, index) => ({
+            task,
+            phase,
             phaseIndex: index,
         }))
     )).sort((left, right) => (
-        priorityOrder[left.priority] - priorityOrder[right.priority]
+        priorityOrder[left.task.priority] - priorityOrder[right.task.priority]
         || phaseOrder[left.phase] - phaseOrder[right.phase]
-        || left.component.localeCompare(right.component)
-        || left.title.localeCompare(right.title)
+        || left.task.component.localeCompare(right.task.component)
+        || left.task.title.localeCompare(right.task.title)
         || left.phaseIndex - right.phaseIndex
     ));
-    const selected: typeof candidates = [];
+    const selected: ImplementationTaskDraft[] = [];
     const seen = new Set<string>();
-    for (const task of candidates) {
+    for (const {task} of candidates) {
         const key = JSON.stringify([task.component, [...task.files].sort(), task.title]);
         if (!seen.has(key)) {
             seen.add(key);
             selected.push(task);
         }
     }
-    return selected.map((task) => ({
-        checked: false,
-        priority: task.priority,
-        component: task.component,
-        title: task.title,
-        surfacedBy: `${task.phase} — ${task.source_finding}`,
-        effortHuman: task.effort_human,
-        effortCc: task.effort_cc,
-        files: task.files,
-        verify: task.verify,
-    }));
+    return selected;
 }
 
 /**
  * 严格聚合阶段产物并生成计划写入输入
  * @param planPath 规范计划路径
  * @param root 仓库最上层目录
- * @param phases 本次适用阶段
+ * @param operands 适用阶段名称，或本轮阶段名称与暂存输入路径对
  * @returns 聚合状态和临时输入路径
  */
 function aggregateArtifacts(
-    planPath: string,
-    root: string,
-    phases: readonly PhaseTaskPhase[],
+    planPath: string, root: string, operands: readonly string[],
 ): AggregateResult {
     const directory = projectDirectory(root);
-    const tasks = withFileLock(
-        join(directory, ".phase-tasks"),
-        "parax phase tasks aggregate",
-        () => selectTasks(
-            readArtifactFamily(directory),
-            basename(planPath),
-            currentBranch(root),
-            recentCommits(root),
-            phases,
-        ),
-    );
+    let tasks: ImplementationTaskDraft[];
+    if (operands[1]?.endsWith(".json")) {
+        const groups = [];
+        for (let index = 0; index < operands.length; index += 2) {
+            const phase = parsePhase(operands[index]);
+            const path = operands[index + 1];
+            if (!path) {
+                throw new Error(`missing current phase input for ${phase}`);
+            }
+            const {tasks, placeholder} = readImplementationTaskDrafts(path);
+            const rows = extractImplementationTasks(replaceImplementationTasks("", tasks, placeholder))!.tasks;
+            if (rows.some((task) => task.checked || !task.surfacedBy.startsWith(`${phase} — `)
+                || !task.surfacedBy.slice(`${phase} — `.length).trim())) {
+                throw new Error(`invalid planning review source or checked task for ${phase}`);
+            }
+            groups.push({phase, tasks: rows.map(({id, ...task}) => task)});
+        }
+        tasks = mergeTasks(groups);
+    } else {
+        const phases = operands.length === 0 ? PHASES : operands.map(parsePhase);
+        tasks = withFileLock(join(directory, ".phase-tasks"), "parax phase tasks aggregate", () => (
+            selectTasks(readArtifactFamily(directory), basename(planPath), currentBranch(root), recentCommits(root), phases)
+        ));
+    }
     const input = tasks.length > 0
         ? {tasks, placeholder: null}
         : {tasks: [], placeholder: "No tasks emitted from any review phase for this Plan."};
@@ -814,16 +838,16 @@ function aggregateArtifacts(
  * @param planPath 规范计划路径
  * @param stagedPath 完整暂存计划路径
  * @param root 仓库最上层目录
- * @param phases 本次适用阶段
+ * @param operands 适用阶段或阶段与暂存输入路径对
  * @returns 聚合状态
  */
 function aggregateIntoPlan(
     planPath: string,
     stagedPath: string,
     root: string,
-    phases: readonly PhaseTaskPhase[],
+    operands: readonly string[],
 ): AggregateResult["status"] {
-    const result = aggregateArtifacts(planPath, root, phases);
+    const result = aggregateArtifacts(planPath, root, operands);
     const merged = Bun.spawnSync([
         process.execPath,
         join(import.meta.dir, "parax-plan.ts"),
@@ -875,8 +899,7 @@ function dispatch(argv: readonly string[]): number {
         }
         if (command === "aggregate-staged" && argv.length >= 3) {
             const planPath = validatePlanPath(argv[1]!, root);
-            const phases = argv.length === 3 ? PHASES : argv.slice(3).map(parsePhase);
-            const status = aggregateIntoPlan(planPath, argv[2]!, root, phases);
+            const status = aggregateIntoPlan(planPath, argv[2]!, root, argv.slice(3));
             process.stdout.write(`PHASE_TASKS_AGGREGATED=${status}\n`);
             return 0;
         }
@@ -891,7 +914,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         process.stderr.write(
-            "Usage: parax-phase-tasks <publish <phase> <plan.md> <task-source> | aggregate-staged <plan.md> <staged-plan.md> [phase ...] | read <tasks.jsonl>>\n",
+            "Usage: parax-phase-tasks <publish <phase> <plan.md> <task-source> | aggregate-staged <plan.md> <staged-plan.md> [phase ... | phase input.json ...] | read <tasks.jsonl>>\n",
         );
         return 1;
     } catch (error) {

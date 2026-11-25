@@ -21,6 +21,7 @@ const PHASES: ReadonlyArray<{heading: string; marker: string}> = [
     {heading: "## Phase 0 — Intake", marker: "**Phase 0 complete.**"},
     {heading: "## Phase 1 — plan-review (inline + auto-decide)", marker: "**Phase 1 complete.**"},
     {heading: "## Phase 2 — plan-design-review (conditional, inline + auto-decide)", marker: "**Phase 2 complete.**"},
+    {heading: "## Phase 2.5 — plan-case-review (inline)", marker: "**Phase 2.5 complete.**"},
     {heading: "## Phase 3 — plan-eng-review (inline + auto-decide)", marker: "**Phase 3 complete.**"},
     {heading: "## Phase 4 — Final Approval Gate (user decides)", marker: "**Phase 4 complete.**"},
 ];
@@ -58,7 +59,7 @@ function markerProblems(skill: string): string[] {
     if (positions.length === PHASES.length) {
         for (let index = 1; index < positions.length; index++) {
             if (positions[index]! <= positions[index - 1]!) {
-                problems.push("completion markers are not in phase order 0 -> 1 -> 2 -> 3 -> 4");
+                problems.push("completion markers are not in phase order 0 -> 1 -> 2 -> 2.5 -> 3 -> 4");
                 break;
             }
         }
@@ -72,7 +73,7 @@ function markerProblems(skill: string): string[] {
 
 describe("Autoplan phase completion markers", () => {
     for (const rel of ["skills/autoplan/SKILL.md", "skills/autoplan/SKILL.md.tmpl"]) {
-        test(`${rel} keeps all five markers inside their phases and in order`, () => {
+        test(`${rel} keeps all six markers inside their phases and in order`, () => {
             expect(markerProblems(read(rel))).toEqual([]);
         });
     }
@@ -90,7 +91,7 @@ describe("Autoplan phase completion markers", () => {
         const source = read("skills/autoplan/SKILL.md");
         const phaseOne = source.indexOf("**Phase 1 complete.**");
         const moved = `${source.slice(0, phaseOne)}**Phase 2 complete.** ${source.slice(phaseOne)}`
-            .replace(/\n> \*\*Phase 2 complete\.\*\*[^\n]*\n/, "\n");
+            .replace(/\n> \*\*Phase 2 complete\.\*\*[^\n]*\n/g, "\n");
         expect(moved, "The marker move did not reach the generated Skill").not.toBe(source);
         const problems = markerProblems(moved);
         expect(problems.length, `The guard accepted a moved marker: ${JSON.stringify(problems)}`)

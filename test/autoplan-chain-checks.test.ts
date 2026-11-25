@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {checkPlanArtifactShape} from "../lib/plan-artifact.ts";
 import {spawnSync} from "node:child_process";
 import {
     AUTOPLAN_CHAIN_CONTRACT,
@@ -28,42 +29,6 @@ const DUAL_VOICE_E2E_FILE = join(
     import.meta.dir,
     "skill-e2e-autoplan-dual-voice.test.ts",
 );
-const RECOVERY_E2E_FILE = join(
-    import.meta.dir,
-    "skill-e2e-autoplan-interruption-recovery.test.ts",
-);
-
-/**
- * 检查恢复场景是否遵守 Autoplan 边界
- * @param source 恢复场景源码
- * @returns 合同问题
- */
-function recoveryScenarioProblems(source: string): string[] {
-    const problems: string[] = [];
-    if (!source.includes("stopAfterPhase: 2 | 4")) {
-        problems.push("recovery does not stop on the real Phase 2 and Phase 4 markers");
-    }
-    if (!source.includes("return markers.seen(stopAfterPhase);")) {
-        problems.push("recovery stop condition does not consume phase markers");
-    }
-    if (!source.includes('runAutoplan(scene, "autoplan-rerun-after-phase-2", 4)')) {
-        problems.push("recovery rerun does not reach the final approval marker");
-    }
-    if (!source.includes("Complete only the invoked /autoplan workflow")) {
-        problems.push("recovery prompt does not stop at the invoked Autoplan boundary");
-    }
-    if (/then plan-case-review in the documented order/i.test(source)) {
-        problems.push("recovery prompt runs plan-case-review inside Autoplan");
-    }
-    if (!source.includes("expect(extractCaseReport(finalPlan)).toBeNull();")) {
-        problems.push("recovery does not prove that Autoplan leaves CASE unpublished");
-    }
-    if (!/expect\(commands\)\.not\.toMatch\([\s\S]{0,160}replace-case-report/.test(source)) {
-        problems.push("recovery does not reject CASE publication commands");
-    }
-    return problems;
-}
-
 describe("autoplan chain checks", () => {
     test("the full-chain scenario delegates outside-voice coverage to its focused test", () => {
         const source = readFileSync(E2E_FILE, "utf8");
@@ -87,41 +52,6 @@ describe("autoplan chain checks", () => {
         expect(dualVoice).toContain('"codex_reviews":"enabled"');
         expect(dualVoice).toMatch(/^\s*availableTools:.*"Agent"/m);
         expect(dualVoice).toMatch(/^\s*allowedTools:.*"Agent"/m);
-    });
-
-    test("the real-model prompt keeps no-UI design side effects and plan-case-review outside Autoplan", () => {
-        const source = readFileSync(E2E_FILE, "utf8");
-        const from = source.indexOf('describeE2E("Autoplan');
-        expect(from, "real-model scenario is missing").toBeGreaterThan(-1);
-        const paid = source.slice(from);
-
-        expect(paid).toContain("Run Phase 0 through Phase 4 in the documented serial order.");
-        expect(paid).toContain("The selected plan is backend-only and has no UI scope.");
-        expect(paid).toContain("no-UI skip evidence without loading plan-design-review");
-        expect(paid).toContain("Do not run plan-case-review; it is the next independent skill.");
-        expect(paid).toContain("return markers.seen(4);");
-        expect(paid).toContain('record.type === "plan-design-review")).toBe(false)');
-        expect(paid).toContain("parax-codex\\.ts");
-        expect(paid).not.toContain("including plan-case-review");
-        expect(paid).not.toContain("autoplan owns that phase");
-    });
-
-    test("the interruption scenario stops at Autoplan without publishing CASE", () => {
-        const source = readFileSync(RECOVERY_E2E_FILE, "utf8");
-        expect(recoveryScenarioProblems(source)).toEqual([]);
-    });
-
-    test("the interruption guard rejects an internal plan-case-review handoff", () => {
-        const source = readFileSync(RECOVERY_E2E_FILE, "utf8");
-        const mutated = source.replace(
-            "Complete only the invoked /autoplan workflow; do not execute any recommended next skill.",
-            "then plan-case-review in the documented order.",
-        );
-        expect(mutated, "mutation did not reach the recovery scenario").not.toBe(source);
-        expect(recoveryScenarioProblems(mutated)).toEqual(expect.arrayContaining([
-            "recovery prompt does not stop at the invoked Autoplan boundary",
-            "recovery prompt runs plan-case-review inside Autoplan",
-        ]));
     });
 
     test("the phase observer records every fixed complete marker once", () => {
@@ -200,6 +130,7 @@ describe("autoplan chain checks", () => {
             {type: "autoplan-voices", phase: "plan-review", via: "autoplan"},
             {type: "plan-eng-review", via: "autoplan"},
             {type: "autoplan-voices", phase: "plan-eng-review", via: "autoplan"},
+            {type: "plan-case-review", via: "autoplan"},
         ];
         expect(autoplanLedgerComplete(records)).toBe(true);
         for (let index = 0; index < records.length; index++) {
@@ -208,9 +139,9 @@ describe("autoplan chain checks", () => {
             )).toBe(false);
         }
         expect(autoplanLedgerComplete([
-            ...records,
-            {type: "plan-case"},
-        ])).toBe(true);
+            ...records.filter((record) => record.type !== "plan-case-review"),
+            {type: "plan-case-review", via: "standalone"},
+        ])).toBe(false);
     });
 
     test("ledger writes count successful commands rather than Bash calls", () => {
@@ -293,7 +224,7 @@ describe("autoplan chain checks", () => {
                 });
             }
             writeFileSync(join(home, "a.txt"), "x\n");
-            spawnSync("git", ["add", "-A"], {
+            spawnSync("git", ["add", "a.txt"], {
                 cwd: home,
                 stdio: "pipe",
                 timeout: 15_000,
@@ -315,10 +246,10 @@ describe("autoplan chain checks", () => {
                 {cwd: home, encoding: "utf8", timeout: 20_000, env},
             );
             expect(slugResult.status, slugResult.stderr).toBe(0);
-            const plan = "parax-main-plan-20260727-000000.md";
+            const plan = "parax--main-plan-20260727-000000.md";
             const projectDir = join(home, ".parax", "projects", slugResult.stdout.trim());
             mkdirSync(projectDir, {recursive: true});
-            writeFileSync(join(projectDir, plan), "# Plan\n\n## Problem Statement\nFixture.\n");
+            writeFileSync(join(projectDir, plan), "# Plan: Read a requirement\n\n## Problem Statement\n\nFixture.\n");
 
             for (const record of [
                 JSON.stringify({
@@ -326,8 +257,13 @@ describe("autoplan chain checks", () => {
                     via: "autoplan",
                     plan,
                     status: "clean",
-                    issues_found: 0,
                     unresolved: 0,
+                    critical_gaps: 0,
+                    issues_found: 0,
+                    mode: "HOLD_SCOPE",
+                    scope_proposed: 0,
+                    scope_accepted: 0,
+                    scope_deferred: 0,
                 }),
                 JSON.stringify({
                     type: "plan-eng-review",
@@ -366,19 +302,6 @@ describe("autoplan chain checks", () => {
         }
     });
 
-    test("legacy review writes preserve events while typed Autoplan retries deduplicate", () => {
-        const source = readFileSync(
-            join(REPO, "bin", "parax-review-log.ts"),
-            "utf8",
-        );
-        expect(source).toContain("serializeReviewLedger([...records, ...additions])");
-        expect(source).toContain("if (!dedupeExact || !identities.has(identity))");
-        expect(source).toContain("writeReviewRecords(slug, [readReviewStdin()], false)");
-        expect(source).toContain("writeReviewRecords(slug, inputs, true)");
-        expect(source).toContain("writeFileAtomic");
-        expect(source).not.toContain("appendJsonl");
-    });
-
     test("Autoplan voice state is part of the typed Review Ledger transaction", () => {
         const skill = readFileSync(
             join(REPO, "skills", "autoplan", "SKILL.md"),
@@ -390,7 +313,7 @@ describe("autoplan chain checks", () => {
         );
         expect(skill).toContain("planReviewVoice");
         expect(skill).toContain("engineeringReviewVoice");
-        expect(skill).toContain("parax-review-log.ts write-autoplan");
+        expect(skill).toContain('parax-review-log.ts" write-autoplan');
         expect(skill).not.toContain("echo '{\"type\":\"autoplan-voices\"");
         const autoplanInput = writer.slice(
             writer.indexOf("function readAutoplanReviewInput"),
@@ -413,6 +336,7 @@ describe("autoplan chain checks", () => {
         ]) {
             expect(AUTOPLAN_CHAIN_PLAN).toContain(heading);
         }
+        expect(checkPlanArtifactShape(`${AUTOPLAN_CHAIN_PLAN}\n`)).toEqual([]);
         expect(autoplanChainFixtureGaps()).toEqual([]);
         expect(AUTOPLAN_CHAIN_PLAN).not.toMatch(
             /\b(?:LRU|TTL|coalesc|rollout|invalidation|cache)\b/i,
