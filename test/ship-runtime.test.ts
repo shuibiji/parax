@@ -1,0 +1,203 @@
+/**
+ * @fileoverview 用隔离仓库检验发布测试的真实退出码、记录、开关和版本同步
+ */
+import {afterEach, beforeEach, expect, test} from "bun:test";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {dirname, join} from "node:path";
+
+const bin = join(import.meta.dir, "../bin");
+let root: string;
+let repo: string;
+let home: string;
+let ledger: string;
+
+/**
+ * 在夹具内执行程序并保留实际输出
+ * @param argv 程序和参数
+ */
+function exec(argv: string[]) {
+    const env = {...process.env, HOME: home, TMPDIR: root, PARAX_PROJECT_SLUG: "fixture", GIT_CONFIG_NOSYSTEM: "1"};
+    delete (env as NodeJS.ProcessEnv).PARAX_STATE_ROOT;
+    const proc = Bun.spawnSync(argv, {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
+    return {rc: proc.exitCode, out: proc.stdout.toString().trim(), err: proc.stderr.toString().trim()};
+}
+
+/**
+ * 执行正式 CLI
+ * @param name 工具名
+ * @param args 子命令和参数
+ */
+function cli(name: string, ...args: string[]) {
+    return exec([process.execPath, "--no-env-file", join(bin, `parax-${name}.ts`), ...args]);
+}
+
+/**
+ * 读取最新的测试记录
+ */
+function latest() {
+    return JSON.parse(readFileSync(ledger, "utf8").trim().split("\n").at(-1)!);
+}
+
+beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "ship-runtime-"));
+    repo = join(root, "repo");
+    home = join(root, "home");
+    mkdirSync(repo);
+    mkdirSync(home);
+    ledger = join(home, ".parax/projects/fixture/main-evidence.jsonl");
+    expect(exec(["git", "init", "-qb", "main"]).rc).toBe(0);
+    writeFileSync(join(repo, "file.txt"), "tested\n");
+    writeFileSync(join(repo, "package.json"), '{"name":"local","version":"0.1.0"}\n');
+    expect(exec(["git", "add", "file.txt", "package.json"]).rc).toBe(0);
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "fixture"]).rc).toBe(0);
+});
+
+afterEach(() => {
+    rmSync(root, {recursive: true, force: true});
+});
+
+test("runs the exact shell command and keeps separate results for a failing suite", () => {
+    const command = "printf passed; printf diagnostic >&2";
+    const pass = cli("evidence", "run", "--label", "unit", "--", command);
+    expect(pass).toMatchObject({rc: 0, out: "passed"});
+    expect(pass.err).toContain("diagnostic");
+    const row = latest();
+    expect(row).toMatchObject({label: "unit", command, exit: 0, dirty: false, redacted: false});
+    expect([ledger, row.log_path].map((p) => statSync(p).mode & 0o777)).toEqual([0o600, 0o600]);
+    expect(readFileSync(row.log_path, "utf8")).toContain("diagnostic");
+    expect(cli("evidence", "run", "--label", "integration", "--", "sh", "-c", "exit 2").rc).toBe(2);
+    expect(latest().exit).toBe(2);
+    expect(cli("config", "set", "ship_tests", "false").rc).toBe(0);
+    const checked = cli("evidence", "check", "--label", "unit", "--expect-cmd", command, "--label", "integration", "--expect-cmd", "sh -c 'exit 2'");
+    expect(checked.rc).toBe(1);
+    expect(checked.out.split("\n").map((line) => JSON.parse(line))).toMatchObject([{status: "FRESH", exit: 0}, {status: "STALE", exit: 2, reason: "test exited 2"}]);
+});
+
+test("grades real staged, unstaged, untracked and release-only changes", () => {
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    const args = ["check", "--label", "unit", "--expect-cmd", "true", "--allow-paths", "CHANGELOG.md,package.json"];
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "same content"]).rc).toBe(0);
+    expect(cli("evidence", ...args).rc).toBe(0);
+    writeFileSync(join(repo, "CHANGELOG.md"), "fixture release\n");
+    writeFileSync(join(repo, "package.json"), '{"name":"local","version":"0.2.0"}\n');
+    expect(cli("evidence", ...args).rc).toBe(0);
+    const source = join(repo, "new.ts");
+    writeFileSync(source, "export const value=1;\n");
+    expect(cli("evidence", ...args).rc).toBe(1);
+    rmSync(source);
+    writeFileSync(join(repo, "package.json"), '{"version":"0.2.0","scripts":{"build":"true"}}\n');
+    expect(cli("evidence", ...args).rc).toBe(1);
+    expect(exec(["git", "add", "package.json"]).rc).toBe(0);
+    writeFileSync(join(repo, "package.json"), '{"name":"local","version":"0.1.0"}\n');
+    expect(cli("evidence", ...args).rc).toBe(1);
+});
+
+test.each([
+    ["file.txt", "pending\n", "STALE"],
+    ["package.json", '{"name":"local","version":"0.2.0","scripts":{"test":"false"}}', "STALE"],
+    ["package.json", '{"name":"local","version":"0.2.0"}', "FRESH"],
+])("checks outgoing %s content %s when the index and worktree match the tested tree", (path, content, status) => {
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    writeFileSync(join(repo, path), content);
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "-qm", "outgoing", "--", path]).rc).toBe(0);
+    expect(exec(["git", "restore", "--source=HEAD^", "--staged", "--worktree", "--", path]).rc).toBe(0);
+    const check = cli("evidence", "check", "--label", "unit", "--expect-cmd", "true", "--allow-paths", "package.json");
+    expect(JSON.parse(check.out).status).toBe(status);
+    expect(check.rc).toBe(status === "FRESH" ? 0 : 1);
+});
+
+test("separates missing, stale, malformed, launch and usage results", () => {
+    const check = ["check", "--label", "unit", "--expect-cmd", "true"];
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("MISSING");
+    expect(cli("evidence", "run", "--label", "unit", "--", "missing-fixture-program", "arg").rc).toBe(127);
+    expect(latest().exit).toBe(127);
+    expect(cli("evidence", "check", "--expect-cmd", "true").rc).toBe(2);
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    expect(cli("evidence", "check", "--label", "unit", "--expect-cmd", "false").rc).toBe(1);
+    writeFileSync(ledger, `${JSON.stringify({...latest(), ts: new Date(Date.now() - 25 * 3600000).toISOString()})}\n`);
+    expect(JSON.parse(cli("evidence", ...check).out).reason).toBe("outside time window");
+    writeFileSync(ledger, "bad record\n");
+    const broken = cli("evidence", ...check);
+    expect(broken.rc).toBe(1);
+    expect(broken.err).toContain("parax-evidence:");
+    expect(broken.out).toBe("");
+});
+
+test("retains command exit when storage fails and limits only saved test logs", () => {
+    const logs = join(dirname(ledger), "logs");
+    mkdirSync(logs, {recursive: true});
+    const old = join(logs, "test-old.log");
+    const other = join(logs, "other.log");
+    for (const path of [old, other]) {
+        writeFileSync(path, "old");
+        utimesSync(path, new Date(0), new Date(0));
+    }
+    const result = cli("evidence", "run", "--label", "unit", "--", "head -c 2200000 /dev/zero");
+    expect(result.rc).toBe(0);
+    expect(result.err).toContain("truncated");
+    expect(statSync(latest().log_path).size).toBe(2 * 1024 * 1024);
+    expect(existsSync(old)).toBe(false);
+    expect(existsSync(other)).toBe(true);
+    rmSync(ledger);
+    mkdirSync(ledger);
+    const failure = cli("evidence", "run", "--label", "broken", "--", "exit 7");
+    expect(failure.rc).toBe(7);
+    expect(failure.err).toContain("warning");
+    expect(failure.err).not.toContain("recorded label=");
+});
+
+test("marks changed checkout or masked command unverified", () => {
+    expect(cli("evidence", "run", "--label", "unit", "--", "printf change >> file.txt").rc).toBe(0);
+    expect(JSON.parse(cli("evidence", "check", "--all").out).status).toBe("STALE");
+    const cmd = `true # ghp_${"Z".repeat(36)}`;
+    expect(cli("evidence", "run", "--label", "unit", "--", cmd).rc).toBe(0);
+    expect(latest()).toMatchObject({command: "[REDACTED]", redacted: true});
+    expect(readFileSync(ledger, "utf8")).not.toContain(cmd);
+    expect(JSON.parse(cli("evidence", "check", "--label", "unit", "--expect-cmd", cmd).out).reason).toBe("command redacted");
+});
+
+test("reads the test switch from global settings and resets it to its default", () => {
+    expect(cli("config", "get", "ship_tests").out).toBe("true");
+    expect(cli("config", "set", "ship_tests", "false").rc).toBe(0);
+    expect(cli("config", "get", "ship_tests").out).toBe("false");
+    expect(cli("config", "is-set", "ship_tests").out).toBe("true");
+    expect(cli("config", "reset", "ship_tests").rc).toBe(0);
+    expect(cli("config", "get", "ship_tests").out).toBe("true");
+    writeFileSync(join(home, ".parax/config.json"), '{"ship_tests":"invalid"}');
+    expect(cli("config", "get", "ship_tests").rc).not.toBe(0);
+});
+
+test("classifies a versionless private package and matching lock as fresh", () => {
+    writeFileSync(join(repo, "package.json"), '{"private":true}');
+    writeFileSync(join(repo, "package-lock.json"), '{"lockfileVersion":3,"packages":{"":{}}}');
+    expect(exec(["git", "update-ref", "refs/remotes/origin/main", "HEAD"]).rc).toBe(0);
+    expect(JSON.parse(cli("version-bump", "classify", "--base", "main").out).state).toBe("FRESH");
+});
+
+test("writes and repairs only the selected manifest and its existing npm locks", () => {
+    const dir = join(repo, "pkg");
+    mkdirSync(dir);
+    const manifest = join(dir, "package.json");
+    const locked = join(dir, "package-lock.json");
+    const other = join(dir, "npm-shrinkwrap.json");
+    writeFileSync(manifest, '{"version":"0.1.0"}');
+    const lock = {version: "0.1.0", packages: {"": {version: "0.1.0"}, "node_modules/dep": {version: "4.0.0"}}};
+    for (const file of [locked, other]) {
+        writeFileSync(file, JSON.stringify(lock));
+    }
+    const args = ["--manifest", "pkg/package.json"];
+    expect(cli("version-bump", "write", "--version", "0.2.0", ...args).rc).toBe(0);
+    for (const file of [locked, other]) {
+        expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({version: "0.2.0", packages: {"": {version: "0.2.0"}, "node_modules/dep": {version: "4.0.0"}}});
+    }
+    expect(JSON.parse(readFileSync(join(repo, "package.json"), "utf8")).version).toBe("0.1.0");
+    rmSync(other);
+    writeFileSync(locked, JSON.stringify(lock));
+    expect(exec(["git", "update-ref", "refs/remotes/origin/main", "HEAD"]).rc).toBe(0);
+    expect(JSON.parse(cli("version-bump", "classify", "--base", "main", ...args).out).state).toBe("DRIFT_STALE_PKG");
+    expect(cli("version-bump", "repair", ...args).rc).toBe(0);
+    expect(JSON.parse(readFileSync(locked, "utf8")).packages[""].version).toBe("0.2.0");
+    expect(existsSync(other)).toBe(false);
+    expect(JSON.parse(cli("version-bump", "classify", "--base", "main", ...args).out).state).toBe("ALREADY_BUMPED");
+});

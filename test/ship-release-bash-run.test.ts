@@ -66,7 +66,7 @@ function git(args: string[], cwd = repo): string {
  * @param script Bash 正文
  * @returns 标准输出和退出码
  */
-function shell(script: string): {out: string; code: number} {
+function shell(script: string): {out: string; err: string; code: number} {
     const process = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
         env: {
@@ -84,6 +84,7 @@ function shell(script: string): {out: string; code: number} {
     });
     return {
         out: new TextDecoder().decode(process.stdout).trim(),
+        err: new TextDecoder().decode(process.stderr).trim(),
         code: process.exitCode ?? -1,
     };
 }
@@ -93,7 +94,7 @@ beforeEach(() => {
     home = mkdtempSync(join(tmpdir(), "parax-ship-home-"));
     git(["init", "-q", "-b", "main"]);
     writeFileSync(join(repo, "f.txt"), "x\n");
-    git(["add", "."]);
+    git(["add", "f.txt"]);
     git(["commit", "-q", "-m", "seed"]);
 });
 
@@ -114,14 +115,11 @@ describe("version queue exit classification", () => {
     function withFakeNextVersion(exitCode: number, stdout: string, stderr = ""): string {
         const block = extractBlock("VERSION_FOR_QUEUE=");
         const fake =
-            `_fake() { printf '%s' '${stdout}'; printf '%s' '${stderr}' >&2; return ${exitCode}; }`;
+            `_fake() { printf '%s\\n' "$@" > "$HOME/queue-args"; printf '%s' '${stdout}'; printf '%s' '${stderr}' >&2; return ${exitCode}; }`;
         return [
             "STATE=CLEAN CURRENT_VERSION=1.0.0 BASE_VERSION=0.9.0 BUMP_LEVEL=patch",
             fake,
-            block.replace(
-                /bun \$\{PARAX_ROOT\}\/bin\/parax-next-version\.ts[^\n]*2>"\$QUEUE_ERR"/,
-                '_fake 2>"$QUEUE_ERR"',
-            ),
+            block.replace("bun ${PARAX_ROOT}/bin/parax-next-version.ts", "_fake").replace("<base>", "main"),
             'echo "___NEW=$NEW_VERSION"',
             'echo "___JSON=$QUEUE_JSON"',
         ].join("\n");
@@ -132,24 +130,34 @@ describe("version queue exit classification", () => {
         expect(out).toContain("___NEW=1.0.1");
     });
 
+    test("excludes the selected request from allocation", () => {
+        const {code} = shell(`CURRENT_REQUEST_NUMBER=23\n${withFakeNextVersion(0, '{"version":"1.0.1"}')}`);
+        expect(code).toBe(0);
+        expect(readFileSync(join(home, "queue-args"), "utf8")).toContain("--exclude-pr\n23\n");
+    });
+
     test("exit 2 reports a bug with stderr instead of offline state", () => {
-        const {out} = shell(withFakeNextVersion(2, "", "unknown flag --bogus"));
+        const {out, err, code} = shell(withFakeNextVersion(2, "", "unknown flag --bogus"));
+        expect(code).toBe(2);
         expect(out, "Argument failure was not classified as BUG").toContain("BUG");
-        expect(out, "Argument failure stderr is missing").toContain("unknown flag --bogus");
+        expect(err, "Argument failure stderr is missing").toContain("unknown flag --bogus");
         expect(out, "Argument failure was classified as offline")
             .not.toContain('"offline":true');
     });
 
-    test("exit 1 degrades to offline without reporting a bug", () => {
-        const {out} = shell(withFakeNextVersion(1, ""));
-        expect(out).toContain('___JSON={"offline":true}');
-        expect(out, "Network failure was classified as BUG").not.toContain("BUG");
+    test("preserves the allocator error and its diagnostic", () => {
+        const {out, err, code} = shell(withFakeNextVersion(3, "", "cannot read base version"));
+        expect(code).toBe(3);
+        expect(err).toContain("cannot read base version");
+        expect(out).not.toContain('"offline":true');
     });
 
-    test("offline state leaves the next version empty", () => {
-        const {out} = shell(withFakeNextVersion(1, ""));
-        expect(out).toContain("___NEW=");
-        expect(out).not.toMatch(/___NEW=\d/);
+    test("keeps the offline result from a successful allocation", () => {
+        const reply = '{"version":"1.0.1","offline":true,"warnings":["provider list failed"]}';
+        const {out, err, code} = shell(withFakeNextVersion(0, reply));
+        expect(code).toBe(0);
+        expect(out).toContain(`___JSON=${reply}`);
+        expect(err).toContain("provider list failed");
     });
 
     test("already-bumped reruns recompute the desired slot from the unchanged base", () => {
@@ -176,6 +184,34 @@ describe("version queue exit classification", () => {
     });
 });
 
+test("retains an applicable live result when the ledger append fails", () => {
+    const gate = extractBlock("CHECK_ARGS=(--label");
+    const result = shell(`set -eu
+LABEL=unit
+TEST_COMMAND='printf x >> "$HOME/runs"; exit "$SUITE_EXIT"'
+export SUITE_EXIT=7
+rc=0
+bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || rc=$?
+[ "$rc" -eq 7 ]
+files=("$PARAX_STATE_ROOT"/projects/*/main-evidence.jsonl)
+ledger="\${files[0]}"
+mv "$ledger" "$HOME/older-row"
+mkdir "$ledger"
+export SUITE_EXIT=0
+UNSAVED_TEST_EXIT=0
+bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || UNSAVED_TEST_EXIT=$?
+(${gate})
+rmdir "$ledger"
+(${gate})
+mv "$HOME/older-row" "$ledger"
+(${gate})`);
+    expect(result.err).toContain("EISDIR");
+    expect(result.code).toBe(0);
+    expect(result.out).toContain('"status":"MISSING"');
+    expect(result.out).toContain('"exit":7');
+    expect(readFileSync(join(home, "runs"), "utf8")).toBe("xx");
+});
+
 describe("push idempotency", () => {
     /**
      * 构建指定分支的推送判定脚本
@@ -183,18 +219,19 @@ describe("push idempotency", () => {
      * @returns 可执行脚本
      */
     function pushCheck(branch: string): string {
-        return extractBlock("git fetch origin <branch-name>", [["<branch-name>", branch]]);
+        return extractBlock("REF=$(git ls-remote --heads origin", [["<branch-name>", branch]]);
     }
 
-    test("reports PUSH_NEEDED without a remote", () => {
-        expect(shell(pushCheck("main")).out).toContain("PUSH_NEEDED");
+    test("stops before a push decision when the remote lookup fails", () => {
+        const result = shell(pushCheck("main"));
+        expect(result.code).not.toBe(0);
+        expect(result.out).not.toContain("PUSH_NEEDED");
     });
 
     test("reports ALREADY_PUSHED when local and remote match", () => {
         const bare = mkdtempSync(join(tmpdir(), "parax-ship-bare-"));
-        git(["init", "-q", "--bare"], bare);
+        git(["clone", "-q", "--bare", repo, bare]);
         git(["remote", "add", "origin", bare]);
-        git(["push", "-q", "-u", "origin", "main"]);
         const {out} = shell(pushCheck("main"));
         expect(out, "Already-pushed branch requested another push").toContain("ALREADY_PUSHED");
         rmSync(bare, {recursive: true, force: true});
@@ -202,21 +239,24 @@ describe("push idempotency", () => {
 
     test("reports PUSH_NEEDED when local is ahead", () => {
         const bare = mkdtempSync(join(tmpdir(), "parax-ship-bare-"));
-        git(["init", "-q", "--bare"], bare);
+        git(["clone", "-q", "--bare", repo, bare]);
         git(["remote", "add", "origin", bare]);
-        git(["push", "-q", "-u", "origin", "main"]);
         writeFileSync(join(repo, "g.txt"), "y\n");
-        git(["add", "."]);
+        git(["add", "g.txt"]);
         git(["commit", "-q", "-m", "more"]);
         const {out} = shell(pushCheck("main"));
         expect(out, "Ahead branch was classified as already pushed").toContain("PUSH_NEEDED");
         rmSync(bare, {recursive: true, force: true});
     });
 
-    test("prints both local and remote SHAs", () => {
-        const {out} = shell(pushCheck("main"));
-        expect(out).toMatch(/LOCAL: [0-9a-f]{7,}/);
-        expect(out).toMatch(/REMOTE: (none|[0-9a-f]{7,})/);
+    test("reports PUSH_NEEDED for a successfully queried empty remote", () => {
+        const bare = join(home, "empty.git");
+        git(["init", "-q", "--bare", bare]);
+        git(["remote", "add", "origin", bare]);
+        const result = shell(pushCheck("main"));
+        expect(result.code).toBe(0);
+        expect(result.out).toContain("REMOTE: none");
+        expect(result.out).toContain("PUSH_NEEDED");
     });
 });
 

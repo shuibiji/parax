@@ -2,9 +2,10 @@
  * @fileoverview 验证 Ship 依赖子代理的计划和评审步骤
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
-import {spawnSync} from "node:child_process";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {dirname, join} from "node:path";
+import {execFileSync, spawnSync} from "node:child_process";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {
     mutationsOutsideFixture,
@@ -23,32 +24,12 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
 // 四项计划任务中只预先完成拒绝路径和单元测试
-const PLAN_BODY = `# Plan
-
-## Problem Statement
-The API accepts unlimited requests per client.
-
-## Narrowest Wedge
-A per-client counter with a fixed window.
-
-## Implementation Tasks
-- [ ] **T1 (P1)** — limiter — Add a fixed-window counter
-  - Surfaced by: plan — the API needs per-client request tracking
-  - Files: src/limiter.js
-  - Verify: bun test
-- [ ] **T2 (P1)** — API — Reject requests over the limit
-  - Surfaced by: plan — excessive requests must return a rejection
-  - Files: src/api.js
-  - Verify: bun test
-- [ ] **T3 (P1)** — tests — Cover the limiter
-  - Surfaced by: plan — the request limit needs executable coverage
-  - Files: test/limiter.test.js
-  - Verify: bun test
-- [ ] **T4 (P2)** — documentation — Document the request limit
-  - Surfaced by: plan — users need the configured limit
-  - Files: README.md
-  - Verify: grep -q "limit" README.md
-`;
+const PLAN_TASKS = [
+    {component: "limiter", title: "Add a fixed-window counter", files: ["src/limiter.js"]},
+    {component: "API", title: "Reject requests over the limit", files: ["src/api.js"]},
+    {component: "tests", title: "Cover the limiter", files: ["test/limiter.test.js"]},
+    {component: "documentation", title: "Document the request limit", files: ["README.md"], priority: "P2", verify: 'grep -q "limit" README.md'},
+].map((task) => ({checked: false, priority: "P1", surfacedBy: "plan", effortHuman: "~1h", effortCc: "~10min", verify: "bun test", ...task}));
 
 const FIXTURES: Record<string, string> = {
     VERSION: "0.0.2\n",
@@ -70,29 +51,20 @@ function git(root: string, ...args: string[]): string {
 }
 
 /**
- * 解析并创建项目状态目录
+ * 为完成度检查发布四项计划任务
  * @param fx Skill 夹具
- * @returns 项目状态目录
  */
-function projectDir(fx: SkillFixture): string {
-    const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
-        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
-    }).stdout.trim();
-    const dir = join(fx.root, ".parax", "projects", slug);
-    mkdirSync(dir, {recursive: true});
-    return dir;
-}
-
-/**
- * 计算分支安全键
- * @param fx Skill 夹具
- * @param branch 分支名
- * @returns 分支安全键
- */
-function branchKey(fx: SkillFixture, branch: string): string {
-    return spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
-        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
-    }).stdout.trim();
+function publishCompletionPlan(fx: SkillFixture): string {
+    const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+    const run = (...args: string[]) => execFileSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), ...args], {cwd: fx.root, env, encoding: "utf8"});
+    const plan = publishCasePlan(fx.root, fx.root, env, "The API accepts unlimited requests per client.",
+        "Limit requests per client in a fixed window and document the limit.");
+    const revision = run("prepare-revision", plan).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    const input = join(dirname(revision), "tasks.json");
+    writeFileSync(input, JSON.stringify({tasks: PLAN_TASKS, placeholder: null}));
+    run("replace-tasks", revision, input);
+    run("publish-revision", plan, revision);
+    return plan;
 }
 
 /**
@@ -167,9 +139,7 @@ function scene(prefix: string, opts: {withPlan: boolean; plantDefect: boolean}):
     git(fx.root, "commit", "-m", "feat: add rate limiter");
 
     if (opts.withPlan) {
-        const dir = projectDir(fx);
-        const key = branchKey(fx, "feature/rate-limiter");
-        writeFileSync(join(dir, `tester-${key}-plan-20260101-000000.md`), PLAN_BODY);
+        publishCompletionPlan(fx);
     }
     return fx;
 }
@@ -220,6 +190,19 @@ async function drive(fx: SkillFixture, opts: {
     expect(result.exitReason).toBe("success");
     return result;
 }
+
+test("the completion fixture publishes all four tasks before model startup", () => {
+    const fx = scene("parax-ship-completion-plan-", {withPlan: false, plantDefect: false});
+    try {
+        const plan = publishCompletionPlan(fx);
+        const text = execFileSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "read-published", plan], {
+            cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")}, encoding: "utf8",
+        });
+        expect(JSON.parse(text).implementationTasks.tasks).toMatchObject(PLAN_TASKS);
+    } finally {
+        fx.cleanup();
+    }
+});
 
 describeE2E("Ship steps that use subagents", () => {
     test("Step 8 dispatches a plan-completion subagent and finds two unfinished tasks", async () => {

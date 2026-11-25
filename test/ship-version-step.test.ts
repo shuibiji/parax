@@ -33,6 +33,14 @@ describe("Ship version step", () => {
         expect(step).not.toContain("`micro`");
     });
 
+    test("keeps ordinary pre-release Ship separate from first publication and later bump decisions", () => {
+        const step = versionStep();
+        expect(step.indexOf("ordinary Ship keeps the actual current version")).toBeLessThan(step.indexOf("parax-version-bump.ts classify"));
+        expect(step).toContain("First release preparation uses `1.0.0`");
+        expect(step).toContain("actual `npm publish` needs final approval");
+        expect(step).toContain("500 lines or more, ask the user to choose `patch` or `minor`");
+    });
+
     test("assigns the version variable passed to the queue tool", () => {
         const step = versionStep();
         const passed = step.match(/--current-version "\$(\w+)"/);
@@ -40,6 +48,14 @@ describe("Ship version step", () => {
         const name = passed![1];
         expect(step, `$${name} is passed without a ${name}= assignment`)
             .toContain(`${name}="$`);
+    });
+
+    test("reports the actual artifact and values for lock-only drift", () => {
+        const branch = versionStep().split("- **DRIFT_UNEXPECTED**")[1]!.split("2. **Decide")[0]!;
+        expect(branch).toContain("**STOP**");
+        expect(branch).toContain("mismatching path and values");
+        expect(branch).toContain("existing npm locks");
+        expect(branch).not.toContain("a manual edit bypassed /ship");
     });
 
     test("does not classify usage errors as offline failures", () => {

@@ -7,7 +7,7 @@
   plan `Verify:` commands. Print "No plan file detected — skipping plan completion audit."
   Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No project plan selected —
   standalone ship."`, and `verification_result="skipped"` for Steps 19–20, then continue
-  directly to Step 9.
+  with QA `none/NOT_APPLICABLE/0` to Prior Learnings and Scope Drift below, before Step 9.
 - `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.
   Do not rerun the locator or select another plan.
 
@@ -238,7 +238,7 @@ Choosing B is the Add decision for the listed items. Use the shared policy withi
 1. Parse the LAST line of the subagent's output as JSON.
 2. `total_items` → `PLAN_TOTAL` and `done + changed` → `PLAN_DONE` for the Step 20 ledger
    record. Use `summary` for the PR body. These come from the JSON, not from re-reading prose.
-3. If `not_done > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
+3. If `not_done > 0`, `partial > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
    out above (NOT DONE first, then UNVERIFIABLE one at a time) before continuing.
 4. Copy `summary` verbatim into the PR body's `## Plan Completion` section (Step 19).
    Do not shorten, rewrite, or omit any checklist line. If UNVERIFIABLE items were confirmed
@@ -259,8 +259,7 @@ returns `audit_failed`:** run the audit inline and store its result in `STEP8_AU
 parent applies the same extraction and classification logic and prints the same `PARAX_STEP_8_AUDIT_JSON:` evidence line. If the inline
 fallback ALSO fails, do **NOT** silently pass. Surface it with AskUserQuestion:
 "Plan completion audit could not run ({reason})."
-- **A)** Skip the audit and ship anyway — record `verification_result:"skipped"` in the Step 20
-  ledger record AND state in the PR body that the completion audit was skipped and why.
+- **A)** Skip the audit and ship anyway — keep both completion counts at -1 and disclose the audit reason in the PR. Run the separate Step 8.1 Verify and record its actual pass, fail or skipped result.
 - **B)** Stop and fix the audit.
 
 Default and recommended: **B**. Shipping with a silently skipped audit leaves a PR and a ledger
@@ -379,7 +378,7 @@ Do not replace the report from a template or conversation memory.
 Do not select a historical Ship run in place of a fresh check.
 
 Only for a new run, put the private init JSON outside the checkout: `owner:"ship"`, the frozen PLAN_PATH as `planPath`, exact
-CASE-derived `scopeLabels`, the redacted release target as `requestedTarget`, `targetRevision:null`
+CASE-derived `scopeLabels`, the redacted release target as `requestedTarget`, the known target revision as `targetRevision` or `null` if unknown,
 and `baselineRunId:null`. Initialize:
 
 ```bash

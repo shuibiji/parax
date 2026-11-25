@@ -96,9 +96,9 @@ describe("Ship changelog cross-check prose", () => {
     const changelogStep = (): string =>
         readFileSync(join(REPO, "skills/ship/sections/changelog.md"), "utf8");
 
-    test("maps every commit to at least one bullet", () => {
-        expect(changelogStep(), "Commit-to-bullet cross-check is missing")
-            .toMatch(/Every commit must map to at least one bullet point/);
+    test("maps substantive commits to bullets and excludes release-only metadata", () => {
+        expect(changelogStep()).toContain("Every substantive commit must map to at least one bullet point");
+        expect(changelogStep()).toContain("Exclude release-only metadata");
     });
 
     test("enumerates commits before cross-checking", () => {

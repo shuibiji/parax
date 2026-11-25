@@ -8,26 +8,17 @@ Review the diff for structural issues that tests don't catch.
 
 {{REVIEW_SUPPRESSIONS}}
 
-2. Run `git diff origin/<base>` to get the full diff (scoped to feature changes against
-   the freshly-fetched base branch).
+2. Reuse the scoped changes against the fetched base from intake: committed changes, staged and unstaged diffs, and contents of authorized untracked files. Refresh changed or missing material before both core passes. If required material is unreadable, report the error and stop the affected review.
 
-3. **Check the selected Plan and embedded CASE in pipeline mode.** Reuse the one strict Plan read from
-   selection and Step 8's completion evidence for full-plan obligations; CASE adds a per-scenario check
-   and never replaces that audit. Standalone mode has no Plan or CASE and skips this item.
-
-   Use `PLAN_SNAPSHOT.caseReport`. A non-null value has already passed complete Plan, CASE-shape,
-   and visual-target validation in the single selection call. Walk every `### S<n>` against the diff
-   and tests:
-   record whether its behavior is implemented and whether a real test asserts its Then outcome.
-   Any false result is an ASK finding and follows the same fix-or-explicit-skip gate as other ASK
-   findings. No CASE → continue against the full plan evidence from Step 8 and omit `cases` from
-   this run.
+3. In pipeline mode use the full strict Plan, Step 8 completion and the independent CASE read during intake. For every scenario and every Then inspect the implementation and a real assertion. Record `id`, `implemented` and `asserted` for each scenario; any uncovered behavior or Then keeps its flag false and enters ASK. When CASE is absent, keep full Plan review and omit `cases`; standalone skips this Plan-specific check. Return faulty requirements, CASE or approved designs to their actual producer. Reuse decisions; after an accepted upstream revision read its actual published path and refresh affected CASE, design, test plans and QA. Cancellation leaves the item open.
 
 4. Apply the review checklist in two passes:
    - **Pass 1 (CRITICAL):** SQL & Data Safety, LLM Output Trust Boundary
    - **Pass 2 (INFORMATIONAL):** All remaining categories
 
 {{CONFIDENCE_CALIBRATION}}
+
+{{SECTION:design-review-lite}}
 
 {{REVIEW_PARALLEL_CHECKLISTS}}
 
@@ -47,12 +38,7 @@ List simplification suggestions separately; they are not included in these count
    - Overall RECOMMENDATION
    - If 3 or fewer ASK items, you may use individual AskUserQuestion calls instead
 
-8. **After all fixes (auto + user-approved):**
-   - If ANY fixes were applied: commit fixed files by name
-     (`git add <fixed-files> && git commit -m "fix: pre-landing review fixes"`), then
-     **STOP** and tell the user to run `/ship` again to re-test.
-   - If no fixes applied (all ASK items skipped, or no issues found): continue to
-     Step 11.
+8. After authorized fixes, verify them with the Step 5 runner, commit only the named files and repeat pre-landing review in this invocation. Refresh affected Plan acceptance, checklist and bounded QA. Preserve still-applicable decisions. If the third round still changes files, stop and report lack of convergence. Continue only on a round with no new fixes after all ASK choices; silence is not acceptance.
 
 9. Output summary: `Pre-Landing Review: N issues — M auto-fixed, K asked (J fixed, L skipped)`
 
@@ -62,15 +48,13 @@ List simplification suggestions separately; they are not included in these count
    (pipeline mode) or `"none"` (standalone); `via:"ship"` distinguishes this from a
    standalone `/review` run:
 ```bash
-echo '{"type":"review","plan":"<basename|none>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"review","plan":"<basename|none>","status":"clean|issues_found","issues_found":N,"critical":N,"informational":N,"quality_score":SCORE,"checklists":CHECKLISTS_JSON,"findings":FINDINGS_JSON,"cases":CASES_JSON,"qa_run_id":"<run-id|not_attached>","qa_result":"PASS|FAIL|UNVERIFIED|NOT_APPLICABLE","qa_current":QA_CURRENT,"via":"ship"}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
 ```
-Substitute real values from the summary counts above.
+Use actual unresolved counts. For a selected QA run reuse its applicable `check-current` receipt, or set `QA_RUN_DIR` to the selected receipt’s exact directory and run `bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` with the applicable target revision. Keep its ID, original overall, actual currentness (including false/3), and reasons for the PR and handoff. If a required read fails, omit all three QA fields and report the diagnostic and its effect. Use `not_attached/NOT_APPLICABLE/false` only when no run was selected. Preserve actual test results in the summary. Use the writer's strict ledgerPath/records receipt.
 - `quality_score` = the quality score from the parallel-checklist round (e.g., 7.5).
   If checklist subagents were skipped (small diff), use `10.0`
-- `checklists` = the per-checklist stats object from the parallel round. Each checklist
-  that was considered gets an entry: `{"dispatched":true/false,"findings":N}` if
-  dispatched, or `{"dispatched":false,"reason":"scope|gated"}` if skipped
-- `cases` = this run's additional embedded-CASE check, using the same object shape as `/review`
+- Pass through the parallel round’s complete `checklists` object unchanged, or omit it when the shared round instructs omission.
+- `cases` = this run's independent CASE check, using the same object shape as `/review`
   (`{"id":"S1","implemented":true,"asserted":true}`), one entry per `### S<n>` block with no
   omissions. Omit the whole field when CASE is absent or ship is standalone. Do not copy a prior
   `/review` row blindly: the pre-landing review must re-check current code and tests because this
@@ -80,6 +64,6 @@ Substitute real values from the summary counts above.
   Each entry records `action` and `confidence`; a skipped entry also requires `file`:
   `{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}`
 
-Save the review output — it goes into the PR body in Step 19.
+Save the review output for the PR. Then use the optional PR feedback procedure of `${PARAX_ROOT}/skills/review/SKILL.md`: filter and protect feedback before use, carry actual dispositions, authorized replies and history receipts. No PR or applicable feedback skips this path; on read or protection failure report the error and continue independently. Verify fixes and refresh affected evidence before adversarial review.
 
 ---

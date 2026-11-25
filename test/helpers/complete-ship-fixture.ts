@@ -18,6 +18,8 @@ import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync, type SpawnSyncReturns} from "node:child_process";
 
+import {publishCasePlan} from "./plan-case-fixture.ts";
+
 export type CompleteShipMode = "pipeline" | "standalone";
 
 export interface FakeGhClaim {
@@ -76,7 +78,7 @@ const CRYPTO_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libcrypto.so.1
 function checkedSpawn(
     command: string,
     args: string[],
-    options: {cwd?: string; env?: Record<string, string>; input?: string} = {},
+    options: {cwd?: string; env?: NodeJS.ProcessEnv; input?: string} = {},
 ): SpawnSyncReturns<string> {
     const result = spawnSync(command, args, {
         cwd: options.cwd,
@@ -427,6 +429,36 @@ export function readFakeGhCalls(fixture: CompleteShipFixture): string[][] {
 }
 
 /**
+ * 为两种除法夹具发布同一组任务和独立用例
+ * @param runtime 夹具运行时目录
+ * @param cwd 被测仓库
+ * @param env 隔离环境
+ * @param temp 任务输入目录
+ */
+export function publishDivisionPlan(runtime: string, cwd: string, env: NodeJS.ProcessEnv, temp: string): string {
+    const plan = publishCasePlan(runtime, cwd, env, "The fixture exposes add and multiply but cannot divide two numbers.",
+        "Dividing 8 by 2 returns 4 without changing addition or multiplication.");
+    const command = (...args: string[]) => checkedSpawn(process.execPath, [join(runtime, "bin/parax-plan.ts"), ...args], {cwd, env}).stdout;
+    const revision = command("prepare-revision", plan).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+    const input = join(temp, "division-tasks.json");
+    writeFileSync(input, JSON.stringify({placeholder: null, tasks: [
+        {component: "math", title: "Add the divide helper", surfacedBy: "Engineering", files: ["src/math.js"],
+            verify: `bun -e 'import {divide} from "./src/math.js"; if (divide(8, 2) !== 4) process.exit(1)'`},
+        {component: "tests", title: "Cover division behavior", surfacedBy: "Test coverage", files: ["test/math.test.js"],
+            verify: "bun test test/math.test.js"},
+    ].map((task) => ({checked: false, priority: "P1", effortHuman: "~1h", effortCc: "~10min", ...task}))}));
+    command("replace-tasks", revision, input);
+    command("publish-revision", plan, revision);
+    checkedSpawn(process.execPath, ["-e", `const [root,plan]=process.argv.slice(1);
+        const {savePlanCase}=await import(root+"/lib/case-artifact.ts");
+        const {snapshotDurablePlan}=await import(root+"/bin/parax-plan.ts");
+        savePlanCase(plan,snapshotDurablePlan(plan).body,await Bun.stdin.text());`, runtime, plan], {
+        cwd, env, input: "### S1: Divide two numbers\nGiven the math helper exports divide\nWhen divide is called with 8 and 2\nThen it returns 4\n",
+    });
+    return plan;
+}
+
+/**
  * 创建完整 Ship 流程的隔离仓库
  * @param options 源码根目录、运行模式和假 GitHub 状态
  * @returns 可执行并可清理的完整 Ship 夹具
@@ -511,9 +543,10 @@ export function setupCompleteShipFixture(options: {
         checkedSpawn("git", ["config", "user.name", "parax e2e"], {cwd: repoRoot, env});
         checkedSpawn("git", ["add", "."], {cwd: repoRoot, env});
         checkedSpawn("git", ["commit", "-m", "fixture"], {cwd: repoRoot, env});
-        checkedSpawn("git", ["init", "--bare", "-b", "main", bareRemote], {env});
+        checkedSpawn("git", ["clone", "--bare", repoRoot, bareRemote], {env});
         checkedSpawn("git", ["remote", "add", "origin", bareRemote], {cwd: repoRoot, env});
-        checkedSpawn("git", ["push", "-u", "origin", "main"], {cwd: repoRoot, env});
+        checkedSpawn("git", ["fetch", "origin", "main"], {cwd: repoRoot, env});
+        checkedSpawn("git", ["branch", "--set-upstream-to", "origin/main", "main"], {cwd: repoRoot, env});
         const slug = checkedSpawn(
             process.execPath,
             [join(runtimeRoot,"bin","parax-slug.ts")],
@@ -548,37 +581,7 @@ export function setupCompleteShipFixture(options: {
 
         let planPath: string | null = null;
         if (options.mode === "pipeline") {
-            planPath = join(project, "parax-feature-divide-plan-20260807-120000.md");
-            writeFileSync(planPath, [
-                "# Plan",
-                "",
-                "## Problem Statement",
-                "The fixture exposes add and multiply but cannot divide two numbers.",
-                "",
-                "## Narrowest Wedge",
-                "Add and verify division without changing existing math behavior.",
-                "",
-                "## Recommended Approach",
-                "Add the divide helper and focused executable coverage.",
-                "",
-                "## Implementation Tasks",
-                "- [ ] **T1 (P1)** — math — Add the divide helper",
-                "  - Surfaced by: Engineering — the public math API lacks division",
-                "  - Files: src/math.js",
-                "  - Verify: bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'",
-                "- [ ] **T2 (P1)** — tests — Cover division behavior",
-                "  - Surfaced by: Test coverage — division has no executable assertion",
-                "  - Files: test/math.test.js",
-                "  - Verify: bun test test/math.test.js",
-                "",
-                "## PARAX CASE REPORT",
-                "",
-                "### S1: Divide two numbers",
-                "Given the math helper exports divide",
-                "When divide is called with 8 and 2",
-                "Then it returns 4",
-                "",
-            ].join("\n"));
+            planPath = publishDivisionPlan(runtimeRoot, repoRoot, env, tmpRoot);
             checkedSpawn(process.execPath, [join(runtimeRoot, "bin", "parax-review-log.ts"), "write"], {
                 cwd: repoRoot,
                 env,

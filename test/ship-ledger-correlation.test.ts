@@ -586,7 +586,7 @@ describe("Step 20 ledger fallback values", () => {
         const markdown = shipMarkdown();
         const from = markdown.indexOf("Substitute from earlier steps:");
         expect(from, "Substitute from earlier steps block is missing").toBeGreaterThan(-1);
-        const to = markdown.indexOf("This step is automatic", from);
+        const to = markdown.indexOf("\n## Step 21:", from);
         expect(to, "Substitution block has no ending anchor").toBeGreaterThan(from);
         return markdown.slice(from, to);
     }

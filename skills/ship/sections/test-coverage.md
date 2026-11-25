@@ -1,6 +1,8 @@
 <!-- AUTO-GENERATED from ship/sections/test-coverage.md.tmpl — do not edit directly -->
 ## Step 7: Test Coverage Audit
 
+Before dispatch, inspect the full scoped diff. For a pure test diff, skip Step 7, tell the user no Ship checklist was produced, and go to Step 8 without dispatch, inline fallback or an audit object.
+
 **Dispatch this step as a subagent** when the Agent tool supports foreground,
 current-workspace execution using `subagent_type: "general-purpose"`. Do not use worktree or remote
 isolation: generated tests and commits must land on the current business branch. If the Agent tool
@@ -12,25 +14,19 @@ conclusion, not intermediate file reads.
 tool supports foreground execution in the current workspace without isolation, dispatch before doing any audit work in
 the parent. If it requires worktree or remote isolation, same-workspace dispatch is unavailable:
 do not make an invalid call and do not create a worktree. Run the inline fallback instead so any
-generated tests and commits land on the current business branch.
+generated tests land on the current business branch.
 
 **Subagent prompt:** Pass the following instructions, with `<base>` substituted:
 
 > You are running a ship-workflow test coverage audit. Run `git diff <base>...HEAD`
-> as needed. **You may create and commit test files only** — the steps below tell you to
-> write regression and coverage tests and commit them (`test: ...`). Never push, never
-> open a PR, and never edit non-test files. If a fix outside a test file looks needed,
-> report it instead of making it.
->
-> 100% coverage is the goal — every untested path is a path where bugs hide.
+> and include staged, unstaged and untracked in-scope changes. Write authorized tests only; never commit, edit production, push or create a PR. The parent owns named commits.
 > Evaluate what was ACTUALLY coded (from the diff), not what was planned.
 >
 > **Framework detection:** Read CLAUDE.md's `## Testing` section first (authoritative
 > when present); otherwise auto-detect from config files (jest/vitest/playwright/
-> .rspec/pytest/phpunit) and test directories. No framework → report that and stop
-> (bootstrap is Step 4's job).
+> .rspec/pytest/phpunit) and test directories. With a declined bootstrap, analyze and diagram without adding tests. If generation needs initialization, return to Step 4 for approval.
 >
-> **0. Before-count:** `find . -name '*.test.*' -o -name '*.spec.*' -o -name '*_test.*' -o -name '*_spec.*' | grep -v node_modules | wc -l`
+> **0. Before-count:** count the tracked test files for the affected suites using their actual naming conventions.
 >
 > **1. Trace every codepath changed.** Read every changed file IN FULL (not just
 > hunks). Follow the data: where input comes from, what transforms it, where it goes,
@@ -52,8 +48,7 @@ generated tests and commits land on the current business branch.
 >
 > **REGRESSION RULE (mandatory):** when the audit identifies a REGRESSION — existing
 > behavior the diff broke with no covering test — write the regression test
-> immediately. No question, no skipping. Commit as
-> `test: regression test for {what broke}`. When uncertain, err toward writing it.
+> immediately when authorized; otherwise report the gap. Preserve a real failure for disposition.
 >
 > **4. Output an ASCII coverage diagram** covering code paths + user flows with
 > ★-ratings, [GAP] markers, and a final line:
@@ -62,21 +57,9 @@ generated tests and commits land on the current business branch.
 >
 > **5. Generate tests for uncovered paths** (framework detected): error handlers and
 > edges first; read 2-3 existing tests to match conventions; mock external deps;
-> [→E2E] paths get integration tests in the project's E2E framework. Run each test:
-> pass → commit as `test: coverage for {feature}`; fail → fix once; still failing →
-> revert, note the gap. Caps: 30 paths audited, 20 tests generated, 2-min per-test
-> exploration. Test-only diff → skip Step 7 entirely: "No new application code paths
-> to audit."
+> [→E2E] paths need authorized integration tests. Mark changed prompts, tool definitions and key model calls [EVAL]. Use the existing eval framework when authorized; without one mark manual evaluation, and disclose unrun cases. Run authorized new tests via the Step 5 recorder. On failure correct once; if a trial test is faulty undo only that trial and mark the gap. Preserve actual product failures. Caps: 30 paths audited, 20 tests generated across code and flows, 2 minutes exploration per test. Describe omissions.
 >
-> **6. After-count** (same find command). For the PR body:
-> `Tests: {before} → {after} (+{delta} new)`.
->
-> **7. Coverage gate:** read CLAUDE.md `## Test Coverage` for `Minimum:`/`Target:`,
-> defaults 60%/80%. >= target → PASS. >= minimum but < target → AskUserQuestion:
-> A) generate more tests (max 2 passes) B) ship anyway (PR body notes "user accepted
-> risk") C) mark intentionally uncovered. < minimum → AskUserQuestion: A) generate
-> (max 2 passes) B) override ("Coverage gate: OVERRIDDEN at {X}%"). Percentage
-> undetermined → skip the gate, never default to 0% or block.
+> **6. After-count:** use the same tracked-file criteria, accounting for newly added passing tests by name. Include the before/after counts, quality distribution, E2E/EVAL and gaps in `diagram`.
 >
 > After your analysis, output a single JSON object on the LAST LINE of your response
 > (no other text after it):
@@ -84,10 +67,10 @@ generated tests and commits land on the current business branch.
 
 **Parent processing:**
 
-1. Read the subagent's final output. Parse the LAST line as JSON.
-2. Store `coverage_pct` (for Step 20 metrics), `gaps` (user summary), `tests_added`.
+1. Parse the audit's final JSON from dispatch or inline fallback. The parent reads `Minimum:`/`Target:` from `CLAUDE.md`’s `## Test Coverage` (defaults 60%/80%). At or above target, continue. At or above minimum but below target, ask whether to generate more tests, accept the risk, or mark the gap intentionally uncovered. Below minimum, ask whether to generate more tests or override. Unknown percentage stays -1; skip the percentage gate and disclose why.
+2. Count actual test-generation rounds including the first, at most two total. On an authorized request, generate within the remaining limits, use the Step 5 recorder, and reassess. If still below threshold when rounds are exhausted, ask for the applicable risk decision without offering another generation round; pause release until decided. Keep all passing named tests and their receipts. Retain the final actual percentage, gaps and user's decision separately for the PR; never raise coverage because the user accepted the gap.
 3. Embed `diagram` verbatim in the PR body's `## Test Coverage` section (Step 19).
-4. Print: `Coverage: {coverage_pct}%, {gaps} gaps. {tests_added.length} tests added.`
+4. Keep the passing, named `tests_added` for the parent’s commit. Group tests with any pending implementation they require in Step 15; tests for already committed behavior may be committed separately. Report outstanding gaps and retain unknown coverage as -1. Print: `Coverage: {coverage_pct}%, {gaps} gaps. {tests_added.length} tests added.`
 5. Store this exact parsed object once in a private temp JSON file and retain its path as
    `STEP7_AUDIT_FILE`. Create it under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` with `mktemp`,
    mode 0600, and validate it with `jq -e .`. Do not later reconstruct the object or redraw the
@@ -101,6 +84,16 @@ the compact object from that file:
 **If same-workspace dispatch is unavailable, or the subagent fails, times out, or returns
 invalid JSON:** run the audit inline in the parent, store its result in `STEP7_AUDIT_FILE`, and
 produce the same JSON object and `PARAX_STEP_7_AUDIT_JSON:` evidence line from that file. Do not block /ship on subagent failure — partial
-results are better than none.
+results are better than none. Disclose unknowns without manufacturing a successful audit.
+
+After an actual audit and the coverage decision, prepare the Ship QA checklist even without a Plan, CASE, new tests or gaps. From the actual requirements, changed surfaces and observed tests write four nonempty arrays: `affectedPagesRoutes`, `keyInteractionsToVerify`, `edgeCases`, `criticalPaths`. Give the exact action and expected observation (including CLI/API for non-UI work); mark inapplicable items with reasons. The engineering checklist is input, not a substitute.
+
+```bash
+TEST_PLAN_SNAPSHOT=$(printf '%s' "$TEST_PLAN_INPUT" | bun "${PARAX_ROOT}/bin/parax-test-plan.ts" write --source ship) || exit $?
+TEST_PLAN_FILE=$(printf '%s' "$TEST_PLAN_SNAPSHOT" | jq -er .path) || exit $?
+printf '%s' "$TEST_PLAN_SNAPSHOT" | jq -er .body
+```
+
+Hand off this strictly read path and all four sections to QA/QA-only. A collision, failed write or read pauses only checklist-dependent work; keep the audit. Reuse a successful snapshot, checking an uncertain save at its exact path only when needed. Refresh only if subsequent changes affect the checklist.
 
 ---

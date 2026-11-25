@@ -257,8 +257,8 @@ In a read-only review or for a file outside the authorized scope, report the P1 
 For an in-scope finding that still needs a decision, use AskUserQuestion:
 > Codex found N critical issues. A) Investigate and fix now (recommended) B) Continue — the review still completes
 
-Select A: fix the authorized findings. In Ship, re-run project tests only when `ship_tests` is enabled and the run is authorized.
-If Ship skips project tests, report why they were not re-run. Then re-run the structured check and use its result for the gate.
+Select A: fix the authorized findings. In Ship, run the authorized tests needed to verify the repair.
+Apply `ship_tests` only to a project-test rerun for a missing or stale record; disclose a skipped rerun. Then re-run the structured check and use its result for the gate.
 Select B: keep the finding unfixed and carry it and the failed gate into the verdict.
 
 Keep the prompt file until every attempted pass has completed and its evidence has been recorded,
@@ -349,8 +349,6 @@ If the search exits non-zero or returns invalid output, report the actual error,
 use none of the failed or partial output, and continue to the version bump and CHANGELOG steps
 without this optional learning material.
 
-If any learnings come back, name which one applies to the version bump or CHANGELOG
-framing in one sentence. If none come back, continue without reference — the absence
-is itself useful information.
+Check each hit against the current diff. Apply only relevant, uncontradicted lessons and name their actual effect on the version or CHANGELOG. If none apply or the search is empty, say so and continue.
 
 ---

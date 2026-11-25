@@ -130,7 +130,6 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         required: [
             "plan", "version", "coverage_pct", "plan_items_total", "plan_items_done",
             "verification_result", "qa_run_id", "qa_result", "qa_unverified",
-            "visual_verification", "visual_audit_id",
         ],
         statuses: ["shipped"],
     },
@@ -766,7 +765,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         return "coverage_pct must be -1 or an integer in [0, 100]";
     }
     for (const field of [
-        "audit_id", "report_path", "version", "visual_audit_id",
+        "audit_id", "report_path", "version",
     ]) {
         const value = record[field];
         if (value !== undefined && (typeof value !== "string" || value.trim() === "")) {
@@ -868,16 +867,6 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
     }
     if (record["verification_result"] !== undefined) {
         const error = enumFieldError(record, "verification_result", ["pass", "fail", "skipped"]);
-        if (error) {
-            return error;
-        }
-    }
-    if (record["visual_verification"] !== undefined) {
-        const error = enumFieldError(
-            record,
-            "visual_verification",
-            ["pass", "fail_accepted", "not_applicable"],
-        );
         if (error) {
             return error;
         }
@@ -1083,19 +1072,12 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         ) {
             return "plan item counts must be -1 or non-negative integers";
         }
-        // 未知计划计数必须成对出现并对应跳过验证
+        // 无法审计时两个完成度计数都保留为未知
         if ((total === -1) !== (done === -1)) {
             return "unknown plan item counts must both be -1";
         }
-        if (total === -1 && record["verification_result"] !== "skipped") {
-            return "unknown plan item counts require skipped verification";
-        }
         if ((done as number) > (total as number)) {
             return "plan_items_done must not exceed plan_items_total";
-        }
-        const visualNotApplicable = record["visual_verification"] === "not_applicable";
-        if (visualNotApplicable !== (record["visual_audit_id"] === "none")) {
-            return "Ship visual verification and visual_audit_id do not describe the same evidence";
         }
     }
     return casesShapeError(record)

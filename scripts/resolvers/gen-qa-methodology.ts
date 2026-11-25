@@ -371,7 +371,7 @@ ${REPORT_RECOVERY}
 Do not select a historical Ship run in place of a fresh check.
 
 Only for a new run, put the private init JSON outside the checkout: \`owner:"ship"\`, the frozen PLAN_PATH as \`planPath\`, exact
-CASE-derived \`scopeLabels\`, the redacted release target as \`requestedTarget\`, \`targetRevision:null\`
+CASE-derived \`scopeLabels\`, the redacted release target as \`requestedTarget\`, the known target revision as \`targetRevision\` or \`null\` if unknown,
 and \`baselineRunId:null\`. Initialize:
 
 \`\`\`bash

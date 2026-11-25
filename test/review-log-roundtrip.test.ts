@@ -194,8 +194,6 @@ describe("review-log write and read round trip", () => {
             qa_run_id: "none",
             qa_result: "NOT_APPLICABLE",
             qa_unverified: 0,
-            visual_verification: "not_applicable",
-            visual_audit_id: "none",
         });
         expect(write(ship).exitCode).toBe(0);
         expect(write(ship).exitCode).toBe(0);
@@ -341,8 +339,6 @@ describe("review-log write and read round trip", () => {
             qa_run_id: "none",
             qa_result: "NOT_APPLICABLE",
             qa_unverified: 0,
-            visual_verification: "not_applicable",
-            visual_audit_id: "none",
         };
         for (const version of ["1.0", "1.0.0.0", "v1.0.0", "latest", ""]) {
             const result = write(JSON.stringify({...base, version}));
@@ -420,21 +416,21 @@ describe("review-log write and read round trip", () => {
     });
 
     test("accepts documented unknown Ship metrics", () => {
-        const result = write(JSON.stringify({
-            ...ledgerBase("ship", "shipped"),
-            plan: "tester-main-plan-20260829-010203.md",
-            version: "1.0.0",
-            coverage_pct: -1,
-            plan_items_total: -1,
-            plan_items_done: -1,
-            verification_result: "skipped",
-            qa_run_id: "11111111-1111-4111-8111-111111111111",
-            qa_result: "UNVERIFIED",
-            qa_unverified: 1,
-            visual_verification: "not_applicable",
-            visual_audit_id: "none",
-        }));
-        expect(result.exitCode, result.stderr).toBe(0);
+        for (const verification_result of ["pass", "fail", "skipped"]) {
+            const result = write(JSON.stringify({
+                ...ledgerBase("ship", "shipped"),
+                plan: "tester-main-plan-20260829-010203.md",
+                version: "1.0.0",
+                coverage_pct: -1,
+                plan_items_total: -1,
+                plan_items_done: -1,
+                verification_result,
+                qa_run_id: "11111111-1111-4111-8111-111111111111",
+                qa_result: "UNVERIFIED",
+                qa_unverified: 1,
+            }));
+            expect(result.exitCode, result.stderr).toBe(0);
+        }
     });
 
     test("rejects inconsistent unknown Ship metrics", () => {
@@ -449,15 +445,12 @@ describe("review-log write and read round trip", () => {
             qa_run_id: "11111111-1111-4111-8111-111111111111",
             qa_result: "PASS",
             qa_unverified: 0,
-            visual_verification: "not_applicable",
-            visual_audit_id: "none",
         };
         for (const overrides of [
             {coverage_pct: 99.5},
             {coverage_pct: -2},
             {plan_items_total: -1, plan_items_done: 0, verification_result: "skipped"},
             {plan_items_total: 0, plan_items_done: -1, verification_result: "skipped"},
-            {plan_items_total: -1, plan_items_done: -1, verification_result: "pass"},
         ]) {
             const result = write(JSON.stringify({...base, ...overrides}));
             expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
@@ -519,7 +512,7 @@ describe("review-log write and read round trip", () => {
         }
     });
 
-    test("rejects contradictory Ship QA and visual fields", () => {
+    test("rejects contradictory Ship QA fields", () => {
         const base = {
             ...ledgerBase("ship", "shipped"),
             plan: "none",
@@ -531,15 +524,11 @@ describe("review-log write and read round trip", () => {
             qa_run_id: "none",
             qa_result: "NOT_APPLICABLE",
             qa_unverified: 0,
-            visual_verification: "not_applicable",
-            visual_audit_id: "none",
         };
         for (const overrides of [
             {qa_run_id: "not_attached"},
             {qa_result: "PASS"},
             {qa_run_id: "11111111-1111-4111-8111-111111111111"},
-            {visual_verification: "pass"},
-            {visual_audit_id: "audit-1"},
         ]) {
             const result = write(JSON.stringify({...base, ...overrides}));
             expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
@@ -689,8 +678,6 @@ describe("review-log write and read round trip", () => {
                 qa_run_id: "none",
                 qa_result: "NOT_APPLICABLE",
                 qa_unverified: 0,
-                visual_verification: "not_applicable",
-                visual_audit_id: "none",
             },
         ];
 
@@ -753,7 +740,7 @@ describe("review-log write and read round trip", () => {
             [
                 "type", "ts", "status", "commit", "plan", "version", "coverage_pct",
                 "plan_items_total", "plan_items_done", "verification_result", "qa_run_id",
-                "qa_result", "qa_unverified", "visual_verification", "visual_audit_id",
+                "qa_result", "qa_unverified",
             ],
         ];
         const persisted = read().records.slice(-records.length);
@@ -899,8 +886,6 @@ describe("review-log write and read round trip", () => {
                 qa_run_id: "none",
                 qa_result: "NOT_APPLICABLE",
                 qa_unverified: 0,
-                visual_verification: "not_applicable",
-                visual_audit_id: "none",
             },
         ];
 

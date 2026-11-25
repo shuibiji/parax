@@ -145,15 +145,25 @@ describe("complete Ship split-root fixture", () => {
             ],
         );
         expect(pipelineSnapshot.status, pipelineSnapshot.stderr).toBe(0);
-        expect(JSON.parse(pipelineSnapshot.stdout).planPath).toBe(pipeline.planPath);
+        const snapshot = JSON.parse(pipelineSnapshot.stdout);
+        expect(snapshot.planPath).toBe(pipeline.planPath);
+        expect(snapshot.implementationTasks.tasks).toHaveLength(2);
+        for (const {verify} of snapshot.implementationTasks.tasks) {
+            const check = runCompleteShipCommand(pipeline, "bash", ["-c", verify]);
+            expect(check.status, check.stderr).toBe(0);
+        }
+        const cases = runCompleteShipCommand(pipeline, process.execPath, [join(pipeline.runtimeRoot, "bin/parax-case-validate.ts"), pipeline.planPath!]);
+        expect(cases.status, cases.stderr).toBe(0);
+        expect(cases.stdout).toContain("VALID_CASE");
         const ledger = runCompleteShipCommand(
             pipeline,
             process.execPath,
             [join(pipeline.runtimeRoot, "bin", "parax-review-log.ts"), "read"],
         );
         expect(ledger.status).toBe(0);
-        expect(ledger.stdout).toContain('"status":"clean"');
-        expect(ledger.stdout).toContain(`"plan":"${pipeline.planPath!.split("/").pop()}"`);
+        expect(JSON.parse(ledger.stdout.split("\n---HEAD---\n")[0]!)).toMatchObject([{
+            status: "clean", plan: pipeline.planPath!.split("/").pop(), cases: [{id: "S1", implemented: true, asserted: true}],
+        }]);
 
         const standalone = fixture("standalone");
         expect(standalone.planPath).toBeNull();

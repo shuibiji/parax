@@ -15,6 +15,8 @@
    git diff <base>...HEAD
    ```
 
+Include authorized pending changes and verified repairs from the scoped staged, unstaged, and untracked files that Step 15 will commit. Exclude unrelated work.
+
 4. **Group commits by theme** before writing anything. Common themes:
    - New features / capabilities
    - Performance improvements
@@ -25,7 +27,7 @@
 
 5. **Write the CHANGELOG entry** covering ALL groups:
    - If existing CHANGELOG entries on the branch already cover some commits, replace
-     them with one unified entry for the new version
+     them with one unified entry for the actual release version; update the existing same-version section without duplication
    - Categorize changes into applicable sections:
      - `### Added` — new features
      - `### Changed` — changes to existing functionality
@@ -39,9 +41,7 @@
      contributor-facing details.
 
 6. **Cross-check:** Compare your CHANGELOG entry against the commit list from step 2.
-   Every commit must map to at least one bullet point. If any commit is unrepresented,
-   add it now. If the branch has N commits spanning K themes, the CHANGELOG must
-   reflect all K themes.
+   Every substantive commit must map to at least one bullet point. Exclude release-only metadata from the bullets. Cover the authorized pending changes and verified repairs from step 3 as well. For N commits spanning K themes of substantive changes, reflect all K themes.
 
 **Do NOT ask the user to describe changes.** Infer from the diff and commit history.
 

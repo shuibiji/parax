@@ -19,24 +19,27 @@ setopt +o nomatch 2>/dev/null || true  # zsh compat
 # Check for existing test infrastructure
 ls jest.config.* vitest.config.* playwright.config.* .rspec pytest.ini pyproject.toml phpunit.xml 2>/dev/null
 ls -d test/ tests/ spec/ __tests__/ cypress/ e2e/ 2>/dev/null
-# Check opt-out marker
-[ -f .parax/no-test-bootstrap ] && echo "BOOTSTRAP_DECLINED"
+[ -f Makefile ] && grep -E '^(test|check):' Makefile
+[ -f package.json ] && jq -er '.scripts.test // empty' package.json
+git ls-files | grep -E '(^|/)test_[^/]+\.py$|_test\.(go|py|rb|ts|js|exs)$|\.(test|spec)\.[jt]sx?$|_spec\.rb$|Test\.(java|kt)$'
+[ -f Cargo.toml ] && git grep -lF '#[test]' -- src
+
 ```
 
-**If test framework detected** (config files or test directories found):
+**If an existing suite is found** from its documented command, build target, test files or configuration:
 Print "Test framework detected: {name} ({N} existing tests). Skipping bootstrap."
 Read 2-3 existing test files to learn conventions (naming, imports, assertion style,
 setup patterns). Store conventions as prose context for Step 7. **Skip the rest of
 bootstrap.**
 
-**If BOOTSTRAP_DECLINED** appears: Print "Test bootstrap previously declined —
+When no tests are found, read `parax-design.ts audit bootstrap-status`. Report read errors and pause bootstrap only. If previously declined: Print "Test bootstrap previously declined —
 skipping." **Skip the rest of bootstrap.**
 
 **If NO runtime detected** (no config files found): Use AskUserQuestion:
 "I couldn't detect your project's language. What runtime are you using?"
 Options: A) Node.js/TypeScript B) Ruby/Rails C) Python D) Go E) Rust F) PHP G) Elixir
 H) This project doesn't need tests.
-If user picks H → write `.parax/no-test-bootstrap` and continue without tests.
+If user picks H → run `parax-design.ts audit bootstrap-decline` and continue without tests.
 
 **If runtime detected but no test framework — bootstrap:**
 
@@ -69,11 +72,13 @@ B) [Alternative] — [rationale]. Includes: [packages]
 C) Skip — don't set up testing right now
 RECOMMENDATION: Choose A because [reason based on project context]"
 
-If user picks C → write `.parax/no-test-bootstrap`. Tell user: "If you change your mind
-later, delete `.parax/no-test-bootstrap` and re-run." Continue without tests.
+If user picks C → run `parax-design.ts audit bootstrap-decline`. Tell user: "If you change your mind
+later, remove the marker returned by the command and re-run." Continue without tests.
 
 If multiple runtimes detected (monorepo) → ask which runtime to set up first, with
 option to do both sequentially.
+
+Summarize dependencies, config, tests, CI, docs and named commit. Only perform authorized changes; a declined or undecided setup never claims tests ran. Report marker-save errors without discarding the choice.
 
 ### B4. Install and configure
 
@@ -82,8 +87,7 @@ option to do both sequentially.
 3. Create directory structure (test/, spec/, etc.)
 4. Create one example test matching the project's code to verify setup works
 
-If package installation fails → debug once. If still failing → revert with
-`git checkout -- package.json package-lock.json` (or equivalent for the runtime).
+If package installation fails → debug once. If still failing → undo only this bootstrap's authorized dependency changes.
 Warn user and continue without tests.
 
 ### B4.5. First real tests
@@ -95,7 +99,7 @@ Generate 3-5 real tests for existing code:
    endpoints > pure functions
 3. **For each file:** Write one test that tests real behavior with meaningful
    assertions. Never `expect(x).toBeDefined()` — test what the code DOES.
-4. Run each test. Passes → keep. Fails → fix once. Still fails → delete silently.
+4. Run each authorized test and any retry with its actual command and stable label through the Step 5 evidence runner. Keep the exit and receipt. Passes → keep. Fails → fix once. Still fails → remove only a faulty trial test and disclose the gap; retain a real failure.
 5. Generate at least 1 test, cap at 5.
 
 Never import secrets, API keys, or credentials in test files. Use environment
@@ -103,9 +107,10 @@ variables or test fixtures.
 
 ### B5. Verify
 
+Bind `LABEL` and `TEST_COMMAND` to the authorized full suite and retain its actual exit and receipt, including after a repair.
+
 ```bash
-# Run the full test suite to confirm everything works
-{detected test command}
+bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"
 ```
 
 If tests fail → debug once. If still failing → revert all bootstrap changes and warn user.
@@ -166,22 +171,19 @@ git status --porcelain
 
 Only commit if there are changes. Stage all bootstrap files (config, test directory,
 TESTING.md, CLAUDE.md, .github/workflows/test.yml if created):
-`git commit -m "chore: bootstrap test framework ({framework name})"`
+Use the parent’s named-file commit rule (Step 15); keep unrelated index entries and same-file hunks out. The message is `chore: bootstrap test framework ({framework name})`.
 
 ---
 
 ## Step 5: Run tests (on merged code)
 
-Run the project's REAL test command — the one discovered in Step 4 (from the build
-config / existing test setup), never a guessed habit. Capture output:
+Run each authorized suite after the merge using its actual documented command and stable label. Initial execution is independent of `ship_tests`:
 
 ```bash
-{detected test command} 2>&1 | tee /tmp/ship_tests.txt
+bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"
 ```
 
-If the project has multiple suites (e.g. backend + frontend), run them in parallel,
-tee each to its own file, and `wait`. After completion, read the output files and
-check pass/fail.
+Keep each real exit, stream, log and record receipt separately; no test or authorization means no fake run. A runner usage error needs a corrected invocation, not triage as a failed suite. A storage warning does not change the command's actual exit. Do not read authentication files. Use this runner for executed regression tests and authorized repair checks as well.
 
 **If any test fails:** Do NOT immediately stop. Apply the Test Failure Ownership Triage:
 
@@ -281,8 +283,8 @@ If **"Skip"**:
 
 **After triage:** If any in-branch failures remain unfixed, **STOP**. Do not proceed. If all
 failures were pre-existing and each one got one of T3's three dispositions (fixed now, added
-as a P0 TODO, or explicitly skipped), continue to Step 7.
+as a P0 TODO, or explicitly skipped), retain the failure and that disposition.
 
-**If all pass:** Continue silently — just note the counts briefly.
+Then run the affected existing project eval suites only when authorized, before coverage. Failure stops delivery; record actual results, costs if known and unrun reasons for the PR.
 
 ---

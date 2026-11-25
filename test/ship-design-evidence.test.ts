@@ -1,68 +1,29 @@
 /**
- * @fileoverview 验证 Ship 对当前视觉证据的发布门禁
+ * @fileoverview 核对两种宿主的静态设计发现如何进入发布前评审
  */
-import {describe, expect, test} from "bun:test";
+import {expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {codexSkillPath} from "./helpers/generated-host-products";
 
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+const dir = join(import.meta.dir, "../skills/ship");
 
-// Claude 与 Codex 的 Ship 生产产物
-const ROOT = join(import.meta.dir, "..");
-const CLAUDE = [
-    join(ROOT, "skills", "ship", "SKILL.md"),
-    join(ROOT, "skills", "ship", "sections", "design-review-lite.md"),
-];
-const CODEX = [codexSkillPath("ship")];
-
-/**
- * 合并指定宿主的 Ship 产物
- * @param paths 产物路径
- * @returns 合并后的正文
- */
-function product(paths: readonly string[]): string {
-    return paths.map((path) => readFileSync(path, "utf8")).join("\n");
-}
-
-/**
- * 检查视觉发布门禁中的必需规则
- * @param text Ship 产物正文
- * @returns 缺失规则列表
- */
-function problems(text: string): string[] {
-    const normalized = text.replace(/\s+/g, " ");
-    const missing: string[] = [];
-    for (const marker of [
-        "parax-visual-compare.ts check-current",
-        "Exit 0 is current PASS evidence",
-        "Missing, stale, or UNVERIFIED evidence blocks Ship",
-        "it cannot be overridden as if verification ran",
-        "Exit 2 is a completed visual FAIL",
-        "explicitly accept that exact visual deviation",
-        '"visual_verification":"pass|fail_accepted|not_applicable"',
-        '"visual_audit_id":"<audit-id|none>"',
-    ]) {
-        if (!normalized.includes(marker)) {
-            missing.push(`missing ${marker}`);
-        }
-    }
-    return missing;
-}
-
-describe("Ship current visual evidence gate", () => {
-    test("Claude and Codex products block stale or unverified evidence without relabeling FAIL", () => {
-        for (const [name, paths] of [["claude", CLAUDE], ["codex", CODEX]] as const) {
-            expect(problems(product(paths)), name).toEqual([]);
-        }
+for (const host of ["claude", "codex"]) {
+    test(`${host} sends both design finding types to Fix-First before disposition`, () => {
+        const cli = host === "claude";
+        const skill = readFileSync(cli ? join(dir, "SKILL.md") : codexSkillPath("ship"), "utf8");
+        const review = cli ? readFileSync(join(dir, "sections/pre-merge-review.md"), "utf8") : skill;
+        const design = cli ? readFileSync(join(dir, "sections/design-review-lite.md"), "utf8") : review;
+        const begin = review.indexOf("## Step 9: Pre-Landing Review");
+        const designStep = review.indexOf(cli ? "/sections/design-review-lite.md" : "## Step 10: Design Review Lite", begin);
+        const disposition = review.indexOf("6. **Auto-fix all AUTO-FIX items", designStep);
+        expect(begin).toBeGreaterThan(-1);
+        expect(designStep).toBeGreaterThan(begin);
+        expect(disposition).toBeGreaterThan(designStep);
+        expect(design).toContain("both AUTO-FIX and ASK findings with concrete evidence");
+        expect(design).toContain("leave ASK to the user's fix-or-accept decision");
+        expect(design).toContain("recommendations, not confirmed defects");
+        expect(skill).toContain("audit report-read <exact-report>");
+        expect(skill).not.toContain("parax-visual-compare.ts check-current");
     });
-
-    test("the guard fails if UNVERIFIED is changed into an allowed override", () => {
-        const source = product(CLAUDE);
-        const mutated = source.replace(
-            "it cannot be overridden as if verification ran",
-            "it may be overridden when delivery is urgent",
-        );
-        expect(mutated).not.toBe(source);
-        expect(problems(mutated)).toContain("missing it cannot be overridden as if verification ran");
-    });
-});
+}

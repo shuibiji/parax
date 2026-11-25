@@ -371,6 +371,7 @@ describe("gen-qa-methodology", () => {
     test("Ship preserves each existing decision and passes exact fields to the ledger and PR", () => {
         const text = genQaMethodology("ship").replace(/\s+/g, " ");
         expect(text).toContain("none / NOT_APPLICABLE / 0");
+        expect(text).toMatch(/known target revision as `targetRevision` or `null` if unknown/);
         expect(text).toMatch(/both the independent CASE file and its reference are absent/);
         expect(text).toMatch(/path has not (?:yet )?been read[^.]*snapshot[^.]*formal reader/i);
         expect(text).toContain("Reuse the current CASE from that path if you already have it in full.");

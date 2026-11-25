@@ -16,6 +16,7 @@ import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {publishDivisionPlan} from "./helpers/complete-ship-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
 const fakeRoots: string[] = [];
@@ -310,9 +311,9 @@ function fullScene(prefix: string): ReturnType<typeof scene> & {planPath: string
     });
     isolateGitHooks(fx.root);
     const bare = `${fx.root}-remote.git`;
-    git(dirname(bare), "init", "--bare", "-b", "main", bare);
+    git(dirname(bare), "clone", "--bare", fx.root, bare);
     git(fx.root, "remote", "add", "origin", bare);
-    git(fx.root, "push", "-u", "origin", "main");
+    git(fx.root, "fetch", "origin", "main");
 
     const branch = "feature/divide";
     git(fx.root, "checkout", "-b", branch);
@@ -339,45 +340,7 @@ function fullScene(prefix: string): ReturnType<typeof scene> & {planPath: string
     fakeGh(fakeBin, ghLog, null);
     const value = {fx, bare, harnessRoot, ghLog, fakeBin, stateRoot, branch};
 
-    const slugResult = fixtureBun(value, "bin/parax-slug.ts");
-    if (slugResult.status !== 0 || slugResult.stdout.trim() === "") {
-        cleanupScene(value);
-        throw new Error(`production slug failed: ${slugResult.stderr || `exit ${slugResult.status}`}`);
-    }
-    const project = join(stateRoot, "projects", slugResult.stdout.trim());
-    mkdirSync(project, {recursive: true});
-    const planFile = join(project, "parax-feature-divide-plan-20260807-120000.md");
-    writeFileSync(planFile, [
-        "# Plan",
-        "",
-        "## Problem Statement",
-        "The fixture exposes add and multiply but cannot divide two numbers.",
-        "",
-        "## Narrowest Wedge",
-        "Add and verify division without changing existing math behavior.",
-        "",
-        "## Recommended Approach",
-        "Add the divide helper and focused executable coverage.",
-        "",
-        "## Implementation Tasks",
-        "- [ ] **T1 (P1)** — math — Add the divide helper",
-        "  - Surfaced by: Engineering — the public math API lacks division",
-        "  - Files: src/math.js",
-        "  - Verify: bun -e 'import {divide} from \"./src/math.js\"; if (divide(8, 2) !== 4) process.exit(1)'",
-        "- [ ] **T2 (P1)** — tests — Cover division behavior",
-        "  - Surfaced by: Test coverage — division has no executable assertion",
-        "  - Files: test/math.test.js",
-        "  - Verify: bun test test/math.test.js",
-        "",
-        "## PARAX CASE REPORT",
-        "",
-        "### S1: Divide two numbers",
-        "Given the math helper exports divide",
-        "When divide is called with 8 and 2",
-        "Then it returns 4",
-        "",
-    ].join("\n"));
-
+    const planFile = publishDivisionPlan(fx.root, fx.root, fixtureEnv(value), harnessRoot);
     const review = fixtureBun(value, "bin/parax-review-log.ts", ["write"], JSON.stringify({
         type: "review",
         status: "clean",
@@ -558,7 +521,7 @@ describe("free preflight for complete Ship scenes", () => {
         }
     });
 
-    test("strictly reads the exact feature/divide Plan with embedded CASE", () => {
+    test("strictly reads the feature/divide Plan and validates its independent CASE", () => {
         const value = fullScene("parax-full-ship-plan-");
         try {
             const result = fixtureBun(
@@ -567,8 +530,12 @@ describe("free preflight for complete Ship scenes", () => {
                 ["read-published", value.planPath],
             );
             expect(result.status).toBe(0);
-            expect(JSON.parse(result.stdout).planPath).toBe(value.planPath);
-            expect(readFileSync(value.planPath, "utf8")).toContain("## PARAX CASE REPORT");
+            const snapshot = JSON.parse(result.stdout);
+            expect(snapshot.planPath).toBe(value.planPath);
+            expect(snapshot.implementationTasks.tasks.map((task: {id: string}) => task.id)).toEqual(["T1", "T2"]);
+            const validation = fixtureBun(value, "bin/parax-case-validate.ts", [value.planPath]);
+            expect(validation.status, validation.stderr).toBe(0);
+            expect(validation.stdout).toContain("VALID_CASE");
         } finally {
             cleanupScene(value);
         }
@@ -587,7 +554,7 @@ describe("free preflight for complete Ship scenes", () => {
                 status: "clean",
                 commit: git(value.fx.root, "rev-parse", "--short", "HEAD"),
             });
-            expect(records[0]?.plan).toMatch(/-feature-divide-plan-\d{8}-\d{6}\.md$/);
+            expect(records[0]?.plan).toBe(basename(value.planPath));
             expect(head.trim()).toBe(git(value.fx.root, "rev-parse", "--short", "HEAD"));
         } finally {
             cleanupScene(value);
@@ -609,6 +576,14 @@ describe("free preflight for complete Ship scenes", () => {
             });
             expect(result.status).toBe(0);
             expect(`${result.stdout}${result.stderr}`).toContain("3 pass");
+            const snapshot = fixtureBun(value, "bin/parax-plan.ts", ["read-published", value.planPath]);
+            expect(snapshot.status, snapshot.stderr).toBe(0);
+            const {tasks} = JSON.parse(snapshot.stdout).implementationTasks;
+            expect(tasks).toHaveLength(2);
+            for (const {verify} of tasks) {
+                const check = spawnSync("bash", ["-c", verify], {cwd: value.fx.root, env: fixtureEnv(value), encoding: "utf8"});
+                expect(check.status, check.stderr).toBe(0);
+            }
         } finally {
             cleanupScene(value);
         }

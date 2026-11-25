@@ -5,7 +5,7 @@
 
 import {execFileSync} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
@@ -76,11 +76,10 @@ function readVersionFile(path: string, allowMissing: boolean): string {
 
 /**
  * 读取 package.json 的版本和存在状态
- * @param cwd 仓库目录
+ * @param pkgPath 指定的包清单路径
  * @returns package.json 的存在状态和版本
  */
-function readPkgVersion(cwd: string): {exists: boolean; version: string} {
-    const pkgPath = join(cwd, "package.json");
+function readPkgVersion(pkgPath: string): {exists: boolean; version: string} {
     if (!existsSync(pkgPath)) {
         return {exists: false, version: ""};
     }
@@ -107,24 +106,35 @@ function readPkgVersion(cwd: string): {exists: boolean; version: string} {
 }
 
 /**
- * 生成更新版本后的 package.json 正文
- * @param cwd 仓库目录
- * @param version 新版本
- * @returns package.json 路径和规范正文
+ * 读取所选包已有的 npm 锁文件
+ * @param manifest 包清单路径
  */
-function packageVersionWrite(
-    cwd: string,
-    version: string,
-): {path: string; content: string} {
-    const pkgPath = join(cwd, "package.json");
-    const raw = readFileSync(pkgPath, "utf8");
-    const parsed = JSON.parse(raw) as unknown;
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        throw new Error("package.json root must be an object");
-    }
-    const record = parsed as Record<string, unknown>;
+function npmLocks(manifest: string) {
+    return ["package-lock.json", "npm-shrinkwrap.json"].map((name) => join(dirname(manifest), name))
+        .filter((path) => existsSync(path)).map((path) => {
+            const lock = JSON.parse(readFileSync(path, "utf8"));
+            return {path, lock};
+        });
+}
+
+/**
+ * 准备包清单和已有锁文件的版本，只改所属根包
+ * @param manifest 包清单路径
+ * @param version 新版本
+ */
+function packageWrites(manifest: string, version: string) {
+    readPkgVersion(manifest);
+    const record = JSON.parse(readFileSync(manifest, "utf8"));
     record.version = version;
-    return {path: pkgPath, content: `${JSON.stringify(record, null, 2)}\n`};
+    const writes = [{path: manifest, content: `${JSON.stringify(record, null, 2)}\n`}];
+    for (const {path, lock} of npmLocks(manifest)) {
+        lock.version = version;
+        if (lock.packages?.[""]) {
+            lock.packages[""].version = version;
+        }
+        writes.push({path, content: `${JSON.stringify(lock, null, 2)}\n`});
+    }
+    return writes;
 }
 
 /**
@@ -184,9 +194,9 @@ export function classifyState(
 
 // 版本 CLI 支持的参数形状
 type VersionBumpArgs =
-    | {subcommand: "classify"; base: string; versionPath?: string; ignoredArgs: string[]}
-    | {subcommand: "write"; version: string; versionPath?: string; ignoredArgs: string[]}
-    | {subcommand: "repair"; versionPath?: string; ignoredArgs: string[]};
+    | {subcommand: "classify"; base: string; versionPath?: string; manifest?: string; ignoredArgs: string[]}
+    | {subcommand: "write"; version: string; versionPath?: string; manifest?: string; ignoredArgs: string[]}
+    | {subcommand: "repair"; versionPath?: string; manifest?: string; ignoredArgs: string[]};
 
 // 版本 CLI 参数解析结果
 export type VersionBumpArgvParseResult =
@@ -224,10 +234,11 @@ export function parseVersionBumpArgv(
     let base: string | undefined;
     let version: string | undefined;
     let versionPath: string | undefined;
+    let manifest: string | undefined;
     const ignoredArgs: string[] = [];
     for (let index = 0; index < args.length; index++) {
         const token = args[index]!;
-        if (token === "--base" || token === "--version" || token === "--version-path") {
+        if (token === "--base" || token === "--version" || token === "--version-path" || token === "--manifest") {
             const value = args[index + 1];
             if (value === undefined || value.startsWith("--")) {
                 return {ok: false, error: `${subcommand} requires a value after ${token}`};
@@ -239,6 +250,8 @@ export function parseVersionBumpArgv(
                 version = value;
             } else if (token === "--version-path" && versionPath === undefined) {
                 versionPath = value;
+            } else if (token === "--manifest" && manifest === undefined) {
+                manifest = value;
             }
             continue;
         }
@@ -262,12 +275,12 @@ export function parseVersionBumpArgv(
         }
     }
     if (subcommand === "classify") {
-        return {ok: true, value: {subcommand, base: base!, versionPath, ignoredArgs}};
+        return {ok: true, value: {subcommand, base: base!, versionPath, ...(manifest === undefined ? {} : {manifest}), ignoredArgs}};
     }
     if (subcommand === "write") {
-        return {ok: true, value: {subcommand, version: version!, versionPath, ignoredArgs}};
+        return {ok: true, value: {subcommand, version: version!, versionPath, ...(manifest === undefined ? {} : {manifest}), ignoredArgs}};
     }
-    return {ok: true, value: {subcommand: "repair", versionPath, ignoredArgs}};
+    return {ok: true, value: {subcommand: "repair", versionPath, ...(manifest === undefined ? {} : {manifest}), ignoredArgs}};
 }
 
 /**
@@ -280,18 +293,27 @@ function cmdClassify(
     cwd: string,
 ): void {
     const artifact = resolveVersionPath(cwd, args.versionPath);
+    const manifest = resolveVersionPath(cwd, args.manifest ?? "package.json").absolutePath;
+    if (args.manifest && !existsSync(manifest)) {
+        fail(`selected npm manifest not found: ${manifest}`);
+    }
     const base = baseVersion(cwd, args.base, artifact.relativePath);
     let current: string;
     let pkg: {exists: boolean; version: string};
+    let lockDrift = false;
     try {
         ({current, pkg} = withFileLock(artifact.absolutePath, "parax version state", () => ({
             current: readVersionFile(artifact.absolutePath, true),
-            pkg: readPkgVersion(cwd),
+            pkg: readPkgVersion(manifest),
         })));
+        const mismatches = (value: unknown) => value !== current && !(current === base && !pkg.version && value === undefined);
+        lockDrift = pkg.exists && npmLocks(manifest).some(({lock}) => mismatches(lock.version)
+            || (lock.packages?.[""] && mismatches(lock.packages[""].version)));
     } catch (error) {
         fail((error as Error).message, 2);
     }
-    const state = classifyState(current, base, pkg.exists, pkg.version);
+    const state = lockDrift ? (current === base ? "DRIFT_UNEXPECTED" : "DRIFT_STALE_PKG")
+        : classifyState(current, base, pkg.exists, pkg.version);
     process.stdout.write(
         JSON.stringify({
             state,
@@ -315,29 +337,30 @@ function cmdWrite(
 ): void {
     const version = args.version;
     const artifact = resolveVersionPath(cwd, args.versionPath);
+    const manifest = resolveVersionPath(cwd, args.manifest ?? "package.json").absolutePath;
+    if (args.manifest && !existsSync(manifest)) {
+        fail(`selected npm manifest not found: ${manifest}`);
+    }
     let versionWritten = false;
     let packageJson = false;
     try {
         withFileLock(artifact.absolutePath, "parax version state", () => {
-            packageJson = existsSync(join(cwd, "package.json"));
-            const packageWrite = packageJson
-                ? packageVersionWrite(cwd, version)
-                : null;
+            packageJson = existsSync(manifest);
+            const writes = packageJson ? packageWrites(manifest, version) : [];
             writeFileAtomic(artifact.absolutePath, `${version}\n`);
             versionWritten = true;
-            if (packageWrite) {
-                writeFileAtomic(packageWrite.path, packageWrite.content);
+            for (const write of writes) {
+                writeFileAtomic(write.path, write.content);
             }
         });
-    } catch {
+    } catch (error) {
         if (versionWritten) {
             fail(
-                "failed to update package.json. VERSION was written but package.json is now stale. "
-                    + "Re-run — classify will report DRIFT_STALE_PKG and repair will sync it.",
+                `VERSION was written; npm synchronization failed: ${(error as Error).message}`,
                 3,
             );
         }
-        fail("failed to prepare or write the version artifacts", 3);
+        fail(`failed to prepare or write the version artifacts: ${(error as Error).message}`, 3);
     }
     process.stdout.write(JSON.stringify({wrote: version, packageJson}) + "\n");
 }
@@ -352,7 +375,11 @@ function cmdRepair(
     cwd: string,
 ): void {
     const artifact = resolveVersionPath(cwd, args.versionPath);
-    if (!existsSync(join(cwd, "package.json"))) {
+    const manifest = resolveVersionPath(cwd, args.manifest ?? "package.json").absolutePath;
+    if (args.manifest && !existsSync(manifest)) {
+        fail(`selected npm manifest not found: ${manifest}`);
+    }
+    if (!existsSync(manifest)) {
         fail("repair: no package.json to sync.", 2);
     }
     let current = "";
@@ -360,15 +387,17 @@ function cmdRepair(
     try {
         withFileLock(artifact.absolutePath, "parax version state", () => {
             current = readVersionFile(artifact.absolutePath, false);
-            const packageWrite = packageVersionWrite(cwd, current);
+            const writes = packageWrites(manifest, current);
             prepared = true;
-            writeFileAtomic(packageWrite.path, packageWrite.content);
+            for (const write of writes) {
+                writeFileAtomic(write.path, write.content);
+            }
         });
     } catch (error) {
         if (!prepared) {
             fail((error as Error).message, 2);
         }
-        fail("drift repair failed — could not update package.json.", 3);
+        fail(`drift repair failed: ${(error as Error).message}`, 3);
     }
     process.stdout.write(JSON.stringify({repaired: current}) + "\n");
 }

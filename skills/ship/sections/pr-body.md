@@ -3,18 +3,10 @@
 
 **Idempotency check:** Check if a PR/MR already exists for this branch.
 
-**If GitHub:**
-```bash
-gh pr view --json url,number,state -q 'if .state == "OPEN" then "PR #\(.number): \(.url)" else "NO_PR" end' 2>/dev/null || echo "NO_PR"
-```
-
-**If GitLab:**
-```bash
-glab mr view -F json 2>/dev/null | jq -r 'if .state == "opened" then "MR_EXISTS" else "NO_MR" end' 2>/dev/null || echo "NO_MR"
-```
+Set `PR_REPO` to the selected target repository. Query its open entries with `gh pr list --repo "$PR_REPO" --head <branch-name> --state open --json number,url,title,headRepositoryOwner,headRepository` or `glab mr list --repo "$PR_REPO" --source-branch <branch-name> --output json`; select the exact source repository and branch. Keep the selected number or GitLab IID as `PR_ID`; bind update and readback to that entry. For a new entry, take its identity from the create receipt. Only a successful empty result means no open entry. Report a failed query and stop the platform write. Keep partial receipts and retry only an unfinished action.
 
 If an **open** PR/MR already exists: **update** the PR body using
-`gh pr edit --body-file "$PR_BODY_FILE"` (GitHub) or `glab mr update -d ...` (GitLab).
+`gh pr edit "$PR_ID" --repo "$PR_REPO" --body-file "$PR_BODY_FILE"` (GitHub) or `glab mr update "$PR_ID" --repo "$PR_REPO" -d ...` (GitLab).
 Always regenerate the PR body from scratch using this run's fresh results (test
 output, coverage audit, review findings, adversarial review). Never reuse stale PR
 body content from a prior run.
@@ -24,22 +16,18 @@ body content from a prior run.
 title kept intentionally" escape hatch. The shared helper `parax-pr-title-rewrite.ts`
 is the single source of truth for the rule.
 
-1. Read the current title: `CURRENT=$(gh pr view --json title -q .title)` (or
-   `glab mr view -F json | jq -r .title`).
-2. Compute the corrected title:
-   `NEW_TITLE=$(bun ${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "$CURRENT")`.
-   The helper handles three cases: title already correct (no-op), title has a
-   different legacy or current `v<dot-separated version>` prefix (replace it), or title has no version prefix
-   (prepend one).
-3. If `NEW_TITLE` differs from `CURRENT`, run `gh pr edit --title "$NEW_TITLE"` (or
-   `glab mr update -t "$NEW_TITLE"`).
-4. **Self-check:** re-fetch the title and assert it starts with `v$NEW_VERSION `. If it
-   does not, retry the edit once. If still wrong, surface the failure to the user.
+1. Read the current title: `CURRENT=$(gh pr view "$PR_ID" --repo "$PR_REPO" --json title -q .title)` (or
+   `glab mr view "$PR_ID" --repo "$PR_REPO" -F json | jq -r .title`).
+2. Compose the inspected `TITLE_SUBJECT` as `<type>: <summary>` from the actual changes. Reuse the existing subject without its version prefix if it already meets that format and describes the changes. For a new entry, compose it the same way. Apply the existing version helper to that subject:
+   `NEW_TITLE=$(bun ${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "$TITLE_SUBJECT")`.
+3. If `NEW_TITLE` differs from `CURRENT`, run `gh pr edit "$PR_ID" --repo "$PR_REPO" --title "$NEW_TITLE"` (or
+   `glab mr update "$PR_ID" --repo "$PR_REPO" -t "$NEW_TITLE"`).
+4. **Self-check:** read the selected entry’s full title back and compare it with `NEW_TITLE`. If it differs, retry the title edit once; report a remaining mismatch and stop before recording delivery.
 
 This keeps the title truthful when Step 12's queue-drift detection rebumps a stale
 version, and forces the format on PRs that were created without it.
 
-Print the existing URL and continue to Step 20.
+Use the same composed and inspected title and body for both update and create. Only for the specific GitHub `repository.pullRequest.projectCards` retirement error on update, use the selected GitHub REST endpoint `repos/$PR_REPO/pulls/$PR_ID` with that identical content and permission. Read back both fields from that exact entry and compare with the complete inspected title and body before continuing to Step 20.
 
 If no PR/MR exists: create a pull request (GitHub) or merge request (GitLab) using
 the platform detected in the preamble.
@@ -57,8 +45,8 @@ Every substantive commit must appear in at least one section. If a commit's work
 isn't reflected in the summary, you missed it.>
 
 ## Test Coverage
-<If Step 7 ran: __PARAX_STEP7_DIAGRAM__; if skipped: "All new code paths have test coverage.">
-<If Step 7 ran: "Tests: {before} → {after} (+{delta} new)">
+<If Step 7 ran: __PARAX_STEP7_DIAGRAM__; if legitimately skipped: state the actual reason and unexamined scope.>
+<If Step 7 ran: "Tests: {before} → {after} (+{delta} new)" and the actual coverage percentage or unknown. Include the user's coverage risk decision or override when applicable.>
 
 ## Pre-Landing Review
 <findings from Step 9, or "No issues found.">
@@ -71,7 +59,7 @@ isn't reflected in the summary, you missed it.>
 <If no scope drift: omit this section>
 
 ## Plan Completion
-<Pipeline mode: __PARAX_STEP8_SUMMARY__>
+<Pipeline with an actual summary: __PARAX_STEP8_SUMMARY__; otherwise give the actual reason and limitations.>
 <Standalone mode: "No project plan selected — standalone ship.">
 
 ## Verification Results
@@ -84,7 +72,7 @@ isn't reflected in the summary, you missed it.>
 ## Test plan
 <one checked line per suite actually run in Step 5 / re-verified in Step 16, with the
 REAL counts from that output (e.g. "- [x] bun test: 98 pass, 0 fail"). Never invent a
-suite that did not run; if tests were skipped entirely, state why instead.>
+suite that did not run. List actual failures, missing/stale reruns skipped, and any unverified suite separately. Include applicable project eval results/cost, design evidence, optional feedback, TODO and verbatim documentation_section. Keep private evidence paths in the handoff.>
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
@@ -96,7 +84,7 @@ anything that looks like a credential or internal secret and remove it.
 
 **Exact audit insertion:** never redraw the coverage diagram or rewrite the Plan summary.
 Compose with the literal tokens above, then replace each token from its Step 7/8 JSON file
-using code, not model transcription. Pipeline mode replaces both tokens; standalone mode
+using code, not model transcription. Include each token only when the corresponding applicable audit produced its text; missing required evidence stops sending. Explicitly skipped or partial work retains its real reason. Standalone mode
 uses the fixed sentence and must not include the Step 8 token. Assert each applicable token
 occurs exactly once before replacement and that no `__PARAX_STEP` token remains afterward.
 The inserted strings must be exactly `diagram` and `summary`, including whitespace.
@@ -131,29 +119,21 @@ PY
 **If GitHub:**
 
 ```bash
-PR_BODY_FILE=$(mktemp)
-cat > "$PR_BODY_FILE" <<'PR_BODY_EOF'
-<PR body from above>
-PR_BODY_EOF
-# PR title MUST start with v$NEW_VERSION — enforced on every run, no exceptions.
-gh pr create --base <base> --title "v$NEW_VERSION <type>: <summary>" --body-file "$PR_BODY_FILE"
-rm -f "$PR_BODY_FILE"
+gh pr create --repo "$PR_REPO" --base <base> --title "$NEW_TITLE" --body-file "$PR_BODY_FILE"
+
 ```
 
 **If GitLab:**
 
 ```bash
 # MR title MUST start with v$NEW_VERSION — enforced on every run, no exceptions.
-glab mr create -b <base> -t "v$NEW_VERSION <type>: <summary>" -d "$(cat <<'EOF'
-<MR body from above>
-EOF
-)"
+glab mr create --repo "$PR_REPO" -b <base> -t "$NEW_TITLE" -d "$(cat "$PR_BODY_FILE")"
 ```
 
 **If neither CLI is available:**
 Print the branch name, remote URL, and instruct the user to create the PR/MR manually
-via the web UI. Do not stop — the code is pushed and ready.
+via the web UI. Report a partial delivery; do not write shipped.
 
-**Output the PR/MR URL** — then proceed to Step 20.
+**Output the actual PR/MR URL** after platform readback confirms the title and body. Only then proceed to Step 20.
 
 ---
