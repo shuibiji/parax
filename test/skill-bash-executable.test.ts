@@ -139,6 +139,35 @@ function prepareQaRun(env: Record<string, string>): void {
 }
 
 describe("generated Bash execution", () => {
+    test("manual Engineering advice respects the setting and keeps the published Plan on a read error", () => {
+        const stateHome = mkdtempSync(join(home, "handoff-"));
+        const state = join(stateHome, ".parax");
+        const env = {...process.env, HOME: stateHome, PARAX_STATE_ROOT: state, PARAX_ROOT: ROOT};
+        const plan = publishHandoffPlan(repo, stateHome, {problemStatement: "Preserve the selected item."}, [{
+            checked: false, priority: "P1", component: "storage", title: "Read the selection", surfacedBy: "plan-eng-review — Selection",
+            effortHuman: "~1h", effortCc: "~10min", files: ["storage.ts"], verify: "Read the selected item",
+        }]);
+        const reader = [join(ROOT, "bin/parax-plan.ts"), "read-published", plan];
+        const snapshot = execFileSync(process.execPath, reader, {cwd: repo, env, encoding: "utf8"});
+        const section = readFileSync(join(ROOT, "skills/plan/sections/plan-writing.md"), "utf8").split("## Phase 6: Handoff")[1]!;
+        const blocks = [...section.matchAll(/```bash\n([\s\S]*?)```/g)].filter((match) => match[1]!.includes("get skip_eng_review"));
+        expect(blocks).toHaveLength(1);
+        for (const value of ["false", "true", "unreadable"]) {
+            if (value === "unreadable") {
+                writeFileSync(join(state, "config.json"), "{broken");
+            } else {
+                execFileSync(process.execPath, [join(ROOT, "bin/parax-config.ts"), "set", "skip_eng_review", value], {cwd: repo, env});
+            }
+            const result = Bun.spawnSync(["bash", "-c", blocks[0]![1]!], {cwd: repo, env});
+            expect(result.exitCode).toBe(0);
+            expect(/engineering review/i.test(result.stdout.toString())).toBe(value === "false");
+            if (value === "unreadable") {
+                expect(result.stderr.toString()).toContain("not valid JSON");
+                expect(execFileSync(process.execPath, reader, {cwd: repo, env, encoding: "utf8"})).toBe(snapshot);
+            }
+        }
+    });
+
     test("runs complete blocks from all six stages", () => {
         const plan = publishHandoffPlan(repo, home, {problemStatement: "Return the saved item.", successCriteria: "The saved item is shown."}, [{
             checked: false, priority: "P1", component: "storage", title: "Read saved item", surfacedBy: "plan-eng-review — Read the saved item",

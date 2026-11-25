@@ -119,7 +119,20 @@ or `${PARAX_ROOT}/skills/plan-review/SKILL.md`, respectively. Pass the exact `PL
 the user may skip it. Recommend full Plan Design Review for UI work. Without UI work, recommend only a
 reference update if the new scope affects approved mockups; otherwise skip design. Offer Plan Case Review
 unless an applicable result or explicit choice already settles it. It produces BDD cases, not executed
-tests. Strongly recommend engineering review last unless `skip_eng_review=true`; the user may defer it.
+tests. For engineering review, `skip_eng_review=true` omits the recommendation. When this manual
+handoff first needs the setting, reuse this run's result if available; otherwise run this block once:
+
+```bash
+if SKIP_ENG_REVIEW=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get skip_eng_review); then
+  if [ "$SKIP_ENG_REVIEW" = false ]; then
+    printf '%s\n' 'Strongly recommend engineering review last; the user may defer it.'
+  fi
+fi
+```
+
+Recommend Engineering only for a fresh or retained `false`. On a read error, report the original stderr and omit only
+this recommendation. Keep the published `PLAN_FILE`, full `PLAN_SNAPSHOT`, other applicable choices
+and the option to request Engineering directly. Reuse this outcome for the rest of this handoff.
 This order is advice, not a prerequisite for standalone reviews. Each review uses the current Plan and
 its own required inputs. Engineering reads and validates any existing CASE and its full mockup links
 before deciding what applies. A read or validation error stops the dependent analysis; if both file and
@@ -127,5 +140,5 @@ reference are absent, it proceeds without CASE.
 
 After a material change, reflect the confirmed scope in the Plan first. Recommend the owning reviews
 for affected mockup references and the same CASE; reassess earlier engineering conclusions and the QA
-checklist against the current Plan. Respect a deferral and `skip_eng_review`. Do not restore cancelled
+checklist against the current Plan. Respect a deferral and the engineering recommendation already determined for this run. Do not restore cancelled
 scope from old artifacts, delete history, or automatically rerun a review.

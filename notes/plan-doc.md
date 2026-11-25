@@ -388,7 +388,9 @@ Revise、Restart、没有 Accept 的草稿和发布前中断都不执行这一�
 
 ### Recommended Manual Flow
 
-不运行 Autoplan 时，推荐先明确需求和设计，按用户选择补充 BDD，再做工程评审，使工程评审看到前面已经确认的修改：
+不运行 Autoplan 时，推荐先明确需求和设计，按用户选择补充 BDD，再做工程评审，使工程评审看到前面已经确认的修改。
+
+发布后，首次准备手动工程建议时用 `parax-config.ts get skip_eng_review` 读一次全局值；本轮已有读取结果时复用。仅 `false` 强烈推荐工程评审；`true` 不推荐，读错报告原错并略过工程建议。本轮后续沿用同一结果，不重读。保留已发布的 `PLAN_FILE`、完整 `PLAN_SNAPSHOT`、其余适用选项，以及用户明确选择工程评审的入口。
 
 ```text
 Published Plan
@@ -398,12 +400,12 @@ Published Plan
        related design Skills → use only when needed, under their own contracts
   → Case choice: existing applicable result or explicit choice → honor it; otherwise ask run / skip
        run → BDD CASE and confirmed Plan changes; skip → continue
-  → Engineering: recommend unless skip_eng_review=true; user may defer
+  → Engineering: read once or reuse; false → recommend; true → omit; read error → report and omit only this recommendation
        latest Plan + applicable existing review outputs + optional BDD → engineering review and QA checklist
        existing CASE → read in full / validate identity and complete mockup links → use applicable behavior; invalid → stop dependent analysis
        neither CASE file nor reference → continue without CASE
 Standalone or out-of-order invocation → use that Skill's required input; do not enforce this chain
-Later material Plan / CASE changes → reflect confirmed scope in Plan → recommend owning reviews for affected mockups / same CASE; user may defer → check earlier Engineering and checklist → recommend fresh Engineering unless skip_eng_review=true; never auto-run
+Later material Plan / CASE changes → reflect confirmed scope in Plan → recommend owning reviews for affected mockups / same CASE; user may defer → check earlier Engineering and checklist → reuse this run’s result for the Engineering recommendation; never auto-run
 ```
 
 | Branch | Handling | Execution | Verification |
@@ -411,10 +413,10 @@ Later material Plan / CASE changes → reflect confirmed scope in Plan → recom
 | Plan Review | 需求、用户可见范围或方向变化时推荐；仍可不执行 | 用户选择后才运行；小修、纯重构或基础设施变动不一律强推 | 用户跳过后仍可按下一入口自身条件继续 |
 | UI scope | 有 UI 推荐完整 PDR；无 UI 但已有批准图受已确认范围变化影响时，推荐 PDR 更新原引用，否则跳过 | 引用更新按 [PDR UI Scope](plan-deisgn-review-doc.md#pdr-05)；其他设计 Skill 按实际需要及各自入口使用 | 无 UI 不生图、不做七项设计评审，不把引用更新当作设计主审完成；可选入口不变成强制前置 |
 | Case choice | 询问是否执行 plan-case-review，由用户选择 | 有适用的已完成结果或本轮已有明确选择时不重复问；选做才生成或修订 CASE，跳过则继续 | CASE 是采用 BDD 表达的产品／业务行为用例，供实现和验收使用；产出用例不代表已实现或执行测试 |
-| Engineering | 默认强烈推荐，用户仍可暂不执行 | 尊重已有 skip_eng_review；按本轮选择运行或结束 | 不伪造已评审记录或 QA 清单；不改变下游自身的准入规则 |
+| Engineering | 默认强烈推荐，用户仍可暂不执行 | 读取或复用全局 skip_eng_review；仅 false 时推荐；true 或读错时省略，读错报告原错；按本轮选择运行或结束 | 不伪造已评审记录或 QA 清单；不改变下游自身的准入规则 |
 | Existing CASE consumption | 消费入口先读已有文件，校验后再判断内容适用性 | 按准确 Plan 定位，读取全文并校验结构、归属和完整 approvedMockups 关联 | 文件与引用都无才视为缺席；读取或校验失败停止相关依赖，报告未收尾不能成为跳过读取的理由 |
 | Standalone or out-of-order invocation | 各入口按自己的必需输入运行 | 四个规划评审仍要求准确正式 Plan；其他评审历史和设计节点按适用性消费；已有 CASE 先全文读取并校验，再判断内容适用性 | 没有可选材料不补造、不强制补跑；实际读取错误不能当作缺席 |
-| Later material changes | 先以最新确认范围核对 Plan、批准图、CASE，再判断旧工程及清单是否仍适用 | 各产物由原生产者处理；已取消功能不因旧图、旧任务或旧场景仍在而恢复；未关闭工程建议时推荐重评，用户决定下一步 | 包括缩小范围、取消 UI、取消部分功能及已获准的设计／CASE 修正；不自动重跑或改写其他产物 |
+| Later material changes | 先以最新确认范围核对 Plan、批准图、CASE，再判断旧工程及清单是否仍适用 | 各产物由原生产者处理；已取消功能不因旧图、旧任务或旧场景仍在而恢复；本轮已读到 false 时推荐重评，用户决定下一步 | 包括缩小范围、取消 UI、取消部分功能及已获准的设计／CASE 修正；不自动重跑或改写其他产物 |
 
 各评审回写的需求、设计和验收决定通过同一最新版 Plan 交接；消费独立 CASE 时，按准确 Plan 定位，文件存在即全文读取并校验结构、归属和完整 approvedMockups 关联，再判断内容适用性及所需回送；文件与引用都无才视为缺席。工程评审不为取得“前序产物”而要求每个前序 Skill 都运行，也不无差别读取所有报告、图片和阶段任务。QA 清单的生产、固定结构和消费边界见 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact)。
 
