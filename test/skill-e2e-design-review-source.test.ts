@@ -29,7 +29,7 @@ describeE2E("Design Review independent source check", () => {
         mkdirSync(join(fx.root, "tmp"));
         symlinkSync(join(ROOT, "node_modules"), join(fx.root, "node_modules"), "dir");
         const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            TMPDIR: join(fx.root, "tmp"), SLUG: "fixture", PARAX_SESSION_KIND: "headless",
+            TMPDIR: join(fx.root, "tmp"), SLUG: "fixture", PARAX_SESSION_KIND: "spawned",
             CODEX_HOME: codexCredentialHome()};
         try {
             const sourcePaths = Object.keys(SOURCES).map((path) => join(fx.root, path));

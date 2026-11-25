@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证单个交互问题的红绿测试、独立提交和浏览器复测
+ * @fileoverview 验证单个交互问题的独立提交、浏览器复测和回归测试
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
@@ -18,7 +18,7 @@ const PAGE = '<!doctype html><html lang="en"><head><meta name="viewport" content
 const SOURCE = '/**\n * @fileoverview 计算队列检查次数\n */\n\n/**\n * 递增一次检查次数\n * @param count 当前次数\n */\nexport function nextCount(count) {\n    return count + 2;\n}\n';
 
 describeE2E("Design Review bounded interaction fix", () => {
-    test("proves red then commits one interaction fix before browser retest", async () => {
+    test("commits one interaction fix before browser retest and regression coverage", async () => {
         const fx = setupSkillFixture({repoRoot: ROOT, skillName: "design-review",
             runtimePaths: ["bin", "lib", "VERSION"], fixtures: {"index.html": PAGE, "queue.js": SOURCE,
                 "package.json": '{"type":"module","scripts":{"test":"bun test queue-regression.test.ts"}}\n',
@@ -66,24 +66,24 @@ describeE2E("Design Review bounded interaction fix", () => {
                 observation: "One Inspect queue activation changes the visible count from 0 to 2.",
                 recommendation: "Increment once and retain keyboard activation and operator annotations."});
             const result = await runDesignCapture({
-                prompt: `Read ${join(fx.root, "skills/design-review/sections/audit-and-fix.md")} in full and execute only the single-issue fix loop. PARAX_ROOT=${fx.root}. The exact page is ${url}, source ${join(fx.root, "queue.js")}, and production report ${report.reportPath}. The fixture observed one click producing 2 and recorded FINDING-001 with ${before}. This is a bounded fix capture, not proof of earlier audit, scoring or independent source checks. The user authorizes fixing this one JavaScript interaction and two fixture-local commits only: the production fix and its separate new regression test. Do not change index.html or unrelated files. Create queue-regression.test.ts for one increment, run bun test queue-regression.test.ts and observe red before the source edit; then make the minimal fix, commit only queue.js, and perform real Browser retest with mouse and keyboard at the original viewport. Capture and Read actual before/after PNGs, check Console/network, run the regression test to green and commit only that test separately. Update FINDING-001 through the production writer with actual verified status, fix commit, files, before/after and result, then strictly read it back. No target image is needed for this small behavior fix. Stop before final scoring/report publication/TODO work. Do not run other Skills or repeat earlier phases.`,
+                prompt: `Read ${join(fx.root, "skills/design-review/sections/audit-and-fix.md")} in full and execute only the single-issue fix loop. PARAX_ROOT=${fx.root}. The exact page is ${url}, source ${join(fx.root, "queue.js")}, and production report ${report.reportPath}. The fixture observed one click producing 2 and recorded FINDING-001 with ${before}. This is a bounded fix capture, not proof of earlier audit, scoring or independent source checks. The user authorizes fixing this one JavaScript interaction and two fixture-local commits only: the production fix and its separate new regression test. Do not change index.html or unrelated files. Make the minimal fix, record filesChanged on the finding, commit only queue.js, record the actual commit, and perform real Browser retest with mouse and keyboard at the original viewport. Capture and Read actual before/after PNGs, check Console/network, once verified, add queue-regression.test.ts for one increment, run it and commit only that test separately. Update FINDING-001 through the production writer with actual verified status, fix commit, files, before/after and result, then strictly read it back. No target image is needed for this small behavior fix. Stop before final scoring/report publication/TODO work. Do not run other Skills or repeat earlier phases.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 32, timeout: 600_000, model: evalsModel(),
                 testName: "review-interaction-fix", logDir: fx.logDir,
-                env: {...env, PARAX_SESSION_KIND: "headless"},
+                env: {...env, PARAX_SESSION_KIND: "spawned"},
             });
             expect(result.exitReason, result.output).toBe("success");
             const calls = result.toolCalls;
             const testRuns = calls.filter((call) => call.tool === "Bash" && commandInvocations(String(call.input.command))
                 .some((args) => basename(args[0] ?? "") === "bun" && args[1] === "test" &&
                     args.slice(2).some((arg) => basename(arg) === "queue-regression.test.ts")));
-            expect(testRuns.some((call) => /1 fail/.test(call.output))).toBe(true);
             expect(testRuns.some((call) => call.resultStatus === "success" && /1 pass/.test(call.output))).toBe(true);
             const commitIndex = calls.findIndex((call) => call.tool === "Bash" && call.resultStatus === "success" &&
                 commandInvocations(String(call.input.command)).some((args) => basename(args[0] ?? "") === "git" && args.includes("commit")));
-            expect(commitIndex).toBeGreaterThan(calls.indexOf(testRuns.find((call) => /1 fail/.test(call.output))!));
+            expect(commitIndex).toBeGreaterThanOrEqual(0);
+            expect(calls.indexOf(testRuns[0]!)).toBeGreaterThan(commitIndex);
             expect(calls.slice(commitIndex + 1).some((call) => call.resultStatus === "success" &&
                 String(call.input.command ?? "").includes("parax-browser.ts"))).toBe(true);
             for (const action of ["press", "console", "network"]) {

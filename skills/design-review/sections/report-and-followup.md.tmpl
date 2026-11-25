@@ -1,32 +1,13 @@
-## Report, proposals, and existing TODOs
+## Report and existing TODO follow-up
 
-Complete the report from this run's actual Scope, browser observations, first impression,
-inferred design system, interaction flows, cross-page checks, each finding, Quick Wins and
-applicable regression comparison. Every finding records its actual evidence and disposition;
-add real before/after paths, modified files and commit only when there was an actual fix.
-After the final browser audit, write final scores only if assessed; do not copy baseline as a
-pretend final score. For report-only, mark unfixed findings deferred with their reasons and
-leave final scores unassessed. Report modes and skipped coverage accurately.
+Publish the actual Scope, audited phases, findings, Quick Wins and applicable Regression section. Use the original finding IDs for dispositions and evidence. Report-only leaves unfixed items deferred with reasons and final scores unassessed. Do not repeat the Phase 2 system export at handoff.
 
-If a DESIGN.md change was accepted at Phase 2, use the existing system renderer to show the
-complete proposed document and exact diff before separate document confirmation, then write
-only that confirmed input and strictly check the complete content. Otherwise retain it as
-a report proposal; do not change the canonical system by default.
+Use this run's successful `audit baseline-write` receipt before publication; an older file at the same destination is not that receipt. Once the required sections are saved and each finding has its actual disposition, use `parax-design.ts audit report-finalize`. Use the successful receipt's `reportPath`, full report, PR Summary and `indexPath` directly. If publication is uncertain, use `parax-design.ts audit report-read` on the exact path and inspect the known index before retrying. Report an unfinished index separately; retain the saved report.
 
-Finalize with `parax-design.ts audit report-finalize` after every finding has its actual
-outcome. This derives Summary and PR Summary and writes the project index. Strictly run
-`parax-design.ts audit report-read` and verify the index points to that same complete report.
-A missing or invalid report/screenshot prevents success. Do not write the old complete
-Review JSONL summary.
+Only after both report and index are confirmed, and only with authorization for existing TODO follow-up, run `bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Report-only alone grants no project writes. On exit 3 (missing), skip without creating; on invalid or read error, report the diagnostic and stop only TODO work. From the canonical snapshot match open items by actual title, description and evidence; completed ones are history.
 
-Only after the report and index are read back, inspect the root TODOS.md if it already exists.
-Add new deferred findings in its existing item format with actual impact, category, page and
-problem. Mark an old item Fixed only after reading its actual title/description and confirming
-the fix; report path or FINDING-NNN alone is not matching proof. Read the updated file back.
-Do not create a missing TODO file, use an old per-item Add/Skip/sourceKey operation, or
-claim this Review completes items reserved for later work. Report the report path, index,
-actual checks, TODO changes and anything not run.
+For each genuinely new deferred issue use the temporary JSON shape in `${PARAX_ROOT}/docs/TODOS-format.md` and `bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"`. Include impact, category, description and actual page context. Keep the same `sourceKey` for the same run, finding and semantic input on retry. A replaceable report path, index or recurring FINDING-NNN alone does not identify an issue across runs. Do not add duplicate open work or treat a replaceable screenshot as permanent historical evidence. The overall authorization covers these items; do not prompt separately for each one.
 
-Restore only the stash created with the user's authorization for this invocation. Report a
-restore conflict without overwriting their changes or touching any other stash. If no stash
-was created, there is nothing to restore.
+Only for a demonstrably fixed open item, use its returned ID, current skill, branch and UTC date with `bun "${PARAX_ROOT}/bin/parax-todos.ts" annotate-fixed "$TODO_INPUT"`. Leave partial or uncertain fixes alone. The annotation leaves the item open for Ship. Consume each `id/state/changed` receipt: distinguish newly added or marked, unchanged open, and previously completed. Do not hand-edit the file, complete items or routinely reread it. On a single failure retain the published report and other receipts; verify an unclear result only if needed, using the original reader and matching the intended record, and continue independent items.
+
+Restore only the stash created with the user's authorization for this invocation, on pre-report exit as well as after publication. If writes are restricted retain that exact restoration as pending until writable; on conflict report it without overwriting changes or touching another stash. With no stash there is nothing to restore. Hand off the confirmed paths, results and remaining limits after applicable learning capture.

@@ -135,7 +135,9 @@ function redactUrl(value: string): string {
                 url.searchParams.set(key, "[REDACTED]");
             }
         }
-        const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
+        const hash = url.hash.slice(1);
+        const route = /^\/[^?]*\??/.exec(hash)?.[0] ?? "";
+        const fragment = new URLSearchParams(hash.slice(route.length));
         let changedFragment = false;
         for (const key of [...fragment.keys()]) {
             if (!SENSITIVE_QUERY_KEY.test(key)) {
@@ -145,7 +147,7 @@ function redactUrl(value: string): string {
             changedFragment = true;
         }
         if (changedFragment) {
-            url.hash = fragment.toString();
+            url.hash = route + fragment.toString();
         }
         return url.href;
     } catch {
@@ -645,7 +647,7 @@ export class BrowserManager {
         if (this.handoffActive) {
             const result: Record<string, unknown> = {
                 status: "waiting",
-                url: this.page().url(),
+                url: redactUrl(this.page().url()),
             };
             if (message) {
                 result.message = message;
@@ -696,7 +698,7 @@ export class BrowserManager {
         this.handoffActive = true;
         const result: Record<string, unknown> = {
             status: "waiting",
-            url: this.page().url(),
+            url: redactUrl(this.page().url()),
         };
         if (message) {
             result.message = message;
@@ -715,7 +717,7 @@ export class BrowserManager {
         }
         this.handoffActive = false;
         const snapshot = await this.snapshot();
-        return {status: "resumed", url: this.page().url(), snapshot};
+        return {status: "resumed", url: redactUrl(this.page().url()), snapshot};
     }
 
     /**
@@ -766,17 +768,17 @@ export class BrowserManager {
             case "goto": {
                 const url = await validateBrowserNavigationUrl(request.url as string);
                 await page.goto(url, {waitUntil: "domcontentloaded"});
-                return {url: page.url()};
+                return {url: redactUrl(page.url())};
             }
             case "back":
                 await page.goBack({waitUntil: "domcontentloaded"});
-                return {url: page.url()};
+                return {url: redactUrl(page.url())};
             case "forward":
                 await page.goForward({waitUntil: "domcontentloaded"});
-                return {url: page.url()};
+                return {url: redactUrl(page.url())};
             case "reload":
                 await page.reload({waitUntil: "domcontentloaded"});
-                return {url: page.url()};
+                return {url: redactUrl(page.url())};
             case "load-html": {
                 const path = validateBrowserPath(
                     request.path as string,
@@ -787,7 +789,7 @@ export class BrowserManager {
                     throw new Error("HTML file exceeds the size limit");
                 }
                 await page.goto(pathToFileURL(path).href, {waitUntil: "load"});
-                return {url: page.url()};
+                return {url: redactUrl(page.url())};
             }
             case "text": {
                 await markHiddenBrowserElements(page);
@@ -1083,7 +1085,7 @@ export class BrowserManager {
                     headed: this.headed,
                     handoffActive: this.handoffActive,
                     activeTabId: this.activeId,
-                    url: page.url(),
+                    url: redactUrl(page.url()),
                     tabs: this.pages.size,
                 };
         }

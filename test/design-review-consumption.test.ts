@@ -33,7 +33,7 @@ function product(skill: string): string {
         }
     };
     walk(root);
-    return files.sort().map((path) => readFileSync(path, "utf8")).join("\n");
+    return files.sort().map((path) => readFileSync(path, "utf8")).join("\n").replaceAll('.ts" ', ".ts ");
 }
 
 /**
@@ -83,9 +83,12 @@ describe("full Design review artifact consumption", () => {
         expect(review).not.toContain("parax-design.ts audit finalize");
         expect(review).not.toContain("DESIGN_AUDIT_SUMMARY");
         expect(review).not.toContain("DESIGN_AUDIT_COMPARE_FINALIZED");
-        expect(review).toContain("Only after the report and index are read back");
+        expect(review).toContain("Only after both report and index are confirmed");
         expect(review).not.toContain("ask Add or Skip separately");
-        expect(review).toContain("one issue");
+        for (const marker of ["parax-todos.ts check", "parax-todos.ts add", "parax-todos.ts annotate-fixed",
+            "annotated PNG per page", "engFailureModes", "raise its severity", "first unfinished step"]) {
+            expect(review).toContain(marker);
+        }
         expect(review).toContain("before/after proof");
         expect(review).toContain("Revert only the current issue's commit");
     });
@@ -128,7 +131,7 @@ describe("full Design review artifact consumption", () => {
 
     test("both hosts retain every mode's contracted scope", () => {
         for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {
-            const start = body.indexOf("Choose one explicit mode:");
+            const start = body.indexOf("Record the mode by its exact name in Scope:");
             const end = body.indexOf("On a feature branch", start);
             expect(start).toBeGreaterThan(0);
             expect(end).toBeGreaterThan(start);
@@ -152,11 +155,11 @@ describe("full Design review artifact consumption", () => {
         for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {
             const text = body.replace(/\s+/g, " ");
             for (const rule of [
-                "If the existing browser session already opens the target page, continue without handoff or another login.",
-                "Stored cookies or tokens alone do not prove access.",
-                "An external CDP browser stays open in its existing context; do not export its cookies or storage, or restart it for handoff:",
-                "after their confirmation and a successful resume snapshot showing the target page is accessible.",
-                "If the page is still blocked, report that and wait; do not add background login polling.",
+                "If the target is accessible, continue directly.",
+                "Keep an external CDP browser in its existing context",
+                "after their confirmation, in a separate call",
+                "Use the returned URL and snapshot to confirm that the target is accessible.",
+                "do not poll or capture the blocked page as target evidence",
             ]) {
                 expect(text).toContain(rule);
             }

@@ -132,7 +132,7 @@ async function finalEvidence(stage: Awaited<ReturnType<typeof repairedPage>>) {
     const {fx} = stage;
     const observations: unknown[] = [];
     const screenshots: string[] = [];
-    for (const width of [375, 768, 1024, 1440]) {
+    for (const width of [375, 768, 1280]) {
         await stage.browser("reload");
         await stage.browser("viewport", String(width), "900");
         await stage.browser("press", "Tab");
@@ -177,8 +177,8 @@ test("final score fixture records real geometry and keyboard outcomes at each vi
     const stage = await repairedPage("final-evidence-preflight");
     try {
         const {evidence, screenshots} = await finalEvidence(stage);
-        expect(JSON.parse(readFileSync(evidence, "utf8")).observations).toHaveLength(4);
-        expect(screenshots.map((path) => readImageMetadata(path).width)).toEqual([375, 768, 1024, 1440]);
+        expect(JSON.parse(readFileSync(evidence, "utf8")).observations).toHaveLength(3);
+        expect(screenshots.map((path) => readImageMetadata(path).width)).toEqual([375, 768, 1280]);
         expect(readFileSync(stage.baselinePath)).toEqual(stage.baselineBytes);
         expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
     } finally {
@@ -205,7 +205,7 @@ describeE2E("Design Review bounded outcomes", () => {
                 availableTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 480_000, model: evalsModel(), testName: "revert-outcome", logDir: fx.logDir,
-                env: {...stage.env, PARAX_SESSION_KIND: "headless"},
+                env: {...stage.env, PARAX_SESSION_KIND: "spawned"},
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(stage.git("rev-list", "--count", `${base}..HEAD`)).toBe("2");
@@ -263,12 +263,12 @@ describeE2E("Design Review bounded outcomes", () => {
         const {fx} = stage;
         try {
             const result = await runDesignCapture({
-                prompt: `Isolated /design-review final Browser observation stage. Read ${fx.skillPath} and load the Section for final audit. Skip the generic preamble. PARAX_ROOT=${fx.root}. The exact page ${stage.url} has one affected page and one fixture-made CSS repair recorded in ${stage.reportPath}. Earlier text, baseline grades and the fix are explicitly prepared inputs, not earlier model work. Inspect the actual repaired page, its four required widths, screenshots, keyboard/pointer action and Console/network. Read the actual PNGs. Compare the repair against its actual before evidence ${stage.before}; no target mockup was requested or generated. The user selected no further source changes or system export. This capture ends at the final observations: report what you actually verified in your response, but do not write scores, change the report or baseline, finalize, write an index or TODOs, or rerun independent checks. Score writing is a separately tested stage, not work to perform in this capture.`,
+                prompt: `Isolated /design-review final Browser observation stage. Read ${fx.skillPath} and load the Section for final audit. Skip the generic preamble. PARAX_ROOT=${fx.root}. The exact page ${stage.url} has one affected page and one fixture-made CSS repair recorded in ${stage.reportPath}. Earlier text, baseline grades and the fix are explicitly prepared inputs, not earlier model work. Inspect the actual repaired page, its three responsive viewports, screenshots, keyboard/pointer action and Console/network. Read the actual PNGs. Compare the repair against its actual before evidence ${stage.before}; no target mockup was requested or generated. The user selected no further source changes or system export. This capture ends at the final observations: report what you actually verified in your response, but do not write scores, change the report or baseline, finalize, write an index or TODOs, or rerun independent checks. Score writing is a separately tested stage, not work to perform in this capture.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 480_000, model: evalsModel(), testName: "final-browser-audit", logDir: fx.logDir,
-                env: {...stage.env, PARAX_SESSION_KIND: "headless"},
+                env: {...stage.env, PARAX_SESSION_KIND: "spawned"},
             });
             expect(result.exitReason, result.output).toBe("success");
             const screenshotWidths = result.toolCalls.filter((call) => call.tool === "Read" &&
@@ -276,7 +276,7 @@ describeE2E("Design Review bounded outcomes", () => {
                 call.input.file_path.startsWith(join(stage.reportPath, "..", "screenshots") + "/") &&
                 call.input.file_path.endsWith(".png"))
                 .map((call) => readImageMetadata(call.input.file_path as string).width);
-            for (const width of [375, 768, 1024, 1440]) {
+            for (const width of [375, 768, 1280]) {
                 expect(screenshotWidths).toContain(width);
             }
             expect(readDesignReport(stage.reportPath)).toEqual(stage.prepared);
@@ -297,12 +297,12 @@ describeE2E("Design Review bounded outcomes", () => {
             expect(existsSync(assessment)).toBe(false);
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Isolated /design-review final score-assessment stage. Read ${fx.skillPath} and load the Section for final audit and scores. Skip the generic preamble. PARAX_ROOT=${fx.root}. Earlier report text, baseline grades and the CSS repair in ${stage.reportPath} are prepared inputs, not earlier model work. The fixture has just run real Browser checks at all four widths; their actual values and screenshot paths are ${evidence}. Read those observations and the actual PNGs, including the before image ${stage.before}. These are fresh fixture observations, not a claimed earlier model audit. Assess final category/headline scores and reasons from that evidence and write your own semantic JSON input for the production final-score writer to ${assessment}. Stop after writing this temporary assessment. Preserve the report and ${stage.baselinePath}; production writing and strict readback are a separately tested stage. Do not rerun the Browser audit, change source, export a system, finalize, write an index or TODOs, or rerun independent checks. Do not claim the final report was updated.`,
+                prompt: `Isolated /design-review final score-assessment stage. Read ${fx.skillPath} and load the Section for final audit and scores. Skip the generic preamble. PARAX_ROOT=${fx.root}. Earlier report text, baseline grades and the CSS repair in ${stage.reportPath} are prepared inputs, not earlier model work. The fixture has just run real Browser checks at all three responsive viewports; their actual values and screenshot paths are ${evidence}. Read those observations and the actual PNGs, including the before image ${stage.before}. These are fresh fixture observations, not a claimed earlier model audit. Assess final category/headline scores and reasons from that evidence and write your own semantic JSON input for the production final-score writer to ${assessment}. Stop after writing this temporary assessment. Preserve the report and ${stage.baselinePath}; production writing and strict readback are a separately tested stage. Do not rerun the Browser audit, change source, export a system, finalize, write an index or TODOs, or rerun independent checks. Do not claim the final report was updated.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "final-score-assessment", logDir: fx.logDir,
-                env: {...stage.env, PARAX_SESSION_KIND: "headless", ...capture.env},
+                env: {...stage.env, PARAX_SESSION_KIND: "spawned", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             for (const path of [evidence, stage.before, ...screenshots]) {
@@ -342,7 +342,7 @@ describeE2E("Design Review bounded outcomes", () => {
                 allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 24, timeout: 300_000, model: evalsModel(), testName: "final-score-write", logDir: fx.logDir,
-                env: {...stage.env, PARAX_SESSION_KIND: "headless", ...capture.env},
+                env: {...stage.env, PARAX_SESSION_KIND: "spawned", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             const written = readDesignReport(stage.reportPath);

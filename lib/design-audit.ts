@@ -4,6 +4,7 @@
 
 import {existsSync, lstatSync, mkdirSync, readFileSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
+import {fileURLToPath, pathToFileURL} from "node:url";
 
 import {validateBrowserUrl} from "./browser-commands.ts";
 import {readImageMetadata} from "./image-metadata.ts";
@@ -28,16 +29,25 @@ function isRecord(value: unknown): value is Record<string, unknown> {
  * 遮蔽 URL 查询参数和片段中的敏感值
  *
  * @param value 待处理的浏览器 URL
- * @returns 已验证并遮蔽敏感值的 URL
+ * @param inDescription 是否保留页面说明中无敏感值的原文
+ * @returns 已遮蔽敏感值的 URL
  */
-function redactUrl(value: string): string {
-    const url = new URL(validateBrowserUrl(value));
+function redactUrl(value: string, inDescription = false): string {
+    const url = inDescription ? URL.parse(value) : new URL(validateBrowserUrl(value));
+    if (!url) {
+        return value;
+    }
+    const original = url.href;
+    url.username = "";
+    url.password = "";
     for (const key of [...url.searchParams.keys()]) {
         if (SENSITIVE_QUERY_KEY.test(key)) {
             url.searchParams.set(key, "[REDACTED]");
         }
     }
-    const fragment = new URLSearchParams(url.hash.replace(/^#/, ""));
+    const hash = url.hash.slice(1);
+    const route = /^\/[^?]*\??/.exec(hash)?.[0] ?? "";
+    const fragment = new URLSearchParams(hash.slice(route.length));
     let changed = false;
     for (const key of [...fragment.keys()]) {
         if (!SENSITIVE_QUERY_KEY.test(key)) {
@@ -47,9 +57,9 @@ function redactUrl(value: string): string {
         changed = true;
     }
     if (changed) {
-        url.hash = fragment.toString();
+        url.hash = route + fragment.toString();
     }
-    return url.href;
+    return inDescription && url.href === original ? value : url.href;
 }
 
 // 主报告的固定节点顺序
@@ -70,8 +80,10 @@ const FINDING_LABELS = {
 } as const;
 // 问题的固定正文节点
 const FINDING_BODIES = {observation: "Observation", recommendation: "Recommendation", fixResult: "Fix Result"} as const;
+// 截图字段在报告中使用可打开的文件链接
+const SCREENSHOT_LISTS = ["evidence", "before", "after"];
 // 标签下使用列表的字段
-const FINDING_LISTS = ["evidence", "filesChanged", "before", "after"];
+const FINDING_LISTS = [...SCREENSHOT_LISTS, "filesChanged"];
 
 // 修复前与修复后使用相同的评分结构
 interface ReportGrades {
@@ -327,7 +339,9 @@ function reportFields(content: string, labels: Record<string, string>, lists: re
                 result[current] = reportUnescape(field[2] ?? "");
             }
         } else if (current !== null && Array.isArray(result[current]) && line.startsWith("  - ")) {
-            (result[current] as string[]).push(reportUnescape(line.slice(4)));
+            const item = line.slice(4);
+            const link = SCREENSHOT_LISTS.includes(current) && /^\[Screenshot\]\(<(file:[^>]+)>\)$/.exec(item);
+            (result[current] as string[]).push(link ? fileURLToPath(link[1]!) : reportUnescape(item));
         } else {
             throw new Error("invalid design report field boundary");
         }
@@ -344,7 +358,9 @@ function reportFields(content: string, labels: Record<string, string>, lists: re
 function renderReportFields(data: Record<string, unknown>, labels: Record<string, string>, lists: readonly string[]): string {
     return Object.entries(labels).filter(([key]) => Object.hasOwn(data, key)).map(([key, label]) => {
         if (lists.includes(key) || Array.isArray(data[key])) {
-            return `- ${label}:\n${(data[key] as unknown[]).map((item) => `  - ${reportInline(item)}`).join("\n")}`;
+            const items = (data[key] as string[]).map((item) => SCREENSHOT_LISTS.includes(key)
+                ? `  - [Screenshot](<${pathToFileURL(item).href}>)` : `  - ${reportInline(item)}`);
+            return `- ${label}:\n${items.join("\n")}`;
         }
         return `- ${label}: ${reportInline(data[key])}`;
     }).join("\n");
@@ -458,7 +474,9 @@ function renderReportScores(scores: NonNullable<ReportSnapshot["scores"]>): stri
 function reportScope(value: unknown): Record<string, unknown> {
     const scope = reportObject(value, ["url", "mode", "pages", "references", "limitations"]);
     scope.url = redactUrl(reportText(scope.url));
-    reportText(scope.mode);
+    if (!["Full", "Quick", "Deep", "Diff-aware", "Regression"].includes(scope.mode as string)) {
+        throw new Error("invalid design report mode");
+    }
     for (const limitation of Array.isArray(scope.limitations) ? scope.limitations : [scope.limitations]) {
         reportText(limitation);
     }
@@ -466,12 +484,17 @@ function reportScope(value: unknown): Record<string, unknown> {
         if (!Array.isArray(scope[key])) {
             throw new Error(`design report ${key} must be a list`);
         }
-        for (const item of scope[key] as unknown[]) {
+        scope[key] = (scope[key] as unknown[]).map((item) => {
             const text = reportText(item);
-            if (key === "references" && (!isAbsolute(text) || text !== resolve(text) || !lstatSync(text).isFile())) {
+            if (key === "pages") {
+                return text.replace(/\((https?:\/\/[^\s<>]+)\)(?=[\s,.;:!?]|$)|https?:\/\/[^\s<>]+/gi,
+                    (match, enclosed) => enclosed ? `(${redactUrl(enclosed, true)})` : redactUrl(match, true));
+            }
+            if (!isAbsolute(text) || text !== resolve(text) || !lstatSync(text).isFile()) {
                 throw new Error("design report references must name actual files");
             }
-        }
+            return text;
+        });
     }
     return scope;
 }
@@ -591,7 +614,7 @@ function updateDesignReport(reportPath: string, update: (report: ReportSnapshot)
  */
 export function createDesignReport(stateRoot: string, slug: string, input: unknown): ReportSnapshot {
     const scope = reportScope(input);
-    const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
     const domain = new URL(scope.url as string).hostname.replace(/[^a-zA-Z0-9._-]/g, "-");
     const directory = join(resolve(stateRoot), "projects", safeSlug(slug), "designs", `design-audit-${date}`);
     mkdirSync(join(directory, "screenshots"), {recursive: true});
@@ -719,7 +742,7 @@ export function writeDesignBaseline(reportPath: string): {path: string; baseline
     }
     const scope = reportFields(report.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
     const baseline: ReportBaseline = {
-        date: new Date().toISOString().slice(0, 10), url: scope.url as string, ...report.scores.baseline,
+        date: new Date().toLocaleDateString("sv-SE"), url: scope.url as string, ...report.scores.baseline,
         findings: report.findings.map(({id, title, impact, category}) => ({id, title, impact, category})),
     };
     const path = join(dirname(reportPath), "design-baseline.json");
@@ -762,7 +785,7 @@ function designReportSummary(report: ReportSnapshot): {body: string; line: strin
 /**
  * 完成主报告回读后写同一结果的项目索引
  * @param reportPath 准确主报告路径
- * @param user 当前 Git 用户
+ * @param user 系统登录名
  * @param branch 当前 Git 分支
  */
 export function finalizeDesignReport(reportPath: string, user: string, branch: string): ReportSnapshot & {indexPath: string} {
@@ -794,7 +817,7 @@ export function finalizeDesignReport(reportPath: string, user: string, branch: s
     if (report.sections.Summary !== summary.body || report.sections["PR Summary"] !== summary.line) {
         throw new Error("design report summary readback does not match its findings");
     }
-    const date = new Date().toISOString().replaceAll("-", "").replaceAll(":", "").replace("T", "-").slice(0, 15);
+    const date = new Date().toLocaleString("sv-SE", {hour12: false}).replaceAll("-", "").replaceAll(":", "").replace(" ", "-");
     const indexPath = join(dirname(dirname(dirname(reportPath))), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
     const content = `${summary.line}\n\nReport: ${reportPath}\n`;
     writeFileAtomic(indexPath, content);

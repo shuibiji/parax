@@ -1,52 +1,30 @@
 ## Running-page intake and browser setup
 
-Require a real running URL or a local start command with a positive readiness signal. On a feature
-branch without a target, inspect the frontend diff and propose Diff-aware scope; on main, ask for
-an exact URL. Freeze the actual pages, flows, depth and uncovered states. Full means 5–8 pages,
-Quick means homepage plus two key pages, Deep means 10–15 pages, and Regression includes a full
-current audit before comparison. A smaller requested scope stays smaller and is reported as such.
+On a new audit, establish the real URL, pages, flows, mode, depth and access method using the Running-page Review Policy. On same-run resume keep the exact URL, scope, references, report and baseline paths, screenshots, finding IDs, decisions and receipts. Continue the first unfinished step; do not create a fresh report or repeat successful work. If only readback is missing, use only the original reader. If an authorized project operation is restricted, keep its exact target, input and decision pending. Continue permitted observations and state-directory work, including publication when eligible. After actual Plan Mode exit and restored write access, resume under the original authorization. Pending project writes do not block exit.
 
-A Plan is optional. Only if the user selects it, read its formal `read-published` snapshot once
-and use its actual design direction and Approved Mockups row; Read the recorded PNG pixels if
-applicable. For a selected directory approval, run `parax-design.ts approval read` and Read its
-accurate PNG. For a selected finalized artifact, run `parax-design.ts finalized read` and use
-its complete source as implementation context, not as an approved picture or a live page. Do not
-look for old prototypes by default. Consume the complete canonical root DESIGN.md content from `parax-design.ts system check`
-when present; it constrains the audit but cannot stand in for extracting the system from the
-rendered page. Treat invalid content as an error, not absence.
+A Plan is optional. When explicitly selected, reuse its complete `PLAN_SNAPSHOT` and exact `PLAN_FILE`; only if missing, get the snapshot with `parax-plan.ts read-published` on that file. Use the requirements and flows; consider applicable `engFailureModes` separately when examining page states. Use `proposedDesign` and `approvedDesignDirection` as design constraints. Match `approvedMockups` by `screen`, Read the exact `path` PNG and compare its pixels, `direction` and `notes` with the corresponding live page. Without an applicable row keep the Plan text. Never revise the Plan. For a selected directory approval from Consultation, Shotgun or PDR, use `parax-design.ts approval read` and Read the exact returned variant's PNG. Keep that selection and its feedback separate from the Plan row: report a mismatch, unreadable or overwritten image and leave only the affected comparison unfinished. Do not look for old prototypes by default. If the user selects a finalized HTML reference, use the complete metadata and current source from one `parax-design.ts finalized read "<exact-design-dir>"` response. It is context, not an approved image. List only files actually read in Scope/References. Check root DESIGN.md with the Design System Policy; keep its actual Setup result for Phase 2.
 
-Before the first browser audit, inspect the worktree and record the baseline commit. Dirty
-changes need resolution before source fixes: offer commit, stash or abort, and execute only
-an authorized choice. Retain which stash this invocation created for restoration at the end. A
-report-only request skips source and test writes, not browser audit, baseline or report. Check
-browser runtime availability and the actual CDP connection before navigating; when CDP uses an
-existing user browser, keep its session and skip cookie import. Missing runtime/build requires
-explanation and normal authorization. Check the business project's CLAUDE.md and TESTING.md in
-full; use their existing test instructions. If missing, inspect configuration, scripts, Make
-targets and actual tests (including in-source tests), then read 2–3 existing tests. Existing test
-evidence means no bootstrap. If the command is unclear, confirm it rather than trying candidates.
+Check the worktree at Setup. For a dirty tree outside report-only, ask commit (recommended, to preserve current work), stash, or abort. Abort ends the audit. Commit or stash only as authorized and writable; remember the specific stash this run created. Report-only needs no clean tree. Prepare browser capability without navigating. If Setup ends before creating the report, create no report and take the same stash restoration exit as publication.
 
-If there is genuinely no testing foundation, offer actual ecosystem options or Skip before any
-installation. The proposal includes the exact dependency/configuration changes, minimal setup,
-1–5 meaningful tests, any missing CI workflow, TESTING.md, CLAUDE.md Testing and the bootstrap
-commit. Only after authorization make those changes, run the tests and commit only those files
-as `chore: bootstrap test framework (<framework>)`. Read existing documents before appending;
-never replace existing or non-GitHub CI, and report failed tests rather than silently deleting them.
-A Skip records the project `no-test-bootstrap` marker with
-`parax-design.ts audit bootstrap-decline` and strictly reads it with
-`parax-design.ts audit bootstrap-status`; check status before offering bootstrap. A prior marker skips bootstrap but never skips existing tests or the audit. Report-only
-inspects existing testing evidence but does not offer a write-backed bootstrap as an implicit step.
+Read the project's CLAUDE.md and TESTING.md when present. Use a documented test command or inspect runtime, configuration, package scripts/Make targets and actual tests (including in-source tests). Any existing test evidence rules out bootstrap: show the evidence, confirm an unclear command without probing candidates, and read 2–3 representative tests. Use that command this run; record it under CLAUDE.md `## Testing` only outside report-only, with permission and write access.
 
-Create one dated report using the agreed Scope. Same-day same-domain creation replaces old report
-content with this run's fresh Scope; never reuse its old findings or scores. For Regression,
-select and fully read the exact previous baseline and check its URL before writing the current
-one. A candidate baseline alone is not selection. Set up one project browser Profile, and use
-only an explicitly chosen absolute `--profile`. Check the actual navigation destination, visible
-page, title, accessibility snapshot, Console, network, viewport and primary interaction. A
-login/SSO/2FA/CAPTCHA block uses the existing handoff → user confirmation → resume path in the
-same browser context; waiting is not completion. If the existing session already opens the target,
-continue without another login or handoff; cookies or tokens alone are not proof of access. Keep an
-external CDP browser open without exporting its cookies or storage. After the user confirms, inspect
-the resume snapshot and continue only when the target is accessible; do not poll for login completion.
-Cookie import, sensitive headers and value
-access require explicit current-run authorization. Redact sensitive URL values before saving.
+With no tests, check `parax-design.ts audit bootstrap-status`. A previous decline skips only initialization; deleting the marker restores the choice. Report-only alone skips bootstrap. With separate setup authorization and write access, confirm any unknown runtime, research current framework options by web search, and offer a choice or Skip. When several runtimes are present, ask which one to set up first or whether to proceed sequentially. Follow the chosen scope and order. If search is unavailable, use these options:
+
+| Runtime | Primary | Alternative |
+|---|---|---|
+| Ruby/Rails | minitest + fixtures + capybara | rspec + factory_bot + shoulda-matchers |
+| Node.js | vitest + @testing-library | jest + @testing-library |
+| Next.js | vitest + @testing-library/react + playwright | jest + cypress |
+| Python | pytest + pytest-cov | unittest |
+| Django | pytest + pytest-django | Django manage.py test |
+| Go | stdlib testing + testify | stdlib only |
+| JVM (Maven/Gradle) | JUnit 5 + AssertJ | — |
+| Rust | cargo test + mockall | — |
+| PHP | phpunit + mockery | pest |
+| Elixir | ExUnit + ex_machina | — |
+
+“No tests needed” and Skip both use `parax-design.ts audit bootstrap-decline`. Explain the proposed dependencies, minimal config, setup example, tests, CI, documentation and commit before changing the project. If installation fails, debug once; on continued failure revert the dependency changes, report the error and continue the audit without tests. From files changed frequently in the last 30 days, cover 1–5 meaningful error paths, conditional logic, interfaces or pure functions. Use fixtures or environment variables, never credentials. Run each new test; fix a failing one once, then remove it if still failing. Run the complete suite: if still failing after one fix, revert this bootstrap's changes, warn and continue the audit.
+
+Only after the full suite passes, prepare CI and docs. Preserve existing CI; for non-GitHub CI explain where to add the command. For a GitHub project or when no CI is detected, add a missing GitHub Actions workflow running the verified command on push and pull_request. Read and update TESTING.md with the framework/version, command, test layers, naming/assertion/setup conventions and 100% coverage goal. Skip an existing CLAUDE.md `## Testing` section; otherwise append the command, directories, TESTING.md reference, coverage goal, tests for new functions, regressions, errors and branches, and the requirement to keep existing tests passing. Commit only authorized bootstrap changes as `chore: bootstrap test framework (<framework>)`.
+
+After test preparation check only the single-image backend: on Claude use `command -v codex`; on Codex check the built-in `$imagegen`. Keep the result for optional targets, without generating or assuming paid authorization. Create the dated report once with the agreed Scope under the Review Policy. A new same-day, same-domain audit replaces the old report; a resumed run uses its existing report. After report setup, load prior learnings, apply the UX principles and begin navigation. Inspect the landing URL and snapshot; reuse an accessible session. If blocked, hand off the existing context, wait for user confirmation, and resume. If still blocked, skip evidence for that page and continue accessible pages. Keep external CDP sessions open without exporting cookies or storage; redact sensitive URL values.

@@ -121,7 +121,7 @@ describe("design artifact CLI", () => {
     test("writes and reads limitation lists through the report CLI", () => {
         const fx = fixture();
         const input = join(fx.root, "scope.json");
-        const scope = {url: "https://example.invalid/checkout", mode: "Custom: one-page reference comparison",
+        const scope = {url: "https://example.invalid/checkout", mode: "Quick",
             pages: ["Checkout recovery page at /; one direct discrepancy only"], references: [],
             limitations: ["Synthetic report-only scope", "Keyboard behavior and payment submission were not exercised"]};
         writeFileSync(input, JSON.stringify(scope));

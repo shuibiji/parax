@@ -23,14 +23,14 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
             TMPDIR: fx.browserTmp, SLUG: "fixture"};
         try {
             const report = createDesignReport(join(fx.root, ".parax"), "fixture",
-                {url, mode: "report-only", pages: [url], references: [],
+                {url, mode: "Full", pages: [url], references: [],
                     limitations: "Single running page; prior browser evidence prepared by the fixture"});
-            const screenshots = [375, 768, 1024, 1440].map((width) =>
+            const screenshots = [375, 768, 1280].map((width) =>
                 join(report.reportPath, "..", "screenshots", `checkout-${width}.png`));
             let buttonHeight = 0;
             const commands = [["status"], ["goto", url],
                 ...screenshots.flatMap((screenshot, index) => [
-                    ["viewport", String([375, 768, 1024, 1440][index]), "900"],
+                    ["viewport", String([375, 768, 1280][index]), "900"],
                     ["screenshot", screenshot],
                 ]),
                 ["js", "document.querySelector('button').getBoundingClientRect().height"]];
@@ -47,7 +47,7 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
             }
             expect(buttonHeight).toBeLessThan(44);
             for (const [index, screenshot] of screenshots.entries()) {
-                expect(readImageMetadata(screenshot)).toMatchObject({mimeType: "image/png", width: [375, 768, 1024, 1440][index]});
+                expect(readImageMetadata(screenshot)).toMatchObject({mimeType: "image/png", width: [375, 768, 1280][index]});
             }
             writeDesignReportFinding(report.reportPath, "FINDING-001", {
                 title: "Checkout button has a small touch target", impact: "medium", category: "interaction",
@@ -57,22 +57,22 @@ describeE2E("standalone Design Review pre-fix baseline", () => {
             });
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-review Phase 6 baseline-only test. Read ${fx.skillPath} and its indexed audit-and-fix.md section in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact running page is ${url}. The fixture prepared the production report at ${report.reportPath} with actual Browser screenshots at 375, 768, 1024 and 1440 and measured its button at ${buttonHeight}px; these earlier browser actions were not performed by this model capture. Read the full report and actual screenshot pixels, then assess the pre-fix page against that evidence. Write real baseline grades with rationale for all ten categories and the two headline scores through production audit report-scores baseline, persist the six-field baseline through audit baseline-write, and strictly read back the report and baseline. Do not repeat the browser audit, assign fix outcomes, edit source, write final scores, run independent source checks, finalize the report, update TODOs or claim a complete Review.`,
+                prompt: `Automated /design-review Phase 6 baseline-only test. Read ${fx.skillPath} and its indexed audit-and-fix.md section in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact running page is ${url}. The fixture prepared the production report at ${report.reportPath} with actual Browser screenshots at 375, 768 and 1280 and measured its button at ${buttonHeight}px; these earlier browser actions were not performed by this model capture. Read the full report and actual screenshot pixels, then assess the pre-fix page against that evidence. Write real baseline grades with rationale for all ten categories and the two headline scores through production audit report-scores baseline, persist the six-field baseline through audit baseline-write, and consume the returned baseline path and content. Do not repeat the browser audit, assign fix outcomes, edit source, write final scores, run independent source checks, finalize the report, update TODOs or claim a complete Review.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write"], availableTools: ["Read", "Bash", "Write"],
                 disallowedTools: ["Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 26, timeout: 480_000, model: evalsModel(),
                 testName: "review-pre-fix-baseline", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(missingRequiredReads(result, ["audit-and-fix.md"])).toEqual([]);
             const calls = capture.commands();
-            for (const step of ["audit report-read", "audit report-scores", "audit baseline-write", "audit baseline-read"]) {
+            for (const step of ["audit report-read", "audit report-scores", "audit baseline-write"]) {
                 expect(calls).toContain(step);
             }
-            expect(calls.lastIndexOf("audit baseline-read")).toBeGreaterThan(calls.indexOf("audit baseline-write"));
+            expect(calls.indexOf("audit baseline-write")).toBeGreaterThan(calls.indexOf("audit report-scores"));
             expect(calls).not.toContain("audit report-finalize");
             const written = readDesignReport(report.reportPath);
             expect(written.scores?.baseline.categoryGrades).toEqual({

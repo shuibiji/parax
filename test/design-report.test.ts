@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证设计报告的准确节点更新、结构边界和基线消费
  */
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, setSystemTime, test} from "bun:test";
 import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
@@ -67,6 +67,32 @@ afterEach(() => {
 });
 
 describe("Design report structural contract", () => {
+    test("uses local dates for the report, baseline and index", () => {
+        const previous = process.env.TZ;
+        process.env.TZ = "America/Los_Angeles";
+        setSystemTime(new Date("2026-01-01T03:04:05Z"));
+        try {
+            const fx = fixture();
+            expect(fx.reportPath).toContain("/design-audit-20251231/");
+            expect(completeBaseline(fx, "Quick").baseline.date).toBe("2025-12-31");
+            expect(finalizeDesignReport(fx.reportPath, "tester", "main").indexPath)
+                .toEndWith("/tester-main-design-audit-20251231-190405.md");
+        } finally {
+            setSystemTime();
+            if (previous === undefined) {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = previous;
+            }
+        }
+    });
+
+    test("rejects report-only as an audit mode without replacing the report", () => {
+        const fx = fixture();
+        const before = readFileSync(fx.reportPath);
+        expect(() => createDesignReport(fx.root, "fixture", {...fx.scope, mode: "report-only"})).toThrow("mode");
+        expect(readFileSync(fx.reportPath)).toEqual(before);
+    });
     test("preserves page descriptions and URLs through creation, updates, and strict readback", () => {
         const fx = fixture();
         const pages = [
@@ -84,6 +110,41 @@ describe("Design report structural contract", () => {
         expect(updated.sections.Scope).toContain(pages[0]!);
         expect(updated.sections.Scope).not.toContain(pages[1]!);
         expect(readDesignReport(fx.reportPath)).toEqual(updated);
+    });
+
+    test("redacts landing URLs in page descriptions on creation and scope updates", () => {
+        const fx = fixture();
+        const pages = ["Lookup at http://127.0.0.1/lookup?view=grid&token=sample-query#code=sample-fragment — after returning"];
+        for (const report of [createDesignReport(fx.root, "fixture", {...fx.scope, pages}),
+            writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, pages})]) {
+            expect(report.sections.Scope).not.toMatch(/sample-query|sample-fragment/);
+            expect(report.sections.Scope).toContain("Lookup at http://127.0.0.1/lookup?view=grid");
+            expect(report.sections.Scope).toContain(" — after returning");
+            expect(readDesignReport(fx.reportPath)).toEqual(report);
+        }
+    });
+
+    test("preserves surrounding punctuation and hash routes when redacting page URLs", () => {
+        const fx = fixture();
+        const pages = ["Lookup (http://127.0.0.1/lookup?token=sample), then retry.",
+            "http://127.0.0.1/#/lookup?view=grid&token=sample"];
+        const report = writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, pages});
+        expect(report.sections.Scope).toContain("Lookup (http://127.0.0.1/lookup?token=%5BREDACTED%5D), then retry.");
+        expect(report.sections.Scope).toContain("http://127.0.0.1/\\#/lookup?view=grid&amp;token=%5BREDACTED%5D");
+        expect(readDesignReport(fx.reportPath)).toEqual(report);
+    });
+
+    test("renders screenshot links and reads their exact paths without changing the file list", () => {
+        const fx = fixture();
+        const image = join(dirname(fx.image), "Lookup (after) #1.png");
+        writeFileSync(image, PNG);
+        const report = writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding,
+            evidence: [image], before: [fx.image], after: [image], filesChanged: ["src/lookup.ts"]});
+        for (const [field, path] of [["Evidence", image], ["Before", fx.image], ["After", image]] as const) {
+            expect(report.sections.Findings).toContain(`- ${field}:\n  - [Screenshot](<${Bun.pathToFileURL(path).href}>)`);
+        }
+        expect(report.sections.Findings).toContain("- Files Changed:\n  - src/lookup.ts");
+        expect(readDesignReport(fx.reportPath).findings[0]).toMatchObject({evidence: [image], before: [fx.image], after: [image]});
     });
 
     test("preserves limitation text and lists through creation, updates, and strict readback", () => {
@@ -191,6 +252,12 @@ describe("Design report structural contract", () => {
         const consumed = readDesignBaseline(previous.path);
         createDesignReport(fx.root, "fixture", fx.scope);
         writeDesignReportScores(fx.reportPath, "baseline", {...GRADES, designScore: "A"});
+        const comparison = writeDesignReportSection(fx.reportPath, "Regression", {
+            categories: Object.fromEntries(Object.entries(consumed.categoryGrades).map(([key, grade]) =>
+                [key, {previous: grade, current: grade, change: "Unchanged"}])),
+            newFindings: "No new fixture findings", resolvedFindings: "Not checked on a running page",
+        });
+        expect(comparison.sections.Regression).toContain("Not checked on a running page");
         const current = writeDesignBaseline(fx.reportPath);
         expect(current.path).toBe(previous.path);
         expect(consumed).toMatchObject({designScore: "B", findings: [{id: "FINDING-001"}]});

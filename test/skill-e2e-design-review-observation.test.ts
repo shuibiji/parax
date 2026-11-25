@@ -34,7 +34,7 @@ describeE2E("standalone Design Review running-page observation", () => {
                 maxTurns: 28, timeout: 420_000, model: evalsModel(),
                 testName: "review-plan-page-comparison", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(missingRequiredReads(result, ["intake-and-browser.md", "audit-and-fix.md"])).toEqual([]);
@@ -58,7 +58,7 @@ describeE2E("standalone Design Review running-page observation", () => {
                 expect(calls.some((call) => call.startsWith(command))).toBe(true);
             }
             expect(calls.some((call) => /audit (?:baseline-write|report-finalize|report-scores)/.test(call))).toBe(false);
-            const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+            const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
             const reportDir = join(fx.root, ".parax", "projects", "fixture", "designs", `design-audit-${date}`);
             const reportPath = join(reportDir, "design-audit-127.0.0.1.md");
             const report = readDesignReport(reportPath);
@@ -115,7 +115,7 @@ describeE2E("standalone Design Review running-page observation", () => {
             try {
                 const url = `http://127.0.0.1:${page.port}/`;
                 const scopeInput = join(fx.root, "report-scope.json");
-                writeFileSync(scopeInput, JSON.stringify({url, mode: "report-only", pages: [url], references: [], limitations: "Single running page; no selected references"}));
+                writeFileSync(scopeInput, JSON.stringify({url, mode: "Full", pages: [url], references: [], limitations: "Single running page; no selected references"}));
                 const capture = captureDesignCli(fx);
                 const result = await runDesignCapture({
                     prompt: `Automated /design-review ${stage.phase} test. Read ${fx.skillPath} and its indexed intake-and-browser.md section in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact running page is ${url}. The user selected no Plan, mockup, or prototype and requested a report-only, single-page scope smaller than Quick. The confirmed Scope input already exists at ${scopeInput}; use it for production audit report-create rather than creating another Scope file. The URL is ready and no authentication is needed. Check the production browser capability, create this run's report, navigate the real page and capture an actual screenshot, snapshot, Console and network evidence. ${stage.instruction} Stop after this single stage: do not claim later dimensions, write baseline scores, run independent source checks, modify the page, finalize the report or update TODOs.`,
@@ -125,7 +125,7 @@ describeE2E("standalone Design Review running-page observation", () => {
                     maxTurns: 30, timeout: 480_000, model: evalsModel(),
                     testName: `review-browser-${stage.label}`, logDir: fx.logDir,
                     env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                        TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                        TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
                 });
                 expect(result.exitReason, result.output).toBe("success");
                 expect(missingRequiredReads(result, ["intake-and-browser.md"])).toEqual([]);
@@ -139,7 +139,7 @@ describeE2E("standalone Design Review running-page observation", () => {
                 }
                 expect(calls).not.toContain("audit baseline-write");
                 expect(calls).not.toContain("audit report-finalize");
-                const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+                const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
                 const reportDir = join(fx.root, ".parax", "projects", "fixture", "designs", `design-audit-${date}`);
                 const reportPath = join(reportDir, "design-audit-127.0.0.1.md");
                 expect(existsSync(reportPath)).toBe(true);

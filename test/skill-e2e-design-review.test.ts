@@ -31,7 +31,7 @@ async function intake(fx: ReturnType<typeof fixture>, name: string, url: string,
         disallowedTools: ["Write", "Edit", "Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
         maxTurns: 22, timeout: 420_000, model: evalsModel(), testName: name, logDir: fx.logDir,
         env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+            TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
     });
     expect(result.exitReason, result.output).toBe("success");
     expect(missingRequiredReads(result, CARVE_GUARDS["design-review"]!.requiredReads)).toEqual([]);
@@ -82,7 +82,7 @@ describeE2E("standalone Design Review reference intake", () => {
                 maxTurns: 24, timeout: 420_000, model: evalsModel(),
                 testName: "review-selected-plan-reference", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(missingRequiredReads(result, CARVE_GUARDS["design-review"]!.requiredReads)).toEqual([]);

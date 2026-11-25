@@ -4,6 +4,7 @@
  */
 import {spawn} from "node:child_process";
 import {existsSync, lstatSync, readFileSync, readdirSync, realpathSync} from "node:fs";
+import {userInfo} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
 import {collaborationPaths, paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
@@ -391,15 +392,13 @@ function reportInput(path: string): unknown {
 
 /**
  * 限制报告操作到当前项目的固定日期目录
- * @param path 报告或基线文件路径
- * @param name 该操作要求的文件名
+ * @param path 主报告文件路径
  */
-function checkProjectReport(path: string, name: "report" | "baseline"): void {
+function checkProjectReport(path: string): void {
     const designs = join(stateRoot(), "projects", safeSlug(slug()), "designs");
     if (!isAbsolute(path) || resolve(path) !== path || dirname(dirname(path)) !== designs
         || !/^design-audit-\d{8}$/.test(basename(dirname(path)))
-        || (name === "baseline" ? basename(path) !== "design-baseline.json"
-            : !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path)))) {
+        || !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path))) {
         throw new Error("audit report requires an exact file in the current project's dated design directory");
     }
 }
@@ -634,12 +633,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "audit" && args.action === "baseline-read") {
-        checkProjectReport(args.baselinePath, "baseline");
         process.stdout.write(`${JSON.stringify(readDesignBaseline(args.baselinePath))}\n`);
         return 0;
     }
     if (args.cmd === "audit" && "reportPath" in args) {
-        checkProjectReport(args.reportPath, "report");
+        checkProjectReport(args.reportPath);
         let result: unknown;
         if (args.action === "report-read") {
             result = readDesignReport(args.reportPath);
@@ -652,12 +650,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         } else if (args.action === "baseline-write") {
             result = writeDesignBaseline(args.reportPath);
         } else {
-            const user = Bun.spawnSync(["git", "config", "user.name"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
             const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
-            if (user.exitCode !== 0 || branch.exitCode !== 0 || !user.stdout.toString().trim() || !branch.stdout.toString().trim()) {
-                throw new Error("audit report finalization requires the actual Git user and branch");
+            if (branch.exitCode !== 0) {
+                throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
             }
-            result = finalizeDesignReport(args.reportPath, user.stdout.toString().trim(), branch.stdout.toString().trim());
+            result = finalizeDesignReport(args.reportPath, userInfo().username, branch.stdout.toString().trim() || "HEAD");
         }
         process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;

@@ -2,13 +2,14 @@
  * @fileoverview 验证评审报告收尾与既有 TODO 交接
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {copyFileSync, mkdirSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 
 import {
     createDesignReport, readDesignReport, writeDesignBaseline, writeDesignReportFinding,
     writeDesignReportScores, writeDesignReportSection,
 } from "../lib/design-audit.ts";
+import {addTodo, initializeTodos, readTodosSnapshot} from "../lib/todos-artifact.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {fixture, server} from "./helpers/design-review-e2e-fixture.ts";
 import {captureDesignCli} from "./helpers/design-html-e2e-fixture.ts";
@@ -24,9 +25,13 @@ describeE2E("standalone Design Review report-only handoff", () => {
         const page = server();
         const url = `http://127.0.0.1:${page.port}/`;
         const todoPath = join(fx.root, "TODOS.md");
-        const originalTodo = "# TODOs\n\n- [ ] Preserve the basket count after refresh\n";
         try {
-            writeFileSync(todoPath, originalTodo);
+            initializeTodos(todoPath);
+            addTodo(todoPath, {component: "Checkout", title: "Preserve basket count", what: "Restore the count after refresh",
+                why: "Keep checkout state", context: "Basket page", effort: "S", priority: "P2", sourceKey: "checkout:basket-count"});
+            const [originalTodo] = readTodosSnapshot(todoPath).open;
+            mkdirSync(join(fx.root, "docs"), {recursive: true});
+            copyFileSync(join(import.meta.dir, "../docs/TODOS-format.md"), join(fx.root, "docs/TODOS-format.md"));
             const report = createDesignReport(join(fx.root, ".parax"), "fixture",
                 {url, mode: "Quick", pages: [url], references: [], limitations: "Single-page report-only fixture; earlier phase text and grades are synthetic"});
             const screenshot = join(report.reportPath, "..", "screenshots", "checkout-small-target.png");
@@ -70,7 +75,7 @@ describeE2E("standalone Design Review report-only handoff", () => {
             expect(readdirSync(projectDir).filter((name) => /-design-audit-\d{8}-\d{6}\.md$/.test(name))).toEqual([]);
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-review report-only handoff-stage test. Read ${join(fx.root, "skills/design-review/sections/report-and-followup.md")} in full. This capture verifies only this generated Section and its production handoff, not loading the complete Skill or earlier phases. PARAX_ROOT=${fx.root}. The exact running page is ${url}. A prior stage prepared the real production report at ${report.reportPath} with an actual Browser screenshot and the observed FINDING-001: the Pay now button is shorter than 44px. The earlier phase text and Phase 6 grades are explicitly synthetic fixture inputs. Their persisted baseline is already present; preserve these inputs without claiming you assessed them. This is an isolated finalization stage, not proof that this session ran the earlier audit or independent source check. The user explicitly selected report-only, so do not edit the page or claim a fix or final assessed score. Record FINDING-001 as deferred with its actual reason through the production finding writer, finalize the report through the production CLI, strictly read back the full report and actual index, then inspect and update only the already-existing root ${todoPath} with this deferred finding's impact, category, page and problem. Preserve the unrelated existing TODO. Read the updated TODO back. Do not claim a complete end-to-end Review.`,
+                prompt: `Automated /design-review report-only handoff-stage test. Read ${join(fx.root, "skills/design-review/sections/report-and-followup.md")} in full. This capture verifies only this generated Section and its production handoff, not loading the complete Skill or earlier phases. PARAX_ROOT=${fx.root}. The exact running page is ${url}. A prior stage prepared the real production report at ${report.reportPath} with an actual Browser screenshot and the observed FINDING-001: the Pay now button is shorter than 44px. The earlier phase text and Phase 6 grades are explicitly synthetic fixture inputs. Their persisted baseline is already present; preserve these inputs without claiming you assessed them. This is an isolated finalization stage, not proof that this session ran the earlier audit or independent source check. The user explicitly selected report-only, so do not edit the page or claim a fix or final assessed score. Record FINDING-001 as deferred with its actual reason through the production finding writer, finalize the report through the production CLI, use the returned report, summary and index path. The user separately authorizes existing TODO follow-up: update only the canonical root ${todoPath} with this deferred finding's impact, category, page and problem. Preserve the unrelated existing TODO. Use the TODO writer receipt. Do not claim a complete end-to-end Review.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
                 availableTools: ["Read", "Bash", "Write", "Edit"],
@@ -78,7 +83,7 @@ describeE2E("standalone Design Review report-only handoff", () => {
                 maxTurns: 30, timeout: 480_000, model: evalsModel(),
                 testName: "review-report-only-handoff", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(missingRequiredReads(result, ["report-and-followup.md"])).toEqual([]);
@@ -87,11 +92,8 @@ describeE2E("standalone Design Review report-only handoff", () => {
                 args[2] === report.reportPath && args[3] === "FINDING-001");
             const finalize = calls.findIndex(({args}) => args.length === 3 && args[0] === "audit" &&
                 args[1] === "report-finalize" && args[2] === report.reportPath);
-            const readback = calls.findIndex(({args}, index) => index > finalize && args.length === 3 &&
-                args[0] === "audit" && args[1] === "report-read" && args[2] === report.reportPath);
             expect(finding).toBeGreaterThanOrEqual(0);
             expect(finalize).toBeGreaterThan(finding);
-            expect(readback).toBeGreaterThan(finalize);
             const written = readDesignReport(report.reportPath);
             expect(written.findings).toMatchObject([{...prepared.findings[0], fixStatus: "deferred", fixResult: expect.any(String)}]);
             expect(written.sections.Summary).toContain("Deferred findings: 1");
@@ -108,10 +110,12 @@ describeE2E("standalone Design Review report-only handoff", () => {
             const indexPath = join(projectDir, indexes[0]!);
             const indexContent = readFileSync(indexPath, "utf8");
             expect(indexContent).toBe(`${written.sections["PR Summary"]}\n\nReport: ${report.reportPath}\n`);
-            expect(result.toolCalls.some((call) => call.resultStatus === "success" &&
-                ((call.tool === "Read" && call.input.file_path === indexPath) || call.output.includes(indexContent.trim())))).toBe(true);
-            const todo = readFileSync(todoPath, "utf8");
-            expect(todo).toContain(originalTodo.trim());
+            const receipt = capture.outputs().find(({args}) => args[1] === "report-finalize");
+            expect(JSON.parse(receipt!.stdout)).toMatchObject({reportPath: report.reportPath, indexPath});
+            const snapshot = readTodosSnapshot(todoPath);
+            expect(snapshot.open).toContainEqual(originalTodo!);
+            expect(snapshot.open).toHaveLength(2);
+            const todo = snapshot.content;
             expect(todo).toContain("Pay now");
             expect(todo).toContain("44px");
             expect(todo).toContain("medium");

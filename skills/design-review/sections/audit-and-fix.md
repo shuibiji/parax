@@ -4,13 +4,19 @@
 Run all applicable baseline phases before editing. Phase 1: capture the actual full desktop page,
 identify its purpose, first three noticeable details and one-word impression; check whether each
 area's purpose is clear within two seconds. Phase 2: sample computed styles from at most 500
-rendered elements (not an entire-site census), record fonts, colors, h1–h6, spacing, touch
-issues (show first 20) and performance. More than three fonts or twelve non-grey colors warrants
-a consistency check. Offer DESIGN.md export from this inferred system, subject to complete
-proposal, preview and separate document confirmation.
+rendered elements (not an entire-site census), record font usage counts, warm/cool/mixed palette,
+actual h1–h6, spacing, touch issues (show first 20) and performance. More than three fonts or
+twelve non-grey colors warrants a consistency check. Use the Setup system check: offer export only
+for missing or canonical. Use the page-derived proposal, full preview, existing-system diff and
+separate document confirmation per Design System Policy. A read error skips the offer; a failed
+export affects only export. Use `changed`, `approvalMode` and canonical content readback.
 
-Phase 3: visit each selected page and applicable 375, 768, 1024 and 1440 widths. Capture separate
-actual screenshots per report/page/state, Console and failed requests. Check six navigation
+Phase 3: on each confirmed page measure performance and capture responsive views at the Running-page
+Review Policy's viewports. Check the layout's 375/768/1024/1440 breakpoints separately. Save an
+annotated PNG per page: use browser `js` to mark the observed elements with temporary numbered
+labels, capture to an unused `screenshots/<page>-annotated.png` path, then remove the labels.
+Read and show that actual image; cite its path and identify the marked element in each related
+finding. Keep Console and failed-request evidence. Check six navigation
 questions: application identity, current page, major sections, available options, current
 location and search entry. Six clear answers pass; four or five are partial; three or fewer
 fail and require a high-impact finding. Recognize real clickable elements even if they are divs.
@@ -38,7 +44,7 @@ Review the ten dimensions, recording observations rather than mechanically assig
   elements, loading skeletons matching the real layout, empty-state explanation/action/visual,
   specific errors with a next step and success confirmation with suitable dismissal. Touch
   targets are at least 44px. A decision requiring a guess about its result is high impact.
-- Responsive: four real widths, mobile layout designed for its content rather than stacked desktop
+- Responsive: use the actual captured viewports, mobile layout designed for its content rather than stacked desktop
   columns, appropriate collapsed navigation, responsive srcset/sizes or image containment,
   44px touch targets, body 16px+, usable input types, no unwanted mobile autofocus or overflow.
   The viewport must not disable zoom with user-scalable=no or maximum-scale=1.
@@ -75,11 +81,14 @@ step, show the friction heuristic starting at 70 and the reasons for changes: hi
 −15, format penalty −10, unnecessary request −10, blocked content −15, careless finish −10,
 unclear choice −5; clear task +10, disclosed limits +5, saved step +5, error recovery +10,
 appropriate apology +5. Below 30 is critical, 30–60 needs work, above 60 healthy; this is
-not measured user satisfaction. Phase 5: compare real cross-page navigation and components.
+not measured user satisfaction. Show each step's running balance and record the largest gains and
+losses as concrete findings. Phase 5: compare navigation, footers, shared components, tone and spacing.
 Quick does only its declared reduced checklist, never claims a Full pass.
 
 Each finding must be written when confirmed, with its own actual screenshot, observation,
-concrete recommendation and page. A source-only observation cannot masquerade as a browser
+concrete recommendation and page. For a Phase 3–5 finding that deviates from root DESIGN.md
+without applicable approval, raise its severity when recording it; use that impact for grading,
+baseline and triage. A source-only observation cannot masquerade as a browser
 finding. Group duplicate symptoms. Phase 6: grade all ten categories and both headline scores.
 Each category starts at A. Each high-impact finding lowers it by one letter grade; each medium
 finding lowers it by half a letter grade. Polish does not lower the grade. Minimum is F.
@@ -89,10 +98,21 @@ machine rounding rule for half grades. Design Score uses hierarchy/typography/sp
 color/interaction/responsive/content 10% each, and AI slop/motion/performance 5% each.
 AI Slop also receives its own headline grade and a short verdict. Keep actual reasons with the scores.
 Write Quick Wins with 3–5 real high-impact fixes taking under 30 minutes each; if fewer exist,
-say so rather than inventing findings, then persist the six-field pre-fix baseline.
-For Regression, compare against the already read
-old baseline before replacing the fixed baseline path; describe changed categories and actual
-new/resolved issues rather than matching finding IDs across reports.
+say so rather than inventing findings. Prefer the supplied old baseline path. When Regression
+has only a URL, look through this project's `designs/design-audit-YYYYMMDD/` directories newest
+first for the previous baseline with that URL. Read each candidate through `audit baseline-read`,
+check its returned URL, and use the exact matching file. In any mode compare an applicable
+same-URL baseline with actual page evidence before `audit baseline-write`; never infer a resolved
+issue from a reused ID. A matching old file at the destination stays intact until the Regression
+section is saved; a comparison error at another path leaves the new baseline writable. Without a
+matching baseline skip comparison. If the new baseline is not saved, defer fixes, final grades
+and publication. On success, keep the exact `path` and complete six-field `baseline` returned by
+this `audit baseline-write` as the pre-fix record and pass that receipt to publication.
+Regression without its comparison remains unpublished.
+
+After the saved baseline and before triage, supply the actual pages, baseline observations,
+applicable design constraints and exact frontend source paths to the following source check.
+Keep its real source/status and limitations distinct from browser observations when triaging:
 
 ### Independent Frontend Source Check
 
@@ -204,15 +224,32 @@ with the available findings; leave the audit unconfirmed.
 Triage high, medium and polish in that order; mark unfixable, unauthorized or report-only
 items deferred with reasons. Report-only skips only the fix loop, not final publication.
 
-For each authorized fix, preserve before evidence and reproduction steps, locate its smallest
-source owner, and use a target mockup through the existing Codex image backend only when
-nontrivial hierarchy/layout/spacing calls for one. A target image does not prove a fix. Make
-the smallest source change; if authorized, commit only this finding's files using
-`style(design): FINDING-NNN — <description>`. Reload and retest the same state/viewport; capture
-actual after evidence and neighboring regressions. Classify verified, best-effort, or reverted,
-with unresolved work deferred. Revert only the current issue's commit with authorization when
-it regresses. JS behavior changes need a targeted regression test and, when authorized, separate
-`test(design): regression test for FINDING-NNN`; CSS-only changes do not force one.
+For each authorized fix, preserve the actual before and reproduction steps. For nontrivial
+layout, hierarchy or spacing, if generation is authorized and the single-image backend is
+available, describe the corrected component and applicable DESIGN.md constraints in a complete
+brief. On Claude use `bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen --brief "<complete brief>" --output "<exact target PNG>"`;
+on Codex use `$imagegen` and save the selected result at that path. Use one unused
+`screenshots/finding-NNN-target.png` path per issue (choose an unused name on collision).
+Read and show the generated target with the actual before. Skip trivial changes and unavailable
+backends; report a generation failure without using an old file as a success.
+
+Prefer CSS and edit only the smallest source owner. Immediately patch `filesChanged` on the
+same finding, leaving `commitSha` blank until the commit exists. Wait for commit authorization
+if needed; stage only this issue's changed files and commit `style(design): FINDING-NNN — <description>`.
+Patch that ID with the actual commit, then repeat the affected action at the same page/state and
+viewport, inspect snapshot changes and Console, and retain the real after. Record the actual
+disposition on that ID before moving on: verified for a working fix with no new errors,
+best-effort for limited verification. Revert only the current issue's commit with authorization
+if it regresses; record reverted and follow up as deferred. Wait before an unauthorized revert.
+
+Only for verified JS behavior fixes with a test foundation, read the closest 2–3 tests and follow
+their conventions. Trace the triggering state, action, expected result and observed adjacent
+boundaries. Add an appropriately numbered unit/integration/component regression file, isolating
+external dependencies; leave existing tests and CI untouched. Run only that file. If it passes,
+commit it separately when authorized as `test(design): regression test for FINDING-NNN` and record
+the test commit in Fix Result. If it fails, fix once; on continued failure delete the new test and
+defer with the reason. Defer after two minutes of unsuccessful exploration. Skip CSS-only and
+unverified fixes or a declined missing framework. Test commits do not count toward fix risk.
 
 Every five fixes or after a revert, calculate risk: +15% per revert, +0% per CSS-only file,
 +5% per JSX/TSX/component file, +1% per fix after ten, +20% for unrelated files. Above 20%,

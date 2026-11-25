@@ -27,13 +27,9 @@ Review rendered behavior on a running real page. Static source inspection suppor
 not replace browser proof. A missing Plan is valid. If the user requests only a report, do not
 edit source. Source fixes and commits require separate authorization and a clean worktree.
 
-{{PRIOR_LEARNINGS}}
+{{PRIOR_DECISIONS}}
 
-{{DESIGN_SYSTEM_POLICY:review}}
-
-{{UX_PRINCIPLES}}
-
-{{DESIGN_REVIEW_POLICY}}
+{{CAPTURE_DECISIONS}}
 
 {{SECTION_INDEX:design-review}}
 
@@ -42,6 +38,17 @@ edit source. Source fixes and commits require separate authorization and a clean
 ## Step 0 — Freeze scope, mode, and evidence identity
 
 {{SECTION:intake-and-browser}}
+
+Use these policies at the indicated stages. Finish Setup through report creation before
+loading prior learnings and applying the UX principles. Navigate only after that point.
+
+{{DESIGN_SYSTEM_POLICY:review}}
+
+{{DESIGN_REVIEW_POLICY}}
+
+{{PRIOR_LEARNINGS}}
+
+{{UX_PRINCIPLES}}
 
 ---
 
@@ -59,15 +66,14 @@ edit source. Source fixes and commits require separate authorization and a clean
 
 Use all three sections at their specified stages: Read linked sections when supplied, or use
 their inline content. Confirm running-page intake, ordered audit and fix work, report
-publication and follow-up. If a section was skipped, use it and redo that step.
+publication and authorized follow-up. On resume, use the first unfinished step and retain confirmed receipts.
 
 ---
 
+{{CAPTURE_LEARNINGS}}
+
 ## Completion
 
-Report exact dated report directory, target URL with secrets redacted, compared Plan and artifact references, mode,
-screenshot viewports, confirmed findings, fixed commits, tests, existing TODO changes, DESIGN
-proposal status, finalized report path, and readback result. Mark anything not run as not run.
-
-
-{{CAPTURE_LEARNINGS}}
+Report the exact report and index paths, redacted URL, mode, scope, references actually read,
+viewports and confirmed findings. Distinguish fixes and commits, tests, design system and TODO
+updates, pending operations and actual coverage limits.

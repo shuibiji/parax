@@ -59,9 +59,9 @@ async function prepare(authenticated: boolean) {
         await page.goto(url);
         const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
         const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp,
-            PARAX_SESSION_KIND: "headless", SLUG: "fixture", PARAX_BROWSER_CDP_ENDPOINT: `http://127.0.0.1:${port}`};
+            PARAX_SESSION_KIND: "spawned", SLUG: "fixture", PARAX_BROWSER_CDP_ENDPOINT: `http://127.0.0.1:${port}`};
         const scope = join(fx.root, "tmp", "scope.json");
-        writeFileSync(scope, JSON.stringify({url, mode: "report-only", pages: [url], references: [], limitations: "Single-page browser intake only"}));
+        writeFileSync(scope, JSON.stringify({url, mode: "Full", pages: [url], references: [], limitations: "Single-page browser intake only"}));
         return {fx, owner, server, page, url, env, scope};
     } catch (error) {
         await owner?.close();
