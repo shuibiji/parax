@@ -928,9 +928,9 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
         if (
             (record["issues_found"] as number)
-            < (record["critical"] as number) + (record["informational"] as number)
+            !== (record["critical"] as number) + (record["informational"] as number)
         ) {
-            return "review issues_found must cover the unresolved severity counts";
+            return "review issues_found must equal the unresolved severity counts";
         }
         const expected = record["critical"] === 0 && record["informational"] === 0
             ? "clean"

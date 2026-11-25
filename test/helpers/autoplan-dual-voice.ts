@@ -186,37 +186,16 @@ export function voiceDispatches(calls: readonly ToolCall[]): number[] {
 }
 
 /**
- * 判断 Codex 调用是否成功完成指定模式
+ * 判断 Codex 规划评审是否返回了有效意见
  * @param call 工具调用
- * @param mode Codex 运行模式
- * @returns 是否成功完成
  */
-function completedCodexRun(call: ToolCall, mode: "review" | "challenge"): boolean {
+function completedCodexReview(call: ToolCall): boolean {
     if (call.tool !== "Bash" || call.resultStatus !== "success") {
         return false;
     }
     const command = String(call.input["command"] ?? "");
-    return new RegExp(`parax-codex\\.ts["']?\\s+run\\s+${mode}\\s+high\\b`).test(command) &&
-        /"status"\s*:\s*"ok"/.test(call.output) &&
-        /"agent_text"\s*:\s*"(?!")/.test(call.output);
-}
-
-/**
- * 判断 Codex 评审是否成功完成
- * @param call 工具调用
- * @returns 是否成功完成
- */
-function completedCodexReview(call: ToolCall): boolean {
-    return completedCodexRun(call, "review");
-}
-
-/**
- * 判断 Codex 挑战是否成功完成
- * @param call 工具调用
- * @returns 是否成功完成
- */
-function completedCodexChallenge(call: ToolCall): boolean {
-    return completedCodexRun(call, "challenge");
+    return /parax-codex\.ts["']?\s+run\s+review\s+high\b/.test(command) &&
+        /"status"\s*:\s*"ok"/.test(call.output) && /"agent_text"\s*:\s*"(?!")/.test(call.output);
 }
 
 /**
@@ -226,7 +205,7 @@ function completedCodexChallenge(call: ToolCall): boolean {
  */
 function voicePromptFiles(value: string): string[] {
     return value.match(
-        /\/[\w./-]*(?:(?:planning-voice-(?:plan-review|plan-eng-review|plan-case-review))|code-review-voice)-(?:blind|contextual)-[\w.-]+\.md/g,
+        /\/[\w./-]*(?:planning-voice-(?:plan-review|plan-eng-review|plan-case-review))-(?:blind|contextual)-[\w.-]+\.md/g,
     ) ?? [];
 }
 
@@ -246,7 +225,7 @@ export interface VoicePromptPair {
  * @returns 提示身份
  */
 function promptIdentity(path: string): PromptIdentity | null {
-    const match = /^(.*\/)((?:planning-voice-(?:plan-review|plan-eng-review|plan-case-review))|code-review-voice)-(blind|contextual)-([\w.-]+)\.md$/.exec(path);
+    const match = /^(.*\/)(planning-voice-(?:plan-review|plan-eng-review|plan-case-review))-(blind|contextual)-([\w.-]+)\.md$/.exec(path);
     if (!match) {
         return null;
     }
@@ -279,11 +258,11 @@ function assignedPromptFile(command: string, before: number, variable: string): 
  * @returns 提示文件路径
  */
 function completedCodexPromptFiles(call: ToolCall): string[] {
-    if (!completedCodexReview(call) && !completedCodexChallenge(call)) {
+    if (!completedCodexReview(call)) {
         return [];
     }
     const command = String(call.input["command"] ?? "");
-    const run = /parax-codex\.ts["']?\s+run\s+(review|challenge)\s+high\b/.exec(command);
+    const run = /parax-codex\.ts["']?\s+run\s+review\s+high\b/.exec(command);
     if (!run) {
         return [];
     }
@@ -297,9 +276,7 @@ function completedCodexPromptFiles(call: ToolCall): string[] {
     const effective = redirected === "$CONTEXTUAL_PROMPT_FILE"
         ? assignedPromptFile(command, run.index, "CONTEXTUAL_PROMPT_FILE")
         : redirected;
-    const expected = run[1] === "challenge"
-        ? /\/code-review-voice-contextual-[\w.-]+\.md$/
-        : /\/(?:(?:planning-voice-(?:plan-review|plan-eng-review|plan-case-review))|code-review-voice)-contextual-[\w.-]+\.md$/;
+    const expected = /\/planning-voice-(?:plan-review|plan-eng-review|plan-case-review)-contextual-[\w.-]+\.md$/;
     return expected.test(effective) && voicePromptFiles(effective).includes(effective)
         ? [effective]
         : [];
@@ -523,25 +500,6 @@ export function dualVoiceEvidence(calls: readonly ToolCall[]): boolean {
 }
 
 /**
- * 检查代码评审提示是否包含完整目标
- * @param content 提示正文
- * @param repositoryRoot 仓库根目录
- * @param diffBase 差异基线
- * @returns 目标是否完整
- */
-export function codeReviewPromptTargetComplete(
-    content: string,
-    repositoryRoot: string,
-    diffBase: string,
-): boolean {
-    return content.includes("<!-- parax-common-base:start -->") &&
-        content.includes("<!-- parax-common-base:end -->") &&
-        content.includes(repositoryRoot) && content.includes(diffBase) &&
-        content.includes("git diff --name-status") &&
-        content.includes("git ls-files --others --exclude-standard");
-}
-
-/**
  * 判断命令是否从指定路径重定向标准输入
  * @param command 命令文本
  * @param path 文件路径
@@ -565,17 +523,4 @@ export function commandRedirectsStdinFrom(command: string, path: string): boolea
 export function gitDiffCommandObserved(commands: string): boolean {
     return /(?:^|\n|;|&&|\|\|)\s*git(?:\s+-C\s+(?:"[^"]+"|'[^']+'|\S+))?\s+diff\b/
         .test(commands);
-}
-
-/**
- * 检查代码评审双声证据是否完整
- * @param calls 工具调用
- * @returns 双声证据是否完整
- */
-export function codeReviewDualVoiceEvidence(calls: readonly ToolCall[]): boolean {
-    return voiceDispatches(calls).length > 0 &&
-        calls.some(completedCodexChallenge) &&
-        asymmetricVoicePromptPairs(calls).some((pair) =>
-            asymmetricPromptContract(calls, pair)
-        );
 }

@@ -494,6 +494,8 @@ describe("review-log write and read round trip", () => {
             reviewRecord({status: "clean", critical: 1}),
             reviewRecord({status: "issues_found", critical: 0, informational: 0}),
             reviewRecord({status: "issues_found", issues_found: 0, critical: 1}),
+            reviewRecord({status: "issues_found", issues_found: 2, critical: 1}),
+            reviewRecord({via: "ship", issues_found: 1}),
             reviewRecord({quality_score: 10.1}),
             reviewRecord({
                 qa_run_id: "not_attached",

@@ -68,20 +68,6 @@ describe("the verdict reaches every generated consumer", () => {
     });
 });
 
-describe("the Review producer keeps its cases rules", () => {
-    /**
-     * 读取 Review 模板中的场景记录定义
-     * @returns Review 模板正文
-     */
-    const reviewTemplate = (): string =>
-        readFileSync(join(ROOT, "skills/review/SKILL.md.tmpl"), "utf8");
-
-    test("the producer still forbids an empty cases array", () => {
-        expect(reviewTemplate(), "Producer no longer forbids an empty cases array")
-            .toMatch(/[Nn]ever emit `\[\]`|never emit an empty/);
-    });
-});
-
 describe("project-specific clearance rules remain active", () => {
     const dashboardText = genReviewDashboard("review");
     const flat = dashboardText.replace(/\s+/g, " ");

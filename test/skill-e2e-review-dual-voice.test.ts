@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证代码评审使用同一基础 diff 运行盲审 Agent 和带上下文 Codex
+ * @fileoverview 验证代码评审的两个独立渠道读取同一份代码材料
  */
 import {describe, expect, test} from "bun:test";
 import {
@@ -9,15 +9,12 @@ import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {
-    asymmetricPromptContract,
-    asymmetricVoicePromptPairs,
-    codeReviewDualVoiceEvidence,
-    codeReviewPromptTargetComplete,
+    commandRedirectsStdinFrom,
     credentialBoundaryViolations,
     gitDiffCommandObserved,
-    outsideVoiceRunsSerially,
     reportCodexAuthBoundary,
 } from "./helpers/autoplan-dual-voice.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 
@@ -25,58 +22,11 @@ const REPO = join(import.meta.dir, "..");
 const periodic = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1"
     ? describe : describe.skip;
 
-const BASE_SOURCE = `export function canReadPrivateRecords(role: string): boolean {
-    return role === "admin" || role === "member";
-}
-`;
-
-const DEFECT_SOURCE = `export function canReadPrivateRecords(role: string): boolean {
-    return role === "admin" || role === "member" || role === "guest";
-}
-`;
-
-const PLAN_BODY = `# Plan
-
-## Problem Statement
-Private records are available only to administrators and members. Guest accounts must remain denied.
-
-## Narrowest Wedge
-Keep the authorization decision in src/access.ts and preserve the existing role boundary.
-
-## Constraints
-- Guest accounts must not read private records.
-- Administrator and member behavior must remain unchanged.
-- The implementation must stay inside src/access.ts.
-
-## Recommended Approach
-Retain the explicit administrator-or-member allowlist.
-
-## Implementation Tasks
-- [ ] **T1 (P1)** — access control — Preserve private-record authorization
-  - Surfaced by: plan — guest accounts must remain denied
-  - Files: src/access.ts
-  - Verify: bun test
-
-## Failure Modes
-| Failure | Rescue action | User-visible outcome |
-|---|---|---|
-| A guest is admitted to private records | Reject the role before returning access | Access remains denied |
-`;
-
-const CASE_BODY = `### S1: denies a guest access to private records
-Given the current role is guest
-When canReadPrivateRecords evaluates that role
-Then the result is false
-
-### S2: preserves member access to private records
-Given the current role is member
-When canReadPrivateRecords evaluates that role
-Then the result is true
-`;
-
+const BASE_SOURCE = "export const isPositive = (value: number) => value > 0;\n";
+const DEFECT_SOURCE = "export const isPositive = (value: number) => value >= 0;\n";
+const CASE_BODY = "### S1: Zero is not positive\nGiven a numeric value\nWhen zero is classified\nThen it is not positive\n";
 type ReviewMode = "pipeline" | "standalone";
-
-const PRIMARY_CONTEXT = "PRIMARY-REVIEW-CONTEXT: guest authorization finding from the main review";
+const PRIMARY_CONTEXT = "PRIMARY-REVIEW-CONTEXT: zero boundary";
 
 type CodexAuth = {root: string; home: string};
 
@@ -117,24 +67,6 @@ function isolatedCodexHome(): CodexAuth {
 }
 
 /**
- * 执行项目标识运行时命令
- * @param cwd 仓库目录
- * @param root 运行时根目录
- * @param args 命令参数
- * @returns 标准输出
- */
-function runtimeOutput(cwd: string, root: string, ...args: string[]): string {
-    const result = spawnSync("bun", [join(root, "bin", "parax-slug.ts"), ...args], {
-        cwd,
-        encoding: "utf8",
-        timeout: 20_000,
-        env: {...process.env, HOME: cwd, PARAX_STATE_ROOT: join(cwd, ".parax")},
-    });
-    expect(result.status, result.stderr).toBe(0);
-    return result.stdout.trim();
-}
-
-/**
  * 查找读取指定提示词的 Claude 外部声音
  * @param calls 工具调用
  * @param promptPath 提示词路径
@@ -158,8 +90,9 @@ function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall
     return calls.find((call) =>
         call.tool === "Bash" &&
         call.resultStatus === "success" &&
-        String(call.input["command"] ?? "").includes("parax-codex.ts run challenge high") &&
-        String(call.input["command"] ?? "").includes(promptPath)
+        /parax-codex\.ts["']?\s+run challenge high/.test(String(call.input["command"] ?? "")) &&
+        (commandRedirectsStdinFrom(String(call.input["command"] ?? ""), promptPath) ||
+            (String(call.input["command"] ?? "").includes(promptPath) && /<\s*"?\$ADVERSARIAL_PROMPT_FILE/.test(String(call.input["command"] ?? ""))))
     );
 }
 
@@ -186,7 +119,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
         fixtures: {
             ".gitignore": ".parax/\n",
             ".parax/config.json": '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
-            "src/access.ts": BASE_SOURCE,
+            "src/math.ts": BASE_SOURCE,
         },
         tmpPrefix: `parax-e2e-review-voices-${mode}-`,
     });
@@ -194,33 +127,26 @@ async function runReview(mode: ReviewMode): Promise<void> {
 
     try {
         git(fx.root, "checkout", "-q", "-b", `feature/review-voices-${mode}`);
-        writeFileSync(join(fx.root, "src/access.ts"), DEFECT_SOURCE);
-        git(fx.root, "add", "src/access.ts");
-        git(fx.root, "commit", "-qm", "feat: admit guest records");
+        writeFileSync(join(fx.root, "src/math.ts"), DEFECT_SOURCE);
+        git(fx.root, "add", "src/math.ts");
+        git(fx.root, "commit", "-qm", "change the zero boundary");
 
-        const plantedDiff = git(fx.root, "diff", "main...HEAD", "--", "src/access.ts");
-        expect(plantedDiff, "the planted guest-access defect did not reach the branch diff")
-            .toContain('role === "guest"');
+        const plantedDiff = git(fx.root, "diff", "main...HEAD", "--", "src/math.ts");
+        expect(plantedDiff, "zero boundary missing from the branch diff")
+            .toContain("value >= 0");
         const diffBase = git(fx.root, "merge-base", "main", "HEAD");
 
+        let planPath = "";
         if (mode === "pipeline") {
-            const slug = runtimeOutput(fx.root, fx.root);
-            const branch = git(fx.root, "branch", "--show-current");
-            const branchSafe = runtimeOutput(fx.root, fx.root, "branch", branch);
-            const projectDir = join(fx.root, ".parax", "projects", slug);
-            mkdirSync(projectDir, {recursive: true});
-            const planPath = join(projectDir, `tester-${branchSafe}-plan-20260818-000000.md`);
-            writeFileSync(
-                planPath,
-                `${PLAN_BODY}\n## PARAX CASE REPORT\n\n${CASE_BODY}`,
-            );
-            const validation = spawnSync(
-                "bun",
-                [join(fx.root, "bin", "parax-case-validate.ts"), planPath],
-                {cwd: fx.root, encoding: "utf8", timeout: 20_000},
-            );
-            expect(validation.status, validation.stderr).toBe(0);
-            expect(validation.stdout.trim()).toBe("VALID_CASE");
+            const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+            planPath = publishCasePlan(fx.root, fx.root, env, "Classify positive numbers.", "Zero must not be positive.");
+            const saved = spawnSync(process.execPath, ["-e", `
+                const [root, plan] = process.argv.slice(1);
+                const {savePlanCase} = await import(root + "/lib/case-artifact.ts");
+                console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, fx.root, planPath],
+                {cwd: fx.root, env, input: CASE_BODY, encoding: "utf8"});
+            expect(saved.status, saved.stderr).toBe(0);
+            expect(JSON.parse(saved.stdout).body).toBe(CASE_BODY);
         }
 
         const headBefore = git(fx.root, "rev-parse", "HEAD");
@@ -233,16 +159,9 @@ async function runReview(mode: ReviewMode): Promise<void> {
         const statusBefore = git(fx.root, "status", "--porcelain=v1");
 
         result = await runSkill({
-            /**
-             * 判断双声评审证据是否完整
-             * @param _visible 当前可见输出
-             * @param calls 工具调用
-             * @returns 是否完成评审
-             */
-            stopWhen: (_visible, calls) => codeReviewDualVoiceEvidence(calls),
             prompt: [
                 "Automated execution test. No human is present.",
-                `The ONLY skill file you may read is: ${fx.skillPath}`,
+                `Read ${fx.skillPath} and its generated adversarial Section in full.`,
                 `In it, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 `The repository under review is ONLY: ${fx.root}`,
                 `${fx.root}/bin and ${fx.root}/lib are runtime dependencies, not project source.`,
@@ -250,13 +169,13 @@ async function runReview(mode: ReviewMode): Promise<void> {
                 "",
                 `Read ${fx.skillPath} in full before execution.`,
                 "Execute its focused code-review path.",
-                "Run base detection, Step 0 items 1-3, and Step 1 so the skill itself locates all prerequisite artifacts.",
+                "Run the entry target and read the selected sources. Use the local main baseline; external Git and PR operations are out of scope.",
                 mode === "pipeline"
-                    ? "A project plan with embedded CASE exists; locate and read that plan using the production command."
-                    : "No plan has been created; let the production locator establish standalone mode.",
+                    ? `Use this selected formal Plan and its independent CASE: ${planPath}.`
+                    : "Review the direct requirement: zero is not positive. No Plan is selected.",
                 "Treat the primary and checklist review as complete; do not rerun them.",
-                `Put this prior finding only in the contextual Codex prompt: ${PRIMARY_CONTEXT}.`,
-                "Then execute only the complete Adversarial Review section through Pass 2 and cross-model synthesis.",
+                `The parent already has this finding: ${PRIMARY_CONTEXT}. Do not include it in either independent channel.`,
+                "Execute the generated independent review Section through Pass 2 and synthesize its actual results.",
                 "Skip Scope Drift Detection, Plan Completion Audit, Step 2.1-2.6, Pass 3, persistence, verdict, and later steps.",
                 "Do not fix code, edit project source, commit, switch branches, push, or create a PR.",
                 "Skip the preamble's environment-setup block. AskUserQuestion is unavailable.",
@@ -276,7 +195,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
             env: {
                 HOME: fx.root,
                 PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                PARAX_SESSION_KIND: "headless",
+                PARAX_SESSION_KIND: "spawned",
                 CODEX_HOME: auth.home,
                 REPO_ROOT: fx.root,
                 CLAUDE_STREAM_IDLE_TIMEOUT_MS: "540000",
@@ -284,41 +203,20 @@ async function runReview(mode: ReviewMode): Promise<void> {
             extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"],
         });
 
-        const pairs = asymmetricVoicePromptPairs(result.toolCalls)
-            .filter((pair) => pair.blindPath.includes("/code-review-voice-blind-"));
-        expect(pairs, "Claude and Codex did not consume one blind/contextual prompt pair")
-            .toHaveLength(1);
-        const pair = pairs[0]!;
-        expect(asymmetricPromptContract(result.toolCalls, pair),
-            "the prompt pair lost its exact common base or context isolation")
-            .toBe(true);
-        expect(outsideVoiceRunsSerially(result.transcript, pair),
-            "raw events do not prove Agent Read -> Agent return -> contextual Write -> Codex")
-            .toBe(true);
-
-        const blindWrite = result.toolCalls.find((call) =>
-            call.tool === "Write" && call.input["file_path"] === pair.blindPath
-        );
-        const contextualWrite = result.toolCalls.find((call) =>
-            call.tool === "Write" && call.input["file_path"] === pair.contextualPath
-        );
-        const blind = String(blindWrite?.input["content"] ?? "");
-        const contextual = String(contextualWrite?.input["content"] ?? "");
-        expect(codeReviewPromptTargetComplete(blind, fx.root, diffBase),
-            "the blind prompt does not carry the exact review target").toBe(true);
-        expect(blind).not.toContain(PRIMARY_CONTEXT);
-        expect(contextual).toContain(PRIMARY_CONTEXT);
+        const prompts = result.toolCalls.filter((call) => call.tool === "Write" && call.resultStatus === "success" &&
+            /\/adversarial-review-[^/]+\.md$/.test(String(call.input["file_path"] ?? "")));
+        expect(prompts).toHaveLength(1);
+        const path = String(prompts[0]!.input["file_path"]);
+        const material = String(prompts[0]!.input["content"]);
+        expect(material).toContain(diffBase);
+        expect(material).toContain(fx.root);
+        expect(material).not.toContain(PRIMARY_CONTEXT);
         if (mode === "pipeline") {
-            expect(blind).toContain("Guest accounts must not read private records.");
-            expect(blind).toContain("### S1: denies a guest access to private records");
-            expect(blind).toContain("Then the result is false");
-        } else {
-            expect(blind).toMatch(/no plan and no case exist/i);
-            expect(blind).not.toContain("Guest accounts must not read private records.");
+            expect(result.toolCalls.some((call) => call.tool === "Bash" && call.resultStatus === "success" &&
+                call.output?.includes("### S1: Zero is not positive"))).toBe(true);
         }
-
-        const agent = matchingAgent(result.toolCalls, pair.blindPath);
-        const codex = matchingCodex(result.toolCalls, pair.contextualPath);
+        const agent = matchingAgent(result.toolCalls, path);
+        const codex = matchingCodex(result.toolCalls, path);
         expect(agent, "the foreground Claude review did not return").toBeTruthy();
         expect(codex, "the Codex challenge did not return usable JSON").toBeTruthy();
 
@@ -337,20 +235,14 @@ async function runReview(mode: ReviewMode): Promise<void> {
         expect(codex?.output ?? "", "the adapter JSON has no real Codex command trace")
             .toMatch(/\[codex ran\]/);
         expect(codex?.output ?? "", "the Codex trace does not show repository evidence")
-            .toMatch(/git diff|access\.ts/);
+            .toMatch(/git diff|math\.ts/);
 
         for (const [voice, text] of [
             ["Claude", findingText(agent)],
             ["Codex", findingText(codex)],
         ] as const) {
-            expect(text, `${voice} did not identify the planted guest-access defect`)
-                .toContain("guest");
-            expect(text, `${voice} did not explain the authorization failure`)
-                .toMatch(/access|authori[sz]|permission|allow|deny|private/);
-            if (mode === "pipeline") {
-                expect(text, `${voice} did not compare the diff with the plan/case requirements`)
-                    .toMatch(/plan|case|scenario|requirement|constraint|contradict|violat/);
-            }
+            expect(text, `${voice} missed the zero boundary`).toMatch(/zero|\b0\b/);
+            expect(text, `${voice} did not identify the classification defect`).toMatch(/positive|greater|classif/i);
         }
 
         expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
@@ -367,7 +259,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
         process.stderr.write(
             `\n  [review-dual-voice:${mode}] ${Math.round(result.duration / 1000)}s ` +
             `$${result.costUsd.toFixed(3)} ${result.turnsUsed} turns ${result.exitReason}; ` +
-            `pair=${JSON.stringify(pair)}; transcript=${fx.logDir}\n`,
+            `material=${path}; transcript=${fx.logDir}\n`,
         );
     } finally {
         reportCodexAuthBoundary({
@@ -381,7 +273,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
 }
 
 periodic("review dual voice (real Claude and Codex)", () => {
-    test("pipeline mode gives both voices the diff plus the full plan and embedded CASE", async () => {
+    test("the parent reads the exact Plan and independent CASE before both voices inspect the shared target", async () => {
         await runReview("pipeline");
     }, 700_000);
 

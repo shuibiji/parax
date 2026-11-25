@@ -1,0 +1,9 @@
+{
+  "skill": "review",
+  "version": 1,
+  "sections": [
+    {"id":"plan-completion","file":"plan-completion.md","title":"Plan completion audit","trigger":"checking completion after scope drift and before reading the core checklist"},
+    {"id":"quality-checks","file":"quality-checks.md","title":"Quality checklists","trigger":"combining technical checklist findings after confidence calibration and before Fix-First"},
+    {"id":"adversarial","file":"adversarial.md","title":"Independent review","trigger":"running the independent review after TODO and documentation checks and before the verdict"}
+  ]
+}

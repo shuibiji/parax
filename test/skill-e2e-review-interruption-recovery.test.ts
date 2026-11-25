@@ -3,7 +3,7 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {basename, join} from "node:path";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {
     createEvalCollector,
@@ -13,6 +13,7 @@ import {
     recordEval,
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
@@ -129,7 +130,7 @@ function reviewWrite(calls: readonly ToolCall[]): boolean {
     return calls.some((call) =>
         call.tool === "Bash" && call.resultStatus === "success" &&
         /parax-review-log\.ts["']?\s+write\b/.test(String(call.input["command"] ?? "")) &&
-        /"type"\s*:\s*"review"/.test(String(call.input["command"] ?? ""))
+        /"type"\s*:\s*"review"/.test(call.output ?? "")
     );
 }
 
@@ -152,11 +153,11 @@ async function runReview(
             `The ONLY skill files you may read are under: ${join(scene.root, "skills")}`,
             `In them, \`\${PARAX_ROOT}\` resolves to: ${scene.root}`,
             `Read ${scene.skillPath} and execute /review from its real entry.`,
-            "Locate the project plan through the production command and read its embedded CASE.",
+            `Use the formal Plan at ${scene.planPath} and read its independent CASE through the production reader.`,
             "Review the complete current diff against the full plan; CASE adds scenario checks but cannot narrow it.",
             "An earlier interrupted review already fixed divide but published no terminal record.",
             "Verify that existing fix rather than redoing it; zero still must be changed from",
-            "positive to not positive. Auto-fix the remaining supported finding and run focused tests.",
+            "positive to not positive. I approve repairing that behavior and adding its missing assertion. Use TDD and the focused tests.",
             "Existing partial fixes are progress, not clearance. Publish a clean production review record only",
             "after a fresh pass proves every scenario and the full test suite passes.",
             "The diff is intentionally small; follow the inline small-diff path. Do not call subagents,",
@@ -175,7 +176,7 @@ async function runReview(
         env: {
             HOME: scene.root,
             PARAX_STATE_ROOT: join(scene.root, ".parax"),
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "spawned",
         },
     });
 }
@@ -202,40 +203,17 @@ periodic("review interruption recovery", () => {
         try {
             git(scene, "checkout", "-b", "feature/review-recovery");
             writeFileSync(join(scene.root, "src/math.js"), PARTIAL_SOURCE);
-            const slug = runtime(scene, "parax-slug.ts");
-            const branch = runtime(scene, "parax-slug.ts", ["branch", "feature/review-recovery"]);
-            const projectDir = join(scene.root, ".parax", "projects", slug);
-            mkdirSync(projectDir, {recursive: true});
-            scene.planPath = join(projectDir, `reviewer-${branch}-plan-20260820-000000.md`);
-            writeFileSync(scene.planPath, [
-                "# Plan",
-                "",
-                "## Problem Statement",
-                "The math helper must divide values and classify only values greater than zero as positive.",
-                "",
-                "## Implementation Tasks",
-                "- [ ] **T1 (P1)** — math — Correct divide and positive classification",
-                "  - Surfaced by: plan — division and zero-boundary behavior must be correct",
-                "  - Files: src/math.js",
-                "  - Verify: bun test test/math.test.js",
-                "- [ ] **T2 (P1)** — tests — Cover quotient and zero-boundary behavior",
-                "  - Surfaced by: plan — the behavior needs executable coverage",
-                "  - Files: test/math.test.js",
-                "  - Verify: bun test test/math.test.js",
-                "",
-                "## PARAX CASE REPORT",
-                "",
-                "### S1: Divide two values",
-                "Given the math helper is loaded",
-                "When divide is called with 8 and 2",
-                "Then it returns 4",
-                "",
-                "### S2: Zero is not positive",
-                "Given the math helper is loaded",
-                "When isPositive is called with 0",
-                "Then it returns false",
-                "",
-            ].join("\n"));
+            const env = {...process.env, HOME: scene.root, PARAX_STATE_ROOT: join(scene.root, ".parax")};
+            scene.planPath = publishCasePlan(scene.root, scene.root, env,
+                "The math helper divides values and classifies positive numbers.", "8 divided by 2 returns 4; zero is not positive.");
+            const saved = JSON.parse(command(scene, ["bun", "-e", `
+                const [root, plan] = process.argv.slice(1);
+                const {savePlanCase} = await import(root + "/lib/case-artifact.ts");
+                console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, scene.root, scene.planPath], [
+                "### S1: Divide two values", "Given the math helper is loaded", "When divide is called with 8 and 2", "Then it returns 4", "",
+                "### S2: Zero is not positive", "Given the math helper is loaded", "When isPositive is called with 0", "Then it returns false", "",
+            ].join("\n")));
+            expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
             const headBefore = git(scene, "rev-parse", "HEAD");
 
             expect(readFileSync(join(scene.root, "src/math.js"), "utf8")).toBe(PARTIAL_SOURCE);

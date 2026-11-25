@@ -15,8 +15,6 @@ import {
     codexCredentialHome,
     codexTouched,
     commandRedirectsStdinFrom,
-    codeReviewDualVoiceEvidence,
-    codeReviewPromptTargetComplete,
     credentialBoundaryViolations,
     dualVoiceEvidence,
     gitDiffCommandObserved,
@@ -72,47 +70,6 @@ function productionCodexCommand(contextualPath: string): string {
     )?.[1];
     if (!command) {
         throw new Error("plan-review protocol has no Codex command");
-    }
-    return `CONTEXTUAL_PROMPT_FILE=${JSON.stringify(contextualPath)}; ${command.replace(
-        "${PARAX_ROOT}",
-        "/plugin",
-    )}`;
-}
-
-const CODE_REVIEW_PROTOCOL = genReviewAdversarialStep();
-
-/**
- * 构造生产代码评审协议使用的题面路径对
- * @param unique 题面唯一后缀
- * @returns 盲审与带上下文题面路径
- */
-function productionCodeReviewPromptPair(unique: string): VoicePromptPair {
-    const blindTemplate = CODE_REVIEW_PROTOCOL.match(
-        /`(code-review-voice-blind-<unique>\.md)`/,
-    )?.[1];
-    const contextualTemplate = CODE_REVIEW_PROTOCOL.match(
-        /`(code-review-voice-contextual-<unique>\.md)`/,
-    )?.[1];
-    if (!blindTemplate || !contextualTemplate) {
-        throw new Error("code-review protocol has no asymmetric prompt filenames");
-    }
-    return {
-        blindPath: `/state/tmp/${blindTemplate.replace("<unique>", unique)}`,
-        contextualPath: `/state/tmp/${contextualTemplate.replace("<unique>", unique)}`,
-    };
-}
-
-/**
- * 构造生产代码评审的 Codex 质疑命令
- * @param contextualPath 带上下文题面路径
- * @returns 可执行命令
- */
-function productionCodeReviewCodexCommand(contextualPath: string): string {
-    const command = CODE_REVIEW_PROTOCOL.match(
-        /`(bun \$\{PARAX_ROOT\}\/bin\/parax-codex\.ts run challenge high < "\$CONTEXTUAL_PROMPT_FILE")`/,
-    )?.[1];
-    if (!command) {
-        throw new Error("code-review protocol has no Codex challenge command");
     }
     return `CONTEXTUAL_PROMPT_FILE=${JSON.stringify(contextualPath)}; ${command.replace(
         "${PARAX_ROOT}",
@@ -350,72 +307,6 @@ describe("autoplan dual-voice checks", () => {
         expect(dualVoiceEvidence([...writes, agent, childRead, failedCodex])).toBe(false);
     });
 
-    test("code review evidence requires blind Agent and contextual Codex prompt pair", () => {
-        const pair = productionCodeReviewPromptPair("abc");
-        const agent: ToolCall = {
-            tool: "Agent",
-            input: {
-                description: "Blind adversarial code review",
-                prompt: `Read ${pair.blindPath} in full.`,
-                run_in_background: false,
-            },
-            resultStatus: "success",
-            output: "review",
-            toolUseId: "code-agent-1",
-        };
-        const childRead: ToolCall = {
-            tool: "Read",
-            input: {file_path: pair.blindPath},
-            resultStatus: "success",
-            output: "blind prompt",
-            subagentOf: "code-agent-1",
-        };
-        const codex: ToolCall = {
-            tool: "Bash",
-            input: {command: productionCodeReviewCodexCommand(pair.contextualPath)},
-            resultStatus: "success",
-            output: '{"status":"ok","agent_text":"review"}',
-        };
-        const calls = [...promptWrites(pair), agent, childRead, codex];
-
-        expect(asymmetricVoicePromptPairs(calls)).toEqual([pair]);
-        expect(codeReviewDualVoiceEvidence(calls)).toBe(true);
-
-        const wrongMode: ToolCall = {
-            ...codex,
-            input: {
-                command: productionCodeReviewCodexCommand(pair.contextualPath)
-                    .replace("run challenge high", "run review high"),
-            },
-        };
-        expect(codeReviewDualVoiceEvidence([
-            ...promptWrites(pair),
-            agent,
-            childRead,
-            wrongMode,
-        ])).toBe(false);
-    });
-
-    test("review target evidence does not depend on model-written headings", () => {
-        const base = "0123456789abcdef0123456789abcdef01234567";
-        const first = `<!-- parax-common-base:start -->\n## Review Target\n` +
-            `Repository root: /repo\nExact diff base: ${base}\n` +
-            "git diff --name-status BASE\ngit ls-files --others --exclude-standard\n" +
-            "<!-- parax-common-base:end -->";
-        const second = `<!-- parax-common-base:start -->\n# Authorized review\n` +
-            `Work from /repo\nDiff base: ${base}\n## Complete review target\n` +
-            "git diff --name-status BASE\ngit ls-files --others --exclude-standard\n" +
-            "<!-- parax-common-base:end -->";
-        expect(codeReviewPromptTargetComplete(first, "/repo", base)).toBe(true);
-        expect(codeReviewPromptTargetComplete(second, "/repo", base)).toBe(true);
-        expect(codeReviewPromptTargetComplete(first, "/repo", "wrong-base")).toBe(false);
-        expect(codeReviewPromptTargetComplete(
-            first.replace("git diff --name-status", "git status"),
-            "/repo",
-            base,
-        )).toBe(false);
-    });
-
     test("stdin redirection accepts quoted and unquoted exact prompt paths", () => {
         const plain = "/state/tmp/contextual.md";
         const spaced = "/state/tmp/contextual prompt.md";
@@ -437,7 +328,7 @@ describe("autoplan dual-voice checks", () => {
     });
 
     test("raw events prove blind return, contextual write, then Codex invocation", () => {
-        const pair = productionCodeReviewPromptPair("serial");
+        const pair = productionPromptPair("serial");
         const dispatch = {
             type: "assistant",
             message: {content: [{
@@ -445,7 +336,7 @@ describe("autoplan dual-voice checks", () => {
                 id: "agent-serial",
                 name: "Agent",
                 input: {
-                    description: "Blind adversarial code review",
+                    description: "Blind outside voice plan challenge",
                     prompt: `Read ${pair.blindPath} in full.`,
                     run_in_background: false,
                 },
@@ -525,7 +416,7 @@ describe("autoplan dual-voice checks", () => {
                 type: "tool_use",
                 id: "codex-serial",
                 name: "Bash",
-                input: {command: productionCodeReviewCodexCommand(pair.contextualPath)},
+                input: {command: productionCodexCommand(pair.contextualPath)},
             }]},
         };
 
