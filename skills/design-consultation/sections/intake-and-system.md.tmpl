@@ -1,88 +1,109 @@
 ## Context and Existing System
 
-Read project CLAUDE.md, README, frontend package information, existing pages and components, styles,
-assets, and relevant constraints. Use the available repository search tools for discovery. Consume the selected Plan's
-complete strict snapshot for the requirement, intended users, scope, `proposedDesign`,
-`approvedDesignDirection`, and applicable `approvedMockups`. Project files and the user's request are
-the context when no Plan was selected.
-
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts system check || exit $?
+bun "${PARAX_ROOT}/bin/parax-design.ts" system check
 ```
 
-Retain its actual result. `canonical` supplies the exact target, complete system content, and sections;
-consume all of them. `missing` means a system remains to be established. Any unreadable
-or malformed existing file stops. If a system exists, ask whether to adjust it, propose a fresh
-direction, or cancel. A fresh direction still preserves the existing file and Decisions Log until
-final confirmation and normal publication. Use the root system and selected Plan as context for the
-proposal, and confirm the intended changes with the user.
+With `canonical`, use the exact target, complete content and sections. Ask whether to adjust the
+system, propose a fresh direction or cancel. Cancel ends consultation now. For either other choice,
+preserve the original and Decisions Log until final publication. With `missing`, continue. On error,
+report the diagnostic, leave the root file untouched and continue work independent of that system.
 
-### Existing Image References
+Read project CLAUDE.md, README, frontend package information, pages and components, styles and
+assets. Use repository search to find relevant sources. Establish the requirement and publication target:
 
-If existing approvals are needed as reference, discover canonical design-directory `approved.json`
-paths at two-level depth below `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/`. Show at
-most five in reverse path order, not mtime order. Strictly read each shown directory with
-`parax-design.ts approval read "<exact-design-dir>"` and display all five returned fields before the
-user selects one or chooses a new direction. A missing root or no candidates is empty; discovery,
-read, or parse failure stops. For a selected approval, Read the exact chosen PNG and consume its
-observable design information and confirmed feedback in the proposal; reference reuse does not
-approve this round or write Taste.
+- For an exact Plan use `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-plan-path>"`.
+  A user-supplied Plan defaults to Plan output. If it is reference only, or upstream supplied it only
+  as background, use it only as context. Keep root DESIGN.md as the output unless the user separately
+  requests Plan publication. Do not rediscover an exact background path to read it again. Supplementary
+  materials do not replace an adopted primary Plan unless the user changes the source.
+- For explicitly independent direct requirements or a non-Plan source, skip Plan discovery. Otherwise,
+  when no Plan output is requested and no exact Plan was given, look for formal Plans at the top of
+  `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`. Use the complete `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`
+  naming rule (canonical author and branch segments, each with single internal hyphens). Strictly read
+  every candidate with `read-published`. Use its actual problem and goal to establish relevance; keep
+  conflicts for clarification. No candidates, none relevant or none adopted: continue with root output.
+- Discard partial paths on enumeration failure. Report the exact source and error; skip unreadable
+  optional material, retain other successful reads. For a required Plan failure keep its target and
+  requirement; pause only the dependent steps.
+- Keep each adopted background snapshot with its source path. Bind `PLAN_FILE` and `PLAN_SNAPSHOT`
+  only to the exact Plan selected for publication. For each adopted snapshot use its
+  requirement, users, scope, `proposedDesign`, `approvedDesignDirection` and applicable `approvedMockups`
+  together. Match each adopted row by `screen`; keep `direction` and `notes`, and Read the exact PNG at
+  `path` before using visual evidence. If the PNG read fails report it, retaining the textual constraints.
+  Empty mockups are fine. Do not update the table or treat a background image as this round's approval.
 
-For a Plan mockup reference, consume its exact `path`, `direction`, and `notes` from the selected
-Plan snapshot, then Read that exact PNG and use the image with those constraints in the proposal.
-An unreadable selected PNG stops that input. Reuse as reference does not approve this round or write Taste.
+**Plan output requested without an exact target:** finish authorized independent source gathering,
+including the preference lookup below, before applying the following selection policy. A reference-only
+path is not a carried output target: leave `PLAN_FILE` unset for it. In this policy, give priority
+only to a path explicitly named for publication. A path named as background has no such priority:
+
+{{PLAN_SELECTION_POLICY:choose}}
+
+On `NO_PLAN`, ask for the exact target or explicit permission to use root DESIGN.md; wait for the
+choice. Reuse the selected snapshot and already gathered preferences. Name the actual output mode
+and exact target. Do not create a revision during intake or proposal.
+
+If the project is empty and its purpose unclear, suggest `/parax:plan` first or let the user continue.
+Now check only the image capability used by Design Setup: on Claude use `command -v codex`; on Codex
+check the built-in `$imagegen` skill. Retain the result without generating. Obtain browser status once:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-browser.ts" status
+```
+
+Keep `available` and `reason`. Report an error or unparseable status as a failed probe and use other
+available evidence; no site visit is authorized yet.
+
+{{PRIOR_LEARNINGS}}
 
 ## Confirm Context
 
-In one question prefill the known purpose, intended users, domain, and interface type: application,
-dashboard, landing page, editorial interface, or internal tool. Ask the user only to correct or fill
-gaps, and include whether they want domain research. Reuse context already confirmed. Keep the
-technical task and required implementation scope central to each design choice.
+In one question prefill the known product name, purpose, intended users, domain and interface type.
+Ask for missing information (including the name if unknown), corrections and the research choice.
+Invite the user to discuss any item directly in chat. Reuse answers already confirmed.
 
 ## Memorable Characteristic
 
-Ask what single characteristic or experience the user most wants someone to remember after using
-this interface. Reuse an explicit prior answer. Connect later deliberate differences to this answer.
-Consume the Learning evidence already read at entry, then read current preferences before proposing:
+Ask what one characteristic or experience people should remember, unless already answered. Connect
+the later deliberate differences to it, using relevant Learning and actual project evidence.
 
-```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
-```
-
-Use approved and rejected fonts, colors, layouts, and aesthetics with returned confidence and counts.
-The reader applies decay and top-three ordering without a write. Empty input is valid; bad data stops.
-Preferences are prior evidence, not approval. Surface opposing preferences and any proposed departure
-with its reason tied to the task, then follow the user's choice.
+**Preference lookup:** reuse the earlier lookup if completed. Otherwise check for
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/taste-profile.json`. If present, even when empty,
+run `bun "${PARAX_ROOT}/bin/parax-design.ts" taste show`. Use the actual approved and rejected fonts,
+colors, layouts and aesthetics, confidence and counts. Only if the file is absent, find `approved.json`
+in the current project's canonical design directories and strictly read each with
+`bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "<exact-design-dir>"`. Use the confirmed feedback;
+when using visual information Read `variant-<approved_variant>.png` in that exact directory. Missing
+designs or approvals: continue from project context. On a lookup, discovery, record or image error,
+report the source and error, skip that material and keep usable evidence. A failed Taste read does not
+trigger the missing-profile fallback. Explain any departure from prior preferences in terms of the
+current task. These reads do not approve a direction or update Taste.
 
 ## Optional Research
 
-Only when the user chose research, use WebSearch for 5–10 related products in the same domain.
-Before visiting pages, run this status command once and consume `available` and `reason`:
+Only when the user chose research, use WebSearch for 5–10 products in the domain. Reuse the status
+from intake. When available choose 3–5 relevant sites. For each one use the exact URL and managed path:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts status
-```
-
-When available, choose 3–5 relevant sites. For each one use the exact URL and managed screenshot path:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-reference-url>"
-bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot "<exact-research-png>"
-bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot
+bun "${PARAX_ROOT}/bin/parax-browser.ts" goto "<exact-reference-url>"
+bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<exact-research-png>"
+bun "${PARAX_ROOT}/bin/parax-browser.ts" snapshot
 ```
 
 Use `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-research-<site-name>.png`.
-Check each command's actual result before the next step; a failure is not a current screenshot.
-Read the actual screenshot and consume the snapshot's visible text and structure. Record the exact
-URL, observed typography/colors/layout/spacing, actual screenshot path, and whether opening, capture,
-and image reading succeeded. Research images are reference evidence, not design variants or approval.
-Report the actual number visited if fewer than intended.
+Check actual results. Read the actual screenshot and use the snapshot's visible text and structure.
+For each site record the URL, fonts, palette, layout, spacing density and aesthetic, their evidence,
+actual screenshot path and which steps succeeded. Mark observations you could not verify, especially
+exact fonts or values. Research images are references, not design variants or approvals.
 
-Skip a login-blocked or inaccessible site and explain why. Report individual failures and keep real
-evidence already obtained. With unavailable browser use search results only. A status error or
-unparseable response is a failed probe, not availability. With unavailable or failed search, say
-there is no current network evidence and proceed from project materials and existing knowledge.
-If research was declined, skip all search and browser calls. Research gaps do not block the proposal.
-Distinguish general design principles, current observations, and task-specific suggestions; cite only
-reference URLs actually obtained this round. Return to the main template's independent-suggestions
-step before forming the complete proposal.
+Skip login-blocked or inaccessible sites and explain why. On individual failure retain actual evidence
+and continue; report the actual number reached. With browser unavailable use search results only.
+With unavailable or failed search, state there is no current network evidence and use project materials
+and design knowledge. Declining research skips search and site visits. Gaps do not block consultation.
+
+Explain the landscape before independent suggestions: distinguish category conventions users expect,
+emerging trends supported by actual sources, and their fit for this product. Describe where the
+products converge, how they feel, what to keep and where this product can differ. Only challenge a
+category assumption when the product evidence supports a specific alternative. Carry these conclusions
+and evidence limits into the advice and proposal, citing only sources obtained this round.

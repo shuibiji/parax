@@ -1,70 +1,130 @@
 ## Complete Proposal
 
-Use confirmed context, the memorable characteristic, existing system and source decisions, Taste,
-actual research, and any usable independent suggestions. Present one complete coherent proposal:
-aesthetic direction, decoration level, layout, palette, typography, spacing, motion, and why these
-choices work together. Use concrete font roles, color hex candidates, and implementation constraints.
-List 2–3 choices that follow domain conventions and at least two deliberate differences. For each,
-explain the benefit, cost, and relationship to the characteristic the user wants remembered.
+Use confirmed product context and the memorable characteristic, applicable system and Plan constraints,
+prior preferences, actual research and independent suggestions. Present one coherent proposal with reasons:
+aesthetic direction, decoration, layout, palette with hex values, typography (three named fonts, their
+roles and why), spacing (numeric base unit, density and why), and motion. Show why the choices fit
+together. Explain 2–3 choices familiar in this category and at least two deliberate differences: what
+each gains, what it costs and why it suits this product. If repeating this project's light/dark, type
+and aesthetic combination, explain why it suits this brief or propose a different combination.
+
+Use design knowledge to make a recommendation, not a menu. Consider type-led minimalism, dense layered
+patterns, retro-futurism, refined high-contrast serifs, playful shapes, editorial hierarchy, exposed
+grids, geometric Art Deco, organic texture or utilitarian data layouts. Match the amount of decoration,
+grid or asymmetric layout, restrained or expressive color and functional or expressive motion to use.
+For example, consider Fraunces or Cabinet Grotesk for headings, Instrument Sans or Source Sans 3 for
+body, Geist with tabular digits for tables, and IBM Plex Mono or JetBrains Mono for code.
+
+Do not propose Papyrus, Comic Sans, Lobster, Impact, Jokerman, Bleeding Cowboys, Permanent Marker,
+Bradley Hand, Brush Script, Hobo, Trajan, Raleway, Clash Display or Courier New body text. Do not
+recommend Inter, Roboto, Arial, Helvetica, Open Sans, Lato, Montserrat, Poppins or Space Grotesk as
+the primary face by default. Avoid formulaic “Built for X” or “Designed for Y” copy and the visual
+patterns below. When the user names a choice, explain the tradeoff and honor their decision.
 
 ## Focused Adjustments
 
 Offer acceptance with previews, a focused change, other deliberate differences, a fresh direction,
-or an explicit text-only choice. Resolve one adjustment at a time. Provide 3–5 specific font candidates
-with intended roles, or 2–3 complete palettes with hex values and usage. Explain concrete layout,
-spacing, and motion tradeoffs. After a decision, check its fit with every other part and update the
-complete proposal. Explain the impact of an unconventional pairing and honor the final choice.
-Keep answers already confirmed instead of asking again.
+or text only. Resolve one adjustment at a time. For fonts give 3–5 candidates with reasons and what
+each evokes; offer the HTML preview below for font specimens, then return to this font decision.
+For color give 2–3 palettes with hex values and reasons. Explain which aesthetics suit this product
+and its layout, spacing or motion tradeoffs. Check coherence after each change, update the full proposal
+and honor the final choice. For example, check whether expressive motion with a minimal system is
+intentional, whether color must carry a lightly decorated layout, or whether dense data needs a grid
+alongside editorial layouts. Reuse confirmed choices.
 
 ## Three Preview Briefs
 
-Visual previews are the default when the backend is available. Prepare three different previews of the same complete proposal,
-labeled A/B/C. Each has
-its own fully specified screen or composition, content, primary action, hierarchy, layout, typography,
-colors, spacing, states, accessibility, responsive behavior, and motion constraints. These show the
-same system in different uses, not three competing systems. Confirm the complete proposal and all
-three briefs before paid generation. An explicit text-only choice or unavailable backend continues
-to final document confirmation without a new image approval or approved Taste.
+Default to a visual preview. For the same screen prepare A (as proposed), B (bolder), and C (more
+restrained). Each brief names the confirmed product, actual page type, specific product content and
+primary action, with hierarchy, layout, typography, colors, spacing, states and constraints. Confirm
+the full proposal and three briefs before generation. Explicit text only goes to final document
+confirmation. If the backend was unavailable and previews were not skipped, use the HTML preview below.
 
-Retain the exact directory and the A/B/C target list:
+For image previews retain the same local day's directory for feedback, regeneration and restarting:
 
 ```bash
 _DESIGN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/design-system-$(date +%Y%m%d)"
 mkdir -p "$_DESIGN_DIR"
-printf 'DESIGN_DIR: %s\n' "$_DESIGN_DIR"
 ```
 
-The paths are `$_DESIGN_DIR/variant-A.png`, `$_DESIGN_DIR/variant-B.png`, and
-`$_DESIGN_DIR/variant-C.png`. Supply their original labels, exact paths, and complete briefs:
+Confirm the directory and list `$_DESIGN_DIR/variant-A.png`, `$_DESIGN_DIR/variant-B.png` and
+`$_DESIGN_DIR/variant-C.png`. Supply their labels, exact paths and complete briefs to the following
+runtime once. Apply these checks while inspecting each image before publishing or reloading its Board:
+look for unrequested purple gradient heroes, generic three-column SaaS grids with colored icon circles,
+all-centered layouts with uniform spacing, Inter body type, stock-photo imagery, system-ui/-apple-system
+primary fonts, gradient primary buttons and uniform bubble radii. Check fonts against confirmed choices
+and available evidence, never by guessing from raster pixels. Honor explicitly requested tradeoffs.
+Send concrete issues through `pass:false` and `issues`; reread regenerated images and inspect them again.
+Mark unavailable checks as skipped without claiming quality. Show all three actual images inline before
+asking for the first Board feedback. If the user wants another iteration, keep their chosen direction
+and feedback, change what they requested through this same loop, and approve the revised direction.
 
 {{DESIGN_RUNTIME:consultation}}
 
 ## Confirmed Image Values
 
-On the visual path, after strict approval and approved Taste, Read the exact selected PNG. Identify
-observable typography, color, spacing, and other design values, then merge them with the proposal's
-reasons and task context. Ask about font names, exact colors, spacing, or other values that a raster
-image cannot establish accurately. Write user-confirmed values as decisions, not claims of precise
-image extraction. Retain the exact approved directory, PNG, and confirmed feedback. The text path
-uses the full proposal directly and adds no new image direction.
+Read the exact selected PNG after approval. Combine observable values with confirmed choices, feedback,
+proposal reasons and product context. When pixels do not establish exact fonts, colors or spacing, use
+confirmed values or mark suggestions as defaults for the final document decision. Taste stays read-only.
+
+## HTML Preview
+
+For font comparison or an unavailable image backend, write one self-contained, responsive HTML file at
+`${TMPDIR:-/tmp}/design-consultation-preview-$(date +%s).html`. Use the confirmed product name as the
+main heading. Load the proposed fonts via Google Fonts or Bunny Fonts `<link>` elements; show headings,
+body, button labels and data rows with product-specific text, side by side for competing fonts. Apply
+the proposed palette throughout. Show named hex swatches, text/background contrast, primary, secondary
+and ghost buttons, cards, form inputs and success, warning, error and information states. Lay out 2–3
+realistic pages for this product using its content, grid, spacing and radii. Use CSS variables and a
+button for light/dark mode. Avoid the visual patterns above. Open in the default browser; if opening
+fails, give the exact file path. Font comparison returns to the font choice. As the image fallback,
+proceed with confirmed text values to the complete document. Neither path creates an image approval or Taste.
 
 ## Final Document and Publication
 
-Complete every semantic section before presenting the final document. Describe the task's purpose,
-users, domain, and interface type. Explain the aesthetic direction, decoration, intended feel, and
-references actually obtained during research.
+Set `project` to the confirmed product name. Describe its purpose, users, domain, peers and interface
+type. Explain the aesthetic, decoration, intended feel, deliberate differences and actual references.
+Specify named fonts and reasons for headings, body, labels, data/tables (`tabular-nums`) and code;
+give the CDN URL or self-hosted strategy and a numeric px/rem type scale. Give primary, secondary and
+warm/cool neutral hex values and uses, success/warning/error/info colors, and dark-mode surface and
+saturation changes. Give a base spacing unit, density and numeric scale; layout approach, breakpoints
+and columns, maximum width and hierarchical radius values; purpose and enter/exit/move easing and
+micro/short/medium/long durations in ms, plus reduced motion. Preserve existing valid constraints and
+Decisions Log rows, recording this confirmed decision and rationale. Separate suggested defaults from
+verified or user-chosen values. Check the concrete content on the visual, HTML and text paths.
 
-Specify fonts for display, body text, labels, data, and code, including loading and type scale.
-Define primary, secondary, neutral, and semantic colors with their usage and dark-mode treatment.
-State the spacing base unit, density, and scale. Describe the layout, columns at each breakpoint,
-maximum content width, and radius scale. Explain motion's purpose, easing, durations, and reduced-motion
-behavior. Record the confirmed decision and its rationale.
+Use only the valid image approval adopted by the **final** proposal. A restart abandons the previous
+proposal's approval and extracted values. Return to Complete Proposal, keep applicable decisions,
+use the same day's directory and approve any new image direction. Text and HTML paths use text
+confirmation and leave the original Plan direction unchanged, including `null`.
 
-Preserve still-valid existing content and Decisions Log rows in order. Root and Plan use the same
-closed semantic input, and only the selected target is published.
+For **root output**, review the project-root CLAUDE.md before the final decision. Show the exact
+proposed reminder edit (including any conflict) alongside the complete root preview. Preserve unrelated
+content and still-valid constraints in any existing Design System section. Include these lines verbatim
+without duplicating existing instructions:
+
+```markdown
+## Design System
+Always read DESIGN.md before making any visual or UI decisions.
+All font choices, colors, spacing, and aesthetic direction are defined there.
+Do not deviate without explicit user approval.
+In QA mode, flag any code that doesn't match DESIGN.md.
+```
+
+With either target present the complete preview and defaults as directed below. Offer publication, a
+focused change followed by redisplay of the whole document, or starting over. Declining writes nothing.
+One final confirmation covers the root document and shown reminder together. With Plan output do not
+propose or write either root file. Follow the writer below only after confirmation and when permitted:
 
 {{DESIGN_SYSTEM_POLICY:consultation}}
 
-After the applicable writer and strict reader succeed, return to the main template for Learning
-and exact-path handoff. A pending final confirmation or failure keeps earlier images, approvals,
-and Taste intact and leaves publication unfinished.
+After verified root publication, use the file tools to write the agreed reminder to CLAUDE.md (create
+if missing), then Read the whole file to verify the lines and preservation of other content. If that
+write or read fails, report the actual error and unfinished step; keep the verified DESIGN.md.
+
+When the host restricts a required write, keep the exact target, confirmed content and first pending
+action. Complete independent work without blocking exit. After actual exit with write permission,
+resume that action using the original writer; pending is not published. If a write outcome is unclear,
+read its exact target before retrying. If only readback remains, read only; a pending reminder never
+requires republishing DESIGN.md. Do not resume cancelled or declined writes. Return to the main
+entry for Learning and handoff with the actual status of each target.

@@ -190,7 +190,7 @@ const exitCode = await child.exited;
 if (args[0] === "exec") {
     const id = crypto.randomUUID();
     appendFileSync(${JSON.stringify(capture)}, JSON.stringify({id, args, exitCode}) + "\\n");
-    console.log("\\nPARAX_TEST_CODEX_RECEIPT=" + id);
+    console.error("\\nPARAX_TEST_CODEX_RECEIPT=" + id);
 }
 process.exit(exitCode);
 `, {mode: 0o755});

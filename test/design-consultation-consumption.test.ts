@@ -1,28 +1,26 @@
 /**
- * @fileoverview 验证设计咨询的研究提案与发布顺序
+ * @fileoverview 验证设计咨询的取材、预览和两种发布路径
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {genDesignOutsideVoices} from "../scripts/resolvers/gen-design-runtime.ts";
 
-const ROOT = join(import.meta.dir, "..");
+const ROOT = join(import.meta.dir, "../skills/design-consultation");
 
 /**
- * 展开设计咨询主模板或分段
- * @param file 模板相对路径
- * @param host 宿主名称
+ * 读取咨询入口或分段模板
+ * @param file 相对模板路径
  */
-function render(file: string, host = "claude"): string {
-    return renderTemplate(readFileSync(join(ROOT, "skills/design-consultation", file), "utf8"), "design-consultation", getHostConfig(host), 2);
+function source(file: string): string {
+    return readFileSync(join(ROOT, file), "utf8");
 }
 
 /**
- * 核对指定边界按序出现
- * @param text 已生成的正文
- * @param steps 按顺序排列的边界
+ * 检查当前阶段按业务顺序调用的接口
+ * @param text 入口或分段正文
+ * @param steps 按顺序执行的步骤
  */
 function ordered(text: string, steps: string[]): void {
     let previous = -1;
@@ -34,64 +32,38 @@ function ordered(text: string, steps: string[]): void {
 }
 
 describe("Design Consultation production flow", () => {
-    test("consumes the selected Plan mockup image and recorded constraints", () => {
-        const text = render("sections/intake-and-system.md.tmpl");
-        ordered(text, ["consume its exact `path`, `direction`, and `notes`", "then Read that exact PNG", "use the image with those constraints"]);
+    const main = source("SKILL.md.tmpl");
+    const intake = source("sections/intake-and-system.md.tmpl");
+    const visual = source("sections/visual-and-publication.md.tmpl");
+
+    test("loads immediate decisions before intake and requests advice only after research", () => {
+        ordered(main, ["{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}", "{{SECTION:intake-and-system}}", "{{DESIGN_OUTSIDE_VOICES}}", "{{SECTION:visual-and-publication}}", "{{CAPTURE_LEARNINGS}}"]);
+        ordered(intake, ["system check", "README", "read-published", "preference lookup", "{{PLAN_SELECTION_POLICY:choose}}", "parax-browser.ts\" status", "{{PRIOR_LEARNINGS}}", "## Confirm Context", "## Optional Research"]);
+        expect(intake).toContain("taste-profile.json");
+        expect(intake).toContain('approval read "<exact-design-dir>"');
+        ordered(intake, ["reference only", "Bind `PLAN_FILE` and `PLAN_SNAPSHOT`", "leave `PLAN_FILE` unset", "explicitly named for publication", "{{PLAN_SELECTION_POLICY:choose}}"]);
+        expect(intake).toContain("screen");
+        expect(intake).toContain("notes");
+        expect(intake).toContain("exact PNG");
     });
 
-    test.each(["claude", "codex"])("places research and proposal before preview on %s", (host) => {
-        const main = render("SKILL.md.tmpl", host);
-        expect(main).not.toContain("{{");
-        ordered(main, ["## Step 0", "## Step 1", "## Step 2", "## Step 3"]);
-        const intake = render("sections/intake-and-system.md.tmpl", host);
-        ordered(intake, ["## Context and Existing System", "## Confirm Context", "## Memorable Characteristic", "parax-design.ts taste show", "## Optional Research"]);
-        const proposal = render("sections/visual-and-publication.md.tmpl", host);
-        ordered(proposal, ["## Complete Proposal", "## Focused Adjustments", "## Three Preview Briefs", "### Design Setup", "parax-design.ts approval read", "parax-design.ts taste approved", "## Confirmed Image Values", "## Final Document and Publication"]);
-        expect(proposal).toContain("three different previews of the same complete proposal");
-        expect(proposal).toContain("3–5 specific font candidates");
-        expect(proposal).toContain("2–3 complete palettes");
-        expect(main).toContain("reference only");
-        expect(main).toContain("Do not create a revision during intake or proposal");
+    test("uses actual reference evidence before summarizing its fit for this product", () => {
+        ordered(intake, ["WebSearch", 'goto "<exact-reference-url>"', 'screenshot "<exact-research-png>"', 'parax-browser.ts" snapshot', "Read the actual screenshot", "category conventions", "emerging trends"]);
+        expect(intake).toContain("no current network evidence");
     });
 
-    test("uses actual browser evidence only for opted-in research", () => {
-        const text = render("sections/intake-and-system.md.tmpl");
-        ordered(text, ["WebSearch for 5–10", "parax-browser.ts status", 'parax-browser.ts goto "<exact-reference-url>"', 'parax-browser.ts screenshot "<exact-research-png>"', "parax-browser.ts snapshot", "Read the actual screenshot"]);
-        expect(text).toContain("browser/design-research-<site-name>.png");
-        expect(text).toContain("3–5 relevant sites");
-        expect(text).toContain("no current network evidence");
-        expect(text).toContain("skip all search and browser calls");
-        expect(text).toContain("Research gaps do not block the proposal");
+    test("checks the same screen before comparison and keeps HTML and font previews separate from approval", () => {
+        ordered(visual, ["three named fonts", "font specimens", "same screen", "design-system-$(date +%Y%m%d)", "pass:false", "inline", "{{DESIGN_RUNTIME:consultation}}", "## Confirmed Image Values", "{{DESIGN_SYSTEM_POLICY:consultation}}"]);
+        expect(visual).toContain("design-consultation-preview-$(date +%s).html");
+        expect(visual).toContain("tabular-nums");
+        expect(visual).toContain("## Design System\nAlways read DESIGN.md before making any visual or UI decisions.");
     });
 
-    test("specializes independent advice and Plan binding by entry and host", () => {
-        const context = {skillName: "design-consultation", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default" as const, hostName: "claude"};
-        const advice = genDesignOutsideVoices(context);
-        expect(advice).toContain('model_reasoning_effort="medium"');
-        expect(advice).toContain("CSS variables");
-        expect(advice).toContain("300000ms");
-        expect(advice).toContain('parax-review-log.ts" write-design-outside-voices || exit $?');
-        expect(advice).toContain('parax-review-log.ts" write-design-outside-voices "$PLAN_FILE"');
-        expect(advice).toContain('parax-review-log.ts" read');
-        expect(advice).not.toContain("LITMUS SCORECARD");
-        expect(genDesignOutsideVoices({...context, hostName: "codex"})).toBe("");
-        expect(genDesignOutsideVoices({...context, skillName: "plan-design-review"})).toContain('model_reasoning_effort="high"');
-    });
-
-    test.each(["claude", "codex"])("keeps rendered document bytes and durable design decisions on %s", (host) => {
-        const text = render("sections/visual-and-publication.md.tmpl", host).replace(/\s+/g, " ");
-        expect(text).toContain("Present the returned `content` in full and verbatim");
-        expect(text).toContain("Keep confirmation and publication progress in the conversation, outside the document");
-        expect(text).toContain("Record only confirmed design choices and their rationale in `decision`");
-    });
-
-    test("confirms the full document before creating the Plan revision", () => {
-        const text = render("sections/visual-and-publication.md.tmpl");
-        ordered(text, ["one final document confirmation", "parax-plan.ts prepare-revision", "parax-plan.ts read-revision", 'replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT"', "parax-plan.ts read-revision", 'replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT"', "parax-plan.ts read-revision", "parax-plan.ts publish-revision", "parax-plan.ts read-published"]);
-        expect(text).toContain("compare its canonical target and complete content with the preview");
-        expect(text).toContain("DESIGN_APPROVAL_RUN_DIR");
+    test.each(["claude", "codex"])("renders only the accepted target's writer and reader instructions on %s", (host) => {
+        const text = renderTemplate(visual, "design-consultation", getHostConfig(host), 2);
+        ordered(text, ["one final document confirmation", "system write", "system check", "prepare-revision", "replace-design-proposal", "replace-design-direction", "read-revision", "publish-revision", "read-published"]);
+        expect(text.match(/### Generate and Inspect/g)).toHaveLength(1);
+        expect(text).not.toMatch(/taste (?:approved|rejected)/);
         expect(text).toContain("DESIGN_SYSTEM_TEXT_APPROVED=true");
-        expect(text).toContain("exactly one approval mode");
-        expect(text.replace(/\s+/g, " ")).toContain("text-only path preserves the existing image-direction node");
     });
 });

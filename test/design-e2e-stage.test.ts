@@ -500,7 +500,7 @@ test.each(["inline", "file", "bun file", "node file", "cat file", "python file",
                 expect(executed.stderr.toString()).toContain("Synthetic diagnostic");
             }
             const check: Parameters<typeof designCheckInput>[1] = {tool: "Bash", toolUseId: "codex", input: {command},
-                resultStatus: mode === "failed result" || executed.exitCode !== 0 ? "error" : "success", output: executed.stdout.toString()};
+                resultStatus: mode === "failed result" || executed.exitCode !== 0 ? "error" : "success", output: executed.stdout.toString() + executed.stderr.toString()};
             const calls = [check];
             const events: sdkRunner.AgentSdkResult["events"] = JSON.parse(JSON.stringify(calls.flatMap((call) => [
                 {type: "assistant", message: {content: [{type: "tool_use", id: call.toolUseId, name: call.tool, input: call.input}]}},
@@ -537,6 +537,25 @@ test.each(["inline", "file", "bun file", "node file", "cat file", "python file",
 
 
 
+test.each(["Keep the selected row.\nKeep keyboard focus.", ""])("Consultation advice keeps the capture receipt out of stdout: %j", (answer) => {
+    const root = mkdtempSync(join(tmpdir(), "design-advice-"));
+    try {
+        writeFileSync(join(root, "codex"), '#!/bin/sh\nprintf "%s" "$FIXTURE_ADVICE"\n', {mode: 0o755});
+        const env = {PATH: `${root}:${process.env.PATH}`, HOME: root, CODEX_HOME: root, FIXTURE_ADVICE: answer, DESIGN_CHECK_PROMPT: "Review this design"};
+        const capture = designCodexCapture({root, logDir: root}, "dispatch", env);
+        const entry = readFileSync(join(ROOT, "skills/design-consultation/SKILL.md"), "utf8");
+        const command = [...entry.matchAll(/```bash\n([\s\S]*?)\n```/g)].find((block) => block[1]!.includes("DESIGN_ANSWER=$(codex exec"))![1]!;
+        expect(Bun.spawnSync(["git", "init", "-q"], {cwd: root, env}).exitCode).toBe(0);
+        const executed = Bun.spawnSync(["bash", "-c", command], {cwd: root, env: capture.env, stdout: "pipe", stderr: "pipe"});
+        expect(executed.exitCode, executed.stderr.toString()).toBe(0);
+        expect(executed.stdout.toString()).toBe(answer ? "CODEX SAYS:\n> Keep the selected row.\n> Keep keyboard focus.\n" : "");
+        const [receipt] = capture.read();
+        expect(executed.stderr.toString().trim()).toBe(`PARAX_TEST_CODEX_RECEIPT=${receipt!.id}`);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
 test.each(["PDR", "Consultation"])("independent %s stage returns the actual Codex input receipt through the SDK environment", async (entry) => {
     const root = mkdtempSync(join(tmpdir(), "design-capture-stage-"));
     const env = {...process.env, HOME: root, TMPDIR: root, PARAX_STATE_ROOT: join(root, "state"),
@@ -553,7 +572,7 @@ test.each(["PDR", "Consultation"])("independent %s stage returns the actual Code
         expect(executed.exitCode, executed.stderr.toString()).toBe(0);
         const events = [
             {type: "assistant", message: {content: [{type: "tool_use", id: "check", name: "Bash", input: {command}}]}},
-            {type: "user", message: {content: [{type: "tool_result", tool_use_id: "check", content: executed.stdout.toString()}]}},
+            {type: "user", message: {content: [{type: "tool_result", tool_use_id: "check", content: executed.stdout.toString() + executed.stderr.toString()}]}},
         ];
         return JSON.parse(JSON.stringify({events, exitReason: "success", output: "Synthetic stage result",
             assistantTurns: [{}], toolCalls: parseNDJSON(events.map((event) => JSON.stringify(event))).toolCalls}));

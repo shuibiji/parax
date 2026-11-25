@@ -314,9 +314,8 @@ describe("generated design entry command consumption", () => {
         "Consultation on %s publishes only the selected Plan in %s mode after strict readback", (host, mode) => {
             const fx = fixture();
             const visual = product("design-consultation", host!);
-            const main = readFileSync(host === "codex" ? codexSkillPath("design-consultation")
-                : join(ROOT, "skills/design-consultation/SKILL.md"), "utf8");
-            const intake = main.slice(main.indexOf("## Step 0"), main.indexOf("## Step 1"));
+            const intake = readFileSync(host === "codex" ? codexSkillPath("design-consultation")
+                : join(ROOT, "skills/design-consultation/sections/intake-and-system.md"), "utf8");
             const image = mode === "visual" ? approve(fx, visual, "B", "design-consultation") : null;
             const priorDecisions = [
                 {...SYSTEM.decision, date: "2026-09-08", decision: "Keep keyboard-first navigation"},
@@ -334,9 +333,11 @@ describe("generated design entry command consumption", () => {
                 screen: "Queue", path: join(fx.design, "variant-A.png"),
                 direction: "Existing direction", notes: "Keep keyboard recovery",
             }]});
-            const plan = join(fx.project, "fixture-main-plan-20260910-000000.md");
+            const plan = join(fx.project, "fixture--main-plan-20260910-000000.md");
             writeFileSync(plan, original);
-            const before = JSON.parse(ok(fx, block(intake, "parax-plan.ts read-published"), {PLAN_FILE: plan}));
+            const reader = intake.match(/`(bun [^`\n]+ read-published "<exact-plan-path>")`/);
+            expect(reader).not.toBeNull();
+            const before = JSON.parse(ok(fx, reader![1]!.replace("<exact-plan-path>", "$PLAN_FILE"), {PLAN_FILE: plan}));
             expect(before.planPath).toBe(plan);
             assertSystemContent(before.proposedDesign, SYSTEM, priorDecisions);
             const retained = parseDesignSystem(before.proposedDesign);
@@ -346,9 +347,7 @@ describe("generated design entry command consumption", () => {
             const env = {PLAN_FILE: before.planPath, PLAN_TEMP: marker(ok(fx, block(visual, "parax-plan.ts prepare-revision"),
                 {PLAN_FILE: before.planPath}), "PLAN_TEMP"), DESIGN_PROPOSAL_INPUT: input};
             const proposalBlock = block(visual, "parax-plan.ts replace-design-proposal");
-            const revisionReads = proposalBlock.split("\n").filter((line) => line.includes("parax-plan.ts read-revision"));
-            expect(revisionReads).toHaveLength(2);
-            expect(JSON.parse(ok(fx, revisionReads[0]!, env)).proposedDesign).toBe(before.proposedDesign);
+            const readRevision = block(visual, "parax-plan.ts read-revision");
             const revisionBytes = readFileSync(env.PLAN_TEMP);
             const {motion, ...incomplete} = confirmedSystem;
             expect(motion).toBe(SYSTEM.motion);
@@ -357,21 +356,22 @@ describe("generated design entry command consumption", () => {
             expect(readFileSync(env.PLAN_TEMP)).toEqual(revisionBytes);
             expect(readFileSync(plan, "utf8")).toBe(original);
             writeFileSync(input, JSON.stringify(confirmedSystem) + "\n");
-            const proposed = last(ok(fx, proposalBlock, env));
-            assertSystemContent(proposed.proposedDesign, confirmedSystem, [...priorDecisions, confirmedSystem.decision]);
-            expect(proposed.approvedDesignDirection).toBe(before.approvedDesignDirection);
-            let staged = proposed;
+            ok(fx, proposalBlock, env);
+            let expectedDirection = before.approvedDesignDirection;
             if (image) {
                 const direction = join(fx.inputDir, "direction.txt");
                 const retainedConstraints = before.approvedDesignDirection.split("\n").slice(1).join("\n").trim();
                 const confirmed = `${dirname(image)}\n${image}\n${retainedConstraints}\nIBM Plex Sans; #006D77; 24px touch rows; keep the compact recovery action.`;
                 writeFileSync(direction, confirmed);
-                staged = last(ok(fx, block(visual, "parax-plan.ts replace-design-direction"), {...env, DESIGN_DIRECTION_INPUT: direction}));
-                expect(staged.approvedDesignDirection).toBe(confirmed + "\n");
+                ok(fx, block(visual, "parax-plan.ts replace-design-direction"), {...env, DESIGN_DIRECTION_INPUT: direction});
+                expectedDirection = confirmed + "\n";
             }
+            const staged = JSON.parse(ok(fx, readRevision, env));
+            assertSystemContent(staged.proposedDesign, confirmedSystem, [...priorDecisions, confirmedSystem.decision]);
+            expect(staged.approvedDesignDirection).toBe(expectedDirection);
             expect(readFileSync(plan, "utf8")).toBe(original);
             const published = last(ok(fx, block(visual, "parax-plan.ts publish-revision"), env));
-            expect(published).toMatchObject({planPath: before.planPath, proposedDesign: proposed.proposedDesign,
+            expect(published).toMatchObject({planPath: before.planPath, proposedDesign: staged.proposedDesign,
                 approvedDesignDirection: staged.approvedDesignDirection});
             expect({...published, body: before.body, proposedDesign: before.proposedDesign,
                 approvedDesignDirection: before.approvedDesignDirection}).toEqual(before);

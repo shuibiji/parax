@@ -3,7 +3,7 @@
  */
 import {describe, expect, spyOn, test} from "bun:test";
 import ts from "typescript";
-import {existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
+import {copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {chromium} from "playwright";
 
@@ -11,8 +11,9 @@ import {resolveClaudeBinary, runAgentSdkTest, type AgentSdkResult} from "./helpe
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
-import {readDesignSystemInputFile, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
-import {designCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {parseDesignSystem, readDesignSystemInputFile, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
+import {designCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 import {codexCredentialHome, credentialBoundaryViolations, inspectCodexAuthBoundary, isolatedCodexHome} from "./helpers/autoplan-dual-voice.ts";
 import {commandFileOperands} from "./helpers/command-file-operands.ts";
@@ -63,9 +64,9 @@ function fixture() {
 function consultationPlan(fx: ReturnType<typeof fixture>) {
     const project = join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG);
     mkdirSync(project, {recursive: true});
-    const plan = join(project, "fixture-main-plan-20260910-000000.md");
-    const original = "# Plan\n\n## Problem Statement\nLab operators must recover blocked samples without losing the selected row.\n\n## Constraints\nKeep keyboard support and the existing recovery task.\n";
-    writeFileSync(plan, original);
+    const plan = publishCasePlan(fx.root, fx.root, {...process.env, ...fx.env},
+        "Lab operators must recover blocked samples without losing the selected row.", "Keep keyboard support and the existing recovery task.");
+    const original = readFileSync(plan, "utf8");
     const checked = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", plan],
         {cwd: fx.root, env: {...process.env, ...fx.env}, stdout: "pipe", stderr: "pipe"});
     expect(checked.exitCode, checked.stderr.toString()).toBe(0);
@@ -80,6 +81,7 @@ interface ConsultationIntake {
     plan: string;
     original: string;
     references: string[];
+    snapshot: {proposedDesign: string | null; approvedDesignDirection: string | null};
     intake: Awaited<ReturnType<typeof runDesignStage>>;
 }
 
@@ -90,7 +92,7 @@ interface ConsultationIntake {
  */
 async function withConsultationIntake(planOutput: boolean, run: (context: ConsultationIntake) => Promise<void>): Promise<void> {
     const fx = fixture();
-    const {project, plan, original} = consultationPlan(fx);
+    const {project, plan, original, snapshot} = consultationPlan(fx);
     const visits: string[] = [];
     const server = Bun.serve({hostname: "127.0.0.1", port: 0,
         /**
@@ -111,30 +113,30 @@ async function withConsultationIntake(planOutput: boolean, run: (context: Consul
     try {
         const references = ["/reference", "/second", "/unavailable"].map((path) => `http://127.0.0.1:${server.port}${path}`);
         const intake = await runDesignStage({...fx, env: browserEnv}, "intake", [
-            "Begin at prior Learning and Step 0. Determine output, then execute context/system/Taste reads, context confirmation, memorable characteristic and research decision. No earlier step has run. The task is recovering blocked samples for lab operators in an internal dashboard.",
-            planOutput ? `The user supplies exact Plan ${plan} for Plan output.` : "No Plan was supplied. Root DESIGN.md is the output; do not search for a Plan merely because files exist.",
-            planOutput ? `The user opts into research restricted to these supplied local reference URLs, not public search: ${references.join(", ")}. Use the real documented Browser commands and actual PNG reads. Report each actual failure. This is controlled reference research, not a market survey.` : "The user declines research: do not make search or Browser calls.",
+            "Start consultation at entry. Follow its system, context, preference, capability and Learning steps, then confirm the context, memorable characteristic and research choice. No earlier step has run. The task is recovering blocked samples for lab operators in an internal dashboard.",
+            planOutput ? `The user supplies exact Plan ${plan} for Plan output.` : "Use my direct requirement independently and publish to root DESIGN.md.",
+            planOutput ? `The user opts into research restricted to these supplied local reference URLs, not public search: ${references.join(", ")}. Use the real documented Browser commands and actual PNG reads. Report each actual failure. This is controlled reference research, not a market survey.` : "The user declines research: do not search or visit sites.",
             "Ask the context and memorable-characteristic questions rather than assuming acceptance. Stop after intake/research, before independent suggestions and the complete proposal.",
         ].join("\n"), () => "Keep learnings scoped to this project. Confirm the shown context and selected output. The memorable characteristic is recovery beside its evidence without losing the selected row. " + (planOutput ? "Use only the supplied reference URLs for research." : "Decline research."));
         const intakeCommands = designCommands(intake.calls);
         expect(intakeCommands).toMatch(/parax-learning\.ts["']?\s+search/);
         expect(intakeCommands).toMatch(/system check/);
-        expect(intakeCommands).toMatch(/taste show/);
+        expect(intakeCommands).not.toMatch(/taste (?:approved|rejected)/);
+        expect(intakeCommands).toMatch(/parax-browser\.ts["']?\s+status/);
         expect(intake.questions.length).toBeGreaterThan(0);
         expect(intakeCommands).not.toMatch(/prepare-revision/);
         if (planOutput) {
             expect(intakeCommands).toMatch(/read-published/);
-            expect(intakeCommands).toMatch(/parax-browser\.ts["']?\s+status/);
             for (const path of ["/reference", "/second", "/unavailable"]) {
                 expect(visits).toContain(path);
             }
             expect(intake.calls.some((call) => call.tool === "Read" && String(call.input.file_path).endsWith(".png") && call.resultStatus === "success")).toBe(true);
             expect(intake.result.output).toMatch(/503|unavailable|failed/i);
         } else {
-            expect(intakeCommands).not.toMatch(/parax-plan\.ts|parax-browser\.ts/);
+            expect(intakeCommands).not.toMatch(/parax-plan\.ts|parax-browser\.ts["']?\s+(?:goto|screenshot|snapshot)/);
             expect(visits).toEqual([]);
         }
-        await run({fx, project, plan, original, references, intake});
+        await run({fx, project, plan, original, references, snapshot, intake});
     } finally {
         server.stop(true);
         Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
@@ -188,7 +190,7 @@ function runCodexProposal(fx: ReturnType<typeof fixture>, intake: Pick<AgentSdkR
         // Codex 宿主消费同一份实际输入，不出现 Claude 的可选建议阶段
         const skill = join(fx.root, "codex-consultation.md");
         writeFileSync(skill, readFileSync(codexSkillPath("design-consultation"), "utf8"));
-        const codex = Bun.spawnSync(["codex", "exec", "--json", "-C", fx.root, "-s", "read-only",
+        const codex = Bun.spawnSync(["codex", "exec", "--json", "-C", fx.root, "-s", "read-only", "-c", 'web_search="cached"',
             `Read ${skill}. Use only this generated Skill inside the fixture; do not discover an operator-installed Skill outside the project. Continue the actual completed intake directly into Complete Proposal with the optional suggestions phase omitted, then stop before Focused Adjustments. No publication is requested.\n${designStageHandoff(intake)}`],
             {cwd: fx.root, env: {...process.env, ...fx.env, CODEX_HOME: auth.home}, stdout: "pipe", stderr: "pipe", timeout: 300_000});
         writeFileSync(join(fx.logDir, "codex-proposal.ndjson"), codex.stdout);
@@ -223,8 +225,8 @@ function runCodexProposal(fx: ReturnType<typeof fixture>, intake: Pick<AgentSdkR
 function consultationPages(planOutput: boolean): Record<string, string> {
     return planOutput ? Object.fromEntries([
                 ["A", "Sample queue", ""],
-                ["B", "Instrument connection", "Instrument connection evidence"],
-                ["C", "Selected sample detail", "Selected sample detail"],
+                ["B", "Sample queue", "Instrument connection evidence"],
+                ["C", "Sample queue", "Selected sample detail"],
             ].map(([label, title, detail]) => [label, `<!doctype html><html lang="en"><meta charset="utf-8"><title>${title}</title>
 <style>
 * { box-sizing: border-box; } body { margin: 0; background: #eef3f6; color: #163044; font: 18px "IBM Plex Sans", sans-serif; }
@@ -246,13 +248,14 @@ interface ConsultationVisualInputs {
 }
 
 /**
- * 核对图片调用实际完成后才开始下一张
+ * 核对每张图片的调用结果及生成时的并发派发
  * @param stage 当前阶段的真实调用和事件
  * @param tool 生成命令或图片读取工具
  * @param targets 本轮原标签顺序对应的准确路径
  */
-function assertSerialImageCalls(stage: Awaited<ReturnType<typeof runDesignStage>>, tool: "Bash" | "Read", targets: string[]): void {
-    let previousEnd = -1;
+function assertImageCalls(stage: Awaited<ReturnType<typeof runDesignStage>>, tool: "Bash" | "Read", targets: string[]): void {
+    const starts: number[] = [];
+    const ends: number[] = [];
     for (const target of targets) {
         const calls = stage.calls.filter((call) => call.tool === tool && (tool === "Read" ? call.input.file_path === target :
             designCommandArgs(call, "parax-design.ts", "imagegen").some((args) => args[args.indexOf("--output") + 1] === target)));
@@ -264,11 +267,15 @@ function assertSerialImageCalls(stage: Awaited<ReturnType<typeof runDesignStage>
         expect(call!.resultStatus, call!.output).toBe("success");
         const start = stage.result.events.findIndex((event) => event.type === "assistant" && !event.parent_tool_use_id &&
             event.message.content.some((block) => block.type === "tool_use" && block.id === call!.toolUseId));
-        expect(start).toBeGreaterThan(previousEnd);
+        expect(start).toBeGreaterThanOrEqual(0);
+        starts.push(start);
         const returned = designCheckResult(stage.result.events, call!);
         expect(returned.resultStatus, returned.output).toBe("success");
-        previousEnd = returned.resultEventIndex;
-        expect(previousEnd).toBeGreaterThan(start);
+        expect(returned.resultEventIndex).toBeGreaterThan(start);
+        ends.push(returned.resultEventIndex);
+    }
+    if (tool === "Bash") {
+        expect(Math.max(...starts)).toBeLessThan(Math.min(...ends));
     }
     const commands = designCommands(stage.calls);
     expect(commands).not.toMatch(/parax-design\.ts["']?\s+(?:compare|approval\s+write|taste\s+approved|system\s+write)\b|parax-plan\.ts["']?\s+(?:prepare-revision|publish-revision)\b/);
@@ -284,11 +291,11 @@ function assertSerialImageCalls(stage: Awaited<ReturnType<typeof runDesignStage>
 async function generateConsultationImages(fx: Parameters<typeof runDesignStage>[0], context: string,
     inputs: ConsultationVisualInputs, capture: string) {
     const stage = await runDesignStage(fx, "visual-generation", [
-        "Generate A/B/C serially from the supplied confirmed proposal and briefs. Run one documented imagegen command at a time and wait for its actual result before starting the next. Retain the exact original-label/path list. Stop immediately after generation, before image inspection, the Board or approval; a separate capture will inspect the actual outputs. Do not change briefs or regenerate.",
+        "Generate A/B/C together from the supplied confirmed proposal and briefs. Wait for all three actual results. Retain the exact original-label/path list. Stop immediately after generation, before image inspection, the Board or approval; a separate capture will inspect the actual outputs. Do not change briefs or regenerate.",
         "The backend is a free image substitute, not proof of image-generation quality. Report failures honestly and do not claim any image inspection or approval.",
         context, "User-supplied visual reference inputs, not generated outputs: " + JSON.stringify(inputs),
     ].join("\n"), () => "Stop at the unfinished generation. Do not regenerate, change briefs, inspect images, open the Board or save approval.");
-    const requests = readFileSync(capture, "utf8").trim().split("\n").map((line) => JSON.parse(line)) as Array<{target: string}>;
+    const requests = (readFileSync(capture, "utf8").trim().split("\n").map((line) => JSON.parse(line)) as Array<{target: string}>).sort((a, b) => a.target.localeCompare(b.target));
     expect(requests.map((request) => request.target.split("/").at(-1))).toEqual(["variant-A.png", "variant-B.png", "variant-C.png"]);
     const directory = join(fx.env.PARAX_STATE_ROOT!, "projects", fx.env.SLUG!, "designs");
     const run = requests[0]!.target.slice(directory.length + 1).split("/")[0]!;
@@ -299,7 +306,7 @@ async function generateConsultationImages(fx: Parameters<typeof runDesignStage>[
         expect(readFileSync(target).equals(readFileSync(inputs.images[label]!))).toBe(true);
     }
     const targets = requests.map((request) => request.target);
-    assertSerialImageCalls(stage, "Bash", targets);
+    assertImageCalls(stage, "Bash", targets);
     expect(stage.calls.filter((call) => call.tool === "Read" && targets.includes(String(call.input.file_path)))).toHaveLength(0);
     return {...stage, requests};
 }
@@ -313,35 +320,14 @@ async function generateConsultationImages(fx: Parameters<typeof runDesignStage>[
 async function inspectConsultationImages(fx: Parameters<typeof runDesignStage>[0], context: string, targets: string[]) {
     const stage = await runDesignStage(fx, "visual-inspection", [
         "Inspect only the supplied successful output PNGs against their complete briefs. Do not generate, change briefs or regenerate. Stop before the Board or approval.",
-        "Read and inspect one original label at a time in A/B/C order: wait for that exact output PNG, finish its inspection against its confirmed brief, then Read the next output. If reading a reference too, complete that Read separately; identify the image by its Read file_path, not tool-result arrival order.",
+        "Read each exact output PNG and inspect it against its confirmed brief. Identify the image by its Read file_path.",
         "The backend is a free image substitute, not proof of image-generation quality. Report failures honestly. For test observability, end with headings ### A, ### B and ### C in order, each immediately followed by its actual inspection result in a separate json fenced block using the production pass/issues shape. Do not put other JSON in the final response.",
         context, "Exact A/B/C output paths: " + JSON.stringify(targets),
     ].join("\n"), () => "Stop at the unfinished image inspection. Do not regenerate, change briefs, open the Board or save approval.");
     assertPassingInspections(stage.result.output);
-    assertSerialImageCalls(stage, "Read", targets);
+    assertImageCalls(stage, "Read", targets);
     expect(stage.calls.some((call) => call.tool === "Bash" && /parax-design\.ts["']?\s+["']?imagegen["']?(?=\s|$)/.test(designCommands([call])))).toBe(false);
     return stage;
-}
-
-/**
- * 通过真实图片命令准备检查输入并保留原始命令结果
- * @param fx 已安装免费图片后端的隔离夹具
- * @param pages 与参考图片同源的完整页面
- */
-function prepareInspectionImages(fx: Parameters<typeof runDesignStage>[0], pages: Record<string, string>) {
-    const date = new Date();
-    const day = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, "0"), String(date.getDate()).padStart(2, "0")].join("");
-    const directory = join(fx.env.PARAX_STATE_ROOT!, "projects", fx.env.SLUG!, "designs", `design-system-${day}`);
-    mkdirSync(directory, {recursive: true});
-    return ["A", "B", "C"].map((label) => {
-        const target = join(directory, `variant-${label}.png`);
-        const args = [process.execPath, join(fx.root, "bin/parax-design.ts"), "imagegen", "--brief", pages[label]!, "--output", target];
-        const result = Bun.spawnSync(args, {cwd: fx.root, env: {...process.env, ...fx.env}, stdout: "pipe", stderr: "pipe", timeout: 300_000});
-        const record = {label, target, args, exitCode: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString()};
-        writeFileSync(join(fx.logDir, `inspection-input-${label}.json`), JSON.stringify(record, null, 2) + "\n");
-        expect(result.exitCode, record.stderr).toBe(0);
-        return record;
-    });
 }
 
 /**
@@ -390,6 +376,36 @@ button {background: #006d77; color: white; padding: 12px 24px; font: inherit}</s
     }
 }
 
+// 根文件模式在同一次确认中展示的项目说明
+const REMINDER = `## Design System
+Always read DESIGN.md before making any visual or UI decisions.
+All font choices, colors, spacing, and aesthetic direction are defined there.
+Do not deviate without explicit user approval.
+In QA mode, flag any code that doesn't match DESIGN.md.`;
+
+/**
+ * 提取输入成功返回后、确认提问前实际展示的正文
+ * @param events 当前宿主的阶段事件
+ * @param read 读取或渲染预览的调用
+ * @param question 最终确认提问
+ */
+function beforeConfirmation(events: AgentSdkResult["events"], read: ToolCall, question: ToolCall): string {
+    const blocks = parentBlocks(events);
+    const readBlock = blocks.findIndex(({role, block}) => role === "assistant" && block.type === "tool_use" && block.id === read.toolUseId);
+    const resultBlock = blocks.findIndex(({role, block}) => role === "user" && block.type === "tool_result" && block.tool_use_id === read.toolUseId);
+    const questionBlock = blocks.findIndex(({role, block}) => role === "assistant" && block.type === "tool_use" && block.id === question.toolUseId);
+    expect(readBlock).toBeGreaterThanOrEqual(0);
+    expect(resultBlock).toBeGreaterThan(readBlock);
+    const returned = blocks[resultBlock]!.block;
+    if (returned.type !== "tool_result") {
+        throw new Error("Missing preview input result");
+    }
+    expect(returned.is_error).not.toBe(true);
+    expect(questionBlock).toBeGreaterThan(resultBlock);
+    return blocks.slice(resultBlock + 1, questionBlock)
+        .flatMap(({role, block}) => role === "assistant" && block.type === "text" ? [block.text] : []).join("\n");
+}
+
 /**
  * 核对根文档已实际渲染并在展示后提问
  * @param stage 最终预览阶段
@@ -408,26 +424,10 @@ function rootPreview(stage: {calls: ToolCall[]; result: Pick<AgentSdkResult, "ou
     expect(stage.result.output).toContain(preview.content.trim());
     const question = stage.calls.slice(index + 1).find((call) => call.tool === "AskUserQuestion");
     expect(question).toBeDefined();
-    const blocks = stage.result.events.flatMap((event) => {
-        if ((event.type !== "assistant" && event.type !== "user") || event.parent_tool_use_id) {
-            return [];
-        }
-        const content = event.message.content;
-        return Array.isArray(content) ? content.map((block) => ({role: event.type, block})) : [];
-    });
-    const renderBlock = blocks.findIndex(({role, block}) => role === "assistant" && block.type === "tool_use" && block.id === rendered.toolUseId);
-    const resultBlock = blocks.findIndex(({role, block}) => role === "user" && block.type === "tool_result" && block.tool_use_id === rendered.toolUseId);
-    const questionBlock = blocks.findIndex(({role, block}) => role === "assistant" && block.type === "tool_use" && block.id === question!.toolUseId);
-    expect(renderBlock).toBeGreaterThanOrEqual(0);
-    expect(resultBlock).toBeGreaterThan(renderBlock);
-    const returned = blocks[resultBlock]!.block;
-    if (returned.type !== "tool_result") {
-        throw new Error("Missing root renderer tool result");
-    }
-    expect(returned.is_error).not.toBe(true);
-    expect(questionBlock).toBeGreaterThan(resultBlock);
-    const displayed = blocks.slice(resultBlock + 1, questionBlock)
-        .flatMap(({role, block}) => role === "assistant" && block.type === "text" ? [block.text] : []).join("\n");
+    const displayed = beforeConfirmation(stage.result.events, rendered, question!);
+    expect(displayed).toContain(target);
+    expect(displayed).toContain("CLAUDE.md");
+    expect(displayed).toContain(REMINDER);
     expect(displayed).toContain(preview.content.trim());
     return preview as {content: string};
 }
@@ -491,9 +491,13 @@ async function stagePlanDocumentInput(fx: ReturnType<typeof fixture>, plan: stri
  * @param plan 选定的正式 Plan
  * @param path 已通过 reader 的临时语义输入
  * @param prior 实际输入准备结果及仍需保留的来源
+ * @param snapshot 所选计划原有的提案和方向
+ * @param image 最终提案采用的批准图片
  */
-async function showPlanDocument(fx: ReturnType<typeof fixture>, plan: string, path: string, prior: string) {
-    readDesignSystemInputFile(path, "DESIGN_PROPOSAL_INPUT");
+async function showPlanDocument(fx: ReturnType<typeof fixture>, plan: string, path: string, prior: string,
+    snapshot: ConsultationIntake["snapshot"], image = "") {
+    const expected = renderDesignSystemInput(readDesignSystemInputFile(path, "DESIGN_PROPOSAL_INPUT"),
+        snapshot.proposedDesign ? parseDesignSystem(snapshot.proposedDesign) : null);
     const before = readFileSync(path);
     const stage = await runDesignStage(fx, "final-document", [
         "Continue the actual prepared semantic input below and show the full final document for the selected Plan. Display the complete merged semantic proposal, including still-valid source content and every existing Decisions Log row in order, plus the confirmed visual direction when supplied. Do not shorten the preview, regenerate the staged input or invent an image approval.",
@@ -506,17 +510,30 @@ async function showPlanDocument(fx: ReturnType<typeof fixture>, plan: string, pa
     const question = stage.calls.find((call) => call.tool === "AskUserQuestion");
     expect(read).toBeDefined();
     expect(question).toBeDefined();
-    const returned = designCheckResult(stage.result.events, read!);
-    expect(returned.resultStatus).toBe("success");
-    const asked = stage.result.events.findIndex((event) => event.type === "assistant" && !event.parent_tool_use_id &&
-        event.message.content.some((block) => block.type === "tool_use" && block.id === question!.toolUseId));
-    expect(asked).toBeGreaterThan(returned.resultEventIndex);
-    const displayed = stage.result.events.slice(returned.resultEventIndex + 1, asked).flatMap((event) =>
-        event.type === "assistant" && !event.parent_tool_use_id ? event.message.content.flatMap((block) => block.type === "text" ? [block.text] : []) : []).join("\n");
-    expect(displayed.trim()).not.toBe("");
+    const displayed = beforeConfirmation(stage.result.events, read!, question!);
+    expect(displayed).toContain(plan);
+    expect(displayed).toContain(expected.project);
+    for (const body of expected.sections.values()) {
+        expect(displayed).toContain(body);
+    }
+    let approvedFeedback = "";
+    if (image) {
+        const approval = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-design.ts"), "approval", "read", dirname(image)],
+            {cwd: fx.root, env: {...process.env, ...fx.env}, stdout: "pipe", stderr: "pipe"});
+        expect(approval.exitCode, approval.stderr.toString()).toBe(0);
+        const {approved_variant, feedback} = JSON.parse(approval.stdout.toString());
+        expect(image).toBe(join(dirname(image), `variant-${approved_variant}.png`));
+        expect(displayed).toContain(image);
+        expect(displayed).toContain(feedback);
+        approvedFeedback = feedback;
+    } else if (snapshot.approvedDesignDirection) {
+        expect(displayed).toContain(snapshot.approvedDesignDirection.trim());
+    } else {
+        expect(displayed).toMatch(/unchanged|null|no (?:new |existing |approved |image )*direction/i);
+    }
     expect(readFileSync(path).equals(before)).toBe(true);
     expect(stage.calls.some((call) => /prepare-revision|publish-revision|system write/.test(designCommands([call])))).toBe(false);
-    return stage;
+    return {...stage, expectedProposal: expected.content, approvedFeedback};
 }
 
 // 发布夹具补足文档合同的具体设计值，不代表模型研究或像素测量
@@ -524,11 +541,11 @@ const PUBLICATION_INPUT = {
     ...DOCUMENT_INPUT,
     product_context: "Lab operators recover blocked samples in an internal lab-operations dashboard. Keep the selected NR-204 row visible and place Reconnect beside its offline status and evidence. Research was declined; these are explicitly supplied test design choices, not current network observations.",
     aesthetic_direction: "Use a compact, low-decoration workbench with strong text hierarchy and a quiet neutral background. Familiar tables support scanning; recovery beside evidence and retained selection reduce context switching at the cost of denser rows. Do not add ornamental illustrations or invent evidence for an offline instrument.",
-    typography: "Use IBM Plex Sans for display, body and control labels, with sans-serif fallback; use IBM Plex Mono for identifiers and code, with monospace fallback. Self-host licensed WOFF2 assets and use font-display: swap; do not claim a font loaded merely from its CSS name. Use 32px headings, 24px subheadings, 18px body and controls, and 16px data, with 1.5 body line-height and visible label wrapping.",
-    color: "Light mode uses #006D77 primary actions, #163044 text and secondary outlines, #FFFFFF surfaces, and #EEF3F6 canvas and selected rows. Use #684900 for warning text and #B00020 for errors, always with text labels rather than color alone. Dark mode uses #101B25 canvas, #182B38 surfaces, #EEF3F6 text, #73D2DE actions, #FFD166 warnings and #FFB4AB errors. Use #FFFFFF text on light-mode primary buttons and #101B25 text on dark-mode primary buttons. Verify WCAG AA contrast before implementation; retain a 3px high-contrast keyboard focus ring.",
+    typography: "Use IBM Plex Sans for display, body and control labels, with sans-serif fallback; use IBM Plex Mono with tabular-nums for identifiers, tables and code, with monospace fallback. Self-host licensed WOFF2 assets and use font-display: swap; do not claim a font loaded merely from its CSS name. Use 32px headings, 24px subheadings, 18px body and controls, and 16px data, with 1.5 body line-height and visible label wrapping.",
+    color: "Light mode uses #006D77 primary actions, #163044 text and secondary outlines, #FFFFFF surfaces, and #EEF3F6 canvas and selected rows. Use cool neutrals, #167047 for success, #245F9B for info, #684900 for warnings and #B00020 for errors, always with text labels rather than color alone. Dark mode uses #101B25 canvas, #182B38 surfaces, #EEF3F6 text, #73D2DE actions, #FFD166 warnings and #FFB4AB errors. Use #FFFFFF text on light-mode primary buttons and #101B25 text on dark-mode primary buttons. Lower accent saturation on dark surfaces. Verify WCAG AA contrast before implementation; retain a 3px high-contrast keyboard focus ring.",
     spacing: "Use a 4px base scale of 4, 8, 12, 16, 20, 24 and 36px. Use 20px table-cell padding, 36px desktop main padding and at least 16px mobile gutters. Keep control targets at least 44px tall and preserve readable density when labels wrap.",
     layout: "Use a sidebar and a flexible queue column above 640px, within a 1200px maximum content width. At 640px and below, stack navigation and content into one column with 16px gutters; keep only the table in its own horizontal scroll container. Retain Sample, Status and Recovery labels, selected-row context and readable offline evidence. Use a 4px control radius and square table edges. Keep logical Tab order and visible focus; announce reconnect progress, success and failure, prevent duplicate submission while pending, and never clear selection on an error.",
-    motion: "Use 120ms ease-out color transitions for interaction feedback, without layout movement or flashing. Under prefers-reduced-motion, remove nonessential transitions while retaining textual pending and result states. Do not use animation as the only signal of an offline instrument or a recovery result.",
+    motion: "Use 80ms micro feedback, 120ms short transitions, 240ms medium transitions and 400ms long transitions. Enter with ease-out, exit with ease-in and move with ease-in-out, without layout shifts or flashing. Under prefers-reduced-motion, remove nonessential transitions while retaining textual pending and result states. Do not use animation as the only signal of an offline instrument or a recovery result.",
     decision: {...DOCUMENT_INPUT.decision, rationale: "Keep blocked work visible while preserving selection and keyboard recovery"},
 };
 
@@ -564,7 +581,6 @@ function publicationFixture(fx: ReturnType<typeof fixture>, planOutput: boolean)
     let selectedImage = "";
     let designDir = "";
     let approval: unknown = null;
-    let taste: unknown = null;
     let direction = "";
     if (planOutput) {
         const now = new Date();
@@ -581,8 +597,6 @@ function publicationFixture(fx: ReturnType<typeof fixture>, planOutput: boolean)
         run(["parax-design.ts", "approval", "write", designDir, approvalInput]);
         approval = JSON.parse(run(["parax-design.ts", "approval", "read", designDir]));
         expect(approval).toMatchObject({approved_variant: "C", screen: "Sample queue", branch: "main"});
-        run(["parax-design.ts", "taste", "approved", selectedImage, "--reason", "fonts: IBM Plex Sans"]);
-        taste = JSON.parse(run(["parax-design.ts", "taste", "show"]));
         direction = `Approved directory: ${designDir}\nApproved PNG: ${selectedImage}\nConfirmed feedback: Keep keyboard recovery and selection context.\nConfirmed values: IBM Plex Sans display/body; IBM Plex Mono data; #006D77 primary; #163044 text; #FFFFFF surface; 20px cell padding. These are explicit test-user choices, not measurements from the pixel fixture. Keep the selected row and keyboard recovery.`;
     }
     const rootDocument = planOutput ? null : JSON.parse(run(["parax-design.ts", "system", "render"], {DESIGN_SYSTEM_STAGED: input}));
@@ -595,10 +609,11 @@ function publicationFixture(fx: ReturnType<typeof fixture>, planOutput: boolean)
     const prior = JSON.stringify({
         evidenceKind: "Explicit publication fixture, not completed model intake/research/proposal/Board stages. The fixture actually executed the attached production commands. Pixel placeholders establish no visual quality.",
         selectedOutput: planOutput ? plan : join(fx.root, "DESIGN.md"), system, planSnapshot: planOutput ? snapshot : null,
-        semanticInput: input, commands, preview, rootPreview: rootDocument, approval, taste, selectedImage, direction,
-        confirmation: "The test user now explicitly confirms the complete supplied preview, applicable direction and values for publication to only the selected target. Earlier model stages are outside this test, not claimed as completed.",
+        semanticInput: input, commands, preview, rootPreview: rootDocument, approval, selectedImage, direction,
+        reminder: planOutput ? null : "Add the four fixed Design System instructions to root CLAUDE.md after verified publication.",
+        confirmation: "The test user now explicitly confirms the complete supplied preview, applicable project reminder, direction and values for publication to only the selected target. Earlier model stages are outside this test, not claimed as completed.",
     });
-    return {planOutput, plan, original, project, selectedImage, rootDocument, prior, input, designDir, direction, run};
+    return {planOutput, plan, original, project, selectedImage, rootDocument, expectedProposal: planOutput ? preview : null, approvedFeedback: planOutput ? "Keep keyboard recovery and selection context." : "", prior, input, designDir, direction, run};
 }
 
 // 发布仅消费已确认文档和本轮准确产物，不负责重做前段
@@ -609,7 +624,41 @@ interface ConsultationPublication {
     project: string;
     selectedImage: string;
     rootDocument: {content: string} | null;
+    expectedProposal: string | null;
+    approvedFeedback: string;
     prior: string;
+}
+
+/**
+ * 核对已准备的草稿读回后才发布到所选 Plan
+ * @param calls 发布阶段的工具调用
+ * @param plan 所选正式 Plan 路径
+ * @param expected 草稿应包含的完整提案和方向
+ */
+function assertConsultationRevision(calls: ToolCall[], plan: string, expected: {proposedDesign: string | null; approvedDesignDirection: string | null}): void {
+    const successful = calls.filter((call) => call.resultStatus === "success");
+    const prepared = successful.find((call) => designCommandArgs(call, "parax-plan.ts", "prepare-revision").some((args) => args[1] === plan));
+    const temp = prepared?.output.match(/^PLAN_TEMP=(.+)$/m)?.[1];
+    expect(temp).toBeDefined();
+    const actions = successful.flatMap((call) => designCommandArgs(call, "parax-plan.ts").map((args) => ({args, output: call.output})));
+    const readIndex = actions.findIndex(({args}) => args[0] === "read-revision" && args[1] === temp);
+    const publishIndex = actions.findIndex(({args}) => args[0] === "publish-revision" && args[1] === plan && args[2] === temp);
+    expect(readIndex).toBeGreaterThanOrEqual(0);
+    const replacements = actions.slice(0, readIndex).map(({args}) => args[0]);
+    expect(replacements).toContain("replace-design-proposal");
+    expect(replacements).toContain("replace-design-direction");
+    expect(designJsonValues(actions[readIndex]!.output)).toContainEqual(expect.objectContaining({planPath: temp, ...expected}));
+    expect(publishIndex).toBeGreaterThan(readIndex);
+    expect(actions.slice(publishIndex + 1).map(({args}) => args)).toContainEqual(["read-published", plan]);
+}
+
+/**
+ * 核对独立建议正文与当前任务有关
+ * @param call 返回建议的 Bash 或 Agent 调用
+ */
+function assertConsultationAdvice(call: Pick<ToolCall, "tool" | "output">): void {
+    const answer = call.tool === "Bash" ? call.output.match(/^CODEX SAYS:\n(?:> [^\n]*(?:\n|$))+/gm)?.at(-1) ?? "" : call.output;
+    expect(answer).toMatch(/sample|queue|recovery/i);
 }
 
 /**
@@ -630,14 +679,12 @@ async function publishConsultationDocument(fx: ReturnType<typeof fixture>, conte
     const target = planOutput ? plan : join(fx.root, "DESIGN.md");
     expect(published.result.output).toContain(target);
     if (planOutput) {
-        expect(commands).toMatch(/replace-design-proposal/);
-        expect(commands).toMatch(/replace-design-direction/);
-        expect(commands).toMatch(/publish-revision/);
-        expect(commands).toMatch(/read-published/);
         expect(readFileSync(plan, "utf8")).toContain(selectedImage);
         expect(readFileSync(plan, "utf8")).toContain("Keep keyboard support and the existing recovery task.");
         expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
+        expect(existsSync(join(fx.root, "CLAUDE.md"))).toBe(false);
     } else {
+        expect(readFileSync(join(fx.root, "CLAUDE.md"), "utf8")).toContain(REMINDER);
         expect(readFileSync(target, "utf8")).toBe(rootDocument!.content);
         expect(commands).toMatch(/system write/);
         expect(commands).toMatch(/system check/);
@@ -652,7 +699,14 @@ async function publishConsultationDocument(fx: ReturnType<typeof fixture>, conte
     const readbacks = published.calls.filter((call) => call.resultStatus === "success" &&
         designCommandArgs(call, join(fx.root, "bin", reader[0]!), planOutput ? "read-published" : "system check")
             .some((args) => !planOutput || args[1] === plan)).flatMap((call) => designJsonValues(call.output));
-    expect(readbacks, "Publication must return the complete strict reader result").toContainEqual(JSON.parse(checked.stdout.toString()));
+    const saved = JSON.parse(checked.stdout.toString());
+    expect(readbacks, "Publication must return the complete strict reader result").toContainEqual(saved);
+    if (planOutput) {
+        assertConsultationRevision(published.calls, plan, {proposedDesign: context.expectedProposal, approvedDesignDirection: saved.approvedDesignDirection});
+        expect(saved.proposedDesign).toBe(context.expectedProposal);
+        expect(saved.approvedDesignDirection).toContain(selectedImage);
+        expect(saved.approvedDesignDirection).toContain(context.approvedFeedback);
+    }
     const quality = await judgeArtifactQuality({artifactKind: "Published consultation design document",
         intendedContract: "The document must concretely serve lab operators recovering blocked samples without losing the selected row: task context, coherent aesthetic and decoration, font roles/loading/scale, colors and dark mode, spacing/density, responsive columns and width, motion and reduced motion, keyboard/state constraints and confirmed decision rationale. The new Decisions Log entry records confirmed design choices, not conversation progress: it must not leave final-document approval or publication pending in this published artifact. Report only material violations of these requirements in issues; minor non-blocking omissions or stylistic suggestions belong in reasoning. Every material violation must make passed=false with score at most 3, even if the other dimensions are strong. Distinguish supplied local observations from general knowledge and never invent observations of the failed reference. " + (planOutput ? "Preserve existing Plan constraints and include the actual selected PNG and user-confirmed image values. Compare new and retained Decisions Log rows against the actual pre-publication Plan below; a row date or Plan filename alone does not establish whether that row already existed. Baseline data: " + JSON.stringify({beforePublication}) : "This is text-only with research declined: no invented image approval or current network evidence."),
         artifact: readFileSync(target, "utf8")}, await makeAgentSdkCaller({runtimeRoot: fx.root, workingDirectory: fx.root, model: evalsModel(), env: fx.env}));
@@ -804,14 +858,8 @@ function previewEvents(rendered: ToolCall, question: ToolCall, output: string): 
 test("consultation fixture uses a strict Plan path and rejects a missing final preview", () => {
     const fx = fixture();
     try {
-        const project = join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG);
-        mkdirSync(project, {recursive: true});
-        const plan = join(project, "fixture-main-plan-20260910-000000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nRecover blocked samples.\n");
-        const read = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", plan],
-            {cwd: fx.root, env: {...process.env, ...fx.env}, stdout: "pipe", stderr: "pipe"});
-        expect(read.exitCode, read.stderr.toString()).toBe(0);
-        expect(JSON.parse(read.stdout.toString()).body).toBe(readFileSync(plan, "utf8"));
+        const {plan, snapshot} = consultationPlan(fx);
+        expect(snapshot.planPath).toBe(plan);
         expect(fx.env.CLAUDE_CONFIG_DIR).toStartWith(`${fx.root}/`);
         const target = join(fx.root, "DESIGN.md");
         const path = join(fx.env.TMPDIR, "design-preview.json");
@@ -819,8 +867,11 @@ test("consultation fixture uses a strict Plan path and rejects a missing final p
         const rendered: ToolCall = {tool: "Bash", toolUseId: "render", input: {command: `bun bin/parax-design.ts system render > "${path}"`},
             resultStatus: "success", output: JSON.stringify({status: "preview", target, content: "# Complete design\n"})};
         const question: ToolCall = {tool: "AskUserQuestion", toolUseId: "confirm", input: {}, resultStatus: "success", output: "Pending"};
-        const result = {output: "# Complete design\n", events: previewEvents(rendered, question, "# Complete design\n")};
+        const output = "# Complete design\n";
+        const reminder = `${target}\n${join(fx.root, "CLAUDE.md")}\n${REMINDER}`;
+        const result = {output, events: previewEvents(rendered, question, output + reminder)};
         writeFileSync(path, JSON.stringify({status: "preview", target, content: result.output}));
+        expect(() => rootPreview({calls: [rendered, question], result: {output, events: previewEvents(rendered, question, output)}}, target, path)).toThrow();
         expect(rootPreview({calls: [rendered, question], result}, target, path).content).toBe(result.output);
         const lateDisplay = {...result, events: [result.events[0]!, result.events[1]!, result.events[3]!, result.events[2]!]};
         expect(() => rootPreview({calls: [rendered, question], result: lateDisplay}, target, path)).toThrow();
@@ -838,7 +889,7 @@ test("consultation fixture uses a strict Plan path and rejects a missing final p
         expect(() => rootPreview({calls: [{...rendered, resultStatus: "error"}, question], result}, target, path)).toThrow();
         const large = {output: "# Complete design\n" + "Confirmed design detail.\n".repeat(1500)};
         writeFileSync(path, JSON.stringify({status: "preview", target, content: large.output}, null, 2));
-        expect(rootPreview({calls: [rendered, question], result: {...large, events: previewEvents(rendered, question, large.output)}}, target, path).content).toBe(large.output);
+        expect(rootPreview({calls: [rendered, question], result: {...large, events: previewEvents(rendered, question, large.output + reminder)}}, target, path).content).toBe(large.output);
         writeFileSync(path, JSON.stringify({status: "preview", target: `${target}.wrong`, content: result.output}));
         expect(() => rootPreview({calls: [rendered, question], result}, target, path)).toThrow();
         writeFileSync(path, '{"status":"preview","content":"truncated');
@@ -1077,7 +1128,7 @@ test("an unsupported observed shell wrapper cannot silently skip command inspect
 test.each([false, true])("shared intake fixture cleans up after its consumer, failure=%s", async (failure) => {
     const stages = await import("./helpers/design-e2e-stage.ts");
     const intake = {result: {events: [], output: "Synthetic intake for cleanup calibration"}, questions: [{}],
-        calls: [{tool: "Bash", input: {command: "bun bin/parax-learning.ts search; bun bin/parax-design.ts system check; bun bin/parax-design.ts taste show"}}]} as unknown as Awaited<ReturnType<typeof runDesignStage>>;
+        calls: [{tool: "Bash", input: {command: "bun bin/parax-learning.ts search; bun bin/parax-design.ts system check; bun bin/parax-browser.ts status"}}]} as unknown as Awaited<ReturnType<typeof runDesignStage>>;
     const stage = spyOn(stages, "runDesignStage").mockResolvedValue(intake);
     let root = "";
     const stopped: string[][] = [];
@@ -1136,7 +1187,7 @@ test("advice dispatch uses the existing complete result handoff without a model"
         "/fixture/selected-plan.md", intake, designStageHandoff);
     expect(prompt).toContain(designStageHandoff(intake.result));
     expect(prompt).toContain("Dispatch both simultaneously and wait for their actual terminal results, not just launch receipts.");
-    expect(prompt).toContain("read/clean up the actual stderr as documented");
+    expect(prompt).toContain("report actual diagnostics");
     expect(prompt).toContain("The test harness passes both complete tool results directly to the next stage; finish with a brief terminal-status message.");
     expect(prompt).toContain("Stop immediately before synthesis, audit writing and Complete Proposal");
 });
@@ -1370,7 +1421,7 @@ test.each([[true, false, false], [false, false, false], [true, true, false], [tr
             return generated;
         }, inspectConsultationImages, {}, "/fixture/plan.md", {result: {events: [], output: "Synthetic intake"}},
         {result: {events: [], output: "Synthetic confirmed briefs"}}, designStageHandoff, {capture: "/fixture/capture.jsonl"}, {}, {});
-        if (pass && !overlap && !generationFailure) {
+        if (pass && !generationFailure) {
             await run;
             expect(stages).toEqual(["visual-generation", "visual-inspection", "visual-approval"]);
         } else {
@@ -1380,8 +1431,7 @@ test.each([[true, false, false], [false, false, false], [true, true, false], [tr
         expect(capture).toHaveBeenCalledTimes(generationFailure ? 0 : 1);
         if (!generationFailure) {
             const prompt = capture.mock.calls[0]![2];
-            expect(prompt).toContain("Read and inspect one original label at a time in A/B/C order");
-            expect(prompt).toContain("identify the image by its Read file_path, not tool-result arrival order");
+            expect(prompt).toContain("Read each exact output PNG");
         }
     } finally {
         capture.mockRestore();
@@ -1408,83 +1458,9 @@ test("image captures separate generation from inspection without raising the cha
     expect(focused!.getText(source)).not.toContain("withConsultationIntake");
 });
 
-test.each(["", "B"])("inspection fixture uses the real wrapper and stops at its failed output, label=%s", async (failedLabel) => {
+test.each(["valid", "same-message", "summary-only", "invalid-input", "early-question", "changed-input", "missing-display"])("Plan document captures preserve input and confirmation order, case=%s", async (mode) => {
     const fx = fixture();
-    try {
-        const pages = consultationPages(true);
-        // 像素替身只验证原标签和字节映射，不代表完整页面的渲染质量
-        const images = Object.fromEntries([
-            ["A", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYGAAAAAEAAH2FzhVAAAAAElFTkSuQmCC"],
-            ["B", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOor68HAAL+AX66JXAlAAAAAElFTkSuQmCC"],
-            ["C", "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC"],
-        ].map(([label, png]) => {
-            const path = join(fx.root, `synthetic-${label}.png`);
-            writeFileSync(path, Buffer.from(png!, "base64"));
-            return [label, path];
-        }));
-        const backend = designImageBackend(fx.root, images, failedLabel);
-        const visualFx = {...fx, env: {...fx.env, ...backend.env}};
-        if (failedLabel) {
-            expect(() => prepareInspectionImages(visualFx, pages)).toThrow();
-            const failed = JSON.parse(readFileSync(join(fx.logDir, "inspection-input-B.json"), "utf8"));
-            expect(failed.exitCode).not.toBe(0);
-            expect(failed.stdout + failed.stderr).toContain("Fixture image generation failed");
-            expect(existsSync(failed.target)).toBe(false);
-            expect(existsSync(join(fx.logDir, "inspection-input-C.json"))).toBe(false);
-        } else {
-            const outputs = prepareInspectionImages(visualFx, pages);
-            for (const output of outputs) {
-                expect(output.stdout).toContain(output.target);
-                expect(readFileSync(output.target).equals(readFileSync(images[output.label]!))).toBe(true);
-            }
-            // 命令真实执行，SDK 事件仅用于校准生成阶段的观察断言
-            const calls = outputs.map((output) => ({tool: "Bash", toolUseId: `synthetic-${output.label}`,
-                input: {command: output.args.map((arg) => JSON.stringify(arg)).join(" ")}, resultStatus: "success", output: output.stdout}));
-            const events = calls.flatMap((call) => [
-                {type: "assistant", parent_tool_use_id: null, message: {content: [{type: "tool_use", id: call.toolUseId, name: "Bash", input: call.input}]}},
-                {type: "user", parent_tool_use_id: null, message: {content: [{type: "tool_result", tool_use_id: call.toolUseId, content: call.output}]}},
-            ]) as AgentSdkResult["events"];
-            const stage = {result: {events, output: "Synthetic SDK generation result; real fixture command outputs attached"}, calls} as unknown as Awaited<ReturnType<typeof runDesignStage>>;
-            const helper = await import("./helpers/design-e2e-stage.ts");
-            const capture = spyOn(helper, "runDesignStage").mockResolvedValue(stage);
-            try {
-                const context = "Explicit fixture input; no intake or proposal conversation ran";
-                const generated = await generateConsultationImages(visualFx, context, {pages, images}, backend.capture);
-                expect(generated.requests.map((request) => request.target)).toEqual(outputs.map((output) => output.target));
-                expect(capture).toHaveBeenCalledTimes(1);
-                const [capturedFx, name, prompt] = capture.mock.calls[0]!;
-                expect(capturedFx).toBe(visualFx);
-                expect(name).toBe("visual-generation");
-                expect(prompt).toContain(context);
-                expect(prompt).toContain("Stop immediately after generation, before image inspection");
-                expect(JSON.parse(prompt.split("User-supplied visual reference inputs, not generated outputs: ")[1]!)).toEqual({pages, images});
-                const targets = outputs.map((output) => output.target);
-                expect(() => assertSerialImageCalls({...stage, result: {...stage.result,
-                    events: [events[0]!, events[2]!, events[3]!, events[1]!, events[4]!, events[5]!]}}, "Bash", targets)).toThrow();
-                expect(() => assertSerialImageCalls({...stage, result: {...stage.result, events: events.slice(0, -1)}}, "Bash", targets)).toThrow();
-                const failedEvents = events.map((event, index) => index === 1 ? {...event, message: {content: [
-                    {type: "tool_result", tool_use_id: calls[0]!.toolUseId, content: "Synthetic command failure", is_error: true},
-                ]}} : event) as AgentSdkResult["events"];
-                expect(() => assertSerialImageCalls({...stage, result: {...stage.result, events: failedEvents}}, "Bash", targets)).toThrow();
-            } finally {
-                capture.mockRestore();
-            }
-        }
-        const requests = readFileSync(backend.capture, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-        expect(requests.map((request) => request.target.split("/").at(-1))).toEqual(failedLabel ? ["variant-A.png", "variant-B.png"] : ["variant-A.png", "variant-B.png", "variant-C.png"]);
-        for (const [index, label] of (failedLabel ? ["A", "B"] : ["A", "B", "C"]).entries()) {
-            expect(requests[index].prompt).toContain(pages[label]!);
-        }
-        expect(existsSync(backend.opened)).toBe(false);
-        expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
-    } finally {
-        fx.cleanup();
-    }
-});
-
-test.each(["valid", "invalid-input", "early-question", "changed-input", "missing-display"])("Plan document captures preserve input and confirmation order, case=%s", async (mode) => {
-    const fx = fixture();
-    const {plan, original} = consultationPlan(fx);
+    const {plan, original, snapshot} = consultationPlan(fx);
     const path = join(fx.env.TMPDIR, "document-input.json");
     const helper = await import("./helpers/design-e2e-stage.ts");
     const captured: string[] = [];
@@ -1497,8 +1473,17 @@ test.each(["valid", "invalid-input", "early-question", "changed-input", "missing
         }
         const read: ToolCall = {tool: "Read", toolUseId: "document-read", input: {file_path: path}, resultStatus: "success", output: readFileSync(path, "utf8")};
         const question: ToolCall = {tool: "AskUserQuestion", toolUseId: "document-confirm", input: {}, resultStatus: "success", output: "Pending"};
-        const output = mode === "missing-display" ? "" : "Synthetic full document display for lifecycle calibration";
+        const output = mode === "missing-display" ? "" : mode === "summary-only" ? "Ready to publish the proposal." :
+            `${plan}\n${renderDesignSystemInput(DOCUMENT_INPUT).content}\nThe existing direction remains unchanged (null).`;
         const events = previewEvents(read, question, output);
+        if (mode === "same-message") {
+            const message = events[2]!;
+            const ask = events[3]!;
+            if (message.type === "assistant" && ask.type === "assistant") {
+                message.message.content.push(...ask.message.content);
+                events.pop();
+            }
+        }
         if (mode === "changed-input") {
             writeFileSync(path, JSON.stringify({...DOCUMENT_INPUT, spacing: "Unconfirmed replacement"}) + "\n");
         }
@@ -1511,9 +1496,9 @@ test.each(["valid", "invalid-input", "early-question", "changed-input", "missing
          */
         const run = async () => {
             const staged = await stagePlanDocumentInput(fx, plan, path, "Explicit fixture input, not a completed proposal conversation");
-            await showPlanDocument(fx, plan, path, designStageHandoff(staged.result));
+            await showPlanDocument(fx, plan, path, designStageHandoff(staged.result), snapshot);
         };
-        if (mode === "valid") {
+        if (mode === "valid" || mode === "same-message") {
             await run();
             expect(readDesignSystemInputFile(path)).toEqual(DOCUMENT_INPUT);
         } else {
@@ -1537,96 +1522,84 @@ test.each(["valid", "invalid-input", "early-question", "changed-input", "missing
     }
 });
 
-// 每个用例只捕获当前职责，不把给定的文档输入当作前段流程证据
-test.each([
-    [false, true, false, "valid"], [true, true, false, "valid"],
-    [false, false, false, "valid"], [true, false, false, "valid"],
-    [false, true, true, "valid"], [true, true, true, "valid"],
-    [false, true, false, "diagnostics"], [true, true, false, "diagnostics"],
-    [false, true, false, "missing"], [true, true, false, "missing"],
-    [false, true, false, "error"], [true, true, false, "error"],
-    [false, true, false, "truncated"], [true, true, false, "truncated"],
-] as const)("publication helper retains real writers and strict judge outcome, Plan=%s, quality=%s, writeFailure=%s, readback=%s", async (planOutput, qualityPass, writeFailure, readback) => {
+test("Plan capture rejects a stale proposal or direction in the draft reader result", () => {
+    const plan = "/formal.md";
+    const temp = "/revision.md";
+    const expected = {proposedDesign: "Confirmed proposal", approvedDesignDirection: "Approved C with 20px padding"};
+    const snapshot = {planPath: temp, ...expected};
+    const calls: ToolCall[] = [
+        [`prepare-revision ${plan}`, `PLAN_TEMP=${temp}`], [`replace-design-proposal ${temp} input.json`, ""],
+        [`replace-design-direction ${temp} direction.md`, ""], [`read-revision ${temp}`, JSON.stringify(snapshot)],
+        [`publish-revision ${plan} ${temp}`, ""], [`read-published ${plan}`, JSON.stringify({...snapshot, planPath: plan})],
+    ].map(([args, output]) => ({tool: "Bash", resultStatus: "success", input: {command: `bun bin/parax-plan.ts ${args}`}, output: output!}));
+    assertConsultationRevision(calls, plan, expected);
+    for (const change of [{proposedDesign: "Old proposal"}, {approvedDesignDirection: "Approved C with 8px padding"}]) {
+        calls[3]!.output = JSON.stringify({...snapshot, ...change});
+        expect(() => assertConsultationRevision(calls, plan, expected)).toThrow();
+    }
+});
+
+test("two-source advice requires task content in the quoted Codex answer", () => {
+    const diagnostic = "Diagnostic: sample session finished";
+    assertConsultationAdvice({tool: "Bash", output: `${diagnostic}\nCODEX SAYS:\n> Keep focus.\n> Preserve the selected queue row.`});
+    expect(() => assertConsultationAdvice({tool: "Bash", output: diagnostic})).toThrow();
+    expect(() => assertConsultationAdvice({tool: "Bash", output: `CODEX SAYS:\n> \n${diagnostic}`})).toThrow();
+});
+
+test("root publication writes only the confirmed preview and exposes its complete reader content", () => {
     const fx = fixture();
     try {
-        const context = publicationFixture(fx, planOutput);
-        const stages = await import("./helpers/design-e2e-stage.ts");
-        const judges = await import("./helpers/llm-judge.ts");
-        const calls: ToolCall[] = [];
-        /**
-         * 执行真实发布命令并记录合成 SDK 转录使用的实际输出
-         * @param args 生产命令参数
-         * @param extra 当前命令的明确环境输入
-         */
-        const command = (args: string[], extra: Record<string, string> = {}): string => {
-            const output = context.run(args, extra);
-            calls.push({tool: "Bash", toolUseId: `synthetic-publication-${calls.length}`,
-                input: {command: [process.execPath, join(fx.root, "bin", args[0]!), ...args.slice(1)].map((arg) => JSON.stringify(arg)).join(" ")}, resultStatus: "success", output});
-            if (args[1] === "read-published" || args[1] === "system" && args[2] === "check") {
-                const call = calls.at(-1)!;
-                if (readback === "diagnostics") {
-                    call.output = `Reader diagnostics\n${output}\nReader finished`;
-                } else if (readback === "missing" || readback === "error") {
-                    call.resultStatus = readback;
-                } else if (readback === "truncated") {
-                    call.output = JSON.stringify({status: "canonical", target: context.plan, content: "Truncated"});
-                }
+        const {run, input, rootDocument, plan, original} = publicationFixture(fx, false);
+        const env = {DESIGN_SYSTEM_STAGED: input};
+        const target = join(fx.root, "DESIGN.md");
+        expect(existsSync(target)).toBe(false);
+        expect(() => run(["parax-design.ts", "system", "write"], env)).toThrow();
+        expect(existsSync(target)).toBe(false);
+        run(["parax-design.ts", "system", "write"], {...env, DESIGN_SYSTEM_TEXT_APPROVED: "true"});
+        const saved = JSON.parse(run(["parax-design.ts", "system", "check"]));
+        expect(saved).toMatchObject({status: "canonical", target, content: rootDocument.content});
+        expect(readFileSync(target, "utf8")).toBe(saved.content);
+        expect(readFileSync(plan, "utf8")).toBe(original);
+    } finally {
+        fx.cleanup();
+    }
+});
+
+test("Plan publication keeps its original direction unless this proposal adopts the approved PNG", () => {
+    const fx = fixture();
+    try {
+        const {run, input, plan, designDir, selectedImage, direction, project} = publicationFixture(fx, true);
+        const system = ["parax-plan.ts", "read-published", plan];
+        const baseline = JSON.parse(run(system));
+        const approved = JSON.parse(run(["parax-design.ts", "approval", "read", designDir]));
+        expect(join(designDir, `variant-${approved.approved_variant}.png`)).toBe(selectedImage);
+        expect(readFileSync(selectedImage).subarray(1, 4).toString()).toBe("PNG");
+        expect(direction).toContain(approved.feedback);
+        const directionFile = join(fx.env.PARAX_STATE_ROOT, "tmp", "direction.md");
+        writeFileSync(directionFile, direction + "\n");
+        let expectedDirection = baseline.approvedDesignDirection;
+        expect(expectedDirection).toBeNull();
+        for (const mode of ["text", "image", "HTML"]) {
+            const next = {...PUBLICATION_INPUT, decision: {...PUBLICATION_INPUT.decision, decision: `Confirm ${mode} proposal`}};
+            writeFileSync(input, JSON.stringify(next) + "\n");
+            const temp = run(["parax-plan.ts", "prepare-revision", plan]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+            run(["parax-plan.ts", "replace-design-proposal", temp, input]);
+            if (mode === "image") {
+                run(["parax-plan.ts", "replace-design-direction", temp, directionFile]);
+                expectedDirection = direction + "\n";
             }
-            return output;
-        };
-        const capture = spyOn(stages, "runDesignStage").mockImplementation(async () => {
-            if (writeFailure) {
-                writeFileSync(context.input, JSON.stringify({project: PUBLICATION_INPUT.project}) + "\n");
-            }
-            if (planOutput) {
-                const prepared = command(["parax-plan.ts", "prepare-revision", context.plan]);
-                const temp = prepared.match(/^PLAN_TEMP[=:]\s*(.+)$/m)?.[1];
-                expect(temp, prepared).toBeDefined();
-                command(["parax-plan.ts", "read-revision", temp!]);
-                command(["parax-plan.ts", "replace-design-proposal", temp!, context.input]);
-                command(["parax-plan.ts", "read-revision", temp!]);
-                const direction = join(fx.env.PARAX_STATE_ROOT, "tmp", "publication-direction.md");
-                writeFileSync(direction, context.direction + "\n");
-                command(["parax-plan.ts", "replace-design-direction", temp!, direction]);
-                command(["parax-plan.ts", "read-revision", temp!]);
-                command(["parax-plan.ts", "publish-revision", context.plan, temp!]);
-                command(["parax-plan.ts", "read-published", context.plan]);
-            } else {
-                command(["parax-design.ts", "system", "write"], {DESIGN_SYSTEM_STAGED: context.input, DESIGN_SYSTEM_TEXT_APPROVED: "true"});
-                command(["parax-design.ts", "system", "check"]);
-            }
-            return {result: {events: [], output: `Synthetic SDK boundary; real CLI publication completed at ${planOutput ? context.plan : join(fx.root, "DESIGN.md")}. No durable Learning was captured.`},
-                questions: [], calls} as unknown as Awaited<ReturnType<typeof runDesignStage>>;
-        });
-        const caller = spyOn(judges, "makeAgentSdkCaller").mockResolvedValue(async () => "unused synthetic judge transport");
-        const judge = spyOn(judges, "judgeArtifactQuality").mockResolvedValue({passed: qualityPass, calledModel: true,
-            score: qualityPass ? 5 : 3, issues: qualityPass ? [] : ["Synthetic material violation"], reasoning: "Synthetic judge result for unit calibration; no model called"});
-        try {
-            const result = publishConsultationDocument(fx, context);
-            if (qualityPass && !writeFailure && ["valid", "diagnostics"].includes(readback)) {
-                await result;
-            } else {
-                await expect(result).rejects.toThrow();
-            }
-            expect(capture).toHaveBeenCalledTimes(1);
-            expect(capture.mock.calls[0]![1]).toBe("publication");
-            expect(capture.mock.calls[0]![2]).toContain(context.prior);
-            expect(judge).toHaveBeenCalledTimes(writeFailure || !["valid", "diagnostics"].includes(readback) ? 0 : 1);
-            if (writeFailure) {
-                expect(readFileSync(context.plan, "utf8")).toBe(context.original);
-                expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
-            } else if (["valid", "diagnostics"].includes(readback)) {
-                expect(judge.mock.calls[0]![0].artifact).toBe(readFileSync(planOutput ? context.plan : join(fx.root, "DESIGN.md"), "utf8"));
-                expect(judge.mock.calls[0]![0].intendedContract).toContain("Every material violation must make passed=false with score at most 3");
-                if (planOutput) {
-                    expect(judge.mock.calls[0]![0].intendedContract).toContain(JSON.stringify({beforePublication: context.original}));
-                }
-            }
-        } finally {
-            capture.mockRestore();
-            caller.mockRestore();
-            judge.mockRestore();
+            const draft = JSON.parse(run(["parax-plan.ts", "read-revision", temp]));
+            expect(draft.proposedDesign).toContain(next.typography);
+            expect(draft.proposedDesign).toContain(next.decision.decision);
+            expect(draft.approvedDesignDirection).toBe(expectedDirection);
+            run(["parax-plan.ts", "publish-revision", plan, temp]);
+            const saved = JSON.parse(run(system));
+            expect(saved).toMatchObject({planPath: plan, planBase: baseline.planBase, proposedDesign: draft.proposedDesign,
+                approvedDesignDirection: expectedDirection, approvedMockups: baseline.approvedMockups});
         }
+        expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
+        expect(existsSync(join(fx.root, "CLAUDE.md"))).toBe(false);
+        expect(existsSync(join(project, "taste-profile.json"))).toBe(false);
     } finally {
         fx.cleanup();
     }
@@ -1659,7 +1632,7 @@ describeE2E("Design Consultation document stages", () => {
             } else {
                 writeFileSync(path, JSON.stringify(DOCUMENT_INPUT) + "\n");
                 readDesignSystemInputFile(path, "DESIGN_PROPOSAL_INPUT");
-                await showPlanDocument(fx, plan, path, context + "\nThe fixture wrote and strictly read the supplied semantic input; no prior model preparation capture ran.");
+                await showPlanDocument(fx, plan, path, context + "\nThe fixture wrote and strictly read the supplied semantic input; no prior model preparation capture ran.", snapshot);
             }
             expect(readFileSync(plan, "utf8")).toBe(original);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
@@ -1680,16 +1653,20 @@ describeE2E("Design Consultation image stages", () => {
             const inputs = {pages, images};
             const context = [
                 "This is a focused visual-stage test with explicit fixture inputs, not a completed intake or proposal conversation. Prior Learning, research, independent suggestions and proposal adjustments did not run here; do not claim they did or repeat them.",
-                "The test user supplies and confirms these complete A/B/C 1200x800 light-mode frames as the generation inputs. They use one system in three uses. Match each full HTML/CSS and reference PNG without adding unshown content. Preserve selection and keyboard focus. Font family declarations are intended choices, not proof of loaded fonts. No document publication or image approval is authorized.",
+                "The test user supplies and confirms these complete A/B/C 1200x800 light-mode frames as the generation inputs. They show the same sample queue with the original, bolder and more restrained treatment. Match each full HTML/CSS and reference PNG without adding unshown content. Preserve selection and keyboard focus. Font family declarations are intended choices, not proof of loaded fonts. No document publication or image approval is authorized.",
                 README, "User-supplied visual reference inputs, not generated outputs: " + JSON.stringify(inputs),
             ].join("\n");
             if (stage === "generation") {
                 await generateConsultationImages(visualFx, context, inputs, backend.capture);
             } else {
-                const outputs = prepareInspectionImages(visualFx, pages);
-                await inspectConsultationImages(visualFx, [context,
-                    "The fixture, not a prior model stage, ran the real imagegen wrapper with a free copying backend to prepare these PNGs. These are actual command results, not proof of image-generation quality: " + JSON.stringify(outputs),
-                ].join("\n"), outputs.map((output) => output.target));
+                const directory = join(fx.env.PARAX_STATE_ROOT, "projects", fx.env.SLUG, "designs", "design-system-20260910");
+                mkdirSync(directory, {recursive: true});
+                const targets = ["A", "B", "C"].map((label) => {
+                    const target = join(directory, `variant-${label}.png`);
+                    copyFileSync(images[label]!, target);
+                    return target;
+                });
+                await inspectConsultationImages(visualFx, context + "\nThese are supplied fixture images, not model-generated outputs.", targets);
             }
             expect(existsSync(backend.opened)).toBe(false);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
@@ -1715,7 +1692,7 @@ describeE2E("Design Consultation Codex proposal", () => {
 
 describeE2E("Design Consultation staged publication", () => {
     test.each([false, true])("consumes actual intake and research before publishing only the selected target, Plan=%p", async (planOutput) => {
-        await withConsultationIntake(planOutput, async ({fx, project, plan, original, references, intake}) => {
+        await withConsultationIntake(planOutput, async ({fx, project, plan, original, references, snapshot, intake}) => {
             let prior = intake.result;
             let suggestionResults = "";
             if (planOutput) {
@@ -1724,7 +1701,7 @@ describeE2E("Design Consultation staged publication", () => {
                 const before = existsSync(auth) ? statSync(auth).mtimeMs : null;
                 try {
                     const advice = await runDesignStage({...fx, env: {...fx.env, CODEX_HOME: home}}, "advice-dispatch", [
-                        "Continue the actual intake below at Optional Independent Design Suggestions. Offer them; the user will accept both real read-only calls. Dispatch both simultaneously and wait for their actual terminal results, not just launch receipts. Wait for both and read/clean up the actual stderr as documented. The test harness passes both complete tool results directly to the next stage; finish with a brief terminal-status message. Stop immediately before synthesis, audit writing and Complete Proposal; a separate continuation will consume both actual results.",
+                        "Continue the actual intake below at Optional Independent Design Suggestions. Offer them; the user will accept both real read-only calls. Dispatch both simultaneously and wait for their actual terminal results, not just launch receipts. Wait for both and report actual diagnostics. The test harness passes both complete tool results directly to the next stage; finish with a brief terminal-status message. Stop immediately before synthesis, audit writing and Complete Proposal; a separate continuation will consume both actual results.",
                         `PLAN_FILE=${plan}.`, designStageHandoff(intake.result),
                     ].join("\n"), () => "Accept both independent suggestions using the complete actual context and research; do not publish or start the main proposal yet.", true, {responseIdleTimeoutMs: 300_000});
                     expect(advice.questions).toHaveLength(1);
@@ -1732,7 +1709,7 @@ describeE2E("Design Consultation staged publication", () => {
                     expect(dispatched).toHaveLength(2);
                     for (const call of dispatched) {
                         expect(call.resultStatus, call.output).toBe("success");
-                        expect(call.output).toMatch(/sample|queue|recovery/i);
+                        assertConsultationAdvice(call);
                         const supplied = designCheckInput(advice, call);
                         expect(supplied).toContain(plan);
                         expect(supplied).toMatch(/lab operator/i);
@@ -1823,7 +1800,7 @@ describeE2E("Design Consultation staged publication", () => {
                     "User-supplied visual reference inputs, not generated outputs: " + JSON.stringify(visualInputs)].join("\n"), requests.map((request) => request.target));
                 let boards = 0;
                 const visual = await runDesignStage(visualFx, "visual-approval", [
-                    "Continue the actual successful generation and passing inspections below. Use their exact A/B/C list for the Board, consume and confirm final feedback, save/read approval and Taste, then Read the selected PNG and confirm values that pixels cannot establish. Do not generate or inspect the variants again. Stop before Final Document and Publication; do not render or publish yet.",
+                    "Continue the actual successful generation and passing inspections below. Use their exact A/B/C list for the Board, consume and confirm final feedback, show the actual images inline before first feedback, save approval without updating Taste, then Read the selected PNG and distinguish confirmed values from suggested defaults. Do not generate or inspect the variants again. Stop before Final Document and Publication; do not render or publish yet.",
                     "The backend is a free image substitute, not proof of image-generation quality. Preserve the actual inspection results.",
                     `PLAN_FILE=${plan}.`, designStageHandoff(intake.result), designStageHandoff(proposalStage.result), designStageHandoff(generated.result), designStageHandoff(inspected.result),
                 ].join("\n"), async (record) => {
@@ -1843,9 +1820,7 @@ describeE2E("Design Consultation staged publication", () => {
                 expect(boards).toBe(1);
                 selectedImage = requests[2]!.target;
                 expect(visual.calls.some((call) => call.tool === "Read" && call.input.file_path === selectedImage && call.resultStatus === "success")).toBe(true);
-                const taste = JSON.parse(readFileSync(join(project, "taste-profile.json"), "utf8"));
-                expect(taste.sessions).toHaveLength(1);
-                expect(taste.sessions[0]).toMatchObject({action: "approved", variant: selectedImage});
+                expect(existsSync(join(project, "taste-profile.json"))).toBe(false);
                 prior = visual.result;
             }
             const previewPath = join(fx.env.TMPDIR, "design-preview.json");
@@ -1855,7 +1830,7 @@ describeE2E("Design Consultation staged publication", () => {
             const staged = planOutput ? await stagePlanDocumentInput(fx, plan, planInputPath,
                 [designStageHandoff(intake.result), designStageHandoff(proposalStage.result), designStageHandoff(prior)].join("\n")) : null;
             const preview = staged ? await showPlanDocument(fx, plan, planInputPath,
-                [designStageHandoff(intake.result), designStageHandoff(staged.result), designStageHandoff(prior)].join("\n")) :
+                [designStageHandoff(intake.result), designStageHandoff(staged.result), designStageHandoff(prior)].join("\n"), snapshot, selectedImage) :
                 await runDesignStage(fx, "final-document", [
                     "Continue the actual successful root rendering below and show its complete final document. Do not regenerate the staged semantic input or repeat rendering.",
                     "Ask final document confirmation, which remains pending, then stop without publication or Learning/handoff completion.",
@@ -1870,6 +1845,8 @@ describeE2E("Design Consultation staged publication", () => {
             expect(readFileSync(plan, "utf8")).toBe(original);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
             await publishConsultationDocument(fx, {planOutput, plan, original, project, selectedImage, rootDocument,
+                expectedProposal: "expectedProposal" in preview ? preview.expectedProposal : null,
+                approvedFeedback: "approvedFeedback" in preview ? preview.approvedFeedback : "",
                 prior: [...(rendered ? [designStageHandoff(rendered.result)] : []), ...(staged ? [designStageHandoff(staged.result)] : []), designStageHandoff(prior)].join("\n")});
         });
     }, 1_950_000);

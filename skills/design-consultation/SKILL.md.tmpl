@@ -28,27 +28,11 @@ Establish a coherent design system for the current requirement or task. This sta
 publishes either root `DESIGN.md` or the exact selected Plan, never both. It does not edit application
 code or root `TODOS.md`.
 
-{{PRIOR_LEARNINGS}}
+{{PRIOR_DECISIONS}}
+
+{{CAPTURE_DECISIONS}}
 
 {{SECTION_INDEX:design-consultation}}
-
-## Step 0 — Select the output target
-
-If the user directly supplied an exact Plan, explain that Plan output is the default and name its
-exact path. If they explicitly said reference only, keep root DESIGN.md as the output and read that
-same Plan as context. If they request Plan publication, confirm the exact selected Plan. Otherwise
-use root output; do not search for or select a Plan merely because files exist.
-
-For every explicitly selected Plan:
-
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
-```
-
-Retain the complete object as `PLAN_SNAPSHOT` and its exact `planPath` as `PLAN_FILE`. A failed read
-stops at this input. State the output mode, repository root, current branch, and exact target before
-design questions. Do not create a revision during intake or proposal; publication prepares it only
-after final document confirmation.
 
 ## Step 1 — Context and optional research
 
@@ -64,9 +48,11 @@ after final document confirmation.
 
 {{CAPTURE_LEARNINGS}}
 
-Deliver the exact published path, confirmed direction, approved image path when one exists, and
-remaining constraints. Recommend `/design-shotgun` for broader alternatives or `/design-html` for
-a working page when useful; do not invoke either here.
+Report the exact target and its verified publication status, the project reminder's status if applicable,
+confirmed direction, remaining constraints, and the exact approved PNG only if the final proposal uses it.
+If a Plan change affects behavior, interactions, or acceptance, explain its effect on existing CASE and
+engineering conclusions and suggest the applicable manual reviews. After publication, recommend
+`/parax:design-html` when the session produced screen mockups or page layouts; do not invoke it here.
 
 ## Section self-check
 
