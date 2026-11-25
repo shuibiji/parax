@@ -4,7 +4,8 @@
  */
 
 import {existsSync, readFileSync, statSync} from "node:fs";
-import {dirname, join, parse, resolve} from "node:path";
+import {createRequire} from "node:module";
+import {basename, dirname, join, parse, relative, resolve, sep} from "node:path";
 
 import {PRETEXT_VERSION} from "../lib/pretext-contract.ts";
 
@@ -98,9 +99,9 @@ function manifest(path: string): Record<string, unknown> {
  * 检查清单和锁文件中的 Pretext 版本
  * @param manifestPath 包清单路径
  * @param lockPath 锁文件路径
- * @returns 是否已经安装固定版本
+ * @returns 是否已固定所需版本
  */
-function installed(manifestPath: string, lockPath: string): boolean {
+function pinned(manifestPath: string, lockPath: string): boolean {
     const pkg = manifest(manifestPath);
     const dependencies = pkg.dependencies;
     const exact = typeof dependencies === "object" && dependencies !== null && !Array.isArray(dependencies)
@@ -109,7 +110,41 @@ function installed(manifestPath: string, lockPath: string): boolean {
         return false;
     }
     const lock = readFileSync(lockPath, "utf8");
+    if (basename(lockPath) === "package-lock.json") {
+        const {packages} = JSON.parse(lock);
+        const root = dirname(lockPath);
+        const owner = relative(root, dirname(manifestPath)).split(sep).join("/");
+        if (packages?.[owner]?.dependencies?.["@chenglou/pretext"] !== PRETEXT_VERSION) {
+            return false;
+        }
+        // 按业务包的查找顺序读取锁条目，工作区链接使用其目标条目的版本
+        for (const dir of createRequire(manifestPath).resolve.paths("@chenglou/pretext")!) {
+            const key = relative(root, join(dir, "@chenglou/pretext")).split(sep).join("/");
+            const entry = packages[key];
+            if (entry) {
+                return (entry.link ? packages[entry.resolved] : entry)?.version === PRETEXT_VERSION;
+            }
+        }
+        return false;
+    }
     return lock.includes("@chenglou/pretext") && lock.includes(PRETEXT_VERSION);
+}
+
+/**
+ * 检查业务包能否导入已安装的固定版本
+ * @param packageDir 业务包目录
+ */
+function canImportPretext(packageDir: string): boolean {
+    const search = createRequire(join(packageDir, "package.json")).resolve.paths("@chenglou/pretext")!;
+    const installedManifest = search.map((dir) => join(dir, "@chenglou/pretext/package.json")).find((path) => existsSync(path));
+    if (!installedManifest || manifest(installedManifest).version !== PRETEXT_VERSION) {
+        return false;
+    }
+    return Bun.spawnSync([process.execPath, "--no-install", "-e", 'await import("@chenglou/pretext")'], {
+        cwd: packageDir,
+        stdout: "ignore",
+        stderr: "ignore",
+    }).exitCode === 0;
 }
 
 /**
@@ -120,10 +155,12 @@ function installed(manifestPath: string, lockPath: string): boolean {
 function inspect(from: string) {
     const owner = owningPackage(from);
     const selected = packageManager(owner.dir);
+    const locked = pinned(owner.manifestPath, selected.lockPath);
     return {
         ...owner,
         ...selected,
-        installed: installed(owner.manifestPath, selected.lockPath),
+        locked,
+        installed: locked && canImportPretext(owner.dir),
     };
 }
 
@@ -156,10 +193,13 @@ function install(from: string) {
             `${state.manager} failed to install Pretext: ${result.stderr.toString().trim() || `exit ${result.exitCode}`}`,
         );
     }
-    if (!installed(state.manifestPath, state.lockPath)) {
+    if (!pinned(state.manifestPath, state.lockPath)) {
         throw new Error("Pretext install did not produce the exact direct dependency and lock entry");
     }
-    if (readFileSync(state.lockPath, "utf8") === beforeLock) {
+    if (!canImportPretext(state.dir)) {
+        throw new Error(`Pretext cannot be resolved from ${state.dir} after installation`);
+    }
+    if (!state.locked && readFileSync(state.lockPath, "utf8") === beforeLock) {
         throw new Error("Pretext install did not update the package-manager lockfile");
     }
     return {

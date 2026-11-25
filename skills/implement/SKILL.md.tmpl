@@ -1,8 +1,8 @@
 ---
 name: implement
 description: |
-  Use to implement either a selected Plan or a direct request through TDD and shared
-  checklists. With a Plan, it checks engineering-review and CASE decisions before coding.
+  Implement a selected Plan or a direct request using TDD and shared checklists.
+  Verify the changes and hand the results to Review.
 allowed-tools:
   - Bash
   - Read
@@ -24,374 +24,167 @@ metadata:
 
 {{PREAMBLE}}
 
-Two modes, keyed by whether an exact plan was selected — announce which one you are in.
-<!-- parax-decision:route:pipeline -->
-**Pipeline**: build one planned requirement into code or another deliverable. The selected plan is
-read-only during implementation and remains the primary requirement. plan-eng-review is strongly
-recommended before code is written. A missing record requires a warning and explicit current-run
-decision. A clean record proceeds; a non-clean engineering review remains unresolved and must be
-corrected before implementation. Its optional CASE section adds concrete
-development obligations; when absent, an explicit user decision may continue with classic TDD.
-<!-- parax-decision:route:standalone -->
-**Standalone** (no project plan selected): build the user's request directly; TDD
-and the coding standards still apply; review clearance and delivery stay with
-the pipeline (/review, then /ship). Progress is the branch diff — no notes file.
+Implement the authorized requirement, verify the actual changes, and hand them to `/parax:review`. Do not run Review, QA or Ship, push, open a PR/MR, merge or release. Permission to implement, revise planning inputs, create a branch and commit are separate decisions.
 
 {{TEST_FAILURE_TRIAGE}}
 
 {{PRIOR_LEARNINGS}}
 
-{{BASE_BRANCH_DETECT}}
-
----
+Apply only learnings verified against this task. On optional learning or settings I/O failure, report the original error, preserve valid results and prior choices, and continue independent work.
 
 ## Step 0 — Pre-flight
 
-1. **Check the branch before the first business-code mutation.** Run:
+**New invocation:** run `git status --porcelain` before selecting the requirement, changing branches or editing project files. If dirty, show the files. Follow an existing explicit decision or ask: commit the shown changes (recommended where authorized), stash them for this invocation, or abort and leave them alone. For commit or stash, execute only the permitted choice and confirm the tree is clean before proceeding. A prohibited or failed action or a still-dirty tree stops entry; do not discard changes, bypass hooks or switch options. An entry commit grants no later commit permission. Stashed changes are excluded from this run's coverage; retain the exact stash for restoration on every exit.
+
+**Same-run continuation:** resume at the first unfinished step with the exact source, branch, worktree decision, snapshots, current unit, test output, commits and stash disposition. Keep identified current-run edits; do not restart dirty-tree intake, repeat an answered question, or replay a successful write. If only readback is missing, do that read; if an action's result is unknown, check the real target first. Recheck only changed inputs or work. Where the host temporarily restricts an authorized action (including stash restoration or a TODO write), retain the exact input, target and decision as pending, continue independent reads/work and allow normal exit. Resume the pending step when actually writable. A business stop or absent authorization remains in force.
+
+**Select the primary requirement before branch preflight.** Explicit standalone implementation of a direct request or selected non-Plan source skips Plan discovery; clarify only missing required details. Supplementary material does not displace an adopted Plan. Otherwise use the shared selector:
+
+{{PLAN_SELECTION_POLICY:choose}}
+
+<!-- parax-decision:route:pipeline -->
+**Pipeline:** keep the exact `PLAN_FILE` and complete `PLAN_SNAPSHOT`; the Plan is read-only and remains the primary requirement. A branch switch never selects a different Plan. A failed required read stops Plan-dependent work; retain the target and use only independent inputs already authorized.
+
+<!-- parax-decision:route:standalone -->
+**Standalone:** with no selected Plan, use the user's existing choice. If none, ask whether to run /plan first (end this invocation) or implement the direct request now. Without a decision, wait or report BLOCKED under the shared question rules. Standalone skips the Plan, engineering and CASE checks, and uses classic TDD without creating any of those inputs.
+
+**Check the branch before the first business-code mutation.** Run:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status
+bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status
 ```
 
-Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
-exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
-Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
+Use the closed JSON only on exit 0 or 3. Otherwise report the actual settings/read error and stop production writes. Never repair or parse the settings file manually. Exit 3 or `base: null`: stop production writes; the default branch is unknown. `detached: true`: stop for an explicit branch decision. `protected: false`: keep the existing name. On `protected: true`, honor existing project constraints and decisions first; when a decision is needed, follow `naming.mode`:
 
-- Exit 3 or `base: null` → STOP before plan selection or business-code mutation. The default branch
-  could not be established. Restore origin access or configure `base_branch`; never infer that the
-  current branch is unprotected.
-- `detached: true` → STOP. A detached HEAD needs an explicit branch decision.
-- `protected: false` → continue on the existing branch. A non-standard name may be reported, but
-  never rename an existing branch automatically.
-- `protected: true` → read `naming.mode` from the same status result before editing business code.
-  - `ask` → do not generate or imply a suggestion. Ask for the complete branch name, then run
-    `parax-branch-policy.ts validate --name "<name>"`.
-  - `smart` → classify the work as `feat`, `fix`, `refactor`, `docs`, `test`, or `chore`, then run
-    `parax-branch-policy.ts suggest --type <type> --text "<short task slug>"`. The command first
-    inspects the project's live branch conventions and falls back to the typed format only when no
-    clear convention exists. Show the exact returned name and use AskUserQuestion:
-    A) Create that exact branch (recommended)
-    B) Use another complete branch name
-    C) Stay on the current branch without committing or pushing
-    D) Stop
+- `ask` → do not generate or imply a suggestion. Ask for the complete branch name, then run `parax-branch-policy.ts validate --name "<name>"`.
+- `smart` → classify the work and run `parax-branch-policy.ts suggest --type <type> --text "<short task slug>"`. Show the returned name and offer:
+  A) Create that exact branch (recommended)
+  B) Use another complete branch name
+  C) Stay on the current branch without committing or pushing
+  D) Stop
 
-For a user-supplied name, run `parax-branch-policy.ts validate --name "<name>"`. Exit 2 means the
-name is invalid. Exit 3 or `remote: "unknown"` means the live remote could not be checked: STOP and
-do not claim the name is available. `local: true` or `remote: "exists"` is a collision; reuse that
-exact branch only after naming it to the user and receiving explicit confirmation. Otherwise create
-the validated branch with `git switch -c <name>`. In `ask` mode, after a valid available name is
-entered, offer only: create it, stay without commit/push, or stop. For C, continue this implementation
-on the current branch, but do not run `git commit`, `git push`, or create a PR/MR anywhere in this
-workflow. For D, stop without changing the branch or working tree. Branch creation permission never
-grants commit, push, PR/MR, or merge permission.
+Validate user-supplied names. Exit 2 means invalid. Exit 3 or `remote: "unknown"` means availability is unknown. Do not create or reuse in either case. On a collision, reuse that exact branch only with explicit confirmation; never reset it. For an available name offer creation, staying without commit/push, or stopping. Only after approval create it once with `git switch -c <name>`. For C, do not run `git commit`, `git push`, or create a PR/MR. For D, stop and apply the exit stash rule. Refresh the actual branch and permissions, retaining the chosen Plan, then establish the comparison base:
 
-2. {{PLAN_SELECTION_POLICY:choose}}
-3. **Mode fork.** The fork turns on what Step 0.2 selected, not on where the file sits —
-   a plan the user named is selected even when its filename carries another origin-branch
-   hint. Step 0.2 selected a plan →
-   **pipeline mode**:
-   use `PLAN_SNAPSHOT.body` and the typed fields returned by the shared selector. Build from whatever
-   the body contains — the fixed base fields are optional, not a presence gate, so a missing or
-   empty base section is never "structurally broken". Do not separately read or parse `PLAN_FILE`; a
-   parser failure already STOPPED selection. The engineering-substance gate in Step 1.2 is a separate
-   real check.
-   Step 0.2 selected no plan → first check
-   the session: if \`SESSION_KIND\` is
-   \`headless\`, BLOCKED — "no project plan selected — rerun after /plan, or
-   explicitly request standalone implement" (the fork below has no safe default
-   to auto-pick). Otherwise ask once via AskUserQuestion:
-   > No project plan was selected. How do you want to build?
-   > A) Run /plan first (recommended) — full pipeline: preparation reviews strengthen the plan, /review clears the implementation for /ship
-   > B) Standalone — build from your description now; TDD + checklists still apply; review clearance stays with the pipeline
-   If A: stop here; tell the user to run /plan, then re-run /implement.
-   If B: **standalone mode** — skip Steps 1.1–1.3 (no plan, review-readiness check, or
-   embedded CASE to consume) and continue from Step 1.4.
-
-4. **Apply prior learnings.** Use only the strictly parsed results loaded by `_Prior learnings_`
-   above. Do not rerun the search or treat a parser failure as an empty result.
-
----
+{{BASE_BRANCH_DETECT}}
 
 ## Step 1 — Consume the inputs
 
-1. **Validated Plan** (pipeline mode, read-only): use `PLAN_SNAPSHOT.body` for whichever base sections
-   the Plan states — `## Narrowest Wedge` (the current slice) · `## Non-goals` (the excluded work) ·
-   `## Constraints` (red lines) ·
-   `## Recommended Approach` · `## Risks & Drawbacks`. A section the Plan does not carry simply gives
-   no guidance from that angle; it is not a blocker.
+1. **Formal Plan and task scope** (pipeline only). Read all of `PLAN_SNAPSHOT.body`, including requirements, scope, exclusions, constraints, acceptance, risks and applicable reviews. `PLAN_SNAPSHOT.failureModes` describes requirement failures; `PLAN_SNAPSHOT.engFailureModes` is the engineering evidence. Use `PLAN_SNAPSHOT.implementationTasks` with the full Plan, including agreed work outside the task list. Optional nodes are not presence gates; the report table is not the requirement. Carry applicable P1/P2 tasks into this run; set P3 aside for later.
 
-   Use `PLAN_SNAPSHOT.failureModes` and `PLAN_SNAPSHOT.implementationTasks`; `null` means the optional
-   node is absent. Selection already rejected malformed complete bytes and owned-node bodies. Retain
-   these records for the review-readiness gate, checklist selection, implementation, and final summary;
-   never reopen `PLAN_FILE` or re-parse its Markdown nodes by hand.
-
-   Use `PLAN_SNAPSHOT.approvedMockups` for the approved visual references.
-   For every Approved Mockups row, expand a leading `~/` against the current home and use the Read
-   tool on the exact mockup path when that file exists. Treat it as supplemental visual direction,
-   not as review clearance. If a path is missing or unreadable, print
-   `MISSING_MOCKUP <path>` and continue from the semantic constraints in the complete plan;
-   never claim the absent image was inspected, passed, or approved for image quality.
-
-2. **Review readiness + findings** (read the ledger — judge from raw records).
-   `bun ${PARAX_ROOT}/bin/parax-review-log.ts read`.
-   The output is a JSON array followed by `---HEAD---` and the current commit. It includes
-   current-branch audit rows plus plan-bound records from every branch log, so a reviewed project
-   plan remains attributable after switching to the implementation branch.
-   - **Ledger integrity**: `parax-review-log read` strictly parses every formal branch ledger before
-     selecting current-branch and plan-bound records. Any malformed ledger stops the command and names
-     the failing artifact. STOP and report that concrete error; never reinterpret malformed data as
-     absent evidence or continue from partial rows.
-   - **Scope the evidence**: find the most recent records per type within the last 7 days whose
-     `plan` exactly matches the selected plan's basename. Ignore records without `plan`; they
-     cannot be attributed to this requirement. Do not require the record's storage branch to
-     equal the current branch.
-   - **Planning review ordering gate**: if the newest qualifying `plan-review` row has a later `ts`
-     than the newest qualifying `plan-eng-review` row, the engineering review predates the latest
-     direction review. STOP before production code and require `/plan-eng-review` (or `/autoplan`)
-     again. This ordering mismatch cannot be waived for the current run. A missing `plan-review` row
-     is allowed and does not weaken a current engineering review.
-   - **Classify the newest qualifying plan-eng-review record:**
-     - `status: "clean"` → the selected plan passed engineering review; proceed.
-     - `status: "issues_found"` → the engineering review still has unresolved decisions or current
-       critical gaps. STOP before production code and require `/plan-eng-review` or `/autoplan` to
-       correct and recheck the plan. A non-clean review is not an implementation-ready state.
-     - No qualifying `plan-eng-review` record → engineering planning evidence is absent.
-       Warn clearly that Failure Modes and Implementation Tasks may be incomplete, then use
-       AskUserQuestion:
-       A) Run `/plan-eng-review` or `/autoplan` first (recommended)
-       B) Continue for this run with no engineering-review evidence
-       If the user already chose B in this conversation, do not ask again. B authorizes only this
-       implementation run; do not fabricate or append a durable review or risk-acceptance record.
-       A headless session without that prior authorization is BLOCKED. Explicit B proceeds while carrying
-       the absent review and any missing engineering substance into implementation and the final summary.
-     - A clean `plan-review` record is useful direction evidence but does not satisfy this
-       gate: pipeline implementation requires the engineering pass from plan-eng-review.
-   - **Staleness detection**: when a plan-eng-review record exists, compare its `commit`
-     with current HEAD using `git rev-list --count <record-commit>..HEAD`.
-     - More than 0 commits → warn that the review may no longer cover the plan and strongly
-       recommend re-running `/plan-eng-review`; continue only after explicit confirmation.
-     - 0 → proceed.
-   - **Use reviewed substance from typed Plan data**, not from the thin REPORT table: the parsed
-     Failure Modes and Implementation Tasks records from item 1, plus `## Narrowest Wedge`,
-     `## Non-goals`, and
-     `## Constraints` from the complete parsed Plan. When an engineering review has run and the
-     classification above permits this implementation run, but either typed result is absent or empty,
-     or either base section is missing or empty, the reviewed body changed after the verdict. Strongly
-     recommend `/plan-eng-review` or `/autoplan` again, but do not hard-block: ask whether to re-review
-     or continue anyway with the current Plan. Explicit confirmation proceeds and records the missing
-     substance in the final summary. When no qualifying review record exists, absent review-appended
-     sections are expected; use whatever the parsed original Plan states and never fabricate content.
-
-3. **Embedded CASE** (pipeline mode, optional): use `PLAN_SNAPSHOT.caseReport`; do not derive another
-   path, reopen the Plan, or look for a separate case file. `null` means no CASE. A non-null value has
-   already passed complete Plan parsing, CASE shape validation, and visual-target validation in the
-   same snapshot call.
-
-   - A valid CASE body supplies concrete product-authored development scenarios. Build against
-     both the primary plan and these additional obligations; passing CASE alone never proves the
-     whole plan was implemented.
-   - Any invalid CASE, malformed Plan, or unreadable durable path already stops the single snapshot
-     call in selection. Never reinterpret that failure as `caseReport: null`.
-   - `PLAN_SNAPSHOT.caseReport === null` in pipeline mode → strongly recommend `/plan-case-review` before implementation because
-     it turns the reviewed behavior and failure modes into concrete examples. Ask once:
-     A) Run `/plan-case-review` first (recommended)
-     B) Continue with classic TDD against the primary plan
-     If the user already chose B in this conversation, do not ask again. A headless session without
-     that authorization is BLOCKED. Missing CASE is not a hard prerequisite; silence is not consent.
-   - Standalone mode has no plan from which `/plan-case-review` could work, so it uses classic TDD without
-     this prompt.
-
-4. **Design artifact handoff** (optional in both modes):
-   - Pipeline mode uses `PLAN_SNAPSHOT.proposedDesign` and
-     `PLAN_SNAPSHOT.approvedDesignDirection`; do not reopen the Plan. A proposal without an approved
-     direction is context only and is never materialized. When both exist, resolve the direction's
-     exact run ID through `DESIGN_RUN_ID="<run-id>" bun
-     ${PARAX_ROOT}/bin/parax-design.ts run show`. Run `parax-design.ts system check`; use its output
-     only after exit zero. `status:"missing"` is the optional no-root state. A nonzero result means the
-     root candidate is malformed or unreadable: STOP instead of treating it as absent, and never read
-     root `DESIGN.md` directly.
-   - If root DESIGN is missing, or the validated root conflicts with the Plan and the user explicitly
-     chooses the Plan, stage one semantic JSON object with exactly `project`, `product_context`,
-     `aesthetic_direction`, `typography`, `color`, `spacing`, `layout`, `motion`, and `decision`. Copy
-     the seven semantic section bodies from `PLAN_SNAPSHOT.proposedDesign`; do not stage its formal
-     Markdown headings. The nested `decision` contains exactly `date`, `decision`, and `rationale` for
-     this materialization. Publish only through the approved run:
+   Where source verification is needed, reuse valid strict readbacks of the exact phase files handed off, or run:
 
 ```bash
-DESIGN_SYSTEM_STAGED="<design-system-input.json>" \
-DESIGN_APPROVAL_RUN_DIR="<approved-run-dir-from-run-show>" \
-DESIGN_SYSTEM_EXPECTED_DIGEST="<digest-from-system-check-when-canonical>" \
-bun ${PARAX_ROOT}/bin/parax-design.ts system write
+bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$TASK_FILE"
 ```
 
-     Omit `DESIGN_SYSTEM_EXPECTED_DIGEST` only when `system check` returned `status:"missing"`.
-     TypeScript renders the fixed root nodes, preserves existing root Decisions Log rows, appends the
-     new decision, and rejects stale or unapproved replacement. If root and Plan conflict, show the
-     exact diff before asking which source governs this implementation; never overwrite either source
-     silently.
-   - Pipeline mode may inspect `parax-design.ts finalized list`, but only a finalized run whose
-     validated session is bound to this exact Plan and whose run identity is explicitly referenced or
-     selected is eligible. No reference means continue without a prototype. Never choose the newest.
-   - Standalone mode does not search Design runs. Read finalized metadata only when the user asked to
-     implement a prototype and supplied or explicitly selected its exact run directory. Ordinary
-     standalone implementation continues without DESIGN, mockup, or finalized artifacts.
-   - For an accepted exact finalized run, execute:
+   Check the returned `path`, `metadata.phase`, `metadata.plan` (selected Plan basename), and complete `tasks`; use `files` and `verify` for scope and actual verification. Without a delivered optional source, skip it. On read error or mismatch, report the evidence and stop only dependent checks. Do not rediscover historical files, publish phases, aggregate tasks or edit Plan checkboxes. The engineering test plan belongs to QA; it is neither CASE nor an implementation prerequisite.
+
+   For an explicit Autoplan handoff, verify that the formal Plan and this invocation's required final results were actually delivered. If only an intermediate CASE exists, still run the CASE read and validation below, report the actual partial results and stop dependent implementation. Do not infer completion from a file or working draft. Independent Implement has no Autoplan or Case-clean prerequisite.
+
+2. **Engineering evidence** (pipeline only):
 
 ```bash
-DESIGN_RUN_DIR="<exact-run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts finalized read
-DESIGN_RUN_DIR="<exact-run-dir>" bun ${PARAX_ROOT}/bin/parax-design.ts finalized dependencies
+bun "${PARAX_ROOT}/bin/parax-review-log.ts" read
 ```
 
-     Standalone HTML carries no package dependency. For `tsx`, `svelte`, or `vue`, install the declared
-     dependency into the nearest owning business package before adding production imports:
+   Use the strict array and the current commit after `---HEAD---` from this same call. On failure report the original error and stop work dependent on engineering evidence; never use partial stdout. Consider the latest record per type in the last seven days with `plan` equal to the exact Plan basename, including rows stored on another branch. Unbound records do not apply. Use `type: "plan-eng-review"`:
+   - `issues_open`: stop production writes and return to /plan-eng-review for the unresolved decisions or critical gaps.
+   - `clean`: check `git rev-list --count <record-commit>..HEAD` and the actual substance against the current requirement. Positive distance signals possible staleness; zero removes only that signal. A command error is not zero. Explain material changes or actual gaps; neither an absent heading nor a newer direction-review timestamp establishes when the Plan changed.
+   - No applicable record (including an empty Ledger), possibly stale evidence, or an actual engineering gap: explain the specific limit. Honor the user's previous choice or ask whether to run engineering review first or explicitly continue for this run. Re-review stops production writes; current-run continuation retains the limitation in the handoff without writing a false pass. With no decision, wait or report BLOCKED. A Plan Review verdict does not supply engineering evidence.
+
+3. **Independent CASE** (pipeline only). Use the selected Plan's complete strict snapshot and the producer's existing reader. Keep the returned `path` and full `body` even when the report has no link yet:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-pretext-install.ts install "<existing-target-file-or-owning-package-dir>"
+printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
+const [root, plan] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const snapshot = await Bun.stdin.json();
+const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
+console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
-     The command must report direct `@chenglou/pretext: 0.0.8` ownership and a matching lockfile
-     update. An already exact package is a no-op. Do not install for vanilla HTML, for an unselected
-     artifact, or into the ParaX runtime.
+   - On a reader error (wrong link, missing linked file, unreadable file), report the original diagnostic and stop dependent implementation. Do not substitute another file or treat the error as absence.
+   - `null` means both file and link are absent. If the user already chose Case first, hand back to /plan-case-review. Otherwise, with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking, including the first independent invocation with a selected Plan and no previous Case/TDD choice.
+   - For a found CASE, run this single-argument validator on the **formal Plan**, so it checks the full CASE against every approved image in that Plan, including unavailable images:
 
-5. **Codebase structure.** Before writing code, you MUST inspect the existing structure —
-   especially on change/refactor work where caller/callee relationships determine safe
-   change boundaries.
+```bash
+bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"
+```
 
-   Use current repository source to trace the relevant implementation, callers, importers,
-   registrations, and direct dependencies. Verify critical conclusions against exact source,
-   and state which evidence could not be obtained.
+   Require exit 0 and `VALID_CASE`; validating a detached body checks structure only. Compare the complete CASE with the complete Plan: structure and image binding do not establish semantic agreement, implementation, tests or completion of review. A validation failure, conflict or unavailable required interface stops affected work; report the exact issue to its producer. Never change CASE in Implement. When authorized Case Review corrects the same path, repeat the full read and validation even with unchanged Plan/report/link, then recheck affected assertions and engineering conclusions; keep the valid Plan snapshot and unrelated work.
 
-   **Discover the test command:** read the project's build config (package.json / pyproject.toml / etc.) to find the real test command. Never guess from habit; if uncertain, ask the user.
+4. **Design artifact handoff** (when applicable). For visual implementation, use the consumer policy below. Preserve root and Plan sources; surface a conflict, stop the affected consumption and use an existing choice or ask only where a choice remains.
 
----
+{{DESIGN_SYSTEM_POLICY:consumer}}
 
-## Step 2 — Branch, detect progress, build
+   For each applicable `screen`, read the exact PNG at `path` in its final `PLAN_SNAPSHOT.approvedMockups` row. Use the image, `direction` and `notes` together. Do not choose another Board group, directory approval or newest image. On failure report `MISSING_MOCKUP <path>` and the actual reason; keep valid text and never revive canceled scope. For an explicitly selected independent Shotgun PNG, read its exact path with the delivered direction, feedback and applicable constraints; on failure report that exact PNG path and original read error, and stop only work relying on that image. Neither path changes Plan approval or Taste.
 
-### 2.1 Branch
-- Working tree dirty → STOP: "uncommitted changes are present — a previous run may have left
-  work part-way. Commit it, or `git restore` to discard, then re-run."
-- Build on the branch you are already on — implement does NOT create or switch branches.
-  In pipeline mode, do not compare the plan filename's origin-branch segment with the current
-  branch. That segment is provenance, not ownership; the selected plan, its embedded CASE, and
-  plan-bound review evidence remain valid after an intentional branch switch.
+   Only for an explicitly selected HTML/component artifact, read the exact directory:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-design.ts" finalized read "<exact-design-dir>"
+```
+
+   Use the complete returned source and metadata, including actual framework, Plan and image references where present. Do not choose the latest artifact, invent provenance, modify the original, install dependencies or integrate any code at intake. A broken selected artifact stops that consumption. Existing design-review edits are progress to inspect; screenshots and design scores do not establish passing tests.
+
+5. **Codebase and test evidence.** Read the relevant implementation, callers and direct dependencies. Inspect project instructions, configuration, real test files (including colocated or in-source tests) and actual commands as specified by TDD. Reuse existing infrastructure; a missing script or conventional directory alone establishes nothing. Investigate or ask if uncertain. Carry valid findings into progress detection and the build.
+
+## Step 2 — Detect progress and build
 
 ### 2.2 Detect progress (every entry — first run and resume)
-The progress record is the branch diff + the tests, not a state file (nothing extra to keep
-in sync). This match is LLM-judged, not script-enforced: CASE scenarios are prose Gherkin with
-no runner, so nothing mechanically links a scenario to a test — read and judge, then confirm.
-1. `DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
-   Three outcomes — do NOT conflate the first two (same rule the review gate applies):
-   - `DIFF_BASE` empty (merge-base failed — the command already degrades to the LOCAL base
-     first, so this means neither resolved) → the branch diff is **UNKNOWN, not empty**. It is
-     NOT evidence that nothing was built. Warn "diff base unresolvable — cannot read progress
-     from the branch diff; judging from the tests on disk only" and judge coverage from the
-     existing tests (step 2 below) alone. Never restart a scenario just because the diff came
-     back empty here.
-   - `DIFF_BASE` equals `git rev-parse HEAD` (branch not diverged — no commits on this branch)
-     → nothing has been committed yet. Any progress lives in uncommitted worktree changes:
-     read `git diff HEAD` and the tests, and start from the first uncovered unit.
-   - Otherwise → `git diff "$DIFF_BASE"` is the branch diff; read it for progress.
-2. Read the branch diff + the existing tests, and judge which units are already
-   covered — against the extracted CASE body when present, otherwise against the logical
-   units of the selected plan or standalone request.
-3. **Produce a structured coverage report** — one row per scenario (pipeline)
-   or logical unit (standalone / no-case):
-   | Scenario / Unit | Test file:line | Evidence | Coverage | Confidence |
-   |-----------------|---------------|----------|----------|------------|
-   | S1: ... | path/to/test.ts:42 | test asserts the expected behaviour | covered | high |
-   | S2: ... | — (no test found) | — | uncovered | — |
-   Every scenario or logical unit MUST have a row. Omit nothing. The table makes LLM judgment
-   explicit and auditable — /review and the user can spot-check any row.
-   ⚠️ **These are LLM coverage judgments, not mechanical proof.** When evidence is
-   partial or confidence is low, treat the scenario as uncovered unless the user
-   confirms otherwise.
-4. Present the finding to the user — never silently skip:
-   - All scenarios/units covered (all rows covered or confirmed by user) → "already
-     implemented; nothing to build → run /review." Stop.
-   - Some covered → name what is done vs unfinished, "resume from the first
-     unfinished one?" — confirm, then build only the unfinished ones.
-   - None covered → fresh implementation (the normal first run).
+
+Use actual source and assertions, including work already committed. Reuse current evidence on continuation. Compute the comparison point using the base from the final branch:
+
+`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
+
+- Empty: report “diff base unresolvable”; branch diff is unknown. Read the actual code and tests on disk. Never restart work because the comparison is unavailable.
+- Equal to HEAD: read `git diff HEAD`, the current source and tests; absence of ahead commits leaves existing implementation intact.
+- Otherwise: inspect `git diff "$DIFF_BASE"` plus current source and tests.
+
+Report `Scenario / Unit | Test file:line | Evidence | Coverage | Confidence` for **every in-scope Plan requirement or direct request unit**, plus each applicable CASE scenario/Then. For configuration, file boundaries or commit requirements give the real check. Explain uncertain matches as uncovered unless the user explicitly decides otherwise; a filename, function name, count or user choice is not executed verification. When all are covered, skip duplicate coding but check or run required verification before handoff. When some are covered, show remaining items (including Plan work with no CASE scenario), reuse an existing decision or confirm once and build only those. If nothing is covered, start implementation.
 
 ### 2.3 Build
 
-**Load the coding standards FIRST — before writing any code.** These are the same
-domain checklists /review audits against later (one source of truth, read at
-write-time and review-time), so building to them means the review finds less.
-Use the selection rules in
-`${PARAX_ROOT}/skills/checklists/SKILL.md` (## The reference
-files) to determine which domain checklists apply. Feed the parsed Implementation Tasks `files`
-arrays plus `## Narrowest Wedge` and `## Non-goals` from the complete parsed Plan
-against those rules; standalone mode has no plan — feed the expected touch-set
-instead (files implied by the user's request plus the current branch diff). Read each `${PARAX_ROOT}/skills/checklists/references/<name>.md`
-the rules select as LOAD. No file list or cannot determine → read ALL domain
-checklists (correctness, engineering, maintainability, testing, security,
-performance, data-migration, api-contract) as the safe default — better to over-read than
-miss a security/migration rule — and say so.
+Before writing code, read `${PARAX_ROOT}/skills/checklists/SKILL.md` and its writing-stage selection rules. Select from task `files`, the full scope and non-goals; use the expected touch-set for direct requests. Read each selected `${PARAX_ROOT}/skills/checklists/references/<name>.md`; if scope is unclear, explain why and read all eight domains. Do not import Review's gap sweep, skipping or parallel rules.
 
-Read `${PARAX_ROOT}/skills/tdd/SKILL.md` before writing the first test and
-follow it at full depth for every RED→GREEN→REFACTOR loop below.
+Read `${PARAX_ROOT}/skills/tdd/SKILL.md` before writing the first test or starting a pure refactor. Read it in full. Use its test-command, infrastructure, exceptions, pure-refactoring, quality and doubles rules, including its test-writing reference when applicable. Preserve the user's existing code. Unknown infrastructure needs investigation; confirmed absence or an exception requires the corresponding explicit decision. Do not guess a command or invent a runner.
 
-Then build:
-- **CASE present** — the embedded BDD examples drive; invoke **/tdd** for the
-  RED→GREEN→REFACTOR discipline. Per scenario, judge its level (contract vs acceptance) using
-  /bdd's abstraction rules — CASE stores no explicit level, so infer it from the scenario:
-  - **acceptance-level** (user-facing behaviour) → double loop: translate the scenario's
-    Given/When/Then into an acceptance test (RED), then run the inner /tdd loop
-    (RED→GREEN→REFACTOR) to drive out the units until the acceptance test is green.
-  - **contract-level** (a pure function / parser / gate) → single loop: translate the scenario
-    directly into a plain unit test (Gherkin at unit level is overkill), then /tdd.
-  - Each scenario built + its verify green → one commit ("green" per the commit rule
-    below: no in-branch failure; triaged-and-accepted pre-existing ones do not count).
-- **No CASE** — classic single-loop /tdd (RED→GREEN→REFACTOR) with
-  triangulation (generalise only on the second example); commit each logical unit.
-- Pipeline mode: honour the plan-eng-review reuse / failure-modes / data-flow / security findings,
-  and stay inside the Plan's Scope + Constraints. (Codebase structure was already probed in Step 1.5 — use those findings here.)
-- **A planning-level hole surfaces while building** — standalone mode: the work has outgrown a
-  bare prompt; STOP and recommend `/plan`. Pipeline mode: do not force the gap into code and do
-  not edit the plan or CASE from `/implement`; both are read-only inputs here.
-  - The requirement or direction is wrong → correct the same plan through `/plan`, then rerun the
-    affected planning reviews and `/plan-case-review` before resuming implementation.
-  - Engineering contract, failure modes, or tasks are wrong → rerun `/plan-eng-review`, then
-    `/plan-case-review`, before resuming.
-  - The plan is correct but a CASE scenario is wrong or missing → rerun `/plan-case-review` only.
-  Stop before further production-code changes. Explicit confirmation cannot reuse planning evidence
-  after the controlled planning stage changed its covered substance.
-- Run the requirement's verify commands before each commit (the test command comes from the
-  project's build config — /tdd reads it, never guesses). Not green → triage every failure
-  first (Test Failure Ownership Triage above). An in-branch failure blocks the commit — fix
-  it. A failure the triage classified pre-existing AND the user chose to defer or skip is not
-  this change's breakage: it does not block the commit. Commit fails → STOP.
-- **Before the implementation is complete:** re-read each loaded checklist, then audit in
-  two passes, not just against the tests. First, for every loaded checklist identify the items
-  directly implicated by this task's requirements or touched files. Record one line as
-  `<checklist> — <applicable item names or N/A> — PASS|FIXED|N/A — <file:line or concrete reason>`;
-  a checklist-level `PASS` without named-item evidence is invalid, and no loaded checklist may
-  be omitted. For duplicated literals, configuration, or patterns spanning lines, count repeated
-  occurrences in the complete touched files rather than inspecting only added lines; repeated
-  URLs, ports, or hostnames make the maintainability item applicable. Do not add speculative
-  behavior or unsupported infrastructure merely to turn an unrelated item into `PASS`. Second,
-  fix every applicable violation, then rerun the affected tests and requirement verify commands;
-  commit those fixes before Step 3. A GREEN test suite does not replace this two-pass audit.
-
-{{ANTI_SHORTCUT}}
-
-When picking a library / API / version to write against, verify it before relying on it:
+For actual library, API or version choices, before relying on the choice:
 
 {{COUNTER_EVIDENCE}}
 
----
+Then build:
+- For a behavior change expressed by a user-facing CASE, first translate the scenario into an acceptance test and **run it**. Only an observed failure for the expected missing behavior opens the inner RED→GREEN→REFACTOR cycle. Rerun the original acceptance test; acceptance GREEN completes the scenario. An initially green test goes back to progress assessment; a command/dependency fault is not RED. Do not manufacture a failure or add the outer test after implementation and claim a double loop. Function/parser/contract scenarios use a single test-first cycle; no new CASE fields or Gherkin runner.
+- For confirmed behavior outside CASE, including a full Plan with no CASE or a direct request, use classic TDD. Check non-behavioral constraints separately. For pure refactoring establish an existing green baseline and rerun it after the change. Keep exceptions and unrun checks explicit.
+- Integrate only the remaining authorized parts of a selected prototype, at the implementation step of the applicable cycle. Skip package installation for standalone HTML or any selected source that needs no package dependency. If the component requires Pretext, reuse it when `@chenglou/pretext@0.0.8` is pinned in the owning package and lockfile and the component can import it. Otherwise explain the owning package and lockfile changes, reuse authorization or obtain approval, and only when writable run:
+
+```bash
+bun "${PARAX_ROOT}"/bin/parax-pretext-install.ts install "<existing-target-file-or-owning-package-dir>"
+```
+
+   Verify the result and owning lockfile. Failure stops dependent integration only. Do not install into the runtime or change design originals.
+- Run each unit's required verification and affected tests. Restricted, paid or external checks require their own authorization; leave them unrun and continue independent work. Use the shared failure triage above. New, unknown or unclassified failures block delivery of the unit; resolve and verify. For a confirmed baseline failure: Fix and rerun, Add via the shared failure TODO flow (require the current open P0 readback; host restriction leaves it pending), or Skip without writing. Report remaining failures and the actual decision.
+- Commit a verified logical unit locally only with explicit commit permission. Otherwise retain the diff and verification evidence. If an authorized commit fails, stop and report the error; do not bypass hooks or rewrite history.
+
+**Planning gaps apply at every step.** If the requirement remains correct, fix the code and tests. If the requirement, engineering constraint, CASE or chosen design needs a decision, stop affected production changes. Name the evidence, impact and original stopping point. Keep existing work. A public interface gap goes to its owner; do not invent a field, parser or command.
+
+For a direct requirement needing planning, use /plan; for incorrect Plan scope or direction, /plan-review or /plan; for engineering, /plan-eng-review; for incorrect CASE, /plan-case-review; for a changed design, its owning design workflow. If upstream work is needed, honor an existing decision, otherwise offer to run the selected Skill now and return, or stop for later. On deferral, cancellation or no decision, retain the work and stop or wait. Do not repeatedly offer or run the whole chain. For “now”, load the selected Skill and its required sections in full in this session with the exact inputs and evidence; skip only the shared preamble already run and /plan's Phase 6: Handoff. The producer owns its required approvals, changes, publication, readbacks and records. If unreadable, failed, missing required delivery or the gap persists, report the real partial result and stop affected work. Optional upstream omissions follow that producer's rules.
+
+If the change is already delivered, return directly to input verification. After an in-place review revision, strictly `read-published` the original `PLAN_FILE`; after /plan publishes a user-confirmed replacement, strictly read the returned new path. Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity; do not rescan or transfer previous clearances. If no Plan was selected and no new Plan was delivered, recheck the direct requirement and selected sources. If the primary source changes, follow the new confirmed scope; keep valid code/tests, drop canceled scope and resume only after the gap is resolved and inputs apply.
+
+**Before the implementation is complete:** re-read each loaded checklist. First, for every loaded checklist identify the items implicated by the requirement and changed files. Give the item and file:line or actual reason; a checklist-level `PASS` without named-item evidence is invalid, and no loaded checklist may be omitted. Inspect complete touched files for repeated literals, configuration or multiline patterns. Do not add speculative behavior or unsupported infrastructure. Second, fix applicable issues, rerun affected tests and requirement checks, and send actual final edits through the same commit-permission rule. A GREEN test suite does not replace this two-pass audit.
+
+{{ANTI_SHORTCUT}}
 
 ## Step 3 — Exit
 
-When every scenario / logical unit is built, all commits are in, and verify is
-green — nothing failing except pre-existing failures the triage classified and the
-user chose to defer or skip — the implementation is complete. The commits on the branch ARE the
-record — there is no status file to write. Stopped early → the next /implement run resumes
-via the branch-diff progress detection (Step 2.2). Ready for /review — which runs
-in standalone mode too (audit only).
+Before every exit restore only this invocation's stash if one was created. If restoration is temporarily restricted, leave it pending without blocking exit; resume when writable. On conflict or failure preserve the current contents and stash, report the error and stop; do not force, drop or reset. Identify restored user changes separately from verified implementation.
+
+{{CAPTURE_LEARNINGS}}
+
+Report saved, failed or unnecessary learning accurately; on write failure report the actual error and continue handoff. Reuse shared decision receipts when a lasting decision is made or superseded; do not duplicate them at exit. No Implement status file or review-log entry.
 
 ## Next Steps
 
-All commits in. Next: /review (code-review this implementation).
-
-{{CAPTURE_LEARNINGS}}
+Hand off to `/parax:review` with the exact Plan or direct requirement, applicable CASE/design sources, each in-scope requirement and Then mapped to actual code, assertion or check, commands, exit codes and key output. Separate P3 items, engineering limits, missing images, accepted pre-existing failures, skipped checks, actual commits or uncommitted diff, and worktree/stash status. Identify the first unfinished unit if stopped. Report completion only for the full agreed scope with the required verification; no automatic Review, QA, Ship or release clearance.

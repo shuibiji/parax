@@ -68,6 +68,35 @@ describe("implement to tdd wiring", () => {
         expect(body).not.toContain("${PARAX_ROOT}/skills/tdd/SKILL.md");
     });
 
+    test("missing CASE preserves the earlier choice or uses classic TDD after engineering readiness", () => {
+        for (const body of [claude(), codex()]) {
+            const input = body.slice(body.indexOf("**Independent CASE**"), body.indexOf("**Design artifact handoff**"));
+            expect(input).toContain("`null` means both file and link are absent");
+            expect(input).toContain("If the user already chose Case first, hand back");
+            expect(input).toContain("with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking");
+            expect(input).toContain("no previous Case/TDD choice");
+            expect(input).not.toContain("PLAN_SNAPSHOT.caseReport");
+            expect(body).toContain("Independent Implement has no Autoplan or Case-clean prerequisite");
+            expect(body).toContain("stop production writes and return to");
+            expect(body).toContain("Only an observed failure for the expected missing behavior opens the inner");
+            expect(body).toContain("Rerun the original acceptance test");
+        }
+    });
+
+    test("an unreadable selected Shotgun PNG retains its path and original read error", () => {
+        for (const body of [claude(), codex()]) {
+            const start = body.indexOf("For an explicitly selected independent Shotgun PNG");
+            const design = body.slice(start, body.indexOf("Neither path changes Plan approval", start));
+            expect(design).toContain("report that exact PNG path and original read error");
+            expect(design).toContain("stop only work relying on that image");
+        }
+    });
+
+    test("both hosts hand off to their Review entry", () => {
+        expect(claude()).toContain("Hand off to `/parax:review`");
+        expect(codex()).toContain("Hand off to `$parax-review`");
+    });
+
     test("templates and both host outputs audit loaded checklists before completion", () => {
         const instruction = "**Before the implementation is complete:** re-read each loaded checklist";
         for (const body of [template(), claude(), codex()]) {
@@ -77,7 +106,7 @@ describe("implement to tdd wiring", () => {
             expect(body).toContain("for every loaded checklist identify the items");
             expect(body).toContain("a checklist-level `PASS` without named-item evidence is invalid");
             expect(body).toContain("no loaded checklist may be omitted");
-            expect(body).toContain("repeated URLs, ports, or hostnames make the maintainability item applicable");
+            expect(body).toContain("Inspect complete touched files for repeated literals");
             expect(body).toContain("Do not add speculative behavior or unsupported infrastructure");
             expect(body).toContain("A GREEN test suite does not replace this two-pass audit.");
         }

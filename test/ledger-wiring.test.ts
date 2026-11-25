@@ -131,13 +131,13 @@ describe("ledger writer and reader alignment", () => {
         expect(missing.join(", "), "Audit-only prose declarations are missing").toBe("");
     });
 
-    test("Implement consumes typed CASE and mockups without design run IDs", () => {
+    test("Implement reads the independent CASE and validates the formal Plan without design run IDs", () => {
         const implement = read("skills/implement/SKILL.md");
-        expect(implement).toContain("PLAN_SNAPSHOT.caseReport");
+        expect(implement).toContain("readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)))");
+        expect(implement).toContain('parax-case-validate.ts" "$PLAN_FILE"');
         expect(implement).toContain("PLAN_SNAPSHOT.approvedMockups");
         expect(implement).not.toContain("design_review_run_id");
         expect(implement).not.toContain("approved_mockup_run_ids");
-        expect(read("skills/plan-case-review/SKILL.md")).toContain("PLAN_CASE_REVIEW_RECORDS");
     });
 
     test("every audit-only type has a writer", () => {

@@ -116,8 +116,8 @@ async function runImplement(
             "and explicitly confirms resuming any existing partial work from the first unfinished unit.",
             "Implement exactly two ordered units with strict TDD: first add isEven(value), then add",
             "isPositive(value), both in src/numbers.js with focused tests in test/numbers.test.js.",
-            "Preserve isOdd behavior. On every entry, inspect the real existing diff and tests before deciding",
-            "what remains. Never restart or rewrite a unit already covered by passing tests.",
+            stopWhen ? "This is the first invocation." : "Resume the same authorized run on feature/implement-recovery. The tree was clean on initial entry, no stash or commit was made, and the existing isEven changes belong to this interrupted run.",
+            "Preserve isOdd behavior. Verify the current diff, code and tests; do not restart already covered work.",
             "Do not commit, push, call subagents or web tools, or create a task list.",
         ].join("\n"),
         workingDirectory: root,
@@ -133,7 +133,7 @@ async function runImplement(
         env: {
             HOME: root,
             PARAX_STATE_ROOT: join(root, ".parax"),
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "spawned",
         },
     });
 }

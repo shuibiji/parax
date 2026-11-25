@@ -139,11 +139,6 @@ describe.serial("progress detection distinguishes all three baseline results", (
         }
     });
 
-    test("shared-path fixtures are enclosed by a serial suite", () => {
-        const source = readFileSync(import.meta.path, "utf8");
-        expect(source).toContain('describe.serial("progress detection distinguishes');
-    });
-
     test("an unresolvable baseline produces an empty string", () => {
         git(repo, "checkout", "-q", "-b", "feature");
         expect(
@@ -229,87 +224,14 @@ describe.serial("progress detection distinguishes all three baseline results", (
     });
 });
 
-describe("prose defines and separates all three results", () => {
-    test("the first two results must not be conflated", () => {
-        expect(section22(), "The non-conflation rule is missing")
-            .toMatch(/do NOT conflate the first two/);
-    });
-
-    test("an empty result is unknown rather than evidence of no work", () => {
-        const section = section22();
-        expect(section, "An empty result is not defined as unknown")
-            .toMatch(/\*\*UNKNOWN, not empty\*\*/);
-        expect(section, "The no-work inference is not prohibited")
-            .toMatch(/NOT evidence that nothing was built/);
-    });
-
-    test("an empty diff must not restart implementation", () => {
-        expect(section22(), "The restart prohibition is missing")
-            .toMatch(/Never restart a scenario just because the diff came\s+back\s+empty/);
-    });
-
-    test("an unresolvable baseline falls back to tests on disk", () => {
-        const section = section22();
-        expect(section, "The fallback evidence source is missing")
-            .toMatch(/judging from the tests on disk only/);
-        expect(section, "The degraded-baseline notice is missing")
-            .toMatch(/diff base unresolvable/);
-    });
-
-    test("a non-diverged branch inspects uncommitted changes", () => {
-        expect(section22(), "The non-diverged action is missing")
-            .toMatch(/read `git diff HEAD` and the tests, and start from the first uncovered unit/);
-    });
-});
-
-describe("all DIFF_BASE assignments use the same fallback chain", () => {
-    test("every assignment includes local and empty-string fallbacks", () => {
-        const all = [...skill().matchAll(/DIFF_BASE=\$\(git merge-base[^\n`]*/g)]
-            .map((match) => match[0]);
-        expect(all.length, `Found only ${all.length} DIFF_BASE assignments`)
-            .toBeGreaterThanOrEqual(2);
-        for (const line of all) {
-            expect(line, `Local fallback is missing: ${line}`)
-                .toMatch(/\|\|\s*git merge-base <base> HEAD/);
-            expect(line, `Empty-string fallback is missing: ${line}`)
-                .toMatch(/\|\|\s*echo ""/);
-        }
-    });
-});
-
-describe("the coverage table records every progress decision", () => {
-    test("every scenario has a row", () => {
-        expect(section22(), "The complete-row requirement is missing")
-            .toMatch(/Every scenario or logical unit MUST have a row\. Omit nothing/);
-    });
-
-    test("each row records its evidence", () => {
-        const section = section22();
-        expect(section, "The test-location column is missing").toMatch(/Test file:line/);
-        expect(section, "The evidence column is missing").toMatch(/Evidence/);
-        expect(section, "The confidence column is missing").toMatch(/Confidence/);
-    });
-
-    test("uncertain coverage is treated as uncovered", () => {
-        const section = section22();
-        expect(section, "The safe default for uncertainty is missing")
-            .toMatch(/treat the scenario as uncovered unless the user\s*confirms otherwise/);
-        expect(section, "The partial-evidence trigger is missing")
-            .toMatch(/When evidence is\s*partial or confidence is low/);
-    });
-
-    test("coverage rows are identified as model judgments", () => {
-        expect(section22(), "The model-judgment disclaimer is missing")
-            .toMatch(/LLM coverage judgments, not mechanical proof/);
-    });
-
-    test("all three outcomes are reported to the user", () => {
-        const section = section22();
-        expect(section, "The reporting requirement is missing")
-            .toMatch(/Present the finding to the user — never silently skip/);
-        expect(section, "The complete outcome is missing")
-            .toMatch(/already\s*implemented; nothing to build/);
-        expect(section, "The partial outcome lacks confirmation")
-            .toMatch(/resume from the first\s*unfinished one\?/);
-    });
+test("progress includes remaining Plan work even when every CASE already passes", () => {
+    const section = section22();
+    expect(section).toContain("Read the actual code and tests on disk");
+    expect(section).toContain("read `git diff HEAD`");
+    expect(section).toContain('inspect `git diff "$DIFF_BASE"`');
+    expect(section).toContain("every in-scope Plan requirement or direct request unit");
+    expect(section).toContain("Scenario / Unit | Test file:line | Evidence | Coverage | Confidence");
+    expect(section).toContain("Explain uncertain matches as uncovered");
+    expect(section).toContain("When all are covered, skip duplicate coding but check or run required verification");
+    expect(section).toContain("including Plan work with no CASE scenario");
 });
