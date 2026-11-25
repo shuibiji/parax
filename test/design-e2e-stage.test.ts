@@ -540,17 +540,26 @@ test.each(["inline", "file", "bun file", "node file", "cat file", "python file",
 test.each(["Keep the selected row.\nKeep keyboard focus.", ""])("Consultation advice keeps the capture receipt out of stdout: %j", (answer) => {
     const root = mkdtempSync(join(tmpdir(), "design-advice-"));
     try {
-        writeFileSync(join(root, "codex"), '#!/bin/sh\nprintf "%s" "$FIXTURE_ADVICE"\n', {mode: 0o755});
-        const env = {PATH: `${root}:${process.env.PATH}`, HOME: root, CODEX_HOME: root, FIXTURE_ADVICE: answer, DESIGN_CHECK_PROMPT: "Review this design"};
+        writeFileSync(join(root, "codex"), `#!${process.execPath}
+if (process.argv[2] === "--version") {
+    console.log("codex-cli 1.0.0");
+} else {
+    console.log(JSON.stringify({type:"item.completed", item:{type:"agent_message", text:process.env.FIXTURE_ADVICE}}));
+    console.log(JSON.stringify({type:"turn.completed", usage:{input_tokens:1, output_tokens:1}}));
+}
+`, {mode: 0o755});
+        const env = {PATH: `${root}:${process.env.PATH}`, HOME: root, CODEX_HOME: root, CODEX_API_KEY: "fixture", PARAX_ROOT: ROOT,
+            PARAX_STATE_ROOT: root, FIXTURE_ADVICE: answer, DESIGN_CHECK_PROMPT: "Review this design"};
         const capture = designCodexCapture({root, logDir: root}, "dispatch", env);
         const entry = readFileSync(join(ROOT, "skills/design-consultation/SKILL.md"), "utf8");
-        const command = [...entry.matchAll(/```bash\n([\s\S]*?)\n```/g)].find((block) => block[1]!.includes("DESIGN_ANSWER=$(codex exec"))![1]!;
+        const command = [...entry.matchAll(/```bash\n([\s\S]*?)\n```/g)].find((block) => block[1]!.includes("CODEX_TIMEOUT_MS=300000"))![1]!;
         expect(Bun.spawnSync(["git", "init", "-q"], {cwd: root, env}).exitCode).toBe(0);
         const executed = Bun.spawnSync(["bash", "-c", command], {cwd: root, env: capture.env, stdout: "pipe", stderr: "pipe"});
-        expect(executed.exitCode, executed.stderr.toString()).toBe(0);
+        expect(executed.exitCode, executed.stderr.toString()).toBe(answer ? 0 : 1);
         expect(executed.stdout.toString()).toBe(answer ? "CODEX SAYS:\n> Keep the selected row.\n> Keep keyboard focus.\n" : "");
         const [receipt] = capture.read();
-        expect(executed.stderr.toString().trim()).toBe(`PARAX_TEST_CODEX_RECEIPT=${receipt!.id}`);
+        expect(receipt!.input).toBe(env.DESIGN_CHECK_PROMPT);
+        expect(executed.stderr.toString().split("\n")).toContain(`PARAX_TEST_CODEX_RECEIPT=${receipt!.id}`);
     } finally {
         rmSync(root, {recursive: true, force: true});
     }

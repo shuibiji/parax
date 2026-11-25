@@ -1745,7 +1745,7 @@ specific design choices, and ambiguity affecting implementation. Ask for issue, 
 and correction.
 
 For standalone PDR, offer the check with one AskUserQuestion. If declined, continue to Phase 4 without a call or a check log. If
-accepted, check availability with `command -v codex`. When Codex is unavailable, report the reason,
+accepted, use the standalone review preflight below. When Codex is unavailable, report the reason,
 dispatch neither call, and record source `unavailable` below. PDR inside Autoplan instead uses the automatic branch below.
 
 ### PDR Inside Autoplan
@@ -1776,20 +1776,39 @@ Continue at Synthesis and Audit below, using the actual outputs; do not run the 
 
 ### Standalone PDR Dispatch
 
+For this standalone check only, read the setting before probing or dispatching either voice:
+
+```bash
+if REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews); then
+  if [ "$REVIEW_SETTING" = enabled ]; then
+    bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+  else
+    echo CODEX_DISABLED
+  fi
+fi
+```
+
+On CODEX_DISABLED or a setting read error, skip both calls, report the reason (including the original
+error if present), and follow the unavailable path through synthesis and audit. Only a successful probe
+with JSON exitCode 0 enables dispatch. A failed probe follows the same unavailable path.
+
 When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
 simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
 Agent call first with `run_in_background:true`, then the Codex Bash call with
 `run_in_background:false`. Both use the current repository root and read-only access. Assign the
-fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and set the Bash tool timeout to `300000ms`.
+fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and allow 300000ms for the adapter and set the outer Bash timeout to `360000ms`.
 
 ```bash
-_REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-DESIGN_ANSWER=$(codex exec "$DESIGN_CHECK_PROMPT" -C "$_REPO_ROOT" -s read-only \
-  -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null) || exit $?
-if [[ "$DESIGN_ANSWER" =~ [^[:space:]] ]]; then
-  printf 'CODEX SAYS:\n'
-  printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
+rc=0
+DESIGN_RESULT=$(printf '%s' "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high) || rc=$?
+printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
+if [ "$rc" -ne 0 ]; then
+  printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
+  exit "$rc"
 fi
+DESIGN_ANSWER=$(printf '%s' "$DESIGN_RESULT" | jq -er 'select(.status == "ok") | .agent_text | strings | select(test("[^[:space:]]"))') || exit $?
+printf 'CODEX SAYS:\n'
+printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 ```
 
 Wait for the Agent's native completion notification; its launch receipt is not a check result.

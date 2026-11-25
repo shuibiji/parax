@@ -52,7 +52,7 @@ function occurrences(body: string, phrase: string): number {
 describe("host-aware agent resolvers", () => {
     test("Plan independent review runs only on the Claude host with one Claude fallback", () => {
         const claudeReview = genPlanIndependentReview(CLAUDE_CONTEXT);
-        expect(claudeReview).toContain("codex exec");
+        expect(claudeReview).toContain('parax-codex.ts" run review high');
         expect(claudeReview.replace(/\s+/g, " ")).toContain("dispatch one fresh Claude subagent with the Agent tool");
         expect(claudeReview).toContain("Keep at most one usable result");
         expect(genPlanIndependentReview(CODEX_CONTEXT)).toBe("");

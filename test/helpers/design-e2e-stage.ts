@@ -159,6 +159,7 @@ export function visualToolSpan(events: AgentSdkResult["events"], call: ToolCall)
 export interface DesignCodexReceipt {
     id: string;
     args: string[];
+    input?: string;
     exitCode: number;
 }
 
@@ -183,13 +184,14 @@ export function designCodexCapture(fx: {root: string; logDir: string}, name: str
  */
 import {appendFileSync} from "node:fs";
 const args = process.argv.slice(2);
+const input = args[0] === "exec" && args[1] === "-" ? await Bun.stdin.text() : undefined;
 const child = Bun.spawn([${JSON.stringify(binary)}, ...args], {
-    stdin: "inherit", stdout: "inherit", stderr: "inherit",
+    stdin: input === undefined ? "inherit" : Buffer.from(input), stdout: "inherit", stderr: "inherit",
 });
 const exitCode = await child.exited;
 if (args[0] === "exec") {
     const id = crypto.randomUUID();
-    appendFileSync(${JSON.stringify(capture)}, JSON.stringify({id, args, exitCode}) + "\\n");
+    appendFileSync(${JSON.stringify(capture)}, JSON.stringify({id, args, input, exitCode}) + "\\n");
     console.error("\\nPARAX_TEST_CODEX_RECEIPT=" + id);
 }
 process.exit(exitCode);
@@ -231,7 +233,7 @@ export function designCheckInput(stage: {calls: ToolCall[]; result: Pick<AgentSd
     expect(receipt.args[0]).toBe("exec");
     const uses = stage.calls.filter((call) => call.output.includes(`PARAX_TEST_CODEX_RECEIPT=${receipt.id}`));
     expect(uses).toEqual([check]);
-    return JSON.stringify({args: receipt.args});
+    return JSON.stringify({args: receipt.args, input: receipt.input});
 }
 
 export interface DesignStageFixture {

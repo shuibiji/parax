@@ -314,7 +314,7 @@ describe("gen-design-runtime", () => {
     test.each(["design-review", "design-consultation", "plan-design-review"])("%s dispatches outside voices only when Codex is available, with cached search", (skillName) => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain("When Codex is unavailable, report the reason, dispatch neither call");
-        expect(output).toContain("-c 'web_search=\"cached\"'");
+        expect(output).toContain('parax-config.ts" get codex_reviews');
         expect(output).toContain("keep a usable Claude");
     });
     test.each([
@@ -324,7 +324,7 @@ describe("gen-design-runtime", () => {
     ])("%s gives both voices its own input, a five-minute limit and waits for both before synthesis", (skillName, input, effort, wait) => {
         const output = genDesignOutsideVoices({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain(input);
-        expect(output).toContain(`-c 'model_reasoning_effort="${effort}"'`);
+        expect(output).toContain(`parax-codex.ts" run review ${effort}`);
         expect(output).toContain("300000ms");
         expect(output).toContain(wait);
     });
@@ -494,33 +494,32 @@ describe("generated design runtime commands", () => {
  * @fileoverview 记录参数并返回合成结果，不调用模型
  */
 import {writeFileSync} from "node:fs";
-writeFileSync(${JSON.stringify(args)}, JSON.stringify(process.argv.slice(2)));
-if (process.env.DESIGN_TEST_FAIL === "1") {
-    console.log("Synthetic partial answer");
-    console.error("Synthetic Codex failure");
-    process.exit(7);
+if (process.argv[2] === "--version") {
+    console.log("codex-cli 1.0.0");
+    process.exit(0);
 }
-console.log(process.env.DESIGN_TEST_EMPTY === "1" ? "  " : "Synthetic Codex output\\nSecond line");
+writeFileSync(${JSON.stringify(args)}, JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.text()}));
+const text = process.env.DESIGN_TEST_EMPTY === "1" ? "" : "Synthetic Codex output\\nSecond line";
+console.log(JSON.stringify({type: "item.completed", item: {type: "agent_message", text}}));
+console.log(JSON.stringify({type: "turn.completed", usage: {input_tokens: 1, output_tokens: 1}}));
 console.error("Synthetic Codex stderr");
+process.exit(process.env.DESIGN_TEST_FAIL === "1" ? 7 : 0);
 `, {mode: 0o755});
-        const command = block(genDesignOutsideVoices({...ctx, skillName}), 'codex exec "$DESIGN_CHECK_PROMPT"');
-        const env = {DESIGN_CHECK_PROMPT: "Synthetic complete input"};
+        const command = block(genDesignOutsideVoices({...ctx, skillName}), "CODEX_TIMEOUT_MS=300000");
+        const env = {DESIGN_CHECK_PROMPT: "Synthetic complete input", CODEX_HOME: fx.root, CODEX_API_KEY: "fixture"};
         const result = run(fx, command, env);
-        expect(result.status).toBe(0);
-        expect(JSON.parse(readFileSync(args, "utf8"))).toEqual([
-            "exec", "Synthetic complete input", "-C", fx.repo, "-s", "read-only",
-            "-c", `model_reasoning_effort="${effort}"`, "-c", 'web_search="cached"',
-        ]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(args, "utf8"))).toEqual({input: env.DESIGN_CHECK_PROMPT, args: [
+            "exec", "-", "-C", fx.repo, "-s", "read-only", "-c", `model_reasoning_effort="${effort}"`, "-c", 'web_search="cached"', "--json",
+        ]});
         expect(result.stdout).toBe("CODEX SAYS:\n> Synthetic Codex output\n> Second line\n");
         expect(result.stderr).toBe("Synthetic Codex stderr\n");
-        const empty = run(fx, command, {...env, DESIGN_TEST_EMPTY: "1"});
-        expect(empty.status).toBe(0);
-        expect(empty.stdout).toBe("");
-        expect(empty.stderr).toBe("Synthetic Codex stderr\n");
-        const failed = run(fx, command, {...env, DESIGN_TEST_FAIL: "1"});
-        expect(failed.status).toBe(7);
-        expect(failed.stdout).toBe("");
-        expect(failed.stderr).toBe("Synthetic Codex failure\n");
+        for (const flag of ["DESIGN_TEST_EMPTY", "DESIGN_TEST_FAIL"]) {
+            const failed = run(fx, command, {...env, [flag]: "1"});
+            expect(failed.status).toBe(1);
+            expect(failed.stdout).toBe("");
+            expect(failed.stderr).toContain("Synthetic Codex stderr");
+        }
     });
 
     test("Autoplan PDR approval saves its actual automatic rationale using the existing five fields", () => {

@@ -94,7 +94,7 @@ describe("plan question ownership", () => {
 
     test("material independent-review challenges return the premise decision to the user", () => {
         const review = compact(genPlanIndependentReview(buildContext("plan")));
-        expect(review).toContain("Whether or not Codex is installed, use AskUserQuestion");
+        expect(review).toContain("use AskUserQuestion to ask whether the user wants one independent review");
         expect(review).toContain("The reviewer may read the repository, read-only.");
         expect(review).toContain(
             "When the review challenges a confirmed premise, use AskUserQuestion to let the user revise that premise or keep it",

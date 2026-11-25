@@ -213,18 +213,17 @@ describe("confirmed Plan workflow", () => {
         const resolver = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!;
         const claude = resolver(context("claude"));
         expectOrder(claude, [
-            'command -v codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE" || echo "CODEX_NOT_AVAILABLE"',
-            "Whether or not Codex is installed, use AskUserQuestion",
-            `codex exec "$REVIEW_PROMPT" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"'`,
+            'parax-config.ts" get codex_reviews',
+            "use AskUserQuestion",
+            'parax-codex.ts" run review high',
             "dispatch one fresh Claude subagent",
             "SECOND OPINION (Codex):",
         ]);
-        expect(claude).toContain("timeout: 300000");
+        expect(claude).toContain("CODEX_TIMEOUT_MS=300000");
         expect(claude).toContain("`auth`, `login`, `unauthorized`, or `API key`");
         expect(claude).toContain("SECOND OPINION (Claude subagent):");
         expect(claude).toContain("Keep at most one usable result");
         expect(claude).toContain("never treat the reviewer's opinion as the user's decision");
-        expect(claude).not.toContain("codex_reviews");
         expect(resolver(context("codex"))).toBe("");
     });
 

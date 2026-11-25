@@ -151,6 +151,7 @@ describe("generated Bash execution", () => {
             CASE_REVIEW_RECORD: JSON.stringify({type: "plan-case-review", via: "autoplan", plan: basename(plan), status: "clean", unresolved: 0, issues_found: 0}),
             REVIEW_RECORD: JSON.stringify({type: "review", plan: basename(plan), status: "clean", issues_found: 0, critical: 0, informational: 0, quality_score: 10}),
         };
+        execFileSync(process.execPath, [join(ROOT, "bin/parax-config.ts"), "set", "codex_reviews", "disabled"], {cwd: repo, env});
         env.TASK_FILE = execFileSync(process.execPath, [join(ROOT, "bin/parax-phase-tasks.ts"), "publish", "plan-eng-review", plan, plan], {cwd: repo, env, encoding: "utf8"}).trim().match(/^PHASE_TASKS_PUBLISHED=(.+)$/)![1]!;
         env.PLAN_SNAPSHOT = execFileSync(process.execPath, [join(ROOT, "bin/parax-plan.ts"), "read-published", plan], {cwd: repo, env, encoding: "utf8"});
         const failed: string[] = [];
@@ -172,7 +173,7 @@ describe("generated Bash execution", () => {
                 }
                 const cli = /^bun "\$\{PARAX_ROOT\}\/bin\/parax-([\w-]+)\.ts" ([^\n]+)$/.exec(block.trim());
                 const localCli = cli && LOCAL_CLI.has(`${cli[1]} ${cli[2]}`);
-                const localStep = ["_DIRECTIONS=$(bun -e", "# PARAX_PLAN_CANDIDATE_LIST_BEGIN", "setopt +o nomatch", "command -v codex",
+                const localStep = ["_DIRECTIONS=$(bun -e", "# PARAX_PLAN_CANDIDATE_LIST_BEGIN", "setopt +o nomatch", 'parax-config.ts" get codex_reviews',
                     "if DIFF_BASE=$(git merge-base", "_INPUT=$(mktemp", '"$DECISION_JSON" | bun', 'REVIEW_RECORD" | bun',
                     'QA_RUN_DIR="$QA_RUN_DIR" bun', 'mkdir -p "$HISTORY_DIR"', 'CHECK_ARGS=(--label', '_NUDGE_MARKER="$HOME/'].some((marker) => block.includes(marker));
                 if (!local && !localCli && !localStep) {

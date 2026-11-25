@@ -135,7 +135,7 @@ Plan 的完整文件名及快照字段直接引用 Formal Plan。`codex-session.
 
 可执行文件、认证来源和版本由 TS 集中检查。认证只检查非空的 `CODEX_API_KEY`、`OPENAI_API_KEY`，以及 `${CODEX_HOME:-$HOME/.codex}/auth.json` 是否为文件；存在不等于仍有效。非空 CODEX_API_KEY 优先，否则把非空 OPENAI_API_KEY 交给 Codex 子进程的 CODEX_API_KEY；都没有时使用本机登录。凭证值不输出，认证文件内容不读取、不复制、不改写。登录、换密钥和修改宿主模型配置由用户操作。
 
-显式入口在 `probe`、`run`、`resume` 上使用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。模型短请求只在该入口的 `probe [--model <model>]` 执行，`run` 和 `resume` 不重复探测。该标记只绕过 ParaX 的自动 Codex 评审开关，不绕过认证、只读沙箱或用户授权。非显式调用服从 `codex_reviews` 开关。`probe` 输出 `available`、`exitCode`、`reason` 和可选 `version`；独立入口的模型预检结果另用 `model_status` 表示上述三个结果。模型拒绝为非零退出。已知问题版本对本入口和其他调用方都只给警告，不阻断调用；其他调用方使用不带模型预检的轻量 probe。
+显式入口在 `probe`、`run`、`resume` 上使用 `PARAX_CODEX_EXPLICIT=1` 表示本次用户要求。模型短请求只在该入口的 `probe [--model <model>]` 执行，`run` 和 `resume` 不重复探测。该标记只绕过 ParaX 的自动 Codex 评审开关，不绕过认证、只读沙箱或用户授权。非显式评审在探测和派发前读取 `codex_reviews`；关闭或读错时不调用 Codex，读错报告原错，主流程沿入口自己的降级分支继续。普通外审同意不设置显式入口标记。设计出图沿独立的 `$imagegen` 能力执行。`probe` 输出 `available`、`exitCode`、`reason` 和可选 `version`；独立入口的模型预检结果另用 `model_status` 表示上述三个结果。模型拒绝为非零退出。已知问题版本对本入口和其他调用方都只给警告，不阻断调用；其他调用方使用不带模型预检的轻量 probe。
 
 独立入口在准备完整业务提示前，用 Codex CLI 做最多三十秒、只要求回复 OK 的只读请求。请求不携带项目正文，实际调用可能消耗 token。显式模型覆盖用于这次预检和业务调用；无覆盖时使用 Codex 默认模型。成功只证明这次请求可完成，不证明代理实际使用了某个上游型号。明确的模型不支持或模型权限拒绝按下面的模型拒绝处理；其他探测失败表示不确定，不伪装成认证成功或模型可用。
 

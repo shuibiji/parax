@@ -18,13 +18,21 @@ export function genPlanIndependentReview(ctx: BuildContext): string {
     }
     return `## Independent Review (optional)
 
-Check whether Codex is installed:
+Read the review setting before probing Codex:
 
 \`\`\`bash
-command -v codex >/dev/null 2>&1 && echo "CODEX_AVAILABLE" || echo "CODEX_NOT_AVAILABLE"
+if REVIEW_SETTING=$(bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews); then
+  if [ "$REVIEW_SETTING" = enabled ]; then
+    bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe
+  else
+    echo CODEX_DISABLED
+  fi
+fi
 \`\`\`
 
-Whether or not Codex is installed, use AskUserQuestion to ask whether the user wants one independent
+Only a successful probe with JSON exitCode 0 enables Codex. For CODEX_DISABLED, a setting read error,
+or an unavailable probe, explain the reason (report the original diagnostic on error) and offer a fresh
+Claude reviewer or a skip. In every case, use AskUserQuestion to ask whether the user wants one independent
 review before comparing approaches. In the same question, explain that the reviewer gets a structured
 summary of the requirement, key answers, premises, and available evidence, can inspect the repository
 read-only, and does not see this conversation. Mention that the review usually takes 2–5 minutes and that the user
@@ -43,15 +51,13 @@ challenge (or \`none\` if it challenges no premise), and what to build first, wh
 changes the approach comparison.
 
 **When Codex is available,** write the prompt with the Write tool to a new unique file under
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 5-minute timeout (\`timeout: 300000\`), set
-\`PROMPT_FILE\` to that exact path and run Codex. Use its standard output as the review if the call succeeds
-and returns review text:
+\`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 6-minute outer timeout (\`timeout: 360000\`), set
+\`PROMPT_FILE\` to that exact path and run the adapter with a 5-minute budget. Only a successful result with \`status:"ok"\` and non-empty
+\`agent_text\` supplies review text. Use \`reason\` and \`stderr_tail\` for diagnostics:
 
 \`\`\`bash
 : "\${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
-REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
-REVIEW_PROMPT=$(cat "$PROMPT_FILE") || exit $?
-codex exec "$REVIEW_PROMPT" -C "$REPO_ROOT" -s read-only -c 'model_reasoning_effort="high"' -c 'web_search="cached"' < /dev/null 2>"$PROMPT_FILE.err"
+CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$PROMPT_FILE" 2>"$PROMPT_FILE.err"
 \`\`\`
 
 After the call finishes or times out, set \`PROMPT_FILE\` to the same path in a separate Bash call.
@@ -73,8 +79,8 @@ Report the actual preparation or execution error before switching reviewers. For
 response, say which happened. If a failed Codex call reports an authentication error
 (\`auth\`, \`login\`, \`unauthorized\`, or \`API key\`), say that Codex authentication failed.
 
-If Codex is not installed, its prompt file could not be written or read, or its call fails, times out,
-or returns no usable text, dispatch one fresh Claude subagent with the Agent tool. Give the subagent
+After acceptance, if Codex was skipped or unavailable, its prompt file could not be written or read,
+or its call fails, times out, or returns no usable text, dispatch one fresh Claude subagent with the Agent tool. Give the subagent
 the same complete prompt already in this session. If the subagent fails, times out,
 or returns no usable text, say that the independent review is unavailable, set \`independentReviewEvidence\`
 to \`null\`, and continue to Phase 4. Keep at most one usable result.

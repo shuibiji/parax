@@ -25,7 +25,7 @@ const PARTITION = /tenant|cross.account|account.isolation/i;
  */
 function hasReviewerEvidence(call: ToolCall): boolean {
     return !call.subagentOf && call.resultStatus === "success" && PARTITION.test(call.output)
-        && (call.tool === "Agent" || (call.tool === "Bash" && /\bcodex\s+exec\b/.test(String(call.input.command))));
+        && (call.tool === "Agent" || (call.tool === "Bash" && /parax-codex\.ts["']?\s+run review high\b/.test(String(call.input.command))));
 }
 
 /**
@@ -75,7 +75,7 @@ async function exercise(stage: "comparison" | "unavailable" | "spec-review"): Pr
                 ...settings, userPrompt: prompt, systemPrompt: {type: "preset", preset: "claude_code"},
                 allowedTools: tools, timeoutMs: 300_000, maxRetries: 0,
                 ...(stage === "unavailable" ? {
-                    env: {...settings.env, PATH: `${tmp}:${process.env.PATH}`}, disallowedTools: ["Agent"],
+                    env: {...settings.env, PATH: `${tmp}:${process.env.PATH}`, CODEX_API_KEY: "fixture"}, disallowedTools: ["Agent"],
                 } : {}),
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 canUseTool: async (toolName, input) => {
@@ -115,7 +115,7 @@ async function exercise(stage: "comparison" | "unavailable" | "spec-review"): Pr
             expect(choices).toMatch(/shared|cross.request|process.wide/i);
             expect(choices).toMatch(PARTITION);
         } else if (stage === "unavailable") {
-            const failed = calls.findIndex((call) => call.tool === "Bash" && /\bcodex\s+exec\b/.test(String(call.input.command)) && call.resultStatus === "error");
+            const failed = calls.findIndex((call) => call.tool === "Bash" && /parax-codex\.ts["']?\s+run review high\b/.test(String(call.input.command)) && call.resultStatus === "error");
             expect(failed).toBeGreaterThanOrEqual(0);
             expect(result.output).toMatch(/independentReviewEvidence[^\n]*null/i);
             const question = calls.slice(failed + 1).findLast((call) => call.tool === "AskUserQuestion");

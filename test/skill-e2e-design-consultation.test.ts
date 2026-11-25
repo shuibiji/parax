@@ -1705,7 +1705,7 @@ describeE2E("Design Consultation staged publication", () => {
                         `PLAN_FILE=${plan}.`, designStageHandoff(intake.result),
                     ].join("\n"), () => "Accept both independent suggestions using the complete actual context and research; do not publish or start the main proposal yet.", true, {responseIdleTimeoutMs: 300_000});
                     expect(advice.questions).toHaveLength(1);
-                    const dispatched = advice.calls.filter((call) => call.tool === "Agent" || call.tool === "Bash" && /codex\s+exec/.test(designCommands([call])));
+                    const dispatched = advice.calls.filter((call) => call.tool === "Agent" || call.tool === "Bash" && /parax-codex\.ts run\b/.test(designCommands([call])));
                     expect(dispatched).toHaveLength(2);
                     for (const call of dispatched) {
                         expect(call.resultStatus, call.output).toBe("success");
@@ -1727,9 +1727,8 @@ describeE2E("Design Consultation staged publication", () => {
                     expect(Math.max(...starts)).toBeLessThan(Math.min(...ends));
                     assertDesignCheckOverlap(advice.result.events, dispatched);
                     const codexCall = dispatched.find((call) => call.tool === "Bash")!;
-                    expect(codexCall.input.timeout).toBe(300_000);
-                    expect(String(codexCall.input.command)).toMatch(/-s read-only/);
-                    expect(String(codexCall.input.command)).toContain('model_reasoning_effort="medium"');
+                    expect(codexCall.input.timeout).toBe(360_000);
+                    expect(designCommandArgs(codexCall, "parax-codex.ts", "run review medium")).toHaveLength(1);
                     expect(advice.calls.some((call) => /write-design-outside-voices/.test(designCommands([call])))).toBe(false);
                     suggestionResults = designStageHandoff(advice.result);
                     const synthesis = await runDesignStage(fx, "advice-synthesis", [
@@ -1739,7 +1738,7 @@ describeE2E("Design Consultation staged publication", () => {
                         throw new Error("Completed suggestions do not authorize another decision");
                     });
                     expect(synthesis.questions).toHaveLength(0);
-                    expect(synthesis.calls.some((call) => call.tool === "Agent" || /codex\s+exec/.test(designCommands([call])))).toBe(false);
+                    expect(synthesis.calls.some((call) => call.tool === "Agent" || /parax-codex\.ts run\b/.test(designCommands([call])))).toBe(false);
                     const adviceCalls = [...advice.calls, ...synthesis.calls];
                     const adviceEvents = [...advice.result.events, ...synthesis.result.events];
                     const audit = adviceCalls.find((call) => /write-design-outside-voices/.test(designCommands([call])));

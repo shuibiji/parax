@@ -389,11 +389,11 @@ function successfulCommand(calls: ToolCall[], command: RegExp): number {
 }
 
 test("independent command selection ignores quoted lookup text and requires success", () => {
-    const lookup: ToolCall = {tool: "Bash", input: {command: `rg 'codex exec' /fixture/SKILL.md`}, resultStatus: "success", output: "codex exec"};
-    const check: ToolCall = {tool: "Bash", input: {command: `'/fixture/bin/codex' 'exec' 'Review sample recovery'`}, resultStatus: "success", output: "Synthetic suggestion"};
-    expect(successfulCommand([lookup, check], /codex\s+exec\b/)).toBe(1);
-    expect(() => successfulCommand([lookup], /codex\s+exec\b/)).toThrow();
-    expect(() => successfulCommand([{...check, resultStatus: "error"}], /codex\s+exec\b/)).toThrow();
+    const lookup: ToolCall = {tool: "Bash", input: {command: `rg 'parax-codex.ts run' /fixture/SKILL.md`}, resultStatus: "success", output: "parax-codex.ts run"};
+    const check: ToolCall = {tool: "Bash", input: {command: `'bun' '/fixture/bin/parax-codex.ts' 'run' 'review' 'high'`}, resultStatus: "success", output: "Synthetic suggestion"};
+    expect(successfulCommand([lookup, check], /parax-codex\.ts run\b/)).toBe(1);
+    expect(() => successfulCommand([lookup], /parax-codex\.ts run\b/)).toThrow();
+    expect(() => successfulCommand([{...check, resultStatus: "error"}], /parax-codex\.ts run\b/)).toThrow();
 });
 
 // 产物命令的合成观测只接受字面绝对 JSON 路径
@@ -1380,7 +1380,7 @@ test.each(["source lookup then write", "quoted paths", "single-quoted paths", "a
         }
         const calls = parseNDJSON(events.map((event) => JSON.stringify(event))).toolCalls;
         const source = readFileSync(import.meta.path, "utf8");
-        const marker = '\n            expect(calls[codex]!.input.timeout).toBe(300000);';
+        const marker = '\n            expect(calls[codex]!.input.timeout).toBe(360000);';
         const position = source.indexOf(marker);
         expect(position).toBeGreaterThanOrEqual(0);
         const start = position + marker.length;
@@ -2510,7 +2510,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
                     return option!.label;
                 }, true, {CODEX_HOME: home});
             expect(questions).toHaveLength(1);
-            const codex = successfulCommand(calls, /codex\s+exec\b/);
+            const codex = successfulCommand(calls, /parax-codex\.ts run\b/);
             const agent = calls.findIndex((call) => call.tool === "Agent");
             expect(agent).toBeGreaterThanOrEqual(0);
             expect(calls[agent]!.resultStatus).toBe("success");
@@ -2521,9 +2521,8 @@ describeE2E("standalone plan-design-review model behavior", () => {
                 expect(check.output).toMatch(/contrast|2:1/i);
                 expect(check.output).toMatch(/4\.5|darken|darker|WCAG/i);
             }
-            expect(String(calls[codex]!.input.command)).toMatch(/-s read-only/);
-            expect(String(calls[codex]!.input.command)).toContain('model_reasoning_effort="high"');
-            expect(calls[codex]!.input.timeout).toBe(300000);
+            expect(designCommandArgs(calls[codex]!, "parax-codex.ts", "run review high")).toHaveLength(1);
+            expect(calls[codex]!.input.timeout).toBe(360000);
             const auditCommand = new RegExp(`^\\s*(?:${visualArgument("bun")}|${visualArgument(process.execPath)})\\s+${visualArgument(join(fx.root, "bin/parax-review-log.ts"))}\\s+write-design-outside-voices\\s+${visualArgument(fx.planFile)}\\s+<\\s+${JSON_FILE_ARGUMENT}\\s*$`);
             const audits = calls.filter((call) => !call.subagentOf && call.tool === "Bash" && auditCommand.test(String(call.input.command)));
             expect(audits, "Expected one standalone independent-check audit write").toHaveLength(1);

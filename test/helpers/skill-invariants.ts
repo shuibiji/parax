@@ -211,11 +211,10 @@ export function danglingGenerators(root: string): string[] {
 export function rawCodexExecOffenders(files: {path: string; content: string}[]): string[] {
     const out: string[] = [];
     for (const {path, content} of files) {
-        // 适配器和 /plan 独立复核可以直接调用;校验脚本要引用被禁模式名才能检查它,一并豁免
+        // 适配器执行命令，校验脚本引用命令名进行检查
         if (
             path.endsWith("parax-codex.ts")
             || path.endsWith("scripts/skill-check.ts")
-            || path.endsWith("scripts/resolvers/gen-plan-independent-review.ts")
         ) {
             continue;
         }

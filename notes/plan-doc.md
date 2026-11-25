@@ -216,7 +216,7 @@ metadata:
 ---
 ```
 
-Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 Codex 命令；Read、Glob、Grep 读仓库；Write 写独立复核的 prompt 文件和 Spec Review 统计输入；WebSearch 用于 Phase 2.75；Agent 用于独立复核的 Claude 子代理和 Spec Review 复核方；AskUserQuestion 用于全部用户决定。Plan 由 TypeScript 发布，所以没有 Edit。
+Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 Codex 适配器；Read、Glob、Grep 读仓库；Write 写独立复核的 prompt 文件和 Spec Review 统计输入；WebSearch 用于 Phase 2.75；Agent 用于独立复核的 Claude 子代理和 Spec Review 复核方；AskUserQuestion 用于全部用户决定。Plan 由 TypeScript 发布，所以没有 Edit。
 
 ---
 
