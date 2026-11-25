@@ -115,14 +115,11 @@ describe("plan-design-review build contract", () => {
     });
 
     test.each(["claude", "codex"])("%s loads the shared anti-shortcut clause before finding decisions", (hostName) => {
-        const text = requireText(hostName === "claude" ? SECTION_GENERATED : codexSkillPath("plan-design-review"));
+        const text = requireText(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"));
         const clause = genAntiShortcut("plan-design-review");
-        const start = text.indexOf("## Phase 4: Technical Design Review");
-        expect(start).toBeGreaterThan(-1);
         expect(text.split(clause)).toHaveLength(2);
-        expect(text.indexOf(clause)).toBeGreaterThan(start);
-        expect(text.indexOf(clause)).toBeLessThan(text.indexOf("### Finding Decisions and Immediate Plan Updates"));
-        expect(requireText(SECTION_TEMPLATE).split("{{ANTI_SHORTCUT}}")).toHaveLength(2);
+        expect(text.indexOf(clause)).toBeLessThan(text.indexOf(hostName === "claude" ? "**STOP.** Before starting Phase 4" : "## Phase 4: Technical Design Review"));
+        expect(requireText(TEMPLATE).split("{{ANTI_SHORTCUT}}")).toHaveLength(2);
     });
 
     test.each(["claude", "codex"])("%s keeps text-only and unavailable reviews on their post-pass text path", (hostName) => {
@@ -137,6 +134,19 @@ describe("plan-design-review build contract", () => {
         const visualPath = "For this review's visual path, if important changes exist, use one AskUserQuestion:";
         expect(postPass.indexOf(visualPath)).toBeGreaterThan(postPass.indexOf(textPath));
         expect(postPass.indexOf("**Regenerate**")).toBeGreaterThan(postPass.indexOf(visualPath));
+    });
+
+    test.each(["claude", "codex"])("%s keeps pending TODOs outside the exit gate and resumes the original Add", (hostName) => {
+        const main = requireText(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"));
+        const section = hostName === "claude" ? requireText(SECTION_GENERATED) : main;
+        const pending = section.indexOf("Pending TODOs are not exit conditions");
+        expect(pending).toBeGreaterThan(-1);
+        expect(section.indexOf('write-plan-design-review "$PLAN_FILE"', pending)).toBeGreaterThan(pending);
+        const gate = main.indexOf("## EXIT PLAN MODE GATE (BLOCKING)");
+        expect(gate).toBeGreaterThan(-1);
+        const resumed = main.indexOf("After the gate and actual exit from restricted Plan Mode", gate);
+        expect(resumed).toBeGreaterThan(gate);
+        expect(main.slice(resumed)).toContain("retained Add input and original `sourceKey`");
     });
 
     test("the real Claude section build inherits the owning Skill context", () => {
@@ -201,19 +211,18 @@ RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
         const codex = requireText(codexPath);
         const metadataPath = join(dirname(codexPath), "agents", "openai.yaml");
 
-        expect(claude).toContain("parax-design.ts imagegen");
+        expect(claude).toContain('parax-design.ts" imagegen');
         expect(claude).not.toContain("Use the current Codex host's `$imagegen`");
         expect(codex).toContain("Use the current Codex host's `$imagegen`");
         expect(existsSync(metadataPath), `missing Codex metadata: ${metadataPath}`).toBe(true);
     });
 
-    test("llms.txt discovers all 27 skills including plan-design-review", () => {
+    test("llms.txt discovers all templated skills including plan-design-review", () => {
         const generated = generateLlmsTxt({root: ROOT, strict: true});
-        expect(skillTemplates()).toHaveLength(27);
-        expect(generated.skills).toHaveLength(27);
+        expect(generated.skills.map((skill) => skill.name).sort()).toEqual(skillTemplates());
         expect(generated.skills.map((skill) => skill.name)).toContain("plan-design-review");
         expect(generated.content).toContain(
-            "[/plan-design-review](skills/plan-design-review/SKILL.md)",
+            "[plan-design-review](skills/plan-design-review/SKILL.md)",
         );
         expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toBe(generated.content);
     });

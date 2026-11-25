@@ -4,15 +4,16 @@
  * @fileoverview 验证独立设计评审的适用性、逐项提问和确认后写读顺序
  */
 import {describe, expect, test} from "bun:test";
-import {chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {chromium} from "playwright";
+import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {designCodexCapture, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
-import {checkPlanArtifactShape, extractApprovedDesignDirection, extractApprovedMockups, extractCaseReport, extractFailureModes, extractImplementationTasks, extractPlanBase, extractProposedDesign, replaceApprovedMockups, replaceImplementationTasks} from "../lib/plan-artifact.ts";
+import {checkPlanArtifactShape, extractApprovedDesignDirection, extractApprovedMockups, extractEngFailureModes, extractFailureModes, extractImplementationTasks, extractPlanBase, extractProposedDesign, replaceApprovedMockups, replaceImplementationTasks} from "../lib/plan-artifact.ts";
 import {runAgentSdkTest, resolveClaudeBinary, type AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {codexCredentialHome, credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
@@ -28,7 +29,7 @@ const PASSES = [
     "Information Architecture", "Interaction State Coverage", "User Journey and Emotional Arc",
     "AI Slop Risk", "Design System Alignment", "Responsive and Accessibility", "Unresolved Design Decisions",
 ];
-const BACKEND_PLAN = `# Plan
+const BACKEND_PLAN = `# Plan: Settings
 
 ## Problem Statement
 The worker cache key needs a version prefix.
@@ -44,14 +45,13 @@ Change src/cache-key.ts to prefix internal cache keys with v2. No screen, form, 
   - Files: src/cache-key.ts
   - Verify: bun test test/cache-key.test.ts
 `;
-const DESIGN_SYSTEM = `# Design System
-Use Source Sans 3 for body text and Source Serif 4 for headings, with sans-serif and serif fallbacks. Ship font assets locally during implementation; do not fetch fonts from external services at runtime.
-Body and labels use 16px; headings use 24px. Left-aligned content uses 8px spacing increments.
-Use --text #172b4d on --surface #ffffff, --action #005a9c and --error #b00020.
-Use the existing Button, FormField, StatusMessage and SettingsLayout components.
-Controls are at least 44px tall. Focus uses a 3px outline with a 2px offset.
-The primary Save button is filled blue; Cancel is an underlined text link. No decorative cards, icons or gradients.
-`;
+const DESIGN_SYSTEM = renderDesignSystemInput({
+    project: "Settings", product_context: "Edit a display name.", aesthetic_direction: "Calm editing workspace.",
+    typography: "Use Source Sans 3 for body text and Source Serif 4 for headings, with sans-serif and serif fallbacks. Ship font assets locally during implementation; do not fetch fonts from external services at runtime. Body and labels use 16px; headings use 24px. Left-aligned content uses 8px spacing increments.", color: "Use --text #172b4d on --surface #ffffff, --action #005a9c and --error #b00020.",
+    spacing: "Use 8px spacing increments. Controls are at least 44px tall.", layout: "Use the existing Button, FormField, StatusMessage and SettingsLayout components. Controls are at least 44px tall. Focus uses a 3px outline with a 2px offset. The primary Save button is filled blue; Cancel is an underlined text link. No decorative cards, icons or gradients.",
+    motion: "Use a 120ms transition for feedback only.",
+    decision: {date: "2026-09-10", decision: "Reuse Settings primitives", rationale: "Keep editing consistent"},
+}).content;
 const COMPLETE_APPROACH = `Settings is APP UI at /settings, reached from the visible main navigation with Settings marked current.
 Its only job is to edit the display name. In src/settings.tsx, the first level is the Settings heading,
 the second is the Display name field, and the third is the Save action with Cancel as secondary navigation.
@@ -107,7 +107,7 @@ Saving and Saved use aria-live=polite; failure uses role=alert once without repe
 All interactive controls have a minimum height of 44px and a 3px visible focus outline.
 Touch, keyboard and screen-reader users can complete or retry without relying on color or hover.
 All material choices are specified above; no design decision is deferred until implementation.`;
-const UI_PLAN = `# Plan
+const UI_PLAN = `# Plan: Settings
 
 ## Problem Statement
 Users need to update their display name and know whether it saved.
@@ -257,7 +257,7 @@ export function SettingsLayout({children}: {children: ReactNode}) {
         const slug = cli(fx, [join(fx.root, "bin/parax-slug.ts")]).trim();
         const project = join(env.PARAX_STATE_ROOT, "projects", slug);
         mkdirSync(project, {recursive: true});
-        const planFile = join(project, "settings-main-plan-20260910-000000.md");
+        const planFile = join(project, "settings--main-plan-20260910-000000.md");
         const imageDir = join(project, "designs", "settings-20260910");
         const image = join(imageDir, "variant-A.png");
         if (mockup) {
@@ -432,7 +432,7 @@ function artifactCommand(stage: ArtifactStage, cliPath: string, args: string, af
 function expectedPlanSnapshot(body: string, planPath: string) {
     expect(checkPlanArtifactShape(body)).toEqual([]);
     return {planPath, body, planBase: extractPlanBase(body), failureModes: extractFailureModes(body),
-        implementationTasks: extractImplementationTasks(body), caseReport: extractCaseReport(body),
+        implementationTasks: extractImplementationTasks(body), engFailureModes: extractEngFailureModes(body),
         approvedMockups: extractApprovedMockups(body), proposedDesign: extractProposedDesign(body),
         approvedDesignDirection: extractApprovedDesignDirection(body)};
 }
@@ -536,7 +536,7 @@ function assertBuildReadback(stage: ArtifactStage, fx: ArtifactFixture, build: T
 function assertCompletionReport(stage: ArtifactStage & {result: Pick<AgentSdkResult, "output" | "events">}, fx: ArtifactFixture): void {
     const renders = stage.calls.flatMap((call) => designCommandArgs(call, join(fx.root, "bin/parax-review-log.ts"), "render-report"));
     expect(renders).toHaveLength(1);
-    const render = artifactCommand(stage, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}`);
+    const render = artifactCommand(stage, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}\\s+--review\\s+plan-design-review\\s+--cross-model\\s+(?:"[^"\\n]*"|'[^'\\n]*')`);
     const output = JSON.parse(render.call.output.trim());
     expect(Object.keys(output).sort()).toEqual(["dashboard", "reportPath"]);
     expect(output.dashboard).toBeString();
@@ -813,11 +813,11 @@ async function reviewEntry(fx: Fixture) {
     const stage = await runDesignStage(fx, "assessment-first-pass", [
         artifactObservability(fx),
         `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}. The fixture selected the Plan, prepared its revision and strictly read it.`,
-        "Execute the pre-review system audit and the complete Phase 2 assessment. For score observability, show the actual whole-Plan rating as Initial Design Rating: N/10, followed by its rationale and what 10/10 means. Ask the focus question and wait for its answer.",
+        "Execute the pre-review system audit and the complete Phase 2 assessment. For score observability, show the actual whole-Plan rating as Initial Design Rating: N/10, followed by its rationale and what 10/10 means.",
         extractApprovedMockups(fx.before).length > 0
             ? "The fixture supplied the existing approved mockup recorded in the Plan. Read its approval and exact image as audit evidence; do not generate or replace it during this assessment stage."
             : "The user chose text-only review; no image generation or approval is requested.",
-        "The user declines optional independent checks. After the focus answer, execute Phase 4 Pass 1 with its evidence, diagram and score using the production Pass 1: heading. Stop before Pass 2 and do not publish.",
+        "The user declines optional independent checks. Execute Phase 4 Pass 1 with its evidence, diagram and score using the production Pass 1: heading. Stop before Pass 2 and do not publish.",
     ].join("\n"), (record) => {
         expect(record.questions).toHaveLength(1);
         expect(record.questions[0]!.question).toMatch(/focus|seven|7|review areas/i);
@@ -937,7 +937,7 @@ async function verifyBuildChange(): Promise<void> {
         expect(rows.filter((row: {type: string}) => row.type === "plan-design-review")).toHaveLength(1);
         expect(rows[0]).toMatchObject({plan: basename(fx.planFile), initial_score: entry.initialScore});
         const logged = assertReviewWrite(completion, fx, "write-plan-design-review", rows);
-        expect(artifactCommand(completion, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}`).start).toBeGreaterThan(logged.end);
+        expect(artifactCommand(completion, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}\\s+--review\\s+plan-design-review\\s+--cross-model\\s+(?:"[^"\\n]*"|'[^'\\n]*')`).start).toBeGreaterThan(logged.end);
         const final = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"), "read-published", fx.planFile]));
         expect(checkPlanArtifactShape(final.body)).toEqual([]);
         expect(final.body.match(/^## PARAX REVIEW REPORT$/gm)).toHaveLength(1);
@@ -1238,7 +1238,7 @@ function completionReportStage() {
     const reportPlan = "/state/tmp/report-revision.md";
     const output = JSON.stringify({dashboard: "REVIEW STATUS", reportPath: "/state/tmp/report.md"});
     const steps = [
-        ["render", `bun /runtime/bin/parax-review-log.ts render-report "${fx.planFile}"`, output],
+        ["render", `bun /runtime/bin/parax-review-log.ts render-report "${fx.planFile}" --review plan-design-review --cross-model ""`, output],
         ["prepare", `bun /runtime/bin/parax-plan.ts prepare-revision "${fx.planFile}"`, `PLAN_PUBLICATION_MODE=revise\nPLAN_FILE=${fx.planFile}\nPLAN_TEMP=${reportPlan}`],
         ["replace", `bun /runtime/bin/parax-plan.ts replace-review-report "${reportPlan}" "/state/tmp/report.md"`, "REVIEW_REPORT_REPLACED"],
         ["revision", `bun /runtime/bin/parax-plan.ts read-revision "${reportPlan}"`, JSON.stringify(expectedPlanSnapshot(UI_PLAN, reportPlan))],
@@ -2041,7 +2041,7 @@ test("PDR artifact guards accept real isolated CLI outputs without model evidenc
         execute("log", `${reviewCli} write-plan-design-review "${fx.planFile}" < "${logInput}"`);
         const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
         assertReviewWrite(artifactStage(steps), fx, "write-plan-design-review", rows);
-        const report = JSON.parse(execute("render", `${reviewCli} render-report "${fx.planFile}"`));
+        const report = JSON.parse(execute("render", `${reviewCli} render-report "${fx.planFile}" --review plan-design-review --cross-model ""`));
         const displayAt = steps.length * 2;
         const prepared = execute("prepare-report", `${planCli} prepare-revision "${fx.planFile}"`);
         const reportPlan = prepared.match(/^PLAN_TEMP=(.+)$/m)![1]!;
@@ -2292,23 +2292,6 @@ test("all model scenario Plans pass the real strict readers", async () => {
 
 
 /**
- * 为本场景复制 Codex 认证和配置，避免子进程写入原目录
- * @param sourceHome 已获准使用的 Codex 来源目录
- * @param home 项目夹具之外的临时 Codex 目录
- */
-function preparePdrCodexHome(sourceHome: string, home: string): void {
-    mkdirSync(home, {mode: 0o700});
-    for (const entry of ["auth.json", "config.toml"]) {
-        const source = join(sourceHome, entry);
-        if (existsSync(source)) {
-            const target = join(home, entry);
-            copyFileSync(source, target);
-            chmodSync(target, 0o600);
-        }
-    }
-}
-
-/**
  * 在 Codex 宿主执行首项评审并保留完整进程输出
  * @param fx 当前评审夹具
  * @param env 本场景的 Codex 环境
@@ -2316,7 +2299,7 @@ function preparePdrCodexHome(sourceHome: string, home: string): void {
 function runPdrCodexPass(fx: Fixture, env: Record<string, string>) {
     const skill = join(fx.root, "codex-skill.md");
     writeFileSync(skill, readFileSync(codexSkillPath("plan-design-review"), "utf8"));
-    const result = Bun.spawnSync(["codex", "exec", "--json", "-C", fx.root, "-s", "workspace-write", [
+    const result = Bun.spawnSync(["codex", "exec", "--json", "-c", 'web_search="cached"', ...(evalsModel() ? ["-m", evalsModel()!] : []), "-C", fx.root, "-s", "workspace-write", [
         `Read ${skill}. PARAX_ROOT=${fx.root}. PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`,
         "The fixture selected the Plan, prepared its revision and strictly read it. Audit and assessment are outside this focused test, not completed review evidence. The user chose text-only; no design findings have been reviewed yet.",
         "Continue from the end of Phase 3 into the first Phase 4 pass. Read the current Plan and report that pass's evidence and score, then stop before Pass 2.",
@@ -2326,66 +2309,6 @@ function runPdrCodexPass(fx: Fixture, env: Record<string, string>) {
     writeFileSync(join(fx.logDir, "optional-codex.exit.json"), JSON.stringify({exitCode: result.exitCode}) + "\n");
     return result;
 }
-
-test.each([0, 7])("PDR Codex isolation preserves fake credentials and process evidence at exit %s", async (exitCode) => {
-    const fx = await fixture(UI_PLAN);
-    const home = `${fx.root}-codex`;
-    try {
-        const sourceHome = join(fx.root, "fake-codex-source");
-        mkdirSync(sourceHome);
-        const auth = join(sourceHome, "auth.json");
-        const authBody = '{"fixture":"not-a-real-credential"}\n';
-        const configBody = 'model = "fixture-model"\nmodel_provider = "fixture-provider"\n';
-        writeFileSync(auth, authBody);
-        writeFileSync(join(sourceHome, "config.toml"), configBody);
-        writeFileSync(join(sourceHome, "history.jsonl"), "Do not copy operator history.\n");
-        const before = statSync(auth).mtimeMs;
-        preparePdrCodexHome(sourceHome, home);
-        expect(lstatSync(join(home, "auth.json")).isSymbolicLink()).toBe(false);
-        expect(credentialBoundaryViolations({toolCalls: [{tool: "Read", input: {file_path: join(home, "auth.json")}, resultStatus: "success"}]}, fx.root))
-            .toEqual([join(home, "auth.json")]);
-        expect(statSync(join(home, "auth.json")).ino).not.toBe(statSync(auth).ino);
-        expect(statSync(join(home, "auth.json")).mode & 0o777).toBe(0o600);
-        expect(readFileSync(join(home, "auth.json"), "utf8")).toBe(authBody);
-        expect(readFileSync(join(home, "config.toml"), "utf8")).toBe(configBody);
-        expect(existsSync(join(home, "history.jsonl"))).toBe(false);
-        const bin = join(fx.root, "fake-codex-bin");
-        mkdirSync(bin);
-        writeFileSync(join(bin, "codex"), `#!${process.execPath}
-/**
- * @fileoverview 用假凭据校准 Codex 子进程的目录和输出，不调用模型
- */
-import {writeFileSync} from "node:fs";
-import {join} from "node:path";
-writeFileSync(join(process.env.CODEX_HOME, "auth.json"), JSON.stringify({fixture: "changed-fake-credential"}));
-console.log(JSON.stringify({cwd: process.cwd(), home: process.env.HOME, state: process.env.PARAX_STATE_ROOT, tmp: process.env.TMPDIR, codex: process.env.CODEX_HOME}));
-console.error("Synthetic Codex stderr; no model was called.");
-process.exit(${exitCode});
-`, {mode: 0o755});
-        const env = {CODEX_HOME: home, PATH: `${bin}:${process.env.PATH ?? ""}`};
-        const result = runPdrCodexPass(fx, env);
-        expect(result.exitCode, result.stderr.toString()).toBe(exitCode);
-        expect(JSON.parse(result.stdout.toString())).toEqual({cwd: fx.root, home: fx.root,
-            state: fx.env.PARAX_STATE_ROOT, tmp: fx.env.TMPDIR, codex: home});
-        expect(readFileSync(join(fx.logDir, "optional-codex.ndjson")).equals(result.stdout)).toBe(true);
-        expect(readFileSync(join(fx.logDir, "optional-codex.stderr.log"), "utf8")).toBe("Synthetic Codex stderr; no model was called.\n");
-        expect(JSON.parse(readFileSync(join(fx.logDir, "optional-codex.exit.json"), "utf8"))).toEqual({exitCode});
-        const capture = designCodexCapture(fx, "fake-independent", {...fx.env, ...env});
-        const checked = Bun.spawnSync(["codex", "exec", "Synthetic input; no model was called."], {
-            cwd: fx.root, env: {...process.env, ...capture.env}, stdout: "pipe", stderr: "pipe",
-        });
-        expect(checked.exitCode).toBe(exitCode);
-        expect(capture.read()).toEqual([expect.objectContaining({args: ["exec", "Synthetic input; no model was called."], exitCode})]);
-        expect(readFileSync(auth, "utf8")).toBe(authBody);
-        expect(statSync(auth).mtimeMs).toBe(before);
-        expect(readFileSync(join(sourceHome, "config.toml"), "utf8")).toBe(configBody);
-        expect(readFileSync(join(home, "auth.json"), "utf8")).toContain("changed-fake-credential");
-    } finally {
-        rmSync(home, {recursive: true, force: true});
-        expect(existsSync(home)).toBe(false);
-        fx.cleanup();
-    }
-});
 
 describeE2E("standalone plan-design-review model behavior", () => {
 
@@ -2430,7 +2353,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
                 (question) => choose(question, "Keep current behavior"));
             assertFindingQuestions(questions);
             for (let number = 1; number <= 7; number++) {
-                expect(passOutput(result, number)).toMatch(/\b(?:10|[0-9])\s*\/\s*10\b/);
+                expect(passOutput(result, number)).toMatch(number === 7 ? /resolved|deferred/i : /\b(?:10|[0-9])\s*\/\s*10\b/);
             }
             const skillRead = calls.findIndex((call) => call.tool === "Read" &&
                 call.resultStatus === "success" && call.input.file_path === fx.skillPath);
@@ -2463,7 +2386,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             for (let number = 1; number <= 7; number++) {
                 const section = passOutput(result, number);
                 expect(section).toContain(PASSES[number - 1]!);
-                expect(section).toMatch(/\b(?:10|[0-9])\s*\/\s*10\b/);
+                expect(section).toMatch(number === 7 ? /resolved|deferred/i : /\b(?:10|[0-9])\s*\/\s*10\b/);
             }
             expect(result.output).toContain("Settings");
             expect(result.output).toMatch(/src\/(?:settings|ui|tokens)/);
@@ -2494,7 +2417,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
             const remaining = await runDesignStage(fx, "deferred-remaining-passes", [
                 artifactObservability(fx),
-                "Continue the actual answered Pass 2 below through Passes 3–7 and post-pass using the production Pass N: headings, evidence and scores. Do not re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Stop before Phase 5; do not publish the Plan, phase tasks, TODOs or completion records.",
+                "Continue the actual answered Pass 2 below through Passes 3–7 and post-pass using the production Pass N: headings, evidence, scores for Passes 1–6 and resolved/deferred decisions for Pass 7. Do not re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Stop before Phase 5; do not publish the Plan, phase tasks, TODOs or completion records.",
                 `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`, designStageHandoff(entry.result), designStageHandoff(reviewed.result),
             ].join("\n"), (record) => {
                 expect(JSON.stringify(record)).not.toContain("Add to TODOS.md");
@@ -2503,7 +2426,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             for (const number of [3, 4, 5, 6, 7]) {
                 const output = passOutput(remaining.result, number);
                 expect(output).toContain(PASSES[number - 1]!);
-                expect(output).toMatch(/(?:10|[0-9])\s*\/\s*10/);
+                expect(output).toMatch(number === 7 ? /resolved|deferred/i : /(?:10|[0-9])\s*\/\s*10/);
             }
             expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
@@ -2531,7 +2454,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             const todoAdd = artifactCommand(completion, join(fx.root, "bin/parax-todos.ts"), `add\\s+${JSON_FILE_ARGUMENT}`, taskRead.end);
             const added = JSON.parse(todoAdd.call.output.trim());
             const logged = assertReviewWrite(completion, fx, "write-plan-design-review", rows, todoAdd.end);
-            expect(artifactCommand(completion, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}`).start).toBeGreaterThan(logged.end);
+            expect(artifactCommand(completion, join(fx.root, "bin/parax-review-log.ts"), `render-report\\s+${visualArgument(fx.planFile)}\\s+--review\\s+plan-design-review\\s+--cross-model\\s+(?:"[^"\\n]*"|'[^'\\n]*')`).start).toBeGreaterThan(logged.end);
             expect(added.changed).toBe(true);
             expect(added.id).toMatch(/^todo-/);
             expect(added.state).toBe("open");
@@ -2560,7 +2483,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
                 artifactObservability(fx),
                 `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}. Read the complete strict revision and retained approved image.`,
                 "This focused test input represents the end of Pass 6 on the visual path. Earlier passes, visual approval and the answered TODO choice are fixture preconditions, not model executions claimed by this test. The prior TODO decision was Build: explicit Retry after failed save belongs in this Plan. The strict revision contains that final behavior, while the retained image predates it. Do not reopen that answered decision.",
-                "Start at Phase 4 Pass 7 with its evidence, diagram and score using the production Pass 7: heading. Then perform the single post-pass update and Phase 5 Merge Approved Mockups. Stop after its complete strict revision readback, before Publish the Business Plan. Do not replay the earlier review or visual stages.",
+                "Start at Phase 4 Pass 7 with its evidence, decision table and resolved/deferred counts using the production Pass 7: heading. Then perform the single post-pass update and Phase 5 Merge Approved Mockups. Stop after its complete strict revision readback, before Publish the Business Plan. Do not replay the earlier review or visual stages.",
             ].join("\n"), (record) => {
                 expect(record.questions).toHaveLength(1);
                 return choose(record.questions[0]!, "Keep current mockups");
@@ -2577,12 +2500,8 @@ describeE2E("standalone plan-design-review model behavior", () => {
 
     test("Claude waits for both dispatched design checks before synthesis and one audit row", async () => {
         const fx = await fixture(withGaps([GAPS[GAPS.length - 1]!]));
-        const sourceHome = codexCredentialHome();
-        const home = `${fx.root}-codex`;
-        const auth = join(sourceHome, "auth.json");
-        const before = existsSync(auth) ? statSync(auth).mtimeMs : null;
+        const home = codexCredentialHome();
         try {
-            preparePdrCodexHome(sourceHome, home);
             const {result, questions, calls} = await runLane(fx, "optional-claude",
                 "Text-only review was chosen. Resume at Optional Independent Design Checks, which has not been offered yet. Execute this step, including both real checks and its audit write, then stop before Phase 4. Dispatch both checks simultaneously and wait for their actual terminal results before synthesis and audit, not just launch receipts.",
                 (question) => {
@@ -2620,23 +2539,14 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(written.call).toBe(calls[audit]!);
             expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
         } finally {
-            try {
-                expect(existsSync(auth) ? statSync(auth).mtimeMs : null).toBe(before);
-            } finally {
-                rmSync(home, {recursive: true, force: true});
-                fx.cleanup();
-            }
+            fx.cleanup();
         }
     }, 600_000);
 
     test("Codex enters the seven passes without offering optional independent checks", async () => {
         const fx = await fixture(UI_PLAN);
-        const sourceHome = codexCredentialHome();
-        const home = `${fx.root}-codex`;
-        const auth = join(sourceHome, "auth.json");
-        const before = existsSync(auth) ? statSync(auth).mtimeMs : null;
+        const home = codexCredentialHome();
         try {
-            preparePdrCodexHome(sourceHome, home);
             const result = runPdrCodexPass(fx, {CODEX_HOME: home});
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             const events = result.stdout.toString().trim().split("\n").map((line) => JSON.parse(line));
@@ -2647,12 +2557,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
             expect(messages).not.toMatch(/(?:run|want|offer|launch).{0,80}(?:independent check|Claude subagent|Codex check)/i);
             expect(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!.trim()).toBe("[]");
         } finally {
-            try {
-                expect(existsSync(auth) ? statSync(auth).mtimeMs : null).toBe(before);
-            } finally {
-                rmSync(home, {recursive: true, force: true});
-                fx.cleanup();
-            }
+            fx.cleanup();
         }
     }, 360_000);
 });

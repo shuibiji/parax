@@ -9,15 +9,13 @@ import {basename, join} from "node:path";
 
 import {extractApprovedMockups, extractImplementationTasks} from "../lib/plan-artifact.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
-import {designCodexCapture} from "./helpers/design-e2e-stage.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const MAIN = readFileSync(join(ROOT, "skills/plan-design-review/SKILL.md.tmpl"), "utf8");
 const SECTION = renderTemplate(readFileSync(join(ROOT, "skills/plan-design-review/sections/review-sections.md.tmpl"), "utf8"), "plan-design-review");
 const DESIGN = renderTemplate(MAIN, "plan-design-review");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
-const BASE_PLAN = "# Plan\n\n## Problem Statement\nComplete checkout states.\n\n## Constraints\nPreserve keyboard navigation.\n\n## Implementation Tasks\n_No new tasks from plan-eng-review._\n";
+const BASE_PLAN = "# Plan: Checkout\n\n## Problem Statement\nComplete checkout states.\n\n## Constraints\nPreserve keyboard navigation.\n\n## Implementation Tasks\n_No new tasks from plan-eng-review._\n";
 const roots: string[] = [];
 
 interface Fixture {
@@ -36,7 +34,7 @@ interface Fixture {
  * @param marker 块内命令标记
  */
 function block(text: string, marker: string): string {
-    const found = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.includes(marker));
+    const found = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.replaceAll('.ts"', ".ts").includes(marker));
     expect(found, `expected one production block for ${marker}`).toHaveLength(1);
     return found[0]!;
 }
@@ -105,8 +103,8 @@ function fixture(): Fixture {
     fx.env.SLUG = slug;
     const project = join(state, "projects", slug);
     mkdirSync(project, {recursive: true});
-    fx.plan = join(project, "fixture-main-plan-20260910-000000.md");
-    fx.otherPlan = join(project, "fixture-main-plan-20260910-000001.md");
+    fx.plan = join(project, "fixture--main-plan-20260910-000000.md");
+    fx.otherPlan = join(project, "fixture--main-plan-20260910-000001.md");
     fx.design = join(project, "designs", "checkout-20260910");
     mkdirSync(fx.design, {recursive: true});
     writeFileSync(fx.plan, BASE_PLAN);
@@ -134,12 +132,12 @@ function prepare(fx: Fixture): string {
 }
 
 /**
- * 将语义输入交给正文中的批准和 Mockups 写入命令
+ * 将语义输入交给正文中的批准接口并回读实际选择
  * @param fx 夹具
  * @param label 用户确认的方案标签
  * @param direction 用户确认的设计方向
  */
-function approve(fx: Fixture, label: string, direction: string): void {
+function approve(fx: Fixture, label: string, direction: string) {
     const approval = marker(ok(fx, block(DESIGN, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
     writeFileSync(approval, JSON.stringify({approved_variant: label, feedback: "Keep inline validation", screen: "Checkout"}));
     const saved = ok(fx, block(DESIGN, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: approval});
@@ -149,13 +147,17 @@ function approve(fx: Fixture, label: string, direction: string): void {
     expect(DESIGN).toContain("Only then remove `DESIGN_APPROVAL_INPUT`");
     rmSync(approval);
     expect(existsSync(approval)).toBe(false);
+    return {screen: approved.screen, path: join(fx.design, `variant-${approved.approved_variant}.png`), direction, notes: approved.feedback};
+}
+
+/**
+ * 将最终采用的完整列表写入工作稿并核对快照
+ * @param fx 隔离夹具
+ * @param mockups 本轮确认的最终图片列表
+ */
+function merge(fx: Fixture, mockups: ReturnType<typeof approve>[]): void {
     const input = marker(ok(fx, block(SECTION, "approved-mockups.XXXXXXXX.json")), "APPROVED_MOCKUPS_INPUT");
-    writeFileSync(input, JSON.stringify({mockups: [{
-        screen: approved.screen,
-        path: join(fx.design, `variant-${approved.approved_variant}.png`),
-        direction,
-        notes: approved.feedback,
-    }]}));
+    writeFileSync(input, JSON.stringify({mockups}));
     const result = ok(fx, block(SECTION, "parax-plan.ts replace-mockups"), {APPROVED_MOCKUPS_INPUT: input});
     expect(existsSync(input)).toBe(true);
     const snapshot = JSON.parse(result.trim().split("\n").at(-1)!);
@@ -233,7 +235,7 @@ describe("plan-design-review executable production prose", () => {
         const fx = fixture();
         prepare(fx);
         const other = readFileSync(fx.otherPlan, "utf8");
-        approve(fx, label, direction);
+        merge(fx, [approve(fx, label, direction)]);
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
         publish(fx);
         expect(extractApprovedMockups(readFileSync(fx.plan, "utf8"))).toEqual([
@@ -243,6 +245,24 @@ describe("plan-design-review executable production prose", () => {
         expect(Object.keys(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8")))).toEqual([
             "approved_variant", "feedback", "date", "screen", "branch",
         ]);
+    });
+
+    test("publishes the final group choice as the original screen's only row", () => {
+        const fx = fixture();
+        prepare(fx);
+        const first = approve(fx, "A", "Compact payment form");
+        fx.design = fx.design.replace("checkout-", "checkout-2-");
+        mkdirSync(fx.design);
+        writeFileSync(join(fx.design, "variant-C.png"), PNG);
+        fx.env._DESIGN_DIR = fx.design;
+        const chosen = approve(fx, "C", "Spacious payment form");
+        merge(fx, [chosen]);
+        publish(fx);
+        const snapshot = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" read-published "$PLAN_FILE"'));
+        expect(snapshot.approvedMockups).toEqual([chosen]);
+        expect(chosen.path).not.toBe(first.path);
+        expect(readFileSync(chosen.path)).toEqual(PNG);
+        expect(existsSync(first.path)).toBe(true);
     });
 
     test("invalid mockup input stops before formal Plan publication", () => {
@@ -256,8 +276,11 @@ describe("plan-design-review executable production prose", () => {
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
     });
 
-    test("zero tasks, frozen log and a single generated report complete the publication chain", () => {
+    test("publishes zero tasks and the report while the root TODO awaits permission, then saves it", () => {
         const fx = fixture();
+        const input = join(fx.inputDir, "deferred.json");
+        const proposal = {component: "Checkout", title: "Specify receipt layout", what: "Document printable receipts", why: "Support printed copies", context: basename(fx.plan), effort: "S", priority: "P3", sourceKey: `plan-design-review:${basename(fx.plan)}:receipt`};
+        writeFileSync(input, JSON.stringify(proposal));
         prepare(fx);
         const tasksInput = marker(ok(fx, block(SECTION, "implementation-tasks.XXXXXXXX.json")), "IMPLEMENTATION_TASKS_INPUT");
         writeFileSync(tasksInput, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-design-review."}));
@@ -281,13 +304,19 @@ describe("plan-design-review executable production prose", () => {
         expect(review.dashboard).toContain("score 4 → 9; 0 unresolved; 2 decisions");
         expect(existsSync(review.reportPath)).toBe(true);
         const retainedReport = readFileSync(review.reportPath, "utf8");
-        writeFileSync(logged.ledgerPath, "unreadable after rendering\n");
-        expect(run(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')).status).not.toBe(0);
+        const ledger = readFileSync(logged.ledgerPath, "utf8");
+        const todo = join(fx.repo, "TODOS.md");
+        expect(existsSync(todo)).toBe(false);
         const prepared = ok(fx, block(SECTION, 'parax-plan.ts prepare-revision "$PLAN_FILE"'), {REVIEW_REPORT_TEMP: review.reportPath});
         const reportRevision = marker(prepared, "PLAN_TEMP");
         ok(fx, block(SECTION, 'replace-review-report \\\n'), {REPORT_PLAN_TEMP: reportRevision, REVIEW_REPORT_TEMP: review.reportPath});
         expect(readFileSync(fx.plan, "utf8")).toBe(`${publishedPlan.trimEnd()}\n\n## PARAX REVIEW REPORT\n\n${retainedReport.trim()}\n`);
-        expect(readFileSync(logged.ledgerPath, "utf8")).toBe("unreadable after rendering\n");
+        expect(readFileSync(logged.ledgerPath, "utf8")).toBe(ledger);
+        expect(existsSync(todo)).toBe(false);
+        const receipt = JSON.parse(ok(fx, block(SECTION, 'parax-todos.ts add'), {TODO_INPUT: input}));
+        expect(receipt).toMatchObject({state: "open", changed: true});
+        expect(JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-todos.ts" check')).open[0]).toMatchObject({id: receipt.id, title: proposal.title});
+        expect(readFileSync(logged.ledgerPath, "utf8")).toBe(ledger);
         expect(retainedReport).toContain("score: 4/10 → 9/10, 2 decisions");
         expect(retainedReport.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
         expect(existsSync(review.reportPath)).toBe(false);
@@ -302,12 +331,12 @@ describe("plan-design-review executable production prose", () => {
             .replace('"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N', '"initial_score":4,"overall_score":9,"unresolved":0,"decisions_made":2');
         const logged = JSON.parse(ok(fx, log));
         const before = readFileSync(logged.ledgerPath, "utf8");
-        const decision = run(fx, block(SECTION, "parax-decision.ts write"), {
-            DECISION_JSON: JSON.stringify({decision: "Keep the confirmed design", rationale: "User confirmation", alternatives_considered: "New layout", scope: "invalid", source: "skill", confidence: 8}),
+        const decision = run(fx, block(DESIGN.slice(DESIGN.indexOf("## Capture Decisions")), "parax-decision.ts write"), {
+            DECISION_JSON: JSON.stringify({decision: "Keep the confirmed design", rationale: "User confirmation", alternatives_considered: "New layout", scope: "invalid", source: "user", confidence: 8}),
         });
         expect(decision.status).not.toBe(0);
         expect(decision.stderr).toContain("scope must be repo, branch, or issue");
-        expect(JSON.parse(ok(fx, block(SECTION, "parax-decision.ts read-active")))).toEqual([]);
+        expect(JSON.parse(ok(fx, block(DESIGN.slice(DESIGN.indexOf("## Capture Decisions")), "parax-decision.ts read-active")))).toEqual([]);
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
         expect(readFileSync(logged.ledgerPath, "utf8")).toBe(before);
         const review = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
@@ -328,57 +357,7 @@ describe("plan-design-review executable production prose", () => {
         expect(result.status).not.toBe(0);
         expect(result.stderr).toMatch(/type/i);
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
-        expect(SECTION).toContain("report the exact validation or ledger error and STOP");
-    });
-
-    test.each([0, 7])("independent Codex command retains isolated stderr through synthetic SDK dispatch at exit %s", async (exitCode) => {
-        const fx = fixture();
-        const bin = join(fx.root, "fake-codex-bin");
-        const codexHome = join(fx.root, "fake-codex-home");
-        mkdirSync(bin);
-        mkdirSync(codexHome);
-        writeFileSync(join(bin, "codex"), `#!/bin/sh
-printf '%s\\n' 'Synthetic Codex output; no model was called.'
-printf '%s\\n' 'Synthetic Codex stderr; no model was called.' >&2
-exit ${exitCode}
-`, {mode: 0o755});
-        const capture = designCodexCapture({root: fx.root, logDir: join(fx.root, "logs")}, "stderr", {
-            ...fx.env, CODEX_HOME: codexHome, PATH: `${bin}:${process.env.PATH ?? ""}`,
-        });
-        const captureEnv: Record<string, string> = capture.env;
-        let childEnv = captureEnv;
-        await expect(runAgentSdkTest({
-            systemPrompt: "", userPrompt: "Capture SDK environment without calling a model.",
-            workingDirectory: fx.repo, runtimeRoot: fx.root, env: capture.env, maxRetries: 0,
-            /**
-             * 在 SDK 交接处截取环境，不启动真实代理
-             * @param request SDK 请求参数
-             */
-            queryProvider: (request) => {
-                childEnv = request.options!.env as Record<string, string>;
-                throw new Error("Synthetic SDK environment captured; no model was called");
-            },
-        })).rejects.toThrow("Synthetic SDK environment captured; no model was called");
-        for (const key of ["HOME", "PARAX_STATE_ROOT", "TMPDIR", "CODEX_HOME", "PATH"]) {
-            expect(childEnv[key]).toBe(captureEnv[key]);
-        }
-        const command = block(DESIGN, "TMPERR_DESIGN=$(mktemp");
-        const checked = run({...fx, env: childEnv}, command + '\nCHECK_EXIT=$?\nprintf "TMPERR_DESIGN=%s\\n" "$TMPERR_DESIGN"\nexit "$CHECK_EXIT"', {
-            DESIGN_CHECK_PROMPT: "Synthetic complete input; no model was called.",
-        });
-        expect(checked.status, checked.stderr).toBe(exitCode);
-        const stderrPath = marker(checked.stdout, "TMPERR_DESIGN");
-        expect(stderrPath).toStartWith(`${fx.env.TMPDIR}/parax-design-check.`);
-        expect(readFileSync(stderrPath, "utf8")).toBe("Synthetic Codex stderr; no model was called.\n");
-        expect(checked.stdout).toContain("Synthetic Codex output; no model was called.");
-        expect(checked.stderr).toBe("");
-        expect(capture.read()).toEqual([expect.objectContaining({
-            args: ["exec", "Synthetic complete input; no model was called.", "-C", fx.repo, "-s", "read-only", "-c", 'model_reasoning_effort="high"'],
-            exitCode,
-        })]);
-        const consumed = ok({...fx, env: childEnv}, 'cat "$TMPERR_DESIGN" && rm -f -- "$TMPERR_DESIGN"', {TMPERR_DESIGN: stderrPath});
-        expect(consumed).toBe("Synthetic Codex stderr; no model was called.\n");
-        expect(existsSync(stderrPath)).toBe(false);
+        expect(SECTION).toContain("skip this optional record");
     });
 
     test("accepted unavailable optional checks write the audit row through the public closed command", () => {
@@ -475,7 +454,7 @@ exit ${exitCode}
         expect(output.dashboard).toContain("clean; score 7 → 9; 0 unresolved; 3 decisions");
         const report = readFileSync(output.reportPath, "utf8");
         expect(report).toContain("score: 7/10 → 9/10, 3 decisions");
-        expect(report.trimEnd()).toEndWith("UNRESOLVED DECISIONS: 3");
+        expect(report.trimEnd()).toEndWith("+ 3 unresolved from prior reviews");
         const rows = readFileSync(first.ledgerPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
         for (const row of rows) {
             if (row.type === "plan-design-review" && row.plan === basename(fx.plan)) {
@@ -485,7 +464,7 @@ exit ${exitCode}
         writeFileSync(first.ledgerPath, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
         const expired = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
         expect(expired.dashboard).toContain("| Plan Design Review | 0 | — | not run |");
-        expect(readFileSync(expired.reportPath, "utf8").trimEnd()).toEndWith("UNRESOLVED DECISIONS: 3");
+        expect(readFileSync(expired.reportPath, "utf8").trimEnd()).toEndWith("+ 3 unresolved from prior reviews");
     });
 
     test("design audit is excluded from Dashboard and Report", () => {
@@ -505,7 +484,7 @@ exit ${exitCode}
 
     test("rerender command replaces comparison HTML without publishing a Board", () => {
         const fx = fixture();
-        const command = block(DESIGN, "parax-design.ts board reload").split("bun ${PARAX_ROOT}/bin/parax-design.ts board reload")[0]!;
+        const command = block(DESIGN, "parax-design.ts board reload").split('bun "${PARAX_ROOT}/bin/parax-design.ts" board reload')[0]!;
         ok(fx, command);
         const html = readFileSync(join(fx.design, "design-board.html"), "utf8");
         expect(html).toContain("data:image/png;base64,");

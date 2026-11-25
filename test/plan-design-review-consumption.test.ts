@@ -29,7 +29,7 @@ const PROFILE = {
     notes: "Keep account navigation",
 };
 const BASE_PLAN = [
-    "# Plan",
+    "# Plan: Checkout",
     "",
     "## Problem Statement",
     "Improve checkout.",
@@ -95,7 +95,7 @@ function fixture(): PlanFixture {
     expect(slug.exitCode, slug.stderr.toString()).toBe(0);
     const directory = join(state, "projects", slug.stdout.toString().trim());
     mkdirSync(directory, {recursive: true});
-    const plan = join(directory, "tester-main-plan-20260908-000000.md");
+    const plan = join(directory, "tester--main-plan-20260908-000000.md");
     writeFileSync(plan, BASE_PLAN);
     return {root, repo, plan, input: join(state, "tmp", "approved-mockups.json"), env};
 }
@@ -144,7 +144,7 @@ afterEach(() => {
 
 describe("Approved Mockups plan artifact", () => {
     test("writes one four-column section before tasks and preserves the report tail", () => {
-        const tail = "\n## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n\n## PARAX CASE REPORT\n\nCase content.\n";
+        const tail = "\n## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS\n";
         const revised = replaceApprovedMockups(BASE_PLAN + tail, {mockups: [CHECKOUT]});
         expect(checkPlanArtifactShape(revised)).toEqual([]);
         expect(revised.match(/^## Approved Mockups$/gm)).toHaveLength(1);
@@ -242,8 +242,9 @@ describe("Approved Mockups plan artifact", () => {
 
     test("publishes design changes without rewriting or requiring downstream CASE coverage", () => {
         const fx = fixture();
-        const caseReport = "\n## PARAX CASE REPORT\n\n### S1: Checkout ready\nGiven the user opens checkout\nWhen the form loads\nThen the payment fields are visible\n";
-        writeFileSync(fx.plan, BASE_PLAN + caseReport);
+        const casePath = fx.plan.replace("-plan-", "-case-");
+        const scenario = "### S1: Checkout ready\nGiven the user opens checkout\nWhen the form loads\nThen the payment fields are visible\n";
+        writeFileSync(casePath, scenario);
         const staged = stagePlan(fx);
         writeFileSync(fx.input, JSON.stringify({mockups: [CHECKOUT, PROFILE]}));
         const replaced = runCli(fx, "replace-mockups", staged, fx.input);
@@ -255,26 +256,13 @@ describe("Approved Mockups plan artifact", () => {
         const read = runCli(fx, "read-published", fx.plan);
         expect(read.status, read.stderr).toBe(0);
         expect(JSON.parse(read.stdout).approvedMockups).toEqual([CHECKOUT, PROFILE]);
-        expect(JSON.parse(read.stdout).body.endsWith(caseReport)).toBe(true);
+        expect(readFileSync(casePath, "utf8")).toBe(scenario);
         expect(JSON.parse(read.stdout).body).toBe(JSON.parse(revision.stdout).body);
         const validation = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-case-validate.ts"), fx.plan], {
             cwd: fx.repo, env: fx.env, stdout: "pipe", stderr: "pipe",
         });
         expect(validation.exitCode).toBe(2);
         expect(validation.stderr.toString()).toContain(`Approved visual target has no CASE scenario: ${PROFILE.path}`);
-    });
-
-    test("keeps CASE structure validation during Plan reads and publication", () => {
-        const fx = fixture();
-        const staged = stagePlan(fx);
-        writeFileSync(staged, `${BASE_PLAN}\n## PARAX CASE REPORT\n\n### S1: Incomplete scenario\nGiven the user opens checkout\n`);
-        const read = runCli(fx, "read-revision", staged);
-        expect(read.status).toBe(2);
-        expect(read.stderr).toContain("INVALID_CASE");
-        const publish = runCli(fx, "publish-revision", fx.plan, staged);
-        expect(publish.status).toBe(2);
-        expect(publish.stderr).toContain("INVALID_CASE");
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
     });
 
     test("rejects unmanaged or linked input and preserves the staged and formal Plan", () => {
@@ -300,7 +288,7 @@ describe("Approved Mockups plan artifact", () => {
 describe("Approved Mockups publication wiring", () => {
     test("plan-design-review stages and publishes mockups through the shared writer", () => {
         const text = product("plan-design-review") + product("plan-design-review", "sections/review-sections.md.tmpl");
-        expect(text).toContain('parax-plan.ts prepare-revision "$PLAN_FILE"');
+        expect(text).toContain('parax-plan.ts" prepare-revision "$PLAN_FILE"');
         expect(text).toMatch(/replace-mockups\s*\\\s*"\$PLAN_TEMP" "\$APPROVED_MOCKUPS_INPUT"/);
         expect(text).toContain("PLAN_SNAPSHOT.approvedMockups");
         expect(text).toMatch(/publish-revision\s*\\?\s*"\$PLAN_FILE" "\$PLAN_TEMP"/);

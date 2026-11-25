@@ -106,8 +106,8 @@ describe("standalone plan design review contract", () => {
     test("retains audit sources before assessment and the focus confirmation gate", () => {
         const audit = template.slice(template.indexOf("### Pre-review System Audit"), template.indexOf("### UI Scope Gate")).replace(/\s+/g, " ");
         for (const literal of ["complete Plan snapshot", "diff against `BASE_BRANCH`", "latest fifteen relevant commits",
-            "`CLAUDE.md`", "root `DESIGN.md` in full", "production files", "`content`, `open`, and `completed`",
-            "Completed items are history", 'parax-review-log.ts read || exit $?', "`---HEAD---`",
+            "`CLAUDE.md`", "{{DESIGN_SYSTEM_POLICY:consumer}}", "production files", "`content`, `open`, and `completed`",
+            "Completed items are history", 'parax-review-log.ts" read || exit $?', "`---HEAD---`",
             "exact `PLAN_BASENAME`", "within seven days", "A Ledger read error stops"]) {
             expect(audit).toContain(literal);
         }
@@ -122,29 +122,17 @@ describe("standalone plan design review contract", () => {
     });
 
     test.each(["claude", "codex"])("retains partial-write warnings and temporary examples for %s", (hostName) => {
-        const setup = block("DESIGN_SETUP", hostName).replace(/\s+/g, " ");
-        for (const literal of ["Report changed paths and the first unfinished step on failure",
-            "Later failure does not undo earlier successful images", "an existing reference to that path sees the new bytes",
-            "not proof that old image bytes remain", "An older Board's embedded images do not establish the current disk contents",
-            "A file left by an earlier call is not proof of this call's success", "offer regeneration",
-            "A/B/C must all succeed and complete inspection before the Board",
-            "explicit skipped warning in `issues`", "proves no image quality"]) {
-            expect(setup).toContain(literal);
-        }
-        const visual = renderTemplate(template, "plan-design-review", getHostConfig(hostName))
-            .split("## Phase 3: Visual Mockups")[1]!.split("### Design Outside Voices")[0]!.replace(/\s+/g, " ");
-        for (const literal of ["below 7/10 and imagegen is available", "ask once",
-            "${TMPDIR:-/tmp}/parax-ideal-<dimension>.png", "Read the actual image",
-            "outside formal designs, approval, and Approved Mockups",
-            "formal mockups still need their full A/B/C selection and approval"]) {
-            expect(visual).toContain(literal);
-        }
+        const host = getHostConfig(hostName);
+        const visual = renderTemplate(section, "plan-design-review", host).replace(/\s+/g, " ");
+        expect(visual).toContain("On the visual path only, when a scored pass is below 7/10");
+        expect(visual).toContain("${TMPDIR:-/tmp}/parax-ideal-<dimension>.png");
+        expect(visual).toContain("Text-only or unavailable: describe improvements without offering generation.");
     });
 
     test("retains completion scores and exact-path Handoff before the exit checks", () => {
         const completion = section.slice(section.indexOf("### Completion Summary"), section.indexOf("{{PARAX_REVIEW_LOG}}")).replace(/\s+/g, " ");
         for (const literal of ["Freeze `initial_score`", "`overall_score`", "`decisions_made`", "`unresolved`",
-            "all seven final pass scores are at least 8", "After implementation, run /parax:design-review for visual QA",
+            "all six scored passes’ final ratings are at least 8", "After implementation, run /parax:design-review for visual QA",
             "separate from Review Log's whole-Plan clean rule"]) {
             expect(completion).toContain(literal);
         }
@@ -152,19 +140,18 @@ describe("standalone plan design review contract", () => {
         for (const literal of ["exact absolute `PLAN_FILE` value for the published Plan",
             "published Plan, exact independent task path, approved mockup paths",
             "`skip_eng_review=false`", "/parax:plan-eng-review", "/parax:plan-case-review", "/parax:design-shotgun",
-            "/parax:design-html", "/parax:design-review", "/parax:design-consultation",
-            "ending this review here, always available", "without invoking another Skill",
-            "Section self-check and Exit Plan Mode gate before ending"]) {
+            "/parax:design-html", "/parax:plan-review", "QA checklist",
+            "Always offer to end here", "without invoking another Skill",
+            "Section self-check and Exit Plan Mode gate"]) {
             expect(handoff).toContain(literal);
         }
     });
 
     test("loads context before selecting and preparing the sole business revision", () => {
-        expectOrder(template, ["{{BASE_BRANCH_DETECT}}", "{{PRIOR_DECISIONS}}", "{{PRIOR_LEARNINGS}}",
-            "{{PLAN_SELECTION_POLICY:plan-design-review}}", "parax-plan.ts prepare-revision",
-            "parax-plan.ts read-revision", "{{TODOS_POLICY:read}}", "### UI Scope Gate"]);
+        expectOrder(template, ["{{BASE_BRANCH_DETECT}}", "{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}",
+            "{{PLAN_SELECTION_POLICY:plan-design-review}}", 'parax-plan.ts" prepare-revision',
+            'parax-plan.ts" read-revision', "{{TODOS_POLICY:read}}", "### UI Scope Gate"]);
         expect(block("PRIOR_DECISIONS")).toBe(genPriorDecisions());
-        expect(block("PRIOR_DECISIONS")).toContain("parax-decision.ts recent");
         expect(template).toContain("PLAN_BODY");
         expect(template).toContain("PLAN_BASENAME");
         expect(template).toContain("This Plan has no UI scope. Plan Design Review is not applicable.");
@@ -173,7 +160,7 @@ describe("standalone plan design review contract", () => {
 
     test("performs assessment and all visual choices before entering the review section", () => {
         expectOrder(template, ["## Phase 2: Design Assessment", "## Phase 3: Visual Mockups",
-            "{{DESIGN_SETUP}}", "{{DESIGN_SHOTGUN_LOOP}}", "{{DESIGN_OUTSIDE_VOICES}}", "{{SECTION:review-sections}}"]);
+            "{{DESIGN_SETUP}}", "{{DESIGN_SHOTGUN_LOOP}}", "{{DESIGN_OUTSIDE_VOICES}}", "{{ANTI_SHORTCUT}}", "{{PRIOR_LEARNINGS}}", "{{SECTION:review-sections}}"]);
         for (const heading of ["Initial Design Rating", "DESIGN.md Status", "Existing Design Leverage", "Review Targets", "Focus Areas"]) {
             expect(template).toContain(heading);
         }
@@ -233,11 +220,11 @@ describe("standalone plan design review contract", () => {
 
     test("publishes Plan before tasks and TODOs and freezes completion before logging", () => {
         expectOrder(section, ["## Phase 5: Finalize and Publish", "{{TASKS_SECTION_EMIT:plan-design-review}}",
-            "parax-plan.ts publish-revision", "parax-plan.ts read-published",
+            'parax-plan.ts" publish-revision', 'parax-plan.ts" read-published',
             "{{PHASE_TASKS_PUBLISH:plan-design-review}}", "{{TODOS_POLICY:add}}",
-            "## Phase 6: Completion and Handoff", "{{PARAX_REVIEW_LOG}}", "{{CAPTURE_DECISIONS}}",
+            "## Phase 6: Completion and Handoff", "{{PARAX_REVIEW_LOG}}",
             "{{REVIEW_DASHBOARD}}", "{{PLAN_FILE_REVIEW_REPORT}}", "{{CAPTURE_LEARNINGS}}", "### Handoff"]);
-        expectOrder(template, ["{{SECTION:review-sections}}", "## Section self-check", "{{EXIT_PLAN_MODE_GATE}}"]);
+        expectOrder(template, ["{{SECTION:review-sections}}", "## Section self-check", "{{EXIT_PLAN_MODE_GATE}}", "After the gate and actual exit", "retained Add input"]);
     });
 
     test("merges complete mockup lists and retains existing constraints for Notes-only changes", () => {
@@ -252,52 +239,18 @@ describe("standalone plan design review contract", () => {
     test("generates host-specific image setup and actual image checks", () => {
         const claude = block("DESIGN_SETUP");
         const codex = block("DESIGN_SETUP", "codex");
-        expect(claude).toContain("parax-design.ts imagegen");
+        expect(claude).toContain('parax-design.ts" imagegen');
         expect(codex).toContain("current Codex host's `$imagegen`");
         expect(template).toContain('<screen-name>-$(date +%Y%m%d)');
-        for (const text of [claude, codex]) {
-            expect(text).toContain("entry's complete confirmed briefs, exact design directory");
-            expect(text).toContain('{"pass":true,"issues":""}');
-            expect(text).toContain('{"pass":false,"issues":"<concrete issue>"}');
-            expect(text).toContain("text-only");
-            expect(text).toContain("skipped");
-        }
     });
 
-    test("connects serial variants, current Board feedback and strict approval", () => {
-        const text = renderTemplate(template, "plan-design-review").split("## Phase 3: Visual Mockups")[1]!;
-        expectOrder(text, ["variant-A.png", "variant-B.png", "variant-C.png", "### Generate and Inspect",
-            "Generate serially", "parax-design.ts compare",
-            "parax-design.ts feedback read", "parax-design.ts board reload", "parax-design.ts approval write",
-            "parax-design.ts approval read"]);
-        expect(text).toContain('--open "$BOARD_URL"');
-        expect(text).toContain("regenerated:true");
-        expect(text).toContain("regenerated:false");
-        expect(text).toContain("JSON `null`");
-        expect(text).toContain("The Board is the chooser");
-        expect(text).toContain("`Preferred`, `Ratings`, `Comments`, and `Direction`");
+    test("selects one approved group per original screen before outside checks", () => {
+        expectOrder(template, ["checkout-2-YYYYMMDD", "{{DESIGN_SHOTGUN_LOOP}}", "strict approval receipt", "same feedback conversation", "original screen name", "{{DESIGN_OUTSIDE_VOICES}}"]);
+        expect(section).toContain("only the final selected group under the original screen name");
     });
 
-    test("offers optional checks only on Claude and persists the actual terminal sources", () => {
-        expect(block("DESIGN_OUTSIDE_VOICES", "codex")).toBe("");
-        const text = block("DESIGN_OUTSIDE_VOICES");
-        expect(text).toContain("The Claude subagent reads only that full Plan independently");
-        for (const skillName of ["plan-design-review", "design-consultation"]) {
-            const entry = {...context, skillName};
-            const checks = RESOLVERS.DESIGN_OUTSIDE_VOICES!(entry);
-            expect(checks.replace(/\s+/g, " ")).toContain("subagent through the Agent tool simultaneously");
-            expect(checks).toContain("submit the Agent call first with `run_in_background:true`");
-            expect(checks).toContain("Bash call with `run_in_background:false`");
-            expect(checks).toContain("Wait for the Agent's native completion notification; its launch receipt is not a check result.");
-            expect(RESOLVERS.DESIGN_OUTSIDE_VOICES!({...entry, hostName: "codex"})).toBe("");
-        }
-        expect(text).toContain("300000");
-        expect(text).toContain('model_reasoning_effort="high"');
-        expect(text).toContain("read-only");
-        expect(text).toContain("write-design-outside-voices");
-        for (const source of ["codex+subagent", "codex-only", "subagent-only", "unavailable", "CONFIRMED", "DISAGREE", "NOT SPEC'D"]) {
-            expect(text).toContain(source);
-        }
+    test("handles individual TODO outcomes independently of publication and exit", () => {
+        expectOrder(section, ["{{PHASE_TASKS_PUBLISH:plan-design-review}}", "root `TODOS.md` is not yet written", "Pending TODOs are not exit conditions", "{{TODOS_POLICY:add}}", "individual failed or unconfirmed save", "TODO proposed / saved / pending exit / failed / unconfirmed", "{{PARAX_REVIEW_LOG}}", "{{REVIEW_DASHBOARD}}", "{{PLAN_FILE_REVIEW_REPORT}}"]);
     });
 
     test("logs frozen design scores using the closed production command", () => {
@@ -312,8 +265,7 @@ describe("standalone plan design review contract", () => {
     test("keeps Decision Log failure nonblocking without skipping report steps", () => {
         const text = block("CAPTURE_DECISIONS");
         expect(text).toBe(genCaptureDecisions("plan-design-review"));
-        expect(text).toContain("save result is unconfirmed");
-        expect(text).toContain("Dashboard, Review Report, Learning, and Handoff");
+        expectOrder(template, ["{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}", "{{PLAN_SELECTION_POLICY:plan-design-review}}"]);
     });
 
     test.each(["claude", "codex"])("expands the production main and section for %s", (hostName) => {

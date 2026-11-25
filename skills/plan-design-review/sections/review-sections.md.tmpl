@@ -1,6 +1,6 @@
 ## Phase 4: Technical Design Review
 
-Run all seven passes after the visual choices and optional checks finish. For every pass, rate the
+Run all seven passes after the visual choices and optional checks finish. For Passes 1–6, rate the
 current Plan's design completeness 0–10, explain the score for this requirement, and say what 10/10
 requires. Resolve each finding separately, complete any applicable TODO decision inside that finding,
 write accepted changes to the same `PLAN_TEMP`, strictly read the complete revision, and rerate.
@@ -18,12 +18,14 @@ establish a missing decision. For an ambiguity, identify materially different us
 both satisfy the existing requirements. If those requirements already settle the outcome, cite them
 and continue without a question.
 
-On a new review, rerate all seven passes. A current score of 8 or higher permits a quick check against
+Run all seven passes in full on the first review. On a rerun, rerate Passes 1–6; always run Pass 7 in full without scoring it. Only on a rerun, a current score of 8 or higher permits a quick check against
 the current Plan, repository, and visual evidence. Below 8, perform the full pass. A quick check still
 reports this round's evidence and score; any new issue uses the full finding flow. For zero findings,
 name the actual screens, states, production files, and Plan fields examined before reporting no issue.
 
-{{ANTI_SHORTCUT}}
+On the visual path only, when a scored pass is below 7/10, ask once whether to show a 10/10 example. With consent, use the same host image backend and a complete dimension-specific brief to create `${TMPDIR:-/tmp}/parax-ideal-<dimension>.png`, using the kebab-case pass name. Read the actual image for the user. This temporary example creates no approval; only confirmed requirements enter the revision. Text-only or unavailable: describe improvements without offering generation.
+
+After a standalone pass with findings, show its final result after the accepted changes and strict readback, and wait for feedback before the next pass. Reuse an explicit answer to continue on that final result. Zero findings: show evidence and continue. Inline: use the parent’s pass-end decision rules.
 
 ### Finding Decisions and Immediate Plan Updates
 
@@ -88,8 +90,8 @@ the closed update in the same Bash call:
 ```bash
 PLAN_BASE_UPDATE='<exact closed JSON object with changed fields and their complete bodies>'
 printf '%s' "$PLAN_BASE_UPDATE" |
-  bun ${PARAX_ROOT}/bin/parax-plan.ts update-base "$PLAN_TEMP" || exit $?
-PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP") || exit $?
+  bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" || exit $?
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
@@ -144,8 +146,7 @@ only as layout containers.
 Require specific typography, color, spacing, layout, content hierarchy, and motion. Labels remain
 visible when form fields contain values. Body text is at least 16px with WCAG AA contrast.
 If mockups were generated, Read every actual image and evaluate it against these rules. Give concrete
-corrections for problems and ask whether to regenerate, using the same image checks, Board feedback,
-confirmation, and approval process. Missing inspection follows Design Setup's explicit skipped rule;
+corrections for problems and ask whether to regenerate, in the affected image’s original group directory, using the same image checks, Board feedback, confirmation, and approval before resuming Pass 4. If declined, keep the existing image. Missing inspection follows Design Setup's explicit skipped rule;
 it is not evidence of visual quality.
 
 ### Pass 5: Design System Alignment
@@ -164,9 +165,16 @@ actual screens and controls in this Plan.
 
 ### Pass 7: Unresolved Design Decisions
 
+Do not score this pass. Show the decisions in this table, then count resolved and deferred decisions:
+
+```text
+DECISION NEEDED | IF DEFERRED, WHAT HAPPENS
+----------------|--------------------------
+```
+
 List ambiguities that would make two implementations produce materially different user experiences.
 For each, state the decision, the visible consequence of postponing it, the recommendation, and viable
-alternatives. Use the same one-finding question and immediate update/read/rerate flow. Approved images
+alternatives. Use the same one-finding question and immediate update/read flow. Approved images
 do not replace missing interaction or responsive requirements. Retain unanswered or explicitly
 deferred pre-implementation decisions in Open Questions.
 
@@ -185,7 +193,7 @@ re-entering image generation.
 
 For this review's visual path, if important changes exist, use one AskUserQuestion:
 
-- **Regenerate**: use the same screen directories and the host's image backend to create the updated
+- **Regenerate**: use each screen’s final selected group directory and the host's image backend to create the updated
   options. Complete image checks, Board feedback, summary confirmation, and strict approval again.
 - **Keep current mockups**: retain the approved images and directions, merging the confirmed final
   constraints not shown in those images into each record's Notes. Preserve still-valid constraints
@@ -201,11 +209,10 @@ its checks and rerating in the same `PLAN_TEMP`. Finalize does not rewrite base 
 ### Merge Approved Mockups
 
 If a new image was approved or an existing record changed by user decision, read the latest
-`PLAN_SNAPSHOT.approvedMockups` and merge by screen into the complete final list. Keep records for
-untouched screens. For a newly approved image, use the strict `approved_variant` and exact design
+`PLAN_SNAPSHOT.approvedMockups` and merge by screen into the complete final list. Keep untouched records still in scope. For multiple groups, use only the final selected group under the original screen name. For a newly approved image, use the strict `approved_variant` and exact design
 directory to identify its successful `variant-<A|B|C>.png` output. Use the actual absolute path.
 For Keep current mockups, preserve `screen`, `path`, and `direction`, merging only `notes` and
-retaining existing constraints. Remove a record only with explicit user confirmation.
+retaining existing constraints. Remove only records covered by an explicit decision; use `{"mockups":[]}` to remove the node when no records remain.
 
 When there is no new approval, do not create a new Approved Mockups section. When a merge is needed,
 reserve its managed input:
@@ -226,9 +233,9 @@ Use Write to save this closed object with the entire final list at that exact pa
 Then update and strictly read:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-mockups \
   "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT" || exit $?
-PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP") || exit $?
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
@@ -251,15 +258,17 @@ review reporting are not application implementation tasks.
 
 {{TASKS_SECTION_EMIT:plan-design-review}}
 
+In Autoplan, retain the exact staged input as `DESIGN_REVIEW_TASKS_INPUT`; return `status`, `unresolved`, `issuesFound`, `visualStatus`, the selected image evidence and outside-check comparison/source to the parent for its final gate. Do not perform the standalone publication or closing steps below.
+
 ### Publish the Business Plan
 
 Strictly read the complete business revision again, then publish to the selected Plan and read it:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision \
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision \
   "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-PLAN_SNAPSHOT=$(bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE") || exit $?
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
@@ -281,16 +290,17 @@ strictly read. Do not ask those choices again. Use `plan-design-review`, the exa
 to form each stable `sourceKey`. Keep each returned ID, state, and `changed` result. Skip writes
 nothing; Build is already in the Plan and phase tasks. Completed TODOs from the audit remain history.
 
+If host Plan Mode prohibits non-Plan project writes, retain each original Add decision, semantic input, and sourceKey. State that root `TODOS.md` is not yet written and continue with independent completion, including the ledger, Dashboard, Report, Handoff, self-check and exit. Pending TODOs are not exit conditions. Otherwise process each Add now:
+
 {{TODOS_POLICY:add}}
 
-A TODO failure stops with the actual error; previously published Plan, tasks, and successful TODOs
-remain valid.
+On an individual failed or unconfirmed save, retain its input and actual diagnostic, check an unknown outcome under the shared policy, and continue other independent items and closing steps. Never rewrite a successful item.
 
 ## Phase 6: Completion and Handoff
 
 ### Completion Summary
 
-After Plan, tasks, and approved TODOs succeed, show:
+After Plan and task publication/readback, show the actual TODO outcomes and list each deferred or unanswered design decision below the summary:
 
 ```text
 DESIGN PLAN REVIEW — COMPLETION SUMMARY
@@ -306,20 +316,20 @@ Pass 6: initial → final
 Pass 7: resolved / deferred
 Not in scope count
 What already exists
-TODO proposed / added / built / skipped
+TODO proposed / saved / pending exit / failed / unconfirmed / built / skipped
 Mockups generated / approved
 Decisions made
 Decisions deferred
 Overall design score: initial → final
 ```
 
-Also report Pass 7's initial and final score. Freeze `initial_score` as Phase 2's whole-Plan score and
+Freeze `initial_score` as Phase 2's whole-Plan score and
 `overall_score` as the whole-Plan score after seven passes and post-pass, both integers from 0–10.
 `decisions_made` counts only user-decided design changes or accepted outcomes written into the
 published Plan. `unresolved` counts unanswered or explicitly deferred pre-implementation decisions.
 Use these frozen numbers in the Review Log; Dashboard and Report consume the same values.
 
-Only if all seven final pass scores are at least 8, say:
+Only if all six scored passes’ final ratings are at least 8, say:
 
 ```text
 Plan is design-complete.
@@ -327,11 +337,9 @@ After implementation, run /parax:design-review for visual QA.
 ```
 
 Otherwise name the unresolved content and the user's decisions without claiming design-complete.
-This seven-pass threshold is separate from Review Log's whole-Plan clean rule.
+This threshold is separate from Review Log's whole-Plan clean rule.
 
 {{PARAX_REVIEW_LOG}}
-
-{{CAPTURE_DECISIONS}}
 
 {{REVIEW_DASHBOARD}}
 
@@ -342,17 +350,12 @@ This seven-pass threshold is separate from Review Log's whole-Plan clean rule.
 ### Handoff
 
 Show the exact absolute `PLAN_FILE` value for the published Plan, exact independent task path,
-approved mockup paths when present, and the completed review result. Use the Dashboard and its
-effective `skip_eng_review` value to offer:
+approved mockup paths, directions and Notes from the published snapshot, and the review result. Use the Dashboard and its effective `skip_eng_review` value. Ask for the next step in the shared question format, offering only applicable options:
 
-- `/parax:plan-eng-review` when `skip_eng_review=false` and Eng Review is missing or may be stale;
-- `/parax:plan-case-review` when Eng Review is current;
-- `/parax:design-shotgun` to explore additional visual directions;
-- `/parax:design-html` to turn approved images into interactive HTML;
-- `/parax:design-review` for visual QA after implementation when all seven final scores reach 8;
-- `/parax:design-consultation` when the project needs `DESIGN.md`;
-- ending this review here, always available.
+- If CASE is absent or affected behavior changed and the user has not skipped it, offer optional `/parax:plan-case-review` before engineering to specify BDD behavior and acceptance, without claiming implemented tests. Reuse any explicit choice.
+- Strongly recommend `/parax:plan-eng-review` when `skip_eng_review=false`; the user may go directly to engineering or defer it. Omit it when disabled. For significant interaction, user-flow, or information-architecture changes, explain the architectural impact and flag any earlier Eng conclusions and QA checklist that may not cover them.
+- Offer `/parax:plan-review` only when fundamental direction is in question (initial overall score below 4, major structural IA problems or doubt about the problem itself) and Dashboard has no such review. If chosen, engineering should use the clarified Plan.
+- Offer `/parax:design-shotgun` for visual directions worth exploring or `/parax:design-html` for approved images that need interactive HTML.
+- Always offer to end here.
 
-Handoff displays options without invoking another Skill. Design Review is informational; Eng Review
-remains the default shipping gate. Return to the main Skill's Section self-check and Exit Plan Mode
-gate before ending.
+Retain the choice without invoking another Skill. Return to the main Skill’s Section self-check and Exit Plan Mode gate.

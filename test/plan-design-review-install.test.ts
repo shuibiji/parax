@@ -52,7 +52,7 @@ describe("plan-design-review installed host products", () => {
         const discovery = join(env.CLAUDE_CONFIG_DIR, "skills", "parax");
         expect(realpathSync(discovery)).toBe(plugin);
         const skill = readFileSync(join(discovery, "skills/plan-design-review/SKILL.md"), "utf8");
-        const original = frontmatter(readFileSync(join(source, "skills/plan-design-review/SKILL.md.tmpl"), "utf8"));
+        const original = frontmatter(readFileSync(join(source, "skills/plan-design-review/SKILL.md"), "utf8"));
         delete original["preamble-tier"];
         expect(frontmatter(skill)).toEqual(original);
         const pointer = join(runtime, "skills/plan-design-review/sections/review-sections.md");
@@ -60,7 +60,7 @@ describe("plan-design-review installed host products", () => {
         const section = readFileSync(join(discovery, "skills/plan-design-review/sections/review-sections.md"), "utf8");
         expect(readFileSync(pointer, "utf8")).toBe(section);
         expect(section).toContain("### Pass 7: Unresolved Design Decisions");
-        expect(section).toContain(`${runtime}/bin/parax-review-log.ts write-plan-design-review`);
+        expect(section).toContain(`${runtime}/bin/parax-review-log.ts" write-plan-design-review`);
         expect(skill + section).not.toContain("${PARAX_ROOT}");
         expect(skill + section).not.toContain("{{");
     });
@@ -90,7 +90,7 @@ describe("plan-design-review installed host products", () => {
         expect(text).not.toContain("write-design-outside-voices");
         expect(text).not.toContain("{{");
         expect(text).not.toContain("${PARAX_ROOT}");
-        expect(text).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-review-log.ts write-plan-design-review");
+        expect(text).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-review-log.ts" write-plan-design-review');
         const metadata = Bun.YAML.parse(readFileSync(join(discovered, "agents/openai.yaml"), "utf8"));
         expect(metadata).toEqual({
             interface: {
@@ -119,7 +119,7 @@ describe("design entry installed host products", () => {
             const runtime = join(env.HOME, ".parax/runtime");
             const discovery = join(env.CLAUDE_CONFIG_DIR, "skills/parax/skills", name);
             const main = readFileSync(join(discovery, "SKILL.md"), "utf8");
-            const original = frontmatter(readFileSync(join(source, "skills", name, "SKILL.md.tmpl"), "utf8"));
+            const original = frontmatter(readFileSync(join(source, "skills", name, "SKILL.md"), "utf8"));
             delete original["preamble-tier"];
             expect(frontmatter(main)).toEqual(original);
             for (const [file, heading] of sections) {
@@ -144,7 +144,7 @@ describe("design entry installed host products", () => {
                 expect(text).toContain(heading);
                 expect(text).not.toContain(`/sections/${file}`);
             }
-            expect(text).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-design.ts approval read");
+            expect(text).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-design.ts" approval read');
             expect(text).not.toContain("{{");
             expect(text).not.toContain("${PARAX_ROOT}");
             const metadata = Bun.YAML.parse(readFileSync(join(discovered, "agents/openai.yaml"), "utf8"));
