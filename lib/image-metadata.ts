@@ -1,8 +1,7 @@
 /**
- * @fileoverview 读取图片格式尺寸和内容摘要
+ * @fileoverview 读取图片格式和尺寸
  */
 
-import {createHash} from "node:crypto";
 import {readFileSync, statSync} from "node:fs";
 
 // 支持读取的图片媒体类型
@@ -15,7 +14,6 @@ export interface ImageMetadata {
     mimeType: SupportedImageMimeType;
     width: number;
     height: number;
-    sha256: string;
 }
 
 // PNG 文件签名
@@ -143,7 +141,7 @@ function webpDimensions(bytes: Buffer): {width: number; height: number} | null {
 }
 
 /**
- * 读取图片文件的类型尺寸和 SHA-256 摘要
+ * 读取图片文件的类型和尺寸
  * @param path 图片文件路径
  * @returns 图片元数据
  */
@@ -154,15 +152,15 @@ export function readImageMetadata(path: string): ImageMetadata {
     const bytes = readFileSync(path);
     const png = pngDimensions(bytes);
     if (png) {
-        return {...png, mimeType: "image/png", sha256: createHash("sha256").update(bytes).digest("hex")};
+        return {...png, mimeType: "image/png"};
     }
     const jpeg = jpegDimensions(bytes);
     if (jpeg) {
-        return {...jpeg, mimeType: "image/jpeg", sha256: createHash("sha256").update(bytes).digest("hex")};
+        return {...jpeg, mimeType: "image/jpeg"};
     }
     const webp = webpDimensions(bytes);
     if (webp) {
-        return {...webp, mimeType: "image/webp", sha256: createHash("sha256").update(bytes).digest("hex")};
+        return {...webp, mimeType: "image/webp"};
     }
     throw new Error("unsupported or invalid image media bytes");
 }

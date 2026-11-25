@@ -158,8 +158,7 @@ Changed requirements, Plan, independent CASE, Design, target, target revision, b
 require a new run; a finalized run is never resumed.
 For owner=qa, an authorized repair and its commit may change the checkout. Confirm their ownership from
 the existing repair decisions, execution evidence, actual Git diff, and commits, then continue the same
-open run. Preserve source and checkout.start as initialization facts until finalize records the ending
-state. Unexplained changes, insufficient evidence, or unrelated unauthorized edits stop recovery for
+open run. Keep the recorded source commit while the run is open. Finalize records the ending commit. Unexplained changes, insufficient evidence, or unrelated unauthorized edits stop recovery for
 confirmation. Once confirmed unrelated to this run's authorized repair, check the current code in a new run.
 QA-only and Ship remain read-only: a changed commit or checkout requires a new read-only run.
 For the open run you are resuming:
@@ -298,8 +297,12 @@ Count the product issue once in the report. Never supersede a deferred failure. 
 for the actual touched scope. Reuse an existing regression or acceptance proof that covers this issue and
 run it to observe RED. If none fits, add the narrowest meaningful RED regression or acceptance proof and
 observe its expected failure. Put any new automated regression test in a new file for this issue. Leave
-existing tests and CI configuration unchanged. Make the smallest production fix. Run GREEN, the exact failing boundary
+existing tests and CI configuration unchanged. If a separate required execution records the expected RED for this issue,
+use the same \`supersede\` procedure for its execution ID and link that ID in the issue's RED regression annotation.
+Make the smallest production fix. Run GREEN, the exact failing boundary
 and affected adjacent checks. For a page retest, compare the original screenshot with the retest screenshot from the same page state.
+Save the retest screenshot with this execution's evidence without overwriting an image used by the sealed comparison.
+If a required new formal comparison is blocked by the occupied path, record UNVERIFIED for that check; keep the earlier result.
 Check for new console errors and record what changed in the report. Use the baseline's retry rule without replaying an uncertain business action.
 If this fix introduces a regression, withdraw only this issue's changes. If committed, revert the exact issue
 commit. In either case, rerun the original failing check and the check that exposed the regression against the restored code.

@@ -1,16 +1,31 @@
-## Execute every selected boundary
+## Execute the selected boundaries
 
-Run records in dependency order so setup failures do not create misleading downstream failures. Use a real
-project command or test for service, worker, CLI, library, migration, build, and startup behavior. Use HTTP
-for request contracts and Browser only for page-observable behavior. For mixed scope, retain a separate
-record for every boundary and never let one successful record erase another failure or unavailable path.
+Use the Shared QA Baseline below for the runtime inputs, evidence, report lifecycle and finalization. Apply its actions at their named phases; finalize only after final QA, report and TODO disposition.
 
-After each command, inspect the CLI exit and the returned record JSON. Preserve FAIL and UNVERIFIED exactly.
-If execution was interrupted after evidence was written, leave the run open and resume from the recorded
-identity; do not rerun completed write effects automatically. Only a transport or startup error receives one
-unchanged retry. Record a no-safe-boundary path as UNVERIFIED rather than constructing an assertion from
-source inspection or conversation text.
+{{QA_METHODOLOGY:baseline}}
 
-For Plan-bound runs, keep a scenario-to-record table. Every scenario and every Then must point to at least one
-actual assertion. Approved visual targets use the exact mapped run ID and viewport after the CASE state is
-reproduced. Preserve visual exit 0 as PASS, exit 2 as FAIL, and exit 3 as UNVERIFIED.
+1. **Initialize.** Use the selected `owner:qa` run or initialize a matching new one. Use its exact eight-section report from the start; preserve existing progress on recovery.
+2. **Authenticate if needed.** Reuse an accessible target session. When blocked, use the existing user handoff and wait for actual resume. Do not change authentication; continue independent checks.
+3. **Orient.** Confirm the actual landing state, framework, navigation and flows. For a page, save the initial screenshot and viewport. A login page or a started process alone does not establish readiness.
+4. **Explore.** Run real checks in dependency order. For each scenario map each Then to a specific observed assertion. Record command, HTTP, Browser and visual outcomes separately; an implementation constraint belongs to Review. For Full page checks cover the table below; Quick and Diff-aware follow the selected mode. Save a screenshot of each inspected page even with no finding, use actual before/after snapshots and screenshots for interactions, inspect new console errors after every interaction including confirmation and retest, and Read/show every screenshot including responsive sizes. On console or capture failure keep the diagnostic. Display failure alone preserves comparison outcomes. Use the complete formal CASE visual mapping once or record the missing required mapping as UNVERIFIED. Once the formal comparison is sealed, preserve its screenshots and result. A confirmation or repair retest saves fresh page observations in `evidence/executions/<record-id>/`. If it requires a new formal comparison, record UNVERIFIED with the fixed-path limitation; never copy the earlier status or overwrite its screenshots.
+
+| Page check | Observe on the actual page within permission |
+|---|---|
+| Layout and content | Overlap, cropping, alignment, spacing, images, themes, placeholders, clipped text, copy and feedback. |
+| Controls and forms | Operate the available controls; use interactive snapshot elements when links miss controls. With permission submit empty, invalid, long and special-character inputs as applicable. Compare the actual state before and after. |
+| Navigation and state | Entry and exit, breadcrumbs, back, deep links and mobile menu; empty, loading, error, populated and overflowing states. |
+| Console and network | Tie new JS errors and failed requests to the specific action even without a visible error. |
+| Responsive and accessible behavior | Inspect mobile and tablet viewports, labels, alt text, keyboard/focus, ARIA, contrast and assistive access as applicable. |
+| Session and UX | Observe permitted signed-in/out states, feedback, consistency and confirmations. Report observable loading, scrolling, layout and request issues; quantify performance only against an approved budget. |
+
+| Framework | Check when applicable |
+|---|---|
+| Next.js | Hydration/text mismatches, failed `_next/data` requests, navigation through clicks and observable layout shifts during dynamic loading. |
+| Rails | Visible development N+1 warnings, normal form CSRF token presence, Turbo/Stimulus transitions and flash appearance/dismissal. |
+| WordPress | Plugin-related JS errors, applicable signed-in admin bar, the application's normal REST calls and mixed-content warnings. |
+| SPA | Interactive snapshot controls, state after leaving/returning, forward/back history and console or memory symptoms during ordinary continued use. |
+
+For unknown frameworks use the generic checks. Report blocked applicable items and actual observation limits; skip truly inapplicable items. Backend-only work uses real inputs and outputs, no page scores or screenshots.
+
+5. **Document as you go.** Preserve the first observation in this run's report before a safe, authorized confirmation of the same functional problem. Keep both records and count one finding; note unstable or blocked confirmation. Never repeat a successful side effect to recreate evidence. Store the original diagnostic and stop dependent disposition when the initial report write is unresolved.
+6. **Summarize initial results.** Count critical/high/medium/low and total findings. For pages with observations, score Console (15%), Links (10%), Visual (10%), Functional (20%), UX (15%), Performance (10%), Content (5%), Accessibility (15%). Console: 0 errors = 100, 1–3 = 70, 4–10 = 40, 11+ = 10. Links: subtract 15 per broken link from 100, floor 0. For the other six categories subtract 25/15/8/3 per critical/high/medium/low issue, floor 0. Sum weighted category scores only with adequate observations; do not impute 100 or redistribute missing weights. Score changes never override the execution status. Leave baseline comparison until disposition is complete.

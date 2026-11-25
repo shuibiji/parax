@@ -40,9 +40,8 @@ export interface VisualComparisonAnalysis {
 
 // 视觉比较绑定的计划、设计与代码上下文
 export interface VisualComparisonContext {
-    plan: string | null;
-    caseSha256: string;
-    designSha256: string;
+    plan: string;
+    casePath: string;
     commit: string;
     dirty: boolean;
 }
@@ -52,7 +51,6 @@ export interface VisualComparisonRequirement {
     scenarioId: string;
     sourcePath: string;
     targetPath: string;
-    targetSha256: string;
     width: number;
     height: number;
 }
@@ -62,7 +60,6 @@ export interface VisualComparisonResult {
     scenarioId: string;
     sourcePath: string;
     screenshotPath: string;
-    screenshotSha256: string;
     width: number;
     height: number;
     status: VisualComparisonStatus;
@@ -70,7 +67,7 @@ export interface VisualComparisonResult {
     differences: VisualDifference[];
     summary: string;
     unverifiedReason: string | null;
-    comparator: "sha256" | "codex-cli";
+    comparator: "bytes" | "codex-cli";
     comparedAt: string;
 }
 
@@ -108,8 +105,6 @@ interface RecordVisualComparisonInput {
 
 // 产物标识允许的安全字符与长度
 const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
-// SHA-256 摘要的格式
-const SHA256 = /^[a-f0-9]{64}$/;
 // Git 提交摘要的格式
 const COMMIT = /^[a-f0-9]{40}$/;
 // 视觉比较产物的固定文件名
@@ -130,12 +125,11 @@ const ARTIFACT_FIELDS = [
     "finalizedAt",
 ] as const;
 const OWNER_FIELDS = ["type", "id"] as const;
-const CONTEXT_FIELDS = ["plan", "caseSha256", "designSha256", "commit", "dirty"] as const;
+const CONTEXT_FIELDS = ["plan", "casePath", "commit", "dirty"] as const;
 const REQUIREMENT_FIELDS = [
     "scenarioId",
     "sourcePath",
     "targetPath",
-    "targetSha256",
     "width",
     "height",
 ] as const;
@@ -149,7 +143,6 @@ const RESULT_FIELDS = [
     "scenarioId",
     "sourcePath",
     "screenshotPath",
-    "screenshotSha256",
     "width",
     "height",
     "status",
@@ -286,18 +279,11 @@ function validateRunDirectory(
 function validContext(value: unknown): value is VisualComparisonContext {
     return isRecord(value)
         && exactFields(value, CONTEXT_FIELDS)
-        && (
-            value.plan === null
-            || (
-                typeof value.plan === "string"
-                && basename(value.plan) === value.plan
-                && PLAN_BASENAME.test(value.plan)
-            )
-        )
-        && typeof value.caseSha256 === "string"
-        && SHA256.test(value.caseSha256)
-        && typeof value.designSha256 === "string"
-        && SHA256.test(value.designSha256)
+        && typeof value.plan === "string"
+        && isAbsolute(value.plan)
+        && PLAN_BASENAME.test(basename(value.plan))
+        && typeof value.casePath === "string"
+        && isAbsolute(value.casePath)
         && typeof value.commit === "string"
         && COMMIT.test(value.commit)
         && typeof value.dirty === "boolean";
@@ -583,8 +569,6 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             || typeof item.sourcePath !== "string"
             || !isAbsolute(item.sourcePath)
             || typeof item.targetPath !== "string"
-            || typeof item.targetSha256 !== "string"
-            || !SHA256.test(item.targetSha256)
             || !Number.isInteger(item.width)
             || (item.width as number) < 1
             || !Number.isInteger(item.height)
@@ -611,7 +595,6 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
                 expectedPath === null
                 || resolve(item.targetPath) !== resolve(expectedPath)
                 || !inside(root, realpathSync(item.targetPath))
-                || metadata.sha256 !== item.targetSha256
                 || metadata.width !== item.width
                 || metadata.height !== item.height
             ) {
@@ -624,7 +607,6 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             scenarioId: item.scenarioId,
             sourcePath: item.sourcePath,
             targetPath: item.targetPath,
-            targetSha256: item.targetSha256,
             width: item.width as number,
             height: item.height as number,
         });
@@ -657,8 +639,6 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             || requirementMatch.index <= lastRequirementIndex
             || resultKeys.has(resultKey)
             || typeof item.screenshotPath !== "string"
-            || typeof item.screenshotSha256 !== "string"
-            || !SHA256.test(item.screenshotSha256)
             || !Number.isInteger(item.width)
             || (item.width as number) < 1
             || !Number.isInteger(item.height)
@@ -691,7 +671,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
                     && item.unverifiedReason !== ""
                 )
             )
-            || !(item.comparator === "sha256" || item.comparator === "codex-cli")
+            || !(item.comparator === "bytes" || item.comparator === "codex-cli")
             || !validDate(item.comparedAt)
             || item.comparedAt < value.createdAt
         ) {
@@ -709,7 +689,6 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
                 resolve(item.screenshotPath) !== resolve(expectedPath)
                 || metadata.mimeType !== "image/png"
                 || !inside(root, realpathSync(item.screenshotPath))
-                || metadata.sha256 !== item.screenshotSha256
                 || metadata.width !== item.width
                 || metadata.height !== item.height
             ) {
@@ -720,9 +699,9 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         }
         const sameViewport = item.width === requirement.width
             && item.height === requirement.height;
-        const sameBytes = item.screenshotSha256 === requirement.targetSha256;
+        const sameBytes = readFileSync(item.screenshotPath).equals(readFileSync(requirement.targetPath));
         let consistent = false;
-        if (item.comparator === "sha256") {
+        if (item.comparator === "bytes") {
             consistent = (
                 sameViewport
                 && sameBytes
@@ -768,7 +747,6 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
             scenarioId: item.scenarioId,
             sourcePath: item.sourcePath,
             screenshotPath: item.screenshotPath,
-            screenshotSha256: item.screenshotSha256,
             width: item.width as number,
             height: item.height as number,
             status: item.status,
@@ -810,8 +788,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         },
         context: {
             plan: value.context.plan,
-            caseSha256: value.context.caseSha256,
-            designSha256: value.context.designSha256,
+            casePath: value.context.casePath,
             commit: value.context.commit,
             dirty: value.context.dirty,
         },
@@ -877,7 +854,6 @@ function createVisualComparisonArtifactUnlocked(options: {
         input: CreateVisualComparisonRequirement;
         scenarioId: string;
         targetPath: string;
-        targetSha256: string;
     }> = [];
     const keys = new Set<string>();
     for (const input of options.requirements) {
@@ -924,7 +900,6 @@ function createVisualComparisonArtifactUnlocked(options: {
             input,
             scenarioId,
             targetPath: join(options.runDir, "targets", targetName),
-            targetSha256: metadata.sha256,
         });
     }
     if (existsSync(join(options.runDir, ARTIFACT_NAME))) {
@@ -936,7 +911,7 @@ function createVisualComparisonArtifactUnlocked(options: {
                 const next = prepared[index]!;
                 return item.scenarioId === next.scenarioId
                     && item.sourcePath === next.input.sourcePath
-                    && item.targetSha256 === next.targetSha256
+                    && readFileSync(item.targetPath).equals(readFileSync(next.input.sourcePath))
                     && item.width === next.input.width
                     && item.height === next.input.height;
             });
@@ -954,7 +929,6 @@ function createVisualComparisonArtifactUnlocked(options: {
             scenarioId: item.scenarioId,
             sourcePath: item.input.sourcePath,
             targetPath: item.targetPath,
-            targetSha256: item.targetSha256,
             width: item.input.width,
             height: item.input.height,
         });
@@ -968,8 +942,7 @@ function createVisualComparisonArtifactUnlocked(options: {
         },
         context: {
             plan: options.context.plan,
-            caseSha256: options.context.caseSha256,
-            designSha256: options.context.designSha256,
+            casePath: options.context.casePath,
             commit: options.context.commit,
             dirty: options.context.dirty,
         },
@@ -1095,7 +1068,6 @@ function recordVisualComparisonUnlocked(
             scenarioId,
             sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
-            screenshotSha256: screenshot.sha256,
             width: screenshot.width,
             height: screenshot.height,
             status: "UNVERIFIED",
@@ -1103,15 +1075,14 @@ function recordVisualComparisonUnlocked(
             differences: [],
             summary: "Viewport does not match the approved target",
             unverifiedReason: "viewport_mismatch",
-            comparator: "sha256",
+            comparator: "bytes",
             comparedAt,
         };
-    } else if (screenshot.sha256 === requirement.targetSha256) {
+    } else if (readFileSync(expectedScreenshotPath).equals(readFileSync(requirement.targetPath))) {
         result = {
             scenarioId,
             sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
-            screenshotSha256: screenshot.sha256,
             width: screenshot.width,
             height: screenshot.height,
             status: "PASS",
@@ -1119,7 +1090,7 @@ function recordVisualComparisonUnlocked(
             differences: [],
             summary: "Target and implementation images are byte-identical",
             unverifiedReason: null,
-            comparator: "sha256",
+            comparator: "bytes",
             comparedAt,
         };
     } else if (input.unverifiedReason !== undefined) {
@@ -1131,7 +1102,6 @@ function recordVisualComparisonUnlocked(
             scenarioId,
             sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
-            screenshotSha256: screenshot.sha256,
             width: screenshot.width,
             height: screenshot.height,
             status: "UNVERIFIED",
@@ -1151,7 +1121,6 @@ function recordVisualComparisonUnlocked(
             scenarioId,
             sourcePath: input.sourcePath,
             screenshotPath: expectedScreenshotPath,
-            screenshotSha256: screenshot.sha256,
             width: screenshot.width,
             height: screenshot.height,
             status: resultStatus(analysis),
@@ -1168,7 +1137,6 @@ function recordVisualComparisonUnlocked(
     ));
     const same = existing !== undefined
         && existing.screenshotPath === result.screenshotPath
-        && existing.screenshotSha256 === result.screenshotSha256
         && existing.width === result.width
         && existing.height === result.height
         && existing.status === result.status
@@ -1274,11 +1242,10 @@ export function checkVisualComparisonCurrent(
     if (artifact.context.plan !== current.plan) {
         problems.push("visual comparison Plan identity is stale");
     }
-    if (artifact.context.caseSha256 !== current.caseSha256) {
-        problems.push("visual comparison CASE identity is stale");
-    }
-    if (artifact.context.designSha256 !== current.designSha256) {
-        problems.push("visual comparison Design identity is stale");
+    if (artifact.context.casePath !== current.casePath) {
+        problems.push("visual comparison CASE path changed");
+    } else {
+        problems.push("Plan and CASE content at the recorded paths has no version evidence");
     }
     if (artifact.context.commit !== current.commit) {
         problems.push("visual comparison commit is stale");

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证视觉对比产物的身份、评分、定稿和防篡改合同
+ * @fileoverview 验证视觉比较的来源、评分、封存和证据回读
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -67,9 +67,8 @@ function create(fx: ReturnType<typeof fixture>, requirements = [{
         runDir: fx.runDir,
         owner: {type: "qa", id: "dashboard-run"},
         context: {
-            plan: "tester-main-plan-20260825-100000.md",
-            caseSha256: "a".repeat(64),
-            designSha256: "b".repeat(64),
+            plan: join(fx.root, "tester--main-plan-20260825-100000.md"),
+            casePath: join(fx.root, "tester--main-case-20260825-100000.md"),
             commit: "c".repeat(40),
             dirty: false,
         },
@@ -251,9 +250,8 @@ describe("visual comparison artifact", () => {
             runDir: fx.runDir,
             owner: {type: "qa", id: "dashboard-run"},
             context: {
-                plan: "tester-main-plan-20260825-100000.md",
-                caseSha256: "a".repeat(64),
-                designSha256: "b".repeat(64),
+                plan: join(fx.root, "tester--main-plan-20260825-100000.md"),
+                casePath: join(fx.root, "tester--main-case-20260825-100000.md"),
                 commit: "c".repeat(40),
                 dirty: false,
                 unexpected: true,
@@ -274,9 +272,8 @@ describe("visual comparison artifact", () => {
             runDir: invalidPlan.runDir,
             owner: {type: "qa", id: "dashboard-run"},
             context: {
-                plan: "plan.md",
-                caseSha256: "a".repeat(64),
-                designSha256: "b".repeat(64),
+                plan: join(invalidPlan.root, "plan.md"),
+                casePath: join(invalidPlan.root, "case.md"),
                 commit: "c".repeat(40),
                 dirty: false,
             },
@@ -342,7 +339,7 @@ describe("visual comparison artifact", () => {
                 },
             },
             {
-                label: "sha256-fail",
+                label: "bytes-fail",
                 mutate: (result) => {
                     result.status = "FAIL";
                 },
@@ -517,7 +514,7 @@ describe("visual comparison artifact", () => {
         expect(mismatch).toMatchObject({
             status: "UNVERIFIED",
             matchScore: null,
-            comparator: "sha256",
+            comparator: "bytes",
             unverifiedReason: "viewport_mismatch",
         });
         expect(finalizeVisualComparisonArtifact(mismatchFx.runDir).overall)
@@ -546,9 +543,13 @@ describe("visual comparison artifact", () => {
     test("rejects target tampering instead of reading stale PASS evidence", () => {
         const fx = fixture();
         create(fx);
-        const artifact = readVisualComparisonArtifact(fx.runDir);
+        recordVisualComparison(fx.runDir, {
+            scenarioId: "S1", sourcePath: fx.target, screenshotPath: screenshot(fx, "S1.png", PNG_A),
+        });
+        const artifact = finalizeVisualComparisonArtifact(fx.runDir);
+        expect(artifact.overall).toBe("PASS");
         writeFileSync(artifact.requirements[0]!.targetPath, PNG_B);
-        expect(() => readVisualComparisonArtifact(fx.runDir)).toThrow(/target|hash|identity|evidence/i);
+        expect(() => readVisualComparisonArtifact(fx.runDir)).toThrow(/target|identity|evidence/i);
     });
 
     test("rejects screenshot tampering instead of reading stale result evidence", () => {
@@ -563,7 +564,7 @@ describe("visual comparison artifact", () => {
         });
         writeFileSync(path, PNG_B);
         expect(() => readVisualComparisonArtifact(fx.runDir))
-            .toThrow(/screenshot|hash|identity|evidence/i);
+            .toThrow(/screenshot|identity|evidence/i);
     });
 
     test("enforces canonical JSON bytes and fixed nested field order", () => {
@@ -578,10 +579,10 @@ describe("visual comparison artifact", () => {
         ]);
         expect(Object.keys(value.owner as Record<string, unknown>)).toEqual(["type", "id"]);
         expect(Object.keys(value.context as Record<string, unknown>)).toEqual([
-            "plan", "caseSha256", "designSha256", "commit", "dirty",
+            "plan", "casePath", "commit", "dirty",
         ]);
         expect(Object.keys((value.requirements as Array<Record<string, unknown>>)[0]!)).toEqual([
-            "scenarioId", "sourcePath", "targetPath", "targetSha256", "width", "height",
+            "scenarioId", "sourcePath", "targetPath", "width", "height",
         ]);
         expect(canonical.endsWith("\n")).toBe(true);
         expect(canonical.endsWith("\n\n")).toBe(false);
@@ -643,9 +644,8 @@ describe("visual comparison artifact", () => {
             runDir: join(creation.root, "wrong-location"),
             owner: {type: "qa", id: "dashboard-run"},
             context: {
-                plan: "tester-main-plan-20260825-100000.md",
-                caseSha256: "a".repeat(64),
-                designSha256: "b".repeat(64),
+                plan: join(creation.root, "tester--main-plan-20260825-100000.md"),
+                casePath: join(creation.root, "tester--main-case-20260825-100000.md"),
                 commit: "c".repeat(40),
                 dirty: false,
             },

@@ -8,7 +8,7 @@ import {basename, join} from "node:path";
 
 import {
     annotateQaRun,
-    captureQaCheckoutFingerprint,
+    qaSourceCommit,
     checkQaRunCurrent,
     createQaRun,
     discardQaRun,
@@ -134,20 +134,19 @@ function mutateRun(
 describe("QA run artifact", () => {
     test("creates one UUID run authority with redacted target identity", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa-only",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
             source: {
-                commit: checkout.head,
-                dirtyFingerprint: checkout.combined,
+                commit,
+                dirty: false,
                 targetRevision: null,
             },
-            startCheckout: checkout,
             requestedTarget: "https://example.test/check?token=secret",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -164,7 +163,7 @@ describe("QA run artifact", () => {
             owner: "qa-only",
             state: "open",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
             overall: null,
             finalizedAt: null,
         });
@@ -176,16 +175,15 @@ describe("QA run artifact", () => {
 
     test("rejects non-canonical run bytes and malformed candidates during listing", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa-only",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "canonical run",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -201,9 +199,8 @@ describe("QA run artifact", () => {
         const sourceReordered = JSON.parse(canonical) as Record<string, unknown>;
         const source = sourceReordered.source as Record<string, unknown>;
         sourceReordered.source = {
-            dirtyFingerprint: source.dirtyFingerprint,
-            commit: source.commit,
             targetRevision: source.targetRevision,
+            commit: source.commit,
         };
         const mutations = [
             canonical.slice(0, -1),
@@ -233,31 +230,30 @@ describe("QA run artifact", () => {
 
     test("rejects writer inputs that violate stored cross-field identities", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const input = {
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa" as const,
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED" as const, sha256: null},
-            designEvidence: {sha256: null, paths: [] as string[]},
+            caseEvidence: {status: "NOT_PROVIDED" as const, path: null},
+            designEvidence: {paths: [] as string[]},
             source: {
-                commit: checkout.head,
-                dirtyFingerprint: checkout.combined,
+                commit,
+                dirty: false,
                 targetRevision: null,
             },
-            startCheckout: checkout,
             requestedTarget: "writer contract",
             scopeLabels: ["service"],
             baselineRunId: null,
         };
         expect(() => createQaRun({
             ...input,
-            source: {...input.source, commit: "e".repeat(40)},
+            source: {...input.source, commit: "invalid-commit"},
         })).toThrow(/source|checkout/i);
         expect(() => createQaRun({
             ...input,
-            designEvidence: {sha256: null, paths: [join(fx.root, "approved image\\part|home.png")]},
+            designEvidence: {paths: ["relative.png"]},
         })).toThrow(/Design/i);
 
         const created = createQaRun(input);
@@ -302,18 +298,17 @@ describe("QA run artifact", () => {
 
     test("rejects open fields and contradictory stored identities", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const planPath = join(fx.root, "tester-main-plan-20260825-100000.md");
         writeFileSync(planPath, "# Plan\n");
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
-            plan: {path: planPath, basename: basename(planPath), sha256: "a".repeat(64)},
-            caseEvidence: {status: "VALID", sha256: "b".repeat(64)},
-            designEvidence: {sha256: "c".repeat(64), paths: [join(fx.root, "approved image\\part|home.png")]},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            plan: {path: planPath, basename: basename(planPath)},
+            caseEvidence: {status: "VALID", path: join(fx.root, "case.md")},
+            designEvidence: {paths: [join(fx.root, "approved image\\part|home.png")]},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "service target",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -383,13 +378,6 @@ describe("QA run artifact", () => {
             {label: "source-field", mutate: (value) => {
                 (value.source as Record<string, unknown>).unexpected = true;
             }},
-            {label: "checkout-field", mutate: (value) => {
-                (value.checkout as Record<string, unknown>).unexpected = true;
-            }},
-            {label: "fingerprint-field", mutate: (value) => {
-                const checkoutValue = value.checkout as Record<string, unknown>;
-                (checkoutValue.start as Record<string, unknown>).unexpected = true;
-            }},
             {label: "target-field", mutate: (value) => {
                 (value.target as Record<string, unknown>).unexpected = true;
             }},
@@ -431,22 +419,12 @@ describe("QA run artifact", () => {
                 (value.target as Record<string, unknown>).requested = "token=visible-secret";
             }},
             {label: "source-commit", mutate: (value) => {
-                (value.source as Record<string, unknown>).commit = "e".repeat(40);
-            }},
-            {label: "source-fingerprint", mutate: (value) => {
-                (value.source as Record<string, unknown>).dirtyFingerprint = "e".repeat(64);
-            }},
-            {label: "fingerprint-combined", mutate: (value) => {
-                const checkoutValue = value.checkout as Record<string, unknown>;
-                (checkoutValue.start as Record<string, unknown>).combined = "e".repeat(64);
+                (value.source as Record<string, unknown>).commit = "invalid-commit";
             }},
             {label: "plan-name", mutate: (value) => {
                 const plan = value.plan as Record<string, unknown>;
                 plan.path = join(fx.root, "plan.md");
                 plan.basename = "plan.md";
-            }},
-            {label: "design-without-digest", mutate: (value) => {
-                (value.designEvidence as Record<string, unknown>).sha256 = null;
             }},
             {label: "duplicate-design-path", mutate: (value) => {
                 (value.designEvidence as Record<string, unknown>).paths = [
@@ -489,7 +467,7 @@ describe("QA run artifact", () => {
 
     test("requires live ordered QA report nodes with section content", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const canonicalReport = qaReport("PASS");
         const reports = [
             {
@@ -512,10 +490,9 @@ describe("QA run artifact", () => {
                 slug: "owner-repo",
                 owner: "qa-only",
                 plan: null,
-                caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-                designEvidence: {sha256: null, paths: []},
-                source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-                startCheckout: checkout,
+                caseEvidence: {status: "NOT_PROVIDED", path: null},
+                designEvidence: {paths: []},
+                source: {commit, dirty: false, targetRevision: null},
                 requestedTarget: report.label,
                 scopeLabels: ["service"],
                 baselineRunId: null,
@@ -532,7 +509,8 @@ describe("QA run artifact", () => {
             try {
                 finalizeQaRun(created.runDir, {
                     stagedReportPath: staged,
-                    endCheckout: checkout,
+                    endCommit: commit,
+                    endDirty: false,
                 });
                 accepted.push(report.label);
             } catch {
@@ -544,16 +522,15 @@ describe("QA run artifact", () => {
 
     test("reuses an identical run and repeated records after interruption",() => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const options = {
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa" as const,
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED" as const,sha256: null},
-            designEvidence: {sha256: null,paths: []},
-            source: {commit: checkout.head,dirtyFingerprint: checkout.combined,targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED" as const,path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "repeatable run",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -575,16 +552,15 @@ describe("QA run artifact", () => {
 
     test("serializes concurrent execution records without losing updates", async () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "concurrent records",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -626,16 +602,15 @@ describe("QA run artifact", () => {
 
     test("reuses only identical evidence after an interrupted record write", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa-only",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "evidence recovery",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -648,16 +623,15 @@ describe("QA run artifact", () => {
 
     test("reuses exact finalized writes and rejects changed writes", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa-only",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "service contract",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -679,27 +653,30 @@ describe("QA run artifact", () => {
         writeFileSync(stagedReport, "# QA Report\n\nPASS\n");
         expect(() => finalizeQaRun(created.runDir, {
             stagedReportPath: stagedReport,
-            endCheckout: captureQaCheckoutFingerprint(fx.repo),
+            endCommit: qaSourceCommit(fx.repo),
+            endDirty: false,
         })).toThrow(/report|structure/i);
         writeFileSync(stagedReport, qaReport("FAIL"));
         expect(() => finalizeQaRun(created.runDir, {
             stagedReportPath: stagedReport,
-            endCheckout: captureQaCheckoutFingerprint(fx.repo),
+            endCommit: qaSourceCommit(fx.repo),
+            endDirty: false,
         })).toThrow(/report|structure/i);
         writeFileSync(stagedReport, qaReport("PASS"));
 
         const finalized = finalizeQaRun(created.runDir, {
             stagedReportPath: stagedReport,
-            endCheckout: captureQaCheckoutFingerprint(fx.repo),
+            endCommit: qaSourceCommit(fx.repo),
+            endDirty: false,
             finalizedAt: "2026-08-25T10:02:00.000Z",
         });
         expect(finalized).toMatchObject({state: "finalized", overall: "PASS"});
         expect(finalized.report!.path).toBe(join(created.runDir, "report.md"));
-        expect(finalized.report!.sha256).toMatch(/^[a-f0-9]{64}$/);
         expect(readQaRun(created.runDir)).toEqual(finalized);
         expect(finalizeQaRun(created.runDir, {
             stagedReportPath: stagedReport,
-            endCheckout: checkout,
+            endCommit: commit,
+            endDirty: false,
         })).toEqual(finalized);
         writeFileSync(
             stagedReport,
@@ -707,12 +684,14 @@ describe("QA run artifact", () => {
         );
         expect(() => finalizeQaRun(created.runDir, {
             stagedReportPath: stagedReport,
-            endCheckout: checkout,
+            endCommit: commit,
+            endDirty: false,
         })).toThrow(/identity conflict/i);
         writeFileSync(stagedReport, qaReport("PASS"));
         expect(() => finalizeQaRun(created.runDir, {
             stagedReportPath: stagedReport,
-            endCheckout: checkout,
+            endCommit: commit,
+            endDirty: false,
             finalizedAt: "2026-08-25T10:03:00.000Z",
         })).toThrow(/identity conflict/i);
 
@@ -749,16 +728,15 @@ describe("QA run artifact", () => {
 
     test("keeps QA-only and Ship runs open when the checkout changes", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa-only",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "service contract",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -770,10 +748,9 @@ describe("QA run artifact", () => {
             slug: "owner-repo",
             owner: "ship",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "ship service contract",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -782,12 +759,13 @@ describe("QA run artifact", () => {
         recordQaExecution(ship.runDir, passingRecord(shipEvidence));
         const report = join(fx.root, "report.md");
         writeFileSync(report, qaReport("PASS"));
-        writeFileSync(join(fx.repo, "tracked.txt"), "changed\n");
+        expect(Bun.spawnSync(["git", "-C", fx.repo, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test", "commit", "--allow-empty", "-qm", "next"]).exitCode).toBe(0);
 
         for (const runDir of [created.runDir, ship.runDir]) {
             expect(() => finalizeQaRun(runDir, {
                 stagedReportPath: report,
-                endCheckout: captureQaCheckoutFingerprint(fx.repo),
+                endCommit: qaSourceCommit(fx.repo),
+                endDirty: false,
             })).toThrow(/checkout|mutation/i);
             expect(readQaRun(runDir)).toMatchObject({state: "open", overall: null});
         }
@@ -795,16 +773,15 @@ describe("QA run artifact", () => {
 
     test("derives FAIL before UNVERIFIED and requires every selected scope", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "mixed behavior",
             scopeLabels: ["browser", "http", "worker"],
             baselineRunId: null,
@@ -836,7 +813,7 @@ describe("QA run artifact", () => {
         }
         const report = join(fx.root, "report.md");
         writeFileSync(report, qaReport("FAIL"));
-        expect(finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout}).overall)
+        expect(finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}).overall)
             .toBe("FAIL");
 
         const missing = createQaRun({
@@ -844,10 +821,9 @@ describe("QA run artifact", () => {
             slug: "owner-repo",
             owner: "qa",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "mixed behavior",
             scopeLabels: ["http", "worker"],
             baselineRunId: null,
@@ -858,7 +834,7 @@ describe("QA run artifact", () => {
             exitCode: 0, assertions: [{name: "status", passed: true, expected: "200", actual: "200"}],
             evidence: [], unverifiedReason: null,
         });
-        expect(() => finalizeQaRun(missing.runDir, {stagedReportPath: report, endCheckout: checkout}))
+        expect(() => finalizeQaRun(missing.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}))
             .toThrow(/worker|scope/i);
 
         const excluded = createQaRun({
@@ -866,10 +842,9 @@ describe("QA run artifact", () => {
             slug: "owner-repo",
             owner: "qa-only",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "excluded behavior",
             scopeLabels: ["browser"],
             baselineRunId: null,
@@ -880,13 +855,13 @@ describe("QA run artifact", () => {
             exitCode: null, assertions: [], evidence: [], unverifiedReason: null,
         });
         writeFileSync(report, qaReport("PASS"));
-        expect(() => finalizeQaRun(excluded.runDir, {stagedReportPath: report, endCheckout: checkout}))
+        expect(() => finalizeQaRun(excluded.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}))
             .toThrow(/required|executable|applicable/i);
     });
 
-    test("checks exact currentness, evidence hashes, open recovery, and explicit discard", () => {
+    test("reports unavailable currentness and retains open recovery and explicit discard", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const input = {
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
@@ -894,12 +869,10 @@ describe("QA run artifact", () => {
             plan: {
                 path: join(fx.root, "tester-main-plan-20260825-100000.md"),
                 basename: "tester-main-plan-20260825-100000.md",
-                sha256: "a".repeat(64),
             },
-            caseEvidence: {status: "VALID" as const, sha256: "b".repeat(64)},
-            designEvidence: {sha256: "c".repeat(64), paths: [join(fx.root, "approved image\\part|home.png")]},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: "deploy-7"},
-            startCheckout: checkout,
+            caseEvidence: {status: "VALID" as const, path: join(fx.root, "case.md")},
+            designEvidence: {paths: [join(fx.root, "approved image\\part|home.png")]},
+            source: {commit, dirty: false, targetRevision: "deploy-7"},
             requestedTarget: "release checks",
             scopeLabels: ["cli"],
             baselineRunId: null,
@@ -915,23 +888,14 @@ describe("QA run artifact", () => {
         });
         const report = join(fx.root, "report.md");
         writeFileSync(report, qaReport("PASS"));
-        finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout});
+        finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
 
-        expect(checkQaRunCurrent(created.runDir, {
-            planSha256: "a".repeat(64), caseSha256: "b".repeat(64), designSha256: "c".repeat(64),
-            commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: "deploy-7",
-        })).toMatchObject({current: true, overall: "PASS"});
-        expect(checkQaRunCurrent(created.runDir, {
-            planSha256: "d".repeat(64), caseSha256: "b".repeat(64), designSha256: "c".repeat(64),
-            commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: "deploy-7",
-        })).toMatchObject({current: false, reasons: [expect.stringMatching(/Plan/i)]});
+        const current = {repoRoot: fx.repo, casePath: input.caseEvidence.path, designPaths: input.designEvidence.paths, commit, dirty: false, targetRevision: "deploy-7"};
+        expect(checkQaRunCurrent(created.runDir, current)).toMatchObject({current: false, overall: "PASS", reasons: [expect.stringContaining("Plan-bound")]});
         const evidenceContent = readFileSync(evidence.path, "utf8");
         writeFileSync(evidence.path, "tampered\n");
         expect(() => readQaRun(created.runDir)).toThrow(/invalid QA run/i);
-        expect(() => checkQaRunCurrent(created.runDir, {
-            planSha256: "a".repeat(64), caseSha256: "b".repeat(64), designSha256: "c".repeat(64),
-            commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: "deploy-7",
-        })).toThrow(/invalid QA run/i);
+        expect(() => checkQaRunCurrent(created.runDir, current)).toThrow(/invalid QA run/i);
         writeFileSync(evidence.path, evidenceContent);
 
         const open = createQaRun({
@@ -948,16 +912,15 @@ describe("QA run artifact", () => {
 
     test("preserves reproduced FAIL while terminal GREEN determines the repaired result", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "service contract",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -996,7 +959,7 @@ describe("QA run artifact", () => {
         });
         const report = join(fx.root, "repair-report.md");
         writeFileSync(report, qaReport("PASS"));
-        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout});
+        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
         expect(finalized.overall).toBe("PASS");
         expect(finalized.executions.map((item) => item.status)).toEqual(["FAIL", "PASS"]);
         expect(finalized.fixes).toHaveLength(1);
@@ -1005,16 +968,15 @@ describe("QA run artifact", () => {
 
     test("does not let an unannotated non-terminal failure disappear behind PASS", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "hidden failure",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -1033,30 +995,30 @@ describe("QA run artifact", () => {
         });
         const report = join(fx.root, "hidden-report.md");
         writeFileSync(report, qaReport("PASS"));
-        expect(() => finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout}))
+        expect(() => finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}))
             .toThrow(/repair|issue|regression|commit|non-terminal/i);
     });
 
     test("the retest named by GREEN decides the repair even after an earlier PASS in the same scope", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "service contract",
             scopeLabels: ["service"],
             baselineRunId: null,
         });
         for (const [id, terminal, status, minute] of [
             ["service-red", false, "FAIL", "00"],
-            ["service-confirm", true, "PASS", "01"],
-            ["service-retest", true, "PASS", "02"],
+            ["service-confirm", false, "FAIL", "01"],
+            ["service-adjacent", true, "PASS", "02"],
+            ["service-retest", true, "PASS", "03"],
         ] as const) {
             recordQaExecution(created.runDir, {
                 id, kind: "command", scope: "service", required: true, terminal,
@@ -1086,25 +1048,29 @@ describe("QA run artifact", () => {
             kind: "commit",
             value: {issueId: "wrong-result", commit: "d".repeat(40)},
         });
+        annotateQaRun(created.runDir, {
+            kind: "regression",
+            value: {issueId: "wrong-result", command: "bun test service", status: "RED", executionId: "service-confirm"},
+        });
         const report = join(fx.root, "retest-report.md");
         writeFileSync(report, qaReport("PASS"));
-        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout});
+        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
         expect(finalized.overall).toBe("PASS");
-        expect(finalized.executions.map((item) => item.status)).toEqual(["FAIL", "PASS", "PASS"]);
+        expect(finalized.executions.map((item) => item.status)).toEqual(["FAIL", "FAIL", "PASS", "PASS"]);
+        expect(finalized.issues).toHaveLength(1);
     });
 
     test("a failing retest seals the repaired failure as FAIL beside a passing check in the same scope", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "service contract",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -1124,28 +1090,27 @@ describe("QA run artifact", () => {
         }
         const report = join(fx.root, "failed-retest-report.md");
         writeFileSync(report, qaReport("FAIL"));
-        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout});
+        const finalized = finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
         expect(finalized.overall).toBe("FAIL");
         expect(finalized.executions.map((item) => item.status)).toEqual(["FAIL", "PASS", "FAIL"]);
     });
 
-    test("invalidates finalized QA when subordinate visual bytes change", () => {
+    test("preserves the visual result when current input contents are unknown", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const plan = {
             path: join(fx.root, "tester-main-plan-20260825-100000.md"),
             basename: "tester-main-plan-20260825-100000.md",
-            sha256: "a".repeat(64),
+
         };
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan,
-            caseEvidence: {status: "VALID", sha256: "b".repeat(64)},
-            designEvidence: {sha256: "c".repeat(64), paths: [join(fx.root, "target.png")]},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "VALID", path: join(fx.root, "case.md")},
+            designEvidence: {paths: [join(fx.root, "target.png")]},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "dashboard visual",
             scopeLabels: ["visual"],
             baselineRunId: null,
@@ -1164,10 +1129,9 @@ describe("QA run artifact", () => {
             runDir: visualDir,
             owner: {type: "qa", id: created.run.runId},
             context: {
-                plan: plan.basename,
-                caseSha256: "b".repeat(64),
-                designSha256: "c".repeat(64),
-                commit: checkout.head,
+                plan: plan.path,
+                casePath: created.run.caseEvidence.path!,
+                commit,
                 dirty: false,
             },
             requirements: [{
@@ -1188,32 +1152,21 @@ describe("QA run artifact", () => {
         });
         const report = join(fx.root, "visual-report.md");
         writeFileSync(report, qaReport("PASS"));
-        finalizeQaRun(created.runDir, {stagedReportPath: report, endCheckout: checkout});
-        const expected = {
-            planSha256: "a".repeat(64), caseSha256: "b".repeat(64), designSha256: "c".repeat(64),
-            commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null,
-        };
-        expect(checkQaRunCurrent(created.runDir, expected).current).toBe(true);
-
-        writeFileSync(screenshot, Buffer.concat([PNG, Buffer.from("tampered")]));
-        expect(checkQaRunCurrent(created.runDir, expected)).toMatchObject({
-            current: false,
-            reasons: [expect.stringMatching(/visual|evidence/i)],
-        });
+        finalizeQaRun(created.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
+        expect(checkQaRunCurrent(created.runDir, {repoRoot: fx.repo, casePath: created.run.caseEvidence.path, designPaths: [target], commit, dirty: false, targetRevision: null})).toMatchObject({current: false, overall: "PASS"});
     });
 
     test("recovers finalization when the exact report was installed before the run update", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa-only",
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED", path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "partial report recovery",
             scopeLabels: ["service"],
             baselineRunId: null,
@@ -1227,24 +1180,24 @@ describe("QA run artifact", () => {
 
         const finalized = finalizeQaRun(created.runDir, {
             stagedReportPath: staged,
-            endCheckout: checkout,
+            endCommit: commit,
+            endDirty: false,
         });
         expect(finalized).toMatchObject({state: "finalized", overall: "PASS"});
         expect(readFileSync(join(created.runDir, "report.md"), "utf8")).toBe(report);
     });
 
-    test("uses only an explicit finalized baseline with matching target, scope, and executors", () => {
+    test("retains the selected baseline without blocking finalization of current observations", () => {
         const fx = fixture();
-        const checkout = captureQaCheckoutFingerprint(fx.repo);
+        const commit = qaSourceCommit(fx.repo);
         const common = {
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa-only" as const,
             plan: null,
-            caseEvidence: {status: "NOT_PROVIDED" as const, sha256: null},
-            designEvidence: {sha256: null, paths: []},
-            source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-            startCheckout: checkout,
+            caseEvidence: {status: "NOT_PROVIDED" as const, path: null},
+            designEvidence: {paths: []},
+            source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "baseline target",
             scopeLabels: ["service"],
         };
@@ -1253,25 +1206,18 @@ describe("QA run artifact", () => {
         recordQaExecution(baseline.runDir, passingRecord(baselineEvidence));
         const report = join(fx.root, "baseline-report.md");
         writeFileSync(report, qaReport("PASS"));
-        finalizeQaRun(baseline.runDir, {stagedReportPath: report, endCheckout: checkout});
+        finalizeQaRun(baseline.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false});
 
         const compared = createQaRun({...common, baselineRunId: baseline.run.runId});
         const comparedEvidence = writeQaEvidence(compared.runDir, "service-contract", "result.json", {exitCode: 0});
         recordQaExecution(compared.runDir, passingRecord(comparedEvidence));
-        expect(finalizeQaRun(compared.runDir, {stagedReportPath: report, endCheckout: checkout}).overall).toBe("PASS");
-
-        expect(() => createQaRun({
-            ...common,
-            requestedTarget: "different target",
-            baselineRunId: baseline.run.runId,
-        })).toThrow(/baseline.*target|identity/i);
+        expect(finalizeQaRun(compared.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false}).overall).toBe("PASS");
 
         const mismatch = createQaRun({...common, baselineRunId: baseline.run.runId});
         recordQaExecution(mismatch.runDir, {
             ...passingRecord(writeQaEvidence(mismatch.runDir, "other-contract", "result.json", {exitCode: 0})),
             id: "other-contract",
         });
-        expect(() => finalizeQaRun(mismatch.runDir, {stagedReportPath: report, endCheckout: checkout}))
-            .toThrow(/baseline.*executor/i);
+        expect(finalizeQaRun(mismatch.runDir, {stagedReportPath: report, endCommit: commit, endDirty: false})).toMatchObject({overall: "PASS", baselineRunId: baseline.run.runId});
     });
 });

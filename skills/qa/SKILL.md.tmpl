@@ -1,14 +1,15 @@
 ---
 name: qa
 description: |
-  Use to execute behavior at its real Browser, HTTP, command, or test boundary and
-  finalize QA evidence. It may repair only failures it actually reproduced; a Plan is optional.
+  Verify requested behavior through real command, HTTP, Browser and visual checks.
+  Record the results and repair only authorized, reproduced failures. A Plan is optional.
 allowed-tools:
   - Bash
   - Read
   - Write
   - Edit
   - AskUserQuestion
+  - WebSearch
 when_to_use: |
   Use when the user wants real behavior executed with durable QA evidence and permits
   repair only after a failure is reproduced, such as “verify and repair this workflow”.
@@ -21,54 +22,34 @@ metadata:
 
 {{PREAMBLE}}
 
-Execute real behavior before changing code. A missing Plan is valid. Browser is one executor, not the
-definition of QA. Only a reproduced FAIL may authorize repair.
-
-{{PRIOR_LEARNINGS}}
-
-{{PLAN_SELECTION_POLICY:standalone}}
-
-{{TODOS_POLICY:review}}
-
-{{QA_METHODOLOGY:baseline}}
-
-{{QA_METHODOLOGY:repair}}
+{{BASE_BRANCH_DETECT}}
 
 {{SECTION_INDEX:qa}}
 
----
+## Setup
 
-## Step 0 — Freeze exact input and run identity
+For an explicitly report-only request, hand the existing target and scope to `/parax-qa-only` without starting writable QA. A missing Plan is valid. If this invocation already finalized and only handoff remains, resume the first unfinished closing action, without restarting setup or acting on a restored stash.
 
 {{SECTION:intake}}
 
----
+After Browser and test preparation use Prior Learnings below, then perform the intake section's input selection. Use its component-specific search again before repairing that component. On a search error keep the diagnostic and other results; proceed with independent work.
 
-## Step 1 — Execute and preserve evidence
+{{PRIOR_LEARNINGS}}
+
+## Phases 1–6: Initialize, authenticate, orient, explore, document and summarize
 
 {{SECTION:execute-and-evidence}}
 
----
-
-## Step 2 — Repair reproduced failures
+## Phases 7–8: Triage and repair
 
 {{SECTION:repair-and-regression}}
 
----
-
-## Step 3 — Finalize report and dispositions
+## Phases 9–11: Final QA, report and TODOs
 
 {{SECTION:report-and-todos}}
 
-## Section self-check (before you finish)
-
-Confirm that all four sections named by the Section index were read and executed from disk. If any carved
-step was recalled instead of read, stop, read that section, and redo the affected step.
-
 ## Completion
 
-Report the exact run ID and directory, target identity with secrets redacted, Plan/CASE mode, selected
-boundaries, execution statuses, evidence paths, reproduced issues, RED/GREEN proof, fixes, commits, TODO
-dispositions, finalized report, and currentness result. Mark anything not run as not run.
+Confirm which applicable sections actually ran; name any omitted work and its reason. Deliver the exact run ID, directory, report, target, source commit, known deployment revision, input sources, assertions and evidence, issues, fixes, commits, TODOs, unfinished checks, currentness and stash disposition. Show the actual result and limitations. Recommend `/parax-review` after code changes or the next applicable step otherwise; never start Ship automatically. Ship runs its own bounded QA and project tests. Do not update the Plan or a planning dashboard.
 
 {{CAPTURE_LEARNINGS}}

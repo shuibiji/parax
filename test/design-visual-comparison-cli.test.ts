@@ -154,7 +154,7 @@ describe("visual comparison CLI", () => {
         init(fx, runDir);
     });
 
-    test("initializes exact targets, passes identical bytes, finalizes, and detects stale CASE evidence", () => {
+    test("initializes exact targets, passes identical bytes, finalizes, and reports the missing version evidence for same-path inputs", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
@@ -170,14 +170,16 @@ describe("visual comparison CLI", () => {
             VISUAL_COMPARISON_SCREENSHOT: screenshot,
         });
         expect(compared.exitCode).toBe(0);
-        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject({status: "PASS", comparator: "sha256"});
+        expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject({status: "PASS", comparator: "bytes"});
         expect(command(fx, "finalize", runDir).exitCode).toBe(0);
-        expect(command(fx, "check-current", runDir).exitCode).toBe(0);
+        const current = command(fx, "check-current", runDir);
+        expect(current.exitCode).toBe(3);
+        expect(JSON.parse(current.stdout!.toString())).toEqual({status: "PASS", problems: ["Plan and CASE content at the recorded paths has no version evidence"]});
 
         writePlan(fx.stateRoot, fx.planPath, fx.imagePath, "Then the summary cards and trend are visible");
         const stale = command(fx, "check-current", runDir);
         expect(stale.exitCode).toBe(3);
-        expect(stale.stdout?.toString() ?? "").toContain("CASE identity is stale");
+        expect(JSON.parse(stale.stdout!.toString())).toEqual(JSON.parse(current.stdout!.toString()));
     });
 
     test("uses two Codex image inputs and returns FAIL from the executable threshold", () => {

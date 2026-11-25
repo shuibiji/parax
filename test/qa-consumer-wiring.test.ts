@@ -26,6 +26,7 @@ describe("QA consumers", () => {
     test("direct QA writes one discoverable finalized-run ledger row", () => {
         const qa = [
             read("skills/qa/SKILL.md"),
+            read("skills/qa/sections/execute-and-evidence.md"),
             read("skills/qa/sections/report-and-todos.md"),
         ].join("\n");
         const only = [
@@ -40,7 +41,7 @@ describe("QA consumers", () => {
             expect(body).toContain("parax-review-log.ts write");
             expect(body).toContain("The list command must exit zero before its JSON is used");
             expect(body).toContain("A validated empty runs array means no QA run exists");
-            expect(body).toContain("an existing run candidate is incomplete, malformed, or unreadable");
+            expect(body.replace(/\s+/g, " ")).toContain("report the original diagnostic and pause dependent selection and initialization; do not treat the result as empty");
             expect(body).toContain("Never read run.json directly");
         }
     });

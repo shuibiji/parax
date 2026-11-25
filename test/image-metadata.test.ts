@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证图片尺寸、格式和 SHA-256 身份读取
+ * @fileoverview 验证图片格式和尺寸的读取
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -31,19 +31,15 @@ afterEach(() => {
 });
 
 describe("image metadata", () => {
-    test("reads the real PNG dimensions and a stable SHA-256 identity", () => {
+    test("reads the format and dimensions from the PNG header", () => {
         const path = join(fixture(), "target.png");
         writeFileSync(path, PNG_1X1);
 
-        const first = readImageMetadata(path);
-        const second = readImageMetadata(path);
-        expect(first).toEqual({
+        expect(readImageMetadata(path)).toEqual({
             mimeType: "image/png",
             width: 1,
             height: 1,
-            sha256: "b259677d40e7345d4076ebdc413f4775472e9098f4fba0024aff5451d595c4e3",
         });
-        expect(second).toEqual(first);
     });
 
     test("reads JPEG and WebP dimensions from their real format headers", () => {

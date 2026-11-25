@@ -3,7 +3,6 @@
  * @fileoverview 创建执行并校验计划绑定的视觉对比产物
  */
 
-import {createHash} from "node:crypto";
 import {
     existsSync,
     mkdirSync,
@@ -13,7 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {homedir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, join, resolve} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {
@@ -71,23 +70,14 @@ function stateRoot(): string {
  * 读取所选计划对应的独立 CASE 正文
  * @param planPath 计划文件路径
  * @param plan 计划正文
- * @returns CASE 正文
+ * @returns 独立 CASE 的路径和正文
  */
-function selectedPlanCase(planPath: string, plan: string): string {
+function selectedPlanCase(planPath: string, plan: string): {path: string; body: string} {
     const found = readPlanCase(basename(planPath), plan, optionalEnv("SLUG") ?? deriveSlug());
     if (found === null) {
         throw new Error("selected Plan has no CASE");
     }
-    return found.body;
-}
-
-/**
- * 计算文本的 SHA-256
- * @param value 文本值
- * @returns 十六进制摘要
- */
-function sha256(value: string): string {
-    return createHash("sha256").update(value).digest("hex");
+    return found;
 }
 
 /**
@@ -106,12 +96,10 @@ function gitValue(args: string[]): string {
 /**
  * 从计划文件构建设计对比上下文
  * @param planPath 计划文件路径
- * @returns 计划 CASE 设计和提交上下文
+ * @param casePath 独立 CASE 文件路径
+ * @returns 本次比较的来源与代码状态
  */
-function contextForPlan(planPath: string): VisualComparisonContext {
-    const plan = readFileSync(planPath, "utf8");
-    const caseBody = selectedPlanCase(planPath, plan);
-    const design = extractApprovedMockups(plan);
+function contextForPlan(planPath: string, casePath: string): VisualComparisonContext {
     const commit = optionalEnv("VISUAL_COMPARISON_COMMIT") ?? gitValue(["rev-parse", "HEAD"]);
     const dirtyOverride = optionalEnv("VISUAL_COMPARISON_DIRTY");
     let dirty: boolean;
@@ -125,9 +113,8 @@ function contextForPlan(planPath: string): VisualComparisonContext {
         throw new Error("VISUAL_COMPARISON_DIRTY must be true or false");
     }
     return {
-        plan: basename(planPath),
-        caseSha256: sha256(caseBody),
-        designSha256: sha256(JSON.stringify(design)),
+        plan: resolve(planPath),
+        casePath,
         commit,
         dirty,
     };
@@ -141,9 +128,9 @@ function initArtifact(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
     const planPath = requiredEnv("VISUAL_COMPARISON_PLAN_FILE");
     const plan = readFileSync(planPath, "utf8");
-    const caseBody = selectedPlanCase(planPath, plan);
+    const selectedCase = selectedPlanCase(planPath, plan);
     const design = extractApprovedMockups(plan);
-    const targets = extractCaseVisualTargets(caseBody);
+    const targets = extractCaseVisualTargets(selectedCase.body);
     if (targets.length === 0) {
         throw new Error("selected Plan CASE has no approved visual targets");
     }
@@ -168,7 +155,7 @@ function initArtifact(): number {
     const artifact = createVisualComparisonArtifact({
         runDir,
         owner: {type: ownerType, id: requiredEnv("VISUAL_COMPARISON_OWNER_ID")},
-        context: contextForPlan(planPath),
+        context: contextForPlan(planPath, selectedCase.path),
         requirements,
     });
     process.stdout.write(`${JSON.stringify(artifact)}\n`);
@@ -305,7 +292,9 @@ function compare(): number {
  */
 function currentCheck(): number {
     const artifact = readVisualComparisonArtifact(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
-    const current = contextForPlan(requiredEnv("VISUAL_COMPARISON_PLAN_FILE"));
+    const plan = requiredEnv("VISUAL_COMPARISON_PLAN_FILE");
+    const selectedCase = selectedPlanCase(plan, readFileSync(plan, "utf8"));
+    const current = contextForPlan(plan, selectedCase.path);
     const problems = checkVisualComparisonCurrent(artifact, current);
     if (problems.length === 0) {
         process.stdout.write("CURRENT_VISUAL_COMPARISON\n");

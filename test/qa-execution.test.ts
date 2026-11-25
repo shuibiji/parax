@@ -2,14 +2,14 @@
  * @fileoverview 验证 QA 命令、HTTP、浏览器和视觉执行边界
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {createHash} from "node:crypto";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import {
-    captureQaCheckoutFingerprint,
+    qaSourceCommit,
     createQaRun,
     readQaRun,
     writeQaEvidence,
@@ -37,9 +37,10 @@ const roots: string[] = [];
 /**
  * 创建隔离的 QA 执行夹具
  * @param withPlan 是否包含计划和 CASE 证据
+ * @param owner 本次运行所属的入口
  * @returns 仓库根目录和 QA 运行目录
  */
-function fixture(withPlan = false): {root: string; runDir: string} {
+function fixture(withPlan = false, owner: "qa" | "qa-only" | "ship" = "qa"): {root: string; runDir: string} {
     const root = mkdtempSync(join(tmpdir(), "parax-qa-execution-"));
     roots.push(root);
     const repo = join(root, "repo");
@@ -52,37 +53,26 @@ function fixture(withPlan = false): {root: string; runDir: string} {
         "git", "-C", repo, "-c", "user.name=QA Test", "-c", "user.email=qa@example.test",
         "commit", "-qm", "initial",
     ], {cwd: root}).exitCode).toBe(0);
-    const checkout = captureQaCheckoutFingerprint(repo);
-    const planPath = join(repo, "tester-main-plan-20260825-100000.md");
+    const env = {...process.env, PARAX_STATE_ROOT: join(root, "state"), PARAX_PROJECT_SLUG: "owner-repo"};
+    const planPath = withPlan ? publishCasePlan(join(import.meta.dir, ".."), repo, env, "Show the dashboard.", "The summary is visible.") : null;
+    const casePath = planPath?.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1") ?? null;
     const imagePath = join(repo, "approved image\\part|target.png");
     const caseBody = `### S1: Dashboard ready\n<!-- parax-visual-target: ${imagePath} -->\nGiven the dashboard is open\nWhen data loads\nThen the summary is visible\n`;
     const design = [{screen: "Dashboard", path: imagePath, direction: "Calm", notes: "Keep the primary action visible"}];
-    if (withPlan) {
-        const casePath = join(root, "state", "projects", "owner-repo", "tester-main-case-20260825-100000.md");
+    if (planPath && casePath) {
         writeFileSync(imagePath, PNG);
-        writeFileSync(planPath, replaceApprovedMockups("# Plan\n", {mockups: design}));
+        writeFileSync(planPath, replaceApprovedMockups(readFileSync(planPath, "utf8"), {mockups: design}));
         mkdirSync(dirname(casePath), {recursive: true});
         writeFileSync(casePath, caseBody);
     }
     const created = createQaRun({
         stateRoot: join(root, "state"),
         slug: "owner-repo",
-        owner: withPlan ? "qa" : "qa-only",
-        plan: withPlan ? {
-            path: planPath,
-            basename: "tester-main-plan-20260825-100000.md",
-            sha256: createHash("sha256").update(readFileSync(planPath)).digest("hex"),
-        } : null,
-        caseEvidence: withPlan ? {
-            status: "VALID",
-            sha256: createHash("sha256").update(caseBody).digest("hex"),
-        } : {status: "NOT_PROVIDED", sha256: null},
-        designEvidence: withPlan ? {
-            sha256: createHash("sha256").update(JSON.stringify(design)).digest("hex"),
-            paths: [imagePath],
-        } : {sha256: null, paths: []},
-        source: {commit: checkout.head, dirtyFingerprint: checkout.combined, targetRevision: null},
-        startCheckout: checkout,
+        owner,
+        plan: planPath ? {path: planPath, basename: basename(planPath)} : null,
+        caseEvidence: casePath ? {status: "VALID", path: casePath} : {status: "NOT_PROVIDED", path: null},
+        designEvidence: {paths: withPlan ? [imagePath] : []},
+        source: {commit: qaSourceCommit(repo), dirty: false, targetRevision: null},
         requestedTarget: "execution fixture",
         scopeLabels: ["cli", "http", "service", "browser", "visual", "native"],
         baselineRunId: null,
@@ -143,6 +133,20 @@ describe("QA typed execution", () => {
         expect(serialized).toContain("[REDACTED]");
     });
 
+    test("passes an empty lookup key to the command and records the result", async () => {
+        const fx = fixture();
+        const context = {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir};
+        writeFileSync(join(fx.root, "lookup.js"), "console.log(process.argv[2] === '' ? 'empty key' : 'other key');");
+        const spec = {
+            id: "empty-key", kind: "command" as const, scope: "cli", required: true, effect: "read" as const,
+            cwd: fx.root, argv: [process.execPath, "lookup.js", ""], expected: {stdoutIncludes: ["empty key"]},
+        };
+        await expect(executeQaRecord({...spec, argv: [""]}, context)).rejects.toThrow(/argv/);
+        const record = await executeQaRecord(spec, context);
+        expect(record.status).toBe("PASS");
+        expect(JSON.parse(readFileSync(record.evidence[0]!.path, "utf8"))).toMatchObject({argv: spec.argv, stdout: "empty key\n"});
+    });
+
     test("uses executed assertions for FAIL and startup or timeout failures for UNVERIFIED", async () => {
         const fx = fixture();
         const failed = await executeQaRecord({
@@ -185,7 +189,7 @@ describe("QA typed execution", () => {
             effect: "write" as const,
             expected: {exitCode: 0},
         };
-        await expect(executeQaRecord(spec, {
+        expect(await executeQaRecord(spec, {
             repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir,
         }, {
             /**
@@ -196,7 +200,7 @@ describe("QA typed execution", () => {
                 starts += 1;
                 return {started: true, exitCode: 0, stdout: "", stderr: "", timedOut: false, error: null};
             },
-        })).rejects.toThrow(/approval|mutation|write/i);
+        })).toMatchObject({status: "UNVERIFIED", unverifiedReason: expect.stringContaining("approval")});
         expect(starts).toBe(0);
 
         const approved = await executeQaRecord({...spec, id: "approved-write", mutationApproved: true}, {
@@ -213,6 +217,16 @@ describe("QA typed execution", () => {
         });
         expect(approved.status).toBe("PASS");
         expect(starts).toBe(1);
+    });
+
+    test.each(["qa-only", "ship"] as const)("%s leaves a required write unverified", async (owner) => {
+        const fx = fixture(false, owner);
+        const record = await executeQaRecord({
+            id: "write-result", kind: "command", scope: "cli", required: true,
+            argv: [process.execPath, "-e", "console.log('saved')"], cwd: fx.root,
+            effect: "write", mutationApproved: true, expected: {stdoutIncludes: ["saved"]},
+        }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir});
+        expect(record).toMatchObject({status: "UNVERIFIED", exitCode: null, assertions: [], evidence: []});
     });
 
     test("executes bounded HTTP assertions and refuses unapproved writes", async () => {
@@ -242,7 +256,7 @@ describe("QA typed execution", () => {
             }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir});
             expect(passed).toMatchObject({status: "PASS", exitCode: 0});
 
-            await expect(executeQaRecord({
+            expect(await executeQaRecord({
                 id: "http-write",
                 kind: "http",
                 scope: "http",
@@ -251,7 +265,7 @@ describe("QA typed execution", () => {
                 method: "POST",
                 body: "{}",
                 expected: {httpStatus: 200},
-            }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir})).rejects.toThrow(/approval|write|mutation/i);
+            }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir})).toMatchObject({status: "UNVERIFIED", unverifiedReason: expect.stringContaining("approval")});
         } finally {
             server.stop(true);
         }
@@ -314,6 +328,27 @@ describe("QA typed execution", () => {
         expect(calls.flat().some((item) => item.includes("parax-visual-compare"))).toBe(false);
     });
 
+    test("checks the end of captured exports before trimming CLI and HTTP evidence", async () => {
+        const fx = fixture();
+        const context = {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir};
+        const cli = await executeQaRecord({
+            id: "large-export", kind: "command", required: true, scope: "cli", effect: "read", cwd: fx.root,
+            argv: [process.execPath, "-e", "process.stdout.write('x'.repeat(540000) + 'SUMMARY_OK')"],
+            expected: {stdoutIncludes: ["SUMMARY_OK"]},
+        }, context);
+        const http = await executeQaRecord({
+            id: "large-response", kind: "http", required: true, scope: "http", method: "GET",
+            url: "http://localhost/export", expected: {bodyIncludes: ["SUMMARY_OK"]},
+        }, context, {fetch: Object.assign(async () => new Response("x".repeat(540000) + "SUMMARY_OK"), {
+            preconnect: fetch.preconnect,
+        })});
+        for (const record of [cli, http]) {
+            expect(record.status).toBe("PASS");
+            expect(record.assertions[0]!.actual).toContain("SUMMARY_OK");
+            expect(readFileSync(record.evidence[0]!.path, "utf8")).toContain("[TRUNCATED]");
+        }
+    });
+
     test("routes Browser through its CLI and owns the complete visual comparison lifecycle", async () => {
         const fx = fixture(true);
         const calls: Array<{argv: string[]; env: Record<string, string>}> = [];
@@ -344,9 +379,8 @@ describe("QA typed execution", () => {
                     runDir: visualDir,
                     owner: {type: "qa", id: run.runId},
                     context: {
-                        plan: run.plan!.basename,
-                        caseSha256: run.caseEvidence.sha256!,
-                        designSha256: run.designEvidence.sha256!,
+                        plan: run.plan!.path,
+                        casePath: run.caseEvidence.path!,
                         commit: run.source.commit,
                         dirty: false,
                     },
@@ -371,10 +405,23 @@ describe("QA typed execution", () => {
             };
         };
         const context = {repoRoot: fx.root, runtimeRoot: "/runtime", runDir: fx.runDir};
-        const browser = await executeQaRecord({
-            id: "browser-snapshot", kind: "browser", scope: "browser", required: true,
-            argv: ["snapshot"], effect: "read", expected: {exitCode: 0, stdoutIncludes: ["snapshot"]},
-        }, context, {runProcess});
+        const endpoint = "http://127.0.0.1:9222";
+        const previousEndpoint = process.env.PARAX_BROWSER_CDP_ENDPOINT;
+        process.env.PARAX_BROWSER_CDP_ENDPOINT = endpoint;
+        try {
+            const browser = await executeQaRecord({
+                id: "browser-snapshot", kind: "browser", scope: "browser", required: true,
+                argv: ["snapshot"], effect: "read", expected: {exitCode: 0, stdoutIncludes: ["snapshot"]},
+            }, context, {runProcess});
+            expect(browser.status).toBe("PASS");
+            expect(calls[0]!.env.PARAX_BROWSER_CDP_ENDPOINT).toBe(endpoint);
+        } finally {
+            if (previousEndpoint === undefined) {
+                delete process.env.PARAX_BROWSER_CDP_ENDPOINT;
+            } else {
+                process.env.PARAX_BROWSER_CDP_ENDPOINT = previousEndpoint;
+            }
+        }
         const visual = await executeQaRecord({
             id: "visual-compare", kind: "visual", scope: "visual", required: true,
             comparisons: [{scenarioId: "S1", sourcePath: readQaRun(fx.runDir).designEvidence.paths[0]!, screenshotPath: screenshot}],
@@ -397,10 +444,16 @@ describe("QA typed execution", () => {
             VISUAL_COMPARISON_TARGET_PATH: target,
             VISUAL_COMPARISON_SCREENSHOT: screenshot,
         });
-        expect(browser.status).toBe("PASS");
         expect(visual.status).toBe("PASS");
         expect(visual.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
         expect(visual.evidence[1]!.path).toBe(join(visualDir, "visual-comparisons.json"));
+        const retest = await executeQaRecord({
+            id: "visual-retest", kind: "visual", scope: "visual", required: true,
+            comparisons: [{scenarioId: "S1", sourcePath: target, screenshotPath: screenshot}],
+        }, context, {runProcess});
+        expect(retest).toMatchObject({status: "UNVERIFIED", evidence: [], unverifiedReason: expect.stringContaining("already sealed")});
+        expect(calls).toHaveLength(4);
+        expect(readFileSync(screenshot)).toEqual(PNG);
     });
 
     test("resumes an exact open visual artifact without repeating completed comparison", async () => {
@@ -416,9 +469,8 @@ describe("QA typed execution", () => {
             runDir: visualDir,
             owner: {type: "qa", id: run.runId},
             context: {
-                plan: run.plan!.basename,
-                caseSha256: run.caseEvidence.sha256!,
-                designSha256: run.designEvidence.sha256!,
+                plan: run.plan!.path,
+                casePath: run.caseEvidence.path!,
                 commit: run.source.commit,
                 dirty: false,
             },
@@ -468,9 +520,8 @@ describe("QA typed execution", () => {
             runDir: visualDir,
             owner: {type: "qa", id: run.runId},
             context: {
-                plan: run.plan!.basename,
-                caseSha256: run.caseEvidence.sha256!,
-                designSha256: run.designEvidence.sha256!,
+                plan: run.plan!.path,
+                casePath: run.caseEvidence.path!,
                 commit: run.source.commit,
                 dirty: false,
             },
@@ -502,6 +553,31 @@ describe("QA typed execution", () => {
 
         expect(record.status).toBe("PASS");
         expect(record.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
+    });
+
+    test("keeps an error-only visual compare receipt unverified without finalizing the open artifact", async () => {
+        const fx = fixture(true);
+        const run = readQaRun(fx.runDir);
+        const visualDir = join(fx.runDir, "evidence", "visual");
+        const target = run.designEvidence.paths[0]!;
+        const screenshot = join(visualDir, "screenshots", "S1.png");
+        mkdirSync(dirname(screenshot), {recursive: true});
+        writeFileSync(screenshot, PNG.subarray(0, 8));
+        createVisualComparisonArtifact({runDir: visualDir, owner: {type: "qa", id: run.runId}, context: {
+            plan: run.plan!.path, casePath: run.caseEvidence.path!, commit: run.source.commit, dirty: false,
+        }, requirements: [{scenarioId: "S1", sourcePath: target, width: 1, height: 1}]});
+        const calls: string[] = [];
+        const record = await executeQaRecord({
+            id: "visual-error", kind: "visual", scope: "visual", required: true,
+            comparisons: [{scenarioId: "S1", sourcePath: target, screenshotPath: screenshot}],
+        }, {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir}, {runProcess: async (argv) => {
+            calls.push(argv.at(-1)!);
+            return {started: true, exitCode: 3, stdout: "", stderr: "invalid screenshot", timedOut: false, error: null};
+        }});
+        expect(record).toMatchObject({id: "visual-error", status: "UNVERIFIED", unverifiedReason: "invalid screenshot"});
+        expect(record.evidence.map((item) => item.kind)).toEqual(["execution"]);
+        expect(calls).toEqual(["compare"]);
+        expect(readVisualComparisonArtifact(visualDir).status).toBe("open");
     });
 
     test("records approved visual targets above 2000px as UNVERIFIED without comparison", async () => {
@@ -541,17 +617,10 @@ describe("QA typed execution", () => {
         const fx = fixture(true);
         const initial = readQaRun(fx.runDir);
         const runtimeRoot = join(import.meta.dir, "..");
-        const stateRoot = join(fx.root, "qa-state");
-        const home = join(fx.root, "home");
-        const temp = join(fx.root, "tmp");
-        const casePath = join(stateRoot, "projects", "owner-repo", "tester-main-case-20260825-100000.md");
-        mkdirSync(home);
-        mkdirSync(temp);
-        mkdirSync(dirname(casePath), {recursive: true});
-        writeFileSync(casePath, readFileSync(join(dirname(fx.root), "state", "projects", "owner-repo", "tester-main-case-20260825-100000.md")));
+        const stateRoot = join(dirname(fx.root), "state");
         const initialized = Bun.spawnSync([process.execPath, join(runtimeRoot, "bin/parax-qa-run.ts"), "init"], {
             cwd: fx.root,
-            env: {...process.env, HOME: home, TMPDIR: temp, PARAX_STATE_ROOT: stateRoot, SLUG: "owner-repo"},
+            env: {...process.env, PARAX_STATE_ROOT: stateRoot, PARAX_PROJECT_SLUG: "owner-repo"},
             stdin: Buffer.from(JSON.stringify({
                 owner: "qa", requestedTarget: "Dashboard", scopeLabels: ["visual"],
                 planPath: initial.plan!.path, targetRevision: null, baselineRunId: null,
@@ -562,7 +631,7 @@ describe("QA typed execution", () => {
         const created = JSON.parse(initialized.stdout.toString());
         const run = readQaRun(created.runDir);
         expect(run.designEvidence.paths).toEqual(initial.designEvidence.paths);
-        expect(run.designEvidence.sha256).toBe(initial.designEvidence.sha256);
+        expect(run.caseEvidence.path).toBe(initial.caseEvidence.path);
         const sourcePath = run.designEvidence.paths[0]!;
         const visualDir = join(created.runDir, "evidence", "visual");
         const screenshotPath = join(visualDir, "screenshots", "S1.png");

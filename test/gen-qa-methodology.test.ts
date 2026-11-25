@@ -13,7 +13,12 @@ import {genQaMethodology, QA_METHODOLOGY_MODES} from "../scripts/resolvers/gen-q
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // 正式模板的四处调用
-const CONSUMERS = [["qa", "baseline"], ["qa", "repair"], ["qa-only", "baseline"], ["ship", "ship"]] as const;
+const CONSUMERS = [
+    ["qa", "baseline", "execute-and-evidence"],
+    ["qa", "repair", "repair-and-regression"],
+    ["qa-only", "baseline", "execute-and-report"],
+    ["ship", "ship", "plan-completion"],
+] as const;
 
 describe("gen-qa-methodology", () => {
     test("uses one closed shared methodology with distinct baseline, repair, and Ship fragments", () => {
@@ -39,7 +44,7 @@ describe("gen-qa-methodology", () => {
     });
     test.each(["claude", "codex"] as const)("%s delivers each registered fragment to its consumer", (name) => {
         const host = getHostConfig(name);
-        for (const [skill, mode] of CONSUMERS) {
+        for (const [skill, mode, section] of CONSUMERS) {
             let text = renderTemplate(`{{QA_METHODOLOGY:${mode}}}`, skill, host);
             expect(text).toBe(genQaMethodology(mode));
             if (name === "codex") {
@@ -50,8 +55,7 @@ describe("gen-qa-methodology", () => {
             }
             text = name === "claude" ? rewriteClaudeSkillInvocations(text, ["review"])
                 : rewriteCodexSkillInvocations(text, ["review"]);
-            const path = name === "codex" ? codexSkillPath(skill) : join(import.meta.dir, "../skills", skill,
-                skill === "ship" ? "sections/plan-completion.md" : "SKILL.md");
+            const path = name === "codex" ? codexSkillPath(skill) : join(import.meta.dir, "../skills", skill, "sections", `${section}.md`);
             expect(readFileSync(path, "utf8").split(text), `${skill}:${mode}`).toHaveLength(2);
         }
     });
@@ -155,7 +159,7 @@ describe("gen-qa-methodology", () => {
         expect(recovery).toMatch(/`run\.runId`[^.]*`QA_RUN_ID`|`QA_RUN_ID`[^.]*`run\.runId`/);
         expect(text).toMatch(/multiple recoverable candidates[^.]*exact selection/i);
         expect(text).toContain("repair decisions, execution evidence, actual Git diff, and commits");
-        expect(text).toContain("Preserve source and checkout.start as initialization facts");
+        expect(text).toContain("Keep the recorded source commit while the run is open. Finalize records the ending commit.");
         expect(text).toContain("changed commit or checkout requires a new read-only run");
         expect(text).toContain("interruption does not prove it remains open");
         expect(text).toContain("a read confirming it is open");
@@ -231,6 +235,7 @@ describe("gen-qa-methodology", () => {
         expect(text).toMatch(/unconfirmed[^.]*keep[^.]*FAIL/i);
         expect(text).toContain("UNVERIFIED is not a reproduced defect");
         expect(text).toContain("RED regression");
+        expect(text).toMatch(/separate required execution[^.]*expected RED[^.]*`supersede`[^.]*execution ID/i);
         expect(text).toMatch(/automated regression[^.]*new (?:test )?file/i);
         expect(text).toMatch(/existing tests and CI (?:configuration )?unchanged/i);
         expect(text).toContain("Run GREEN");
@@ -251,6 +256,7 @@ describe("gen-qa-methodology", () => {
         expect(text).toMatch(/read the exact run[^.]*submitted annotation[^.]*kind[^.]*target[^.]*values/i);
         expect(text).toMatch(/partial or uncertain fix[^.]*TODO unchanged/i);
         expect(text).toMatch(/exact retest is blocked[^.]*UNVERIFIED[^.]*reason/i);
+        expect(text).toMatch(/retest screenshot[^.]*this execution[^.]*without overwriting[^.]*sealed comparison/i);
         expect(text).toMatch(/original FAIL and evidence[^.]*do not mark the issue fixed/i);
     });
     test("only an explicit prior run contributes a regression comparison before sealing", () => {

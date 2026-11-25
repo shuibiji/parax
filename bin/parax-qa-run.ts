@@ -3,16 +3,15 @@
  * @fileoverview 管理 QA 运行的初始化执行记录和最终确认
  */
 
-import {createHash} from "node:crypto";
-import {readFileSync, realpathSync, statSync} from "node:fs";
+import {readFileSync, realpathSync} from "node:fs";
 import {homedir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
-import {checkCaseShape} from "../lib/bdd-case-shape.ts";
-import {checkCaseVisualTargets} from "../lib/case-visual-target.ts";
+import {checkPlanCaseBody} from "../lib/case-artifact.ts";
 import {
     annotateQaRun,
-    captureQaCheckoutFingerprint,
+    qaSourceCommit,
+    qaSourceDirty,
     checkQaRunCurrent,
     createQaRun,
     discardQaRun,
@@ -21,6 +20,7 @@ import {
     readQaRun,
     recordQaExecution,
     type QaOwner,
+    type QaRun,
 } from "../lib/qa-artifact.ts";
 import {
     executeQaRecord,
@@ -28,10 +28,7 @@ import {
     qaUnverifiedRecord,
     type QaExecutionSpec,
 } from "../lib/qa-execution.ts";
-import {
-    checkPlanArtifactShape,
-    extractApprovedMockups,
-} from "../lib/plan-artifact.ts";
+import {snapshotDurablePlan} from "./parax-plan.ts";
 import {readPlanCase} from "./parax-review-log.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
@@ -156,6 +153,7 @@ export const QA_RUN_HELP = {
     notes: [
         "Use init.runDir as QA_RUN_DIR.",
         "spec.scope must equal one value from init.scopeLabels.",
+        "Set spec.required=false for an advisory execution; its result and evidence are retained without determining overall status or authorizing repair.",
         "Every execute expected object needs at least one explicit assertion.",
         "Write effects require mutationApproved=true.",
     ],
@@ -178,15 +176,6 @@ export function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
         return {ok: false, error: `expected exactly one command (${QA_RUN_COMMANDS.join(" | ")})`};
     }
     return {ok: true, command: argv[0] as QaRunCommand};
-}
-
-/**
- * 计算文本的 SHA-256
- * @param value 文本值
- * @returns 十六进制摘要
- */
-function sha256(value: string): string {
-    return createHash("sha256").update(value).digest("hex");
 }
 
 /**
@@ -277,49 +266,20 @@ function nullableString(value: unknown, name: string): string | null {
  * @param pathValue 计划文件路径或空值
  * @returns QA 运行绑定的计划证据
  */
-function planEvidence(pathValue: string | null): {
-    plan: {path: string; basename: string; sha256: string} | null;
-    caseEvidence: {status: "VALID" | "NOT_PROVIDED"; sha256: string | null};
-    designEvidence: {sha256: string | null; paths: string[]};
-} {
+function planEvidence(pathValue: string | null): Pick<QaRun, "plan" | "caseEvidence" | "designEvidence"> {
     if (pathValue === null) {
-        return {
-            plan: null,
-            caseEvidence: {status: "NOT_PROVIDED", sha256: null},
-            designEvidence: {sha256: null, paths: []},
-        };
+        return {plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []}};
     }
-    const path = realpathSync(pathValue);
-    if (!statSync(path).isFile()) {
-        throw new Error("selected Plan is not a file");
-    }
-    const text = readFileSync(path, "utf8");
-    const artifactProblems = checkPlanArtifactShape(text);
-    if (artifactProblems.length > 0) {
-        throw new Error(`invalid selected Plan: ${artifactProblems.join("; ")}`);
-    }
-    const design = extractApprovedMockups(text);
-    const paths = [...new Set(design.map((item) => item.path))];
-    const caseBody = readPlanCase(basename(path), text, slug())?.body ?? null;
-    if (caseBody !== null) {
-        const caseProblems = checkCaseShape(caseBody);
-        const visualProblems = checkCaseVisualTargets(caseBody, paths);
-        if (caseProblems.length > 0 || visualProblems.length > 0) {
-            throw new Error([
-                ...caseProblems.map((item) => `invalid CASE${item.block ? ` ${item.block}` : ""}: ${item.problem}`),
-                ...visualProblems.map((item) => `invalid CASE visual target: ${item}`),
-            ].join("; "));
-        }
+    const {planPath: path, body, approvedMockups} = snapshotDurablePlan(pathValue);
+    const paths = approvedMockups.map((item) => item.path);
+    const found = readPlanCase(basename(path), body, basename(dirname(path)));
+    if (found) {
+        checkPlanCaseBody(found.body, paths);
     }
     return {
-        plan: {path, basename: basename(path), sha256: sha256(text)},
-        caseEvidence: caseBody === null
-            ? {status: "NOT_PROVIDED", sha256: null}
-            : {status: "VALID", sha256: sha256(caseBody)},
-        designEvidence: {
-            sha256: paths.length > 0 ? sha256(JSON.stringify(design)) : null,
-            paths,
-        },
+        plan: {path, basename: basename(path)},
+        caseEvidence: found ? {status: "VALID", path: found.path} : {status: "NOT_PROVIDED", path: null},
+        designEvidence: {paths: [...new Set(paths)]},
     };
 }
 
@@ -339,7 +299,6 @@ function initRun(input: unknown) {
         throw new Error("requestedTarget is required");
     }
     const repoRoot = realpathSync(process.cwd());
-    const checkout = captureQaCheckoutFingerprint(repoRoot);
     const identity = planEvidence(nullableString(input.planPath, "planPath"));
     return createQaRun({
         stateRoot: stateRoot(),
@@ -347,11 +306,10 @@ function initRun(input: unknown) {
         owner: input.owner as QaOwner,
         ...identity,
         source: {
-            commit: checkout.head,
-            dirtyFingerprint: checkout.combined,
+            commit: qaSourceCommit(repoRoot),
+            dirty: qaSourceDirty(repoRoot),
             targetRevision: nullableString(input.targetRevision, "targetRevision"),
         },
-        startCheckout: checkout,
         requestedTarget: input.requestedTarget,
         scopeLabels: stringArray(input.scopeLabels, "scopeLabels"),
         baselineRunId: nullableString(input.baselineRunId, "baselineRunId"),
@@ -370,9 +328,7 @@ function assertOpenRunIdentity(runDir: string): ReturnType<typeof readQaRun> {
     }
     const identities = planEvidence(run.plan?.path ?? null);
     if (
-        (identities.plan?.sha256 ?? null) !== (run.plan?.sha256 ?? null)
-        || identities.caseEvidence.sha256 !== run.caseEvidence.sha256
-        || identities.designEvidence.sha256 !== run.designEvidence.sha256
+        identities.caseEvidence.path !== run.caseEvidence.path
         || identities.designEvidence.paths.length !== run.designEvidence.paths.length
         || identities.designEvidence.paths.some((id) => !run.designEvidence.paths.includes(id))
     ) {
@@ -392,11 +348,9 @@ async function record(input: unknown) {
     }
     const runDir = requiredEnv("QA_RUN_DIR");
     const run = assertOpenRunIdentity(runDir);
-    if (run.owner !== "qa") {
-        const checkout = captureQaCheckoutFingerprint(realpathSync(process.cwd()));
-        if (checkout.combined !== run.checkout.start.combined) {
-            throw new Error(`${run.owner} open run checkout identity is not current`);
-        }
+    const dirty = qaSourceDirty(process.cwd());
+    if (run.owner !== "qa" && (dirty !== run.source.dirty || qaSourceCommit(process.cwd()) !== run.source.commit)) {
+        throw new Error(`${run.owner} open run checkout identity is not current`);
     }
     let execution;
     if (input.type === "execute") {
@@ -424,7 +378,7 @@ async function record(input: unknown) {
     } else {
         throw new Error("QA record type must be execute, not_applicable, or unverified");
     }
-    recordQaExecution(runDir, execution);
+    recordQaExecution(runDir, execution, dirty);
     return execution;
 }
 
@@ -446,14 +400,13 @@ function current(runDir: string) {
             reasons: [`Plan/CASE/Design identity cannot be read: ${(error as Error).message}`],
         };
     }
-    const checkout = captureQaCheckoutFingerprint(realpathSync(process.cwd()));
     return checkQaRunCurrent(runDir, {
-        planSha256: identities.plan?.sha256 ?? null,
-        caseSha256: identities.caseEvidence.sha256,
-        designSha256: identities.designEvidence.sha256,
-        commit: checkout.head,
-        dirtyFingerprint: checkout.combined,
-        targetRevision: process.env["QA_TARGET_REVISION"]?.trim() || run.source.targetRevision,
+        repoRoot: process.cwd(),
+        casePath: identities.caseEvidence.path,
+        designPaths: identities.designEvidence.paths,
+        commit: qaSourceCommit(process.cwd()),
+        dirty: qaSourceDirty(process.cwd()),
+        targetRevision: process.env["QA_TARGET_REVISION"]?.trim() || null,
     });
 }
 
@@ -495,7 +448,8 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             assertOpenRunIdentity(runDir);
             const finalized = finalizeQaRun(runDir, {
                 stagedReportPath: requiredEnv("QA_REPORT"),
-                endCheckout: captureQaCheckoutFingerprint(realpathSync(process.cwd())),
+                endCommit: qaSourceCommit(process.cwd()),
+                endDirty: qaSourceDirty(process.cwd()),
             });
             process.stdout.write(`${JSON.stringify(finalized)}\n`);
             return finalized.overall === "PASS" ? 0 : finalized.overall === "FAIL" ? 2 : 3;

@@ -61,12 +61,4 @@ describe("visual comparison mutation guards", () => {
         );
         expect(output).toContain("FAIL");
     });
-
-    test("the target-integrity test bites when the target hash comparison is removed", () => {
-        const output = mutatedTest(
-            "metadata.sha256 !== item.targetSha256",
-            "false",
-        );
-        expect(output).toMatch(/throw|tamper|fail/i);
-    });
 });
