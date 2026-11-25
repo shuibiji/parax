@@ -9,7 +9,6 @@ import {
     multiselect,
     note,
     select,
-    text,
 } from "@clack/prompts";
 
 import {uiText} from "./ui-locale.ts";
@@ -47,22 +46,12 @@ export interface ConfirmOptions {
 }
 
 /**
- * 文本提示选项
- */
-export interface TextOptions {
-    message: string;
-    initialValue?: string;
-    placeholder?: string;
-}
-
-/**
  * 可替换的终端提示接口
  */
 export interface PromptApi {
     select(options: SelectOptions): Promise<unknown>;
     multiselect(options: MultiselectOptions): Promise<unknown>;
     confirm(options: ConfirmOptions): Promise<unknown>;
-    text(options: TextOptions): Promise<unknown>;
     note(message: string, title?: string): void;
     isCancel(value: unknown): boolean;
     cancel(message: string): void;
@@ -93,24 +82,6 @@ const DEFAULT_PROMPT_API: PromptApi = {
      */
     confirm(options) {
         return confirm(options);
-    },
-    /**
-     * 显示文本输入提示
-     * @param options 文本提示选项
-     * @returns 用户输入结果
-     */
-    text(options) {
-        return text({
-            ...options,
-            /**
-             * 校验路径输入不为空
-             * @param value 用户输入值
-             * @returns 校验错误或空值
-             */
-            validate(value) {
-                return !value?.length ? uiText("config.path.required") : undefined;
-            },
-        });
     },
     /**
      * 显示只读说明块
@@ -445,7 +416,7 @@ export interface InteractiveConfigSpec {
     current: string;
     defaultValue: string;
     source: "set" | "default";
-    values: readonly string[] | "freeform";
+    values: readonly string[];
 }
 
 /**
@@ -493,69 +464,6 @@ function configSpecHint(spec: InteractiveConfigSpec): string {
 }
 
 /**
- * 询问自由格式配置的新操作
- * @param spec 配置项
- * @param api 终端提示接口
- * @returns 配置变更或空值
- */
-async function promptForFreeformConfigChange(
-    spec: InteractiveConfigSpec,
-    api: PromptApi,
-): Promise<InteractiveConfigChange | null> {
-    const action = await api.select({
-        message: spec.label,
-        options: [
-            {
-                value: "custom",
-                label: uiText("config.path.custom"),
-                hint: `${uiText("config.current")}: ${spec.current}`,
-            },
-            {
-                value: "disable",
-                label: uiText("config.path.disable"),
-                hint: uiText("config.path.disableHint"),
-            },
-            ...(spec.source === "set"
-                ? [{value: "reset", label: uiText("config.reset"), hint: spec.defaultValue}]
-                : []),
-            {
-                value: "keep",
-                label: uiText("config.keep"),
-                hint: spec.current,
-            },
-        ],
-        initialValue: "custom",
-    });
-    if (api.isCancel(action) || action === "keep") {
-        return null;
-    }
-    if (action === "reset") {
-        return {key: spec.key, label: spec.label, action: "reset", previous: spec.current};
-    }
-    if (action === "disable") {
-        return spec.current === "null"
-            ? null
-            : {key: spec.key, label: spec.label, action: "set", value: "null", previous: spec.current};
-    }
-    if (action !== "custom") {
-        throw new Error(`invalid action for ${spec.key}: ${String(action)}`);
-    }
-    const value = await api.text({
-        message: uiText("config.path.customPrompt", {label: spec.label}),
-        initialValue: spec.current === "null" ? spec.defaultValue : spec.current,
-    });
-    if (api.isCancel(value)) {
-        return null;
-    }
-    if (typeof value !== "string" || value.length === 0) {
-        throw new Error(`invalid value for ${spec.key}`);
-    }
-    return value === spec.current
-        ? null
-        : {key: spec.key, label: spec.label, action: "set", value, previous: spec.current};
-}
-
-/**
  * 询问枚举配置的新值
  * @param spec 配置项
  * @param api 终端提示接口
@@ -565,9 +473,6 @@ async function promptForEnumConfigChange(
     spec: InteractiveConfigSpec,
     api: PromptApi,
 ): Promise<InteractiveConfigChange | null> {
-    if (spec.values === "freeform") {
-        throw new Error(`freeform config reached enum prompt: ${spec.key}`);
-    }
     const selected = await api.select({
         message: spec.label,
         options: [
@@ -673,9 +578,7 @@ export async function promptForConfigChanges(
         if (!spec) {
             throw new Error(`invalid config prompt result: ${String(key)}`);
         }
-        const change = spec.values === "freeform"
-            ? await promptForFreeformConfigChange(spec, api)
-            : await promptForEnumConfigChange(spec, api);
+        const change = await promptForEnumConfigChange(spec, api);
         if (change) {
             changes.push(change);
         }

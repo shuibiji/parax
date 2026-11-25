@@ -4,7 +4,6 @@
 
 import {afterEach, describe, expect, test} from "bun:test";
 import {
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -76,7 +75,6 @@ describe("global config storage schema", () => {
             explain_level: "terse",
             tui_language: "zh-CN",
             routing_declined: "false",
-            workspace_root: "null",
         }, ["list"]);
         expect(valid.exitCode, valid.stderr).toBe(0);
         const listed = JSON.parse(valid.stdout) as Array<{
@@ -89,11 +87,6 @@ describe("global config storage schema", () => {
             value: "terse",
             source: "set",
         });
-        expect(listed).toContainEqual({
-            key: "workspace_root",
-            value: "null",
-            source: "set",
-        });
     });
 
     test("rejects unknown legacy non-string and invalid stored values", () => {
@@ -102,7 +95,7 @@ describe("global config storage schema", () => {
             {label: "legacy", initial: {ui_language: "zh-CN"}},
             {label: "non-string", initial: {update_check: false}},
             {label: "invalid-enum", initial: {codex_reviews: "sometimes"}},
-            {label: "relative-workspace", initial: {workspace_root: "relative/path"}},
+            {label: "retired-workspace", initial: {workspace_root: "null"}},
         ];
         const accepted: string[] = [];
         for (const item of cases) {
@@ -121,17 +114,5 @@ describe("global config storage schema", () => {
         const result = runConfig("{broken\n", ["set", "explain_level", "terse"]);
         expect(result.exitCode).not.toBe(0);
         expect(readFileSync(result.configPath, "utf8")).toBe("{broken\n");
-    });
-
-    test("accepts only an absolute workspace path or the null sentinel", () => {
-        const relative = runConfig(null, ["set", "workspace_root", "relative/path"]);
-        expect(relative.exitCode).not.toBe(0);
-        expect(existsSync(relative.configPath)).toBe(false);
-
-        const absolute = runConfig(null, ["set", "workspace_root", "/srv/workspaces"]);
-        expect(absolute.exitCode, absolute.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(absolute.configPath, "utf8"))).toEqual({
-            workspace_root: "/srv/workspaces",
-        });
     });
 });

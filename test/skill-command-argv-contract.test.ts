@@ -202,7 +202,7 @@ describe("next-version argv", () => {
             "--base", "main", "--bump", "patch", "--current-version", "1.2.3",
         ]));
         ok(parseNextVersionArgv([
-            "--bump", "patch", "--workspace-root", "null", "--version-path", "pkg/VERSION",
+            "--bump", "patch", "--version-path", "pkg/VERSION",
             "--exclude-pr", "12",
         ]));
     });

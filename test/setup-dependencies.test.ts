@@ -55,12 +55,6 @@ function promptApi(
             return queue.shift();
         },
         /**
-         * 返回下一项文本结果
-         */
-        async text() {
-            return queue.shift();
-        },
-        /**
          * 忽略测试提示说明
          */
         note() {},

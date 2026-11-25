@@ -33,12 +33,10 @@ type MultiselectOptions = {
     required?: boolean;
 };
 type ConfirmOptions = {message: string; initialValue?: boolean};
-type TextOptions = {message: string; initialValue?: string; placeholder?: string};
 type FakePromptApi = {
     select(options: SelectOptions): Promise<unknown>;
     multiselect(options: MultiselectOptions): Promise<unknown>;
     confirm(options: ConfirmOptions): Promise<unknown>;
-    text(options: TextOptions): Promise<unknown>;
     note(message: string, title?: string): void;
     isCancel(value: unknown): boolean;
     cancel(message: string): void;
@@ -62,12 +60,6 @@ const BASE_PROMPT_API: FakePromptApi = {
      */
     async confirm() {
         throw new Error("confirm prompt was not expected");
-    },
-    /**
-     * 拒绝意外的文本提示
-     */
-    async text() {
-        throw new Error("text prompt was not expected");
     },
     /**
      * 忽略测试提示说明
@@ -247,10 +239,8 @@ describe("public config prompt", () => {
             "codex_reviews",
             "question_tuning",
             "cross_project_learnings",
-            "workspace_root",
         ]);
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
-        expect(specs.find((spec) => spec.key === "workspace_root")?.values).toBe("freeform");
     });
 
     test("includes every public setting in Custom Setup overrides", async () => {
@@ -266,7 +256,6 @@ describe("public config prompt", () => {
             "codex_reviews",
             "question_tuning",
             "cross_project_learnings",
-            "workspace_root",
         ]);
         expect(keys).not.toContain("routing_declined");
     });
@@ -314,51 +303,10 @@ describe("public config prompt", () => {
         }]);
     });
 
-    test("accepts a freeform workspace path and treats cancellation as no change", async () => {
+    test("cancelling configuration leaves the settings unchanged", async () => {
         const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
-        const pathApi: FakePromptApi = {
-            ...BASE_PROMPT_API,
-            /**
-             * 选择工作区根目录配置
-             */
-            async multiselect() {
-                return ["workspace_root"];
-            },
-            /**
-             * 选择自定义配置值
-             */
-            async select() {
-                return "custom";
-            },
-            /**
-             * 返回自定义工作区路径
-             */
-            async text() {
-                return "/srv/parax-workspaces";
-            },
-            /**
-             * 确认配置变更
-             */
-            async confirm() {
-                return true;
-            },
-        };
-        const specs = [{
-            key: "workspace_root",
-            label: "Workspace root",
-            current: "/old",
-            defaultValue: "/old",
-            source: "default" as const,
-            values: "freeform" as const,
-        }];
-        expect(await promptForConfigChanges(specs, pathApi)).toEqual([{
-            key: "workspace_root",
-            label: "Workspace root",
-            action: "set",
-            value: "/srv/parax-workspaces",
-            previous: "/old",
-        }]);
-
+        const {resolveInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
+        const specs = resolveInteractiveConfigSpecs({});
         const cancelled = Symbol("cancelled");
         let message = "";
         const cancelApi: FakePromptApi = {

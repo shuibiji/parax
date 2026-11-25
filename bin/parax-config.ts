@@ -11,8 +11,7 @@ import {
     statSync,
     writeFileSync,
 } from "node:fs";
-import {homedir} from "node:os";
-import {dirname, isAbsolute, resolve} from "node:path";
+import {dirname} from "node:path";
 
 import type {
     InteractiveConfigChange,
@@ -24,7 +23,7 @@ import {uiText} from "../lib/ui-locale.ts";
 // 单个配置键的默认值、取值范围和交互状态
 interface KeySpec {
     default: string;
-    values: readonly string[] | "freeform";
+    values: readonly string[];
     interactive?: boolean;
 }
 
@@ -88,12 +87,6 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["true", "false"],
         interactive: true,
     },
-    // 工作区根目录可设为字面值 null 以关闭同级工作区扫描
-    workspace_root: {
-        default: `${homedir()}/conductor/workspaces`,
-        values: "freeform",
-        interactive: true,
-    },
 };
 
 /**
@@ -129,43 +122,11 @@ export function applyConfigChanges(changes: readonly InteractiveConfigChange[]):
             if (change.action === "reset") {
                 delete stored[change.key];
             } else {
-                stored[change.key] = normalizeConfigValue(
-                    change.key,
-                    change.value,
-                );
+                stored[change.key] = change.value;
             }
         }
         saveStored(stored);
     });
-}
-
-/**
- * 展开路径开头的用户主目录缩写
- *
- * @param path 待展开路径
- * @returns 展开后的路径
- */
-function expand(path: string): string {
-    if (path === "~") {
-        return homedir();
-    }
-    if (path.startsWith("~/")) {
-        return `${homedir()}/${path.slice(2)}`;
-    }
-    return path;
-}
-
-/**
- * 规范化需要固定存储的配置值
- * @param key 配置键
- * @param value 配置值
- * @returns 规范存储值
- */
-function normalizeConfigValue(key: string, value: string): string {
-    if (key === "workspace_root" && value !== "null") {
-        return resolve(expand(value));
-    }
-    return value;
 }
 
 /**
@@ -176,20 +137,6 @@ function normalizeConfigValue(key: string, value: string): string {
  */
 export function isKnownKey(key: string): boolean {
     return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
-}
-
-/**
- * 判断配置值是否符合键规范
- *
- * @param spec 配置键规范
- * @param value 待检查值
- * @returns 值是否有效
- */
-export function isValueValid(spec: KeySpec, value: string): boolean {
-    if (spec.values === "freeform") {
-        return value.length > 0;
-    }
-    return spec.values.includes(value);
 }
 
 /**
@@ -204,17 +151,7 @@ export function validateSet(key: string, value: string): string | null {
         return `unknown key "${key}" (known: ${Object.keys(CONFIG_KEYS).join(", ")})`;
     }
     const spec = CONFIG_KEYS[key]!;
-    if (
-        key === "workspace_root"
-        && value !== "null"
-        && !isAbsolute(expand(value))
-    ) {
-        return `illegal value "${value}" for "${key}" (expected an absolute path, or "null" to disable)`;
-    }
-    if (!isValueValid(spec, value)) {
-        if (spec.values === "freeform") {
-            return `illegal value "${value}" for "${key}" (expected a non-empty path, or "null" to disable)`;
-        }
+    if (!spec.values.includes(value)) {
         return `illegal value "${value}" for "${key}" (allowed: ${spec.values.join(" | ")})`;
     }
     return null;
@@ -418,7 +355,7 @@ function reclaimStaleLock(lockDir: string): boolean {
  * @param action 获得锁后执行的操作
  */
 function withConfigLock(action: () => void): void {
-    const target = expand(configPath());
+    const target = configPath();
     const lockDir = `${target}.lock`;
     const token = `${process.pid}-${randomUUID()}`;
     const deadline = Date.now() + CONFIG_LOCK_TIMEOUT_MS;
@@ -466,7 +403,7 @@ function withConfigLock(action: () => void): void {
  * @returns 有效的字符串配置映射
  */
 function loadStored(): Record<string, string> {
-    const target = expand(configPath());
+    const target = configPath();
     if (!existsSync(target)) {
         return {};
     }
@@ -501,9 +438,6 @@ function loadStored(): Record<string, string> {
         if (error) {
             throw new Error(`config: ${error}`);
         }
-        if (normalizeConfigValue(key, value) !== value) {
-            throw new Error(`config: stored value for "${key}" is not canonical`);
-        }
         stored[key] = value;
     }
     return stored;
@@ -515,7 +449,7 @@ function loadStored(): Record<string, string> {
  * @param stored 待保存配置
  */
 function saveStored(stored: Record<string, string>): void {
-    const target = expand(configPath());
+    const target = configPath();
     const content = `${JSON.stringify(stored, null, 2)}\n`;
     if (existsSync(target)) {
         try {
@@ -680,10 +614,7 @@ function dispatch(argv: readonly string[]): number {
         case "set": {
             withConfigLock(() => {
                 const stored = loadStored();
-                stored[args.key] = normalizeConfigValue(
-                    args.key,
-                    args.value,
-                );
+                stored[args.key] = args.value;
                 saveStored(stored);
             });
             return 0;

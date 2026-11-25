@@ -329,7 +329,7 @@ describe("parax-config real lock contention", () => {
       ["codex_reviews", "disabled"],
       ["question_tuning", "true"],
       ["cross_project_learnings", "true"],
-      ["workspace_root", "/tmp/parax-workspaces"],
+      ["skip_eng_review", "true"],
     ] as const;
     const results = await Promise.all(settings.map(([key, value]) => finish(spawnSet(key, value))));
     expect(results.map((r) => r.exitCode)).toEqual(settings.map(() => 0));

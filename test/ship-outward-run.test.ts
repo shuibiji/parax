@@ -521,6 +521,36 @@ describe("free preflight for complete Ship scenes", () => {
         }
     });
 
+    test("allocates past a registered sibling and keeps the queue when discovery fails", () => {
+        const value = scene("parax-ship-worktrees-", null);
+        try {
+            const sibling = join(value.harnessRoot, "release candidate");
+            git(value.fx.root, "worktree", "add", "-b", "release-candidate", sibling);
+            writeFileSync(join(sibling, "VERSION"), "0.0.3\n");
+            const args = ["--base", "main", "--bump", "patch", "--current-version", "0.0.2"];
+            const discovered = fixtureBun(value, "bin/parax-next-version.ts", args);
+            expect(discovered.status, discovered.stderr).toBe(0);
+            expect(JSON.parse(discovered.stdout)).toMatchObject({
+                version: "0.0.4", active_siblings: [{path: sibling, version: "0.0.3"}],
+            });
+
+            const realGit = Bun.which("git")!;
+            writeFileSync(join(value.fakeBin, "git"), [
+                "#!/bin/sh",
+                'if [ "$1" = worktree ]; then echo "listing unavailable" >&2; exit 1; fi',
+                `exec ${JSON.stringify(realGit)} "$@"`,
+            ].join("\n"), {mode: 0o755});
+            const skipped = fixtureBun(value, "bin/parax-next-version.ts", args);
+            expect(skipped.status, skipped.stderr).toBe(0);
+            expect(skipped.stderr).toBe("");
+            expect(JSON.parse(skipped.stdout)).toMatchObject({
+                host: "github", offline: false, version: "0.0.3", siblings: [], warnings: [],
+            });
+        } finally {
+            cleanupScene(value);
+        }
+    });
+
     test("strictly reads the feature/divide Plan and validates its independent CASE", () => {
         const value = fullScene("parax-full-ship-plan-");
         try {

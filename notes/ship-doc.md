@@ -374,7 +374,7 @@ ParaX 首次正式 npm 发布成功前，普通开发、提交、推送和 Ship 
 | DRIFT_STALE_PKG | repair 同步实际 manifest 及相应已有 npm 锁文件，不 bump、不排号 |
 | DRIFT_UNEXPECTED | 停止并报告VERSION/base/package.json的实际矛盾 |
 
-首次正式 npm 发布成功后的常规 `FRESH` 流程只用 `major/minor/patch`，沿用本轮已有的级别决定。需要选级时，破坏性变更或里程碑先询问是否选 `major`；其余变更有新增功能信号或差异达到 500 行，就请用户选 `patch` 或 `minor`，不按行数自动升 `minor`。未触发这些条件的兼容修复、文档或配置改动用 `patch`。next-version以baseVersion为基础并排除本分支PR，usage exit2不当offline；真离线才本地计算并警告。展示真实队列，其他活跃工作区冲突明确前移或停止同步，不改对方工作区。
+首次正式 npm 发布成功后的常规 `FRESH` 流程只用 `major/minor/patch`，沿用本轮已有的级别决定。需要选级时，破坏性变更或里程碑先询问是否选 `major`；其余变更有新增功能信号或差异达到 500 行，就请用户选 `patch` 或 `minor`，不按行数自动升 `minor`。未触发这些条件的兼容修复、文档或配置改动用 `patch`。next-version以baseVersion为基础并排除本分支PR，usage exit2不当offline；真离线才本地计算并警告。用 `git worktree list --porcelain -z` 发现同仓登记的其他工作树，排除当前工作树。枚举为空或失败时静默沿用 PR/MR 队列候选号；单个工作树的版本文件缺失或不可读时仅略过该项。展示真实队列，其他活跃工作区冲突明确前移或停止同步，不改对方工作区。
 
 版本写入使用版本 writer；失败或半写报告实际状态，从 classify 返回的状态处理。现有 writer 未支持项目明确的目标或对应已有锁文件时，说明准确路径和能力缺口，只停依赖这次版本写入的动作，不声称已同步。
 

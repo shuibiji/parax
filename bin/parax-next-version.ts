@@ -4,9 +4,8 @@
  */
 
 import {spawnSync} from "node:child_process";
-import {existsSync, readFileSync, readdirSync, statSync} from "node:fs";
-import {homedir} from "node:os";
-import {join, resolve} from "node:path";
+import {existsSync, readFileSync} from "node:fs";
+import {join} from "node:path";
 
 import {
     parseVersionContent,
@@ -190,7 +189,7 @@ function resolveVersionPath(override: string | undefined, repoRoot: string): str
 function repoToplevel(): string {
     const result = runCommand("git", ["rev-parse", "--show-toplevel"]);
     if (result.ok) {
-        return result.stdout.trim();
+        return result.stdout.replace(/\n$/, "");
     }
     return process.cwd();
 }
@@ -436,106 +435,26 @@ async function fetchGitlabClaimed(
 }
 
 /**
- * 解析兄弟工作区根目录配置
- *
- * @param override 命令行指定的根目录
- * @returns 根目录路径；禁用扫描时返回 null
+ * 读取本仓库登记的其他工作树及其版本状态
+ * @param currentPath 当前工作树的根目录
+ * @param versionPath 版本文件相对路径
+ * @param claimed 开放请求已认领的版本
  */
-function resolveWorkspaceRoot(override?: string): string | null {
-    if (override === "null") {
-        return null;
-    }
-    if (override) {
-        return override;
-    }
-    const result = runCommand("bun", [
-        join(import.meta.dir, "parax-config.ts"),
-        "get",
-        "workspace_root",
-    ]);
-    const configured = result.ok ? result.stdout.trim() : "";
-    if (configured === "null") {
-        return null;
-    }
-    if (configured) {
-        return configured;
-    }
-    // 使用并行工作区工具的默认目录布局
-    return join(homedir(), "conductor", "workspaces");
-}
-
-/**
- * 从远端地址提取当前仓库标识
- *
- * @returns 仓库的所有者与名称；无法识别时返回空串
- */
-function currentRepoSlug(): string {
-    const result = runCommand("git", ["remote", "get-url", "origin"]);
-    if (!result.ok) {
-        return "";
-    }
-    // 支持常见的 SSH 与 HTTPS 远端地址格式
-    const match = result.stdout.trim().match(/[:/]([^/]+\/[^/]+?)(?:\.git)?$/);
-    if (!match) {
-        return "";
-    }
-    return match[1]!;
-}
-
-/**
- * 扫描同仓库的兄弟工作区及其版本状态
- *
- * @param root 兄弟工作区根目录
- * @param versionPath 版本文件路径
- * @param claimed 已由开放请求认领的版本
- * @param warnings 收集非致命警告的数组
- * @returns 发现的兄弟工作区列表
- */
-function scanSiblings(
-    root: string | null,
-    versionPath: string,
-    claimed: ClaimedPR[],
-    warnings: string[],
-): Sibling[] {
-    if (!root || !existsSync(root)) {
+function scanSiblings(currentPath: string, versionPath: string, claimed: ClaimedPR[]): Sibling[] {
+    const listing = runCommand("git", ["worktree", "list", "--porcelain", "-z"]);
+    if (!listing.ok) {
         return [];
     }
-    const mySlug = currentRepoSlug();
-    if (!mySlug) {
-        warnings.push("could not determine current repo slug; skipping sibling scan");
-        return [];
-    }
-    const repoName = mySlug.split("/").pop() ?? "";
-    // 工作区按根目录、仓库名和工作区名分层
-    const repoDir = join(root, repoName);
-    if (!existsSync(repoDir)) {
-        return [];
-    }
-    const currentPath = resolve(process.cwd());
     const results: Sibling[] = [];
-    for (const name of readdirSync(repoDir)) {
-        const siblingPath = join(repoDir, name);
-        if (resolve(siblingPath) === currentPath) {
+    for (const field of listing.stdout.split("\0")) {
+        if (!field.startsWith("worktree ")) {
             continue;
         }
-        try {
-            const stats = statSync(siblingPath);
-            if (!stats.isDirectory()) {
-                continue;
-            }
-        } catch {
-            continue;
-        }
-        if (
-            !existsSync(join(siblingPath, ".git"))
-            && !existsSync(join(siblingPath, ".git/HEAD"))
-        ) {
+        const siblingPath = field.slice("worktree ".length);
+        if (siblingPath === currentPath || !existsSync(join(siblingPath, ".git"))) {
             continue;
         }
         const versionFile = join(siblingPath, versionPath);
-        if (!existsSync(versionFile)) {
-            continue;
-        }
         let version: string;
         try {
             const parsed = parseVersionContent(readFileSync(versionFile, "utf8"));
@@ -609,7 +528,6 @@ export type NextVersionArgs = {
     base: string;
     bump: Bump;
     current: string;
-    workspaceRoot?: string;
     excludePR: number | null;
     versionPath?: string;
     help: boolean;
@@ -645,7 +563,6 @@ export function parseNextVersionArgv(
     let base = "";
     let bump: Bump | "" = "";
     let current = "";
-    let workspaceRoot: string | undefined;
     let excludePR: number | null = null;
     let versionPath: string | undefined;
     let help = false;
@@ -656,7 +573,6 @@ export function parseNextVersionArgv(
             argument === "--base"
             || argument === "--bump"
             || argument === "--current-version"
-            || argument === "--workspace-root"
             || argument === "--version-path"
             || argument === "--exclude-pr"
         ) {
@@ -671,8 +587,6 @@ export function parseNextVersionArgv(
                 bump = value as Bump;
             } else if (argument === "--current-version") {
                 current = value;
-            } else if (argument === "--workspace-root") {
-                workspaceRoot = value;
             } else if (argument === "--version-path") {
                 versionPath = value;
             } else {
@@ -720,7 +634,6 @@ export function parseNextVersionArgv(
             base,
             bump,
             current,
-            workspaceRoot,
             excludePR,
             versionPath,
             help: false,
@@ -764,15 +677,15 @@ async function main(): Promise<void> {
             "--base <branch>",
             "--bump <level>",
             "--current-version <X.Y.Z>",
-            "[--workspace-root <path|null>]",
             "[--version-path <path>]",
         ].join(" "));
         process.exit(0);
     }
     const warnings: string[] = [];
+    const currentPath = repoToplevel();
     let versionPath: string;
     try {
-        versionPath = resolveVersionPath(args.versionPath, repoToplevel());
+        versionPath = resolveVersionPath(args.versionPath, currentPath);
     } catch (error) {
         console.error(`Error: ${(error as Error).message}`);
         process.exit(2);
@@ -821,13 +734,7 @@ async function main(): Promise<void> {
 
     const {version: picked, reason} = pickNextSlot(baseParsed, claimedVersions, args.bump);
 
-    const workspaceRoot = resolveWorkspaceRoot(args.workspaceRoot);
-    const scannedSiblings = scanSiblings(
-        workspaceRoot,
-        versionPath,
-        claimed,
-        warnings,
-    );
+    const scannedSiblings = scanSiblings(currentPath, versionPath, claimed);
     const siblings = markActiveSiblings(scannedSiblings, baseParsed);
     const activeSiblings = siblings.filter((sibling) => sibling.is_active);
 
