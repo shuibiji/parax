@@ -5,6 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {projectDir, sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -329,20 +330,17 @@ describe("project directories", () => {
         expect(slug).toBe("acme-outer");
         const project = join(fx.state, "projects", slug);
 
-        const sections = Object.fromEntries([
-            "motivation", "constraints", "narrowestWedge", "nonGoals", "premises",
-            "approachesConsidered", "recommendedApproach", "risksAndDrawbacks", "dependencies",
-            "openQuestions", "successCriteria", "distributionPlan", "nextSteps",
-        ].map((field) => [field, null]));
-        const published = run(subdir, fx, ["bun", join(ROOT, "bin/parax-plan.ts"), "publish"], {}, JSON.stringify({
-            problemStatement: "Publish from a subdirectory.",
-            ...sections,
-            independentReviewEvidence: null,
-        }));
-        expect(published.code, published.err).toBe(0);
-        const plan = join(project, readdirSync(project).find((name) => /-main-plan-\d{8}-\d{6}\.md$/.test(name))!);
-        writeFileSync(plan, `${readFileSync(plan, "utf8")}\n## Implementation Tasks\n\n_No new tasks from plan-review._\n`);
-        const tasks = run(subdir, fx, ["bun", join(ROOT, "bin/parax-phase-tasks.ts"), "publish", "plan-review", plan, plan]);
+        const plan = publishCasePlan(ROOT, subdir, {...process.env, HOME: fx.home, PARAX_STATE_ROOT: fx.state},
+            "Publish from a subdirectory.", "Every writer uses the printed project directory.");
+        const cli = join(ROOT, "bin/parax-plan.ts");
+        const revision = run(subdir, fx, ["bun", cli, "prepare-revision", plan]);
+        expect(revision.code, revision.err).toBe(0);
+        const staged = revision.out.match(/^PLAN_TEMP=(.+)$/m)![1]!;
+        const input = join(fx.home, "tasks.json");
+        writeFileSync(input, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-review."}));
+        const replaced = run(subdir, fx, ["bun", cli, "replace-tasks", staged, input]);
+        expect(replaced.code, replaced.err).toBe(0);
+        const tasks = run(subdir, fx, ["bun", join(ROOT, "bin/parax-phase-tasks.ts"), "publish", "plan-review", plan, staged]);
         expect(tasks.code, tasks.err).toBe(0);
         const restore = run(subdir, fx, ["bun", join(ROOT, "bin/parax-plan-restore.ts"), "capture", plan]);
         expect(restore.code, restore.err).toBe(0);

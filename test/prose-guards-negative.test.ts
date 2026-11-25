@@ -94,52 +94,40 @@ describe("Ship ledger field-list guard", () => {
     });
 });
 
-describe("Plan Tune corrupt-log diagnostic guard", () => {
-    const real = read("skills/plan-tune/SKILL.md");
+describe("Plan Tune question-log statistics guard", () => {
+    const body = read("skills/plan-tune/SKILL.md");
+    const real = body.slice(body.indexOf("## Review question log"), body.indexOf("## Set a preference"));
 
     /**
-     * 检查日志状态、处置说明和安全路径传递
-     * @param text Plan Tune 散文
-     * @returns 违规说明或空串
+     * 检查问答日志的读取命令、状态和失败处置
+     * @param text 查看日志的步骤
      */
     const check: ProseCheck = (text) => {
-        if (!/CORRUPT_LOG/.test(text)) {
-            return "CORRUPT_LOG marker is missing";
-        }
-        if (!/PARTIAL_LOG/.test(text)) {
-            return "PARTIAL_LOG marker is missing";
-        }
-        if (!/If `CORRUPT_LOG`/.test(text)) {
-            return "CORRUPT_LOG handling is missing";
-        }
-        if (!/If `PARTIAL_LOG`/.test(text)) {
-            return "PARTIAL_LOG handling is missing";
-        }
-        if (!/NOT the same as\s*having no questions yet/.test(text)) {
-            return "corrupt log is confused with empty history";
-        }
-        if (/readFileSync\('\$_LOG'/.test(text)) {
-            return "log path is interpolated into program text";
+        for (const rule of [
+            'bun "${PARAX_ROOT}/bin/parax-question-log.ts" --stats',
+            "set -o pipefail",
+            "' || exit $?",
+            '`status:"absent"` means the file is missing',
+            '`status:"ready"` means it was read, skipping invalid lines',
+            "failed command is an error, not absence or a usable partial result",
+            "no usable records, not proof that the file is absent",
+        ]) {
+            if (!text.includes(rule)) {
+                return `Missing question-log rule: ${rule}`;
+            }
         }
         return "";
     };
 
-    test("rejects missing states, handling, and safe path passing", () => {
-        assertBites("corrupt-log diagnostic", check, real, [
-            {how: "remove corrupt marker", text: real.replace(/CORRUPT_LOG/g, "NO_LOG")},
-            {how: "remove partial marker", text: real.replace(/PARTIAL_LOG/g, "")},
-            {
-                how: "remove handling",
-                text: real.replace("If `CORRUPT_LOG`", "Ignore this marker"),
-            },
-            {
-                how: "confuse corrupt and empty logs",
-                text: real.replace("NOT the same as", "the same as"),
-            },
-            {
-                how: "interpolate path",
-                text: real.replace("readFileSync(process.env._LOG", "readFileSync('$_LOG'"),
-            },
+    test("rejects missing states, failure handling, and unsafe command paths", () => {
+        assertBites("question-log statistics", check, real, [
+            {how: "remove missing state", text: real.replace('status:"absent"', 'status:"ready"')},
+            {how: "remove ready state", text: real.replace('status:"ready"', 'status:"absent"')},
+            {how: "ignore read failure", text: real.replace("an error, not absence", "absence")},
+            {how: "confuse empty and absent", text: real.replace("not proof that", "proof that")},
+            {how: "unquote CLI path", text: real.replace('"${PARAX_ROOT}/bin/parax-question-log.ts"', "${PARAX_ROOT}/bin/parax-question-log.ts")},
+            {how: "ignore CLI exit", text: real.replace("set -o pipefail", "set +o pipefail")},
+            {how: "continue failed pipeline", text: real.replace("|| exit $?", "|| true")},
         ]);
     });
 });

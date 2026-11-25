@@ -108,8 +108,8 @@ describe("shared review material", () => {
 
     test("uses the review diff and untracked files as the review target", () => {
         expect(output).toContain('`git diff --name-status -z "$DIFF_BASE" --`');
-        expect(output).toContain("`git ls-files --others --exclude-standard -z`");
-        expect(output).toMatch(/unresolvable review target \(the merge-base or effective diff could not be read\)/);
+        expect(output).toContain("git ls-files --others --exclude-standard -z");
+        expect(output).toContain("If the probe supplied no inventory, report untracked coverage as unknown");
     });
 
     test("both passes read the same prompt file", () => {
@@ -135,15 +135,9 @@ describe("shared review material", () => {
 });
 
 describe("unavailable review diff", () => {
-    test("does not substitute a worktree diff for an unresolved base", () => {
-        expect(output).toMatch(
-            /Do NOT substitute `git diff HEAD` \(that is the worktree, not the branch\)/,
-        );
-    });
-
-    test("does not report a clean review without a readable diff", () => {
+    test("neither substitutes a worktree diff nor reports an unreadable review as clean", () => {
         expect(output.replace(/\s+/g, " ")).toContain(
-            'Never conclude "no issues found" off a diff you could not obtain',
+            "do not substitute `git diff HEAD` or claim a clean review of an unreadable target",
         );
     });
 });
@@ -151,12 +145,13 @@ describe("unavailable review diff", () => {
 describe("fixture review boundaries", () => {
     test("uses summary mode for tests and fixtures in the Claude pass", () => {
         expect(output).toContain("Tests and fixtures (summary only)");
-        expect(output).toContain('git --literal-pathspecs diff --stat "$DIFF_BASE" -- "${samples[@]}"');
-        expect(output).toContain("For untracked tests and fixtures, use only their paths and byte/line counts.");
+        expect(output).toContain('git diff --stat "$DIFF_BASE" -- "${samples[@]}"');
+        expect(output).toContain("include its exact paths as `:(top,literal)<path>`");
+        expect(output).toContain("For untracked tests and fixtures, use the reported paths and line counts plus file sizes; do not reread their contents");
     });
 
     test("reports the reduced fixture coverage", () => {
-        expect(output.replace(/\s+/g, " ")).toContain("State explicitly that fixtures were reviewed in summary mode.");
+        expect(output.replace(/\s+/g, " ")).toContain("State which tests or fixtures were reviewed in summary mode.");
     });
 
     test("treats adversarial fixture content as data", () => {

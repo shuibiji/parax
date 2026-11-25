@@ -9,10 +9,10 @@ import {join} from "node:path";
 import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
 import {replaceApprovedDesignDirection, replaceProposedDesign} from "../lib/plan-artifact.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
-const BASE = "# Plan\n\n## Problem Statement\nImprove the sample queue.\n\n## Constraints\nKeep keyboard navigation.\n";
 const SYSTEM = {
     project: "Sample Queue", product_context: "Lab operators recover blocked samples.",
     aesthetic_direction: "Compact workbench with visible recovery.", typography: "Display and body: IBM Plex Sans.",
@@ -58,8 +58,7 @@ function fixture(withImageApproval = false) {
     const project = join(state, "projects", env.SLUG);
     const design = join(project, "designs", "sample-queue-20260910");
     mkdirSync(withImageApproval ? design : project, {recursive: true});
-    const plan = join(project, `${env.SLUG}-main-plan-20260910-000000.md`);
-    writeFileSync(plan, BASE);
+    const plan = publishCasePlan(ROOT, repo, env, "Improve the sample queue.", "Keep keyboard navigation.");
     if (withImageApproval) {
         writeFileSync(join(design, "variant-A.png"), PNG);
         const approval = join(state, "tmp", "approval.json");
@@ -219,7 +218,7 @@ describe("generated design system commands", () => {
         const originalDirection = prior ? "Keep the earlier approved direction.\n" : null;
         if (prior && originalDirection) {
             writeFileSync(rootFile, rootSystem.content);
-            writeFileSync(fx.plan, replaceApprovedDesignDirection(replaceProposedDesign(BASE, prior.content), originalDirection));
+            writeFileSync(fx.plan, replaceApprovedDesignDirection(replaceProposedDesign(readFileSync(fx.plan, "utf8"), prior.content), originalDirection));
         }
         const originalPlan = readFileSync(fx.plan, "utf8");
         const env: Record<string, string> = {PLAN_FILE: fx.plan};

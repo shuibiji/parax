@@ -15,6 +15,8 @@ import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-adversarial-review.ts";
 
 const ROOT = join(import.meta.dir, "..");
+// 只匹配外部适配器，保留 Spec Review 的本机评审
+const CODEX_ADAPTER_RUN = /parax-codex\.ts["']?\s+run\b/;
 type Host = "claude" | "codex";
 
 interface PlanningPhase {
@@ -293,7 +295,7 @@ function codexProtocolGaps(output: string): string[] {
         /do not (?:dispatch|invoke)[\s\S]{0,100}(?:another|second) local/i.test(output),
     );
     requires("no Agent-tool dispatch", !output.includes("Agent tool"));
-    requires("no local Codex adapter dispatch", !output.includes("parax-codex.ts run"));
+    requires("no local Codex adapter dispatch", !CODEX_ADAPTER_RUN.test(output));
     return gaps;
 }
 
@@ -306,8 +308,8 @@ describe("planning outside-voice protocol", () => {
             const context = voiceContext("claude");
             if (phase.name === "standalone plan-review") {
                 context.skillName = "plan-review";
-                expect(phase.output).toContain("parax-plan-review-voices.ts high claude");
-                expect(phase.output).toContain("one terminal JSON result");
+                expect(phase.output).toContain("Only if Codex is unavailable or its attempt fails");
+                expect(phase.output).toContain("Do not dispatch Claude after a usable Codex result");
             } else if (phase.name === "standalone plan-eng-review") {
                 context.skillName = "plan-eng-review";
                 expect(phase.output).toContain("Only if Codex is unavailable or its attempt fails");
@@ -325,19 +327,29 @@ describe("planning outside-voice protocol", () => {
         });
     }
 
+    test("a published quoted adapter invocation breaks the Codex single-host contract", () => {
+        const command = 'bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high';
+        const claude = autoplanPhase("eng-review", "claude");
+        const codex = autoplanPhase("eng-review", "codex");
+        expect(claude).toContain(command);
+        expect(codexProtocolGaps(codex)).toEqual([]);
+        expect(codexProtocolGaps(`${codex}\n${command}`)).toEqual(["no local Codex adapter dispatch"]);
+    });
+
     for (const phase of codexPhases) {
         test(`Codex: ${phase.name} uses its own review protocol`, () => {
             const context = voiceContext("codex");
             if (phase.name === "standalone plan-review") {
                 context.skillName = "plan-review";
-                expect(phase.output).toContain("parax-plan-review-voices.ts high codex");
-                expect(phase.output).toContain("one terminal JSON result");
+                expect(genPlanningVoicePreflight(context)).toBe("");
+                expect(genPlanningVoicePass(context, phase.voicePhase)).toBe("");
+                expect(phase.output).not.toMatch(CODEX_ADAPTER_RUN);
             } else if (phase.name === "standalone plan-eng-review") {
                 context.skillName = "plan-eng-review";
                 expect(genPlanningVoicePreflight(context)).toBe("");
                 expect(genPlanningVoicePass(context, phase.voicePhase)).toBe("");
                 expect(phase.output).not.toContain("## Outside Voice — Independent Challenge");
-                expect(phase.output).not.toContain("parax-codex.ts run review high");
+                expect(phase.output).not.toMatch(CODEX_ADAPTER_RUN);
             } else {
                 expect(codexProtocolGaps(phase.output)).toEqual([]);
             }
@@ -346,7 +358,7 @@ describe("planning outside-voice protocol", () => {
         });
 
         test(`Codex: ${phase.name} emits its challenge only when the host supports it`, () => {
-            if (phase.name === "standalone plan-eng-review") {
+            if (phase.name.startsWith("standalone ")) {
                 expect(missingChallenge(phase.output, phase.challenge)).toHaveLength(phase.challenge.length);
             } else {
                 expect(missingChallenge(phase.output, phase.challenge)).toEqual([]);
@@ -364,11 +376,11 @@ describe("planning outside-voice protocol", () => {
             expect(output).toContain(`${preflight}\n\n${pass}`);
         });
 
-        test(`${host}: Autoplan hands off instead of embedding plan-case-review`, () => {
+        test(`${host}: Autoplan completes inline Case before Engineering`, () => {
             const output = renderFile("skills/autoplan/SKILL.md.tmpl", "autoplan", host);
-            expect(output).toContain("Next: /plan-case-review");
-            expect(output).not.toContain("Follow `${PARAX_ROOT}/skills/plan-case-review/SKILL.md`");
-            expect(output).not.toContain("Run plan-case-review Steps 2, 3, 4, and 4.5");
+            const phase = between(output, "## Phase 2.5 — plan-case-review", "## Phase 3 — plan-eng-review");
+            expect(phase).toContain("Run the complete Plan Case Review in its inline mode");
+            expect(phase).toContain("Case handed the verified file, findings, task input and review limits to Engineering");
         });
     }
 });

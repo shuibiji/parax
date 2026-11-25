@@ -11,13 +11,15 @@ import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin/parax-context-checkpoint.ts");
 const TEMPLATE = join(ROOT, "skills/context-save/SKILL.md.tmpl");
 const SLUG = "fixture";
 const INSTANT = "2026-08-12T12:00:00.000Z";
 let home = "";
-let workdir = "";
+let workdir = UNINITIALIZED_DIR;
 let stateRoot = "";
 let preload = "";
 

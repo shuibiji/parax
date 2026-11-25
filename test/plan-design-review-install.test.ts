@@ -8,10 +8,12 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+
 const ROOT = join(import.meta.dir, "..");
 let root = "";
 let env: LifecycleEnvironment;
-let source = "";
+let source = UNINITIALIZED_DIR;
 let installed: ReturnType<typeof spawnSync>;
 
 beforeAll(() => {

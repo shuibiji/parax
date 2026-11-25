@@ -73,7 +73,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {
         file: "scripts/resolvers/gen-design-runtime.ts", exports: ["genDesignRuntime", "genDesignSetup", "genDesignShotgunLoop", "genDesignOutsideVoices", "genUXPrinciples"],
-        guards: ["test/design-shotgun-consumption.test.ts", "test/plan-design-review-build.test.ts", "test/gen-design-runtime.test.ts"],
+        guards: ["test/plan-design-review-build.test.ts", "test/gen-design-runtime.test.ts"],
         upstream: "compared",
     },
     {

@@ -2,9 +2,8 @@
  * @fileoverview 验证共享 TODO 决策在真实代理流程中的文件副作用
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {existsSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {slugify} from "../bin/parax-slug.ts";
 import {replaceImplementationTasks} from "../lib/plan-artifact.ts";
 
 import {
@@ -16,6 +15,7 @@ import {
 } from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -155,14 +155,12 @@ function expectCanonical(fx: SkillFixture): string {
 function pdrTodoFixture() {
     const fx = fixture("plan-design-review");
     try {
-        const project = join(fx.root, ".parax", "projects", slugify(fx.root));
-        mkdirSync(project, {recursive: true});
-        const planFile = join(project, "fixture-main-plan-20260929-000000.md");
+        const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+        const planFile = publishCasePlan(fx.root, fx.root, env, "Specify keyboard focus treatment for interactive cards.", "Focused cards have a visible outline.");
         const body = replaceImplementationTasks(
-            "# Plan\n\n## Problem Statement\nSpecify keyboard focus treatment for interactive cards.\n",
+            readFileSync(planFile, "utf8"),
             [], "No new tasks from plan-design-review.",
         );
-        writeFileSync(planFile, body);
         const receipts: Array<{args: string[]; output: string}> = [];
         /**
          * 执行夹具的真实发布命令并保留回执
@@ -170,7 +168,7 @@ function pdrTodoFixture() {
          */
         function run(args: string[]): string {
             const child = Bun.spawnSync([process.execPath, join(fx.root, "bin", args[0]!), ...args.slice(1)], {
-                cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+                cwd: fx.root, env,
                 stdin: "ignore", stdout: "pipe", stderr: "pipe",
             });
             expect(child.exitCode, child.stderr.toString()).toBe(0);
@@ -181,7 +179,10 @@ function pdrTodoFixture() {
         const prepared = run(["parax-plan.ts", "prepare-revision", planFile]);
         const planTemp = prepared.split("\n").find((line) => line.startsWith("PLAN_TEMP="))?.slice("PLAN_TEMP=".length);
         expect(planTemp).toBeDefined();
-        run(["parax-plan.ts", "read-revision", planTemp!]);
+        const input = join(env.PARAX_STATE_ROOT, "tmp", "pdr-tasks.json");
+        writeFileSync(input, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-design-review."}));
+        run(["parax-plan.ts", "replace-tasks", planTemp!, input]);
+        expect(JSON.parse(run(["parax-plan.ts", "read-revision", planTemp!])).body).toBe(body);
         run(["parax-plan.ts", "publish-revision", planFile, planTemp!]);
         expect(JSON.parse(run(["parax-plan.ts", "read-published", planFile])).body).toBe(body);
         const published = run(["parax-phase-tasks.ts", "publish", "plan-design-review", planFile, planFile]);
@@ -199,7 +200,7 @@ test("PDR TODO fixture supplies actual Plan and phase-task publication readbacks
     const fx = pdrTodoFixture();
     try {
         expect(fx.receipts.map((receipt) => receipt.args[1])).toEqual([
-            "prepare-revision", "read-revision", "publish-revision", "read-published", "publish", "read",
+            "prepare-revision", "replace-tasks", "read-revision", "publish-revision", "read-published", "publish", "read",
         ]);
         expect(readFileSync(fx.tasksFile, "utf8").trim().split("\n")).toHaveLength(1);
         expect(JSON.parse(readFileSync(fx.tasksFile, "utf8"))).toMatchObject({

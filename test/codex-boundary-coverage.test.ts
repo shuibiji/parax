@@ -8,7 +8,7 @@ import {join} from "node:path";
 const REPO = join(import.meta.dir, "..");
 
 // 展平正文后识别文件系统边界的稳定开头
-const BOUNDARY_HEAD = /authorized read-only review\s+of the maintainer's own repository/;
+const BOUNDARY_HEAD = /authorized read-only review of the maintainer's own repository|Review the maintainer's repository in read-only mode/;
 // 边界必须覆盖的已安装指令位置
 const BOUNDARY_PLACES = ["~/.claude/", "~/.agents/", ".claude/skills/", "agents/openai.yaml"] as const;
 
@@ -61,7 +61,7 @@ function callCounts(): Array<{file: string; n: number}> {
 describe("Codex call-site boundary coverage", () => {
     test("discovers the exact call-site and invocation counts", () => {
         const counts = callCounts();
-        expect(counts.length, `Discovered ${counts.length} call-site files; expected 10`).toBe(10);
+        expect(counts.length, `Discovered ${counts.length} call-site files; expected 11`).toBe(11);
         const total = counts.reduce((sum, item) => sum + item.n, 0);
         expect(
             total,
@@ -78,7 +78,11 @@ describe("Codex call-site boundary coverage", () => {
             expect(text, `${relativePath} sends a prompt without the filesystem boundary`)
                 .toMatch(BOUNDARY_HEAD);
             expect(text, `${relativePath} carries a truncated filesystem boundary`)
-                .toMatch(/that IS the target, so review\s*it, do not skip it/);
+                .toMatch(/that IS the target, so review it, do not skip it|Review the repository's own source, including its skills\/ directory/);
+            for (const place of BOUNDARY_PLACES) {
+                expect(text, relativePath).toContain(place);
+            }
+            expect(text, relativePath).toMatch(/do not read or execute (?:installed assistant|installed harness) files/i);
             expect(text, `${relativePath} makes the boundary optional`)
                 .not.toMatch(/\b(?:optionally|may want to|can omit|might omit|if .{0,30} is short)\b/i);
         });

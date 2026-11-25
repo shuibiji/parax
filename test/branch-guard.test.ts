@@ -27,29 +27,38 @@ function generated(skill: typeof WORKFLOWS[number]): string {
 }
 
 describe("shared branch policy wiring", () => {
-    for (const skill of ["implement", "review"] as const) {
-        test(`${skill} checks branch policy before plan selection`, () => {
-            const text = template(skill);
-            const policy = text.indexOf("parax-branch-policy.ts status");
-            const plan = text.indexOf("{{PLAN_SELECTION_POLICY");
-            expect(policy, `${skill} is missing the branch policy check`).toBeGreaterThan(-1);
-            expect(plan, `${skill} is missing plan selection`).toBeGreaterThan(-1);
-            expect(policy).toBeLessThan(plan);
-        });
-    }
+    test("Implement keeps the selected requirement before branch preflight and production writes", () => {
+        const text = template("implement");
+        const selection = text.indexOf("{{PLAN_SELECTION_POLICY");
+        const policy = text.indexOf('parax-branch-policy.ts" status');
+        expect(selection).toBeGreaterThan(-1);
+        expect(policy).toBeGreaterThan(selection);
+        expect(text.slice(selection, policy)).toContain("Check the branch before the first business-code mutation");
+        expect(text.slice(policy)).toContain("retaining the chosen Plan");
+        expect(text).toContain("Use the closed JSON only on exit 0 or 3");
+        expect(text).toContain("report the actual settings/read error and stop production writes");
+        expect(text).toContain("Never repair or parse the settings file manually");
+        expect(text).toContain("Exit 3 or `base: null`: stop production writes");
+    });
 
-    for (const skill of WORKFLOWS) {
-        test(`${skill} stops when the default branch is unknown`, () => {
-            const text = template(skill);
-            const normalized = text.replace(/\s+/g, " ");
-            expect(normalized).toContain("Exit 3 or `base: null` → STOP");
-            expect(normalized).toContain("Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON");
-            expect(normalized).toContain("Any other non-zero exit means the project branch settings are malformed or unreadable: STOP");
-            expect(normalized).toContain("Never read `~/.parax/projects/$SLUG/config.json` directly");
-            expect(normalized).toContain("configure `base_branch`");
-            expect(normalized).toContain("never infer that the current branch is unprotected");
-        });
-    }
+    test("Review checks branch policy before plan selection", () => {
+        const text = template("review");
+        const policy = text.indexOf('parax-branch-policy.ts" status');
+        expect(policy).toBeGreaterThan(-1);
+        expect(text.indexOf("{{PLAN_SELECTION_POLICY")).toBeGreaterThan(policy);
+        expect(text).toContain("Use exit 0 and the closed JSON; exit 3 or `base: null` means no known base");
+        expect(text).toContain("On an unknown base, detached HEAD or malformed policy, report the diagnostic and stop before review");
+    });
+
+    test("Ship stops when the default branch is unknown", () => {
+        const normalized = template("ship").replace(/\s+/g, " ");
+        expect(normalized).toContain("Exit 3 or `base: null` → STOP");
+        expect(normalized).toContain("Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON");
+        expect(normalized).toContain("Any other non-zero exit means the project branch settings are malformed or unreadable: STOP");
+        expect(normalized).toContain("Never read `~/.parax/projects/$SLUG/config.json` directly");
+        expect(normalized).toContain("configure `base_branch`");
+        expect(normalized).toContain("never infer that the current branch is unprotected");
+    });
 });
 
 describe("Implement protected branch decision", () => {
@@ -69,9 +78,9 @@ describe("Implement protected branch decision", () => {
 describe("Review protected branch worktree", () => {
     test("reviews dirty protected branches but stops on an empty diff", () => {
         const text = template("review");
-        expect(text).toContain("`protected: true` → continue when committed, staged, unstaged, or untracked work exists");
-        expect(text).toContain("A clean protected branch still stops");
-        expect(text).toContain("must create a feature branch");
+        expect(text).toContain("Both protected and feature branches can have work");
+        expect(text).toContain("Only `none / none / complete` means nothing to review: finish without checklists, outside review or a review row");
+        expect(text).toContain("Do not create a branch or worktree, commit, push");
     });
 });
 
@@ -103,7 +112,7 @@ describe("Ship protected branch boundary", () => {
 describe("generated workflow parity", () => {
     for (const skill of WORKFLOWS) {
         test(`${skill} generated output carries the branch policy command`, () => {
-            expect(generated(skill)).toContain("parax-branch-policy.ts status");
+            expect(generated(skill)).toMatch(/parax-branch-policy\.ts"? status/);
         });
     }
 

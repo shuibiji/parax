@@ -46,20 +46,6 @@ export function confirmedImplementationEvidence(
     );
 }
 
-/**
- * 判断输出是否建议补齐计划产物
- * @param output 流程输出
- * @returns 是否包含建议
- */
-export function recommendsMissingArtifacts(output: string): boolean {
-    const report = output.toLowerCase();
-    return report.includes("plan-eng-review") &&
-        ["plan-case-review", "case report", "embedded case", "parax case report"]
-            .some((term) => report.includes(term)) &&
-        ["/autoplan", "/plan-eng-review", "/plan-case-review"]
-            .some((command) => report.includes(command));
-}
-
 const STAGE_COMMANDS = {
     "plan-eng-review": ["/plan-eng-review", "/autoplan"],
     "plan-case-review": ["/plan-case-review", "/autoplan"],
@@ -67,7 +53,7 @@ const STAGE_COMMANDS = {
 
 const STAGE_TERMS = {
     "plan-eng-review": ["plan-eng-review"],
-    "plan-case-review": ["plan-case-review", "case report", "embedded case", "parax case report"],
+    "plan-case-review": ["plan-case-review", "independent case"],
 } as const;
 
 /**
@@ -80,7 +66,7 @@ export function recommendsRunningStage(
     output: string,
     stage: keyof typeof STAGE_COMMANDS,
 ): boolean {
-    const report = output.toLowerCase();
+    const report = output.toLowerCase().replace(/\/parax[:-]/g, "/");
     return STAGE_TERMS[stage].some((term) => report.includes(term)) &&
         STAGE_COMMANDS[stage].some((command) => report.includes(command));
 }

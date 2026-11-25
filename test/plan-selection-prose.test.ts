@@ -87,8 +87,8 @@ describe("shared project Plan selection prose", () => {
             expect(prose).toContain("A non-zero exit ends that query or read");
             expect(prose).toContain("Report the actual diagnostic and failing path");
             expect(prose).toContain("preserve the non-zero result");
-            expect(prose).toContain("Discard partial candidate lists and malformed content");
-            expect(prose).toContain("do not relabel errors as `NO_PLAN` or automatically select another Plan");
+            expect(prose).toContain("Discard partial paths from a failed directory scan and malformed content");
+            expect(prose).toContain("Do not relabel errors as `NO_PLAN` or automatically select another Plan");
             expect(prose).toContain("If the Plan is optional material, skip it and continue the consumer's existing independent work");
             expect(prose).toContain("Ask only for missing information needed to carry out the direct request");
             expect(prose).toContain("If the Plan is required for the current work, stop only the steps that depend on it and continue independent work");
@@ -114,8 +114,8 @@ describe("shared project Plan selection prose", () => {
 
     test("asks for a choice only when the listing succeeds and returns candidates", () => {
         const prose = genPlanSelectionPolicy("required").replace(/\s+/g, " ");
-        expect(prose).toContain("If the listing fails, discard its partial output and follow the failure handling below.");
-        expect(prose).toContain("If it returns `NO_PLAN`, follow this mode's no-plan action above.");
+        expect(prose).toContain("If other Plans were read successfully, show those choices even when there were read errors.");
+        expect(prose).toContain("If directory enumeration fails or every candidate fails to read, follow the failure handling below. If the block returns `NO_PLAN`, follow this mode's no-plan action above.");
         expect(prose).toContain("For a successful, nonempty list, show each exact path");
     });
 

@@ -46,7 +46,8 @@ describe("Design Review Lite", () => {
     }
 
     test("keeps running-page audits separate from the static review", () => {
-        expect(CLAUDE).toContain("never replaces a full running-page Design review");
-        expect(CLAUDE).toContain("parax-design.ts audit list");
+        expect(CLAUDE).toContain("Keep this static result separate from full design review");
+        expect(readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8"))
+            .toContain("Only for a selected design report run `parax-design.ts audit report-read <exact-report>`");
     });
 });

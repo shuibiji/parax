@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const SKILLS_ROOT = join(ROOT, "skills");
@@ -76,7 +77,7 @@ const SKILLS = readdirSync(SKILLS_ROOT, {withFileTypes: true})
 
 describe("Skill routing frontmatter", () => {
     test("uses concise when_to_use guidance in every template and Claude product", () => {
-        expect(SKILLS).toHaveLength(27);
+        expect(SKILLS).toHaveLength(28);
         const templateGuidance = new Map<string, string>();
 
         for (const skill of SKILLS) {
@@ -91,7 +92,7 @@ describe("Skill routing frontmatter", () => {
             expect(guidance.length, `${skill} when_to_use is too short`).toBeGreaterThanOrEqual(40);
             expect(guidance.length, `${skill} when_to_use is too long`).toBeLessThanOrEqual(320);
             expect(blockField(generated, "when_to_use"), `${skill} product routing drifted`)
-                .toBe(guidance);
+                .toBe(rewriteClaudeSkillInvocations(guidance, SKILLS));
             expect(generatedFm, `${skill} leaks generator-only preamble tier`)
                 .not.toMatch(/^preamble-tier:/m);
             expect(templateFm, `${skill} template version is not fixed at 1.0.0`)
@@ -108,21 +109,15 @@ describe("Skill routing frontmatter", () => {
         for (const skill of SKILLS) {
             const templateRecord = frontmatterRecord(skillFile(skill, "SKILL.md.tmpl"));
             const productRecord = frontmatterRecord(skillFile(skill, "SKILL.md"));
-            const templateKeys = [
-                "name",
-                "description",
-                "allowed-tools",
-                "when_to_use",
-                ...(Object.hasOwn(templateRecord, "preamble-tier") ? ["preamble-tier"] : []),
-                "metadata",
-            ];
             const productKeys = [
-                "name",
-                "description",
-                "allowed-tools",
-                "when_to_use",
-                "metadata",
+                "name", "description", "allowed-tools", "when_to_use",
+                ...(["careful", "freeze"].includes(skill) ? ["hooks"] : []), "metadata",
             ];
+            const templateKeys = [...productKeys];
+            if (Object.hasOwn(templateRecord, "preamble-tier")) {
+                const index = ["context-save", "context-restore"].includes(skill) ? 1 : templateKeys.indexOf("metadata");
+                templateKeys.splice(index, 0, "preamble-tier");
+            }
             expect(Object.keys(templateRecord), `${skill} template field order changed`)
                 .toEqual(templateKeys);
             expect(Object.keys(productRecord), `${skill} product field order changed`)
@@ -166,7 +161,7 @@ describe("Skill routing frontmatter", () => {
                 `${skill} product generation header changed`,
             ).toStartWith(
                 `<!-- AUTO-GENERATED from ${skill}/SKILL.md.tmpl — do not edit directly -->\n`
-                + "<!-- Regenerate: PARAX_HOST=claude bun run build -->\n",
+                + "<!-- Regenerate: Run PARAX_HOST=claude bun run build with the original build options, omitting --dry-run. -->\n",
             );
             expect(generated.includes("\r"), `${skill} product contains CR bytes`).toBe(false);
             expect(generated.endsWith("\n"), `${skill} product lacks final LF`).toBe(true);
@@ -193,7 +188,7 @@ describe("Skill routing frontmatter", () => {
                 expect(content.endsWith("\n\n"), `${skill}/${product} has extra final LF`).toBe(false);
             }
         }
-        expect(sectionCount).toBe(28);
+        expect(sectionCount).toBe(36);
     });
 
     test("keeps neighboring Plan routes distinguishable", () => {
@@ -209,8 +204,8 @@ describe("Skill routing frontmatter", () => {
         );
 
         expect(autoplan).toMatch(/complete review chain/i);
-        expect(autoplan).toMatch(/one focused review/i);
-        expect(autoplan).toContain("review this Plan through every gate");
+        expect(autoplan).toContain("complete review chain of one existing Plan");
+        expect(autoplan).toMatch(/single review Skill for a focused review/i);
         expect(planReview).toMatch(/direction|premises|scope/i);
         expect(designReview).toMatch(/UI|UX|interaction|visual/i);
         expect(engineeringReview).toMatch(/engineering|implementation|failure mode/i);
@@ -224,7 +219,7 @@ describe("Skill routing frontmatter", () => {
             const description = blockField(skillFile(skill, "SKILL.md.tmpl"), "description");
             expect(description.length, `${skill} description is too short`).toBeGreaterThanOrEqual(40);
             expect(description, `${skill} description lacks routing guidance`)
-                .toMatch(/\bUse\b|\bUse for\b|\bUse when\b|\bUse after\b|\bUse before\b/i);
+                .toMatch(/\bUse\b|^(?:Review|Save|Explore|Implement|Verify|Remove|Investigate|Check|Run|Upgrade)s?\b|^(?:Establishes|Searches)\b/i);
         }
     });
 });

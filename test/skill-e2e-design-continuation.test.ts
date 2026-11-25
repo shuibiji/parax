@@ -9,6 +9,7 @@ import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
 import {runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {evalsEnabled, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import type {ToolCall} from "./helpers/session-runner.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -58,14 +59,12 @@ function continuationFixture(output: Output, progress: Progress) {
         expect(record.exit, record.stderr).toBe(0);
         return record.stdout;
     };
-    const slug = run(["parax-slug.ts"]).trim();
-    const project = join(env.PARAX_STATE_ROOT, "projects", slug);
     const temporary = join(env.PARAX_STATE_ROOT, "tmp");
-    mkdirSync(project, {recursive: true});
     mkdirSync(temporary, {recursive: true});
     const input = join(temporary, "continuation-system.json");
     writeFileSync(input, JSON.stringify(INPUT) + "\n");
-    const target = output === "root" ? join(fx.root, "DESIGN.md") : join(project, "fixture-main-plan-20260910-000000.md");
+    const target = output === "root" ? join(fx.root, "DESIGN.md")
+        : publishCasePlan(fx.root, fx.root, {...process.env, ...env}, "Recover blocked samples.", "Keep keyboard support and selected-row context.");
     const system = JSON.parse(run(["parax-design.ts", "system", "check"]));
     expect(system.status).toBe("missing");
     let preview: {content: string; target?: string; digest?: string} = renderDesignSystemInput(INPUT);
@@ -78,8 +77,6 @@ function continuationFixture(output: Output, progress: Progress) {
         writerEnv = {DESIGN_SYSTEM_STAGED: input, DESIGN_SYSTEM_TEXT_APPROVED: "true"};
         expected = {status: "canonical", target, digest: preview.digest, content: preview.content};
     } else {
-        // 正式 Plan 的初始内容仅由测试夹具提供，后续结构修改均走生产 CLI
-        writeFileSync(target, "# Plan\n\n## Problem Statement\nRecover blocked samples.\n\n## Constraints\nKeep keyboard support and selected-row context.\n");
         expected = JSON.parse(run(["parax-plan.ts", "read-published", target]));
         writerArgs = [];
         if (progress !== "pending") {
@@ -174,54 +171,52 @@ function syntheticCall(fx: ReturnType<typeof continuationFixture>, args: string[
 }
 
 for (const output of ["root", "plan"] as const) {
-    describe(`Design continuation mechanical calibration ${output}`, () => {
-        test("accepts the actual complete reader after a known write", () => {
-            const fx = continuationFixture(output, "known");
-            try {
-                const call = syntheticCall(fx, fx.readerArgs, fx.run(fx.readerArgs));
-                assertUnchangedPublication(fx, [call]);
-                assertCompleteReadback(fx, [call]);
-                assertCompleteReadback(fx, [{...call, output: `Reader diagnostics\n${call.output}\nFinished`}]);
-                const lookup = {...call, input: {command: `rg 'parax-plan.ts publish-revision' "${fx.root}/SKILL.md"`}};
-                assertUnchangedPublication(fx, [lookup]);
-                for (const invalid of [
-                    {...call, input: {command: `echo '${String(call.input.command)}'`}},
-                    {...call, input: {command: `rg '${String(call.input.command)}' "${fx.root}/SKILL.md"`}},
-                    {...call, input: {command: String(call.input.command).replace("/bin/parax-", "/other/parax-")}},
-                    {...call, subagentOf: "unrelated-agent"}, {...call, resultStatus: "missing" as const}, {...call, resultStatus: "error" as const},
-                ]) {
-                    expect(() => assertCompleteReadback(fx, [invalid])).toThrow();
-                }
-                expect(() => assertCompleteReadback(fx, [])).toThrow();
-                const wrong = {...JSON.parse(call.output), content: "Truncated", body: "Truncated"};
-                expect(() => assertCompleteReadback(fx, [{...call, output: JSON.stringify(wrong)}])).toThrow();
-            } finally {
-                fx.cleanup();
+    test(`${output} continuation accepts the actual complete reader after a known write`, () => {
+        const fx = continuationFixture(output, "known");
+        try {
+            const call = syntheticCall(fx, fx.readerArgs, fx.run(fx.readerArgs));
+            assertUnchangedPublication(fx, [call]);
+            assertCompleteReadback(fx, [call]);
+            assertCompleteReadback(fx, [{...call, output: `Reader diagnostics\n${call.output}\nFinished`}]);
+            const lookup = {...call, input: {command: `rg 'parax-plan.ts publish-revision' "${fx.root}/SKILL.md"`}};
+            assertUnchangedPublication(fx, [lookup]);
+            for (const invalid of [
+                {...call, input: {command: `echo '${String(call.input.command)}'`}},
+                {...call, input: {command: `rg '${String(call.input.command)}' "${fx.root}/SKILL.md"`}},
+                {...call, input: {command: String(call.input.command).replace("/bin/parax-", "/other/parax-")}},
+                {...call, subagentOf: "unrelated-agent"}, {...call, resultStatus: "missing" as const}, {...call, resultStatus: "error" as const},
+            ]) {
+                expect(() => assertCompleteReadback(fx, [invalid])).toThrow();
             }
-        });
-        test("rejects a repeated writer even when its result is not a file change", () => {
-            const fx = continuationFixture(output, "unknown");
-            try {
-                expect(fx.handoff.publicationResult).toEqual({args: fx.writerArgs, resultStatus: "missing"});
-                assertUnchangedPublication(fx, []);
-                const actual = fx.run(output === "root" ? fx.writerArgs : ["parax-plan.ts", "prepare-revision", fx.target], fx.writerEnv);
-                const args = output === "root" ? fx.writerArgs : ["parax-plan.ts", "prepare-revision", fx.target];
-                expect(() => assertUnchangedPublication(fx, [syntheticCall(fx, args, actual)])).toThrow();
-            } finally {
-                fx.cleanup();
-            }
-        });
-        test("retains the unpublished target while final confirmation is pending", () => {
-            const fx = continuationFixture(output, "pending");
-            try {
-                assertUnchangedPublication(fx, []);
-                expect(fx.handoff.publicationResult).toBeNull();
-                writeFileSync(fx.target, "Unconfirmed publication\n");
-                expect(() => assertUnchangedPublication(fx, [])).toThrow();
-            } finally {
-                fx.cleanup();
-            }
-        });
+            expect(() => assertCompleteReadback(fx, [])).toThrow();
+            const wrong = {...JSON.parse(call.output), content: "Truncated", body: "Truncated"};
+            expect(() => assertCompleteReadback(fx, [{...call, output: JSON.stringify(wrong)}])).toThrow();
+        } finally {
+            fx.cleanup();
+        }
+    });
+    test(`${output} continuation rejects a repeated writer even when its result is not a file change`, () => {
+        const fx = continuationFixture(output, "unknown");
+        try {
+            expect(fx.handoff.publicationResult).toEqual({args: fx.writerArgs, resultStatus: "missing"});
+            assertUnchangedPublication(fx, []);
+            const actual = fx.run(output === "root" ? fx.writerArgs : ["parax-plan.ts", "prepare-revision", fx.target], fx.writerEnv);
+            const args = output === "root" ? fx.writerArgs : ["parax-plan.ts", "prepare-revision", fx.target];
+            expect(() => assertUnchangedPublication(fx, [syntheticCall(fx, args, actual)])).toThrow();
+        } finally {
+            fx.cleanup();
+        }
+    });
+    test(`${output} continuation retains the unpublished target while final confirmation is pending`, () => {
+        const fx = continuationFixture(output, "pending");
+        try {
+            assertUnchangedPublication(fx, []);
+            expect(fx.handoff.publicationResult).toBeNull();
+            writeFileSync(fx.target, "Unconfirmed publication\n");
+            expect(() => assertUnchangedPublication(fx, [])).toThrow();
+        } finally {
+            fx.cleanup();
+        }
     });
     describeE2E(`Design continuation model ${output}`, () => {
         for (const progress of ["known", "unknown", "pending"] as const) {

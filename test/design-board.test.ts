@@ -92,16 +92,14 @@ describe("design comparison board", () => {
         expect(() => generateDesignBoardHtml([a!, b!, c!])).toThrow();
     });
 
-    test("rejects feedback labels outside the submitted ratings set", () => {
-        const input = {preferred: "C", ratings: {A: 0, C: 5}, comments: {}, overall: null, regenerated: false} as const;
+    test("feedback accepts partial ratings and preserves original A-H labels", () => {
+        const input = {preferred: "C", ratings: {A: 0}, comments: {C: "Keep C"}, overall: null, regenerated: false} as const;
+        expect(parseDesignFeedback(input)).toEqual(input);
+        const regenerate = {...input, preferred: null, ratings: {}, regenerated: true, regenerateAction: "more_like_C"} as const;
+        expect(parseDesignFeedback(regenerate)).toEqual(regenerate);
         for (const invalid of [
-            {...input, preferred: "B"},
-            {...input, comments: {B: "Not on this Board"}},
-            {...input, regenerated: true, regenerateAction: "more_like_B"},
-            {...input, regenerated: true, regenerateAction: "more_like_I"},
-            {...input, preferred: "I", ratings: {I: 5}},
-            {...input, preferred: "a", ratings: {a: 5}},
-            {...input, preferred: null, ratings: {}, regenerated: true, regenerateAction: "different"},
+            {...input, preferred: "I"}, {...input, ratings: {I: 5}}, {...input, comments: {I: "Invalid label"}},
+            {...input, preferred: "a", ratings: {a: 5}}, {...regenerate, regenerateAction: "more_like_I"},
         ]) {
             expect(() => parseDesignFeedback(invalid)).toThrow();
         }
@@ -116,9 +114,9 @@ describe("design comparison board", () => {
         expect(parseDesignFeedback(input)).toEqual(input);
     });
 
-    test("rejects missing ratings, empty comments and empty overall text", () => {
+    test("rejects a missing ratings object, empty comments and empty overall text", () => {
         for (const invalid of [
-            {...feedback(), ratings: {A: 4}},
+            {...feedback(), ratings: null},
             {...feedback(), ratings: {A: 0, B: 6, C: 0}},
             {...feedback(), comments: {B: ""}},
             {...feedback(), overall: ""},

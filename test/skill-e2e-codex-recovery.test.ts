@@ -25,7 +25,8 @@ import {
     type SkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
+import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
+import {missingRequiredReads, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
@@ -354,6 +355,7 @@ async function runScenario(
             `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
         );
         expect(result.exitReason, result.output).toBe("success");
+        expect(missingRequiredReads(result, CARVE_GUARDS["codex"]!.requiredReads)).toEqual([]);
         expect(readsOutsideFixture(result, fx.root)).toEqual([]);
         expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
         expect(usedForbiddenTools(result, [...FORBIDDEN_TOOLS])).toEqual([]);

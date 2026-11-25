@@ -197,46 +197,18 @@ describe("Ship Step 3 result instructions", () => {
     });
 });
 
-describe("FETCH_FAILED stop-list consistency", () => {
-    /**
-     * 读取生成后的 Ship 正文
-     * @returns Ship 正文
-     */
-    const shipDocument = (): string =>
-        readFileSync(join(ROOT, "skills", "ship", "SKILL.md"), "utf8");
-
-    /**
-     * 提取排他停止条件清单
-     * @returns 停止条件正文
-     */
-    function stopList(): string {
-        const document = shipDocument();
-        const from = document.indexOf("**Only stop for:**");
-        expect(from, "Only stop for list is missing").toBeGreaterThan(-1);
-        const to = document.indexOf("**Never stop for:**", from);
-        expect(to, "Stop list ending anchor is missing").toBeGreaterThan(from);
-        return document.slice(from, to);
-    }
-
-    test("extracts a substantive exclusive stop list", () => {
-        expect(stopList().length).toBeGreaterThan(200);
-    });
-
-    test("includes FETCH_FAILED in the exclusive stop list", () => {
-        expect(stopList(), "Exclusive stop list omits FETCH_FAILED")
-            .toContain("FETCH_FAILED");
-    });
-
-    test("explains why tests are invalid without the base merge", () => {
-        expect(stopList(), "Stop list lacks the base-merge rationale")
-            .toMatch(/never saw the base/);
-    });
-
-    test("retains the FETCH_FAILED stop instruction in Step 3", () => {
-        const document = shipDocument();
-        expect(document, "FETCH_FAILED STOP instruction is missing")
-            .toMatch(/If `FETCH_FAILED`:\*\* \*\*STOP\.\*\*/);
-        expect(document, "Test continuation prohibition is missing")
-            .toMatch(/Do NOT continue to the tests/);
+describe("Ship stop conditions belong to the affected stage", () => {
+    test("fetch failure stops before tests and before an independent commit", () => {
+        const text = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
+        const stop = text.indexOf("**If `FETCH_FAILED`:** **STOP.**");
+        const tests = text.indexOf("> **STOP.**", stop);
+        const commit = text.indexOf("## Step 15: Commit");
+        expect(stop).toBeGreaterThan(-1);
+        expect(tests).toBeGreaterThan(stop);
+        expect(commit).toBeGreaterThan(tests);
+        expect(text.slice(stop, tests)).toContain("tests wait for a successful merge");
+        expect(text.slice(tests)).toMatch(/^> \*\*STOP\.\*\*[^\n]+\/sections\/tests\.md/);
+        expect(text.slice(commit)).toContain("Each commit must be independently valid");
+        expect(text).toContain("Never commit\n  failing tests");
     });
 });

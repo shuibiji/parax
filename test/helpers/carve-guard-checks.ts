@@ -188,7 +188,9 @@ export function checkCarveOrdering(root: string, guard: CarveGuard): string[] {
     if (strayStops > 0) {
         failures.push(`${strayStops} STOP directive(s) do not name a plugin-root section path`);
     }
-    if (JSON.stringify(actualStops) !== JSON.stringify(guard.expectedSections)) {
+    const children = Object.values(guard.nestedSections ?? {}).flat();
+    const topLevel = guard.expectedSections.filter((file) => !children.includes(file));
+    if (JSON.stringify(actualStops) !== JSON.stringify(topLevel)) {
         failures.push(`STOP-Read order differs: ${JSON.stringify(actualStops)}`);
     }
 
@@ -196,8 +198,15 @@ export function checkCarveOrdering(root: string, guard: CarveGuard): string[] {
         const sectionPath = join(root, "skills", guard.skill, "sections", file);
         if (!existsSync(sectionPath)) {
             failures.push(`section file missing: ${file}`);
-        } else if (!readFileSync(sectionPath, "utf8").slice(0, 240).includes("AUTO-GENERATED")) {
-            failures.push(`section is hand-edited (no AUTO-GENERATED header): ${file}`);
+        } else {
+            const section = readFileSync(sectionPath, "utf8");
+            if (!section.slice(0, 240).includes("AUTO-GENERATED")) {
+                failures.push(`section is hand-edited (no AUTO-GENERATED header): ${file}`);
+            }
+            const nestedStops = stopFiles(section);
+            if (JSON.stringify(nestedStops) !== JSON.stringify(guard.nestedSections?.[file] ?? [])) {
+                failures.push(`${file}: nested STOP-Read order differs: ${JSON.stringify(nestedStops)}`);
+            }
         }
     }
 

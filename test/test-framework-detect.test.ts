@@ -8,7 +8,7 @@ import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const SOURCES = [
-    "skills/review/SKILL.md",
+    "skills/review/sections/quality-checks.md",
     "skills/ship/sections/pre-merge-review.md",
 ] as const;
 
@@ -66,9 +66,9 @@ describe("test framework detection", () => {
             .toBe(review!);
     });
 
-    test("detects Bun through every supported signal", () => {
-        expect(detectIn(["bun.lock"]), "bun.lock was not detected").toContain("bun");
-        expect(detectIn(["bun.lockb"]), "bun.lockb was not detected").toContain("bun");
+    test("detects Bun from the actual test command, not a package-manager lock", () => {
+        expect(detectIn(["bun.lock"]), "a lock alone is not a test runner").not.toContain("bun");
+        expect(detectIn(["bun.lockb"]), "a lock alone is not a test runner").not.toContain("bun");
         expect(
             detectIn([`package.json:{"scripts":{"test":"bun test"}}`]),
             "package.json bun test script was not detected",

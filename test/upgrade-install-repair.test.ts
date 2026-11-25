@@ -297,8 +297,8 @@ describe("npm upgrade repairs every installed host", () => {
             "parax",
             "codex-skills",
         ));
-        expect(claudeSkills).toHaveLength(27);
-        expect(codexSkills).toHaveLength(26);
+        expect(claudeSkills).toHaveLength(28);
+        expect(codexSkills).toHaveLength(27);
         expect(claudeSkills).toContain("qa");
         expect(codexSkills).toContain("parax-qa-only");
         expect(claudeSkills).toContain("plan-design-review");
@@ -351,7 +351,7 @@ describe("npm upgrade repairs every installed host", () => {
     test("the extracted production chain installs, locates the new package, and repairs successfully", () => {
         expect(chain.exitCode, `${chain.stdout}\n${chain.stderr}`).toBe(0);
         expect(chain.stdout).toContain("PARAX_UPGRADE_OK");
-        expect(upgradedCodexSkills).toHaveLength(26);
+        expect(upgradedCodexSkills).toHaveLength(27);
         expect(upgradedCodexSkills).toContain("parax-plan");
         expect(upgradedCodexSkills).toContain("parax-careful");
         expect(upgradedCodexSkills.every((name) => name.startsWith("parax-"))).toBe(true);

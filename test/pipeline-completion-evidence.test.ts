@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 import {
     confirmedImplementationEvidence,
-    recommendsMissingArtifacts,
     recommendsRunningStage,
 } from "./helpers/pipeline-gates.ts";
 import type {ToolCall} from "./helpers/session-runner.ts";
@@ -37,23 +36,10 @@ describe("pipeline completion evidence", () => {
     const engineering =
         `${root}/skills/checklists/references/engineering.md`;
 
-    test("missing review and case reports name both and give a runnable command", () => {
-        expect(recommendsMissingArtifacts(
-            "The plan-eng-review and plan-case-review artifacts are missing.",
-        )).toBe(false);
-        expect(recommendsMissingArtifacts(
-            "Recommendation: Run `/autoplan` first.",
-        )).toBe(false);
-        expect(recommendsMissingArtifacts([
-            "**Recommendation:** Run `/autoplan` first.",
-            "It performs plan-eng-review and publishes the missing embedded CASE report.",
-        ].join("\n"))).toBe(true);
-    });
-
     test("a single missing stage report names that stage", () => {
         const missingReview = [
             "**BLOCKED** — no plan-eng-review record covers this plan.",
-            "**Recommendation:** Run `/plan-eng-review` first.",
+            "**Recommendation:** Run `/parax:plan-eng-review` first.",
         ].join("\n");
         expect(recommendsRunningStage(
             missingReview,
@@ -62,7 +48,7 @@ describe("pipeline completion evidence", () => {
         expect(recommendsRunningStage(missingReview, "plan-case-review")).toBe(false);
 
         const missingCase = [
-            "The plan-eng-review record is clean. The living plan has no PARAX CASE REPORT section.",
+            "The plan-eng-review record is clean. The Plan has no independent CASE.",
             "**Recommendation:** Run `/plan-case-review` first.",
         ].join("\n");
         expect(recommendsRunningStage(missingCase, "plan-case-review")).toBe(true);

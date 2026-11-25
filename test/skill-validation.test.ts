@@ -25,6 +25,10 @@ const facts = readRepo(ROOT);
  */
 function allGeneratedSkillContents(): string[] {
     const contents = facts.skillEntries.map((entry) => entry.content);
+    for (const section of new Bun.Glob("skills/*/sections/*.md").scanSync({cwd: ROOT})) {
+        contents.push(readFileSync(join(ROOT, section), "utf8"));
+    }
+    contents.push(readFileSync(join(ROOT, "lib/qa-execution.ts"), "utf8"));
     for (const name of codexSkillNames()) {
         contents.push(readFileSync(join(codexSkillsRoot(), name, "SKILL.md"), "utf8"));
     }
@@ -32,7 +36,7 @@ function allGeneratedSkillContents(): string[] {
 }
 
 describe("generated Skill structure", () => {
-    test("every bin command is called by at least one host Skill", () => {
+    test("every bin command is called by a host Skill or its execution runtime", () => {
         const dead = deadCommands(facts.binNames, allGeneratedSkillContents());
         expect(dead).toEqual([]);
     });

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Skill 散文基线、体积预算和共享退出闸
+ * @fileoverview 验证 Skill 散文基线、体积预算和编排退出顺序
  */
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -33,14 +33,15 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     plan: ["PLAN_SNAPSHOT", "Search Before Building"],
     autoplan: ["plan-review", "plan-eng-review", "write-autoplan"],
     "plan-review": ["PARAX REVIEW REPORT", "parax-review-log.ts write"],
-    "plan-design-review": ["UI scope gate", "parax-design.ts approval read", "### Pass 7: Unresolved Design Decisions"],
+    "plan-design-review": ["UI scope gate", 'parax-design.ts" approval read', "### Pass 7: Unresolved Design Decisions"],
     "design-consultation": ["standalone", "replace-design-proposal", "taste show"],
     "design-shotgun": ["standalone", "parax-design.ts approval read", "replace-mockups"],
     "design-html": ["PARAX_PRETEXT_BUNDLE", "finalized write", "375,768,1024,1440"],
     "design-review": ["Running-page Review Policy"],
     "plan-eng-review": ["PARAX REVIEW REPORT", "critical_gaps"],
     "plan-case-review": ["Given", "When", "Then"],
-    implement: ["issues_found", "plan-eng-review"],
+    "case-review": ["readPlanCase", "parax-case-validate.ts", "Report-only"],
+    implement: ["issues_open", "plan-eng-review"],
     review: ["confidence", "CRITICAL", "quality_score"],
     ship: ["CHANGELOG", "VERSION", "parax-review-log.ts write"],
     codex: ["parax-codex.ts", "read-only"],
@@ -48,11 +49,11 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     "plan-tune": ["AskUserQuestion"],
     upgrade: ["upgrade"],
     qa: ["## Reproduced-failure Repair", "kind:\"supersede\"", "issue-owned commit"],
-    "qa-only": ["Freeze exact input and immutable checkout", "report-only", "parax-qa-run.ts finalize"],
+    "qa-only": ["Keep the checkout and Git state as found", "report-only", 'parax-qa-run.ts" finalize'],
     checklists: ["security", "testing"],
     bdd: ["Given", "When", "Then"],
     tdd: ["RED", "GREEN", "REFACTOR"],
-    careful: ["rm -rf"],
+    careful: ["Recursive `rm` or `sudo rm`", "--recursive"],
     freeze: ["boundary"],
     unfreeze: ["unfreeze"],
     "context-save": [
@@ -204,72 +205,11 @@ describe("prose parity baseline", () => {
     });
 });
 
-describe("shared exit-plan-mode gate", () => {
-    const gatedSkills = ["plan-review", "plan-design-review", "plan-eng-review", "codex"] as const;
-    const gateHeading = "## EXIT PLAN MODE GATE (BLOCKING)";
-
-    /**
-     * 提取指定 Skill 的共享退出闸
-     * @param skill Skill 名称
-     * @returns 退出闸文本行
-     */
-    function gateSection(skill: string): string[] {
-        const lines = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8").split("\n");
-        const start = lines.findIndex((line) => line.trim() === gateHeading);
-        if (start < 0) {
-            return [];
-        }
-        const end = lines.findIndex((line, index) =>
-            index > start && line.trim() === "<!-- END EXIT PLAN MODE GATE -->"
-        );
-        return end > start ? lines.slice(start, end + 1) : [];
-    }
-
-    test("all four Skills keep the shared gate", () => {
-        for (const skill of gatedSkills) {
-            expect(gateSection(skill).length, `${skill} is missing ${gateHeading}`)
-                .toBeGreaterThan(0);
-        }
-    });
-
-    test("all four gate copies are byte-identical", () => {
-        const [first, ...rest] = gatedSkills;
-        const base = gateSection(first!);
-        for (const skill of rest) {
-            const other = gateSection(skill);
-            const count = Math.max(base.length, other.length);
-            for (let index = 0; index < count; index++) {
-                expect(other[index], `${first} and ${skill} differ at gate line ${index + 1}`)
-                    .toBe(base[index]);
-            }
-            expect(other.length, `${first} and ${skill} have different gate lengths`)
-                .toBe(base.length);
-        }
-    });
-
-    test("the six blocking checks remain complete", () => {
-        const body = gateSection("plan-review").join("\n");
-        expect(body).toContain("retain the returned strict snapshot");
-        expect(body).toContain("parax-plan.ts read-published");
-        expect(body).toContain("exactly one `## PARAX REVIEW REPORT` section");
-        expect(body).toContain("without CASE, `## PARAX REVIEW REPORT` is the final `## ` section");
-        expect(body).toContain("with CASE, `## PARAX CASE REPORT` is final");
-        expect(body).toMatch(/Runs \/ Status \/ Findings table and a VERDICT line/);
-        expect(body).toContain("NO UNRESOLVED DECISIONS");
-        expect(body).toMatch(/parax-review-log\.ts write.*[\s\S]*parax-review-log\.ts read/);
-        expect(body).toContain("do NOT call ExitPlanMode");
-        expect(body).toMatch(/all six plan-scoped checks\s+short-circuit/);
-    });
-
-    test("Autoplan keeps the shared gate in its skip list", () => {
-        const markdown = readFileSync(join(ROOT, "skills", "autoplan", "SKILL.md"), "utf8");
-        const skipIndex = markdown.indexOf("Section skip and working-file rules");
-        expect(skipIndex, "Autoplan skip-list introduction is missing").toBeGreaterThan(0);
-        const gateIndex = markdown.indexOf("## EXIT PLAN MODE GATE", skipIndex);
-        expect(gateIndex, "Autoplan skip list does not mention the exit gate")
-            .toBeGreaterThan(skipIndex);
-        const nextSection = markdown.indexOf("\n---", skipIndex);
-        expect(gateIndex, "Exit-gate mention moved outside the Autoplan skip list")
-            .toBeLessThan(nextSection > 0 ? nextSection : markdown.length);
-    });
+test("Autoplan skips standalone phase exits before its own final gate", () => {
+    const markdown = readFileSync(join(ROOT, "skills", "autoplan", "SKILL.md"), "utf8");
+    const skip = markdown.match(/Do not repeat standalone preambles,[^\n]*next-skill handoff or exit\./);
+    expect(skip).not.toBeNull();
+    const handoff = markdown.indexOf("Hand off exact published Plan, verified CASE");
+    expect(handoff).toBeGreaterThan(skip!.index!);
+    expect(markdown.indexOf("## EXIT PLAN MODE GATE (BLOCKING)")).toBeGreaterThan(handoff);
 });

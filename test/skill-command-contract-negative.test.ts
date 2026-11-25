@@ -198,7 +198,7 @@ describe("command invocation extraction", () => {
             .toEqual([["get", "explain_level"]]);
     });
 
-    test("keeps quoted arguments and does not join continuation lines", () => {
+    test("keeps quoted arguments across a Bash line continuation", () => {
         const files = doc("quotes.md", [
             "```bash",
             "bun bin/parax-learning.ts search --query 'two words'",
@@ -208,7 +208,7 @@ describe("command invocation extraction", () => {
         ].join("\n"));
         expect(extractInvocations(root, files).map((invocation) => invocation.args)).toEqual([
             ["search", "--query", "two words"],
-            ["search", "--query"],
+            ["search", "--query", "next line"],
         ]);
     });
 

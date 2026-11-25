@@ -436,7 +436,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
 
         const pluginSkills = join(pluginRoot, "skills");
         const installed = readdirSync(pluginSkills).sort();
-        expect(installed).toHaveLength(27);
+        expect(installed).toHaveLength(28);
         expect(installed).toContain("plan");
         expect(installed).toContain("qa");
         expect(installed).toContain("qa-only");
@@ -449,7 +449,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
             const skillDir = join(pluginSkills, name);
             const prose = readFileSync(join(skillDir, "SKILL.md"), "utf8");
             expect(prose).toMatch(new RegExp(`^name:\\s*${name}$`, "m"));
-            expect(prose).not.toContain("PARAX_ROOT");
+            expect(prose).not.toContain("${PARAX_ROOT}");
         }
         expect(existsSync(join(pluginSkills, "plan-eng-review", "sections", "review-sections.md")))
             .toBe(true);

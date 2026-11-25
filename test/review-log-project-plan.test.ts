@@ -17,6 +17,7 @@ import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {genPlanFileReviewReport} from "../scripts/resolvers/gen-plan-file-review-report.ts";
 import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CONFIG_CLI = join(ROOT, "bin", "parax-config.ts");
@@ -24,6 +25,17 @@ const PLAN_CLI = join(ROOT, "bin", "parax-plan.ts");
 const REVIEW_LOG = join(ROOT, "bin", "parax-review-log.ts");
 const SLUG = join(ROOT, "bin", "parax-slug.ts");
 const dirs: string[] = [];
+
+/**
+ * 发布供评审台账关联的正式计划
+ * @param repo 夹具仓库
+ * @param home 隔离的用户目录
+ * @param problem 本次评审的问题
+ */
+function publishReviewPlan(repo: string, home: string, problem: string): string {
+    return publishCasePlan(ROOT, repo, {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")},
+        problem, "The review result is readable.");
+}
 
 /**
  * 在指定仓库和 HOME 中运行子进程
@@ -251,8 +263,7 @@ describe("standalone Plan Review records", () => {
 
     test("derives issues_open status from unresolved decisions and critical gaps", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
 
         const unresolved = writePlanReview(
             repo,
@@ -275,8 +286,7 @@ describe("standalone Plan Review records", () => {
 
     test("rejects incomplete or invalid semantic input before writing", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         const planReview = planReviewInput()["planReview"] as Record<string, unknown>;
         const invalid = [
             planReviewInput({mode: "full"}),
@@ -352,8 +362,7 @@ describe("standalone Plan Review records", () => {
 
     test("renders deterministic Dashboard and Review Report bytes from the strict Ledger", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
 
         const firstDashboard = dashboardOf(repo, home, plan);
@@ -394,8 +403,7 @@ describe("standalone Plan Review records", () => {
 
     test("shows the effective skip_eng_review value without changing review status", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
 
         const configured = run(repo, home, [
@@ -416,8 +424,7 @@ describe("standalone Plan Review records", () => {
 
     test("shows the selected Outside Voice source without changing main issue counts", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         const written = writePlanReview(
             repo,
             home,
@@ -451,8 +458,7 @@ describe("standalone Plan Review records", () => {
 
     test("shows this branch's Codex review in the report row and the CODEX line", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         git(repo, home, "checkout", "-qb", "other");
         writeReview(repo, home, {type: "codex-review", status: "clean", gate: "pass", findings: 7, findings_fixed: 7});
@@ -469,8 +475,7 @@ describe("standalone Plan Review records", () => {
 
     test("prints the supplied overlap analysis as the CROSS-MODEL line before VERDICT", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         writeReview(repo, home, {type: "codex-review", status: "issues_found", gate: "fail", findings: 3, findings_fixed: 1});
         const analysis = "Both flagged the cache gap; only Codex questioned the retry budget.";
@@ -494,7 +499,7 @@ describe("standalone Plan Review records", () => {
     test("combines fresh requirement and engineering voices only for the selected Plan", () => {
         const {repo, home, project} = createRepoFixture();
         const plan = join(project, "review-fixture--main-plan-20261005-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        writeFileSync(plan, "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
         const engineeringVoice = {
             type: "outside-voice", status: "issues_found", plan: basename(plan),
             phase: "plan-eng-review", source: "codex-only", findings: 2,
@@ -542,7 +547,7 @@ describe("standalone Plan Review records", () => {
             "Then the service returns HTTP 200",
             "",
         ].join("\n");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild the selected behavior.\n");
+        writeFileSync(plan, "# Plan: Review fixture\n\n## Problem Statement\nBuild the selected behavior.\n");
         writeFileSync(casePath, caseBody);
         expect(writePlanReview(repo, home, plan, planReviewInput({
             unresolved: 2,
@@ -611,8 +616,7 @@ describe("standalone Plan Review records", () => {
 
     test("runs the generic report publication blocks from the prepared revision", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild the selected behavior.\n");
+        const plan = publishReviewPlan(repo, home, "Build the selected behavior.");
         const reportTemp = join(home, ".parax", "tmp", "generic-report.md");
         mkdirSync(join(home, ".parax", "tmp"), {recursive: true});
         writeFileSync(reportTemp, [
@@ -677,8 +681,7 @@ describe("standalone Plan Review records", () => {
 
     test("reports commit drift and ignores records older than seven days", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         writeFileSync(join(repo, "changed.txt"), "changed\n");
         git(repo, home, "add", "changed.txt");
@@ -700,8 +703,7 @@ describe("standalone Plan Review records", () => {
 
     test("shows an unknown commit distance instead of failing when the review commit is gone", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         const ledger = join(project, "main-reviews.jsonl");
         const record = JSON.parse(readFileSync(ledger, "utf8")) as Record<string, unknown>;
@@ -715,8 +717,7 @@ describe("standalone Plan Review records", () => {
 
     test("lists this review's open items and counts only the other review types' unresolved decisions", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(
             repo,
             home,
@@ -760,8 +761,7 @@ describe("standalone Plan Review records", () => {
 
     test("blocks Dashboard and Report when the Ledger is malformed", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         expect(writePlanReview(repo, home, plan).status).toBe(0);
         writeFileSync(join(project, "main-reviews.jsonl"), "not-json\n");
 
@@ -775,9 +775,9 @@ describe("standalone Plan Review records", () => {
 describe("project-plan review evidence", () => {
     test("follows a selected plan across a branch switch without importing branch-only rows", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = "review-fixture-main-plan-20260820-100000.md";
+        const plan = "review-fixture--main-plan-20260820-100000.md";
         const planPath = join(project, plan);
-        writeFileSync(planPath, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        writeFileSync(planPath, "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
 
         const planReview = writePlanReview(repo, home, planPath, planReviewInput({}, {
             source: "subagent-only",
@@ -834,8 +834,8 @@ describe("project-plan review evidence", () => {
 
     test("keeps full Design review Plan evidence separate from branch-only Design rows", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = "review-fixture-main-plan-20260820-100000.md";
-        writeFileSync(join(project, plan), "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = "review-fixture--main-plan-20260820-100000.md";
+        writeFileSync(join(project, plan), "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
 
         writeReview(repo, home, {
             type: "design-review",
@@ -1046,8 +1046,8 @@ describe("design outside suggestions audit", () => {
 
     test("binds only explicitly supplied Plans and keeps root rows on their branch", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "design-main-plan-20260820-100000.md");
-        const body = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        const plan = join(project, "design--main-plan-20260820-100000.md");
+        const body = "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n";
         writeFileSync(plan, body);
         const input = JSON.stringify({designOutsideVoices: {status: "clean", source: "codex-only"}});
         const root = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], input);
@@ -1072,7 +1072,7 @@ describe("design outside suggestions audit", () => {
             {designOutsideVoices: {status: "invalid", source: "unavailable"}},
             {designOutsideVoices: {status: "clean", source: "invalid"}},
             {designOutsideVoices: {status: "clean", source: "unavailable", extra: true}},
-            {...valid, plan: "design-main-plan-20260820-100000.md"},
+            {...valid, plan: "design--main-plan-20260820-100000.md"},
             {...valid, ts: "2026-09-10T00:00:00.000Z"},
         ]) {
             const result = run(repo, home, ["bun", REVIEW_LOG, "write-design-outside-voices"], JSON.stringify(value));
@@ -1111,8 +1111,8 @@ describe("design outside suggestions audit", () => {
 describe("public planning review inputs", () => {
     test.each(["write-plan-review", "write-autoplan"])("%s keeps reverted results current and exact retries unchanged", (command) => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        const body = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        const plan = join(project, "review-fixture--main-plan-20260820-100000.md");
+        const body = "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n";
         writeFileSync(plan, body);
         const inputPath = join(home, "batch.json");
         const ledger = join(project, "main-reviews.jsonl");
@@ -1192,9 +1192,9 @@ describe("public planning review inputs", () => {
 
     test("scopes exact retries by Plan, review type, and current commit", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        const otherPlan = join(project, "other-main-plan-20260820-100000.md");
-        const body = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        const plan = join(project, "review-fixture--main-plan-20260820-100000.md");
+        const otherPlan = join(project, "other--main-plan-20260820-100000.md");
+        const body = "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n";
         writeFileSync(plan, body);
         writeFileSync(otherPlan, body);
         const first = writePlanReview(repo, home, plan);
@@ -1221,8 +1221,7 @@ describe("public planning review inputs", () => {
 
     test("does not reuse an older branch result after newer Plan evidence", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         const input = planReviewInput({unresolved: 1});
         const first = writePlanReview(repo, home, plan, input);
         expect(first.status, first.stderr).toBe(0);
@@ -1249,8 +1248,7 @@ describe("public planning review inputs", () => {
 
     test("publishes current evidence instead of reusing an expired review", () => {
         const {repo, home, project} = createRepoFixture();
-        const plan = join(project, "review-fixture-main-plan-20260820-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        const plan = publishReviewPlan(repo, home, "Build it.");
         const first = writePlanReview(repo, home, plan);
         expect(first.status, first.stderr).toBe(0);
         const record = JSON.parse(first.stdout).records[0];
@@ -1271,7 +1269,7 @@ describe("public planning review inputs", () => {
     test("preserves the seven requirement fields and derives status in the five-object batch", () => {
         const {repo, home, project} = createRepoFixture();
         const plan = join(project, "review-fixture--main-plan-20261010-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        writeFileSync(plan, "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
         const inputPath = join(home, "batch.json");
         const voice = {status: "clean", source: "codex+subagent", consensusConfirmed: 0, consensusDisagree: 0};
         const input = {
@@ -1311,7 +1309,7 @@ describe("public planning review inputs", () => {
     test("writes Case records through the generic writer without adding them to planning Outside Voice", () => {
         const {repo, home, project} = createRepoFixture();
         const plan = join(project, "review-fixture--main-plan-20261010-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        writeFileSync(plan, "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
         const record = {type: "plan-case-review", status: "issues_found", plan: basename(plan), unresolved: 1, issues_found: 2};
         writeReview(repo, home, record);
         writeReview(repo, home, {...record, plan: "other--main-plan-20261010-100000.md", issues_found: 99});
@@ -1403,7 +1401,7 @@ describe("public planning review inputs", () => {
     ])("keeps the exact independent CASE link for %s and rejects wrong references", (planName, caseName) => {
         const {repo, home, project} = createRepoFixture();
         const plan = join(project, planName);
-        const original = "# Plan\n\n## Problem Statement\nBuild it.\n";
+        const original = "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n";
         writeFileSync(plan, original);
         const absent = run(repo, home, ["bun", REVIEW_LOG, "render-report", plan, "--review", "plan-review", "--cross-model", ""]);
         expect(absent.status, absent.stderr).toBe(0);
@@ -1435,7 +1433,7 @@ describe("public planning review inputs", () => {
     test("rejects dual-source standalone requirement input before writing any record", () => {
         const {repo, home, project} = createRepoFixture();
         const plan = join(project, "review-fixture--main-plan-20261010-100000.md");
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nBuild it.\n");
+        writeFileSync(plan, "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
         const rejected = writePlanReview(repo, home, plan, planReviewInput({}, {
             source: "codex+subagent", findings: 0, consensus_confirmed: 0, consensus_disagree: 0,
         }));

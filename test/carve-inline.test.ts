@@ -36,6 +36,28 @@ describe("sectioned Skill A/B control", () => {
         expect(SKILLS.length).toBeGreaterThan(0);
     });
 
+    test("preserves the business checks and closeout following each section read", () => {
+        for (const [skill, anchor] of Object.entries({
+            "design-consultation": "Verify\nthe selected output",
+            "design-html": "Confirm accurate source consumption",
+            "design-review": "Confirm running-page intake",
+            plan: "If missing, obtain it before doing any dependent work.",
+            "plan-case-review": "behavior coverage and individual decisions checked",
+            "plan-design-review": "Verify Phase 4–6 ran in",
+            "plan-eng-review": "Check the four sections, Tests checklist write/readback",
+            "plan-review": "and the eleven checks, Required Outputs and Review Report followed it",
+            "qa-only": "If one was missed, read it and complete only the missing work",
+            ship: "If you executed any of those",
+        })) {
+            const carved = readFileSync(join(REPO, "skills", skill, "SKILL.md"), "utf8");
+            const heading = carved.indexOf(SELF_CHECK_HEADING);
+            const start = carved.indexOf(anchor, heading);
+            expect(heading, skill).toBeGreaterThanOrEqual(0);
+            expect(start, skill).toBeGreaterThan(heading);
+            expect(buildInlinedSkill(skill), skill).toContain(carved.slice(start).trimEnd());
+        }
+    });
+
     describe.each(SKILLS)("%s", (skill) => {
         test("keeps the generated experiment product sectioned", () => {
             const carved = readFileSync(join(REPO, "skills", skill, "SKILL.md"), "utf8");
@@ -49,8 +71,8 @@ describe("sectioned Skill A/B control", () => {
                 .not.toContain(STOP_POINTER);
             expect(inlined, "Inlined control retains the section index")
                 .not.toContain(SECTION_INDEX_HEADING);
-            expect(inlined, "Inlined control retains the section self-check")
-                .not.toContain(SELF_CHECK_HEADING);
+            expect(inlined, "Inlined control retains a file-read instruction")
+                .not.toMatch(/issued a Read for each|read the pointed-to file|read both indexed Sections|read the section at the generated pointer|Read linked sections when supplied/i);
             expect(inlined, "Inlined control still mentions the section index")
                 .not.toContain("Section index named");
             expect(inlined, "Inlined control retains a sections path")
@@ -62,8 +84,8 @@ describe("sectioned Skill A/B control", () => {
             const sections = renderedSections(skill);
             expect(sections.length, `${skill} has no rendered sections`).toBeGreaterThan(0);
             for (const {file, body} of sections) {
-                const headings = [...body.matchAll(/^## .+$/gm)].map((match) => match[0]);
-                expect(headings.length, `${file} has no H2 heading`).toBeGreaterThan(0);
+                const headings = [...body.matchAll(/^#{2,6} .+$/gm)].map((match) => match[0]);
+                expect(headings.length, `${file} has no section heading`).toBeGreaterThan(0);
                 for (const heading of headings) {
                     expect(inlined, `Inlined control lacks ${file} heading ${heading}`)
                         .toContain(heading);
@@ -72,7 +94,7 @@ describe("sectioned Skill A/B control", () => {
         });
 
         test("keeps the control size close to the section union", () => {
-            // 允许移除指针、索引和自检造成的小幅体积差
+            // 内联后只应少掉指针、索引等分段说明
             const inlinedBytes = Buffer.byteLength(buildInlinedSkill(skill), "utf8");
             const {unionBytes} = readSkillForParity(REPO, skill);
             const ratio = inlinedBytes / unionBytes;

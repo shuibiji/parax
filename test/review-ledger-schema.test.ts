@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证生成 Skill 和类型化 Autoplan 写入器的评审台账契约
  */
-import {describe, test, expect} from "bun:test";
+import {beforeAll, describe, test, expect} from "bun:test";
 import {
     mkdirSync,
     mkdtempSync,
@@ -10,13 +10,14 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
+import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
 interface WriteSite {
     file: string;
-    line: number;
     type: string;
     keys: Set<string>;
     payload: string;
@@ -30,30 +31,18 @@ interface WriteSite {
 function writeSites(): WriteSite[] {
     const sites: WriteSite[] = [];
     for (const rel of [...new Bun.Glob("skills/**/*.md").scanSync({cwd: ROOT})].sort()) {
-        readFileSync(join(ROOT, rel), "utf8").split("\n").forEach((line, index) => {
-            if (!line.includes("parax-review-log.ts write")) {
+        readFileSync(join(ROOT, rel), "utf8").split("\n").forEach((line) => {
+            if (!/parax-review-log\.ts"? write(?:\s|$)/.test(line)) {
                 return;
             }
             const payload = line.match(/(?:echo|printf '%s')\s+'(\{.*?\})'/)?.[1];
-            if (!payload) {
-                return;
-            }
-            const boundPlanReview = line.includes("parax-review-log.ts write-plan-review");
-            const type = boundPlanReview
-                ? "plan-review"
-                : payload.match(/"type"\s*:\s*"([^"]+)"/)?.[1];
-            if (!type) {
+            const type = payload?.match(/"type"\s*:\s*"([^"]+)"/)?.[1];
+            if (!payload || !type) {
                 return;
             }
             const keys = new Set([...payload.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"\s*:/g)].map((m) => m[1]!));
-            if (boundPlanReview) {
-                for (const field of ["type", "status", "plan"]) {
-                    keys.add(field);
-                }
-            }
             sites.push({
                 file: rel,
-                line: index + 1,
                 type,
                 keys,
                 payload,
@@ -65,86 +54,53 @@ function writeSites(): WriteSite[] {
 }
 
 /**
- * 收集 Autoplan 类型化输入到台账记录的固定映射点
- * @returns Autoplan 台账映射点
+ * 通过正式计划和台账命令读取各类型化写入器的回执
  */
-function autoplanWriteSites(): WriteSite[] {
-    const file = "bin/parax-review-log.ts";
-    const text = readFileSync(join(ROOT, file), "utf8");
-    const start = text.indexOf("function readAutoplanReviewInput(");
-    const end = text.indexOf("function validateReviewPlan(", start);
-    if (start < 0 || end < 0) {
-        throw new Error("Autoplan Review Ledger mapping is missing");
-    }
-    const section = text.slice(start, end);
-    const planBound = new Set([
-        "plan-review",
-        "plan-design-review",
-        "plan-eng-review",
-    ]);
-    return [...section.matchAll(
-        /\{\s*type: "(plan-review|plan-design-review|plan-eng-review|autoplan-voices)"[\s\S]*?\n\s*\}/g,
-    )].map((match) => {
-        const type = match[1]!;
-        const source = match[0];
-        const keys = new Set(
-            [...source.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*):/gm)]
-                .map((field) => field[1]!),
-        );
-        if (planBound.has(type)) {
-            keys.add("plan");
+function boundWriteSites(): WriteSite[] {
+    const fx = setupSkillFixture({repoRoot: ROOT, skillName: "review"});
+    try {
+        const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+        const plan = publishCasePlan(ROOT, fx.root, env, "Verify the checkout.", "Payment is available.");
+        const primary = {unresolved: 0, critical_gaps: 0, issues_found: 1, mode: "HOLD_SCOPE",
+            scope_proposed: 0, scope_accepted: 0, scope_deferred: 0};
+        const voice = {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0};
+        const inputPath = join(fx.root, "autoplan-input.json");
+        writeFileSync(inputPath, JSON.stringify({planReview: primary, planReviewVoice: voice,
+            designReview: {status: "clean", unresolved: 0, issuesFound: 1, visualStatus: "pass"},
+            engineeringReview: {status: "clean", unresolved: 0, issuesFound: 1, criticalGaps: 0, mode: "FULL_REVIEW"},
+            engineeringReviewVoice: voice}));
+        const sites: WriteSite[] = [];
+        for (const [command, args, input] of [
+            ["write-autoplan", [plan, inputPath], null],
+            ["write-plan-review", [plan], {planReview: primary, outsideVoice: {source: "codex-only", findings: 0, consensus_confirmed: 0, consensus_disagree: 0}}],
+            ["write-plan-design-review", [plan], {planDesignReview: {initial_score: 6, overall_score: 8, unresolved: 0, decisions_made: 1}}],
+            ["write-design-outside-voices", [], {designOutsideVoices: {status: "clean", source: "codex-only"}}],
+            ["write-design-outside-voices", [plan], {designOutsideVoices: {status: "clean", source: "codex-only"}}],
+        ] as const) {
+            const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-review-log.ts"), command, ...args], {
+                cwd: fx.root, env, stdin: input ? Buffer.from(JSON.stringify(input)) : "ignore", stdout: "pipe", stderr: "pipe",
+            });
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            const receipt = JSON.parse(result.stdout.toString()) as {ledgerPath: string; records: Array<Record<string, unknown>>};
+            for (const {ts, commit, ...record} of receipt.records) {
+                expect(ts).toBeString();
+                expect(commit).toBeString();
+                if (record.plan !== undefined) {
+                    expect(record.plan).toBe(basename(plan));
+                }
+                sites.push({file: `${command} receipt`, command, type: String(record.type), keys: new Set(Object.keys(record)), payload: JSON.stringify(record)});
+            }
         }
-        return {
-            file,
-            line: text.slice(0, start + match.index).split("\n").length,
-            type,
-            keys,
-            payload: source
-                .replace(/([A-Za-z_][A-Za-z0-9_]*):/g, '"$1":')
-                .replace(/\s+/g, ""),
-            command: "parax-review-log.ts write-autoplan",
-        };
-    });
+        return sites;
+    } finally {
+        fx.cleanup();
+    }
 }
 
-/**
- * 收集 standalone Plan Review 事务中的 Outside Voice 映射点
- * @returns Plan Review Outside Voice 台账映射点
- */
-function planReviewOutsideVoiceWriteSites(): WriteSite[] {
-    const file = "bin/parax-review-log.ts";
-    const text = readFileSync(join(ROOT, file), "utf8");
-    const start = text.indexOf("if (input.outsideVoice !== null)");
-    const end = text.indexOf("return writeReviewRecords", start);
-    if (start < 0 || end < 0) {
-        throw new Error("Plan Review Outside Voice Ledger mapping is missing");
-    }
-    const section = text.slice(start, end);
-    const match = /\{\s*type: "outside-voice"[\s\S]*?\n\s*\}/.exec(section);
-    if (!match) {
-        throw new Error("Plan Review Outside Voice record is missing");
-    }
-    const source = match[0];
-    return [{
-        file,
-        line: text.slice(0, start + match.index).split("\n").length,
-        type: "outside-voice",
-        keys: new Set(
-            [...source.matchAll(/^\s*([A-Za-z_][A-Za-z0-9_]*):/gm)]
-                .map((field) => field[1]!),
-        ),
-        payload: source
-            .replace(/([A-Za-z_][A-Za-z0-9_]*):/g, '"$1":')
-            .replace(/\s+/g, ""),
-        command: "parax-review-log.ts write-plan-review",
-    }];
-}
-
-const sites = [
-    ...writeSites(),
-    ...autoplanWriteSites(),
-    ...planReviewOutsideVoiceWriteSites(),
-];
+const sites = writeSites();
+beforeAll(() => {
+    sites.push(...boundWriteSites());
+});
 
 /**
  * 筛选指定类型的台账写入点
@@ -160,12 +116,12 @@ const forType = (type: string): WriteSite[] => sites.filter((site) => site.type 
  */
 function expectFields(site: WriteSite, required: string[]): void {
     for (const field of required) {
-        expect(site.keys.has(field), `${site.file}:${site.line} is missing ${field}`).toBe(true);
+        expect(site.keys.has(field), `${site.file} is missing ${field}`).toBe(true);
     }
 }
 
-describe("review ledger schema scenario 1", () => {
-    test("review ledger schema scenario 2", () => {
+describe("generated Review Ledger records", () => {
+    test("discovers literal producers and typed writer records", () => {
         expect(sites.length).toBeGreaterThanOrEqual(14);
         expect(new Set(sites.map((s) => s.type))).toEqual(new Set([
             "plan-review",
@@ -175,11 +131,9 @@ describe("review ledger schema scenario 1", () => {
             "autoplan-voices",
             "outside-voice",
             "adversarial-review",
-            "codex-review",
-            "design-review",
+            "design-outside-voices",
             "design-review-lite",
             "review",
-            "qa",
             "ship",
         ]));
     });
@@ -188,13 +142,13 @@ describe("review ledger schema scenario 1", () => {
         for (const site of sites) {
             expectFields(site, ["type", "status"]);
             for (const field of ["ts", "commit"]) {
-                expect(site.keys.has(field), `${site.file}:${site.line} supplies writer-owned ${field}`)
+                expect(site.keys.has(field), `${site.file} supplies writer-owned ${field}`)
                     .toBe(false);
             }
         }
     });
 
-    test("review ledger schema scenario 4", () => {
+    test("standalone and Autoplan review records retain scope and binding", () => {
         const planReview = forType("plan-review");
         const autoplan = planReview.filter((site) => site.payload.includes('"via":"autoplan"'));
         const standalone = planReview.filter((site) => !site.keys.has("via"));
@@ -204,12 +158,7 @@ describe("review ledger schema scenario 1", () => {
         }
         expect(autoplan.length, "plan-review lacks the Autoplan source").toBeGreaterThan(0);
         for (const site of autoplan) {
-            for (const field of [
-                "critical_gaps", "mode", "scope_proposed", "scope_accepted", "scope_deferred",
-            ]) {
-                expect(site.keys.has(field), `${site.file}:${site.line} changes the Autoplan schema`)
-                    .toBe(false);
-            }
+            expectFields(site, ["critical_gaps", "mode", "scope_proposed", "scope_accepted", "scope_deferred"]);
         }
         expect(standalone.length, "plan-review lacks a standalone record").toBeGreaterThan(0);
         for (const site of standalone) {
@@ -249,14 +198,15 @@ describe("review ledger schema scenario 1", () => {
 
     test("full and lite Design reviews keep separate ownership and evidence fields", () => {
         const full = forType("design-review");
-        expect(full.length).toBe(2);
-        expect(full.filter((site) => site.keys.has("plan"))).toHaveLength(1);
-        expect(full.filter((site) => !site.keys.has("plan"))).toHaveLength(1);
-        for (const site of full) {
-            expectFields(site, [
-                "mode", "audit_id", "report_path", "issues_found", "issues_fixed",
-                "unresolved",
-            ]);
+        expect(full).toHaveLength(0);
+        const fullReport = readFileSync(join(ROOT, "skills/design-review/sections/report-and-followup.md"), "utf8");
+        expect(fullReport).toContain("audit report-finalize");
+        expect(fullReport).toContain("`reportPath`, full report, PR Summary and `indexPath`");
+        const voices = forType("design-outside-voices");
+        expect(voices).toHaveLength(2);
+        expect(voices.filter((site) => site.keys.has("plan"))).toHaveLength(1);
+        for (const site of voices) {
+            expectFields(site, ["status", "source"]);
         }
 
         const lite = forType("design-review-lite");
@@ -270,15 +220,19 @@ describe("review ledger schema scenario 1", () => {
     });
 
     test("QA records preserve run authority and the optional Plan placeholder", () => {
-        const matching = forType("qa");
-        expect(matching).toHaveLength(2);
-        for (const site of matching) {
-            expectFields(site, ["owner", "run_id", "qa_result", "unverified", "current"]);
+        for (const [owner, section, absence] of [
+            ["qa", "report-and-todos", "omit the whole pair otherwise"],
+            ["qa-only", "execute-and-report", "Omit `plan` entirely for standalone"],
+        ] as const) {
+            const text = readFileSync(join(ROOT, `skills/${owner}/sections/${section}.md`), "utf8");
+            expect(text).toContain(`"owner":"${owner}"`);
+            expect(text).toContain('"type":"qa"');
+            for (const field of ["plan", "status", "run_id", "qa_result", "unverified", "current"]) {
+                expect(text).toContain(`"${field}"`);
+            }
+            expect(text).toContain(absence);
+            expect(text).toContain('parax-review-log.ts" write');
         }
-        expect(matching.filter((site) => site.keys.has("plan"))).toHaveLength(2);
-        expect(matching.map((site) => site.payload.match(/"owner":"([^"]+)"/)?.[1]).sort())
-            .toEqual(["qa", "qa-only"]);
-        expect(matching.every((site) => site.payload.includes("selected-plan-basename-only-when-present"))).toBe(true);
     });
 
     test("planning Outside Voice records carry a Plan while branch audits do not", () => {
@@ -286,7 +240,7 @@ describe("review ledger schema scenario 1", () => {
         expect(adversarial.length).toBeGreaterThan(0);
         for (const site of adversarial) {
             expectFields(site, ["source"]);
-            expect(site.keys.has("plan"), `${site.file}:${site.line} branch records must not include plan`)
+            expect(site.keys.has("plan"), `${site.file} branch records must not include plan`)
                 .toBe(false);
         }
 
@@ -294,14 +248,14 @@ describe("review ledger schema scenario 1", () => {
         expect(outside.length).toBeGreaterThanOrEqual(3);
         for (const site of outside) {
             expectFields(site, ["source", "phase", "consensus_confirmed", "consensus_disagree"]);
-            const planningReview = ["plan-review", "plan-eng-review"]
+            const planningReview = ["plan-review", "plan-eng-review", "plan-case-review"]
                 .some((phase) => site.payload.includes(`"phase":"${phase}"`));
             if (planningReview) {
                 expectFields(site, ["plan", "findings"]);
             } else {
-                expect(site.keys.has("plan"), `${site.file}:${site.line} branch records must not include plan`)
+                expect(site.keys.has("plan"), `${site.file} branch records must not include plan`)
                     .toBe(false);
-                expect(site.keys.has("findings"), `${site.file}:${site.line} branch records must not include findings`)
+                expect(site.keys.has("findings"), `${site.file} branch records must not include findings`)
                     .toBe(false);
             }
         }
@@ -309,9 +263,9 @@ describe("review ledger schema scenario 1", () => {
             .toHaveLength(1);
     });
 
-    test("review ledger schema scenario 6", () => {
+    test("generated engineering outside voice writes a Plan-bound record", () => {
         const matching = forType("outside-voice")
-            .filter((site) => site.command.startsWith("echo "));
+            .filter((site) => site.command.startsWith("echo ") && site.payload.includes('"phase":"plan-eng-review"'));
         expect(matching.map((site) => site.file).sort()).toEqual([
             "skills/plan-eng-review/sections/review-sections.md",
         ]);
@@ -366,6 +320,7 @@ describe("review ledger schema scenario 1", () => {
             expect(headResult.exitCode, output(headResult.stderr)).toBe(0);
             const head = output(headResult.stdout).trim();
 
+            const plan = publishCasePlan(ROOT, repo, env, "Verify checkout.", "Payment is available.");
             for (const site of matching) {
                 const command = site.command
                     .replace('"status":"clean|issues_found"', '"status":"clean"')
@@ -373,9 +328,9 @@ describe("review ledger schema scenario 1", () => {
                         '"source":"codex-only|subagent-only"',
                         '"source":"subagent-only"',
                     )
-                    .replace('"plan":"<basename>"', '"plan":"tester--main-plan-20261005-120000.md"')
+                    .replace('"plan":"<basename>"', `"plan":"${basename(plan)}"`)
                     .replace('"findings":N', '"findings":0');
-                expect(command, `${site.file}:${site.line} retained placeholder values`).not.toBe(site.command);
+                expect(command, `${site.file} retained placeholder values`).not.toBe(site.command);
                 expect(command).not.toContain("clean|issues_found");
                 expect(command).not.toContain("codex-only|subagent-only");
                 expect(command).not.toContain("<basename>");
@@ -383,7 +338,7 @@ describe("review ledger schema scenario 1", () => {
                 expect(command).not.toMatch(/consensus_(?:confirmed|disagree)":N/);
 
                 const result = run(["bash", "-c", command]);
-                expect(result.exitCode, `${site.file}:${site.line}\n${output(result.stderr)}`).toBe(0);
+                expect(result.exitCode, `${site.file}\n${output(result.stderr)}`).toBe(0);
             }
 
             const readResult = run([
@@ -401,7 +356,7 @@ describe("review ledger schema scenario 1", () => {
                 expect(record["type"]).toBe("outside-voice");
                 expect(record["status"]).toBe("clean");
                 expect(record["source"]).toBe("subagent-only");
-                expect(record["plan"]).toBe("tester--main-plan-20261005-120000.md");
+                expect(record["plan"]).toBe(basename(plan));
                 expect(record["findings"]).toBe(0);
                 expect(record["consensus_confirmed"]).toBe(0);
                 expect(record["consensus_disagree"]).toBe(0);
@@ -412,7 +367,7 @@ describe("review ledger schema scenario 1", () => {
         }
     });
 
-    test("review ledger schema scenario 7", () => {
+    test("Autoplan retains both phase voice records", () => {
         const matching = forType("autoplan-voices");
         expect(matching.map((site) =>
             site.payload.match(/"phase":"([^"]+)"/)?.[1]
@@ -425,9 +380,15 @@ describe("review ledger schema scenario 1", () => {
         }
     });
 
-    test("review ledger schema scenario 8", () => {
+    test("Review and Ship both provide review metrics and finding dispositions", () => {
         const reviews = forType("review");
-        expect(reviews.length).toBe(2);
+        expect(reviews).toHaveLength(1);
+        const review = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
+        expect(review).toContain('"$REVIEW_RECORD" | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write');
+        const input = review.split("Set `REVIEW_RECORD`")[1]!.split("```bash")[0]!;
+        for (const field of ["plan", "status", "issues_found", "critical", "informational", "quality_score", "findings", "checklists"]) {
+            expect(input).toContain(field);
+        }
         for (const site of reviews) {
             expectFields(site, ["plan", "issues_found", "critical", "informational", "quality_score", "findings", "checklists"]);
         }
@@ -436,7 +397,7 @@ describe("review ledger schema scenario 1", () => {
         expect(shipReview!.payload).toContain('"via":"ship"');
     });
 
-    test("review ledger schema scenario 9", () => {
+    test("Ship provides release metrics", () => {
         const matching = forType("ship");
         expect(matching.length).toBe(1);
         expectFields(matching[0]!, [
@@ -449,10 +410,8 @@ describe("review ledger schema scenario 1", () => {
             "scripts/resolvers/gen-review-dashboard.ts",
             "scripts/resolvers/gen-exit-plan-mode-gate.ts",
             "skills/plan-case-review/SKILL.md.tmpl",
-            "skills/plan-eng-review/SKILL.md.tmpl",
-            "skills/implement/SKILL.md.tmpl",
-            "skills/review/SKILL.md.tmpl",
-            "skills/codex/SKILL.md.tmpl",
+            "skills/plan-eng-review/sections/review-sections.md",
+            "skills/codex/SKILL.md",
         ];
         for (const rel of consumers) {
             const text = readFileSync(join(ROOT, rel), "utf8");
@@ -461,63 +420,27 @@ describe("review ledger schema scenario 1", () => {
             expect(text, `${rel} does not define the optional-absence state`)
                 .toMatch(/empty array|absent|no prior review/);
         }
+        const implement = readFileSync(join(ROOT, "skills/implement/SKILL.md"), "utf8");
+        expect(implement).toContain("including an empty Ledger");
+        expect(implement).toContain("stop work dependent on engineering evidence; never use partial stdout");
+        const review = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
+        expect(review).toContain("Missing optional records: skip");
+        expect(review).toContain("On a read error keep the original diagnostic and continue checks independent of that record");
     });
 
-    /**
-     * 验证落账字段示例与处理结果契约一致
-     */
-    describe("review ledger schema scenario 12", () => {
-        /**
-         * 提取 findings 字段后的 JSON 示例
-         * @param rel Skill 相对路径
-         * @returns JSON 示例
-         */
-        function findingsShape(rel: string): string {
-            const text = readFileSync(join(ROOT, rel), "utf8");
-            // 锚定字段说明标题，不依赖标题后的说明文字
-            const anchor = "`findings` = array of per-finding records";
-            const from = text.indexOf(anchor);
-            if (from < 0) {
-                throw new Error(`${rel} has no findings field list`);
-            }
-            const rest = text.slice(from + anchor.length);
-            const json = /\{[^{}]*"action"[^{}]*\}/.exec(rest);
-            if (!json) {
-                throw new Error(`${rel} has no JSON example after the findings list`);
-            }
-            return json[0];
-        }
+    test("Review and Ship distinguish skipped findings from other dispositions", () => {
+        const review = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
+        expect(review).toContain("integer `confidence` 1–10, `action` (`auto-fixed`, `fixed`, `skipped`), and actual `file` for skipped");
+        const ship = readFileSync(join(ROOT, "skills/ship/sections/pre-merge-review.md"), "utf8");
+        expect(ship).toContain("Each entry records `action` and `confidence`; a skipped entry also requires `file`");
+        expect(ship).toContain('{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}');
+    });
 
-        // 两个产物在落账位置声明 findings 形状
-        const SITES = ["skills/review/SKILL.md", "skills/ship/sections/pre-merge-review.md"];
-
-        test("review ledger schema scenario 14", () => {
-            // 读端只接受关键字段完整的跳过项
-            for (const rel of SITES) {
-                const shape = findingsShape(rel);
-                // 数字占位符归一化后解析，其余字段保留原始形状
-                const obj = JSON.parse(shape.replace(/:\s*N\b/g, ":0")) as Record<string, unknown>;
-                for (const field of ["action", "file"]) {
-                    expect(Object.hasOwn(obj, field), `${rel} findings omit ${field}`).toBe(true);
-                    const v = obj[field];
-                    expect(typeof v, `${rel} ${field} is not a string: ${JSON.stringify(v)}`)
-                        .toBe("string");
-                    expect((v as string).trim().length,
-                        `${rel} ${field} is empty`).toBeGreaterThan(0);
-                }
-                // confidence 使用非空数字占位符
-                expect(Object.hasOwn(obj, "confidence"), `${rel} findings omit confidence`).toBe(true);
-                expect(shape, `${rel} confidence has no placeholder`).toMatch(/"confidence"\s*:\s*[^,}\s"]/);
-                expect(shape, `${rel} confidence is null`).not.toMatch(/"confidence"\s*:\s*null/);
-            }
-        });
-
-        test("uses the same disposition fields in Review and Ship", () => {
-            for (const rel of SITES) {
-                const shape = findingsShape(rel);
-                const fields = Object.keys(JSON.parse(shape.replace(/:\s*N\b/g, ":7")));
-                expect(fields).toEqual(["action", "file", "confidence"]);
-            }
-        });
+    test("Codex writes the branch-scoped review inputs through the strict writer", () => {
+        const text = readFileSync(join(ROOT, "skills/codex/SKILL.md"), "utf8");
+        expect(text).toContain("one codex-review record for the actual attempt");
+        expect(text).toContain('parax-review-log.ts" write <<\'PARAX_CODEX_RECORD\'');
+        expect(text).toContain("one JSON object containing type, status, gate, findings, findings_fixed");
+        expect(text).toContain("no plan or mode field belongs in this branch-scoped record");
     });
 });

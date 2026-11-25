@@ -16,13 +16,17 @@ import {
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+
 const ROOT = join(import.meta.dir, "..");
 const REVIEW_LOG = join(ROOT, "bin", "parax-review-log.ts");
 const CHECKLIST_STATS = join(ROOT, "bin", "parax-checklist-stats.ts");
 const SLUG_BIN = join(ROOT, "bin", "parax-slug.ts");
 
 let sandbox = "";
-let repo = "";
+let repo = UNINITIALIZED_DIR;
 let home = "";
 let stateRoot = "";
 let slug = "";
@@ -205,10 +209,7 @@ beforeEach(() => {
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     slug = result.stdout.toString().trim();
-    const projectDir = join(stateRoot, "projects", slug);
-    mkdirSync(projectDir, {recursive: true});
-    planFile = join(projectDir, "tester-main-plan-20260830-010203.md");
-    writeFileSync(planFile, "# Plan\n\n## Problem Statement\nBuild it.\n");
+    planFile = publishCasePlan(ROOT, repo, childEnv(), "Build it.", "The review result is readable.");
 });
 
 afterEach(() => {

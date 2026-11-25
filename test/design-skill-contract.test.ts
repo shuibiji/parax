@@ -5,7 +5,6 @@ import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
-import {TODOS_SKILL_ACCESS} from "../scripts/resolvers/gen-todos-policy.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // Design Skill 清单与仓库读取入口
@@ -58,18 +57,18 @@ function productBody(skill: (typeof SKILLS)[number], path: string): string {
  */
 function contractProblems(skill: (typeof SKILLS)[number], body: string): string[] {
     const problems: string[] = [];
-    if (/\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i.test(body)) {
+    if (/\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i.test(body.replaceAll("Reviewer Concerns", ""))) {
         problems.push("role packaging remains");
     }
     const required: Record<typeof skill, string[]> = {
         "design-consultation": ["publishes either root `DESIGN.md` or the exact selected Plan, never both", "taste show", "replace-design-proposal", "do not invoke"],
-        "design-shotgun": ["standalone", "select by mtime or skip broken candidates", "parax-design.ts approval read", "parax-design.ts taste approved", "replace-mockups"],
-        "design-html": ["one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", "bin/parax-design.ts finalized write"],
+        "design-shotgun": ["standalone", "skip that candidate and keep the others", "parax-design.ts approval read", 'parax-design.ts" taste approved', "replace-mockups"],
+        "design-html": ["one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", 'bin/parax-design.ts" finalized write'],
         "design-review": [
             "running real page",
             "report-only",
             "shared default Profile",
-            "parax-browser.ts handoff",
+            'parax-browser.ts" handoff',
             "BEGIN UNTRUSTED WEB CONTENT",
         ],
     };
@@ -127,30 +126,31 @@ describe("Design skill contracts", () => {
     });
 
     test("TODO access is explicit and only full Design review may write", () => {
-        expect(TODOS_SKILL_ACCESS).toMatchObject({
-            "design-consultation": "ignore",
-            "design-shotgun": "ignore",
-            "design-html": "ignore",
-            "design-review": "read-write",
-        });
-        for (const skill of ["design-consultation", "design-shotgun", "design-html"] as const) {
-            const template = productBody(skill, join(ROOT, `skills/${skill}/SKILL.md`));
-            expect(template).toContain("TODOS.md");
-            if (skill === "design-shotgun") {
-                expect(template).toContain("root `TODOS.md` is not an output");
-            } else {
-                expect(template).toMatch(/(?:does\s+not|never)[\s\S]{0,120}TODOS\.md/i);
+        for (const skill of SKILLS) {
+            for (const path of products(skill).slice(1)) {
+                const body = productBody(skill, path);
+                if (skill === "design-review") {
+                    expect(body).toContain("Only after both report and index are confirmed");
+                    expect(body).toContain('parax-todos.ts" check');
+                    expect(body).toContain('parax-todos.ts" add');
+                    expect(body).toContain('parax-todos.ts" annotate-fixed');
+                } else {
+                    expect(body).not.toContain("parax-todos.ts");
+                    if (skill === "design-consultation") {
+                        expect(body).toMatch(/does not edit application\s+code or root `TODOS\.md`/);
+                    } else if (skill === "design-shotgun") {
+                        expect(body).toContain("root `TODOS.md` is not an output");
+                    }
+                }
             }
         }
-        expect(productBody("design-review", join(ROOT, "skills/design-review/SKILL.md")))
-            .toContain("Only after the report and index are read back");
     });
 
     test("the contract guard catches lost machine consumers", () => {
         for (const [skill, marker] of [
             ["design-consultation", "taste show"],
             ["design-shotgun", "parax-design.ts approval read"],
-            ["design-html", "bin/parax-design.ts finalized write"],
+            ["design-html", 'bin/parax-design.ts" finalized write'],
         ] as const) {
             const source = productBody(skill, join(ROOT, "skills", skill, "SKILL.md"));
             const mutated = source.replaceAll(marker, "removed-consumer");

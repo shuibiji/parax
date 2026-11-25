@@ -48,48 +48,49 @@ describe("QA consumers", () => {
 
     test("Review checks exact finalized QA currentness without replacing code gates", () => {
         const review = read("skills/review/SKILL.md");
-        expect(review).toContain("## QA evidence");
-        expect(review).toContain("parax-qa-run.ts list");
-        expect(review).toContain("The list command must exit zero before its JSON is used");
-        expect(review).toContain("A validated empty runs array means no QA run exists");
-        expect(review).toContain("an existing run candidate is incomplete, malformed, or unreadable");
-        expect(review).toContain("Never read run.json directly");
-        expect(review).toContain("parax-qa-run.ts check-current");
-        expect(review).toContain("Exit 0 with validated JSON means current");
-        expect(review).toContain("Exit 3 with validated JSON means not current");
-        expect(review).toContain("current PASS is supporting evidence");
-        expect(review).toContain("current FAIL is a finding");
-        const compactReview = review.replace(/\s+/g, " ").toLowerCase();
-        expect(compactReview).toContain("open, stale, identity-mismatched, checkout-mutating, or unverified");
-        expect(compactReview).toContain("absent qa does not block");
-        expect(review).toContain('"qa_run_id"');
-        expect(review).toContain('"qa_result"');
+        const qa = review.match(/^### QA evidence\n([\s\S]*?)(?=^###? )/m)?.[1] ?? "";
+        expect(qa).toContain("Read the same directory's `report.md` when citing report evidence.");
+        expect(qa.replace(/(?:Never|Do not) read `?run\.json`? directly\b/gi, "")).not.toMatch(/\brun\.json\b/i);
+        expect(qa).toContain('parax-qa-run.ts" list');
+        expect(qa).toContain("no candidate means not attached");
+        expect(qa).toContain('QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read');
+        expect(qa).toContain("Only finalized runs provide a sealed result");
+        expect(qa).toContain("Compare the exact Plan or direct source, independent CASE, design, checkout and target");
+        expect(qa).toContain('QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current');
+        expect(qa).toContain("exit 0/current=true or 3/current=false and actual returned fields");
+        expect(qa).toContain("A current applicable PASS supports the review; investigate a real FAIL, disclose stale, mismatched or UNVERIFIED coverage");
+        expect(qa).toContain("With no selection use `not_attached / NOT_APPLICABLE / false`");
+        expect(qa).toContain("a selected open/unreadable run without real fields omits the entire QA group");
+        expect(qa).toContain("Preserve real errors; block only when required evidence is missing");
+        expect(review).toContain("`qa_run_id`, `qa_result`, `qa_current` is all or none");
     });
 
     test("Ship runs bounded QA after Plan Verify and carries exact evidence fields", () => {
         const template = read("skills/ship/sections/plan-completion.md.tmpl");
+        expect(template.indexOf("{{SHIP_PLAN_VERIFICATION}}")).toBeGreaterThanOrEqual(0);
         expect(template.indexOf("{{QA_METHODOLOGY:ship}}")).toBeGreaterThan(
             template.indexOf("{{SHIP_PLAN_VERIFICATION}}"),
         );
         const ship = [read("skills/ship/SKILL.md"), read("skills/ship/sections/plan-completion.md")].join("\n");
         expect(ship).toContain("owner=ship");
-        expect(ship).toContain("Standalone Ship is NOT_APPLICABLE");
-        expect(ship).toContain("Pipeline Ship without CASE is also");
-        expect(ship).toContain("Each Ship invocation runs fresh bounded QA");
-        expect(ship).toContain("parax-qa-run.ts init");
-        expect(ship).toContain("Initialization must exit zero before its JSON is used");
+        expect(ship).toContain("Standalone Ship skips CASE QA and hands off `none / NOT_APPLICABLE / 0` without creating a run");
+        expect(ship).toContain("Only when both the independent CASE file and its reference are absent is a Plan-bound check NOT_APPLICABLE");
+        expect(ship).toContain("each new Ship invocation creates a fresh owner=ship report-only run after Plan Verify");
+        expect(ship).toContain('parax-qa-run.ts" init < "$SHIP_QA_INIT_INPUT"');
+        expect(ship).toContain("On exit 0 with a usable reply, take the directory from `init.runDir` and the ID from `init.run.runId`");
         expect(ship).toContain("Never read run.json directly");
-        expect(ship).toContain("parax-qa-run.ts record");
-        expect(ship).toContain("parax-qa-run.ts finalize");
-        expect(ship).toContain("Functional, security, or data-integrity FAIL blocks Ship");
-        expect(ship).toContain("UNVERIFIED requires an explicit release-risk");
-        expect(ship).toContain("Do not modify");
-        expect(ship).toContain("qa_run_id");
-        expect(ship).toContain("qa_result");
-        expect(ship).toContain("unverified count");
-        expect(ship).toContain("acceptance never converts it");
-        expect(ship).toContain("FETCH_FAILED` — the base branch could not be fetched (see Step 3)");
-        expect(ship).not.toContain("FETCH_FAILED` — the base branch could not be fetched (see Step 6)");
+        expect(ship).toContain('parax-qa-run.ts" record < "$SHIP_QA_RECORD_INPUT"');
+        expect(ship).toContain('parax-qa-run.ts" finalize');
+        const flat = ship.replace(/\s+/g, " ");
+        expect(flat).toContain("With A, keep the sealed result and pause the release before its ledger or PR handoff");
+        expect(flat).toContain("With B, continue and disclose the known failures");
+        expect(flat).toContain("UNVERIFIED asks no question: continue with the actual count and reasons");
+        expect(flat).toContain("The result stays UNVERIFIED and never becomes PASS");
+        expect(flat).toContain("Do not expand into exploratory QA or modify source, tests, TODOs, Git state");
+        expect(flat).toContain("Set `qa_run_id` from the returned `runId` and `qa_result` from `overall`");
+        expect(flat).toContain("For `qa_unverified`, count required terminal executions with status UNVERIFIED, even when the overall result is FAIL");
+        const merge = ship.match(/## Step 3: Merge the base branch[\s\S]*?(?=\n## )/)?.[0];
+        expect(merge).toContain("**If `FETCH_FAILED`:** **STOP.** The base could not be fetched");
     });
 
     test("review ledger accepts valid QA rows and rejects malformed identities", () => {

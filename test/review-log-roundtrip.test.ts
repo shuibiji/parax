@@ -210,13 +210,15 @@ describe("review-log write and read round trip", () => {
             findings_fixed: 0,
         };
         expect(write(JSON.stringify(advisory)).exitCode).toBe(0);
+        const unverified = {...advisory, gate: "fail", findings: 0};
+        expect(write(JSON.stringify(unverified)).exitCode).toBe(0);
+        expect(read().records.at(-1)).toMatchObject(unverified);
 
         for (const overrides of [
             {status: "clean", gate: "fail", findings: 1},
             {status: "issues_found", gate: "pass", findings: 1},
             {status: "clean", gate: "advisory", findings: 1},
             {status: "issues_found", gate: "advisory", findings: 0},
-            {status: "issues_found", gate: "fail", findings: 0},
             {status: "issues_found", gate: "advisory", findings: 1, findings_fixed: 2},
         ]) {
             const result = write(JSON.stringify({

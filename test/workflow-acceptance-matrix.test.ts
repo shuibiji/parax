@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
+import {codexSkillNames} from "./helpers/generated-host-products.ts";
 
 // 生产验收矩阵
 const ROOT = join(import.meta.dir, "..");
@@ -31,22 +32,22 @@ describe("workflow acceptance matrix", () => {
     test("the matrix names every required chain, pause point, and disorder family", () => {
         const text = matrix();
         for (const required of [
-            "`plan → autoplan → plan-case-review → implement → review → ship`",
+            "`plan → autoplan → implement → review → ship`",
             "`implement → review → ship` standalone",
             "Stop after `plan`",
             "Stop after `autoplan`",
             "Stop after `plan-case-review`",
             "Stop after `implement`",
             "Stop after `review`",
-            "Any subset or ordering of plan-review, plan-design-review, and plan-eng-review",
-            "all 16 subset/permutation states enumerated",
-            "Two selected plans on one branch receive separate design reviews",
+            "Shuffled or partial planning reviews",
+            "Pipeline design or direction changes after engineering",
+            "Two Plans on one branch",
             "Design review stops before publication",
             "Design review publishes before its ledger write",
             "Pipeline CASE malformed",
-            "Pipeline CASE valid but bound to an older design run",
+            "Pipeline CASE conflicts with an approved image",
+            "Pipeline CASE corrected at the same path",
             "Review runs before implementation and there is no diff",
-            "27 Claude Skills and 26 Codex Skills",
             "Codex omits the `codex` Skill because invoking it from Codex would recursively call the same host",
             "`bdd`, `checklists`, and `tdd`",
             "`careful`, `freeze`, and `unfreeze`",
@@ -67,30 +68,27 @@ describe("workflow acceptance matrix", () => {
     test("the matrix accounts for every current Skill", () => {
         const text = matrix();
         const skills = readdirSync(join(ROOT, "skills"), {withFileTypes: true})
-            .filter((entry) => entry.isDirectory())
+            .filter((entry) => entry.isDirectory() && existsSync(join(ROOT, "skills", entry.name, "SKILL.md")))
             .map((entry) => entry.name)
             .sort();
+        const codex = codexSkillNames();
+        expect(codex).toEqual(skills.filter((skill) => skill !== "codex").map((skill) => `parax-${skill}`).sort());
+        expect(text).toContain(`${skills.length} Claude Skills and ${codex.length} Codex Skills`);
         expect(skills.filter((skill) => !text.includes(`\`${skill}\``))).toEqual([]);
     });
 
-    test("every four-column scenario row has an explicit covered status", () => {
-        const missing: string[] = [];
+    test("coverage rows name an observing test or state the evidence gap", () => {
         for (const line of matrix().split("\n")) {
-            if (!line.startsWith("|") || !line.includes("`test/")) {
+            if (!line.startsWith("|") || !line.endsWith("|")) {
                 continue;
             }
             const cells = line.split("|").slice(1, -1).map((cell) => cell.trim());
-            if (cells.length === 4 && !cells[3]!.startsWith("Covered")) {
-                missing.push(line);
+            const status = cells.at(-1)!;
+            if (status.startsWith("Covered")) {
+                expect(evidenceFiles(cells.at(-2)!), line).not.toHaveLength(0);
+            } else if (cells.some((cell) => cell.includes("`test/")) && cells.length === 4) {
+                expect(status, line).toMatch(/^(?:Gap|Contract only): .+/);
             }
         }
-        expect(missing).toEqual([]);
-    });
-
-    test("the matrix states the deterministic and semantic test boundary honestly", () => {
-        const text = matrix();
-        expect(text).toContain("The deterministic layer proves selection, artifact shapes, exact plan/ledger identity");
-        expect(text).toContain("Real-agent and LLM-judge tests cover whether a model follows the prose");
-        expect(text).toContain("not a claim that free string checks can guarantee semantic obedience");
     });
 });

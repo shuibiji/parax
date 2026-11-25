@@ -4,9 +4,11 @@
 import {afterEach, describe, expect, test} from "bun:test";
 import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
+
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
@@ -78,12 +80,8 @@ function fixture(): Fixture {
     writeFileSync(join(repo, "README.md"), "fixture\n");
     expect(run(bare, ["git", "add", "README.md"]).status).toBe(0);
     expect(run(bare, ["git", "commit", "-qm", "fixture"]).status).toBe(0);
-    const slug = run(bare, ["bun", join(ROOT, "bin", "parax-slug.ts")]).stdout.trim();
-    const project = join(home, ".parax", "projects", slug);
-    mkdirSync(project, {recursive: true});
-    const plan = join(project, "tester-main-plan-20260818-000000.md");
-    writeFileSync(plan, "# Plan\n\n## Problem Statement\nKeep evidence tied to this requirement.\n");
-    return {...bare, plan, project};
+    const plan = publishCasePlan(ROOT, repo, bare.env, "Keep evidence tied to this requirement.", "A branch switch retains the selected Plan's review.");
+    return {...bare, plan, project: dirname(plan)};
 }
 
 /**
@@ -114,12 +112,11 @@ function writeReview(fx: Fixture, type = "plan-review") {
     const record = {
         type,
         plan: basename(fx.plan),
-        ts: "2026-08-20T10:00:00Z",
+        mode: "FULL_REVIEW",
         status: "clean",
         issues_found: 0,
         unresolved: 0,
         critical_gaps: 0,
-        commit: run(fx, ["git", "rev-parse", "--short", "HEAD"]).stdout.trim(),
     };
     return run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "write"], JSON.stringify(record));
 }
@@ -181,8 +178,9 @@ describe("planning-review interruption recovery without fingerprints", () => {
         const text = files.map((file) => readFileSync(join(ROOT, file), "utf8")).join("\n");
         expect(text).not.toContain("plan_body_sha256");
         expect(text).not.toContain("parax-plan-fingerprint.ts");
-        expect(text).toMatch(/rerun every affected[\s\S]*planning review[\s\S]*`\/plan-case-review`/i);
-        expect(text).toMatch(/No qualifying `plan-eng-review` record[\s\S]*Continue for this run[\s\S]*do not fabricate or append/i);
+        expect(text).toContain("for incorrect CASE, /plan-case-review");
+        expect(text).toContain("Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity");
+        expect(text).toMatch(/No applicable record[\s\S]*explicitly continue for this run[\s\S]*without writing a false pass/);
     });
 
     test("Codex products retain the same no-fingerprint plan gate", () => {
@@ -196,7 +194,7 @@ describe("planning-review interruption recovery without fingerprints", () => {
             expect(generated, `${skill} Codex product is missing`).toBeDefined();
             expect(generated!.content).not.toContain("plan_body_sha256");
             expect(generated!.content).not.toContain("parax-plan-fingerprint.ts");
-            expect(generated!.content).toContain("plan-bound");
+            expect(generated!.content).toContain(skill === "implement" ? "equal to the exact Plan basename" : 'prepare-revision "$PLAN_FILE"');
         }
     });
 
@@ -219,6 +217,6 @@ describe("planning-review interruption recovery without fingerprints", () => {
             }),
         );
         expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("invalid Plan path");
+        expect(result.stderr).toContain("INVALID_PLAN_PATH");
     });
 });

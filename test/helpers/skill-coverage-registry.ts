@@ -68,6 +68,11 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         reason: "the standalone branch is thin; retain the same structural floor as plan",
     },
     {
+        skill: "case-review", mode: "standalone", kind: "external",
+        reason: "reads the selected Plan and CASE, reports a reversed outcome, and checks that both files remain unchanged",
+        externalTest: "test/skill-e2e-case-review.test.ts", tier: "gate",
+    },
+    {
         skill: "implement", mode: "pipeline", kind: "external",
         reason: "must locate and consume the plan and CASE, cross the real review gate, change source, and pass tests",
         externalTest: "test/skill-e2e-pipeline-gates.test.ts",
@@ -249,6 +254,8 @@ export interface CarveGuard {
      * 分段清单与停止读取顺序
      */
     expectedSections: readonly string[];
+    // 由父分段在执行中触发的子分段
+    nestedSections?: Readonly<Record<string, readonly string[]>>;
     /**
      * 真代理必须成功读取的分段
      */
@@ -268,6 +275,62 @@ export interface CarveGuard {
  * 登记分段 Skill 的执行守卫
  */
 export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze({
+    "codex": {
+        skill: "codex",
+        expectedSections: ["review-mode.md", "challenge-mode.md", "consult-mode.md"],
+        requiredReads: ["consult-mode.md"],
+        scenario: "Execute the selected consult mode without loading the other modes.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-codex-recovery.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Probe", "## Step 1 — Pick the mode"],
+            mustPrecedeStop: ["## Step 1 — Pick the mode"],
+            mustMoveToSection: ["## Step 2 — Review mode", "## Step 3 — Challenge mode", "## Step 4 — Consult mode"],
+            gateAfterStop: "## Ledger and Plan report",
+        },
+    },
+    "plan": {
+        skill: "plan",
+        expectedSections: ["plan-writing.md"],
+        requiredReads: ["plan-writing.md"],
+        scenario: "Complete formal Plan writing during accepted requirement clarification.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-plan-review-interruption-recovery.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Phase 4.5: Plan Synthesis"],
+            mustPrecedeStop: ["## Phase 4.5: Plan Synthesis"],
+            mustMoveToSection: ["## Phase 5: Formal Plan"],
+            gateAfterStop: "## Section self-check",
+        },
+    },
+    "plan-case-review": {
+        skill: "plan-case-review",
+        expectedSections: ["review-sections.md"],
+        requiredReads: ["review-sections.md"],
+        scenario: "Review the independent CASE and record the result for the exact Plan.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-main-workflows.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Independent review"],
+            mustPrecedeStop: ["## Independent review"],
+            mustMoveToSection: ["## Behavior review"],
+            gateAfterStop: "## Section self-check",
+        },
+    },
+    "review": {
+        skill: "review",
+        expectedSections: ["plan-completion.md", "quality-checks.md", "adversarial.md"],
+        requiredReads: ["quality-checks.md"],
+        scenario: "Read the quality checks while reviewing the standalone change.",
+        behavioral: "external",
+        externalTest: "test/skill-e2e-main-workflows.test.ts",
+        staticInvariants: {
+            mustStayInSkeleton: ["## Step 0 — Pre-flight", "### Effective review target"],
+            mustPrecedeStop: ["### Effective review target"],
+            mustMoveToSection: ["## Plan Completion Audit", "### Run LOADed checklists", "## Adversarial Review (every review diff)"],
+            gateAfterStop: "## Step 3 — Verdict Gate",
+        },
+    },
     "design-consultation": {
         skill: "design-consultation",
         expectedSections: ["intake-and-system.md", "visual-and-publication.md"],
@@ -276,8 +339,8 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
         behavioral: "external",
         externalTest: "test/skill-e2e-design-consultation.test.ts",
         staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Select the output target"],
-            mustPrecedeStop: ["## Step 0 — Select the output target"],
+            mustStayInSkeleton: ["## Step 1 — Context and optional research"],
+            mustPrecedeStop: ["## Step 1 — Context and optional research"],
             mustMoveToSection: [
                 "## Context and Existing System",
                 "## Complete Proposal",
@@ -333,7 +396,7 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
             mustMoveToSection: [
                 "## Running-page intake and browser setup",
                 "## Ordered audit and fix loop",
-                "## Report, proposals, and existing TODOs",
+                "## Report and existing TODO follow-up",
             ],
             gateAfterStop: "## Completion",
         },
@@ -356,13 +419,13 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
         behavioral: "external",
         externalTest: "test/skill-e2e-qa.test.ts",
         staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Freeze exact input and run identity"],
-            mustPrecedeStop: ["## Step 0 — Freeze exact input and run identity"],
+            mustStayInSkeleton: ["## Setup"],
+            mustPrecedeStop: ["## Setup"],
             mustMoveToSection: [
-                "## Exact intake and run identity",
-                "## Execute every selected boundary",
-                "## Repair only reproduced failures",
-                "## Final report and dispositions",
+                "## Prepare the target",
+                "## Execute the selected boundaries",
+                "## Triage and repair",
+                "## Final QA, report and TODOs",
             ],
             gateAfterStop: "## Completion",
         },
@@ -375,11 +438,11 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
         behavioral: "external",
         externalTest: "test/skill-e2e-qa.test.ts",
         staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Freeze exact input and immutable checkout"],
-            mustPrecedeStop: ["## Step 0 — Freeze exact input and immutable checkout"],
+            mustStayInSkeleton: ["## Step 0 — Prepare the target and its inputs"],
+            mustPrecedeStop: ["## Step 0 — Prepare the target and its inputs"],
             mustMoveToSection: [
                 "## Report-only intake and checkout baseline",
-                "## Execute, guard, and finalize",
+                "## Six-phase report-only inspection",
             ],
             gateAfterStop: "## Completion",
         },
@@ -388,12 +451,12 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
         skill: "plan-review",
         expectedSections: ["review-sections.md"],
         requiredReads: ["review-sections.md"],
-        scenario: "Review the supplied plan through the premise gate and all seven dimensions.",
+        scenario: "Review the formal Plan through premise challenge, scope selection, and the eleven review sections.",
         behavioral: "plan",
         staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Pre-flight (every run)", "## Step 1 — Premise Gate"],
-            mustPrecedeStop: ["## Step 1 — Premise Gate"],
-            mustMoveToSection: ["## Step 2 — Seven-dimension Audit"],
+            mustStayInSkeleton: ["## Phase 1: System Audit", "### Premise Challenge"],
+            mustPrecedeStop: ["### Premise Challenge"],
+            mustMoveToSection: ["## Phase 4: Review Sections"],
             gateAfterStop: "## EXIT PLAN MODE GATE (BLOCKING)",
         },
     },
@@ -415,12 +478,12 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
         skill: "plan-eng-review",
         expectedSections: ["review-sections.md"],
         requiredReads: ["review-sections.md"],
-        scenario: "Review the supplied plan after the scope gate through all six engineering dimensions.",
+        scenario: "Review the formal Plan after scope challenge through architecture, code quality, tests and performance.",
         behavioral: "plan",
         staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Pre-flight (every run)", "## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE"],
-            mustPrecedeStop: ["## Step 0.5 — Counter-evidence (falsification) — a SCOPE GATE"],
-            mustMoveToSection: ["## Step 1 — Technical Review of the Plan"],
+            mustStayInSkeleton: ["## Entry", "## Step 0: Scope Challenge"],
+            mustPrecedeStop: ["## Step 0: Scope Challenge"],
+            mustMoveToSection: ["## Review Sections"],
             gateAfterStop: "## EXIT PLAN MODE GATE (BLOCKING)",
         },
     },
@@ -437,6 +500,7 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
             "todos.md",
             "pr-body.md",
         ],
+        nestedSections: {"pre-merge-review.md": ["design-review-lite.md"]},
         requiredReads: ["tests.md", "test-coverage.md"],
         scenario: "Ship a version-changing fixture through the test-coverage audit.",
         behavioral: "external",

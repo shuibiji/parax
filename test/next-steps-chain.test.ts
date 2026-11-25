@@ -1,118 +1,86 @@
 /**
- * @fileoverview 验证各 Skill 的下一步推荐组成完整且无捷径的交付链
+ * @fileoverview 验证各阶段在实际交接位置按当前结果推荐下一步
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
-const ROOT = join(import.meta.dir, "..");
-const SKILLS = join(ROOT, "skills");
-
-// 盘上可供推荐的真实 Skill 名称
-const ALL_SKILLS: readonly string[] = readdirSync(SKILLS, {withFileTypes: true})
-    .filter((entry) => entry.isDirectory() && existsSync(join(SKILLS, entry.name, "SKILL.md")))
-    .map((entry) => entry.name)
-    .sort();
-
-// 主链和独立评审返回主链的推荐关系
-const EXPECTED: ReadonlyArray<readonly [from: string, to: readonly string[]]> = [
-    ["plan", ["autoplan"]],
-    ["autoplan", ["plan-case-review"]],
-    ["plan-case-review", ["implement"]],
-    ["implement", ["review"]],
-    ["review", ["ship"]],
-    ["plan-review", ["autoplan", "plan-eng-review"]],
-    ["plan-eng-review", ["autoplan", "plan-case-review"]],
-    ["codex", ["review"]],
-];
+const SKILLS = join(import.meta.dir, "..", "skills");
 
 /**
- * 读取指定 Skill 的下一步推荐
- * @param skill Skill 名称
- * @returns 推荐的真实 Skill 名称
+ * 读取实际生成文档中的交接段落
+ * @param file Skill 文档相对路径
+ * @param heading 交接标题
  */
-function recommends(skill: string): string[] {
-    const path = join(SKILLS, skill, "SKILL.md");
-    if (!existsSync(path)) {
-        return [];
-    }
-    const body = readFileSync(path, "utf8");
-    const at = body.indexOf("\n## Next Steps");
-    if (at < 0) {
-        return [];
-    }
-    const rest = body.slice(at + 1);
-    const ends = ["\n## ", "\n_Capture learnings_", "\n_Prior learnings_"]
-        .map((marker) => rest.indexOf(marker, 1))
-        .filter((index) => index > 0);
-    const section = ends.length > 0 ? rest.slice(0, Math.min(...ends)) : rest;
-    const hits = new Set<string>();
-    for (const match of section.matchAll(/\/(?:parax:)?([a-z][a-z-]*)/g)) {
-        const name = match[1]!;
-        if (ALL_SKILLS.includes(name) && name !== skill) {
-            hits.add(name);
-        }
-    }
-    return [...hits].sort();
-}
-
-/**
- * 判断指定 Skill 是否提供下一步章节
- * @param skill Skill 名称
- * @returns 是否包含下一步章节
- */
-function hasNextSteps(skill: string): boolean {
-    const path = join(SKILLS, skill, "SKILL.md");
-    return existsSync(path) && readFileSync(path, "utf8").includes("\n## Next Steps");
+function handoff(file: string, heading: string): string {
+    const body = readFileSync(join(SKILLS, `${file}.md`), "utf8");
+    const marker = `\n${heading}\n`;
+    const start = body.indexOf(marker);
+    expect(start, `${file}: missing ${heading}`).toBeGreaterThanOrEqual(0);
+    return body.slice(start + marker.length).split(/\n#{1,6} /, 1)[0]!.replace(/\s+/g, " ");
 }
 
 describe("next-step recommendation chain", () => {
-    for (const [from, to] of EXPECTED) {
-        test(`${from} recommends ${to.join(" / ")}`, () => {
-            expect(hasNextSteps(from), `${from} has no ## Next Steps section`).toBe(true);
-            const actual = recommends(from);
-            for (const target of to) {
-                expect(
-                    actual,
-                    `${from} does not recommend ${target}; actual: [${actual.join(", ")}]`,
-                ).toContain(target);
-            }
-        });
-    }
+    const plan = handoff("plan/sections/plan-writing", "## Phase 6: Handoff");
+    const direction = handoff("plan-review/sections/review-sections", "### Next review choice");
+    const design = handoff("plan-design-review/sections/review-sections", "### Handoff");
+    const cases = handoff("plan-case-review/sections/review-sections", "### Handoff");
+    const engineering = handoff("plan-eng-review/sections/review-sections", "## Next Steps");
+    const autoplan = handoff("autoplan/SKILL", "## Next Steps");
+    const implement = handoff("implement/SKILL", "## Next Steps");
+    const review = handoff("review/SKILL", "## Step 5 — Exit");
+    const codex = handoff("codex/SKILL", "## Presenting Codex output (every mode)");
 
-    test("contains no unregistered recommendation shortcuts", () => {
-        const extra: string[] = [];
-        for (const [from, to] of EXPECTED) {
-            for (const actual of recommends(from)) {
-                if (!to.includes(actual)) {
-                    extra.push(`${from} → ${actual}`);
-                }
-            }
-        }
-        expect(
-            extra,
-            `Prose contains unregistered recommendations:\n  ${extra.join("\n  ")}`,
-        ).toEqual([]);
+    test("Plan recommends manual reviews in order without turning them into prerequisites", () => {
+        expect(plan).toMatch(/Manual review order.*?Plan Review.*?Plan Design Review.*?Plan Case Review.*?engineering review.*?`skip_eng_review=true`/i);
+        expect(plan).toMatch(/not a prerequisite|optional.*standalone/i);
+        expect(plan).toMatch(/recommend `\/parax:autoplan`[^.]*without[^.]*launch/i);
+        expect(plan).toMatch(/For D,[^.]*without starting another Skill/i);
     });
 
-    test("keeps every adjacent stage of the main chain connected", () => {
-        const main = ["plan", "autoplan", "plan-case-review", "implement", "review", "ship"];
-        for (let index = 0; index < main.length - 1; index += 1) {
-            const from = main[index]!;
-            const next = main[index + 1]!;
-            expect(recommends(from), `Main chain breaks at ${from} → ${next}`).toContain(next);
+    test("direction and design reuse Case decisions before offering Engineering", () => {
+        expect(direction).toContain("Honor prior choices without asking again");
+        expect(direction).toContain("applicable choices in manual order (Design, Case, Engineering), plus finish here");
+        expect(design).toContain("offer optional `/parax:plan-case-review` before engineering");
+        expect(design).toContain("Reuse any explicit choice");
+        expect(design).toContain("Strongly recommend `/parax:plan-eng-review` when `skip_eng_review=false`");
+        expect(design).toContain("Retain the choice without invoking another Skill");
+    });
+
+    test("Case and Engineering recommend only the applicable next step", () => {
+        expect(cases).toContain("With `skip_eng_review=true`, omit Engineering");
+        expect(cases).toContain("Honor an existing explicit choice without asking again");
+        expect(engineering).toContain("If no blockers or failed items remain and reviews are complete");
+        expect(engineering).toContain("recommend `/parax:implement`. No mandatory Case rerun");
+        expect(engineering).toContain("If blockers remain without another applicable handoff, explain and end there");
+    });
+
+    test("execution handoffs and Codex advice do not grant release clearance", () => {
+        expect(autoplan).toContain("Recommend implementation using the published artifacts. Do not launch another Skill");
+        expect(implement).toContain("Hand off to `/parax:review`");
+        expect(implement).toContain("no automatic Review, QA, Ship or release clearance");
+        expect(review).toContain("Recommend Ship only when appropriate; do not launch it");
+        expect(codex).toContain("Review gives GATE then a recommendation and any applicable same-target /parax:review comparison");
+    });
+
+    test("handoffs contain no unregistered Skill shortcuts", () => {
+        for (const [body, allowed] of [
+            [plan, ["autoplan", "plan-eng-review", "plan-review"]],
+            [direction, ["design-review", "plan-case-review", "plan-eng-review"]],
+            [design, ["design-html", "design-shotgun", "plan-case-review", "plan-eng-review", "plan-review"]],
+            [cases, ["case-review", "plan-eng-review"]],
+            [engineering, ["implement", "plan-case-review", "plan-design-review", "plan-review"]],
+            [autoplan, []], [implement, ["review"]], [review, []], [codex, ["review"]],
+        ] as const) {
+            expect([...new Set([...body.matchAll(/\/parax:([a-z][a-z-]*)/g)].map((match) => match[1]!))].sort()).toEqual([...allowed]);
         }
     });
 });
 
 describe("Ship chain endpoint", () => {
-    test("has no Next Steps section because delivery ends the chain", () => {
-        const body = readFileSync(join(SKILLS, "ship", "SKILL.md"), "utf8");
-        expect(body, "Ship endpoint wording is missing")
-            .toContain("next thing they see is the review + PR URL");
-        expect(
-            hasNextSteps("ship"),
-            "Ship unexpectedly contains a Next Steps section",
-        ).toBe(false);
+    test("delivery ends the chain", () => {
+        const body = readFileSync(join(SKILLS, "ship/SKILL.md"), "utf8");
+        expect(body).toContain("next thing they see is the review + PR URL");
+        expect(body).not.toContain("\n## Next Steps");
     });
 });

@@ -148,7 +148,7 @@ describe("invalid section references fail during generation", () => {
         const template = join(sectionsDir, "tests.md.tmpl");
         writeFileSync(template, "Section body.\n\n{{BASE_BRANCH_DETECT}}\nLast line.\n\n");
         const pointer = production.genSection(claude, "tests");
-        expect(pointer).toContain(`**STOP.** Before ${VALID_MANIFEST.sections[0].trigger}, Read`);
+        expect(pointer).toContain(`**STOP.** Before ${VALID_MANIFEST.sections[0]!.trigger}, Read`);
         expect(pointer).not.toContain("Section body.");
         expect(production.genSection(codex, "tests")).toBe("Section body.\n\n{{BASE_BRANCH_DETECT}}\nLast line.");
         expect(Bun.markdown.html(production.genSectionIndex(claude))).toContain(

@@ -287,22 +287,22 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "planning-phase:plan-eng-review:plan-eng-review",
         "agent-e2e",
         "test/skill-e2e-planning-voice-phases.test.ts",
-        "standalone plan-eng-review uses blind and contextual voices in order",
-        "The standalone engineering review gives both voices the same complete base plan, gives only Codex the primary/prior findings, and receives both usable results in order.",
+        "standalone plan-eng-review uses one Codex result or its Claude fallback",
+        "Standalone Engineering Review takes one usable Codex opinion or falls back to a fresh Claude review of the same Plan.",
     ),
     covered(
         "planning-phase:plan-review:plan-review",
         "agent-e2e",
         "test/skill-e2e-plan-review-interruption-recovery.test.ts",
-        "runs Hold Scope with Claude then Codex Outside Voices",
-        "Standalone Plan Review sends one complete prompt with the latest strict Plan to fresh Claude first and Codex second, waits for both, and persists their Plan-bound dual-source result.",
+        "codex opinion",
+        "Standalone Plan Review gives Codex the selected Plan, shows its actual response, removes the prompt, and leaves the Plan unchanged.",
     ),
     covered(
         "planning-host:claude",
         "agent-e2e",
         "test/skill-e2e-plan-review-interruption-recovery.test.ts",
-        "runs Hold Scope with Claude then Codex Outside Voices",
-        "The generated Claude host protocol runs fresh Claude first and then sends the byte-identical Plan evidence to production Codex without primary-review conclusions or either outside output.",
+        "codex opinion",
+        "On the Claude host, Plan Review displays the usable Codex opinion and starts no fallback agent.",
     ),
     missing(
         "planning-host:codex",
@@ -311,30 +311,30 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
     covered(
         "planning-source:codex+subagent",
         "agent-e2e",
-        "test/skill-e2e-plan-review-interruption-recovery.test.ts",
-        "runs Hold Scope with Claude then Codex Outside Voices",
-        "Both Plan Review outside voices receive the same latest Plan evidence without primary conclusions, finish in Claude-then-Codex order, and persist one Plan-bound dual-source record.",
+        "test/skill-e2e-plan-case-outside-review.test.ts",
+        "standalone plan-case-review outside voices repair the planted invalid-input omission",
+        "Plan Case combines both real outside results, saves the corrected CASE and records the codex+subagent source.",
     ),
     covered(
         "planning-source:codex-only",
-        "cli-integration",
-        "test/plan-review-voice-runner.test.ts",
-        "ignores ordinary logs, discards partial output, and terminates descendants",
-        "The production runner rejects a timed-out Claude partial answer, kills its descendant process, retains usable Codex output, and returns codex-only.",
+        "agent-e2e",
+        "test/skill-e2e-plan-review-interruption-recovery.test.ts",
+        "codex opinion",
+        "Plan Review receives the sole usable opinion from Codex and displays that answer with no subagent call.",
     ),
     covered(
         "planning-source:subagent-only",
         "agent-e2e",
         "test/skill-e2e-plan-review-interruption-recovery.test.ts",
-        "keeps the Claude result when the Codex runner is unavailable",
-        "When the production Codex probe is unavailable, fresh Claude still reviews the latest Plan and the Plan-bound row records subagent-only with zero consensus counts.",
+        "fallback opinion",
+        "With no usable Codex run, Plan Review displays the one successful fallback subagent response.",
     ),
     covered(
         "planning-source:unavailable",
-        "cli-integration",
-        "test/plan-review-voice-runner.test.ts",
-        "rejects any reviewer tool event even when a final answer follows",
-        "When neither reviewer returns usable evidence, the production runner returns unavailable with no outside text.",
+        "agent-e2e",
+        "test/skill-e2e-autoplan-interruption-recovery.test.ts",
+        "an interruption after Phase 2 leaves approval unpersisted and a rerun completes Autoplan only",
+        "The recovered Autoplan run records unavailable outside sources for both Plan Review and Engineering Review.",
     ),
     covered(
         "question:plan-publication-approve:accept",
@@ -500,6 +500,31 @@ function testNameArgumentMatches(
 ): boolean {
     if (ts.isStringLiteralLike(argument)) {
         return argument.text === testName;
+    }
+
+    if (ts.isIdentifier(argument)) {
+        const loop = ts.findAncestor(argument, ts.isForOfStatement);
+        if (!loop || !ts.isVariableDeclarationList(loop.initializer) || !ts.isIdentifier(loop.expression) ||
+            loop.initializer.declarations[0]?.name.getText() !== argument.text ||
+            argument.parent.parent.parent !== loop.statement) {
+            return false;
+        }
+        const listName = loop.expression.text;
+        for (let scope: ts.Node | undefined = loop.parent; scope; scope = scope.parent) {
+            if (!ts.isBlock(scope) && !ts.isSourceFile(scope)) {
+                continue;
+            }
+            const declaration = scope.statements.filter(ts.isVariableStatement)
+                .flatMap((statement) => [...statement.declarationList.declarations])
+                .find((item) => item.name.getText() === listName);
+            if (declaration) {
+                const list = declaration.initializer;
+                const values = list && ts.isAsExpression(list) ? list.expression : list;
+                return (declaration.parent.flags & ts.NodeFlags.Const) !== 0 && !!values && ts.isArrayLiteralExpression(values) && values.elements.some((value) =>
+                    ts.isStringLiteral(value) && value.text === testName);
+            }
+        }
+        return false;
     }
 
     const skill = /^route:([^:]+):/.exec(decision)?.[1];

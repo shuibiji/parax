@@ -1,9 +1,10 @@
 /**
- * @fileoverview 验证生成产物只在自包含 Bash 块内使用 SLUG 变量
+ * @fileoverview 验证生成入口与分段沿用前言取得的项目标识
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {genSlugSetup} from "../scripts/resolvers/preamble/gen-slug-setup.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -19,67 +20,34 @@ function products(): string[] {
     ].sort();
 }
 
-// 变量声明文字不是可执行命令
-const DECLARATIONS = ["set `$SLUG`", "Use `$SLUG` for all"];
+describe("generated commands use the printed project slug", () => {
+    const entries = new Set(products()
+        .filter((path) => readFileSync(join(ROOT, path), "utf8").includes("$SLUG"))
+        .map((path) => `skills/${path.split("/")[1]}/SKILL.md`));
 
-describe("inline prose commands do not use $SLUG", () => {
-    test("discovers generated products", () => {
-        expect(products().length).toBeGreaterThan(20);
-    });
-
-    for (const relativePath of products()) {
-        test(`${relativePath}`, () => {
-            const lines = readFileSync(join(ROOT, relativePath), "utf8").split("\n");
-            const invalid: string[] = [];
-            let inBlock = false;
-            for (const [index, line] of lines.entries()) {
-                if (line.trim().startsWith("```")) {
-                    inBlock = !inBlock;
-                    continue;
+    for (const path of entries) {
+        test(path, () => {
+            const entry = readFileSync(join(ROOT, path), "utf8");
+            if (path === "skills/freeze/SKILL.md") {
+                const resolve = entry.indexOf('bun "${PARAX_ROOT}/bin/parax-slug.ts"');
+                expect(resolve).toBeGreaterThanOrEqual(0);
+                for (const action of ["set", "read"]) {
+                    expect(entry.indexOf(`SLUG="$SLUG" bun "\${PARAX_ROOT}/bin/parax-freeze.ts" ${action}`)).toBeGreaterThan(resolve);
                 }
-                if (inBlock || line.trim().startsWith("#")) {
-                    continue;
-                }
-                if (DECLARATIONS.some((declaration) => line.includes(declaration))) {
-                    continue;
-                }
-                for (const match of line.matchAll(/`([^`]*\$SLUG[^`]*)`/g)) {
-                    // 只有带路径分隔符的反引号内容才是命令
-                    if (!match[1]!.includes("/")) {
-                        continue;
-                    }
-                    invalid.push(`  :${index + 1}  \`${match[1]}\``);
-                }
+                return;
             }
-            expect(
-                invalid.join("\n"),
-                `${relativePath} has an inline command that uses $SLUG outside its shell`,
-            ).toBe("");
-        });
-    }
-});
-
-describe("Bash blocks using $SLUG compute it locally", () => {
-    for (const relativePath of products()) {
-        test(`${relativePath}`, () => {
-            const text = readFileSync(join(ROOT, relativePath), "utf8");
-            const invalid: string[] = [];
-            for (const match of text.matchAll(/```bash\n([\s\S]*?)```/g)) {
-                const block = match[1]!;
-                if (!block.includes("$SLUG")) {
-                    continue;
+            if (path === "skills/unfreeze/SKILL.md") {
+                for (const action of ["clear", "read"]) {
+                    expect(entry).toContain(`export SLUG\nbun "\${PARAX_ROOT}/bin/parax-freeze.ts" ${action}`);
                 }
-                if (/SLUG=\$\([^)]*parax-slug/.test(block)) {
-                    continue;
-                }
-                const line = text.slice(0, match.index).split("\n").length;
-                const first = block.split("\n").find((value) => value.includes("$SLUG"))!;
-                invalid.push(`  :${line}  ${first.trim().slice(0, 70)}`);
+                return;
             }
-            expect(
-                invalid.join("\n"),
-                `${relativePath} uses $SLUG in a Bash block without computing it locally`,
-            ).toBe("");
+            const getSlug = entry.indexOf('SLUG=$(bun "${PARAX_ROOT}/bin/parax-slug.ts")');
+            const printSlug = entry.indexOf('echo "SLUG: $SLUG"');
+            const reuse = entry.indexOf(genSlugSetup());
+            expect(getSlug).toBeGreaterThanOrEqual(0);
+            expect(printSlug).toBeGreaterThan(getSlug);
+            expect(reuse).toBeGreaterThan(printSlug);
         });
     }
 });

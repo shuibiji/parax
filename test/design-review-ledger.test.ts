@@ -98,7 +98,7 @@ describe("Design review ledger producers", () => {
         const claudeSkill = readFileSync(join(ROOT, "skills/design-review/SKILL.md"), "utf8");
         const claudeSection = readFileSync(join(ROOT, "skills/design-review/sections/audit-and-fix.md"), "utf8");
         const codexSkill = readFileSync(codexSkillPath("design-review"), "utf8");
-        const baseline = "persist the six-field pre-fix baseline";
+        const baseline = "this `audit baseline-write` as the pre-fix record";
         const check = "### Independent Frontend Source Check";
         const triage = "Triage high, medium and polish";
         expect(claudeSkill.match(/^---\n([\s\S]*?)\n---/)?.[1]).toContain("\n  - Agent\n");

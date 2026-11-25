@@ -32,17 +32,42 @@ const read = (relativePath: string): string =>
  */
 function writtenTypes(): Map<string, Set<string>> {
     const output = new Map<string, Set<string>>();
+    const batches: Record<string, string[]> = {
+        "write-autoplan": ["plan-review", "plan-design-review", "plan-eng-review", "autoplan-voices"],
+        "write-plan-review": ["plan-review", "outside-voice"],
+        "write-plan-design-review": ["plan-design-review"],
+        "write-design-outside-voices": ["design-outside-voices"],
+    };
     for (const relativePath of products()) {
         const text = read(relativePath);
-        for (const match of text.matchAll(/"type"\s*:\s*"([a-z-]+)"/g)) {
-            const nearby = text.slice(Math.max(0, match.index - 400), match.index + 500);
-            if (!nearby.includes("parax-review-log.ts write")) {
+        const skill = relativePath.split("/")[1]!;
+        const types = new Set<string>();
+        for (const line of text.split("\n")) {
+            const command = /^\s*(?:echo|printf|bun)\s.*parax-review-log\.ts"?\s+(write[\w-]*)\b/.exec(line)?.[1];
+            if (!command) {
                 continue;
             }
-            if (!output.has(match[1]!)) {
-                output.set(match[1]!, new Set());
+            if (command === "write") {
+                const type = /"type"\s*:\s*"([a-z-]+)"/.exec(line)?.[1]
+                    ?? (line.includes("$REVIEW_RECORD") ? "review" : line.includes("$QA_LEDGER_INPUT") ? "qa"
+                        : line.includes("PARAX_CODEX_RECORD") ? "codex-review" : undefined);
+                if (type) {
+                    types.add(type);
+                }
+            } else {
+                for (const type of batches[command] ?? []) {
+                    types.add(type);
+                }
             }
-            output.get(match[1]!)!.add(relativePath.split("/")[1]!);
+        }
+        if (skill === "qa-only" && text.includes('"owner":"qa-only"') && /parax-review-log\.ts" write/.test(text)) {
+            types.add("qa");
+        }
+        for (const type of types) {
+            if (!output.has(type)) {
+                output.set(type, new Set());
+            }
+            output.get(type)!.add(skill);
         }
     }
     return output;
@@ -52,16 +77,16 @@ function writtenTypes(): Map<string, Set<string>> {
 const LEDGER_TYPES: Record<string, {readers: string[]; note?: string}> = {
     "plan-review": {readers: ["implement", "codex", "dashboard"]},
     "plan-design-review": {readers: ["dashboard"]},
-    "design-review": {readers: ["dashboard"]},
     "design-review-lite": {readers: ["dashboard"]},
     "plan-eng-review": {readers: ["implement", "codex", "dashboard"]},
-    "plan-case": {readers: ["plan-case-review"], note: "The producing stage retains its completion receipt"},
+    "plan-case-review": {readers: ["dashboard"]},
+    "design-outside-voices": {readers: [], note: "Audit only; no consumer gate reads these records"},
     "qa": {readers: ["review"]},
     "review": {readers: ["ship", "codex", "dashboard"]},
     "codex-review": {readers: ["codex", "dashboard"]},
     "outside-voice": {
         readers: ["dashboard"],
-        note: "No plan field; dashboard reads the latest branch record",
+        note: "Planning review voices retain their exact Plan binding",
     },
     "adversarial-review": {
         readers: ["dashboard"],
@@ -88,7 +113,7 @@ const WRITTEN = writtenTypes();
 
 describe("ledger writer and reader alignment", () => {
     test("discovers real ledger writes", () => {
-        expect(WRITTEN.size).toBeGreaterThan(4);
+        expect([...WRITTEN.keys()].sort()).toEqual(Object.keys(LEDGER_TYPES).sort());
     });
 
     for (const [type, writers] of [...WRITTEN].sort()) {
@@ -111,6 +136,10 @@ describe("ledger writer and reader alignment", () => {
             ship: {
                 where: "skills/ship/SKILL.md",
                 says: /no skill consumes these fields automatically today/,
+            },
+            "design-outside-voices": {
+                where: "skills/ship/SKILL.md",
+                says: /`design-outside-voices` records are audit-trail-only/,
             },
             "autoplan-voices": {
                 where: "scripts/resolvers/gen-review-dashboard.ts",
@@ -164,9 +193,9 @@ describe("planning review ledger write contract", () => {
         for (const [skill, relativePath] of ledgerSections) {
             const text = read(relativePath);
             expect(text, `${skill} does not state the production basename validation`)
-                .toMatch(/requires planning-review records to carry a valid\s+plan basename/);
+                .toMatch(/requires planning-review records to carry a valid\s+plan basename|TypeScript validates the selected `PLAN_FILE`/);
             expect(text, `${skill} does not assign common fields to the writer`)
-                .toMatch(/generates the timestamp and current commit before publication/);
+                .toMatch(/generates the timestamp and current commit before publication|`ts`, and `commit`, then atomically writes/);
             expect(text).not.toContain("plan_body_sha256");
         }
     });
@@ -174,14 +203,14 @@ describe("planning review ledger write contract", () => {
     test("treats an unlogged review as un-run", () => {
         for (const [skill, relativePath] of ledgerSections) {
             expect(read(relativePath), `${skill} lacks the unlogged-review rule`)
-                .toMatch(/an unlogged review equals an un-run review/);
+                .toMatch(/an unlogged review equals an un-run review|If the record is still missing, leave its dependent steps paused/);
         }
     });
 
     test("states that downstream consumers read the ledger instead of the report", () => {
         for (const [skill, relativePath] of ledgerSections) {
             expect(read(relativePath), `${skill} lacks the ledger consumer rule`)
-                .toMatch(/Downstream skills read the ledger record \(not the REPORT\)/);
+                .toMatch(/Downstream skills read the ledger record \(not the REPORT\)|consumers use the Ledger rather than the Plan report/);
         }
     });
 });

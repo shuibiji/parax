@@ -90,14 +90,14 @@ describe("decision brief format", () => {
 
     test("requires tool use except for the documented failure fallback", () => {
         expect(out).toMatch(/must be sent as tool_use, not prose — unless the\s+documented failure fallback/);
-        expect(out).toMatch(/not writing prose — unless the documented failure\s+fallback applies/);
+        expect(out).toMatch(/use the tool unless the interactive prose fallback\s+above applies/);
     });
 
     test("includes every required self-check item", () => {
         expect(out).toContain("### Self-check before emitting");
         for (const item of [
             "D<N> header present",
-            "ELI10 paragraph present",
+            "The ELI10 explains the stakes. Tool questions also include the separate stakes line.",
             "Recommendation line present",
             "Net line closes the decision",
         ]) {
@@ -364,13 +364,14 @@ describe("preamble tier determines consumers", () => {
         expect(leaked, "Some non-tier-2 Skills include the question-format section").toEqual([]);
     });
 
-    test("the current mapping has 20 consumers and no exceptions", () => {
+    test("the current mapping has 21 consumers and no exceptions", () => {
         const tier2 = allSkills.filter((skill) => tierOf(skill) === 2);
         expect(
             tier2.length,
             `Tier-2 Skill count changed to ${tier2.length}: ${tier2.join(", ")}. ` +
             "Confirm that the change is intentional, then update this count.",
-        ).toBe(20);
-        expect(tier2.filter(hasSection)).toHaveLength(20);
+        ).toBe(21);
+        expect(tier2).toContain("case-review");
+        expect(tier2.filter(hasSection)).toHaveLength(21);
     });
 });

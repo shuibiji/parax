@@ -28,8 +28,12 @@ const DATA_MAX = 12;
  * @returns 超过上限的行号、正文和字符数
  */
 function scan(rel: string): {line: number; text: string; n: number}[] {
-    return readFileSync(join(ROOT, rel), "utf8")
-        .split("\n")
+    const source = readFileSync(join(ROOT, rel), "utf8");
+    // 围栏内的开发者注释保留行号，正文和可执行字符串照常检查
+    const prose = rel.endsWith(".ts") ? source : source.replace(/^```[^\n]*\n[\s\S]*?^```/gm,
+        (block) => block.replace(/^[\t ]*\/\*\*\r?\n(?:[\t ]*\*[^\n]*\n)*?[\t ]*\*\/[\t ]*$/gm,
+            (comment) => comment.replace(/[^\n]/g, "")));
+    return prose.split("\n")
         .map((text, index) => ({line: index + 1, text, n: hanCount(text)}))
         .filter((row) => row.n > DATA_MAX);
 }

@@ -6,6 +6,8 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
+import {publishExistingCase} from "./helpers/case-review-fixture.ts";
+
 const ROOT = join(import.meta.dir, "..");
 const ENTRY = join(ROOT, "skills/codex/SKILL.md");
 const REVIEW = join(ROOT, "skills/codex/sections/review-mode.md");
@@ -156,7 +158,11 @@ describe("Codex generated state commands", () => {
         const command = [...readFileSync(ENTRY, "utf8").matchAll(/```bash\n([\s\S]*?)```/g)]
             .map((match) => match[1]!).find((body) => body.includes("parax-base-branch.ts"));
         expect(command).toBeDefined();
-        const result = run(["bash", "-c", command!]);
+        const bin = join(home, "local tools");
+        mkdirSync(bin);
+        symlinkSync(process.execPath, join(bin, "bun"));
+        symlinkSync(Bun.which("git")!, join(bin, "git"));
+        const result = run(["/bin/bash", "-c", command!], {PATH: bin});
         expect(result.code, result.stderr).toBe(0);
         expect(result.stdout).toContain("BASE_BRANCH: main");
     });
@@ -208,6 +214,7 @@ describe("Codex generated state commands", () => {
  */
 function publishPlan(): {planPath: string; body: string} {
     const input = {
+        title: "Review this task", reviewerConcerns: null,
         problemStatement: "Review this task.", motivation: null, constraints: null,
         narrowestWedge: "Verify the current implementation.", nonGoals: null, premises: null,
         approachesConsidered: null, recommendedApproach: "Use a read-only consultation.",
@@ -234,7 +241,10 @@ describe("Codex Plan publication", () => {
         const selected = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main"});
         expect(selected.code, selected.stderr).toBe(0);
         expect(selected.stdout).toContain(`PLAN_SELECTED=${snapshot.planPath}`);
-        expect(selected.stdout).toContain(JSON.stringify(snapshot.body));
+        const selectedSnapshot = JSON.parse(selected.stdout.trimEnd().split("\n").at(-1)!);
+        expect(selectedSnapshot).toEqual(snapshot);
+        expect(selectedSnapshot).toMatchObject({planBase: {title: "Review this task"}, failureModes: null,
+            engFailureModes: null, implementationTasks: null, approvedMockups: []});
         writeFileSync(snapshot.planPath, "invalid Plan\n");
         const broken = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main"});
         expect(broken.code).not.toBe(0);
@@ -244,18 +254,14 @@ describe("Codex Plan publication", () => {
     for (const withCase of [false, true]) {
         test(`publishes a unique final report with CASE link ${withCase ? "present" : "absent"}`, () => {
             const snapshot = publishPlan();
-            const casePath = snapshot.planPath.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
-            const caseText = "Independent CASE fixture; unchanged by this review.\n";
-            if (withCase) {
-                writeFileSync(casePath, caseText);
-            }
+            const saved = withCase ? publishExistingCase(repo, env, snapshot.planPath) : null;
             const report = join(home, "report's body.md");
             for (const finding of ["Initial advice", "Updated advice"]) {
                 const body = [
                     "| Review | Trigger | Why | Runs | Status | Findings |",
                     "|---|---|---|---|---|---|",
                     `| Codex Review | /parax:codex | Independent advice | 1 | advisory | ${finding}; branch result |`,
-                    ...(withCase ? [`| Plan Case Review | /parax:plan-case-review | Business scenarios | 0 | NOT RUN | [${basename(casePath)}](${casePath}) |`] : []),
+                    ...(saved ? [`| Plan Case Review | /parax:plan-case-review | Business scenarios | 0 | NOT RUN | [${basename(saved.path)}](${saved.path}) |`] : []),
                     "", "**VERDICT:** eng review required", "", "NO UNRESOLVED DECISIONS", "",
                 ].join("\n");
                 writeFileSync(report, body);
@@ -278,9 +284,9 @@ describe("Codex Plan publication", () => {
                 expect(current.body).not.toContain("## PARAX CASE REPORT");
                 expect(current.body.trimEnd()).toEndWith("NO UNRESOLVED DECISIONS");
                 expect(current.body).toContain(finding);
-                if (withCase) {
-                    expect(current.body).toContain(`[${basename(casePath)}](${casePath})`);
-                    expect(readFileSync(casePath, "utf8")).toBe(caseText);
+                if (saved) {
+                    expect(current.body).toContain(`[${basename(saved.path)}](${saved.path})`);
+                    expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
                 }
             }
         });

@@ -55,7 +55,9 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
         }
         return value;
     })),
-    "parax-review-log": parseReviewLogArgv,
+    // 工程评审的数组按一组真实的未决项参数展开
+    "parax-review-log": (args) => parseReviewLogArgv(args.flatMap((arg) =>
+        args[0] === "render-report" && arg === "${ENG_OPEN_ARGS[@]}" ? ["--unresolved", "Open item"] : [arg])),
     "parax-question-preference": parseQuestionPreferenceArgv,
     /**
      * 解析 parax-version-bump 参数
@@ -95,7 +97,7 @@ export function isPlaceholder(token: string): boolean {
 /**
  * 对一行 shell 样本文本做轻量分词
  *
- * 只处理空白、成对引号和引号外操作符，不执行变量替换、glob、heredoc 或续行
+ * 只处理空白、成对引号和引号外操作符，不执行变量替换、glob 或 heredoc
  * @param line 原始行
  * @returns 分词结果
  */
@@ -188,11 +190,17 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
     const output: Invocation[] = [];
     for (const path of files) {
         let inBash = false;
-        readFileSync(path, "utf8").split("\n").forEach((line, lineIndex) => {
+        const lines = readFileSync(path, "utf8").split("\n");
+        for (let i = 0; i < lines.length; i++) {
+            const lineIndex = i;
+            let line = lines[i]!;
             const trimmed = line.trimStart();
             if (trimmed.startsWith("```")) {
                 inBash = inBash ? false : /^```(bash|sh|shell)/.test(trimmed);
-                return;
+                continue;
+            }
+            while (inBash && line.endsWith("\\") && i + 1 < lines.length) {
+                line = line.slice(0, -1) + lines[++i]!;
             }
             const tokens = tokenizeLine(line);
             for (let index = 0; index < tokens.length; index += 1) {
@@ -226,7 +234,7 @@ export function extractInvocations(root: string, files: string[]): Invocation[] 
                     raw: line.trim(),
                 });
             }
-        });
+        }
     }
     return output;
 }

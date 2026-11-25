@@ -32,7 +32,7 @@ function effectiveSkill(skill: string): string {
         }
     };
     walk(root);
-    return files.sort().map((path) => readFileSync(path, "utf8")).join("\n");
+    return files.sort().map((path) => readFileSync(path, "utf8")).join("\n").replace(/(\/bin\/parax-[\w-]+\.ts)"/g, "$1");
 }
 
 type Products = Record<string, string>;
@@ -77,15 +77,14 @@ function matrixProblems(value: Products): string[] {
 
     require("design-consultation", "parax-design.ts system write", "root DESIGN producer");
     require("design-consultation", "<managed-design-system-input.json>", "root DESIGN semantic input");
-    require("design-consultation", "complete content with the preview", "root DESIGN complete readback");
+    require("design-consultation", "complete `content` with the approved preview", "root DESIGN complete readback");
     require("design-consultation", "replace-design-proposal", "Plan DESIGN proposal producer");
     for (const skill of ["design-shotgun", "design-html", "design-review"]) {
         require(skill, "parax-design.ts system check", "root DESIGN consumer");
         require(skill, "Do not read root `DESIGN.md` directly", "strict root DESIGN consumer");
     }
-    require("implement", "parax-design.ts system write", "approved Plan DESIGN materializer");
-    require("implement", "<design-system-input.json>", "Plan DESIGN semantic materializer");
-    require("implement", "DESIGN_SYSTEM_EXPECTED_DIGEST", "Plan DESIGN digest guard");
+    require("implement", "parax-design.ts system check", "root DESIGN implementation reader");
+    require("implement", "Do not create or overwrite root `DESIGN.md`", "read-only DESIGN implementation");
     require("ship", "parax-design.ts system check", "static Design review consumer");
     require(
         "ship",
@@ -94,7 +93,7 @@ function matrixProblems(value: Products): string[] {
     );
 
     require("plan-design-review", "parax-plan.ts read-revision", "Plan DESIGN review consumer");
-    require("plan-design-review", "root `DESIGN.md` in full if it exists", "root DESIGN audit consumer");
+    require("plan-design-review", "parax-design.ts system check", "root DESIGN audit consumer");
     require("implement", "PLAN_SNAPSHOT.proposedDesign", "Plan DESIGN implementation consumer");
 
     require("design-consultation", "taste show", "Taste consultation consumer");
@@ -112,14 +111,14 @@ function matrixProblems(value: Products): string[] {
     }
     require("design-html", "parax-design.ts finalized list", "finalized candidate consumer");
     require("design-html", "parax-design.ts finalized prepare", "finalized directory producer");
-    require("implement", "parax-design.ts run show", "approved Design Run consumer");
+    require("implement", "For an explicitly selected independent Shotgun PNG, read its exact path", "approved image consumer");
 
     require("design-html", "finalized write", "finalized prototype producer");
     require("design-html", "finalized read", "finalized evolve consumer");
     require("design-html", "source_mockup", "finalized semantic input");
-    require("design-html", "compare the returned metadata", "finalized complete readback");
+    require("design-html", "ten metadata fields and full `content`", "finalized complete readback");
     require("implement", "finalized read", "finalized implementation consumer");
-    require("implement", "finalized dependencies", "framework dependency consumer");
+    require("implement", "parax-pretext-install.ts install", "framework dependency consumer");
     require("design-review", "finalized read", "finalized comparison consumer");
 
     for (const action of ["report-create", "report-section", "report-finding", "report-scores", "baseline-write", "report-finalize", "report-read"]) {
@@ -141,10 +140,9 @@ function matrixProblems(value: Products): string[] {
         require("ship", `\`${type}\``, "Design ledger dashboard consumer");
     }
 
-    require("design-review", "Only after the report and index are read back", "Design TODO handoff");
-    require("design-review", "root TODOS.md if it already exists", "existing Design TODO consumer");
-    if (value["design-review"]?.includes("parax-todos.ts")) {
-        problems.push("design-review still uses the old per-item TODO flow");
+    require("design-review", "Only after both report and index are confirmed", "Design TODO handoff");
+    for (const action of ["check", "add", "annotate-fixed"]) {
+        require("design-review", `parax-todos.ts ${action}`, "existing Design TODO consumer");
     }
     for (const skill of ["design-consultation", "design-shotgun", "design-html"]) {
         if (value[skill]?.includes("parax-todos.ts")) {
@@ -162,14 +160,15 @@ describe("Design artifact producer and consumer matrix", () => {
     test("root DESIGN producers pass semantic data to TypeScript", () => {
         const value = products();
         expect(value["design-consultation"]).toContain("<managed-design-system-input.json>");
-        expect(value["implement"]).toContain("<design-system-input.json>");
-        for (const skill of ["design-consultation", "implement"]) {
+        for (const skill of ["design-consultation", "design-html", "design-review"]) {
+            if (skill !== "design-consultation") {
+                expect(value[skill]).toContain("<managed-system-input.json>");
+            }
+            expect(value[skill]).toContain("parax-design.ts system write");
+            expect(value[skill]).toContain("TypeScript renders the\nfixed Markdown structure");
             expect(value[skill]).not.toContain("<staged-design-system.md>");
         }
-        expect(value["design-consultation"]).toContain(
-            "TypeScript renders the\nfixed Markdown structure",
-        );
-        expect(value["implement"]).toContain("TypeScript renders the fixed root nodes");
+        expect(value["implement"]).not.toContain("parax-design.ts system write");
         expect(value["design-consultation"]).not.toContain("local or shared");
     });
 

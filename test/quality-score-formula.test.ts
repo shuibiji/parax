@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -123,29 +124,32 @@ describe("quality-score calculations", () => {
 });
 
 describe("quality-score declared range", () => {
-    test("parses the ledger field range", () => {
-        const match = /`quality_score` is the PR quality score \((\d+)-(\d+)\)/
-            .exec(read("skills/review/SKILL.md"));
-        expect(match, "Ledger quality-score range is missing").not.toBeNull();
-    });
-
-    test("matches formula floor and base", () => {
-        const formula = parseFormula(reviewProse)!;
-        const match = /`quality_score` is the PR quality score \((\d+)-(\d+)\)/
-            .exec(read("skills/review/SKILL.md"))!;
-        expect(
-            Number(match[1]),
-            `Declared floor ${match[1]} differs from computed floor ${score(formula, 5, 0)}`,
-        ).toBe(formula.floor);
-        expect(Number(match[2]), "Declared ceiling differs from formula base")
-            .toBe(formula.base);
+    test("the strict writer accepts both formula endpoints and rejects scores outside them", () => {
+        const fx = setupSkillFixture({repoRoot: ROOT, skillName: "review"});
+        const {floor, base} = parseFormula(reviewProse)!;
+        try {
+            for (const value of [floor - 0.5, floor, base, base + 0.5]) {
+                const receipt = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-review-log.ts"), "write"], {
+                    cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+                    stdin: Buffer.from(JSON.stringify({type: "review", plan: "none", status: "clean", issues_found: 0,
+                        critical: 0, informational: 0, quality_score: value})), stdout: "pipe", stderr: "pipe",
+                });
+                if (value < floor || value > base) {
+                    expect(receipt.exitCode).not.toBe(0);
+                    expect(receipt.stderr.toString()).toContain("quality_score must be a number in [0, 10]");
+                } else {
+                    expect(receipt.exitCode, receipt.stderr.toString()).toBe(0);
+                    expect(JSON.parse(receipt.stdout.toString()).records).toMatchObject([{quality_score: value}]);
+                }
+            }
+        } finally {
+            fx.cleanup();
+        }
     });
 
     test("contains every computed score", () => {
         const formula = parseFormula(reviewProse)!;
-        const match = /`quality_score` is the PR quality score \((\d+)-(\d+)\)/
-            .exec(read("skills/review/SKILL.md"))!;
-        const [low, high] = [Number(match[1]), Number(match[2])];
+        const [low, high] = [0, 10];
         for (let critical = 0; critical <= 10; critical += 1) {
             for (let info = 0; info <= 10; info += 1) {
                 const value = score(formula, critical, info);
@@ -195,7 +199,7 @@ describe("quality-score consumers", () => {
 
     test("includes the formula in both generated products", () => {
         for (const relativePath of [
-            "skills/review/SKILL.md",
+            "skills/review/sections/quality-checks.md",
             "skills/ship/sections/pre-merge-review.md",
         ]) {
             expect(read(relativePath), `${relativePath} is missing the quality-score formula`)
@@ -204,12 +208,9 @@ describe("quality-score consumers", () => {
     });
 
     test("writes quality_score in both ledger records", () => {
-        for (const relativePath of [
-            "skills/review/SKILL.md",
-            "skills/ship/sections/pre-merge-review.md",
-        ]) {
-            expect(read(relativePath), `${relativePath} ledger JSON is missing quality_score`)
-                .toMatch(/"quality_score":/);
-        }
+        const review = read("skills/review/SKILL.md");
+        expect(review).toContain("Use `quality_score` from the checklist round only");
+        expect(review).toContain('"$REVIEW_RECORD" | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write');
+        expect(read("skills/ship/sections/pre-merge-review.md")).toMatch(/"quality_score":SCORE.*parax-review-log\.ts"? write/);
     });
 });

@@ -15,43 +15,20 @@ const ROOT = join(import.meta.dir, "..");
 const read = (relativePath: string): string =>
     readFileSync(join(ROOT, relativePath), "utf8");
 
-// 禁止提交且仅报告的权限措辞
-const FORBIDS_COMMIT = /Do not commit[^.\n]*\breport only\b|never commit/i;
-// 要求提交测试的执行指令
-const ORDERS_COMMIT = /\bcommit as `?test:|\bCommit as `?test:/;
-
 describe("Ship worker write permissions", () => {
-    test("test coverage worker does not combine test commits with report-only wording", () => {
-        const text = read("skills/ship/sections/test-coverage.md");
-        expect(ORDERS_COMMIT.test(text), "Test commit instruction is missing")
-            .toBe(true);
-        expect(
-            FORBIDS_COMMIT.test(text),
-            "The prompt combines report-only and test commit instructions",
-        ).toBe(false);
-    });
-
-    test("test coverage worker names its writable and forbidden paths", () => {
-        const text = read("skills/ship/sections/test-coverage.md");
-        expect(text, "Test-only write permission is missing")
-            .toMatch(/create and commit test files only/i);
-        expect(text, "Push prohibition is missing").toMatch(/[Nn]ever push/);
-        expect(text, "Non-test edit prohibition is missing")
-            .toMatch(/never edit non-test files/i);
-    });
+    for (const suffix of [".md", ".md.tmpl"]) {
+        test(`coverage worker may write tests; only the parent commits (${suffix})`, () => {
+            const text = read(`skills/ship/sections/test-coverage${suffix}`);
+            expect(text).toContain("Write authorized tests only; never commit, edit production, push or create a PR. The parent owns named commits.");
+            expect(text).not.toMatch(/report only|create and commit test files|\bcommit as `?test:/i);
+            expect(text).toContain("Keep the passing, named `tests_added` for the parent’s commit.");
+            expect(text).toContain("Group tests with any pending implementation they require in Step 15");
+        });
+    }
 
     test("plan completion worker remains report-only", () => {
         const text = read("skills/ship/sections/plan-completion.md");
-        expect(FORBIDS_COMMIT.test(text), "Report-only restriction is missing").toBe(true);
-        expect(ORDERS_COMMIT.test(text), "Read-only worker contains a commit instruction")
-            .toBe(false);
-    });
-
-    test("template preserves the generated permission contract", () => {
-        const template = read("skills/ship/sections/test-coverage.md.tmpl");
-        expect(template, "Template lacks the test-only permission")
-            .toMatch(/create and commit test files only/i);
-        expect(FORBIDS_COMMIT.test(template), "Template still contains report-only wording")
-            .toBe(false);
+        expect(text).toContain("Do not commit, push, or edit anything — report only.");
+        expect(text).not.toMatch(/write authorized tests|\bcommit as `?test:/i);
     });
 });

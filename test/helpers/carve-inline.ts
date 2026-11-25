@@ -6,6 +6,8 @@ import {join} from "node:path";
 import {genSection, genSectionIndex} from "../../scripts/resolvers/gen-sections.ts";
 import type {BuildContext} from "../../scripts/resolvers";
 import {renderTemplate} from "../../scripts/gen-skill-docs.ts";
+import {templateDirectories} from "../../scripts/gen-llms-txt.ts";
+import {rewriteClaudeSkillInvocations} from "../../scripts/host-docs.ts";
 
 // 仓库根目录
 const REPO = join(import.meta.dir, "..", "..");
@@ -51,26 +53,25 @@ function inlineCtx(skill: string): BuildContext {
 export function inlineSectionPlaceholders(tmpl: string, skill: string): string {
     const ctx = inlineCtx(skill);
     return tmpl.replace(/\{\{SECTION(_INDEX)?:([\w-]+)\}\}/g, (_m, index: string | undefined, arg: string) =>
-        index ? genSectionIndex(ctx, arg) : genSection(ctx, arg));
+        index ? genSectionIndex(ctx, arg) : inlineSectionPlaceholders(genSection(ctx, arg), skill));
 }
 
-// 仅分段产物使用的自检标题
-const SELF_CHECK_HEADING = "## Section self-check (before you finish)";
-
 /**
- * 移除只适用于分段产物的自检章节
- * @param text Skill 正文
- * @returns 不含分段自检的正文
+ * 将本 Skill 的分段读取要求换成内联读法，保留同段的业务检查
+ * @param text Skill 模板正文
  */
-function stripSelfCheck(text: string): string {
-    const start = text.indexOf(SELF_CHECK_HEADING);
-    if (start === -1) {
-        // 模板变化时必须阻止生成带悬空指令的对照产物
-        throw new Error(`Cannot build inline control: missing "${SELF_CHECK_HEADING}" section`);
-    }
-    const rest = text.slice(start + SELF_CHECK_HEADING.length);
-    const next = rest.search(/^(?:## |---$)/m);
-    return text.slice(0, start) + (next === -1 ? "" : rest.slice(next));
+function inlineReadInstructions(text: string): string {
+    return text
+        .replace("Claude read both indexed Sections or Codex executed their complete inline content", "you executed both inline Sections in full")
+        .replace("Read linked sections when supplied, or use\ntheir inline content", "use their inline content")
+        .replace("on Claude, read the section at the generated\npointer; on Codex, use the full inline text", "use the full inline text")
+        .replace("the indexed `sections/review-sections.md` was read in full (or executed inline)", "the full inline review section was executed")
+        .replace("(Claude: read the generated Section named by the Section index; Codex: use the inline heading)", "(use the inline heading)")
+        .replace("Claude read the generated `sections/review-sections.md`\npointed to by the index, or Codex fully executed the same inline Section", "you fully executed the inline review Section")
+        .replace("On Claude confirm you read the generated `sections/review-sections.md` from the index; on Codex execute the same section inline.", "Confirm you executed the full inline review section.")
+        .replace("(read the pointed-to file on Claude; use the inline text on Codex)", "(use the inline text)")
+        .replace("sections named by the Section index were read at their triggers and applied", "inline sections were read at their triggers and applied")
+        .replace("You ran a carved skill. For your situation, list every section the Section index named\nas applying, and confirm you issued a Read for each one.", "List every applicable inline section and confirm you read each one.");
 }
 
 /**
@@ -83,6 +84,7 @@ export function buildInlinedSkill(skill: string): string {
     if (!existsSync(tmplPath)) {
         throw new Error(`Cannot build inline Skill: ${tmplPath} does not exist`);
     }
-    const tmpl = stripSelfCheck(readFileSync(tmplPath, "utf8"));
-    return renderTemplate(inlineSectionPlaceholders(tmpl, skill), skill);
+    const tmpl = inlineReadInstructions(readFileSync(tmplPath, "utf8"));
+    const rendered = renderTemplate(inlineSectionPlaceholders(tmpl, skill), skill);
+    return rewriteClaudeSkillInvocations(rendered, templateDirectories(REPO));
 }

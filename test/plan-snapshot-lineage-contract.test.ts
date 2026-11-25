@@ -35,33 +35,23 @@ describe("Plan snapshot lineage", () => {
     test("selection returns one closed typed snapshot", () => {
         const resolver = text("scripts/resolvers/gen-plan-selection-policy.ts");
         expect(resolver).toContain('read-published "$PLAN_FILE"');
-        expect(resolver).toContain(
-            "\\`planPath\\`, \\`body\\`,",
-        );
-        for (const field of [
-            "planBase",
-            "failureModes",
-            "engFailureModes",
-            "implementationTasks",
-            "caseReport",
-            "approvedMockups",
-            "proposedDesign",
-            "approvedDesignDirection",
-        ]) {
-            expect(resolver).toContain(field);
+        const snapshot = text("bin/parax-plan.ts").split("function planSnapshotFromBody(")[1]!.split("\n}")[0]!;
+        for (const field of ["planPath", "body", "planBase", "failureModes", "engFailureModes", "implementationTasks", "approvedMockups", "proposedDesign", "approvedDesignDirection"]) {
+            expect(snapshot).toContain(field);
         }
+        expect(snapshot).not.toContain("caseReport");
         expect(resolver).toContain("Do not reopen the durable file, call");
     });
 
     test("Plan Case publishes one complete typed revision", () => {
-        const skill = text("skills/plan-case-review/SKILL.md.tmpl");
+        const skill = text("skills/plan-case-review/SKILL.md.tmpl") + text("skills/plan-case-review/sections/review-sections.md.tmpl");
         expectOrder(
             skill,
             'prepare-revision "$PLAN_FILE"',
-            'replace-case-report "$PLAN_TEMP" "$CASE_TEMP"',
             'read-revision "$PLAN_TEMP"',
+            "savePlanCase(plan,",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
-            "parax-review-log.ts write-plan-case",
+            "{{PARAX_REVIEW_LOG}}",
         );
     });
 
@@ -81,7 +71,7 @@ describe("Plan snapshot lineage", () => {
         const section = text("skills/design-shotgun/sections/feedback-and-approval.md.tmpl");
         expectOrder(
             section,
-            'read-published "$PLAN_FILE"',
+            "{{PLAN_SELECTION_POLICY:standalone}}",
             'prepare-revision "$PLAN_FILE"',
             "replace-mockups",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
@@ -95,10 +85,10 @@ describe("Plan snapshot lineage", () => {
 
         const review = text("skills/review/SKILL.md.tmpl");
         expect(review).toContain("PLAN_SNAPSHOT.body");
-        expect(review).toContain("PLAN_SNAPSHOT.implementationTasks");
+        expect(review).toContain("`implementationTasks` for implementation");
 
         const ship = text("skills/ship/sections/pre-merge-review.md.tmpl");
-        expect(ship).toContain("PLAN_SNAPSHOT.caseReport");
+        expect(ship).toContain("the independent CASE read during intake");
     });
 
     test("production prose has no durable partial Plan writer", () => {

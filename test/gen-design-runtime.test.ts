@@ -9,6 +9,7 @@ import {basename, join} from "node:path";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import type {BuildContext} from "../scripts/resolvers";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
 import {genDesignRuntime, genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices, genUXPrinciples} from "../scripts/resolvers/gen-design-runtime.ts";
 
@@ -560,8 +561,7 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         ["design-review", 'write-design-outside-voices "$PLAN_FILE"', true],
     ] as const)("%s outside-voice record command %s writes the actual status and source", (skillName, command, bound) => {
         const fx = fixture();
-        const plan = join(fx.project, `${basename(fx.repo)}-main-plan-20260910-000000.md`);
-        writeFileSync(plan, "# Plan\n\n## Problem Statement\nImprove the sample queue.\n\n## Constraints\nKeep keyboard navigation.\n");
+        const plan = publishCasePlan(ROOT, fx.repo, fx.env, "Improve the sample queue.", "Keep keyboard navigation.");
         const source = block(genDesignOutsideVoices({...ctx, skillName}), command)
             .replace('<clean|issues_found>', "issues_found").replace("<source>", "codex-only");
         const readback = ok(fx, source, {PLAN_FILE: plan});

@@ -53,7 +53,7 @@ describe("inline checklist wiring", () => {
             const index = body.indexOf(SHARED);
             expect(index, `${name} does not point to the shared checklist`).toBeGreaterThan(-1);
             const after = body.slice(index, index + 400);
-            expect(/STOP/.test(after), `${name} has no STOP near the checklist pointer`)
+            expect(/(?:If unreadable|If the file cannot be read),[^.]*\bstop\b/i.test(after), `${name} does not stop on a checklist read failure`)
                 .toBe(true);
         }
     });

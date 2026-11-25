@@ -22,28 +22,28 @@ const bindings: [string, string, string, string?, number?][] = [
     ["plan-design-review", "SKILL", "read"],
     ["plan-design-review", "sections/review-sections", "add"],
     ["plan-eng-review", "SKILL", "read"],
-    ["plan-eng-review", "SKILL", "add"],
-    ["qa-only", "SKILL", "read"],
-    ["qa", "SKILL", "review"],
+    ["plan-eng-review", "sections/review-sections", "add"],
+    ["qa-only", "sections/intake", "read"],
+    ["qa", "sections/report-and-todos", "review"],
     ["review", "SKILL", "review"],
     ["ship", "sections/todos", "ship"],
     ["implement", "SKILL", "failure", "TEST_FAILURE_TRIAGE"],
     ["review", "SKILL", "failure", "TEST_FAILURE_TRIAGE"],
     ["ship", "sections/tests", "failure", "TEST_FAILURE_TRIAGE"],
-    ["review", "SKILL", "add", "REVIEW_COMPLETION_AUDIT", 2],
+    ["review", "sections/plan-completion", "add", "REVIEW_COMPLETION_AUDIT", 2],
     ["ship", "sections/plan-completion", "add", "SHIP_COMPLETION_AUDIT"],
 ];
 
 test.each(["claude", "codex"] as const)("%s delivers the registered TODO fragments and format reference", (name) => {
     const host = getHostConfig(name);
-    for (const [skill, file, mode, owner, count = 1] of bindings) {
+    for (const [skill, file, mode, owner, inlineCount = 1] of bindings) {
         const tag = `TODOS_POLICY:${mode}`;
         const path = join(root, "skills", skill, `${file}.md`);
         expect(readFileSync(`${path}.tmpl`, "utf8"), path).toContain(`{{${owner ?? tag}}}`);
         const rendered = renderTemplate(`{{${tag}}}`, skill, host);
         const fragment = name === "codex" ? applyPathRewrites(rendered, host) : rendered;
         const product = readFileSync(name === "codex" ? codexSkillPath(skill) : path, "utf8");
-        expect(product.split(fragment).length - 1, `${name}: ${skill}/${file} ${mode}`).toBe(count);
+        expect(product.split(fragment).length - 1, `${name}: ${skill}/${file} ${mode}`).toBe(name === "codex" ? inlineCount : 1);
     }
     const outputRoot = name === "codex" ? codexOutputRoot() : root;
     expect(readFileSync(join(outputRoot, "docs", "TODOS-format.md"), "utf8")).toBe(genTodosFormat());

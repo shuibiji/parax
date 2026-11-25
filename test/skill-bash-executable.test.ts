@@ -2,9 +2,11 @@
  * @fileoverview 验证核心阶段产物中的 Bash 语法和可执行命令
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, dirname, join} from "node:path";
+import {handoffCase, publishHandoffPlan} from "./helpers/artifact-handoff.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {addTodo} from "../lib/todos-artifact.ts";
 
@@ -27,12 +29,17 @@ function bashBlocks(skill: string): string[] {
     return [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
 }
 
+// 已核对过输入和副作用的单行本地命令
+const LOCAL_CLI = new Set(["routing-write --host claude", "decision recent", "decision read-active", "todos check",
+    "config is-set cross_project_learnings", "config get skip_eng_review", "learning search --limit 10", "learning search --limit 10 --cross-project",
+    "branch-policy status", 'phase-tasks read "$TASK_FILE"', "review-log read", "review-log read || exit $?", "design system check"]);
+
 let home = "";
 let repo = UNINITIALIZED_DIR;
 
 beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), "parax-bash-home-"));
-    mkdirSync(join(home, ".parax"), {recursive: true});
+    mkdirSync(join(home, ".parax", "tmp"), {recursive: true});
     repo = mkdtempSync(join(tmpdir(), "parax-bash-repo-"));
     const env = {
         ...process.env,
@@ -42,8 +49,7 @@ beforeAll(() => {
         GIT_COMMITTER_NAME: "t",
         GIT_COMMITTER_EMAIL: "t@t",
     };
-    Bun.spawnSync(["git", "init", "-q", "-b", "main"], {cwd: repo, env});
-    Bun.spawnSync(["git", "commit", "-q", "--allow-empty", "-m", "init"], {cwd: repo, env});
+    execFileSync("git", ["init", "-q", "-b", "main"], {cwd: repo, env});
     addTodo(join(repo, "TODOS.md"), {
         component: "Tests",
         title: "Exercise generated command prerequisites",
@@ -54,6 +60,8 @@ beforeAll(() => {
         priority: "P3",
         sourceKey: "test:skill-bash-executable",
     });
+    execFileSync("git", ["add", "--", "TODOS.md"], {cwd: repo, env});
+    execFileSync("git", ["commit", "-qm", "init"], {cwd: repo, env});
 });
 
 afterAll(() => {
@@ -108,45 +116,109 @@ describe("generated Bash syntax", () => {
     });
 });
 
+/**
+ * 用只读命令完成 QA 检查，供评审步骤读回结果
+ * @param env 隔离仓库使用的命令环境
+ */
+function prepareQaRun(env: Record<string, string>): void {
+    const cli = join(ROOT, "bin/parax-qa-run.ts");
+    const initialized = execFileSync(process.execPath, [cli, "init"], {cwd: repo, env, encoding: "utf8",
+        input: JSON.stringify({owner: "qa-only", requestedTarget: "Read the backlog", scopeLabels: ["todos"], planPath: null, targetRevision: null, baselineRunId: null})});
+    const {runDir, run} = JSON.parse(initialized);
+    env.QA_RUN_DIR = runDir;
+    const result = execFileSync(process.execPath, [cli, "record"], {cwd: repo, env, encoding: "utf8",
+        input: JSON.stringify({type: "execute", spec: {id: "backlog", kind: "command", scope: "todos", required: true,
+            argv: ["/bin/cat", "TODOS.md"], cwd: repo, effect: "read", expected: {exitCode: 0, stdoutIncludes: ["Exercise generated command prerequisites"]}}})});
+    expect(JSON.parse(result).status).toBe("PASS");
+    const report = join(runDir, "report.md");
+    writeFileSync(report, ["# QA Report", "## Run Identity", run.runId, "## Requested Behavior and Scope", "Read the backlog",
+        "## Scenario Coverage", "Backlog item", "## Executions", "Read TODOS.md", "## Findings", "None", "## Fixes and Regression", "None",
+        "## Deferred Work", "None", "## Final Status", "PASS", ""].join("\n"));
+    const finalized = execFileSync(process.execPath, [cli, "finalize"], {cwd: repo, env: {...env, QA_REPORT: report}, encoding: "utf8"});
+    expect(JSON.parse(finalized)).toMatchObject({runId: run.runId, state: "finalized", overall: "PASS", report: {path: report}});
+}
+
 describe("generated Bash execution", () => {
     test("runs complete blocks from all six stages", () => {
-        const env = {
-            ...process.env,
-            HOME: home,
-            PARAX_ROOT: ROOT,
-            GIT_AUTHOR_NAME: "t",
-            GIT_AUTHOR_EMAIL: "t@t",
-            GIT_COMMITTER_NAME: "t",
-            GIT_COMMITTER_EMAIL: "t@t",
+        const plan = publishHandoffPlan(repo, home, {problemStatement: "Return the saved item.", successCriteria: "The saved item is shown."}, [{
+            checked: false, priority: "P1", component: "storage", title: "Read saved item", surfacedBy: "plan-eng-review — Read the saved item",
+            effortHuman: "~1h", effortCc: "~10min", files: ["storage.ts"], verify: "Read the saved item",
+        }]);
+        const cases = handoffCase(repo, plan, "### S1: Show saved item\nGiven an item is saved\nWhen it is requested\nThen the saved item is shown\n");
+        const env: Record<string, string> = {PATH: process.env.PATH!, HOME: home, TMPDIR: join(home, ".parax/tmp"), PARAX_ROOT: ROOT,
+            BASE_BRANCH: "main", SLUG: basename(dirname(plan)), PLAN_FILE: plan, PLAN_PATH: plan, LABEL: "fixture", TEST_COMMAND: "test -s TODOS.md",
+            HISTORY_DIR: join(home, ".parax/projects", basename(dirname(plan))), REPO: "local/fixture", DISPOSITION: "fix", FILE_PATTERN: "storage.ts", CATEGORY: "correctness",
+            CASE_REVIEW_RECORD: JSON.stringify({type: "plan-case-review", via: "autoplan", plan: basename(plan), status: "clean", unresolved: 0, issues_found: 0}),
+            REVIEW_RECORD: JSON.stringify({type: "review", plan: basename(plan), status: "clean", issues_found: 0, critical: 0, informational: 0, quality_score: 10}),
         };
-        // 发布流水线探测在空仓库中允许返回未找到
-        const probe = /\.github\/workflows|\.gitlab-ci\.yml/;
+        env.TASK_FILE = execFileSync(process.execPath, [join(ROOT, "bin/parax-phase-tasks.ts"), "publish", "plan-eng-review", plan, plan], {cwd: repo, env, encoding: "utf8"}).trim().match(/^PHASE_TASKS_PUBLISHED=(.+)$/)![1]!;
+        env.PLAN_SNAPSHOT = execFileSync(process.execPath, [join(ROOT, "bin/parax-plan.ts"), "read-published", plan], {cwd: repo, env, encoding: "utf8"});
         const failed: string[] = [];
         let ran = 0;
         for (const skill of PHASES) {
+            const before = ran;
+            env.DECISION_JSON = JSON.stringify({decision: `Keep saved items in ${skill}`, scope: "repo", source: "user"});
             for (const [index, block] of bashBlocks(skill).entries()) {
-                if (PLACEHOLDER.test(block) || probe.test(block)) {
+                const name = `${skill} block ${index}`;
+                const snapshot = /^PLAN_SNAPSHOT=\$\(bun [^\n]+\\\n  read-published "\$PLAN_FILE"\)/.test(block);
+                const caseRead = block.startsWith("printf") && block.includes("const {readPlanCase}");
+                const local = caseRead || snapshot || block.trim() === 'bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"';
+                if (!local && PLACEHOLDER.test(block)) {
                     continue;
                 }
+                // 公共前言会查更新，基线工具可能查远端认证，PR 评论和流水线探测另需外部输入
+                if (block.includes("parax-upgrade-check.ts") || block.includes("parax-base-branch.ts") || block.startsWith("gh api ") || block.includes(".gitlab-ci.yml")) {
+                    continue;
+                }
+                const cli = /^bun "\$\{PARAX_ROOT\}\/bin\/parax-([\w-]+)\.ts" ([^\n]+)$/.exec(block.trim());
+                const localCli = cli && LOCAL_CLI.has(`${cli[1]} ${cli[2]}`);
+                const localStep = ["_DIRECTIONS=$(bun -e", "# PARAX_PLAN_CANDIDATE_LIST_BEGIN", "setopt +o nomatch", "command -v codex",
+                    "if DIFF_BASE=$(git merge-base", "_INPUT=$(mktemp", '"$DECISION_JSON" | bun', 'REVIEW_RECORD" | bun',
+                    'QA_RUN_DIR="$QA_RUN_DIR" bun', 'mkdir -p "$HISTORY_DIR"', 'CHECK_ARGS=(--label', '_NUDGE_MARKER="$HOME/'].some((marker) => block.includes(marker));
+                if (!local && !localCli && !localStep) {
+                    failed.push(`${name}: no reviewed execution fixture`);
+                    continue;
+                }
+                if (block.startsWith('QA_RUN_DIR="$QA_RUN_DIR"') && !env.QA_RUN_DIR) {
+                    prepareQaRun(env);
+                }
+                const result = Bun.spawnSync(["bash", "-c", block], {cwd: repo, env, stdout: "pipe", stderr: "pipe"});
                 ran++;
-                const result = Bun.spawnSync(["bash", "-c", block], {
-                    cwd: repo,
-                    env,
-                    stdout: "pipe",
-                    stderr: "pipe",
-                    timeout: 90_000,
-                });
+                const out = result.stdout.toString().trim();
                 if (result.exitCode !== 0) {
-                    const error = new TextDecoder().decode(result.stderr) ||
-                        new TextDecoder().decode(result.stdout);
-                    const firstLine = error.split("\n")[0] ?? "";
-                    failed.push(
-                        `[${skill}] block ${index} exit=${result.exitCode}: ${firstLine.slice(0, 90)}`,
-                    );
+                    failed.push(`${name} exit=${result.exitCode}: ${result.stderr.toString().trim() || out}`);
+                    continue;
+                }
+                if (caseRead) {
+                    expect(JSON.parse(out), name).toEqual(cases);
+                } else if (snapshot) {
+                    expect(JSON.parse(out).planPath, name).toBe(plan);
+                } else if (block.includes('write') && block.includes('"$DECISION_JSON"')) {
+                    expect(JSON.parse(out), name).toMatchObject(JSON.parse(env.DECISION_JSON));
+                } else if (block.includes("parax-case-validate.ts")) {
+                    expect(out, name).toContain("VALID_CASE");
+                } else if (block.includes("PARAX_PLAN_CANDIDATE_LIST_BEGIN")) {
+                    expect(out.split("\n"), name).toContain(`PLAN_CANDIDATE=${plan}`);
+                } else if (block.includes('"$TASK_FILE"')) {
+                    expect(out, name).toContain("Read saved item");
+                } else if (block.includes("REVIEW_RECORD")) {
+                    const record = JSON.parse(block.includes("CASE_REVIEW_RECORD") ? env.CASE_REVIEW_RECORD! : env.REVIEW_RECORD!);
+                    expect(JSON.parse(out).records, name).toContainEqual(expect.objectContaining(record));
+                } else if (block.includes('"$HISTORY_DIR"')) {
+                    expect(readFileSync(join(env.HISTORY_DIR!, "greptile-history.md"), "utf8"), name).toContain("local/fixture | fix | storage.ts | correctness");
+                } else if (block.includes("_INPUT=$(mktemp")) {
+                    expect(existsSync(out.split("=")[1]!), name).toBe(true);
+                } else if (block.startsWith('QA_RUN_DIR="$QA_RUN_DIR"')) {
+                    expect(JSON.parse(out), name).toMatchObject(block.includes("check-current") ? {current: true, overall: "PASS"} : {overall: "PASS"});
+                } else if (block.startsWith("CHECK_ARGS=")) {
+                    const record = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-evidence.ts"), "check", "--label", env.LABEL!, "--expect-cmd", env.TEST_COMMAND!], {cwd: repo, env});
+                    expect(record.exitCode, name).toBe(0);
+                    expect(JSON.parse(record.stdout.toString()), name).toMatchObject({exit: 0, label: env.LABEL, status: "FRESH"});
                 }
             }
+            expect(ran, skill).toBeGreaterThan(before);
         }
-        expect(ran, "no complete Bash block was executed").toBeGreaterThanOrEqual(20);
-        expect(failed, `Bash blocks failed:\n  ${failed.join("\n  ")}`).toEqual([]);
+        expect(ran).toBeGreaterThanOrEqual(20);
+        expect(failed).toEqual([]);
     }, 180_000);
 });

@@ -74,11 +74,21 @@ describe("Codex auth boundary", () => {
                 source.includes('const isolatedAuth = join(codexHome, "auth.json")') ||
                 /symlinkSync\([\s\S]{0,300}auth\.json/.test(source);
         });
-        expect(linked.length).toBeGreaterThanOrEqual(8);
+        expect(linked).toEqual(expect.arrayContaining([
+            "skill-e2e-autoplan-dual-voice.test.ts", "skill-e2e-codex-continuity.test.ts",
+            "skill-e2e-codex-planning-host.test.ts", "skill-e2e-codex-real.test.ts",
+            "skill-e2e-design-consultation.test.ts", "skill-e2e-planning-voice-phases.test.ts",
+            "skill-e2e-review-dual-voice.test.ts",
+        ]));
         for (const file of linked) {
             const source = readFileSync(join(import.meta.dir, file), "utf8");
-            expect(source, `${file} creates a real Codex auth link without inspecting it`)
-                .toContain("reportCodexAuthBoundary(");
+            if (file === "skill-e2e-design-consultation.test.ts") {
+                expect(source).toContain("const status = inspectCodexAuthBoundary(auth)");
+                expect(source).toContain('"codex-auth-boundary.json"), JSON.stringify({status,');
+            } else {
+                expect(source, `${file} creates a real Codex auth link without inspecting it`)
+                    .toContain("reportCodexAuthBoundary(");
+            }
             expect(source).not.toContain("Codex wrote through the temporary auth.json symlink");
         }
     });

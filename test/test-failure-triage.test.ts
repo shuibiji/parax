@@ -8,63 +8,51 @@ import {genTestFailureTriage} from "../scripts/resolvers/gen-test-failure-triage
 
 const ROOT = join(import.meta.dir, "..");
 const output = genTestFailureTriage();
+const [t1, t2, t3, t4] = output.split(/^### T\d — /m).slice(1) as [string, string, string, string];
 
 describe("test failure triage order", () => {
-    test("classifies failures before handling either category", () => {
-        const t1 = output.indexOf("T1 — Classify each failure");
-        const t2 = output.indexOf("T2 — Handle in-branch failures");
-        const t3 = output.indexOf("T3 — Handle pre-existing failures");
-        for (const [name, index] of [["T1", t1], ["T2", t2], ["T3", t3]] as const) {
-            expect(index, `${name} section is missing`).toBeGreaterThan(-1);
-        }
-        expect(t1).toBeLessThan(t2);
-        expect(t2).toBeLessThan(t3);
+    test("classifies before stopping, asking and executing the chosen action", () => {
+        expect([t1, t2, t3, t4].map((stage) => stage.split("\n")[0])).toEqual([
+            "Classify each failure", "Stop for in-branch or unresolved failures",
+            "Handle pre-existing failures", "Execute the chosen action",
+        ]);
     });
-});
 
-describe("uncertain failures remain in branch scope", () => {
     test("requires confidence before classifying a failure as pre-existing", () => {
-        expect(output).toMatch(/Only classify as pre-existing when you are confident/);
+        expect(t1).toContain("Only classify as pre-existing when you are confident");
+        expect(t1).toContain("If ownership is ambiguous, report it as unknown and stop at T2.");
     });
 
-    test("explains the asymmetric cost of a loose classification", () => {
-        expect(output, "Asymmetric failure cost is missing").toMatch(/a broken test ship/);
-    });
-});
-
-describe("an unknown file list differs from an empty file list", () => {
-    test("falls back from the remote base to the local base", () => {
-        expect(output).toContain('merge-base "origin/$BASE_BRANCH" HEAD');
-        expect(output, "Local base fallback is missing").toContain('merge-base "$BASE_BRANCH" HEAD');
+    test("tries the remote base before the local base and combines tracked and untracked paths", () => {
+        expect(t1).toContain('merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD');
+        expect(t1).toContain('--name-only "$DIFF_BASE" -- :/ && git -c core.quotePath=false ls-files --others --exclude-standard --full-name -- :/');
+        expect(t1).toContain("A successful empty list is valid.");
     });
 
-    test("classifies every failure as in-branch when the file list is unknown", () => {
-        expect(output).toMatch(/unknown list clears nothing/);
-        expect(output).toMatch(/classify every failure as in-branch/);
-    });
-});
-
-describe("failure category handling", () => {
-    test("stops for in-branch failures", () => {
-        const t2 = output.slice(
-            output.indexOf("T2 — Handle in-branch failures"),
-            output.indexOf("T3 — Handle pre-existing failures"),
-        );
-        expect(t2).toContain("**STOP.**");
-        expect(t2).toMatch(/do not proceed/);
+    test("keeps known in-branch evidence and stops on the remaining unknown paths", () => {
+        expect(t1).toContain('echo "BASE_UNRESOLVED"');
+        expect(t1).toContain("discard partial output from that read, and treat the list as unknown");
+        expect(t1).toContain("**unknown**, NOT empty. Keep the evidence for failures already identified as in-branch. For the remaining failures, stop at T2");
     });
 
-    test("offers three choices for pre-existing failures", () => {
-        const t3 = output.slice(output.indexOf("T3 — Handle pre-existing failures"));
-        expect(t3).toMatch(/pre-existing test failures — not from your changes/);
-        expect(t3, "Fix option is missing").toMatch(/fix/i);
-        expect(t3, "TODO option is missing").toMatch(/TODO/);
-        expect(t3, "Continue option is missing").toMatch(/non-blocking|continue/i);
+    test("stops for in-branch and unresolved failures with the relevant evidence", () => {
+        expect(t2).toContain("**STOP.** Show these failures and do not proceed.");
+        expect(t2).toContain("cite the specific change that matched it");
+        expect(t2).toContain("If ownership is still unknown, say why.");
+    });
+
+    test("offers three choices only for undecided pre-existing failure groups", () => {
+        expect(t3).toContain("only when the available evidence points to the same pre-existing problem");
+        expect(t3).toContain("Reuse an explicit decision already made for the same failure group in this run");
+        expect(t3).toContain("one question per undecided failure group");
+        expect(t3).toContain("A) Investigate and fix now");
+        expect(t3).toContain("B) Add as P0 TODO");
+        expect(t3).toContain("C) Skip this group and continue the current workflow");
     });
 
     test("defers a failure after its P0 TODO is confirmed open and preserves the failed test result", () => {
-        expect(output).toContain("Treat the pre-existing failure as non-blocking only once its P0 deferral is confirmed open");
-        expect(output).toContain("The test itself still failed.");
+        expect(t4).toContain("Treat the pre-existing failure as non-blocking only once its P0 deferral is confirmed open");
+        expect(t4).toContain("The test itself still failed.");
     });
 });
 

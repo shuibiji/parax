@@ -24,7 +24,7 @@ function text(relativePath: string): string {
 function expectOrder(source: string, ...markers: string[]): void {
     let previous = -1;
     for (const marker of markers) {
-        const current = source.indexOf(marker);
+        const current = source.indexOf(marker, previous + 1);
         expect(current, `${marker} missing`).toBeGreaterThan(previous);
         previous = current;
     }
@@ -36,7 +36,7 @@ describe("TypeScript-owned Plan nodes", () => {
 
         expect(resolver).toContain('"tasks": [');
         expect(resolver).toContain('"placeholder": null');
-        expect(resolver).toContain("parax-plan.ts replace-tasks");
+        expect(resolver).toContain('parax-plan.ts" replace-tasks');
         expect(resolver.replace(/\s+/g, " ")).toContain("TypeScript writer assigns");
         expect(resolver).not.toContain("**Markdown section** (write into plan body)");
         expect(resolver).not.toContain('map("- [ ] **T');
@@ -46,24 +46,24 @@ describe("TypeScript-owned Plan nodes", () => {
         const template = text("skills/plan-eng-review/sections/review-sections.md.tmpl");
         expectOrder(
             template,
-            "replace-failure-modes",
+            "replace-eng-failure-modes",
             "{{TASKS_SECTION_EMIT:plan-eng-review}}",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
         expect(template).not.toContain("eng-sections-clean-staged");
-        expect(template).toContain("FAILURE_MODES_INPUT");
+        expect(template).toContain("ENG_FAILURE_MODES_INPUT");
         expect(template).not.toContain("Delete these sections from `PLAN_TEMP`");
         expect(template).not.toContain("```markdown\n## Failure Modes");
 
         const generated = text("skills/plan-eng-review/sections/review-sections.md");
         expectOrder(
             generated,
-            "replace-failure-modes",
+            "replace-eng-failure-modes",
             "replace-tasks",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',
         );
         expect(generated).not.toContain("eng-sections-clean-staged");
-        expect(generated).toContain("FAILURE_MODES_INPUT");
+        expect(generated).toContain("ENG_FAILURE_MODES_INPUT");
         expect(generated).toContain("IMPLEMENTATION_TASKS_INPUT");
         expect(generated).not.toContain("Delete these sections from `PLAN_TEMP`");
         expect(generated).not.toContain("```markdown\n## Failure Modes");
@@ -79,8 +79,8 @@ describe("TypeScript-owned Plan nodes", () => {
         expect(generated).not.toContain("DECISION_AUDIT_INPUT");
         expect(generated).not.toContain("append-decision");
         expect(generated).not.toContain("AUTOPLAN_TASKS_INPUT");
-        expect(generated).toContain("parax-phase-tasks.ts aggregate-staged");
-        expect(generated).toContain("parax-plan.ts replace-tasks");
+        expect(generated).toContain('parax-phase-tasks.ts" aggregate-staged');
+        expect(generated).toContain('parax-plan.ts" replace-tasks');
         expect(generated).not.toContain('map("- [ ] **T');
     });
 
@@ -101,11 +101,11 @@ describe("TypeScript-owned Plan nodes", () => {
         expectOrder(
             generated,
             "replace-mockups",
-            "parax-plan.ts replace-tasks",
+            'parax-plan.ts" replace-tasks',
             'publish-revision \\\n  "$PLAN_FILE" "$PLAN_TEMP"',
             "### Publish Independent Phase Tasks",
-            "parax-phase-tasks.ts publish 'plan-design-review'",
-            "parax-phase-tasks.ts read",
+            "parax-phase-tasks.ts\" publish 'plan-design-review'",
+            'parax-phase-tasks.ts" read',
         );
     });
 });

@@ -238,7 +238,7 @@ describe("hermetic runner wiring", () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "qa",
-            skillStartHeading: "## Shared QA Baseline",
+            skillStartHeading: "## Completion",
             skillAppendPaths: ["skills/qa/sections/intake.md"],
             tmpPrefix: "parax-e2e-focused-skill-",
         });
@@ -246,10 +246,11 @@ describe("hermetic runner wiring", () => {
             const skill = readFileSync(fx.skillPath, "utf8");
             expect(skill).toMatch(/^---\n[\s\S]*?\n---\n/);
             expect(skill).not.toContain("## Preamble (run first)");
-            expect(skill).toContain("## Shared QA Baseline");
+            expect(skill).toContain("## Completion");
             expect(skill).toContain("<!-- Source excerpt: skills/qa/sections/intake.md -->");
-            expect(skill).toContain("## Exact intake and run identity");
-            expect(skill.split("\n").length).toBeLessThan(300);
+            const intake = readFileSync(join(ROOT, "skills/qa/sections/intake.md"), "utf8");
+            expect(skill).toContain(intake);
+            expect(skill).not.toContain("## Setup");
         } finally {
             fx.cleanup();
         }

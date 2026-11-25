@@ -19,8 +19,9 @@ const PLAN_REVIEW_TMPL = readFileSync(
  * 渲染 Claude 评审产物
  * @returns Claude 评审正文
  */
-const claude = (): string =>
-    renderTemplate(REVIEW_TMPL, "review", getHostConfig("claude"));
+const claude = (): string => [REVIEW_TMPL, ...["quality-checks", "adversarial"].map((name) =>
+    readFileSync(join(ROOT, "skills/review/sections", `${name}.md.tmpl`), "utf8"))]
+    .map((source) => renderTemplate(source, "review", getHostConfig("claude"))).join("\n");
 
 /**
  * 渲染 Codex 评审产物

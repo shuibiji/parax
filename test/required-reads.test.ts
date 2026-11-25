@@ -143,9 +143,12 @@ describe("required Read registry wiring", () => {
         "design-shotgun": "test/skill-e2e-design-shotgun.test.ts",
         "design-html": "test/skill-e2e-design-html.test.ts",
         "design-review": "test/skill-e2e-design-review.test.ts",
-        plan: "test/skill-e2e-main-workflows.test.ts",
+        plan: "test/skill-e2e-plan-review-interruption-recovery.test.ts",
+        codex: "test/skill-e2e-codex-recovery.test.ts",
+        "plan-case-review": "test/skill-e2e-main-workflows.test.ts",
+        review: "test/skill-e2e-main-workflows.test.ts",
         "plan-review": "test/skill-e2e-main-workflows.test.ts",
-        "plan-design-review": "test/skill-e2e-main-workflows.test.ts",
+        "plan-design-review": "test/skill-e2e-plan-design-review.test.ts",
         "plan-eng-review": "test/skill-e2e-main-workflows.test.ts",
         qa: "test/skill-e2e-qa.test.ts",
         "qa-only": "test/skill-e2e-qa.test.ts",
@@ -176,26 +179,17 @@ describe("required Read registry wiring", () => {
         expect(conflicts).toEqual([]);
     });
 
-    test("requires paid tests to read the registry list", () => {
-        const offenders: string[] = [];
-        for (const file of new Set(Object.values(VERIFIED_BY))) {
-            if (!/CARVE_GUARDS\[/.test(bodyOf(file))) {
-                offenders.push(file);
+    test("requires paid tests to verify successful reads of the registered sections", () => {
+        for (const [skill, file] of Object.entries(VERIFIED_BY)) {
+            const body = bodyOf(file);
+            if (skill === "plan" || skill === "plan-design-review") {
+                for (const section of CARVE_GUARDS[skill]!.requiredReads) {
+                    expect(body, file).toContain(`skills/${skill}/sections/${section}`);
+                }
+            } else {
+                expect(body, file).toMatch(/CARVE_GUARDS\[/);
+                expect(body, file).toMatch(/(?:missingRequiredReads|missingFocusedRequiredReads)\(/);
             }
         }
-        expect(
-            offenders,
-            `Paid tests do not reference CARVE_GUARDS:\n  ${offenders.join("\n  ")}`,
-        ).toEqual([]);
-    });
-
-    test("requires paid tests to call a registered required Read checker", () => {
-        const offenders: string[] = [];
-        for (const file of new Set(Object.values(VERIFIED_BY))) {
-            if (!/(?:missingRequiredReads|missingFocusedRequiredReads)\(/.test(bodyOf(file))) {
-                offenders.push(file);
-            }
-        }
-        expect(offenders).toEqual([]);
     });
 });

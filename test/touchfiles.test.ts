@@ -54,11 +54,29 @@ describe("paid test selection by changed files", () => {
         expect(result.reason).toBe("diff");
     });
 
+    test("selects all five suites that import the artifact handoff helper", () => {
+        const suites = [
+            "test/skill-e2e-artifact-handoff.test.ts",
+            "test/skill-e2e-learning-consumption.test.ts",
+            "test/skill-e2e-main-workflows.test.ts",
+            "test/skill-e2e-pipeline-gates.test.ts",
+            "test/skill-e2e-pipeline-handoffs.test.ts",
+        ];
+        expect(selectTests(["test/helpers/artifact-handoff.ts"]).selected.sort()).toEqual(suites);
+        const selected = selectTests(["lib/case-artifact.ts"]).selected;
+        for (const suite of suites) {
+            expect(selected).toContain(suite);
+        }
+        expect(selectTests(["test/helpers/plan-case-fixture.ts"]).selected)
+            .toContain("test/skill-e2e-design-artifact-consumers.test.ts");
+    });
+
     test("selects design stages and calibration through their actual helpers", () => {
         const entries = ["plan-design-review", "design-consultation", "design-shotgun"]
             .map((name) => `test/skill-e2e-${name}.test.ts`);
         expect(selectTests(["test/helpers/design-e2e-stage.ts"]).selected.sort()).toEqual([
             ...entries,
+            "test/skill-e2e-design-continuation.test.ts",
             "test/skill-e2e-design-html.test.ts",
             "test/skill-e2e-design-review-intake.test.ts",
             "test/skill-e2e-design-review-observation.test.ts",

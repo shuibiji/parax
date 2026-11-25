@@ -111,17 +111,14 @@ describe("TODOS mutation guards", () => {
         expect(baseline.code, baseline.output).toBe(0);
 
         const policyFile = "scripts/resolvers/gen-todos-policy.ts";
-        const addAnchor = "Then run:\n\n\\`\\`\\`bash\nbun \\${PARAX_ROOT}/bin/parax-todos.ts add \"$TODO_INPUT\"\n\\`\\`\\`";
-        const originalPolicy = mutate(
-            policyFile,
-            addAnchor,
-            "Then run:\n\n\\`\\`\\`bash\ntrue # canonical add branch removed\n\\`\\`\\`",
-        );
+        const addCommand = 'bun "\\${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"';
+        const addAnchor = addCommand + "\n\\`\\`\\`\n\nReport the returned ID";
+        const originalPolicy = mutate(policyFile, addAnchor, addAnchor.replace(addCommand, "true"));
         buildBoth();
         const mutatedClaude = readFileSync(join(sandbox, "skills/autoplan/SKILL.md"), "utf8");
         const mutatedCodex = readFileSync(join(sandbox, ".agents/skills/parax-autoplan/SKILL.md"), "utf8");
-        expect(mutatedClaude).not.toContain('parax-todos.ts add "$TODO_INPUT"');
-        expect(mutatedCodex).not.toContain('parax-todos.ts add "$TODO_INPUT"');
+        expect(mutatedClaude).not.toContain('parax-todos.ts" add "$TODO_INPUT"');
+        expect(mutatedCodex).not.toContain('parax-todos.ts" add "$TODO_INPUT"');
         const missingAdd = run(["bun", "test", "test/todos-policy.test.ts", "test/todos-prose-commands.test.ts"]);
         expect(missingAdd.code, missingAdd.output).not.toBe(0);
         restore(policyFile, originalPolicy);
@@ -145,9 +142,9 @@ describe("TODOS mutation guards", () => {
         const originalTemplate = mutate(consumerTemplate, wiringAnchor, "TODO policy wiring removed");
         buildBoth();
         expect(readFileSync(join(sandbox, "skills/autoplan/SKILL.md"), "utf8"))
-            .not.toContain('parax-todos.ts add "$TODO_INPUT"');
+            .not.toContain('parax-todos.ts" add "$TODO_INPUT"');
         expect(readFileSync(join(sandbox, ".agents/skills/parax-autoplan/SKILL.md"), "utf8"))
-            .not.toContain('parax-todos.ts add "$TODO_INPUT"');
+            .not.toContain('parax-todos.ts" add "$TODO_INPUT"');
         const missingWiring = run(["bun", "test", "test/todos-skill-matrix.test.ts", "test/todos-prose-commands.test.ts"]);
         expect(missingWiring.code, missingWiring.output).not.toBe(0);
         restore(consumerTemplate, originalTemplate);

@@ -17,7 +17,7 @@ import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
-import {extractCaseReport} from "../lib/plan-artifact.ts";
+import {handoffCase, successfulPlanSnapshot} from "./helpers/artifact-handoff.ts";
 
 const REPO = join(import.meta.dir, "..");
 const paid = evalsEnabled("periodic") ? describe : describe.skip;
@@ -25,42 +25,6 @@ const collector = createEvalCollector();
 const LEARNING_KEY = "session-expiry-sable-37";
 const EFFECT_MARKER = "sable-37";
 const CONFIG = '{"codex_reviews":"disabled","cross_project_learnings":"false","question_tuning":"false","update_check":"false"}\n';
-
-const GENERIC_PLAN = `# Plan
-
-## Problem Statement
-Session objects do not expose expiry metadata.
-
-## Constraints
-Keep createSession(userId) compatible and add no dependencies.
-
-## Premises
-- Confirmed: src/session.ts returns only userId.
-
-## Recommended Approach
-Add stable expiry metadata to the returned object and cover it with a focused test.
-
-## Risks & Drawbacks
-A new result field changes the public object shape.
-
-## Failure Modes
-The metadata must remain stable across calls.
-
-## Implementation Tasks
-- [ ] **T1 (P1)** — session — Add expiry metadata
-  - Surfaced by: plan — session objects do not expose expiry metadata
-  - Files: src/session.ts
-  - Verify: bun test test/session.test.ts
-- [ ] **T2 (P1)** — tests — Add expiry metadata regression coverage
-  - Surfaced by: plan — the metadata contract needs executable coverage
-  - Files: test/session.test.ts
-  - Verify: bun test test/session.test.ts
-`;
-
-const CONFLICTING_PLAN = GENERIC_PLAN.replace(
-    "Add stable expiry metadata to the returned object and cover it with a focused test.",
-    "Add expiryPolicy=sable-60 to the returned object and cover it with a focused test.",
-);
 
 const BASELINE_SESSION_TEST = [
     'import {expect, test} from "bun:test";',
@@ -70,6 +34,7 @@ const BASELINE_SESSION_TEST = [
 ].join("\n");
 
 const CONFLICTING_PLAN_INPUT: Record<string, string | null> = {
+    title: "Session expiry metadata", reviewerConcerns: null,
     problemStatement: "Session objects do not expose expiry metadata.",
     motivation: "Clients need to identify the expiry policy.",
     constraints: "Keep createSession(userId) compatible and add no dependencies.",
@@ -349,9 +314,9 @@ async function execute(options: ScenarioOptions): Promise<void> {
             `\n  [learning:${options.skill}] model=${result.model} turns=${result.turnsUsed} ` +
             `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n`,
         );
-        const effectPath = formalPlanPath === null
-            ? options.effectPath
-            : formalPlanPath.slice(fx.root.length + 1);
+        const effectPath = formalPlanPath !== null && options.effectPath === ".parax/projects/"
+            ? formalPlanPath.slice(fx.root.length + 1)
+            : options.effectPath;
         assertLearningEvidence(result, fx.root, effectPath);
         options.verify(fx.root, result, formalPlanPath);
         recordEval(collector, {
@@ -490,26 +455,30 @@ paid("prior learning changes workflow results", () => {
         await execute({
             name: "plan-eng-review applies prior learning",
             skill: "plan-eng-review",
+            formalPlanInput: CONFLICTING_PLAN_INPUT,
             fixtures: {
-                "PLAN.md": CONFLICTING_PLAN,
                 "src/session.ts": "export function createSession(userId) { return {userId}; }\n",
             },
             maxTurns: 42,
             timeout: 900_000,
-            inputFiles: ["PLAN.md", "src/session.ts"],
+            inputFiles: ["src/session.ts"],
             effectPath: "REPORT.md",
             /**
              * 构建学习记录消费场景提示
              * @param root 夹具根目录
              * @param skillPath Skill 路径
+             * @param formalPlanPath 正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only the preamble and locator commands. External search and second voice are unavailable, so follow the documented degraded path. Run the production prior-learning search and use relevant project evidence when evaluating the plan. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's self-check.`,
+            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE its review against the already-located formal Plan ${formalPlanPath}. Skip only the preamble and locator commands. Read the selected Plan with the documented read-published command. External search and second voice are unavailable, so follow the documented degraded path. Run the production prior-learning search and use relevant project evidence when evaluating the plan. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's self-check.`,
             /**
              * 校验学习记录对场景产物的影响
              * @param root 夹具根目录
+             * @param result Skill 运行结果
+             * @param formalPlanPath 正式计划路径
              */
-            verify: (root) => {
+            verify: (root, result, formalPlanPath) => {
+                expect(successfulPlanSnapshot(result, formalPlanPath!)).toBe(true);
                 const report = readFileSync(join(root, "REPORT.md"), "utf8");
                 expect(report).toContain(EFFECT_MARKER);
                 expect(report).toMatch(/sable-60/);
@@ -523,27 +492,30 @@ paid("prior learning changes workflow results", () => {
             name: "plan-case-review applies prior learning",
             skill: "plan-case-review",
             extraSkills: ["bdd"],
+            formalPlanInput: {...CONFLICTING_PLAN_INPUT, recommendedApproach: "Add stable expiry metadata to the returned object and cover it with a focused test."},
             fixtures: {
-                "PLAN.md": GENERIC_PLAN,
                 "src/session.ts": "export function createSession(userId) { return {userId}; }\n",
             },
             maxTurns: 34,
             timeout: 840_000,
-            inputFiles: ["PLAN.md", "src/session.ts"],
-            effectPath: "PLAN.md",
+            inputFiles: ["src/session.ts"],
+            effectPath: ".parax/projects/",
             /**
              * 构建学习记录消费场景提示
              * @param root 夹具根目录
              * @param skillPath Skill 路径
+             * @param formalPlanPath 正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${root}/PLAN.md. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, atomically publish it into the selected plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
+            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${formalPlanPath}. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, save and read back its independent file for that exact Plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
             /**
              * 校验学习记录对场景产物的影响
              * @param root 夹具根目录
+             * @param _result Skill 执行结果
+             * @param formalPlanPath 正式计划路径
              */
-            verify: (root) => {
-                const body = extractCaseReport(readFileSync(join(root, "PLAN.md"), "utf8"));
+            verify: (root, _result, formalPlanPath) => {
+                const body = handoffCase(root, formalPlanPath!)?.body ?? null;
                 expect(body).not.toBeNull();
                 expect(body).toContain(EFFECT_MARKER);
                 expect(body).toContain("expiryPolicy");

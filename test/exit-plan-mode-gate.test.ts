@@ -13,10 +13,11 @@ const ROOT = join(import.meta.dir, "..");
 const SKILL_NAMES = readdirSync(join(ROOT, "skills"))
     .filter((name) => existsSync(join(ROOT, "skills", name, "SKILL.md.tmpl")));
 // 真实消费退出计划模式门禁的 Skill
-const GATE_SKILLS = ["plan-review", "plan-design-review", "plan-eng-review", "codex"] as const;
+const GATE_SKILLS = ["autoplan", "plan-case-review", "plan-review", "plan-design-review", "plan-eng-review", "codex"] as const;
 // 消费评审报告写入规则的产物
 const REPORT_CONSUMERS: readonly {skill: string; file: string}[] = [
     {skill: "codex", file: "skills/codex/SKILL.md"},
+    {skill: "plan-case-review", file: "skills/plan-case-review/sections/review-sections.md"},
     {skill: "plan-review", file: "skills/plan-review/sections/review-sections.md"},
     {skill: "plan-design-review", file: "skills/plan-design-review/sections/review-sections.md"},
     {skill: "plan-eng-review", file: "skills/plan-eng-review/sections/review-sections.md"},
@@ -61,18 +62,6 @@ describe("generated Skills enforce terminal unresolved status", () => {
                 .toContain("missing status fails this gate");
         });
     }
-
-    test("keeps Autoplan outside the gated Skill set", () => {
-        const markdown = readFileSync(join(ROOT, "skills", "autoplan", "SKILL.md"), "utf8");
-        const skipIndex = markdown.indexOf("Section skip and working-file rules");
-        expect(skipIndex, "Autoplan section skip rules are missing").toBeGreaterThan(0);
-        const gateIndex = markdown.indexOf("## EXIT PLAN MODE GATE", skipIndex);
-        expect(gateIndex, "Autoplan skip list does not mention the gate")
-            .toBeGreaterThan(skipIndex);
-        const nextSection = markdown.indexOf("\n---", skipIndex);
-        expect(gateIndex, "Gate mention escaped the Autoplan skip list")
-            .toBeLessThan(nextSection > 0 ? nextSection : markdown.length);
-    });
 });
 
 describe("gate generator remains blocking", () => {
@@ -139,7 +128,7 @@ describe("gate generator remains blocking", () => {
             const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
             const before = skill === "codex"
                 ? rewriteClaudeSkillInvocations(genPlanFileReviewReport(skill), SKILL_NAMES)
-                : "## Section self-check";
+                : skill === "autoplan" ? "Complete the applicable phase Section self-checks." : "## Section self-check";
             const start = markdown.lastIndexOf(before);
             expect(start, `${skill} report or section self-check is missing`).toBeGreaterThanOrEqual(0);
             expect(markdown.indexOf(gate), `${skill} exit gate must follow its report or section self-check`)

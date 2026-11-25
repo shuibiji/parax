@@ -23,8 +23,9 @@ describe("phase task producer to consumer lineage", () => {
         expect(source).toContain('"replace-tasks"');
         expect(source).toContain("phase task aggregate could not update staged Plan");
         const autoplan = text("skills/autoplan/SKILL.md");
-        expect(autoplan).toContain("parax-phase-tasks.ts aggregate-staged");
-        expect(autoplan).toContain("reads the published phase JSONL family");
+        expect(autoplan).toContain('parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
+        expect(autoplan).toContain('parax-phase-tasks.ts" read "$PHASE_TASKS_FILE"');
+        expect(autoplan).toContain("After all reads succeed, use the same applicable phase names for the published-source merge");
         expect(autoplan).not.toContain('find "$TASKS_DIR"');
         expect(autoplan).not.toContain("jq -Rc 'fromjson?");
     });

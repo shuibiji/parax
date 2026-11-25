@@ -9,7 +9,7 @@ Conventions:
 
 ## Skills
 
-- [autoplan](skills/autoplan/SKILL.md): Runs every applicable review for an existing Plan in order, then presents the final approval decision.
+- [autoplan](skills/autoplan/SKILL.md): Review one formal Plan through requirements, applicable design, BDD cases and engineering.
 - [bdd](skills/bdd/SKILL.md): Provides the BDD writing rules used by plan-case-review.
 - [careful](skills/careful/SKILL.md): Checks destructive Bash commands for the rest of the current conversation.
 - [case-review](skills/case-review/SKILL.md): Reviews an existing CASE against the confirmed behavior in its formal Plan.
@@ -22,7 +22,7 @@ Conventions:
 - [design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
 - [design-shotgun](skills/design-shotgun/SKILL.md): Explore distinct visual directions, improve an existing screen, or compare existing PNGs.
 - [freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
-- [implement](skills/implement/SKILL.md): Use to implement either a selected Plan or a direct request through TDD and shared checklists.
+- [implement](skills/implement/SKILL.md): Implement a selected Plan or a direct request using TDD and shared checklists.
 - [learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
 - [plan](skills/plan/SKILL.md): Investigates a general engineering requirement and turns it into an accepted, evidence-backed Plan with explicit scope, premises, alternatives, risks, and verification.
 - [plan-case-review](skills/plan-case-review/SKILL.md): Review a formal Plan's behavior against concrete BDD scenarios.
@@ -30,9 +30,9 @@ Conventions:
 - [plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: scope, architecture, code quality, tests, performance, and failure modes.
 - [plan-review](skills/plan-review/SKILL.md): Reviews one existing formal Plan as a standalone workflow.
 - [plan-tune](skills/plan-tune/SKILL.md): Manages saved AskUserQuestion preferences and question statistics.
-- [qa](skills/qa/SKILL.md): Use to execute behavior at its real Browser, HTTP, command, or test boundary and finalize QA evidence.
-- [qa-only](skills/qa-only/SKILL.md): Executes real behavior and finalizes QA evidence without changing project files or Git state.
-- [review](skills/review/SKILL.md): Use to review the current branch diff, tests, completeness, and risk before Ship.
+- [qa](skills/qa/SKILL.md): Verify requested behavior through real command, HTTP, Browser and visual checks.
+- [qa-only](skills/qa-only/SKILL.md): Checks actual behavior through a command, HTTP, Browser, or approved-image comparison and reports the evidence.
+- [review](skills/review/SKILL.md): Review the current implementation against the selected Plan or direct requirement.
 - [ship](skills/ship/SKILL.md): Runs repository release gates, updates release files, commits, pushes, and manages a PR/MR when authorized.
 - [tdd](skills/tdd/SKILL.md): Provides the RED → GREEN → REFACTOR rules used by implement.
 - [unfreeze](skills/unfreeze/SKILL.md): Remove the current project's Freeze edit boundary without ending the conversation.

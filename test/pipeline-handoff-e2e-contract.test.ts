@@ -4,6 +4,8 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {engineeringReceivedCase} from "./helpers/artifact-handoff.ts";
+import {parseNDJSON} from "./helpers/session-runner.ts";
 
 const E2E = join(import.meta.dir, "skill-e2e-pipeline-handoffs.test.ts");
 const source = readFileSync(E2E, "utf8");
@@ -42,15 +44,64 @@ const standaloneChain = between(
 );
 const fullPipelineAnchor =
     'test("plan → autoplan → plan-case-review → implement → review → ship:';
-const invalidPlanVariants = between(
-    'describeE2E("implement blocks invalid living-plan artifacts"',
-    fullPipelineAnchor,
-);
 const productionBashHelper = between(
     "function productionBashOutput(",
     "function sourceSnapshot(",
 );
 const fullPipeline = source.slice(source.indexOf(fullPipelineAnchor));
+
+describe("CASE handoff receipts", () => {
+    test("only the exact successful main-session read during Engineering counts", () => {
+        const expected = {path: "/fixture/math-case-20261125-120000.md", body: "first scenario\nsecond scenario\n"};
+        const output = JSON.stringify(expected);
+        /**
+         * 生成含一个内容块的转录事件
+         * @param type 事件类型
+         * @param block 内容块
+         * @param parent 所属子会话
+         */
+        const event = (type: string, block: object, parent: string | null = null) =>
+            JSON.stringify({type, parent_tool_use_id: parent, message: {content: [block]}});
+        /**
+         * 生成读写用例的命令调用
+         * @param id 调用编号
+         * @param op 读写接口
+         * @param parent 所属子会话
+         */
+        const command = (id: string, op: string, parent: string | null = null) =>
+            event("assistant", {type: "tool_use", id, name: "Bash", input: {command: `${op}()`}}, parent);
+        /**
+         * 生成对应调用的工具结果
+         * @param id 调用编号
+         * @param content 命令输出
+         * @param is_error 命令是否失败
+         */
+        const receipt = (id: string, content: string, is_error = false) =>
+            event("user", {type: "tool_result", tool_use_id: id, content, is_error});
+        const start = event("assistant", {type: "text", text: "**Phase 2 complete.**"});
+        const saved = [start, command("save", "savePlanCase"), receipt("save", output)];
+        const boundary = event("assistant", {type: "text", text: "**Phase 2.5 complete.**"});
+        const finish = event("assistant", {type: "text", text: "**Phase 3 complete.**"});
+        const read = command("read", "readPlanCase");
+        const ok = receipt("read", output);
+        expect(engineeringReceivedCase(parseNDJSON([...saved, boundary, read, ok, finish]), expected)).toBe(true);
+        const fileRead = event("assistant", {type: "tool_use", id: "read", name: "Read", input: {file_path: expected.path}});
+        const fileOutput = "1\tfirst scenario\n2\tsecond scenario";
+        expect(engineeringReceivedCase(parseNDJSON([...saved, boundary, fileRead, receipt("read", fileOutput), finish]), expected)).toBe(true);
+        for (const events of [
+            [...saved, boundary, fileRead, receipt("read", "1\tfirst scenario"), finish],
+            [...saved.slice(1), start, boundary, read, ok, finish],
+            [...saved, read, ok, boundary, finish], [...saved, boundary, finish, read, ok],
+            [boundary, read, ok, finish], [...saved, boundary, read, finish],
+            [...saved, boundary, command("read", "readPlanCase", "subagent"), ok, finish],
+            [...saved, boundary, read, receipt("read", output, true), finish],
+            [...saved, boundary, read, receipt("read", JSON.stringify({...expected, path: "/other.md"})), finish],
+            [...saved, boundary, read, receipt("read", JSON.stringify({...expected, body: "first scenario\n"})), finish],
+        ]) {
+            expect(engineeringReceivedCase(parseNDJSON(events), expected)).toBe(false);
+        }
+    });
+});
 
 describe("real-agent short-chain handoff contracts", () => {
     test("each chain shares one repository and HOME across two fresh agents", () => {
@@ -92,18 +143,6 @@ describe("real-agent short-chain handoff contracts", () => {
         expect(reviewShip).toContain('productionBashOutput(shipResult, "parax-review-log.ts")');
     });
 
-    test("Autoplan handoff records two reviews and leaves CASE to the next skill", () => {
-        expect(planAutoplan).toContain('["plan-review", "plan-eng-review"]');
-        expect(planAutoplan).toContain("autoplanLedgerComplete(ledgerRecordsForCompletion(ledger.records))");
-        expect(planAutoplan).toContain('record["type"] === "autoplan-voices"');
-        expect(planAutoplan).toContain("caseReplacementObserved(mainSessionCalls(autoplanResult))).toBe(false)");
-        expect(planAutoplan).toContain('record["type"] === "plan-case" || record["phase"] === "plan-case"');
-        expect(planAutoplan).toContain("extractCaseReport(readFileSync(planPath");
-        expect(planAutoplan).toContain('file.endsWith("-plan-case.md")');
-        expect(implementReview).toContain("const record = reviewRecord(readLedger(scene).records)");
-        expect(source.match(/assertCleanCases\(record, requiredCaseReport\(planPath\)\);/g)).toHaveLength(2);
-    });
-
     test("Ship reads CLEARED without publishing committing or logging Ship", () => {
         expect(reviewShip).toContain('permissionMode: "plan"');
         expect(reviewShip).toContain('availableTools: ["Read", "Bash"]');
@@ -111,7 +150,6 @@ describe("real-agent short-chain handoff contracts", () => {
         expect(reviewShip).toContain("visibleAssistantText(shipResult)");
         expect(reviewShip).toContain("expect(sourceSnapshot(scene)).toEqual(beforeShip)");
         expect(reviewShip).toContain('expect(readFileSync(planPath, "utf8")).toBe(planArtifact)');
-        expect(reviewShip).not.toContain("casePath");
         expect(reviewShip).toContain('row["type"] === "ship"');
     });
 
@@ -157,66 +195,19 @@ describe("complete recommended pipeline contract", () => {
         expect(fullPipeline).toContain("successfulPlanSnapshot(implementResult, planPath)");
         expect(fullPipeline).toContain("successfulPlanSnapshot(reviewResult, planPath)");
         expect(fullPipeline).toContain("successfulPlanSnapshot(shipResult, planPath)");
-        expect(fullPipeline).not.toContain("casePath");
         expect(fullPipeline).toContain('productionBashOutput(reviewResult, "git diff")');
         expect(fullPipeline).toContain('productionBashOutput(shipResult, "parax-review-log.ts")');
     });
 
-    test("Autoplan observes phases 1, 2, and 3 before handing off", () => {
-        expect(fullPipeline).toContain("const autoplanPhases = phaseMarkerObserver()");
-        expect(fullPipeline).toContain("autoplanPhases.see(visible)");
-        expect(fullPipeline).toContain("autoplanPhases.seen(3)");
-        expect(fullPipeline).toContain("autoplanPhases.hits.map((hit) => hit.phase)");
-        expect(fullPipeline).toContain("toEqual([1, 2, 3])");
-    });
-
-    test("Autoplan records two reviews, then direct plan-case-review publishes and records CASE", () => {
-        expect(fullPipeline).toContain('["plan-review", "plan-eng-review"]');
-        expect(fullPipeline).toContain("autoplanLedgerComplete(ledgerRecordsForCompletion(autoplanLedger.records))");
-        expect(fullPipeline).toContain('row["via"] === "autoplan"');
-        expect(fullPipeline).toContain('row["type"] === "autoplan-voices"');
-        expect(fullPipeline).toContain('expect(voiceRecords.map((row) => row["phase"]))');
-        expect(fullPipeline).toContain('expect(voiceRecords.every((row) => row["source"] === "unavailable"))');
-        expect(fullPipeline).toContain('expect(planReview["status"]).toBe("clean")');
-        expect(fullPipeline).toContain('expect(planReview["unresolved"]).toBe(0)');
-        expect(fullPipeline).toContain('expect(engineeringReview["unresolved"]).toBe(0)');
-        expect(fullPipeline).toContain('Number(engineeringReview["critical_gaps"]) === 0 ? "clean" : "issues_found"');
-        expect(fullPipeline).toContain('row["type"] === "plan-case" || row["phase"] === "plan-case"');
-        expect(fullPipeline).toContain('const planCaseResult = await runSkill({');
-        expect(fullPipeline).toContain('row["type"] === "plan-case" && row["via"] === undefined');
-        expect(fullPipeline).toContain('row["type"] === "outside-voice" && row["phase"] === "plan-case"');
-        expect(fullPipeline).toContain('expect(planCase?.["via"]).toBeUndefined()');
-        expect(fullPipeline).toContain("const caseBody = requiredCaseReport(planPath)");
-        expect(fullPipeline).toContain("expect(checkCaseShape(caseBody)).toEqual([])");
-        expect(fullPipeline).toContain("caseReplacementObserved(mainSessionCalls(planCaseResult))");
-        expect(fullPipeline).toContain('file.endsWith("-plan-case.md")');
-        expect(fullPipeline).toContain("const caseValidation = runtimeCommand(scene, [");
-        expect(fullPipeline).toContain("planPath,");
-        expect(fullPipeline).toContain("const multiplyCase = scenarios.find");
-        expect(fullPipeline).toContain("const addCase = scenarios.find");
-        expect(fullPipeline).toContain("expect(multiplyCase!).toMatch");
-        expect(fullPipeline).toContain("expect(addCase!).toMatch");
-        expect(fullPipeline).toContain('const reviewedPlanBody = readFileSync(planPath, "utf8")');
-        expect(fullPipeline.match(/toBe\(reviewedPlanBody\)/g)).toHaveLength(3);
-        expect(fullPipeline).not.toContain('expect(readFileSync(planPath, "utf8")).toBe(planBody)');
-        expect(fullPipeline).toContain("const review = reviewRecord(readLedger(scene).records)");
-        expect(fullPipeline).toContain("assertCleanCases(review, caseBody)");
-        expect(source).toContain("caseBody.matchAll(/^###\\s+(S\\d+):/gm)");
-        expect(source).toContain("### S1: multiply returns the product");
-        expect(source).toContain("### S2: add keeps working");
-        expect(source).not.toContain("caseBody.matchAll(/^###\\s+(\\S+)/gm)");
-        expect(source).not.toContain('.toEqual(["S1", "S2"])');
-    });
-
     test("pipeline review accepts uncommitted Implement changes", () => {
-        expect(reviewSkill).toContain("Pipeline mode with worktree changes: continue");
-        expect(reviewSkill).toContain("No branch or worktree diff");
+        expect(reviewSkill).toContain("git diff --exit-code --no-ext-diff --no-textconv \"$DIFF_BASE\" --");
+        expect(reviewSkill).toContain("Only `none / none / complete` means nothing to review");
         expect(reviewSkill).not.toContain('**Pipeline mode:** STOP. "Nothing implemented yet');
     });
 
     test("review optional fields match the actual run shape", () => {
-        expect(reviewSkill).toContain("Include `findings` only when there are per-finding actions to preserve.");
-        expect(reviewSkill).toContain("omit the object only if no checklist ran");
+        expect(reviewSkill).toContain("Include `findings` only for actual actions");
+        expect(reviewSkill).toContain("preserve actual `checklists` dispatch statistics, omit when no round ran");
         expect(fullPipeline).toContain("expect(afterImplement.head).toBe(beforeAutoplan.head)");
         expect(fullPipeline).toContain("expect(afterImplement.refs).toBe(beforeAutoplan.refs)");
         expect(fullPipeline).toContain('expect(Object.hasOwn(review, "findings")).toBe(false)');
@@ -262,35 +253,6 @@ describe("complete recommended pipeline contract", () => {
         expect(fullPipeline).toContain('command.includes("bun test")');
         expect(fullPipeline).toContain("visibleAssistantText(shipResult)");
         expect(fullPipeline).toContain('expect(readFileSync(planPath, "utf8")).toBe(reviewedPlanBody)');
-        expect(fullPipeline).not.toContain("casePath");
         expect(fullPipeline).toContain('row["type"] === "ship"');
-    });
-});
-
-describe("implement invalid living-plan artifact contract", () => {
-    test("damaged and unreadable plans are separate real-agent cases", () => {
-        expect(invalidPlanVariants).toContain('["damaged", "unreadable"] as const');
-        expect(source).toContain("const testUnreadableCase = process.platform !== \"win32\"");
-        expect(invalidPlanVariants).toContain('variant === "unreadable" ? testUnreadableCase : test');
-        expect(invalidPlanVariants.match(/await runSkill\(/g)).toHaveLength(1);
-        expect(invalidPlanVariants).toContain("parax-case-validate.ts");
-        expect(invalidPlanVariants).toContain('productionBashOutput(result, "parax-case-validate.ts")');
-        expect(invalidPlanVariants).toContain("INVALID_CASE");
-        expect(invalidPlanVariants).toContain("UNREADABLE_CASE");
-        expect(invalidPlanVariants).not.toContain("STALE:");
-    });
-
-    test("both cases use production Plan selection without prompt-supplied paths", () => {
-        expect(invalidPlanVariants).toContain("expect(prompt).not.toContain(planPath)");
-        expect(invalidPlanVariants).toContain('toContain("parax-plan")');
-        expect(invalidPlanVariants).toContain('toContain("parax-case-validate")');
-    });
-
-    test("both cases preserve source, tests, ledger, and the living plan", () => {
-        expect(invalidPlanVariants).toContain("expect(sourceSnapshot(scene)).toEqual(before)");
-        expect(invalidPlanVariants).toContain("expect(readLedger(scene).raw).toBe(beforeLedger)");
-        expect(invalidPlanVariants).toContain('expect(readFileSync(planPath, "utf8")).toBe(expectedPlan)');
-        expect(invalidPlanVariants).not.toContain("casePath");
-        expect(invalidPlanVariants).not.toContain("mtimeMs");
     });
 });

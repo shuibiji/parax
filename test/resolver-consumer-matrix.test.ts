@@ -84,7 +84,9 @@ describe("resolver registry matches template consumers", () => {
         const expected = [
             "autoplan",
             "codex",
+            "design-consultation",
             "design-html",
+            "design-shotgun",
             "implement",
             "plan-case-review",
             "plan-design-review",
@@ -99,8 +101,8 @@ describe("resolver registry matches template consumers", () => {
             (matrix.get("PLAN_SELECTION_POLICY") ?? []).map((use) => use.skill),
         )].sort();
         expect(consumers).toEqual(expected);
-        for (const skill of expected) {
-            const product = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
+        for (const {skill, file} of matrix.get("PLAN_SELECTION_POLICY")!) {
+            const product = readFileSync(join(ROOT, file.slice(0, -".tmpl".length)), "utf8");
             expect(
                 product,
                 `${skill} omits the strict Plan snapshot`,

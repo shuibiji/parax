@@ -310,9 +310,9 @@ describe("design system artifact", () => {
         ["proposal", "direction"].map((node) => ({existing, node}))))(
         "keeps $node before retained $existing Plan sections",
         ({existing, node}) => {
-            const prefix = "# Plan\n\n## Problem Statement\nRetain the sample queue.\n";
+            const prefix = "# Plan: Sample Queue\n\n## Problem Statement\nRetain the sample queue.\n";
             let original = prefix + "\n## Implementation Tasks\n\n_No implementation changes._\n" +
-                "\n## PARAX REVIEW REPORT\n\nExisting review.\n\n## PARAX CASE REPORT\n\nExisting cases.\n";
+                "\n## PARAX REVIEW REPORT\n\nExisting review.\n";
             if (existing === "failure modes" || existing === "both") {
                 original = replaceFailureModes(original, [{
                     codePath: "src/queue.ts", failure: "Connection interrupted", rescued: "yes",
@@ -567,7 +567,7 @@ writeDesignSystem({
             approvalRunDir: join(fx.root, "missing-run"),
         })).toThrow(/ENOENT|approval/i);
         const duplicate = [
-            "# Plan",
+            "# Plan: Sample Queue",
             "",
             "## Proposed DESIGN.md",
             "one",

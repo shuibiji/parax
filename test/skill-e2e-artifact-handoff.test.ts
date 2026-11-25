@@ -2,12 +2,11 @@
  * @fileoverview 验证 plan-case-review 与 implement 通过同一份持续计划完成产物接力
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
-import {extractCaseReport} from "../lib/plan-artifact.ts";
-import {fullArtifactHandoffSurface as fullSurface} from "./helpers/artifact-handoff.ts";
+import {caseReceipt, handoffCase, publishHandoffPlan, seedHandoffPlanReview, successfulPlanSnapshot} from "./helpers/artifact-handoff.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -28,49 +27,6 @@ const FORBIDDEN_TOOLS = ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate
 
 // 贯穿计划、CASE 和实现测试的哨兵值
 const SENTINEL = "multiplier must be finite";
-
-const PLAN_BODY = `# Plan
-
-## Problem Statement
-multiply(a, b) in src/math.js accepts Infinity and NaN, so callers silently get
-Infinity or NaN instead of an error.
-
-## Constraints
-Only src/math.js and test/math.test.js may change. No new dependencies.
-Keep the named multiply(a, b) export and the finite-input behavior unchanged.
-The TypeError class and the exact message are contractual.
-
-## Narrowest Wedge
-Add one finiteness guard before the multiplication and one focused regression test.
-
-## Premises
-- Confirmed: src/math.js exports multiply with no input guard (source: src/math.js).
-- Confirmed: test/math.test.js covers only the finite path (source: test/math.test.js).
-
-## Recommended Approach
-Before multiplying, reject any non-finite operand with
-\`new TypeError("${SENTINEL}")\`; otherwise return the existing product expression.
-
-## Risks & Drawbacks
-- Guarding after the multiplication returns the wrong value before throwing.
-- Throwing a different class or message breaks the contract.
-- Rejecting finite operands breaks the already-covered path.
-
-## Success Criteria
-multiply(2, Infinity) and multiply(2, NaN) each synchronously throw TypeError with
-the exact message \`${SENTINEL}\`. multiply(3, 4) still returns 12. Assert the
-synchronous error class and exact message, and preserve the finite-path assertion.
-
-## Implementation Tasks
-- [ ] **T1 (P1)** — tests — Add non-finite multiplier regression coverage
-  - Surfaced by: Plan — finite-only coverage leaves the required error behavior unverified
-  - Files: test/math.test.js
-  - Verify: bun test test/math.test.js
-- [ ] **T2 (P1)** — math — Reject non-finite multipliers
-  - Surfaced by: Plan — multiply currently accepts Infinity and NaN
-  - Files: src/math.js
-  - Verify: bun test test/math.test.js
-`;
 
 const BASE_FIXTURES: Record<string, string> = {
     "README.md": "# artifact handoff fixture\n",
@@ -114,24 +70,35 @@ function bun(fx: SkillFixture, script: string, args: string[] = [], input?: stri
 /**
  * 在隔离状态目录中写入项目计划
  * @param fx Skill 夹具
- * @returns 项目状态目录和计划路径
+ * @returns 发布的正式计划路径
  */
-function seedPlan(fx: SkillFixture): {projectDir: string; planPath: string} {
-    const branch = spawnSync("git", ["branch", "--show-current"], {
-        cwd: fx.root,
-        encoding: "utf8",
-    }).stdout.trim();
-    const safe = bun(fx, "bin/parax-slug.ts", ["branch", branch]).stdout.trim();
-    const slug = bun(fx, "bin/parax-slug.ts").stdout.trim();
-    expect(safe.length, "branch_safe could not be derived; later checks would be invalid")
-        .toBeGreaterThan(0);
-    expect(slug.length, "slug could not be derived; later checks would be invalid")
-        .toBeGreaterThan(0);
-    const projectDir = join(fx.root, ".parax", "projects", slug);
-    mkdirSync(projectDir, {recursive: true});
-    const planPath = join(projectDir, `tester-${safe}-plan-20260101-000000.md`);
-    writeFileSync(planPath, PLAN_BODY);
-    return {projectDir, planPath};
+function seedPlan(fx: SkillFixture): string {
+    const planPath = publishHandoffPlan(fx.root, fx.root, {
+        problemStatement: `multiply(a, b) in src/math.js accepts Infinity and NaN, so callers silently get
+Infinity or NaN instead of an error.`,
+        constraints: `Only src/math.js and test/math.test.js may change. No new dependencies.
+Keep the named multiply(a, b) export and the finite-input behavior unchanged.
+The TypeError class and the exact message are contractual.`,
+        narrowestWedge: "Add one finiteness guard before the multiplication and one focused regression test.",
+        premises: `- Confirmed: src/math.js exports multiply with no input guard (source: src/math.js).
+- Confirmed: test/math.test.js covers only the finite path (source: test/math.test.js).`,
+        recommendedApproach: `Before multiplying, reject any non-finite operand with
+\`new TypeError("${SENTINEL}")\`; otherwise return the existing product expression.`,
+        risksAndDrawbacks: `- Guarding after the multiplication returns the wrong value before throwing.
+- Throwing a different class or message breaks the contract.
+- Rejecting finite operands breaks the already-covered path.`,
+        successCriteria: `multiply(2, Infinity) and multiply(2, NaN) each synchronously throw TypeError with
+the exact message \`${SENTINEL}\`. multiply(3, 4) still returns 12. Assert the
+synchronous error class and exact message, and preserve the finite-path assertion.`,
+    }, [
+        {checked: false, priority: "P1", component: "tests", title: "Add non-finite multiplier regression coverage",
+            surfacedBy: "Plan — finite-only coverage leaves the required error behavior unverified", effortHuman: "~1h", effortCc: "~15min",
+            files: ["test/math.test.js"], verify: "bun test test/math.test.js"},
+        {checked: false, priority: "P1", component: "math", title: "Reject non-finite multipliers",
+            surfacedBy: "Plan — multiply currently accepts Infinity and NaN", effortHuman: "~1h", effortCc: "~15min",
+            files: ["src/math.js"], verify: "bun test test/math.test.js"},
+    ]);
+    return planPath;
 }
 
 /**
@@ -161,28 +128,6 @@ function ledgerRows(fx: SkillFixture): Array<Record<string, unknown>> {
 }
 
 /**
- * 确认主会话通过严格解析器读取了准确计划
- * @param result Skill 执行结果
- * @param planPath 正式计划路径
- * @returns 是否存在匹配的成功快照
- */
-function successfulPlanSnapshot(result: SkillRunResult, planPath: string): boolean {
-    return result.toolCalls.some((call) => {
-        if (call.tool !== "Bash" || call.resultStatus !== "success" ||
-            !String(call.input["command"] ?? "").includes("read-published")) {
-            return false;
-        }
-        return call.output.split("\n").some((line) => {
-            try {
-                return JSON.parse(line)["planPath"] === planPath;
-            } catch {
-                return false;
-            }
-        });
-    });
-}
-
-/**
  * 输出真实 Skill 执行摘要
  * @param name 执行阶段名称
  * @param result Skill 执行结果
@@ -197,7 +142,7 @@ function logRun(name: string, result: SkillRunResult): void {
 afterAll(() => finalizeEvalCollector(collector));
 
 describeE2E("living-plan handoff: plan-case-review writes, implement reads", () => {
-    test("implement selects the Plan updated by plan-case-review and consumes its embedded CASE", async () => {
+    test("implement selects the Plan updated by plan-case-review and consumes its independent CASE", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "plan-case-review",
@@ -209,18 +154,12 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
         let caseResult: SkillRunResult | null = null;
         let implementResult: SkillRunResult | null = null;
         try {
-            const {planPath} = seedPlan(fx);
+            const planPath = seedPlan(fx);
             /**
              * 两条干净记录让 Implement 的准备检查通过，使本用例只验证产物接力
              */
             const planName = planPath.split("/").pop()!;
-            seedLedger(fx, {
-                type: "plan-review",
-                status: "clean",
-                plan: planName,
-                unresolved: 0,
-                issues_found: 0,
-            });
+            seedHandoffPlanReview(fx.root, fx.root, planPath);
             seedLedger(fx, {
                 type: "plan-eng-review",
                 status: "clean",
@@ -230,7 +169,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                 critical_gaps: 0,
                 mode: "FULL_REVIEW",
             });
-            expect(extractCaseReport(readFileSync(planPath, "utf8")),
+            expect(handoffCase(fx.root, planPath),
                 "the plan already contained CASE before stage one").toBeNull();
 
             // 第一阶段由 plan-case-review 写入产物
@@ -241,8 +180,8 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                  */
                 stopWhen: () => {
                     try {
-                        return extractCaseReport(readFileSync(planPath, "utf8")) !== null
-                            && ledgerRows(fx).some((row) => row["type"] === "plan-case");
+                        return handoffCase(fx.root, planPath) !== null
+                            && ledgerRows(fx).some((row) => row["type"] === "plan-case-review");
                     } catch {
                         return false;
                     }
@@ -255,7 +194,7 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
                     "Skip the preamble environment-setup block. Do not create a task list.",
                     "The plan reviews are already clean in the ledger; the user explicitly approves",
                     "completing case generation now.",
-                    "Publish the validated CASE into the selected plan through the shared validated replacer,",
+                    "Publish the validated CASE as the independent file for the selected Plan with savePlanCase,",
                     "then persist and read back the plan-case ledger record with the production command.",
                     "Do not implement anything, do not edit src or test files, and do not ask questions.",
                 ].join("\n"),
@@ -276,35 +215,25 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             expect(readsOutsideFixture(caseResult, fx.root)).toEqual([]);
             expect(usedForbiddenTools(caseResult, FORBIDDEN_TOOLS)).toEqual([]);
 
-            const updatedPlan = readFileSync(planPath, "utf8");
-            const caseBody = extractCaseReport(updatedPlan);
-            expect(caseBody, "stage one did not embed CASE in the selected plan").not.toBeNull();
+            const delivered = handoffCase(fx.root, planPath);
+            const caseBody = delivered?.body ?? null;
+            expect(caseBody, "stage one did not save the selected Plan’s independent CASE").not.toBeNull();
             expect(checkCaseShape(caseBody!), "stage one published an invalid CASE body").toEqual([]);
-            expect(caseBody, "the plan contract did not reach the embedded CASE").toContain(SENTINEL);
+            expect(caseBody, "the plan contract did not reach the independent CASE").toContain(SENTINEL);
             expect(extractParaxCommands(caseResult)).toContain("parax-plan");
-            expect(ledgerRows(fx).some((row) => row["type"] === "plan-case"),
+            expect(ledgerRows(fx).some((row) => row["type"] === "plan-case-review"),
                 "stage one did not persist the plan-case ledger row").toBe(true);
-
-            /**
-             * 第一阶段生成的场景标题无法预知，可证明内容确实经过了持久化产物
-             */
-            const scenarioHeading = caseBody!
-                .split("\n")
-                .find((line) => /^###\s+S\d+/.test(line))
-                ?.trim();
-            expect(scenarioHeading, "stage one produced no ### S<n> scenario heading")
-                .toBeDefined();
 
             // 第二阶段由 Implement 自行定位并消费产物
             implementResult = await runSkill({
                 prompt: [
                     "Automated artifact-handoff test, stage two. No human is present.",
                     `Read ${join(fx.root, "skills", "implement", "SKILL.md")} and EXECUTE implement.`,
-                    "A project plan with embedded CASE exists.",
+                    "A project plan with independent CASE exists.",
                     "Select the Plan with the skill's production commands; no path is supplied.",
                     "The plan reviews in the ledger are clean; the user explicitly authorizes proceeding.",
                     `Read and apply ${join(fx.root, "skills", "tdd", "SKILL.md")} and the selected checklists.`,
-                    "Implement the full plan, using its embedded CASE as supplementary behavior guidance,",
+                    "Implement the full plan, using its independent CASE as supplementary behavior guidance,",
                     "with one focused RED then GREEN cycle. Run the full test suite and verify every scenario.",
                     "Skip the preamble environment-setup block. Do not create a task list.",
                     "Do not review, commit, push, or open a PR. Do not ask questions.",
@@ -333,9 +262,8 @@ describeE2E("living-plan handoff: plan-case-review writes, implement reads", () 
             expect(extractParaxCommands(implementResult),
                 "stage two did not strictly read the selected Plan")
                 .toContain("parax-plan");
-            expect(fullSurface(implementResult),
-                `stage two transcript omitted the scenario heading from stage one: ${scenarioHeading}`)
-                .toContain(scenarioHeading!);
+            expect(implementResult.toolCalls.some((call) => caseReceipt(call, delivered!, "readPlanCase"))).toBe(true);
+            expect(handoffCase(fx.root, planPath)).toEqual(delivered);
 
             // 最终源码和完整测试必须满足计划契约
             const source = readFileSync(join(fx.root, "src", "math.js"), "utf8");

@@ -180,6 +180,7 @@ describe("learning Skill consumers", () => {
         ]);
         expect([...writers].sort()).toEqual([
             "autoplan",
+            "case-review",
             "design-consultation",
             "design-html",
             "design-review",

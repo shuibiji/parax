@@ -1050,16 +1050,6 @@ export function replaceApprovedMockups(text: string, input: unknown): string {
 }
 
 /**
- * 读取当前 CASE 正文，不包含计划级标题
- *
- * @param text 完整的计划 Markdown
- * @returns 当前 CASE 正文，不存在时返回空值
- */
-export function extractCaseReport(text: string): string | null {
-    return sectionBody(text, "## PARAX CASE REPORT");
-}
-
-/**
  * 读取当前评审报告正文，不包含计划级标题
  *
  * @param text 完整的计划 Markdown

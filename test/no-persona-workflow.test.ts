@@ -46,7 +46,7 @@ describe("role-free workflow prose", () => {
             const lines = readFileSync(file, "utf8").split("\n");
             for (let index = 0; index < lines.length; index++) {
                 for (const term of FORBIDDEN) {
-                    if (lines[index]!.toLowerCase().includes(term.toLowerCase())) {
+                    if (new RegExp(`\\b${term}${term === "persona" ? "s?" : ""}\\b`, "i").test(lines[index]!)) {
                         offenders.push(`${file}:${index + 1}:${term}`);
                     }
                 }

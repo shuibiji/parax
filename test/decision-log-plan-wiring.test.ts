@@ -97,7 +97,12 @@ describe("legacy Decision Audit Trail removal", () => {
         ];
         for (const file of files) {
             const source = text(file);
-            expect(source, file).not.toContain("Decision Audit Trail");
+            if (file.includes("skills/autoplan/")) {
+                expect(source, file).not.toMatch(/(?<!#)## Decision Audit Trail/);
+                expect(source, file).toContain("In `planBase.reviewerConcerns`, preserve previous concerns and append to `### Decision Audit Trail`");
+            } else {
+                expect(source, file).not.toContain("Decision Audit Trail");
+            }
             expect(source, file).not.toContain("decisionAuditTrail");
             expect(source, file).not.toContain("append-decision");
             expect(source, file).not.toContain("DECISION_AUDIT");

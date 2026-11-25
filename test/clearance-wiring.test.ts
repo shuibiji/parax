@@ -18,9 +18,10 @@ const read = (relativePath: string): string =>
     readFileSync(join(ROOT, relativePath), "utf8");
 
 describe("Ship code review handoff", () => {
-    test("runs a pre-landing review when no clean review exists", () => {
+    test("runs its own pre-landing review regardless of prior clearance", () => {
         const text = read("skills/ship/SKILL.md");
-        expect(text).toMatch(/No prior code review found — ship will run its own pre-landing review/);
+        expect(text).toContain("prior clearance never replaces the current pre-landing review");
+        expect(text).toContain("Never skip the pre-landing review");
     });
 });
 
@@ -46,13 +47,16 @@ describe("review staleness detection", () => {
 describe("review and ship field agreement", () => {
     test("keeps writer-owned fields out of the Review producer payload", () => {
         const text = read("skills/review/SKILL.md");
-        const start = text.indexOf('{"type":"review"');
-        const write = text.slice(start, start + 400);
-        for (const field of ['"plan"', '"status"']) {
+        const start = text.indexOf("Set `REVIEW_RECORD`");
+        const end = text.indexOf('parax-review-log.ts" write', start);
+        expect(start).toBeGreaterThanOrEqual(0);
+        expect(end).toBeGreaterThan(start);
+        const write = text.slice(start, end);
+        for (const field of ['`type:"review"`', "`plan`", '`status:"clean"`']) {
             expect(write, `Review ledger write omits ${field}`).toContain(field);
         }
-        expect(write).not.toMatch(/"(?:ts|commit)":/);
-        expect(write).toMatch(/"status":"clean\|issues_found"/);
+        expect(write).not.toMatch(/["`](?:ts|commit)["`:]/);
+        expect(write).toContain('`status:"clean"` for zero remaining or `"issues_found"` otherwise');
         expect(read("bin/parax-review-log.ts")).toContain("WRITER_OWNED_FIELDS");
     });
 
@@ -131,19 +135,19 @@ describe("checklist statistics share one contract", () => {
     });
 
     test("uses zero findings across ten dispatches as the adaptive gate", () => {
-        const text = read("skills/review/SKILL.md");
+        const text = read("skills/review/sections/quality-checks.md");
         expect(text).toContain("bin/parax-checklist-stats.ts");
         expect(text).toMatch(/\[GATE_CANDIDATE\]\\?`? \(0 findings in 10\+ dispatches\)/);
     });
 
     test("aggregates statistics across branches", () => {
-        expect(read("skills/review/SKILL.md")).toMatch(
-            /all branches,\s*not just this one/,
+        expect(read("skills/review/sections/quality-checks.md")).toMatch(
+            /per-checklist hit rates across all branches/,
         );
     });
 
     test("never gates insurance checklists", () => {
-        const text = read("skills/review/SKILL.md");
+        const text = read("skills/review/sections/quality-checks.md");
         expect(text).toMatch(/\[NEVER_GATE\]\\?`? → always dispatch regardless of hit rate/);
         expect(text).toMatch(/insurance checklists — they run even when silent/);
     });

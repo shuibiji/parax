@@ -202,7 +202,7 @@ describe("Git source installation", () => {
         ), "utf8");
         expect(claudeHooks.match(/hosts\/claude\/hooks\/recovery-hook/g)).toHaveLength(5);
         const codexHooks = readFileSync(join(env.CODEX_HOME, "hooks.json"), "utf8");
-        expect(codexHooks.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(3);
+        expect(codexHooks.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(2);
         expect(existsSync(join(source, ".agents"))).toBe(false);
     });
 

@@ -8,12 +8,12 @@ import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";
 const REPO = join(import.meta.dir, "..");
 
 describe("generated skill routing section", () => {
-    test("the general rule and all fourteen intents reach the generated products", () => {
+    test("the general rule and all thirteen intents reach the generated products", () => {
         const routing = readGeneratedRoutingSection(REPO);
         expect(routing).toContain("When the user's request matches an available ParaX skill, invoke that skill through this host's own skill invocation, using its exact ParaX name for this host. When in doubt, invoke the skill.");
         expect(routing).toContain("Code review / check my diff → invoke /parax:review");
         expect(routing).toContain("Design system or plan design review → invoke /parax:design-consultation or /parax:plan-design-review");
-        expect(routing).toContain("Search or prune past learnings → invoke /parax:learn");
-        expect(routing.match(/^- .+ → invoke \/parax:/gm) ?? []).toHaveLength(14);
+        expect(routing).toContain("Prepare and review BDD behavior cases for a formal Plan → invoke /parax:plan-case-review");
+        expect(routing.match(/^- .+ → invoke \/parax:/gm) ?? []).toHaveLength(13);
     });
 });

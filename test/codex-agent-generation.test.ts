@@ -91,8 +91,9 @@ describe("host-aware agent resolvers", () => {
 });
 
 describe("Codex generated skills use the native agent protocol", () => {
-    test("automatically checks all 26 supported Codex skills", () => {
-        expect(DOCUMENTS).toHaveLength(26);
+    test("automatically checks all 27 supported Codex skills", () => {
+        expect(DOCUMENTS).toHaveLength(27);
+        expect(DOCUMENTS.map(({skill}) => skill)).toContain("case-review");
         const violations = DOCUMENTS.flatMap((document) =>
             claudeAgentSyntaxViolations(document.body).map((violation) => ({
                 skill: document.skill,
@@ -182,20 +183,15 @@ describe("Codex generated skills use the native agent protocol", () => {
     });
 
     test("review-chain skills avoid substituting local Codex for external review", () => {
-        const planReview = skill("plan-review");
-        expect(planReview).toContain("Run fresh Claude first in the foreground");
-        expect(planReview).toContain("parax-plan-review-voices.ts high codex");
-        expect(planReview).toContain("synchronously in one foreground shell command without a host timeout");
-        expect(planReview.replace(/\s+/g, " ")).toContain(
-            "The shell command itself is the only wait path",
-        );
-        expect(planReview).toContain("never starts Codex as its own Outside Voice");
-        expect(planReview).not.toContain("TaskOutput");
-        expect(planReview).not.toContain("[external-claude-unavailable]");
-        expect(planReview).not.toContain("single-host review");
-        expect(planReview).not.toContain("spawn_agent");
-
-        for (const name of ["plan-eng-review", "plan-case-review", "autoplan"]) {
+        expect(skill("plan-review")).toContain("On the Codex host use `outsideVoice:null`");
+        expect(skill("plan-eng-review")).toContain("Codex proceeds to Required Outputs without a single outside opinion or record");
+        for (const name of ["plan-review", "plan-eng-review"]) {
+            expect(skill(name)).not.toContain("parax-plan-review-voices.ts");
+        }
+        expect(skill("plan-review").split("spawn_agent")).toHaveLength(2);
+        expect(skill("plan-review")).toMatch(/### Spec Review\s+After the first strict readback, dispatch one reviewer with `spawn_agent`/);
+        expect(skill("plan-eng-review")).not.toContain("spawn_agent");
+        for (const name of ["plan-case-review", "autoplan"]) {
             const out = skill(name);
             expect(out, name).toContain("[external-claude-unavailable]");
             expect(out, name).toContain("Cross-model: N/A");
@@ -203,7 +199,7 @@ describe("Codex generated skills use the native agent protocol", () => {
             expect(out, name).not.toContain("spawn_agent");
         }
         const autoplan = skill("autoplan");
-        expect(autoplan).not.toContain("both voices");
+        expect(autoplan).toContain("this host has only the single-host review");
         expect(autoplan).not.toContain("blind-Agent/contextual-Codex participants");
         expect(autoplan).toContain("Intake → cross-model availability");
     });

@@ -33,8 +33,9 @@ function consumers(): Array<{skill: string; artifact: string}> {
 }
 
 describe("the verdict reaches every generated consumer", () => {
-    test("discovers the four dashboard consumers", () => {
+    test("discovers the five dashboard consumers", () => {
         expect(consumers().map((item) => item.artifact)).toEqual([
+            "skills/plan-case-review/sections/review-sections.md",
             "skills/plan-design-review/sections/review-sections.md",
             "skills/plan-eng-review/sections/review-sections.md",
             "skills/plan-review/sections/review-sections.md",

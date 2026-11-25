@@ -11,6 +11,8 @@ import {
 } from "../lib/design-system-artifact.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan.ts");
 const dirs: string[] = [];
@@ -27,10 +29,9 @@ interface PlanFixture {
 
 /**
  * 创建规范计划产物夹具
- * @param text 计划正文
  * @returns 计划仓库和路径
  */
-function planFixture(text: string): PlanFixture {
+function planFixture(): PlanFixture {
     const root = mkdtempSync(join(tmpdir(), "parax-design-system-consumption-"));
     dirs.push(root);
     const repo = join(root, "repo");
@@ -49,17 +50,7 @@ function planFixture(text: string): PlanFixture {
     expect(Bun.spawnSync(["git", "add", "README.md"], {cwd: repo}).exitCode).toBe(0);
     expect(Bun.spawnSync(["git", "commit", "-qm", "fixture"], {cwd: repo}).exitCode).toBe(0);
     const env = {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")};
-    const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
-        cwd: repo,
-        env,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    expect(slugResult.exitCode, slugResult.stderr.toString()).toBe(0);
-    const dir = join(home, ".parax", "projects", slugResult.stdout.toString().trim());
-    mkdirSync(dir, {recursive: true});
-    const plan = join(dir, "tester-main-plan-20260822-000000.md");
-    writeFileSync(plan, text);
+    const plan = publishCasePlan(ROOT, repo, env, "Build a dashboard.", "The dashboard shows the current state.");
     return {root, repo, home, plan};
 }
 
@@ -119,23 +110,11 @@ afterEach(() => {
 
 describe("Design System workflow consumption", () => {
     test("consultation Plan output is read by planning review and implementation", () => {
-        const fixture = planFixture([
-            "# Plan",
-            "",
-            "## Problem Statement",
-            "Build a dashboard.",
-            "",
-            "## Implementation Tasks",
-            "- [ ] **T1 (P1)** — dashboard — Implement the dashboard",
-            "  - Surfaced by: plan-design-review — Dashboard requires implementation",
-            "  - Human effort: ~1h",
-            "  - Claude Code effort: ~10min",
-            "  - Files: src/dashboard.ts",
-            "  - Verify: bun test test/dashboard.test.ts",
-            "",
-        ].join("\n"));
-        const proposal = join(fixture.root, "proposal.json");
-        const direction = join(fixture.root, "direction.md");
+        const fixture = planFixture();
+        const temp = join(fixture.home, ".parax", "tmp");
+        mkdirSync(temp, {recursive: true});
+        const proposal = join(temp, "proposal.json");
+        const direction = join(temp, "direction.md");
         const input: DesignSystemInput = {
             project: "Dashboard",
             product_context: "Dashboard",
@@ -160,6 +139,11 @@ describe("Design System workflow consumption", () => {
             .find((line) => line.startsWith("PLAN_TEMP="))
             ?.slice("PLAN_TEMP=".length);
         expect(planTemp).toBeDefined();
+        const tasks = join(temp, "tasks.json");
+        writeFileSync(tasks, JSON.stringify({tasks: [{checked: false, priority: "P1", component: "dashboard", title: "Implement the dashboard",
+            surfacedBy: "plan-design-review", effortHuman: "~1h", effortCc: "~10min", files: ["src/dashboard.ts"], verify: "bun test test/dashboard.test.ts"}], placeholder: null}));
+        const replacedTasks = run(["replace-tasks", planTemp!, tasks], fixture);
+        expect(replacedTasks.status, replacedTasks.stderr).toBe(0);
         expect(run(["replace-design-proposal", planTemp!, proposal], fixture)).toMatchObject({
             status: 0,
             stdout: "DESIGN_PROPOSAL_REPLACED\n",
@@ -181,12 +165,16 @@ describe("Design System workflow consumption", () => {
             stdout: "PLAN_REVISION_PUBLISHED\n",
         });
 
+        const published = run(["read-published", fixture.plan], fixture);
+        expect(published.status, published.stderr).toBe(0);
+        expect(JSON.parse(published.stdout)).toMatchObject({planPath: fixture.plan, proposedDesign: parsed.proposedDesign,
+            approvedDesignDirection: parsed.approvedDesignDirection});
         const consultation = product("design-consultation");
         expect(consultation).toContain(genDesignSystemPolicy("consultation"));
         const designReview = product("plan-design-review");
-        expect(designReview).toContain("parax-plan.ts read-revision");
+        expect(designReview).toContain('parax-plan.ts" read-revision');
         expect(designReview).toContain("Read the complete Plan snapshot");
-        expect(designReview).toContain("root `DESIGN.md` in full if it exists");
+        expect(designReview).toContain("Do not read root `DESIGN.md` directly");
         expect(product("review")).toContain(genDesignSystemPolicy("consumer"));
         expect(consultation).toContain("replace-design-proposal");
         expect(consultation).toContain("replace-design-direction");
@@ -201,7 +189,8 @@ describe("Design System workflow consumption", () => {
         const implement = product("implement");
         expect(implement).toContain("PLAN_SNAPSHOT.proposedDesign");
         expect(implement).toContain("PLAN_SNAPSHOT.approvedDesignDirection");
-        expect(product("implement")).toContain("parax-design.ts system write");
+        expect(implement).toContain('parax-design.ts" system check');
+        expect(implement).not.toContain('parax-design.ts" system write');
     });
 
     /**
@@ -221,9 +210,9 @@ describe("Design System workflow consumption", () => {
     test("standalone implementation does not search for a Design run", () => {
         const implement = product("implement");
         const normalized = implement.replace(/\s+/g, " ");
-        expect(normalized).toContain("Standalone mode does not search Design runs");
+        expect(normalized).toContain("Only for an explicitly selected HTML/component artifact, read the exact directory");
         expect(normalized).toContain(
-            "Ordinary standalone implementation continues without DESIGN, mockup, or finalized artifacts",
+            "Do not choose the latest artifact, invent provenance, modify the original, install dependencies or integrate any code at intake",
         );
         expect(implement).not.toMatch(
             /NO_PLAN[\s\S]{0,300}(?:STOP|BLOCKED)[\s\S]{0,300}Design/,

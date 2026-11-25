@@ -172,7 +172,7 @@ describe("generated rule consistency", () => {
     const CALIBRATION_SITES = [
         "skills/review/SKILL.md",
         "skills/ship/sections/pre-merge-review.md",
-        "skills/plan-review/sections/review-sections.md",
+        "skills/plan-review/SKILL.md",
         "skills/plan-eng-review/sections/review-sections.md",
     ];
 

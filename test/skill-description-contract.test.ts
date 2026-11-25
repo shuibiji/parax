@@ -51,9 +51,9 @@ const RETIRED_LITERALS = [
 ] as const;
 
 describe("Skill discovery descriptions", () => {
-    test("all 27 descriptions are present, unique, and scan-sized", () => {
+    test("all 28 descriptions are present, unique, and scan-sized", () => {
         const entries = Object.entries(DESCRIPTION);
-        expect(entries).toHaveLength(27);
+        expect(entries).toHaveLength(28);
         expect(new Set(entries.map(([, value]) => value)).size).toBe(entries.length);
         for (const [name, value] of entries) {
             expect(value.length, `${name} description is too long for /skills`).toBeLessThanOrEqual(240);
@@ -69,12 +69,12 @@ describe("Skill discovery descriptions", () => {
     });
 
     test("planning entry, full review, and focused reviews are distinct", () => {
-        expect(DESCRIPTION.plan).toContain("no prior ParaX artifact is required");
-        expect(DESCRIPTION.autoplan).toContain("full review chain");
-        expect(DESCRIPTION["plan-review"]).toContain("focused review");
+        expect(DESCRIPTION.plan).toContain("engineering requirement");
+        expect(DESCRIPTION.autoplan).toContain("requirements, applicable design, BDD cases and engineering");
+        expect(DESCRIPTION["plan-review"]).toContain("standalone workflow");
         expect(DESCRIPTION["plan-eng-review"]).toContain("focused engineering gate");
-        expect(DESCRIPTION["plan-case-review"]).toContain("existing Plan");
-        expect(DESCRIPTION["plan-case-review"]).toContain("does not create a Plan");
+        expect(DESCRIPTION["plan-case-review"]).toContain("concrete BDD scenarios");
+        expect(DESCRIPTION["plan-case-review"]).toContain("back to the same Plan");
     });
 
     test("planned design and running-page design are distinguished", () => {
@@ -85,14 +85,13 @@ describe("Skill discovery descriptions", () => {
     });
 
     test("Review, QA, QA-only, Ship, and Upgrade state different boundaries", () => {
-        expect(DESCRIPTION.review).toContain("branch diff");
-        expect(DESCRIPTION.qa).toContain("repair only failures it actually reproduced");
-        expect(DESCRIPTION["qa-only"]).toContain("report-only verification");
-        expect(DESCRIPTION["qa-only"]).toContain("commits stay unchanged");
+        expect(DESCRIPTION.review).toContain("effective diff");
+        expect(DESCRIPTION.qa).toContain("repair only authorized, reproduced failures");
+        expect(DESCRIPTION["qa-only"]).toContain("reports the evidence");
+        expect(DESCRIPTION["qa-only"]).toContain("Git state stay unchanged");
         expect(DESCRIPTION.ship).toContain("does not deploy the application");
         expect(DESCRIPTION.upgrade).toContain("global npm, npx, or Git");
-        expect(DESCRIPTION.upgrade).toContain("update ParaX itself");
-        expect(DESCRIPTION.upgrade).toContain("does not release or upgrade the current project");
+        expect(DESCRIPTION.upgrade).toContain("Upgrades ParaX while preserving its recorded");
     });
 
     test("host-specific controls identify their discovery boundary", () => {

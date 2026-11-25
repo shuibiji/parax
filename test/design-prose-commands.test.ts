@@ -70,7 +70,7 @@ function product(relative: string): string {
 function block(text: string, marker: string): string {
     const matches = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)]
         .map((match) => match[1]!)
-        .filter((body) => body.includes(marker));
+        .filter((body) => body.replace(/(parax-[\w-]+\.ts)"/g, "$1").includes(marker));
     expect(matches, `expected one generated Bash block for ${marker}`).toHaveLength(1);
     return matches[0]!;
 }
@@ -133,7 +133,7 @@ describe("generated Design prose commands", () => {
         const htmlText = product("skills/design-html/SKILL.md");
         expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.repo]).exitCode).toBe(0);
         const prepared = json(run(fx, substitute(block(htmlText, "parax-design.ts finalized prepare"), {
-            "<screen>": "dashboard",
+            "<screen-id>": "dashboard",
         })));
         const designDir = prepared.designDir as string;
 
@@ -167,7 +167,7 @@ describe("generated Design prose commands", () => {
         const bin = join(fx.root, "bin");
         mkdirSync(bin);
         const npm = join(bin, "npm");
-        writeFileSync(npm, `#!/usr/bin/env bun\nimport {readFileSync,writeFileSync} from "node:fs";\nconst pkg=JSON.parse(readFileSync("package.json","utf8"));\npkg.dependencies={...(pkg.dependencies??{}),"@chenglou/pretext":"0.0.8"};\nwriteFileSync("package.json",JSON.stringify(pkg)+"\\n");\nwriteFileSync("package-lock.json",JSON.stringify({name:"fixture",lockfileVersion:3,packages:{"":{name:"fixture",dependencies:{"@chenglou/pretext":"0.0.8"}},"node_modules/@chenglou/pretext":{version:"0.0.8"}}})+"\\n");\n`);
+        writeFileSync(npm, `#!/usr/bin/env bun\nimport {mkdirSync,readFileSync,writeFileSync} from "node:fs";\nmkdirSync("node_modules/@chenglou/pretext",{recursive:true});\nwriteFileSync("node_modules/@chenglou/pretext/package.json",JSON.stringify({name:"@chenglou/pretext",version:"0.0.8",main:"index.js"}));\nwriteFileSync("node_modules/@chenglou/pretext/index.js","exports.prepare = () => {};");\nconst pkg=JSON.parse(readFileSync("package.json","utf8"));\npkg.dependencies={...(pkg.dependencies??{}),"@chenglou/pretext":"0.0.8"};\nwriteFileSync("package.json",JSON.stringify(pkg)+"\\n");\nwriteFileSync("package-lock.json",JSON.stringify({name:"fixture",lockfileVersion:3,packages:{"":{name:"fixture",dependencies:{"@chenglou/pretext":"0.0.8"}},"node_modules/@chenglou/pretext":{version:"0.0.8"}}})+"\\n");\n`);
         chmodSync(npm, 0o755);
         const implement = product("skills/implement/SKILL.md");
         const installed = run(fx, substitute(block(implement, "parax-pretext-install.ts install"), {
@@ -185,7 +185,7 @@ describe("generated Design prose commands", () => {
         const html = product("skills/design-html/SKILL.md");
         const review = product("skills/design-review/SKILL.md");
         const designDir = json(run(fx, substitute(block(html, "parax-design.ts finalized prepare"), {
-            "<screen>": "dashboard",
+            "<screen-id>": "dashboard",
         }))).designDir as string;
         const staged = join(fx.root, "page.html");
         const input = join(fx.root, "input.json");
@@ -250,13 +250,14 @@ describe("generated Design prose commands", () => {
             })));
             const reportPath = created.reportPath as string;
             const reportDir = join(reportPath, "..");
+            const navigation = run(fx, substitute(block(text, 'parax-browser.ts goto "<exact-running-url>"'), {"<exact-running-url>": targetUrl}));
+            expect(navigation.status, navigation.stderr).toBe(0);
             const captured = run(fx, substitute(block(text, "DESIGN_AUDIT_VIEWPORT"), {
-                "<exact-running-url>": targetUrl,
                 "<report-dir>": reportDir,
                 "<unique-report-page-state>": "fixture-home-initial",
             }));
             expect(captured.status, `${captured.stdout}\n${captured.stderr}`).toBe(0);
-            const screenshot = join(reportDir, "screenshots", "fixture-home-initial-375x900.png");
+            const screenshot = join(reportDir, "screenshots", "fixture-home-initial-375x812.png");
             expect(existsSync(screenshot), `${captured.stdout}\n${captured.stderr}\n${screenshot}`).toBe(true);
 
             const findingInput = join(fx.root, "finding.json");
@@ -264,19 +265,19 @@ describe("generated Design prose commands", () => {
                 page: targetUrl, evidence: [join(reportDir, "screenshots", "missing.png")],
                 observation: "Spacing is uneven", recommendation: "Align the button"}));
             const missingEvidence = run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
-                "<report-path>": reportPath, "<finding-input.json>": findingInput,
+                "<report-path>": reportPath, "<FINDING-NNN>": "FINDING-001", "<finding-input.json>": findingInput,
             }));
             expect(missingEvidence.status).not.toBe(0);
             writeFileSync(findingInput, JSON.stringify({title: "Button spacing", impact: "polish", category: "spacing",
                 page: targetUrl, evidence: [screenshot], observation: "Spacing is uneven", recommendation: "Align the button"}));
             const finding = json(run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
-                "<report-path>": reportPath, "<finding-input.json>": findingInput,
+                "<report-path>": reportPath, "<FINDING-NNN>": "FINDING-001", "<finding-input.json>": findingInput,
             })));
             expect((finding.findings as Array<{id: string}>)[0]?.id).toBe("FINDING-001");
             const sectionInput = join(fx.root, "section.json");
             for (const section of ["First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins"]) {
                 writeFileSync(sectionInput, JSON.stringify({body: `Synthetic ${section} input for generated-command testing`}));
-                json(run(fx, substitute(block(text, "parax-design.ts audit report-section"), {
+                json(run(fx, substitute(block(text, 'parax-design.ts audit report-section "<report-path>" "<completed-section>"'), {
                     "<report-path>": reportPath, "<completed-section>": section, "<section-input.json>": sectionInput,
                 })));
             }
@@ -302,7 +303,7 @@ describe("generated Design prose commands", () => {
             expect(incomplete.status).not.toBe(0);
             writeFileSync(findingInput, JSON.stringify({fixStatus: "deferred", fixResult: "Not approved for source edits"}));
             const patched = json(run(fx, substitute(block(text, "parax-design.ts audit report-finding"), {
-                "<report-path>": reportPath, "<finding-input.json>": findingInput,
+                "<report-path>": reportPath, "<FINDING-NNN>": "FINDING-001", "<finding-input.json>": findingInput,
             })));
             expect((patched.findings as Array<{evidence: string[]}>)[0]?.evidence).toEqual([screenshot]);
             writeFileSync(scoresInput, JSON.stringify({designScore: "A", aiSlopScore: "A", categoryGrades: grades,
@@ -314,10 +315,12 @@ describe("generated Design prose commands", () => {
             const finalized = json(run(fx, substitute(block(text, "parax-design.ts audit report-finalize"), {
                 "<report-path>": reportPath,
             })));
-            const read = json(run(fx, substitute(block(text, "parax-design.ts audit report-read"), {
-                "<report-path>": reportPath,
-            })));
-            expect(read.sections).toMatchObject({"Summary": expect.stringContaining("Deferred findings: 1")});
+            expect(finalized.reportPath).toBe(reportPath);
+            const reader = product("skills/review/SKILL.md").match(/`(bun "\$\{PARAX_ROOT\}\/bin\/parax-design\.ts" audit report-read "\$REPORT")`/);
+            expect(reader).not.toBeNull();
+            const readback = json(run(fx, reader![1]!, {REPORT: reportPath}));
+            expect(readback.content).toBe(finalized.content);
+            expect(readback.sections).toMatchObject({"Summary": expect.stringContaining("Deferred findings: 1")});
             expect(finalized.indexPath).toMatch(/design-audit-\d{8}-\d{6}\.md$/);
             expect(readFileSync(finalized.indexPath as string, "utf8")).toContain(reportPath);
             expect(existsSync(join(reportDir, "audit.json"))).toBe(false);

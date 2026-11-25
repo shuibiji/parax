@@ -48,7 +48,8 @@ describe("shared TODOS policy", () => {
         expect(text).toContain('parax-todos.ts" annotate-fixed "$TODO_INPUT"');
         expect(text).toContain("pending-ship annotation");
         expect(text).toContain("Only Ship moves an item to `## Completed`");
-        expect(text).toContain("each deferred finding");
+        expect(text).toContain("Continue the review without asking Add/Skip or calling `add` for those findings");
+        expect(text).toContain("Otherwise, use the one-item Add/Skip flow below");
         expect(text).not.toContain("parax-todos.ts\" complete");
         expect(text).not.toMatch(roleWords);
     });

@@ -130,7 +130,7 @@ describe("repeatability mutation guards", () => {
         );
         expectMutationFailure(
             "lib/routing-write.ts",
-            "        if (existing.includes(\"## Skill routing\")) {",
+            "    if (existing !== null && existing.includes(ROUTING_HEADING)) {",
             "        if (false) {",
             ["test/routing-write.test.ts"],
         );
@@ -154,14 +154,14 @@ describe("repeatability mutation guards", () => {
         );
         expectMutationFailure(
             "lib/design-artifact.ts",
-            "        && readFileSync(target).equals(sourceBytes)\n    ) {\n        return existing;\n    }",
-            "        && readFileSync(target).equals(sourceBytes)\n    ) {\n        throw new Error(\"mutated exact replay guard\");\n    }",
+            "            readDesignApprovalUnlocked(designDir);",
+            "            return readDesignApprovalUnlocked(designDir);",
             ["test/design-artifact.test.ts"],
         );
         expectMutationFailure(
             "lib/design-finalized.ts",
-            "        return existing;\n    }\n\n    if (existsSync(outputPath)) {",
-            "        throw new Error(\"mutated finalized replay guard\");\n    }\n\n    if (existsSync(outputPath)) {",
+            "            readFinalizedUnlocked(options.designDir);",
+            "            return readFinalizedUnlocked(options.designDir);",
             ["test/design-finalized.test.ts"],
         );
     }, 120_000);

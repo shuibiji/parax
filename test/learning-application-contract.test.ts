@@ -28,7 +28,7 @@ describe("prior learning application contract", () => {
     test("search alone cannot be reported as application", () => {
         const prose = genPriorLearnings("claude");
         expect(prose).toContain("A search result is not an applied learning");
-        expect(prose).toContain("artifact, source change, case, or finding");
+        expect(prose).toContain("artifact, code change, case, or finding");
         expect(prose).toContain("include this completion line");
         expect(prose).toContain("Do not print `Prior learning applied`");
     });
@@ -69,8 +69,10 @@ describe("prior learning application contract", () => {
 
         const completionAudit = genCompletionAudit("review");
         expect(completionAudit).toContain('parax-learning.ts" log');
-        expect(completionAudit).toContain("|| exit $?");
-        expect(completionAudit).toContain("otherwise report saving as unconfirmed");
+        expect(completionAudit).toContain("Exit zero confirms that the learning was saved");
+        expect(completionAudit.replace(/\s+/g, " ")).toContain(
+            "If logging fails, report the actual error, skip this optional record, and continue independent work",
+        );
     });
 
     test("keeps a selected checklist running when its learning lookup fails", () => {

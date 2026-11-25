@@ -212,7 +212,7 @@ describe("review dispatch generator rules", () => {
 
 describe("checklist material handoff", () => {
     test("the Claude parent passes the full checklist in the domain review prompt", () => {
-        const claude = readFileSync(join(REPO, "skills/review/SKILL.md"), "utf8");
+        const claude = readFileSync(join(REPO, "skills/review/sections/quality-checks.md"), "utf8");
         const run = claude.slice(claude.indexOf("### Run LOADed checklists"), claude.indexOf("### Merge findings"));
         const prompt = run.indexOf("Each subagent's prompt:");
         expect(run.slice(0, prompt)).toContain("includes its full text in the matching reviewer's prompt");
@@ -221,7 +221,7 @@ describe("checklist material handoff", () => {
     });
 
     test("the Claude gap reviewer reads the supplied checklist path", () => {
-        const claude = readFileSync(join(REPO, "skills/review/SKILL.md"), "utf8");
+        const claude = readFileSync(join(REPO, "skills/review/sections/quality-checks.md"), "utf8");
         const gap = claude.slice(claude.indexOf("### Gap sweep (conditional)"), claude.indexOf("### Record hit rates"));
         const prompt = gap.indexOf("Prompt:");
         expect(gap.slice(0, prompt)).toContain("${PARAX_ROOT}/skills/checklists/references/gap-sweep.md");

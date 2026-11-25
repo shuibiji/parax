@@ -81,11 +81,11 @@ describe("selected plan relevance validation", () => {
             .toContain("Confirm that the parsed Problem Statement and goal match the current request or work");
     });
 
-    test("a relevance mismatch never silently degrades to standalone", () => {
+    test("a mismatched default follows the scoped no-plan action without listing unrelated candidates", () => {
         const flat = shipProduct.replace(/\s+/g, " ");
-        expect(flat).toContain("parsed goal does not match, run this block once");
-        expect(flat).toContain("interactive session ask the user which exact Plan applies");
-        expect(flat).toContain("spawned or headless session report BLOCKED");
+        expect(flat).toContain("If they do not match, treat the result as `NO_PLAN` and follow the no-plan action above; do not open the candidate list");
+        expect(flat).toContain("`NO_PLAN` → continue in standalone mode; no plan-scoped checks apply");
+        expect(flat).toContain("If this task explicitly requires a Plan and none is available, stop only its Plan-dependent steps");
     });
 
     test("completion audit uses only the frozen parent plan path", () => {
@@ -120,7 +120,7 @@ describe("UNVERIFIABLE recommendation defaults", () => {
 describe("50-item completion audit limit", () => {
     const CONSUMERS = [
         "skills/ship/sections/plan-completion.md",
-        "skills/review/SKILL.md",
+        "skills/review/sections/plan-completion.md",
     ];
 
     test("defines document order as the truncation order", () => {

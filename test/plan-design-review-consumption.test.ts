@@ -295,12 +295,13 @@ describe("Approved Mockups publication wiring", () => {
     });
 
     test("review and ship keep design evidence informational rather than granting clearance", () => {
-        for (const name of ["review", "ship"]) {
-            const text = product(name);
-            expect(text, `${name} omits design evidence`).toContain("plan-design-review");
-            expect(text, `${name} lets design evidence replace code review`).toMatch(
-                /does\s+not replace[\s\S]{0,200}(code review|review clearance|ship clearance)/i,
-            );
-        }
+        const review = product("review");
+        expect(review).toContain("For each applicable screen open the exact PNG `path` from its final Plan row");
+        expect(review).toContain("No optional material: skip");
+        expect(review).toContain("Ship reads the current review row and decides its own clearance");
+        const ship = product("ship");
+        expect(ship).toContain("For each relevant screen read the final approved row's exact PNG, direction and notes");
+        expect(ship).toContain("Optional omissions do not gate release");
+        expect(ship).toContain("prior clearance never replaces the current pre-landing review");
     });
 });

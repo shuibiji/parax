@@ -2,13 +2,14 @@
  * @fileoverview 验证完整项目计划工作流中的产物接力
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
+import {handoffCase} from "./helpers/artifact-handoff.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const SLUG = join(ROOT, "bin", "parax-slug.ts");
 const ARTIFACT = join(ROOT, "bin", "parax-plan.ts");
 const VALIDATE = join(ROOT, "bin", "parax-case-validate.ts");
 const LEDGER = join(ROOT, "bin", "parax-review-log.ts");
@@ -22,7 +23,6 @@ const CASE_BODY = [
 
 let home = "";
 let repo = UNINITIALIZED_DIR;
-let projectDir = "";
 
 /**
  * 在隔离仓库中执行命令
@@ -61,26 +61,6 @@ function git(...args: string[]): string {
 }
 
 /**
- * 写入最小有效项目计划
- * @param name 计划文件名
- * @returns 计划路径
- */
-function createPlan(name = "wujq-main-plan-20260820-100000.md"): string {
-    const plan = join(projectDir, name);
-    writeFileSync(plan, [
-        "# Plan",
-        "",
-        "## Problem Statement",
-        "Return the saved value.",
-        "",
-        "## Implementation Tasks",
-        "_No implementation tasks recorded._",
-        "",
-    ].join("\n"));
-    return plan;
-}
-
-/**
  * 写入评审台账记录
  * @param record 台账记录
  */
@@ -109,10 +89,7 @@ beforeEach(() => {
     writeFileSync(join(repo, "README.md"), "fixture\n");
     git("add", "README.md");
     git("commit", "-qm", "fixture");
-    const slugResult = run(["bun", SLUG, repo]);
-    expect(slugResult.status, slugResult.stderr).toBe(0);
-    projectDir = join(home, ".parax", "projects", slugResult.stdout.trim());
-    mkdirSync(projectDir, {recursive: true});
+
 });
 
 afterEach(() => {
@@ -122,8 +99,9 @@ afterEach(() => {
 });
 
 describe("project-plan pipeline handoffs", () => {
-    test("one plan carries reviews and embedded CASE across a branch switch", () => {
-        const plan = createPlan();
+    test("reviews and the independent CASE follow the same Plan across a branch switch", () => {
+        const plan = publishCasePlan(ROOT, repo, {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")},
+            "Return the saved value.", "The requested value matches the saved value.");
         const planName = basename(plan);
         writeLedger({
             type: "plan-review", plan: planName, status: "clean", unresolved: 0,
@@ -139,22 +117,12 @@ describe("project-plan pipeline handoffs", () => {
             source: "codex-only", findings: 0, consensus_confirmed: 0, consensus_disagree: 0,
         });
         writeLedger({
-            type: "outside-voice", phase: "plan-case", status: "clean",
-            source: "unavailable", consensus_confirmed: 0, consensus_disagree: 0,
+            type: "design-outside-voices", status: "clean", source: "unavailable",
         });
 
-        const body = join(home, "case-body.md");
-        writeFileSync(body, CASE_BODY);
-        const prepared = run(["bun", ARTIFACT, "prepare-revision", plan]);
-        expect(prepared.status, prepared.stderr).toBe(0);
-        const planTemp = prepared.stdout.split("\n")
-            .find((line) => line.startsWith("PLAN_TEMP="))
-            ?.slice("PLAN_TEMP=".length);
-        expect(planTemp).toBeDefined();
-        const staged = run(["bun", ARTIFACT, "replace-case-report", planTemp!, body]);
-        expect(staged.status, staged.stderr).toBe(0);
-        const publication = run(["bun", ARTIFACT, "publish-revision", plan, planTemp!]);
-        expect(publication.status, publication.stderr).toBe(0);
+        const saved = handoffCase(repo, plan, CASE_BODY)!;
+        expect(saved.body).toBe(CASE_BODY);
+        writeLedger({type: "plan-case-review", plan: planName, status: "clean", unresolved: 0, issues_found: 0});
 
         git("checkout", "-qb", "feature-auth");
         const snapshot = run(["bun", ARTIFACT, "read-published", plan]);
@@ -164,11 +132,12 @@ describe("project-plan pipeline handoffs", () => {
 
         const afterSwitch = readLedger();
         expect(afterSwitch.records.map((record) => record.type))
-            .toEqual(["plan-review", "plan-eng-review", "outside-voice"]);
+            .toEqual(["plan-review", "plan-eng-review", "outside-voice", "plan-case-review"]);
         expect(afterSwitch.records.every((record) => record.plan === planName)).toBe(true);
-        expect(afterSwitch.records.some((record) => record.phase === "plan-case")).toBe(false);
+        expect(afterSwitch.records.some((record) => record.type === "design-outside-voices")).toBe(false);
 
-        expect(selected.caseReport).toBe(CASE_BODY);
+        expect(selected.body).not.toContain(CASE_BODY);
+        expect(handoffCase(repo, plan)).toEqual({path: saved.path, body: CASE_BODY});
         const validation = run(["bun", VALIDATE, plan]);
         expect(validation.status, validation.stderr).toBe(0);
         expect(validation.stdout.trim()).toBe("VALID_CASE");
@@ -191,21 +160,15 @@ describe("project-plan pipeline handoffs", () => {
             .toEqual([{id: "S1", implemented: true, asserted: true}]);
     });
 
-    test("consumers do not recreate an independent CASE file handoff", () => {
-        for (const rel of [
-            "skills/plan-case-review/SKILL.md",
-            "skills/implement/SKILL.md",
-            "skills/review/SKILL.md",
-        ]) {
-            const text = readFileSync(join(ROOT, rel), "utf8");
-            expect(text, rel).not.toContain("plan-case.md");
-            expect(text, rel).toContain("parax-plan.ts");
+    test("the producer and consumers use the independent CASE bound to the selected Plan", () => {
+        const producer = readFileSync(join(ROOT, "skills/plan-case-review/SKILL.md"), "utf8");
+        expect(producer).toContain("savePlanCase(plan,");
+        for (const skill of ["plan-case-review", "implement", "review", "ship"]) {
+            const text = readFileSync(join(ROOT, `skills/${skill}/SKILL.md`), "utf8");
+            expect(text, skill).toContain("readPlanCase(basename(plan),");
+            expect(text, skill).not.toContain("PLAN_SNAPSHOT.caseReport");
         }
-        const ship = readFileSync(
-            join(ROOT, "skills/ship/sections/pre-merge-review.md"),
-            "utf8",
-        );
-        expect(ship).not.toContain("plan-case.md");
-        expect(ship).toContain("PLAN_SNAPSHOT.caseReport");
+        const ship = readFileSync(join(ROOT, "skills/ship/sections/pre-merge-review.md"), "utf8");
+        expect(ship).toContain("the independent CASE read during intake");
     });
 });

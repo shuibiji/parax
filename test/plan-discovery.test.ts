@@ -91,14 +91,19 @@ describe("shared project Plan discovery", () => {
     });
 
     for (const [skill, mode] of Object.entries(MODES)) {
+        const entry = `skills/${skill}/SKILL.md.tmpl`;
+        const selection = skill === "qa" || skill === "qa-only" ? `skills/${skill}/sections/intake.md.tmpl` : entry;
         test(`${skill} template declares the intended selection mode`, () => {
-            expect(file(`skills/${skill}/SKILL.md.tmpl`)).toContain(
+            if (selection !== entry) {
+                expect(file(entry)).toContain("{{SECTION:intake}}");
+            }
+            expect(file(selection)).toContain(
                 `{{PLAN_SELECTION_POLICY:${mode}}}`,
             );
         });
 
         test(`${skill} selection placeholder expands through the public renderer`, () => {
-            const placeholder = file(`skills/${skill}/SKILL.md.tmpl`)
+            const placeholder = file(selection)
                 .match(/\{\{PLAN_SELECTION_POLICY:[\w-]+\}\}/)?.[0];
             expect(placeholder).toBeDefined();
             expect(renderTemplate(placeholder!, skill)).toBe(genPlanSelectionPolicy(mode));

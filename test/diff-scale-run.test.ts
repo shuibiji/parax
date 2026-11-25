@@ -11,20 +11,15 @@ const ROOT = join(import.meta.dir, "..");
 
 /**
  * 提取并填充评审产物的规模计算脚本
- * @param base 基准分支
- * @returns 可执行脚本
+ * @returns 生成分段中的完整脚本
  */
-function extractDiffScaleBash(base: string): string {
-    const lines = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8").split("\n");
-    const start = lines.findIndex((l) => l.startsWith("DIFF_BASE=$(git merge-base origin/<base>"));
-    if (start < 0) {
-        throw new Error("Cannot extract DIFF_BASE block from review/SKILL.md");
+function extractDiffScaleBash(): string {
+    const section = readFileSync(join(ROOT, "skills/review/sections/quality-checks.md"), "utf8");
+    const block = [...section.matchAll(/```bash\n([\s\S]*?)```/g)].find((match) => match[1]?.includes('echo "baseState:'));
+    if (!block) {
+        throw new Error("Missing checklist diff-scale block");
     }
-    const end = lines.findIndex((l, i) => i > start && l.startsWith('echo "baseState:'));
-    if (end < 0) {
-        throw new Error("Diff-scale block has no ending echo");
-    }
-    return lines.slice(start, end + 1).join("\n").replaceAll("<base>", base);
+    return block[1]!;
 }
 
 let repo = UNINITIALIZED_DIR;
@@ -48,12 +43,14 @@ function git(args: string[]): string {
 /**
  * 运行规模计算脚本
  * @param base 基准分支
+ * @param diffBase 调用方已取得的基准提交
  * @returns 计算状态和行数
  */
-function runBlock(base = "main"): {state: string; lines: number} {
-    const p = Bun.spawnSync(["bash", "-c", extractDiffScaleBash(base)], {
+function runBlock(base = "main", diffBase?: string): {state: string; lines: number} {
+    const {DIFF_BASE: _parentBase, ...env} = process.env;
+    const p = Bun.spawnSync(["bash", "-c", extractDiffScaleBash()], {
         cwd: repo,
-        env: {...process.env, PARAX_ROOT: ROOT},
+        env: {...env, PARAX_ROOT: ROOT, BASE_BRANCH: base, ...(diffBase === undefined ? {} : {DIFF_BASE: diffBase})},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -193,15 +190,14 @@ describe("fifty and two-hundred line thresholds", () => {
 describe("diff is captured before line counting", () => {
     test("assigns the diff before counting instead of piping directly to wc", () => {
         // 必须先捕获 git diff 结果再计数，否则管道会把失败当成 0 行并跳过清单审查
-        const block = extractDiffScaleBash("main");
-        expect(block).toMatch(/_diff=\$\(git diff "\$DIFF_BASE"\)/);
+        const block = extractDiffScaleBash();
+        expect(block).toMatch(/_diff=\$\(git diff --no-color --no-ext-diff --numstat "\$DIFF_BASE" --\)/);
         expect(block).toMatch(/if \[ \$\? -ne 0 \]; then/);
         expect(block, "Diff is piped directly into wc -l")
             .not.toMatch(/git diff[^\n]*\|\s*wc -l/);
     });
 
     test("returns unresolvable when git diff fails instead of resolved with zero lines", () => {
-        // 用失效的 diff.external 只让 git diff 失败并保持 merge-base 可解析，确保命中退出码检查
         git(["checkout", "-q", "-b", "feature"]);
         writeFileSync(join(repo, "c.txt"), "x\n");
         git(["add", "."]);
@@ -209,12 +205,7 @@ describe("diff is captured before line counting", () => {
         expect(runBlock("main").state, "Normal state must be resolved before mutation")
             .toBe("resolved");
 
-        git(["config", "diff.external", "/nonexistent/differ"]);
-        // 确认这一步真的只弄坏了 git diff:merge-base 仍要算得出来。
-        expect(git(["merge-base", "main", "HEAD"]).length, "merge-base also failed")
-            .toBeGreaterThan(0);
-
-        const {state, lines} = runBlock("main");
+        const {state, lines} = runBlock("main", "missing-commit");
         expect(
             state,
             "git diff failure was treated as resolved",
@@ -225,11 +216,11 @@ describe("diff is captured before line counting", () => {
 
 describe("ship consumes the same generated block", () => {
     test("ship embeds the same scale calculation block", () => {
-        const reviewBlk = extractDiffScaleBash("<base>");
+        const reviewBlk = extractDiffScaleBash();
         const shipText = readFileSync(join(ROOT, "skills/ship/sections/pre-merge-review.md"), "utf8");
         // 两处不同的话,review 判 resolved 而 ship 判 unresolvable 这种事会悄悄发生。
         expect(shipText, "Ship differs from Review scale calculation").toContain(
-            reviewBlk.split("\n").slice(0, 6).join("\n"),
+            reviewBlk,
         );
     });
 });

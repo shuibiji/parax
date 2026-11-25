@@ -338,7 +338,8 @@ describe("external host end-to-end build", () => {
             expect(openAI).toContain('default_prompt: "Use $parax-plan for this task."');
 
             const builtSkills = readdirSync(generatedSkills).sort();
-            expect(builtSkills).toHaveLength(26);
+            expect(builtSkills).toHaveLength(27);
+            expect(builtSkills).toContain("parax-case-review");
             for (const skill of builtSkills) {
                 const generatedSkillDir = join(generatedSkills, skill);
                 expect(readdirSync(generatedSkillDir).sort(), `${skill} file set changed`)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 验证三个规划评审产物在 Plan 发布后调用阶段任务 CLI
+ * @fileoverview 验证四个规划评审产物在 Plan 发布后调用阶段任务 CLI
  */
 
 import {describe, expect, test} from "bun:test";
@@ -9,24 +9,8 @@ import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 
-// 三个阶段任务生产者及其发布标记
-const PRODUCERS = [
-    {
-        phase: "plan-review",
-        path: "skills/plan-review/sections/review-sections.md",
-        planPublished: "parax-plan.ts publish-revision",
-    },
-    {
-        phase: "plan-design-review",
-        path: "skills/plan-design-review/sections/review-sections.md",
-        planPublished: "parax-plan.ts publish-revision",
-    },
-    {
-        phase: "plan-eng-review",
-        path: "skills/plan-eng-review/sections/review-sections.md",
-        planPublished: "PLAN_REVISION_PUBLISHED",
-    },
-] as const;
+// 提交独立阶段任务的规划评审
+const PRODUCERS = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
 
 /**
  * 读取生成的 Skill 产物
@@ -38,21 +22,21 @@ function product(relative: string): string {
 }
 
 describe("phase task producer wiring", () => {
-    for (const producer of PRODUCERS) {
-        test(`${producer.phase} publishes JSONL only after the complete Plan`, () => {
-            const text = product(producer.path);
-            const planPublication = text.indexOf(producer.planPublished);
-            const phasePublication = text.indexOf(
-                `parax-phase-tasks.ts publish '${producer.phase}' "$PLAN_FILE" "$PLAN_FILE"`,
-            );
-            expect(planPublication, `${producer.path} omits Plan publication`).toBeGreaterThanOrEqual(0);
-            expect(phasePublication, `${producer.path} omits phase publication`)
-                .toBeGreaterThan(planPublication);
-            const taskStaging = text.indexOf("parax-plan.ts replace-tasks");
+    for (const phase of PRODUCERS) {
+        test(`${phase} publishes JSONL only after the complete Plan`, () => {
+            const text = product(`skills/${phase}/sections/review-sections.md`);
+            const taskStaging = text.search(/parax-plan\.ts"? replace-tasks/);
+            const planPublication = text.search(/parax-plan\.ts"? publish-revision/);
+            const phasePublication = text.indexOf(`parax-phase-tasks.ts" publish '${phase}' "$PLAN_FILE" "$PLAN_FILE"`);
             expect(taskStaging).toBeGreaterThanOrEqual(0);
-            expect(taskStaging).toBeLessThan(planPublication);
-            if (producer.phase === "plan-design-review") {
-                expect(text).toContain('parax-phase-tasks.ts read "$PHASE_TASKS_FILE"');
+            expect(planPublication).toBeGreaterThan(taskStaging);
+            expect(phasePublication).toBeGreaterThan(planPublication);
+            if (phase === "plan-eng-review") {
+                const beforeTasks = text.slice(planPublication, phasePublication);
+                expect(beforeTasks).toContain('publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?\nPLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?');
+            }
+            if (phase === "plan-design-review" || phase === "plan-case-review") {
+                expect(text.indexOf('parax-phase-tasks.ts" read "$PHASE_TASKS_FILE"')).toBeGreaterThan(phasePublication);
             }
         });
     }
@@ -66,8 +50,8 @@ describe("phase task producer wiring", () => {
     });
 
     test("no producer constructs or publishes JSONL in shell", () => {
-        for (const producer of PRODUCERS) {
-            const text = product(producer.path);
+        for (const phase of PRODUCERS) {
+            const text = product(`skills/${phase}/sections/review-sections.md`);
             for (const forbidden of [
                 "jq -nc",
                 "\nTASKS_FILE=",
@@ -76,7 +60,7 @@ describe("phase task producer wiring", () => {
                 'mv -- "$TASKS_TMP"',
                 '>> "$TASKS_TMP"',
             ]) {
-                expect(text, `${producer.path}: ${forbidden}`).not.toContain(forbidden);
+                expect(text, `${phase}: ${forbidden}`).not.toContain(forbidden);
             }
         }
     });

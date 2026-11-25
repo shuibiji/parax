@@ -164,7 +164,7 @@ function runStructuredReview(
             const pid = readFileSync(join(home, "tmp", "sleep.pid"), "utf8").trim();
             const state = spawnSync("ps", ["-o", "stat=", "-p", pid], {encoding: "utf8"});
             expect(state.stderr).toBe("");
-            expect([0, 1]).toContain(state.status);
+            expect(state.status === 0 || state.status === 1).toBe(true);
             expect(state.stdout.trim()).toMatch(/^(?:Z.*)?$/);
         }
         return {stdout: result.stdout, args: existsSync(argsFile) ? readFileSync(argsFile, "utf8").trimEnd().split("\n") : []};

@@ -10,10 +10,12 @@ import {spawnSync} from "node:child_process";
 import {freezeStatePath, writeFreezeBoundary} from "../lib/freeze-policy.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts/claude/hooks/freeze-hook");
 const SLUG = "fixture";
-let home = "";
+let home = UNINITIALIZED_DIR;
 let boundary = "";
 
 /**

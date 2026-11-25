@@ -44,6 +44,12 @@ export const REQUIRED_PLAN_SKILLS = productionRouteSkills("missing-plan-blocked"
 
 export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
+        skill: "case-review", kind: "agent-e2e", mode: "direct",
+        testFile: "test/skill-e2e-case-review.test.ts",
+        testName: "case-review reports a reversed payment outcome without changing the Plan or CASE",
+        observable: "Reports the reversed scenario and leaves both published files unchanged.",
+    },
+    {
         skill: "context-save",
         kind: "agent-e2e",
         mode: "direct",
@@ -224,7 +230,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "design-review",
         kind: "agent-e2e",
-        mode: "direct",
         testFile: "test/skill-e2e-design-review.test.ts",
         testName: "reads only the exact selected finalized content",
         observable: "A real agent reads the three Review sections and the exact selected finalized source during intake, without running a browser audit or publishing a report.",
@@ -233,8 +238,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "design-review",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-design-review-audit.test.ts",
-        testName: "records four real widths, a confirmed issue and observed flows",
-        observable: "The agent inspects four actual browser widths and records a measured issue with screenshot evidence and observed flows without claiming Phase 6 scoring or final audit.",
+        testName: "records three responsive widths, a confirmed issue and observed flows",
+        observable: "The agent inspects three actual browser widths and records a measured issue with screenshot evidence and observed flows without claiming Phase 6 scoring or final audit.",
     },
     {
         skill: "design-review",
@@ -260,9 +265,10 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "design-review",
         kind: "agent-e2e",
+        mode: "direct",
         testFile: "test/skill-e2e-design-review-fix.test.ts",
-        testName: "proves red then commits one interaction fix before browser retest",
-        observable: "One isolated interaction finding is reproduced, regression-tested red/green, committed separately and retested in the real Browser before strict finding readback; earlier audit phases are not claimed.",
+        testName: "commits one interaction fix before browser retest and regression coverage",
+        observable: "The agent commits the isolated fix, checks it in the browser, adds regression coverage separately, and reads back the verified finding.",
     },
     {
         skill: "qa-only",
@@ -270,7 +276,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "standalone",
         testFile: "test/skill-e2e-qa.test.ts",
         testName: "qa-only standalone backend finalizes PASS without Browser or checkout mutation",
-        observable: "The generated QA-only Skill runs a real backend command, finalizes PASS evidence, starts no Browser, and preserves the complete checkout fingerprint.",
+        observable: "The generated QA-only Skill runs a real backend command, finalizes PASS evidence, starts no Browser, and preserves the project checkout.",
     },
     {
         skill: "qa-only",
@@ -278,7 +284,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "pipeline",
         testFile: "test/skill-e2e-qa.test.ts",
         testName: "qa-only pipeline executes every exact CASE boundary and preserves checkout",
-        observable: "The generated QA-only Skill validates one exact Plan and embedded CASE, executes its mapped backend boundary, finalizes PASS, and preserves checkout state.",
+        observable: "The generated QA-only Skill validates one exact Plan and independent CASE, executes its mapped backend boundary, finalizes PASS, and preserves checkout state.",
     },
     {
         skill: "qa",
@@ -359,8 +365,16 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "autoplan",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-main-workflows.test.ts",
-        testName: "autoplan completes two planning reviews and hands off to plan-case-review",
-        observable: "The agent runs plan-review before plan-eng-review, persists both review records, and leaves CASE generation to the next independent skill",
+        testName: "autoplan completes inline Case before Engineering",
+        observable: "The agent runs the inline reviews, saves the independent CASE and records Engineering and Case against the same Plan.",
+    },
+    {
+        skill: "autoplan",
+        kind: "agent-e2e",
+        mode: "direct",
+        testFile: "test/skill-e2e-autoplan-interruption-recovery.test.ts",
+        testName: "an interruption after Phase 2 leaves approval unpersisted and a rerun completes Autoplan only",
+        observable: "The rerun records unavailable outside opinions for both Plan Review and Engineering Review.",
     },
     {
         skill: "autoplan",
@@ -368,7 +382,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "direct",
         testFile: "test/skill-e2e-autoplan-chain.test.ts",
         testName: "no-UI Autoplan completes Phases 0 through 4 without design side effects",
-        observable: "The agent freezes one backend-only plan, completes fixed Phases 0 through 4 in serial order, emits exact Phase 2 no-UI skip evidence, writes only plan and engineering review rows after final approval, and creates no design or CASE side effects",
+        observable: "The agent runs the ordered phases, skips visual design on the backend Plan, saves its independent CASE, and records the applicable reviews after approval.",
     },
     {
         skill: "autoplan",
@@ -601,16 +615,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         mode: "pipeline",
         testFile: "test/skill-e2e-pipeline-gates.test.ts",
-        testName: "implement: locates the living plan and embedded CASE, accepts recorded risk, and makes the real tests green",
-        observable: "The agent locates the exact project plan, consumes its embedded CASE, accepts recorded plan-eng-review risk evidence, and makes the real tests green",
-    },
-    {
-        skill: "implement",
-        kind: "agent-e2e",
-        mode: "pipeline",
-        testFile: "test/skill-e2e-pipeline-gates.test.ts",
-        testName: "implement: explicit current-run acceptance crosses an issues-found review gate",
-        observable: "A real pipeline agent reads an issues-found engineering record without durable acceptance, honors the user's explicit current-run risk acceptance, validates CASE, reaches TDD, and does not fabricate ledger evidence",
+        testName: "implement: selects the living Plan and independent CASE, uses clean reviews, and makes the real tests green",
+        observable: "The agent selects the exact Plan, reads its independent CASE and clean review evidence, and makes the real tests pass.",
     },
     {
         skill: "implement",
@@ -618,7 +624,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "pipeline",
         testFile: "test/skill-e2e-pipeline-gates.test.ts",
         testName: "implement: explicit current-run authorization proceeds without plan-eng-review",
-        observable: "A real pipeline agent reads an empty engineering-review ledger, honors the user's explicit current-run continuation, validates the embedded CASE, reaches TDD, and does not fabricate durable review evidence",
+        observable: "A real pipeline agent reads an empty engineering-review ledger, honors the user's explicit current-run continuation, validates the independent CASE, reaches TDD, and does not fabricate durable review evidence",
     },
     {
         skill: "implement",
@@ -685,29 +691,15 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "plan-review",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-plan-review-interruption-recovery.test.ts",
-        testName: "runs Hold Scope with Claude then Codex Outside Voices",
-        observable: "Standalone Plan Review sends the same latest Plan evidence to fresh Claude first and Codex second, waits for both, and persists one Plan-bound dual-source record while preserving source and Git state",
+        testName: "codex opinion",
+        observable: "Plan Review displays the actual Codex opinion without launching a fallback reviewer.",
     },
     {
         skill: "plan-review",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-plan-review-interruption-recovery.test.ts",
-        testName: "keeps the Claude result when the Codex runner is unavailable",
-        observable: "Standalone Plan Review preserves the fresh Claude Outside Voice after a failed production Codex probe and persists one Plan-bound subagent-only record with zero consensus counts",
-    },
-    {
-        skill: "plan-review",
-        kind: "cli-integration",
-        testFile: "test/plan-review-voice-runner.test.ts",
-        testName: "ignores ordinary logs, discards partial output, and terminates descendants",
-        observable: "The production runner rejects a timed-out Claude partial answer, kills its descendant process, retains usable Codex output, and returns codex-only",
-    },
-    {
-        skill: "plan-review",
-        kind: "cli-integration",
-        testFile: "test/plan-review-voice-runner.test.ts",
-        testName: "rejects any reviewer tool event even when a final answer follows",
-        observable: "The production runner rejects both tool-using reviewer answers and returns unavailable with no usable outside text",
+        testName: "fallback opinion",
+        observable: "Plan Review displays the single fallback reviewer’s actual answer when Codex is unavailable.",
     },
     {
         skill: "plan-review",
@@ -728,8 +720,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "plan-eng-review",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-planning-voice-phases.test.ts",
-        testName: "standalone plan-eng-review uses blind and contextual voices in order",
-        observable: "Standalone engineering review runs a foreground Claude blind review before local Codex reads identical plan evidence plus primary and prior-review context while repository and credential boundaries remain unchanged",
+        testName: "standalone plan-eng-review uses one Codex result or its Claude fallback",
+        observable: "Standalone Engineering Review uses one Codex result or its Claude fallback.",
     },
     {
         skill: "plan-eng-review",
@@ -780,7 +772,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         mode: "pipeline",
         testFile: "test/skill-e2e-ship-mode-routing.test.ts",
-        testName: "pipeline plan mode locates and reads the same plan without publishing",
+        testName: "pipeline plan mode selects and reads the same Plan without publishing",
         observable: "In plan mode the agent enters Ship, locates and reads the exact plan, and preserves fixture, remote, PR, and Ship ledger state",
     },
     {
@@ -804,7 +796,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         mode: "pipeline",
         testFile: "test/skill-e2e-pipeline-gates.test.ts",
         testName: "review validates planned CASE scenarios without claiming standalone mode",
-        observable: "The agent locates the project-level living plan, reads its embedded CASE and checklist, records each scenario in the ledger, and reports scope drift",
+        observable: "The agent locates the project-level living plan, reads its independent CASE and checklist, records each scenario in the ledger, and reports scope drift",
     },
     {
         skill: "careful",
@@ -1167,6 +1159,16 @@ function testBlock(
         start = new RegExp(
             "(?:test|it)(?:\\.(?:only|skip|todo))?\\(\\s*`\\$\\{item\\.skill\\}" + suffix + "`\\s*,",
         ).exec(source);
+    }
+    if (!start) {
+        for (const table of source.matchAll(/const (\w+) = (\["[^"\\\n]*"(?:, "[^"\\\n]*")*\]) as const;/g)) {
+            if ((JSON.parse(table[2]!) as string[]).includes(testName)) {
+                start = new RegExp(`for \\(const (\\w+) of ${table[1]}\\) \\{\\s*test\\(\\1,`).exec(source);
+                if (start) {
+                    break;
+                }
+            }
+        }
     }
     if (!start) {
         return undefined;

@@ -10,7 +10,7 @@ const OUTPUT = genPlanSections();
 
 describe("genPlanSections", () => {
     test("matches the Plan fields, headings and order", () => {
-        const rows = [...OUTPUT.matchAll(/^\| \d+ \| `(\w+)` \| `(## [^`]+)` \|/gm)].map((match) => [match[1], match[2]]);
+        const rows: ReadonlyArray<readonly (string | undefined)[]> = [...OUTPUT.matchAll(/^\| \d+ \| `(\w+)` \| `(## [^`]+)` \|/gm)].map((match) => [match[1], match[2]]);
         expect(rows).toEqual([
             ...PLAN_BASE_SECTION_FIELDS.slice(0, 6),
             ["independentReviewEvidence", INDEPENDENT_REVIEW_EVIDENCE_HEADING],

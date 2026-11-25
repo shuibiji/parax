@@ -6,7 +6,6 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, w
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {slugify} from "../bin/parax-slug.ts";
 import {designTasteProfilePath, readDesignTasteProfile, recordDesignTaste} from "../lib/design-taste.ts";
 
 const roots: string[] = [];
@@ -73,16 +72,14 @@ describe("design taste profile", () => {
         expect(existsSync(join(dirname(fx.variant), "approved.json"))).toBe(false);
     });
 
-    test.each(["pdr-shotgun-7lXQEm", "Owner-Repo_UI.v2"])("preserves the supplied project slug %s for writes and reads", (project) => {
-        const slug = slugify(`/projects/${project}`);
-        expect(slug).toBe(project);
+    test.each(["pdr-shotgun-7lXQEm", "Owner-Repo_UI.v2"])("preserves the supplied project slug %s for writes and reads", (slug) => {
         const fx = fixture(slug);
-        const target = join(fx.stateRoot, "projects", project, "taste-profile.json");
+        const target = join(fx.stateRoot, "projects", slug, "taste-profile.json");
         expect(designTasteProfilePath(fx.stateRoot, slug)).toBe(target);
         const recorded = recordDesignTaste({...fx, action: "approved", reason: "fonts: Geist", now: NOW});
         expect(JSON.parse(readFileSync(target, "utf8"))).toEqual(recorded.profile);
         expect(readDesignTasteProfile(fx.stateRoot, slug, NOW)).toEqual(recorded.profile);
-        expect(readdirSync(join(fx.stateRoot, "projects"))).toEqual([project]);
+        expect(readdirSync(join(fx.stateRoot, "projects"))).toEqual([slug]);
     });
 
     test("records sessions without inventing missing dimensions or reasons", () => {

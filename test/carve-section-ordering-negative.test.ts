@@ -2,7 +2,7 @@
  * @fileoverview 验证分段顺序守卫能拒绝损坏的 Skill 骨架
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import type {CarveGuard} from "./helpers/skill-coverage-registry.ts";
@@ -116,6 +116,16 @@ function fixture(change: FixtureChange = {}): string {
 describe("carve ordering guard rejection", () => {
     test("accepts the valid control fixture", () => {
         expect(checkCarveOrdering(fixture(), guard)).toEqual([]);
+    });
+
+    test("requires the nested STOP in its owning section", () => {
+        const nested = {...guard, nestedSections: {"one.md": ["two.md"]}};
+        const root = fixture({stops: ["one.md"]});
+        expect(checkCarveOrdering(root, nested)).toContain("one.md: nested STOP-Read order differs: []");
+        appendFileSync(join(root, "skills/demo/sections/one.md"),
+            `> **STOP.** Before nested work, Read \`${root}/skills/demo/sections/two.md\` and execute it\n`);
+        expect(checkCarveOrdering(root, nested)).toEqual([]);
+        expect(checkCarveOrdering(fixture(), nested).some((failure) => failure.includes("STOP-Read order"))).toBe(true);
     });
 
     test("rejects changed manifest order", () => {

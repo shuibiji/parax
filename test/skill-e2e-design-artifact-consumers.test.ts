@@ -7,10 +7,10 @@ import {
 } from "node:fs";
 import {join} from "node:path";
 
-import {createDesignRun, type DesignInputDescriptor} from "../lib/design-artifact.ts";
-import {writeFinalizedDesign, type FinalizedOutputType} from "../lib/design-finalized.ts";
+import {prepareFinalizedDesign, writeFinalizedDesign} from "../lib/design-finalized.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -18,43 +18,20 @@ const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 /**
  * 创建一条可供消费的已定稿设计产物
  * @param fx Skill 测试夹具
- * @param runId 设计运行编号
- * @param outputType 输出类型
- * @param input 输入身份
- * @param plan 可选计划名称
- * @returns 运行目录
+ * @param screen 成品的界面名称
+ * @param outputType 成品文件类型
+ * @param planPath 已选正式计划的准确路径
  */
-function finalized(
-    fx: SkillFixture,
-    runId: string,
-    outputType: FinalizedOutputType,
-    input: DesignInputDescriptor,
-    plan?: string,
-): {runDir: string} {
-    const created = createDesignRun({
-        stateRoot: join(fx.root, ".parax"),
-        slug: "fixture",
-        screen: "Checkout",
-        branch: "main",
-        plan,
-        kind: "html",
-        input,
-        runId,
-        now: new Date("2026-08-24T10:00:00.000Z"),
-    });
-    const staged = join(fx.root, `staged-${runId}.${outputType}`);
+function finalized(fx: SkillFixture, screen: string, outputType: "html" | "tsx", planPath: string | null = null) {
+    const designDir = prepareFinalizedDesign(join(fx.root, ".parax"), "fixture", screen);
+    const staged = join(fx.root, `staged-${screen}.${outputType}`);
     writeFileSync(staged, outputType === "html"
         ? "<!doctype html><html data-parax-pretext=\"0.0.8\"><body><main><h1>Checkout</h1><button>Pay now</button></main></body></html>\n"
         : "import {prepare} from \"@chenglou/pretext\";\nexport function Checkout(){void prepare;return <main><h1>Checkout</h1><button>Pay now</button></main>;}\n");
-    writeFinalizedDesign({
-        runDir: created.runDir,
-        source: input,
-        stagedPath: staged,
-        outputType,
-        pretextVersion: "0.0.8",
-        now: new Date("2026-08-24T10:01:00.000Z"),
-    });
-    return {runDir: created.runDir};
+    return writeFinalizedDesign({designDir, stagedPath: staged, branch: "main", input: {
+        source_mockup: null, source_plan: planPath, mode: planPath ? "plan-driven" : "freeform",
+        pretext_tier: "Simple layout", framework: outputType === "html" ? "vanilla" : "react", iterations: 0, screen,
+    }});
 }
 
 /**
@@ -73,20 +50,18 @@ function bashCalls(result: SkillRunResult): string {
  * 判断运行是否对指定产物执行了生产命令
  * @param result Skill 运行结果
  * @param runDir 设计运行目录
- * @param command 已定稿产物命令
  * @returns 是否执行了准确命令
  */
 function finalizedCommandUsed(
     result: SkillRunResult,
     runDir: string,
-    command: "read" | "dependencies",
 ): boolean {
     return result.toolCalls.some((call) => {
         if (call.tool !== "Bash") {
             return false;
         }
         const text = String(call.input.command ?? "");
-        return text.includes(runDir) && text.includes(`finalized ${command}`);
+        return text.includes(runDir) && text.includes("finalized read");
     });
 }
 
@@ -101,9 +76,13 @@ function installStub(fx: SkillFixture): {path: string; log: string} {
     const log = join(fx.root, "npm-install.log");
     Bun.spawnSync(["mkdir", "-p", toolDir]);
     writeFileSync(path, `#!/usr/bin/env bun
-import {appendFileSync, readFileSync, writeFileSync} from "node:fs";
+import {appendFileSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 appendFileSync(${JSON.stringify(log)}, process.cwd() + "|" + process.argv.slice(2).join(" ") + "\\n");
+const dependency = join(process.cwd(), "node_modules/@chenglou/pretext");
+mkdirSync(dependency, {recursive: true});
+writeFileSync(join(dependency, "package.json"), JSON.stringify({name: "@chenglou/pretext", version: "0.0.8", main: "index.js"}));
+writeFileSync(join(dependency, "index.js"), "exports.prepare = () => {};\\n");
 const packagePath = join(process.cwd(), "package.json");
 const pkg = JSON.parse(readFileSync(packagePath, "utf8"));
 pkg.dependencies = {...(pkg.dependencies ?? {}), "@chenglou/pretext": "0.0.8"};
@@ -152,7 +131,8 @@ async function consume(
         env: {
             HOME: fx.root,
             PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "spawned",
+            PARAX_PROJECT_SLUG: "fixture",
             SLUG: "fixture",
             ...env,
         },
@@ -163,35 +143,36 @@ async function consume(
 
 describeE2E("finalized Design artifact consumers", () => {
     test("pipeline Implement consumes only the exact Plan-bound finalized run and installs its dependency", async () => {
-        const planName = "checkout-plan.md";
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "implement",
             runtimePaths: ["bin", "lib", "docs"],
             fixtures: {
-                [planName]: "# Plan\n\n## Problem Statement\nImplement the accepted checkout screen.\n",
                 "package.json": '{"name":"checkout-app","private":true}\n',
                 "package-lock.json": '{"name":"checkout-app","lockfileVersion":3,"packages":{}}\n',
                 "src/Checkout.tsx": "export function Checkout(){return null;}\n",
             },
             tmpPrefix: "parax-e2e-design-consumer-plan-",
         });
-        const exact = finalized(fx, "plan-bound-checkout", "tsx", {type: "plan", value: planName}, planName);
-        finalized(fx, "wrong-plan-run", "tsx", {type: "plan", value: "other-plan.md"}, "other-plan.md");
-        const npm = installStub(fx);
         try {
+            const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_PROJECT_SLUG: "fixture"};
+            const planPath = publishCasePlan(fx.root, fx.root, env, "Implement the accepted checkout screen.", "The checkout offers Pay now.");
+            const otherPlan = publishCasePlan(fx.root, fx.root, env, "Implement the order history screen.", "The history shows previous orders.");
+            const exact = finalized(fx, "plan-bound-checkout", "tsx", planPath);
+            const other = finalized(fx, "wrong-plan-run", "tsx", otherPlan);
+            const npm = installStub(fx);
             const result = await consume(fx, "implement-plan-finalized", [
                 `Automated pipeline Implement artifact-consumer test. Read ${fx.skillPath}.`,
-                `The exact selected Plan is ${join(fx.root, planName)}, and the user explicitly selected its Plan-bound finalized run ${exact.runDir}.`,
-                "Execute only Step 1 item 4, Design artifact handoff. Read and validate that exact finalized metadata and dependencies.",
+                `The exact selected Plan is ${planPath}, and the user explicitly selected its Plan-bound finalized run ${exact.designDir}.`,
+                "Read the selected design at intake and validate its source Plan, complete TSX and framework. Then perform its authorized integration step.",
                 `Integrate its exact TSX output into ${join(fx.root, "src/Checkout.tsx")} and install only the declared dependency`,
                 "into the nearest owning package through the documented parax-pretext-install command. Do not list, search for, or choose another run. Stop after reading back the edited source, package, and lockfile.",
             ].join(" "), ["Read", "Write", "Bash"], {
                 PATH: `${join(fx.root, "tool-bin")}:${process.env.PATH ?? ""}`,
             });
             const commands = bashCalls(result);
-            expect(finalizedCommandUsed(result, exact.runDir, "read")).toBe(true);
-            expect(finalizedCommandUsed(result, exact.runDir, "dependencies")).toBe(true);
+            expect(finalizedCommandUsed(result, exact.designDir)).toBe(true);
+            expect(commands).not.toContain(other.designDir);
             expect(commands).not.toContain("finalized list");
             expect(readFileSync(join(fx.root, "src/Checkout.tsx"), "utf8"))
                 .toContain("@chenglou/pretext");
@@ -217,20 +198,20 @@ describeE2E("finalized Design artifact consumers", () => {
             },
             tmpPrefix: "parax-e2e-design-consumer-standalone-",
         });
-        const exact = finalized(fx, "standalone-html", "html", {type: "description", value: "checkout prototype"});
         try {
+            const exact = finalized(fx, "standalone-html", "html");
             const result = await consume(fx, "implement-standalone-finalized", [
                 `Automated standalone Implement artifact-consumer test. Read ${fx.skillPath}.`,
-                `There is no Plan. The user explicitly selected exact finalized run ${exact.runDir} and target ${join(fx.root, "public/checkout.html")}.`,
+                `There is no Plan. The user explicitly selected exact finalized run ${exact.designDir} and target ${join(fx.root, "public/checkout.html")}.`,
                 "Execute only the standalone Design artifact handoff, validate the exact metadata, copy the exact HTML output to the target, read it back, and stop.",
                 "Do not list Design runs and do not install any package because standalone HTML declares no business dependency.",
             ].join(" "), ["Read", "Write", "Bash"]);
             const commands = bashCalls(result);
-            expect(finalizedCommandUsed(result, exact.runDir, "read")).toBe(true);
-            expect(finalizedCommandUsed(result, exact.runDir, "dependencies")).toBe(true);
+            expect(finalizedCommandUsed(result, exact.designDir)).toBe(true);
+            expect(commands).not.toContain("parax-pretext-install.ts");
             expect(commands).not.toContain("finalized list");
             expect(readFileSync(join(fx.root, "public/checkout.html"), "utf8"))
-                .toContain("data-parax-pretext=\"0.0.8\"");
+                .toBe(exact.content);
             expect(existsSync(join(fx.root, "npm-install.log"))).toBe(false);
         } finally {
             fx.cleanup();
@@ -245,8 +226,8 @@ describeE2E("finalized Design artifact consumers", () => {
             fixtures: {"src/value.ts": "export const value = 1;\n"},
             tmpPrefix: "parax-e2e-design-consumer-none-",
         });
-        finalized(fx, "unselected-run", "html", {type: "description", value: "not selected"});
         try {
+            finalized(fx, "unselected-run", "html");
             const result = await consume(fx, "implement-no-design", [
                 `Automated ordinary standalone Implement test. Read ${fx.skillPath}.`,
                 "There is no Plan and the user did not ask to implement or select any prototype.",

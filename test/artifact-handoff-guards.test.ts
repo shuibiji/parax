@@ -1,12 +1,14 @@
 /**
- * @fileoverview 验证付费产物接力测试的静态前提和读取判据
+ * @fileoverview 验证产物接力使用的正式计划、独立用例和读取判据
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {tmpdir} from "node:os";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 
 import {
-    fullArtifactHandoffSurface as fullSurface,
+    fullArtifactHandoffSurface as fullSurface, handoffCase, publishHandoffPlan,
     successfulArtifactHandoffRead as successfulReadOf,
 } from "./helpers/artifact-handoff.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
@@ -18,6 +20,27 @@ const source = readFileSync(PAID, "utf8");
 const paid = source.slice(source.indexOf('describeE2E("living-plan handoff'));
 
 describe("artifact handoff prerequisites", () => {
+    test("returns the exact independent CASE without rewriting the Plan", () => {
+        const cwd = mkdtempSync(join(tmpdir(), "case-"));
+        const env = {...process.env, HOME: cwd, PARAX_STATE_ROOT: join(cwd, ".parax")};
+        try {
+            execFileSync("git", ["init", "-q"], {cwd, env});
+            const plan = publishHandoffPlan(cwd, cwd, {problemStatement: "Multiply is missing.", successCriteria: "Three times four returns twelve."}, [
+                {checked: false, priority: "P1", component: "math", title: "Add multiply", surfacedBy: "plan — missing product",
+                    effortHuman: "~1h", effortCc: "~15min", files: ["math.ts"], verify: "bun test"},
+            ]);
+            const original = readFileSync(plan, "utf8");
+            expect(handoffCase(cwd, plan)).toBeNull();
+            const body = "### S1: multiply returns the product\nGiven two numbers\nWhen 3 and 4 are multiplied\nThen the result is 12\n";
+            const saved = handoffCase(cwd, plan, body)!;
+            expect(saved).toEqual({path: plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1"), body});
+            expect(handoffCase(cwd, plan)).toEqual(saved);
+            expect(readFileSync(plan, "utf8")).toBe(original);
+        } finally {
+            rmSync(cwd, {recursive: true, force: true});
+        }
+    });
+
     test("locates the paid section before checking its contents", () => {
         expect(paid.length, "paid section was not found").toBeGreaterThan(1000);
         expect(paid, "extracted content is not the paid section")
@@ -58,18 +81,13 @@ describe("artifact handoff prerequisites", () => {
 
     test("requires a successful strict snapshot of the exact artifact path", () => {
         expect(paid).toContain("successfulPlanSnapshot(implementResult, planPath)");
-        expect(source).toContain("read-published");
+        expect(readFileSync(join(import.meta.dir, "helpers/artifact-handoff.ts"), "utf8")).toContain("read-published");
     });
 
-    test("derives the content sentinel from the first-stage artifact", () => {
-        expect(paid).toContain("const scenarioHeading = caseBody!");
-        expect(paid).toContain(".toContain(scenarioHeading!)");
-    });
-
-    test("starts stage one without an embedded CASE", () => {
+    test("starts stage one without an independent CASE", () => {
         const beforeStageOne = paid.slice(0, paid.indexOf("caseResult = await runSkill"));
         expect(beforeStageOne, "living plan already contains CASE before stage one")
-            .toContain("expect(extractCaseReport(readFileSync(planPath");
+            .toContain("expect(handoffCase(fx.root, planPath)");
         expect(beforeStageOne).toContain(".toBeNull()");
     });
 

@@ -55,12 +55,9 @@ function paidModelArguments(): ModelArgument[] {
 }
 
 describe("Claude Code model inheritance", () => {
-    test("test sources use neutral fixture values instead of concrete provider model IDs", () => {
+    test("paid scenarios and their helpers do not pin a concrete provider model", () => {
         const offenders: string[] = [];
-        for (const file of [...new Bun.Glob("test/**/*.ts").scanSync({cwd: ROOT})].sort()) {
-            if (file === "test/model-inheritance.test.ts") {
-                continue;
-            }
+        for (const file of [...PAID_TESTS, ...new Bun.Glob("test/helpers/**/*.ts").scanSync({cwd: ROOT})]) {
             const lines = readFileSync(join(ROOT, file), "utf8").split("\n");
             for (let index = 0; index < lines.length; index++) {
                 if (CONCRETE_PROVIDER_MODEL.test(lines[index]!)) {

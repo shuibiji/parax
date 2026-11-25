@@ -37,9 +37,10 @@ describe("production decision coverage", () => {
         expect(decisions.length).toBeGreaterThan(0);
         expect(SKILL_DECISION_COVERAGE.filter(({status}) => status === "covered").length)
             .toBeGreaterThan(0);
-        expect(SKILL_DECISION_COVERAGE).toHaveLength(decisions.length);
         expect(validateDecisionDiscovery()).toEqual([]);
-        expect(validateDecisionCoverage()).toEqual([]);
+        const errors = validateDecisionCoverage(ROOT, decisions);
+        expect(errors, errors.join("\n")).toEqual([]);
+        expect(SKILL_DECISION_COVERAGE).toHaveLength(decisions.length);
 
         for (const prefix of REQUIRED_CATEGORIES) {
             expect(decisions.some((decision) => decision.startsWith(prefix)), prefix).toBe(true);

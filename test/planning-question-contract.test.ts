@@ -73,15 +73,11 @@ function orderProblems(text: string, markers: readonly string[]): string[] {
     return problems;
 }
 
-// 技术简化检查的固定顺序
-const LADDER = [
-    "Need — is this technical component necessary?",
-    "Repository — can existing code, helpers, types, or patterns solve it?",
-    "Standard library — can the language or runtime solve it?",
-    "Native platform — can the browser, operating system, database, or framework solve it?",
-    "Installed dependency — can a dependency already in the project solve it?",
-    "Minimum code — can the remaining work be expressed directly in a few lines?",
-] as const;
+// 工程范围检查的七项调查
+const SCOPE_CHECKS = [
+    "1. Which existing code", "2. What is the smallest complete change", "3. Does the Plan touch more than 8 files",
+    "4. For each proposed architecture", "5. Which open TODOs", "6. Compare the complete option", "7. For a new distributable",
+];
 
 describe("plan question ownership", () => {
     test("publication follows the final approval question", () => {
@@ -111,7 +107,7 @@ describe("plan question ownership", () => {
 
 describe("review boundary ownership", () => {
     test("plan-review evaluates Plan direction and technical evidence", () => {
-        const review = compact(PLAN_REVIEW);
+        const review = compact(source("skills/plan-review/SKILL.md.tmpl") + PLAN_REVIEW);
         expect(review).toContain("Map every sub-problem to existing production code");
         expect(review).toContain(
             "Compare at least two genuinely different, implementable approaches when two exist",
@@ -120,47 +116,33 @@ describe("review boundary ownership", () => {
         expect(review).toContain("### 3. Security");
         expect(review).toContain("### 6. Tests");
         expect(review).toContain("### 7. Performance");
-        expect(review).toContain("Every substantive finding receives its own AskUserQuestion");
+        expect(review).toContain("ask one AskUserQuestion for each unsettled substantive finding");
     });
 
     test("plan-eng-review challenges technical components without deleting requested outcomes", () => {
         const review = compact(PLAN_ENG);
-        expect(review).toContain("never re-open whether the user-requested product outcome should exist");
-        expect(review).toContain("Only challenge technical components introduced to deliver that outcome");
+        expect(review).toContain("Review how to implement the confirmed requirement");
+        expect(review).toContain("Do not add a second scope gate, reargue the decision, silently cut components or withhold tasks based on complexity");
     });
 });
 
-describe("technical simplicity ladder", () => {
-    test("runs the six checks in order and stops at the first sufficient solution", () => {
-        expect(orderProblems(PLAN_ENG, LADDER)).toEqual([]);
-        const review = compact(PLAN_ENG);
-        expect(review).toContain("Stop at the first sufficient solution");
-        expect(review).toContain("The six checks are not six user questions");
+describe("engineering scope challenge", () => {
+    test("checks the seven scope questions before asking about excess complexity", () => {
+        expect(orderProblems(PLAN_ENG, [...SCOPE_CHECKS, "Only if the complexity threshold triggers, stop and call AskUserQuestion"])).toEqual([]);
+        expect(PLAN_ENG).toContain("Wait before Section 1 or any proposed Plan change");
     });
 
-    test("the order guard rejects a missing or reordered rung", () => {
-        const missing = PLAN_ENG.replace(LADDER[2], "");
-        expect(orderProblems(missing, LADDER)).toContain(`missing ${LADDER[2]}`);
-        const reordered = PLAN_ENG.replace(LADDER[4], "TEMP")
-            .replace(LADDER[1], LADDER[4])
-            .replace("TEMP", LADDER[1]);
-        expect(orderProblems(reordered, LADDER).some((problem) => problem.includes("out of order"))).toBe(true);
+    test("the order guard rejects a missing or reordered check", () => {
+        const missing = PLAN_ENG.replace(SCOPE_CHECKS[2]!, "");
+        expect(orderProblems(missing, SCOPE_CHECKS)).toContain(`missing ${SCOPE_CHECKS[2]}`);
+        const reordered = [...SCOPE_CHECKS].reverse();
+        expect(orderProblems(PLAN_ENG, reordered).some((problem) => problem.includes("out of order"))).toBe(true);
     });
 
-    test("accepted simplifications update existing plan sections without a ladder report", () => {
-        const review = compact(PLAN_ENG_REVIEW);
-        expect(review).toContain("Apply every accepted simplification to the existing plan body");
-        for (const heading of [
-            "Recommended Approach",
-            "Scope",
-            "Non-goals",
-            "Dependencies",
-            "Implementation Tasks",
-            "Failure Modes",
-        ]) {
-            expect(review).toContain(`\`${heading}\``);
-        }
-        expect(review).toContain("Do not add a Simplicity Ladder section");
+    test("accepted reductions update the existing fields and read back the staged Plan", () => {
+        expect(PLAN_ENG).toContain("`narrowestWedge`, `nonGoals` or `recommendedApproach`; mode is `SCOPE_REDUCED`");
+        expect(PLAN_ENG_REVIEW).toContain('update-base "$PLAN_TEMP"');
+        expect(PLAN_ENG_REVIEW).toContain('read-revision "$PLAN_TEMP"');
     });
 });
 
@@ -169,7 +151,7 @@ describe("support and counter-evidence questions", () => {
         test(`${skillName} presents one unresolved conflict instead of one question per side`, () => {
             const output = compact(genCounterEvidence(buildContext(skillName)));
             expect(output).toContain("Record support and counter-evidence separately");
-            expect(output).toContain("A material unresolved conflict is one issue");
+            expect(output).toContain("If a material conflict remains and requires a decision from the user");
             expect(output).toContain("ask one AskUserQuestion that presents both sides");
             expect(output).toContain("Do not ask one question for support and another for counter-evidence");
         });
@@ -180,10 +162,7 @@ describe("Autoplan search permission", () => {
     test("asks once on first need and reuses the answer across inline reviews", () => {
         const review = compact(AUTOPLAN);
         expect(AUTOPLAN).toMatch(/^  - WebSearch$/m);
-        expect(review).toContain("External-search permission is never auto-decided");
-        expect(review).toContain("Ask only when the first applicable inline review needs WebSearch");
-        expect(review).toContain("Reuse that answer for every later inline planning review in this run");
-        expect(review).toContain("Do not persist the permission beyond this Autoplan run");
-        expect(review).toContain("do not ask the privacy question again");
+        expect(review).toContain("Ask permission at the first applicable external search and reuse that answer for this run.");
+        expect(review).toContain("A decline skips the search. Never auto-authorize external actions.");
     });
 });

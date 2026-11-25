@@ -32,23 +32,42 @@ function filesWith(directory: string, extension: string): {path: string; text: s
 }
 
 /**
- * 找出没有 HEAD 或空值兜底的差异基准命令
+ * 找出查询失败后仍会继续使用差异基准的命令
  * @param text 源码或文档正文
  * @returns 不安全的命令替换片段
  */
 function unsafeDiffBases(text: string): string[] {
-    const substitutions = text.match(/DIFF_BASE=\$\([^)]*\)/g) ?? [];
-    return substitutions.filter((substitution) => {
-        if (!substitution.includes("merge-base")) {
-            return false;
+    const unsafe: string[] = [];
+    for (const match of text.matchAll(/DIFF_BASE=\$\(git merge-base [^\n)]*\)/g)) {
+        const command = match[0];
+        const before = text.slice(0, match.index).split("\n").at(-1)!;
+        const after = text.slice(match.index + command.length);
+        if (command.includes('echo ""') || command.includes("git rev-parse HEAD")) {
+            continue;
         }
-        const hasHeadFallback = substitution.includes("git rev-parse HEAD");
-        const hasEmptyFallback = substitution.includes('echo ""');
-        return !hasHeadFallback && !hasEmptyFallback;
-    });
+        if (/^ \|\| DIFF_BASE=''/.test(after) || /^ \|\| \{\n[^}]*\n\s*DIFF_BASE=""\n}/.test(after)) {
+            continue;
+        }
+        if (/^\s*if ! $/.test(before) && /^; then\n\s*DIFF_BASE=\$\(git merge-base [^\n]*\) \|\| DIFF_BASE=''/.test(after)) {
+            continue;
+        }
+        if (/^\s*if $/.test(before) && /^ &&\n[^\n]+; then\n[^\n]+\nelse\n\s*echo "BASE_UNRESOLVED"/.test(after)) {
+            continue;
+        }
+        if (/^\nfi\nif \[ -z "\$DIFF_BASE" \]; then\n\s*baseState=unresolvable/.test(after)) {
+            continue;
+        }
+        unsafe.push(command);
+    }
+    return unsafe;
 }
 
 describe("branch diff base fallbacks", () => {
+    test("rejects a failed lookup used as an empty diff", () => {
+        const command = "DIFF_BASE=$(git merge-base main HEAD)";
+        expect(unsafeDiffBases(`${command}\ngit diff \"$DIFF_BASE\"`)).toEqual([command]);
+    });
+
     test("keeps generator sources free of short-circuiting diff bases", () => {
         const offenders = filesWith(GEN_DIR, ".ts")
             .filter((file) => unsafeDiffBases(file.text).length > 0)

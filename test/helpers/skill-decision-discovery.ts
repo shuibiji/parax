@@ -21,6 +21,17 @@ const ROOT = join(import.meta.dir, "../..");
 // 生成产物中的决策标记格式
 const DECISION_MARKER = /<!-- parax-decision:([a-z0-9:+-]+) -->/g;
 
+// 复核协议使用产物中的阶段标题区分单双路和宿主
+const PLANNING_HEADINGS = new Map<string, [string, string]>([
+    ["Plan Review outside voice — one independent result", ["plan-review", "claude"]],
+    ["Engineering outside voice — one independent result", ["plan-eng-review", "claude"]],
+    ...Object.entries({"plan review": "plan-review", "engineering plan review": "plan-eng-review", "plan case review": "plan-case-review"})
+        .flatMap(([label, phase]): Array<[string, [string, string]]> => [
+            [`${label} — blind and contextual outside voices`, [phase, "claude"]],
+            [`${label} — single-host review`, [phase, "codex"]],
+        ]),
+]);
+
 // Skill 路由决策模式
 export type SkillRouteMode =
     | "direct"
@@ -56,7 +67,14 @@ function filesBelow(dir: string): string[] {
  * @returns 决策标记
  */
 export function extractDecisionMarkers(text: string): string[] {
-    return [...text.matchAll(DECISION_MARKER)].map((match) => match[1]!);
+    const markers = [...text.matchAll(DECISION_MARKER)].map((match) => match[1]!);
+    for (const heading of text.matchAll(/^### (.+)$/gm)) {
+        const protocol = PLANNING_HEADINGS.get(heading[1]!);
+        if (protocol) {
+            markers.push(`planning-phase:${protocol[0]}`, `planning-host:${protocol[1]}`);
+        }
+    }
+    return markers;
 }
 
 /**

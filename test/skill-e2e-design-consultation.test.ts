@@ -1829,9 +1829,9 @@ describeE2E("Design Consultation staged publication", () => {
             const planInputPath = join(fx.env.TMPDIR, "design-proposal-input.json");
             const staged = planOutput ? await stagePlanDocumentInput(fx, plan, planInputPath,
                 [designStageHandoff(intake.result), designStageHandoff(proposalStage.result), designStageHandoff(prior)].join("\n")) : null;
-            const preview = staged ? await showPlanDocument(fx, plan, planInputPath,
-                [designStageHandoff(intake.result), designStageHandoff(staged.result), designStageHandoff(prior)].join("\n"), snapshot, selectedImage) :
-                await runDesignStage(fx, "final-document", [
+            const planPreview = staged ? await showPlanDocument(fx, plan, planInputPath,
+                [designStageHandoff(intake.result), designStageHandoff(staged.result), designStageHandoff(prior)].join("\n"), snapshot, selectedImage) : null;
+            const preview = planPreview ?? await runDesignStage(fx, "final-document", [
                     "Continue the actual successful root rendering below and show its complete final document. Do not regenerate the staged semantic input or repeat rendering.",
                     "Ask final document confirmation, which remains pending, then stop without publication or Learning/handoff completion.",
                     `Read the actual renderer JSON at ${previewPath}. Display its complete decoded content string as Markdown, with the target and confirmation details; do not reproduce the JSON envelope or its duplicate structured fields. Do not truncate the document.`,
@@ -1845,8 +1845,8 @@ describeE2E("Design Consultation staged publication", () => {
             expect(readFileSync(plan, "utf8")).toBe(original);
             expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
             await publishConsultationDocument(fx, {planOutput, plan, original, project, selectedImage, rootDocument,
-                expectedProposal: "expectedProposal" in preview ? preview.expectedProposal : null,
-                approvedFeedback: "approvedFeedback" in preview ? preview.approvedFeedback : "",
+                expectedProposal: planPreview?.expectedProposal ?? null,
+                approvedFeedback: planPreview?.approvedFeedback ?? "",
                 prior: [...(rendered ? [designStageHandoff(rendered.result)] : []), ...(staged ? [designStageHandoff(staged.result)] : []), designStageHandoff(prior)].join("\n")});
         });
     }, 1_950_000);
