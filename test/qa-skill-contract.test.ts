@@ -6,51 +6,20 @@ import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
-import {TODOS_SKILL_ACCESS} from "../scripts/resolvers/gen-todos-policy.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
 // 直接提供 QA 能力的 Skill
 const SKILLS = ["qa", "qa-only"] as const;
+// QA 业务正文禁止使用的包装概念
+const FORBIDDEN = /\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i;
 
 /**
  * 读取仓库中的文本文件
  * @param path 仓库相对路径
- * @returns 文件正文
  */
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
-
-// QA 产物禁止使用的包装概念
-const FORBIDDEN = /\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i;
-
-/**
- * 返回指定 QA Skill 的模板和生成产物路径
- * @param skill Skill 名称
- * @returns 产物路径
- */
-function products(skill: (typeof SKILLS)[number]): string[] {
-    return [
-        join(ROOT, "skills", skill, "SKILL.md.tmpl"),
-        join(ROOT, "skills", skill, "SKILL.md"),
-        codexSkillPath(skill),
-    ];
-}
-
-/**
- * 合并指定 QA Skill 的 Claude 主产物和分段
- * @param skill Skill 名称
- * @returns 完整 Claude 产物正文
- */
-function completeClaudeProduct(skill: (typeof SKILLS)[number]): string {
-    const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
-        sections: Array<{file: string}>;
-    };
-    return [
-        read(`skills/${skill}/SKILL.md`),
-        ...manifest.sections.map((section) => read(`skills/${skill}/sections/${section.file}`)),
-    ].join("\n");
-}
 
 describe("QA generated contracts", () => {
     test("keeps exact QA visual paths", () => {
@@ -61,72 +30,79 @@ describe("QA generated contracts", () => {
             sourcePath: "/exact/designs/dashboard-20260908/variant-A.png",
             screenshotPath: "/exact/qa-run/evidence/visual/screenshots/S1.png",
         }]);
+        expect(read("scripts/resolvers/gen-qa-methodology.ts")).not.toMatch(FORBIDDEN);
+        expect(baseline.replace("real observable boundary", "expert viewpoint")).toMatch(FORBIDDEN);
     });
 
-    test("wires direct and Ship products without copying shared prose", () => {
-        const qa = read("skills/qa/SKILL.md.tmpl");
-        const only = read("skills/qa-only/SKILL.md.tmpl");
+    test("Ship loads bounded QA after Plan verification", () => {
         const ship = read("skills/ship/sections/plan-completion.md.tmpl");
-        expect(qa.match(/\{\{QA_METHODOLOGY:baseline\}\}/g)).toHaveLength(1);
-        expect(qa.match(/\{\{QA_METHODOLOGY:repair\}\}/g)).toHaveLength(1);
-        expect(only.match(/\{\{QA_METHODOLOGY:baseline\}\}/g)).toHaveLength(1);
-        expect(only).not.toContain("QA_METHODOLOGY:repair");
         expect(ship.match(/\{\{QA_METHODOLOGY:ship\}\}/g)).toHaveLength(1);
         expect(ship.indexOf("{{QA_METHODOLOGY:ship}}")).toBeGreaterThan(ship.indexOf("{{SHIP_PLAN_VERIFICATION}}"));
     });
 
-    test("generates Claude sections and inlined Codex products for both direct Skills", () => {
-        for (const skill of SKILLS) {
-            for (const path of products(skill)) {
-                expect(existsSync(path), path).toBe(true);
-            }
-            const manifest = JSON.parse(read(`skills/${skill}/sections/manifest.json`)) as {
+    for (const skill of SKILLS) {
+        test(`${skill} wires its execution phases and TODO permissions on both hosts`, () => {
+            const dir = `skills/${skill}`;
+            const manifest = JSON.parse(read(`${dir}/sections/manifest.json`)) as {
                 skill: string;
                 sections: Array<{file: string}>;
             };
             expect(manifest.skill).toBe(skill);
             expect(manifest.sections.length).toBeGreaterThanOrEqual(2);
-            for (const section of manifest.sections) {
-                expect(existsSync(join(ROOT, "skills", skill, "sections", `${section.file}.tmpl`))).toBe(true);
-                expect(existsSync(join(ROOT, "skills", skill, "sections", section.file))).toBe(true);
+            const main = read(`${dir}/SKILL.md.tmpl`);
+            expect(main).not.toMatch(FORBIDDEN);
+            const claude: string[] = [read(`${dir}/SKILL.md`)];
+            for (const {file} of manifest.sections) {
+                expect(main).toContain(`{{SECTION:${file.replace(/\.md$/, "")}}}`);
+                const template = read(`${dir}/sections/${file}.tmpl`);
+                expect(template).not.toMatch(FORBIDDEN);
+                claude.push(read(`${dir}/sections/${file}`));
             }
-            const claude = completeClaudeProduct(skill);
-            const codex = readFileSync(codexSkillPath(skill), "utf8");
-            for (const body of [claude, codex]) {
-                expect(body).toContain("A missing Plan is valid");
-                expect(body).toContain("parax-qa-run.ts");
-                expect(body).toContain("parax-qa-run.ts help");
-                expect(body).toContain("evidence/visual/screenshots/<scenarioId>.png");
-                expect(body).toContain("evidence/visual/screenshots/S1.png");
-                expect(body).toContain("do not inspect `bin/` or `lib/` to infer aliases");
-                expect(body).not.toMatch(FORBIDDEN);
-                expect(body).not.toMatch(/[㐀-鿿]/);
+            const execute = skill === "qa" ? "execute-and-evidence" : "execute-and-report";
+            expect(read(`${dir}/sections/${execute}.md.tmpl`).match(/\{\{QA_METHODOLOGY:baseline\}\}/g)).toHaveLength(1);
+            if (skill === "qa") {
+                expect(read(`${dir}/sections/repair-and-regression.md.tmpl`).match(/\{\{QA_METHODOLOGY:repair\}\}/g)).toHaveLength(1);
             }
-        }
-    });
-
-    test("keeps QA-only read-only and full QA decision-gated for TODO access", () => {
-        expect(TODOS_SKILL_ACCESS).toMatchObject({qa: "read-write", "qa-only": "read"});
-        expect(completeClaudeProduct("qa-only")).toContain("Do not write, annotate, or complete any item");
-        expect(completeClaudeProduct("qa")).toContain("Add or Skip");
-    });
-
-    test("names business boundaries without forbidden packaging concepts", () => {
-        const sources = [
-            "scripts/resolvers/gen-qa-methodology.ts",
-            "skills/qa/SKILL.md.tmpl",
-            "skills/qa-only/SKILL.md.tmpl",
-            "skills/qa/sections/intake.md.tmpl",
-            "skills/qa/sections/execute-and-evidence.md.tmpl",
-            "skills/qa/sections/repair-and-regression.md.tmpl",
-            "skills/qa/sections/report-and-todos.md.tmpl",
-            "skills/qa-only/sections/intake.md.tmpl",
-            "skills/qa-only/sections/execute-and-report.md.tmpl",
-        ];
-        for (const path of sources) {
-            expect(read(path), path).not.toMatch(FORBIDDEN);
-        }
-        const mutated = genQaMethodology("baseline").replace("real observable boundary", "expert viewpoint");
-        expect(mutated).toMatch(FORBIDDEN);
-    });
+            const codex = codexSkillPath(skill);
+            expect(existsSync(codex)).toBe(true);
+            for (const body of [claude.join("\n"), readFileSync(codex, "utf8")]) {
+                const entry = body.indexOf(skill === "qa" ? "\n## Setup\n" : "\n## Report-only inspection\n");
+                expect(entry).toBeGreaterThan(-1);
+                const workflow = body.slice(entry);
+                expect(workflow).toContain("A missing Plan is valid");
+                expect(workflow).toMatch(/parax-qa-run\.ts"? help/);
+                expect(workflow).toContain("evidence/visual/screenshots/<scenarioId>.png");
+                expect(workflow).toContain("evidence/visual/screenshots/S1.png");
+                expect(workflow).toContain("do not inspect `bin/` or `lib/` to infer aliases");
+                expect(workflow).not.toMatch(FORBIDDEN);
+                expect(workflow).not.toMatch(/[㐀-鿿]/);
+                expect(workflow.match(/## Shared QA Baseline\n/g)).toHaveLength(1);
+                if (skill === "qa") {
+                    expect(workflow.match(/## Reproduced-failure Repair\n/g)).toHaveLength(1);
+                    expect(workflow).toContain("Add or Skip");
+                } else {
+                    expect(workflow).not.toContain("## Reproduced-failure Repair");
+                    expect(workflow).toContain("Do not write, annotate, or complete any item");
+                    expect(workflow).toContain("Execute them through Phase 4 `record` after initialization.");
+                    const reuse = workflow.indexOf("Reuse an applicable TODO check from this inspection.");
+                    expect(reuse).toBeGreaterThan(-1);
+                    expect(workflow.indexOf('parax-todos.ts" check', reuse)).toBeGreaterThan(reuse);
+                    const resume = workflow.indexOf("Match the exact `run.runId` with `run.owner` equal to `qa-only` and `run.state` equal to `open`");
+                    expect(resume).toBeGreaterThan(-1);
+                    expect(workflow.indexOf("Select and consume the complete inputs")).toBeLessThan(resume);
+                    const checkout = workflow.indexOf("compare the available checkout evidence with intake");
+                    expect(checkout).toBeGreaterThan(-1);
+                    expect(workflow.indexOf("## Shared QA Baseline")).toBeGreaterThan(checkout);
+                    const inputs = workflow.indexOf("const found = readPlanCase(");
+                    expect(inputs).toBeGreaterThan(-1);
+                    const validation = workflow.indexOf('parax-case-validate.ts" "$PLAN_FILE"', inputs);
+                    const checklist = workflow.indexOf('parax-test-plan.ts" read "$TEST_PLAN_FILE"', validation);
+                    expect(validation).toBeGreaterThan(inputs);
+                    expect(checklist).toBeGreaterThan(validation);
+                    expect(workflow.indexOf("## Shared QA Baseline")).toBeGreaterThan(checklist);
+                    expect(workflow).not.toContain("validate its embedded CASE");
+                }
+            }
+        });
+    }
 });

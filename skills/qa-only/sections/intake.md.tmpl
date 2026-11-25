@@ -1,19 +1,68 @@
 ## Report-only intake and checkout baseline
 
-Freeze one requested behavior, environment, target, mutation boundary, and optional exact Plan. Use the
-shared Plan selection result once. An explicit unreadable Plan, ambiguous candidates, or a request mismatch
-stops before execution. With a selected Plan, read it completely and validate its embedded CASE. Without
-CASE, record `NOT_PROVIDED` and make no CASE-coverage claim.
+Confirm the requested behavior, expected result, target, environment, scope and permissions; ask only for missing decisions. Record the actual branch, commit and existing working changes. Leave staged, tracked and untracked work in place. Use the detected base, actual merge base, diff and commit intent to locate affected entries; report Git errors rather than treating them as an empty diff. A change to this checkout during inspection stops dependent work. Preserve the original run and differences for the user. Never reset, clean, stash, stage or commit.
 
-Read source, config, tests, entry points, and start commands as needed to identify the real observable
-boundaries. Report-only means no mutation, not artificial blindness. Build the complete selected-scope list
-before any executor starts. A backend-only run must contain no Browser or visual command.
+Discover only local/test targets for this project. External targets must be explicitly named. Use documented start commands and actual readiness. Production or uncertain targets default to non-mutating reads; target permission never authorizes checkout writes. If a command or its effects are unclear, confirm before execution. Where the read-only runtime or target permission precludes a required action, record UNVERIFIED and continue independent checks. If the request changes to repair or initialize tests, preserve the results, seal if eligible or give the exact open stopping point, and hand off to QA on the user's decision.
 
-Before the first QA runtime call, run `bun ${PARAX_ROOT}/bin/parax-qa-run.ts help` once. Treat the returned
-JSON as the executable input contract: use its field names exactly, keep every record `scope` equal to one
-initialized `scopeLabels` value, and do not inspect `bin/` or `lib/` to infer aliases.
+### Choose the inspection mode
 
-List open QA runs and resume only an exact identity match. Initialize outside the checkout and freeze the
-returned run ID and directory. The executable captures HEAD, refs, local Git config, index, tracked bytes,
-and pre-existing untracked bytes. Host tool restrictions are only a first boundary; this fingerprint is the
-machine guard against changes through any allowed tool.
+- **Full:** default for an explicit target; inspect the reachable entries and core flows in the agreed scope.
+- **Quick:** check loading, console errors and visible broken links on the home page and up to five main navigation targets. Still execute explicit requirements and CASE assertions.
+- **Diff-aware:** use when requested or on a feature branch without an explicit target. Map changed and adjacent entries using the diff, intent and selected inputs. With pages but no reliable mapping, use Quick and exercise discovered controls within permission. For a non-page change, use its actual command or HTTP boundary.
+- **Regression:** select the exact finalized baseline run. Run Full now, then compare the same requirements and boundaries. An unreadable or incomparable baseline stops comparison only.
+
+### Prepare Browser and tests
+
+For page scope, use `bun "${PARAX_ROOT}/bin/parax-browser.ts" status` and its actual availability. If unavailable, give its setup guidance and stop only Browser-dependent checks. Use the existing Profile, daemon and operations. A non-page scope uses command or HTTP without starting Browser. Inspect CLAUDE.md, TESTING.md, test configuration, package scripts, Make targets and existing tests including in-source tests. Identify and confirm the applicable checkout-preserving test commands here. Execute them through Phase 4 `record` after initialization. If no framework exists, note the limitation and recommend QA for setup. Continue executable checks without installing dependencies or changing CI or documentation.
+
+{{PRIOR_LEARNINGS}}
+
+Use matching learnings as leads. A read error retains its diagnostic and earlier results; continue independently.
+
+Reuse an applicable TODO check from this inspection. Only if it is missing, run the read policy below:
+
+{{TODOS_POLICY:read}}
+
+Use relevant open items to define actual checks. Completed items are history; missing is normal. On a TODO read error report it and skip only its dependent input.
+
+### Select and consume the complete inputs
+
+Before the first QA runtime call, run `bun "${PARAX_ROOT}/bin/parax-qa-run.ts" help` once. Use its actual input fields; do not inspect `bin/` or `lib/` to infer aliases. For a designated open run, reuse its known record. If only its UUID is known, use the current valid list, or call `parax-qa-run.ts list` if needed. Match the exact `run.runId` with `run.owner` equal to `qa-only` and `run.state` equal to `open` before using its Plan or taking its `runDir` as `QA_RUN_DIR`; if selection fails, stop that resume path without selecting a different run. Read any still-needed record with `QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read`. Keep its original Plan or null; do not rediscover a Plan for it. For a new inspection an explicit direct requirement or non-Plan source can proceed with null. Otherwise apply the following selection only if no source was already selected.
+
+{{PLAN_SELECTION_POLICY:standalone}}
+
+With a Plan, use the entire strict `read-published` snapshot for `PLAN_FILE`: requirements, scope, acceptance, constraints, non-goals and applicable reviews, not just tasks. Consider `failureModes` and `engFailureModes` separately. Optional upstream work may be absent; work from published requirements and disclose coverage limits. Candidates, recovery points and drafts do not replace a required final delivery. Stop only dependent checks for a missing decision, unreadable selected material or conflicting requirements; preserve the original error and send the exact conflict to its producer.
+
+For this exact Plan, reuse the full independent CASE if already read and checked; otherwise use its production reader, including when the report has no link yet:
+
+```bash
+printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
+const [root, plan] = process.argv.slice(1);
+const {basename, dirname} = await import("node:path");
+const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const snapshot = await Bun.stdin.json();
+const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
+console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
+```
+
+Use the exact `path` and full `body`. Only `null` means both file and link are absent: record NOT_PROVIDED and check the requirements without formal CASE coverage. A wrong link, missing linked file or unreadable CASE stops its dependent checks. For a found CASE, use the Plan-bound validator unless already validated against this snapshot:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"
+```
+
+Require exit 0 and `VALID_CASE`; the validator checks the independent structure and the complete set of `approvedMockups`. Report each scenario and each Then with its actual assertion and evidence. Implementation-only constraints go to code Review. Treat functional descriptions supplied without a Plan as direct requirements.
+
+For an engineering or Ship checklist prefer the explicitly selected path, then the exact handoff. Reuse its full current reader result when available. Otherwise set `TEST_PLAN_FILE` to the exact candidate and run:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$TEST_PLAN_FILE"
+```
+
+Only discover this project's `*-eng-review-test-plan-*.md` and `*-ship-test-plan-*.md` when there is no selection or handoff. Use the verified filename, `generatedBy`, repository, affected entries and expectations to identify relevance; report a bad discovery candidate and continue, ask once for multiple relevant candidates, skip genuine absence. A broken required selection stops its dependents. Turn Affected Pages/Routes into actual entry points, Key Interactions to Verify into actions, Edge Cases into boundary assertions, and Critical Paths into end-to-end checks, including ordinary non-page entries. The checklist is input, not an execution. Return a needed correction to its `generatedBy` producer; a Ship checklist correction hands back the precise problem without starting Ship. A full Ship invocation requires a separate explicit request. On return, read the exact published result; changed inputs require a new run.
+
+For relevant design input apply the following consumer policy:
+
+{{DESIGN_SYSTEM_POLICY:consumer}}
+
+Use the selected Plan rows' exact PNGs, direction and notes alongside its design text. A missing root system is normal; a bad selected input stops its dependent comparison. With no formal CASE and a missing approved image, skip formal comparison and mark that screen's visual requirement UNVERIFIED. With a formal CASE, a missing required mapping leaves the whole comparison UNVERIFIED; no required mapping skips formal comparison. Keep behavioral and text checks. For a selected finalized HTML artifact use `parax-design.ts finalized read "<exact-design-dir>"`; for a selected design audit use `parax-design.ts audit report-read "<exact-report-path>"`. Use their full source or report as expectations or leads, never as a current observed result. Preserve selected design approval sources; do not substitute a newer file or group.

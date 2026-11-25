@@ -1,27 +1,37 @@
-## Execute, guard, and finalize
+## Six-phase report-only inspection
 
-Run every selected boundary through the shared typed record command. Preserve every assertion, exit,
-unavailable reason, and evidence reference. Never edit source or tests, stage, commit, push, open or update
-a change request, write or annotate TODOS.md, or perform an unapproved state-changing target action.
+Apply the shared runtime instructions below at the corresponding phase. Keep this run's artifacts outside the checkout. Never edit source, tests, configuration, project documents or TODOS.md, stage changes, commit, push or open a change request.
 
-Use `${PARAX_ROOT}/skills/qa/templates/qa-report-template.md` and
-`${PARAX_ROOT}/skills/qa/references/issue-taxonomy.md`. Render the report only from machine records. Do not
-add a repair proposal as if it were an executed fix. Findings identify reproducible behavior and evidence;
-source inspection is explanatory context only.
+1. **Initialize.** Set `owner:"qa-only"`. Match this owner, requirements, Plan/CASE/design, target and revision, scope, baseline and checkout before resuming. Preserve an already selected open run or valid list; list only when needed. Start duration tracking and create the same run's eight-section report from `${PARAX_ROOT}/skills/qa/templates/qa-report-template.md` at initialization. Work from the first unfinished step; keep the original run when a changed input or checkout requires a new inspection.
+2. **Authenticate, when needed.** Use the actual authorized session and landing state. If blocked, use the existing handoff/resume flow; wait or record UNVERIFIED for dependent checks. A visible login form does not establish application access. Never read, copy or modify authentication files or put secrets in evidence.
+3. **Orient.** Confirm the entry, ready state, framework, navigation and main flow. For a page capture and display its initial screenshot with the actual viewport. For a SPA, supplement links with interactive elements from the snapshot. For a CLI or service record actual documented invocation and observed readiness.
+4. **Explore.** Execute the selected boundaries in dependency order, matching each record's `scope` to one initialized `scopeLabels` entry. In Full mode inspect each in-scope page and spend more time on core flows. In Quick and Diff-aware use the intake rules. Capture a screenshot and viewport for every inspected page even with zero findings and no formal comparison. Immediately after every interaction across phases inspect the console; pair new errors (including invisible JS failures) and failed requests with the action. A failed console read is a diagnostic. Use Read to view and show every screenshot, including every responsive size. Keep before/after states and screenshots for interactions; a static issue can use one image.
+5. **Document as you go.** Use `${PARAX_ROOT}/skills/qa/references/issue-taxonomy.md`. Save the first observation, expected/actual behavior, impact, category, severity and evidence to the same report immediately. Once saved, confirm an ordinary functional defect once under the same safe, authorized conditions. Keep both results and the original required FAIL even if it does not recur. Count the finding once; if repetition is unsafe or blocked, record why. For a page fault report observed behavior and evidence without source diagnosis or a proposed fix.
+6. **Wrap up.** Show actual scope and coverage, framework, duration, pages and screenshots, totals by critical/high/medium/low and overall, up to three most severe issues, and observed console health. For non-page checks do not invent page scores. For comparable Regression inputs record fixed, new, persistent and unverified issues using their behavior and evidence; no fixes were performed here. Give comparable score changes and flag decreases with both values in Fixes and Regression. Put unresolved issues and reasons in Deferred Work; leave TODOs unchanged. Show the report body, not just its path.
 
-Capture the ending checkout and finalize through the shared command. A mismatch in HEAD, refs, local Git
-config, index, tracked bytes, or pre-existing untracked bytes leaves the run open. Do not reset, clean,
-stash, or overwrite the difference. Report exact changed dimensions and wait for the user to resolve them.
-On successful finalization, run `check-current` and report its exact result.
+### Full page and framework checks
 
-Write one discoverable ledger row only after successful finalization and currentness checking. With a selected
-Plan include its basename; without a Plan omit the `plan` field entirely:
+- Inspect layout, overlap, clipping, alignment, spacing, images and applicable themes in the captured viewport. Exercise real controls and compare visible state; use interactive snapshots for controls omitted from link lists.
+- For authorized forms check empty, invalid, long and special-character input. Check routes in and out, breadcrumbs, Back, deep links and mobile menus. Inspect empty, loading, error, full and overflowing states and feedback. Check phone and tablet layouts and the applicable authorized signed-out, signed-in and account states.
+- Check truncated or placeholder text, loading and error feedback, confirmations and consistent controls, visible scrolling, layout, request or image delays, alt text, labels, keyboard/focus, ARIA, contrast and screen-reader access. Quantify performance only against an approved budget. State why an item is inapplicable or why coverage was blocked.
+- Next.js: check hydration/text mismatches, `_next/data` errors, click-through client navigation and layout shifts. Rails: look for visible development N+1 warnings, form CSRF tokens, Turbo/Stimulus transitions and flash display/dismissal. WordPress: check plugin-related JS errors, applicable admin bar, actual REST entries and mixed-content warnings. SPA: inspect snapshot controls, revisit for stale state, Back/Forward history and console or memory symptoms during normal use. If no framework applies, retain generic observations and state the limitation.
 
-```bash
-echo '{"type":"qa","plan":"<selected-plan-basename-only-when-present>","status":"<clean|issues|unverified>","owner":"qa-only","run_id":"<exact-run-id>","qa_result":"<PASS|FAIL|UNVERIFIED>","unverified":N,"current":<true|false>}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+For inspected pages put available component scores in Findings: Console (15%) scores 100/70/40/10 for 0/1–3/4–10/11+ errors. Links (10%) deducts 15 per broken link from 100. Visual (10%), Functional (20%), UX (15%), Performance (10%), Content (5%) and Accessibility (15%) deduct 25/15/8/3 per critical/high/medium/low finding from 100. Floor each at zero. Use the weighted sum where observations support it; explain missing observations without assuming 100 or redistributing weights. Scores do not change the execution status.
+
+At the end of Phase 6, before the shared finalize command, compare the available checkout evidence with intake. If you observe a change to HEAD, refs, local Git config, index, tracked files or pre-existing untracked work, stop before sealing, show the difference and preserve the open run and report. Do not overwrite existing work. Disclose unavailable evidence; report exactly what the command verified.
+
+{{QA_METHODOLOGY:baseline}}
+
+### Hand off the sealed result
+
+Keep a confirmed finalized run sealed, including FAIL and UNVERIFIED.
+
+For the sealed run, use `QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current`. Set `QA_TARGET_REVISION` when there is current target-revision evidence; if new evidence was not included, repeat the check with it. Otherwise reuse the applicable result. Use 0/`current:true` or 3/`current:false` with its actual reasons; unknown deployment versions stay unknown. On command failure or an invalid reply, stop only the Ledger dependency and retain the formal result.
+
+Write one Ledger row through `parax-review-log.ts write` using the actual fields:
+
+```json
+{"type":"qa","plan":"<selected-plan-basename>","status":"<clean|issues|unverified>","owner":"qa-only","run_id":"<exact-run-id>","qa_result":"<PASS|FAIL|UNVERIFIED>","unverified":0,"current":true}
 ```
 
-Substitute fields from executable output. Map PASS to `status:"clean"`, FAIL to `status:"issues"`, and
-UNVERIFIED to `status:"unverified"`. Remove the whole `plan` pair in standalone mode. Read the ledger
-back and confirm that exact run ID is present. A ledger failure does not erase the finalized run; retry only
-the missing ledger write.
+Omit `plan` entirely for standalone; map PASS/FAIL/UNVERIFIED to clean/issues/unverified, count required terminal UNVERIFIED records and use the actual currentness boolean. Pipe the JSON to `bun "${PARAX_ROOT}/bin/parax-review-log.ts" write`; the writer supplies time and commit. Check the run ID and business fields in its successful receipt. Do not rewrite a saved row. If saving is uncertain and further work depends on it, on the original branch use `parax-review-log.ts read --branch` to check for the original commit, Plan and exact run/fields. Retain the diagnostic; retry only a confirmed missing write within the original retry allowance and with unchanged inputs. A Ledger error preserves the sealed run and independent handoff.

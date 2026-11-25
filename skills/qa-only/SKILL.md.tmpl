@@ -1,14 +1,14 @@
 ---
 name: qa-only
 description: |
-  Executes real behavior and finalizes QA evidence without changing project files or
-  Git state. Use for report-only verification: business source, tests, TODOs, and
-  commits stay unchanged; a Plan is optional.
+  Checks actual behavior through a command, HTTP, Browser, or approved-image comparison
+  and reports the evidence. Project files, TODOs and Git state stay unchanged.
 allowed-tools:
   - Bash
   - Read
   - Write
   - AskUserQuestion
+  - WebSearch
 when_to_use: |
   Use when the user wants real behavior verified and reported without changing source,
   tests, TODOs, or Git state, such as “verify only; do not repair or edit files”.
@@ -21,40 +21,28 @@ metadata:
 
 {{PREAMBLE}}
 
-Execute and report only. A missing Plan is valid. Reading source, config, and tests to locate the real
-boundary is allowed; changing the checkout is not.
-
-{{PRIOR_LEARNINGS}}
-
-{{PLAN_SELECTION_POLICY:standalone}}
-
-{{TODOS_POLICY:read}}
-
-{{QA_METHODOLOGY:baseline}}
+{{BASE_BRANCH_DETECT}}
 
 {{SECTION_INDEX:qa-only}}
 
----
+## Report-only inspection
 
-## Step 0 — Freeze exact input and immutable checkout
+A missing Plan is valid. Keep the checkout and Git state as found. Use public research only when the authorized check needs it. On resumption, continue at the first unfinished step. If this invocation already sealed its run, go directly to its unfinished currentness, Ledger, learnings or handoff step.
+
+## Step 0 — Prepare the target and its inputs
 
 {{SECTION:intake}}
-
----
 
 ## Step 1 — Execute, report, and finalize
 
 {{SECTION:execute-and-report}}
 
-## Section self-check (before you finish)
-
-Confirm that both sections named by the Section index were read and executed from disk. If either carved
-step was recalled instead of read, stop, read it, and redo the affected step.
+{{CAPTURE_LEARNINGS}}
 
 ## Completion
 
-Report the exact run ID and directory, target identity with secrets redacted, Plan/CASE mode, selected
-boundaries, execution statuses, evidence paths, checkout comparison, finalized report, and currentness
-result. Mark anything not run as not run.
+Show the complete report and the exact run, owner, evidence, inputs, target and known version, coverage, limitations, checkout and currentness. Identify any unfinished step. A learning-save error is reported and skipped; continue the handoff. Review checks the exact run and currentness itself; Ship performs its own bounded verification. This report grants no code clearance or release permission. For repairs or test setup, hand the evidence to QA only on the user's choice; QA uses its own run. Leave the original run intact.
 
-{{CAPTURE_LEARNINGS}}
+## Section self-check (before you finish)
+
+Confirm the sections named by the Section index were read at their triggers and applied. If one was missed, read it and complete only the missing work; never replay a completed action.
