@@ -1,14 +1,15 @@
 ---
 name: design-shotgun
 description: |
-  Use to generate and compare materially different visual directions for one input,
-  then record the approved choice. It runs standalone and never edits application code.
+  Explore distinct visual directions, improve an existing screen, or compare existing PNGs.
+  Return the approved image and direction to the user or calling skill.
 allowed-tools:
   - Bash
   - Read
   - Glob
   - Grep
   - Write
+  - Agent
   - AskUserQuestion
 when_to_use: |
   Use when the user wants distinct visual directions for a requirement or task,
@@ -22,8 +23,13 @@ metadata:
 
 {{PREAMBLE}}
 
-Explore visual directions for one exact input. This workflow is standalone: a Plan is optional,
-application code is unchanged, and root `TODOS.md` is not an output.
+A Plan is optional; application code is unchanged and root `TODOS.md` is not an output.
+A new invocation starts at entry. On a same-run continuation, resume at the first unfinished step:
+keep the confirmed context, original labels, briefs, source analysis, spend, Board, feedback,
+approval, Taste and next-step decision. Do not repeat successful operations or questions.
+If the host restricts an authorized write, keep its exact target, inputs, decision and receipts as
+unsaved. Continue independent work and exit normally. After exit, finish that operation with the
+original writer when permitted. If only its readback is missing, finish just that read.
 
 {{PRIOR_LEARNINGS}}
 
@@ -31,14 +37,27 @@ application code is unchanged, and root `TODOS.md` is not an output.
 
 ## Step 0 — Select the input and form concepts
 
+Run only the image capability check from Design Setup now. Keep the actual result; defer generation
+and inspection until the briefs, count, cost, exact directory and original labels are confirmed.
+Revisit needs no image backend until regeneration is requested.
+
+{{DESIGN_SETUP}}
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-browser.ts status
+```
+
+Keep `available` and `reason` for a running-page input.
+
+{{PRIOR_DECISIONS}}
+
+{{CAPTURE_DECISIONS}}
+
+{{UX_PRINCIPLES}}
+
+## Step 1 — Select the input and confirm the briefs
+
 {{SECTION:exploration}}
-
-## Step 1 — Confirm direction briefs and spend
-
-Use the confirmed context, source analysis when applicable, complete briefs, count, and original-label
-list from exploration. Reuse answers already given. If any required input or generation-spend decision
-is missing, finish that decision before proceeding. Revisit uses its explicitly confirmed existing
-image list for the initial comparison; it does not authorize generation spend.
 
 ## Step 2 — Compare, approve, and consume the result
 
@@ -48,14 +67,7 @@ image list for the initial comparison; it does not authorize generation spend.
 
 {{CAPTURE_LEARNINGS}}
 
-Deliver the exact approved directory and selected PNG, confirmed feedback, still-valid constraints,
-and the exact published Plan path only if writeback succeeded. Recommend `/design-html` if the user
-wants a working page; do not invoke it here. An unavailable backend preserves confirmed briefs but
-leaves the visual step unfinished rather than producing a completed design result.
-
-## Section self-check
-
-Confirm that Claude read both Sections named by the index, or Codex executed their complete inline
-content. Check exact input, source-image analysis where needed, confirmed briefs or Revisit list,
-image checks, current Board feedback, confirmation, strict approval, Taste, optional Plan writeback,
-Learning, and accurate handoff. Stop at an unfinished boundary and report the actual result.
+Return the strict approval, exact directory and approved PNG, confirmed feedback, selected direction
+and still-valid constraints. Include the writeback status and exact published Plan path when applicable.
+An unavailable image backend leaves new generation unfinished; a skipped Taste update leaves the
+confirmed image choice intact.

@@ -803,18 +803,16 @@ export function parseDesignFeedback(value: unknown): DesignFeedback {
     if (!isRecord(value.ratings) || !isRecord(value.comments)) {
         throw new Error("design feedback requires ratings and comments objects");
     }
-    const labels = Object.keys(value.ratings);
-    if (labels.length < 1 || labels.length > 8 || !labels.every(isDesignVariantLabel)
-        || (preferred !== null && !labels.includes(preferred))) {
-        throw new Error("design feedback requires one to eight A-H ratings including the preferred label");
-    }
     for (const [label, rating] of Object.entries(value.ratings)) {
+        if (!isDesignVariantLabel(label)) {
+            throw new Error(`design feedback rating must reference an A-H label: ${label}`);
+        }
         if (!Number.isInteger(rating) || (rating as number) < 0 || (rating as number) > 5) {
             throw new Error(`design feedback rating must be an integer from 0 to 5: ${label}`);
         }
     }
     for (const [label, comment] of Object.entries(value.comments)) {
-        if (!Object.hasOwn(value.ratings, label) || typeof comment !== "string" || !comment.trim()) {
+        if (!isDesignVariantLabel(label) || typeof comment !== "string" || !comment.trim()) {
             throw new Error(`design feedback comment is invalid: ${label}`);
         }
     }
@@ -825,8 +823,8 @@ export function parseDesignFeedback(value: unknown): DesignFeedback {
         throw new Error("design feedback regenerateAction is required");
     }
     if (value.regenerated && (value.regenerateAction as string).startsWith("more_like_")
-        && !Object.hasOwn(value.ratings, (value.regenerateAction as string).slice("more_like_".length))) {
-        throw new Error("design feedback more_like must reference a rated label");
+        && !isDesignVariantLabel((value.regenerateAction as string).slice("more_like_".length))) {
+        throw new Error("design feedback more_like must reference an A-H label");
     }
     return {
         preferred,

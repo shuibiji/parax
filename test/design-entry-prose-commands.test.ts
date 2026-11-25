@@ -15,7 +15,7 @@ import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
-const BASE = "# Plan\n\n## Problem Statement\nImprove the sample queue.\n\n## Constraints\nKeep keyboard navigation.\n";
+const BASE = "# Plan: Sample queue\n\n## Problem Statement\nImprove the sample queue.\n\n## Constraints\nKeep keyboard navigation.\n";
 const roots: {root: string; project: string}[] = [];
 const SYSTEM = {
     project: "Sample Queue", product_context: "Lab operators recover blocked samples.",
@@ -64,7 +64,7 @@ function product(skill: string, host: string) {
  * @param marker 命令标记
  */
 function block(text: string, marker: string): string {
-    const matches = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.includes(marker));
+    const matches = [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!).filter((value) => value.replaceAll('.ts" ', ".ts ").includes(marker));
     expect(matches, marker).toHaveLength(1);
     return matches[0]!;
 }
@@ -121,7 +121,7 @@ function fixture() {
     const repo = join(root, "fixture");
     const state = join(root, "state");
     const env = {...process.env, HOME: join(root, "home"), PARAX_STATE_ROOT: state,
-        TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT, SLUG: "fixture"};
+        TMPDIR: join(root, "tmp"), PARAX_ROOT: ROOT, SLUG: "fixture", PARAX_PROJECT_SLUG: "fixture"};
     const inputDir = join(state, "tmp");
     const project = join(state, "projects/fixture");
     const design = join(project, "designs/sample-queue-20260910");
@@ -150,12 +150,13 @@ appendFileSync(${JSON.stringify(opened)}, process.argv[2] + "\\n");
 }
 
 /**
- * 通过生成正文写批准并消费同一准确图片的 Taste
+ * 运行批准命令并核对实际图片
  * @param fx 隔离夹具
  * @param visual 生成的视觉段
  * @param label 已确认的原标签
+ * @param skill 发起本次批准的入口
  */
-function approve(fx: ReturnType<typeof fixture>, visual: string, label: string) {
+function approve(fx: ReturnType<typeof fixture>, visual: string, label: string, skill: string) {
     const input = marker(ok(fx, block(visual, "design-approval.XXXXXXXX.json")), "DESIGN_APPROVAL_INPUT");
     const confirmed = {approved_variant: label, feedback: "Keep the compact recovery action", screen: "Sample queue"};
     writeFileSync(input, JSON.stringify(confirmed));
@@ -165,10 +166,14 @@ function approve(fx: ReturnType<typeof fixture>, visual: string, label: string) 
     expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
     rmSync(input);
     const image = join(fx.design, `variant-${approval.approved_variant}.png`);
-    const taste = last(ok(fx, block(visual, "parax-design.ts taste approved")
-        .replace("<exact approved image path>", image).replace("<confirmed reason>", "fonts: IBM Plex Sans")));
-    expect(taste.sessions.at(-1)).toMatchObject({action: "approved", variant: image, reason: "fonts: IBM Plex Sans"});
-    expect(taste.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
+    if (skill === "design-shotgun") {
+        const taste = last(ok(fx, block(visual, "parax-design.ts taste approved")
+            .replace("<exact approved image path>", image).replace("<confirmed reason>", "fonts: IBM Plex Sans")));
+        expect(taste.sessions.at(-1)).toMatchObject({action: "approved", variant: image, reason: "fonts: IBM Plex Sans"});
+        expect(taste.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
+    } else {
+        expect(existsSync(join(fx.project, "taste-profile.json"))).toBe(false);
+    }
     expect(readFileSync(image)).toEqual(Buffer.concat([PNG, Buffer.from(label)]));
     return image;
 }
@@ -207,39 +212,43 @@ describe("generated design entry command consumption", () => {
         const submitted = await fetch(`${board.url}api/feedback`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(pending)});
         expect(submitted.status, await submitted.text()).toBe(200);
         expect(JSON.parse(ok(fx, block(visual, "parax-design.ts feedback read"), env))).toMatchObject({...pending, boardId: board.id});
-        const rejected = last(ok(fx, block(visual, "parax-design.ts taste rejected")
-            .replace("<exact rejected image path>", images[0]!).replace("<confirmed reason>", "Needs clearer recovery")));
-        expect(rejected.sessions).toHaveLength(1);
-        expect(rejected.dimensions.fonts.rejected).toEqual([]);
+        if (skill === "design-shotgun") {
+            const rejected = last(ok(fx, block(visual, "parax-design.ts taste rejected")
+                .replace("<exact rejected image path>", images[0]!).replace("<confirmed reason>", "Needs clearer recovery")));
+            expect(rejected.sessions).toHaveLength(1);
+            expect(rejected.dimensions.fonts.rejected).toEqual([]);
+        }
         ok(fx, block(visual, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
         expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
         const reloaded = last(ok(fx, block(visual, "parax-design.ts board reload"), env));
         expect(reloaded).toEqual({reloaded: true});
         const html = readFileSync(join(fx.design, "design-board.html"), "utf8");
         expect([...html.matchAll(/<article[^>]+data-variant="([A-H])"/g)].map((match) => match[1])).toEqual(labels);
-        expect(readFileSync(fx.opened, "utf8").trim().split("\n")).toEqual([board.url, board.url]);
+        expect(readFileSync(fx.opened, "utf8").trim().split("\n")).toEqual([board.url]);
         const feedback = {preferred: label, ratings: {...ratings, [label!]: 5}, comments: {[label!]: "Keep recovery"}, overall: null, regenerated: false};
         expect((await fetch(`${board.url}api/feedback`, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(feedback)})).status).toBe(200);
         const received = JSON.parse(ok(fx, block(visual, "parax-design.ts feedback read"), env));
         expect(received).toMatchObject({...feedback, boardId: board.id});
-        expect(approve(fx, visual, received.preferred)).toBe(join(fx.design, `variant-${label}.png`));
+        expect(approve(fx, visual, received.preferred, skill!)).toBe(join(fx.design, `variant-${label}.png`));
         const tastePath = join(fx.project, "taste-profile.json");
-        const bytes = readFileSync(tastePath);
-        ok(fx, block(visual, "parax-design.ts approval write").split("DESIGN_APPROVAL=$(")[1]!.split(") || exit $?")[0]!);
-        expect(readFileSync(tastePath)).toEqual(bytes);
+        const bytes = existsSync(tastePath) ? readFileSync(tastePath) : null;
+        const reader = visual.match(/`(bun [^`\n]+ approval read "\$_DESIGN_DIR")`/);
+        expect(reader).not.toBeNull();
+        expect(JSON.parse(ok(fx, reader![1]!))).toEqual(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8")));
+        expect(existsSync(tastePath) ? readFileSync(tastePath) : null).toEqual(bytes);
         expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
     });
 
     test.each(["claude", "codex"])("Shotgun on %s publishes the full mockup list and stops on invalid input", (host) => {
         const fx = fixture();
         const visual = product("design-shotgun", host);
-        const image = approve(fx, visual, "C");
-        const plan = join(fx.project, "fixture-main-plan-20260910-000000.md");
+        const image = approve(fx, visual, "C", "design-shotgun");
+        const plan = join(fx.project, "fixture--main-plan-20260910-000000.md");
         const original = replaceApprovedMockups(BASE, {mockups: [{screen: "Profile",
             path: join(fx.design, "variant-A.png"), direction: "Existing", notes: "Keep keyboard support"}]});
         writeFileSync(plan, original);
         const env: Record<string, string> = {PLAN_FILE: plan};
-        const before = JSON.parse(ok(fx, block(visual.slice(0, visual.indexOf("Retain `PLAN_SNAPSHOT`")), "parax-plan.ts read-published"), env));
+        const before = JSON.parse(ok(fx, block(visual, 'read-published "$PLAN_FILE") || exit $?'), env));
         env.PLAN_TEMP = marker(ok(fx, block(visual, "parax-plan.ts prepare-revision"), env), "PLAN_TEMP");
         const initialReader = visual.slice(visual.indexOf("Retain the exact returned `PLAN_TEMP`"), visual.indexOf("Consume this latest"));
         const current = JSON.parse(ok(fx, block(initialReader, "parax-plan.ts read-revision"), env));
@@ -267,7 +276,7 @@ describe("generated design entry command consumption", () => {
             const target = join(fx.repo, "DESIGN.md");
             const check = block(visual, "parax-design.ts system check");
             expect(JSON.parse(ok(fx, check))).toEqual({status: "missing", target});
-            const image = mode === "visual" ? approve(fx, visual, "A") : null;
+            const image = mode === "visual" ? approve(fx, visual, "A", "design-consultation") : null;
             const approvalFiles = [join(fx.design, "approved.json"), join(fx.project, "taste-profile.json")];
             const savedApprovals = approvalFiles.map((path) => existsSync(path) ? readFileSync(path) : null);
             // 免费语义输入代表用户确认的设计值，不从夹具图片推断数值
@@ -308,7 +317,7 @@ describe("generated design entry command consumption", () => {
             const main = readFileSync(host === "codex" ? codexSkillPath("design-consultation")
                 : join(ROOT, "skills/design-consultation/SKILL.md"), "utf8");
             const intake = main.slice(main.indexOf("## Step 0"), main.indexOf("## Step 1"));
-            const image = mode === "visual" ? approve(fx, visual, "B") : null;
+            const image = mode === "visual" ? approve(fx, visual, "B", "design-consultation") : null;
             const priorDecisions = [
                 {...SYSTEM.decision, date: "2026-09-08", decision: "Keep keyboard-first navigation"},
                 {...SYSTEM.decision, date: "2026-09-09", decision: "Keep manual entry available"},

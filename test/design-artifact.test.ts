@@ -55,8 +55,8 @@ describe("design run artifacts", () => {
         const boardId = "b-20260822-123456-abc123";
         const pending = {
             preferred: null,
-            ratings: {A: 0, C: 4},
-            comments: {C: "Keep the hierarchy"},
+            ratings: {},
+            comments: {B: "Keep the hierarchy"},
             overall: "Try a denser version",
             regenerated: true as const,
             regenerateAction: "more_like_C",
@@ -102,10 +102,11 @@ describe("design run artifacts", () => {
             {regenerated: "true"},
             {boardId: "board-one"},
             {publishedAt: "not-a-date"},
-            {ratings: {B: 5}},
+            {preferred: "I"},
+            {ratings: {I: 5}},
             {ratings: {A: 6}},
-            {comments: {B: "Not rated"}},
-            {regenerateAction: "more_like_B"},
+            {comments: {I: "Not a variant"}},
+            {regenerateAction: "more_like_I"},
         ];
         for (const patch of invalid) {
             const value = {...feedback, ...patch};

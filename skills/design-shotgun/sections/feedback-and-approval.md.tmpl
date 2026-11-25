@@ -1,22 +1,41 @@
 ## Visual Selection and Approval
 
-When a failed item is removed with user agreement, show the retained nonempty label list before comparison.
-If every image failed, regenerate or stop; there is nothing to compare or approve.
+For new generation, use the confirmed complete briefs (including source analysis for improvement),
+count/spend, exact directory and original labels. Reuse the successful entry capability check. After
+inspection and before opening the Board, show each actual retained image inline and report successes
+and failures; selection happens on the Board. For initial Revisit, use the confirmed existing images
+directly at Comparison Board. Revisit regeneration first needs the agreed reference use and briefs.
 
 {{DESIGN_RUNTIME:shotgun}}
 
+## Approved Result
+
+Use the strict approval's selected label to Read the exact PNG. Retain its confirmed direction,
+feedback, notes and still-valid constraints. Consume the actual applicable Taste result, including
+an explicitly skipped long-term update or reported failure. When another skill invoked Shotgun,
+go directly to Step 3 for Learning and return this result; skip the standalone question and Plan writes.
+
+Standalone: ask one next-step question unless the user already decided. Offer:
+
+- A: refine the exact approved PNG and its confirmed direction using the current constraints and
+  requested changes. Retain the original source analysis when applicable. Confirm amended briefs and
+  spend, then return to generation, Board feedback and approval.
+- B: recommend `/parax:design-html` without invoking it; continue to Step 3.
+- C: write the approval to the formal Plan the user selects below.
+- D: finish with Learning and handoff at Step 3.
+
 ## Optional Plan Writeback
 
-After strict approval and approved Taste have both been consumed, Read the selected PNG and retain
-its confirmed direction and constraints. Ask a separate writeback question. Even a Plan already used
-as input needs this permission. If declined, keep the design result and proceed to Learning without
-changing a Plan. If accepted, identify the user's exact selected Plan and read it:
+Only for C: reuse an exact path already authorized for this writeback. If the user agreed to write
+but did not name the target, use the candidate-listing branch below and ask only which Plan.
+A background path, carried input or default/newest candidate does not authorize that target. Use
+only the exact authorized path or the candidate the user selects; skip default selection for C.
 
-```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
-```
+{{PLAN_SELECTION_POLICY:standalone}}
 
-Retain `PLAN_SNAPSHOT` and its `planPath` as `PLAN_FILE`. Then prepare the one business revision:
+Use the selected `PLAN_SNAPSHOT` and its exact `planPath` as `PLAN_FILE`. Without an applicable target,
+keep the approved images, report no writeback, recommend `/plan` and proceed to Step 3. Otherwise
+prepare one revision:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
@@ -35,15 +54,15 @@ Reserve a managed JSON input and retain its exact path:
 
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-APPROVED_MOCKUPS_INPUT=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.json")
+mkdir -p "$PLAN_TMP_DIR" || exit $?
+APPROVED_MOCKUPS_INPUT=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.json") || exit $?
 printf 'APPROVED_MOCKUPS_INPUT=%s\n' "$APPROVED_MOCKUPS_INPUT"
 ```
 
 Use Write to save the complete list, not just this selection:
 
 ```json
-{"mockups":[{"screen":"<screen>","path":"<exact approved PNG>","direction":"<confirmed direction>","notes":"<all still-valid constraints>"}]}
+{"mockups":[{"screen":"<screen>","path":"<exact approved PNG>","direction":"<confirmed direction>","notes":"<confirmed notes and still-valid constraints>"}]}
 ```
 
 ```bash
@@ -51,14 +70,20 @@ bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups "$PLAN_TEMP" "$APPROVED_MOCK
 bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
 ```
 
-Compare the strict `approvedMockups` with the complete intended list before publication:
+Verify the returned `planPath` is the exact `PLAN_TEMP` and `approvedMockups` equals the complete intended list before publication:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
 ```
 
-Verify the published path and full mockup list, then remove the consumed temporary input. A writer or
-reader failure preserves prior successful artifacts and stops at that boundary. Finish a missing
-reader after a confirmed write; do not replay an unconfirmed write. This publication changes only
-Approved Mockups, not Proposed DESIGN.md, root DESIGN.md, application code, or root TODOS.md.
+Verify the returned `planPath` equals `PLAN_FILE` and the full list matches, then remove the consumed
+input. If the writeback changes behavior, interaction or visual constraints, explain the impact on
+this Plan's CASE and previous engineering review; give applicable manual `/parax:plan-case-review`
+and `/parax:plan-eng-review` advice. Do not run either review. Publish only Approved Mockups.
+
+On target, revision, write, publication or readback error, report the original diagnostic and actual
+writeback status. Keep the approved images and proceed to Learning and handoff. On continuation,
+reuse `PLAN_FILE`, `PLAN_TEMP` and the intended full list. After a confirmed write finish only the
+missing read; if its result was unclear, read the exact target first and leave unresolved writes
+unconfirmed without replaying them.

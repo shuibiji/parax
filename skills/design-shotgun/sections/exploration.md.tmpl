@@ -1,133 +1,154 @@
-## Exact Input and Context
+## Existing Design Inputs
 
-Distinguish new exploration, improvement of an exact source image or running page, and Revisit of an
-existing directory. Prefill five context items from the user's request and repository evidence:
-who uses the screen, the task to complete, the current implementation, the flow into and out of the
-screen, and empty/loading/error/long-content boundary states. Use the available repository search tools for discovery,
-then inspect relevant screens, components, tokens, assets, and interactions. Ask for missing context
-in at most two rounds; state remaining assumptions explicitly. Exact input, variant count, and spend
-confirmation are still required before generation.
-
-{{DESIGN_SYSTEM_POLICY:consumer}}
-
-When the user explicitly selects a Plan, run:
+Discover `approved.json` at two-level depth under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/`
+in canonical `<screen-name>-<YYYYMMDD>` directories. In reverse path order, take at most five candidates
+for entry (`LIMIT=5`); use the same block with `LIMIT=10` for Taste. A missing root gives no candidates.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+DESIGNS="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs"
+bun -e '
+  const fs = require("node:fs"), path = require("node:path");
+  const [root, limit] = process.argv.slice(1);
+  let dirs;
+  try {
+    dirs = fs.readdirSync(root, {withFileTypes:true});
+  } catch (e) {
+    if (e.code === "ENOENT") {
+      process.exit(0);
+    }
+    throw e;
+  }
+  const paths = [];
+  for (const dir of dirs) {
+    if (!dir.isDirectory() || !/^[a-z0-9]+(-[a-z0-9]+)*-[0-9]{8}$/.test(dir.name)) {
+      continue;
+    }
+    const folder = path.join(root, dir.name);
+    if (fs.readdirSync(folder).includes("approved.json")) {
+      paths.push(path.join(folder, "approved.json"));
+    }
+  }
+  for (const file of paths.sort().reverse().slice(0, Number(limit))) {
+    console.log(file);
+  }
+' "$DESIGNS" "$LIMIT" || exit $?
 ```
 
-Retain the complete result as `PLAN_SNAPSHOT` and its exact `planPath` as `PLAN_FILE`. Consume its
-requirement, scope, constraints, and design fields. A Plan used as input does not authorize writeback.
-Follow the existing system by default; put any user-confirmed departure into every affected brief.
-
-### Existing Design Inputs
-
-Discover `approved.json` paths at two-level depth under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/`, in canonical
-`<screen-name>-<YYYYMMDD>` or `design-system-<YYYYMMDD>` directories. Show candidates in
-reverse path order, at most five; the ordering is not proof of approval time. For each candidate:
+Before displaying each candidate, strictly read it:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-design.ts approval read "<exact-design-dir>" || exit $?
 ```
 
-Display all five returned fields: date, screen, approved_variant, feedback, and branch. Let the user
-select an exact directory or new exploration. A missing design root or no approval paths means no
-candidates; discovery failure or a malformed/unreadable candidate stops at that exact path. Do not
-select by mtime or skip broken candidates.
+Show its date, screen, approved_variant and feedback summary. Missing root or no records means an
+empty list. On discovery failure report the error and discard partial paths; on individual read failure
+report the exact path and error, skip that candidate and keep the others. Use the user's already-chosen
+input, or offer new exploration, improvement of an exact source image/page, and Revisit of a directory.
 
-For a selected directory, strictly read its approval, then Read its actual
-`variant-<approved_variant>.png`. Merge the confirmed feedback and observable design information into
-the brief. Missing selected approval or PNG stops this directory input.
+## Revisit
 
-For a selected `PLAN_SNAPSHOT.approvedMockups` entry, consume its exact path, direction, and notes,
-then Read that exact PNG and use the image with those constraints in the brief. An unreadable
-selected PNG stops that input. Reuse as reference does not create a new approval or update Taste.
+Use the selected directory's current disk PNGs, even without `approved.json`. List its actual
+`variant-<LABEL>.png` files, Read and check the images, and show original labels and exact paths.
+Stop at the selected input on a directory or image read error. Confirm the nonempty comparison list,
+then go directly to the Board with the original directory. Skip concepts, new generation and spend
+confirmation. These are current files, possibly from different same-day writes; this reuse records
+no approval or Taste. If regeneration is requested later, first confirm the reference purpose and
+complete briefs, then follow new exploration or source improvement and reload the same Board.
 
-Before concepts, read the current preference view:
+## Exact Input and Context
+
+For new exploration or source improvement, reuse a complete context and design brief supplied by the
+caller or user. Skip collection; only read explicitly supplied additional unread inputs by their own
+rules, including any selected Plan image below, then continue to Taste. Keep earlier confirmations.
+
+When context is missing, inspect relevant screens and components and consume the root design system:
+
+{{DESIGN_SYSTEM_POLICY:consumer}}
+
+For an exact Plan background path, use `parax-plan.ts read-published "<exact-path>"` directly without
+a search. Otherwise, when collecting context, enumerate the current project's top-level formal Plans
+named `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md` under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`.
+Strictly read each canonical candidate:
+
+```bash
+bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "<exact-background-path>" || exit $?
+```
+
+Use only relevant requirements, `proposedDesign` and `approvedDesignDirection` from each complete
+snapshot. Filenames, branches and times do not establish relevance. Missing candidates, unrelated
+Plans or declined backgrounds leave exploration independent. Report discovery errors and discard
+partial paths. Report each read error and skip just that background; do not substitute a new Plan
+for a failed explicit path. Clarify conflicting requirements in the existing context question.
+Background never designates a writeback target.
+
+For a user-selected `approvedMockups` row in an existing snapshot, even with a complete caller brief,
+Read the exact `path` PNG if unread this run. Apply that image, its `direction` and `notes` to the
+relevant brief. On read failure report the actual error and stop only the work that needs that image.
+
+Prefill who uses the screen, the task, current implementation, entry and exit flow, and empty,
+loading, error and long-content states. In the same question ask for missing context and count
+(1–8 variants, default 3). Limit context clarification to two rounds, then state remaining assumptions.
+For source improvement establish the exact URL or image path now; analyze the image after brief confirmation.
+
+## Taste and Direction Concepts
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
 ```
 
-Consume approved/rejected fonts, colors, layouts, and aesthetics with the returned confidence and
-counts. The reader applies decay and selects the top three per bucket without writing. Missing data
-is empty; malformed data stops. Preferences inform distinct alternatives, not approval for this round.
-Surface conflicts and let the user choose rather than treating the larger count as authority.
+Consume returned likes and dislikes with their confidence and counts. In the same discovery scope
+and order as entry, use at most ten prior approvals as preference background. Reuse this run's strict
+results for overlapping candidates; read only unprocessed records. No records is normal. Report any
+Taste, discovery or individual read error and skip just the affected optional data. Current constraints
+and choices stand.
 
-{{UX_PRINCIPLES}}
-
-## Source-image Improvement
-
-Choose a recognizable kebab-case screen name for new generation and retain its exact directory:
+Use a descriptive kebab-case screen name and the local date for the generation directory:
 
 ```bash
 _DESIGN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/<screen-name>-$(date +%Y%m%d)"
-mkdir -p "$_DESIGN_DIR"
+mkdir -p "$_DESIGN_DIR" || exit $?
 printf 'DESIGN_DIR: %s\n' "$_DESIGN_DIR"
 ```
 
-For an exact running-page input, check once before accessing it:
+Apply the entry UX rules to the task, hierarchy, states and flow. Describe each concept's name, main
+layout and distinctive treatment. Respect the design system, applicable Plan constraints, existing
+layout for improvements, and explicit departures. Vary font families, palettes and layouts where
+unfixed; if swapping headlines leaves two concepts indistinguishable, rework the weaker one.
+Each complete brief includes screen, task, real content and primary action, layout, responsive behavior,
+typography, semantic colors, interaction states, accessibility, motion, fixed constraints and differences.
+Confirm the full briefs, original A–H labels, exact `variant-<LABEL>.png` targets, count and generation
+spend. Offer changes (at most two concept revision rounds), additions or removals. Update the full list
+and confirm changes. A round limit never authorizes spending. Reuse any applicable prior confirmation.
 
-```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts status
-```
+## Source-image Improvement
 
-Consume `available` and `reason`. If available, open the exact URL and use the snapshot to confirm
-the intended page and state before capturing it:
+After concept, brief, count and spend confirmation and before generation, use the retained browser
+status for a running-page source. If available, navigate and check the snapshot for the correct page and state:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-page-url>" || exit $?
 bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot || exit $?
 ```
 
-The browser input path is
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-current.png`. After confirming the
-snapshot, capture and copy using those exact paths:
+The managed screenshot path is `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-current.png`.
+After checking the page, capture and copy:
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot "<exact-browser-input-png>" || exit $?
 cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png" || exit $?
 ```
 
-Read `$_DESIGN_DIR/current.png` and verify that the image actually depicts the requested page. A failed
-capture or copy cannot be replaced by an older same-name file. For a directly supplied image, Read
-its exact selected path. If that path overlaps a variant output, copy it to `current.png` first and
-Read the copy so the original input stays separate from generated images.
+Read `$_DESIGN_DIR/current.png` and check the actual pixels. A failed capture or copy does not supply
+a new screenshot. For a user-supplied image, Read its exact selected path. If it overlaps a variant
+target, first preserve it as `current.png` before generation and Read that copy.
 
-Analyze the actual layout, visible text, hierarchy, colors, font characteristics, spacing, alignment,
-retained elements, and requested changes. Mark uncertain exact font names and values as observations
-or questions. Each full brief must include the source analysis, exact source path, retained elements, and confirmed changes;
-a path by itself is not image analysis. Keep the existing layout structure unless the user explicitly
-changes it. All variants and regeneration use this same source analysis. Only a user-requested new
-source triggers fresh capture/read, analysis, and brief confirmation.
+Analyze the actual layout, visible content, hierarchy, colors, font characteristics, spacing and
+alignment. Treat uncertain names and measurements as observations. Add the analysis itself, exact
+source path, preserved elements and requested changes to every confirmed brief. Reconfirm changed
+briefs if the analysis changes a confirmed decision. Keep this same source analysis across regeneration;
+only an explicit source change triggers fresh reading, analysis and brief confirmation.
 
-On unavailable browser, unreachable/login-blocked page, failed screenshot/copy/read, or incomplete
-analysis, report the actual failure and stop at the source-image step. The user may provide a readable
-image, explicitly choose text-based exploration, or stop. The two-round context limit does not make
-missing images complete. `current.png` and browser screenshots stay outside the Board, ratings,
-approval, and Approved Mockups.
-
-## Revisit
-
-Use the selected directory's current disk PNGs. List its actual `variant-<LABEL>.png` files, Read and
-check each candidate, and show original labels with exact paths. Ask the user to confirm a nonempty
-list for comparison. Revisit initially generates nothing and proceeds with that list to the shared
-Board. Same-day files can come from different writes; do not claim the old complete image set was
-restored. On same-run continuation, keep the already confirmed list instead of discovering it again.
-If regeneration is later requested, first confirm these images' reference purpose and complete briefs,
-then follow new generation or source-image improvement with the same Board and retained labels.
-
-## Direction Concepts
-
-For new generation use 1–8 variants, default 3. Reject zero, negative, fractional, or above-eight counts
-and wait for a valid count rather than clamping. Give each concept a name, concrete main layout, and
-specific difference in typography, palette, density, hierarchy, or interaction emphasis. Keep the task,
-required content, and constraints constant so the alternatives are comparable.
-
-Each full brief includes screen, task, real content and primary action, layout, responsive behavior,
-typography, semantic colors, interaction states, accessibility, motion, fixed constraints, and that
-concept's deliberate difference. Include actual source-image analysis when applicable. Assign distinct
-A–H labels and exact `$_DESIGN_DIR/variant-<LABEL>.png` targets. Confirm the complete briefs, original
-labels, count, and paid generation spend together. If the user changes concepts or count, update and
-confirm the list before generation. Previously confirmed decisions do not need another question.
+On unavailable browser, unreachable/login-blocked page, failed screenshot/copy/read or incomplete
+analysis, report the actual error and keep the confirmed context and briefs. Stop at the source input:
+let the user supply a readable image, explicitly switch to text exploration using the confirmed briefs,
+or stop. `current.png` and the browser screenshot stay outside the Board, ratings, approval and Plan.

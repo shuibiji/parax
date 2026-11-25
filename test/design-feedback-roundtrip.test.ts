@@ -49,10 +49,10 @@ function fixture() {
  * @param regenerated 是否请求重新生成
  */
 function feedback(regenerated = false): DesignFeedback {
-    const common = {ratings: {A: 4, B: 0, C: 0}, comments: {}, overall: null};
+    const common = {ratings: {A: 4}, comments: {C: "Keep inline recovery"}, overall: null};
     return regenerated
-        ? {...common, preferred: null, regenerated: true, regenerateAction: "different"}
-        : {...common, preferred: "A", regenerated: false};
+        ? {...common, preferred: null, regenerated: true, regenerateAction: "more_like_C"}
+        : {...common, preferred: "C", regenerated: false};
 }
 
 /**

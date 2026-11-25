@@ -20,7 +20,7 @@ Conventions:
 - [design-consultation](skills/design-consultation/SKILL.md): Establishes or revises a design system for a requirement or task from project context, optional research, and confirmed preferences, with three visual previews.
 - [design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
 - [design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
-- [design-shotgun](skills/design-shotgun/SKILL.md): Use to generate and compare materially different visual directions for one input, then record the approved choice.
+- [design-shotgun](skills/design-shotgun/SKILL.md): Explore distinct visual directions, improve an existing screen, or compare existing PNGs.
 - [freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
 - [implement](skills/implement/SKILL.md): Use to implement either a selected Plan or a direct request through TDD and shared checklists.
 - [learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.

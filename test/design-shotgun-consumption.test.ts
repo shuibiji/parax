@@ -1,45 +1,30 @@
 /**
- * @fileoverview 验证共享视觉流程和 Design Shotgun 的产物消费
+ * @fileoverview 验证 Shotgun 的输入顺序、历史候选、批准交接与写回选择
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
-import {
-    genDesignRuntime,
-    genDesignSetup,
-    genDesignShotgunLoop,
-} from "../scripts/resolvers/gen-design-runtime.ts";
 
-const ROOT = join(import.meta.dir, "..");
+const DIR = join(import.meta.dir, "../skills/design-shotgun");
 
 /**
- * 构造生产模板的宿主上下文
- * @param skillName 父技能名称
- * @param hostName 宿主名称
- */
-function context(skillName: string, hostName: string): BuildContext {
-    return {skillName, hostName, tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", model: hostName};
-}
-
-/**
- * 用生产构建器展开主模板或分段
- * @param skill 父技能名称
- * @param file 模板相对路径
+ * 展开指定宿主的入口或分段
+ * @param file 模板路径
  * @param host 宿主名称
  */
-function render(skill: string, file: string, host = "claude"): string {
-    return renderTemplate(readFileSync(join(ROOT, "skills", skill, file), "utf8"), skill, getHostConfig(host), 2);
+function render(file: string, host: string): string {
+    return renderTemplate(readFileSync(join(DIR, file), "utf8"), "design-shotgun", getHostConfig(host), 2);
 }
 
 /**
- * 核对各个必需边界按序执行
- * @param text 已展开的流程
- * @param steps 必需的顺序锚点
+ * 核对实际生成的正文顺序
+ * @param text 生成后的正文
+ * @param steps 依次出现的步骤
  */
-function ordered(text: string, steps: string[]): void {
+function ordered(text: string, ...steps: string[]): void {
     let previous = -1;
     for (const step of steps) {
         const index = text.indexOf(step, previous + 1);
@@ -48,114 +33,78 @@ function ordered(text: string, steps: string[]): void {
     }
 }
 
-describe("shared visual runtime consumption", () => {
-    test.each(["claude", "codex"])("composes shared stages for each entry on %s", (host) => {
-        for (const mode of ["consultation", "shotgun"] as const) {
-            const ctx = context(`design-${mode}`, host);
-            const runtime = genDesignRuntime(ctx, mode);
-            expect(runtime).toBe(`${genDesignSetup(ctx)}\n\n${genDesignShotgunLoop(ctx)}`);
-            expect(runtime.replace(/\s+/g, " ")).toContain("complete design brief, exact design directory, and original-label/path list are confirmed");
-            expect(runtime).toContain("ratings keys must exactly match the current retained label set");
-            expect(runtime).toContain('"pass":true,"issues":""');
-            expect(runtime).toContain('"pass":false,"issues":"<concrete issue>"');
-            expect(runtime).toContain("skipped warning");
-            expect(runtime).not.toContain("PLAN_SNAPSHOT");
-            expect(runtime).not.toContain("Approved Mockups");
-            expect(runtime).not.toContain("7/10");
-            ordered(runtime, ["### Generate and Inspect", "### Comparison Board", "### Wait and Read Feedback", "### Confirm and Save Approval"]);
-            expect(runtime).toContain(host === "codex" ? "current Codex host's `$imagegen`" : 'parax-design.ts" imagegen');
-        }
-    });
-
-    test.each(["claude", "codex"])("renders only the current entry's unavailable-backend outcome on %s", (host) => {
-        const outcomes = {
-            "plan-design-review": "Continue the complete text review without a new image approval.",
-            "design-consultation": "when the user has not skipped previews, the caller writes the HTML preview",
-            "design-shotgun": "Retain the confirmed briefs and stop at the unfinished visual step.",
-        };
-        for (const [skill, outcome] of Object.entries(outcomes)) {
-            const setup = genDesignSetup(context(skill, host)).replace(/\s+/g, " ");
-            expect(setup).toContain(outcome);
-            for (const [otherSkill, otherOutcome] of Object.entries(outcomes)) {
-                if (otherSkill !== skill) {
-                    expect(setup).not.toContain(otherOutcome);
-                }
-            }
-        }
-    });
-
-    test("records explicit rejection before regeneration and approval taste after strict approval", () => {
-        const runtime = genDesignRuntime(context("design-shotgun", "claude"), "shotgun");
-        ordered(runtime, [
-            'parax-design.ts" feedback read', 'parax-design.ts" taste rejected', 'parax-design.ts" taste show',
-            'rm -- "$_DESIGN_DIR/feedback-pending.json"', 'parax-design.ts" board reload',
-            'parax-design.ts" approval write', 'parax-design.ts" taste show', 'parax-design.ts" taste approved',
-            'parax-design.ts" taste show',
-        ]);
-        expect(runtime).toContain("Omit `--reason` when no reason was confirmed");
-        expect(runtime.replace(/\s+/g, " ")).toContain("The same confirmation can cover rejection and its reason");
-        expect(runtime.replace(/\s+/g, " ")).toContain("return the approved image");
-    });
-
-    test("keeps PDR approval independent of taste and requires all fixed previews", () => {
-        const pdr = genDesignShotgunLoop(context("plan-design-review", "claude"));
-        expect(pdr).toContain('parax-design.ts" approval write');
-        expect(pdr).not.toContain('parax-design.ts" taste');
-        for (const skill of ["plan-design-review", "design-consultation"]) {
-            const setup = genDesignSetup(context(skill, "claude"));
-            expect(setup).toContain(skill === "plan-design-review" ? "A/B/C must all be generated" : "A/B/C must all succeed");
-        }
-        expect(genDesignSetup(context("design-shotgun", "claude")).replace(/\s+/g, " ")).toContain("Only after explicit user agreement, remove an item whose retries are exhausted from the current list");
-    });
-
-    test("registers identical UX rules in PDR and shotgun before concepts", () => {
-        expect(typeof RESOLVERS.UX_PRINCIPLES).toBe("function");
-        const rules = RESOLVERS.UX_PRINCIPLES!(context("design-shotgun", "claude"));
-        const pdr = render("plan-design-review", "SKILL.md.tmpl");
-        const exploration = render("design-shotgun", "sections/exploration.md.tmpl");
-        expect(pdr).toContain(rules);
-        expect(exploration).toContain(rules);
-        ordered(exploration, ["### User Behavior Rules", "## Direction Concepts"]);
-        expect(rules).toContain("touch targets of at least 44px");
-    });
-});
-
 describe("Design Shotgun entry consumption", () => {
-    test("consumes the selected Plan mockup image and recorded constraints", () => {
-        const text = render("design-shotgun", "sections/exploration.md.tmpl");
-        ordered(text, ["consume its exact path, direction, and notes", "then Read that exact PNG", "use the image with those constraints"]);
+    test.each(["claude", "codex"])("wires entry, source confirmation, Revisit and the two handoffs on %s", (host) => {
+        const main = render("SKILL.md.tmpl", host);
+        const inputs = render("sections/exploration.md.tmpl", host);
+        const finish = render("sections/feedback-and-approval.md.tmpl", host);
+        ordered(main, "## Step 0", "only the image capability check", "### Design Setup", "parax-browser.ts status",
+            "parax-decision.ts", "## Capture Decisions", "### User Behavior Rules", "## Step 1");
+        expect(main.match(/### User Behavior Rules/g)).toHaveLength(1);
+        ordered(inputs, "approval read", "## Revisit", "even without `approved.json`", "nonempty comparison list",
+            "## Exact Input and Context", "Skip collection", "read-published", "`direction` and `notes`",
+            "same question", "taste show", "at most ten prior approvals", "two concept revision rounds",
+            "## Source-image Improvement", "parax-browser.ts goto", "parax-browser.ts snapshot", "parax-browser.ts screenshot",
+            'cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png"', "Read `$_DESIGN_DIR/current.png`",
+            "every confirmed brief", "Reconfirm changed", "explicitly switch to text exploration");
+        ordered(finish, "show each actual retained image", "### Generate and Inspect", "### Comparison Board",
+            "### Confirm and Save Approval", "## Approved Result", "skip the standalone question", "- A:", "- B:", "- C:", "- D:",
+            "Only for C", "candidate-listing branch", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", "prepare-revision", "parax-plan.ts read-revision",
+            "parax-plan.ts replace-mockups", "parax-plan.ts read-revision", "parax-plan.ts publish-revision", "parax-plan.ts read-published",
+            "full list matches", "CASE", "Learning and handoff");
+        expect(main).toContain("first unfinished step");
+        expect(main).toContain("as\nunsaved");
     });
 
-    test.each(["claude", "codex"])("expands the runtime only at generation on %s", (host) => {
-        const main = render("design-shotgun", "SKILL.md.tmpl", host);
-        ordered(main, ["## Step 0", "## Step 1", "## Step 2", "## Step 3"]);
-        const selection = host === "codex" ? main : render("design-shotgun", "sections/feedback-and-approval.md.tmpl", host);
-        ordered(selection, ["### Design Setup", "### Confirm and Save Approval", "## Optional Plan Writeback"]);
-        expect(main).not.toContain("{{");
-        const exploration = render("design-shotgun", "sections/exploration.md.tmpl", host);
-        expect(exploration).toContain("at most two rounds");
-        expect(exploration).toContain("1–8 variants, default 3");
-        expect(exploration).toContain("reverse path order, at most five");
-        expect(exploration).toContain("parax-design.ts approval read");
-        expect(exploration).toContain("parax-plan.ts read-published");
-        expect(exploration).toContain("## Revisit");
-        expect(exploration).toContain("current disk PNGs");
+    test("a blocked Plan input directory reports failure without emitting an empty reservation", () => {
+        const state = mkdtempSync(join(tmpdir(), "shotgun-writeback-"));
+        try {
+            writeFileSync(join(state, "tmp"), "occupied");
+            const text = render("sections/feedback-and-approval.md.tmpl", "claude");
+            const block = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)].find(match => match[1]!.includes("approved-mockups.XXXXXXXX.json"))![1]!;
+            const result = Bun.spawnSync(["bash", "-c", block], {env: {...process.env, PARAX_STATE_ROOT: state}, stdout: "pipe", stderr: "pipe"});
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stderr.toString()).toContain("mkdir");
+            expect(result.stdout.toString()).toBe("");
+        } finally {
+            rmSync(state, {recursive: true, force: true});
+        }
     });
 
-    test("consumes a current-page capture before confirmed briefs", () => {
-        const text = render("design-shotgun", "sections/exploration.md.tmpl");
-        ordered(text, ["parax-browser.ts status", 'parax-browser.ts goto "<exact-page-url>"', "parax-browser.ts snapshot", 'parax-browser.ts screenshot "<exact-browser-input-png>"', 'cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png"', 'Read `$_DESIGN_DIR/current.png`', "## Direction Concepts"]);
-        expect(text).toContain("visible text, hierarchy, colors, font characteristics, spacing, alignment");
-        expect(text).toContain("source analysis, exact source path, retained elements, and confirmed changes");
-        expect(text).toContain("stop at the source-image step");
-    });
-
-    test("publishes optional Plan mockups with full-list input and every strict read", () => {
-        const text = render("design-shotgun", "sections/feedback-and-approval.md.tmpl");
-        ordered(text, ["separate writeback question", "parax-plan.ts prepare-revision", "parax-plan.ts read-revision", "parax-plan.ts replace-mockups", "parax-plan.ts publish-revision", "parax-plan.ts read-published"]);
-        expect(text.match(/parax-plan\.ts read-revision/g)).toHaveLength(2);
-        expect(text).toContain('"mockups":[{"screen":');
-        expect(text).toContain("preserve unrelated screens");
-        expect(text).toContain('"$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT"');
+    test("discovers five entry candidates and ten preference candidates in reverse path order", () => {
+        const root = mkdtempSync(join(tmpdir(), "shotgun-candidates-"));
+        try {
+            const designRoot = join(root, ".parax/projects/sample/designs");
+            const block = render("sections/exploration.md.tmpl", "claude").match(/```bash\n(DESIGNS=[\s\S]*?)\n```/)![1]!;
+            /**
+             * 执行生成文档里的历史发现命令
+             * @param limit 本步骤需要的候选上限
+             */
+            const discover = (limit: number) => Bun.spawnSync(["bash", "-c", block], {
+                env: {...process.env, HOME: root, PARAX_STATE_ROOT: undefined, SLUG: "sample", LIMIT: String(limit)},
+                stdout: "pipe", stderr: "pipe",
+            });
+            const empty = discover(5);
+            expect(empty.exitCode, empty.stderr.toString()).toBe(0);
+            expect(empty.stdout.toString()).toBe("");
+            const paths = Array.from({length: 12}, (_, n) => join(designRoot, `queue-202609${String(n + 1).padStart(2, "0")}`));
+            for (const dir of [...paths, join(designRoot, "unrelated")]) {
+                mkdirSync(dir, {recursive: true});
+                writeFileSync(join(dir, "approved.json"), "{}");
+            }
+            for (const limit of [5, 10]) {
+                const result = discover(limit);
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                expect(result.stdout.toString().trim().split("\n")).toEqual(paths.slice(-limit).reverse().map(dir => join(dir, "approved.json")));
+            }
+            rmSync(designRoot, {recursive: true});
+            writeFileSync(designRoot, "not a directory");
+            const failed = discover(5);
+            expect(failed.exitCode).not.toBe(0);
+            expect(failed.stderr.toString()).toContain("ENOTDIR");
+            expect(failed.stdout.toString()).toBe("");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 });
