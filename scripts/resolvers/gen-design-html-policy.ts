@@ -145,9 +145,8 @@ prepare the changed text again and lay it out using the selected Pretext tier. P
 
 ${genBrowserCapabilityProbe("design-html", hostName)}
 
-Compile framework code before previewing it; component source is not a webpage. Open the actual
-preview for the user and give its exact address: a local HTTP server or the staged file for vanilla,
-the actual rendered preview URL for framework code. When the browser is available, load that page
+Compile framework code before previewing it; component source is not a webpage. When the browser
+is available, load the staged page for verification
 (vanilla also via \`parax-browser.ts load-html "<staged-finalized.html>"\`) and capture all four widths:
 
 \`\`\`bash
@@ -158,9 +157,10 @@ PREVIEW_SHOTS=$(mktemp -d) &&
 Inspect screenshots, Console, network and DOM at each width. Exercise the primary interaction,
 keyboard focus, labels, required states, navigation, text wrapping and overflow. During the browser check for
 standalone HTML, temporarily lengthen the text in one editable element and check that it reflows without clipping.
-Restore that element's original text before showing the preview to the user. When the browser is
-unavailable, the user reviews the existing preview, gives feedback, and confirms it before export and
-save. Fix the exact staged file with targeted edits and repeat affected checks.
+Restore that element's original text. Fix any issues found in the exact staged file and repeat affected checks.
+If the browser is unavailable, explain that automatic viewport verification was not run and continue to user preview.
+Open the actual preview for the user and give its exact address: a local HTTP server or the staged file for vanilla,
+the actual rendered preview URL for framework code.
 Before asking for feedback the first time, show any available viewport screenshots inline.
 Before each feedback question, show the actual preview and the adopted PNG inline for comparison.
 With no adopted image, skip the picture. Use the same order after local edits and on Iterate more.

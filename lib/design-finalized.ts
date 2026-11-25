@@ -92,14 +92,8 @@ function parseInput(value: unknown): FinalizedDesignInput {
         if (source === null) {
             continue;
         }
-        if (typeof source !== "string" || !isAbsolute(source) || source !== resolve(source) || !lstatSync(source).isFile()) {
+        if (typeof source !== "string" || !isAbsolute(source) || source !== resolve(source)) {
             throw new Error(`invalid finalized ${key}`);
-        }
-        if (key === "source_mockup" && readImageMetadata(source).mimeType !== "image/png") {
-            throw new Error("finalized source_mockup must be a PNG");
-        }
-        if (key === "source_plan") {
-            readContent(source);
         }
     }
     if ((input.mode === "approved-mockup" && input.source_mockup === null)
@@ -180,6 +174,12 @@ export function writeFinalizedDesign(options: {
 }): ListedFinalizedDesign {
     checkDirectory(options.designDir);
     const input = parseInput(options.input);
+    if (input.source_mockup !== null && (!lstatSync(input.source_mockup).isFile() || readImageMetadata(input.source_mockup).mimeType !== "image/png")) {
+        throw new Error("finalized source_mockup must be a PNG");
+    }
+    if (input.source_plan !== null) {
+        readContent(input.source_plan);
+    }
     const extension = extname(options.stagedPath).slice(1);
     if (!(EXTENSIONS[input.framework] as readonly string[]).includes(extension)
         || !options.branch.trim() || basename(options.designDir).slice(0, -9) !== input.screen) {

@@ -161,13 +161,31 @@ describe("Design HTML artifact consumption", () => {
             .toBeLessThan(save.indexOf('parax-design.ts" finalized write'));
     });
 
+    test("both hosts bind analysis, approval and delivery to the current draft", () => {
+        const codex = readFileSync(codexSkillPath("design-html"), "utf8");
+        for (const [entry, source, preview] of [
+            [readFileSync(join(ROOT, "skills/design-html/SKILL.md"), "utf8"),
+                readFileSync(join(ROOT, "skills/design-html/sections/source-and-generation.md"), "utf8"),
+                readFileSync(join(ROOT, "skills/design-html/sections/preview-and-finalize.md"), "utf8")],
+            [codex, codex, codex],
+        ] as const) {
+            expect(entry).toMatch(/## Prior Decisions[\s\S]+## Capture Decisions[\s\S]+## Step 0/);
+            expect(source).toMatch(/primary source[\s\S]+old draft/);
+            expect(source).toContain('parax-plan-direction.ts" read');
+            expect(source).toContain('parax-plan-direction.ts" latest');
+            expect(source).toContain("engFailureModes");
+            expect(preview).toMatch(/first verification[\s\S]+correct[\s\S]+recheck[\s\S]+show the preview/i);
+            expect(preview).toMatch(/pending[\s\S]+Plan Mode[\s\S]+original approval/);
+        }
+    });
+
     test("both hosts keep the ten-round decision and current invocation count", () => {
         const decision = /After ten refinements, ask whether to continue or finish\s+only if the user has not already decided\./;
         for (const body of [product("design-html"), readFileSync(codexSkillPath("design-html"), "utf8")]) {
             expect(body).toContain("When the user approves the page, proceed to Save.");
             expect(body).toMatch(decision);
             expect(body).toContain("Count only actual refinements after initial generation in this invocation");
-            expect(body).toContain("Iterate more returns to the staged preview in the same mode.");
+            expect(body).toMatch(/Iterate more (?:returns\s+to the staged preview in the same mode|keeps the current staged preview and mode)/);
             const mutated = body.replaceAll("After ten refinements", "After eleven refinements");
             expect(mutated).not.toBe(body);
             expect(mutated).not.toMatch(decision);

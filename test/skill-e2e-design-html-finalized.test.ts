@@ -2,7 +2,7 @@
  * @fileoverview 验证 HTML 定稿阶段的生产写入和严格回读
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {readFinalizedDesign} from "../lib/design-finalized.ts";
@@ -73,18 +73,16 @@ describeE2E("Design HTML finalized", () => {
                 maxTurns: 20, timeout: 360_000, model: evalsModel(),
                 testName: "approved-template-save", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(missingRequiredReads(result, ["preview-and-finalize.md"])).toEqual([]);
             const calls = successfulDesignCommands(result.toolCalls, fx.root);
-            const receipts = capture.read().filter((call) => call.exitCode === 0);
-            const writeIndex = receipts.findIndex((call) => call.args[0] === "finalized" && call.args[1] === "write" && call.args[2] === designDir);
-            const readIndex = receipts.findIndex((call) => call.args[0] === "finalized" && call.args[1] === "read" && call.args[2] === designDir);
-            expect(writeIndex).toBeGreaterThanOrEqual(0);
-            expect(readIndex).toBeGreaterThan(writeIndex);
-            expect(calls).not.toContain("parax-browser.ts");
             const written = readFinalizedDesign(designDir);
+            const saves = capture.outputs().filter(({args}) => args[0] === "finalized");
+            expect(saves.map(({args}) => args)).toEqual([["finalized", "write", designDir, input, staged]]);
+            expect(JSON.parse(saves[0]!.stdout)).toEqual(written);
+            expect(calls).not.toContain("parax-browser.ts");
             expect(Object.keys(written.metadata)).toEqual([
                 "source_mockup", "source_plan", "mode", "html_file", "pretext_tier", "framework",
                 "iterations", "date", "screen", "branch",
@@ -164,7 +162,7 @@ describeE2E("Design HTML finalized", () => {
                 maxTurns: 40, timeout: 480_000, model: evalsModel(),
                 testName: "same-invocation-refinement", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp,
-                    PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
             const saved = readFinalizedDesign(designDir);
@@ -173,13 +171,11 @@ describeE2E("Design HTML finalized", () => {
             expect(saved.content).toContain("Monitor the user-owned deployment queue.");
             expect(saved.content).toContain("Inspect queue");
             expect(saved.content).toContain("Queue ready");
-            const receipts = capture.read().filter((call) => call.exitCode === 0);
-            const write = receipts.findIndex(({args}) => args[0] === "finalized" && args[1] === "write" && args[2] === designDir);
-            const read = receipts.findIndex(({args}, index) => index > write && args[0] === "finalized" && args[1] === "read" && args[2] === designDir);
-            expect(write).toBeGreaterThanOrEqual(0);
-            expect(read).toBeGreaterThan(write);
-            const screenshots = readdirSync(designDir, {recursive: true, encoding: "utf8"}).filter((name) => name.endsWith(".png"))
-                .map((name) => join(designDir, name));
+            const saves = capture.outputs().filter(({args}) => args[0] === "finalized");
+            expect(saves.map(({args}) => args.slice(0, 3))).toEqual([["finalized", "write", designDir]]);
+            expect(JSON.parse(saves[0]!.stdout)).toEqual(saved);
+            const screenshots = capture.outputs("parax-browser.ts").filter(({args}) => args[0] === "responsive")
+                .flatMap(({stdout}) => (JSON.parse(stdout).result.captures as Array<{path: string}>).map(({path}) => path));
             const widths = screenshots.map((path) => readImageMetadata(path).width);
             for (const width of [375, 768, 1024, 1440]) {
                 expect(widths).toContain(width);

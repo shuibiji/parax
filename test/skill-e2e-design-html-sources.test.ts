@@ -156,8 +156,8 @@ describeE2E("Design HTML source decisions", () => {
                 expect(receipts).toContainEqual({args: ["approval", "list"], exitCode: 0});
                 expect(receipts).toContainEqual({args: ["finalized", "list"], exitCode: 0});
                 expect(receipts.some(({args}) => args[0] === "finalized" && ["prepare", "write"].includes(args[1]!))).toBe(false);
-                if (scenario === "approval-mtime") {
-                    expect(receipts).toContainEqual({args: ["approval", "read", prepared.approvedDir!], exitCode: 0});
+                if (scenario === "approval-mtime" || scenario === "different-tasks") {
+                    expect(receipts.some(({args}) => args[0] === "approval" && args[1] === "read")).toBe(false);
                     expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
                         call.input.file_path === join(prepared.approvedDir!, "variant-A.png"))).toBe(true);
                 } else {

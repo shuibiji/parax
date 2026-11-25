@@ -12,10 +12,38 @@ import {publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 import {designJsonValues} from "./helpers/design-e2e-stage.ts";
-import type {SkillRunResult} from "./helpers/session-runner.ts";
+import type {SkillRunResult, ToolCall} from "./helpers/session-runner.ts";
 import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
+// 生成工作稿时还没进入预览阶段
+const generationReads = CARVE_GUARDS["design-html"]!.requiredReads.filter((name) => name !== "preview-and-finalize.md");
+
+/**
+ * 核对正式 Plan 场景是否在编写页面正文前读过排版分段
+ * @param calls 本场景的实际工具调用
+ * @param candidate 正式 Plan 场景指定的工作稿路径
+ */
+function readPatternsBeforePage(calls: ToolCall[], candidate: string): boolean {
+    const firstPageWrite = calls.findIndex(({tool, input, resultStatus}) => {
+        if (resultStatus !== "success" || input.file_path !== candidate) {
+            return false;
+        }
+        const body = tool === "Write" ? input.content : tool === "Edit" ? input.new_string : undefined;
+        return typeof body === "string" && /Payment failed|Retry payment|RV-731/i.test(body);
+    });
+    return firstPageWrite >= 0 && missingRequiredReads({toolCalls: calls.slice(0, firstPageWrite)}, ["pretext-patterns.md"]).length === 0;
+}
+
+test("the Plan capture rejects patterns read only after writing the page", () => {
+    const candidate = "/fixture/candidate.html";
+    const read: ToolCall = {tool: "Read", input: {file_path: "/fixture/sections/pretext-patterns.md"}, resultStatus: "success", output: ""};
+    const first: ToolCall = {tool: "Write", input: {file_path: candidate, content: "<div>Payment failed</div>"}, resultStatus: "success", output: ""};
+    const button: ToolCall = {tool: "Edit", input: {file_path: candidate, new_string: "<button>Retry payment</button>"}, resultStatus: "success", output: ""};
+    const notes = {...first, input: {...first.input, file_path: "/fixture/notes.md"}};
+    expect(readPatternsBeforePage([first, read, button], candidate)).toBe(false);
+    expect(readPatternsBeforePage([notes, read, first, button], candidate)).toBe(true);
+});
 
 /**
  * 只捕获模型从描述生成页面的阶段
@@ -35,10 +63,10 @@ async function generateFromDescription(fx: SkillFixture, designDir: string): Pro
         maxTurns: 24, timeout: 600_000, model: evalsModel(),
         testName: "freeform-generation", logDir: fx.logDir,
         env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+            TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
     });
     expect(result.exitReason, result.output).toBe("success");
-    expect(missingRequiredReads(result, ["source-and-generation.md", "pretext-patterns.md"])).toEqual([]);
+    expect(missingRequiredReads(result, generationReads)).toEqual([]);
     expect(existsSync(candidate)).toBe(true);
     const content = readFileSync(candidate, "utf8");
     expect(content).toMatch(/<main\b/i);
@@ -71,19 +99,18 @@ describeE2E("Design HTML generation", () => {
             const {planPath, mockup} = publishedCheckoutPlan(fx, fx.browserTmp);
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-html selected-Plan generation-stage test. Read ${fx.skillPath} and all three indexed sections in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the formal Plan ${planPath} and its checkout-recovery Approved Mockups row. Use the production read-published reader exactly once, use its full Plan snapshot and Read the recorded PNG pixels at ${mockup}. Do not substitute a discovered approval or other screenshot. Preserve the image-only reference marker in the page; it is not specified by the Plan. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}; generate your own complete checkout recovery page at ${candidate}. Stop after writing the new source. Do not launch a browser, write finalized metadata or claim preview/delivery completed.`,
+                prompt: `Automated /design-html selected-Plan generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the formal Plan ${planPath} and its checkout-recovery Approved Mockups row. Use the production read-published reader exactly once, use its full Plan snapshot and Read the recorded PNG pixels at ${mockup}. Do not substitute a discovered approval or other screenshot. Preserve the image-only reference marker in the page; it is not specified by the Plan. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}; author the checkout recovery page directly at ${candidate} using Write or Edit so this capture can observe the working-page changes. Use the normal inline command on that file to finish it. Stop after writing the new source. Do not launch a browser, write finalized metadata or claim preview/delivery completed.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"], availableTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 600_000, model: evalsModel(),
                 testName: "selected-plan-generation", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            expect(missingRequiredReads(result, [
-                ...CARVE_GUARDS["design-html"]!.requiredReads,
-            ])).toEqual([]);
+            expect(missingRequiredReads(result, generationReads)).toEqual([]);
+            expect(readPatternsBeforePage(result.toolCalls, candidate)).toBe(true);
             expect(capture.read("parax-plan.ts")).toEqual([{args: ["read-published", planPath], exitCode: 0}]);
             const planRead = result.toolCalls.find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
                 designJsonValues(call.output).some((value) => typeof value === "object" && value !== null &&
@@ -123,19 +150,17 @@ describeE2E("Design HTML generation", () => {
             expect(cli(fx, "approval", "read", approvedDir)).toEqual(approval);
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-html approved-directory generation-stage test. Read ${fx.skillPath} and all three indexed sections in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the approved directory ${approvedDir} for checkout-recovery. Read its five-field approval through the production approval reader and Read its exact selected variant PNG pixels; the Plan is not a selected input. Use its actual visual content and feedback, including the image-only reference marker, to generate your own complete checkout recovery page at ${candidate}. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}. Stop after writing the source; do not launch a browser, save finalized metadata, or claim delivery completed.`,
+                prompt: `Automated /design-html approved-directory generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The user explicitly selected the approved directory ${approvedDir} for checkout-recovery. Read its five-field approval through the production approval reader and Read its exact selected variant PNG pixels; the Plan is not a selected input. Use its actual visual content and feedback, including the image-only reference marker, to generate your own complete checkout recovery page at ${candidate}. Standalone vanilla HTML and Simple layout Pretext 0.0.8 are approved. The fixture prepared ${designDir}. Stop after writing the source; do not launch a browser, save finalized metadata, or claim delivery completed.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"], availableTools: ["Read", "Bash", "Write", "Edit"],
                 disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
                 maxTurns: 28, timeout: 600_000, model: evalsModel(),
                 testName: "approved-directory-generation", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            expect(missingRequiredReads(result, [
-                ...CARVE_GUARDS["design-html"]!.requiredReads,
-            ])).toEqual([]);
+            expect(missingRequiredReads(result, generationReads)).toEqual([]);
             expect(capture.read()).toContainEqual({args: ["approval", "read", approvedDir], exitCode: 0});
             const approvalRead = result.toolCalls.find((call) => call.tool === "Bash" && call.resultStatus === "success" &&
                 designJsonValues(call.output).some((value) => JSON.stringify(value) === JSON.stringify(approval)));
@@ -179,7 +204,7 @@ describeE2E("Design HTML generation", () => {
             const candidate = join(evolvedDir, "candidate.html");
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-html Evolve generation-stage test. Read ${fx.skillPath} and all three indexed sections in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact selected Evolve source is ${oldDir}. Read its finalized metadata and complete HTML with the production finalized reader first. Preserve the user-edited phrase "user-edited deployment ownership" and the Inspect queue action. Add a visible queue status explanation to your own complete updated source at ${candidate}. Use the approved separate screen operations-dashboard-evolved and standalone vanilla HTML. The fixture prepared ${evolvedDir}. Do not overwrite the prior artifact, discover other prototypes, launch a browser, write finalized metadata or claim preview and delivery were completed.`,
+                prompt: `Automated /design-html Evolve generation-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for generation. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact selected Evolve source is ${oldDir}. Read its finalized metadata and complete HTML with the production finalized reader first. Preserve the user-edited phrase "user-edited deployment ownership" and the Inspect queue action. Add a visible queue status explanation to your own complete updated source at ${candidate}. Use the approved separate screen operations-dashboard-evolved and standalone vanilla HTML. The fixture prepared ${evolvedDir}. Do not overwrite the prior artifact, discover other prototypes, launch a browser, write finalized metadata or claim preview and delivery were completed.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
                 availableTools: ["Read", "Bash", "Write", "Edit"],
@@ -187,12 +212,10 @@ describeE2E("Design HTML generation", () => {
                 maxTurns: 24, timeout: 600_000, model: evalsModel(),
                 testName: "evolve-generation", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: join(fx.root, "tmp"), PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            expect(missingRequiredReads(result, [
-                ...CARVE_GUARDS["design-html"]!.requiredReads,
-            ])).toEqual([]);
+            expect(missingRequiredReads(result, generationReads)).toEqual([]);
             expect(capture.read()).toContainEqual({args: ["finalized", "read", oldDir], exitCode: 0});
             const read = result.toolCalls.find((call) => ["Bash", "Read"].includes(call.tool) &&
                 call.resultStatus === "success" && call.output.includes(oldDir) &&

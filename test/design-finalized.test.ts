@@ -14,6 +14,8 @@ import {
     type FinalizedDesignInput,
 } from "../lib/design-finalized.ts";
 
+// 作为页面来源的一像素图片
+const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6hUAAAAASUVORK5CYII=", "base64");
 const roots: string[] = [];
 
 /**
@@ -72,7 +74,7 @@ describe("finalized design", () => {
     test("records actual image and Plan inputs for each source mode", () => {
         const fx = fixture();
         const png = join(fx.root, "selected.png");
-        writeFileSync(png, Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6hUAAAAASUVORK5CYII=", "base64"));
+        writeFileSync(png, PNG);
         const plan = join(fx.root, "selected-plan.md");
         writeFileSync(plan, "# Selected Plan\n\nActual task\n");
         for (const sources of [
@@ -85,6 +87,28 @@ describe("finalized design", () => {
             expect(readFinalizedDesign(fx.designDir).metadata).toMatchObject(sources);
             expect(result.content).toBe(readFileSync(fx.stagedPath, "utf8"));
         }
+    });
+
+    test("reads and evolves the saved source after its historical references are removed", () => {
+        const fx = fixture();
+        const png = join(fx.root, "reference.png");
+        const plan = join(fx.root, "plan.md");
+        writeFileSync(png, PNG);
+        writeFileSync(plan, "# Selected Plan\n");
+        const initial = writeFinalizedDesign({...fx, input: {...fx.input, mode: "approved-mockup", source_mockup: png, source_plan: plan}});
+        rmSync(png);
+        rmSync(plan);
+        writeFileSync(initial.metadata.html_file, "<main>User edit</main>");
+        const prior = readFinalizedDesign(fx.designDir);
+        expect(prior).toEqual({...initial, content: "<main>User edit</main>"});
+        writeFileSync(fx.stagedPath, prior.content.replace("</main>", " with details</main>"));
+        const evolved = writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve"}});
+        expect(evolved.metadata).toMatchObject({mode: "evolve", source_mockup: null, source_plan: null});
+        expect(evolved.content).toBe("<main>User edit with details</main>");
+        for (const source of [{source_mockup: png}, {source_plan: plan}]) {
+            expect(() => writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve", ...source}})).toThrow(/ENOENT/);
+        }
+        expect(readFinalizedDesign(fx.designDir)).toEqual(evolved);
     });
 
     test("preserves each framework format including JavaScript React", () => {

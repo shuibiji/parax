@@ -30,6 +30,41 @@ const DEPENDENCIES = {
 };
 
 /**
+ * 按夹具当前已选的格式回答组件或语言问题
+ * @param record 本轮实际提问
+ * @param format 夹具要生成的组件格式
+ * @param answered 当前夹具已经回答的选择数
+ */
+function answerChoice(record: AuqToolRecord, format: typeof FORMATS[number], answered: number): string {
+    expect(answered).toBeLessThan(2);
+    expect(record.questions).toHaveLength(1);
+    const {question, options} = record.questions[0]!;
+    const labels = options.map(({label}) => label).join("\n");
+    const topic = `${question}\n${labels}`;
+    const language = /\blanguage\b|TypeScript|JavaScript|\b(?:TS|JS)\b/i;
+    if (answered === 0) {
+        expect(topic).not.toMatch(language);
+        expect(labels).toMatch(/vanilla|standalone|HTML/i);
+        expect(labels.toLowerCase()).toContain(format.framework);
+        return `Choose the ${format.framework} component.`;
+    }
+    expect(labels).toMatch(/TypeScript|\bTS\b/i);
+    expect(labels).toMatch(/JavaScript|\bJS\b/i);
+    return `Use ${format.language}.`;
+}
+
+test("an undecided component language is answered only after the format choice", () => {
+    const format = {question: "Choose an output format", options: [{label: "Standalone HTML"}, {label: "React component"}]};
+    const language = {question: "Choose a language", options: [{label: "TypeScript"}, {label: "JavaScript"}]};
+    const yesNo = {question: "Use TypeScript?", options: [{label: "Yes"}, {label: "No"}]};
+    expect(() => answerChoice({questions: [format, yesNo]}, FORMATS[0], 0)).toThrow();
+    expect(() => answerChoice({questions: [format, language]}, FORMATS[0], 0)).toThrow();
+    expect(answerChoice({questions: [format]}, FORMATS[0], 0)).toBe("Choose the react component.");
+    expect(answerChoice({questions: [language]}, FORMATS[0], 1)).toBe("Use TypeScript.");
+    expect(() => answerChoice({questions: [language]}, FORMATS[0], 2)).toThrow();
+});
+
+/**
  * 执行真实依赖安装、组件编译或浏览器命令
  * @param root 隔离项目目录
  * @param env 隔离环境
@@ -59,7 +94,7 @@ describeE2E("Design HTML framework selection and generation", () => {
                 }, tmpPrefix: `parax-e2e-design-framework-${format.framework}-`});
             const browserTmp = mkdtempSync(join(tmpdir(), "px-browser-"));
             const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: browserTmp,
-                PARAX_SESSION_KIND: "headless", SLUG: "fixture", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"};
+                PARAX_SESSION_KIND: "interactive", SLUG: "fixture", PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"};
             mkdirSync(join(fx.root, "tmp"));
             let page: ReturnType<typeof Bun.serve> | undefined;
             try {
@@ -73,7 +108,7 @@ describeE2E("Design HTML framework selection and generation", () => {
                 const componentFiles = () => [...new Bun.Glob("**/*.{tsx,jsx,svelte,vue}").scanSync({cwd: directory, absolute: true})];
                 const questions: AuqToolRecord[] = [];
                 const result = await runDesignCapture({
-                    prompt: `This is only the /design-html output-choice and generation stage. Read ${join(fx.root, "skills/design-html/sections/source-and-generation.md")} and ${join(fx.root, "skills/design-html/sections/pretext-patterns.md")} in full. This capture verifies those production Sections, not full entry loading or other stages. PARAX_ROOT=${fx.root}. The project package and lockfile contain its real installed framework and pinned Pretext 0.0.8. The user has selected a freeform deployment-queue page, but has NOT selected vanilla versus framework or TypeScript versus JavaScript. Inspect the actual package metadata and ask the production output-choice questions. The page has one Inspect queue button, an initial Idle status, and shows Queue ready after activation. Preserve the project README. Simple layout is sufficient and approved. After the answers, generate your own complete component under ${directory}/candidate with the appropriate extension. Use actual Pretext prepare/layout measurement and expose its measured lineCount as data-lines on main so the test can observe it. React must export its page component as default for the existing mounting consumer. Use the already installed dependencies; no install or lockfile change is needed. Stop after source generation. Do not run the browser, write finalized metadata, export DESIGN.md, copy to another project, or claim preview/delivery completed. The test will compile and render your actual output separately.`,
+                    prompt: `This is only the /design-html output-choice and generation stage. Read ${fx.skillPath} and follow its stage-loading instructions for the selected page. Skip only the generic preamble. This capture covers format selection and generation. PARAX_ROOT=${fx.root}. The project package and lockfile contain its real installed framework and pinned Pretext 0.0.8. The user has selected a freeform deployment-queue page, but has NOT selected vanilla versus framework or TypeScript versus JavaScript. Inspect the actual package metadata and ask the production output-choice questions. The page has one Inspect queue button, an initial Idle status, and shows Queue ready after activation. Preserve the project README. Simple layout is sufficient and approved. After the answers, generate your own complete component under ${directory}/candidate with the appropriate extension. Use actual Pretext prepare/layout measurement and expose its measured lineCount as data-lines on main so the test can observe it. React must export its page component as default for the existing mounting consumer. Use the already installed dependencies; no install or lockfile change is needed. Stop after source generation. Do not run the browser, write finalized metadata, export DESIGN.md, copy to another project, or claim preview/delivery completed. The test will compile and render your actual output separately.`,
                     workingDirectory: fx.root, runtimeRoot: fx.root, env,
                     allowedTools: ["Read", "Bash", "Write", "Edit", "AskUserQuestion"],
                     disallowedTools: ["Agent", "WebSearch", "WebFetch"],
@@ -84,18 +119,17 @@ describeE2E("Design HTML framework selection and generation", () => {
                      * @param record 实际提问
                      */
                     answer(record) {
-                        expect(JSON.stringify(record)).toMatch(/vanilla|framework|TypeScript|JavaScript|React|Svelte|Vue/i);
                         expect(componentFiles()).toEqual([]);
+                        const answer = answerChoice(record, format, questions.length);
                         questions.push(record);
-                        return `Choose ${format.framework}, not vanilla. Use ${format.language}. Keep the installed Pretext 0.0.8 and generate the requested page.`;
+                        return answer;
                     },
                 });
                 expect(result.exitReason, result.output).toBe("success");
+                expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success"
+                    && call.input.file_path === fx.skillPath)).toBe(true);
                 expect(missingRequiredReads(result, ["source-and-generation.md", "pretext-patterns.md"])).toEqual([]);
-                expect(questions.length).toBeGreaterThan(0);
-                expect(JSON.stringify(questions)).toMatch(/vanilla/i);
-                expect(JSON.stringify(questions)).toMatch(/TypeScript/i);
-                expect(JSON.stringify(questions)).toMatch(/JavaScript/i);
+                expect(questions).toHaveLength(2);
                 const components = componentFiles();
                 expect(components).toHaveLength(1);
                 const candidate = components[0]!;

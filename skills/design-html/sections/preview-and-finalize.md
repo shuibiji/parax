@@ -1,24 +1,38 @@
 <!-- AUTO-GENERATED from design-html/sections/preview-and-finalize.md.tmpl — do not edit directly -->
 ## Render, refine and save
 
-For vanilla, inline the single Pretext sentinel through `parax-design-html.ts inline`. The result
-contains one `data-parax-pretext="0.0.8"` script and `var Pretext=`. For a framework, compile and render
-with the actual installed package. Use the returned preview URL, not a source-file browser tab.
-Show the actual URL and the preview service process information. Clean up only the preview service started by this invocation
-when previewing ends; do not stop an existing project service.
+Preview the separate staged file. For standalone HTML use the inline command's returned `targetPath`;
+for a component compile and render it with the installed package. Use the actual preview address.
+When automated inspection is available, wait for fonts and layout. At 375, 768, 1024 and 1440 inspect
+screenshots, Console, network, DOM and accessibility. Exercise the primary action, focus, labels,
+states and navigation. Check measured lines, height, wrapping, overflow, dark mode and reduced motion.
+Keep viewport captures in the temporary screenshot directory.
 
-Wait for fonts and layout. At 375, 768, 1024 and 1440, inspect screenshots, Console, network, relevant
-DOM/CSS values and accessibility. Exercise the primary action, keyboard focus, visible labels,
-required states and navigation. Verify positive measured line counts/heights, line-height arithmetic,
-wrapping, no horizontal overflow and no clipped controls. Also inspect dark mode and reduced motion.
-A failed launch, missing width or unexecuted interaction is not a pass.
+If the first verification finds clipping, a misplaced control or another concrete issue, correct the
+staged page and recheck the affected areas before you show the preview. If the browser is unavailable,
+explain which checks did not run and give the user the working preview for feedback and approval.
+Before the first feedback question show available viewport screenshots inline. Each round, show the
+actual preview and any adopted PNG. Invite the user to resize the window and, for standalone HTML,
+click to edit text. Make targeted edits, preserve user changes, summarize the changes in two or three
+lines and repeat affected checks before showing the next preview. On acceptance proceed to Save.
 
-Change only the affected source for feedback, preserve working parts, and repeat relevant checks.
-Keep screenshots under the current design directory. After ten refinement rounds ask Continue / Finish.
-Before Save, show the actual result, source paths, format, evidence and limitations for confirmation.
-Offer the applicable root-system export only after the page is accepted and before writing metadata;
-finish its separate document confirmation if accepted. Then save through the finalized writer and
-strictly read back its metadata and actual content. Ask Copy to project /
-Iterate more / Done. Copy requires reading the target and confirming the exact integration change.
-Iterate more keeps the current mode; Done does not change project source. Do not promise browser
-success or project integration that was not executed.
+Use the retained root-system check and any Create or Skip choice. For Create, extract the approved
+page's CSS variables, font families and weights, palette, spacing, radii and shadows; show the rendered
+system for separate approval. Keep a successful `canonical` readback, or complete only the missing
+readback. A skipped, failed or pending export leaves the approved page available for independent save.
+
+Save the approved staged file with only the sources actually used. Compare the writer's `designDir`,
+ten metadata fields and full `content` to this draft's inputs and approved source. Deliver the exact
+directory and `metadata.html_file` on a match; do not issue a second read on success. Report a clear
+failure without delivering an old file; keep any completed system export. Only an unclear result
+needs `finalized read` of that directory; reuse a matching receipt without rewriting.
+
+Follow the selected next step; ask Copy / Iterate / Done only if undecided. For Copy, show the proposed
+file or read the existing target and show the change; obtain separate approval for that exact write.
+If the host restricts a project write (dependencies, root export or Copy), keep the approved input
+and target pending, continue permitted state-directory work, and resume after actual Plan Mode exit
+when writable under the original approval. Done leaves project source untouched. Iterate more returns
+to the staged preview in the same mode. Clean up only the preview service started by this invocation
+when finally leaving; keep existing services and the shared browser. Recommend Review without starting
+it; if the user selects this artifact, hand off the exact directory and file as a reference for the
+running page review.

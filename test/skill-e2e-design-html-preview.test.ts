@@ -8,7 +8,6 @@ import {join} from "node:path";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {captureDesignCli, cli, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
-import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {runDesignCapture} from "./helpers/design-html-review-capture.ts";
 import {missingRequiredReads} from "./helpers/transcript-analysis.ts";
 
@@ -27,7 +26,7 @@ describeE2E("Design HTML preview", () => {
             expect(inline.exitCode, inline.stderr.toString()).toBe(0);
             const capture = captureDesignCli(fx);
             const result = await runDesignCapture({
-                prompt: `Automated /design-html preview-stage test. Read ${fx.skillPath} and all three indexed sections in full. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact user-approved staged HTML is ${staged}, in design directory ${designDir}; it has not been visually verified in this session. Use the real production Browser to inspect screenshots at 375, 768, 1024 and 1440, inspect the rendered Pretext measurements and overflow, activate Inspect queue, check keyboard focus, Console and network. Read actual screenshot pixels and report the checks that actually ran. Fix only a problem actually observed, if any. Stop after preview, do not write finalized metadata, copy to the project or claim delivery.`,
+                prompt: `Automated /design-html preview-stage test. Read ${fx.skillPath} and follow its stage-loading instructions for this prepared preview. Skip only the generic preamble. PARAX_ROOT=${fx.root}. The exact user-approved staged HTML is ${staged}, in design directory ${designDir}; it has not been visually verified in this session. Use the real production Browser to inspect screenshots at 375, 768, 1024 and 1440, inspect the rendered Pretext measurements and overflow, activate Inspect queue, check keyboard focus, Console and network. Read actual screenshot pixels and report the checks that actually ran. Fix only a problem actually observed, if any. Stop after preview, do not write finalized metadata, copy to the project or claim delivery.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash", "Write", "Edit"],
                 availableTools: ["Read", "Bash", "Write", "Edit"],
@@ -35,12 +34,10 @@ describeE2E("Design HTML preview", () => {
                 maxTurns: 40, timeout: 480_000, model: evalsModel(),
                 testName: "approved-template-preview", logDir: fx.logDir,
                 env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "headless", SLUG: "fixture", ...capture.env},
+                    TMPDIR: fx.browserTmp, PARAX_SESSION_KIND: "spawned", SLUG: "fixture", ...capture.env},
             });
             expect(result.exitReason, result.output).toBe("success");
-            expect(missingRequiredReads(result, [
-                ...CARVE_GUARDS["design-html"]!.requiredReads, "pretext-patterns.md",
-            ])).toEqual([]);
+            expect(missingRequiredReads(result, ["preview-and-finalize.md"])).toEqual([]);
             const calls = capture.commands();
             for (const command of ["parax-browser.ts status", "parax-browser.ts responsive", "parax-browser.ts click",
                 "parax-browser.ts js", "parax-browser.ts console", "parax-browser.ts network"]) {
@@ -64,7 +61,7 @@ describeE2E("Design HTML preview", () => {
             for (const width of [375, 768, 1024, 1440]) {
                 const screenshot = screenshots.filter((image) => image.width === width).at(-1);
                 expect(screenshot).toBeDefined();
-                expect(screenshot!.path.startsWith(`${designDir}/`)).toBe(true);
+                expect(screenshot!.path.startsWith(`${fx.browserTmp}/`)).toBe(true);
                 expect(readImageMetadata(screenshot!.path)).toMatchObject({mimeType: "image/png", width});
                 expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
                     call.input.file_path === screenshot!.path)).toBe(true);

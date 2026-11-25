@@ -167,16 +167,19 @@ describe("gen-design-html-policy", () => {
         expect(output).toContain("component source is not a webpage");
     });
 
-    test("without a browser the user reviews the existing preview before export and save", () => {
+    test("presents the actual preview after available checks and before feedback", () => {
         const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
-        const preview = text.indexOf("local HTTP server");
         const load = text.indexOf('`parax-browser.ts load-html "<staged-finalized.html>"`');
-        expect(preview).toBeGreaterThanOrEqual(0);
-        expect(load).toBeGreaterThan(preview);
-        const addresses = text.slice(preview, load);
-        expect(addresses).toContain("staged file");
-        expect(addresses).toMatch(/rendered preview URL.*when the browser is available, load\b/i);
-        expect(text).toMatch(/browser is unavailable[^.]*existing preview[^.]*confirms it before export and save/i);
+        const fixes = text.indexOf("repeat affected checks");
+        const present = text.indexOf("Open the actual preview for the user");
+        const feedback = text.indexOf("Before asking for feedback the first time");
+        expect(load).toBeGreaterThanOrEqual(0);
+        expect(fixes).toBeGreaterThan(load);
+        expect(present).toBeGreaterThan(fixes);
+        expect(feedback).toBeGreaterThan(present);
+        const addresses = text.slice(present, feedback);
+        expect(addresses).toContain("local HTTP server or the staged file for vanilla");
+        expect(addresses).toContain("rendered preview URL for framework code");
         expect(text).toContain("automatic viewport verification was not run");
     });
     test("chooses the Pretext tier before deciding standalone HTML or a framework component", () => {
