@@ -235,7 +235,6 @@ describe("public config prompt", () => {
             "claude_api_recovery",
             "codex_reviews",
             "skip_eng_review",
-            "question_tuning",
         ]);
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
         expect(specs.find((spec) => spec.key === "skip_eng_review")?.label).toBe(
@@ -252,7 +251,6 @@ describe("public config prompt", () => {
             "claude_api_recovery",
             "codex_reviews",
             "skip_eng_review",
-            "question_tuning",
         ]);
         expect(keys).not.toContain("routing_declined");
     });
@@ -348,7 +346,6 @@ describe("public parax config command", () => {
             {key: "claude_api_recovery", value: "true"},
             {key: "codex_reviews", value: "enabled"},
             {key: "skip_eng_review", value: "false"},
-            {key: "question_tuning", value: "false"},
         ]);
 
         expect(run([process.execPath, CLI, "config", "set", "update_check", "false"], home).exitCode).toBe(0);

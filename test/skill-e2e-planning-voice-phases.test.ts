@@ -142,7 +142,7 @@ async function execute(item: PhaseCase): Promise<void> {
         writeFileSync(join(projectRoot, ".gitignore"), ".parax/\n", "utf8");
         writeFileSync(
             join(projectRoot, ".parax", "config.json"),
-            '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
+            '{"codex_reviews":"enabled","update_check":"false"}\n',
             "utf8",
         );
         writeFileSync(

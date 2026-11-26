@@ -14,7 +14,6 @@ import {
     PLANNING_VOICE_PHASES,
     PLANNING_VOICE_SOURCE,
 } from "../../scripts/resolvers/gen-planning-voice-protocol.ts";
-import {listQuestions} from "../../scripts/question-registry.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "../..");
@@ -134,11 +133,6 @@ function markerDecisionKey(
  * @returns 去重排序后的决策键
  */
 export function discoverProductionDecisionKeys(root = ROOT): string[] {
-    const questionKeys = listQuestions().flatMap((question) =>
-        question.options?.length
-            ? question.options.map((option) => `question:${question.id}:${option}`)
-            : [`question:${question.id}`]
-    );
     const markerKeys = ["claude", "codex"].flatMap((hostName) =>
         discoverRenderedDecisionMarkers(root, hostName).map(markerDecisionKey)
     );
@@ -148,7 +142,7 @@ export function discoverProductionDecisionKeys(root = ROOT): string[] {
         ...CODEX_SUBCOMMANDS.map((command) => `codex-subcommand:${command}`),
         ...Object.values(CODEX_RUN_STATUS).map((status) => `codex-status:${status}`),
     ];
-    return [...new Set([...questionKeys, ...markerKeys, ...taxonomyKeys])].sort();
+    return [...new Set([...markerKeys, ...taxonomyKeys])].sort();
 }
 
 /**

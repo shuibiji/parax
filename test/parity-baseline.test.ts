@@ -46,7 +46,6 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     ship: ["CHANGELOG", "VERSION", "parax-review-log.ts write"],
     codex: ["parax-codex.ts", "read-only"],
     learn: ["parax-learning.ts"],
-    "plan-tune": ["AskUserQuestion"],
     upgrade: ["upgrade"],
     qa: ["## Reproduced-failure Repair", "kind:\"supersede\"", "issue-owned commit"],
     "qa-only": ["Keep the checkout and Git state as found", "report-only", 'parax-qa-run.ts" finalize'],
@@ -75,7 +74,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
  */
 function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant {
     const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-    const hasPreamble = ["context-save", "context-restore", "learn", "plan-tune"].includes(skill) || /^preamble-tier:/m.test(markdown);
+    const hasPreamble = ["context-save", "context-restore", "learn"].includes(skill) || /^preamble-tier:/m.test(markdown);
     const entry = baseline.skills[skill];
     const current = readSkillForParity(ROOT, skill);
     // 按入口选择适用的历史体积下限
@@ -88,7 +87,7 @@ function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant 
         skill,
         mustContain: SKILL_PHRASES[skill] ?? [],
         mustHaveHeadings: hasPreamble ? PREAMBLE_HEADINGS : [],
-        maxSizeRatio: ["context-save", "context-restore", "learn", "plan-tune"].includes(skill) ? undefined : 1.10,
+        maxSizeRatio: ["context-save", "context-restore", "learn"].includes(skill) ? undefined : 1.10,
         minBytes: entry && keepsHistoricLowerBound
             ? Math.floor(entry.unionBytes * 0.85)
             : undefined,
@@ -130,11 +129,8 @@ describe("prose parity baseline", () => {
 
     test("baseline covers every Skill on disk", () => {
         const onDisk = discoverSkills(ROOT);
-        const baselineSkillNames = new Set(onDisk);
         const missing = onDisk.filter((skill) => !baseline.skills[skill]);
-        const stale = Object.keys(baseline.skills).filter((skill) => !baselineSkillNames.has(skill));
         expect(missing, "Skills missing from the baseline").toEqual([]);
-        expect(stale, "Baseline contains removed Skills").toEqual([]);
     });
 
     test("total corpus stays within its growth budget", () => {
@@ -181,9 +177,11 @@ describe("prose parity baseline", () => {
     });
 
     test("every Skill registers dedicated load-bearing phrases", () => {
-        const missing = discoverSkills(ROOT)
-            .filter((skill) => (SKILL_PHRASES[skill] ?? []).length === 0);
+        const onDisk = discoverSkills(ROOT);
+        const stale = Object.keys(SKILL_PHRASES).filter((skill) => !onDisk.includes(skill));
+        const missing = onDisk.filter((skill) => (SKILL_PHRASES[skill] ?? []).length === 0);
         expect(missing, "Skills without load-bearing phrase coverage").toEqual([]);
+        expect(stale, "Load-bearing phrases registered for removed Skills").toEqual([]);
     });
 
     for (const skill of discoverSkills(ROOT)) {

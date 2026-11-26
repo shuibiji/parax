@@ -344,7 +344,7 @@ Spec Review 在第一次展示草稿之前运行：
 然后：
 
 1. 按将要写入的样子展示完整的正式 Plan：有内容的节点按固定顺序全部显示，没有内容的节点省略。这是完整草稿，不是摘要，此时不发布。
-2. 展示后在同一个回复中按 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 提问：`Complete Plan draft — Accept, Revise, or Restart? <parax-qid:plan-publication-approve>`。工具可用时必须实际调用 AskUserQuestion；工具缺席、调用失败、等待结果和已有偏好自动作答均按公共合同处理。尚未取得发布决定时停下等待，不发布、不结束、不进入 Phase 6。
+2. 展示后在同一个回复中按 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 提问：`Complete Plan draft — Accept, Revise, or Restart?`。工具可用时必须实际调用 AskUserQuestion；工具缺席、调用失败和等待答复均按公共合同处理。尚未取得发布决定时停下等待，不发布、不结束、不进入 Phase 6。
 3. Accept（推荐）：冻结展示的内容并发布。Revise：按要求修改指定部分，重新展示完整草稿，再问一次。Restart：丢弃草稿和已选方向，回到 Phase 2，不发布。
 4. 只有 Accept 才发布；发布成功后处理有效复核统计，再执行 Capture Decisions。独立调用进入 Phase 6；父流程借用新 Plan 跳过 Phase 6，完成应做收尾后返回。仅借用需求重梳时按 Invocation Boundaries 由父流程接纳候选和发布，不执行此处独立发布。新 Plan 没有 Accept 时不发布、不写发布后统计，也不执行 Capture Decisions。
 5. Accept 后，把接受的字段序列化成一个 JSON 字符串，在同一个 Bash 调用中赋值给 `PLAN_JSON` 并运行：

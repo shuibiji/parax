@@ -58,7 +58,7 @@ describeE2E("Autoplan dual-voice completion", () => {
             writeFileSync(join(projectRoot, "package.json"),
                 '{"name":"autoplan-voices-fixture","private":true,"scripts":{"test":"bun test"}}\n');
             writeFileSync(join(projectRoot, ".parax/config.json"),
-                '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n');
+                '{"codex_reviews":"enabled","update_check":"false"}\n');
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");

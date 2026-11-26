@@ -17,7 +17,7 @@ const BIN = "${PARAX_ROOT}/bin/";
  * @returns 完整前言
  */
 function preamble(tier: number, options: {model?: string; host?: string} = {}): string {
-    return genPreamble(tier, RUNTIME_ROOT, BIN, "review", "model" in options ? options.model : "claude", options.host);
+    return genPreamble(tier, RUNTIME_ROOT, BIN, "model" in options ? options.model : "claude", options.host);
 }
 
 /**
@@ -42,12 +42,12 @@ function sections(output: string): Array<{heading: string; body: string}> {
 }
 
 /**
- * 取出前言的二级标题，Question Tuning 只取括号前的名字
+ * 取出前言的二级标题
  * @param output 前言文字
  * @returns 标题列表
  */
 function headings(output: string): string[] {
-    return sections(output).map(({heading}) => heading.replace(/ \(skip [^)]*\)$/, ""));
+    return sections(output).map(({heading}) => heading);
 }
 
 // 一级前言的小节顺序
@@ -65,7 +65,7 @@ const TIER2 = [
     "First-run guidance (one-time)", "Routing Setup", "AskUserQuestion Format",
     "Model-Specific Behavioral Patch (claude)", "Voice", "AI Knows a Lot. It Is Still a Dumbass.",
     "Make AI Speak Like a Human", "Context Recovery (soft directive)", "Completeness",
-    "Confusion Protocol", "Context Health (soft directive)", "Question Tuning", "Search Before Building",
+    "Confusion Protocol", "Context Health (soft directive)", "Search Before Building",
     "Completion Status Protocol", "Operational Self-Improvement", "Plan Status Footer",
 ];
 

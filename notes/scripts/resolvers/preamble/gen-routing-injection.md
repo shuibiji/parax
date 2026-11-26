@@ -4,7 +4,7 @@
 
 ## Purpose
 
-生成 “Routing Setup” 一节，一级、二级前言都有：全局说明文件和项目说明文件里都没有路由规则、用户也没拒绝过时，默认问一次要不要把 ParaX 的 Skill 路由规则写进当前宿主的全局说明文件。若[提问偏好](gen-question-tuning.md#flow)已为这道题选出推荐项 `accept`，就按该选择写入，不再提问。是否已有路由的检查（先查全局，再查项目最上层目录的同名文件，任一处有就算有）见[启动脚本](gen-preamble-bash.md#flow)。
+生成 “Routing Setup” 一节，一级、二级前言都有：全局说明文件和项目说明文件里都没有路由规则、用户也没拒绝过时，问一次要不要把 ParaX 的 Skill 路由规则写进当前宿主的全局说明文件。用户明确选择 `accept` 后才写入。是否已有路由的检查（先查全局，再查项目最上层目录的同名文件，任一处有就算有）见[启动脚本](gen-preamble-bash.md#flow)。
 
 - Claude：`${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`
 - Codex：`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`
@@ -40,10 +40,8 @@ HAS_ROUTING=error ─▶ 报告 ROUTING_STATUS，本次路由设置到此为止
 ROUTING_DECLINED 未取得 ─▶ 按启动脚本的偏好失败规则跳过本次问题，继续独立工作
 HAS_ROUTING=yes 或 ROUTING_DECLINED=true ─▶ 跳过提问和写入
 HAS_ROUTING=no 且 ROUTING_DECLINED=false
- ├─ 提问偏好已为本题选出 accept ─▶ 直接进入 accept 分支
- └─ 需要询问 ─▶ 用当前宿主的提问工具，以用户的语言问一次；展示目标路径和完整规则块，路径、Skill 名和命令保持原样。
-                问题末尾附上登记标记 <parax-qid:preamble-routing-injection>，选项 label 用登记键 accept、decline，说明写在 description。
-    按取得的选项继续：
+  ─▶ 用当前宿主的提问工具，以用户的语言问一次；展示目标路径和完整规则块，路径、Skill 名和命令保持原样。
+    按用户明确选择的选项继续：
       accept 把路由规则写进全局说明文件（推荐）
           ─▶ bun parax-routing-write.ts --host <宿主>
              全局文件已含字面文本 `## Skill routing` 就保持原样；否则追加固定块并读回检查标记。初次读取失败时不写入。
@@ -60,8 +58,8 @@ HAS_ROUTING=no 且 ROUTING_DECLINED=false
 | 子会话 | 跳过 | `genRoutingInjection`（`:19`） | `test/gen-routing-injection.test.ts`：子会话跳过 |
 | 路由探测失败，或有效结果带有读取错误 | `HAS_ROUTING=error` 时报告命令诊断，停止本次设置；有有效来源时保留结果，报告已遇到的读取错误 | 消费[启动检查结果](gen-preamble-bash.md#flow) | `test/routing-probe.test.ts`、`test/routing-write.test.ts`：来源失败与可用结果同时存在 |
 | ROUTING_DECLINED 未取得 | 跳过本次问题，继续独立工作 | 消费[启动偏好结果](gen-preamble-bash.md#flow) | `test/gen-routing-injection.test.ts`：未取得偏好时跳过 |
-| 没有路由且没拒绝过 | 默认问一次，展示路径和完整规则；本题的偏好已选出 `accept` 时不再问 | `genRoutingInjection`、[提问偏好](gen-question-tuning.md#flow) | `test/gen-routing-injection.test.ts` 检查实际发问的指令；用本题登记编号核对偏好命令的结果和推荐项 |
-| 用户选 `accept` 或本题的有效偏好选出 `accept` | 命令成功后按 `path` 和 `changed` 说明本次追加或已有标记；失败报告错误 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：创建、追加、已有标记及读取失败 |
+| 没有路由且没拒绝过 | 问一次，展示路径和完整规则 | `genRoutingInjection` | `test/gen-routing-injection.test.ts` 检查实际发问的指令 |
+| 用户明确选 `accept` | 命令成功后按 `path` 和 `changed` 说明本次追加或已有标记；失败报告错误 | `parax-routing-write.ts --host` | `test/routing-write.test.ts`：创建、追加、已有标记及读取失败 |
 | 选 decline | 本次继续手动调用；保存成功才提示恢复方法。失败报告实际错误，继续原任务 | `parax-config.ts set routing_declined true` | `test/gen-routing-injection.test.ts`：检查失败分支的文字，执行保存与恢复命令并分别读回 |
 | 已有路由或拒绝过 | 跳过提问和写入 | `genRoutingInjection` | `test/gen-routing-injection.test.ts`：跳过条件 |
 | Claude 和 Codex | 文件路径、`--host` 和规则块按宿主 | 同上 | `test/routing-probe.test.ts`、`test/gen-routing-injection.test.ts`：按宿主给路径和命令 |

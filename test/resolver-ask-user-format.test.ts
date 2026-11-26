@@ -67,13 +67,12 @@ describe("decision brief format", () => {
     });
 
     test("allows the hard-stop escape only for one-way stops and destructive confirmations", () => {
-        expect(out).toContain("For a question classified as one-way by `${PARAX_ROOT}/scripts/question-registry.ts`, or a confirmation of a destructive action, only the stop option may use `✅ No cons — this is a hard-stop choice`.");
+        expect(out).toContain("For a one-way choice that the caller requires the user to confirm, or a confirmation of a destructive action, only the stop option may use `✅ No cons — this is a hard-stop choice`.");
     });
 
     test("keeps the recommended marker on a neutral default", () => {
         expect(out).toMatch(/taste call/i);
         expect(out).toMatch(/`\(recommended\)` STAYS on the default option/);
-        expect(out).toMatch(/AUTO_DECIDE/);
     });
 
     test("closes the tradeoff with a Net line", () => {
@@ -212,14 +211,6 @@ describe("splitting more than four options", () => {
         expect(out).toContain("If you split, you checked dependencies between options before firing the chain");
     });
 
-    test("split questions always get a normal ask, whatever the saved preference", () => {
-        const guide = readFileSync(join(ROOT, "docs/askuserquestion-split.md"), "utf8");
-        expect(out).toContain("parax-question-preference.ts");
-        expect(out.replace(/\s+/g, " ")).toContain("always returns a normal ask for any `*-split-*` id: neither `never-ask` nor `ask-only-for-one-way` can skip a split question");
-        expect(out).toMatch(/the user's option set is sacred/);
-        expect(guide.replace(/\s+/g, " ")).toContain("even when a `never-ask` or `ask-only-for-one-way` preference exists for that exact id");
-    });
-
     test("links the complete split rules and read trigger", () => {
         expect(out).toContain("docs/askuserquestion-split.md");
         expect(out).toMatch(/on demand when N>4/);
@@ -236,12 +227,6 @@ describe("tool failure fallback", () => {
     test("prefers a host MCP AskUserQuestion variant over the native tool", () => {
         expect(out).toContain("**Rule:** if any `mcp__*__AskUserQuestion` variant is in your tool list, prefer it.");
         expect(out).toContain("Otherwise, use the native AskUserQuestion tool if it is listed.");
-    });
-
-    test("does not treat preference auto-selection as a failure", () => {
-        expect(out).toContain("[plan-tune auto-decide]");
-        expect(out).toMatch(/NOT a failure/);
-        expect(out).toMatch(/Do NOT retry, do NOT fall back to prose/);
     });
 
     test("keeps a possibly shown question waiting before any retry", () => {
@@ -302,24 +287,6 @@ describe("tool failure fallback", () => {
     });
 });
 
-describe("question-preference prefix remains consistent", () => {
-    const PREFIX = "[plan-tune auto-decide]";
-    const hookPath = join(ROOT, "hosts", "claude", "hooks", "question-preference-hook.ts");
-
-    test("the hook emits the documented prefix", () => {
-        expect(readFileSync(hookPath, "utf8"), `Hook prefix is missing: ${PREFIX}`)
-            .toContain(PREFIX);
-    });
-
-    test("the generator references the hook prefix", () => {
-        const hookSource = readFileSync(hookPath, "utf8");
-        expect(
-            hookSource.includes(PREFIX) && out.includes(PREFIX),
-            "The hook and generator prefixes differ",
-        ).toBe(true);
-    });
-});
-
 describe("preamble tier determines consumers", () => {
     /**
      * 读取指定 Skill 的前言层级
@@ -364,14 +331,14 @@ describe("preamble tier determines consumers", () => {
         expect(leaked, "Some non-tier-2 Skills include the question-format section").toEqual([]);
     });
 
-    test("the current mapping has 21 consumers and no exceptions", () => {
+    test("the current mapping has 20 consumers and no exceptions", () => {
         const tier2 = allSkills.filter((skill) => tierOf(skill) === 2);
         expect(
             tier2.length,
             `Tier-2 Skill count changed to ${tier2.length}: ${tier2.join(", ")}. ` +
             "Confirm that the change is intentional, then update this count.",
-        ).toBe(21);
+        ).toBe(20);
         expect(tier2).toContain("case-review");
-        expect(tier2.filter(hasSection)).toHaveLength(21);
+        expect(tier2.filter(hasSection)).toHaveLength(20);
     });
 });

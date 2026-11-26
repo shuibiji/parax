@@ -50,7 +50,7 @@ function prepareStateRoot(harnessRoot: string): string {
     mkdirSync(stateRoot, {recursive: true});
     writeFileSync(
         join(stateRoot, "config.json"),
-        '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+        '{"codex_reviews":"disabled","update_check":"false"}\n',
     );
     return stateRoot;
 }

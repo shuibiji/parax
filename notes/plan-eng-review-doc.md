@@ -441,7 +441,7 @@ Section 开头引用 [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) 的
 - 选项的完整度或类型差异使用公共提问格式，不另定评分格式；
 - 某段零问题时说明 `No issues, moving on` 并继续；
 - 以下写入不单独提问：第七节的回归测试，以及第九节的 NOT in scope、What already exists、Failure modes 和 5.7 的未解决决定。它们记录本合同规定的回归测试要求、已有的用户决定和仓库事实；
-- 提问工具选择、自动作答和失败分支直接引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)，消费公共步骤返回的有效决定，不另设自动选择规则。公共步骤要求停止或等待时遵从；已展示或可能已展示且尚未作答时停在原题，不重试、不另发文字版，不把缺失答复当作同意；
+- 提问工具选择和调用失败时的处理遵循 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)，按有效答复继续；spawned 会话仅在已有授权内回退。公共步骤要求停止或等待时遵从；已展示或可能已展示且尚未作答时停在原题，不重试、不另发文字版，不把缺失答复当作同意；
 - Section 1 之后引用 [Confidence Calibration](scripts/resolvers/gen-confidence-calibration.md)，结果约束全部评审段。
 
 ### 5.6 Decision Handling

@@ -15,7 +15,7 @@ const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 const FIXTURES: Record<string, string> = {
     "README.md": "# exception fixture\n",
     "src/app.js": "export const value = 1;\n",
-    ".state/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    ".state/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**

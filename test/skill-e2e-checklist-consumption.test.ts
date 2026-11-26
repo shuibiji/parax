@@ -33,7 +33,7 @@ const IMPLEMENT_REFERENCES = [
 const BASE_CONFIG = {
     "package.json": '{"name":"checklist-e2e","private":true,"scripts":{"test":"bun test"}}\n',
     ".gitignore": ".cache/\n.claude/\n.parax/*\nIMPLEMENT.md\nREVIEW.md\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 const IMPLEMENT_WORK = `# Work

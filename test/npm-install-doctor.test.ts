@@ -293,8 +293,8 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("runtime assets 16/16");
         expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
         expect(result.stdout).toContain("legacy flat skill registrations absent");
-        expect(result.stdout).toContain("skills 28/28");
-        expect(result.stdout).toContain("plugin hooks 8/8");
+        expect(result.stdout).toContain("skills 27/27");
+        expect(result.stdout).toContain("plugin hooks 7/7");
         expect(result.stdout).toContain("settings hook copy absent");
         expect(result.stdout).toContain("HEALTHY");
     });
@@ -313,8 +313,8 @@ describe("npm packaged parax doctor", () => {
         expect(result.stdout).toContain("Codex legacy recursive runtime absent");
         expect(result.stdout).toContain("Codex legacy plugin registration absent");
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
-        expect(result.stdout).toContain("skills 27/27");
-        expect(result.stdout).toContain("generated artifacts 27/27");
+        expect(result.stdout).toContain("skills 26/26");
+        expect(result.stdout).toContain("generated artifacts 26/26");
         expect(result.stdout).toContain("OpenAI Codex CLI safety hooks 2/2");
         expect(result.stdout).toContain("HEALTHY");
     });
@@ -386,7 +386,7 @@ describe("npm packaged parax doctor", () => {
         const pluginHooks = JSON.parse(readFileSync(pluginHooksPath, "utf8")) as {
             hooks: Record<string, HookEntry[]>;
         };
-        pluginHooks.hooks.PreToolUse?.shift();
+        pluginHooks.hooks.PostToolUse?.shift();
         writeFileSync(pluginHooksPath, JSON.stringify(pluginHooks, null, 2) + "\n");
 
         const codexHooksPath = join(value.env.CODEX_HOME, "hooks.json");
@@ -485,7 +485,7 @@ describe("npm packaged parax doctor", () => {
 
         expect(result.exitCode).toBe(1);
         expect(output(result)).toContain("Claude settings are invalid JSON");
-        expect(output(result)).toContain("plugin hooks 8/8");
+        expect(output(result)).toContain("plugin hooks 7/7");
     });
 
     test("ignores foreign same-prefix siblings but reports exact-name and runtime conflicts", () => {

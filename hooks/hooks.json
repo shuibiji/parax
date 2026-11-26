@@ -55,27 +55,10 @@
         ]
       }
     ],
-    "PreToolUse": [
-      {
-        "matcher": "(AskUserQuestion|mcp__.*__AskUserQuestion)",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/question-preference-hook",
-            "timeout": 5
-          }
-        ]
-      }
-    ],
     "PostToolUse": [
       {
         "matcher": "(AskUserQuestion|mcp__.*__AskUserQuestion)",
         "hooks": [
-          {
-            "type": "command",
-            "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/question-log-hook",
-            "timeout": 5
-          },
           {
             "type": "command",
             "command": "\"${PARAX_ROOT}\"/hosts/claude/hooks/auq-error-fallback-hook",

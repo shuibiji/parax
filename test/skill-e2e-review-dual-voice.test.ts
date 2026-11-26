@@ -118,7 +118,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
         runtimePaths: ["bin", "lib"],
         fixtures: {
             ".gitignore": ".parax/\n",
-            ".parax/config.json": '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
+            ".parax/config.json": '{"codex_reviews":"enabled","update_check":"false"}\n',
             "src/math.ts": BASE_SOURCE,
         },
         tmpPrefix: `parax-e2e-review-voices-${mode}-`,

@@ -80,7 +80,7 @@ test("every preamble consumer prints the validated session kind", () => {
     const consumers = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})]
         .filter((rel) => /^preamble-tier:\s*\d+/m.test(readFileSync(join(ROOT, rel), "utf8")))
         .map((rel) => rel.split("/")[1]!);
-    expect(consumers).toHaveLength(21);
+    expect(consumers).toHaveLength(20);
     expect(consumers).toContain("plan-design-review");
     expect(consumers).toContain("case-review");
     for (const name of consumers) {

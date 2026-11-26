@@ -109,10 +109,10 @@ describe("preamble Bash execution", () => {
         expect(status, `Preamble Bash failed:\n${output.slice(0, 600)}`).toBe(0);
     });
 
-    test("uses the same script in every Skill's preamble", () => {
-        for (const [skill, tier] of [["review", 2], ["plan", 2], ["learn", 1]] as const) {
-            const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, "claude", "claude");
-            expect(bashBlock(preamble, skill), `${skill} preamble differs`).toBe(generatedPreambleBash());
+    test("uses the same script in both preamble tiers", () => {
+        for (const tier of [1, 2]) {
+            const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude", "claude");
+            expect(bashBlock(preamble, `tier ${tier}`), `Tier ${tier} preamble differs`).toBe(generatedPreambleBash());
         }
     });
 
@@ -154,7 +154,6 @@ describe("preamble state output", () => {
         "HAS_ROUTING",
         "ROUTING_STATUS",
         "ROUTING_DECLINED",
-        "QUESTION_TUNING",
         "REPO_ROOT",
         "BRANCH",
         "SESSION_KIND",
@@ -184,11 +183,8 @@ describe("preamble output value domains", () => {
             .toContain(echoed("SESSION_KIND") ?? "<missing>");
     });
 
-    test("prints true or false for boolean preferences", () => {
-        for (const key of ["ROUTING_DECLINED", "QUESTION_TUNING"]) {
-            expect(["true", "false"], `${key} is not true or false`)
-                .toContain(echoed(key) ?? "<missing>");
-        }
+    test("prints true or false for ROUTING_DECLINED", () => {
+        expect(["true", "false"]).toContain(echoed("ROUTING_DECLINED") ?? "<missing>");
     });
 
     test("prints yes or no for marker states", () => {

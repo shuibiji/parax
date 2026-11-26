@@ -623,7 +623,7 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(afterFirstSetup.claudeRuntime).toBe(true);
         expect(afterFirstSetup.codexRuntime).toBe(true);
         expect(afterFirstSetup.claudeSkills).toEqual(["parax"]);
-        expect(afterFirstSetup.codexSkills).toHaveLength(27);
+        expect(afterFirstSetup.codexSkills).toHaveLength(26);
         expect(afterFirstSetup.codexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
         expect(afterFirstSetup.codexSkills).toContain("parax-plan");
         expect(afterFirstSetup.codexSkills).toContain("parax-review");

@@ -4,10 +4,8 @@
 import {describe, expect, test} from "bun:test";
 import {parseConfigArgv} from "../bin/parax-config.ts";
 import {parseCodexArgv} from "../bin/parax-codex.ts";
-import {parseCodexSessionImportArgv} from "../bin/parax-codex-session-import.ts";
 import {parseLearningArgv} from "../bin/parax-learning.ts";
 import {parseReviewLogArgv} from "../bin/parax-review-log.ts";
-import {parseQuestionPreferenceArgv} from "../bin/parax-question-preference.ts";
 import {parseVersionBumpArgv} from "../bin/parax-version-bump.ts";
 import {parseNextVersionArgv} from "../bin/parax-next-version.ts";
 
@@ -75,32 +73,6 @@ describe("codex argv", () => {
     });
 });
 
-describe("codex session import argv", () => {
-    test("accepts latest, explicit file, since, and help shapes", () => {
-        expect(parseCodexSessionImportArgv([])).toEqual({ok: true, value: {mode: "latest"}});
-        expect(parseCodexSessionImportArgv(["rollout.jsonl"])).toEqual({
-            ok: true,
-            value: {mode: "explicit", path: "rollout.jsonl"},
-        });
-        expect(parseCodexSessionImportArgv(["--since", "2026-08-16T00:00:00Z"])).toEqual({
-            ok: true,
-            value: {mode: "since", sinceMs: Date.parse("2026-08-16T00:00:00Z")},
-        });
-        expect(parseCodexSessionImportArgv(["--help"])).toEqual({
-            ok: true,
-            value: {mode: "help"},
-        });
-    });
-
-    test("rejects missing since values, invalid dates, unknown flags, and extra arguments", () => {
-        bad(parseCodexSessionImportArgv(["--since"]));
-        bad(parseCodexSessionImportArgv(["--since", "not-a-timestamp"]));
-        bad(parseCodexSessionImportArgv(["--bogus"]));
-        bad(parseCodexSessionImportArgv(["rollout.jsonl", "extra"]));
-        bad(parseCodexSessionImportArgv(["--help", "extra"]));
-    });
-});
-
 describe("learning and review-log argv", () => {
     test("accepts documented stdin commands, search flags, and read shape", () => {
         ok(parseLearningArgv(["log"]));
@@ -130,34 +102,6 @@ describe("learning and review-log argv", () => {
         bad(parseReviewLogArgv(["render-report", "plan.md", "--bogus", "value"]));
         bad(parseReviewLogArgv(["render-report", "plan.md", "--review", "ship", "--cross-model", ""]));
         bad(parseReviewLogArgv(["render-report", "plan.md", "--review", "plan-review", "--cross-model", "", "--unresolved"]));
-    });
-});
-
-describe("question-preference argv", () => {
-    test("accepts documented commands and argument counts", () => {
-        expect(parseQuestionPreferenceArgv(["--check", "question-id", "summary"])).toEqual({
-            ok: true,
-            value: {cmd: "--check", questionId: "question-id", summary: "summary"},
-        });
-        ok(parseQuestionPreferenceArgv(["--write", '{"question_id":"q"}']));
-        ok(parseQuestionPreferenceArgv(["--stats"]));
-        ok(parseQuestionPreferenceArgv(["--read"]));
-        ok(parseQuestionPreferenceArgv(["--clear", "question-id"]));
-        ok(parseQuestionPreferenceArgv([]));
-    });
-
-    test("allows omitted check and clear values but rejects missing write payload", () => {
-        ok(parseQuestionPreferenceArgv(["--check"]));
-        ok(parseQuestionPreferenceArgv(["--clear"]));
-        bad(parseQuestionPreferenceArgv(["--write"]));
-    });
-
-    test("rejects trailing arguments and a second subcommand", () => {
-        bad(parseQuestionPreferenceArgv(["--stats", "extra"]));
-        bad(parseQuestionPreferenceArgv(["--read", "--stats"]));
-        bad(parseQuestionPreferenceArgv(["--write", "{}", "extra"]));
-        bad(parseQuestionPreferenceArgv(["--check", "question-id", "summary", "extra"]));
-        bad(parseQuestionPreferenceArgv(["--clear", "question-id", "extra"]));
     });
 });
 

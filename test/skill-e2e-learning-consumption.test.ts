@@ -24,7 +24,7 @@ const paid = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 const LEARNING_KEY = "session-expiry-sable-37";
 const EFFECT_MARKER = "sable-37";
-const CONFIG = '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n';
+const CONFIG = '{"codex_reviews":"disabled","update_check":"false"}\n';
 
 const BASELINE_SESSION_TEST = [
     'import {expect, test} from "bun:test";',

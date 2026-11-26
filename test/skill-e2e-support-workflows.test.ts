@@ -175,48 +175,6 @@ gateTest("learn consumes seeded JSONL through search", async () => {
     }
 }, 420_000);
 
-const tuneCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune")!;
-gateTest("plan-tune inspects a seeded question log and runs stats", async () => {
-    const ctx = context("plan-tune", tuneCase.runtimePaths);
-    try {
-        for (const [file, ...args] of [
-            ["parax-config.ts", "set", "question_tuning", "true"],
-            ...[
-                {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", user_choice: "revise", recommended: "accept", source: "agent"},
-                {question_id: "plan-publication-approve", skill: "plan", question_summary: "Approve Plan publication?", user_choice: "revise", recommended: "accept", source: "agent"},
-                {question_id: "autoplan-continue", skill: "autoplan", question_summary: "Continue to the next phase?", user_choice: "continue", recommended: "continue", source: "agent"},
-            ].map((row) => ["parax-question-log.ts", JSON.stringify(row)]),
-            ...Object.entries({"plan-publication-approve": "never-ask", "autoplan-continue": "always-ask"})
-                .map(([question_id, preference]) => ["parax-question-preference.ts", "--write", JSON.stringify({question_id, preference, source: "plan-tune"})]),
-        ]) {
-            const seed = Bun.spawnSync([process.execPath, join(ctx.fx.root, "bin", file!), ...args], {
-                cwd: ctx.fx.root,
-                env: {...process.env, HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot},
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-            expect(seed.exitCode, seed.stderr.toString()).toBe(0);
-        }
-
-        const result = await run(ctx, "PLAN-TUNE-REPORT.md", [
-            `Read ${ctx.fx.skillPath} and review the recorded questions.`,
-            "Run the Review question log inspection block against the preloaded question-log.jsonl,",
-            "then run parax-question-preference.ts --stats. Do not set, clear, or write any preference.",
-            "Report the most-overridden question and all preference counts.",
-        ].join("\n"));
-        measured(result, "plan-tune");
-        assertExecution(ctx, result, "parax-question-preference", tuneCase.forbiddenCommandFragments);
-        assertExecution(ctx, result, "parax-question-log", tuneCase.forbiddenCommandFragments);
-        const report = reportText(ctx.fx, "PLAN-TUNE-REPORT.md");
-        expect(report).toContain("plan-publication-approve");
-        expect(report).toMatch(/(?:TOTAL|total)\D*2/);
-        expect(report).toMatch(/(?:NEVER_ASK|never-ask)\D*1/i);
-        expect(report).toMatch(/(?:ALWAYS_ASK|always-ask)\D*1/i);
-    } finally {
-        ctx.fx.cleanup();
-    }
-}, 420_000);
-
 const upgradeCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "upgrade")!;
 gateTest("upgrade stays offline when update_check is false", async () => {
     const ctx = context("upgrade", upgradeCase.runtimePaths);

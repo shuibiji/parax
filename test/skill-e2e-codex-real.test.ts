@@ -146,7 +146,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 "accounts.js": "export function lookup(id) { return id; }\n",
-                ".parax/config.json": '{"codex_reviews":"enabled","question_tuning":"false","update_check":"false"}\n',
+                ".parax/config.json": '{"codex_reviews":"enabled","update_check":"false"}\n',
             },
             tmpPrefix: "parax-e2e-codex-skill-",
         });
@@ -362,7 +362,6 @@ describeCodex("real Codex paid E2E", () => {
 
             mkdirSync(stateRoot, {recursive: true});
             writeFileSync(join(stateRoot, "config.json"), JSON.stringify({
-                question_tuning: "false",
                 update_check: "false",
             }));
             for (const marker of [

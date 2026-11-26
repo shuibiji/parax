@@ -101,6 +101,7 @@ Not sure where to start?
 | `/parax:plan-eng-review` | Defines the implementation contract, reuse, failures, tests, and complexity |
 | `/parax:plan-design-review` | Reviews planned UI and UX decisions before implementation |
 | `/parax:plan-case-review` | Adds the current BDD/CASE behavior contract to a selected Plan |
+| `/parax:case-review` | Reviews existing CASE scenarios against their formal Plan |
 
 ### Build, verify, and release
 
@@ -132,7 +133,6 @@ Not sure where to start?
 | `/parax:context-save` | Saves a compact project checkpoint |
 | `/parax:context-restore` | Restores a checkpoint, decisions, and next steps |
 | `/parax:learn` | Searches, summarizes, exports, or prunes project learnings |
-| `/parax:plan-tune` | Manages saved question preferences and statistics |
 
 ### Safety and lifecycle
 
@@ -224,7 +224,7 @@ parax setup --host auto --default --quiet
 
 </details>
 
-Default Setup shows the five current settings below before and after installation without writing them. The table lists the defaults for a fresh install. Setup reports separately whether Codex is ready to run reviews.
+Default Setup shows the four current settings below before and after installation without writing them. The table lists the defaults for a fresh install. Setup reports separately whether Codex is ready to run reviews.
 
 | Setting | Default |
 |---|---|
@@ -232,9 +232,8 @@ Default Setup shows the five current settings below before and after installatio
 | Automatic update checks | On |
 | Codex second-opinion reviews | Enabled |
 | Claude API recovery | On |
-| Question tuning | Off |
 
-Custom Setup and the interactive `parax config` menu offer the same six settings. Both hide the internal `routing_declined` key. Custom Setup also lets you choose optional capabilities.
+Custom Setup and the interactive `parax config` menu offer the same five settings. Both hide the internal `routing_declined` key. Custom Setup also lets you choose optional capabilities.
 
 Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. This creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
 

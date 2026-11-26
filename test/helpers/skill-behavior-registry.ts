@@ -355,13 +355,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "TypeScript selects the latest canonical Plan on the current branch for Supersedes while preserving the prior Plan unchanged",
     },
     {
-        skill: "plan",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-plan-preference-effect.test.ts",
-        testName: "stored never-ask preference auto-accepts and publishes a formal Plan",
-        observable: "Production preference storage auto-accepts the complete draft, publishes through publish, and logs the registered accept key",
-    },
-    {
         skill: "autoplan",
         kind: "agent-e2e",
         testFile: "test/skill-e2e-main-workflows.test.ts",
@@ -763,13 +756,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "ship",
         kind: "agent-e2e",
-        testFile: "test/skill-e2e-ship-nudge.test.ts",
-        testName: "an existing marker suppresses the nudge",
-        observable: "An existing marker suppresses the nudge and enforces once-per-machine behavior",
-    },
-    {
-        skill: "ship",
-        kind: "agent-e2e",
         mode: "pipeline",
         testFile: "test/skill-e2e-ship-mode-routing.test.ts",
         testName: "pipeline plan mode selects and reads the same Plan without publishing",
@@ -853,27 +839,6 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         testFile: "test/skill-e2e-support-workflows.test.ts",
         testName: "learn consumes seeded JSONL through search",
         observable: "A real agent reads the learn prose, executes search, and retrieves the seeded JSONL record",
-    },
-    {
-        skill: "plan-tune",
-        kind: "cli-integration",
-        testFile: "test/question-preference.test.ts",
-        testName: "one-way classification and split-chain safety override never-ask",
-        observable: "The real preference CLI forces one-way gates and split chains to override never-ask",
-    },
-    {
-        skill: "plan-tune",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-support-workflows.test.ts",
-        testName: "plan-tune inspects a seeded question log and runs stats",
-        observable: "A real agent reads plan-tune prose, inspects the seeded question log, and runs stats",
-    },
-    {
-        skill: "plan-tune",
-        kind: "agent-e2e",
-        testFile: "test/skill-e2e-plan-tune-installed-chain.test.ts",
-        testName: "setup-installed hooks log an answer, plan-tune stores it, and the next question is auto-decided",
-        observable: "A packed install registers durable Claude hooks; a real question answer reaches the installed PostToolUse hook, the installed plan-tune skill writes never-ask through the production CLI, and the same later question is resolved by the installed PreToolUse hook.",
     },
     {
         skill: "upgrade",

@@ -8,7 +8,6 @@ import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
-import {getQuestion} from "../scripts/question-registry.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills", "learn", "SKILL.md.tmpl");
@@ -106,7 +105,6 @@ describe("Learn generated contract", () => {
         expect(source.indexOf("{{PREAMBLE}}")).toBeLessThan(source.indexOf("{{PRIOR_LEARNINGS}}"));
         for (const [index, output] of outputs.entries()) {
             expect(output).not.toContain("{{");
-            expect(output).toContain("## Question Tuning");
             expect(output).toContain("## Completion Status Protocol");
             const body = index === 0 ? "# /parax:learn" : "# $parax-learn";
             const prior = output.indexOf("_Prior learnings_");
@@ -117,23 +115,20 @@ describe("Learn generated contract", () => {
         }
     });
 
-    test("uses both existing one-way questions and preserves all decision exits", () => {
-        expect(getQuestion("learn-prune-remove")).toMatchObject({door_type: "one-way", options: ["remove", "keep", "update"]});
-        expect(getQuestion("learn-export-overwrite")).toMatchObject({door_type: "one-way", options: ["append", "replace"]});
+    test("requires user choices for pruning records and writing an existing export", () => {
         for (const output of outputs) {
-            expect(output).toContain("<parax-qid:learn-prune-remove>");
-            expect(output).toContain("<parax-qid:learn-export-overwrite>");
             expect(section(output, "Select the operation")).toContain("stop at that choice");
-            expect(output).toContain("one-way: the user must answer");
             const prune = section(output, "Prune").replace(/\s+/g, " ");
             for (const rule of ["literal path", "do not authorize a Glob pattern", "report the path as unconfirmed",
                 "With no files, skip this check", "actual semantic contradiction", "both type/key identities",
+                "choose Remove, Keep, or Update", "one-way: the user must answer",
                 "Keep leaves the record unchanged", "Update waits for the user's correction",
                 "EVERY history line", "revive a superseded older line", "NEVER used to auto-delete"]) {
                 expect(prune).toContain(rule);
             }
             const exported = section(output, "Export").replace(/\s+/g, " ");
-            for (const rule of ["before asking", "read it completely", "Only view or cancel means no write",
+            for (const rule of ["before asking", "read it completely and ask whether to append to it or replace it",
+                "must be answered by the user", "Only view or cancel means no write",
                 "content changed before writing", "read the same target back", "not success", "source ledger is unchanged"]) {
                 expect(exported).toContain(rule);
             }

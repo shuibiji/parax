@@ -416,7 +416,6 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(setupResult.stdout).toContain("Codex second-opinion reviews: Enabled");
         expect(setupResult.stdout).toContain("Claude API failure recovery: On");
         expect(setupResult.stdout).not.toContain("Cross-project learnings");
-        expect(setupResult.stdout).toContain("Question tuning: Off");
     });
 
     test("installs one local Claude plugin with original Skill names", () => {
@@ -436,7 +435,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
 
         const pluginSkills = join(pluginRoot, "skills");
         const installed = readdirSync(pluginSkills).sort();
-        expect(installed).toHaveLength(28);
+        expect(installed).toHaveLength(27);
         expect(installed).toContain("plan");
         expect(installed).toContain("qa");
         expect(installed).toContain("qa-only");
@@ -486,21 +485,26 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
 
         const pluginEntries = Object.entries(pluginHooks.hooks)
             .flatMap(([event, entries]) => entries.map((entry) => ({event, entry})));
-        expect(pluginEntries).toHaveLength(8);
+        expect(pluginEntries).toHaveLength(7);
         expect(pluginEntries.map(({event}) => event).sort()).toEqual([
             "PostToolUse",
             "PostToolUseFailure",
-            "PreToolUse",
             "SessionEnd",
             "Stop",
             "StopFailure",
             "UserPromptExpansion",
             "UserPromptSubmit",
         ]);
+        for (const event of ["PostToolUse", "PostToolUseFailure"]) {
+            expect(pluginHooks.hooks[event]).toEqual([{
+                matcher: "(AskUserQuestion|mcp__.*__AskUserQuestion)",
+                hooks: [{type: "command", command: `"${runtimeRoot}"/hosts/claude/hooks/auq-error-fallback-hook`, timeout: 5}],
+            }]);
+        }
         const commands = pluginEntries
             .flatMap(({entry}) => entry.hooks ?? [])
             .map((hook) => hook.command ?? "");
-        expect(commands).toHaveLength(9);
+        expect(commands).toHaveLength(7);
         expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/recovery-hook")))
             .toHaveLength(5);
         expect(commands.filter((command) => command.endsWith("/hosts/claude/hooks/careful-hook")))

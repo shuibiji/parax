@@ -37,7 +37,7 @@ const FIXTURES: Record<string, string> = {
     "CHANGELOG.md": "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n- baseline\n",
     "README.md": "# fixture\n",
     "src/api.js": "export function handle(req) { return {ok: true}; }\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**

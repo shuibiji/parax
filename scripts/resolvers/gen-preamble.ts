@@ -17,7 +17,6 @@ import {genContextRecovery} from "./preamble/gen-context-recovery.ts";
 import {genCompleteness} from "./preamble/gen-completeness.ts";
 import {genConfusionProtocol} from "./preamble/gen-confusion-protocol.ts";
 import {genContextHealth} from "./preamble/gen-context-health.ts";
-import {genQuestionTuning} from "./preamble/gen-question-tuning.ts";
 import {genSearchBeforeBuilding} from "./preamble/gen-search-before-building.ts";
 import {genCompletionStatus} from "./preamble/gen-completion-status.ts";
 
@@ -26,7 +25,6 @@ import {genCompletionStatus} from "./preamble/gen-completion-status.ts";
  * @param tier 前言等级
  * @param runtimeRootVar ParaX 运行时目录表达式
  * @param binDir ParaX 命令目录表达式
- * @param skillName 当前 Skill 名称
  * @param model 构建的模型类别
  * @param hostName 目标宿主名称
  * @returns 完整前言
@@ -35,7 +33,6 @@ export function genPreamble(
     tier: number,
     runtimeRootVar: string,
     binDir: string,
-    skillName: string,
     model?: string,
     hostName?: string,
 ): string {
@@ -57,7 +54,6 @@ export function genPreamble(
             genCompleteness(model),
             genConfusionProtocol(),
             genContextHealth(),
-            genQuestionTuning(skillName, runtimeRootVar, binDir, hostName),
             genSearchBeforeBuilding(runtimeRootVar),
         ] : []),
         genCompletionStatus(),

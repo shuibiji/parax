@@ -91,7 +91,7 @@ describe("global config storage schema", () => {
         const initial = JSON.stringify({
             unexpected: 42, workspace_root: "/old", tui_language: "auto", ui_language: "zh-CN",
             cross_project_learnings: value, explain_level: "terse", auto_upgrade: value, ship_tests: value,
-            codex_reviews: "disabled",
+            question_tuning: value, codex_reviews: "disabled",
         });
         const root = storeConfig(initial);
         const get = runConfig(root, ["get", "codex_reviews"]);
@@ -112,7 +112,7 @@ describe("global config storage schema", () => {
     });
 
     test("reset saves only remaining known keys", () => {
-        const root = storeConfig({unexpected: "value", update_check: "false", codex_reviews: "disabled"});
+        const root = storeConfig({unexpected: "value", question_tuning: "true", update_check: "false", codex_reviews: "disabled"});
         const result = runConfig(root, ["reset", "update_check"]);
         expect(result.exitCode, result.stderr).toBe(0);
         expect(JSON.parse(readFileSync(result.configPath, "utf8"))).toEqual({codex_reviews: "disabled"});
@@ -135,6 +135,7 @@ describe("global config storage schema", () => {
 
     test.each([
         ["unexpected", "old"], ["explain_level", "terse"], ["auto_upgrade", "true"], ["ship_tests", "false"],
+        ["question_tuning", "true"],
     ])("rejects unknown CLI key %s even when it exists on disk", (key, value) => {
         const initial = JSON.stringify({[key]: value, codex_reviews: "disabled"});
         const root = storeConfig(initial);

@@ -26,20 +26,17 @@ describe("genRoutingInjection", () => {
         expect(CLAUDE).toContain("report any read errors in `ROUTING_STATUS`, even when another file supplies routing");
     });
 
-    test("asks the registered question with its two stable option keys and commands", () => {
-        expect(CLAUDE.replace(/\s+/g, " ")).toContain("This is the registered question `preamble-routing-injection`: the option labels are the stable keys `accept` and `decline`");
+    test("asks once and writes the displayed rules on explicit acceptance", () => {
         expect(CLAUDE).toContain("- `accept` (recommended) — add the routing rules below to `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/CLAUDE.md`; the writer creates the file when it does not exist.");
         expect(CLAUDE).toContain("- `decline` — keep invoking Skills manually.");
-        expect(CLAUDE).toContain("Append `<parax-qid:preamble-routing-injection>` to the question.");
         expect(CLAUDE).toContain("Show the target path and the full rules block below in the question.");
-        expect(CLAUDE).toContain("bun \"${PARAX_ROOT}/bin/parax-routing-write.ts\" --host claude");
+        expect(CLAUDE).toContain('If the user explicitly chooses `accept`, run:\n\n```bash\nbun "${PARAX_ROOT}/bin/parax-routing-write.ts" --host claude');
         expect(CLAUDE).toContain(routingBlockForHost("claude"));
         expect(CLAUDE).toContain("Treat the write as done only when the command exits zero and prints one complete JSON object");
         expect(CLAUDE.replace(/\s+/g, " ")).toContain("On any failure, report the error and do not say routing was enabled.");
         expect(CLAUDE).toContain([
             "If `HAS_ROUTING` is `no` AND `ROUTING_DECLINED` is `false`:",
-            "- If the preference for this question has already resolved to `accept`, follow the `accept` step without asking.",
-            "- Otherwise, ask once with AskUserQuestion",
+            "Ask once with AskUserQuestion",
         ].join("\n"));
         expect(CLAUDE).not.toContain("git add");
     });
@@ -60,7 +57,7 @@ describe("genRoutingInjection", () => {
 
     test("uses the Codex instruction file, host and block", () => {
         expect(CODEX).toContain("`${CODEX_HOME:-$HOME/.codex}/AGENTS.md`");
-        expect(CODEX).toContain("ask once with the host's available question tool");
+        expect(CODEX).toContain("Ask once with the host's available question tool");
         expect(CODEX).toContain("parax-routing-write.ts\" --host codex");
         expect(CODEX).toContain(routingBlockForHost("codex"));
         expect(CODEX).not.toContain("invoke /parax:plan");

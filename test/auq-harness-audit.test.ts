@@ -34,7 +34,6 @@ const EXPECTED_INTERACTIVE: readonly string[] = [
     "plan-case-review",
     "plan-eng-review",
     "plan-review",
-    "plan-tune",
     "review",
     "ship",
 ];

@@ -65,7 +65,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
             writeFileSync(join(projectRoot, "package.json"),
                 '{"name":"autoplan-chain-fixture","private":true,"scripts":{"test":"bun test"}}\n');
             writeFileSync(join(projectRoot, ".parax/config.json"),
-                '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n');
+                '{"codex_reviews":"disabled","update_check":"false"}\n');
             git(projectRoot, "init", "-b", "main");
             git(projectRoot, "config", "user.email", "e2e@parax.test");
             git(projectRoot, "config", "user.name", "parax e2e");

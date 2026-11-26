@@ -18,7 +18,7 @@ const FIXTURES: Record<string, string> = {
     "CHANGELOG.md": "# Changelog\n\n## [0.0.1] - 2026-01-01\n\n- Initial release\n",
     "src/math.js": "export function add(a, b) { return a + b; }\n",
     "test/math.test.js": 'import {expect, test} from "bun:test";\nimport {add} from "../src/math.js";\ntest("adds", () => expect(add(1, 2)).toBe(3));\n',
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
 /**

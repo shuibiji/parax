@@ -53,7 +53,7 @@ describeE2E("Plan Case ledger recovery", () => {
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 "README.md": "# Plan Case recovery fixture\n",
-                ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+                ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
             },
             tmpPrefix: "parax-e2e-plan-case-ledger-recovery-",
         });

@@ -1,5 +1,0 @@
-#!/usr/bin/env bash
-# 让 Claude Code 通过 Bun 执行对应的 TypeScript Hook
-set -e
-HERE="$(cd "$(dirname "$0")" && pwd)"
-exec bun "$HERE/question-log-hook.ts"

@@ -201,7 +201,7 @@
       └─ 更新遇指定平台退役错误 → 同一权限及内容走既有平台替代接口；其他平台写入或回读失败只补未完成动作，不写 shipped
     → 实际PR/MR交付及必需平台核实完成 → 正式Ship记录：真实字段、严格write/read
       ├─ schema不接通／写读失败 → 停止记录，不重开 PR 或补造成功行；直接交付真实 PR/MR URL、原错和账本停点
-      └─ 成功 → Section自检、适用plan-tune提示、经验、准确交接
+      └─ 成功 → Section自检、经验、准确交接
     → 同轮从首个未完步骤续做；新调用按当前来源重审，版本、push、PR 依实际状态幂等
       ├─ 同次仍适用的 finalized → 直接消费；输入或 checkout 已变且需验证当前状态 → 新 run
       └─ 只补报告、Ledger或平台保存 → 不重放成功检查和副作用
@@ -425,7 +425,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 ### Handoff
 
-交付真实到达阶段、版本、验证与限制、准确Plan/CASE/Ship清单/QA路径、远端提交及PR/MR URL。只有推送成功或平台动作尚未核实则交接部分成功，不写shipped；无URL、文档失败、正式记录未完成明确写出。平台已交付但账本写读失败时，仍交付真实 URL、原错和账本停点，不把push等同PR完成。Section自检确认适用段确实已读执行，漏读回准确阶段但不盲目重放已成功动作。成功后沿既有marker及配置显示适用plan-tune提示，最后按 `CAPTURE_LEARNINGS` 保存有价值经验，无内容不凑，失败如实说明。
+交付真实到达阶段、版本、验证与限制、准确Plan/CASE/Ship清单/QA路径、远端提交及PR/MR URL。只有推送成功或平台动作尚未核实则交接部分成功，不写shipped；无URL、文档失败、正式记录未完成明确写出。平台已交付但账本写读失败时，仍交付真实 URL、原错和账本停点，不把push等同PR完成。Section自检确认适用段确实已读执行，漏读回准确阶段但不盲目重放已成功动作。最后按 `CAPTURE_LEARNINGS` 保存有价值经验，无内容不凑，失败如实说明。
 
 ## Branch Table
 
@@ -526,7 +526,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 主模板、九组Section模板、manifest和实际生成正文一起核对。manifest只登记；Claude读指针、Codex既有构建内联，同一业务、各自真实宿主能力。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；parax-evidence 的 run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
 
-前言间接的slug、base、配置、会话、升级、路由、问题偏好、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；仅构建成功不证明接通。无法满足时报告并停依赖。
+前言间接的slug、base、配置、会话、升级、路由、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；仅构建成功不证明接通。无法满足时报告并停依赖。
 
 ## Verification
 

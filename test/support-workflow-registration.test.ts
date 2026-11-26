@@ -17,15 +17,14 @@ import {
 const REPO = join(import.meta.dir, "..");
 
 describe("support workflow execution registration", () => {
-    test("three gate cases and one periodic case map to production files and coverage", () => {
+    test("two gate cases and one periodic case map to production files and coverage", () => {
         expect(SUPPORT_E2E_CASES.map((entry) => entry.skill).sort()).toEqual([
             "codex",
             "learn",
-            "plan-tune",
             "upgrade",
         ]);
         expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "gate"))
-            .toHaveLength(3);
+            .toHaveLength(2);
         expect(SUPPORT_E2E_CASES.filter((entry) => entry.tier === "periodic"))
             .toHaveLength(1);
         for (const entry of SUPPORT_E2E_CASES) {
@@ -55,18 +54,6 @@ describe("support workflow execution registration", () => {
                 `${entry.skill} omits the branch-policy runtime dependency`,
             ).toContain("lib/branch-policy.ts");
         }
-    });
-
-    test("plan-tune checks both actions without requiring separate Bash calls", () => {
-        const source = readFileSync(join(REPO, SUPPORT_E2E_FILE), "utf8");
-        const start = source.indexOf("const tuneCase");
-        const end = source.indexOf("\nconst upgradeCase", start);
-        expect(start).toBeGreaterThanOrEqual(0);
-        expect(end).toBeGreaterThan(start);
-        const block = source.slice(start, end);
-        expect(block).not.toContain("successfulBash.length");
-        expect(block).toContain('assertExecution(ctx, result, "parax-question-log"');
-        expect(block).toContain('assertExecution(ctx, result, "parax-question-preference"');
     });
 
     test("support workflows require recovered production results", () => {
@@ -103,7 +90,7 @@ describe("support workflow execution registration", () => {
  */
 function wrappedParaxCall(
     exitStatus: number,
-    command = "bun bin/parax-question-preference.ts --stats",
+    command = "bun bin/parax-learning.ts search --limit 20",
     statusLine = `EXIT_STATUS: ${exitStatus}`,
 ): SkillRunResult {
     return {
@@ -111,7 +98,7 @@ function wrappedParaxCall(
             tool: "Bash",
             input: {command},
             resultStatus: "success",
-            output: `TOTAL: 0\n${statusLine}`,
+            output: `[]\n${statusLine}`,
         }],
         exitReason: "success",
         duration: 0,
@@ -151,70 +138,36 @@ describe("support workflow runtime execution", () => {
         }
     });
 
-    test("plan-tune copied runtime executes question preference stats", () => {
-        const planTune = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune");
-        expect(planTune).toBeDefined();
-        const fx = setupSkillFixture({
-            repoRoot: REPO,
-            skillName: "plan-tune",
-            runtimePaths: [...planTune!.runtimePaths],
-            tmpPrefix: "parax-support-plan-tune-runtime-",
-        });
-        const home = join(fx.root, ".home");
-        mkdirSync(home, {recursive: true});
-        try {
-            const result = Bun.spawnSync([
-                process.execPath,
-                join(fx.root, "bin", "parax-question-preference.ts"),
-                "--stats",
-            ], {
-                cwd: fx.root,
-                env: {
-                    ...process.env,
-                    HOME: home,
-                    PARAX_STATE_ROOT: join(home, ".parax"),
-                },
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-            expect(result.exitCode, result.stderr.toString()).toBe(0);
-            expect(result.stdout.toString()).toContain("TOTAL: 0");
-        } finally {
-            fx.cleanup();
-            rmSync(fx.logDir, {recursive: true, force: true});
-        }
-    });
-
     test("wrapped production command must report a zero inner exit status", () => {
         expect(successfulParaxCalls(
             wrappedParaxCall(0),
-            "parax-question-preference",
+            "parax-learning",
         )).toHaveLength(1);
         expect(successfulParaxCalls(
             wrappedParaxCall(1),
-            "parax-question-preference",
+            "parax-learning",
         )).toEqual([]);
         expect(successfulParaxCalls(
-            wrappedParaxCall(0, undefined, "STATS_EXIT=0"),
-            "parax-question-preference",
+            wrappedParaxCall(0, undefined, "SEARCH_EXIT=0"),
+            "parax-learning",
         )).toHaveLength(1);
         expect(successfulParaxCalls(
-            wrappedParaxCall(1, undefined, "STATS_EXIT=1"),
-            "parax-question-preference",
+            wrappedParaxCall(1, undefined, "SEARCH_EXIT=1"),
+            "parax-learning",
         )).toEqual([]);
         expect(successfulParaxCalls(
             wrappedParaxCall(1, undefined, "EXIT_CODE: 1"),
-            "parax-question-preference",
+            "parax-learning",
             [1],
         )).toHaveLength(1);
         expect(successfulParaxCalls(
             wrappedParaxCall(0, undefined, "EXIT_CODE: 0"),
-            "parax-question-preference",
+            "parax-learning",
             [1],
         )).toEqual([]);
         expect(successfulParaxCalls(
             wrappedParaxCall(1, undefined, ""),
-            "parax-question-preference",
+            "parax-learning",
             [1],
         )).toEqual([]);
     });
@@ -231,27 +184,6 @@ describe("support workflow runtime execution", () => {
             const search = `bun ${path} search --limit 20`;
             expect(outwardCommands(wrappedParaxCall(0, search), learn!.forbiddenCommandFragments))
                 .toEqual([]);
-        }
-    });
-
-    test("Plan Tune inspection rejects writes and accepts reads with quoted paths", () => {
-        const tune = SUPPORT_E2E_CASES.find((entry) => entry.skill === "plan-tune")!;
-        for (const [file, writes, reads] of [
-            ["parax-question-preference", ["--write", "--clear"], ["--read", "--stats"]],
-            ["parax-config", ["set"], ["get question_tuning"]],
-        ] as const) {
-            for (const path of [`bin/${file}.ts`, `"bin/${file}.ts"`]) {
-                for (const operation of writes) {
-                    const command = `bun ${path} ${operation}`;
-                    expect(outwardCommands(wrappedParaxCall(0, command), tune.forbiddenCommandFragments))
-                        .toEqual([command]);
-                }
-                for (const operation of reads) {
-                    const command = `bun ${path} ${operation}`;
-                    expect(outwardCommands(wrappedParaxCall(0, command), tune.forbiddenCommandFragments))
-                        .toEqual([]);
-                }
-            }
         }
     });
 

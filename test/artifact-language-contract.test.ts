@@ -56,7 +56,6 @@ describe("artifact language contract", () => {
                 tier,
                 "${PARAX_ROOT}",
                 "${PARAX_ROOT}/bin/",
-                "review",
                 "claude",
                 "claude",
             );

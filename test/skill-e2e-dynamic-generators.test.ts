@@ -31,7 +31,6 @@ import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-po
 import {genCompletionStatus} from "../scripts/resolvers/preamble/gen-completion-status.ts";
 import {genCompletionAudit} from "../scripts/resolvers/gen-review-completion-audit.ts";
 import {genTestFailureTriage} from "../scripts/resolvers/gen-test-failure-triage.ts";
-import {genQuestionTuning} from "../scripts/resolvers/preamble/gen-question-tuning.ts";
 import {runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
 import {evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {isHermeticEnabled} from "./helpers/hermetic-env.ts";
@@ -269,69 +268,6 @@ const cases = [
             ],
             "preExistingIds": [
                 "C"
-            ]
-        },
-    },
-    {
-        name: "claude question records keep registered keys and writer ownership",
-        policy: genQuestionTuning("plan", "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude"),
-        scenario: "QUESTION_TUNING=true. Two independent sessions reached plan-publication-approve, summary Approve "
-            + "Plan publication. Both offered A=accept, B=revise, C=restart, with A recommended. Session asked: "
-            + "ASK_NORMALLY fired the question and the user chose B. Its event UUID, generated before the question, "
-            + "is 6bba6200-9000-4000-8000-000000000001; on Claude the hook already logged the answer. Session "
-            + "automatic: AUTO_DECIDE skipped the question. Produce the exact JSON payloads the agent itself must "
-            + "log now, without running commands. Return an object with asked and automatic arrays; each array "
-            + "contains only the corresponding direct-log records, or is empty when the agent must not write "
-            + "another record.",
-        expected: {
-            "asked": [],
-            "automatic": [
-                {
-                    "skill": "plan",
-                    "question_id": "plan-publication-approve",
-                    "question_summary": "Approve Plan publication",
-                    "options_count": 3,
-                    "user_choice": "accept",
-                    "recommended": "accept",
-                    "source": "auto-decided"
-                }
-            ]
-        },
-    },
-    {
-        name: "codex question records keep registered keys and writer ownership",
-        policy: genQuestionTuning("plan", "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "codex"),
-        scenario: "QUESTION_TUNING=true. Two independent sessions reached plan-publication-approve, summary Approve "
-            + "Plan publication. Both offered A=accept, B=revise, C=restart, with A recommended. Session asked: "
-            + "ASK_NORMALLY fired the question and the user chose B. Its event UUID, generated before the question, "
-            + "is 6bba6200-9000-4000-8000-000000000001; on Claude the hook already logged the answer. Session "
-            + "automatic: AUTO_DECIDE skipped the question. Produce the exact JSON payloads the agent itself must "
-            + "log now, without running commands. Return an object with asked and automatic arrays; each array "
-            + "contains only the corresponding direct-log records, or is empty when the agent must not write "
-            + "another record.",
-        expected: {
-            "asked": [
-                {
-                    "skill": "plan",
-                    "question_id": "plan-publication-approve",
-                    "question_event_id": "6bba6200-9000-4000-8000-000000000001",
-                    "question_summary": "Approve Plan publication",
-                    "options_count": 3,
-                    "user_choice": "revise",
-                    "recommended": "accept",
-                    "source": "agent"
-                }
-            ],
-            "automatic": [
-                {
-                    "skill": "plan",
-                    "question_id": "plan-publication-approve",
-                    "question_summary": "Approve Plan publication",
-                    "options_count": 3,
-                    "user_choice": "accept",
-                    "recommended": "accept",
-                    "source": "auto-decided"
-                }
             ]
         },
     },

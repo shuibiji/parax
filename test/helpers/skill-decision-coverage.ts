@@ -337,27 +337,6 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
         "The recovered Autoplan run records unavailable outside sources for both Plan Review and Engineering Review.",
     ),
     covered(
-        "question:plan-publication-approve:accept",
-        "agent-e2e",
-        "test/skill-e2e-plan-confirmation-effects.test.ts",
-        "Plan publication confirmation Accept publishes the accepted Plan",
-        "A real publication confirmation returns Accept and publishes the accepted Plan through the TypeScript writer.",
-    ),
-    covered(
-        "question:plan-publication-approve:restart",
-        "agent-e2e",
-        "test/skill-e2e-plan-confirmation-effects.test.ts",
-        "Plan publication confirmation Restart returns to Phase 2 without Plan data",
-        "A real publication confirmation returns Restart, abandons the current draft and selected direction, resumes requirement clarification, and publishes nothing.",
-    ),
-    covered(
-        "question:plan-publication-approve:revise",
-        "agent-e2e",
-        "test/skill-e2e-plan-confirmation-effects.test.ts",
-        "Plan publication confirmation Revise updates the conversation, re-asks, and publishes",
-        "A real publication confirmation returns Revise, changes the in-conversation draft, asks again, then publishes the accepted revision.",
-    ),
-    covered(
         "tdd:anti-pattern",
         "agent-e2e",
         "test/skill-e2e-tdd-branches.test.ts",

@@ -445,29 +445,6 @@ Use the successful writer receipt `ledgerPath/records`. On failure report the ac
 
 ---
 
-## Step 21: Plan-tune discoverability nudge (first-successful-ship only)
-
-After a successful ship, surface /plan-tune once per machine. Single line,
-non-blocking, marker-gated so it never re-fires.
-
-```bash
-_NUDGE_MARKER="$HOME/.parax/.plan-tune-nudge-shown"
-_QT=$(bun ${PARAX_ROOT}/bin/parax-config.ts get question_tuning 2>/dev/null || echo "false")
-if [ ! -f "$_NUDGE_MARKER" ] && [ "$_QT" = "false" ]; then
-  echo ""
-  echo "parax can learn from your AskUserQuestion answers. Run /plan-tune to opt in"
-  echo "— it captures which prompts you find valuable vs noisy and lets you set"
-  echo "per-question preferences (never-ask / always-ask)."
-  touch "$_NUDGE_MARKER"
-fi
-```
-
-If the marker exists, OR question_tuning is already on, the nudge is a no-op. The
-marker guarantees at-most-once per machine. To re-enable:
-`rm ~/.parax/.plan-tune-nudge-shown` before next ship.
-
----
-
 ## Section self-check (before you finish)
 
 You ran a carved skill. For your situation, list every section the Section index named

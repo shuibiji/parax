@@ -261,14 +261,14 @@ describe("parax-config real CLI persistence", () => {
     expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
 
     const result = runBatch([
-      {key: "question_tuning", label: "Question tuning", action: "set", value: "true", previous: "false"},
+      {key: "skip_eng_review", label: "Skip engineering review", action: "set", value: "true", previous: "false"},
       {key: "update_check", label: "Update checks", action: "reset", previous: "false"},
       {key: "branch_naming_default", label: "Branch creation", action: "set", value: "smart", previous: "ask"},
     ]);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(stored()).toEqual({
       codex_reviews: "disabled",
-      question_tuning: "true",
+      skip_eng_review: "true",
       branch_naming_default: "smart",
     });
     expect(existsSync(lockDir)).toBe(false);
@@ -278,7 +278,7 @@ describe("parax-config real CLI persistence", () => {
     expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     const before = readFileSync(configFile, "utf8");
     const result = runBatch([
-      {key: "question_tuning", label: "Question tuning", action: "set", value: "true", previous: "false"},
+      {key: "skip_eng_review", label: "Skip engineering review", action: "set", value: "true", previous: "false"},
       {key: "unknown", label: "Unknown", action: "reset", previous: "false"},
     ]);
     expect(result.exitCode).not.toBe(0);
@@ -318,13 +318,12 @@ describe("parax-config real lock contention", () => {
     }
   });
 
-  test("six real writers preserve all six independent settings", async () => {
+  test("five real writers preserve five independent settings", async () => {
     const settings = [
       ["branch_naming_default", "smart"],
       ["routing_declined", "true"],
       ["update_check", "false"],
       ["codex_reviews", "disabled"],
-      ["question_tuning", "true"],
       ["skip_eng_review", "true"],
     ] as const;
     const results = await Promise.all(settings.map(([key, value]) => finish(spawnSet(key, value))));
@@ -418,7 +417,7 @@ describe("the contention guard bites when locking is removed", () => {
       PARAX_TEST_READY: readyA,
       PARAX_TEST_PEER_READY: readyB,
     }, fixtureSource);
-    const b = spawnSet("question_tuning", "true", {
+    const b = spawnSet("skip_eng_review", "true", {
       PARAX_TEST_READY: readyB,
       PARAX_TEST_PEER_READY: readyA,
     }, fixtureSource);
@@ -428,7 +427,7 @@ describe("the contention guard bites when locking is removed", () => {
       results.map((result) => result.stderr).join("\n"),
     ).toEqual([0, 0]);
     const final = stored();
-    const survived = ["update_check", "question_tuning"].filter((key) => key in final);
+    const survived = ["update_check", "skip_eng_review"].filter((key) => key in final);
     expect(survived, `no-lock mutant unexpectedly preserved both: ${JSON.stringify(final)}`).toHaveLength(1);
   });
 });

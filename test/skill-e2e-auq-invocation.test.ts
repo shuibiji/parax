@@ -80,7 +80,7 @@ async function driveWithInterception(opts: {
 // 使用缺少项目路由文件作为所有交互 Skill 共用的稳定触发点
 const ROUTING_CASES: readonly string[] = [
     "autoplan", "codex", "implement", "plan-case-review",
-    "plan-eng-review", "plan-review", "plan-tune", "qa", "qa-only", "review", "ship",
+    "plan-eng-review", "plan-review", "qa", "qa-only", "review", "ship",
 ];
 
 describeE2E("interactive Skills reach AskUserQuestion through a real agent", () => {
@@ -226,7 +226,7 @@ describeE2E("decision prose invokes the real question tool", () => {
                 `missing=${JSON.stringify(score.missing)}\n`,
             );
             expect(AUQ_FORMAT_ELEMENTS.length).toBeGreaterThan(8);
-            expect(text, "missing (recommended) marker disables AUTO_DECIDE").toMatch(/\(recommended\)/i);
+            expect(text, "missing (recommended) marker").toMatch(/\(recommended\)/i);
         } finally { fx.cleanup(); }
     }, 900_000);
 

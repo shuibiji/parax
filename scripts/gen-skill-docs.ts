@@ -107,7 +107,6 @@ export const SKILL_PREAMBLE_TIERS = {
     "plan-design-review": 2,
     "plan-eng-review": 2,
     "plan-review": 2,
-    "plan-tune": 2,
     qa: 2,
     "qa-only": 2,
     review: 2,

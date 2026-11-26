@@ -172,39 +172,6 @@ export async function promptForHosts(
 }
 
 /**
- * 询问是否启用问题调优
- *
- * 明确拒绝会保持关闭取消则保留未回答状态供后续安装再次询问
- * @param api 终端提示接口
- * @returns 是否启用或取消标记
- */
-export async function promptForQuestionTuning(
-    api: PromptApi = DEFAULT_PROMPT_API,
-): Promise<boolean | null> {
-    const selected = await api.select({
-        message: "Enable question tuning? ParaX can stop asking questions you have already settled.",
-        options: [
-            {
-                value: "no",
-                label: "Not now",
-                hint: "default; turn it on later with parax config set question_tuning true",
-            },
-            {
-                value: "yes",
-                label: "Enable",
-                hint: "records the questions ParaX asks so /plan-tune can answer the ones you tune",
-            },
-        ],
-        initialValue: "no",
-    });
-
-    if (api.isCancel(selected)) {
-        return null;
-    }
-    return selected === "yes";
-}
-
-/**
  * 询问 Default 或 Custom 安装方案
  * @param api 终端提示接口
  * @returns 安装方案或取消标记

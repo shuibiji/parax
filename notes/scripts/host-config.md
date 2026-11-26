@@ -23,7 +23,7 @@
 
 生成名单：`generation.includeSkills` 不为空时只取名单里的 Skill，为空或没设时取全部 Skill；然后去掉 `generation.skipSkills` 里的。构建入口在生成技能之前按这份名单确定本次要生成的 Skill（见[构建入口](gen-skill-docs.md)）。
 
-运行时资源声明要覆盖已安装公共命令的本地依赖，以及生成说明要求读取的资源；问题偏好命令依赖的 `scripts/one-way-doors.ts` 和 `scripts/question-registry.ts` 随使用该能力的宿主一起安装。安装流程按 `runtimeRoot.globalSymlinks`／`globalFiles` 复制这些资源，是否完整以全新安装目标中的实际文件为准；配置校验只检查这些声明的路径。
+运行时资源声明要覆盖已安装公共命令的本地依赖，以及生成说明要求读取的资源。安装流程按 `runtimeRoot.globalSymlinks`／`globalFiles` 复制这些资源，是否完整以全新安装目标中的实际文件为准；配置校验只检查这些声明的路径。
 
 ## Flow
 
@@ -123,7 +123,7 @@ runtimeRoot.globalSymlinks／globalFiles ─▶ 安装流程复制到运行时�
 | 生成 Codex Skill | `${PARAX_ROOT}` 换成 `${PARAX_ROOT:-$HOME/.codex/parax}` | `pathRewrites`，见 [host-docs](host-docs.md) | `test/host-docs.test.ts`：Codex 路径改写带默认运行时目录 |
 | `generation.includeSkills` 不为空 | 只取名单里的 Skill，再去掉 `skipSkills` 里的 | 构建入口在生成技能之前，见[构建入口](gen-skill-docs.md) | 名单外和被排除的 Skill 不生成 |
 | `generation.includeSkills` 为空或没设 | 取全部 Skill，再去掉 `skipSkills` 里的 | 同上 | Codex 不生成 codex Skill，其余照常生成 |
-| 安装资源覆盖公共依赖 | 全新安装的运行时目录包含公共命令及生成说明要求的资源；缺任何一项即判声明不完整 | 安装流程按声明复制（`copyHostRuntimeAssets`） | `test/setup-runtime-assets.test.ts`：在临时目录按两宿主的声明复制资源，检查两个脚本并运行问题偏好读取命令 |
+| 安装资源覆盖公共依赖 | 全新安装的运行时目录包含公共命令及生成说明要求的资源；缺任何一项即判声明不完整 | 安装流程按声明复制（`copyHostRuntimeAssets`） | `test/setup-runtime-assets.test.ts` 核对两宿主的资源声明；`test/npm-install-setup.test.ts` 和 `test/npm-install-codex.test.ts` 检查实际安装结果 |
 
 ## Dependencies
 

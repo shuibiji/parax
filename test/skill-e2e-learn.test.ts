@@ -5,6 +5,7 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {appendFileSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
@@ -132,11 +133,12 @@ paid("Learn body through the installed Skill route", () => {
                 }
                 if (waits) {
                     const question = calls.find((call) => call.tool === "AskUserQuestion")!;
-                    const input = JSON.stringify(question.input);
+                    expect(question).toBeDefined();
                     if (mode === "prune") {
-                        expect(input).toContain("learn-prune-remove");
+                        const {questions} = question.input as unknown as AuqToolRecord;
+                        const choices = questions[0]!.options.map(({label}) => /\b(remove|keep|update)\b/i.exec(label)?.[0].toLowerCase());
                         for (const label of ["remove", "keep", "update"]) {
-                            expect(input).toContain(label);
+                            expect(choices).toContain(label);
                         }
                     } else {
                         const markdown = reads.find((call) => call.output.startsWith("## Project Learnings\n"))?.output.trimEnd();

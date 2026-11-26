@@ -378,5 +378,5 @@ function resolvePreamble(ctx: BuildContext): string {
     if (ctx.tier !== 1 && ctx.tier !== 2) {
         throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
-    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.model, ctx.hostName);
+    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.model, ctx.hostName);
 }

@@ -190,7 +190,7 @@ periodic("review interruption recovery", () => {
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 ".gitignore": ".parax/projects/\n",
-                ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+                ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
                 "package.json": '{"name":"review-recovery-fixture","private":true,"scripts":{"test":"bun test"}}\n',
                 "src/math.js": CORRECT_SOURCE,
                 "test/math.test.js": TESTS,

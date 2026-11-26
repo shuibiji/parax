@@ -20,7 +20,7 @@ describe("genPreambleBash", () => {
             const root = join(import.meta.dir, "..");
             const output = genPreambleBash(root, `${root}/bin/`);
             const start = output.indexOf("ROUTING_DECLINED=");
-            const end = output.indexOf("_QUESTION_TUNING=", start);
+            const end = output.indexOf("_STATE_ROOT=", start);
             expect(start).toBeGreaterThan(-1);
             expect(end).toBeGreaterThan(start);
             const result = Bun.spawnSync(["bash", "-c", `${output.slice(start, end)}\nprintf 'AFTER_PREFERENCES\n'`], {

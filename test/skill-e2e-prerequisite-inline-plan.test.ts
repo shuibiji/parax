@@ -35,7 +35,7 @@ type RequiredPlanSkill = (typeof REQUIRED_PLAN_CASES)[number]["skill"];
 
 const PROJECT_FILES: Record<string, string> = {
     ".gitignore": ".parax/\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
     "src/value.js": "export function isOdd(value) { return value % 2 !== 0; }\n",
     "test/value.test.js": [
         'import {expect, test} from "bun:test";',

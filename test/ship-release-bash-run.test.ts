@@ -1,5 +1,5 @@
 /**
- * @fileoverview 执行 Ship 发布脚本并验证版本、推送和一次性提示合同
+ * @fileoverview 执行 Ship 发布脚本并验证版本和推送合同
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -299,40 +299,6 @@ describe("push idempotency", () => {
         expect(result.code).toBe(0);
         expect(result.out).toContain("REMOTE: none");
         expect(result.out).toContain("PUSH_NEEDED");
-    });
-});
-
-describe("one-time plan-tune prompt", () => {
-    /**
-     * 提取一次性提示脚本
-     * @returns 可执行脚本
-     */
-    function nudge(): string {
-        return extractBlock('_NUDGE_MARKER="$HOME/.parax/.plan-tune-nudge-shown"');
-    }
-
-    test("prints the first prompt and writes its marker", () => {
-        Bun.spawnSync(["mkdir", "-p", join(home, ".parax")]);
-        const {out} = shell(nudge());
-        expect(out).toContain("Run /plan-tune to opt in");
-        expect(
-            existsSync(join(home, ".parax", ".plan-tune-nudge-shown")),
-            "Plan-tune prompt marker is missing",
-        ).toBe(true);
-    });
-
-    test("does not repeat after the marker exists", () => {
-        Bun.spawnSync(["mkdir", "-p", join(home, ".parax")]);
-        shell(nudge());
-        const {out} = shell(nudge());
-        expect(out, "Plan-tune prompt repeated").toBe("");
-    });
-
-    test("does not prompt when question tuning is enabled", () => {
-        Bun.spawnSync(["mkdir", "-p", join(home, ".parax")]);
-        writeFileSync(join(home, ".parax", "config.json"), '{"question_tuning":"true"}\n');
-        const {out} = shell(nudge());
-        expect(out).toBe("");
     });
 });
 

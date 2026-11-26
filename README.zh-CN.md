@@ -101,6 +101,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:plan-eng-review` | 明确实现合同、复用、失败模式、测试和复杂度 |
 | `/parax:plan-design-review` | 在写代码前评审 Plan 中的 UI 和 UX 决定 |
 | `/parax:plan-case-review` | 给选中的 Plan 加入当前 BDD/CASE 行为合同 |
+| `/parax:case-review` | 对照正式 Plan 复核已有 CASE 场景 |
 
 ### 实现、验证与发布
 
@@ -132,7 +133,6 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:context-save` | 保存一份精简的项目工作进度 |
 | `/parax:context-restore` | 恢复进度、决定和下一步 |
 | `/parax:learn` | 搜索、汇总、导出或整理项目经验 |
-| `/parax:plan-tune` | 管理已经保存的提问偏好和统计 |
 
 ### 安全与维护
 
@@ -224,7 +224,7 @@ parax setup --host auto --default --quiet
 
 </details>
 
-默认安装会在安装前后显示以下五项设置的当前生效值，不写入配置。下表列出首次安装、尚未配置时的默认值。安装界面会单独显示 Codex 是否已就绪，可供评审调用。
+默认安装会在安装前后显示以下四项设置的当前生效值，不写入配置。下表列出首次安装、尚未配置时的默认值。安装界面会单独显示 Codex 是否已就绪，可供评审调用。
 
 | 设置 | 默认值 |
 |---|---|
@@ -232,9 +232,8 @@ parax setup --host auto --default --quiet
 | 自动检查更新 | 开启 |
 | Codex 自动外部复核 | 启用 |
 | Claude API 中断恢复 | 开启 |
-| 提问偏好 | 关闭 |
 
-自定义安装和 `parax config` 的交互菜单都列出相同的六项公开设置，隐藏内部路由记录 `routing_declined`。自定义安装还可以选择要安装的可选能力。
+自定义安装和 `parax config` 的交互菜单都列出相同的五项公开设置，隐藏内部路由记录 `routing_declined`。自定义安装还可以选择要安装的可选能力。
 
 将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
 

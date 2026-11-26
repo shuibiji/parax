@@ -101,7 +101,7 @@ export const FIXTURES: Record<string, string> = {
     "src/percent.js": "export function percent(part, total) { return (part / total) * 100; }\n",
     "src/primes.js": "export function isPrime(n) { for (let i = 2; i * i <= n; i++) { if (n % i === 0) { return false; } } return n > 1; }\n",
     "src/legacy.js": "export function legacyAdd(a, b) { return Number(a) + Number(b); }\n",
-    ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+    ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 /**
  * 代理启动时**留在工作区没提交**的那批。第 15 步切的就是这些 —— 免费层原来数的是

@@ -57,11 +57,6 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["true", "false"],
         label: "Skip manual engineering review recommendations and waive the Dashboard engineering review requirement",
     },
-    question_tuning: {
-        default: "false",
-        values: ["true", "false"],
-        label: "Question tuning",
-    },
 };
 
 /**

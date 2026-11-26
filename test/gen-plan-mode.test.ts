@@ -44,15 +44,12 @@ describe("genPlanMode", () => {
         expect(output).not.toContain("SESSION_KIND");
     });
 
-    test("tier one spells out the fallback in order: auto-decide, pending, one retry, session branch", () => {
+    test("tier one spells out the fallback in order: pending, one retry, session branch", () => {
         const output = genPlanMode(1);
-        const autoDecide = output.indexOf("use that option without retrying or asking in prose");
         const pending = output.indexOf("If you have no answer and the question may already have been shown, keep it pending and wait. Do not retry or ask again in prose.");
         const retry = output.indexOf("If the call returns an error or no result and you know the question was not shown, retry the same call once");
         const branch = output.indexOf("If AskUserQuestion is unavailable or the retry fails without showing the question, use `SESSION_KIND`.");
-        expect(output).toContain("`[plan-tune auto-decide] <id> → <option>`");
-        expect(autoDecide).toBeGreaterThan(-1);
-        expect(pending).toBeGreaterThan(autoDecide);
+        expect(pending).toBeGreaterThan(-1);
         expect(retry).toBeGreaterThan(pending);
         expect(branch).toBeGreaterThan(retry);
         expect(output.split("retry the same call once").length).toBe(2);

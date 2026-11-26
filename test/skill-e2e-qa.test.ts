@@ -89,7 +89,7 @@ async function execute(options: {
     mkdirSync(join(home, ".parax"), {recursive: true});
     writeFileSync(
         join(home, ".parax", "config.json"),
-        '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+        '{"codex_reviews":"disabled","update_check":"false"}\n',
     );
     mkdirSync(stateRoot, {recursive: true, mode: 0o700});
     const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot};

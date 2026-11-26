@@ -48,7 +48,7 @@ management operation with a fresh current-project read.
 
 Clarify an unknown or ambiguous operation, or a search with no substantive keywords.
 Use already explicit input without asking again. For necessary choices, follow Ask
-User Format and Question Tuning. If the user cancels or an explicit choice cannot be
+User Format. If the user cancels or an explicit choice cannot be
 obtained, stop at that choice.
 
 ## Operations
@@ -123,10 +123,8 @@ check only this returned batch:
    even when a file check was unconfirmed.
 
 If nothing was flagged, report that result for this batch of at most 100 and retain
-all records. For each flagged record, ask using registered question
-`learn-prune-remove`, marker `<parax-qid:learn-prune-remove>`, and stable option
-labels `remove`, `keep`, `update` (Remove / Keep / Update). Explain each option in the
-user's language. This is one-way: the user must answer, regardless of preferences.
+all records. For each flagged record, ask the user to choose Remove, Keep, or Update.
+Explain each option in the user's language. This is one-way: the user must answer.
 Explain before asking that Remove deletes EVERY history line with that exact
 `type` + `key`, not just its latest visible value.
 
@@ -215,8 +213,7 @@ standard sections in first-appearance order; every returned record has an entry.
 Obtain the explicit target path. For CLAUDE.md, confirm the project-local target;
 read the complete existing file before appending, preserving its rules. Create a
 missing target only at the confirmed path. For a separate file with no name, ask.
-If it exists, read it completely and ask registered question `learn-export-overwrite`
-with marker `<parax-qid:learn-export-overwrite>` and stable labels `append`, `replace`.
+If it exists, read it completely and ask whether to append to it or replace it.
 Explain the consequences; this is one-way and must be answered by the user.
 
 Only view or cancel means no write. If the target, write mode, or permission is unclear,

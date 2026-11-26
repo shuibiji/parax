@@ -43,8 +43,4 @@ describe("production-owned closed command sets", () => {
             .map(([command]) => command);
         expect(empty).toEqual([]);
     });
-
-    test("includes the intentional bare question-preference invocation", () => {
-        expect(CLOSED_SETS["parax-question-preference"]).toContain("");
-    });
 });

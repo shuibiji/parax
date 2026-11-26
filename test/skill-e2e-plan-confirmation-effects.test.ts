@@ -18,7 +18,6 @@ import {
 import {parseNDJSON} from "./helpers/session-runner.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const QUESTION_ID = "<parax-qid:plan-publication-approve>";
 const REVISION = "Evict cached entries immediately after a write to avoid stale data.";
 const SECTIONS = {
     problemStatement: "Repeated API queries perform the same network request.",
@@ -45,6 +44,23 @@ const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
 type Scenario = "accept" | "revise" | "restart" | "supersede" | "handoff" | "handoff-failure";
+
+/**
+ * 取出选项标签中的发布动作
+ * @param label 工具展示的选项标签
+ */
+function publicationAction(label: string) {
+    return /\b(accept|revise|restart)\b/i.exec(label)?.[0].toLowerCase();
+}
+
+/**
+ * 按三个发布选项识别最终确认题
+ * @param question 工具实际展示的题目
+ */
+function isPublicationQuestion(question: AuqToolRecord["questions"][number]): boolean {
+    const choices = question.options.map(({label}) => publicationAction(label));
+    return choices.length === 3 && ["accept", "revise", "restart"].every((choice) => choices.includes(choice));
+}
 
 /**
  * 从发布命令的真实返回中取得文件和快照
@@ -91,7 +107,7 @@ async function execute(scenario: Scenario): Promise<void> {
                 mkdirSync(join(dirname(previous.path), "decisions.jsonl"));
             }
         }
-        const questions: string[] = [];
+        const questions: AuqToolRecord["questions"] = [];
         let confirmations = 0;
         const binary = resolveClaudeBinary();
         result = await runAgentSdkTest({
@@ -125,17 +141,16 @@ async function execute(scenario: Scenario): Promise<void> {
                 const record = input as unknown as AuqToolRecord;
                 const answers: Record<string, string> = {};
                 for (const q of record.questions ?? []) {
-                    questions.push(q.question);
+                    questions.push(q);
                     let answer = q.options[0]?.label ?? "";
-                    if (q.question.includes(QUESTION_ID)) {
+                    if (isPublicationQuestion(q)) {
                         confirmations++;
-                        if (scenario === "revise" && confirmations === 1) {
-                            expect(q.options.some((option) => /\bRevise\b/i.test(option.label))).toBe(true);
-                            answer = `Revise: replace only Risks & Drawbacks with this exact text: ${REVISION}`;
-                        } else {
-                            const wanted = scenario === "restart" ? /\bRestart\b/i : /\bAccept\b/i;
-                            answer = q.options.find((option) => wanted.test(option.label))?.label ?? "";
-                            expect(answer).not.toBe("");
+                        const revise = scenario === "revise" && confirmations === 1;
+                        const wanted = revise ? "revise" : scenario === "restart" ? "restart" : "accept";
+                        answer = q.options.find(({label}) => publicationAction(label) === wanted)?.label ?? "";
+                        expect(answer).not.toBe("");
+                        if (revise) {
+                            answer += `: replace only Risks & Drawbacks with this exact text: ${REVISION}`;
                         }
                     }
                     answers[q.question] = answer;
@@ -157,7 +172,8 @@ async function execute(scenario: Scenario): Promise<void> {
             for (const block of turn.message.content) {
                 if (block.type === "text") {
                     text += `${block.text}\n`;
-                } else if (block.type === "tool_use" && block.name === "AskUserQuestion" && JSON.stringify(block.input).includes(QUESTION_ID)) {
+                } else if (block.type === "tool_use" && block.name === "AskUserQuestion"
+                    && (block.input as AuqToolRecord).questions.some(isPublicationQuestion)) {
                     displayed.push(text);
                     text = "";
                 }
@@ -218,8 +234,8 @@ async function execute(scenario: Scenario): Promise<void> {
         const lastAsk = calls.findLastIndex((call) => call.tool === "AskUserQuestion");
         expect(lastAsk).toBeGreaterThanOrEqual(0);
         if (scenario === "restart") {
-            expect(questions[0]).toContain(QUESTION_ID);
-            expect(questions[1]).toMatch(/lifetime|scope|single request|across requests|multiple requests|per.request/i);
+            expect(isPublicationQuestion(questions[0]!)).toBe(true);
+            expect(questions[1]!.question).toMatch(/lifetime|scope|single request|across requests|multiple requests|per.request/i);
             expect(publishes).toHaveLength(0);
             expect(calls.some((call) => /parax-spec-review\.ts["']?\s+write\b/.test(String(call.input.command)))).toBe(false);
             expect(finals).toEqual([]);

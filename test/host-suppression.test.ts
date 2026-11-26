@@ -93,34 +93,23 @@ describe("Claude products exclude Codex-only content", () => {
             body: readFileSync(join(ROOT, relativePath), "utf8"),
         }));
 
-    // Codex 专用路径和固定措辞
+    // Codex 专用路径
     const CODEX_ONLY = [
         ".agents/skills",
         "PARAX_ROOT:-$HOME/.codex",
         "PARAX_SKILLS_ROOT:-$HOME/.codex",
-        "no hooks on this host",
     ];
 
     test("discovers generated Claude products", () => {
         expect(claudeDocs.length).toBeGreaterThan(15);
     });
 
-    test("keeps Codex-only paths and prose out of every Claude product", () => {
+    test("keeps Codex-only paths out of every Claude product", () => {
         for (const {skill, body} of claudeDocs) {
             for (const phrase of CODEX_ONLY) {
                 expect(body, `${skill} contains Codex-only content: ${phrase}`)
                     .not.toContain(phrase);
             }
-        }
-    });
-
-    test("retains Claude hook enforcement instructions", () => {
-        const withTuning = claudeDocs.filter(({body}) => body.includes("## Question Tuning"));
-        expect(withTuning.length, "No Claude product contains Question Tuning")
-            .toBeGreaterThan(0);
-        for (const {skill, body} of withTuning) {
-            expect(body, `${skill} has no hook enforcement instruction`)
-                .toContain("PostToolUse hook");
         }
     });
 });

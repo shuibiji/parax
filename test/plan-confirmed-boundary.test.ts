@@ -12,7 +12,6 @@ import {
     replacePlanBase,
 } from "../lib/plan-artifact.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {getQuestion} from "../scripts/question-registry.ts";
 import {
     RESOLVERS,
     type BuildContext,
@@ -183,14 +182,6 @@ describe("confirmed Plan workflow", () => {
         expect(PLAN_WRITING).toContain("Without Accept, do not publish");
         expect(PLAN_WRITING).toContain("return to Phase 2: Requirement Clarification");
         expect(PLAN_WRITING).toContain("parax-plan.ts\" publish");
-        expect(getQuestion("plan-publication-approve")).toEqual({
-            id: "plan-publication-approve",
-            skill: "plan",
-            category: "approval",
-            door_type: "two-way",
-            options: ["accept", "revise", "restart"],
-            description: "Approve the complete Plan for publication, revise it, or restart planning?",
-        });
         expectOrder(PLAN_TEMPLATE, ["{{SECTION:plan-writing}}", "{{CAPTURE_LEARNINGS}}"]);
 
         const manifest = JSON.parse(readFileSync(PLAN_MANIFEST_PATH, "utf8")) as {

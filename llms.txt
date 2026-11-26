@@ -29,7 +29,6 @@ Conventions:
 - [plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
 - [plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: scope, architecture, code quality, tests, performance, and failure modes.
 - [plan-review](skills/plan-review/SKILL.md): Reviews one existing formal Plan as a standalone workflow.
-- [plan-tune](skills/plan-tune/SKILL.md): Manages saved AskUserQuestion preferences and question statistics.
 - [qa](skills/qa/SKILL.md): Verify requested behavior through real command, HTTP, Browser and visual checks.
 - [qa-only](skills/qa-only/SKILL.md): Checks actual behavior through a command, HTTP, Browser, or approved-image comparison and reports the evidence.
 - [review](skills/review/SKILL.md): Review the current implementation against the selected Plan or direct requirement.

@@ -96,7 +96,7 @@ describe("Plan common mechanism wiring", () => {
         ]);
         expectOrder(PLAN_WRITING, [
             "## Phase 5: Formal Plan",
-            "<parax-qid:plan-publication-approve>",
+            "Complete Plan draft — Accept, Revise, or Restart?",
             "printf '%s' \"$PLAN_JSON\" | bun \"${PARAX_ROOT}/bin/parax-plan.ts\" publish",
             "## Phase 6: Handoff",
         ]);

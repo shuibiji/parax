@@ -7,10 +7,6 @@ import {CODEX_SUBCOMMANDS, parseCodexArgv} from "../../bin/parax-codex.ts";
 import {CONFIG_SUBCOMMANDS, parseConfigArgv} from "../../bin/parax-config.ts";
 import {LEARNING_SUBCOMMANDS, parseLearningArgv} from "../../bin/parax-learning.ts";
 import {parseNextVersionArgv} from "../../bin/parax-next-version.ts";
-import {
-    QUESTION_PREFERENCE_SUBCOMMANDS,
-    parseQuestionPreferenceArgv,
-} from "../../bin/parax-question-preference.ts";
 import {REVIEW_LOG_SUBCOMMANDS, parseReviewLogArgv} from "../../bin/parax-review-log.ts";
 import {
     VERSION_BUMP_SUBCOMMANDS,
@@ -24,7 +20,6 @@ export const CLOSED_SETS: Record<string, readonly string[]> = {
     "parax-learning": LEARNING_SUBCOMMANDS,
     "parax-version-bump": VERSION_BUMP_SUBCOMMANDS,
     "parax-review-log": REVIEW_LOG_SUBCOMMANDS,
-    "parax-question-preference": QUESTION_PREFERENCE_SUBCOMMANDS,
 };
 
 // 完整参数检查直接调用生产解析器
@@ -58,7 +53,6 @@ const ARGV_PARSERS: Record<string, (args: readonly string[]) => {ok: boolean; er
     // 工程评审的数组按一组真实的未决项参数展开
     "parax-review-log": (args) => parseReviewLogArgv(args.flatMap((arg) =>
         args[0] === "render-report" && arg === "${ENG_OPEN_ARGS[@]}" ? ["--unresolved", "Open item"] : [arg])),
-    "parax-question-preference": parseQuestionPreferenceArgv,
     /**
      * 解析 parax-version-bump 参数
      * @param args 命令参数

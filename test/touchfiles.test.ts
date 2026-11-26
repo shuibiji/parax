@@ -47,7 +47,6 @@ describe("paid test selection by changed files", () => {
 
     test("selects only tests driven by one Skill product", () => {
         const result = selectTests(["skills/ship/SKILL.md"]);
-        expect(result.selected).toContain("test/skill-e2e-ship-nudge.test.ts");
         expect(result.selected).toContain("test/skill-e2e-ship-mode-routing.test.ts");
         expect(result.selected).not.toContain("test/skill-e2e-auq-format.test.ts");
         expect(result.skipped).toContain("test/skill-e2e-auq-format.test.ts");
@@ -154,28 +153,10 @@ describe("paid test selection by changed files", () => {
         expect(selectTests(["README.md"]).selected).not.toContain(file);
     });
 
-    test("selects Plan Tune E2E through its runtime dependencies and own test file", () => {
-        const file = "test/skill-e2e-plan-tune.test.ts";
-        for (const dependency of [
-            "skills/plan-tune/SKILL.md.tmpl", "skills/plan-tune/SKILL.md",
-            "bin/parax-config.ts", "bin/parax-question-log.ts", "bin/parax-question-preference.ts",
-            "bin/parax-slug.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts",
-            "scripts/question-registry.ts", "scripts/one-way-doors.ts",
-            "test/helpers/transcript-analysis.ts", "test/helpers/autoplan-dual-voice.ts", file,
-        ]) {
-            const result = selectTests([dependency]);
-            expect(result.selected).toContain(file);
-            expect(result.skipped).not.toContain(file);
-        }
-        expect(selectTests([file]).selected).toEqual([file]);
-        expect(selectTests(["README.md"]).selected).not.toContain(file);
-        for (const file of [
-            "test/skill-e2e-support-workflows.test.ts",
-            "test/skill-e2e-plan-tune-installed-chain.test.ts",
-        ]) {
-            for (const dependency of ["bin/parax-question-log.ts", "bin/parax-slug.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts", file]) {
-                expect(selectTests([dependency]).selected).toContain(file);
-            }
+    test("selects support workflows through shared runtime dependencies and their own test file", () => {
+        const file = "test/skill-e2e-support-workflows.test.ts";
+        for (const dependency of ["bin/parax-slug.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts", file]) {
+            expect(selectTests([dependency]).selected).toContain(file);
         }
     });
 

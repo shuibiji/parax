@@ -109,8 +109,8 @@ describe("production decision coverage guard", () => {
                 ? {
                     ...covered,
                     evidenceKind: "agent-e2e" as const,
-                    testFile: "test/question-registry-production-wiring.test.ts",
-                    testName: "every registered id is embedded in its emitting skill source and product",
+                    testFile: "test/skill-command-contract.test.ts",
+                    testName: "provides a non-empty closed set for every registered command",
                 }
                 : entry
         );

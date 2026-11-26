@@ -20,16 +20,16 @@ describe("gen-resolvers-index", () => {
     });
     test.each([1, 2])("forwards preamble tier %s", (tier) => {
         expect(RESOLVERS.PREAMBLE!({...ctx, tier}))
-            .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName));
+            .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir));
     });
     test("forwards the model to the preamble", () => {
         const own = {...ctx, model: "claude"};
         expect(RESOLVERS.PREAMBLE!(own))
-            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "plan-review", "claude"));
+            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude"));
     });
     test("forwards the host to the preamble", () => {
         expect(RESOLVERS.PREAMBLE!({...ctx, hostName: "codex"}))
-            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, undefined, "codex"));
+            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, undefined, "codex"));
     });
     test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
         const own = {...ctx, hostName};

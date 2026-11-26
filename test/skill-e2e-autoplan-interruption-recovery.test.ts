@@ -121,7 +121,7 @@ function setup(): Scene {
     );
     writeFileSync(
         join(stateRoot, "config.json"),
-        '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+        '{"codex_reviews":"disabled","update_check":"false"}\n',
     );
     git(projectRoot, "init", "-b", "main");
     git(projectRoot, "config", "user.email", "e2e@parax.test");

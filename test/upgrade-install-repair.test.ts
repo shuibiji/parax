@@ -9,6 +9,7 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {chromium} from "playwright";
+import {readClaudeRecoverySession} from "../lib/claude-recovery.ts";
 import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -297,8 +298,8 @@ describe("npm upgrade repairs every installed host", () => {
             "parax",
             "codex-skills",
         ));
-        expect(claudeSkills).toHaveLength(28);
-        expect(codexSkills).toHaveLength(27);
+        expect(claudeSkills).toHaveLength(27);
+        expect(codexSkills).toHaveLength(26);
         expect(claudeSkills).toContain("qa");
         expect(codexSkills).toContain("parax-qa-only");
         expect(claudeSkills).toContain("plan-design-review");
@@ -351,7 +352,7 @@ describe("npm upgrade repairs every installed host", () => {
     test("the extracted production chain installs, locates the new package, and repairs successfully", () => {
         expect(chain.exitCode, `${chain.stdout}\n${chain.stderr}`).toBe(0);
         expect(chain.stdout).toContain("PARAX_UPGRADE_OK");
-        expect(upgradedCodexSkills).toHaveLength(27);
+        expect(upgradedCodexSkills).toHaveLength(26);
         expect(upgradedCodexSkills).toContain("parax-plan");
         expect(upgradedCodexSkills).toContain("parax-careful");
         expect(upgradedCodexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
@@ -474,6 +475,110 @@ esac
                 .filter((name) => name.endsWith(".md")).length,
         ).toBeGreaterThan(0);
     });
+
+    test("repair removes installed question tuning and preserves user history and foreign registrations", () => {
+        expect(bothSetup.exitCode, bothSetup.stderr).toBe(0);
+        const isolated = env(join(sandbox, "fake-bin"), bothHome, join(sandbox, "both-state"));
+        const claude = join(bothHome, ".parax/runtime");
+        const codex = join(bothHome, ".codex/parax");
+        const plugin = join(isolated.CLAUDE_CONFIG_DIR, "skills/parax");
+        const codexSkills = join(isolated.CODEX_HOME, "skills");
+        const canonical = join(codex, "codex-skills/parax-plan-tune");
+        const exposed = join(codexSkills, "parax-plan-tune");
+        const session = "22222222-2222-4222-8222-222222222222";
+        const project = join(isolated.PARAX_STATE_ROOT, "projects/fixture");
+        const ts = "2026-01-02T03:04:05.000Z";
+        const question = "plan-publication-approve";
+        const skill = "---\nname: plan-tune\ndescription: Manage question preferences.\n---\n";
+        const retired = [
+            "bin/parax-codex-session-import.ts", "bin/parax-question-log.ts", "bin/parax-question-preference.ts",
+            "lib/option-key.ts", "lib/registry-load.ts", "scripts/one-way-doors.ts", "scripts/question-registry.ts",
+            "hosts/claude/hooks/question-preference-hook", "hosts/claude/hooks/question-preference-hook.ts",
+            "hosts/claude/hooks/question-log-hook", "hosts/claude/hooks/question-log-hook.ts",
+            "skills/plan-tune/SKILL.md", "skills/plan-tune/SKILL.md.tmpl",
+        ];
+        const oldFiles = [claude, codex].flatMap((root) => retired.map((file) => join(root, file)));
+        oldFiles.push(join(claude, "claude-plugin/skills/plan-tune/SKILL.md"), join(canonical, "SKILL.md"), join(canonical, "agents/openai.yaml"));
+        for (const file of oldFiles) {
+            mkdirSync(dirname(file), {recursive: true});
+            if (file.endsWith("-hook")) {
+                writeFileSync(file, '#!/bin/sh\nexec bun "$0.ts"\n', {mode: 0o755});
+            } else if (file.endsWith(".ts")) {
+                writeFileSync(file, "export {};\n");
+            } else if (file.endsWith(".yaml")) {
+                writeFileSync(file, 'interface:\n  display_name: "Plan Tune"\n');
+            } else {
+                writeFileSync(file, file.startsWith(canonical) ? skill.replace("name: plan-tune", "name: parax-plan-tune") : skill);
+            }
+            expect(existsSync(file), file).toBe(true);
+        }
+        symlinkSync(canonical, exposed);
+        expect(realpathSync(exposed)).toBe(realpathSync(canonical));
+        expect(readFileSync(join(plugin, "skills/plan-tune/SKILL.md"), "utf8")).toBe(skill);
+
+        const hooksPath = join(plugin, "hooks/hooks.json");
+        type Groups = Record<string, {matcher?: string; hooks: {type: string; command: string; timeout?: number}[]}[]>;
+        const manifest = JSON.parse(readFileSync(hooksPath, "utf8")) as {hooks: Groups};
+        const post = manifest.hooks.PostToolUse![0]!;
+        const preference = {type: "command", command: `"${claude}"/hosts/claude/hooks/question-preference-hook`, timeout: 5};
+        const logger = {...preference, command: `"${claude}"/hosts/claude/hooks/question-log-hook`};
+        manifest.hooks.PreToolUse = [{matcher: post.matcher, hooks: [preference]}];
+        post.hooks.unshift(logger);
+        writeFileSync(hooksPath, JSON.stringify(manifest));
+        const old = JSON.parse(readFileSync(hooksPath, "utf8")) as {hooks: Groups};
+        expect(old.hooks.PreToolUse![0]!.hooks).toEqual([preference]);
+        expect(old.hooks.PostToolUse![0]!.hooks[0]).toEqual(logger);
+
+        const settings = join(isolated.CLAUDE_CONFIG_DIR, "settings.json");
+        const foreign = {matcher: "Bash", hooks: [{type: "command", command: "/opt/company/check"}]};
+        const history = new Map([
+            [join(project, "question-log.jsonl"), JSON.stringify({skill: "plan", question_id: question, question_summary: "Publish the plan?", source: "hook", tool_use_id: "tool-1", user_choice: "Revise", ts}) + "\n"],
+            [join(project, "question-preferences.json"), JSON.stringify({[question]: "always-ask"}, null, 2) + "\n"],
+            [join(project, "question-events.jsonl"), JSON.stringify({ts, event_type: "preference-set", question_id: question, preference: "always-ask", source: "plan-tune"}) + "\n"],
+            [join(isolated.PARAX_STATE_ROOT, ".question-tuning-prompted"), ""],
+            [join(bothHome, ".parax/.plan-tune-nudge-shown"), ""],
+            [join(isolated.CODEX_HOME, `sessions/2026/01/02/rollout-2026-01-02T03-04-05-${session}.jsonl`), JSON.stringify({timestamp: ts, type: "session_meta", payload: {id: session, cwd: sandbox}}) + "\n"],
+            [join(isolated.CLAUDE_CONFIG_DIR, "skills/company/SKILL.md"), "# Company skill\n"],
+            [join(codexSkills, "parax-private/SKILL.md"), "# Private skill\n"],
+        ]);
+        for (const [file, content] of history) {
+            mkdirSync(dirname(file), {recursive: true});
+            writeFileSync(file, content);
+            expect(readFileSync(file, "utf8")).toBe(content);
+        }
+        writeFileSync(settings, JSON.stringify({hooks: {PreToolUse: [foreign]}}));
+        const result = run([process.execPath, join(packageRoot, "bin/parax.ts"), "setup", "--repair", "--quiet"], sandbox, isolated);
+        expect(result.exitCode, result.stderr).toBe(0);
+        for (const file of oldFiles) {
+            expect(existsSync(file), file).toBe(false);
+        }
+        expect(readdirSync(join(plugin, "skills"))).not.toContain("plan-tune");
+        expect(readdirSync(codexSkills)).not.toContain("parax-plan-tune");
+        const repaired = JSON.parse(readFileSync(hooksPath, "utf8")).hooks as Groups;
+        expect(repaired.PreToolUse).toBeUndefined();
+        expect(repaired.PostToolUse![0]!.hooks.map(({command}) => command)).not.toContain(logger.command);
+        expect(JSON.parse(readFileSync(settings, "utf8")).hooks.PreToolUse).toEqual([foreign]);
+        for (const [file, content] of history) {
+            expect(readFileSync(file, "utf8"), file).toBe(content);
+        }
+
+        const safety = JSON.parse(readFileSync(join(isolated.CODEX_HOME, "hooks.json"), "utf8")).hooks as Groups;
+        const inputs = [
+            [repaired.UserPromptExpansion!, {hook_event_name: "UserPromptExpansion", session_id: session, cwd: sandbox, transcript_path: join(sandbox, "transcript.jsonl"), permission_mode: "default", expansion_type: "slash_command", command_name: "parax:plan", command_source: "plugin"}],
+            [repaired.PostToolUseFailure!, {hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion"}],
+            [safety.PreToolUse!, {hook_event_name: "PreToolUse", session_id: session, tool_name: "Bash", tool_input: {command: "pwd"}}],
+        ] as const;
+        const outputs = inputs.map(([entries, payload]) => {
+            const hook = Bun.spawnSync(["sh", "-c", entries[0]!.hooks[0]!.command], {
+                cwd: sandbox, env: {...process.env, ...isolated}, stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe",
+            });
+            expect(hook.exitCode, hook.stderr.toString()).toBe(0);
+            return hook.stdout.toString();
+        });
+        expect(readClaudeRecoverySession(session, isolated)?.status).toBe("active");
+        expect(JSON.parse(outputs[1]!).hookSpecificOutput.additionalContext).toContain("keep it pending and wait");
+        expect(JSON.parse(outputs[2]!)).toEqual({});
+    }, PACK_INSTALL_TIMEOUT_MS);
 
     test("the isolated package upgrade never mutates checkout HEAD, refs, or status", () => {
         expect(afterHead).toBe(beforeHead);

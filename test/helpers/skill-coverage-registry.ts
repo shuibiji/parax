@@ -226,12 +226,6 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         tier: "gate",
     },
     {
-        skill: "plan-tune", mode: "n/a", kind: "external",
-        reason: "CLI tests cover question statistics while agent tests execute the read-only stats path",
-        externalTest: "test/skill-e2e-support-workflows.test.ts",
-        tier: "gate",
-    },
-    {
         skill: "upgrade", mode: "n/a", kind: "external",
         reason: "CLI tests cover upgrade state while agent tests prove disabled checks avoid network and installs",
         externalTest: "test/skill-e2e-support-workflows.test.ts",

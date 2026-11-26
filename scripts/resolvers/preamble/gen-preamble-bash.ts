@@ -51,8 +51,6 @@ echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
 _STATE_ROOT="\${PARAX_STATE_ROOT:-$HOME/.parax}"
-_QUESTION_TUNING=$(bun "${binDir}parax-config.ts" get question_tuning 2>/dev/null || echo "false")
-echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 _BRANCH="\${_BRANCH:-unknown}"

@@ -125,7 +125,7 @@ describe("ParaX philosophy contract", () => {
 
     test("routes the natural-expression rule into every Skill exactly once", () => {
         const templates = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})].sort();
-        expect(templates).toHaveLength(28);
+        expect(templates).toHaveLength(27);
         for (const relative of templates) {
             const template = readFileSync(join(ROOT, relative), "utf8");
             const viaPreamble = template.includes("{{PREAMBLE}}");
@@ -162,11 +162,10 @@ describe("ParaX philosophy contract", () => {
             1,
             "${PARAX_ROOT}",
             "${PARAX_ROOT}/bin/",
-            "learn",
             "claude",
             "claude",
         );
-        const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "review", "claude", "claude");
+        const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude", "claude");
         expect(preamble).toContain("## AI Knows a Lot. It Is Still a Dumbass.");
         expect(preamble).toContain("## Make AI Speak Like a Human");
         expect(tier2).toContain("`${PARAX_ROOT}/PARAX.md`");

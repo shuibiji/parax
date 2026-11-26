@@ -4,7 +4,7 @@
 
 ## Purpose
 
-把公共前言的各段按固定顺序拼起来，供 `{{PREAMBLE}}` 使用；[占位注册](index.md#flow)的 `resolvePreamble` 校验后将等级和构建上下文传入。20 个 Skill 带前言，都用二级（等级表见 `scripts/gen-skill-docs.ts` 的 `SKILL_PREAMBLE_TIERS`），其中包括 plan-case-review。两级前言都包含 `Plan Status Footer` 的说明；哪些调用需要执行退出检查，见[完成状态](preamble/gen-completion-status.md#purpose)。
+把公共前言的各段按固定顺序拼起来，供 `{{PREAMBLE}}` 使用；[占位注册](index.md#flow)的 `resolvePreamble` 校验后将等级、运行时目录、命令目录、模型和宿主传入。20 个 Skill 带前言，都用二级（等级表见 `scripts/gen-skill-docs.ts` 的 `SKILL_PREAMBLE_TIERS`），其中包括 plan-case-review。两级前言都包含 `Plan Status Footer` 的说明；哪些调用需要执行退出检查，见[完成状态](preamble/gen-completion-status.md#purpose)。
 
 两级前言在计划模式和项目标识之后依次放入三段启动提示：升级提醒、首次使用提示和路由提议。二级的提问格式先给出默认规则，模型补充段有内容时排在它后面。两级最后都放入 `genCompletionStatus` 生成的三节，依次为 `Completion Status Protocol`、`Operational Self-Improvement`、`Plan Status Footer`。二级的 `Search Before Building` 紧挨在 `Completion Status Protocol` 之前，一级没有这段文字。
 
@@ -21,7 +21,7 @@
 二级前言（tier2），按顺序：
   启动脚本 ─▶ 计划模式 ─▶ 项目标识 ─▶ 升级提醒 ─▶ 首次使用提示 ─▶ 路由提议
   ─▶ 提问格式 ─▶ 模型补充规则（有内容时）─▶ 语气（按等级）─▶ AI 只是待验证的提议 ─▶ 自然表达
-  ─▶ 中断恢复 ─▶ 做完整 ─▶ 重大歧义先问 ─▶ 长会话健康 ─▶ 提问偏好
+  ─▶ 中断恢复 ─▶ 做完整 ─▶ 重大歧义先问 ─▶ 长会话健康
   ─▶ 先查证据 ─▶ 收尾三节，最后是 Plan Status Footer
 
 直接调用 genPreamble：等级是 2 用二级，否则用一级；按选定的等级拼接，空段丢掉
@@ -42,7 +42,7 @@
 
 ## Dependencies
 
-`scripts/resolvers/preamble/` 下的 18 个文件。
+`scripts/resolvers/preamble/` 下的 17 个文件。
 
 ## Tests
 

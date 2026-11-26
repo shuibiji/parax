@@ -145,7 +145,6 @@ function createScene(options: {
     mkdirSync(projectRoot, {recursive: true});
     writeFileSync(join(home, ".parax", "config.json"), JSON.stringify({
         codex_reviews: "disabled",
-        question_tuning: "false",
         routing_declined: "true",
         update_check: "false",
     }));

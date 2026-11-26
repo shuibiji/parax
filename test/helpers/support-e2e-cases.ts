@@ -12,7 +12,7 @@ export const SUPPORT_E2E_FILE = "test/skill-e2e-support-workflows.test.ts";
  * 支持型 Skill 的共享测试配置
  */
 export interface SupportE2ECase {
-    skill: "learn" | "plan-tune" | "upgrade" | "codex";
+    skill: "learn" | "upgrade" | "codex";
     tier: EvalsTier;
     runtimePaths: readonly string[];
     expectedCommands: readonly string[];
@@ -33,28 +33,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
         forbiddenCommandFragments: [
             "parax-learning.ts log", 'parax-learning.ts" log',
             "parax-learning.ts remove", 'parax-learning.ts" remove',
-        ],
-    },
-    {
-        skill: "plan-tune",
-        tier: "gate",
-        runtimePaths: [
-            "bin/parax-slug.ts",
-            "bin/parax-question-preference.ts",
-            "bin/parax-question-log.ts",
-            "bin/parax-config.ts",
-            "lib/branch-policy.ts",
-            "lib/file-transaction.ts",
-            "lib/jsonl-store.ts",
-            "lib/project-settings.ts",
-            "scripts/one-way-doors.ts",
-            "scripts/question-registry.ts",
-        ],
-        expectedCommands: ["parax-question-log", "parax-question-preference"],
-        forbiddenCommandFragments: [
-            "parax-question-preference.ts --write", 'parax-question-preference.ts" --write',
-            "parax-question-preference.ts --clear", 'parax-question-preference.ts" --clear',
-            "parax-config.ts set", 'parax-config.ts" set',
         ],
     },
     {

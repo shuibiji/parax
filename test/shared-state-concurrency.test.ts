@@ -19,9 +19,6 @@ import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const PREFERENCE_SOURCE = join(ROOT, "bin", "parax-question-preference.ts");
-const QUESTION_LOG_SOURCE = join(ROOT, "bin", "parax-question-log.ts");
-const SLUG_SOURCE = join(ROOT, "bin", "parax-slug.ts");
 const SETUP_SOURCE = join(ROOT, "setup.ts");
 const UNINSTALL_SOURCE = join(ROOT, "bin", "parax-uninstall.ts");
 
@@ -29,7 +26,6 @@ let sandbox = UNINITIALIZED_DIR;
 let home = "";
 let stateRoot = "";
 let configDir = "";
-let slug = "";
 
 interface RunResult {
   exitCode: number;
@@ -106,15 +102,6 @@ function holdLiveLock(target: string): () => void {
 }
 
 /**
- * 定位项目状态文件
- * @param name 文件名
- * @returns 状态文件路径
- */
-function projectFile(name: string): string {
-  return join(stateRoot, "projects", slug, name);
-}
-
-/**
  * 等待条件成立
  * @param predicate 条件函数
  * @param timeoutMs 超时毫秒数
@@ -137,15 +124,6 @@ beforeEach(() => {
   mkdirSync(home, {recursive: true});
   mkdirSync(stateRoot, {recursive: true});
   mkdirSync(configDir, {recursive: true});
-
-  const result = Bun.spawnSync([process.execPath, SLUG_SOURCE], {
-    cwd: sandbox,
-    env: childEnv(),
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  expect(result.exitCode, result.stderr.toString()).toBe(0);
-  slug = result.stdout.toString().trim();
 });
 
 afterEach(() => {
@@ -218,125 +196,6 @@ describe("shared file transaction", () => {
 
     expect(readFileSync(target, "utf8")).toBe("new value\n");
     expect(readFileSync(foreignTemp, "utf8")).toBe("foreign writer\n");
-  });
-});
-
-describe("question preferences", () => {
-  test("write replaces the preference file instead of truncating it in place", async () => {
-    const file = projectFile("question-preferences.json");
-    mkdirSync(join(file, ".."), {recursive: true});
-    writeFileSync(file, [
-      "{",
-      '  "existing": "always-ask"',
-      "}",
-      "",
-    ].join("\n"));
-    const inodeBefore = statSync(file).ino;
-
-    const result = await finish(spawnCli(PREFERENCE_SOURCE, [
-      "--write",
-      JSON.stringify({question_id: "new-choice", preference: "never-ask", source: "plan-tune"}),
-    ]));
-
-    expect(result.exitCode, result.stderr).toBe(0);
-    expect(statSync(file).ino).not.toBe(inodeBefore);
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
-      existing: "always-ask",
-      "new-choice": "never-ask",
-    });
-  });
-
-  test("read/check/stats cannot initialize the preference file through another owner's lock", async () => {
-    const file = projectFile("question-preferences.json");
-    mkdirSync(join(file, ".."), {recursive: true});
-    const release = holdLiveLock(file);
-    const workers = [
-      spawnCli(PREFERENCE_SOURCE, ["--read"]),
-      spawnCli(PREFERENCE_SOURCE, ["--check", "ordinary-choice", "Choose one route"]),
-      spawnCli(PREFERENCE_SOURCE, ["--stats"]),
-    ];
-    const done = workers.map(watchExit);
-    await Bun.sleep(750);
-    const finishedWhileLocked = done.map((isDone) => isDone());
-    const initializedWhileLocked = existsSync(file);
-    release();
-    const results = await Promise.all(workers.map(finish));
-
-    expect(finishedWhileLocked, "preference readers ignored a live owner lock").toEqual([false, false, false]);
-    expect(initializedWhileLocked, "a reader initialized preferences before lock release").toBe(false);
-    expect(results.map((result) => result.exitCode)).toEqual([0, 0, 0]);
-    expect(results[0]?.stdout).toBe("{}\n");
-    expect(results[1]?.stdout).toBe("ASK_NORMALLY\n");
-    expect(results[2]?.stdout).toContain("TOTAL: 0");
-    expect(existsSync(file)).toBe(false);
-  });
-
-  test("write/write/clear wait for one lock and preserve every independent update", async () => {
-    const file = projectFile("question-preferences.json");
-    mkdirSync(join(file, ".."), {recursive: true});
-    writeFileSync(file, [
-      "{",
-      '  "remove-me": "always-ask"',
-      "}",
-      "",
-    ].join("\n"));
-    const release = holdLiveLock(file);
-
-    const workers = [
-      spawnCli(PREFERENCE_SOURCE, [
-        "--write",
-        JSON.stringify({question_id: "keep-a", preference: "always-ask", source: "plan-tune"}),
-      ]),
-      spawnCli(PREFERENCE_SOURCE, [
-        "--write",
-        JSON.stringify({question_id: "keep-b", preference: "never-ask", source: "inline-user"}),
-      ]),
-      spawnCli(PREFERENCE_SOURCE, ["--clear", "remove-me"]),
-    ];
-    const done = workers.map(watchExit);
-    await Bun.sleep(750);
-    const finishedWhileLocked = done.map((isDone) => isDone());
-    release();
-    const results = await Promise.all(workers.map(finish));
-
-    expect(finishedWhileLocked, "preference writers ignored a live owner lock").toEqual([false, false, false]);
-    expect(results.map((result) => result.exitCode)).toEqual([0, 0, 0]);
-    expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
-      "keep-a": "always-ask",
-      "keep-b": "never-ask",
-    });
-  });
-});
-
-describe("question log deduplication", () => {
-  test("the duplicate check and append are one transaction", async () => {
-    const file = projectFile("question-log.jsonl");
-    mkdirSync(join(file, ".."), {recursive: true});
-    const release = holdLiveLock(file);
-    const payload = JSON.stringify({
-      skill: "plan",
-      question_id: "shared-choice",
-      source: "agent",
-      tool_use_id: "tool-use-shared",
-      question_summary: "Choose one route",
-      user_choice: "Route A",
-    });
-    const workers = [
-      spawnCli(QUESTION_LOG_SOURCE, [payload]),
-      spawnCli(QUESTION_LOG_SOURCE, [payload]),
-    ];
-    const done = workers.map(watchExit);
-    await Bun.sleep(750);
-    const finishedWhileLocked = done.map((isDone) => isDone());
-    release();
-    const results = await Promise.all(workers.map(finish));
-
-    expect(finishedWhileLocked, "question-log writers ignored a live owner lock").toEqual([false, false]);
-    expect(results.map((result) => result.exitCode)).toEqual([0, 0]);
-    const records = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-    expect(records).toHaveLength(1);
-    expect(records[0]).toMatchObject({source: "agent", tool_use_id: "tool-use-shared"});
-    expect(results.filter((result) => result.stdout.includes("DEDUP: skipped"))).toHaveLength(1);
   });
 });
 

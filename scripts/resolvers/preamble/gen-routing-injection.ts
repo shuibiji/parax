@@ -31,13 +31,9 @@ If \`ROUTING_DECLINED\` has no value, skip this optional question and continue i
 Skip the question if \`HAS_ROUTING\` is \`yes\` or \`ROUTING_DECLINED\` is \`true\`.
 
 If \`HAS_ROUTING\` is \`no\` AND \`ROUTING_DECLINED\` is \`false\`:
-- If the preference for this question has already resolved to \`accept\`, follow the \`accept\` step without asking.
-- Otherwise, ask once with ${host === "codex" ? "the host's available question tool" : "AskUserQuestion"}, in the
+Ask once with ${host === "codex" ? "the host's available question tool" : "AskUserQuestion"}, in the
 user's current language, whether to add the ParaX routing rules to the global instruction file or
-keep invoking Skills manually. This is the registered question \`preamble-routing-injection\`: the
-option labels are the stable keys \`accept\` and \`decline\`, and each option's description explains
-it in the user's language. Append \`<parax-qid:preamble-routing-injection>\` to the question. Keep the
-instruction file path, Skill names, and commands below unchanged. Show the target path and the full rules block below in the question.
+keep invoking Skills manually. Keep the instruction file path, Skill names, and commands below unchanged. Show the target path and the full rules block below in the question.
 
 > parax works best when the global host instruction file includes skill routing rules.
 
@@ -49,7 +45,7 @@ Options:
 ${routingBlockForHost(host)}
 \`\`\`
 
-If \`accept\`: run:
+If the user explicitly chooses \`accept\`, run:
 
 \`\`\`bash
 bun "${binDir}parax-routing-write.ts" --host ${host}
@@ -62,7 +58,7 @@ Treat the write as done only when the command exits zero and prints one complete
 report the returned \`path\` and whether the rules were added (\`changed: true\`) or already present (\`changed: false\`). On any failure, report the error and do not say
 routing was enabled.
 
-If \`decline\`: run \`bun "${binDir}parax-config.ts" set routing_declined true\`.
+If the user chooses \`decline\`, run \`bun "${binDir}parax-config.ts" set routing_declined true\`.
 If saving succeeds, explain how to re-enable the offer with \`bun "${binDir}parax-config.ts" set routing_declined false\`.
 If saving fails, report the error, honor the decline for this session and continue the original task.`;
 }

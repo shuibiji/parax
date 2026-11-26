@@ -9,7 +9,6 @@ import {basename, dirname, join} from "node:path";
 import {renderPlanDirection} from "../bin/parax-plan-direction.ts";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 import {genContextRecovery} from "../scripts/resolvers/preamble/gen-context-recovery.ts";
-import {SKILL_PREAMBLE_TIERS} from "../scripts/gen-skill-docs.ts";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 
 const OUTPUT = genContextRecovery("${PARAX_ROOT}");
@@ -24,14 +23,10 @@ function flat(text: string): string {
 }
 
 describe("genContextRecovery", () => {
-    test("every tier-2 preamble carries the section on both hosts", () => {
-        const tier2 = Object.entries(SKILL_PREAMBLE_TIERS).filter(([, tier]) => tier === 2).map(([skill]) => skill);
-        expect(tier2.length).toBeGreaterThan(0);
+    test("the tier-2 preamble carries the section on both hosts", () => {
         for (const hostName of ["claude", "codex"]) {
-            for (const skill of tier2) {
-                expect(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, undefined, hostName), `${skill} on ${hostName}`)
-                    .toContain("## Context Recovery (soft directive)");
-            }
+            expect(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", undefined, hostName), hostName)
+                .toContain("## Context Recovery (soft directive)");
         }
     });
 

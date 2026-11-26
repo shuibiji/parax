@@ -124,34 +124,6 @@ to update just that option, then confirm the updated set without rerunning the c
   Ask this as the first question in the chain. If the tool is unavailable or the
   call fails, follow the same fallback as for any other question.
 
-## question_id rules for split chains
-
-Each per-option AskUserQuestion emits a unique `question_id` of the
-form `<skill>-split-<option-slug>` where `<option-slug>` is the option's
-key kebab-cased (lowercase, hyphens, ASCII only).
-
-Examples:
-- `plan-review-split-e4-missing-error-handling`
-- `plan-eng-review-split-add-cache-layer`
-- `review-split-n-plus-one-query`
-
-**Collision handling.** If two options would produce the same slug,
-suffix with `-2`, `-3`, etc.
-
-**Length.** Total length must be ≤64 chars.
-
-## Auto-decide behavior with split chains
-
-Each per-option `question_id` is unique to its option, so preferences
-set on one option's id cannot leak across the chain. A `never-ask` on
-`review-split-n-plus-one` does not silently approve
-`review-split-missing-null-check`.
-
-`bin/parax-question-preference.ts --check` also returns a normal ask for any
-id matching `*-split-*`, even when a `never-ask` or `ask-only-for-one-way`
-preference exists for that exact id, and prints a note saying so. Split-chain
-per-option calls are NEVER auto-decide-eligible — the user's option set is sacred.
-
 ## Interaction with per-skill rules
 
 This rule **overrides any per-skill "batch decisions" guidance**.

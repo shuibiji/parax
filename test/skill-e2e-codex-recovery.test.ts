@@ -286,7 +286,6 @@ async function runScenario(
     writeFileSync(join(codexHome, "auth.json"), "{}\n");
     writeFileSync(join(home, ".parax", "config.json"), `${JSON.stringify({
         codex_reviews: "enabled",
-        question_tuning: "false",
         routing_declined: "true",
         update_check: "false",
     })}\n`);

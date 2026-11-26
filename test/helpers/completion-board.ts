@@ -24,7 +24,6 @@ export interface Dimension {
 
 // 需要测试守卫的非生成器脚本
 export const SCRIPT_GUARD_TODO = [
-    "lib/registry-load.ts",
     "scripts/test-select.ts",
 ] as const;
 

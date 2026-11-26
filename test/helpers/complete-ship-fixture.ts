@@ -520,7 +520,7 @@ export function setupCompleteShipFixture(options: {
             toolRoot,
             tmpRoot,
         });
-        const config = '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n';
+        const config = '{"codex_reviews":"disabled","update_check":"false"}\n';
         writeFileSync(join(stateRoot, "config.json"), config);
         mkdirSync(join(homeRoot, ".parax"), {recursive: true});
         writeFileSync(join(homeRoot, ".parax", "config.json"), config);

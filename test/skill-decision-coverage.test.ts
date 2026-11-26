@@ -26,7 +26,6 @@ const REQUIRED_CATEGORIES = [
     "planning-host:",
     "planning-phase:",
     "planning-source:",
-    "question:",
     "route:",
     "tdd:",
 ] as const;

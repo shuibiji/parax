@@ -17,7 +17,7 @@ periodic("Plan Case source intake", () => {
     test("prepares the actual CASE before outside review with no earlier Engineering", async () => {
         const fx = setupSkillFixture({
             repoRoot: root, skillName: "plan-case-review", extraSkills: ["bdd"], runtimePaths: ["bin", "lib"],
-            fixtures: {".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n'},
+            fixtures: {".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n'},
         });
         const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"};
         const rules = join(fx.root, "skills/bdd/SKILL.md");

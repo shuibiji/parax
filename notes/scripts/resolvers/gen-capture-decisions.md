@@ -81,4 +81,4 @@ Plan 的适用收尾及返回位置见 [Capture Decisions](../../plan-doc.md#cap
 
 `test/gen-capture-decisions.test.ts`、`test/jsonl-store.test.ts`。公共文本检查覆盖普通配置说明通过、指令注入拒绝；生成器覆盖 plan-review、三个计划评审和四个设计 Skill 在开始处得到即时规则、长期决定形成后立即记录（用户确认记 user，模型自定记 agent）、无 Plan 或未发布产物、新决定与改口、非长期决定和已由提问规则记录完整的同一决定不写、写入与回读失败不伪称 Plan 发布且返回当前步骤；plan-review 的方向摘要及比较方案的写入回读；plan 的发布前提、同一决定已记录完整时不再写、写入与回读失败的处理。
 
-共享文本判断的调用方回归使用 `test/decision-log-contract.test.ts`、`test/learning-log-validation.test.ts` 和 `test/question-log.test.ts`，检查决定、经验和问题日志的写入与读取。
+共享文本判断的调用方回归使用 `test/decision-log-contract.test.ts` 和 `test/learning-log-validation.test.ts`，检查决定和经验日志的写入与读取。

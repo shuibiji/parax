@@ -510,7 +510,7 @@ describe("non-interactive Setup profiles", () => {
         expect(child.stdout.toString()).toContain("Branch creation: Smart suggestions");
         expect(child.stdout.toString()).toContain("Codex second-opinion reviews: Disabled");
         expect(child.stdout.toString()).toContain("Claude API failure recovery: Off");
-        expect(child.stdout.toString()).toContain("Question tuning: On");
+        expect(child.stdout.toString()).not.toContain("Question tuning:");
     });
 });
 

@@ -124,14 +124,6 @@ describe("intentional command contract exclusions", () => {
         expect(checkCommandContracts(root, files)).toEqual([]);
     });
 
-    test("accepts the supported bare question-preference invocation", () => {
-        const files = doc(
-            "qpbare.md",
-            "```bash\nbun ${PARAX_ROOT}/bin/parax-question-preference.ts\n```",
-        );
-        expect(checkCommandContracts(root, files)).toEqual([]);
-    });
-
     test("does not validate runtime placeholders statically", () => {
         const files = doc("ph.md", [
             "```bash",

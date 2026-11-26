@@ -13,7 +13,6 @@
 | [Skill Build](scripts/gen-skill-docs.md) | Learn 的二级前言、模板展开、两宿主生成路径和外部宿主的工具名替换 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 启动、项目定位、交互和收尾规则及其顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
-| [Question Tuning](scripts/resolvers/preamble/gen-question-tuning.md) | 清理删除、导出覆盖两道登记题的标记、偏好检查和问答记录 |
 | [Host Documents](scripts/host-docs.md) | 宿主名称、运行时路径、frontmatter 和元数据适配 |
 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | 工作前检索本项目经验，核实经验及报告实际应用的判据 |
 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) | 直接上游的记录字段、来源、记录价值及可选经验记录失败时的处理 |
@@ -102,7 +101,7 @@ log / remove
             ├─ 读取能确认实际结果 → 如实报告，同时保留原错误
             └─ 无法完整核实 → 报告结果未确认，不自动重写或承诺回滚
 
-提问：按 Ask User Format 提问；清理删除和导出覆盖两道登记题是单向题，始终由用户回答
+提问：按 Ask User Format 提问；删除经验或覆盖导出目标前，须等用户明确选择
   └─ 用户取消或无法取得明确选择 → 停在该处，不代选删除或写入
 只展示、统计或导出 → 只报告读取事实；核实并产生可观察效果才按公共规则报告已应用
 结束前 → 按公共 Completion Status 回顾可复用经验并报告真实状态
@@ -254,7 +253,7 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 | 导出目标已存在、变化或含义不明 | 读取并确认方式，必要时重新询问 | 明确所选路径与操作 | 追加时保留原文和其他规则；用户明确选择替换时按替换写入 |
 | 导出写入、读回失败或读回内容不一致 | 报告已知状态和错误 | 同一目标读回 | 不凭工具已调用宣称保存成功 |
 | stats 有记录或缺席 | 统计全部历史与可见集合 | 原始 confidence、类型与来源分布 | 两组分布合计均为 visibleCount，空平均值为 0 |
-| 提问工具不可用或调用失败 | 按 Ask User Format 的回退处理 | 公共提问规则 | 选项含义不变；两道单向题不自动作答 |
+| 提问工具不可用或调用失败 | 按 Ask User Format 的回退处理 | 公共提问规则 | 选项含义不变；删除或覆盖仍须用户明确选择 |
 | 用户取消或无法取得明确选择 | 停在该处 | 不代选 | 不删除、不写入 |
 | 公共收尾有经验或没有经验 | 按公共合同记录或说明没有 | Completion Status 与 Capture Learnings | 本操作结果与额外收尾记录分开报告 |
 

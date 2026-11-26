@@ -82,12 +82,12 @@ describe("plan question ownership", () => {
     test("publication follows the final approval question", () => {
         const text = compact(PLAN_WRITING);
         expect(text).toContain("Only after Accept");
-        expect(text).toContain("Accept, Revise, or Restart");
+        const question = "Complete Plan draft — Accept, Revise, or Restart?";
+        expect(text.split(question)).toHaveLength(2);
         expect(text).toContain("return to Phase 2: Requirement Clarification");
         expect(text).toContain("Do not publish or enter Phase 6");
         expect(text).toContain("parax-plan.ts\" publish");
-        expect(text.match(/<parax-qid:plan-publication-approve>/g)).toHaveLength(1);
-        expect(text.indexOf("<parax-qid:plan-publication-approve>"))
+        expect(text.indexOf(question))
             .toBeLessThan(text.indexOf("parax-plan.ts\" publish"));
     });
 

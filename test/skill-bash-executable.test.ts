@@ -204,7 +204,7 @@ describe("generated Bash execution", () => {
                 const localCli = cli && LOCAL_CLI.has(`${cli[1]} ${cli[2]}`);
                 const localStep = ["_DIRECTIONS=$(bun -e", "# PARAX_PLAN_CANDIDATE_LIST_BEGIN", "setopt +o nomatch", 'parax-config.ts" get codex_reviews',
                     "if DIFF_BASE=$(git merge-base", "_INPUT=$(mktemp", '"$DECISION_JSON" | bun', 'REVIEW_RECORD" | bun',
-                    'QA_RUN_DIR="$QA_RUN_DIR" bun', 'mkdir -p "$HISTORY_DIR"', 'CHECK_ARGS=(--label', '_NUDGE_MARKER="$HOME/'].some((marker) => block.includes(marker));
+                    'QA_RUN_DIR="$QA_RUN_DIR" bun', 'mkdir -p "$HISTORY_DIR"', 'CHECK_ARGS=(--label'].some((marker) => block.includes(marker));
                 if (!local && !localCli && !localStep) {
                     failed.push(`${name}: no reviewed execution fixture`);
                     continue;

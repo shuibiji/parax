@@ -77,7 +77,7 @@ const SKILLS = readdirSync(SKILLS_ROOT, {withFileTypes: true})
 
 describe("Skill routing frontmatter", () => {
     test("uses concise when_to_use guidance in every template and Claude product", () => {
-        expect(SKILLS).toHaveLength(28);
+        expect(SKILLS).toHaveLength(27);
         const templateGuidance = new Map<string, string>();
 
         for (const skill of SKILLS) {

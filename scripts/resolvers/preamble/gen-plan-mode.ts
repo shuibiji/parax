@@ -3,8 +3,7 @@
  */
 
 // 一级前言没有提问格式一节，提问失败的处理在这里写全
-const TIER1_QUESTION_FAILURE = "If the result contains `[plan-tune auto-decide] <id> → <option>`, use that option without retrying or asking in prose. "
-    + "If you have no answer and the question may already have been shown, keep it pending and wait. Do not retry or ask again in prose. "
+const TIER1_QUESTION_FAILURE = "If you have no answer and the question may already have been shown, keep it pending and wait. Do not retry or ask again in prose. "
     + "If the call returns an error or no result and you know the question was not shown, retry the same call once. Use any answer the retry returns. If it returns no answer but may have shown the question, keep waiting. "
     + "If AskUserQuestion is unavailable or the retry fails without showing the question, use `SESSION_KIND`. In a `spawned` session, choose the recommended option and continue. "
     + "In an `interactive` session, ask in prose and wait for the user's reply. Use plain language. Explain the issue, list the options, and say which you recommend and why. Give each option a `Completeness: X/10` score if the options differ in coverage; if they differ in kind, say so instead. Ask the user to reply with the option letter. "

@@ -52,7 +52,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/resolvers/gen-qa-methodology.ts", "scripts/resolvers/gen-todos-policy.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts", "scripts/resolvers/preamble/gen-completion-status.ts",
         "scripts/resolvers/gen-review-completion-audit.ts", "scripts/resolvers/gen-test-failure-triage.ts",
-        "scripts/resolvers/preamble/gen-question-tuning.ts", "test/helpers/agent-sdk-runner.ts",
+        "test/helpers/agent-sdk-runner.ts",
         "test/skill-e2e-dynamic-generators.test.ts",
     ],
     "test/skill-e2e-upgrade.test.ts": [
@@ -427,7 +427,6 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/ship/**", "test/helpers/ship-changelog-cases.ts", "test/helpers/llm-judge.ts",
         "test/helpers/transcript-analysis.ts",
     ],
-    "test/skill-e2e-ship-nudge.test.ts": ["skills/ship/**", "bin/parax-config.ts"],
     // 真实代理外发到本地远端并通过伪造的 gh 创建一次 PR
     "test/skill-e2e-ship-outward.test.ts": [
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
@@ -512,31 +511,6 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/resolvers/gen-counter-evidence.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],
-    "test/skill-e2e-plan-preference-effect.test.ts": [
-        "skills/plan/**", "bin/parax-config.ts", "bin/parax-question-log.ts",
-        "bin/parax-question-preference.ts", "hosts/claude/hooks/question-*",
-        "scripts/question-registry.ts", "scripts/resolvers/preamble/gen-question-tuning.ts",
-        "test/helpers/agent-sdk-runner.ts",
-    ],
-    "test/skill-e2e-plan-tune.test.ts": [
-        "skills/plan-tune/**", "bin/parax-config.ts", "bin/parax-question-log.ts",
-        "bin/parax-question-preference.ts", "bin/parax-slug.ts",
-        "lib/jsonl-store.ts", "lib/file-transaction.ts", "lib/project-settings.ts",
-        "lib/branch-policy.ts",
-        "scripts/question-registry.ts", "scripts/one-way-doors.ts",
-        "test/helpers/transcript-analysis.ts", "test/helpers/autoplan-dual-voice.ts",
-        "test/helpers/command-file-operands.ts", "test/skill-e2e-plan-tune.test.ts",
-    ],
-    "test/skill-e2e-plan-tune-installed-chain.test.ts": [
-        "skills/plan/**", "skills/plan-tune/**", "setup.ts", "package.json",
-        "bin/parax-config.ts", "bin/parax-question-log.ts",
-        "bin/parax-question-preference.ts", "hosts/claude/hooks/question-*",
-        "scripts/question-registry.ts", "scripts/resolvers/preamble/gen-question-tuning.ts",
-        "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
-        "test/helpers/fixture-dirs.ts",
-        "bin/parax-slug.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts",
-        "test/skill-e2e-plan-tune-installed-chain.test.ts",
-    ],
     "test/skill-e2e-planning-voice-phases.test.ts": [
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/bdd/**",
@@ -607,12 +581,10 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
 
     // 支撑技能
     "test/skill-e2e-support-workflows.test.ts": [
-        "skills/learn/**", "skills/plan-tune/**",
-        "skills/upgrade/**", "skills/codex/**",
-        "bin/parax-learning.ts", "bin/parax-question-preference.ts",
-        "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
+        "skills/learn/**", "skills/upgrade/**", "skills/codex/**",
+        "bin/parax-learning.ts", "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
         "test/helpers/support-e2e-cases.ts",
-        "bin/parax-question-log.ts", "bin/parax-config.ts", "bin/parax-slug.ts",
+        "bin/parax-config.ts", "bin/parax-slug.ts",
         "lib/jsonl-store.ts", "lib/file-transaction.ts",
         "test/skill-e2e-support-workflows.test.ts",
     ],

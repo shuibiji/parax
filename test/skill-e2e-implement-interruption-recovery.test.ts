@@ -147,7 +147,7 @@ periodic("implement interruption recovery", () => {
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 ".gitignore": ".parax/projects/\n",
-                ".parax/config.json": '{"codex_reviews":"disabled","question_tuning":"false","update_check":"false"}\n',
+                ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
                 "package.json": '{"name":"implement-recovery-fixture","private":true,"scripts":{"test":"bun test"}}\n',
                 [SOURCE_PATH]: SOURCE,
                 [TEST_PATH]: TESTS,
