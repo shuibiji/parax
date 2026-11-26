@@ -417,7 +417,7 @@ function loadStored(): Record<string, string> {
     const stored: Record<string, string> = {};
     for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
         if (!isKnownKey(key)) {
-            throw new Error(`config: unknown stored key "${key}"`);
+            continue;
         }
         if (typeof value !== "string") {
             throw new Error(`config: stored value for "${key}" must be a string`);

@@ -87,58 +87,59 @@ describe("global config storage schema", () => {
         });
     });
 
-    test("rejects unknown legacy non-string and invalid stored values", () => {
-        const cases: Array<{label: string; initial: Record<string, unknown>}> = [
-            {label: "unknown", initial: {unexpected: "value"}},
-            {label: "non-string", initial: {update_check: false}},
-            {label: "invalid-enum", initial: {codex_reviews: "sometimes"}},
-            {label: "retired-workspace", initial: {workspace_root: "null"}},
-        ];
-        const accepted: string[] = [];
-        for (const item of cases) {
-            const result = runConfig(storeConfig(item.initial), ["get", "explain_level"]);
-            if (result.exitCode === 0) {
-                accepted.push(item.label);
-            }
-            expect(readFileSync(result.configPath, "utf8")).toBe(
-                `${JSON.stringify(item.initial, null, 2)}\n`,
-            );
-        }
-        expect(accepted).toEqual([]);
-    });
-
-    test.each([
-        ["tui_language", "auto"],
-        ["ui_language", "zh-CN"],
-        ["cross_project_learnings", "true"],
-        ["cross_project_learnings", "false"],
-    ])("rejects stored %s=%s until the user removes it", (key, value) => {
-        const initial = {explain_level: "terse", [key]: value};
+    test.each(["true", "false"])("ignores unknown stored keys until a save (old setting %s)", (value) => {
+        const initial = JSON.stringify({
+            unexpected: 42, workspace_root: "/old", tui_language: "auto", ui_language: "zh-CN",
+            cross_project_learnings: value, explain_level: "terse",
+        });
         const root = storeConfig(initial);
-        const rejected = runConfig(root, ["get", "explain_level"]);
-        expect(rejected.exitCode).not.toBe(0);
-        expect(rejected.stderr).toContain(`unknown stored key "${key}"`);
-        const defaults = runConfig(root, ["defaults"]);
-        expect(defaults.exitCode, defaults.stderr).toBe(0);
-        expect(JSON.parse(defaults.stdout).map((row: {key: string}) => row.key)).not.toContain(key);
-        const stored = JSON.parse(readFileSync(rejected.configPath, "utf8"));
-        expect(stored).toEqual(initial);
-        delete stored[key];
-        writeFileSync(rejected.configPath, JSON.stringify(stored));
+        const get = runConfig(root, ["get", "explain_level"]);
+        expect(get.exitCode, get.stderr).toBe(0);
+        expect(get.stderr).toBe("");
+        expect(get.stdout).toBe("terse");
+        const list = runConfig(root, ["list"]);
+        expect(list.exitCode, list.stderr).toBe(0);
+        expect(list.stderr).toBe("");
+        expect(JSON.parse(list.stdout).filter((row: {source: string}) => row.source === "set")).toEqual([
+            {key: "explain_level", value: "terse", source: "set"},
+        ]);
+        expect(readFileSync(list.configPath, "utf8")).toBe(initial);
 
         const saved = runConfig(root, ["set", "update_check", "false"]);
         expect(saved.exitCode, saved.stderr).toBe(0);
-        const list = runConfig(root, ["list"]);
-        expect(list.exitCode, list.stderr).toBe(0);
-        expect(JSON.parse(list.stdout)).toEqual(expect.arrayContaining([
-            {key: "explain_level", value: "terse", source: "set"},
-            {key: "update_check", value: "false", source: "set"},
-        ]));
+        expect(JSON.parse(readFileSync(saved.configPath, "utf8"))).toEqual({explain_level: "terse", update_check: "false"});
     });
 
-    test("does not overwrite malformed stored JSON during a set", () => {
-        const result = runConfig(storeConfig("{broken\n"), ["set", "explain_level", "terse"]);
-        expect(result.exitCode).not.toBe(0);
-        expect(readFileSync(result.configPath, "utf8")).toBe("{broken\n");
+    test("reset saves only remaining known keys", () => {
+        const root = storeConfig({unexpected: "value", update_check: "false", explain_level: "terse"});
+        const result = runConfig(root, ["reset", "update_check"]);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(result.configPath, "utf8"))).toEqual({explain_level: "terse"});
+    });
+
+    test.each([
+        ['{"update_check":false}', 'stored value for "update_check" must be a string'],
+        ['{"codex_reviews":"sometimes"}', 'illegal value "sometimes"'],
+        ["{broken\n", "not valid JSON"],
+        ["[]", "must contain one JSON object"],
+    ])("rejects invalid storage without overwriting it: %s", (initial, message) => {
+        const root = storeConfig(initial);
+        for (const args of [["get", "explain_level"], ["set", "explain_level", "terse"]]) {
+            const result = runConfig(root, args);
+            expect(result.exitCode).not.toBe(0);
+            expect(result.stderr).toContain(message);
+            expect(readFileSync(result.configPath, "utf8")).toBe(initial);
+        }
+    });
+
+    test("rejects an unknown CLI key even when it exists on disk", () => {
+        const initial = '{"unexpected":"old","explain_level":"terse"}';
+        const root = storeConfig(initial);
+        for (const args of [["get", "unexpected"], ["is-set", "unexpected"], ["set", "unexpected", "new"], ["reset", "unexpected"]]) {
+            const result = runConfig(root, args);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain('unknown key "unexpected"');
+            expect(readFileSync(result.configPath, "utf8")).toBe(initial);
+        }
     });
 });

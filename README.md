@@ -240,18 +240,6 @@ Custom Setup lets you review every user-facing setting as well as the optional c
 
 ParaX terminal messages and menus are always in English. This applies only to the terminal interface; Skill text, conversations, exports, and user input keep their original language.
 
-### Upgrading an existing configuration
-
-Learning searches now use only the current project's records. Check `$PARAX_STATE_ROOT/config.json`, or `~/.parax/config.json` if `PARAX_STATE_ROOT` is unset. Follow the row for your installed version and act only on properties present in the file. Keep the JSON valid and leave all other settings and project records in place.
-
-| Installed version | Cleanup order |
-|---|---|
-| Still supports terminal language | First delete `ui_language` by hand. Then run `parax config reset tui_language` with that version, even for a saved `"auto"`. If upgrading directly to the current version, also run `parax config reset cross_project_learnings` before upgrading, for either saved value (`"true"` or `"false"`). |
-| English-only terminal, still supports cross-project search | First delete any remaining `ui_language` and `tui_language` properties by hand. Then use this version to run `parax config reset cross_project_learnings`, for either saved value. |
-| Current-project search only | Delete any remaining `ui_language`, `tui_language`, and `cross_project_learnings` properties by hand. Do not run `reset` for these unknown keys or delete the whole file. |
-
-ParaX checks the whole settings file before reading or changing a saved setting. A retired property can block Config and Setup steps that read settings, even when you are changing a different key. `parax config defaults` reads the built-in defaults; a successful Repair does not check the file for retired properties.
-
 ### Branch creation
 
 The default `ask` mode does not invent a name. When Implement or Ship needs to leave a protected branch, ParaX asks for the complete branch name and validates it before creating anything.

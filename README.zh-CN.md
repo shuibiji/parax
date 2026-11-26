@@ -240,18 +240,6 @@ parax setup --host auto --default --quiet
 
 ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端界面，Skill 正文、对话、导出内容和用户输入的语言保持不变。
 
-### 升级时清理旧配置
-
-新版只查询当前项目的经验。请查看 `$PARAX_STATE_ROOT/config.json`；未设置 `PARAX_STATE_ROOT` 时，查看 `~/.parax/config.json`。按下表选择已安装的版本，只处理文件里实际存在的属性。保留其他设置和项目记录，并确保 JSON 格式正确。
-
-| 已安装的版本 | 清理顺序 |
-|---|---|
-| 仍支持终端语言设置 | 先手动删除 `ui_language`，再用该版本运行 `parax config reset tui_language`，即使保存的值是 `"auto"` 也要清除。如果直接升级到最新版，升级前还要用该版本运行 `parax config reset cross_project_learnings`，保存的是 `"true"` 或 `"false"` 都要处理。 |
-| 终端已固定英文，仍支持跨项目经验查询 | 先手动删除残留的 `ui_language` 和 `tui_language`，再用该版本运行 `parax config reset cross_project_learnings`，两种已保存的值都要处理。 |
-| 只查询当前项目经验 | 手动删除残留的 `ui_language`、`tui_language` 和 `cross_project_learnings`。这些键已退役，请勿对它们运行 `reset`，也不要删除整个文件。 |
-
-ParaX 在读取或修改已保存的设置前会检查整个配置文件。旧属性残留时，即使操作其他键，配置命令和需要读取设置的安装步骤也可能失败。`parax config defaults` 读取内置默认值；Repair 成功时也不会检查文件中是否有退役属性。
-
 ### 分支创建方式
 
 默认使用 `ask`。当 Implement 或 Ship 需要离开受保护分支时，ParaX 不会猜名字，而是让你给出完整分支名，验证通过后才会创建。
