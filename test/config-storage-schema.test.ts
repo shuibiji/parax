@@ -72,7 +72,6 @@ describe("global config storage schema", () => {
     test("reads only known string keys with valid values", () => {
         const valid = runConfig(storeConfig({
             explain_level: "terse",
-            cross_project_learnings: "true",
             routing_declined: "false",
         }), ["list"]);
         expect(valid.exitCode, valid.stderr).toBe(0);
@@ -111,7 +110,9 @@ describe("global config storage schema", () => {
     test.each([
         ["tui_language", "auto"],
         ["ui_language", "zh-CN"],
-    ])("rejects stored %s until the user removes it", (key, value) => {
+        ["cross_project_learnings", "true"],
+        ["cross_project_learnings", "false"],
+    ])("rejects stored %s=%s until the user removes it", (key, value) => {
         const initial = {explain_level: "terse", [key]: value};
         const root = storeConfig(initial);
         const rejected = runConfig(root, ["get", "explain_level"]);

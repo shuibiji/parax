@@ -43,7 +43,6 @@ const REGISTERED: Record<string, [string, string, string, string[] | undefined]>
     "learn-prune-remove": ["learn", "approval", "one-way", ["remove", "keep", "update"]],
     "learn-export-overwrite": ["learn", "approval", "one-way", ["append", "replace"]],
     "preamble-routing-injection": ["preamble", "approval", "two-way", ["accept", "decline"]],
-    "preamble-cross-project-learnings": ["preamble", "approval", "two-way", ["accept", "reject"]],
 };
 
 describe("question registry", () => {

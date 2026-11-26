@@ -7,7 +7,6 @@ import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genCaptureLearnings} from "../scripts/resolvers/gen-capture-learnings.ts";
-import {isKnownKey, resolveGet, validateSet} from "../bin/parax-config.ts";
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
 
 // 仓库最上层目录
@@ -17,7 +16,7 @@ const BIN_SOURCE = readFileSync(join(ROOT, "bin/parax-learning.ts"), "utf8");
 // 经验写入说明
 const WRITE_PROSE = genCaptureLearnings("review");
 // 经验读取说明
-const READ_PROSE = genPriorLearnings("claude");
+const READ_PROSE = genPriorLearnings();
 
 /**
  * 从命令行源码提取字符串数组
@@ -209,40 +208,5 @@ describe("learning Skill consumers", () => {
         ]);
         expect([...writers].filter((skill) => !readers.has(skill))).toEqual([]);
         expect([...readers].filter((skill) => !writers.has(skill))).toEqual(["learn"]);
-    });
-});
-
-describe("cross-project learning guidance", () => {
-    const prose = genPriorLearnings("claude").replace(/\s+/g, " ");
-
-    test("uses is-set to distinguish an absent setting from a saved false", () => {
-        expect(prose, "The guidance does not use is-set").toContain("is-set cross_project_learnings");
-        expect(prose, "The guidance does not explain why get is insufficient")
-            .toContain("`get` returns `false` both when the setting is absent and when `false` was saved");
-    });
-});
-
-describe("cross-project learning configuration", () => {
-    test("recognizes the configuration key", () => {
-        expect(
-            isKnownKey("cross_project_learnings"),
-            "The CLI does not recognize the documented configuration key",
-        ).toBe(true);
-    });
-
-    test("keeps cross-project search disabled by default", () => {
-        expect(
-            resolveGet({}, "cross_project_learnings"),
-            "The default must remain false until the user chooses otherwise",
-        ).toBe("false");
-    });
-
-    test("accepts only boolean configuration values", () => {
-        expect(validateSet("cross_project_learnings", "true")).toBeNull();
-        expect(validateSet("cross_project_learnings", "false")).toBeNull();
-        expect(
-            validateSet("cross_project_learnings", "yes"),
-            "The CLI accepted an invalid boolean value",
-        ).not.toBeNull();
     });
 });

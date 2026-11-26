@@ -114,10 +114,6 @@ describe("Learn generated contract", () => {
             expect(prior).toBeLessThan(output.indexOf(body));
             expect(output).toContain("with or without a Plan");
             expect(output).toContain("fresh current-project read");
-            expect(output).toContain("Cross-project prior learnings");
-            for (const heading of ["Browse and search", "Prune", "Export", "Stats", "Manual add and updates"]) {
-                expect(section(output, heading)).not.toContain("--cross-project");
-            }
         }
     });
 

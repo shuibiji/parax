@@ -342,15 +342,6 @@ const REGISTRY: Record<string, QuestionDef> = {
         options: ["accept", "decline"],
         description: "Add the ParaX skill routing rules to the global host instruction file?",
     },
-    // 历史经验的跨项目搜索
-    "preamble-cross-project-learnings": {
-        id: "preamble-cross-project-learnings",
-        skill: "preamble",
-        category: "approval",
-        door_type: "two-way",
-        options: ["accept", "reject"],
-        description: "Also search learnings recorded in other projects?",
-    },
 };
 
 /**

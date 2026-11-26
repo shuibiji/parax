@@ -26,7 +26,7 @@ function consumers(): string[] {
 
 describe("prior learning application contract", () => {
     test("search alone cannot be reported as application", () => {
-        const prose = genPriorLearnings("claude");
+        const prose = genPriorLearnings();
         expect(prose).toContain("A search result is not an applied learning");
         expect(prose).toContain("artifact, code change, case, or finding");
         expect(prose).toContain("include this completion line");

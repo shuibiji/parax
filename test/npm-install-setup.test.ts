@@ -415,7 +415,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(setupResult.stdout).toContain("Automatic update checks: On");
         expect(setupResult.stdout).toContain("Automatic upgrades: Off");
         expect(setupResult.stdout).toContain("Claude API failure recovery: On");
-        expect(setupResult.stdout).toContain("Cross-project learnings: Off");
+        expect(setupResult.stdout).not.toContain("Cross-project learnings");
         expect(setupResult.stdout).toContain("Question tuning: Off");
     });
 

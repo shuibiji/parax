@@ -44,9 +44,8 @@ describe("gen-resolvers-index", () => {
     test("returns an empty section index for codex", () => {
         expect(RESOLVERS.SECTION_INDEX!({...ctx, hostName: "codex"})).toBe("");
     });
-    test("uses the default or supplied host for prior learnings", () => {
-        expect(RESOLVERS.PRIOR_LEARNINGS!(ctx)).toBe(genPriorLearnings("claude"));
-        expect(RESOLVERS.PRIOR_LEARNINGS!({...ctx, hostName: "codex"})).toBe(genPriorLearnings("codex"));
+    test("renders the current project's prior learnings", () => {
+        expect(RESOLVERS.PRIOR_LEARNINGS!(ctx)).toBe(genPriorLearnings());
     });
     test("selects the completion audit mode by placeholder name", () => {
         expect(RESOLVERS.REVIEW_COMPLETION_AUDIT!(ctx)).toBe(genCompletionAudit("review"));

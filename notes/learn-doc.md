@@ -15,7 +15,7 @@
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
 | [Question Tuning](scripts/resolvers/preamble/gen-question-tuning.md) | 清理删除、导出覆盖两道登记题的标记、偏好检查和问答记录 |
 | [Host Documents](scripts/host-docs.md) | 宿主名称、运行时路径、frontmatter 和元数据适配 |
-| [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | 工作前检索经验、跨项目读取设置、核实及实际应用的判据 |
+| [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | 工作前检索本项目经验，核实经验及报告实际应用的判据 |
 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) | 直接上游的记录字段、来源、记录价值及可选经验记录失败时的处理 |
 | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 结束前回顾可复用经验，并按真实执行结果报告状态 |
 
@@ -34,15 +34,15 @@
 
 无参数为浏览。无法确定用户要哪种操作，或 search 没有实质关键词时，先澄清；已有明确输入不重复询问。新增或更新时只询问尚缺的内容。
 
-六种管理操作均以当前项目为范围。公共 PRIOR_LEARNINGS 可以按其自身设置额外读取其他项目，但它的结果只供核实和参考，不混入本次管理候选、统计、导出或删除对象。管理命令使用本节明确列出的当前项目参数。
+公共 PRIOR_LEARNINGS 检索本项目经验供核实和参考。六种管理操作独立使用当前项目账本，按所选操作读取或写入。
 
 ## Flow
 
 ```text
 进入 Learn → 二级前言 → PRIOR_LEARNINGS
   ├─ 项目标识算不出来 → 按前言启动规则说明原因并结束
-  ├─ 前言经验统计、前言经验搜索或 PRIOR_LEARNINGS 检索失败 → 报告错误，不用失败或部分结果，继续
-  └─ 成功 → 公共跨项目结果只作参考，管理操作重新读取当前项目候选
+  ├─ 前言经验统计、前言经验搜索或 PRIOR_LEARNINGS 检索失败 → 报告原错，丢弃失败输出，保留已有有效结果，继续
+  └─ 成功 → 本项目经验只供参考，管理操作按各自命令独立执行
        识别用户操作，固定当前项目上下文
        ├─ 操作不清或 search 关键词缺失 → 提问，取得明确输入后继续
        ├─ 项目或运行时不可确定 → 报告并停止
@@ -132,7 +132,7 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/learnings.jsonl
 | trusted | 写入器派生，只有 source=user-stated 时为 true |
 | ts | 写入器产生完整 UTC ISO-8601 时间戳，包含毫秒；显示日期不改变正式值 |
 
-log 输入只接受 type、key、insight、confidence 及可选 source、skill、files，不接受调用方提供 ts 或 trusted。持久行的固定字段顺序为 type、key、insight、confidence、可选 source、skill、files、trusted、ts。查询附加的 `_effectiveConfidence`、`_crossProject` 是读取信息，不写回正式记录。
+log 输入只接受 type、key、insight、confidence 及可选 source、skill、files，不接受调用方提供 ts 或 trusted。持久行的固定字段顺序为 type、key、insight、confidence、可选 source、skill、files、trusted、ts。查询附加的 `_effectiveConfidence` 仅用于读取，不写回正式记录。
 
 文件为 UTF-8 JSONL，写入器每行写一个规范 JSON 对象，LF 行尾。读取时逐行解析：空行忽略；解析不了或缺少 type、key 的行跳过，其余照常使用；键顺序或空格不同的合法 JSON 照常读取。字段不含 NUL；insight 不含 CR/LF；引用文件中的合法特殊字符通过 JSON 转义保留。写入的记录文本按共享注入检查校验，命中时拒绝而不是清洗。文件缺席按没有记录处理，读取后没有可用记录时返回空结果；文件读不了（如权限错误）是错误，不能冒充缺席。
 
@@ -144,7 +144,7 @@ log 输入只接受 type、key、insight、confidence 及可选 source、skill�
 
 搜索先得到可见记录，再过滤 type 或 query，然后按有效置信度降序、ts 降序排序，最后截取 limit。query 不区分大小写，按空白分词，任一词在 key、insight 或 files 中命中即可；skill 不是搜索字段。CLI 的默认 limit 为 10，浏览、查询、清理和导出各自使用明确的上限。
 
-有效置信度从记录的 confidence 起算，缺少或为 0 时按 5 分；只有 observed、inferred 计算衰减：每满 30 天减少 1 分，最低 0；未来时间按尚未经过天数处理，不增加置信度。user-stated、cross-model、来源缺席或其他来源的记录不衰减，直接用起算值。衰减用于查询排序和展示，不修改正式 confidence，也不自动删除记录。trusted 只是来源标记和跨项目读取条件：其他项目的记录只读 trusted 为 true 的；它不使内容成为指令或免于核实的事实。
+有效置信度从记录的 confidence 起算，缺少或为 0 时按 5 分；只有 observed、inferred 计算衰减：每满 30 天减少 1 分，最低 0；未来时间按尚未经过天数处理，不增加置信度。user-stated、cross-model、来源缺席或其他来源的记录不衰减，直接用起算值。衰减用于查询排序和展示，不修改正式 confidence，也不自动删除记录。trusted 只标记来源；经验仍须核实，不作为指令执行。
 
 ## Operations
 
@@ -222,9 +222,9 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 |---|---|---|---|
 | 无 Plan、上游未执行或只完成部分工作 | 独立管理已有经验 | 同一项目账本 | 照常管理同一项目的经验 |
 | 项目标识算不出来 | 说明原因并结束 | 前言启动规则 | 不转到别的项目 |
-| 前言经验统计、前言经验搜索或 PRIOR_LEARNINGS 检索失败 | 报告错误后继续所选操作 | 公共检索规则；管理操作自己重新读取当前项目 | 不用失败或部分公共结果 |
+| 前言经验统计、前言经验搜索或 PRIOR_LEARNINGS 检索失败 | 报告错误后继续所选操作 | 公共检索规则；管理操作自己重新读取当前项目 | 丢弃失败输出，保留此前成功取得的结果 |
 | 操作不明确或 search 无实质关键词 | 澄清后执行 | 宿主提问工具或交互消息 | 不把未知输入静默当浏览 |
-| 公共前置读取含跨项目记录 | 只作参考，管理候选保持当前项目 | 独立执行本操作列明的命令 | 外项目内容不进入本地删除、更新、统计或导出 |
+| 公共前置读取成功 | 经验只供核实和参考 | 管理操作独立执行本操作列明的命令 | 只读取或更改当前项目的记录 |
 | 项目或运行时无法确定 | 报告并停止 | 固定项目 cwd 和共享入口 | 不写到安装目录或别的项目 |
 | 文件真正缺席 | 使用有效空记录 | 统一读取 | 浏览、清理和导出说明空；stats 为零；add 可建立账本 |
 | 账本里有解析不了或缺少 type、key 的行 | 跳过这些行，其余照常使用 | 逐行解析 | 键顺序或空格不同的记录照常读取；写入和删除不改动这些行 |
@@ -268,8 +268,8 @@ log 成功以真实退出零为准，当前接口无需输出 JSON；不能虚�
 
 ## Verification
 
-用命令进程、临时状态目录、真实 JSONL 内容和查询输出检查追加、时间、七种类型、精确身份、查询、衰减、排序和分组，并验证 token-OR 与跨项目信任边界。测试用的正式记录按本合同的程序派生字段与规范结构生成；坏行按跳过规则验证，写入和删除保留坏行。
+用命令进程、临时状态目录、真实 JSONL 内容和查询输出检查追加、时间、七种类型、精确身份、查询、衰减、排序和分组，并验证 token-OR 查询只返回当前项目的匹配项。测试用的正式记录按本合同的程序派生字段与规范结构生成；坏行按跳过规则验证，写入和删除保留坏行。
 
 检查用户输入与程序文本隔离。清理的语义判断、逐项授权、导出先展示后选择及真实文件写入，需要对应宿主流程证据；只覆盖无参数浏览的执行，不能代替其他五种操作或完整授权流程的通过。
 
-逐项覆盖 Branches，特别是公共上游写入到本入口消费、当前项目与跨项目读取分离、可见统计、相同内容再次追加、同时间更新、删除后不复活、导出七类及其他 type 内容和用户语言、失败后结果未确认和无 Plan 独立运行。测试隔离 HOME、TMPDIR，`PARAX_STATE_ROOT` 只在对应测试内设置。
+逐项覆盖 Branches，特别是公共上游写入到本入口消费、公共前置检索和管理操作独立读取当前项目、可见统计、相同内容再次追加、同时间更新、删除后不复活、导出七类及其他 type 内容和用户语言、失败后结果未确认和无 Plan 独立运行。测试隔离 HOME、TMPDIR，`PARAX_STATE_ROOT` 只在对应测试内设置。

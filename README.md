@@ -232,7 +232,6 @@ Default Setup shows the high-impact choices before and after installation. These
 | Automatic update checks | On |
 | Automatic upgrades | Off |
 | Claude API recovery | On |
-| Cross-project learnings | Off |
 | Question tuning | Off |
 
 Custom Setup lets you review every user-facing setting as well as the optional capabilities. Internal routing state is not shown as a preference. The normal `parax config` command exposes the same settings later.
@@ -241,10 +240,17 @@ Custom Setup lets you review every user-facing setting as well as the optional c
 
 ParaX terminal messages and menus are always in English. This applies only to the terminal interface; Skill text, conversations, exports, and user input keep their original language.
 
-If you are upgrading from a version with a terminal language setting, check `~/.parax/config.json` (or `$PARAX_STATE_ROOT/config.json` if you set `PARAX_STATE_ROOT`). If neither `ui_language` nor `tui_language` is present, skip this step.
+### Upgrading an existing configuration
 
-- **Before upgrading:** If `ui_language` is present, delete that property by hand first. If `tui_language` is present, run `parax config reset tui_language` with the old version, even if the saved value is `"auto"`.
-- **After upgrading:** Delete any remaining `ui_language` or `tui_language` properties by hand. The new version rejects these keys, so `parax config reset` will not remove them. Keep the JSON valid and leave all other settings in place.
+Learning searches now use only the current project's records. Check `$PARAX_STATE_ROOT/config.json`, or `~/.parax/config.json` if `PARAX_STATE_ROOT` is unset. Follow the row for your installed version and act only on properties present in the file. Keep the JSON valid and leave all other settings and project records in place.
+
+| Installed version | Cleanup order |
+|---|---|
+| Still supports terminal language | First delete `ui_language` by hand. Then run `parax config reset tui_language` with that version, even for a saved `"auto"`. If upgrading directly to the current version, also run `parax config reset cross_project_learnings` before upgrading, for either saved value (`"true"` or `"false"`). |
+| English-only terminal, still supports cross-project search | First delete any remaining `ui_language` and `tui_language` properties by hand. Then use this version to run `parax config reset cross_project_learnings`, for either saved value. |
+| Current-project search only | Delete any remaining `ui_language`, `tui_language`, and `cross_project_learnings` properties by hand. Do not run `reset` for these unknown keys or delete the whole file. |
+
+ParaX checks the whole settings file before reading or changing a saved setting. A retired property can block Config and Setup steps that read settings, even when you are changing a different key. `parax config defaults` reads the built-in defaults; a successful Repair does not check the file for retired properties.
 
 ### Branch creation
 

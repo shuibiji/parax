@@ -822,7 +822,6 @@ Match `user_choice` and `recommended` separately: use the stable key if it match
 option text otherwise. Never use the displayed choice letter in place of the option.
 Registered option keys for this skill:
 - `preamble-routing-injection`: `accept`, `decline`
-- `preamble-cross-project-learnings`: `accept`, `reject`
 
 When logging a user's answer to a question with no recommended option, omit `recommended` and record the actual choice in `user_choice`.
 

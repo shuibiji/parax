@@ -237,7 +237,6 @@ describe("public config prompt", () => {
             "claude_api_recovery",
             "codex_reviews",
             "question_tuning",
-            "cross_project_learnings",
         ]);
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
     });
@@ -253,7 +252,6 @@ describe("public config prompt", () => {
             "claude_api_recovery",
             "codex_reviews",
             "question_tuning",
-            "cross_project_learnings",
         ]);
         expect(keys).not.toContain("routing_declined");
     });

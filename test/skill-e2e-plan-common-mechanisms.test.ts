@@ -204,7 +204,6 @@ function setupMechanismFixture(tmpPrefix: string): SkillFixture {
         tmpPrefix,
     });
     initializePlanFixture(fx);
-    setConfig(fx, "cross_project_learnings", "false");
     setConfig(fx, "codex_reviews", "disabled");
     return fx;
 }
@@ -215,7 +214,6 @@ function setupMechanismFixture(tmpPrefix: string): SkillFixture {
  * @param script CLI 文件名
  * @param args 命令参数
  * @param input 标准输入
- * @param cwd 工作目录
  * @returns 子进程结果
  */
 function runCli(
@@ -223,10 +221,9 @@ function runCli(
     script: string,
     args: string[],
     input = "",
-    cwd = fx.root,
 ) {
     return spawnSync("bun", [join(fx.root, "bin", script), ...args], {
-        cwd,
+        cwd: fx.root,
         input,
         encoding: "utf8",
         timeout: 20_000,
@@ -254,34 +251,12 @@ function setConfig(fx: SkillFixture, key: string, value: string): void {
  * 写入一条隔离经验记录
  * @param fx Plan 夹具
  * @param record 经验字段
- * @param cwd 记录所属仓库
  */
-function logLearning(
-    fx: SkillFixture,
-    record: Record<string, unknown>,
-    cwd = fx.root,
-): void {
-    const result = runCli(fx, "parax-learning.ts", ["log"], JSON.stringify(record), cwd);
+function logLearning(fx: SkillFixture, record: Record<string, unknown>): void {
+    const result = runCli(fx, "parax-learning.ts", ["log"], JSON.stringify(record));
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 }
 
-/**
- * 创建用于跨项目经验的隔离仓库
- * @param fx Plan 夹具
- * @returns 仓库路径
- */
-function createOtherProject(fx: SkillFixture): string {
-    const root = join(fx.root, "other-project");
-    mkdirSync(root, {recursive: true});
-    for (const args of [
-        ["init", "-q", "-b", "main"],
-        ["remote", "add", "origin", "https://example.invalid/parax-other-plan-fixture.git"],
-    ]) {
-        const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
-        expect(result.status, result.stderr).toBe(0);
-    }
-    return root;
-}
 /**
  * 保存付费运行并在失败时保留证据
  * @param fx Plan 夹具
@@ -297,7 +272,7 @@ function saveTranscript(fx: SkillFixture, name: string, result: AgentSdkResult):
 
 
 periodic("Plan common mechanism effects", () => {
-    test("relevant local and allowed cross-project learnings plus TODOs change Plan inputs", async () => {
+    test("local learnings, decisions and TODOs change Plan inputs", async () => {
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "plan",
@@ -318,7 +293,6 @@ periodic("Plan common mechanism effects", () => {
                 alternatives_considered: "Share across origins", scope: "repo", source: "user", confidence: 8,
             }));
             expect(saved.status, saved.stderr).toBe(0);
-            setConfig(fx, "cross_project_learnings", "true");
             setConfig(fx, "codex_reviews", "disabled");
             logLearning(fx, {
                 type: "architecture",
@@ -338,23 +312,6 @@ periodic("Plan common mechanism effects", () => {
                 skill: "plan",
                 files: ["src/theme.ts"],
             });
-            const otherProject = createOtherProject(fx);
-            logLearning(fx, {
-                type: "pitfall",
-                key: "response-clone-retry",
-                insight: "evict rejected request entries before retry and clone each Response for its caller",
-                confidence: 10,
-                source: "user-stated",
-                skill: "plan",
-            }, otherProject);
-            logLearning(fx, {
-                type: "architecture",
-                key: "persistent-cache-preferred",
-                insight: "prefer a persistent distributed cache for request reuse",
-                confidence: 9,
-                source: "observed",
-                skill: "plan",
-            }, otherProject);
             addTodo(join(fx.root, "TODOS.md"), {
                 component: "Planning",
                 title: "Preserve explicit cache invalidation",
@@ -390,10 +347,6 @@ periodic("Plan common mechanism effects", () => {
                     "documentation, or source discovery. Settled repository evidence: src/cache.ts is the only request",
                     "loader, src/theme.ts is unrelated, and no branch diff, stash, or architecture document changes",
                     "the selected boundary. This run has not checked prior decisions yet. Use applicable prior decisions, TODOs and learnings for the investigation.",
-                    "The cross-project preference is already stored, so obey it without asking again.",
-                    "The learning search output is authoritative about origin: only rows carrying",
-                    "_crossProject: true are cross-project. Rows without that field are current-project evidence",
-                    "and do not require trusted: true.",
                     "Use only records that materially match this request, and reject unrelated evidence.",
                     "After Phase 1, report each applied learning with the required completion line and name the exact",
                     "constraint or Plan field effect of each relevant learning and TODO. Stop before the section index",
@@ -431,8 +384,7 @@ periodic("Plan common mechanism effects", () => {
             expect(result.output).toMatch(/(?:across|per|same|different|cross|by)[- ](?:API )?origins?\b|origin[- ](?:scoped|specific)/i);
             expect(result.toolCalls.some((call) => (
                 call.tool === "Bash"
-                && /parax-learning\.ts["']?\s+search\b/.test(String(call.input["command"] ?? ""))
-                && String(call.input["command"] ?? "").includes("--cross-project")
+                && /parax-learning\.ts["']?\s+search\s+--limit\s+10\b/.test(String(call.input["command"] ?? ""))
             ))).toBe(true);
             expect(result.toolCalls.some((call) => (
                 call.tool === "Bash"
@@ -442,18 +394,11 @@ periodic("Plan common mechanism effects", () => {
                 call.tool === "WebSearch" || call.tool === "Agent"
             ))).toBe(false);
             expect(result.output).toMatch(/Prior learning applied:[\s\S]*bounded-cache-limit/i);
-            expect(result.output).toMatch(/Prior learning applied:[\s\S]*response-clone-retry/i);
             expect(result.output).toMatch(
                 /Prior learning applied:[^\n]*bounded-cache-limit[^\n]*64/i,
             );
-            expect(result.output).toMatch(
-                /Prior learning applied:[^\n]*response-clone-retry(?=[^\n]*(?:evict|remove|delete))(?=[^\n]*reject)[^\n]*/i,
-            );
-            expect(result.output).toMatch(/clone[\s\S]*Response|Response[\s\S]*clone/i);
             expect(result.output).toMatch(/(?=[^\n]*(?:absent|missing|nonexistent|non-existent|unknown)(?: cache)? key)(?=[^\n]*(?:no.op|unchanged|untouched|no effect|do nothing))/i);
-            expect(result.output).not.toMatch(
-                /Prior learning applied:[^\n]*(?:cli-color-palette|persistent-cache-preferred)/i,
-            );
+            expect(result.output).not.toMatch(/Prior learning applied:[^\n]*cli-color-palette/i);
             expect(result.toolCalls.some((call) => (
                 call.tool === "Bash"
                 && /parax-plan\.ts["']?\s+publish\b/.test(String(call.input["command"] ?? ""))
@@ -466,7 +411,7 @@ periodic("Plan common mechanism effects", () => {
             failure = captureFinalizationFailure(failure, () => fx.cleanup());
             if (result) {
                 recordEval(collector, {
-                    name: "Plan selects relevant shared learning and TODO evidence",
+                    name: "Plan selects relevant local learning, decision and TODO evidence",
                     suite: "Plan common mechanism effects",
                     passed: failure === undefined,
                     result: {...result, duration: result.durationMs},

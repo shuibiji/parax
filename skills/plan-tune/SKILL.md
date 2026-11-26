@@ -822,7 +822,6 @@ Registered option keys for this skill:
 - `plan-tune-enable`: `enable`, `cancel`
 - `plan-tune-confirm-mutation`: `accept`, `reject`
 - `preamble-routing-injection`: `accept`, `decline`
-- `preamble-cross-project-learnings`: `accept`, `reject`
 
 When logging a user's answer to a question with no recommended option, omit `recommended` and record the actual choice in `user_choice`.
 

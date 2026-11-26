@@ -327,7 +327,7 @@ describe("parax-config real lock contention", () => {
       ["auto_upgrade", "true"],
       ["codex_reviews", "disabled"],
       ["question_tuning", "true"],
-      ["cross_project_learnings", "true"],
+      ["ship_tests", "false"],
       ["skip_eng_review", "true"],
     ] as const;
     const results = await Promise.all(settings.map(([key, value]) => finish(spawnSet(key, value))));

@@ -101,10 +101,9 @@ export const RESOLVERS: Record<string, Resolver> = {
 
     /**
      * 在模板渲染阶段生成历史经验检索内容
-     * @param ctx 构建上下文
      * @returns 供引用 PRIOR_LEARNINGS 的 Skill 消费的正文
      */
-    PRIOR_LEARNINGS: (ctx) => genPriorLearnings(ctx.hostName ?? "claude"),
+    PRIOR_LEARNINGS: () => genPriorLearnings(),
     /**
      * 在模板渲染阶段生成项目决定读取内容
      * @returns 供 Plan、Plan Review 和 Plan Design Review 消费的历史决定规则

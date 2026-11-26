@@ -31,7 +31,7 @@ function bashBlocks(skill: string): string[] {
 
 // 已核对过输入和副作用的单行本地命令
 const LOCAL_CLI = new Set(["routing-write --host claude", "decision recent", "decision read-active", "todos check",
-    "config is-set cross_project_learnings", "config get skip_eng_review", "learning search --limit 10", "learning search --limit 10 --cross-project",
+    "config get skip_eng_review", "learning search --limit 10",
     "branch-policy status", 'phase-tasks read "$TASK_FILE"', "review-log read", "review-log read || exit $?", "design system check"]);
 
 let home = "";

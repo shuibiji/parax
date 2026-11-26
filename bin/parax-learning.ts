@@ -1,8 +1,7 @@
 /**
  * @fileoverview 管理项目经验记录的写入、删除与检索
  */
-import {appendFileSync, readFileSync, readdirSync, rmSync, statSync} from "node:fs";
-import {dirname} from "node:path";
+import {appendFileSync, readFileSync, rmSync} from "node:fs";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {expandTilde, hasInjection} from "../lib/jsonl-store.ts";
@@ -268,67 +267,19 @@ function readLearningLedger(file: string): string {
     }
 }
 
-// 检索结果附带的跨项目标记
-type SearchHit = StoredLearning & {_crossProject?: boolean};
-
-/**
- * 列出其他项目的经验文件，最多返回五个
- *
- * @param currentSlug 当前项目标识
- * @returns 其他项目的经验文件路径
- */
-function crossProjectFiles(currentSlug: string): string[] {
-    // 展开其他项目所在目录的路径
-    const root = expandTilde(dirname(projectDir(currentSlug)));
-    let entries: string[];
-    try {
-        entries = readdirSync(root);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return [];
-        }
-        console.error(`learning: cannot list projects ${root}: ${(error as Error).message}`);
-        return [];
-    }
-    const files: string[] = [];
-    for (const name of entries.sort()) {
-        if (name === currentSlug) {
-            continue;
-        }
-        const file = `${root}/${name}/learnings.jsonl`;
-        try {
-            statSync(file);
-        } catch (error) {
-            const code = (error as NodeJS.ErrnoException).code;
-            // 没有账本，或这一项不是目录
-            if (code === "ENOENT" || code === "ENOTDIR") {
-                continue;
-            }
-            console.error(`learning: cannot read ledger ${file}: ${(error as Error).message}`);
-            continue;
-        }
-        files.push(file);
-        if (files.length >= 5) {
-            break;
-        }
-    }
-    return files;
-}
-
 /**
  * 按类型和键保留时间最新的经验记录
  * @param records 已读出的经验记录
- * @param keepEarlierOnSameTime 时间相同时保留先出现的记录，否则以后出现的为准
  * @returns 每个类型与键组合的最新记录
  */
-function collapseLearnings<T extends StoredLearning>(records: readonly T[], keepEarlierOnSameTime = false): T[] {
-    const byKey = new Map<string, T>();
+function collapseLearnings(records: readonly StoredLearning[]): StoredLearning[] {
+    const byKey = new Map<string, StoredLearning>();
     for (const record of records) {
         const identity = JSON.stringify([record.type, record.key]);
         const previous = byKey.get(identity);
         const timestamp = Date.parse(record.ts ?? "") || 0;
         const previousTimestamp = Date.parse(previous?.ts ?? "") || 0;
-        if (!previous || timestamp > previousTimestamp || (!keepEarlierOnSameTime && timestamp === previousTimestamp)) {
+        if (!previous || timestamp >= previousTimestamp) {
             byKey.set(identity, record);
         }
     }
@@ -389,10 +340,10 @@ function effectiveConfidence(record: StoredLearning, now: Date): number {
 }
 
 /**
- * 检索当前项目及可选跨项目经验
+ * 检索当前项目的经验
  *
  * @param file 当前项目经验文件路径
- * @param options 查询、类型、数量和跨项目文件选项
+ * @param options 查询文本、经验类型和结果数量
  * @returns 按有效置信度和时间排序的检索结果
  */
 function searchLearnings(
@@ -401,22 +352,10 @@ function searchLearnings(
         query?: string;
         type?: LearningType;
         limit: number;
-        crossProjectFiles?: readonly string[];
     },
-): Array<SearchHit & {_effectiveConfidence: number}> {
+): Array<StoredLearning & {_effectiveConfidence: number}> {
     const now = new Date();
-    const records: SearchHit[] = collapseLearnings(parseLearningLedger(readLearningLedger(file)));
-    for (const other of options.crossProjectFiles ?? []) {
-        try {
-            // 跨项目记录必须显式标记为可信，先逐条筛掉不可信的，再取该项目每个类型与键的最新记录
-            records.push(...collapseLearnings(parseLearningLedger(readLearningLedger(other)).filter((record) => record.trusted === true))
-                .map((record) => ({...record, _crossProject: true})));
-        } catch (error) {
-            console.error((error as Error).message);
-        }
-    }
-    // 跨项目合并时只用更新时间替换，相同时间保留当前项目或先列出的项目
-    let list = collapseLearnings(records, true);
+    let list = collapseLearnings(parseLearningLedger(readLearningLedger(file)));
     if (options.type) {
         list = list.filter((record) => record.type === options.type);
     }
@@ -463,7 +402,6 @@ type LearningArgs =
         limit: number;
         type?: LearningType;
         query: string;
-        crossProject: boolean;
     };
 
 // 经验管理参数解析结果
@@ -506,7 +444,6 @@ export function parseLearningArgv(
     let limit = 10;
     let type: LearningType | undefined;
     let query = "";
-    let crossProject = false;
     /**
      * 读取指定旗标后的参数值
      *
@@ -545,8 +482,6 @@ export function parseLearningArgv(
             } else {
                 query = taken;
             }
-        } else if (token === "--cross-project") {
-            crossProject = true;
         } else if (token.startsWith("--")) {
             return {ok: false, error: `learning search: unknown option "${token}"`};
         } else {
@@ -562,7 +497,6 @@ export function parseLearningArgv(
             cmd,
             query,
             limit,
-            crossProject,
             ...(type === undefined ? {} : {type}),
         },
     };
@@ -664,17 +598,7 @@ function dispatch(argv: readonly string[]): number {
         case "search": {
             const file = learningsPath(slug);
             try {
-                process.stdout.write(JSON.stringify(searchLearnings(
-                    file,
-                    {
-                        query: args.query,
-                        limit: args.limit,
-                        type: args.type,
-                        ...(args.crossProject
-                            ? {crossProjectFiles: crossProjectFiles(slug)}
-                            : {}),
-                    },
-                )));
+                process.stdout.write(JSON.stringify(searchLearnings(file, args)));
             } catch (error) {
                 process.stderr.write(`${(error as Error).message}\n`);
                 return 1;

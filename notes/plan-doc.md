@@ -50,7 +50,7 @@
 | [Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md) | 公共入口 | 复用项目身份，不另定项目目录算法 |
 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | HARD GATE 后、Phase 1 前 | 相关有效决定作为调查约束 |
 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) | Phase 1，`read` | 判断哪些已知待办与本需求有关，不写 TODO |
-| [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | Phase 1 列出已有 Plan 后，`plan` | 把核实适用的经验用于本轮调查 |
+| [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | Phase 1 列出已有 Plan 后，读取当前项目经验 | 把核实适用的经验用于本轮调查 |
 | [Plan Question Format](scripts/resolvers/gen-plan-question-format.md) | Phase 2，已知证据与仍缺的信息 | 收敛工程需求，不替用户选实现细节 |
 | [Plan Independent Review](scripts/resolvers/gen-plan-independent-review.md) | Phase 3 后、Phase 4 前，需求、关键回答、前提、外部证据和仓库概况 | 返回证据进入 independentReviewEvidence，并用于方案比较 |
 | [Plan Sections](scripts/resolvers/gen-plan-sections.md) | Phase 4.5，已选方案和确认内容 | 填写其十五个语义字段；reviewerConcerns 由 Phase 5 填写 |
@@ -243,7 +243,7 @@ Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 Codex 适配器；Rea
    ```
 
    只列符合 [Formal Plan](#formal-plan) 完整命名规则的正式 Plan，按修改时间从新到旧展示；没有就不显示。这里仅列历史，不替用户选择评审对象；公共选择的排序仍按其合同。要看其中一份时用 `parax-plan.ts read-published` 严格读取，不把同目录的工程清单等其他产物当作 Plan。
-5. 列出已有 Plan 后引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，消费经当前任务和仓库核实适用的经验。读取、跨项目询问、失败和应用说明均由该合同规定。
+5. 列出已有 Plan 后引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，将本项目中经仓库证据核实、与当前任务相关的经验用于调查。
 6. 说明对项目和要改的部分的理解。
 
 ### Phase 2: Requirement Clarification

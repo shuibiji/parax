@@ -489,7 +489,7 @@ UI scope 成立且图片能力可用时默认进入视觉方案，用户明确 t
 
 ## 10. Rating Method
 
-主模板进入 Review Section 前先展开反捷径条款，再引用一次 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)。本 Skill 核对经验与当前 Plan/仓库的关系；读取、跨项目选择和失败规则按公共合同。
+主模板进入 Review Section 前先展开反捷径条款，再引用一次 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)。本 Skill 对照当前 Plan 和仓库核实本项目的经验，再将适用内容用于七项检查。
 
 Pass 1–6 每项都执行：
 

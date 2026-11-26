@@ -246,7 +246,6 @@ describe("trusted is derived from source", () => {
     });
 
     test("defaults trusted to false when source is missing", () => {
-        // 无从判断是不是用户明说的，就不能当成可跨项目引用
         expect(log({type: "tool", key: "no-source-row", insight: "unsourced note here", confidence: 8})).toBe(0);
         expect(search("--query", "unsourced")[0]?.trusted).toBe(false);
     });

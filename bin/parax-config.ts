@@ -75,12 +75,6 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["true", "false"],
         label: "Question tuning",
     },
-    // 跨项目经验只读取其他项目中由用户明确提供的条目
-    cross_project_learnings: {
-        default: "false",
-        values: ["true", "false"],
-        label: "Cross-project learnings",
-    },
 };
 
 /**

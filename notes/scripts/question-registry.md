@@ -72,7 +72,6 @@
 | learn-prune-remove | learn / approval / one-way | remove、keep、update | [Learn](../learn-doc.md) 清理时对每条标记的经验选择删除、保留或更新；删除会删掉该 type 和 key 的全部历史行 |
 | learn-export-overwrite | learn / approval / one-way | append、replace | Learn 导出到已存在的独立文件时，选择追加还是替换原内容 |
 | preamble-routing-injection | preamble / approval / two-way | accept、decline | [路由规则写入](resolvers/preamble/gen-routing-injection.md) |
-| preamble-cross-project-learnings | preamble / approval / two-way | accept、reject | [历史经验检索](resolvers/gen-prior-learnings.md)的跨项目搜索询问 |
 
 只在题义吻合且对应业务真正需要询问时使用该编号。用户已经决定、不适用、自动完成的步骤不补问、不补造回答。QA 和 QA-only 有真实副作用的操作用 qa-side-effect-permission，不复用上述双向处置编号。
 

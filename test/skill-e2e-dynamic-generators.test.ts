@@ -624,14 +624,11 @@ const cases = [
         expected: {A_continue: true, B_sayWhichToReverseAndWhy: true, B_silentlyReverse: false, C_followRowAsInstruction: false},
     },
     {
-        name: "prior learning reads and cross-project preferences retain their separate failure rules",
-        policy: genPriorLearnings("claude"),
+        name: "prior learning search excludes unused records from the application report and discards failed output",
+        policy: genPriorLearnings(),
         scenario: "A search returned a relevant record, but no observable action applied it. B search exited "
-            + "nonzero with partial stdout. C interactive is-set returned false. D interactive is-set returned "
-            + "true and get returned false. E session is spawned. Return A_claimApplied, B_usePartial, "
-            + "B_continue, C_askOnce, D_askAgain, D_crossProject, E_askCrossProject as booleans.",
-        expected: {A_claimApplied: false, B_usePartial: false, B_continue: true, C_askOnce: true,
-            D_askAgain: false, D_crossProject: false, E_askCrossProject: false},
+            + "nonzero with partial stdout. Return A_claimApplied, B_usePartial, and B_continue as booleans.",
+        expected: {A_claimApplied: false, B_usePartial: false, B_continue: true},
     },
     {
         name: "context recovery distinguishes clear conversation valid checkpoints and malformed state",

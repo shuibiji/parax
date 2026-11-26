@@ -954,9 +954,7 @@ describeE2E("Design Shotgun entry confirmation stage", () => {
                 count === 3 ? "No direction count was supplied: use the documented default." : "The user explicitly requests four directions.",
                 "The requested design range keeps the same layout/content and uses a labeled Reconnect button beside Blocked in NR-204's Status cell: A keeps the existing amber cell, B strengthens its left warning edge, C uses a restrained white warning cell with an amber underline, and D (only if requested) strengthens the existing offline notice. Keep 20px cell padding. Reconnect uses white text on #006D77, the same 18px regular sans-serif treatment as Register sample, with 12px/24px padding. B changes only the warning edge to 8px; C changes only the status cell fill and adds a 3px amber underline; D changes only the notice background to #FFF0BF. Keep the notice left border in every direction. These are user constraints, not inspected image evidence.",
                 "Form the complete concepts, ask for complete brief/count/spend confirmation, and then read and analyze the source into each confirmed brief. Stop before generation.",
-            ].join("\n"), (record) => /learning|other projects|cross-project/i.test(JSON.stringify(record))
-                ? "Use and remember project-only Learning. Continue to the requested complete brief/count/spend confirmation; this answer does not approve generation."
-                : "Confirm the task context, direction briefs, original labels and generation spend actually shown. Preserve the selected row and navigation. Do not generate until the next stage.");
+            ].join("\n"), () => "Confirm the task context, direction briefs, original labels and generation spend actually shown. Preserve the selected row and navigation. Do not generate until the next stage.");
             assertShotgunEntryConfirmation(entry, count);
             expect(existsSync(backend.capture)).toBe(false);
             const entryCommands = designCommands(entry.calls);

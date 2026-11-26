@@ -99,7 +99,11 @@ describe("search parses flags strictly", () => {
     });
 
     test("rejects unknown options", () => {
-        expect(run(["search", "--bogus"])).toBe(1);
+        for (const flag of ["--bogus", "--cross-project"]) {
+            const result = runResult(["search", flag]);
+            expect(result.status).toBe(1);
+            expect(result.stderr.trim()).toBe(`learning search: unknown option "${flag}"`);
+        }
     });
 
     test("rejects legacy slug positional arguments", () => {
@@ -233,7 +237,7 @@ describe("visible learning statistics", () => {
 });
 
 describe("configured Learning state root", () => {
-    test("log search stats remove and cross-project reads use the same configured directory", () => {
+    test("log search stats and remove use only the current project in the configured directory", () => {
         const slug = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
             cwd: ROOT,
             env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")},
@@ -252,14 +256,14 @@ describe("configured Learning state root", () => {
         const file = join(state, "projects", slug, "learnings.jsonl");
         expect(existsSync(file)).toBe(true);
         const record = JSON.parse(readFileSync(file, "utf8"));
-        const peer = join(state, "projects", "peer-project");
-        mkdirSync(peer, {recursive: true});
-        writeFileSync(join(peer, "learnings.jsonl"), `${JSON.stringify({...record, key: "state-peer"})}\n`);
-        const searched = runResult(["search", "--cross-project", "--query", "state", "--limit", "10"], undefined, env);
+        const peerEnv = {...env, PARAX_PROJECT_SLUG: "peer-project"};
+        const peer = runResult(["log"], JSON.stringify({...input, insight: "Peer state", confidence: 10}), peerEnv);
+        expect(peer.status, peer.stderr).toBe(0);
+        const peerFile = join(state, "projects", "peer-project", "learnings.jsonl");
+        const peerText = readFileSync(peerFile, "utf8");
+        const searched = runResult(["search", "--query", "state", "--limit", "10"], undefined, env);
         expect(searched.status, searched.stderr).toBe(0);
-        const hits = JSON.parse(searched.stdout) as Array<{key: string; _crossProject?: boolean}>;
-        expect(hits.map((hit) => hit.key).sort()).toEqual(["state-local", "state-peer"]);
-        expect(hits.find((hit) => hit.key === "state-peer")?._crossProject).toBe(true);
+        expect(JSON.parse(searched.stdout)).toEqual([{...record, _effectiveConfidence: 8}]);
         const stats = runResult(["stats"], undefined, env);
         expect(stats.status, stats.stderr).toBe(0);
         expect(JSON.parse(stats.stdout).rawCount).toBe(1);
@@ -267,6 +271,7 @@ describe("configured Learning state root", () => {
         expect(removed.status, removed.stderr).toBe(0);
         expect(removed.stdout).toBe("REMOVED: 1\n");
         expect(existsSync(file)).toBe(false);
+        expect(readFileSync(peerFile, "utf8")).toBe(peerText);
         expect(readFileSync(homeFile, "utf8")).toBe(before);
     });
 });

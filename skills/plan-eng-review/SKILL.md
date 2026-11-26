@@ -831,7 +831,6 @@ Registered option keys for this skill:
 - `plan-eng-review-test-gap`: `add-test`, `defer`, `skip`
 - `plan-eng-review-todo-add`: `accept`, `skip`, `build-now`
 - `preamble-routing-injection`: `accept`, `decline`
-- `preamble-cross-project-learnings`: `accept`, `reject`
 
 When logging a user's answer to a question with no recommended option, omit `recommended` and record the actual choice in `user_choice`.
 

@@ -1260,7 +1260,6 @@ const DEFAULT_SETUP_CONFIG_ROWS = [
     ["update_check", "Automatic update checks"],
     ["auto_upgrade", "Automatic upgrades"],
     ["claude_api_recovery", "Claude API failure recovery"],
-    ["cross_project_learnings", "Cross-project learnings"],
     ["question_tuning", "Question tuning"],
 ] as const;
 
