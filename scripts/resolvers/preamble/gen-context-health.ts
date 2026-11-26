@@ -2,17 +2,11 @@
  * @fileoverview 生成二级前言里长会话的进度小结和原地打转时停下的一节
  */
 
-import type {ExplainLevel} from "../index.ts";
-
 /**
- * 生成长会话健康一节，构建时简洁模式下不输出
- * @param explainLevel 构建时的简洁模式
- * @returns 长会话健康一节或空字符串
+ * 生成长会话的进度小结和停止循环指引
+ * @returns 长会话指引
  */
-export function genContextHealth(explainLevel: ExplainLevel): string {
-    if (explainLevel === "terse") {
-        return "";
-    }
+export function genContextHealth(): string {
     return `## Context Health (soft directive)
 
 During long-running skill sessions, periodically write a brief \`[PROGRESS]\` summary: done, next, surprises.

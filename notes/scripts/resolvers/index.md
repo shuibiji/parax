@@ -4,13 +4,13 @@
 
 `scripts/resolvers/index.ts` 的 `RESOLVERS` 将占位名对应到生成函数。每个回调接收 `BuildContext` 和一个可选的字符串参数 `arg`，按该项的签名调用生成器，返回替换文本。
 
-[构建入口](../gen-skill-docs.md#purpose)提供当前 `skillName`、`tier`、`runtimeRootVar`、`binDir`、`explainLevel`（`default` 或 `terse`），以及可选的 `model`、`hostName`。`binDir` 是带末尾斜杠的命令目录前缀，正式渲染传入 `${PARAX_ROOT}/bin/`。构建选项和分段如何取得所属 Skill 的上下文归构建入口。
+[构建入口](../gen-skill-docs.md#purpose)提供当前 `skillName`、`tier`、`runtimeRootVar`、`binDir`，以及可选的 `model`、`hostName`。`binDir` 是带末尾斜杠的命令目录前缀，正式渲染传入 `${PARAX_ROOT}/bin/`。构建选项和分段如何取得所属 Skill 的上下文归构建入口。
 
 ## Flow
 
 ```text
 构建入口选中注册项，传入 ctx 及可选 arg
- ├─ PREAMBLE → 等级为 1 或 2，传等级、路径、Skill、简洁模式及可选模型和宿主；其他等级抛错
+ ├─ PREAMBLE → 等级为 1 或 2，传等级、路径、Skill 及可选模型和宿主；其他等级抛错
  └─ 其他占位 → 按登记项取所需输入：无参、上下文或字段、占位参数，或由注册名指定固定值
 生成器返回 → 字符串原样交回构建入口，可以为空，也可以含待解析的占位
 生成器抛错 → 原错误交回调用方
@@ -20,7 +20,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 前言 | 只在调用 `PREAMBLE` 时检查等级 | 1 或 2 调用 [genPreamble](gen-preamble.md#flow)，其余等级报出值及 Skill 名；模型和宿主按传入值转交 | 合法与非法等级；直接比较简洁模式及模型的输出 |
+| 前言 | 只在调用 `PREAMBLE` 时检查等级 | 1 或 2 调用 [genPreamble](gen-preamble.md#flow)，其余等级报出值及 Skill 名；模型和宿主按传入值转交 | 合法与非法等级；比较指定模型和宿主时的输出 |
 | 上下文与宿主 | 只传该项需要的值 | `REVIEW_PARALLEL_CHECKLISTS`、`DESIGN_HTML_POLICY`、`DESIGN_REVIEW_POLICY` 和 `DESIGN_REVIEW_LITE` 使用传入的宿主，省略时传 `claude`；其中 `REVIEW_PARALLEL_CHECKLISTS` 先传 `skillName`，再传宿主；`SECTION`、`SECTION_INDEX` 原样转交 `ctx` 和 `arg`，参数规则见[分段生成器](gen-sections.md#flow) | 比较注册调用与直接调用；核对两宿主的分段结果 |
 | 参数与固定值 | 参数由使用它的生成器解释，无参项直接调用 | `PRIOR_LEARNINGS` 无参调用；`PLAN_SELECTION_POLICY` 只传 `arg`；Review、Ship 的完成度审计分别固定传 `review`、`ship` | 有效参数返回对应文本，非法值保留原错误；按注册名区分固定模式 |
 | 返回或失败 | 成功时原样返回字符串，失败时传出原错误 | 空串是有效结果；带占位的文本交回[构建入口](../gen-skill-docs.md#flow)继续替换 | 核对空索引、内联分段的嵌套占位及生成器诊断 |

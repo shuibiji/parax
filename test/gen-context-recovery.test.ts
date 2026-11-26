@@ -29,7 +29,7 @@ describe("genContextRecovery", () => {
         expect(tier2.length).toBeGreaterThan(0);
         for (const hostName of ["claude", "codex"]) {
             for (const skill of tier2) {
-                expect(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, "default", undefined, hostName), `${skill} on ${hostName}`)
+                expect(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, undefined, hostName), `${skill} on ${hostName}`)
                     .toContain("## Context Recovery (soft directive)");
             }
         }

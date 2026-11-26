@@ -6,7 +6,7 @@ import type {BuildContext} from "../scripts/resolvers";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
 import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
-const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
+const ctx: BuildContext = {skillName: "autoplan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 const fragments = ["setup", "plan-review", "eng-review", "classification", "phase-order",
     "user-challenge-trigger", "eng-architecture-override", "outside-skip", "verification",
     "final-summary", "audit", "important-gates"];

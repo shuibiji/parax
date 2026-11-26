@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
 import type {BuildContext} from "../scripts/resolvers";
 
-const ctx: BuildContext = {skillName: "", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
+const ctx: BuildContext = {skillName: "", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
 // 五个调用方
 const CALLERS = ["plan-review", "plan-eng-review", "plan-case-review", "implement", "review"];

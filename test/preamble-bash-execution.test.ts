@@ -111,7 +111,7 @@ describe("preamble Bash execution", () => {
 
     test("uses the same script in every Skill's preamble", () => {
         for (const [skill, tier] of [["review", 2], ["plan", 2], ["learn", 1]] as const) {
-            const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, "default", "claude", "claude");
+            const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", skill, "claude", "claude");
             expect(bashBlock(preamble, skill), `${skill} preamble differs`).toBe(generatedPreambleBash());
         }
     });
@@ -154,9 +154,6 @@ describe("preamble state output", () => {
         "HAS_ROUTING",
         "ROUTING_STATUS",
         "ROUTING_DECLINED",
-        "EXPLAIN_LEVEL",
-        "EXPLAIN_PROMPTED",
-        "EXPLAIN_LEVEL_SET",
         "QUESTION_TUNING",
         "REPO_ROOT",
         "BRANCH",
@@ -188,22 +185,18 @@ describe("preamble output value domains", () => {
     });
 
     test("prints true or false for boolean preferences", () => {
-        for (const key of ["ROUTING_DECLINED", "EXPLAIN_LEVEL_SET", "QUESTION_TUNING"]) {
+        for (const key of ["ROUTING_DECLINED", "QUESTION_TUNING"]) {
             expect(["true", "false"], `${key} is not true or false`)
                 .toContain(echoed(key) ?? "<missing>");
         }
     });
 
     test("prints yes or no for marker states", () => {
-        for (const key of ["HAS_ROUTING", "EXPLAIN_PROMPTED", "ACTIVATED", "FIRST_LOOP_SHOWN"]) {
+        for (const key of ["HAS_ROUTING", "ACTIVATED", "FIRST_LOOP_SHOWN"]) {
             const value = echoed(key);
             expect(value, `${key} output is missing`).toBeDefined();
             expect(["yes", "no"], `${key} is not yes or no: ${value}`).toContain(value!);
         }
-    });
-
-    test("prints one supported EXPLAIN_LEVEL", () => {
-        expect(["default", "terse"]).toContain(echoed("EXPLAIN_LEVEL") ?? "<missing>");
     });
 
     test("prints the real Git root as REPO_ROOT", () => {

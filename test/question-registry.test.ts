@@ -37,7 +37,7 @@ const REGISTERED: Record<string, [string, string, string, string[] | undefined]>
     "qa-bug-fix-scope": ["qa", "approval", "two-way", ["fix-now", "defer"]],
     "qa-side-effect-permission": ["qa", "approval", "one-way", undefined],
     "autoplan-user-challenge": ["autoplan", "approval", "one-way", ["accept", "reject"]],
-    "upgrade-inline": ["upgrade", "approval", "two-way", ["yes-upgrade", "always-auto", "not-now", "never-ask"]],
+    "upgrade-inline": ["upgrade", "approval", "two-way", ["yes-upgrade", "not-now", "never-ask"]],
     "plan-tune-enable": ["plan-tune", "approval", "two-way", ["enable", "cancel"]],
     "plan-tune-confirm-mutation": ["plan-tune", "approval", "two-way", ["accept", "reject"]],
     "learn-prune-remove": ["learn", "approval", "one-way", ["remove", "keep", "update"]],

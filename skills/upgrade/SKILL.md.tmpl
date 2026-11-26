@@ -55,17 +55,18 @@ installation is current.
 
 The user's direct request already authorizes this upgrade. In all these check
 outcomes, proceed to **Run the upgrade** to verify the recorded source. Do not ask
-the inline four-option question again. A notification is not a substitute for
-source verification.
+the inline question again. A notification is not a substitute for source verification.
+The CLI command `parax upgrade` runs the production upgrader directly.
 
 ## Inline upgrade flow
 
 Other skills read this section after their preamble. Do not rerun the standalone
 forced check. If SESSION_KIND is spawned, skip this automatic flow silently.
+A shell without a TTY does not by itself make the session spawned.
 If the caller requested inspection only or installation writes are prohibited,
-return to the original task without installing or changing preferences, even when
-auto-upgrade is enabled. Use the caller's Runtime path for the commands below;
-when the shell has no PARAX_ROOT, set it to that path in the same shell call.
+return to the original task without installing or changing preferences.
+Use the caller's Runtime path for the commands below; when the shell has no
+PARAX_ROOT, set it to that path in the same shell call.
 
 The preamble has already handled JUST_UPGRADED. Continue with the pending release:
 
@@ -75,44 +76,16 @@ The preamble has already handled JUST_UPGRADED. Continue with the pending releas
 
 ### Step 1: Choose whether to upgrade
 
-Check the current process override before the saved preference:
-
-```bash
-_AUTO="false"
-if [ "${PARAX_AUTO_UPGRADE:-}" = "1" ]; then
-  _AUTO="true"
-else
-  if ! _AUTO=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get auto_upgrade); then
-    printf '%s\n' 'Could not read auto-upgrade preference; an explicit choice is required.' >&2
-    _AUTO="false"
-  fi
-fi
-printf 'AUTO_UPGRADE=%s\n' "$_AUTO"
-```
-
-If AUTO_UPGRADE is true or 1, tell the user that the offered upgrade is starting,
-then go to **Run the upgrade**. Auto-upgrade skips only this choice, never tool
-permissions, ownership/source checks, backup, Repair, or result verification.
-
-Otherwise ask once with AskUserQuestion: "ParaX v{new} is available; this notice
-was produced while running v{old}. What would you like to do?" Give four options:
-**Upgrade now**, **Always keep me up to date**, **Not now**, **Never ask again**.
+Honor an explicit choice already made by the user for this notification without
+asking again. Otherwise ask once with AskUserQuestion: "ParaX v{new} is available;
+this notice was produced while running v{old}. What would you like to do?"
+Offer **Upgrade now**, **Not now**, **Never ask again**. Do not mark any choice as
+recommended or use a question preference to answer for the user.
 If the tool is unavailable but conversation is possible, present the same choices
 and wait for an explicit reply. No reply, cancellation, or inability to interact
-means no installation and no saved preference. Do not choose or repeatedly ask on
-the user's behalf. Honor an explicit choice already made for this notification.
+means no installation and no saved preference. Do not repeatedly ask.
 
-**Upgrade now:** go to **Run the upgrade** once.
-
-**Always keep me up to date:** first run:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-config.ts" set auto_upgrade true
-```
-
-Say the preference was saved only on success. If saving fails, say it was not
-saved; this choice still authorizes the current upgrade. Continue to **Run the
-upgrade** in either case.
+**Upgrade now:** go to **Run the upgrade** once. Do not save a future preference.
 
 **Not now:** run:
 
@@ -121,9 +94,10 @@ bun "${PARAX_ROOT}/bin/parax-upgrade-check.ts" --snooze "$NEW_VERSION"
 ```
 
 Only success with `SNOOZED <version> <level> <duration-seconds>` confirms saving.
-Use the returned duration: the same version progresses through 86400, 172800,
-and 604800 seconds (24 hours, 48 hours, one week), then remains at one week; a new
-version starts at the first level. On failure, report that snoozing was not saved.
+Use the returned version, level, and duration: the same version progresses through
+86400, 172800, and 604800 seconds (24 hours, 48 hours, one week), then remains at
+one week; a new version starts at the first level. On failure, report the actual
+error and that snoozing was not saved.
 Return to the original task without installing. Do not write the state file yourself.
 
 **Never ask again:** run:
@@ -134,13 +108,13 @@ bun "${PARAX_ROOT}/bin/parax-config.ts" set update_check false
 
 On success, explain that automatic checks are disabled, direct upgrades still
 work, and `bun "${PARAX_ROOT}/bin/parax-config.ts" set update_check true` enables
-checks again. On failure, report that the preference was not saved. Return to the
-original task without installing.
+checks again. On failure, report the actual error and that the preference was not
+saved. Return to the original task without installing.
 
 ## Run the upgrade
 
-After the direct request, enabled automatic preference, or positive inline choice,
-run the production upgrader once:
+After a direct upgrade request or the user's explicit **Upgrade now** choice for
+this notification, run the production upgrader once:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-upgrade.ts"
@@ -197,8 +171,7 @@ Consume the real exit code and exact result, not an incidental word like "succes
 - Nonzero, missing, or conflicting results: report the actual failure/state. Do not
   claim upgrade success or show **Show what's new**. Inline failure returns to the
   original task only if its required Runtime is actually usable; otherwise name
-  that limitation. An automatic failure can be retried later with an explicit
-  `/parax-upgrade` request, not by an automatic second attempt.
+  that limitation. The user can retry later with an explicit `/parax-upgrade` request.
 - `PARAX_ALREADY_CURRENT <local> <remote>`: the recorded source has no higher
   installable version. Distinguish this from any npm-release notification. Do not
   reinstall or claim every possible source is latest; finish below.

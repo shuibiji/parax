@@ -234,12 +234,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
-        file: "scripts/resolvers/preamble/gen-explain-prompt.ts", exports: ["genExplainPrompt"],
-        guards: ["test/preamble-assembly.test.ts", "test/gen-explain-prompt.test.ts"],
-        via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "parax-unique",
-    },
-    {
         file: "scripts/resolvers/preamble/gen-first-run-guidance.ts", exports: ["genFirstRunGuidance"],
         guards: ["test/preamble-assembly.test.ts", "test/gen-first-run-guidance.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",
@@ -291,12 +285,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/preamble/gen-voice-directive.ts", exports: ["genVoiceDirective"],
         guards: ["test/preamble-assembly.test.ts", "test/gen-voice-directive.test.ts"],
-        via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "compared",
-    },
-    {
-        file: "scripts/resolvers/preamble/gen-writing-style.ts", exports: ["genWritingStyle"],
-        guards: ["test/preamble-assembly.test.ts", "test/gen-writing-style.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",
         upstream: "compared",
     },

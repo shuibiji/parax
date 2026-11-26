@@ -232,24 +232,24 @@ afterEach(() => {
 
 describe("parax-config real CLI persistence", () => {
   test("set persists; get, list, and is-set read the same file", () => {
-    expect(run(["is-set", "explain_level"])).toEqual({
+    expect(run(["is-set", "codex_reviews"])).toEqual({
       exitCode: 0,
       stdout: "false",
       stderr: "",
     });
 
-    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
-    expect(run(["get", "explain_level"]).stdout).toBe("terse");
-    expect(run(["is-set", "explain_level"]).stdout).toBe("true");
+    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+    expect(run(["get", "codex_reviews"]).stdout).toBe("disabled");
+    expect(run(["is-set", "codex_reviews"]).stdout).toBe("true");
     const list = JSON.parse(run(["list"]).stdout) as Array<Record<string, string>>;
-    expect(list).toContainEqual({key: "explain_level", value: "terse", source: "set"});
+    expect(list).toContainEqual({key: "codex_reviews", value: "disabled", source: "set"});
     expect(existsSync(join(home, ".parax", "config.json"))).toBe(false);
   });
 
   test("a second setting preserves the first; invalid input changes nothing", () => {
-    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
+    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
-    expect(stored()).toMatchObject({explain_level: "terse", update_check: "false"});
+    expect(stored()).toMatchObject({codex_reviews: "disabled", update_check: "false"});
 
     const before = readFileSync(configFile, "utf8");
     const invalid = run(["set", "update_check", "not-a-boolean"]);
@@ -257,28 +257,28 @@ describe("parax-config real CLI persistence", () => {
     expect(readFileSync(configFile, "utf8")).toBe(before);
   });
   test("applies selected set and reset actions in one locked write", () => {
-    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
+    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
 
     const result = runBatch([
-      {key: "auto_upgrade", label: "Automatic upgrades", action: "set", value: "true", previous: "false"},
+      {key: "question_tuning", label: "Question tuning", action: "set", value: "true", previous: "false"},
       {key: "update_check", label: "Update checks", action: "reset", previous: "false"},
       {key: "branch_naming_default", label: "Branch creation", action: "set", value: "smart", previous: "ask"},
     ]);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(stored()).toEqual({
-      explain_level: "terse",
-      auto_upgrade: "true",
+      codex_reviews: "disabled",
+      question_tuning: "true",
       branch_naming_default: "smart",
     });
     expect(existsSync(lockDir)).toBe(false);
   });
 
   test("rejects an invalid batch before changing any stored value", () => {
-    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
+    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     const before = readFileSync(configFile, "utf8");
     const result = runBatch([
-      {key: "auto_upgrade", label: "Automatic upgrades", action: "set", value: "true", previous: "false"},
+      {key: "question_tuning", label: "Question tuning", action: "set", value: "true", previous: "false"},
       {key: "unknown", label: "Unknown", action: "reset", previous: "false"},
     ]);
     expect(result.exitCode).not.toBe(0);
@@ -288,7 +288,7 @@ describe("parax-config real CLI persistence", () => {
 
 describe("parax-config real lock contention", () => {
   test("a live owner makes the real writer wait, then the writer succeeds", async () => {
-    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
+    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     const before = readFileSync(configFile, "utf8");
     const holder = startLiveHolder();
     let writer: ReturnType<typeof Bun.spawn> | null = null;
@@ -305,7 +305,7 @@ describe("parax-config real lock contention", () => {
 
       writeFileSync(holder.release, "release\n");
       expect((await finish(writer)).exitCode).toBe(0);
-      expect(stored()).toMatchObject({explain_level: "terse", update_check: "false"});
+      expect(stored()).toMatchObject({codex_reviews: "disabled", update_check: "false"});
       await holder.process.exited;
       expect(existsSync(lockDir)).toBe(false);
     } finally {
@@ -318,16 +318,13 @@ describe("parax-config real lock contention", () => {
     }
   });
 
-  test("nine real writers preserve all nine independent settings", async () => {
+  test("six real writers preserve all six independent settings", async () => {
     const settings = [
-      ["explain_level", "terse"],
       ["branch_naming_default", "smart"],
       ["routing_declined", "true"],
       ["update_check", "false"],
-      ["auto_upgrade", "true"],
       ["codex_reviews", "disabled"],
       ["question_tuning", "true"],
-      ["ship_tests", "false"],
       ["skip_eng_review", "true"],
     ] as const;
     const results = await Promise.all(settings.map(([key, value]) => finish(spawnSet(key, value))));
@@ -366,7 +363,7 @@ describe("parax-config real lock contention", () => {
   });
 
   test("a live owner held past the timeout fails clearly without changing config", async () => {
-    expect(run(["set", "explain_level", "terse"]).exitCode).toBe(0);
+    expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     const before = readFileSync(configFile, "utf8");
     const holder = startLiveHolder();
     try {
@@ -421,7 +418,7 @@ describe("the contention guard bites when locking is removed", () => {
       PARAX_TEST_READY: readyA,
       PARAX_TEST_PEER_READY: readyB,
     }, fixtureSource);
-    const b = spawnSet("auto_upgrade", "true", {
+    const b = spawnSet("question_tuning", "true", {
       PARAX_TEST_READY: readyB,
       PARAX_TEST_PEER_READY: readyA,
     }, fixtureSource);
@@ -431,7 +428,7 @@ describe("the contention guard bites when locking is removed", () => {
       results.map((result) => result.stderr).join("\n"),
     ).toEqual([0, 0]);
     const final = stored();
-    const survived = ["update_check", "auto_upgrade"].filter((key) => key in final);
+    const survived = ["update_check", "question_tuning"].filter((key) => key in final);
     expect(survived, `no-lock mutant unexpectedly preserved both: ${JSON.stringify(final)}`).toHaveLength(1);
   });
 });

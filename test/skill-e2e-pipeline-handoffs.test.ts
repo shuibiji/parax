@@ -145,14 +145,12 @@ function createScene(options: {
     mkdirSync(projectRoot, {recursive: true});
     writeFileSync(join(home, ".parax", "config.json"), JSON.stringify({
         codex_reviews: "disabled",
-        explain_level: "terse",
         question_tuning: "false",
         routing_declined: "true",
         update_check: "false",
     }));
     writeFileSync(join(home, ".parax", ".activated"), "");
     writeFileSync(join(home, ".parax", ".first-loop-tip-shown"), "");
-    writeFileSync(join(home, ".parax", ".explain-prompted"), "");
     writeFiles(projectRoot, PROJECT_FILES);
     git(projectRoot, "init", "-b", "main");
     git(projectRoot, "config", "user.email", "e2e@parax.test");

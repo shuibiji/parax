@@ -353,19 +353,15 @@ if [ -n "${UNSAVED_TEST_EXIT:-}" ]; then
 elif [ "$CHECK_RC" -ne 0 ]; then
   [ -n "$RECORD" ] || exit "$CHECK_RC"
   printf '%s' "$RECORD" | jq -e '(.status=="MISSING" or .status=="STALE") and (.exit==null or .exit==0)' >/dev/null || exit 1
-  SHIP_TESTS=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get ship_tests) || exit $?
-  case "$SHIP_TESTS" in
-    true) bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || exit $? ;;
-    false) printf 'Skipped missing/stale rerun: %s (ship_tests=false; unverified)\n' "$LABEL" ;;
-  esac
+  bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || exit $?
 fi
 ```
 
 After a live rerun, use the existing staged, unstaged and untracked scope evidence to check that the tested code applies to the outgoing commit. If an excluded change affects the suite or its effect is unknown, retain the actual exit but mark that commit’s suite unverified and hold a push that requires it. A dirty flag alone does not resolve applicability.
 
-FRESH reuses the actual result. The default `true` reruns only the affected authorized suite; `false` skips only this missing/stale rerun. Report the actual reason. An unreadable setting, record or Git state stops the dependent judgment; correct a usage error. No expected suite, declined initialization or lack of permission stays untested. Keep the actual result if saving failed; do not repeat a successful test just to save a record.
+FRESH reuses the actual result. Only a valid MISSING or STALE result with a null or zero exit calls for one rerun of that authorized suite. An unresolved failure blocks push without a rerun. Report record or Git read errors and stop the dependent judgment if no applicable result is available; correct a usage error. No expected suite, declined initialization or lack of permission stays untested. Keep the actual result if saving failed; do not repeat a successful test just to save a record.
 
-Run the authorized build separately; Plan Verify, static review, required repair checks and bounded QA are unaffected by this switch. For an applicable Ship run use `QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` with the actual target revision. Keep `3/current=false`, its reasons and the original overall. If relevant inputs, scope, checkout or target changed and need testing, start a new read-only run. An unavailable comparison on unchanged inputs stays unverified; do not replay it to obtain true. Surface input-read errors and stop the dependent judgment. Do not push failed or unfinished required verification or subsequent unverified changes.
+Run the authorized build separately. Follow the existing rules for Plan Verify, static review, required repair checks and bounded QA. For an applicable Ship run use `QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` with the actual target revision. Keep `3/current=false`, its reasons and the original overall. If relevant inputs, scope, checkout or target changed and need testing, start a new read-only run. An unavailable comparison on unchanged inputs stays unverified; do not replay it to obtain true. Surface input-read errors and stop the dependent judgment. Do not push failed or unfinished required verification or subsequent unverified changes.
 
 ---
 
@@ -493,7 +489,7 @@ Read it and complete the first missing action without replaying successful side 
 - **Always use the 3-part SemVer format** from the VERSION file.
 - **Date format in CHANGELOG:** `YYYY-MM-DD`
 - **Split commits for bisectability** — each commit = one logical change.
-- Apply Step 16 to the final content and disclose each skipped rerun.
+- Apply Step 16 to the final content and disclose each unverified suite and its reason.
 - **Step 7 generates coverage tests.** They must pass before committing. Never commit
   failing tests.
 - **The goal is: user says `/ship`, next thing they see is the review + PR URL.**

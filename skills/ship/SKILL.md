@@ -61,21 +61,7 @@ ROUTING_DECLINED=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get routing_declined)
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL_SET=""
-if _EXPLAIN_LEVEL=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get explain_level); then
-  _EXPLAIN_LEVEL_SET=$(bun "${PARAX_ROOT}/bin/parax-config.ts" is-set explain_level) || _EXPLAIN_LEVEL_SET=""
-else
-  _EXPLAIN_LEVEL="default"
-fi
-if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then
-  _EXPLAIN_LEVEL="default"
-fi
-echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 _STATE_ROOT="${PARAX_STATE_ROOT:-$HOME/.parax}"
-_EXPLAIN_PROMPTED=$([ -f "$_STATE_ROOT/.explain-prompted" ] && echo "yes" || echo "no")
-case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="" ;; esac
-echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
-echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
 _QUESTION_TUNING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
@@ -124,7 +110,7 @@ fi
 
 If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
 
-Report any preference read errors shown on stderr. If `ROUTING_DECLINED` is blank, skip the routing question for this run. If `EXPLAIN_LEVEL_SET` is blank, skip the question about how much detail the user wants. Continue independent work. Other checks use the defaults shown in the script and continue.
+Report any preference read errors shown on stderr. If `ROUTING_DECLINED` is blank, skip the routing question for this run. Continue independent work. Other checks use the defaults shown in the script and continue.
 ## Plan Mode Safe Operations
 
 In plan mode, allowed because they inform the plan: the ParaX browser command (`parax-browser.ts`), the ParaX design command (`parax-design.ts`), `codex exec`/`codex review`, writes to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), writes to the plan file, and `open` for generated artifacts.
@@ -145,33 +131,6 @@ the current task.
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read and follow the "Inline upgrade flow" section in `${PARAX_ROOT}/skills/upgrade/SKILL.md`.
 
 When the inline flow finishes, return to the current task and continue according to its result.
-## Answer detail preference (one-time)
-
-Skip this whole section, without writing the marker, if `SESSION_KIND` is not `interactive`. Also skip it if `EXPLAIN_PROMPTED` is `yes`.
-
-If `EXPLAIN_LEVEL_SET` has no value, skip this optional question without writing the marker and continue independent work.
-
-If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (the user already chose by command, which counts as answered): don't ask, just run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted"`.
-
-If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false`:
-- If the preamble has already supplied a valid A or B for this question, use it without asking.
-- Otherwise, ask once using the host's available question tool. Apply this preamble's fallback to that host tool based on its availability, the call result, and whether the question may already have been shown. Ask in the user's current language whether to keep this build's default answer style or use terse answers.
-
-A keeps this build's answer style, including any explanations of unfamiliar terms and context about outcomes it already provides. B requests short answers without those extras.
-Keep option keys A and B and the commands below unchanged; write the option labels and descriptions in the
-user's current language.
-
-Options:
-- A) Use this build's default answer style; keep the literal `(recommended)` marker on this option.
-- B) Request terse answers without optional term explanations — runs `bun "${PARAX_ROOT}/bin/parax-config.ts" set explain_level terse`
-
-While the question is still waiting for an answer, or may already have been shown, keep waiting:
-run no setting command and write no marker. Once you have A or B from the user's answer or from the preamble's valid saved-preference result for this question, use that answer style for this session.
-For A, leave `explain_level` unset. For B, run the terse command above. If that save fails, report the actual error and say the setting was not saved. Do not write the marker or retry the save. Continue independent work with terse answers. On the next run, follow the state read at startup.
-
-After A or a successful B save, run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted"`, then tell the user once, in their current language, that they can change this any time with `bun "${PARAX_ROOT}/bin/parax-config.ts" set explain_level default` or `bun "${PARAX_ROOT}/bin/parax-config.ts" set explain_level terse`.
-
-If either marker command fails, report the actual error and say the marker was not written. For a first-time A choice, explain that the default style still applies. For an existing setting or a successful B save, explain that the saved setting still applies. Continue without retrying.
 ## First-run guidance (one-time)
 
 Use the user's current language for every user-visible message below. Keep Skill names, commands,
@@ -458,6 +417,7 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 Direct engineering judgment that still fits the user, audience, purpose, and situation.
 
 - Lead with the point. Say what it does, why it matters, and what changes for the people affected.
+- If the user asks for a short answer or no explanation, keep this reply brief and still give the answer and any necessary results.
 - Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.
 - Tie technical choices to user outcomes: what the real user sees, loses, waits for, or can now do.
 - Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing, not the demo path.
@@ -738,23 +698,6 @@ printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" superse
 
 If the write fails, report the actual error, do not say the decision was recorded, and continue the
 current work.
-## Writing Style (skip the four writing rules if the current message asks for a brief answer or no explanation, if terse answers were chosen for this session, or if no choice was made and the preamble reports `EXPLAIN_LEVEL: terse`)
-
-When any of these conditions applies, give the answer and include any result the user needs. Leave
-out optional term definitions, extra discussion of outcomes, and closing notes about user impact.
-A request for a brief answer or no explanation in the current message applies to that reply only.
-
-Otherwise, apply these four rules to AskUserQuestion prompts, replies to the user, and findings.
-AskUserQuestion Format defines the structure of a question; these rules guide its wording.
-
-- The first time you use a curated term in this skill run, explain it in one short sentence in the
-  user's language, even if the user has already used the term. On later uses in the same run, leave
-  out the definition.
-- Curated terms: idempotent, idempotency, race condition, deadlock, cyclomatic complexity, N+1, N+1 query, backpressure, memoization, eventual consistency, CAP theorem, CORS, CSRF, XSS, SQL injection, prompt injection, DDoS, rate limit, throttle, circuit breaker, load balancer, reverse proxy, SSR, CSR, hydration, tree-shaking, bundle splitting, code splitting, hot reload, tombstone, soft delete, cascade delete, foreign key, composite index, covering index, OLTP, OLAP, sharding, replication lag, quorum, two-phase commit, saga, outbox pattern, inbox pattern, optimistic locking, pessimistic locking, thundering herd, cache stampede, bloom filter, consistent hashing, virtual DOM, reconciliation, closure, hoisting, tail call, GIL, zero-copy, mmap, cold start, warm start, green-blue deploy, canary deploy, feature flag, kill switch, dead letter queue, fan-out, fan-in, debounce, throttle (UI), hydration mismatch, memory leak, GC pause, heap fragmentation, stack overflow, null pointer, dangling pointer, buffer overflow.
-- Use short sentences, concrete nouns, active voice.
-- When asking a question, explain what each option would change for the user: what problem it would
-  avoid, what it would make possible, or how it would affect their experience.
-- Close decisions with user impact: what the user sees, waits for, loses, or gains.
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full
@@ -1661,19 +1604,15 @@ if [ -n "${UNSAVED_TEST_EXIT:-}" ]; then
 elif [ "$CHECK_RC" -ne 0 ]; then
   [ -n "$RECORD" ] || exit "$CHECK_RC"
   printf '%s' "$RECORD" | jq -e '(.status=="MISSING" or .status=="STALE") and (.exit==null or .exit==0)' >/dev/null || exit 1
-  SHIP_TESTS=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get ship_tests) || exit $?
-  case "$SHIP_TESTS" in
-    true) bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || exit $? ;;
-    false) printf 'Skipped missing/stale rerun: %s (ship_tests=false; unverified)\n' "$LABEL" ;;
-  esac
+  bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || exit $?
 fi
 ```
 
 After a live rerun, use the existing staged, unstaged and untracked scope evidence to check that the tested code applies to the outgoing commit. If an excluded change affects the suite or its effect is unknown, retain the actual exit but mark that commit’s suite unverified and hold a push that requires it. A dirty flag alone does not resolve applicability.
 
-FRESH reuses the actual result. The default `true` reruns only the affected authorized suite; `false` skips only this missing/stale rerun. Report the actual reason. An unreadable setting, record or Git state stops the dependent judgment; correct a usage error. No expected suite, declined initialization or lack of permission stays untested. Keep the actual result if saving failed; do not repeat a successful test just to save a record.
+FRESH reuses the actual result. Only a valid MISSING or STALE result with a null or zero exit calls for one rerun of that authorized suite. An unresolved failure blocks push without a rerun. Report record or Git read errors and stop the dependent judgment if no applicable result is available; correct a usage error. No expected suite, declined initialization or lack of permission stays untested. Keep the actual result if saving failed; do not repeat a successful test just to save a record.
 
-Run the authorized build separately; Plan Verify, static review, required repair checks and bounded QA are unaffected by this switch. For an applicable Ship run use `QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` with the actual target revision. Keep `3/current=false`, its reasons and the original overall. If relevant inputs, scope, checkout or target changed and need testing, start a new read-only run. An unavailable comparison on unchanged inputs stays unverified; do not replay it to obtain true. Surface input-read errors and stop the dependent judgment. Do not push failed or unfinished required verification or subsequent unverified changes.
+Run the authorized build separately. Follow the existing rules for Plan Verify, static review, required repair checks and bounded QA. For an applicable Ship run use `QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" check-current` with the actual target revision. Keep `3/current=false`, its reasons and the original overall. If relevant inputs, scope, checkout or target changed and need testing, start a new read-only run. An unavailable comparison on unchanged inputs stays unverified; do not replay it to obtain true. Surface input-read errors and stop the dependent judgment. Do not push failed or unfinished required verification or subsequent unverified changes.
 
 ---
 
@@ -1802,7 +1741,7 @@ Read it and complete the first missing action without replaying successful side 
 - **Always use the 3-part SemVer format** from the VERSION file.
 - **Date format in CHANGELOG:** `YYYY-MM-DD`
 - **Split commits for bisectability** — each commit = one logical change.
-- Apply Step 16 to the final content and disclose each skipped rerun.
+- Apply Step 16 to the final content and disclose each unverified suite and its reason.
 - **Step 7 generates coverage tests.** They must pass before committing. Never commit
   failing tests.
 - **The goal is: user says `/ship`, next thing they see is the review + PR URL.**

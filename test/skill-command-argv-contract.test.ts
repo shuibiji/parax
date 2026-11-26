@@ -26,16 +26,16 @@ const bad = <T extends {ok: boolean}>(result: T): void => expect(result.ok).toBe
 describe("config argv", () => {
     test("accepts documented get, set, is-set, list, and defaults shapes", () => {
         ok(parseConfigArgv(["get", "codex_reviews"]));
-        ok(parseConfigArgv(["set", "explain_level", "terse"]));
-        ok(parseConfigArgv(["is-set", "explain_level"]));
+        ok(parseConfigArgv(["set", "codex_reviews", "disabled"]));
+        ok(parseConfigArgv(["is-set", "codex_reviews"]));
         ok(parseConfigArgv(["list"]));
         ok(parseConfigArgv(["defaults"]));
     });
 
     test("rejects missing keys, missing values, and unsupported values", () => {
         bad(parseConfigArgv(["get"]));
-        bad(parseConfigArgv(["set", "explain_level"]));
-        bad(parseConfigArgv(["set", "explain_level", "verbose"]));
+        bad(parseConfigArgv(["set", "codex_reviews"]));
+        bad(parseConfigArgv(["set", "codex_reviews", "sometimes"]));
     });
 
     test("preserves legacy trailing positional argument handling", () => {

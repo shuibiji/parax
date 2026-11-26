@@ -50,21 +50,7 @@ ROUTING_DECLINED=$(bun "${binDir}parax-config.ts" get routing_declined) || ROUTI
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL_SET=""
-if _EXPLAIN_LEVEL=$(bun "${binDir}parax-config.ts" get explain_level); then
-  _EXPLAIN_LEVEL_SET=$(bun "${binDir}parax-config.ts" is-set explain_level) || _EXPLAIN_LEVEL_SET=""
-else
-  _EXPLAIN_LEVEL="default"
-fi
-if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then
-  _EXPLAIN_LEVEL="default"
-fi
-echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 _STATE_ROOT="\${PARAX_STATE_ROOT:-$HOME/.parax}"
-_EXPLAIN_PROMPTED=$([ -f "$_STATE_ROOT/.explain-prompted" ] && echo "yes" || echo "no")
-case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="" ;; esac
-echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
-echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
 _QUESTION_TUNING=$(bun "${binDir}parax-config.ts" get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
@@ -113,5 +99,5 @@ fi
 
 If the preamble prints \`ERROR:\` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat \`SESSION_KIND\` as \`interactive\` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
 
-Report any preference read errors shown on stderr. If \`ROUTING_DECLINED\` is blank, skip the routing question for this run. If \`EXPLAIN_LEVEL_SET\` is blank, skip the question about how much detail the user wants. Continue independent work. Other checks use the defaults shown in the script and continue.`;
+Report any preference read errors shown on stderr. If \`ROUTING_DECLINED\` is blank, skip the routing question for this run. Continue independent work. Other checks use the defaults shown in the script and continue.`;
 }

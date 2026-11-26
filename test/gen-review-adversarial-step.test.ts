@@ -67,10 +67,10 @@ describe("gen-review-adversarial-step", () => {
         expect(output).toContain("If the current material could not be written or read, mark only the affected pass as failed; do not use older material. Pass 3 still follows its own conditions.");
     });
 
-    test("rechecks a P1 fix and respects Ship's project test setting", () => {
+    test("rechecks a P1 fix after authorized Ship tests", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("A) Investigate and fix now (recommended) B) Continue — the review still completes");
-        expect(output).toContain("Select A: fix the authorized findings. In Ship, run the authorized tests needed to verify the repair. Apply `ship_tests` only to a project-test rerun for a missing or stale record; disclose a skipped rerun. Then re-run the structured check and use its result for the gate.");
+        expect(output).toContain("Select A: fix the authorized findings. In Ship, run the authorized tests needed to verify the repair. Then re-run the structured check and use its result for the gate.");
     });
 
     test("synthesizes by source: confirmed first, disagreements listed, single-source findings by their own rule", () => {

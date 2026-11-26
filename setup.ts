@@ -1258,7 +1258,7 @@ interface SetupSelection {
 const DEFAULT_SETUP_CONFIG_ROWS = [
     ["branch_naming_default", "Branch creation"],
     ["update_check", "Automatic update checks"],
-    ["auto_upgrade", "Automatic upgrades"],
+    ["codex_reviews", "Codex second-opinion reviews"],
     ["claude_api_recovery", "Claude API failure recovery"],
     ["question_tuning", "Question tuning"],
 ] as const;

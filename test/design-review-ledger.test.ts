@@ -72,7 +72,7 @@ afterEach(() => {
 describe("Design review ledger producers", () => {
     test("independent source check uses ordinary records with optional exact Plan", () => {
         const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default", hostName: "claude"});
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "claude"});
         const commands = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
             .map((match) => match[1]!)
             .filter((block) => block.includes("write-design-outside-voices"));
@@ -91,7 +91,7 @@ describe("Design review ledger producers", () => {
         expect(policy).not.toContain("shown above");
         expect(policy).not.toMatch(/"type":"design-review"|"audit_id"|"report_path"/);
         expect(genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default", hostName: "codex"})).toBe("");
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "codex"})).toBe("");
     });
 
     test("generated hosts place the source check between baseline and triage only on Claude", () => {
@@ -128,7 +128,7 @@ describe("Design review ledger producers", () => {
     test("generated standalone command writes one independent-check row beside lite review", () => {
         const fx = fixture();
         const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default", hostName: "claude"});
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "claude"});
         const outside = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
             .map((match) => match[1]!)
             .find((block) => block.includes("write-design-outside-voices"))!;

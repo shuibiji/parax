@@ -73,7 +73,7 @@ async function execute(scenario: Scenario): Promise<void> {
     };
     mkdirSync(env.TMPDIR, {recursive: true});
     mkdirSync(state, {recursive: true});
-    for (const marker of [".activated", ".first-loop-tip-shown", ".explain-prompted"]) {
+    for (const marker of [".activated", ".first-loop-tip-shown"]) {
         writeFileSync(join(state, marker), "");
     }
     let result: AgentSdkResult | undefined;

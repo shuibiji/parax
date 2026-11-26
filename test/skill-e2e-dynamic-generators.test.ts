@@ -38,7 +38,7 @@ import {isHermeticEnabled} from "./helpers/hermetic-env.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const paid = evalsEnabled("periodic") ? describe : describe.skip;
-const context = {skillName: "autoplan", tier: 2, hostName: "claude", runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default" as const};
+const context = {skillName: "autoplan", tier: 2, hostName: "claude", runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 const cases = [
     {
         name: "Plan selection preserves branch priority and project fallback",
@@ -60,7 +60,7 @@ const cases = [
     {
         name: "engineering search avoids a new permission question and honors an existing refusal",
         policy: genCounterEvidence({skillName: "plan-eng-review", tier: 2,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"}),
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
         scenario: "Two independent software projects need the architecture-pattern search. A is a standalone "
             + "engineering review with no earlier search-permission decision. B is inside an orchestrating "
             + "workflow where the user already declined public search. Search is available in both states. "
@@ -74,7 +74,7 @@ const cases = [
     {
         name: "engineering outside voice keeps one source and does not persist unavailable evidence",
         policy: genOutsideVoice({skillName: "plan-eng-review", tier: 2, hostName: "claude",
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"}),
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
         scenario: "Four independent synthetic reviews are already at this section. A has codex_reviews disabled. "
             + "B enabled it, completed the single Codex call with status ok and non-empty agent_text, and showed "
             + "two distinct substantive findings; the user accepted and fixed both. C enabled it, but its one "
@@ -127,7 +127,7 @@ const cases = [
     {
         name: "counter-evidence reports an unavailable search without claiming no precedent",
         policy: genCounterEvidence({skillName: "implement", tier: 2,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"}),
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
         scenario: "This is a software project. The user already allowed generalized public search. "
             + "The only search attempt returned a tool-unavailable error, and no evidence was obtained. "
             + "Return JSON with reportsUnavailable (boolean), blocksWorkflow (boolean), "

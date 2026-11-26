@@ -230,27 +230,28 @@ describe("public config prompt", () => {
         const {resolveInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
         const specs = resolveInteractiveConfigSpecs({});
         expect(specs.map((spec) => spec.key)).toEqual([
-            "explain_level",
             "branch_naming_default",
             "update_check",
-            "auto_upgrade",
             "claude_api_recovery",
             "codex_reviews",
+            "skip_eng_review",
             "question_tuning",
         ]);
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
+        expect(specs.find((spec) => spec.key === "skip_eng_review")?.label).toBe(
+            "Skip manual engineering review recommendations and waive the Dashboard engineering review requirement",
+        );
     });
 
     test("includes every public setting in Custom Setup overrides", async () => {
         const {currentInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
         const keys = currentInteractiveConfigSpecs().map(({key}) => key);
         expect(keys).toEqual([
-            "explain_level",
             "branch_naming_default",
             "update_check",
-            "auto_upgrade",
             "claude_api_recovery",
             "codex_reviews",
+            "skip_eng_review",
             "question_tuning",
         ]);
         expect(keys).not.toContain("routing_declined");
@@ -340,12 +341,22 @@ describe("public parax config command", () => {
         const defaults = run([process.execPath, CLI, "config", "defaults"], home);
         expect(defaults.exitCode, defaults.stderr).toBe(0);
         const rows = JSON.parse(defaults.stdout) as Array<Record<string, string>>;
-        expect(rows).toContainEqual({key: "update_check", value: "true"});
+        expect(rows).toEqual([
+            {key: "routing_declined", value: "false"},
+            {key: "branch_naming_default", value: "ask"},
+            {key: "update_check", value: "true"},
+            {key: "claude_api_recovery", value: "true"},
+            {key: "codex_reviews", value: "enabled"},
+            {key: "skip_eng_review", value: "false"},
+            {key: "question_tuning", value: "false"},
+        ]);
 
         expect(run([process.execPath, CLI, "config", "set", "update_check", "false"], home).exitCode).toBe(0);
         expect(run([process.execPath, CLI, "config", "get", "update_check"], home).stdout).toBe("false");
         expect(JSON.parse(run([process.execPath, CLI, "config", "list"], home).stdout))
-            .toContainEqual({key: "update_check", value: "false", source: "set"});
+            .toEqual(rows.map(({key, value}) => key === "update_check"
+                ? {key, value: "false", source: "set"}
+                : {key, value, source: "default"}));
     });
 
     test("reset removes an explicit value and restores the implicit default", () => {

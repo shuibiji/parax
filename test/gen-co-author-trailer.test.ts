@@ -12,7 +12,7 @@ import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts"
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName};
+    return {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
 }
 
 describe("genCoAuthorTrailer", () => {

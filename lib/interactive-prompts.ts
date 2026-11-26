@@ -428,10 +428,6 @@ export interface InteractiveConfigSpec {
  */
 export function configValueLabel(value: string): string {
     switch (value) {
-        case "default":
-            return "Detailed";
-        case "terse":
-            return "Terse";
         case "true":
             return "On";
         case "false":

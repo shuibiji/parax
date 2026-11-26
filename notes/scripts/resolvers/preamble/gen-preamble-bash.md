@@ -13,10 +13,9 @@
 | `SLUG` | 项目标识 | 项目标识、各 Skill |
 | `REPO_ROOT` | 仓库最上层目录（不是 Git 仓库时是当前目录） | 各 Skill |
 | `HAS_ROUTING`、`ROUTING_STATUS`、`ROUTING_DECLINED` | 路由规则是否已写入（按当前宿主的全局说明文件、项目最上层目录的同名文件依次查找：找到 `## Skill routing` 就是 yes 并结束查找；都正常读完且没有是 no；未找到且存在读取失败是 error；文件不存在按正常缺席处理）、检查结果、用户是否拒绝过 | 路由提议 |
-| `EXPLAIN_LEVEL`、`EXPLAIN_PROMPTED`、`EXPLAIN_LEVEL_SET` | 回答详略、`.explain-prompted` 标记是否存在、是否明确设置过详略 | 写作风格、回答详略 |
 | `QUESTION_TUNING` | 是否打开提问偏好 | 提问偏好 |
 | `BRANCH` | 当前分支 | 提问格式、Plan 选择 |
-| `SESSION_KIND` | 会话类型：interactive、spawned | 计划模式、提问格式、升级提醒、路由提议、回答详略、经验读取 |
+| `SESSION_KIND` | 会话类型：interactive、spawned | 计划模式、提问格式、升级提醒、路由提议、经验读取 |
 | `ACTIVATED`、`FIRST_LOOP_SHOWN`、`FIRST_TASK` | 本次写入前 `.activated` 和 `.first-loop-tip-shown` 是否存在，以及首次项目探测的结果 | 首次使用提示 |
 | `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 行 | 刚升级、有新版本；两种状态可在同次启动中按这个顺序各输出一行 | 升级提醒 |
 | `LEARNINGS` | 本项目经验账本中除去空行和纯空白行后的行数（`stats` 的 `rawCount`）；超过 5 行才调用 `search --limit 3`，原样打印返回的结果，最多 3 项；统计或搜索失败时打印错误原因 | 各 Skill 开始工作时参考；正式使用经验按 [Prior Learnings](../gen-prior-learnings.md) |
@@ -33,9 +32,9 @@
 
 所有来源的标识都只保留英文字母、数字、点、下划线和连字符。只要 `PARAX_PROJECT_SLUG` 的原值非空，这次就不写记录，包括清理后为空、转而推导标识的情况。原值为空或未设置时，算出的标识和当前目录的记录不同就更新；兜底的 `unknown` 不写入。记录写不进去时照常返回算出的标识。
 
-运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。启动脚本打印 ERROR 并退出时，模型原样报告标准输出和标准错误，保持余下启动命令停止，会话类型按 interactive 处理，跳过一次性提示；依赖不可用的 ParaX 状态或本次未取得的启动值的步骤停止，已授权且能独立完成的用户工作继续。读取路由或详略配置失败时报告标准错误。`ROUTING_DECLINED`、`EXPLAIN_LEVEL_SET` 哪一项没读到，就留空并跳过对应的问题。`EXPLAIN_LEVEL` 读取失败用 `default`，`QUESTION_TUNING` 读取失败静默用 `false`；独立工作继续。
+运行时目录里没有 bin 目录时，启动脚本打印 `PARAX_RUNTIME: unavailable` 和修复办法，不再执行后面的命令，退出码为 0；模型按安全默认值继续用户的任务：会话类型当 interactive，一次性提示都不出（标记文件没写，等下次正常运行再提示），并告诉用户重新安装或修复 ParaX 运行时。启动脚本打印 ERROR 并退出时，模型原样报告标准输出和标准错误，保持余下启动命令停止，会话类型按 interactive 处理，跳过一次性提示；依赖不可用的 ParaX 状态或本次未取得的启动值的步骤停止，已授权且能独立完成的用户工作继续。读取路由偏好失败时报告标准错误，`ROUTING_DECLINED` 留空并跳过本次路由问题。`QUESTION_TUNING` 读取失败静默用 `false`；独立工作继续。
 
-三个标记文件放在状态目录 `${PARAX_STATE_ROOT:-$HOME/.parax}` 下：`.explain-prompted`、`.activated`、`.first-loop-tip-shown`。后两个是只展示的首次提示用的，由本脚本按启动前读到的状态写好（第一次运行不论有没有项目提示都写 `.activated`）；`.explain-prompted` 是要提问的，由回答详略一节在用户完成选择、或确认用户已经用命令设置过之后写。
+首次使用提示的两个标记 `.activated` 和 `.first-loop-tip-shown` 放在状态目录 `${PARAX_STATE_ROOT:-$HOME/.parax}` 下。本脚本按启动前读到的状态写标记，第一次运行不论有没有项目提示都写 `.activated`。
 
 ## Flow
 
@@ -58,12 +57,7 @@ parax-routing-write.ts status --host <宿主> --project-root <仓库最上层目
   ROUTING_STATUS 打印命令输出；返回的 global、project 只包含实际完成检查的来源
 ROUTING_DECLINED 读配置 routing_declined
   ├─ 成功 ─▶ 打印实际 true 或 false
-  └─ 失败 ─▶ 保留错误，值留空，本次跳过路由问题
-EXPLAIN_LEVEL 读配置
-  ├─ 成功 ─▶ 采用 default 或 terse，再读 is-set explain_level，成功打印实际 true 或 false；失败保留错误，EXPLAIN_LEVEL_SET 留空
-  └─ 失败 ─▶ 保留错误，回答详略沿用 default，EXPLAIN_LEVEL_SET 留空
-EXPLAIN_PROMPTED 看标记文件是否存在；EXPLAIN_LEVEL_SET 未取得时本次跳过详略问题，不写提问标记
-以上偏好失败后继续独立工作
+  └─ 失败 ─▶ 保留错误，值留空，本次跳过路由问题，继续独立工作
 QUESTION_TUNING 读配置，读不到为 false
 BRANCH 读当前分支，读不到为 unknown
 SESSION_KIND 读 parax-session-kind.ts（环境变量 PARAX_SESSION_KIND 是 spawned 时输出 spawned，其余输出 interactive），不是两种之一就当 interactive
@@ -100,11 +94,10 @@ parax-learning.ts stats 读本项目经验
 | 其他项目标识取得失败或返回空 | 打印 ERROR，退出 1，余下启动命令停止；模型原样报告标准输出和标准错误，会话按 interactive，跳过一次性提示；停止依赖不可用的 ParaX 状态或未取得启动值的步骤，继续已授权独立工作 | 生成的 Bash 块和失败说明 | `test/preamble-bash-execution.test.ts`：启动块取不到项目标识就停；`test/gen-preamble-bash.test.ts`：生成说明限定停止范围，保留独立工作继续 |
 | 路由检查退出 0、3、其他 | yes、no、error：找到路由即 yes；两处正常缺席为 no；未找到且存在读取失败为 error；有效结果保留已遇到的错误说明 | `parax-routing-write.ts status` | `test/routing-probe.test.ts`：两个宿主的全局、项目、都有、都没有、改过的一节和读不了几种情况 |
 | 会话类型不认识 | 当 interactive | `parax-session-kind.ts` | `test/preamble-bash-execution.test.ts`：只打印两种会话类型之一 |
-| 路由或详略偏好读取失败 | 保留错误；`ROUTING_DECLINED` 或 `EXPLAIN_LEVEL_SET` 没读到时留空，跳过对应问题。详略值读取失败用 `default` | `parax-config.ts get` 和 `is-set` | `test/gen-preamble-bash.test.ts`：用损坏的配置执行偏好片段，标准错误非空，`ROUTING_DECLINED` 和 `EXPLAIN_LEVEL_SET` 两行的值为空，`EXPLAIN_LEVEL` 为 `default`，片段之后仍输出 `AFTER_PREFERENCES` |
-| 正常偏好读取 | 采用实际值，首次未设置时仍可询问 | 同上 | `test/preamble-bash-execution.test.ts`：正常布尔偏好打印 true 或 false |
+| 路由偏好读取失败 | 保留错误，`ROUTING_DECLINED` 留空，跳过本次路由问题 | `parax-config.ts get routing_declined` | `test/gen-preamble-bash.test.ts`：用损坏的配置执行偏好片段，标准错误非空，`ROUTING_DECLINED` 的值为空，片段之后仍输出 `AFTER_PREFERENCES` |
+| 正常读取路由偏好 | 采用实际值 | 同上 | `test/preamble-bash-execution.test.ts`：正常布尔偏好打印 true 或 false |
 | 提问偏好读取失败 | QUESTION_TUNING 使用 false，继续启动 | `parax-config.ts get question_tuning` | 生成 Bash 中的既有默认处理 |
 | 标记文件 | 存在打印 yes，否则 no | `[ -f ... ]` | `test/preamble-bash-execution.test.ts`：标记状态只打印 yes 或 no |
-| 详略配置未取得或值不合法 | 回答详略用 default，明确设置状态未取得时跳过可选问题 | `parax-config.ts` 和生成 Bash | `test/gen-preamble-bash.test.ts`、`test/preamble-bash-execution.test.ts`：正常值与读取失败分别处理 |
 | 仓库最上层目录和分支 | 打印真实值 | `git` | `test/preamble-bash-execution.test.ts`：打印真实的仓库最上层目录和分支名 |
 | 项目经验 | 打印历史记录条数（rawCount）；超过 5 条列出搜索结果中的前 3 条；统计失败打印原因、不当作 0 条、不再搜索；搜索失败打印原因、不列部分结果；都不中断启动 | `parax-learning.ts stats`、`search --limit 3` | `test/preamble-bash-execution.test.ts`：0 条时不搜索；6 条时，搜索替身收到的参数紧跟在计数后输出；另核对统计和搜索失败的原因 |
 | 首次项目探测 | 只在没激活过时运行；探测失败或没识别出来时 FIRST_TASK 为空，继续启动 | `parax-first-task-detect.ts` | `test/preamble-assembly.test.ts`：首次探测只在首次激活时运行；`test/preamble-bash-execution.test.ts`：探测失败时 FIRST_TASK 为空且照常写标记 |
@@ -115,7 +108,7 @@ parax-learning.ts stats 读本项目经验
 
 ## Dependencies
 
-`bin/parax-slug.ts`（项目标识算法，各命令共用）、`bin/parax-routing-write.ts status`（0 已写入、3 没有、其他出错）、`bin/parax-config.ts get` 和 `is-set`、`bin/parax-session-kind.ts`、`bin/parax-first-task-detect.ts`、`bin/parax-upgrade-check.ts`、`bin/parax-learning.ts stats` 和 `search --limit`。
+`bin/parax-slug.ts`（项目标识算法，各命令共用）、`bin/parax-routing-write.ts status`（0 已写入、3 没有、其他出错）、`bin/parax-config.ts get`、`bin/parax-session-kind.ts`、`bin/parax-first-task-detect.ts`、`bin/parax-upgrade-check.ts`、`bin/parax-learning.ts stats` 和 `search --limit`。
 
 ## Tests
 

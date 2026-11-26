@@ -184,6 +184,40 @@ describe("version queue exit classification", () => {
     });
 });
 
+test("reruns missing and stale evidence once and reuses fresh success", () => {
+    const gate = extractBlock("CHECK_ARGS=(--label");
+    const invocation = `LABEL=unit\nTEST_COMMAND='printf x >> "$HOME/runs"'\n${gate}`;
+    for (const [status, runs] of [["MISSING", "x"], ["FRESH", "x"], ["STALE", "xx"]] as const) {
+        if (status === "STALE") {
+            writeFileSync(join(repo, "f.txt"), "changed\n");
+        }
+        const result = shell(invocation);
+        expect(result.code, result.err).toBe(0);
+        expect(result.out).toContain(`"status":"${status}"`);
+        expect(readFileSync(join(home, "runs"), "utf8")).toBe(runs);
+    }
+});
+
+test("blocks a failed rerun and keeps its recorded failure without another run", () => {
+    const gate = extractBlock("CHECK_ARGS=(--label");
+    const invocation = `LABEL=unit\nTEST_COMMAND='printf x >> "$HOME/runs"; exit 7'\n${gate}`;
+    const missing = shell(invocation);
+    expect(missing.code).toBe(7);
+    expect(missing.out).toContain('"status":"MISSING"');
+    const failed = shell(invocation);
+    expect(failed.code).toBe(1);
+    expect(JSON.parse(failed.out)).toMatchObject({status: "STALE", exit: 7});
+    expect(readFileSync(join(home, "runs"), "utf8")).toBe("x");
+});
+
+test("returns a check usage error before consulting a retained result", () => {
+    const gate = extractBlock("CHECK_ARGS=(--label");
+    const result = shell(`LABEL=''\nTEST_COMMAND='printf x >> "$HOME/runs"'\nUNSAVED_TEST_EXIT=0\n${gate}`);
+    expect(result.code).toBe(2);
+    expect(result.err).toContain("usage: parax-evidence");
+    expect(existsSync(join(home, "runs"))).toBe(false);
+});
+
 test("retains an applicable live result when the ledger append fails", () => {
     const gate = extractBlock("CHECK_ARGS=(--label");
     const result = shell(`set -eu
@@ -197,6 +231,14 @@ files=("$PARAX_STATE_ROOT"/projects/*/main-evidence.jsonl)
 ledger="\${files[0]}"
 mv "$ledger" "$HOME/older-row"
 mkdir "$ledger"
+rc=0
+(${gate}) || rc=$?
+[ "$rc" -eq 1 ]
+UNSAVED_TEST_EXIT=0
+bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || UNSAVED_TEST_EXIT=$?
+rc=0
+(${gate}) || rc=$?
+[ "$rc" -eq 7 ]
 export SUITE_EXIT=0
 UNSAVED_TEST_EXIT=0
 bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || UNSAVED_TEST_EXIT=$?
@@ -209,7 +251,7 @@ mv "$HOME/older-row" "$ledger"
     expect(result.code).toBe(0);
     expect(result.out).toContain('"status":"MISSING"');
     expect(result.out).toContain('"exit":7');
-    expect(readFileSync(join(home, "runs"), "utf8")).toBe("xx");
+    expect(readFileSync(join(home, "runs"), "utf8")).toBe("xxx");
 });
 
 describe("push idempotency", () => {

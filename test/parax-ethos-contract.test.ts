@@ -163,11 +163,10 @@ describe("ParaX philosophy contract", () => {
             "${PARAX_ROOT}",
             "${PARAX_ROOT}/bin/",
             "learn",
-            "default",
             "claude",
             "claude",
         );
-        const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "review", "default", "claude", "claude");
+        const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "review", "claude", "claude");
         expect(preamble).toContain("## AI Knows a Lot. It Is Still a Dumbass.");
         expect(preamble).toContain("## Make AI Speak Like a Human");
         expect(tier2).toContain("`${PARAX_ROOT}/PARAX.md`");

@@ -30,9 +30,9 @@ function block(text: string, needle: string): string {
 /**
  * 执行正式入口的固定命令并保留调用数据
  * @param script 提取的 Bash 块
- * @param values 模拟命令输出和当前进程偏好
+ * @param exitCode 模拟命令的退出码
  */
-function execute(script: string, values: Record<string, string> = {}) {
+function execute(script: string, exitCode: number) {
     const root = mkdtempSync(join(tmpdir(), "parax upgrade ' commands "));
     roots.push(root);
     const runtime = join(root, "installed runtime");
@@ -42,25 +42,17 @@ function execute(script: string, values: Record<string, string> = {}) {
     for (const name of ["parax-upgrade-check", "parax-upgrade", "parax-config"]) {
         writeFileSync(join(bin, `${name}.ts`), `
 import {appendFileSync} from "node:fs";
-appendFileSync(${JSON.stringify(calls)}, JSON.stringify({name: ${JSON.stringify(name)}, args: process.argv.slice(2), cwd: process.cwd()}) + "\\n");
-console.log(process.env.FAKE_OUTPUT ?? "false");
-process.exit(Number(process.env.FAKE_EXIT ?? 0));
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify({name: ${JSON.stringify(name)}, args: process.argv.slice(2)}) + "\\n");
+process.exit(${exitCode});
 `);
     }
     const env = lifecycleEnvironment(root);
     const result = Bun.spawnSync(["bash", "-c", script], {
-        cwd: root, env: {...process.env, ...env, PARAX_ROOT: runtime, PARAX_AUTO_UPGRADE: "", NEW_VERSION: "2.0.0", ...values},
+        cwd: root, env: {...process.env, ...env, PARAX_ROOT: runtime, NEW_VERSION: "2.0.0"},
         stdout: "pipe", stderr: "pipe",
     });
-    let events: Array<{name: string; args: string[]; cwd: string}> = [];
-    try {
-        events = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-            throw error;
-        }
-    }
-    return {exitCode: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString(), events};
+    const events = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    return {exitCode: result.exitCode, events};
 }
 
 afterEach(() => {
@@ -81,12 +73,12 @@ describe("Upgrade entry contract", () => {
     test.each([SOURCE, PRODUCT])("keeps direct authorization separate from inline choices", (text) => {
         expect(text).toContain("## Standalone invocation");
         expect(text).toContain("The user's direct request already authorizes this upgrade.");
-        expect(text).toContain("Do not ask\nthe inline four-option question again.");
+        expect(text).toContain("Do not ask\nthe inline question again.");
         expect(text).toContain("No output or a failed\ncheck means the latest release was not confirmed");
         expect(text).toContain("The preamble has already handled JUST_UPGRADED.");
         expect(text).toContain("Both lines may appear together");
         expect(text).toContain("No reply, cancellation, or inability to interact");
-        expect(text).toContain("still authorizes the current upgrade");
+        expect(text).toContain("the user's explicit **Upgrade now** choice for\nthis notification");
         expect(text).toContain("SNOOZED <version> <level> <duration-seconds>");
         expect(text).toContain("Do not write the state file yourself");
         expect(text).toContain("claim upgrade success or show **Show what's new**");
@@ -121,46 +113,29 @@ describe("Upgrade entry contract", () => {
     test("both hosts retain the exact inline entry used by the shared generator", () => {
         const generated = buildExternalSkill(getHostConfig("codex"), "upgrade", TEMPLATE, ROOT, "/tmp/parax-upgrade-render-only");
         expect(generated.files[0]!.content).toContain("name: parax-upgrade");
-        expect(generated.files[0]!.content).toContain("## Inline upgrade flow");
         expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-upgrade.ts");
-        expect(PRODUCT).toContain("## Inline upgrade flow");
+        for (const text of [PRODUCT, generated.files[0]!.content]) {
+            expect(text).toContain("## Inline upgrade flow");
+            expect(text).toContain("Offer **Upgrade now**, **Not now**, **Never ask again**.");
+        }
         const pointer = genUpgradeCheck("${PARAX_ROOT}").split("\n").find((line) => line.includes("UPGRADE_AVAILABLE"));
         expect(pointer).toContain("${PARAX_ROOT}/skills/upgrade/SKILL.md");
         expect(pointer).toContain('"Inline upgrade flow"');
     });
 
     test("direct force check preserves its real exit and uses one quoted runtime path", () => {
-        const result = execute(block(PRODUCT, "--force"), {FAKE_EXIT: "7", FAKE_OUTPUT: ""});
+        const result = execute(block(PRODUCT, "--force"), 7);
         expect(result.exitCode).toBe(7);
-        expect(result.events.map(({name, args}) => ({name, args}))).toEqual([{name: "parax-upgrade-check", args: ["--force"]}]);
-    });
-
-    test("the process override avoids the saved-preference query", () => {
-        const result = execute(block(PRODUCT, "AUTO_UPGRADE="), {PARAX_AUTO_UPGRADE: "1"});
-        expect(result.stdout).toBe("AUTO_UPGRADE=true\n");
-        expect(result.events).toEqual([]);
-    });
-
-    test("a saved automatic preference is read through the production command", () => {
-        const result = execute(block(PRODUCT, "AUTO_UPGRADE="), {FAKE_OUTPUT: "true"});
-        expect(result.stdout).toBe("AUTO_UPGRADE=true\n");
-        expect(result.events[0]!.args).toEqual(["get", "auto_upgrade"]);
-    });
-
-    test("a failed preference read requires a choice rather than enabling installation", () => {
-        const result = execute(block(PRODUCT, "AUTO_UPGRADE="), {FAKE_OUTPUT: "true", FAKE_EXIT: "1"});
-        expect(result.stdout).toBe("AUTO_UPGRADE=false\n");
-        expect(result.stderr).toContain("explicit choice is required");
+        expect(result.events).toEqual([{name: "parax-upgrade-check", args: ["--force"]}]);
     });
 
     test.each([
-        ["set auto_upgrade true", "parax-config", ["set", "auto_upgrade", "true"]],
         ["set update_check false", "parax-config", ["set", "update_check", "false"]],
         ['--snooze "$NEW_VERSION"', "parax-upgrade-check", ["--snooze", "2.0.0"]],
         ['"${PARAX_ROOT}/bin/parax-upgrade.ts"', "parax-upgrade", []],
     ] as const)("executes the selected fixed command %s without masking failure", (needle, name, args) => {
-        const result = execute(block(PRODUCT, needle), {FAKE_EXIT: "3"});
+        const result = execute(block(PRODUCT, needle), 3);
         expect(result.exitCode).toBe(3);
-        expect(result.events.map((event) => ({name: event.name, args: event.args}))).toEqual([{name, args: [...args]}]);
+        expect(result.events).toEqual([{name, args: [...args]}]);
     });
 });

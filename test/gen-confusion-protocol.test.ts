@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 
 import {genConfusionProtocol} from "../scripts/resolvers/preamble/gen-confusion-protocol.ts";
 
-const OUTPUT = genConfusionProtocol("default");
+const OUTPUT = genConfusionProtocol();
 
 describe("genConfusionProtocol", () => {
     test("stops on the four kinds of high-stakes ambiguity with two or three options", () => {
@@ -16,9 +16,5 @@ describe("genConfusionProtocol", () => {
 
     test("does not apply to routine changes", () => {
         expect(OUTPUT).toContain("Do not use for routine coding or obvious changes.");
-    });
-
-    test("returns an empty string in terse mode", () => {
-        expect(genConfusionProtocol("terse")).toBe("");
     });
 });

@@ -177,7 +177,7 @@ Use the parent’s named-file commit rule (Step 15); keep unrelated index entrie
 
 ## Step 5: Run tests (on merged code)
 
-Run each authorized suite after the merge using its actual documented command and stable label. Initial execution is independent of `ship_tests`:
+Run each authorized suite after the merge using its actual documented command and stable label:
 
 ```bash
 bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND"

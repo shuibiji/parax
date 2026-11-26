@@ -5,8 +5,8 @@ import {describe, expect, test} from "bun:test";
 
 import {genCompleteness} from "../scripts/resolvers/preamble/gen-completeness.ts";
 
-const OUTPUT = genCompleteness("default");
-const SOL = genCompleteness("default", "gpt-5.6-sol");
+const OUTPUT = genCompleteness();
+const SOL = genCompleteness("gpt-5.6-sol");
 
 /**
  * 把连续空白换成一个空格，检查不受换行位置影响
@@ -17,10 +17,6 @@ function flat(value: string): string {
 }
 
 describe("genCompleteness", () => {
-    test("returns an empty string in terse mode even for Sol", () => {
-        expect(genCompleteness("terse", "gpt-5.6-sol")).toBe("");
-    });
-
     test("defines the completeness scores when coverage differs", () => {
         expect(flat(OUTPUT)).toContain("When options differ in coverage, include `Completeness: X/10` (10 = all edge cases, 7 = happy path, 3 = shortcut).");
         expect(OUTPUT).toContain("Do not fabricate scores.");
@@ -44,6 +40,6 @@ describe("genCompleteness", () => {
         expect(flat(SOL)).toContain("Related but unnecessary refactors, extra hardening, cleanup, and migrations are separate scope: report them, do not implement them.");
         expect(flat(SOL)).toContain("(10 = all relevant in-scope edge cases, 7 = happy path, 3 = shortcut)");
         expect(flat(SOL)).toContain("Do not fabricate scores or widen the boundary to raise one.");
-        expect(genCompleteness("default", "gpt")).toBe(OUTPUT);
+        expect(genCompleteness("gpt")).toBe(OUTPUT);
     });
 });

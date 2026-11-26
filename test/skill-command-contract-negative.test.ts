@@ -42,8 +42,8 @@ describe("command contract rejection", () => {
         const files = doc("ok.md", [
             "```bash",
             "bun ${PARAX_ROOT}/bin/parax-config.ts get codex_reviews",
-            "bun ${PARAX_ROOT}/bin/parax-config.ts set explain_level terse",
-            "bun ${PARAX_ROOT}/bin/parax-config.ts is-set explain_level",
+            "bun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews disabled",
+            "bun ${PARAX_ROOT}/bin/parax-config.ts is-set codex_reviews",
             "bun ${PARAX_ROOT}/bin/parax-codex.ts run review high",
             "bun ${PARAX_ROOT}/bin/parax-review-log.ts read",
             "```",
@@ -54,7 +54,7 @@ describe("command contract rejection", () => {
     test("rejects an unsupported subcommand", () => {
         const files = doc(
             "badsub.md",
-            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts rotate explain_level\n```",
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts rotate codex_reviews\n```",
         );
         const failures = checkCommandContracts(root, files);
         expect(failures.some((failure) =>
@@ -76,11 +76,11 @@ describe("command contract rejection", () => {
     test("rejects an invalid config value through production validation", () => {
         const files = doc(
             "badval.md",
-            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts set explain_level verbose\n```",
+            "```bash\nbun ${PARAX_ROOT}/bin/parax-config.ts set codex_reviews sometimes\n```",
         );
         const failures = checkCommandContracts(root, files);
         expect(failures.some((failure) =>
-            failure.includes("illegal value") && failure.includes("verbose")
+            failure.includes("illegal value") && failure.includes("sometimes")
         )).toBe(true);
     });
 
@@ -184,7 +184,7 @@ describe("command invocation extraction", () => {
     test("extracts two invocations from one line", () => {
         const files = doc(
             "two.md",
-            "```bash\nbun bin/parax-config.ts get explain_level; bun bin/parax-config.ts list\n```",
+            "```bash\nbun bin/parax-config.ts get codex_reviews; bun bin/parax-config.ts list\n```",
         );
         expect(extractInvocations(root, files).length).toBe(2);
     });
@@ -192,10 +192,10 @@ describe("command invocation extraction", () => {
     test("extracts an invocation from command substitution", () => {
         const files = doc(
             "substitution.md",
-            "```bash\nVALUE=$(bun bin/parax-config.ts get explain_level)\n```",
+            "```bash\nVALUE=$(bun bin/parax-config.ts get codex_reviews)\n```",
         );
         expect(extractInvocations(root, files).map((invocation) => invocation.args))
-            .toEqual([["get", "explain_level"]]);
+            .toEqual([["get", "codex_reviews"]]);
     });
 
     test("keeps quoted arguments across a Bash line continuation", () => {

@@ -224,17 +224,19 @@ parax setup --host auto --default --quiet
 
 </details>
 
-默认安装会在安装前后显示影响较大的设置。这里展示的是当前解析出的默认值，不是强制覆盖；再次运行时，已经明确保存的配置会保持不变。
+默认安装会在安装前后显示以下五项设置的当前生效值，不写入配置。下表列出首次安装、尚未配置时的默认值。安装界面会单独显示 Codex 是否已就绪，可供评审调用。
 
 | 设置 | 默认值 |
 |---|---|
 | 分支创建方式 | 每次询问完整分支名 |
 | 自动检查更新 | 开启 |
-| 自动升级 | 关闭 |
+| Codex 自动外部复核 | 启用 |
 | Claude API 中断恢复 | 开启 |
 | 提问偏好 | 关闭 |
 
-自定义安装除了让你选择可选能力，也会列出全部公开设置供逐项确认。路由拒绝记录之类的内部状态不会混进设置列表。安装完成后，仍可随时通过 `parax config` 修改同一批设置。
+自定义安装和 `parax config` 的交互菜单都列出相同的六项公开设置，隐藏内部路由记录 `routing_declined`。自定义安装还可以选择要安装的可选能力。
+
+将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
 
 ### 终端语言
 
@@ -244,7 +246,7 @@ ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端�
 
 默认使用 `ask`。当 Implement 或 Ship 需要离开受保护分支时，ParaX 不会猜名字，而是让你给出完整分支名，验证通过后才会创建。
 
-如果希望 ParaX 提供建议，可以在自定义安装中选择 `smart`，也可以运行 `parax config set branch_naming_default smart`。Smart 会读取项目现有的本地分支和 `origin` 当前真实存在的分支；同一种格式反复出现时沿用该格式，无法看出明确习惯时才回退到 `feat`、`fix`、`refactor`、`docs`、`test` 或 `chore` 加任务短名。项目仍可在 `.parax/config.json` 中通过 `branch_naming.pattern` 明确指定格式。
+如果希望 ParaX 提供建议，可以在自定义安装中选择 `smart`，也可以运行 `parax config set branch_naming_default smart`。Smart 会读取项目现有的本地分支和 `origin` 当前真实存在的分支；同一种格式反复出现时沿用该格式，无法看出明确习惯时才回退到 `feat`、`fix`、`refactor`、`docs`、`test` 或 `chore` 加任务短名。项目仍可在 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/config.json` 中通过 `branch_naming.pattern` 明确指定格式。
 
 `main`、`master`、`develop`、`developer`、`uat` 和 `test` 按完整名称保护；检测出的基础分支和项目配置的保护项会加入这份列表。保护 `test` 不会连带保护 `test/login`。ParaX 在报告名称可用前会直接查询真实远端；网络、权限或远端异常只会得到“无法确认”，并阻止自动创建分支或继续 Ship，不会被当成“远端不存在”。
 

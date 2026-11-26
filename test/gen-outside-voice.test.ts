@@ -10,7 +10,7 @@ import type {BuildContext} from "../scripts/resolvers";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 import {genPlanningVoicePass, genPlanningVoicePreflight} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", explainLevel: "default"};
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 
 /**
  * 把连续空白换成一个空格，检查不受换行位置影响

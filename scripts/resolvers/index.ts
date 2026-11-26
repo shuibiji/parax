@@ -55,9 +55,6 @@ import {genQaMethodology} from "./gen-qa-methodology.ts";
 import {genDesignReviewLite} from "./gen-design-review-lite.ts";
 import {genMakeAiSpeakLikeAHuman} from "./preamble/gen-make-ai-speak-like-a-human.ts";
 
-// 构建时的简洁模式：default 生成完整前言，terse 生成简洁前言
-export type ExplainLevel = "default" | "terse";
-
 /**
  * 模板占位符动态构建时使用的上下文
  */
@@ -70,8 +67,6 @@ export interface BuildContext {
     runtimeRootVar: string;
     // ParaX 命令目录前缀，末尾带斜杠
     binDir: string;
-    // 构建时的简洁模式
-    explainLevel: ExplainLevel;
     // 构建目标的模型类别
     model?: string;
     // 构建目标宿主名称
@@ -375,7 +370,7 @@ export const RESOLVERS: Record<string, Resolver> = {
 };
 
 /**
- * 按等级和简洁模式生成当前 Skill 的前言
+ * 按等级生成当前 Skill 的前言
  * @param ctx 构建上下文
  * @returns 当前模板的前言文本
  */
@@ -383,5 +378,5 @@ function resolvePreamble(ctx: BuildContext): string {
     if (ctx.tier !== 1 && ctx.tier !== 2) {
         throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
-    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.explainLevel, ctx.model, ctx.hostName);
+    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.model, ctx.hostName);
 }

@@ -25,7 +25,7 @@ import {
 } from "./host-docs.ts";
 import {ALL_MODEL_NAMES, resolveModel, type Model} from "./models.ts";
 import {genTodosFormat} from "./resolvers/gen-todos-policy.ts";
-import {RESOLVERS, type BuildContext, type ExplainLevel} from "./resolvers";
+import {RESOLVERS, type BuildContext} from "./resolvers";
 
 // 只有直接运行构建入口时才读取命令行参数
 const BUILD_ARGS = import.meta.main ? process.argv.slice(2) : [];
@@ -64,16 +64,6 @@ const MODEL_OVERRIDE: Model | null = (() => {
         process.exit(1);
     }
     return resolved;
-})();
-
-// 构建时的简洁模式，没有指定时为 default
-const EXPLAIN_LEVEL: ExplainLevel = (() => {
-    const value = optionValue("--explain-level") ?? "default";
-    if (value !== "default" && value !== "terse") {
-        console.error("gen-skill-docs: --explain-level requires default or terse.");
-        process.exit(1);
-    }
-    return value;
 })();
 
 // Claude 产物的简介处理方式，没有指定时为 trim
@@ -176,7 +166,6 @@ export function renderTemplate(
         tier,
         runtimeRootVar,
         binDir: `${runtimeRootVar}/bin/`,
-        explainLevel: EXPLAIN_LEVEL,
         model: MODEL_OVERRIDE ?? host.defaultModel,
         hostName: host.name,
     };

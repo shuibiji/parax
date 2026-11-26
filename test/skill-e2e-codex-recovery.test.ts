@@ -286,12 +286,11 @@ async function runScenario(
     writeFileSync(join(codexHome, "auth.json"), "{}\n");
     writeFileSync(join(home, ".parax", "config.json"), `${JSON.stringify({
         codex_reviews: "enabled",
-        explain_level: "terse",
         question_tuning: "false",
         routing_declined: "true",
         update_check: "false",
     })}\n`);
-    for (const marker of [".activated", ".first-loop-tip-shown", ".explain-prompted"]) {
+    for (const marker of [".activated", ".first-loop-tip-shown"]) {
         writeFileSync(join(home, ".parax", marker), "");
     }
 

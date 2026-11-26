@@ -16,7 +16,7 @@
 - 宿主配置检查默认模型时，用它确认这个名字是认识的模型类别（见[宿主配置](host-config.md)）。
 - 安装 Codex 技能时，安装程序取得模型名后，用 `resolveModel` 判断类别，再按选定的类别生成技能。参数、配置和默认值的选择见下文。
 
-一级和二级前言都按选好的类别生成[模型补充规则](resolvers/preamble/gen-model-overlay.md#flow)。二级前言在构建时未选 `terse` 的情况下，还按类别选择 [Completeness](resolvers/preamble/gen-completeness.md#flow) 的正文。
+一级和二级前言都按选好的类别生成[模型补充规则](resolvers/preamble/gen-model-overlay.md#flow)。二级前言还按类别选择 [Completeness](resolvers/preamble/gen-completeness.md#flow) 的正文。
 
 ### 给 Codex 安装 ParaX 技能时，怎么选模型类别
 

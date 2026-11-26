@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 
 import {genContextHealth} from "../scripts/resolvers/preamble/gen-context-health.ts";
 
-const OUTPUT = genContextHealth("default");
+const OUTPUT = genContextHealth();
 
 describe("genContextHealth", () => {
     test("writes periodic progress summaries with three items", () => {

@@ -362,14 +362,12 @@ describeCodex("real Codex paid E2E", () => {
 
             mkdirSync(stateRoot, {recursive: true});
             writeFileSync(join(stateRoot, "config.json"), JSON.stringify({
-                explain_level: "default",
                 question_tuning: "false",
                 update_check: "false",
             }));
             for (const marker of [
                 ".activated",
                 ".first-loop-tip-shown",
-                ".explain-prompted",
             ]) {
                 writeFileSync(join(stateRoot, marker), "");
             }

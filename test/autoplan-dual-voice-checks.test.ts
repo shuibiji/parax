@@ -30,7 +30,6 @@ const VOICE_CONTEXT = {
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin",
-    explainLevel: "default" as const,
     hostName: "claude" as const,
 };
 const PLAN_REVIEW_PROTOCOL = genPlanningVoicePass(
@@ -133,7 +132,6 @@ describe("autoplan dual-voice checks", () => {
             tier: 2,
             runtimeRootVar: "${PARAX_ROOT}",
             binDir: "${PARAX_ROOT}/bin",
-            explainLevel: "default" as const,
             hostName: "claude" as const,
         };
         const resolverOutputs = ["plan-review", "eng-review"].map((fragment) =>

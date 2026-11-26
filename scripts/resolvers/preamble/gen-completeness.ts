@@ -2,18 +2,12 @@
  * @fileoverview 生成二级前言里做完整和选项打分的一节
  */
 
-import type {ExplainLevel} from "../index.ts";
-
 /**
- * 生成做完整一节，Sol 模型用限定范围的版本，构建时简洁模式下不输出
- * @param explainLevel 构建时的简洁模式
+ * 按模型生成二级前言的完整度指引
  * @param model 构建的模型类别
- * @returns 做完整一节或空字符串
+ * @returns 完整度指引
  */
-export function genCompleteness(explainLevel: ExplainLevel, model?: string): string {
-    if (explainLevel === "terse") {
-        return "";
-    }
+export function genCompleteness(model?: string): string {
     if (model === "gpt-5.6-sol") {
         return `## Completeness
 

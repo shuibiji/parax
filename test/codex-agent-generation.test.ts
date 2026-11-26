@@ -21,7 +21,6 @@ const CLAUDE_CONTEXT: BuildContext = {
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin",
-    explainLevel: "default",
     hostName: "claude",
 };
 const CODEX_CONTEXT: BuildContext = {...CLAUDE_CONTEXT, hostName: "codex"};

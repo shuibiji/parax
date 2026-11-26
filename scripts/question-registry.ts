@@ -294,8 +294,8 @@ const REGISTRY: Record<string, QuestionDef> = {
         skill: "upgrade",
         category: "approval",
         door_type: "two-way",
-        options: ["yes-upgrade", "always-auto", "not-now", "never-ask"],
-        description: "A ParaX upgrade is available: upgrade now, always upgrade automatically, not now, or never ask again?",
+        options: ["yes-upgrade", "not-now", "never-ask"],
+        description: "A ParaX upgrade is available: upgrade now, not now, or never ask again?",
     },
     // 启用提问偏好
     "plan-tune-enable": {

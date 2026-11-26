@@ -80,7 +80,7 @@ describe("genDesignReviewLite", () => {
         expectExemptions(CODEX);
     });
 
-    test("only mechanical CSS fixes go to AUTO-FIX without overriding Ship project test settings", () => {
+    test("only mechanical CSS fixes go to AUTO-FIX and verification follows existing authorization", () => {
         const text = flat(CLAUDE);
         const auto = text.split("**AUTO-FIX**:")[1]?.split("**ASK**:")[0] ?? "";
         expect(auto).toMatch(/(?:only|limited to)\b[^.]*mechanical CSS|mechanical CSS[^.]*\bonly\b/i);
@@ -92,7 +92,6 @@ describe("genDesignReviewLite", () => {
         }
         expect(text).toContain("Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow");
         expect(text).toContain("Run the verification required by each fix under the existing authorization");
-        expect(text).toContain("`ship_tests=false` skips only project test reruns for missing or stale records");
     });
 
     test("design trade-offs and weakened test coverage go to ASK with a recommended fix", () => {

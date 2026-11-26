@@ -56,21 +56,7 @@ ROUTING_DECLINED=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get routing_declined)
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_EXPLAIN_LEVEL_SET=""
-if _EXPLAIN_LEVEL=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get explain_level); then
-  _EXPLAIN_LEVEL_SET=$(bun "${PARAX_ROOT}/bin/parax-config.ts" is-set explain_level) || _EXPLAIN_LEVEL_SET=""
-else
-  _EXPLAIN_LEVEL="default"
-fi
-if [ "$_EXPLAIN_LEVEL" != "default" ] && [ "$_EXPLAIN_LEVEL" != "terse" ]; then
-  _EXPLAIN_LEVEL="default"
-fi
-echo "EXPLAIN_LEVEL: $_EXPLAIN_LEVEL"
 _STATE_ROOT="${PARAX_STATE_ROOT:-$HOME/.parax}"
-_EXPLAIN_PROMPTED=$([ -f "$_STATE_ROOT/.explain-prompted" ] && echo "yes" || echo "no")
-case "$_EXPLAIN_LEVEL_SET" in true|false) ;; *) _EXPLAIN_LEVEL_SET="" ;; esac
-echo "EXPLAIN_PROMPTED: $_EXPLAIN_PROMPTED"
-echo "EXPLAIN_LEVEL_SET: $_EXPLAIN_LEVEL_SET"
 _QUESTION_TUNING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get question_tuning 2>/dev/null || echo "false")
 echo "QUESTION_TUNING: $_QUESTION_TUNING"
 
@@ -119,7 +105,7 @@ fi
 
 If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
 
-Report any preference read errors shown on stderr. If `ROUTING_DECLINED` is blank, skip the routing question for this run. If `EXPLAIN_LEVEL_SET` is blank, skip the question about how much detail the user wants. Continue independent work. Other checks use the defaults shown in the script and continue.
+Report any preference read errors shown on stderr. If `ROUTING_DECLINED` is blank, skip the routing question for this run. Continue independent work. Other checks use the defaults shown in the script and continue.
 ## Plan Mode Safe Operations
 
 In plan mode, allowed because they inform the plan: the ParaX browser command (`parax-browser.ts`), the ParaX design command (`parax-design.ts`), `codex exec`/`codex review`, writes to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), writes to the plan file, and `open` for generated artifacts.
@@ -140,33 +126,6 @@ the current task.
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read and follow the "Inline upgrade flow" section in `${PARAX_ROOT}/skills/upgrade/SKILL.md`.
 
 When the inline flow finishes, return to the current task and continue according to its result.
-## Answer detail preference (one-time)
-
-Skip this whole section, without writing the marker, if `SESSION_KIND` is not `interactive`. Also skip it if `EXPLAIN_PROMPTED` is `yes`.
-
-If `EXPLAIN_LEVEL_SET` has no value, skip this optional question without writing the marker and continue independent work.
-
-If `EXPLAIN_PROMPTED` is `no` but `EXPLAIN_LEVEL_SET` is `true` (the user already chose by command, which counts as answered): don't ask, just run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted"`.
-
-If `EXPLAIN_PROMPTED` is `no` AND `EXPLAIN_LEVEL_SET` is `false`:
-- If the preamble has already supplied a valid A or B for this question, use it without asking.
-- Otherwise, ask once using the host's available question tool. Apply this preamble's fallback to that host tool based on its availability, the call result, and whether the question may already have been shown. Ask in the user's current language whether to keep this build's default answer style or use terse answers.
-
-A keeps this build's answer style, including any explanations of unfamiliar terms and context about outcomes it already provides. B requests short answers without those extras.
-Keep option keys A and B and the commands below unchanged; write the option labels and descriptions in the
-user's current language.
-
-Options:
-- A) Use this build's default answer style; keep the literal `(recommended)` marker on this option.
-- B) Request terse answers without optional term explanations — runs `bun "${PARAX_ROOT}/bin/parax-config.ts" set explain_level terse`
-
-While the question is still waiting for an answer, or may already have been shown, keep waiting:
-run no setting command and write no marker. Once you have A or B from the user's answer or from the preamble's valid saved-preference result for this question, use that answer style for this session.
-For A, leave `explain_level` unset. For B, run the terse command above. If that save fails, report the actual error and say the setting was not saved. Do not write the marker or retry the save. Continue independent work with terse answers. On the next run, follow the state read at startup.
-
-After A or a successful B save, run `touch "${PARAX_STATE_ROOT:-$HOME/.parax}/.explain-prompted"`, then tell the user once, in their current language, that they can change this any time with `bun "${PARAX_ROOT}/bin/parax-config.ts" set explain_level default` or `bun "${PARAX_ROOT}/bin/parax-config.ts" set explain_level terse`.
-
-If either marker command fails, report the actual error and say the marker was not written. For a first-time A choice, explain that the default style still applies. For an existing setting or a successful B save, explain that the saved setting still applies. Continue without retrying.
 ## First-run guidance (one-time)
 
 Use the user's current language for every user-visible message below. Keep Skill names, commands,
@@ -453,6 +412,7 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 Direct engineering judgment that still fits the user, audience, purpose, and situation.
 
 - Lead with the point. Say what it does, why it matters, and what changes for the people affected.
+- If the user asks for a short answer or no explanation, keep this reply brief and still give the answer and any necessary results.
 - Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.
 - Tie technical choices to user outcomes: what the real user sees, loses, waits for, or can now do.
 - Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing, not the demo path.
@@ -733,23 +693,6 @@ printf '%s' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" superse
 
 If the write fails, report the actual error, do not say the decision was recorded, and continue the
 current work.
-## Writing Style (skip the four writing rules if the current message asks for a brief answer or no explanation, if terse answers were chosen for this session, or if no choice was made and the preamble reports `EXPLAIN_LEVEL: terse`)
-
-When any of these conditions applies, give the answer and include any result the user needs. Leave
-out optional term definitions, extra discussion of outcomes, and closing notes about user impact.
-A request for a brief answer or no explanation in the current message applies to that reply only.
-
-Otherwise, apply these four rules to AskUserQuestion prompts, replies to the user, and findings.
-AskUserQuestion Format defines the structure of a question; these rules guide its wording.
-
-- The first time you use a curated term in this skill run, explain it in one short sentence in the
-  user's language, even if the user has already used the term. On later uses in the same run, leave
-  out the definition.
-- Curated terms: idempotent, idempotency, race condition, deadlock, cyclomatic complexity, N+1, N+1 query, backpressure, memoization, eventual consistency, CAP theorem, CORS, CSRF, XSS, SQL injection, prompt injection, DDoS, rate limit, throttle, circuit breaker, load balancer, reverse proxy, SSR, CSR, hydration, tree-shaking, bundle splitting, code splitting, hot reload, tombstone, soft delete, cascade delete, foreign key, composite index, covering index, OLTP, OLAP, sharding, replication lag, quorum, two-phase commit, saga, outbox pattern, inbox pattern, optimistic locking, pessimistic locking, thundering herd, cache stampede, bloom filter, consistent hashing, virtual DOM, reconciliation, closure, hoisting, tail call, GIL, zero-copy, mmap, cold start, warm start, green-blue deploy, canary deploy, feature flag, kill switch, dead letter queue, fan-out, fan-in, debounce, throttle (UI), hydration mismatch, memory leak, GC pause, heap fragmentation, stack overflow, null pointer, dangling pointer, buffer overflow.
-- Use short sentences, concrete nouns, active voice.
-- When asking a question, explain what each option would change for the user: what problem it would
-  avoid, what it would make possible, or how it would affect their experience.
-- Close decisions with user impact: what the user sees, waits for, loses, or gains.
 ## Completeness
 
 AI makes completeness cheap, so the complete thing is the goal. Recommend full

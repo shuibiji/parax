@@ -16,7 +16,7 @@ import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-proto
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "plan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName};
+    return {skillName: "plan", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
 }
 
 const OUTPUT = genPlanIndependentReview(context("claude"));

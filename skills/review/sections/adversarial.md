@@ -256,7 +256,7 @@ For an in-scope finding that still needs a decision, use AskUserQuestion:
 > Codex found N critical issues. A) Investigate and fix now (recommended) B) Continue — the review still completes
 
 Select A: fix the authorized findings. In Ship, run the authorized tests needed to verify the repair.
-Apply `ship_tests` only to a project-test rerun for a missing or stale record; disclose a skipped rerun. Then re-run the structured check and use its result for the gate.
+Then re-run the structured check and use its result for the gate.
 Select B: keep the finding unfixed and carry it and the failed gate into the verdict.
 
 Keep the prompt file until every attempted pass has completed and its evidence has been recorded,

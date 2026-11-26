@@ -11,7 +11,7 @@ import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.t
 const BIN = "${PARAX_ROOT}/bin/";
 
 describe("genPreambleBash", () => {
-    test("reports unreadable preferences without offering first-use choices", () => {
+    test("reports an unreadable routing preference and continues", () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-preamble-preferences-"));
         try {
             const state = join(sandbox, "state");
@@ -32,8 +32,6 @@ describe("genPreambleBash", () => {
             expect(result.stderr.toString()).not.toBe("");
             const stdout = result.stdout.toString();
             expect(stdout).toMatch(/^ROUTING_DECLINED: ?$/m);
-            expect(stdout).toMatch(/^EXPLAIN_LEVEL_SET: ?$/m);
-            expect(stdout).toMatch(/^EXPLAIN_LEVEL: default$/m);
             expect(stdout).toContain("AFTER_PREFERENCES");
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
@@ -50,7 +48,7 @@ describe("genPreambleBash", () => {
     test("keeps one-time markers under the state directory", () => {
         const output = genPreambleBash("${PARAX_ROOT}", BIN);
         expect(output).toContain("_STATE_ROOT=\"${PARAX_STATE_ROOT:-$HOME/.parax}\"");
-        for (const marker of [".explain-prompted", ".activated", ".first-loop-tip-shown"]) {
+        for (const marker of [".activated", ".first-loop-tip-shown"]) {
             expect(output).toContain(`[ -f "$_STATE_ROOT/${marker}" ]`);
         }
         expect(output).not.toContain("~/.parax");

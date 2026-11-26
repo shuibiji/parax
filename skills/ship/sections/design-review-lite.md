@@ -119,6 +119,5 @@ findings above. Apply the same scope, design-system exemptions and three disposi
 
 Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: apply the mechanical CSS fixes there and
 raise each ASK finding with a recommended fix. Run the verification required by each fix under the existing authorization.
-`ship_tests=false` skips only project test reruns for missing or stale records.
 
 Send both AUTO-FIX and ASK findings with concrete evidence to the unified Fix-First pass. Apply authorized mechanical fixes and verify them; leave ASK to the user's fix-or-accept decision. Keep visual judgments that need a running page as `/design-review` recommendations, not confirmed defects. No optional page report is required for release. Keep this static result separate from full design review and the Plan's own acceptance requirements.

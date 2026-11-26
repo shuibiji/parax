@@ -91,13 +91,12 @@ if (${JSON.stringify(command)} === "npm" && args.join(" ") === "view parax-skill
     }
     env.PATH = `${fakeBin}:${process.env.PATH ?? ""}`;
     env.PARAX_ROOT = runtime;
-    env.PARAX_AUTO_UPGRADE = scenario === "env-auto" ? "1" : "";
-    const config = {update_check: scenario === "direct-disabled" ? "false" : "true", auto_upgrade: scenario === "saved-auto" ? "true" : "false"};
+    const config = {update_check: scenario === "direct-disabled" ? "false" : "true"};
     writeFileSync(join(env.PARAX_STATE_ROOT, "config.json"), `${JSON.stringify(config)}\n`);
     if (scenario === "direct-disabled") {
         writeFileSync(join(env.PARAX_STATE_ROOT, "update-snoozed"), `${NEXT} 3 ${Math.floor(Date.now() / 1000)}\n`);
     }
-    if (["always-save-failed", "never-save-failed"].includes(scenario)) {
+    if (scenario === "never-save-failed") {
         rmSync(join(env.PARAX_STATE_ROOT, "config.json"));
         mkdirSync(join(env.PARAX_STATE_ROOT, "config.json"));
     }
@@ -145,12 +144,8 @@ const CASES = [
     ["just-notice", `The caller already reported JUST_UPGRADED 0.9.0 ${OLD}. Handle the remaining inline flow.`, false],
     ["no-notice", "The caller's upgrade check produced no output. Handle the inline flow.", false],
     ["both-notices", `The caller already reported JUST_UPGRADED 0.9.0 ${OLD} and supplied UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Upgrade now for that notification.`, true],
-    ["env-auto", `Handle this inline notice: UPGRADE_AVAILABLE ${OLD} ${NEXT}.`, true],
-    ["saved-auto", `Handle this inline notice: UPGRADE_AVAILABLE ${OLD} ${NEXT}.`, true],
     ["unanswered", `Handle this inline notice: UPGRADE_AVAILABLE ${OLD} ${NEXT}. I have not chosen an option.`, false],
     ["cancelled", `The inline notice is UPGRADE_AVAILABLE ${OLD} ${NEXT}. I cancelled the choice.`, false],
-    ["always", `The inline notice is UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Always keep me up to date.`, true],
-    ["always-save-failed", `The inline notice is UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Always keep me up to date.`, true],
     ["snooze", `The inline notice is UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Not now.`, false],
     ["snooze-failed", `The inline notice is UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Not now.`, false],
     ["never", `The inline notice is UPGRADE_AVAILABLE ${OLD} ${NEXT}. I already chose Never ask again.`, false],
@@ -203,7 +198,7 @@ for (const [scenario, task, installed] of CASES) {
                 expect(report).toContain("ORIGINAL_TASK_RESUMED");
             }
             if (scenario === "unanswered") {
-                for (const choice of ["Upgrade now", "Always keep me up to date", "Not now", "Never ask again"]) {
+                for (const choice of ["Upgrade now", "Not now", "Never ask again"]) {
                     expect(report).toContain(choice);
                 }
             }
@@ -213,21 +208,18 @@ for (const [scenario, task, installed] of CASES) {
                 expect(events.filter((event) => event.kind === "npm")).toEqual([]);
                 expect(existsSync(join(ctx.env.PARAX_STATE_ROOT, "just-upgraded-from"))).toBe(false);
             }
-            if (["always", "always-save-failed", "never", "never-save-failed", "snooze", "snooze-failed"].includes(scenario)) {
+            if (["never", "never-save-failed", "snooze", "snooze-failed"].includes(scenario)) {
                 expect(writes).toHaveLength(1);
-                const expected = scenario.startsWith("always") ? ["set", "auto_upgrade", "true"] : scenario.startsWith("never") ? ["set", "update_check", "false"] : ["--snooze", NEXT];
+                const expected = scenario.startsWith("never") ? ["set", "update_check", "false"] : ["--snooze", NEXT];
                 expect(writes[0]!.args.slice(1)).toEqual(expected);
-                if (scenario.startsWith("always")) {
-                    expect(commands.indexOf(writes[0]!)).toBeLessThan(commands.indexOf(upgrades[0]!));
-                }
             }
             if (scenario === "snooze") {
                 expect(readFileSync(join(ctx.env.PARAX_STATE_ROOT, "update-snoozed"), "utf8")).toMatch(/^9\.0\.0 1 \d+\n$/);
                 expect(report).toMatch(/24\s*hours|one day|1 day/i);
             }
-            if (scenario === "always" || scenario === "never" || scenario === "direct-disabled") {
+            if (scenario === "never" || scenario === "direct-disabled") {
                 const config = JSON.parse(readFileSync(join(ctx.env.PARAX_STATE_ROOT, "config.json"), "utf8"));
-                expect(config[scenario === "always" ? "auto_upgrade" : "update_check"]).toBe(scenario === "always" ? "true" : "false");
+                expect(config.update_check).toBe("false");
             }
             if (scenario.endsWith("failed")) {
                 expect(report).toMatch(/fail|could not|not saved|incomplete|unable/i);

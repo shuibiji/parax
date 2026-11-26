@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import type {BuildContext} from "../scripts/resolvers";
-const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default"};
+const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/"};
 import {RESOLVERS} from "../scripts/resolvers";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 import {genDesignSetup} from "../scripts/resolvers/gen-design-runtime.ts";
@@ -20,22 +20,16 @@ describe("gen-resolvers-index", () => {
     });
     test.each([1, 2])("forwards preamble tier %s", (tier) => {
         expect(RESOLVERS.PREAMBLE!({...ctx, tier}))
-            .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.explainLevel));
-    });
-    test("forwards the explain level to the preamble", () => {
-        const terse = {...ctx, explainLevel: "terse" as const};
-        expect(RESOLVERS.PREAMBLE!(terse))
-            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "plan-review", "terse"));
-        expect(RESOLVERS.PREAMBLE!(terse)).not.toBe(RESOLVERS.PREAMBLE!(ctx));
+            .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName));
     });
     test("forwards the model to the preamble", () => {
         const own = {...ctx, model: "claude"};
         expect(RESOLVERS.PREAMBLE!(own))
-            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "plan-review", "default", "claude"));
+            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "plan-review", "claude"));
     });
     test("forwards the host to the preamble", () => {
         expect(RESOLVERS.PREAMBLE!({...ctx, hostName: "codex"}))
-            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.explainLevel, undefined, "codex"));
+            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, undefined, "codex"));
     });
     test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
         const own = {...ctx, hostName};

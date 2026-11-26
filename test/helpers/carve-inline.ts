@@ -37,7 +37,6 @@ function inlineCtx(skill: string): BuildContext {
         tier: null,
         runtimeRootVar,
         binDir: `${runtimeRootVar}/bin/`,
-        explainLevel: "default",
         hostName: "codex",
     };
 }

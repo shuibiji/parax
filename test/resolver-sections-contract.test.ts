@@ -31,7 +31,6 @@ const context = (overrides: Partial<BuildContext> = {}): BuildContext => ({
     tier: 2,
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin/",
-    explainLevel: "default",
     ...overrides,
 });
 

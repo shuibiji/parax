@@ -60,7 +60,6 @@ describe("the verdict reaches every generated consumer", () => {
             tier: 2,
             runtimeRootVar: "${PARAX_ROOT}",
             binDir: "${PARAX_ROOT}/bin/",
-            explainLevel: "default",
             model: "claude",
             hostName: "claude",
         });

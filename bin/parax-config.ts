@@ -28,11 +28,6 @@ interface KeySpec {
 
 // 配置键及其默认值、闭集和菜单标签
 const CONFIG_KEYS: Record<string, KeySpec> = {
-    explain_level: {
-        default: "default",
-        values: ["default", "terse"],
-        label: "Answer detail",
-    },
     routing_declined: {
         default: "false",
         values: ["true", "false"],
@@ -47,11 +42,6 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["true", "false"],
         label: "Automatic update checks",
     },
-    auto_upgrade: {
-        default: "false",
-        values: ["true", "false"],
-        label: "Automatic upgrades",
-    },
     claude_api_recovery: {
         default: "true",
         values: ["true", "false"],
@@ -62,13 +52,10 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         values: ["enabled", "disabled"],
         label: "Codex second-opinion reviews",
     },
-    ship_tests: {
-        default: "true",
-        values: ["true", "false"],
-    },
     skip_eng_review: {
         default: "false",
         values: ["true", "false"],
+        label: "Skip manual engineering review recommendations and waive the Dashboard engineering review requirement",
     },
     question_tuning: {
         default: "false",

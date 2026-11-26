@@ -27,6 +27,7 @@ The user has context you do not. Cross-model agreement is a recommendation, not 
 Direct engineering judgment that still fits the user, audience, purpose, and situation.
 
 - Lead with the point. Say what it does, why it matters, and what changes for the people affected.
+- If the user asks for a short answer or no explanation, keep this reply brief and still give the answer and any necessary results.
 - Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.
 - Tie technical choices to user outcomes: what the real user sees, loses, waits for, or can now do.
 - Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing, not the demo path.

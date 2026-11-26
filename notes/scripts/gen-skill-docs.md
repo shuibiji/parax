@@ -6,16 +6,15 @@
 
 构建入口。读每个 Skill 的模板（`skills/` 下有 `SKILL.md.tmpl` 的目录，跳过以 `.` 开头的目录和 `node_modules`、`.git`、`dist`），把 `{{占位}}` 换成生成器写出的文字，按宿主写出最终的 Skill 文件。`bun run build` 和 `bun run skill:check` 都经过它（`package.json` 的 `build`、`skill:check`）。
 
-- 直接运行 `scripts/gen-skill-docs.ts` 时才读取命令行参数并构建。`--model`、`--explain-level`、`--catalog-mode` 按完整名称和值解析，支持 `--选项 值` 和 `--选项=值` 两种写法。导入模块只提供函数，不解析调用方的参数，也不读写产物。
+- 直接运行 `scripts/gen-skill-docs.ts` 时才读取命令行参数并构建。`--model` 和 `--catalog-mode` 按完整名称和值解析，支持 `--选项 值` 和 `--选项=值` 两种写法。导入模块只提供函数，不解析调用方的参数，也不读写产物。
 - 读主模板时先把 Windows 换行（CRLF）统一成普通换行（LF），再核对前言等级、解析 frontmatter 和替换占位；同一份模板不管用哪种换行检出，生成结果都一样。
-- Claude（默认；`PARAX_HOST` 不设或设为 `claude`）：在仓库里写 `skills/<名字>/SKILL.md`、`skills/<名字>/sections/*.md`、`llms.txt`、`docs/TODOS-format.md`。先处理全部入选的主文件，再处理这些 Skill 的分段。分段沿用所属主文件的 Skill 名、前言等级、宿主、模型和简洁模式。
+- Claude（默认；`PARAX_HOST` 不设或设为 `claude`）：在仓库里写 `skills/<名字>/SKILL.md`、`skills/<名字>/sections/*.md`、`llms.txt`、`docs/TODOS-format.md`。先处理全部入选的主文件，再处理这些 Skill 的分段。分段沿用所属主文件的 Skill 名、前言等级、宿主和模型。
 - Codex（`PARAX_HOST=codex`）：写到 `PARAX_GENERATED_ROOT` 指定目录下的 `.agents/skills/parax-<名字>/SKILL.md` 和 `agents/openai.yaml`；没指定就报错退出，不往仓库里写。安装和检查时由调用方新建临时目录作为这个输出目录，产物不提交，安装流程从临时目录取走生成的技能，检查规则见 [skill-check](skill-check.md#flow)。跳过 codex 这个 Skill（`hosts/codex.ts:31`）；解析 `SECTION` 时把所引用的分段内联进 `SKILL.md`（[gen-sections](resolvers/gen-sections.md#flow)）；同样写 `llms.txt` 和 `docs/TODOS-format.md`。某个 Skill 的输出位置经符号链接（文件系统里指向另一个位置的链接）指回 Claude 版产物时，跳过它的主文件和元数据，免得覆盖 Claude 版。
 - 两个宿主都在构建开始时生成 `llms.txt` 和 `docs/TODOS-format.md` 的内容，等本次的技能文件都写完后才写入这两个文件；生成技能文件时报错，构建停止，这两个文件不写。
 - 两个宿主都先按宿主配置的生成名单确定本次要生成的 Skill（规则见 [host-config](host-config.md#purpose)）；Claude 的主文件和所属分段一起按这份名单生成。
 - 宿主改写（Skill 名、调用写法、frontmatter、路径、元数据和安全 Skill 说明）按 [host-docs](host-docs.md#flow) 执行。外部宿主在路径替换之后再按宿主配置替换工具名。
 - `--dry-run`：只比对、不写盘，有不一致就列出来并失败。重建时沿用本次宿主和构建选项，去掉 `--dry-run`；主文件的生成标记后会提示沿用原宿主和构建选项，Codex 还会提示沿用同一 `PARAX_GENERATED_ROOT`。只有标为 orphan 的退役项由维护者手动删除。
 - `--model`：指定模型类别，决定前言里追加哪一份模型补充规则；不指定时用宿主配置的默认值。
-- `--explain-level`：`default`（默认）或 `terse`。`terse` 时前言各节按 [Preamble](resolvers/gen-preamble.md#purpose) 的规定直接生成简洁版本；`default` 生成完整版本，是否简略由运行时的回答详略设置决定。
 - `--catalog-mode`：`trim`（默认）或 `full`，只作用于 Claude 产物的简介，只在构建命令上使用。`trim`：按 YAML 字段 `description` 的字符串内容计算长度和断句。简介不少于 120 个字符、且裁短后缩短超过 20 个字符时，frontmatter 只留第一句（从简介开头找第一个后面跟着空白、或正好在全文末尾的句号、问号或感叹号，取到这里为第一句；找不到就取前 20 个词；第一句超过 200 个字符时截短并加 `...`），只有完整首句之后的文字才放进生成标记后的 `## When to invoke this skill` 一节。简介只有一个长句时，这一节只留标题，首句截掉的部分不移入正文。裁短后的说明写回 `description` 时必须是合法的 YAML 字符串：不加引号会被 YAML 读错的（比如含“冒号加空白”或以冒号结尾、含“空白加 #”或 `...`、以 YAML 标记字符开头），加引号并转义；其他原样写。`full`：保留完整简介，用于排查 Skill 选错。
 - 退役产物：生成标记位于规定位置、但本次不再生成的旧文件或目录。Claude 是本次不生成的 Skill（主模板已删或被宿主名单排除）留下的旧 `SKILL.md` 和分段，以及分段模板已删后留下的旧分段文件；外部宿主是本次不生成的 Skill 留下的目录。具体识别条件见分支表，主文件用 LF 或 CRLF 换行时按同一位置识别生成标记。退役产物由维护者删除；`--dry-run` 把它们列为 orphan 并失败。手写文件和目录不算退役产物。
 - 普通构建处理完本次的技能文件后、写 `llms.txt` 和 `docs/TODOS-format.md` 之前，按行数从多到少列出每个 SKILL.md 和分段文件的行数和估算 token（字符数除以 4），再给总计。每个 SKILL.md 生成后检查大小，超过 160000 字节就打印提醒，跳过写入的也检查；普通构建和 `--dry-run` 都打印，不影响结果。
@@ -27,7 +26,7 @@
 ```text
 直接运行脚本？ ──否（被导入）──▶ 只提供函数，不构建
  │
-读参数：--dry-run、--model、--explain-level、--catalog-mode ──值缺失或不认识──▶ 报错，退出 1
+读参数：--dry-run、--model、--catalog-mode ──值缺失或不认识──▶ 报错，退出 1
  │
 按 PARAX_HOST 取宿主配置 ──未知宿主──▶ 报错退出
  │
@@ -80,7 +79,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 被测试或其他脚本导入 | 保留默认模型选择和详略，不读取调用方的命令行选项，不构建、不读写产物 | 仅在直接运行时取构建参数和执行主流程 | 导入者自带同名选项也能继续运行，产物不变 |
+| 被测试或其他脚本导入 | 保留默认模型选择，不读取调用方的命令行选项，不构建、不读写产物 | 仅在直接运行时取构建参数和执行主流程 | 导入者自带同名选项也能继续运行，产物不变 |
 | 主模板是 CRLF 换行 | 读入时统一成 LF，再核对和解析 | 读主模板时 | 同一模板用 CRLF 和 LF 两种换行生成的产物完全相同 |
 | `skills/` 下以 `.` 开头的目录，或 `node_modules`、`.git`、`dist` | 不当作技能目录，不参与构建 | 找模板时 | 这些目录里的 `SKILL.md.tmpl` 不进入构建 |
 | 宿主配置给了生成名单 | 只生成名单里的 Skill，再去掉排除的；Claude 的主文件和分段一起筛 | 技能循环之前 | 被排除的 Skill 不生成主文件和分段 |
@@ -96,8 +95,7 @@
 | 非 Claude 宿主配置不合法 | 列出错误，退出 1 | `validateHostConfig` | `test/host-config.test.ts`：各类非法配置返回错误 |
 | 未知宿主 | 报错退出 | `getHostConfig` | `test/host-machinery.test.ts`：拒绝未知宿主和原型链上的名字 |
 | `--model` 没给值或值不认识 | 报错，退出 1，不写盘 | `MODEL_OVERRIDE`（`:37`） | `test/gen-skill-docs.test.ts`：缺值和未知模型都在构建前退出 |
-| `--explain-level` 或 `--catalog-mode` 没给值或值不认识 | 报错，退出 1，不写盘 | 参数解析 | 缺值和非法值都在构建前退出 |
-| `--explain-level=terse` | 前言按 [Preamble](resolvers/gen-preamble.md#purpose) 生成简洁版本 | 构建上下文的简洁模式 | 与默认构建相比，只有前言规定的各节不同 |
+| `--catalog-mode` 没给值或值不认识 | 报错，退出 1，不写盘 | 参数解析 | 缺值和非法值都在构建前退出 |
 | `--catalog-mode=trim`（默认），简介满足裁短条件 | frontmatter 只留第一句，写回值保持合法 YAML（需要时加引号），完整首句之后的用途说明移入 `## When to invoke this skill`；只有一个长句时只留节标题 | Claude 产物加生成标记之后 | 长简介被裁短，短简介不变；第一句含冒号加空格时写回后仍是合法 YAML |
 | `--catalog-mode=full`，或简介不满足裁短条件 | 保留完整简介 | 同上 | `full` 构建保留完整简介 |
 | 前言等级不是完整的合法整数、和固定表不符、Skill 没登记、登记了却没有模板、`{{PREAMBLE}}` 个数和固定表要求不符（用前言的恰好一次，不用的零次） | 列出全部错误，退出 1 | `readTier`、`skillPreambleContractErrors`（`:104`） | `test/gen-skill-docs.test.ts`：拒绝 `2.5`、`2junk` 等非法完整值，并核对等级不符、占位个数和登记；`test/preamble.test.ts`：每个真实 Skill 符合固定表 |

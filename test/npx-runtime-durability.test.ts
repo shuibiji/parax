@@ -115,7 +115,7 @@ beforeAll(() => {
     }
 
     const configCli = join(home, ".parax", "runtime", "bin", "parax-config.ts");
-    const configSet = run([process.execPath, configCli, "set", "explain_level", "terse"], cwd);
+    const configSet = run([process.execPath, configCli, "set", "codex_reviews", "disabled"], cwd);
     if (configSet.exitCode !== 0) {
         npxRepeatResult = configSet;
         return;
@@ -168,7 +168,7 @@ describe("npx setup survives one-shot package cleanup", () => {
     test("an identical npx setup rerun succeeds and preserves configuration", () => {
         expect(npxRepeatResult.exitCode, `${npxRepeatResult.stdout}\n${npxRepeatResult.stderr}`).toBe(0);
         expect(configAfterRepeat).toBe(configBeforeRepeat);
-        expect(JSON.parse(configAfterRepeat)).toMatchObject({explain_level: "terse"});
+        expect(JSON.parse(configAfterRepeat)).toMatchObject({codex_reviews: "disabled"});
     });
 
     test("ownership markers do not retain the deleted _npx source path", () => {

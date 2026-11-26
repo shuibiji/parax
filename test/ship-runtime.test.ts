@@ -1,5 +1,5 @@
 /**
- * @fileoverview 用隔离仓库检验发布测试的真实退出码、记录、开关和版本同步
+ * @fileoverview 用隔离仓库检验发布测试的真实退出码、记录和版本同步
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from "node:fs";
@@ -68,7 +68,6 @@ test("runs the exact shell command and keeps separate results for a failing suit
     expect(readFileSync(row.log_path, "utf8")).toContain("diagnostic");
     expect(cli("evidence", "run", "--label", "integration", "--", "sh", "-c", "exit 2").rc).toBe(2);
     expect(latest().exit).toBe(2);
-    expect(cli("config", "set", "ship_tests", "false").rc).toBe(0);
     const checked = cli("evidence", "check", "--label", "unit", "--expect-cmd", command, "--label", "integration", "--expect-cmd", "sh -c 'exit 2'");
     expect(checked.rc).toBe(1);
     expect(checked.out.split("\n").map((line) => JSON.parse(line))).toMatchObject([{status: "FRESH", exit: 0}, {status: "STALE", exit: 2, reason: "test exited 2"}]);
@@ -155,17 +154,6 @@ test("marks changed checkout or masked command unverified", () => {
     expect(latest()).toMatchObject({command: "[REDACTED]", redacted: true});
     expect(readFileSync(ledger, "utf8")).not.toContain(cmd);
     expect(JSON.parse(cli("evidence", "check", "--label", "unit", "--expect-cmd", cmd).out).reason).toBe("command redacted");
-});
-
-test("reads the test switch from global settings and resets it to its default", () => {
-    expect(cli("config", "get", "ship_tests").out).toBe("true");
-    expect(cli("config", "set", "ship_tests", "false").rc).toBe(0);
-    expect(cli("config", "get", "ship_tests").out).toBe("false");
-    expect(cli("config", "is-set", "ship_tests").out).toBe("true");
-    expect(cli("config", "reset", "ship_tests").rc).toBe(0);
-    expect(cli("config", "get", "ship_tests").out).toBe("true");
-    writeFileSync(join(home, ".parax/config.json"), '{"ship_tests":"invalid"}');
-    expect(cli("config", "get", "ship_tests").rc).not.toBe(0);
 });
 
 test("classifies a versionless private package and matching lock as fresh", () => {

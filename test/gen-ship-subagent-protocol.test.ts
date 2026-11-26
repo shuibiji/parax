@@ -11,7 +11,7 @@ import {genShipSubagentProtocol} from "../scripts/resolvers/gen-ship-subagent-pr
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName};
+    return {skillName: "ship", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
 }
 
 describe("genShipSubagentProtocol", () => {

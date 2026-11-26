@@ -69,7 +69,7 @@ QA 与 QA-only 在各自的既有分段中完整承接下表的检查正文，�
 | QA Ledger | `projects/<slug>/<branch-key>-reviews.jsonl` | 封存并取得合法 currentness 后，`parax-review-log.ts write` 保存并严格读回 `type:"qa"` 行，供 Review 定位运行 |
 | 待办、经验、初始化标记 | 根 TODOS.md；既有经验库；项目 `no-test-bootstrap` | 各用既有接口，不建 QA 专用版本、索引或配置项 |
 
-QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行器保存实际命令、退出、断言和证据；Browser 结果单独记录。`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<branch>-evidence.jsonl` 与 `logs/` 属 [Ship Test Run Records](ship-doc.md#test-run-records)：Ship 在自己的项目测试阶段用 `parax-evidence.ts run` 执行并登记，最终验证用 `check` 消费。QA 不读写这份账本，不使用 Ship 的项目测试开关；两种记录互不代替。
+QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行器保存实际命令、退出、断言和证据；Browser 结果单独记录。`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<branch>-evidence.jsonl` 与 `logs/` 属 [Ship Test Run Records](ship-doc.md#test-run-records)：Ship 在自己的项目测试阶段用 `parax-evidence.ts run` 执行并登记，最终验证用 `check` 消费。QA 不读写这份账本；两种记录互不代替。
 
 ## Execution Flow
 

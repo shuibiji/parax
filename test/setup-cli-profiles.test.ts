@@ -475,11 +475,13 @@ describe("non-interactive Setup profiles", () => {
         const configDir = join(fx.home, ".parax");
         const configPath = join(configDir, "config.json");
         mkdirSync(configDir, {recursive: true});
-        writeFileSync(configPath, JSON.stringify({
+        const initial = JSON.stringify({
             branch_naming_default: "smart",
+            codex_reviews: "disabled",
             claude_api_recovery: "false",
             question_tuning: "true",
-        }));
+        });
+        writeFileSync(configPath, initial);
         const child = Bun.spawnSync([
             process.execPath,
             SETUP,
@@ -504,12 +506,9 @@ describe("non-interactive Setup profiles", () => {
             stderr: "pipe",
         });
         expect(child.exitCode, `${child.stdout}\n${child.stderr}`).toBe(0);
-        expect(JSON.parse(readFileSync(configPath, "utf8"))).toEqual({
-            branch_naming_default: "smart",
-            claude_api_recovery: "false",
-            question_tuning: "true",
-        });
+        expect(readFileSync(configPath, "utf8")).toBe(initial);
         expect(child.stdout.toString()).toContain("Branch creation: Smart suggestions");
+        expect(child.stdout.toString()).toContain("Codex second-opinion reviews: Disabled");
         expect(child.stdout.toString()).toContain("Claude API failure recovery: Off");
         expect(child.stdout.toString()).toContain("Question tuning: On");
     });

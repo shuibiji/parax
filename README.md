@@ -224,17 +224,19 @@ parax setup --host auto --default --quiet
 
 </details>
 
-Default Setup shows the high-impact choices before and after installation. These are resolved defaults, not forced overrides; an existing explicit configuration remains unchanged on a rerun.
+Default Setup shows the five current settings below before and after installation without writing them. The table lists the defaults for a fresh install. Setup reports separately whether Codex is ready to run reviews.
 
 | Setting | Default |
 |---|---|
 | Branch creation | Ask for the complete name each time |
 | Automatic update checks | On |
-| Automatic upgrades | Off |
+| Codex second-opinion reviews | Enabled |
 | Claude API recovery | On |
 | Question tuning | Off |
 
-Custom Setup lets you review every user-facing setting as well as the optional capabilities. Internal routing state is not shown as a preference. The normal `parax config` command exposes the same settings later.
+Custom Setup and the interactive `parax config` menu offer the same six settings. Both hide the internal `routing_declined` key. Custom Setup also lets you choose optional capabilities.
+
+Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. This creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
 
 ### Terminal language
 
@@ -244,7 +246,7 @@ ParaX terminal messages and menus are always in English. This applies only to th
 
 The default `ask` mode does not invent a name. When Implement or Ship needs to leave a protected branch, ParaX asks for the complete branch name and validates it before creating anything.
 
-Choose `smart` in Custom Setup or with `parax config set branch_naming_default smart` when you want suggestions. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. A project can still define an explicit `branch_naming.pattern` in `.parax/config.json`.
+Choose `smart` in Custom Setup or with `parax config set branch_naming_default smart` when you want suggestions. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. A project can still define an explicit `branch_naming.pattern` in `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/config.json`.
 
 `main`, `master`, `develop`, `developer`, `uat`, and `test` are protected by exact name. The detected base branch and project-configured protection entries are added to that set. For example, protecting `test` does not also protect `test/login`. Before reporting a candidate as available, ParaX queries the real remote. A failed remote query is reported as unknown and blocks automatic branch creation or shipping.
 

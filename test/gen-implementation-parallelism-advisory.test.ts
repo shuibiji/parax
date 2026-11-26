@@ -11,7 +11,7 @@ import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-imp
  * @param hostName 宿主名称
  */
 function context(hostName: string): BuildContext {
-    return {skillName: "plan-eng-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", explainLevel: "default", hostName};
+    return {skillName: "plan-eng-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
 }
 
 describe("genImplementationParallelismAdvisory", () => {

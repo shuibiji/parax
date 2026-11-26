@@ -45,35 +45,6 @@ function runBuild(args: string[], outputRoot: string) {
     };
 }
 
-// 简洁构建会改动的前言段标题，Writing Style 另按标题开头判断
-const TERSE_ONLY = ["## Completeness", "## Confusion Protocol", "## Context Health (soft directive)"];
-
-/**
- * 判断一节是否属于简洁模式会改动的前言段
- * @param section 以标题开头的一节文字
- */
-function terseChanged(section: string): boolean {
-    const heading = section.split("\n")[0]!;
-    return heading.startsWith("## Writing Style") || TERSE_ONLY.includes(heading);
-}
-
-/**
- * 核对简洁模式只改动约定的前言段
- * @param before 默认模式生成的各节
- * @param after 简洁模式生成的各节
- */
-function expectTerseSections(before: string[], after: string[]): void {
-    expect(before.filter(terseChanged)).toHaveLength(4);
-    expect(after.filter((section) => !terseChanged(section))).toEqual(before.filter((section) => !terseChanged(section)));
-    const changed = after.filter(terseChanged);
-    expect(changed.map((section) => section.split("\n")[0])).toEqual(["## Writing Style"]);
-    const defaultStyle = before.find((section) => section.startsWith("## Writing Style"))!;
-    const defaultBody = defaultStyle.split("\n").slice(1).join("\n").trim();
-    const terseBody = changed[0]!.split("\n").slice(1).join("\n").trim();
-    expect(terseBody).not.toBe("");
-    expect(terseBody).not.toBe(defaultBody);
-}
-
 afterEach(() => {
     for (const dir of dirs.splice(0)) {
         rmSync(dir, {recursive: true, force: true});
@@ -307,61 +278,6 @@ describe("isolated Claude build", () => {
     });
 });
 
-describe("explain level option", () => {
-    test("rejects a missing or unknown explain level before building", () => {
-        const root = tempDir();
-        for (const args of [["--explain-level"], ["--explain-level=brief"], ["--explain-level=terse=extra"]]) {
-            const result = runBuild(args, root);
-            expect(result.exitCode).toBe(1);
-            expect(result.stderr).toContain("--explain-level requires default or terse");
-        }
-        expect(existsSync(join(root, ".agents"))).toBe(false);
-    });
-
-    test("a terse build differs from the default build only in the four preamble sections", () => {
-        const plain = tempDir();
-        const terse = tempDir();
-        expect(runBuild([], plain).exitCode).toBe(0);
-        expect(runBuild(["--explain-level=terse"], terse).exitCode).toBe(0);
-        /**
-         * 按二级标题切开生成的技能文件
-         * @param root 构建输出目录
-         */
-        const sections = (root: string) =>
-            readFileSync(join(root, ".agents", "skills", "parax-plan", "SKILL.md"), "utf8").split(/\n(?=## )/);
-        expectTerseSections(sections(plain), sections(terse));
-    });
-});
-
-describe("explain level in Claude sections", () => {
-    test("a Claude section carrying the preamble follows the build's explain level", () => {
-        const root = tempDir();
-        for (const directory of ["scripts", "hosts", "skills", "model-overlays", "lib"]) {
-            cpSync(join(ROOT, directory), join(root, directory), {recursive: true});
-        }
-        writeFileSync(join(root, "skills", "plan", "sections", "explain-level-probe.md.tmpl"), "{{PREAMBLE}}\n");
-        /**
-         * 在隔离副本里按指定参数运行 Claude 构建，返回探测分段按二级标题切开的内容
-         * @param args 构建命令参数
-         */
-        const sections = (args: string[]): string[] => {
-            const env = {...process.env};
-            delete env["PARAX_STATE_ROOT"];
-            const result = Bun.spawnSync([process.execPath, join(root, "scripts", "gen-skill-docs.ts"), ...args], {
-                cwd: root,
-                env: {...env, PARAX_HOST: "claude"},
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-            expect(result.exitCode, result.stderr.toString()).toBe(0);
-            return readFileSync(join(root, "skills", "plan", "sections", "explain-level-probe.md"), "utf8").split(/\n(?=## )/);
-        };
-        const before = sections([]);
-        const after = sections(["--explain-level=terse"]);
-        expectTerseSections(before, after);
-    });
-});
-
 /**
  * 复制一份可以安全构建的仓库副本
  * @returns 副本目录和在副本里运行构建的函数
@@ -399,7 +315,7 @@ describe("build entry rules", () => {
             process.execPath,
             "-e",
             `const mod = require(${JSON.stringify(join(root, "scripts", "gen-skill-docs.ts"))}); console.log(typeof mod.renderTemplate === "function" ? "IMPORT_PURE" : "IMPORT_BROKEN");`,
-            "--", "--explain-level=other",
+            "--", "--catalog-mode=other",
         ], {cwd: root, stdout: "pipe", stderr: "pipe"});
         expect(probe.exitCode, probe.stderr.toString()).toBe(0);
         expect(probe.stdout.toString()).toContain("IMPORT_PURE");

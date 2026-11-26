@@ -23,38 +23,37 @@
 
 | Entry | Handling |
 |---|---|
-| 用户直接要求升级 ParaX | 强制检查一次，然后由生产升级器核实记录来源并完成本次升级；不重复询问“是否升级” |
-| 其他 Skill 的 UPGRADE_AVAILABLE | 进入 Inline upgrade flow，读取自动升级偏好或给出四个选项 |
+| 用户直接调用升级 Skill（`/parax:upgrade` 或 `$parax-upgrade`） | 强制检查一次，然后由生产升级器核实记录来源并完成本次升级；不重复询问“是否升级” |
+| `parax upgrade` | 直接运行生产升级器，不询问内联选项 |
+| 其他 Skill 的 UPGRADE_AVAILABLE | 进入 Inline upgrade flow，按用户对本次通知的明确选择处理；尚未回答时给出三个选项 |
 | JUST_UPGRADED | 独立调用说明该次变化；内联沿用公共 Upgrade Check 已处理的通知 |
 | spawned 的自动提示 | 由 [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) 处理 |
 | 用户仅要求查看、或环境禁止安装写入 | 说明可读到的状态和限制，不把查看请求升级成安装授权 |
 
-直接调用与内联调用使用同一执行链。直接调用由本入口强制检查一次后进入；其他 Skill 的前言读取生成后的 `skills/upgrade/SKILL.md`，直接进入其中的 Inline upgrade flow 章节；通知与会话处理按 [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) 承接，内联入口只处理尚待选择的新版本。
+独立运行升级 Skill 时先强制检查一次。其他 Skill 的前言读取生成后的 `skills/upgrade/SKILL.md`，直接进入其中的 Inline upgrade flow 章节；通知与会话处理按 [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) 承接，内联入口只处理本次通知的新版本。
 
 全局升级状态位于 `$STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`。它是 ParaX 安装状态。升级器通过合法 `.parax-owned.json` 找到受管 Runtime，范围包括当前目录和 Setup Repair 支持的旧 Codex 目录；各目录的来源和包身份须相互一致，版本可以不同。集合中没有受管安装、当前目录标记无效、受管对象的来源或包身份冲突、必需读写失败时，报告实际原因，不猜另一个安装目录。
 
 ## Flow
 
 ```text
-进入 Upgrade → 区分直接调用和其他 Skill 前言的内联调用
+进入 Upgrade → 区分调用入口
   ├─ 仅查看或禁止安装写入 → 说明状态与限制，结束
-  ├─ 直接升级 → --force 检查一次，跳过四选一
+  ├─ parax upgrade → 直接运行生产升级器
+  ├─ 直接调用升级 Skill → --force 检查一次，跳过内联提问
   │    ├─ JUST_UPGRADED → 通知；仍按本次明确请求核实来源
   │    ├─ UPGRADE_AVAILABLE → 作为发布提示，不代替来源核验
   │    └─ 静默或检查失败 → 最新状态未确认；不据此宣布已最新
   │    → 生产升级器核实记录来源
   └─ 其他 Skill 内联提示 → 承接公共 Upgrade Check / Flow 的结果
        ├─ 没有 UPGRADE_AVAILABLE → 返回，不发起安装
-       └─ 有 UPGRADE_AVAILABLE → 处理本次新版本提示
-            ├─ 已启用自动升级 → 告知并进入生产升级器
-            └─ 未启用 → 四选一；未答、取消或无法交互则不安装
-                 ├─ 现在升级 → 生产升级器
-                 ├─ 一直自动升级 → 保存 auto_upgrade=true → 生产升级器
-                 │    └─ 保存失败 → 说明自动升级偏好没有保存，本次仍进入生产升级器
-                 ├─ 暂不 → --snooze 精确新版本 → 说明真实暂缓时长并返回
-                 │    └─ 保存失败 → 报告未保存，返回
-                 └─ 不再询问 → 保存 update_check=false → 说明重新开启方法并返回
-                      └─ 保存失败 → 报告未保存，返回
+       └─ 有 UPGRADE_AVAILABLE → 沿用用户对本次通知的明确选择；尚未选择时给出三项，不标推荐项
+            ├─ 未答、取消或无法交互 → 不安装、不保存
+            ├─ 现在升级 → 生产升级器执行一次
+            ├─ 暂不 → --snooze 精确新版本 → 说明真实暂缓时长并返回
+            │    └─ 保存失败 → 报告实际错误，返回
+            └─ 不再询问 → 保存 update_check=false → 说明重新开启方法并返回
+                 └─ 保存失败 → 报告实际错误，返回
 
 生产升级器 → 收集当前目录与 Setup 支持的旧 Codex 目录
   ├─ 旧目录缺席或归属不符 → 略过旧目录
@@ -94,7 +93,7 @@
                            → 内联返回原任务；独立调用结束
 
 失败收尾 → 保留真实错误与必要备份，不输出升级成功，不展示成功摘要
-  ├─ 内联 → 说明自动/手动升级未完成；原任务按实际可用 Runtime 继续
+  ├─ 内联 → 说明本次升级未完成；原任务按实际可用 Runtime 继续
   └─ 独立 → 说明失败与下一步，结束
 原任务所需 Runtime 不可用 → 明确该限制，不假装可以继续
 
@@ -135,11 +134,9 @@
 
 ### Inline Choice
 
-自动升级读取 `auto_upgrade`；用户设置的 `PARAX_AUTO_UPGRADE=1` 可对当前进程启用相同选择。默认关闭。自动升级只省去四选一，不能省略身份、来源、备份、Repair 和结果验证，也不能绕过工具权限。失败后不自动重试，提示用户以后显式调用。
+用户已明确回答本次通知时，直接按该选择处理一次。尚未回答时，用宿主提问工具给出“现在升级、暂不、不再询问”三项，不标推荐项，不用提问偏好代答。工具不可用但可以对话时，在对话中给出同样的选项并等待明确回答。无回答、取消或无法交互时不安装、不保存，返回原任务或报告等待选择。会话按宿主的 spawned 标识判断，无 TTY 本身不影响本次提问。
 
-四个选项为“现在升级、以后一直自动升级、暂不、不再询问”。提问使用宿主工具；工具不可用但可以交互时，用同样选项等待明确回答。无回答、取消或无法交互时不安装、不保存偏好，返回原任务或报告等待选择。
-
-“以后一直自动升级”先通过 `parax-config.ts set auto_upgrade true` 保存，再进入本次升级；保存成功才宣称偏好生效，失败就说明偏好没有保存，本次升级照常进行。“不再询问”保存 `update_check false`，只关闭自动检查；用户主动升级仍可用，重新开启使用 `set update_check true`。写入失败报告真实结果，不声称已保存。
+“现在升级”只运行一次生产升级器，不保存未来偏好。“不再询问”保存 `update_check false`，只关闭自动检查；用户主动升级仍可用，重新开启使用 `set update_check true`。写入失败报告实际错误，不声称已保存。
 
 “暂不”使用 `parax-upgrade-check.ts --snooze <new>`，新版本来自本次有效提示，不由模型编造。消费 `SNOOZED <version> <level> <duration-seconds>`：同一版本依次暂缓 24 小时、48 小时、一周，后续保持一周；新版本从第一级开始。保存须成功，才告知确切时长。状态修改由检查器加锁并原子写入，模板不另写同一文件。
 
@@ -200,7 +197,8 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 | 无 Plan 或上游仅部分完成 | 独立升级安装 | 本入口运行链 | 照常完成升级 |
 | 仅查看或安装写入不允许 | 报告限制 | 只使用可读状态 | 不把查看当授权 |
 | spawned 自动提示 | 按公共入口规则处理 | [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) | 本入口消费公共处理结果 |
-| 用户直接升级 | 强制检查后核实来源并执行 | --force，再生产升级器 | 不重复四选一，不被持久关闭或暂缓压住 |
+| 用户直接调用升级 Skill | 强制检查后核实来源并执行 | --force，再生产升级器 | 不重复提问，不被持久关闭或暂缓压住 |
+| 用户执行 `parax upgrade` | 直接核实来源并执行 | 生产升级器 | 不经过 Skill 的强制检查和内联提问 |
 | JUST_UPGRADED 单独出现 | 独立处理通知；内联沿用前言处理结果 | 检查器消费一次性标记 | 内联返回；独立仍按明确请求核实来源 |
 | 两种升级行同时出现 | 独立逐行消费；内联承接公共通知后处理新版本 | Standalone invocation / Inline upgrade flow | 同一已完成升级只通知一次，新版本提示继续处理 |
 | 检查无输出或远端失败 | 最新状态未确认 | 内联返回；独立走来源核实 | 不把静默或失败当最新 |
@@ -208,10 +206,9 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 | 缓存写入失败 | 说明未缓存，按真实查询结果处理 | 缓存 writer | 不将缓存写入结果当远端核验结论 |
 | --force 清理失败 | 说明清理失败，仍绕过缓存与暂缓 | 强制检查分支 | 不回用残留缓存，不修改持久偏好 |
 | 远端版本非法或不更高 | 不发新版本提示 | 数值版本比较 | 错误不缓存成 UP_TO_DATE，不降级 |
-| 自动升级已启用 | 告知后进入升级器 | 当前进程环境或持久配置 | 只跳过四选一提问，保留所有核验与权限 |
-| 四选一未答、取消或无法交互 | 不安装、不保存 | 宿主提问或同义消息等待 | 不代选、不重复发问 |
-| 选择现在升级 | 执行一次 | 生产升级器 | 无自动重试 |
-| 选择一直自动升级 | 先保存，再执行 | config set auto_upgrade true | 保存失败如实说明、不谎称生效，本次升级照常进行 |
+| 用户已明确回答本次通知 | 按本次选择处理 | 对应选项的原命令 | 不重复发问或执行 |
+| 三选一未答、取消或无法交互 | 不安装、不保存 | 宿主工具不可用但可以对话时，给出同样三项并等答复 | 不代选、不重复发问 |
+| 选择现在升级 | 执行一次 | 生产升级器 | 不保存未来偏好，无自动重试 |
 | 选择暂不 | 保存本版本暂缓 | --snooze，读取 SNOOZED | 同版本 24h/48h/7d，新版本重置；失败不宣称已保存 |
 | 选择不再询问 | 关闭自动检查并返回 | config set update_check false | 失败照实报；直接调用仍可用 |
 | 安装缺失、标记无效、多宿主来源或包身份冲突 | 停止升级 | ownership 与实际包核验 | 不猜来源、不覆盖非受管目录 |
@@ -240,7 +237,7 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 源模板为 `skills/upgrade/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md#purpose) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md#purpose)；生成按 [Skill Build](scripts/gen-skill-docs.md#purpose)，安装目录与资源交付按 [Host Configuration](scripts/host-config.md#purpose)，生成文本的名称和路径改写按 [Host Documents](scripts/host-docs.md#purpose)。frontmatter 写 `name: upgrade`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式；固定状态由 TS 写入。
 
-内联调用的生产链为“其他 Skill 的公共启动脚本 → upgrade-check → 公共 Upgrade Check → 精确读取生成后的 `skills/upgrade/SKILL.md` 的 Inline upgrade flow → 已授权选择 → upgrade → 来源更新与 Setup Repair → Runtime 核验 → 当前项目旧浏览器处理 → 状态发布 → 摘要 → 原任务”。直接调用从强制检查进入同一生产链。
+内联调用的生产链为“其他 Skill 的公共启动脚本 → upgrade-check → 公共 Upgrade Check → 精确读取生成后的 `skills/upgrade/SKILL.md` 的 Inline upgrade flow → 已授权选择 → upgrade → 来源更新与 Setup Repair → Runtime 核验 → 当前项目旧浏览器处理 → 状态发布 → 摘要 → 原任务”。直接调用升级 Skill 从强制检查进入同一生产链，`parax upgrade` 直接运行生产升级器。
 
 两宿主使用相同状态文件、ownership 与升级器；Runtime 位置和 CHANGELOG 交付使用 [Host Configuration](scripts/host-config.md#purpose)，文本中的路径和调用名使用 [Host Documents](scripts/host-docs.md#purpose)。固定读写、版本比较、备份和结果由 TS 保证；模型只解释真实结果、取得需要的选择和概括实际发布说明。
 
