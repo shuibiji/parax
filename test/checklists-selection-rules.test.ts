@@ -230,10 +230,16 @@ describe("checklist material handoff", () => {
         expect(gap).not.toContain("the parent review session MUST read");
     });
 
-    test("the Codex review has no checklist round", () => {
+    test("Codex sends full domain material and gives the gap reviewer its path and merged results", () => {
         const generated = buildExternalSkill(getHostConfig("codex"), "review", join(REPO, "skills/review/SKILL.md.tmpl"), REPO);
         const codex = generated.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
-        expect(codex).not.toContain("### Run LOADed checklists");
+        const domain = codex.slice(codex.indexOf("### Run LOADed checklists"), codex.indexOf("### Merge findings"));
+        const gap = codex.slice(codex.indexOf("### Gap sweep (conditional)"), codex.indexOf("### Record hit rates"));
+        expect(domain).toMatch(/CHECKLIST:\s*\{full checklist text\}/);
+        expect(gap).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/skills/checklists/references/gap-sweep.md");
+        expect(gap).toContain("Read the checklist at CHECKLIST PATH in full.");
+        expect(gap).toContain("CHECKLIST PATH: {absolute gap-sweep checklist path}");
+        expect(gap).toContain("{merged normal findings and simplification suggestions, with any advisory attributes preserved}");
     });
 });
 

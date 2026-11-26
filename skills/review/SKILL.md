@@ -1421,7 +1421,7 @@ Plan-review example:
 > **STOP.** Before combining technical checklist findings after confidence calibration and before Fix-First, Read `${PARAX_ROOT}/skills/review/sections/quality-checks.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-Use the actual dispatch, merge, gap-sweep and score results. On a host without this dispatch use the primary checklist and disclose coverage. Summarize ordinary findings as `Review: N issues (X critical, Y informational)`; list simplification suggestions separately for ASK.
+Use the actual dispatch, merge, gap-sweep and score results. Disclose any gaps in coverage and keep each failed checklist’s error in the record, even if reading its target or material failed before dispatch. Summarize ordinary findings as `Review: N issues (X critical, Y informational)`; list simplification suggestions separately for ASK.
 
 ### 2.5 Fix-First Review
 

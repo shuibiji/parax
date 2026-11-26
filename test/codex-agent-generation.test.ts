@@ -2,6 +2,9 @@
  * @fileoverview 验证 Codex 生成技能使用宿主原生协议和安全接线
  */
 import {describe, expect, test} from "bun:test";
+import {mkdtempSync, rmSync, symlinkSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {genAutoplanVoiceRules} from "../scripts/resolvers/gen-autoplan-voice-rules.ts";
 import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-implementation-parallelism-advisory.ts";
@@ -66,7 +69,7 @@ describe("host-aware agent resolvers", () => {
     });
 
     test("review checklists and implementation parallelism follow the target host", () => {
-        expect(genReviewParallelChecklists("review", "codex")).toBe("");
+        expect(genReviewParallelChecklists("review", "codex")).toContain("spawn_agent");
         expect(genImplementationParallelismAdvisory(CLAUDE_CONTEXT))
             .toContain('isolation: "worktree"');
         expect(genImplementationParallelismAdvisory(CODEX_CONTEXT))
@@ -174,10 +177,56 @@ describe("Codex generated skills use the native agent protocol", () => {
         }
     });
 
-    test("review has no checklist round, simplification check or gap sweep on Codex", () => {
-        const out = skill("review");
-        for (const marker of ["### Selection (rules, no script)", "### Merge findings", "### Gap sweep (conditional)", "simplification.md"]) {
-            expect(out, marker).not.toContain(marker);
+    test.each(["review", "ship"])("%s hands both checklist prompts to native read-only tasks", (consumer) => {
+        const text = skill(consumer);
+        const [start, end] = consumer === "review"
+            ? ["### 2.4 Quality checklists", "### 2.5 Fix-First Review"]
+            : ["## Step 9: Pre-Landing Review", "## Step 11: Adversarial review"];
+        const section = text.slice(text.indexOf(start), text.indexOf(end));
+        const domain = section.slice(section.indexOf("Each subagent's prompt:"), section.indexOf("### Merge findings"));
+        const gap = section.slice(section.indexOf('Prompt: "The first N checklists'), section.indexOf("### Record hit rates"));
+        for (const prompt of [domain, gap]) {
+            expect(prompt).toContain("Review the current diff and any necessary source files read-only");
+            expect(prompt).toContain("the parent handles edits and test execution");
+            expect(prompt).toContain("read-only file tools or shell");
+            expect(prompt).toContain("read its link text, not the target");
+        }
+        expect(section).toContain("$parax-implement reads the same baseline");
+        expect(section).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/skills/checklists/references/simplification.md");
+        expect(occurrences(section, "spawn_agent")).toBe(2);
+        expect(occurrences(section, "wait_agent")).toBe(2);
+        expect(section).toContain("mark each affected check as `error`");
+        expect(section).toContain("Use the material-read error rule above");
+    });
+
+    test("Ship writes a checklist score through a spaced runtime path and reads it from the same branch", () => {
+        const ship = skill("ship");
+        const step = ship.slice(ship.indexOf("## Step 9: Pre-Landing Review"), ship.indexOf("## Step 11: Adversarial review"));
+        const writer = step.match(/^echo '.*"via":"ship".*' \| (bun [^\n]+parax-review-log\.ts" write)$/m)?.[1];
+        expect(writer).toBeDefined();
+        expect(step).toContain("forced checks run sequentially on a small diff");
+        expect(step).toContain("no checklist was attempted and there is no error to record");
+        const cwd = mkdtempSync(join(tmpdir(), "parax-checklist-ledger-"));
+        try {
+            const runtime = join(cwd, "runtime with spaces");
+            symlinkSync(ROOT, runtime, "dir");
+            const env = {...process.env, HOME: cwd, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(cwd, "state"), PARAX_PROJECT_SLUG: "fixture"};
+            for (const args of [["init", "-q", "-b", "topic"], ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "--allow-empty", "-qm", "fixture"]]) {
+                const git = Bun.spawnSync(["git", ...args], {cwd, env});
+                expect(git.exitCode, git.stderr.toString()).toBe(0);
+            }
+            const row = {type: "review", plan: "none", via: "ship", status: "issues_found", issues_found: 1, critical: 0,
+                informational: 1, quality_score: 9.5, checklists: {testing: {dispatched: true, findings: 1, critical: 0, informational: 1}}};
+            const written = Bun.spawnSync(["bash", "-c", writer!], {cwd, env, stdin: Buffer.from(JSON.stringify(row))});
+            expect(written.exitCode, written.stderr.toString()).toBe(0);
+            const receipt = JSON.parse(written.stdout.toString());
+            expect(receipt.ledgerPath).toBe(join(env.PARAX_STATE_ROOT, "projects/fixture/topic-reviews.jsonl"));
+            expect(receipt.records).toEqual([expect.objectContaining(row)]);
+            const read = Bun.spawnSync([process.execPath, join(runtime, "bin/parax-review-log.ts"), "read", "--branch"], {cwd, env});
+            expect(read.exitCode, read.stderr.toString()).toBe(0);
+            expect(JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!)).toEqual(receipt.records);
+        } finally {
+            rmSync(cwd, {recursive: true, force: true});
         }
     });
 

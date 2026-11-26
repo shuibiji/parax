@@ -101,7 +101,7 @@ const STEP_REFS = new Map<string, StepRefs>([
  * 生成并行清单审查阶段文本，供 `review` 技能的清单审查和 `ship` 技能的预合并审查消费
  *
  * @param consumer 当前消费技能名，用于选择对应步骤编号
- * @param hostName 目标宿主名，Codex 宿主不生成这一段
+ * @param hostName 用于选择派发方式的宿主名
  * @returns 与消费技能和宿主匹配的并行清单审查文本
  */
 export function genReviewParallelChecklists(
@@ -117,10 +117,16 @@ export function genReviewParallelChecklists(
             + `another skill's.`,
         );
     }
-    if (hostName === "codex") {
-        return "";
-    }
-    const parallelDispatch = `**Parallel dispatch.** If \`baseState\` is \`unresolvable\` or \`diffLines >= 50\`, launch all selected checklist reviewers in one message (multiple Agent tool calls, each with \`run_in_background: false\`).
+    const codex = hostName === "codex";
+    const codexCollect = `Handle user input first: honor requests to pause, stop or change the review. Otherwise, collect any \`FINAL_ANSWER\` notifications that have already arrived. Match each \`Sender\` to the returned canonical \`task_name\` and use its \`Payload\` as that checklist's result, regardless of arrival order.
+For tasks still active, use \`wait_agent\` with \`timeout_ms: 300000\`. A wait timeout, a status summary, an ordinary \`MESSAGE\` or an unrelated update leaves the task open. Keep waiting for the same task without busy-polling or starting a replacement.
+If dispatch creates no task, or the task itself fails, times out, is cancelled or ends without a usable final answer, report the actual cause and record that checklist as \`{dispatched:false, reason:"error"}\`. Keep any valid findings. Merge only after every task has finished or its failure has been recorded.`;
+    const parallelDispatch = codex
+        ? `**Parallel dispatch.** If \`baseState\` is \`unresolvable\` or \`diffLines >= 50\`, call \`spawn_agent\` for every selected checklist whose material was read successfully. Launch the whole batch before waiting. Set \`fork_turns: "none"\` and pass the complete prompt below as \`message\`, including the result format for that checklist. Leave out the ${steps.inlinePass} findings and other reviewers' conclusions.
+Give each checklist a distinct \`task_name\`, such as \`checklist_testing\` or \`checklist_data_migration\`. Save the returned canonical \`task_name\` with the checklist name.
+
+${codexCollect}`
+        : `**Parallel dispatch.** If \`baseState\` is \`unresolvable\` or \`diffLines >= 50\`, launch all selected checklist reviewers in one message (multiple Agent tool calls, each with \`run_in_background: false\`).
 
   **Subagent configuration:**
   - Use \`subagent_type: "general-purpose"\`
@@ -131,7 +137,13 @@ export function genReviewParallelChecklists(
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`;
-    const gapDispatch = `If activated, launch ONE more subagent via the Agent tool with \`run_in_background: false\`.
+    const gapDispatch = codex
+        ? `If activated, call \`spawn_agent\` once with \`task_name: "checklist_gap_sweep"\` and \`fork_turns: "none"\`. Pass the gap prompt below as \`message\` and save the returned canonical \`task_name\` for \`gap-sweep\`.
+
+${codexCollect}
+
+Include the following in the message:`
+        : `If activated, launch ONE more subagent via the Agent tool with \`run_in_background: false\`.
 It receives:`;
     const alwaysRules = CHECKLIST_SELECTION.filter((rule) => rule.review === "always");
     const conditionalRules = CHECKLIST_SELECTION.filter((rule) => rule.review !== "always");
@@ -161,7 +173,9 @@ else
     }
 fi
 \`\`\`
-On success, Read every file listed by the final JSON path list in full, relative to REPO_ROOT. For an untracked symlink, read its link text, not the target.
+${codex
+        ? "Review the current diff and any necessary source files read-only. Return only findings and recommendations; the parent handles edits and test execution within its existing authorization. On success, use the available read-only file tools or shell to read every file in the final JSON path list in full, relative to REPO_ROOT."
+        : "On success, Read every file listed by the final JSON path list in full, relative to REPO_ROOT."} For an untracked symlink, read its link text, not the target.
 If the command prints \`REVIEW_DIFF_UNRESOLVABLE\` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category \`review-integrity\`, and this checklist's name. Put the failing file or repository in \`path\`, what failed in \`summary\`, and the actual diagnostic and any known exit status in \`evidence\`. If the base is empty, report that fact and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.`;
     return `### Selection (rules, no script)
 

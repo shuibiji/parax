@@ -27,11 +27,28 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("unresolvable");
         expect(output).toContain("worktree-only");
     });
-    test("rejects unregistered consumers", () => {
-        expect(() => genReviewParallelChecklists("implement")).toThrow("unregistered skill");
+    test("rejects unregistered consumers on both hosts", () => {
+        for (const host of ["claude", "codex"] as const) {
+            expect(() => genReviewParallelChecklists("implement", host)).toThrow("unregistered skill");
+        }
     });
-    test.each(["review", "ship"])("%s has no checklist round on the Codex host and runs foreground agents on Claude", (consumer) => {
-        expect(genReviewParallelChecklists(consumer, "codex")).toBe("");
+    test.each(["review", "ship"])("%s collects native Codex tasks and runs foreground agents on Claude", (consumer) => {
+        const codex = genReviewParallelChecklists(consumer, "codex");
+        const domain = codex.slice(codex.indexOf("**Parallel dispatch.**"), codex.indexOf("### Merge findings"));
+        const gap = codex.slice(codex.indexOf("### Gap sweep"), codex.indexOf("### Record hit rates"));
+        expect(domain).toContain("whole batch before waiting");
+        expect(domain).toContain("checklist_data_migration");
+        expect(gap).toContain('once with `task_name: "checklist_gap_sweep"`');
+        for (const dispatch of [domain, gap]) {
+            for (const marker of ["spawn_agent", 'fork_turns: "none"', "returned canonical `task_name`", "FINAL_ANSWER", "Sender", "Payload", "wait_agent", "timeout_ms: 300000"]) {
+                expect(dispatch).toContain(marker);
+            }
+            expect(dispatch).toContain("Handle user input first: honor requests to pause, stop or change the review");
+            expect(dispatch).toContain("use its `Payload` as that checklist's result, regardless of arrival order");
+            expect(dispatch).toMatch(/A wait timeout[^\n]*?leaves the task open/);
+            expect(dispatch).toContain("without busy-polling or starting a replacement");
+            expect(dispatch).toMatch(/dispatch creates no task[^\n]+dispatched:false, reason:"error"/);
+        }
         const claude = genReviewParallelChecklists(consumer);
         expect(claude).toContain("If `baseState` is `unresolvable` or `diffLines >= 50`, launch all selected checklist reviewers in one message");
         expect(claude).toContain("Pass `run_in_background: false` on every checklist Agent call");
