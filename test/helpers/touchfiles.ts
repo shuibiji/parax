@@ -55,6 +55,12 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "test/helpers/agent-sdk-runner.ts",
         "test/skill-e2e-dynamic-generators.test.ts",
     ],
+    "test/skill-e2e-config.test.ts": [
+        "skills/config/**", "bin/parax-config.ts", "bin/parax-branch-policy.ts", "bin/parax-slug.ts",
+        "lib/project-settings.ts", "lib/branch-policy.ts", "lib/file-transaction.ts", "setup.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/claude-bin.ts", "test/helpers/auq-capture.ts",
+        "test/skill-e2e-config.test.ts",
+    ],
     "test/skill-e2e-upgrade.test.ts": [
         "skills/upgrade/**", "bin/parax-upgrade.ts", "bin/parax-upgrade-check.ts", "lib/runtime-ownership.ts",
         "test/helpers/lifecycle-isolation.ts", "test/helpers/transcript-analysis.ts",
@@ -330,7 +336,10 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
 
     // Codex 适配器、宿主配置和宿主产物生成链
     "test/skill-e2e-codex-real.test.ts": [
-        "skills/codex/**", "skills/learn/**", "skills/careful/**",
+        "skills/codex/**", "skills/learn/**", "skills/careful/**", "skills/config/**",
+        "bin/parax-config.ts", "bin/parax-branch-policy.ts", "bin/parax-slug.ts",
+        "lib/project-settings.ts", "lib/branch-policy.ts", "lib/file-transaction.ts", "setup.ts",
+        "test/skill-e2e-codex-real.test.ts",
         "bin/parax-codex-safety.ts", "hosts/codex/hooks/safety-hook*", "lib/careful-policy.ts",
         "bin/parax-codex.ts", "bin/parax-learning.ts",
         "hosts/codex.ts", "scripts/host-docs.ts", "scripts/gen-skill-docs.ts",

@@ -19,7 +19,7 @@
 - 退役产物：生成标记位于规定位置、但本次不再生成的旧文件或目录。Claude 是本次不生成的 Skill（主模板已删或被宿主名单排除）留下的旧 `SKILL.md` 和分段，以及分段模板已删后留下的旧分段文件；外部宿主是本次不生成的 Skill 留下的目录。具体识别条件见分支表，主文件用 LF 或 CRLF 换行时按同一位置识别生成标记。退役产物由维护者删除；`--dry-run` 把它们列为 orphan 并失败。手写文件和目录不算退役产物。
 - 普通构建处理完本次的技能文件后、写 `llms.txt` 和 `docs/TODOS-format.md` 之前，按行数从多到少列出每个 SKILL.md 和分段文件的行数和估算 token（字符数除以 4），再给总计。每个 SKILL.md 生成后检查大小，超过 160000 字节就打印提醒，跳过写入的也检查；普通构建和 `--dry-run` 都打印，不影响结果。
 
-`SKILL_PREAMBLE_TIERS` 固定各主模板的前言等级。27 个主模板中，bdd、careful、checklists、freeze、tdd、unfreeze、upgrade 不用前言；其余 20 个用二级，包括 `plan-case-review`。前言内容见 [Preamble](resolvers/gen-preamble.md#purpose)。用前言的主模板在开头的 frontmatter 声明 `preamble-tier`，完整值只接受 1 或 2，须与固定表一致；`{{PREAMBLE}}` 恰好出现一次。不用前言的主模板省略该字段和占位。正文示例里的 `preamble-tier` 不算声明。Claude 独立分段里的 `{{PREAMBLE}}` 最多出现一次，超过就报错。
+`SKILL_PREAMBLE_TIERS` 固定各主模板的前言等级。28 个主模板中，bdd、careful、checklists、config、freeze、tdd、unfreeze、upgrade 不用前言；其余 20 个用二级，包括 `plan-case-review`。前言内容见 [Preamble](resolvers/gen-preamble.md#purpose)。用前言的主模板在开头的 frontmatter 声明 `preamble-tier`，完整值只接受 1 或 2，须与固定表一致；`{{PREAMBLE}}` 恰好出现一次。不用前言的主模板省略该字段和占位。正文示例里的 `preamble-tier` 不算声明。Claude 独立分段里的 `{{PREAMBLE}}` 最多出现一次，超过就报错。
 
 ## Flow
 

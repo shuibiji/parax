@@ -93,6 +93,7 @@ export const SKILL_PREAMBLE_TIERS = {
     "case-review": 2,
     checklists: null,
     codex: 2,
+    config: null,
     "context-restore": 2,
     "context-save": 2,
     "design-consultation": 2,

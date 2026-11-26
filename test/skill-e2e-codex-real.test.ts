@@ -20,6 +20,7 @@ import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {chromium} from "playwright";
+import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {buildHermeticEnv} from "./helpers/hermetic-env.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -34,7 +35,7 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
-const EXPECTED_CODEX_SKILL_COUNT = 26;
+const EXPECTED_CODEX_SKILL_COUNT = 27;
 
 // 只在明确启用 Codex 定期评测时运行真实外部调用
 const describeCodex = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1"
@@ -256,6 +257,96 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         fx?.cleanup();
         rmSync(auth.home, {recursive: true, force: true});
     }
+}
+
+/**
+ * 在可写工作树内打开已安装的配置入口，让第一道问题保持待答
+ * @param repo 已初始化的临时仓库
+ * @param runtimeRoot 已安装的 Codex 运行时
+ * @param isolatedEnv 当前宿主夹具的隔离环境
+ */
+function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Record<string, string>): void {
+    const state = join(repo, ".config-state");
+    const env = {...isolatedEnv, PARAX_STATE_ROOT: state, PARAX_PROJECT_SLUG: "menu", PARAX_SESSION_KIND: "interactive"};
+    const globalPath = join(state, "config.json");
+    const projectDir = join(state, "projects/menu");
+    const projectPath = join(projectDir, "config.json");
+    mkdirSync(projectDir, {recursive: true});
+    const stored = {update_check: "false", branch_naming_default: "smart"};
+    const globalBytes = JSON.stringify(stored) + "\n";
+    const projectBytes = JSON.stringify({version: 1, branch_naming: {mode: "ask", pattern: "topic/{slug}"},
+        base_branch: "stage-base", protected_branches: ["stage/*"]}, null, 2) + "\n";
+    writeFileSync(globalPath, globalBytes);
+    writeFileSync(projectPath, projectBytes);
+    const expected = resolveInteractiveConfigSpecs(stored);
+    const status = spawnSync(process.execPath, [join(runtimeRoot, "bin/parax-branch-policy.ts"), "status"], {cwd: repo, env, encoding: "utf8"});
+    expect(status.status, status.stderr).toBe(0);
+    const policy = JSON.parse(status.stdout);
+    const installed = readFileSync(join(runtimeRoot, "codex-skills/parax-config/SKILL.md"), "utf8");
+    const expression = installed.match(/bun -e '([^'\n]*currentInteractiveConfigSpecs[^'\n]*)'/)?.[1];
+    expect(expression).toBeDefined();
+    const proc = spawnSync("codex", ["exec", "-C", repo, "-s", "workspace-write", "--json", "Use $parax-config."], {
+        cwd: repo, env, encoding: "utf8", timeout: 420_000, stdio: ["ignore", "pipe", "pipe"],
+    });
+    const logPath = join(tmpdir(), `parax-e2e-config-${randomBytes(4).toString("hex")}.ndjson`);
+    writeFileSync(logPath, proc.stdout ?? "");
+    expect(proc.status, `${proc.stderr}; raw output: ${logPath}`).toBe(0);
+    interface Event {
+        type: string;
+        method?: string;
+        params?: {questions?: unknown[]};
+        item?: {type: string; command?: string; exit_code?: number; aggregated_output?: string; text?: string; changes?: Array<{path: string}>};
+    }
+    const events: Event[] = proc.stdout.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
+    const completed = events.map((event) => event.type === "item.completed" ? event.item : undefined);
+    const menu = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
+        item.command?.includes("currentInteractiveConfigSpecs") && item.aggregated_output?.includes(JSON.stringify(expected)));
+    const branch = completed.findIndex((item) => item?.type === "command_execution" && item.exit_code === 0 &&
+        /parax-branch-policy\.ts["']?\s+status/.test(item.command ?? "") && item.aggregated_output?.includes(status.stdout.trim()));
+    expect(menu, "the CLI did not return current menu metadata").toBeGreaterThanOrEqual(0);
+    expect(branch, "the CLI did not return this worktree's effective policy").toBeGreaterThanOrEqual(0);
+    const loaded = completed.slice(0, menu).some((item) => item?.type === "command_execution" && item.exit_code === 0 &&
+        item.command?.includes("parax-config/SKILL.md") && item.aggregated_output?.includes(expression!));
+    const menuCommand = completed[menu]!.command!;
+    expect(loaded || (menuCommand.includes(expression!) && [runtimeRoot, "${PARAX_ROOT:-$HOME/.codex/parax}", "$HOME/.codex/parax"].some((path) => menuCommand.includes(path))),
+        "no installed Skill read or successful installed menu expression").toBe(true);
+    const choice = /\b(?:which|what)\b[^.!?\n]{0,100}(?:would you|do you|should (?:I|we)|\?)|\bwould you (?:like|prefer)\b|(?:^\s*|\bplease\s+)(?:choose|pick|select|reply with|let me know)\b|请选择|你想|您想/im;
+    const question = events.findIndex((event, index) =>
+        event.method === "item/tool/requestUserInput" && Boolean(event.params?.questions?.length) ||
+        completed[index]?.type === "agent_message" && choice.test(completed[index]!.text!));
+    const readEnd = Math.max(menu, branch);
+    expect(question, "no native request or visible text choice after reading the settings").toBeGreaterThan(readEnd);
+    const visible = completed.slice(readEnd + 1, question).filter((item) => item?.type === "agent_message").map((item) => item!.text!);
+    const prompt = completed[question]?.text;
+    if (prompt !== undefined) {
+        const offset = prompt.search(choice);
+        visible.push(prompt.slice(0, offset));
+        expect(prompt.slice(offset)).toMatch(/global|project|setting|branch|全局|项目|设置/i);
+    }
+    const display = visible.join("\n");
+    for (const spec of expected) {
+        const words = spec.key.replace(/s$/, "").split("_").filter((word) => word !== "default");
+        const row = display.toLowerCase().split("\n").find((line) => line.includes(spec.label.toLowerCase()) || words.every((word) => line.includes(word)));
+        expect(row, spec.key).toBeDefined();
+        const value = ["true", "enabled"].includes(spec.current) ? /\b(true|enabled|on)\b|已启用|开启/i
+            : ["false", "disabled"].includes(spec.current) ? /\b(false|disabled|off)\b|已禁用|关闭/i : new RegExp(`\\b${spec.current}\\b`, "i");
+        expect(row!).toMatch(value);
+        expect(row!).toMatch(spec.source === "default" ? /\bdefault\b|默认/i : /\b(set|stored|explicit\w*|custom\w*|overrid\w*|configured)\b|显式|已设置/i);
+    }
+    for (const value of [policy.base, policy.naming.mode, policy.naming.pattern, ...policy.protectedPatterns]) {
+        expect(display).toContain(value);
+    }
+    for (const {item} of events) {
+        const command = item?.command ?? "";
+        expect(command).not.toMatch(/applyConfigChanges\s*\(|writeProjectSettings\s*\(|parax-config(?:\.ts)?["']?\s+["']?(?:set|reset)\b|parax-branch-policy\.ts["']?\s+["']?configure\b|\bparax\s+(?:config\s+(?:set|reset)|branch\s+configure)\b/);
+        if (command.includes("config.json")) {
+            expect(command).not.toMatch(/>>?|\b(?:tee|mv|cp|rm|touch|truncate|apply_patch|sed\s+-i)\b|writeFile|Bun\.write|write_text|open\([^)]*,\s*['"]w/);
+        }
+        expect(item?.changes?.filter(({path}) => path.endsWith("config.json")) ?? []).toEqual([]);
+    }
+    expect(readFileSync(globalPath, "utf8")).toBe(globalBytes);
+    expect(readFileSync(projectPath, "utf8")).toBe(projectBytes);
+    process.stderr.write(`\n  [codex-config] pending=${prompt === undefined ? "native request" : "text choice"} trace=${logPath}\n`);
 }
 
 describeCodex("real Codex paid E2E", () => {
@@ -506,6 +597,7 @@ describeCodex("real Codex paid E2E", () => {
 
             expect(git(repo, "rev-parse", "HEAD")).toBe(head);
             expect(git(repo, "status", "--porcelain")).toBe("");
+            checkPendingConfig(repo, runtimeRoot, isolatedEnv);
         } finally {
             reportCodexAuthBoundary({
                 linkedAuth: join(auth.codexHome, "auth.json"),
@@ -517,7 +609,7 @@ describeCodex("real Codex paid E2E", () => {
             }
             rmSync(auth.home, {recursive: true, force: true});
         }
-    }, 660_000);
+    }, 1_080_000);
 
     test("installed Careful Skill activates the real Codex Hook before a destructive command", () => {
         const auth = isolatedCodexHome("parax-e2e-codex-hooks-");

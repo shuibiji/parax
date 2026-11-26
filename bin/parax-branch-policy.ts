@@ -139,7 +139,7 @@ function parseArgs(argv: readonly string[]): BranchArgs {
     return {
         action,
         projectRoot: resolve(values.get("--project") ?? defaultProjectRoot()),
-        slug: values.get("--slug") ?? deriveSlug(),
+        slug: values.get("--slug") ?? deriveSlug(process.cwd(), action !== "status"),
         ...(type ? {type: type as BranchType} : {}),
         ...(text ? {text} : {}),
         ...(values.get("--ticket") ? {ticket: values.get("--ticket")!} : {}),

@@ -2,9 +2,9 @@
  * @fileoverview 验证分支策略命令的模式接线和实时远端检查
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 import {writeProjectSettings} from "../lib/project-settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -141,6 +141,36 @@ afterEach(() => {
 });
 
 describe("branch policy CLI", () => {
+    test.each(["cold", "stale"])("reads the current project without updating a %s slug cache", (cacheState) => {
+        const cwd = join(realpathSync(repo), "src");
+        mkdirSync(cwd);
+        const childEnv: NodeJS.ProcessEnv = {...process.env, ...env};
+        delete childEnv.PARAX_PROJECT_SLUG;
+        const options = {cwd, env: childEnv};
+        const slug = `${basename(sandbox)}-origin`;
+        writeProjectSettings(slug, {base_branch: "trunk"}, env);
+        const cacheDir = join(env.PARAX_STATE_ROOT!, "slug-cache");
+        const cacheFile = join(cacheDir, cwd.replace(/\//g, "_"));
+        if (cacheState === "stale") {
+            mkdirSync(cacheDir);
+            writeFileSync(cacheFile, "src\n");
+        }
+
+        const status = Bun.spawnSync([process.execPath, CLI, "status"], options);
+        expect(status.exitCode, status.stderr.toString()).toBe(0);
+        expect(JSON.parse(status.stdout.toString())).toMatchObject({current: "main", base: "trunk"});
+        if (cacheState === "stale") {
+            expect(readFileSync(cacheFile, "utf8")).toBe("src\n");
+        } else {
+            expect(existsSync(cacheDir)).toBe(false);
+        }
+
+        const normal = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], options);
+        expect(normal.exitCode, normal.stderr.toString()).toBe(0);
+        expect(normal.stdout.toString()).toBe(slug);
+        expect(readFileSync(cacheFile, "utf8")).toBe(slug);
+    });
+
     test("uses origin HEAD and reports the complete protected set", () => {
         git(repo, "remote", "set-head", "origin", "main");
         const result = run("status");

@@ -27,7 +27,7 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
-const EXPECTED_CODEX_SKILL_COUNT = 26;
+const EXPECTED_CODEX_SKILL_COUNT = 27;
 const RETIRED_ASSETS = [
     "lib/retired-capability.ts",
     "skills/retired/SKILL.md",
@@ -302,6 +302,7 @@ describe("npm packaged installation selects Codex", () => {
     test("repeated setup keeps exactly one prefixed global registration per Skill", () => {
         expect(namesBeforeRepair).toHaveLength(EXPECTED_CODEX_SKILL_COUNT);
         expect(new Set(namesBeforeRepair).size).toBe(EXPECTED_CODEX_SKILL_COUNT);
+        expect(namesBeforeRepair).toContain("parax-config");
         expect(namesBeforeRepair).toContain("parax-plan");
         expect(namesBeforeRepair).toContain("parax-review");
         expect(namesBeforeRepair).toContain("parax-ship");

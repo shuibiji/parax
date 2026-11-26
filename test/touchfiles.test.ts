@@ -136,6 +136,25 @@ describe("paid test selection by changed files", () => {
         expect(selectTests(["README.md"]).selected).not.toContain(file);
     });
 
+    test("selects both config hosts for shared inputs and only the changed host suite for its own file", () => {
+        const claude = "test/skill-e2e-config.test.ts";
+        const codex = "test/skill-e2e-codex-real.test.ts";
+        for (const dependency of ["skills/config/SKILL.md.tmpl", "skills/config/SKILL.md", "bin/parax-config.ts",
+            "bin/parax-branch-policy.ts", "bin/parax-slug.ts", "lib/branch-policy.ts", "lib/project-settings.ts",
+            "lib/file-transaction.ts", "setup.ts"]) {
+            const selected = selectTests([dependency]);
+            expect(selected.reason).toBe("diff");
+            expect(selected.selected).toContain(claude);
+            expect(selected.selected).toContain(codex);
+        }
+        for (const file of [claude, codex]) {
+            expect(selectTests([file]).selected).toEqual([file]);
+            expect(selectTests(["README.md"]).selected).not.toContain(file);
+        }
+        expect(selectTests(["test/helpers/agent-sdk-runner.ts"]).selected).toContain(claude);
+        expect(selectTests(["test/helpers/agent-sdk-runner.ts"]).selected).not.toContain(codex);
+    });
+
     test("selects Learn E2E through its runtime dependencies and own test file", () => {
         const file = "test/skill-e2e-learn.test.ts";
         for (const dependency of [

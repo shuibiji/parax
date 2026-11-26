@@ -226,6 +226,11 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         tier: "gate",
     },
     {
+        skill: "config", mode: "n/a", kind: "external",
+        reason: "the host must present the current values and sources before asking and save only a completed choice",
+        externalTest: "test/skill-e2e-config.test.ts", tier: "gate",
+    },
+    {
         skill: "upgrade", mode: "n/a", kind: "external",
         reason: "CLI tests cover upgrade state while agent tests prove disabled checks avoid network and installs",
         externalTest: "test/skill-e2e-support-workflows.test.ts",

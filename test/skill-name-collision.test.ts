@@ -74,15 +74,15 @@ describe("host Skill name collision guard", () => {
         expect(
             collisions.map(({name}) => name).sort(),
             "known collision fixtures disappeared",
-        ).toEqual(["plan", "review"]);
+        ).toEqual(["config", "plan", "review"]);
         expect(collisions.map(({skill}) => externalSkillName(skill)).sort())
-            .toEqual(["parax-plan", "parax-review"]);
+            .toEqual(["parax-config", "parax-plan", "parax-review"]);
 
         const rewritten = rewriteClaudeSkillInvocations(
-            "/parax-plan /parax-review",
+            "/config /parax-config /parax-plan /parax-review",
             collisions.map(({skill}) => skill),
         );
-        expect(rewritten).toBe("/parax:plan /parax:review");
+        expect(rewritten).toBe("/config /parax:config /parax:plan /parax:review");
 
         const setup = readFileSync(join(ROOT, "setup.ts"), "utf8");
         expect(setup, "Claude Setup does not expose the parax Skill namespace")

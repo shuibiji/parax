@@ -435,7 +435,8 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
 
         const pluginSkills = join(pluginRoot, "skills");
         const installed = readdirSync(pluginSkills).sort();
-        expect(installed).toHaveLength(27);
+        expect(installed).toHaveLength(28);
+        expect(installed).toContain("config");
         expect(installed).toContain("plan");
         expect(installed).toContain("qa");
         expect(installed).toContain("qa-only");

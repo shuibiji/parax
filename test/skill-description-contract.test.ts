@@ -51,9 +51,9 @@ const RETIRED_LITERALS = [
 ] as const;
 
 describe("Skill discovery descriptions", () => {
-    test("all 27 descriptions are present, unique, and scan-sized", () => {
+    test("all 28 descriptions are present, unique, and scan-sized", () => {
         const entries = Object.entries(DESCRIPTION);
-        expect(entries).toHaveLength(27);
+        expect(entries).toHaveLength(28);
         expect(new Set(entries.map(([, value]) => value)).size).toBe(entries.length);
         for (const [name, value] of entries) {
             expect(value.length, `${name} description is too long for /skills`).toBeLessThanOrEqual(240);

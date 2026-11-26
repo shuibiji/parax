@@ -88,7 +88,7 @@ Not sure where to start?
 | Prepare a verified repository release | `/parax:ship` |
 
 <details>
-<summary><strong>Browse all 27 Skills</strong></summary>
+<summary><strong>Browse all 28 Skills</strong></summary>
 
 <!-- skills:en:start -->
 ### Planning and specification
@@ -141,6 +141,7 @@ Not sure where to start?
 | `/parax:careful` | Requires confirmation before destructive Bash operations |
 | `/parax:freeze` | Restricts Write and Edit operations to one directory |
 | `/parax:unfreeze` | Removes the active directory write limit |
+| `/parax:config` | Views or changes global settings and the current project's branch policy |
 | `/parax:upgrade` | Upgrades ParaX while preserving its installation mode |
 <!-- skills:en:end -->
 
@@ -150,8 +151,12 @@ Not sure where to start?
 
 | Host | Installed set | How Skills are exposed |
 |---|---:|---|
-| Claude Code | 27 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
-| Codex | 26 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
+| Claude Code | 28 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
+| Codex | 27 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
+
+In Claude Code, use `/parax:config`; in Codex, use `$parax-config`. With no arguments, the Skill shows the five public global settings and their sources, plus the branch policy if you're in a Git repository. It waits for your choice before changing anything. In a terminal, use `parax config` for global settings.
+
+To skip the menu, pass arguments in the session: `/parax:config list` shows all six global settings, and `$parax-config branch configure {"base_branch":"trunk"}` sets the base branch for the current project. Both hosts accept the same arguments.
 
 Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup installs their user-level lifecycle Hooks in `$CODEX_HOME/hooks.json`. The only omitted Skill is `$parax-codex`, because its job is to request Codex from another host. When Codex cannot obtain an external Claude review, ParaX completes the full single-host review and marks cross-model review unavailable. It never substitutes a second local Codex process and calls it another model.
 

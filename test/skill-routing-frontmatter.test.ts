@@ -77,7 +77,7 @@ const SKILLS = readdirSync(SKILLS_ROOT, {withFileTypes: true})
 
 describe("Skill routing frontmatter", () => {
     test("uses concise when_to_use guidance in every template and Claude product", () => {
-        expect(SKILLS).toHaveLength(27);
+        expect(SKILLS).toHaveLength(28);
         const templateGuidance = new Map<string, string>();
 
         for (const skill of SKILLS) {
@@ -110,7 +110,8 @@ describe("Skill routing frontmatter", () => {
             const templateRecord = frontmatterRecord(skillFile(skill, "SKILL.md.tmpl"));
             const productRecord = frontmatterRecord(skillFile(skill, "SKILL.md"));
             const productKeys = [
-                "name", "description", "allowed-tools", "when_to_use",
+                "name", "description", ...(skill === "config" ? ["argument-hint"] : []),
+                "allowed-tools", "when_to_use",
                 ...(["careful", "freeze"].includes(skill) ? ["hooks"] : []), "metadata",
             ];
             const templateKeys = [...productKeys];
@@ -127,6 +128,10 @@ describe("Skill routing frontmatter", () => {
                 expect(record["name"], `${skill} ${kind} name changed`).toBe(skill);
                 expect(typeof record["description"], `${skill} ${kind} description type changed`)
                     .toBe("string");
+                if (skill === "config") {
+                    expect(record["argument-hint"], `${skill} ${kind} argument-hint changed`)
+                        .toBe("[list|get|set|reset|defaults|is-set … | branch status | branch configure <json>]");
+                }
                 expect(Array.isArray(record["allowed-tools"]), `${skill} ${kind} allowed-tools type changed`)
                     .toBe(true);
                 expect(

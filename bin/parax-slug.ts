@@ -195,9 +195,10 @@ export function sanitizeBranch(raw: string): string {
 /**
  * 算出当前目录的项目代号：环境变量、当前目录的记录、最外层带 origin 的仓库、项目最外层目录名、当前目录名，最后用 unknown
  * @param cwd 推导所在的目录
+ * @param persistCache 是否把算出的项目代号写入缓存
  * @returns 当前项目代号
  */
-export function deriveSlug(cwd: string = process.cwd()): string {
+export function deriveSlug(cwd: string = process.cwd(), persistCache = true): string {
     const fromEnv = (process.env.PARAX_PROJECT_SLUG ?? "") !== "";
     let slug = keepSlugCharacters(process.env.PARAX_PROJECT_SLUG ?? "");
     const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
@@ -235,7 +236,7 @@ export function deriveSlug(cwd: string = process.cwd()): string {
     if (slug === "") {
         slug = keepSlugCharacters(basename(cwd));
     }
-    if (slug !== "" && !fromEnv && readCache(cacheFile) !== slug) {
+    if (persistCache && slug !== "" && !fromEnv && readCache(cacheFile) !== slug) {
         writeCache(cacheFile, slug);
     }
     return slug !== "" ? slug : "unknown";

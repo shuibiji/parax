@@ -841,6 +841,18 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "A real agent reads the learn prose, executes search, and retrieves the seeded JSONL record",
     },
     {
+        skill: "config", kind: "cli-integration",
+        testFile: "test/config-skill-contract.test.ts",
+        testName: "both installed hosts guard the project writer and return the applied patch",
+        observable: "The emitted Git check avoids the writer outside a worktree; inside, the same block passes the original stdin to configure and returns the current project's readable settings.",
+    },
+    {
+        skill: "config", kind: "agent-e2e", mode: "direct",
+        testFile: "test/skill-e2e-config.test.ts",
+        testName: "config shows current settings before asking and saves only the answered choice",
+        observable: "The selected Skill presents the effective settings before the native question, then one answered choice changes only the selected global setting.",
+    },
+    {
         skill: "upgrade",
         kind: "cli-integration",
         testFile: "test/upgrade-check.test.ts",

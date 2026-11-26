@@ -47,6 +47,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     codex: ["parax-codex.ts", "read-only"],
     learn: ["parax-learning.ts"],
     upgrade: ["upgrade"],
+    config: ["currentInteractiveConfigSpecs", 'parax-branch-policy.ts" configure'],
     qa: ["## Reproduced-failure Repair", "kind:\"supersede\"", "issue-owned commit"],
     "qa-only": ["Keep the checkout and Git state as found", "report-only", 'parax-qa-run.ts" finalize'],
     checklists: ["security", "testing"],

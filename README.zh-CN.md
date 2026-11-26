@@ -88,7 +88,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | 准备一次经过验证的仓库发布 | `/parax:ship` |
 
 <details>
-<summary><strong>查看全部 27 个 Skill</strong></summary>
+<summary><strong>查看全部 28 个 Skill</strong></summary>
 
 <!-- skills:zh:start -->
 ### 计划与规格
@@ -141,6 +141,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:careful` | 运行破坏性 Bash 前要求确认 |
 | `/parax:freeze` | 把 Write 和 Edit 限制在一个目录内 |
 | `/parax:unfreeze` | 解除当前目录写入限制 |
+| `/parax:config` | 查看或修改全局设置和当前项目的分支策略 |
 | `/parax:upgrade` | 保持原安装方式升级 ParaX |
 <!-- skills:zh:end -->
 
@@ -150,8 +151,12 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 | 宿主 | 安装数量 | 使用方式 |
 |---|---:|---|
-| Claude Code | 27 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
-| Codex | 26 个 Skill | 在 `$CODEX_HOME/skills` 下提供顶层 `$parax-*` 链接；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
+| Claude Code | 28 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
+| Codex | 27 个 Skill | 在 `$CODEX_HOME/skills` 下提供顶层 `$parax-*` 链接；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
+
+在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`。不带参数时，先显示五项公开全局设置的当前值和来源；如果在 Git 仓库里，还会显示当前项目的分支策略。选好要改的内容后才会保存。在终端里用 `parax config` 管理全局设置。
+
+两个宿主都可以直接带参数调用，跳过菜单。例如，`/parax:config list` 列出全部六项全局设置，`$parax-config branch configure {"base_branch":"trunk"}` 把当前项目的基础分支设为 `trunk`。
 
 Codex 现在可以使用 `$parax-careful`、`$parax-freeze` 和 `$parax-unfreeze`。Setup 会把这些安全 Skill 需要的用户级 Hook 安装到 `$CODEX_HOME/hooks.json`。Codex 只少 `$parax-codex`，因为它的用途是在另一个宿主里请求 Codex。Codex 无法取得外部 Claude 评审时，ParaX 会完成一轮完整的单宿主评审，并明确标记跨模型评审不可用；不会再起一个本地 Codex 冒充第二种模型。
 
