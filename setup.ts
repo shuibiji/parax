@@ -53,6 +53,7 @@ import {
     type CodexPluginIdentity,
 } from "./lib/codex-plugin.ts";
 import {
+    configValueLabel,
     confirmSetupPlan,
     formatConfigChanges,
     promptForConfigChanges,
@@ -82,7 +83,6 @@ import {
     currentInteractiveConfigSpecs,
     getConfigValue,
 } from "./bin/parax-config.ts";
-import {uiText} from "./lib/ui-locale.ts";
 import {
     createSetupCapabilityPlan,
     isSetupCapability,
@@ -1150,11 +1150,11 @@ async function ensureChromiumAvailable(
     initial: BrowserChromiumProbeResult,
 ): Promise<string> {
     if (initial.ok) {
-        return uiText("setup.status.ready");
+        return "ready";
     }
     await tui.step(
-        uiText("setup.chromium.installing"),
-        uiText("setup.chromium.installed"),
+        "Installing Playwright Chromium",
+        "Chromium installed and launch verified",
         async () => {
             await ensureBrowserChromiumAsync({
                 /**
@@ -1170,7 +1170,7 @@ async function ensureChromiumAvailable(
             });
         },
     );
-    return uiText("setup.status.installedVerified");
+    return "installed and verified";
 }
 
 /**
@@ -1181,17 +1181,15 @@ async function ensureChromiumAvailable(
 function codexSecondVoiceLabel(status: CodexSecondVoiceStatus): string {
     switch (status.state) {
         case "ready":
-            return status.version || uiText("setup.status.ready");
+            return status.version || "ready";
         case "missing":
-            return uiText("setup.status.notInstalled");
+            return "not installed";
         case "auth-required":
-            return uiText("setup.status.signInRequired");
+            return "sign-in required";
         case "version-bad":
-            return uiText("setup.status.needsUpdate", {
-                version: status.version || uiText("setup.status.installedVersion"),
-            });
+            return `${status.version || "installed version"} needs an update`;
         case "unknown":
-            return uiText("setup.status.unavailable");
+            return "status unavailable";
     }
 }
 
@@ -1216,13 +1214,13 @@ async function ensureCodexAvailable(
         throw new Error(`Codex readiness could not be determined${details}`);
     }
 
-    let progressLabel = uiText("setup.codex.installing");
+    let progressLabel = "Installing Codex CLI";
     if (initial.state === "version-bad") {
-        progressLabel = uiText("setup.codex.updating");
+        progressLabel = "Updating Codex CLI";
     }
     await tui.step(
         progressLabel,
-        uiText("setup.codex.installed"),
+        "Codex CLI installed",
         async () => {
             const result = await installCodexCli(process.cwd());
             if (!result.ok) {
@@ -1243,7 +1241,7 @@ async function ensureCodexAvailable(
         throw new Error(`Codex was installed but is not ready${details}`);
     }
     if (status.state === "auth-required") {
-        return uiText("setup.codex.installedLogin");
+        return "installed — run codex login";
     }
     return codexSecondVoiceLabel(status);
 }
@@ -1258,24 +1256,13 @@ interface SetupSelection {
 
 // Default Setup 中需要明确展示的高影响配置
 const DEFAULT_SETUP_CONFIG_ROWS = [
-    ["branch_naming_default", "setup.status.branchNaming"],
-    ["update_check", "config.label.update_check"],
-    ["auto_upgrade", "config.label.auto_upgrade"],
-    ["claude_api_recovery", "config.label.claude_api_recovery"],
-    ["cross_project_learnings", "config.label.cross_project_learnings"],
-    ["question_tuning", "config.label.question_tuning"],
+    ["branch_naming_default", "Branch creation"],
+    ["update_check", "Automatic update checks"],
+    ["auto_upgrade", "Automatic upgrades"],
+    ["claude_api_recovery", "Claude API failure recovery"],
+    ["cross_project_learnings", "Cross-project learnings"],
+    ["question_tuning", "Question tuning"],
 ] as const;
-
-/**
- * 返回配置值的本地化展示文字
- * @param value 配置值
- * @returns 本地化值或原值
- */
-function setupConfigValueLabel(value: string): string {
-    const key = `config.value.${value}`;
-    const label = uiText(key);
-    return label === key ? value : label;
-}
 
 /**
  * 生成 Default Setup 的配置状态行
@@ -1286,14 +1273,14 @@ function defaultSetupStatusRows(): Array<{
     value: string;
     state: "ready";
 }> {
-    return DEFAULT_SETUP_CONFIG_ROWS.map(([configKey, labelKey]) => {
+    return DEFAULT_SETUP_CONFIG_ROWS.map(([configKey, label]) => {
         const value = getConfigValue(configKey);
         if (value === null) {
             throw new Error(`unknown Setup config key: ${configKey}`);
         }
         return {
-            label: uiText(labelKey),
-            value: setupConfigValueLabel(value),
+            label,
+            value: configValueLabel(value),
             state: "ready",
         };
     });
@@ -1339,8 +1326,8 @@ async function enableContextMode(
             let alreadyInstalled = false;
             let version = "";
             await tui.step(
-                uiText("setup.contextMode.enabling", {host: host.displayName}),
-                uiText("setup.contextMode.enabled", {host: host.displayName}),
+                `Enabling Context Mode for ${host.displayName}`,
+                `Context Mode enabled for ${host.displayName}`,
                 async () => {
                     const result = await enableContextModeHost(
                         setupContextModeHost(host),
@@ -1354,30 +1341,22 @@ async function enableContextMode(
                 },
             );
             const value = alreadyInstalled && version
-                ? uiText("setup.status.unchangedVersion", {version})
-                : uiText("setup.status.installedVerified");
-            hostLines.push(uiText("setup.summary.contextModeHost", {
-                host: host.displayName,
-                value,
-            }));
+                ? `unchanged (${version})`
+                : "installed and verified";
+            hostLines.push(`Context Mode for ${host.displayName}: ${value}`);
             if (!alreadyInstalled) {
-                restartLines.push(uiText("setup.summary.contextModeRestart", {
-                    host: host.displayName,
-                }));
+                restartLines.push(`Restart ${host.displayName} to load Context Mode`);
             }
         } catch (error) {
             const message = setupErrorMessage(error);
             failures.push(`Context Mode ${host.displayName}: ${message}`);
-            hostLines.push(uiText("setup.summary.contextModeHost", {
-                host: host.displayName,
-                value: uiText("setup.status.failed"),
-            }));
+            hostLines.push(`Context Mode for ${host.displayName}: failed`);
         }
     }
     return {
         status: failures.length === 0
-            ? uiText("setup.status.ready")
-            : uiText("setup.status.failed"),
+            ? "ready"
+            : "failed",
         hostLines,
         restartLines,
         failures,
@@ -1476,17 +1455,17 @@ async function installTargetsUnlocked(
     if (initialCodex.state === "ready") {
         codexState = "ready";
     }
-    let chromiumValue = uiText("setup.status.notInstalled");
+    let chromiumValue = "not installed";
     let chromiumState: "ready" | "optional" = "optional";
     if (chromium.ok) {
-        chromiumValue = uiText("setup.status.ready");
+        chromiumValue = "ready";
         chromiumState = "ready";
     }
     const contextModeHosts = targets.filter((host) => {
         const status = contextMode.get(host.name);
         return status?.installed === true && status.enabled;
     });
-    let contextModeValue = uiText("setup.status.notInstalled");
+    let contextModeValue = "not installed";
     let contextModeState: "ready" | "optional" = "optional";
     if (contextModeHosts.length === targets.length) {
         const versions = [...new Set(contextModeHosts
@@ -1494,7 +1473,7 @@ async function installTargetsUnlocked(
             .filter((version): version is string => Boolean(version)))];
         contextModeValue = versions.length > 0
             ? versions.join(", ")
-            : uiText("setup.status.ready");
+            : "ready";
         contextModeState = "ready";
     } else if (contextModeHosts.length > 0) {
         contextModeValue = contextModeHosts.map(({displayName}) => displayName).join(", ");
@@ -1504,22 +1483,22 @@ async function installTargetsUnlocked(
         : [];
     tui.status([
         {
-            label: uiText("setup.status.hostTarget"),
+            label: "Host target",
             value: targets.map(({displayName}) => displayName).join(", "),
             state: "action",
         },
         {
-            label: uiText("setup.status.codexSecondVoice"),
+            label: "Codex second voice",
             value: codexSecondVoiceLabel(initialCodex),
             state: codexState,
         },
         {
-            label: uiText("setup.status.chromium"),
+            label: "Playwright Chromium",
             value: chromiumValue,
             state: chromiumState,
         },
         {
-            label: uiText("setup.status.contextMode"),
+            label: "Context Mode",
             value: contextModeValue,
             state: contextModeState,
         },
@@ -1529,7 +1508,7 @@ async function installTargetsUnlocked(
 
     const failures: string[] = [];
     const hostIntegration = new Map<string, boolean>();
-    let codexStatus = uiText("setup.status.skipped");
+    let codexStatus = "skipped";
     if (initialCodex.state === "ready" || initialCodex.state === "auth-required") {
         codexStatus = codexSecondVoiceLabel(initialCodex);
     }
@@ -1543,14 +1522,14 @@ async function installTargetsUnlocked(
         } catch (error) {
             const message = setupErrorMessage(error);
             failures.push(`Codex CLI: ${message}`);
-            codexStatus = uiText("setup.status.failed");
+            codexStatus = "failed";
             codexDependencyReady = false;
             process.stderr.write(`Codex CLI: ${message}\n`);
         }
     }
 
     for (const host of targets) {
-        const label = uiText("setup.host.installing", {host: host.displayName});
+        const label = `Installing ParaX for ${host.displayName}`;
         if (host.name === "codex" && !codexDependencyReady) {
             hostIntegration.set(host.name, false);
             continue;
@@ -1560,7 +1539,7 @@ async function installTargetsUnlocked(
             assertSkillsAvailable(host);
             await tui.step(
                 label,
-                uiText("setup.host.ready", {host: host.displayName}),
+                `${host.displayName} ready`,
                 () => installFor(host),
             );
             hostIntegration.set(host.name, true);
@@ -1572,9 +1551,9 @@ async function installTargetsUnlocked(
         }
     }
 
-    let chromiumStatus = uiText("setup.status.skipped");
+    let chromiumStatus = "skipped";
     if (chromium.ok) {
-        chromiumStatus = uiText("setup.status.ready");
+        chromiumStatus = "ready";
     }
     if (selection?.capabilities.browser && !chromium.ok) {
         try {
@@ -1582,12 +1561,12 @@ async function installTargetsUnlocked(
         } catch (error) {
             const message = setupErrorMessage(error);
             failures.push(`Browser automation: ${message}`);
-            chromiumStatus = uiText("setup.status.failed");
+            chromiumStatus = "failed";
             process.stderr.write(`Browser automation: ${message}\n`);
         }
     }
 
-    let contextModeStatus = uiText("setup.status.skipped");
+    let contextModeStatus = "skipped";
     if (contextModeHosts.length === targets.length) {
         contextModeStatus = contextModeValue;
     }
@@ -1604,21 +1583,19 @@ async function installTargetsUnlocked(
         }
     }
 
-    let configStatus = uiText("setup.status.unchanged");
+    let configStatus = "unchanged";
     if (selection && selection.configChanges.length > 0) {
         try {
             await tui.step(
-                uiText("setup.config.applying"),
-                uiText("setup.config.applied"),
+                "Applying Config overrides",
+                "Config overrides applied",
                 () => applyConfigChanges(selection.configChanges),
             );
-            configStatus = uiText("setup.status.changedCount", {
-                count: String(selection.configChanges.length),
-            });
+            configStatus = `${selection.configChanges.length} setting(s) changed`;
         } catch (error) {
             const message = setupErrorMessage(error);
             failures.push(`Config: ${message}`);
-            configStatus = uiText("setup.status.failed");
+            configStatus = "failed";
             process.stderr.write(`Config: ${message}\n`);
         }
     }
@@ -1626,25 +1603,25 @@ async function installTargetsUnlocked(
     const finalCodex = probeCodexSecondVoice(REPO_ROOT, codexEnvironment);
     const hostRemediation: string[] = [];
     const hostLines = targets.map((host) => {
-        let value = uiText("setup.status.failed");
+        let value = "failed";
         if (hostIntegration.get(host.name)) {
             if (host.name === "codex") {
                 if (finalCodex.state === "ready") {
-                    value = uiText("setup.status.ready");
+                    value = "ready";
                 } else if (finalCodex.state === "auth-required") {
-                    value = uiText("setup.status.signInRequired");
+                    value = "sign-in required";
                 } else {
-                    value = uiText("setup.status.unavailable");
+                    value = "status unavailable";
                 }
             } else if (hostCliAvailable(host)) {
-                value = uiText("setup.status.ready");
+                value = "ready";
             } else {
-                value = uiText("setup.status.cliNotDetected");
+                value = "integration installed; host CLI not detected";
             }
         }
-        if (!repair && hostIntegration.get(host.name) && value === uiText("setup.status.cliNotDetected")) {
+        if (!repair && hostIntegration.get(host.name) && value === "integration installed; host CLI not detected") {
             failures.push(`${host.displayName}: CLI not detected`);
-            hostRemediation.push(uiText("setup.summary.hostCliMissing", {host: host.displayName}));
+            hostRemediation.push(`Next step for ${host.displayName}: install its CLI and rerun Setup`);
         }
         if (
             !repair
@@ -1656,61 +1633,55 @@ async function installTargetsUnlocked(
         ) {
             failures.push(`${host.displayName}: CLI unavailable`);
         }
-        return uiText("setup.summary.host", {host: host.displayName, value});
+        return `${host.displayName}: ${value}`;
     });
 
     const summary: string[] = [];
     if (selection) {
-        summary.push(uiText("setup.summary.profile", {
-            value: uiText(`setup.profile.${selection.profile}`),
-        }));
+        summary.push(`Profile: ${selection.profile === "default" ? "Default installation" : "Custom installation"}`);
     }
     if (selection?.profile === "default") {
         for (const row of defaultStatusRows) {
-            summary.push(uiText("setup.summary.setting", {
-                label: row.label,
-                value: row.value,
-            }));
+            summary.push(`${row.label}: ${row.value}`);
         }
     }
     summary.push(
         ...hostLines,
         ...hostRemediation,
-        uiText("setup.summary.codex", {value: codexStatus}),
-        uiText("setup.summary.chromium", {value: chromiumStatus}),
-        uiText("setup.summary.contextMode", {value: contextModeStatus}),
+        `Codex second voice: ${codexStatus}`,
+        `Playwright Chromium: ${chromiumStatus}`,
+        `Context Mode: ${contextModeStatus}`,
         ...contextModeHostLines,
         ...contextModeRestartLines,
-        uiText("setup.summary.config", {value: configStatus}),
-        uiText("setup.summary.settings"),
+        `Config: ${configStatus}`,
+        "Settings: parax config",
     );
     if (
         targets.some((host) => host.name === "codex")
         && hostIntegration.get("codex")
     ) {
-        summary.push(uiText("setup.summary.codexHooks"));
+        summary.push("Codex safety Hooks: open /hooks to review and trust the ParaX definitions");
     }
     if (targets.some((host) => host.name === "codex")) {
         const config = printable(join(CODEX_HOME, "config.toml"));
-        summary.push(uiText("setup.summary.codexModel", {
-            model: CODEX_MODEL.model,
-            source: uiText(`setup.summary.codexModelSource.${CODEX_MODEL.source}`, {config}),
-        }));
+        const source = CODEX_MODEL.source === "config" ? `from ${config}`
+            : CODEX_MODEL.source === "flag" ? "from --model" : "default";
+        summary.push(`Codex skill model: ${CODEX_MODEL.model} (${source}); after changing the Codex model, run parax setup --repair`);
         if (CODEX_MODEL.source === "flag") {
-            summary.push(uiText("setup.summary.codexModelOnce", {config}));
+            summary.push(`--model applies to this setup only; to keep it, set model in ${config}`);
         }
     }
     if (finalCodex.state === "auth-required" && selection?.capabilities.codex) {
-        summary.push(uiText("setup.summary.codexLogin"));
+        summary.push("Next step: run codex login");
     }
     if (tui.active) {
         tui.summary(summary);
     } else {
         process.stdout.write(`${summary.join("\n")}\n`);
     }
-    let finishMessage = uiText("setup.complete");
+    let finishMessage = "ParaX is ready";
     if (failures.length > 0) {
-        finishMessage = uiText("setup.completeWithIssues");
+        finishMessage = "ParaX setup completed with issues";
     }
     tui.finish(finishMessage);
     if (failures.length > 0) {
@@ -1783,7 +1754,7 @@ function setupCapabilityPromptState(targets: readonly HostConfig[]): {
         codexVersion: codexAvailable ? codex.version : undefined,
         contextModeAvailable,
         contextModeVersion: contextModeAvailable
-            ? contextModeVersions.join(", ") || uiText("setup.status.ready")
+            ? contextModeVersions.join(", ") || "ready"
             : undefined,
     };
 }
@@ -1851,27 +1822,23 @@ async function resolveSetupSelection(
     if (configChanges === null) {
         return null;
     }
-    const enabled = Object.entries(capabilities)
-        .filter(([, value]) => value)
-        .map(([name]) => uiText(
-            `setup.capability.${name === "contextMode" ? "context-mode" : name}`,
-        ));
-    let enabledValue = uiText("setup.status.none");
+    const enabled = [
+        capabilities.browser && "Browser automation",
+        capabilities.codex && "Codex second voice",
+        capabilities.contextMode && "Context Mode",
+    ].filter(Boolean);
+    let enabledValue = "none";
     if (enabled.length > 0) {
         enabledValue = enabled.join(", ");
     }
-    let configPreview = [uiText("setup.preview.configNone")];
+    let configPreview = ["Config overrides: none"];
     if (configChanges.length > 0) {
         configPreview = formatConfigChanges(configChanges, configSpecs);
     }
     const preview = [
-        uiText("setup.preview.profile", {value: uiText(`setup.profile.${profile}`)}),
-        uiText("setup.preview.hosts", {
-            value: targets.map(({displayName}) => displayName).join(", "),
-        }),
-        uiText("setup.preview.capabilities", {
-            value: enabledValue,
-        }),
+        "Profile: Custom installation",
+        `Hosts: ${targets.map(({displayName}) => displayName).join(", ")}`,
+        `Capabilities: ${enabledValue}`,
         ...configPreview,
     ];
     const resolved = {profile, capabilities, configChanges, configSpecs};

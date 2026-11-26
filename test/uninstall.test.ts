@@ -47,7 +47,6 @@ beforeEach(() => {
         HOME: home,
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: stateRoot,
-        PARAX_LANG: "en",
     });
     rmSync(stateRoot, {recursive: true, force: true});
 });
@@ -220,15 +219,15 @@ describe("parax-uninstall", () => {
         expect(result.stdout).toContain("Nothing to remove");
     });
 
-    test("localizes user-facing output without changing command flags", () => {
+    test("keeps English output under a Chinese locale and the retired language override", () => {
         const result = run(
             ["--force"],
             undefined,
             stateRoot,
-            {PARAX_LANG: "zh-CN"},
+            {LC_ALL: "zh_CN.UTF-8", PARAX_LANG: "zh-CN"},
         );
         expect(result.exitCode).toBe(0);
-        expect(result.stdout).toContain("没有需要移除的内容");
+        expect(result.stdout.trim()).toBe("Nothing to remove — ParaX is not installed.");
     });
 
     test("without confirmation previews owned artifacts and removes nothing", () => {

@@ -90,7 +90,7 @@ beforeAll(() => {
     for (const relative of ["PARAX.md", "setup", "setup.ps1", "setup.ts"]) {
         copyFileSync(join(ROOT, relative), join(source, relative));
     }
-    for (const directory of ["bin", "hooks", "hosts", "lib", "scripts", "skills", "locales"]) {
+    for (const directory of ["bin", "hooks", "hosts", "lib", "scripts", "skills"]) {
         const target = join(source, directory);
         rmSync(target, {recursive: true, force: true});
         cpSync(join(ROOT, directory), target, {recursive: true});
@@ -168,6 +168,8 @@ describe("Git source installation", () => {
             "recovery-hook",
         ))).toBe(true);
         expect(existsSync(join(env.HOME, ".parax", "runtime", "PARAX.md"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".parax", "runtime", "locales"))).toBe(false);
+        expect(existsSync(join(env.HOME, ".codex", "parax", "locales"))).toBe(false);
         expect(existsSync(join(env.HOME, ".codex", "parax", "bin", "parax.ts"))).toBe(true);
         expect(existsSync(join(
             env.HOME,

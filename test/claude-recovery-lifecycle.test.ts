@@ -50,16 +50,16 @@ describe("Claude recovery public configuration", () => {
 
     test("Default Setup shows the resolved recovery setting without forcing it", () => {
         const setup = source("setup.ts");
-        expect(setup).toContain('["claude_api_recovery", "config.label.claude_api_recovery"]');
+        const start = setup.indexOf("const DEFAULT_SETUP_CONFIG_ROWS");
+        expect(setup.slice(start, setup.indexOf("] as const;", start))).toContain('"claude_api_recovery"');
     });
 
-    test("both UI languages explain the setting and its values", () => {
-        const english = source("locales/en.json");
-        const chinese = source("locales/zh-CN.json");
-        expect(english).toContain('"config.label.claude_api_recovery"');
-        expect(english).toContain("API failure recovery");
-        expect(chinese).toContain('"config.label.claude_api_recovery"');
-        expect(chinese).toContain("API 中断自动恢复");
+    test("the interactive recovery setting has a display label and respects the stored value", () => {
+        const spec = resolveInteractiveConfigSpecs({claude_api_recovery: "false"})
+            .find(({key}) => key === "claude_api_recovery");
+        expect(spec).toMatchObject({current: "false", source: "set"});
+        expect(spec?.label.trim()).toBeTruthy();
+        expect(spec?.label).not.toBe("claude_api_recovery");
     });
 });
 
@@ -187,10 +187,11 @@ describe("Claude recovery lifecycle ownership", () => {
     test("Uninstall stops only verified recovery workers before state removal", () => {
         const uninstall = source("bin/parax-uninstall.ts");
         expect(uninstall).toContain("inspectClaudeRecovery");
-        expect(uninstall).toContain("stopAllClaudeRecoveryWorkers");
-        expect(uninstall).toContain('uiText("uninstall.recoveryFailed"');
-        expect(uninstall.indexOf("stopAllClaudeRecoveryWorkers"))
-            .toBeLessThan(uninstall.indexOf("rmSync(target"));
+        const stop = uninstall.indexOf("stopAllClaudeRecoveryWorkers()");
+        const removal = uninstall.indexOf("rmSync(target");
+        expect(stop).toBeGreaterThan(-1);
+        expect(stop).toBeLessThan(removal);
+        expect(uninstall.slice(stop, removal)).toContain("recoveryStop.refused > 0");
     });
 
     test("the bilingual README states scope default and hard-hang boundary", () => {

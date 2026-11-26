@@ -3,7 +3,6 @@
  */
 
 import {intro, note, outro, spinner} from "@clack/prompts";
-import {uiText} from "./ui-locale.ts";
 
 // 宽终端使用的 ParaX 标识
 const WIDE_BANNER = [
@@ -99,7 +98,7 @@ export function createSetupTui(quiet: boolean): SetupTui {
                 ? WIDE_BANNER.join("\n")
                 : COMPACT_BANNER;
             process.stdout.write(`${color(banner, "36", rich)}\n\n`);
-            intro(uiText("setup.title"));
+            intro("Guided setup");
         },
         /**
          * 设置动态步骤总数
@@ -117,7 +116,7 @@ export function createSetupTui(quiet: boolean): SetupTui {
             if (!active) {
                 return;
             }
-            note(items.map((item) => statusLine(item, rich)).join("\n"), uiText("setup.systemCheck"));
+            note(items.map((item) => statusLine(item, rich)).join("\n"), "System check");
         },
         /**
          * 运行并展示一个安装步骤
@@ -133,11 +132,7 @@ export function createSetupTui(quiet: boolean): SetupTui {
             }
             const progress = spinner();
             const progressLabel = stepTotal > 0
-                ? uiText("setup.stepProgress", {
-                    current: String(currentStep),
-                    total: String(stepTotal),
-                    label,
-                })
+                ? `[${currentStep}/${stepTotal}] ${label}`
                 : label;
             progress.start(progressLabel);
             try {
@@ -145,7 +140,7 @@ export function createSetupTui(quiet: boolean): SetupTui {
                 progress.stop(success);
                 return result;
             } catch (error) {
-                progress.stop(uiText("setup.stepFailed", {label}));
+                progress.stop(`${label} failed`);
                 throw error;
             }
         },
@@ -155,7 +150,7 @@ export function createSetupTui(quiet: boolean): SetupTui {
          */
         summary(lines) {
             if (active && lines.length > 0) {
-                note(lines.join("\n"), uiText("setup.ready"));
+                note(lines.join("\n"), "Ready");
             }
         },
         /**

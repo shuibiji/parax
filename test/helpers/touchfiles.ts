@@ -522,7 +522,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "skills/plan-tune/**", "bin/parax-config.ts", "bin/parax-question-log.ts",
         "bin/parax-question-preference.ts", "bin/parax-slug.ts",
         "lib/jsonl-store.ts", "lib/file-transaction.ts", "lib/project-settings.ts",
-        "lib/branch-policy.ts", "lib/ui-locale.ts",
+        "lib/branch-policy.ts",
         "scripts/question-registry.ts", "scripts/one-way-doors.ts",
         "test/helpers/transcript-analysis.ts", "test/helpers/autoplan-dual-voice.ts",
         "test/helpers/command-file-operands.ts", "test/skill-e2e-plan-tune.test.ts",

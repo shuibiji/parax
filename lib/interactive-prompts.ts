@@ -11,7 +11,6 @@ import {
     select,
 } from "@clack/prompts";
 
-import {uiText} from "./ui-locale.ts";
 import {
     setupCapabilityChoices,
     type SetupCapability,
@@ -128,10 +127,8 @@ function hostAvailabilityHint(
     selectedByDefault: boolean,
 ): string {
     return [
-        host.available
-            ? uiText("setup.hosts.detected")
-            : uiText("setup.hosts.notDetected"),
-        ...(selectedByDefault ? [uiText("setup.hosts.default")] : []),
+        host.available ? "detected on PATH" : "not detected on PATH",
+        ...(selectedByDefault ? ["default"] : []),
     ].join(" · ");
 }
 
@@ -148,7 +145,7 @@ export async function promptForHosts(
     api: PromptApi = DEFAULT_PROMPT_API,
 ): Promise<string[] | null> {
     const selected = await api.multiselect({
-        message: uiText("setup.hosts.question"),
+        message: "Where should ParaX install its Skills?",
         options: hosts.map((host) => ({
             value: host.name,
             label: host.label,
@@ -159,7 +156,7 @@ export async function promptForHosts(
     });
 
     if (api.isCancel(selected)) {
-        api.cancel(uiText("setup.cancelled"));
+        api.cancel("Setup cancelled");
         return null;
     }
     if (
@@ -185,17 +182,17 @@ export async function promptForQuestionTuning(
     api: PromptApi = DEFAULT_PROMPT_API,
 ): Promise<boolean | null> {
     const selected = await api.select({
-        message: uiText("setup.questionTuning.question"),
+        message: "Enable question tuning? ParaX can stop asking questions you have already settled.",
         options: [
             {
                 value: "no",
-                label: uiText("setup.questionTuning.notNow"),
-                hint: uiText("setup.questionTuning.notNowHint"),
+                label: "Not now",
+                hint: "default; turn it on later with parax config set question_tuning true",
             },
             {
                 value: "yes",
-                label: uiText("setup.questionTuning.enable"),
-                hint: uiText("setup.questionTuning.enableHint"),
+                label: "Enable",
+                hint: "records the questions ParaX asks so /plan-tune can answer the ones you tune",
             },
         ],
         initialValue: "no",
@@ -216,24 +213,24 @@ export async function promptForSetupProfile(
     api: PromptApi = DEFAULT_PROMPT_API,
 ): Promise<SetupProfile | null> {
     const selected = await api.select({
-        message: uiText("setup.profile.question"),
+        message: "How should ParaX install?",
         options: [
             {
                 value: "default",
-                label: uiText("setup.profile.default"),
-                hint: uiText("setup.profile.defaultHint"),
+                label: "Default installation",
+                hint: "installs selected hosts and Browser automation with safe Config defaults",
             },
             {
                 value: "custom",
-                label: uiText("setup.profile.custom"),
-                hint: uiText("setup.profile.customHint"),
+                label: "Custom installation",
+                hint: "choose capabilities and review every user-facing setting",
             },
-            {value: "cancel", label: uiText("setup.profile.cancel")},
+            {value: "cancel", label: "Cancel"},
         ],
         initialValue: "default",
     });
     if (api.isCancel(selected) || selected === "cancel") {
-        api.cancel(uiText("setup.cancelled"));
+        api.cancel("Setup cancelled");
         return null;
     }
     if (selected === "default" || selected === "custom") {
@@ -310,26 +307,29 @@ function capabilityHint(
 ): string {
     const available = capabilityAvailable(name, state);
     const version = capabilityVersion(name, state);
-    const parts = [
-        available
-            ? version
-                ? uiText("setup.capabilities.installedVersion", {version})
-                : uiText("setup.capabilities.installed")
-            : uiText(`setup.capabilities.${name}InstallHint`),
-    ];
+    const parts: string[] = [];
+    if (available) {
+        parts.push(version ? `installed (${version})` : "installed");
+    } else if (name === "browser") {
+        parts.push("installs Playwright Chromium for browser-dependent Skills");
+    } else if (name === "codex") {
+        parts.push("installs the official Codex CLI for second-voice reviews");
+    } else {
+        parts.push("installs the official Context Mode plugin for the selected hosts");
+    }
     if (name === "context-mode") {
         parts.push(
-            uiText("setup.capabilities.thirdParty"),
-            uiText("setup.capabilities.longTasksRecommended"),
+            "third-party add-on",
+            "recommended for long tasks",
         );
     }
     if (profile === "default" && name === "codex") {
-        parts.push(uiText("setup.capabilities.recommended"));
+        parts.push("recommended");
     }
     if (required) {
-        parts.push(uiText("setup.capabilities.requiredByHost"));
+        parts.push("required by the selected Codex host");
     } else if (available) {
-        parts.push(uiText("setup.capabilities.leaveInstalled"));
+        parts.push("unselect to leave installed and unchanged");
     }
     return parts.join(" · ");
 }
@@ -354,12 +354,14 @@ export async function promptForSetupCapabilities(
     }
     const optional = choices.filter(({required}) => !required);
     const selected = await api.multiselect({
-        message: uiText(profile === "default"
-            ? "setup.capabilities.defaultQuestion"
-            : "setup.capabilities.customQuestion"),
+        message: profile === "default"
+            ? "Which optional add-ons should ParaX enable?"
+            : "Which capabilities should ParaX enable?",
         options: choices.map((choice) => ({
             value: choice.name,
-            label: uiText(`setup.capability.${choice.name}`),
+            label: choice.name === "browser"
+                ? "Browser automation"
+                : choice.name === "codex" ? "Codex second voice" : "Context Mode",
             hint: capabilityHint(choice.name, choice.required, profile, state),
             disabled: choice.required || undefined,
         })),
@@ -369,7 +371,7 @@ export async function promptForSetupCapabilities(
         required: false,
     });
     if (api.isCancel(selected)) {
-        api.cancel(uiText("setup.cancelled"));
+        api.cancel("Setup cancelled");
         return null;
     }
     if (
@@ -395,13 +397,13 @@ export async function confirmSetupPlan(
     lines: readonly string[],
     api: PromptApi = DEFAULT_PROMPT_API,
 ): Promise<boolean> {
-    api.note(lines.join("\n"), uiText("setup.preview.title"));
+    api.note(lines.join("\n"), "Installation preview");
     const confirmed = await api.confirm({
-        message: uiText("setup.preview.confirm"),
+        message: "Apply this installation plan?",
         initialValue: true,
     });
     if (api.isCancel(confirmed) || confirmed !== true) {
-        api.cancel(uiText("setup.cancelled"));
+        api.cancel("Setup cancelled");
         return false;
     }
     return true;
@@ -424,10 +426,27 @@ export interface InteractiveConfigSpec {
  * @param value 配置值
  * @returns 展示名称
  */
-function valueLabel(value: string): string {
-    const key = `config.value.${value}`;
-    const label = uiText(key);
-    return label === key ? value : label;
+export function configValueLabel(value: string): string {
+    switch (value) {
+        case "default":
+            return "Detailed";
+        case "terse":
+            return "Terse";
+        case "true":
+            return "On";
+        case "false":
+            return "Off";
+        case "enabled":
+            return "Enabled";
+        case "disabled":
+            return "Disabled";
+        case "ask":
+            return "Ask each time";
+        case "smart":
+            return "Smart suggestions";
+        default:
+            return value;
+    }
 }
 
 /**
@@ -439,10 +458,10 @@ function valueLabel(value: string): string {
 function valueHint(spec: InteractiveConfigSpec, value: string): string | undefined {
     const hints = [];
     if (value === spec.current) {
-        hints.push(uiText("config.current"));
+        hints.push("current");
     }
     if (value === spec.defaultValue) {
-        hints.push(uiText("config.recommendedDefault"));
+        hints.push("recommended default");
     }
     return hints.length > 0 ? hints.join(", ") : undefined;
 }
@@ -460,7 +479,7 @@ export type InteractiveConfigChange =
  * @returns 当前值和来源
  */
 function configSpecHint(spec: InteractiveConfigSpec): string {
-    return `${valueLabel(spec.current)} · ${uiText(`config.source.${spec.source}`)}`;
+    return `${configValueLabel(spec.current)} · ${spec.source === "set" ? "custom" : "default"}`;
 }
 
 /**
@@ -478,14 +497,14 @@ async function promptForEnumConfigChange(
         options: [
             ...spec.values.map((value) => ({
                 value,
-                label: valueLabel(value),
+                label: configValueLabel(value),
                 hint: valueHint(spec, value),
             })),
             ...(spec.source === "set"
                 ? [{
                     value: "__reset__",
-                    label: uiText("config.reset"),
-                    hint: valueLabel(spec.defaultValue),
+                    label: "Reset to default",
+                    hint: configValueLabel(spec.defaultValue),
                 }]
                 : []),
         ],
@@ -517,9 +536,9 @@ function configChangeLine(
 ): string {
     const spec = specs.find(({key}) => key === change.key)!;
     const next = change.action === "reset"
-        ? `${valueLabel(spec.defaultValue)} · ${uiText("config.source.default")}`
-        : valueLabel(change.value);
-    return `${change.label}: ${valueLabel(change.previous)} → ${next}`;
+        ? `${configValueLabel(spec.defaultValue)} · default`
+        : configValueLabel(change.value);
+    return `${change.label}: ${configValueLabel(change.previous)} → ${next}`;
 }
 
 /**
@@ -555,7 +574,7 @@ export async function promptForConfigChanges(
     options: PromptForConfigChangesOptions = {},
 ): Promise<InteractiveConfigChange[] | null> {
     const selectedKeys = await api.multiselect({
-        message: uiText("config.settings.question"),
+        message: "Which settings do you want to change?",
         options: specs.map((spec) => ({
             value: spec.key,
             label: spec.label,
@@ -565,7 +584,7 @@ export async function promptForConfigChanges(
         required: false,
     });
     if (api.isCancel(selectedKeys)) {
-        api.cancel(uiText("config.cancelled"));
+        api.cancel("Configuration cancelled");
         return null;
     }
     if (!Array.isArray(selectedKeys)) {
@@ -592,14 +611,14 @@ export async function promptForConfigChanges(
 
     api.note(
         formatConfigChanges(changes, specs).join("\n"),
-        uiText("config.changes"),
+        "Changes",
     );
     const apply = await api.confirm({
-        message: uiText("config.apply"),
+        message: "Apply these changes?",
         initialValue: true,
     });
     if (api.isCancel(apply) || apply !== true) {
-        api.cancel(uiText("config.unchanged"));
+        api.cancel("Configuration unchanged");
         return null;
     }
     return changes;

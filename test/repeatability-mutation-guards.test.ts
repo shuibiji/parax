@@ -25,7 +25,6 @@ const COPY_PATHS = [
     "hosts",
     "hooks",
     "lib",
-    "locales",
     "model-overlays",
     "scripts",
     "skills",

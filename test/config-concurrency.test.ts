@@ -20,7 +20,6 @@ import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 const ROOT = join(import.meta.dir, "..");
 const SOURCE = join(ROOT, "bin", "parax-config.ts");
 const SLUG_SOURCE = join(ROOT, "bin", "parax-slug.ts");
-const UI_LOCALE_SOURCE = join(ROOT, "lib", "ui-locale.ts");
 const PROJECT_SETTINGS_SOURCE = join(ROOT, "lib", "project-settings.ts");
 const BRANCH_POLICY_SOURCE = join(ROOT, "lib", "branch-policy.ts");
 const FILE_TRANSACTION_SOURCE = join(ROOT, "lib", "file-transaction.ts");
@@ -264,13 +263,13 @@ describe("parax-config real CLI persistence", () => {
     const result = runBatch([
       {key: "auto_upgrade", label: "Automatic upgrades", action: "set", value: "true", previous: "false"},
       {key: "update_check", label: "Update checks", action: "reset", previous: "false"},
-      {key: "tui_language", label: "Interface language", action: "set", value: "zh-CN", previous: "auto"},
+      {key: "branch_naming_default", label: "Branch creation", action: "set", value: "smart", previous: "ask"},
     ]);
     expect(result.exitCode, result.stderr).toBe(0);
     expect(stored()).toEqual({
       explain_level: "terse",
       auto_upgrade: "true",
-      tui_language: "zh-CN",
+      branch_naming_default: "smart",
     });
     expect(existsSync(lockDir)).toBe(false);
   });
@@ -322,7 +321,7 @@ describe("parax-config real lock contention", () => {
   test("nine real writers preserve all nine independent settings", async () => {
     const settings = [
       ["explain_level", "terse"],
-      ["tui_language", "en"],
+      ["branch_naming_default", "smart"],
       ["routing_declined", "true"],
       ["update_check", "false"],
       ["auto_upgrade", "true"],
@@ -393,7 +392,6 @@ describe("the contention guard bites when locking is removed", () => {
     mkdirSync(fixtureLib, {recursive: true});
     copyFileSync(SOURCE, join(fixtureBin, "parax-config.ts"));
     copyFileSync(SLUG_SOURCE, join(fixtureBin, "parax-slug.ts"));
-    copyFileSync(UI_LOCALE_SOURCE, join(fixtureLib, "ui-locale.ts"));
     copyFileSync(PROJECT_SETTINGS_SOURCE, join(fixtureLib, "project-settings.ts"));
     copyFileSync(BRANCH_POLICY_SOURCE, join(fixtureLib, "branch-policy.ts"));
     copyFileSync(FILE_TRANSACTION_SOURCE, join(fixtureLib, "file-transaction.ts"));

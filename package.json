@@ -20,7 +20,6 @@
     "hooks/",
     "hosts/",
     "lib/",
-    "locales/",
     "model-overlays/",
     "scripts/",
     "llms.txt",

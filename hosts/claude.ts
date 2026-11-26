@@ -31,7 +31,7 @@ const claude: HostConfig = {
     suppressedResolvers: [],
 
     runtimeRoot: {
-        globalSymlinks: ["assets", "bin", "docs", "hosts", "lib", "locales", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],
+        globalSymlinks: ["assets", "bin", "docs", "hosts", "lib", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],
     },
 
     install: {

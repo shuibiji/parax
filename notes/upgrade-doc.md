@@ -187,7 +187,7 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 安装通过且浏览器处理已得到结果后，生产升级器在状态锁内写 `just-upgraded-from`，清除 `last-update-check` 与 `update-snoozed`。Skill 不重复写入。通知维护失败时保留警告并继续收尾。完成备份清理尝试后返回 `PARAX_UPGRADE_OK <source> <old> <new>`，表示安装已通过核验；source 为 `npm:global`、`npm:npx`、`git`。无需更新则返回 `PARAX_ALREADY_CURRENT <local> <remote>`，仅表示记录来源当前没有更高可安装版本。
 
-非交互工具调用消费退出码与这些正式结果，不能把输出中偶然出现的 success 字样当成功。交互终端可使用本地化展示，但必须保留相同结果含义。输出缺失、冲突或执行失败都说明实际状态，不编造新版本。
+非交互工具调用消费退出码与这些正式结果，不能把输出中偶然出现的 success 字样当成功。标准输入和标准输出都连接终端时，升级器用英文报告同一结果。输出缺失、冲突或执行失败都说明实际状态，不编造新版本。
 
 成功后读取新 Runtime 的 `CHANGELOG.md`，只概括 `(old, new]` 中真实存在的版本变化，优先给出按主题归类的 5–7 项用户可见变化；材料不足不凑数，不把内部重构硬写成用户收益。文件缺席只报版本，读取失败或区间缺失就说明无法提供该区间摘要。版本和升级来源取本次真实结果，不沿用过期提示或旧包的 CHANGELOG。
 

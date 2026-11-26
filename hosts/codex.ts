@@ -40,7 +40,7 @@ const codex: HostConfig = {
 
     runtimeRoot: {
         // 安装时将声明的运行时资源复制到持久目录
-        globalSymlinks: ["assets", "bin", "hosts", "lib", "locales", "docs", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],
+        globalSymlinks: ["assets", "bin", "hosts", "lib", "docs", "scripts", "skills", "package.json", "PARAX.md", "CHANGELOG.md"],
     },
 
     install: {

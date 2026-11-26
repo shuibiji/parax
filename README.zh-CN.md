@@ -237,6 +237,15 @@ parax setup --host auto --default --quiet
 
 自定义安装除了让你选择可选能力，也会列出全部公开设置供逐项确认。路由拒绝记录之类的内部状态不会混进设置列表。安装完成后，仍可随时通过 `parax config` 修改同一批设置。
 
+### 终端语言
+
+ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端界面，Skill 正文、对话、导出内容和用户输入的语言保持不变。
+
+从带有终端语言设置的旧版升级时，请查看 `~/.parax/config.json`。如果设置了 `PARAX_STATE_ROOT`，请查看 `$PARAX_STATE_ROOT/config.json`。如果 `ui_language` 和 `tui_language` 都没保存过，就无需清理。
+
+- **升级前：** 如果有 `ui_language`，先手动删除这一项。如果有 `tui_language`，再用旧版运行 `parax config reset tui_language`，即使保存的值是 `"auto"` 也要清除。
+- **已经升级：** 如果还留有 `ui_language` 或 `tui_language`，请手动删除文件里实际存在的旧键。新版不接受这些键，用 `parax config reset` 也清不掉。编辑时保留其他设置，并确保 JSON 格式正确。
+
 ### 分支创建方式
 
 默认使用 `ask`。当 Implement 或 Ship 需要离开受保护分支时，ParaX 不会猜名字，而是让你给出完整分支名，验证通过后才会创建。

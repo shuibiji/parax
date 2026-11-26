@@ -44,7 +44,6 @@ import {
     type CodexPluginIdentity,
 } from "../lib/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
-import {uiText} from "../lib/ui-locale.ts";
 import {
     isOwnedRuntime,
     isOwnedRuntimeRoot,
@@ -428,7 +427,7 @@ function collectDaemons(): DaemonShutdown[] {
             const state = readBrowserState(browserStateFile);
             if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
                 daemons.push({
-                    label: uiText("uninstall.browserDaemon", {project: entry.name}),
+                    label: `Browser daemon for ${entry.name}`,
                     stateFile: browserStateFile,
                     /**
                      * 停止浏览器后台服务并移除状态文件
@@ -441,7 +440,7 @@ function collectDaemons(): DaemonShutdown[] {
                     },
                 });
             } else if (state && isBrowserProcessAlive(state.pid)) {
-                console.error(uiText("uninstall.warning.unverifiedBrowser", {path: browserStateFile}));
+                console.error(`  warning: skipped unverified Browser daemon state ${browserStateFile}`);
             }
         }
 
@@ -450,7 +449,7 @@ function collectDaemons(): DaemonShutdown[] {
             const state = readDesignDaemonState(designStateFile);
             if (state && verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
                 daemons.push({
-                    label: uiText("uninstall.designDaemon", {project: entry.name}),
+                    label: `Design daemon for ${entry.name}`,
                     stateFile: designStateFile,
                     /**
                      * 停止设计后台服务
@@ -471,7 +470,7 @@ function collectDaemons(): DaemonShutdown[] {
                     },
                 });
             } else if (state && isDesignProcessAlive(state.pid)) {
-                console.error(uiText("uninstall.warning.unverifiedDesign", {path: designStateFile}));
+                console.error(`  warning: skipped unverified Design daemon state ${designStateFile}`);
             }
         }
     }
@@ -505,10 +504,7 @@ async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<number> 
             await daemon.stop();
         } catch (error) {
             failed++;
-            console.error(uiText("uninstall.warning.stopDaemon", {
-                label: daemon.label,
-                error: (error as Error).message,
-            }));
+            console.error(`  warning: could not stop ${daemon.label}: ${(error as Error).message}`);
         }
     }
     return failed;
@@ -576,36 +572,27 @@ async function main(): Promise<void> {
     }
     const hookCount = ownedHookCount() + codexHookCount;
     if (targets.length === 0 && hookCount === 0 && daemons.length === 0) {
-        console.log(uiText("uninstall.nothing"));
+        console.log("Nothing to remove — ParaX is not installed.");
         return;
     }
 
-    const preview = daemons.map((daemon) => uiText("uninstall.stopDaemon", {
-        label: daemon.label,
-        path: daemon.stateFile,
-    }));
+    const preview = daemons.map((daemon) => `Stop ${daemon.label} (${daemon.stateFile})`);
     preview.push(...targets);
     if (legacyCodexOwned) {
-        preview.push(uiText("uninstall.codexPlugin", {
-            plugin: codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY),
-        }));
+        preview.push(`Codex plugin registration ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)}`);
     }
     if (hookCount > 0) {
-        preview.push(uiText("uninstall.hooks", {
-            count: String(hookCount),
-        }));
+        preview.push(`${hookCount} ParaX-managed host hook entries`);
     }
     if (existsSync(recoveryPaths().root)) {
-        preview.push(uiText("uninstall.claudeRecovery", {
-            sessions: String(recovery.sessions),
-        }));
+        preview.push(`Claude recovery workers and local state (${recovery.sessions} sessions)`);
     }
     const interactive = !FORCE && Boolean(process.stdin.isTTY && process.stdout.isTTY);
     if (interactive) {
-        intro(uiText("uninstall.title"));
-        note(preview.join("\n"), uiText("uninstall.preview"));
+        intro("Remove ParaX");
+        note(preview.join("\n"), "Items to remove");
     } else {
-        console.log(uiText("uninstall.previewLead"));
+        console.log("This will remove ParaX from your system:");
         for (const line of preview) {
             console.log(`  ${line}`);
         }
@@ -614,17 +601,17 @@ async function main(): Promise<void> {
     if (!FORCE) {
         if (interactive) {
             const approved = await confirm({
-                message: uiText("uninstall.confirm"),
+                message: "Continue?",
                 initialValue: false,
             });
             if (isCancel(approved) || approved !== true) {
-                cancel(uiText("uninstall.aborted"));
+                cancel("Uninstall cancelled");
                 return;
             }
         } else {
-            const reply = prompt(uiText("uninstall.confirmFallback")) ?? "";
+            const reply = prompt("Continue? [y/N]") ?? "";
             if (!/^y(es)?$/i.test(reply.trim())) {
-                console.log(uiText("uninstall.aborted"));
+                console.log("Uninstall cancelled");
                 return;
             }
         }
@@ -632,10 +619,7 @@ async function main(): Promise<void> {
 
     const currentRecovery = inspectClaudeRecovery();
     if (currentRecovery.stale > 0 || currentRecovery.malformed > 0) {
-        console.error(uiText("uninstall.recoveryUnsafe", {
-            stale: String(currentRecovery.stale),
-            malformed: String(currentRecovery.malformed),
-        }));
+        console.error(`Claude recovery state is malformed or points to an unverified process (stale: ${currentRecovery.stale}, malformed: ${currentRecovery.malformed}). Nothing was removed.`);
         process.exitCode = 1;
         return;
     }
@@ -649,25 +633,16 @@ async function main(): Promise<void> {
         || remainingRecovery.stale > 0
         || remainingRecovery.malformed > 0
     ) {
-        console.error(uiText("uninstall.recoveryFailed", {
-            refused: String(recoveryStop.refused),
-            unsafe: String(
-                recoveryStop.stale
-                + remainingRecovery.waiting
-                + remainingRecovery.resuming
-                + remainingRecovery.stale
-                + remainingRecovery.malformed,
-            ),
-        }));
+        const unsafe = recoveryStop.stale + remainingRecovery.waiting + remainingRecovery.resuming
+            + remainingRecovery.stale + remainingRecovery.malformed;
+        console.error(`Claude recovery workers could not be stopped safely (refused processes: ${recoveryStop.refused}, unsafe states: ${unsafe}). Nothing was removed.`);
         process.exitCode = 1;
         return;
     }
 
     const daemonFailures = await stopDaemons(daemons);
     if (daemonFailures > 0) {
-        console.error(uiText("uninstall.daemonsFailed", {
-            count: String(daemonFailures),
-        }));
+        console.error(`No files were removed because ${daemonFailures} verified daemon(s) did not stop.`);
         process.exitCode = 1;
         return;
     }
@@ -688,15 +663,8 @@ async function main(): Promise<void> {
             }
             removed += Number(result.pluginRemoved) + Number(result.marketplaceRemoved);
         } catch (error) {
-            console.error(uiText("uninstall.warning.remove", {
-                path: `Codex plugin ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)}`,
-                error: (error as Error).message,
-            }));
-            console.error(uiText("uninstall.incomplete", {
-                daemons: String(daemons.length),
-                removed: String(removed),
-                failed: "1",
-            }));
+            console.error(`  warning: could not remove Codex plugin ${codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY)}: ${(error as Error).message}`);
+            console.error(`Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX uninstall incomplete: 1 operation(s) failed.`);
             process.exitCode = 1;
             return;
         }
@@ -705,10 +673,7 @@ async function main(): Promise<void> {
         removed += removeOwnedHooks();
     } catch (error) {
         failed++;
-        console.error(uiText("uninstall.warning.updateSettings", {
-            path: CLAUDE_SETTINGS,
-            error: (error as Error).message,
-        }));
+        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
     }
     try {
         removed += removeCodexHooks(
@@ -717,10 +682,7 @@ async function main(): Promise<void> {
         ).removed;
     } catch (error) {
         failed++;
-        console.error(uiText("uninstall.warning.updateSettings", {
-            path: codexHooksPath,
-            error: (error as Error).message,
-        }));
+        console.error(`  warning: could not update ${codexHooksPath}: ${(error as Error).message}`);
     }
     for (const target of targets) {
         try {
@@ -728,26 +690,16 @@ async function main(): Promise<void> {
             removed++;
         } catch (error) {
             failed++;
-            console.error(uiText("uninstall.warning.remove", {
-                path: target,
-                error: (error as Error).message,
-            }));
+            console.error(`  warning: could not remove ${target}: ${(error as Error).message}`);
         }
     }
     if (failed > 0) {
-        console.error(uiText("uninstall.incomplete", {
-            daemons: String(daemons.length),
-            removed: String(removed),
-            failed: String(failed),
-        }));
+        console.error(`Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX uninstall incomplete: ${failed} operation(s) failed.`);
         process.exitCode = 1;
         return;
     }
-    const complete = uiText("uninstall.complete", {
-        daemons: String(daemons.length),
-        removed: String(removed),
-    });
-    const sourceKept = uiText("uninstall.sourceKept");
+    const complete = `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX runtime integration uninstalled.`;
+    const sourceKept = "The npm package or Git source checkout was not removed.";
     if (interactive) {
         outro(`${complete}\n${sourceKept}`);
     } else {
@@ -760,7 +712,7 @@ if (import.meta.main) {
     try {
         await main();
     } catch (error) {
-        console.error(uiText("uninstall.failed", {error: (error as Error).message}));
+        console.error(`ParaX uninstall failed: ${(error as Error).message}`);
         process.exit(1);
     }
 }

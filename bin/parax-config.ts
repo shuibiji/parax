@@ -18,26 +18,20 @@ import type {
     InteractiveConfigSpec,
 } from "../lib/interactive-prompts.ts";
 import {paraxStateRoot} from "../lib/project-settings.ts";
-import {uiText} from "../lib/ui-locale.ts";
 
-// 单个配置键的默认值、取值范围和交互状态
+// 单个配置键的默认值、取值范围和菜单标签
 interface KeySpec {
     default: string;
     values: readonly string[];
-    interactive?: boolean;
+    label?: string;
 }
 
-// 配置键及其默认值、闭集和交互状态
+// 配置键及其默认值、闭集和菜单标签
 const CONFIG_KEYS: Record<string, KeySpec> = {
     explain_level: {
         default: "default",
         values: ["default", "terse"],
-        interactive: true,
-    },
-    tui_language: {
-        default: "auto",
-        values: ["auto", "en", "zh-CN"],
-        interactive: true,
+        label: "Answer detail",
     },
     routing_declined: {
         default: "false",
@@ -46,27 +40,27 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
     branch_naming_default: {
         default: "ask",
         values: ["ask", "smart"],
-        interactive: true,
+        label: "Branch creation",
     },
     update_check: {
         default: "true",
         values: ["true", "false"],
-        interactive: true,
+        label: "Automatic update checks",
     },
     auto_upgrade: {
         default: "false",
         values: ["true", "false"],
-        interactive: true,
+        label: "Automatic upgrades",
     },
     claude_api_recovery: {
         default: "true",
         values: ["true", "false"],
-        interactive: true,
+        label: "Claude API failure recovery",
     },
     codex_reviews: {
         default: "enabled",
         values: ["enabled", "disabled"],
-        interactive: true,
+        label: "Codex second-opinion reviews",
     },
     ship_tests: {
         default: "true",
@@ -79,13 +73,13 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
     question_tuning: {
         default: "false",
         values: ["true", "false"],
-        interactive: true,
+        label: "Question tuning",
     },
     // 跨项目经验只读取其他项目中由用户明确提供的条目
     cross_project_learnings: {
         default: "false",
         values: ["true", "false"],
-        interactive: true,
+        label: "Cross-project learnings",
     },
 };
 
@@ -203,10 +197,10 @@ export function resolveInteractiveConfigSpecs(
     stored: Record<string, string>,
 ): InteractiveConfigSpec[] {
     return Object.entries(CONFIG_KEYS)
-        .filter(([, spec]) => spec.interactive === true)
+        .filter(([, spec]) => spec.label !== undefined)
         .map(([key, spec]) => ({
             key,
-            label: uiText(`config.label.${key}`),
+            label: spec.label!,
             current: resolveGet(stored, key)!,
             defaultValue: spec.default,
             source: Object.prototype.hasOwnProperty.call(stored, key) ? "set" : "default",
@@ -675,10 +669,7 @@ async function main(): Promise<void> {
         return;
     }
     applyConfigChanges(changes);
-    process.stdout.write(uiText(
-        changes.length === 1 ? "config.savedOne" : "config.savedMany",
-        {count: String(changes.length)},
-    ));
+    process.stdout.write(`Saved ${changes.length} ${changes.length === 1 ? "setting" : "settings"}\n`);
 }
 
 if (import.meta.main) {

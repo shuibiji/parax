@@ -20,20 +20,6 @@ import {
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
 
-describe("parax-config tui_language", () => {
-    test("defaults to system language selection", () => {
-        expect(resolveGet({}, "tui_language")).toBe("auto");
-    });
-
-    test.each(["auto", "en", "zh-CN"])("accepts %s", (value) => {
-        expect(validateSet("tui_language", value)).toBeNull();
-    });
-
-    test("rejects unsupported locales", () => {
-        expect(validateSet("tui_language", "ja")).not.toBeNull();
-    });
-});
-
 describe("parax-config closed and unknown keys", () => {
     test("rejects an unsupported closed-key value", () => {
         expect(validateSet("codex_reviews", "bogus")).not.toBeNull();

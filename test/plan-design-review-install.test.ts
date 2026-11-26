@@ -21,7 +21,7 @@ beforeAll(() => {
     env = lifecycleEnvironment(root);
     source = join(root, "source");
     mkdirSync(source);
-    for (const path of ["setup.ts", "package.json", "PARAX.md", "llms.txt", "docs", "assets", "bin", "lib", "hosts", "hooks", "locales", "scripts", "skills"]) {
+    for (const path of ["setup.ts", "package.json", "PARAX.md", "llms.txt", "docs", "assets", "bin", "lib", "hosts", "hooks", "scripts", "skills"]) {
         cpSync(join(ROOT, path), join(source, path), {recursive: true});
     }
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));

@@ -237,6 +237,15 @@ Default Setup shows the high-impact choices before and after installation. These
 
 Custom Setup lets you review every user-facing setting as well as the optional capabilities. Internal routing state is not shown as a preference. The normal `parax config` command exposes the same settings later.
 
+### Terminal language
+
+ParaX terminal messages and menus are always in English. This applies only to the terminal interface; Skill text, conversations, exports, and user input keep their original language.
+
+If you are upgrading from a version with a terminal language setting, check `~/.parax/config.json` (or `$PARAX_STATE_ROOT/config.json` if you set `PARAX_STATE_ROOT`). If neither `ui_language` nor `tui_language` is present, skip this step.
+
+- **Before upgrading:** If `ui_language` is present, delete that property by hand first. If `tui_language` is present, run `parax config reset tui_language` with the old version, even if the saved value is `"auto"`.
+- **After upgrading:** Delete any remaining `ui_language` or `tui_language` properties by hand. The new version rejects these keys, so `parax config reset` will not remove them. Keep the JSON valid and leave all other settings in place.
+
 ### Branch creation
 
 The default `ask` mode does not invent a name. When Implement or Ship needs to leave a protected branch, ParaX asks for the complete branch name and validates it before creating anything.

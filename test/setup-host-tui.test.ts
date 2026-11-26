@@ -167,8 +167,8 @@ describe("host-only setup prompt", () => {
         expect(seen[0]?.options.map((option) => option.value)).toEqual(["claude", "codex"]);
         expect(seen[0]?.initialValues).toEqual(["claude"]);
         expect(seen[0]?.required).toBe(true);
-        expect(seen[0]?.options.find((option) => option.value === "claude")?.hint).toBeTruthy();
-        expect(seen[0]?.options.find((option) => option.value === "codex")?.hint).toBeTruthy();
+        expect(seen[0]?.options.find((option) => option.value === "claude")?.hint).toBe("detected on PATH · default");
+        expect(seen[0]?.options.find((option) => option.value === "codex")?.hint).toBe("not detected on PATH");
     });
 
     test("cancellation returns without selecting or installing a host", async () => {
@@ -203,7 +203,7 @@ describe("host-only setup prompt", () => {
             ["claude"],
             api,
         )).toBeNull();
-        expect(message).toBeTruthy();
+        expect(message).toBe("Setup cancelled");
     });
 });
 
@@ -231,7 +231,6 @@ describe("public config prompt", () => {
         const specs = resolveInteractiveConfigSpecs({});
         expect(specs.map((spec) => spec.key)).toEqual([
             "explain_level",
-            "tui_language",
             "branch_naming_default",
             "update_check",
             "auto_upgrade",
@@ -248,7 +247,6 @@ describe("public config prompt", () => {
         const keys = currentInteractiveConfigSpecs().map(({key}) => key);
         expect(keys).toEqual([
             "explain_level",
-            "tui_language",
             "branch_naming_default",
             "update_check",
             "auto_upgrade",
@@ -332,7 +330,7 @@ describe("public config prompt", () => {
             },
         };
         expect(await promptForConfigChanges(specs, cancelApi)).toBeNull();
-        expect(message).toBeTruthy();
+        expect(message).toBe("Configuration cancelled");
     });
 });
 

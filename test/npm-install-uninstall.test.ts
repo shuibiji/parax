@@ -122,7 +122,6 @@ function isolatedEnv(targetHome = home, targetState = stateRoot): LifecycleEnvir
         CLAUDE_CONFIG_DIR: join(targetHome, ".claude"),
         PARAX_STATE_ROOT: targetState,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
-        PARAX_LANG: "en",
     });
 }
 

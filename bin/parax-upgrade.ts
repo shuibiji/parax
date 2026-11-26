@@ -23,7 +23,6 @@ import {
     type RuntimeInstallation,
 } from "../lib/runtime-ownership.ts";
 import type {HostConfig} from "../scripts/host-config.ts";
-import {uiText} from "../lib/ui-locale.ts";
 
 // ParaX 状态根目录
 const STATE_ROOT = resolve(
@@ -252,7 +251,7 @@ function compareVersions(left: string, right: string): number {
  */
 function reportAlreadyCurrent(localVersion: string, remoteVersion: string): void {
     if (HUMAN_TUI) {
-        outro(uiText("upgrade.current", {version: localVersion}));
+        outro(`ParaX ${localVersion} is already current`);
         return;
     }
     process.stdout.write(`PARAX_ALREADY_CURRENT ${localVersion} ${remoteVersion}\n`);
@@ -267,11 +266,7 @@ function reportAlreadyCurrent(localVersion: string, remoteVersion: string): void
  */
 function reportUpgradeSuccess(source: string, oldVersion: string, newVersion: string): void {
     if (HUMAN_TUI) {
-        outro(uiText("upgrade.complete", {
-            source,
-            oldVersion,
-            newVersion,
-        }));
+        outro(`ParaX upgraded from ${oldVersion} to ${newVersion} using ${source}`);
         return;
     }
     process.stdout.write(`PARAX_UPGRADE_OK ${source} ${oldVersion} ${newVersion}\n`);
@@ -296,7 +291,7 @@ function upgradeStep<T>(label: string, success: string, operation: () => T): T {
         progress.stop(success);
         return result;
     } catch (error) {
-        progress.stop(uiText("setup.stepFailed", {label}));
+        progress.stop(`${label} failed`);
         throw error;
     }
 }
@@ -563,8 +558,8 @@ function upgradeNpm(
 ): void {
     const cwd = process.cwd();
     const remoteVersion = upgradeStep(
-        uiText("upgrade.checkingNpm"),
-        uiText("upgrade.npmChecked"),
+        "Checking the verified npm release",
+        "Verified npm release checked",
         () => verifiedNpmVersion(local, cwd),
     );
     if (!upgradeRequired(hosts, local.version, remoteVersion)) {
@@ -572,8 +567,8 @@ function upgradeNpm(
     }
 
     const backups = upgradeStep(
-        uiText("upgrade.installing"),
-        uiText("upgrade.installed"),
+        "Installing the verified ParaX upgrade",
+        "ParaX runtime upgraded and verified",
         () => withRuntimeRollback(hosts, () => {
             if (installation.mode === "global") {
                 requireCommand(
@@ -661,8 +656,8 @@ function upgradeGit(
         throw new Error("Git source is dirty; commit or stash the changes before upgrading");
     }
     const inspected = upgradeStep(
-        uiText("upgrade.checkingGit"),
-        uiText("upgrade.gitChecked"),
+        "Fetching the configured Git upstream",
+        "Configured Git upstream checked",
         () => {
             const branch = requireCommand("Git branch lookup", ["git", "branch", "--show-current"], source);
             const remote = requireCommand("Git upstream lookup", ["git", "config", "--get", `branch.${branch}.remote`], source);
@@ -695,8 +690,8 @@ function upgradeGit(
     }
 
     const backups = upgradeStep(
-        uiText("upgrade.installing"),
-        uiText("upgrade.installed"),
+        "Installing the verified ParaX upgrade",
+        "ParaX runtime upgraded and verified",
         () => withRuntimeRollback(hosts, () => {
             if (current !== next) {
                 requireCommand("Git fast-forward", ["git", "merge", "--ff-only", next], source);
@@ -744,18 +739,17 @@ function main(): void {
     if (HUMAN_TUI) {
         let source: string;
         if (installation.method === "git") {
-            source = uiText("upgrade.source.git");
+            source = "Git checkout";
         } else if (installation.mode === "global") {
-            source = uiText("upgrade.source.npmGlobal");
+            source = "global npm package";
         } else {
-            source = uiText("upgrade.source.npx");
+            source = "npx package";
         }
-        intro(uiText("upgrade.title"));
-        note(uiText("upgrade.status", {
-            version: local.version,
-            source,
-            hosts: hosts.map(({host}) => host.displayName).join(", "),
-        }), uiText("upgrade.currentInstallation"));
+        intro("Upgrade ParaX");
+        note(
+            `Version: ${local.version}\nSource: ${source}\nHosts: ${hosts.map(({host}) => host.displayName).join(", ")}`,
+            "Current installation",
+        );
     }
     if (installation.method === "git") {
         upgradeGit(hosts, installation, local);
@@ -769,7 +763,7 @@ if (import.meta.main) {
         main();
     } catch (error) {
         if (HUMAN_TUI) {
-            cancel(uiText("upgrade.failed", {error: (error as Error).message}));
+            cancel(`ParaX upgrade failed: ${(error as Error).message}`);
         } else {
             process.stderr.write(`parax upgrade failed: ${(error as Error).message}\n`);
         }

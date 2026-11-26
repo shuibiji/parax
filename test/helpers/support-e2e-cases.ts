@@ -47,7 +47,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/file-transaction.ts",
             "lib/jsonl-store.ts",
             "lib/project-settings.ts",
-            "lib/ui-locale.ts",
             "scripts/one-way-doors.ts",
             "scripts/question-registry.ts",
         ],
@@ -68,7 +67,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/branch-policy.ts",
             "lib/file-transaction.ts",
             "lib/project-settings.ts",
-            "lib/ui-locale.ts",
         ],
         expectedCommands: ["parax-upgrade-check"],
         forbiddenCommandFragments: [
@@ -90,7 +88,6 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/jsonl-store.ts",
             "lib/image-metadata.ts",
             "lib/project-settings.ts",
-            "lib/ui-locale.ts",
         ],
         expectedCommands: ["parax-codex"],
         forbiddenCommandFragments: [
