@@ -13,26 +13,24 @@ const ROOT = join(import.meta.dir, "..");
 const PARAX_DOCUMENT = join(ROOT, "PARAX.md");
 const PARAX_ZH_DOCUMENT = join(ROOT, "PARAX.zh-CN.md");
 const EXPECTED_HEADINGS = [
-    "# ParaX",
-    "## AI Looks Powerful. It Is Still a Dumbass.",
-    "## Establish What Already Exists",
-    "## Falsify First, Then Build the Whole Thing",
-    "## The User Decides What to Build",
-    "## Choose the Simplest Solution That Fits",
-    "## Fully Implement the Solution That Survives",
-    "## No Evidence, No Completion",
+    "# ParaX Engineering Ethos",
+    "## Why ParaX",
+    "## 1. The Automation Paradox",
+    "## 2. The Understanding Paradox",
+    "## 3. The Verification Paradox",
+    "## 4. The Caution Paradox",
+    "## 5. The Expression Paradox",
     "## How These Principles Work Together",
 ] as const;
 const EXPECTED_ZH_HEADINGS = [
-    "# ParaX",
-    "## AI 看似强大，但其实就是个傻逼",
-    "## 先弄清楚已经有什么",
-    "## 先找反例，再完整实现",
-    "## 做什么由用户决定",
-    "## 选择足够简单的方案",
-    "## 把最终选定的方案完整做好",
-    "## 没有实际结果，就不能说已经完成",
-    "## 这些原则怎样一起工作",
+    "# ParaX 工程理念",
+    "## 为什么叫 ParaX",
+    "## 1. 自动化悖论",
+    "## 2. 认知悖论",
+    "## 3. 验证悖论",
+    "## 4. 谨慎悖论",
+    "## 5. 表达悖论",
+    "## 这些原则如何配合",
 ] as const;
 
 /**
@@ -88,39 +86,35 @@ describe("ParaX philosophy contract", () => {
         expect(existsSync(PARAX_DOCUMENT)).toBe(true);
         const content = readFileSync(PARAX_DOCUMENT, "utf8");
         expect(headings(content)).toEqual([...EXPECTED_HEADINGS]);
-        expect(content).toContain("AI looks powerful, but it is still a dumbass");
-        expect(content).toContain("That appearance is not thought");
-        expect(content).toContain("newness is not proof of creation or innovation");
-        expect(content).toContain("An astonishing result can be a lucky hit");
-        expect(content).toContain("Find the answer in reality. Try to prove it wrong.");
-        expect(content).toContain("Fully implement what survives.");
-        expect(content).toContain("### Example: A New Result Is Not the Same as Innovation");
-        expect(content).toContain("### What This Means for ParaX");
-        expect(content).toContain("### AI Does Not Speak Like a Human");
-        expect(content).toContain("Before responding, AI must understand what the user actually means");
-        expect(content).toContain("Do not translate sentence by sentence");
-        expect(content).toContain("AI must not talk nonsense");
-        expect(content).toContain("rewrite the complete thought");
-        expect(content).toContain("Then prove through real execution that it is done.");
+        expect(content).toContain("ParaX takes its name from **Paradox**");
+        expect(content).toContain("AI resolves evidence-backed technical questions inside the boundary on its own.");
+        expect(content).toContain("zero unbacked defensive guards or fallbacks for imagined extreme cases");
+        expect(content).toContain("verify that an approach's preconditions hold in this project and actively look for the cases where it fails");
+        expect(content).toContain("agreement across models remains only a signal that must be verified against the actual source code and docs");
+        expect(content).toContain("the `Review` ledger records findings and dispositions, and the `QA` receipt preserves real test records");
+        expect(content).toContain("Until every required check passes in execution, stay in the current stage");
+        expect(content).toContain("When the same approach stalls twice in a row, stop immediately and change tack.");
+        expect(content).toContain("Never append disclaimer tails to walk back a conclusion, and never use semantic nitpicking to dodge a direct question.");
+        expect(content).toContain("rewrite the whole thought from meaning");
     });
 
     test("ships a complete natural Chinese edition", () => {
         expect(existsSync(PARAX_ZH_DOCUMENT)).toBe(true);
         const content = readFileSync(PARAX_ZH_DOCUMENT, "utf8");
         expect(headings(content)).toEqual([...EXPECTED_ZH_HEADINGS]);
-        expect(content).toContain("AI 看似强大，但其实就是个傻逼");
-        expect(content).toContain("但这种样子不是真正的思考");
-        expect(content).toContain("### 例子：以前没有出现过，不等于真正创新");
-        expect(content).toContain("### 这对 ParaX 意味着什么");
-        expect(content).toContain("### AI 也不会说人话");
-        expect(content).toContain("瞎猫碰上死耗子");
-        expect(content).toContain("ParaX 不认为 AI 具备真正的创造能力、创新能力和判断力");
-        expect(content).toContain("回复之前，AI 必须先弄清楚用户真正的意思");
-        expect(content).toContain("不能逐句翻译");
-        expect(content).toContain("不能为了显得自然就开始乱说话");
-        expect(content).toContain("一看就是 AI 写的");
-        expect(content).toContain("实际运行结果才算");
-        expect(content).not.toMatch(/夹具|门禁|闭环/);
+        expect(content).toContain("ParaX 取名于 **Paradox（悖论）**");
+        expect(content).toContain("边界内有明确依据的技术问题由 AI 自行收口");
+        expect(content).toContain("拒绝无依据的过度防御与假想极端场景兜底");
+        expect(content).toContain("主动查找它在哪些场景下会失效");
+        expect(content).toContain("多个模型意见一致仍只是参考信号，最终必须回到源码与文档核实");
+        expect(content).toContain("`Review` 账本记录发现的问题与处理决定，`QA` 回执留存真实测试记录");
+        expect(content).toContain("必检项未跑通前，留在当前阶段排查修复");
+        expect(content).toContain("同一思路连续受阻两次，立即停手切换方法");
+        expect(content).toContain("禁止借概念纠偏回避正面问题");
+        expect(content).toContain("按完整意思整句重写");
+        const closing = "合在一起只有一条闭环：";
+        expect(content.trimEnd().split("\n").at(-1)).toStartWith(closing);
+        expect(content.replace(closing, "")).not.toMatch(/夹具|门禁|闭环/);
     });
 
     test("routes the natural-expression rule into every Skill exactly once", () => {
