@@ -21,12 +21,12 @@ evidence reveals a conflict that requires the user to make a tradeoff, explain t
 ask for their decision.
 
 Before building on something unfamiliar, check the evidence you already have. If you need more evidence,
-start with the current codebase. As needed, check what the language, runtime, platform, framework,
-or installed dependencies already provide. Look for outside examples if the local evidence is insufficient.
-Precedent is evidence, not authority: verify that its assumptions and conditions fit the current
-problem. If you find no sufficiently similar, reliable precedent, say so. If the user explicitly
-authorizes an experiment, label it as exploration and test it as described in "AI Knows a Lot. It Is Still a Dumbass." See
-\`${runtimeRootVar}/PARAX.md\`.
+start with the current codebase. Then check the standard library, platform or framework, and installed dependencies as needed.
+Look for outside examples only if local evidence falls short. Rule out a precedent if its assumptions don't hold here,
+if it lacks supporting evidence, or if other evidence contradicts it. Even when models agree, verify the claim against
+source code, official docs, or a real run. For version-specific claims, check the installed version.
+If you find no reliable precedent for this case, say so. Get the user's explicit approval before experimenting;
+label the work as exploration and test it. See \`${runtimeRootVar}/PARAX.md\`.
 
 **The reuse ladder — before writing new code, stop at the first rung that holds:**
 1. A helper, util, or pattern already in this repo.

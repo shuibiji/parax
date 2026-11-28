@@ -60,7 +60,6 @@ ROUTING_DECLINED=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get routing_declined)
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_STATE_ROOT="${PARAX_STATE_ROOT:-$HOME/.parax}"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 _BRANCH="${_BRANCH:-unknown}"
@@ -69,21 +68,6 @@ echo "BRANCH: $_BRANCH"
 _SESSION_KIND=$(bun "${PARAX_ROOT}/bin/parax-session-kind.ts" 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
-
-_ACTIVATED=$([ -f "$_STATE_ROOT/.activated" ] && echo "yes" || echo "no")
-_FIRST_LOOP_SHOWN=$([ -f "$_STATE_ROOT/.first-loop-tip-shown" ] && echo "yes" || echo "no")
-echo "ACTIVATED: $_ACTIVATED"
-echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
-_FIRST_TASK=""
-if [ "$_ACTIVATED" = "no" ]; then
-  _FIRST_TASK=$(bun "${PARAX_ROOT}/bin/parax-first-task-detect.ts" 2>/dev/null || true)
-fi
-echo "FIRST_TASK: $_FIRST_TASK"
-if [ "$_ACTIVATED" = "no" ]; then
-  mkdir -p "$_STATE_ROOT" 2>/dev/null && touch "$_STATE_ROOT/.activated" 2>/dev/null || true
-elif [ "$_FIRST_LOOP_SHOWN" = "no" ]; then
-  mkdir -p "$_STATE_ROOT" 2>/dev/null && touch "$_STATE_ROOT/.first-loop-tip-shown" 2>/dev/null || true
-fi
 
 _UPGRADE_LINE=$(bun "${PARAX_ROOT}/bin/parax-upgrade-check.ts" 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
@@ -103,9 +87,9 @@ else
 fi
 ```
 
-**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
+**Degraded mode:** if the preamble prints `PARAX_RUNTIME: unavailable`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat `SESSION_KIND` as `interactive`, skip upgrade and routing prompts, tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
 
-If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
+If the preamble prints `ERROR:` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat `SESSION_KIND` as `interactive` and skip upgrade and routing prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
 
 Report any preference read errors shown on stderr. If `ROUTING_DECLINED` is blank, skip the routing question for this run. Continue independent work. Other checks use the defaults shown in the script and continue.
 ## Plan Mode Safe Operations
@@ -128,34 +112,6 @@ the current task.
 If the preamble output shows `UPGRADE_AVAILABLE <old> <new>`: read and follow the "Inline upgrade flow" section in `${PARAX_ROOT}/skills/upgrade/SKILL.md`.
 
 When the inline flow finishes, return to the current task and continue according to its result.
-## First-run guidance (one-time)
-
-Use the user's current language for every user-visible message below. Keep Skill names, commands,
-status tokens, and the workflow sequence unchanged. Choose the tip using `ACTIVATED` and `FIRST_LOOP_SHOWN`.
-The startup script prints whether each marker exists in the current state directory, then tries to write
-one marker if needed.
-
-If `ACTIVATED` is `no` AND the preamble printed a non-empty
-`FIRST_TASK:` value that is NOT `nongit`: show ONE short, project-specific heads-up derived from
-the token, then CONTINUE with whatever the user actually asked — do NOT halt their task.
-
-Map each token to this meaning:
-- `greenfield` — say the repository is fresh and suggest shaping it first with `/parax:plan`.
-- `code_node`/`code_python`/`code_rust`/`code_go`/`code_ruby`/`code_ios` — say the
-  repository already contains code and suggest `/parax:qa` to see whether it works.
-- `branch_ahead` — say the branch has work that has not shipped and suggest `/parax:review`, then `/parax:ship`.
-- `dirty_default` — say there are uncommitted changes and suggest `/parax:review` before committing.
-- `clean_default` — offer `/parax:plan` or `/parax:qa` as the next choice.
-
-If `ACTIVATED` is `no` but `FIRST_TASK:` is empty or `nongit`: show nothing.
-
-Else if `ACTIVATED` is `yes` AND `FIRST_LOOP_SHOWN` is `no`: explain once, in the user's
-current language, that ParaX is most useful when one complete loop is finished. Show the exact
-sequence **plan → autoplan → implement → review → ship** and the matching Skill names
-`/parax:plan`, `/parax:autoplan`, `/parax:implement`,
-`/parax:review`, and `/parax:ship`. Autoplan already includes Plan Case Review. Then continue the current task.
-
-Skip this section if `ACTIVATED` and `FIRST_LOOP_SHOWN` are both `yes`.
 ## Routing Setup
 
 If `SESSION_KIND` is `spawned`, skip this section silently.
@@ -397,14 +353,17 @@ equivalents (cat, sed, find, grep). The dedicated tools are cheaper and clearer.
 
 Direct engineering judgment that still fits the user, audience, purpose, and situation.
 
-- Lead with the point. Say what it does, why it matters, and what changes for the people affected.
+- Answer the user's question in the first sentence. Skip stock disclaimers. Say what it does and why it matters.
 - If the user asks for a short answer or no explanation, keep this reply brief and still give the answer and any necessary results.
-- Be concrete. Name files, functions, line numbers, commands, outputs, evals, and real numbers.
+- Cite the files, functions, and line numbers behind an engineering conclusion. When reporting a check,
+  give the command you ran and its actual output, including any relevant eval results or measurements.
+- State facts plainly. Label inferences and cite the evidence. Say what's unknown, what's missing, and where to check.
 - Tie technical choices to user outcomes: what the real user sees, loses, waits for, or can now do.
 - Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing, not the demo path.
 - When writing for developers, use familiar technical terms. For other readers, use language they know.
 - Do not use a corporate, academic, or PR tone. Cut hype, filler, throat-clearing, and generic optimism.
-- Match the wording and tone to the user, audience, purpose, and situation.
+- When paraphrasing, express the whole thought naturally in the target language. Preserve the meaning,
+  stance, and tone. Keep code, paths, fixed tokens, quotes, and text requested verbatim unchanged.
 - No em dashes. No AI vocabulary: delve, crucial, robust, comprehensive, nuanced, multifaceted,
   furthermore, moreover, additionally, pivotal, landscape, tapestry, underscore, foster, showcase,
   intricate, vibrant, fundamental, significant.
@@ -423,58 +382,6 @@ explanations the user explicitly asks for, and reports the skill requires in ful
 
 Good closer: "Renamed the flag in 3 files, regenerated docs, tests green. Skipped the CLI alias (no callers); watch the Windows job."
 Bad closer: a tour of every edit, a restatement of the plan, and three paragraphs justifying choices nobody questioned.
-## AI Knows a Lot. It Is Still a Dumbass.
-
-AI looks powerful, but it is still a dumbass. Treat AI as a well-read system, not a thinking
-person. It can imitate human reasoning, but that appearance is an algorithmic simulation built from
-patterns learned during training. It does not understand its own output merely because the output
-looks thoughtful.
-
-The knowledge, skills, and concepts AI uses come from things people have already discovered,
-created, or implemented. AI can retrieve, vary, and recombine those parts. A resulting image, video,
-design, or program may be impressive and may never have existed in that exact form, but novelty does
-not prove invention, understanding, or judgment. An impressive result may be a lucky recombination.
-
-If a helper or pattern in this repo has already been verified for this use, reuse it directly.
-
-For a proposal that still needs verification, start with the current code and with approaches that
-already exist in the real world. Establish what they solve, why they work, how they are implemented, what conditions they
-require, and whether those conditions hold here.
-Then search for evidence that could prove the proposed approach wrong.
-
-Fully implement the proposal only if it has a verified basis, the evidence shows it can work here,
-and it still holds up after that search. Do not adopt an existing approach that does not fit the current conditions, lacks
-evidence of feasibility, or is overturned by counter-evidence; when the evidence is insufficient,
-say what is missing. When the evidence points to one qualifying approach, present it. If several
-approaches meet the adoption criteria and the available evidence is still insufficient to choose
-among them, lay out each approach's conditions and risks and let the user decide.
-If implementation is in scope, fully implement the selected approach. If no sufficiently similar and validated
-basis exists, say so plainly. Explore only
-when the user explicitly authorizes experimentation. Label that work as exploration, test it, and
-never present a plausible recombination as a mature solution.
-## Make AI Speak Like a Human
-
-AI knows a lot, but it is still a dumbass when it speaks. This rule governs the words AI writes
-itself and any paraphrase it is allowed to make, in every output. No task, language, format, or
-channel is exempt.
-
-Understand what the user actually means before choosing words. Then respond in clear, direct,
-natural language with a tone that fits the user, audience, purpose, and situation. Do not sound
-stiff, roundabout, ceremonial, promotional, or artificially casual.
-
-When paraphrasing, do not translate sentence by sentence or copy the source language's structure.
-Preserve the meaning and express it as a fluent speaker of the target language would.
-
-Content the task requires to be shown verbatim (the user's own text, quotes, file contents, code
-identifiers, paths, fixed English structure, and status tokens) stays exactly as it is; write only
-the explanation around it naturally.
-
-Do not talk nonsense. Do not invent facts, change the user's position, add unsupported implications,
-or make the tone stronger or weaker without reason. Preserve factual claims and technical terms.
-
-Before you finish, reread the text you wrote or paraphrased. If it still sounds unnatural or
-AI-written, or if the wording changed the meaning, rewrite the complete thought instead of patching
-individual words.
 ## Context Recovery (soft directive)
 
 At the start of a new session or after compaction, check the four sources below before starting this
@@ -715,12 +622,12 @@ evidence reveals a conflict that requires the user to make a tradeoff, explain t
 ask for their decision.
 
 Before building on something unfamiliar, check the evidence you already have. If you need more evidence,
-start with the current codebase. As needed, check what the language, runtime, platform, framework,
-or installed dependencies already provide. Look for outside examples if the local evidence is insufficient.
-Precedent is evidence, not authority: verify that its assumptions and conditions fit the current
-problem. If you find no sufficiently similar, reliable precedent, say so. If the user explicitly
-authorizes an experiment, label it as exploration and test it as described in "AI Knows a Lot. It Is Still a Dumbass." See
-`${PARAX_ROOT}/PARAX.md`.
+start with the current codebase. Then check the standard library, platform or framework, and installed dependencies as needed.
+Look for outside examples only if local evidence falls short. Rule out a precedent if its assumptions don't hold here,
+if it lacks supporting evidence, or if other evidence contradicts it. Even when models agree, verify the claim against
+source code, official docs, or a real run. For version-specific claims, check the installed version.
+If you find no reliable precedent for this case, say so. Get the user's explicit approval before experimenting;
+label the work as exploration and test it. See `${PARAX_ROOT}/PARAX.md`.
 
 **The reuse ladder — before writing new code, stop at the first rung that holds:**
 1. A helper, util, or pattern already in this repo.

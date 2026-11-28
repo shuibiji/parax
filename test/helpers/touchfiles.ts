@@ -46,7 +46,7 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
         "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-prior-decisions.ts",
         "scripts/resolvers/gen-prior-learnings.ts", "scripts/resolvers/gen-tasks-section.ts",
         "scripts/resolvers/preamble/gen-context-recovery.ts",
-        "scripts/resolvers/preamble/gen-first-run-guidance.ts", "scripts/resolvers/gen-counter-evidence.ts",
+        "scripts/resolvers/gen-counter-evidence.ts",
         "scripts/resolvers/gen-outside-voice.ts", "scripts/resolvers/gen-parax-review-log.ts",
         "scripts/resolvers/gen-review-dashboard.ts", "scripts/resolvers/gen-plan-file-review-report.ts",
         "scripts/resolvers/gen-qa-methodology.ts", "scripts/resolvers/gen-todos-policy.ts",
@@ -562,22 +562,18 @@ export const E2E_TOUCHFILES: Readonly<Record<string, readonly string[]>> = {
     ],
     "test/skill-e2e-bdd.test.ts": [
         "skills/bdd/**", "test/skill-e2e-bdd.test.ts",
-        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-checklists-entry.test.ts": [
         "skills/checklists/**", "test/skill-e2e-checklists-entry.test.ts",
         "scripts/resolvers/gen-review-parallel-checklists.ts",
-        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
     ],
     "test/skill-e2e-tdd-entry.test.ts": [
         "skills/tdd/**", "test/skill-e2e-tdd-entry.test.ts",
-        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-tdd-branches.test.ts": [
         "skills/tdd/**", "test/skill-e2e-tdd-branches.test.ts",
-        "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
         "test/helpers/transcript-analysis.ts",
     ],
 

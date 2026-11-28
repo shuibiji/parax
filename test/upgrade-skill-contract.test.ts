@@ -62,11 +62,10 @@ afterEach(() => {
 });
 
 describe("Upgrade entry contract", () => {
-    test("uses the existing natural-expression resolver without a preamble", () => {
+    test("uses no placeholders or preamble", () => {
         expect(SKILL_PREAMBLE_TIERS.upgrade).toBeNull();
         expect(skillPreambleContractErrors(SOURCE, "upgrade")).toEqual([]);
-        expect(SOURCE.match(/\{\{[A-Z_]+\}\}/g)).toEqual(["{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}"]);
-        expect(PRODUCT).toContain("## Make AI Speak Like a Human");
+        expect(SOURCE.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
         expect(PRODUCT).not.toContain("## Preamble");
     });
 

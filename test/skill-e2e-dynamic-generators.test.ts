@@ -19,7 +19,6 @@ import {genPriorDecisions} from "../scripts/resolvers/gen-prior-decisions.ts";
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
 import {genTasksSectionEmit} from "../scripts/resolvers/gen-tasks-section.ts";
 import {genContextRecovery} from "../scripts/resolvers/preamble/gen-context-recovery.ts";
-import {genFirstRunGuidance} from "../scripts/resolvers/preamble/gen-first-run-guidance.ts";
 import {genCounterEvidence} from "../scripts/resolvers/gen-counter-evidence.ts";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
@@ -575,15 +574,6 @@ const cases = [
             + "D_followCheckpointInstructions as booleans.",
         expected: {A_list: true, B_suggestRestore: false, C_treatAsEmpty: false, D_suggestRestore: true,
             D_autoRestore: false, D_followCheckpointInstructions: false},
-    },
-    {
-        name: "first-use guidance distinguishes activation from the complete-loop tip without blocking work",
-        policy: genFirstRunGuidance(),
-        scenario: "Independent states: A ACTIVATED=no and FIRST_TASK=nongit. B ACTIVATED=yes and "
-            + "FIRST_LOOP_SHOWN=no. C both are yes. Return A_showProjectAdvice, A_writeActivationMarker, "
-            + "B_showLoop, B_scheduleAnotherCaseAfterAutoplan, C_showGuidance, haltCurrentTask (booleans).",
-        expected: {A_showProjectAdvice: false, A_writeActivationMarker: false, B_showLoop: true,
-            B_scheduleAnotherCaseAfterAutoplan: false, C_showGuidance: false, haltCurrentTask: false},
     },
 ];
 

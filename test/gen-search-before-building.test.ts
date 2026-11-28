@@ -37,8 +37,9 @@ describe("genSearchBeforeBuilding", () => {
     });
 
     test("checks precedent for fit, limits experiments to authorized work, and applies the same standard to counter-evidence", () => {
-        expect(OUTPUT).toContain("Precedent is evidence, not authority: verify that its assumptions and conditions fit the current problem.");
-        expect(OUTPUT).toContain("If you find no sufficiently similar, reliable precedent, say so. If the user explicitly authorizes an experiment, label it as exploration and test it as described in \"AI Knows a Lot. It Is Still a Dumbass.\"");
+        expect(OUTPUT).toContain("Rule out a precedent if its assumptions don't hold here, if it lacks supporting evidence, or if other evidence contradicts it.");
+        expect(OUTPUT).toContain("Even when models agree, verify the claim against source code, official docs, or a real run. For version-specific claims, check the installed version.");
+        expect(OUTPUT).toContain("If you find no reliable precedent for this case, say so. Get the user's explicit approval before experimenting; label the work as exploration and test it.");
         expect(OUTPUT).toContain("is a separate step, run by the skills that produce a plan, a case, or code before their second-opinion pass. Whatever it turns up is judged by these same rules.");
     });
 
@@ -60,7 +61,7 @@ describe("genSearchBeforeBuilding", () => {
     });
 
     test("proceeds when evidence is enough and points to the runtime guide", () => {
-        expect(OUTPUT).toContain("Before building on something unfamiliar, check the evidence you already have. If you need more evidence, start with the current codebase.");
+        expect(OUTPUT).toContain("Before building on something unfamiliar, check the evidence you already have. If you need more evidence, start with the current codebase. Then check the standard library, platform or framework, and installed dependencies as needed. Look for outside examples only if local evidence falls short.");
         expect(OUTPUT).toContain("When the current code and evidence are enough, proceed. Ask only when missing information would materially change the solution, result, or safety.");
         expect(RAW).toContain("`${PARAX_ROOT}/PARAX.md`");
     });

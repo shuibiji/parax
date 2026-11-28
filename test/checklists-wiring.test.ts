@@ -35,10 +35,8 @@ const outputs = [
 ];
 
 describe("Checklists generated wiring", () => {
-    test("uses the two existing placeholders and declares only Bash and Read", () => {
-        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toEqual([
-            "{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}", "{{CHECKLIST_SELECTION}}",
-        ]);
+    test("uses only the checklist selection placeholder and declares Bash and Read", () => {
+        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toEqual(["{{CHECKLIST_SELECTION}}"]);
         expect(template.match(/^  - \w+$/gm)).toEqual(["  - Bash", "  - Read"]);
     });
 

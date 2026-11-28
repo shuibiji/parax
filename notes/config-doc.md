@@ -4,7 +4,7 @@
 
 Claude 的 `/parax:config` 和 Codex 的 `$parax-config` 在当前会话查看、设置或重置 ParaX 全局配置与当前项目的分支策略。读取实际调用中入口名后面的参数；不依赖宿主插值。不占用宿主的 `/config`，也不启动终端 `parax config` 的交互编辑器。
 
-[模板](../skills/config/SKILL.md.tmpl) 不使用公共前言，直接引用一次[自然表达规则](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md#purpose)。宿主名称、运行时路径和 frontmatter 按[文档构建规则](scripts/host-docs.md#purpose)处理。两个 CLI 都在调用者的工作目录运行，保留原项目归属和环境。
+[模板](../skills/config/SKILL.md.tmpl) 不使用公共前言。宿主名称、运行时路径和 frontmatter 按[文档构建规则](scripts/host-docs.md#purpose)处理。两个 CLI 都在调用者的工作目录运行，保留原项目归属和环境。
 
 ## Commands and storage
 

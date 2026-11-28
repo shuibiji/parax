@@ -14,7 +14,6 @@
 |---|---|
 | [Skill Build](scripts/gen-skill-docs.md) | 无前言等级、模板展开、两宿主生成目录和构建失败 |
 | [Host Documents](scripts/host-docs.md) | 调用名称、frontmatter、路径和 Codex 钩子说明的宿主改写 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 `MAKE_AI_SPEAK_LIKE_A_HUMAN` 占位，直接引用自然表达规则 |
 
 运行时按安装后的 `${PARAX_ROOT}` 定位入口和 Hook；状态文件按下文的 `${STATE_ROOT}` 定位。
 
@@ -267,7 +266,6 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 |---|---|---|
 | Skill identity | `skills/careful/SKILL.md.tmpl` frontmatter | `name: careful`，工具声明为 `Bash`；英文 description 和 when_to_use 说明当前会话的破坏性命令提醒，普通警告仍可由用户批准 |
 | 模板与生成正文 | `skills/careful/SKILL.md.tmpl`、公共 Skill Build | 模板承载本合同语义，生成目录与宿主命名按公共合同 |
-| 自然表达 | `MAKE_AI_SPEAK_LIKE_A_HUMAN` / `genMakeAiSpeakLikeAHuman` | 模板开头直接引用一次；按等级表不带前言 |
 | Claude 挂载、事件与输出 | `skills/careful/SKILL.md.tmpl` frontmatter 的 `PreToolUse(Bash)`、`hosts/claude/hooks/careful-hook`、`hosts/claude/hooks/careful-hook.ts` | 本会话的 Bash 判定；wrapper 交给 Bun |
 | 共享判定 | `lib/careful-policy.ts` 的 `checkCareful` | 完整命令规则、顺序和三种业务结果；各宿主消费相同结果 |
 | Codex 激活、批准与输出 | `bin/parax-codex-safety.ts`、`hosts/codex/hooks/safety-hook.ts` | 控制入口和准确命令的一次批准；HIGH 与普通批准分开 |

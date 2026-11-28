@@ -80,10 +80,9 @@ afterEach(() => {
 describe("session configuration entry", () => {
     test("both hosts render the native question, text fallback and no-write rules without a preamble", () => {
         const template = readFileSync(join(ROOT, "skills/config/SKILL.md.tmpl"), "utf8");
-        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toEqual(["{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}"]);
+        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
         for (const host of ["claude", "codex"] as const) {
             const {product} = fixture(host);
-            expect(product).toContain("## Make AI Speak Like a Human");
             expect(product).not.toContain("## Preamble");
             expect(product).toContain(host === "claude" ? "AskUserQuestion" : "request_user_input");
             expect(product).toMatch(/present the same choices in text and wait/i);

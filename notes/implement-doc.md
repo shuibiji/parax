@@ -457,7 +457,6 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 | Caller | Existing shared rule | Boundary |
 |---|---|---|
 | checklists Skill | `CHECKLIST_SELECTION`；[Checklist Selection](scripts/resolvers/gen-review-parallel-checklists.md) | 只使用编写阶段选择；不在 Implement 重复注入，不调用 Review／Ship 的派发流程 |
-| checklists 和 TDD Skill | `MAKE_AI_SPEAK_LIKE_A_HUMAN`；[Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 保留这两个既有 Skill 自己的规则，不额外给它们加前言或新生成器 |
 | `TEST_FAILURE_TRIAGE` | `TODOS_POLICY:failure`；[TODO Policy](scripts/resolvers/gen-todos-policy.md) | 真实既有失败且用户选 Add 后才执行；不新增入口 TODO 读取或通用 add 占位 |
 | 公共提问与恢复规则 | 既有决定 write／supersede／search | 使用原有条件和字段，不新增独立 `PRIOR_DECISIONS`／`CAPTURE_DECISIONS` 阶段 |
 

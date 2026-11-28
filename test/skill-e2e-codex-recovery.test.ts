@@ -289,9 +289,6 @@ async function runScenario(
         routing_declined: "true",
         update_check: "false",
     })}\n`);
-    for (const marker of [".activated", ".first-loop-tip-shown"]) {
-        writeFileSync(join(home, ".parax", marker), "");
-    }
 
     git(fx.root, "checkout", "-q", "-b", "feature/continuity");
     const slug = fixtureSlug(fx, home);

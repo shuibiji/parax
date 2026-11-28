@@ -7,7 +7,7 @@ import {mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "nod
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
-import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {buildExternalSkill, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -43,8 +43,8 @@ describe("BDD shared wiring", () => {
         expect(calls.filter((name) => name.startsWith("/parax-"))).toEqual([]);
     });
 
-    test("uses one natural-expression placeholder and no preamble", () => {
-        expect(TEMPLATE.match(/\{\{[^}]+\}\}/g)).toEqual(["{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}"]);
+    test("uses no placeholders or preamble", () => {
+        expect(TEMPLATE.match(/\{\{[^}]+\}\}/g)).toBeNull();
         expect(skillPreambleContractErrors(TEMPLATE, "bdd")).toEqual([]);
         const header = Bun.YAML.parse(TEMPLATE.slice(4, TEMPLATE.indexOf("\n---\n", 4))) as Record<string, unknown>;
         expect(header.name).toBe("bdd");
@@ -52,11 +52,7 @@ describe("BDD shared wiring", () => {
         expect(String(header.description)).toContain("plan-case-review");
         expect(String(header.when_to_use)).toContain("/parax-plan-case-review");
         expect(TEMPLATE).not.toContain("/parax:");
-        for (const {host, text} of DOCUMENTS) {
-            const natural = renderTemplate("{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}", "bdd", getHostConfig(host));
-            expect(text).toContain(natural);
-            expect(text.split("## Make AI Speak Like a Human")).toHaveLength(2);
-            expect(text.indexOf("## Make AI Speak Like a Human")).toBeLessThan(text.indexOf("## Use of these rules"));
+        for (const {text} of DOCUMENTS) {
             expect(text).not.toContain("{{");
         }
     });

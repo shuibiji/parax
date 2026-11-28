@@ -149,7 +149,7 @@ Implement 在 [Establish Progress](implement-doc.md#establish-progress) 按本�
 | Skill identity | `name: tdd`，工具声明为 `Bash`、`Read`；英文 description 和 when_to_use 说明这是 `/implement` 使用的测试先行规则，需要按测试先行写代码时改用 `/implement` |
 | Rule source | `skills/tdd/SKILL.md.tmpl` 维护规则，`skills/tdd/SKILL.md` 是公共构建生成的运行时读取目标 |
 | Supporting reference | `skills/tdd/writing-good-tests.md` 说明怎样写出能抓住缺陷的测试和怎样使用替身，写或改测试、添加 mock 或测试辅助代码前实际读取 |
-| Dynamic content | 模板开头、规则正文之前使用 `{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}`，生成的自然表达规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)；按 [Skill Build](scripts/gen-skill-docs.md) 的前言等级表不带前言 |
+| Dynamic content | 按 [Skill Build](scripts/gen-skill-docs.md) 的前言等级表不带前言 |
 | Host generation | 模板生成、宿主路径与名称改写引用 [Skill Build](scripts/gen-skill-docs.md) 和 [Host Documents](scripts/host-docs.md)，两宿主使用同一规则源 |
 | Implement call site | Implement 核对进度时按测试命令规则取得项目证据；编码前完整读取 `${PARAX_ROOT}/skills/tdd/SKILL.md`，测试编写和纯重构都在读取后开始，实际循环继续遵守 |
 

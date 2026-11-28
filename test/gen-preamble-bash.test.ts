@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证启动脚本生成器的宿主参数、命令目录、状态目录和报错说明
+ * @fileoverview 验证启动脚本生成器的宿主参数、命令目录和报错说明
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -20,7 +20,7 @@ describe("genPreambleBash", () => {
             const root = join(import.meta.dir, "..");
             const output = genPreambleBash(root, `${root}/bin/`);
             const start = output.indexOf("ROUTING_DECLINED=");
-            const end = output.indexOf("_STATE_ROOT=", start);
+            const end = output.indexOf("_BRANCH=", start);
             expect(start).toBeGreaterThan(-1);
             expect(end).toBeGreaterThan(start);
             const result = Bun.spawnSync(["bash", "-c", `${output.slice(start, end)}\nprintf 'AFTER_PREFERENCES\n'`], {
@@ -45,15 +45,6 @@ describe("genPreambleBash", () => {
             .toContain("parax-routing-write.ts\" status --host codex --project-root \"$REPO_ROOT\"");
     });
 
-    test("keeps one-time markers under the state directory", () => {
-        const output = genPreambleBash("${PARAX_ROOT}", BIN);
-        expect(output).toContain("_STATE_ROOT=\"${PARAX_STATE_ROOT:-$HOME/.parax}\"");
-        for (const marker of [".activated", ".first-loop-tip-shown"]) {
-            expect(output).toContain(`[ -f "$_STATE_ROOT/${marker}" ]`);
-        }
-        expect(output).not.toContain("~/.parax");
-    });
-
     test("uses the given command directory for slug and learning stats", () => {
         const output = genPreambleBash("/rt", "/commands/");
         expect(output).toContain("if [ ! -d \"/rt/bin\" ]; then");
@@ -66,7 +57,7 @@ describe("genPreambleBash", () => {
         const note = genPreambleBash("${PARAX_ROOT}", BIN).split("\n\n")
             .find((paragraph) => paragraph.includes("`PARAX_RUNTIME: unavailable`"));
         expect(note).toContain("treat `SESSION_KIND` as `interactive`");
-        expect(note).toMatch(/skip the one-time prompts[^.]*next healthy run/);
+        expect(note).toContain("skip upgrade and routing prompts");
         expect(note).toMatch(/reinstall or repair[^.]*continue\b[^.]*the user's task/);
     });
 
@@ -75,7 +66,7 @@ describe("genPreambleBash", () => {
             .find((paragraph) => paragraph.includes("`ERROR:`"));
         expect(note).toContain("report the exact stdout and stderr");
         expect(note).toContain("remaining startup commands stopped");
-        expect(note).toMatch(/`SESSION_KIND` as `interactive`[^.]*skip one-time prompts/);
+        expect(note).toMatch(/`SESSION_KIND` as `interactive`[^.]*skip upgrade and routing prompts/);
         expect(note).toContain("Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained");
         expect(note).toContain("continue independently useful work");
     });

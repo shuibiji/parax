@@ -32,8 +32,8 @@ const outputs = [
 ];
 
 describe("TDD generated wiring", () => {
-    test("uses one natural-expression placeholder and declares Bash and Read", () => {
-        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toEqual(["{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}"]);
+    test("uses no placeholders and declares Bash and Read", () => {
+        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
         expect(template.match(/^  - \w+$/gm)).toEqual(["  - Bash", "  - Read"]);
     });
 

@@ -157,9 +157,6 @@ describe("preamble state output", () => {
         "REPO_ROOT",
         "BRANCH",
         "SESSION_KIND",
-        "ACTIVATED",
-        "FIRST_LOOP_SHOWN",
-        "FIRST_TASK",
     ];
 
     for (const key of required) {
@@ -187,12 +184,8 @@ describe("preamble output value domains", () => {
         expect(["true", "false"]).toContain(echoed("ROUTING_DECLINED") ?? "<missing>");
     });
 
-    test("prints yes or no for marker states", () => {
-        for (const key of ["HAS_ROUTING", "ACTIVATED", "FIRST_LOOP_SHOWN"]) {
-            const value = echoed(key);
-            expect(value, `${key} output is missing`).toBeDefined();
-            expect(["yes", "no"], `${key} is not yes or no: ${value}`).toContain(value!);
-        }
+    test("prints yes or no for HAS_ROUTING", () => {
+        expect(["yes", "no"]).toContain(echoed("HAS_ROUTING") ?? "<missing>");
     });
 
     test("prints the real Git root as REPO_ROOT", () => {
@@ -347,33 +340,6 @@ describe("preamble state directory", () => {
             });
         });
     }
-});
-
-describe("preamble first-run markers", () => {
-    test("first run prints no and writes .activated, second run prints yes and writes the loop-tip marker", () => {
-        withTemp((_, stateHome) => {
-            const state = join(stateHome, ".parax");
-            const first = runPreamble(ROOT, stateHome);
-            expect(first.status).toBe(0);
-            expect(first.stdout).toContain("ACTIVATED: no");
-            expect(existsSync(join(state, ".activated"))).toBe(true);
-            expect(existsSync(join(state, ".first-loop-tip-shown"))).toBe(false);
-            const second = runPreamble(ROOT, stateHome);
-            expect(second.stdout).toContain("ACTIVATED: yes");
-            expect(second.stdout).toContain("FIRST_LOOP_SHOWN: no");
-            expect(existsSync(join(state, ".first-loop-tip-shown"))).toBe(true);
-            expect(runPreamble(ROOT, stateHome).stdout).toContain("FIRST_LOOP_SHOWN: yes");
-        });
-    });
-
-    test("a failing first-task detector leaves FIRST_TASK empty and still writes the marker", () => {
-        withTemp((makeRuntime, stateHome) => {
-            const result = runPreamble(makeRuntime({"parax-first-task-detect.ts": "process.exit(1);\n"}), stateHome);
-            expect(result.status).toBe(0);
-            expect(result.stdout).toMatch(/^FIRST_TASK: $/m);
-            expect(existsSync(join(stateHome, ".parax", ".activated"))).toBe(true);
-        });
-    });
 });
 
 describe("preamble project learnings", () => {

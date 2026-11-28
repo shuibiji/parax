@@ -148,8 +148,6 @@ function createScene(options: {
         routing_declined: "true",
         update_check: "false",
     }));
-    writeFileSync(join(home, ".parax", ".activated"), "");
-    writeFileSync(join(home, ".parax", ".first-loop-tip-shown"), "");
     writeFiles(projectRoot, PROJECT_FILES);
     git(projectRoot, "init", "-b", "main");
     git(projectRoot, "config", "user.email", "e2e@parax.test");

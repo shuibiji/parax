@@ -117,21 +117,15 @@ describe("ParaX philosophy contract", () => {
         expect(content.replace(closing, "")).not.toMatch(/夹具|门禁|闭环/);
     });
 
-    test("routes the natural-expression rule into every Skill exactly once", () => {
+    test("generates one Voice section for Skills with a preamble and none for lightweight Skills", () => {
         const templates = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})].sort();
         expect(templates).toHaveLength(28);
         for (const relative of templates) {
             const template = readFileSync(join(ROOT, relative), "utf8");
             const viaPreamble = template.includes("{{PREAMBLE}}");
-            const directly = template.includes("{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}");
-            expect(
-                Number(viaPreamble) + Number(directly),
-                `${relative} must receive the rule through exactly one build path`,
-            ).toBe(1);
-
             const product = readFileSync(join(ROOT, relative.replace(/\.tmpl$/, "")), "utf8");
-            const count = product.split("## Make AI Speak Like a Human").length - 1;
-            expect(count, `${relative} generated the rule ${count} times`).toBe(1);
+            const count = product.split("\n## Voice\n").length - 1;
+            expect(count, relative).toBe(Number(viaPreamble));
         }
     });
 
@@ -141,17 +135,17 @@ describe("ParaX philosophy contract", () => {
             join(ROOT, "scripts", "resolvers", "gen-preamble.ts"),
             "utf8",
         );
-        const capabilityRule = readFileSync(
-            join(ROOT, "scripts", "resolvers", "preamble", "gen-ai-is-a-dumbass.ts"),
+        const searchRule = readFileSync(
+            join(ROOT, "scripts", "resolvers", "preamble", "gen-search-before-building.ts"),
             "utf8",
         );
         expect(builder).not.toContain("PARAX.md");
         expect(assembler).not.toContain("PARAX.md");
-        expect(capabilityRule).not.toContain("node:fs");
-        expect(capabilityRule).not.toContain("readFileSync");
+        expect(searchRule).not.toContain("node:fs");
+        expect(searchRule).not.toContain("readFileSync");
     });
 
-    test("injects the AI capability rules and a path to the complete document", () => {
+    test("includes Voice in tier one and a runtime guide link in tier two", () => {
         const preamble = genPreamble(
             1,
             "${PARAX_ROOT}",
@@ -160,8 +154,8 @@ describe("ParaX philosophy contract", () => {
             "claude",
         );
         const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude", "claude");
-        expect(preamble).toContain("## AI Knows a Lot. It Is Still a Dumbass.");
-        expect(preamble).toContain("## Make AI Speak Like a Human");
+        expect(preamble).toContain("## Voice");
+        expect(tier2).toContain("## Search Before Building");
         expect(tier2).toContain("`${PARAX_ROOT}/PARAX.md`");
         expect(preamble).not.toContain("Ask AI to design an image");
     });

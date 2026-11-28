@@ -14,7 +14,6 @@
 |---|---|
 | [Skill Build](scripts/gen-skill-docs.md) | 无前言等级、模板展开、两宿主生成目录和构建失败 |
 | [Host Documents](scripts/host-docs.md) | 调用名称、frontmatter、安装路径和 Codex 安全 Hook 说明的改写 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 `MAKE_AI_SPEAK_LIKE_A_HUMAN` 占位，直接引用自然表达规则 |
 | [Careful](careful-doc.md) | Bash 危险命令检查与批准；不替代 Freeze 的编辑边界 |
 
 `unfreeze` 是同一项目边界的显式删除入口，通过 `parax-freeze.ts clear` 接线。
@@ -316,7 +315,7 @@ Codex 通过原生注册安装同步 `PreToolUse(Bash|apply_patch)` 和 `Session
 
 两端均在编辑执行前同步判断。Claude 使用嵌套 deny，Codex 保留原生兼容 block；可捕获错误返回有效拒绝，宿主未执行、超时、进程失败或输出无效按真实结果报告。普通回复结束、上下文压缩或仅切换对话界面不能自行视为 SessionEnd。
 
-`skills/freeze/SKILL.md.tmpl` 按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 `MAKE_AI_SPEAK_LIKE_A_HUMAN`，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)。
+`skills/freeze/SKILL.md.tmpl` 按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言。
 
 模板展开和宿主改写按 [Skill Build](scripts/gen-skill-docs.md)、[Host Documents](scripts/host-docs.md)；Claude 产物保留本 Skill frontmatter 的 Edit/Write Hook，Codex 的原生注册由运行时安装接线承担。源模板把 Claude 的原生挂载说明放在 Setup 最前、取得用户目录之前；Codex 正文在同一位置给出 activate 命令和原生确认条件，由 rewriteCodexSafetySkill 的 Freeze 分支生成。两份正文分别描述本宿主的入口和实际保护工具，挂载来源、入口顺序和生命周期说明与本合同一致。
 

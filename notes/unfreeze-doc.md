@@ -13,7 +13,6 @@
 | [Freeze](freeze-doc.md) | 唯一项目边界、项目和状态目录定位、严格状态读取、clear 字段及两宿主会话生命周期 |
 | [Skill Build](scripts/gen-skill-docs.md) | 无前言等级、模板展开、两宿主产物路径和构建失败 |
 | [Host Documents](scripts/host-docs.md) | 宿主调用名称、frontmatter、路径及 Codex 安全说明改写 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN 占位，引用自然表达规则 |
 | [Careful](careful-doc.md) | 独立的命令检查与批准，Unfreeze 不解除它 |
 
 业务项目使用安装后的 Skill 与状态命令；解除结果由同项目已启用的 Freeze 检查在后续调用时读取。
@@ -146,7 +145,7 @@ Claude 只保留已由 Freeze Skill 挂载的本会话 Edit/Write Hook；Codex �
 
 ## Build and Runtime Wiring
 
-`skills/unfreeze/SKILL.md.tmpl` 是正文源，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)。
+`skills/unfreeze/SKILL.md.tmpl` 是正文源，按 [Skill Build](scripts/gen-skill-docs.md) 的等级表不带前言。
 
 两宿主的模板展开、宿主改写和安装路径按 Skill Build、[Host Documents](scripts/host-docs.md)。Codex 安全正文由 rewriteCodexSafetySkill 的 Unfreeze 分支生成，描述实际保留的原生注册及会话范围，不混入 Claude 专属挂载说明或 Freeze 的开启步骤。
 

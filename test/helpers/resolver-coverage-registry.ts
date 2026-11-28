@@ -188,19 +188,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         guards: ["test/todos-policy.test.ts", "test/todos-format-generation.test.ts", "test/gen-todos-policy.test.ts"],
         upstream: "compared",
     },
-    {
-        file: "scripts/resolvers/preamble/gen-ai-is-a-dumbass.ts", exports: ["genAiIsADumbass"],
-        guards: ["test/parax-ethos-contract.test.ts", "test/gen-ai-is-a-dumbass.test.ts"],
-        via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "parax-unique",
-    },
-    {
-        file: "scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.ts",
-        exports: ["genMakeAiSpeakLikeAHuman"],
-        guards: ["test/parax-ethos-contract.test.ts", "test/artifact-language-contract.test.ts", "test/gen-make-ai-speak-like-a-human.test.ts"],
-        via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "parax-unique",
-    },
     {file: "scripts/resolvers/preamble/gen-ask-user-format.ts", exports: ["genAskUserFormat"], guards: ["test/resolver-ask-user-format.test.ts", "test/auq-format-checks.test.ts", "test/gen-ask-user-format.test.ts"], upstream: "compared"},
     {
         file: "scripts/resolvers/preamble/gen-completeness.ts", exports: ["genCompleteness"],
@@ -230,12 +217,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         file: "scripts/resolvers/preamble/gen-context-recovery.ts",
         exports: ["genContextRecovery"],
         guards: ["test/preamble-assembly.test.ts", "test/gen-context-recovery.test.ts"],
-        via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "compared",
-    },
-    {
-        file: "scripts/resolvers/preamble/gen-first-run-guidance.ts", exports: ["genFirstRunGuidance"],
-        guards: ["test/preamble-assembly.test.ts", "test/gen-first-run-guidance.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",
         upstream: "compared",
     },

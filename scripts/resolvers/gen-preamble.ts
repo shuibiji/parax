@@ -6,13 +6,10 @@ import {genPreambleBash} from "./preamble/gen-preamble-bash.ts";
 import {genPlanMode} from "./preamble/gen-plan-mode.ts";
 import {genSlugSetup} from "./preamble/gen-slug-setup.ts";
 import {genUpgradeCheck} from "./preamble/gen-upgrade-check.ts";
-import {genFirstRunGuidance} from "./preamble/gen-first-run-guidance.ts";
 import {genRoutingInjection} from "./preamble/gen-routing-injection.ts";
 import {genAskUserFormat} from "./preamble/gen-ask-user-format.ts";
 import {genModelOverlay} from "./preamble/gen-model-overlay.ts";
 import {genVoiceDirective} from "./preamble/gen-voice-directive.ts";
-import {genAiIsADumbass} from "./preamble/gen-ai-is-a-dumbass.ts";
-import {genMakeAiSpeakLikeAHuman} from "./preamble/gen-make-ai-speak-like-a-human.ts";
 import {genContextRecovery} from "./preamble/gen-context-recovery.ts";
 import {genCompleteness} from "./preamble/gen-completeness.ts";
 import {genConfusionProtocol} from "./preamble/gen-confusion-protocol.ts";
@@ -42,13 +39,10 @@ export function genPreamble(
         genPlanMode(selectedTier),
         genSlugSetup(),
         genUpgradeCheck(runtimeRootVar),
-        genFirstRunGuidance(),
         genRoutingInjection(binDir, hostName),
         ...(selectedTier === 2 ? [genAskUserFormat()] : []),
         genModelOverlay(model),
         genVoiceDirective(selectedTier),
-        genAiIsADumbass(),
-        genMakeAiSpeakLikeAHuman(),
         ...(selectedTier === 2 ? [
             genContextRecovery(runtimeRootVar),
             genCompleteness(model),

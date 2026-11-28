@@ -53,18 +53,18 @@ function headings(output: string): string[] {
 // 一级前言的小节顺序
 const TIER1 = [
     "Preamble (run first)", "Plan Mode Safe Operations", "Skill Invocation During Plan Mode", "Upgrade check",
-    "First-run guidance (one-time)", "Routing Setup",
-    "Model-Specific Behavioral Patch (claude)", "Voice", "AI Knows a Lot. It Is Still a Dumbass.",
-    "Make AI Speak Like a Human", "Completion Status Protocol", "Operational Self-Improvement",
+    "Routing Setup",
+    "Model-Specific Behavioral Patch (claude)", "Voice",
+    "Completion Status Protocol", "Operational Self-Improvement",
     "Plan Status Footer",
 ];
 
 // 二级前言的小节顺序
 const TIER2 = [
     "Preamble (run first)", "Plan Mode Safe Operations", "Skill Invocation During Plan Mode", "Upgrade check",
-    "First-run guidance (one-time)", "Routing Setup", "AskUserQuestion Format",
-    "Model-Specific Behavioral Patch (claude)", "Voice", "AI Knows a Lot. It Is Still a Dumbass.",
-    "Make AI Speak Like a Human", "Context Recovery (soft directive)", "Completeness",
+    "Routing Setup", "AskUserQuestion Format",
+    "Model-Specific Behavioral Patch (claude)", "Voice",
+    "Context Recovery (soft directive)", "Completeness",
     "Confusion Protocol", "Context Health (soft directive)", "Search Before Building",
     "Completion Status Protocol", "Operational Self-Improvement", "Plan Status Footer",
 ];
@@ -86,7 +86,7 @@ describe("tier composition and order", () => {
         }
     });
 
-    test("the project slug sentences sit between plan mode and the one-time prompts", () => {
+    test("the project slug sentences sit between plan mode and the upgrade check", () => {
         for (const tier of [1, 2]) {
             const output = preamble(tier);
             const slug = output.indexOf(genSlugSetup());

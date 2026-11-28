@@ -50,7 +50,6 @@ ROUTING_DECLINED=$(bun "${binDir}parax-config.ts" get routing_declined) || ROUTI
 echo "HAS_ROUTING: $HAS_ROUTING"
 echo "ROUTING_STATUS: $ROUTING_STATE"
 echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-_STATE_ROOT="\${PARAX_STATE_ROOT:-$HOME/.parax}"
 
 _BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
 _BRANCH="\${_BRANCH:-unknown}"
@@ -59,21 +58,6 @@ echo "BRANCH: $_BRANCH"
 _SESSION_KIND=$(bun "${binDir}parax-session-kind.ts" 2>/dev/null || echo "interactive")
 case "$_SESSION_KIND" in spawned|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
-
-_ACTIVATED=$([ -f "$_STATE_ROOT/.activated" ] && echo "yes" || echo "no")
-_FIRST_LOOP_SHOWN=$([ -f "$_STATE_ROOT/.first-loop-tip-shown" ] && echo "yes" || echo "no")
-echo "ACTIVATED: $_ACTIVATED"
-echo "FIRST_LOOP_SHOWN: $_FIRST_LOOP_SHOWN"
-_FIRST_TASK=""
-if [ "$_ACTIVATED" = "no" ]; then
-  _FIRST_TASK=$(bun "${binDir}parax-first-task-detect.ts" 2>/dev/null || true)
-fi
-echo "FIRST_TASK: $_FIRST_TASK"
-if [ "$_ACTIVATED" = "no" ]; then
-  mkdir -p "$_STATE_ROOT" 2>/dev/null && touch "$_STATE_ROOT/.activated" 2>/dev/null || true
-elif [ "$_FIRST_LOOP_SHOWN" = "no" ]; then
-  mkdir -p "$_STATE_ROOT" 2>/dev/null && touch "$_STATE_ROOT/.first-loop-tip-shown" 2>/dev/null || true
-fi
 
 _UPGRADE_LINE=$(bun "${binDir}parax-upgrade-check.ts" 2>/dev/null || true)
 if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
@@ -93,9 +77,9 @@ else
 fi
 \`\`\`
 
-**Degraded mode:** if the preamble prints \`PARAX_RUNTIME: unavailable\`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat \`SESSION_KIND\` as \`interactive\`, skip the one-time prompts (their markers were not written, so they wait for the next healthy run), tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
+**Degraded mode:** if the preamble prints \`PARAX_RUNTIME: unavailable\`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat \`SESSION_KIND\` as \`interactive\`, skip upgrade and routing prompts, tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
 
-If the preamble prints \`ERROR:\` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat \`SESSION_KIND\` as \`interactive\` and skip one-time prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
+If the preamble prints \`ERROR:\` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat \`SESSION_KIND\` as \`interactive\` and skip upgrade and routing prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
 
 Report any preference read errors shown on stderr. If \`ROUTING_DECLINED\` is blank, skip the routing question for this run. Continue independent work. Other checks use the defaults shown in the script and continue.`;
 }

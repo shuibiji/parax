@@ -123,7 +123,7 @@ Review order is evidence to investigate alongside the current Plan and actual fi
 | `plan → autoplan → implement → review → ship` | The normal handoff includes the independent CASE produced inside Autoplan. Available observations cover Plan to Autoplan, Implement to Review, and Review to Ship readiness. | `test/skill-e2e-pipeline-handoffs.test.ts` | Gap: the six-agent scenario includes an extra standalone Case pass and stops before delivery; it does not execute this exact five-stage path to delivery. |
 | Additional standalone Case review in a pipeline | The six-agent scenario reopens the CASE that Autoplan already produced, then hands it to implementation and review; Ship stops at its pre-publication clearance. | `test/skill-e2e-pipeline-handoffs.test.ts` | Covered to the pre-publication stop |
 
-First-run guidance in `scripts/resolvers/preamble/gen-first-run-guidance.ts` recommends `plan → autoplan → implement → review → ship`. A separate `plan-case-review` is available when another review is wanted.
+The recommended workflow is `plan → autoplan → implement → review → ship`. A separate `plan-case-review` is available when another review is wanted.
 
 ## Confirmation behavior
 

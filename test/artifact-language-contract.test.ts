@@ -59,7 +59,7 @@ describe("artifact language contract", () => {
                 "claude",
                 "claude",
             );
-            expect(preamble).toContain("## Make AI Speak Like a Human");
+            expect(preamble).toContain("## Voice");
             expect(preamble).not.toContain("## Artifact Language");
             expect(preamble).not.toContain("Keep schema-defined artifact structure in English");
         }

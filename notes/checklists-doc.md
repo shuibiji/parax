@@ -198,7 +198,6 @@ gap-sweep 依次核对五组遗漏：正常流程在高负载、并发或依赖�
 | Description and entry | 共享技术质量规则；支持单独查阅和对明确目标应用规则 |
 | Tools | `Bash`、`Read`，用于读取材料和实际目标 |
 | Preamble | 按 [Skill Build](scripts/gen-skill-docs.md) 的前言等级表不带前言 |
-| `MAKE_AI_SPEAK_LIKE_A_HUMAN` | 模板开头、正文之前使用，生成的自然表达规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md) |
 | `CHECKLIST_SELECTION` | 模板 `## The reference files` 一节展开八类统一选择表，见 [Public Checklist Rules](scripts/resolvers/gen-review-parallel-checklists.md)；编写与独立核查使用其中的 LOAD 规则 |
 | `REVIEW_PARALLEL_CHECKLISTS` | Review、Ship 的公共评审步骤调用，读取本 Skill 的准确参考路径，规则见 [Public Checklist Rules](scripts/resolvers/gen-review-parallel-checklists.md) |
 | Template and generated entry | `skills/checklists/SKILL.md.tmpl` 为入口源，按 [Skill Build](scripts/gen-skill-docs.md) 生成；入口名、frontmatter 与宿主路径引用 [Host Documents](scripts/host-docs.md) |

@@ -183,9 +183,6 @@ function publishedPlans(root: string): string[] {
 function initializePlanFixture(fx: SkillFixture): void {
     mkdirSync(join(fx.root, "tmp"), {recursive: true});
     mkdirSync(join(fx.root, ".parax"), {recursive: true});
-    for (const marker of [".activated", ".first-loop-tip-shown"]) {
-        writeFileSync(join(fx.root, ".parax", marker), "");
-    }
 }
 
 /**

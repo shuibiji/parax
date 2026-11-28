@@ -455,12 +455,6 @@ describeCodex("real Codex paid E2E", () => {
             writeFileSync(join(stateRoot, "config.json"), JSON.stringify({
                 update_check: "false",
             }));
-            for (const marker of [
-                ".activated",
-                ".first-loop-tip-shown",
-            ]) {
-                writeFileSync(join(stateRoot, marker), "");
-            }
 
             const skillsDir = join(auth.codexHome, "skills");
             const runtimeRoot = join(auth.codexHome, "parax");

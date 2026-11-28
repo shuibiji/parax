@@ -13,7 +13,6 @@
 | [Skill Build](scripts/gen-skill-docs.md#purpose) | 无前言等级、模板展开、两宿主生成和外部宿主的工具名替换 |
 | [Host Configuration](scripts/host-config.md#purpose) | 宿主运行时目录与资源交付声明 |
 | [Host Documents](scripts/host-docs.md#purpose) | 生成文本中的 Skill 名称、调用写法和路径改写 |
-| [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md#purpose) | 模板开头、正文之前使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，直接引用自然表达规则 |
 | [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) | 其他 Skill 的前言调用升级检查器，原样打印升级行；项目标识算法 |
 | [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) | 其他 Skill 的前言里：刚升级通知、有新版本时转入 Inline upgrade flow，以及返回原任务 |
 
@@ -235,7 +234,7 @@ npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE`
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/upgrade/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md#purpose) 的等级表不带前言，模板开头直接使用 MAKE_AI_SPEAK_LIKE_A_HUMAN，规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md#purpose)；生成按 [Skill Build](scripts/gen-skill-docs.md#purpose)，安装目录与资源交付按 [Host Configuration](scripts/host-config.md#purpose)，生成文本的名称和路径改写按 [Host Documents](scripts/host-docs.md#purpose)。frontmatter 写 `name: upgrade`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式；固定状态由 TS 写入。
+源模板为 `skills/upgrade/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md#purpose) 的等级表不带前言；生成按 [Skill Build](scripts/gen-skill-docs.md#purpose)，安装目录与资源交付按 [Host Configuration](scripts/host-config.md#purpose)，生成文本的名称和路径改写按 [Host Documents](scripts/host-docs.md#purpose)。frontmatter 写 `name: upgrade`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式；固定状态由 TS 写入。
 
 内联调用的生产链为“其他 Skill 的公共启动脚本 → upgrade-check → 公共 Upgrade Check → 精确读取生成后的 `skills/upgrade/SKILL.md` 的 Inline upgrade flow → 已授权选择 → upgrade → 来源更新与 Setup Repair → Runtime 核验 → 当前项目旧浏览器处理 → 状态发布 → 摘要 → 原任务”。直接调用升级 Skill 从强制检查进入同一生产链，`parax upgrade` 直接运行生产升级器。
 

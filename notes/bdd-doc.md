@@ -107,7 +107,7 @@ Given／When／Then 对应 Arrange／Act／Assert，两种层级都采用后面�
 |---|---|
 | Skill identity | `name: bdd`，工具声明为 `Read`；英文 description 和 when_to_use 说明这是 `/plan-case-review` 使用的 BDD 写作规则，需要写或检查场景时改用 `/plan-case-review` |
 | Rule source | `skills/bdd/SKILL.md.tmpl` 维护规则，`skills/bdd/SKILL.md` 是公共构建生成的运行时读取目标；模板末尾保留写作规则的来源署名（Automation Panda 的 Gherkin Guidelines，MIT） |
-| Dynamic content | 模板开头、规则正文之前使用 `{{MAKE_AI_SPEAK_LIKE_A_HUMAN}}`，生成的自然表达规则见 [Natural Expression](scripts/resolvers/preamble/gen-make-ai-speak-like-a-human.md)；按 [Skill Build](scripts/gen-skill-docs.md) 的前言等级表不带前言 |
+| Dynamic content | 按 [Skill Build](scripts/gen-skill-docs.md) 的前言等级表不带前言 |
 | Host generation | 模板生成、宿主路径与名称改写引用 [Skill Build](scripts/gen-skill-docs.md) 和 [Host Documents](scripts/host-docs.md)；两宿主使用同一规则源 |
 | Case call site | Plan Case Review 准备用例前完整读取 `${PARAX_ROOT}/skills/bdd/SKILL.md`；完整主审继续按规则核对实际 CASE |
 

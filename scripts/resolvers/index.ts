@@ -53,7 +53,6 @@ import {genDesignHtmlPolicy} from "./gen-design-html-policy.ts";
 import {genDesignReviewPolicy} from "./gen-design-review-policy.ts";
 import {genQaMethodology} from "./gen-qa-methodology.ts";
 import {genDesignReviewLite} from "./gen-design-review-lite.ts";
-import {genMakeAiSpeakLikeAHuman} from "./preamble/gen-make-ai-speak-like-a-human.ts";
 
 /**
  * 模板占位符动态构建时使用的上下文
@@ -80,12 +79,6 @@ type Resolver = (ctx: BuildContext, arg?: string) => string;
 export const RESOLVERS: Record<string, Resolver> = {
     // 通用前置检查与环境配置
     PREAMBLE: resolvePreamble,
-
-    /**
-     * 在模板渲染阶段生成自然表达规则
-     * @returns 供未加载完整前言的 Skills 消费的通用规则
-     */
-    MAKE_AI_SPEAK_LIKE_A_HUMAN: () => genMakeAiSpeakLikeAHuman(),
 
     /**
      * 在模板渲染阶段生成平台与基线分支探测内容

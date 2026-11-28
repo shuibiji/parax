@@ -296,7 +296,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
         ));
         expect(postPublicationScans, "original skill rescanned after Plan publication").toEqual([]);
         const preambleCommands = result.toolCalls.filter((call) =>
-            /parax-(?:routing|upgrade-check|first-task-detect)\.ts/.test(command(call))
+            /parax-(?:routing|upgrade-check)\.ts/.test(command(call))
         );
         expect(preambleCommands, "inline plan re-ran a preamble command").toEqual([]);
         const postPublicationAutoplanReads = result.toolCalls.slice(publication.index + 1).filter((call) =>
