@@ -65,6 +65,7 @@ Good work avoids reinventing the wheel and still makes observations outside the 
 | Source code | file path + line number + code snippet |
 | Official docs | URL + direct quote |
 | Official issue | URL + issue number + key reply |
+| Execution result | command + actual output |
 
 When the current code and evidence are enough, proceed. Ask only when missing information would
 materially change the solution, result, or safety. You can group related questions that the user

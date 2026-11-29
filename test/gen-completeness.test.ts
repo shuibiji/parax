@@ -29,14 +29,15 @@ describe("genCompleteness", () => {
     });
 
     test("keeps the simplest sufficient solution complete without unrelated work", () => {
-        expect(flat(OUTPUT)).toContain("Recommend full coverage (tests, edge cases, error paths).");
-        expect(flat(OUTPUT)).toContain("The simplest sufficient solution and complete implementation are compatible.");
-        expect(flat(OUTPUT)).toContain("completeness covers every confirmed behavior, boundary, and failure path without expanding into unrelated work.");
+        expect(flat(OUTPUT)).toContain("Use the simplest solution that covers every confirmed behavior, edge case, and error path within the agreed scope, and test them all.");
+        expect(OUTPUT).toContain("Skip checks and fallbacks for imagined failures.");
+        expect(OUTPUT).toContain("Report out-of-scope work, such as a rewrite or migration, without implementing it.");
     });
 
     test("Sol keeps the user's boundary, reports adjacent work and scores inside the boundary", () => {
         expect(flat(SOL)).toContain("The requested target, allowed files or systems, and acceptance criteria are the boundary.");
         expect(flat(SOL)).toContain("Within it, cover the relevant tests, edge cases, and error paths.");
+        expect(SOL).toContain("Skip checks and fallbacks for imagined failures.");
         expect(flat(SOL)).toContain("Related but unnecessary refactors, extra hardening, cleanup, and migrations are separate scope: report them, do not implement them.");
         expect(flat(SOL)).toContain("(10 = all relevant in-scope edge cases, 7 = happy path, 3 = shortcut)");
         expect(flat(SOL)).toContain("Do not fabricate scores or widen the boundary to raise one.");

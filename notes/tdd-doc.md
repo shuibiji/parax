@@ -164,4 +164,4 @@ Implement 在 [Establish Progress](implement-doc.md#establish-progress) 按本�
 | Direct open | 直接打开 `/tdd` 时只说明规则给 `/implement` 用并引导改用 |
 | Implement consumption | Implement 编码前完整读取规则并在实际循环中执行；需求、权限和后续交接按 Implement 合同 |
 | Contract consistency | 正文、流程图与分支表一致 |
-| Shared build | 核对单占位、工具声明、运行时文件及宿主引用；动态构建按各自合同 |
+| Shared build | 确认模板没有占位符，核对工具声明、运行时文件及宿主引用；动态构建按各自合同 |

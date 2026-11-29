@@ -34,6 +34,7 @@ describe("genSearchBeforeBuilding", () => {
         expect(RAW).toContain("| Source code | file path + line number + code snippet |");
         expect(RAW).toContain("| Official docs | URL + direct quote |");
         expect(RAW).toContain("| Official issue | URL + issue number + key reply |");
+        expect(RAW).toContain("| Execution result | command + actual output |");
     });
 
     test("checks precedent for fit, limits experiments to authorized work, and applies the same standard to counter-evidence", () => {

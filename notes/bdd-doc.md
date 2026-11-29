@@ -123,4 +123,4 @@ Given／When／Then 对应 Arrange／Act／Assert，两种层级都采用后面�
 | Direct open | 直接打开 `/bdd` 时只说明规则给 `/plan-case-review` 用并引导改用 |
 | Limits | 未决定的行为如实说明，质量意见不说成已实现或测试通过 |
 | Contract consistency | 正文、流程图及分支表一致；共用规则集中在本合同，Plan Case Review 保留自己的时机、输入、使用和产物责任 |
-| Shared build | 核对单占位、真实绑定、Read 工具及宿主生成引用；动态构建按各自合同 |
+| Shared build | 确认模板没有占位符，核对真实绑定、Read 工具及宿主生成引用；动态构建按各自合同 |
