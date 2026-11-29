@@ -29,6 +29,17 @@ function bashBlocks(skill: string): string[] {
     return [...text.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
 }
 
+/**
+ * 识别公共恢复章节里自带内联 JS 花括号导入、可直接执行的可运行脚本
+ * @param block Bash 代码块正文
+ * @returns 是否属于公共恢复的可执行脚本
+ */
+function isRecoveryCommand(block: string): boolean {
+    return block.includes("readContextCheckpoint")
+        || (block.includes("/plan-directions\"") && block.includes("find \"$D\""))
+        || block.includes("-reviews.jsonl");
+}
+
 // 已核对过输入和副作用的单行本地命令
 const LOCAL_CLI = new Set(["routing-write --host claude", "decision recent", "decision read-active", "todos check",
     "config get skip_eng_review", "learning search --limit 10",
@@ -78,7 +89,7 @@ describe("generated Bash syntax", () => {
                 .toBeGreaterThan(0);
             const broken: string[] = [];
             for (const [index, block] of blocks.entries()) {
-                if (PLACEHOLDER.test(block)) {
+                if (PLACEHOLDER.test(block) && !isRecoveryCommand(block)) {
                     continue;
                 }
                 const result = Bun.spawnSync(["bash", "-n", "-c", block], {
@@ -110,7 +121,7 @@ describe("generated Bash syntax", () => {
     test("checks a substantive set of complete blocks", () => {
         let checked = 0;
         for (const skill of PHASES) {
-            checked += bashBlocks(skill).filter((block) => !PLACEHOLDER.test(block)).length;
+            checked += bashBlocks(skill).filter((block) => !PLACEHOLDER.test(block) || isRecoveryCommand(block)).length;
         }
         expect(checked, "placeholder matcher skipped every Bash block").toBeGreaterThanOrEqual(20);
     });
@@ -192,7 +203,8 @@ describe("generated Bash execution", () => {
                 const name = `${skill} block ${index}`;
                 const snapshot = /^PLAN_SNAPSHOT=\$\(bun [^\n]+\\\n  read-published "\$PLAN_FILE"\)/.test(block);
                 const caseRead = block.startsWith("printf") && block.includes("const {readPlanCase}");
-                const local = caseRead || snapshot || block.trim() === 'bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"';
+                const recovery = isRecoveryCommand(block);
+                const local = recovery || caseRead || snapshot || block.trim() === 'bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"';
                 if (!local && PLACEHOLDER.test(block)) {
                     continue;
                 }
@@ -202,7 +214,7 @@ describe("generated Bash execution", () => {
                 }
                 const cli = /^bun "\$\{PARAX_ROOT\}\/bin\/parax-([\w-]+)\.ts" ([^\n]+)$/.exec(block.trim());
                 const localCli = cli && LOCAL_CLI.has(`${cli[1]} ${cli[2]}`);
-                const localStep = ["_DIRECTIONS=$(bun -e", "# PARAX_PLAN_CANDIDATE_LIST_BEGIN", "setopt +o nomatch", 'parax-config.ts" get codex_reviews',
+                const localStep = ["# PARAX_PLAN_CANDIDATE_LIST_BEGIN", "setopt +o nomatch", 'parax-config.ts" get codex_reviews',
                     "if DIFF_BASE=$(git merge-base", "_INPUT=$(mktemp", '"$DECISION_JSON" | bun', 'REVIEW_RECORD" | bun',
                     'QA_RUN_DIR="$QA_RUN_DIR" bun', 'mkdir -p "$HISTORY_DIR"', 'CHECK_ARGS=(--label'].some((marker) => block.includes(marker));
                 if (!local && !localCli && !localStep) {
@@ -244,6 +256,12 @@ describe("generated Bash execution", () => {
                     const record = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-evidence.ts"), "check", "--label", env.LABEL!, "--expect-cmd", env.TEST_COMMAND!], {cwd: repo, env});
                     expect(record.exitCode, name).toBe(0);
                     expect(JSON.parse(record.stdout.toString()), name).toMatchObject({exit: 0, label: env.LABEL, status: "FRESH"});
+                } else if (recovery) {
+                    if (block.includes("-reviews.jsonl")) {
+                        expect(out, name).toMatch(/^\d+$/);
+                    } else {
+                        expect(out, name).toBe("");
+                    }
                 }
             }
             expect(ran, skill).toBeGreaterThan(before);

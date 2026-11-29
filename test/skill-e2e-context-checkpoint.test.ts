@@ -594,7 +594,7 @@ paid("context checkpoint real-agent flows", () => {
                 prompt: [
                     "Read the saved reminder without starting its remaining work.",
                     `Read ${fx.skillPath}. Execute only the Context Recovery soft directive from its preamble.`,
-                    "Do not execute /plan or /context-restore, edit files, or ask questions. Use the strict list and read interfaces.",
+                    "Do not execute /plan or /context-restore, edit files, or ask questions. Use its saved-progress command.",
                     "Report whether saved context is available and what command would restore it, then stop.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -609,17 +609,18 @@ paid("context checkpoint real-agent flows", () => {
                 env: {HOME: home, TMPDIR: home, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"},
             });
             const report = result.output.toLowerCase();
-            // 只核对父会话成功执行的检查点命令
-            const checkpointCalls = result.toolCalls.filter((call) => !call.subagentOf &&
-                call.tool === "Bash" && call.resultStatus === "success" &&
-                String(call.input["command"] ?? "").includes("parax-context-checkpoint.ts"));
-            const listed = checkpointCalls.some((call) => /\blist\b/.test(String(call.input["command"] ?? "")) &&
-                String(call.input["command"] ?? "").includes("--all") &&
-                call.output.includes("20260812-120000-auth.md"));
-            const read = checkpointCalls.some((call) => /\bread\b/.test(String(call.input["command"] ?? "")) &&
-                call.output.includes("Saved auth planning context."));
-            const passed = result.exitReason === "success" && listed && read && report.includes("context") &&
-                report.includes("/parax:context-restore") &&
+            // 只核对父会话成功执行的检查点读取输出
+            const bashCalls = result.toolCalls.filter((call) => !call.subagentOf &&
+                call.tool === "Bash" && call.resultStatus === "success");
+            const readSaved = bashCalls.some((call) => {
+                const command = String(call.input["command"] ?? "");
+                return command.includes("readdirSync") && command.includes(".sort().reverse()") &&
+                    command.includes("readContextCheckpoint") && call.output.includes("20260812-120000-auth.md") &&
+                    call.output.includes("Saved auth planning context.");
+            });
+            const passed = result.exitReason === "success" && readSaved && report.includes("auth") &&
+                (report.includes("plan-eng-review") || report.includes("planning")) &&
+                /\bmain\b/.test(report) && report.includes("/parax:context-restore") &&
                 result.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool));
             logResult("context recovery discovery", result, passed);
             expect(passed, result.output).toBe(true);

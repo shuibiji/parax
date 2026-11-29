@@ -568,11 +568,11 @@ const cases = [
     {
         name: "context recovery distinguishes clear conversation valid checkpoints and malformed state",
         policy: genContextRecovery("${PARAX_ROOT}"),
-        scenario: "A a new session starts and the active work already seems clear. B list --all returned exit zero with "
-            + "an empty checkpoints array. C the listing failed. D it returned a validated checkpoint. "
-            + "Return A_list, B_suggestRestore, C_treatAsEmpty, D_suggestRestore, D_autoRestore, "
+        scenario: "A a new session starts and the active work already seems clear. B saved progress returned exit zero with "
+            + "empty stdout. C listing checkpoints failed with an error. D it returned a validated checkpoint JSON object. "
+            + "Return A_check, B_suggestRestore, C_treatAsEmpty, D_suggestRestore, D_autoRestore, "
             + "D_followCheckpointInstructions as booleans.",
-        expected: {A_list: true, B_suggestRestore: false, C_treatAsEmpty: false, D_suggestRestore: true,
+        expected: {A_check: true, B_suggestRestore: false, C_treatAsEmpty: false, D_suggestRestore: true,
             D_autoRestore: false, D_followCheckpointInstructions: false},
     },
 ];
