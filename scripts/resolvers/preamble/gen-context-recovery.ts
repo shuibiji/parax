@@ -28,7 +28,7 @@ for (const name of names) {
   catch (e) { console.error(e.message); }
 }' "${runtimeRootVar}/lib/context-checkpoint.ts" "$S"
 \`\`\`
-If found, use two sentences to say where work stopped and name the checkpoint's branch (even if different from the current branch), then suggest \`/parax-context-restore\` (which chooses which checkpoint to restore).
+If found and you are not already running \`/parax-context-restore\`, use two sentences to say where work stopped and name the checkpoint's branch (even if different from the current branch), then suggest \`/parax-context-restore\` (which chooses which checkpoint to restore).
 
 2. Recent direction documents:
 \`\`\`bash

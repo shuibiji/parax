@@ -15,7 +15,7 @@
 | [Host Documents](scripts/host-docs.md) | 宿主路径、frontmatter 与元数据适配 |
 | [Preamble](scripts/resolvers/gen-preamble.md) | 二级前言各节及顺序 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 提问格式，提问工具不可用或调用失败时的处理 |
-| [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#flow) | 二级前言在新会话开始或压缩后生成进度提醒并建议本入口；本入口负责恢复候选选择 |
+| [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#flow) | 二级前言在新会话开始或压缩后按所链合同处理进度提醒；本入口负责恢复候选选择 |
 
 工作记录是保存时的上下文，不是当前代码、测试、评审或计划仍然有效的证明。后续任务按其自身合同检查当前项目及所需上游产物；本入口不伪造或补写缺失的上游结果。
 
@@ -207,7 +207,7 @@ Full file 使用 `lib/context-checkpoint.ts` 的 `renderContextCheckpoint`。固
 
 运行链为“本次用户模式 → 项目与分支上下文 → 严格 list --all → 本 Skill 的固定候选变换 → 默认或用户选择 → 精确 read → 摘要与分支提示 → 用户后续意图”。完整展示分支再次读取同一 path，再调用规范渲染函数。
 
-候选变换和完整展示片段使用已安装的 Bun，读取结果通过标准输入传递；库导入路径来自同一宿主的运行时目录。Claude、Codex 共用检查点库、目录和字段合同。[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 通过同一读取库取得存档并建议本入口，提醒规则由其合同负责。
+候选变换和完整展示片段使用已安装的 Bun，读取结果通过标准输入传递；库导入路径来自同一宿主的运行时目录。Claude、Codex 共用检查点库、目录和字段合同。[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md#dependencies) 通过同一读取库取得存档，提醒规则由其合同负责。
 
 ## Verification
 

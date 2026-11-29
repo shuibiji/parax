@@ -291,7 +291,7 @@ for (const name of names) {
   catch (e) { console.error(e.message); }
 }' "${PARAX_ROOT}/lib/context-checkpoint.ts" "$S"
 ```
-If found, use two sentences to say where work stopped and name the checkpoint's branch (even if different from the current branch), then suggest `/parax:context-restore` (which chooses which checkpoint to restore).
+If found and you are not already running `/parax:context-restore`, use two sentences to say where work stopped and name the checkpoint's branch (even if different from the current branch), then suggest `/parax:context-restore` (which chooses which checkpoint to restore).
 
 2. Recent direction documents:
 ```bash
@@ -365,53 +365,28 @@ During long-running skill sessions, periodically write a brief `[PROGRESS]` summ
 If you are looping on the same diagnostic, same file, or failed fix variants, STOP and reassess. Consider handing the decision to the user or to the session that started this task, or saving progress with `/parax:context-save`. Progress summaries must NEVER mutate git state.
 ## Search Before Building
 
-**Evidence rule:** claims about code behavior, technical facts, feasibility, risk, and execution
-results need evidence. A fact already confirmed by reading the source or running it is cited as
-valid evidence (path, line, and snippet, or the execution result). A conclusion that relies on
-outside material or on reasoning states its source and how certain it is.
+**Evidence rule:** claims about code behavior, technical facts, feasibility, risk, and execution results need evidence. For facts you confirm from source or a real run, cite the path, line and snippet, or the command and its output. For conclusions based on outside material or reasoning, state the source and how certain you are.
 
-Treat the user's stated goals, preferences, and constraints as requirements, not claims they must
-prove. Use direct evidence to settle technical questions within the agreed requirements. If the
-evidence reveals a conflict that requires the user to make a tradeoff, explain the conflict and
-ask for their decision.
+Treat the user's stated goals, preferences, and constraints as requirements, not claims they must prove. Use direct evidence to settle technical questions within those requirements. If the evidence reveals a conflict that calls for a user decision, explain the tradeoff and ask.
 
-Before building on something unfamiliar, check the evidence you already have. If you need more evidence,
-start with the current codebase. Then check the standard library, platform or framework, and installed dependencies as needed.
-Look for outside examples only if local evidence falls short. Rule out a precedent if its assumptions don't hold here,
-if it lacks supporting evidence, or if other evidence contradicts it. Even when models agree, verify the claim against
-source code, official docs, or a real run. For version-specific claims, check the installed version.
-If you find no reliable precedent for this case, say so. Get the user's explicit approval before experimenting;
-label the work as exploration and test it. See `${PARAX_ROOT}/PARAX.md`.
-
-**The reuse ladder — before writing new code, stop at the first rung that holds:**
-1. A helper, util, or pattern already in this repo.
+**Reuse ladder:** Before building on something unfamiliar, check the evidence you already have. If you need more evidence or are about to write new code, check these sources in order. Stop at the first one that meets the need:
+1. This repository: its existing code and tests, including helpers, utilities, and patterns you can reuse.
 2. The standard library.
-3. A native platform capability.
-4. An already-installed dependency — never add a new one for what a few lines cover.
+3. A native platform or framework capability.
+4. An already-installed dependency. Don't add a dependency for work a few lines can do.
 
-Then build the complete version of what remains.
+Follow the skill's own search steps and permission rules. When you need evidence for an unfamiliar approach outside those steps, consult outside examples only if local evidence falls short. If the user declined public search, work with the evidence already available. Rule out a precedent if its assumptions fail here, it lacks supporting evidence, or other evidence contradicts it. Even when models agree, verify the claim against source code, official docs, or a real run. For version-specific claims, check the installed version.
+If no reliable precedent fits, say so. Get the user's explicit approval before experimenting, label the work as exploration, and test it. See `${PARAX_ROOT}/PARAX.md`.
+When writing code, build only what is still missing, and build it fully.
 
-**Bug fixes hit root cause, not symptom:** check the callers and confirm the actual root cause. When
-code shared by several callers is wrong, fix it once in that shared code instead of adding a guard in
-every caller.
+**Bug fixes:** Check the callers to find the root cause. If the fault is in shared code, fix it once there instead of adding guards in every caller.
 
-(Hunting for COUNTER-evidence — has anyone actually done this, is it deprecated, is there a
-documented reason not to — is a separate step, run by the skills that produce a plan, a case, or
-code before their second-opinion pass. Whatever it turns up is judged by these same rules.)
+When a skill calls for a separate counter-evidence check, run it at the point the skill specifies. Judge its findings by the same evidence rules.
 
 **Three layers of knowledge:**
-
-1. **Layer 1 (Tried and true)** — standard patterns and battle-tested approaches. Don't reinvent
-   them, but don't assume the obvious answer is right either; checking costs almost nothing.
-2. **Layer 2 (New and popular)** — current practices, articles, and ecosystem trends. Search for
-   them and scrutinize what you find: people misjudge new things as easily as old ones. Search
-   results inform your judgment; they are not conclusions.
-3. **Layer 3 (First principles)** — insights drawn from the specific problem at hand are the most valuable.
-   Label them as reasoning and verify them within the agreed scope. If verification requires a separate
-   experiment, follow the exploration rule above. If an insight conflicts with conventional practice,
-   explain in your response which assumption fails here and why.
-
-Good work avoids reinventing the wheel and still makes observations outside the usual patterns.
+- **Layer 1 (Tried and true):** Reuse standard patterns, but check that the obvious answer works here.
+- **Layer 2 (New and popular):** Check the assumptions behind current practices and actively look for cases where they fail in this project. If you need more evidence, follow the search rule above. Search results inform your judgment; they are not conclusions.
+- **Layer 3 (First principles):** Insights from this specific problem matter most. Label them as reasoning and verify them within the agreed scope. For a separate experiment, follow the exploration rule above. If an insight contradicts conventional practice, tell the user which assumption fails here and why.
 
 **Valid evidence:**
 
@@ -422,9 +397,7 @@ Good work avoids reinventing the wheel and still makes observations outside the 
 | Official issue | URL + issue number + key reply |
 | Execution result | command + actual output |
 
-When the current code and evidence are enough, proceed. Ask only when missing information would
-materially change the solution, result, or safety. You can group related questions that the user
-can answer in the same turn. Do not add a turn just to satisfy a format.
+Proceed when the current code and evidence are enough. Ask only when missing information would materially change the solution, result, or safety. You can group related questions the user can answer in one turn. Do not add a turn just to satisfy a format.
 ## Completion Status Protocol
 
 When completing a skill workflow, report status using one of:

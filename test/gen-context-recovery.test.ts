@@ -49,7 +49,7 @@ describe("genContextRecovery", () => {
 
     test("a saved checkpoint is only a reminder that names its branch", () => {
         const text = flat(OUTPUT);
-        expect(text).toContain("If found, use two sentences to say where work stopped and name the checkpoint's branch (even if different from the current branch), then suggest `/parax-context-restore` (which chooses which checkpoint to restore).");
+        expect(text).toContain("If found and you are not already running `/parax-context-restore`, use two sentences to say where work stopped and name the checkpoint's branch (even if different from the current branch), then suggest `/parax-context-restore` (which chooses which checkpoint to restore).");
     });
 
     test("recent direction documents are named and the newest useful one is read", () => {
