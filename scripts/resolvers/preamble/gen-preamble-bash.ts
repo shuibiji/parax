@@ -19,16 +19,12 @@ export function genPreambleBash(
 
 \`\`\`bash
 if [ ! -d "${runtimeRootVar}/bin" ]; then
-  echo "PARAX_RUNTIME: unavailable (${runtimeRootVar}/bin not found). Reinstall or repair the ParaX runtime; preamble degraded, continue the user's task."
+  echo "PARAX_RUNTIME: unavailable (${runtimeRootVar}/bin not found)"
   exit 0
 fi
 
 if ! SLUG=$(bun "${binDir}parax-slug.ts"); then
   echo "ERROR: unable to derive the ParaX project slug."
-  exit 1
-fi
-if [ -z "$SLUG" ]; then
-  echo "ERROR: ParaX returned an empty project slug."
   exit 1
 fi
 echo "SLUG: $SLUG"
@@ -56,30 +52,22 @@ _BRANCH="\${_BRANCH:-unknown}"
 echo "BRANCH: $_BRANCH"
 
 _SESSION_KIND=$(bun "${binDir}parax-session-kind.ts" 2>/dev/null || echo "interactive")
-case "$_SESSION_KIND" in spawned|interactive) ;; *) _SESSION_KIND="interactive" ;; esac
 echo "SESSION_KIND: $_SESSION_KIND"
 
-_UPGRADE_LINE=$(bun "${binDir}parax-upgrade-check.ts" 2>/dev/null || true)
-if [ -n "$_UPGRADE_LINE" ]; then echo "$_UPGRADE_LINE"; fi
+bun "${binDir}parax-upgrade-check.ts" 2>/dev/null || :
 
-if _LEARN_STATS=$(bun "${binDir}parax-learning.ts" stats 2>&1); then
+if _LEARN_STATS=$(bun "${binDir}parax-learning.ts" stats); then
   _LEARN_COUNT=$(printf '%s' "$_LEARN_STATS" | sed -n 's/.*"rawCount":\\([0-9][0-9]*\\).*/\\1/p')
   echo "LEARNINGS: $_LEARN_COUNT"
-  if [ "$_LEARN_COUNT" -gt 5 ] 2>/dev/null; then
-    if _LEARN_TOP=$(bun "${binDir}parax-learning.ts" search --limit 3 2>&1); then
-      echo "$_LEARN_TOP"
-    else
-      echo "LEARNINGS: search error $_LEARN_TOP"
-    fi
+  if [ "$_LEARN_COUNT" -gt 5 ] && _LEARN_TOP=$(bun "${binDir}parax-learning.ts" search --limit 3); then
+    printf '%s\\n' "$_LEARN_TOP"
   fi
-else
-  echo "LEARNINGS: error $_LEARN_STATS"
 fi
 \`\`\`
 
-**Degraded mode:** if the preamble prints \`PARAX_RUNTIME: unavailable\`, the runtime is missing and no other status value was printed. Apply the safe defaults: treat \`SESSION_KIND\` as \`interactive\`, skip upgrade and routing prompts, tell the user to reinstall or repair the ParaX runtime, and continue the user's task.
+If startup reports \`PARAX_RUNTIME: unavailable\`, use interactive mode. Skip upgrade and routing prompts, Context Recovery, and Prior Decisions. Tell the user how to repair or reinstall the runtime, then continue with authorized work that does not need it.
 
-If the preamble prints \`ERROR:\` and exits, report the exact stdout and stderr. Keep the remaining startup commands stopped. Treat \`SESSION_KIND\` as \`interactive\` and skip upgrade and routing prompts. Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained, and continue independently useful work within the user's request and existing authorization.
+If startup exits with \`ERROR:\`, report its stdout and stderr. Use interactive mode, skip upgrade and routing prompts, and continue with authorized work that does not need the missing state.
 
-Report any preference read errors shown on stderr. If \`ROUTING_DECLINED\` is blank, skip the routing question for this run. Continue independent work. Other checks use the defaults shown in the script and continue.`;
+Report routing preference read errors from stderr. If \`ROUTING_DECLINED\` is blank, skip the routing question for this run.`;
 }

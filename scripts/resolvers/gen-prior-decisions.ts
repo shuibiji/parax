@@ -4,12 +4,12 @@
 
 /**
  * 生成读取当前项目和分支适用的最近 5 条有效决定的规则
- *
- * 由 plan、plan-review 和 plan-design-review 消费
  * @returns 读取有效决定一节
  */
 export function genPriorDecisions(): string {
     return `## Prior Decisions
+
+If startup reported \`PARAX_RUNTIME: unavailable\`, skip this section.
 
 Before gathering context or asking the first business question, consult the most recent active decisions for this project and branch (up to five). If Context Recovery already checked this project and branch during this run, use its result, even if the list is empty. If that check failed, continue without prior decisions. Do not repeat the check or its diagnostics.
 

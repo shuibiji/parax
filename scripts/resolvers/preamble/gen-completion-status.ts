@@ -30,16 +30,13 @@ it does not depend on something feeling noteworthy. A durable learning is a proj
 pitfall, or pattern that would save 5+ minutes in a future session. If the review finds none, state
 "No durable learnings this session" in the completion summary.
 
-Serialize the whole learning record as JSON and send it unchanged through standard input.
-When using the printf pipeline below, shell-quote the serialized JSON as one argument.
-JSON escaping alone is not shell quoting. Preserve the learning text exactly; never paste it raw into the shell command.
-
 \`\`\`bash
-printf '%s' '{"type":"operational","key":"<short-key>","insight":"<one-line description>","confidence":<1-10>,"source":"observed","skill":"<this skill>"}' | bun "\${PARAX_ROOT}/bin/parax-learning.ts" log
+bun "\${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
+{"type":"operational","key":"<short-key>","insight":"<one-line insight>","confidence":8,"source":"observed","skill":"<this skill>"}
+JSON
 \`\`\`
 
-If the command exits with status 0, mention the saved learning in the completion summary. If logging fails, report the actual error,
-skip this optional record, and continue independent work with the results already obtained.
+Say a learning was saved only if the command succeeds. If it fails, report the error and continue.
 Do not log obvious facts or one-time transient errors. A Skill's own Capture Learnings step still applies.
 
 ## Plan Status Footer

@@ -47,14 +47,20 @@ describe("Plan Decision Log resolver wiring", () => {
 
     test("loads prior decisions before Plan context gathering", () => {
         const template = text("skills/plan/SKILL.md.tmpl");
-        const generated = text("skills/plan/SKILL.md");
         expectOrder(
             template,
             "{{PREAMBLE}}",
             "{{PRIOR_DECISIONS}}",
             "## Phase 1: Context Gathering",
         );
-        expect(generated).toContain(genPriorDecisions());
+    });
+
+    test.each([
+        "autoplan", "case-review", "design-consultation", "design-html", "design-review", "design-shotgun",
+        "plan", "plan-case-review", "plan-design-review", "plan-eng-review", "plan-review",
+    ])("expands Prior Decisions after startup in %s", (skill) => {
+        const generated = text(`skills/${skill}/SKILL.md`);
+        expectOrder(generated, "## Preamble (run first)", genPriorDecisions());
         expect(generated).not.toContain("{{PRIOR_DECISIONS}}");
     });
 

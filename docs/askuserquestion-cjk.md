@@ -2,8 +2,7 @@
 
 Read this on demand when an AskUserQuestion contains Chinese (繁體/簡體),
 Japanese, Korean, or other non-ASCII text. The operative rule is in the
-always-loaded AskUserQuestion self-check ("Non-ASCII characters written directly,
-NOT \u-escaped"); this doc is the full justification.
+UTF-8 guidance in `AskUserQuestion Format`; this guide explains it with an example.
 
 ## The rule
 

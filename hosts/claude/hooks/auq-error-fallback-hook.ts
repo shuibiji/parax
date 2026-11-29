@@ -161,13 +161,13 @@ export function sessionKind(cwd?: string): "spawned" | "interactive" {
  * @returns 降级指令
  */
 export function directiveFor(kind: "spawned" | "interactive"): string {
-    const lead = "The AskUserQuestion call did not return a usable answer (error / missing result). If the question may already have been shown, keep it pending and wait; do not retry or send a prose question. Only after confirming it was not shown: retry the same errored call once if not already retried, then follow the session fallback if it still fails without showing a question: ";
+    const lead = "If the question may already have been shown, wait for the answer; do not retry or ask again in chat. If it was never shown and the skill calls for a text question, follow the session rule now. Otherwise, retry the same call once if not already retried. Use any answer it returns. If the retry may have shown the question, wait. If it failed without showing the question, follow the session rule: ";
     switch (kind) {
         case "spawned":
-            return lead + "SESSION_KIND=spawned — auto-choose the recommended option. Do not emit prose.";
+            return lead + "SESSION_KIND=spawned — take the recommended option within the authority the user gave you. If the step requires the user's own approval, leave it pending, even if approval is recommended. Do not send a text question.";
         case "interactive":
         default:
-            return lead + "SESSION_KIND=interactive — render the decision as PROSE: ELI10, Recommendation, one paragraph per choice with Completeness and (recommended) marker. Tell user to reply with a letter, then STOP.";
+            return lead + "SESSION_KIND=interactive — present the skill's choices in chat and wait for the reply. Use the shared question format if the skill includes it.";
     }
 }
 

@@ -8,12 +8,12 @@ import {join} from "node:path";
 import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const OUTPUT = genAskUserFormat();
 
 describe("genAskUserFormat", () => {
-    test("the on-demand guides it points to exist", () => {
+    test.each(["claude", "codex"])("%s references both installed guides", (host) => {
+        const output = genAskUserFormat(host);
         for (const doc of ["askuserquestion-split.md", "askuserquestion-cjk.md"]) {
-            expect(OUTPUT).toContain(`\${PARAX_ROOT}/docs/${doc}`);
+            expect(output).toContain(`\${PARAX_ROOT}/docs/${doc}`);
             expect(existsSync(join(ROOT, "docs", doc))).toBe(true);
         }
     });

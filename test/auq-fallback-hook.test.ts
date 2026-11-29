@@ -6,7 +6,7 @@ import {mkdtempSync, rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
-import {directiveFor, isErrorResponse} from "../hosts/claude/hooks/auq-error-fallback-hook.ts";
+import {isErrorResponse} from "../hosts/claude/hooks/auq-error-fallback-hook.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const HOOK = join(ROOT, "hosts", "claude", "hooks", "auq-error-fallback-hook");
@@ -62,12 +62,7 @@ describe("AUQ failure fallback", () => {
         }
     });
 
-    test("renders distinct directives for every session kind", () => {
-        expect(directiveFor("spawned")).toContain("auto-choose");
-        expect(directiveFor("interactive")).toContain("PROSE");
-    });
-
-    test("the live hook keeps pending questions waiting before the session fallback", () => {
+    test("the live hook handles pending questions, direct text and one retry in that order", () => {
         for (const kind of ["spawned", "interactive"] as const) {
             const result = runHook({
                 hook_event_name: "PostToolUseFailure",
@@ -76,12 +71,17 @@ describe("AUQ failure fallback", () => {
             }, {PARAX_SESSION_KIND: kind});
             expect(result.status, result.stderr).toBe(0);
             const text = JSON.parse(result.stdout).hookSpecificOutput.additionalContext as string;
-            expect(text).toContain("may already have been shown");
-            expect(text).toContain("do not retry or send a prose question");
-            expect(text).toContain("Only after confirming it was not shown");
-            expect(text).toContain("retry the same errored call once");
+            expect(text).toMatch(/may already have been shown, wait for the answer; do not retry or ask again in chat/);
+            expect(text).toMatch(/never shown and the skill calls for a text question, follow the session rule now\. Otherwise, retry the same call once if not already retried/);
+            expect(text).toContain("If the retry may have shown the question, wait");
             if (kind === "spawned") {
-                expect(text).toContain("SESSION_KIND=spawned — auto-choose the recommended option.");
+                expect(text).toContain("within the authority the user gave you");
+                expect(text).toContain("requires the user's own approval, leave it pending");
+                expect(text).toContain("Do not send a text question");
+            } else {
+                expect(text).toContain("present the skill's choices in chat and wait");
+                expect(text).toContain("if the skill includes it");
+                expect(text).not.toMatch(/Completeness|\(recommended\)/);
             }
         }
     });
@@ -99,7 +99,7 @@ describe("AUQ failure fallback", () => {
     });
 
     test("injects only for native and MCP AUQ failures, and echoes event", () => {
-        for (const [kind, expected] of [["spawned", "auto-choose"], ["interactive", "PROSE"]] as const) {
+        for (const kind of ["spawned", "interactive"] as const) {
             const hookEventName = kind === "spawned" ? "PostToolUse" : "PostToolUseFailure";
             const hook = output({
                 hook_event_name: hookEventName,
@@ -108,7 +108,6 @@ describe("AUQ failure fallback", () => {
             }, {PARAX_SESSION_KIND: kind});
             expect(hook.hookSpecificOutput?.hookEventName).toBe(hookEventName);
             expect(hook.hookSpecificOutput?.additionalContext).toContain(`SESSION_KIND=${kind}`);
-            expect(hook.hookSpecificOutput?.additionalContext).toContain(expected);
         }
         expect(output({hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion", tool_response: "answer"})).toEqual({
             hookSpecificOutput: {hookEventName: "PostToolUseFailure"},

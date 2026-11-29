@@ -40,7 +40,7 @@ export function genPreamble(
         genSlugSetup(),
         genUpgradeCheck(runtimeRootVar),
         genRoutingInjection(binDir, hostName),
-        ...(selectedTier === 2 ? [genAskUserFormat()] : []),
+        ...(selectedTier === 2 ? [genAskUserFormat(hostName)] : []),
         genModelOverlay(model),
         genVoiceDirective(selectedTier),
         ...(selectedTier === 2 ? [

@@ -11,6 +11,10 @@ import {genPriorDecisions} from "../scripts/resolvers/gen-prior-decisions.ts";
 const OUTPUT = genPriorDecisions().replace(/\s+/g, " ");
 
 describe("genPriorDecisions", () => {
+    test("skips the section before any decision lookup when the runtime is missing", () => {
+        expect(OUTPUT).toStartWith("## Prior Decisions If startup reported `PARAX_RUNTIME: unavailable`, skip this section.");
+    });
+
     test("uses the recovery result and reads only when this run has not checked the current scope", () => {
         expect(OUTPUT).toContain("If Context Recovery already checked this project and branch during this run, use its result, even if the list is empty.");
         expect(OUTPUT).toContain("If that check failed, continue without prior decisions. Do not repeat the check or its diagnostics.");

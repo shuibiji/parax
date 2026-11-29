@@ -138,9 +138,8 @@ describe("preamble Bash execution", () => {
                 stderr: "pipe",
             });
             expect(child.exitCode).toBe(0);
-            const statusLines = child.stdout.toString().split("\n").filter((line) => /^[A-Z_]+: /.test(line));
-            expect(statusLines).toHaveLength(1);
-            expect(statusLines[0]).toStartWith("PARAX_RUNTIME: unavailable");
+            expect(child.stdout.toString()).toBe(`PARAX_RUNTIME: unavailable (${isolatedHome}/missing-runtime/bin not found)\n`);
+            expect(child.stderr.toString()).toBe("");
             expect(existsSync(join(isolatedHome, ".parax", "projects"))).toBe(false);
         } finally {
             rmSync(isolatedHome, {recursive: true, force: true});
@@ -265,9 +264,9 @@ function runtimeWith(overrides: Record<string, string>): string {
  * @param runtime 运行时目录
  * @param stateHome 作为 HOME 的临时目录
  * @param extra 额外的环境变量
- * @returns 退出码和标准输出
+ * @returns 退出码、标准输出和标准错误
  */
-function runPreamble(runtime: string, stateHome: string, extra: Record<string, string> = {}): {status: number; stdout: string} {
+function runPreamble(runtime: string, stateHome: string, extra: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
     const script = bashBlock(genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/"), "genPreambleBash");
     const child = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
@@ -281,7 +280,7 @@ function runPreamble(runtime: string, stateHome: string, extra: Record<string, s
         stdout: "pipe",
         stderr: "pipe",
     });
-    return {status: child.exitCode ?? -1, stdout: child.stdout.toString()};
+    return {status: child.exitCode ?? -1, stdout: child.stdout.toString(), stderr: child.stderr.toString()};
 }
 
 /**
@@ -314,14 +313,6 @@ describe("preamble stops on a missing project slug", () => {
             expect(result.stdout).not.toContain("SLUG:");
         });
     });
-
-    test("an empty slug prints ERROR and exits 1", () => {
-        withTemp((makeRuntime, stateHome) => {
-            const result = runPreamble(makeRuntime({"parax-slug.ts": "process.stdout.write(\"\");\n"}), stateHome);
-            expect(result.status).toBe(1);
-            expect(result.stdout).toContain("ERROR: ParaX returned an empty project slug.");
-        });
-    });
 });
 
 describe("preamble state directory", () => {
@@ -334,8 +325,8 @@ describe("preamble state directory", () => {
                 });
                 expect({status: result.status, stateDirectoryCreated: existsSync(join(repo, "relative"))})
                     .toEqual({status: 1, stateDirectoryCreated: false});
-                expect(result.stdout).toContain("ERROR: unable to derive the ParaX project slug.");
-                expect(result.stdout).not.toContain("SLUG:");
+                expect(result.stderr).toBe("ParaX state root must be absolute\n");
+                expect(result.stdout).toBe("ERROR: unable to derive the ParaX project slug.\n");
                 expect(existsSync(join(stateHome, ".parax"))).toBe(false);
             });
         });
@@ -356,10 +347,10 @@ describe("preamble project learnings", () => {
 `;
     }
 
-    test("zero learnings prints the count and runs no search", () => {
+    test.each([0, 5])("prints %i learnings without running a search", (count) => {
         withTemp((makeRuntime, stateHome) => {
-            const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(0)}), stateHome);
-            expect(result.stdout).toMatch(/^LEARNINGS: 0$/m);
+            const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(count)}), stateHome);
+            expect(result.stdout).toEndWith(`LEARNINGS: ${count}\n`);
             expect(result.stdout).not.toContain("\"search\"");
         });
     });
@@ -367,7 +358,7 @@ describe("preamble project learnings", () => {
     test("prints the count for six learnings, then forwards the output of search --limit 3", () => {
         withTemp((makeRuntime, stateHome) => {
             const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(6)}), stateHome);
-            expect(result.stdout).toMatch(/^LEARNINGS: 6\n\["search","--limit","3"\]$/m);
+            expect(result.stdout).toEndWith('LEARNINGS: 6\n["search","--limit","3"]\n');
         });
     });
 
@@ -381,8 +372,8 @@ process.stdout.write("SEARCHED");
 `;
             const result = runPreamble(makeRuntime({"parax-learning.ts": stub}), stateHome);
             expect(result.status).toBe(0);
-            expect(result.stdout).toContain("LEARNINGS: error ledger broken");
-            expect(result.stdout).not.toMatch(/^LEARNINGS: 0$/m);
+            expect(result.stderr).toBe("ledger broken");
+            expect(result.stdout).not.toContain("LEARNINGS:");
             expect(result.stdout).not.toContain("SEARCHED");
         });
     });
@@ -398,7 +389,8 @@ process.stdout.write("SEARCHED");
 `;
             const result = runPreamble(makeRuntime({"parax-learning.ts": stub}), stateHome);
             expect(result.status).toBe(0);
-            expect(result.stdout).toMatch(/^LEARNINGS: 6\nLEARNINGS: search error search broke$/m);
+            expect(result.stderr).toBe("search broke");
+            expect(result.stdout).toEndWith("LEARNINGS: 6\n");
         });
     });
 });

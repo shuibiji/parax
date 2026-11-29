@@ -38,7 +38,7 @@ describe("genCompletionStatus", () => {
 
     test("the generated learning command preserves literal text through a spaced runtime path", () => {
         const template = /```bash\n([\s\S]*?)```/.exec(OUTPUT)![1]!;
-        const json = /'(\{.+\})'/.exec(template)![1]!.replace("<1-10>", "7");
+        const json = /^\{.+\}$/m.exec(template)![0];
         const payload = JSON.parse(json) as Record<string, unknown>;
         for (const field of ["key", "insight", "skill"]) {
             expect(payload).toHaveProperty(field);
@@ -46,8 +46,7 @@ describe("genCompletionStatus", () => {
         payload.key = "completion-status-check";
         payload.insight = `The project's "quoted" $HOME path is literal`;
         payload.skill = "review";
-        const quoted = JSON.stringify(payload).replace(/'/g, "'\\''");
-        const block = template.replace(/'\{.+\}'/, () => `'${quoted}'`);
+        const block = template.replace(json, () => JSON.stringify(payload));
         const home = mkdtempSync(join(tmpdir(), "parax-completion-home-"));
         try {
             const runtime = join(home, "runtime with spaces");
@@ -65,7 +64,7 @@ describe("genCompletionStatus", () => {
             expect(records.find((record) => record.key === "completion-status-check")).toMatchObject({
                 type: "operational",
                 insight: payload.insight,
-                confidence: 7,
+                confidence: 8,
                 source: "observed",
                 skill: "review",
             });
@@ -74,18 +73,9 @@ describe("genCompletionStatus", () => {
         }
     });
 
-    test("learning JSON uses literal standard input and shell quoting", () => {
-        expect(FLAT).toContain("Serialize the whole learning record as JSON and send it unchanged through standard input.");
-        expect(FLAT).toContain("JSON escaping alone is not shell quoting.");
-        expect(FLAT).toContain("never paste it raw into the shell command");
-    });
-
-    test("reports saved learnings and continues independent work after a logging failure", () => {
-        expect(FLAT).toContain("If the command exits with status 0, mention the saved learning in the completion summary. If logging fails, report the actual error, skip this optional record, and continue independent work with the results already obtained.");
-        expect(OUTPUT).toContain('| bun "${PARAX_ROOT}/bin/parax-learning.ts" log');
-        expect(OUTPUT).toContain("\"type\":\"operational\"");
-        expect(OUTPUT).not.toContain("Use the existing Learning reader");
-        expect(OUTPUT).not.toContain("STOP dependent steps");
+    test("reports saved learnings and continues after a logging failure", () => {
+        expect(FLAT).toContain("Say a learning was saved only if the command succeeds.");
+        expect(FLAT).toContain("If it fails, report the error and continue.");
     });
 
     test("states an empty result when nothing was learned", () => {

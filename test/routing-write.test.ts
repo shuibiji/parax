@@ -98,7 +98,6 @@ describe("routing Skill wiring", () => {
         expect(setup).toContain(
             "parax-routing-write.ts\" --host claude",
         );
-        expect(setup).toContain("report `ROUTING_STATUS` and stop this setup");
         expect(setup).toContain("parax-config.ts\" set routing_declined true");
     });
 });

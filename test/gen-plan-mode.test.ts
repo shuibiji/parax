@@ -20,8 +20,7 @@ describe("genPlanMode", () => {
             const skillInvocation = lines.indexOf("## Skill Invocation During Plan Mode");
             expect(safeOperations).toBeGreaterThan(-1);
             expect(skillInvocation).toBeGreaterThan(safeOperations);
-            expect(output).toContain("Every AskUserQuestion the skill fires is the workflow operating within plan mode, not a violation of it");
-            expect(output).toContain("any AskUserQuestion variant (`mcp__*__AskUserQuestion` or native) satisfies plan mode's end-of-turn requirement");
+            expect(output).toContain("A question from the skill ends the turn.");
             expect(output).toContain("may go unasked when the skill's conditions hold");
         }
     });
@@ -38,33 +37,9 @@ describe("genPlanMode", () => {
         expect(genPlanMode(1)).toContain("Call ExitPlanMode only after the skill workflow completes, or if the user tells you to cancel the skill or leave plan mode.");
     });
 
-    test("tier two points to the question format fallback", () => {
-        const output = genPlanMode(2);
-        expect(output).toContain("follow the AskUserQuestion Format failure fallback; its prose fallback also satisfies plan mode's end-of-turn requirement.");
-        expect(output).not.toContain("SESSION_KIND");
-    });
-
-    test("tier one spells out the fallback in order: pending, one retry, session branch", () => {
-        const output = genPlanMode(1);
-        const pending = output.indexOf("If you have no answer and the question may already have been shown, keep it pending and wait. Do not retry or ask again in prose.");
-        const retry = output.indexOf("If the call returns an error or no result and you know the question was not shown, retry the same call once");
-        const branch = output.indexOf("If AskUserQuestion is unavailable or the retry fails without showing the question, use `SESSION_KIND`.");
-        expect(pending).toBeGreaterThan(-1);
-        expect(retry).toBeGreaterThan(pending);
-        expect(branch).toBeGreaterThan(retry);
-        expect(output.split("retry the same call once").length).toBe(2);
-        expect(output).toContain("Use any answer the retry returns. If it returns no answer but may have shown the question, keep waiting.");
-        expect(output).toContain("In a `spawned` session, choose the recommended option and continue.");
-        expect(output).not.toContain("headless");
-    });
-
-    test("tier one prose question carries the explanation, recommendation, scores, reply instruction and destructive confirmation", () => {
-        const output = genPlanMode(1);
-        expect(output).toContain("In an `interactive` session, ask in prose and wait for the user's reply.");
-        expect(output).toContain("Explain the issue, list the options, and say which you recommend and why.");
-        expect(output).toContain("Give each option a `Completeness: X/10` score if the options differ in coverage; if they differ in kind, say so instead.");
-        expect(output).toContain("Ask the user to reply with the option letter.");
-        expect(output).toContain("explain what cannot be undone and ask the user to type the exact option letter or word. If the reply is vague, keep the choice unconfirmed and ask which option the user meant.");
-        expect(output).toContain("The prose question satisfies plan mode's end-of-turn requirement.");
+    test("tier two follows the shared question format and tier one asks in chat", () => {
+        expect(genPlanMode(2)).toContain("For questions, follow AskUserQuestion Format.");
+        expect(genPlanMode(1)).toContain("Without a shared question format, ask in chat and wait for the user's reply.");
+        expect(genPlanMode(1)).not.toContain("AskUserQuestion Format");
     });
 });

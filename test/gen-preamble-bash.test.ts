@@ -56,18 +56,17 @@ describe("genPreambleBash", () => {
     test("continues with safe defaults when the runtime is missing", () => {
         const note = genPreambleBash("${PARAX_ROOT}", BIN).split("\n\n")
             .find((paragraph) => paragraph.includes("`PARAX_RUNTIME: unavailable`"));
-        expect(note).toContain("treat `SESSION_KIND` as `interactive`");
-        expect(note).toContain("skip upgrade and routing prompts");
-        expect(note).toMatch(/reinstall or repair[^.]*continue\b[^.]*the user's task/);
+        expect(note).toContain("use interactive mode");
+        expect(note).toContain("Skip upgrade and routing prompts, Context Recovery, and Prior Decisions");
+        expect(note).toContain("how to repair or reinstall the runtime");
+        expect(note).toContain("continue with authorized work that does not need it");
     });
 
     test("continues independent work after project slug failures", () => {
         const note = genPreambleBash("${PARAX_ROOT}", BIN).split("\n\n")
             .find((paragraph) => paragraph.includes("`ERROR:`"));
-        expect(note).toContain("report the exact stdout and stderr");
-        expect(note).toContain("remaining startup commands stopped");
-        expect(note).toMatch(/`SESSION_KIND` as `interactive`[^.]*skip upgrade and routing prompts/);
-        expect(note).toContain("Stop Skill steps that depend on unavailable ParaX state or startup values that were not obtained");
-        expect(note).toContain("continue independently useful work");
+        expect(note).toContain("report its stdout and stderr");
+        expect(note).toMatch(/interactive mode, skip upgrade and routing prompts/);
+        expect(note).toContain("continue with authorized work that does not need the missing state");
     });
 });

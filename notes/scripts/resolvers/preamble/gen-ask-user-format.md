@@ -4,84 +4,72 @@
 
 ## Purpose
 
-生成 “AskUserQuestion Format” 一节，只在二级前言里：每次向用户提问用同一种决策说明格式，以及提问工具不可用或失败时怎么办。
+二级前言的 `## AskUserQuestion Format` 告诉 Skill 如何在当前宿主提问、何时等答、怎样处理未展示的问题。`genAskUserFormat(hostName = "claude")` 只为 `codex` 输出 Codex 的说明，其余使用 Claude 格式。
 
 ## Flow
 
 ```text
-选工具：有 mcp__*__AskUserQuestion 就优先用它，否则用工具列表里的原生版本；两者都没有才算工具缺席
-提问
- ├─ 没有工具，或调用报错、没有结果
- │    ├─ 没有答案，且问题可能已经展示 ─▶ 保持等待中，不重试，也不另发文字版问题
- │    └─ 确认问题尚未展示
- │         ├─ 工具存在，调用报错或没有结果 ─▶ 原样重试一次；拿到用户答复就采用；仍没有答案且可能已展示就等待
- │         └─ 工具缺席，或重试后仍失败且未展示 ─▶ 按 SESSION_KIND：
- │              spawned ─▶ 选推荐项，在已有授权内继续；调用方要求用户亲自批准的操作仍按其合同处理
- │              interactive（SESSION_KIND 为空或缺失时也走此分支） ─▶ 超过四项时沿用下方的分批或拆分流程，只用文字发当前一题：D<N> 标题、说明工具不可用或没有返回答案，请用户回复字母、
- │                             问题的大白话说明、推荐行、每个选项各用一段（只有推荐项带 (recommended)；覆盖不同的选项在各自段内写分数，用途不同则给固定的不打分说明；2-4 句理由）、
- │                             Net 行，然后停下等回复
- └─ 正常 ─▶ 按格式发出问题；超过四项先展示全部选择
-              ├─ 互斥备选 ─▶ 每题最多四项，含调用方要求的结束选项；当前备选都不合适，再问剩余的
-              └─ 可以分别决定是否纳入本次工作的事项 ─▶ 超过6项先用 D<N>.0 问继续、缩小范围还是分批处理 ─▶ 拆开前先查选项之间的依赖，写进各项说明 ─▶ 逐项 Include／Defer／Cut／Hold
-                   ├─ 选 Hold ─▶ 立即停下这条提问链先讨论；用户说继续或点名下一项再接着问
-                   └─ 整条链问完 ─▶ 有依赖冲突先单独问，再用 D<N>.final 确认组合和用户明确接受的后果；要改其中一项 ─▶ 用 D<N>.revise-<k> 只重问这一项，再确认更新后的组合
-文字版每次只问当前一题，使用它原有的 D 编号（含拆分题的后缀）。互斥备选还有下一批时，告诉用户也可回复“这批都不合适”查看余项。只回一个字母时对应最近一个没回答的问题；
-  同时有多个没回答的就问清是哪一个
-不可撤回或破坏性的确认用文字时：要用户明确打出选项字母或词，说明什么不可撤回；含糊的回复不算，重新问
-用户明确选择 Completeness ≤ 7 且会长期影响架构或工作范围的选项 ─▶ 立即记录决定；写入失败就报告实际错误，不说已保存
-  实施该选项时 ─▶ 只有取得决定 id，才在同一次修改里标记每个省略处
+选择提问方式，展示前保留本题全部真实选项和结束项
+  ├─ Claude：已列出的 MCP 版优先，其次是已列出的原生 AskUserQuestion
+  │    └─ 五个以上互斥备选先列全，再分批；每批含必要停止项，最多四项
+  ├─ Codex：二至三选一先在正文解释，同轮用 request_user_input 收答案
+  │    └─ 四项以上的互斥题、逐项四动作、缺工具或当前模式无工具 → 按会话处理
+  └─ 中立升级题：三项平等；选择框强求推荐 → 首次展示前按会话处理
+调用工具
+  ├─ 有答案 → 用这次答案
+  ├─ 可能已展示 → 只等，不重试、不补发文字
+  └─ 确认未展示：调用方指定文字 → 直接按会话处理；其余原样重试一次
+       └─ 有答案就用，可能已展示就等，仍未展示才按会话处理
+按会话处理没有合适工具或确认未展示的问题
+  ├─ interactive（含空值或缺失）：完整文字发当前一题，等待明确回复
+  └─ spawned：授权内选推荐项继续；需本人批准的留待用户决定，不发文字题
+独立事项逐件决定 → Hold 暂停；先解冲突，再确认组合；改一项后重新确认
+用户明确接受长期架构或范围缩减且覆盖评分 ≤ 7 → 立即记录；成功才用返回的 id 标记省略处
 ```
 
-格式（固定标签和选项键不变，其余文字用用户当前的语言）：
+### Question format
+
+每次调用 Skill 从 `D1` 起依次编号。固定标签、选项键照原样写，其余说明用用户当前的语言。Claude 的普通工具题使用以下格式：
 
 ```text
 D<N> — 一行标题
-Project/branch/task: 一句背景（用启动时 BRANCH 行打印的分支名）
-ELI10: 2-4 句大白话，说清利害
-Stakes if we pick wrong: 选错会坏什么
+Project/branch/task: 一句背景，用启动时 BRANCH 行里的分支名
+ELI10: 用两至四句大白话解释问题和利害
+Stakes if we pick wrong: 选错的后果
 Recommendation: <选项> because <理由>
 Completeness: A=X/10, B=Y/10
-Pros / cons: 每个选项至少 2 条 ✅ 和 1 条 ❌，每条至少 40 个字符；调用方要求用户亲自确认的单向问题和破坏性操作确认都只有停止选项可以写 ✅ No cons — this is a hard-stop choice；推荐项带 (recommended)
+Pros / cons:
+A) 选项 (recommended)
+  ✅ 好处一
+  ✅ 好处二
+  ❌ 代价
 Net: 一句话总结取舍
 ```
 
-其他规则：
+有实际取舍时，每个选项至少两条好处、一条代价，每条至少 40 个字符。单向或破坏性操作的确认题中，只有停止项可用 `✅ No cons — this is a hard-stop choice`。普通偏好题可标一个推荐的默认项，同时说清选择主要看个人偏好。升级通知例外，`Upgrade now`、`Not now`、`Never ask again` 均不推荐、不预选、不打分。未收到明确选择，不安装、不保存偏好。
 
-- D 编号：每次调用 Skill 从 D1 开始自己递增。
-- 中立推荐：写明这主要看用户偏好、没有明显优劣，`(recommended)` 仍放在默认选项上。
-- Completeness 只在选项覆盖范围不同时打：10 是覆盖全部边界情况，7 只覆盖正常路径，3 是走捷径；选项的用途或方向不同、不能按覆盖程度比较时，用固定的不打分说明句替换整行评分：“Note: options differ in kind, not coverage — no completeness score.”。
-- 用户选了 Completeness ≤ 7 且会长期影响架构或工作范围的选项时，马上记一条决定（新决定用 `parax-decision.ts write`，取代某条仍有效的决定时用 `parax-decision.ts supersede <那条的 id>`；scope=repo，source=user），rationale 写清这个选择能做到哪一步、哪些没覆盖，以及什么情况下要补成完整做法。实现这个选项时，在同一次修改里给每个省掉的地方加一行注释标记 `parax-shortcut(<决定 id>): <能做到哪一步>, upgrade when <补全条件>`（用该语言的注释写法），不另外提问。只记用户明确的选择，模型不主动加；写失败要如实报告，不能说已保存，没拿到决定 id 就不加标记。
-- 涉及工作量的选项同时写人工和 AI 两种耗时。
-- 超过 4 个选项：先展示全部真实选择。互斥备选每次最多问四项，调用方要求的结束选项占其中一项；当前备选都不合适，再问剩余的。互相独立的逐个问，拆开前先查选项之间的依赖并写进各项说明，每个给 Include、Defer、Cut、Hold 四个选项；选 Hold 就立即停下这条提问链先讨论，用户说继续或点名下一项再接着问；整条链问完后用 D<N>.final 核对选出的组合，有依赖冲突先就冲突单独提问，整体确认时写明用户明确接受的后果；要改其中一项时用 D<N>.revise-<k> 只重问这一项，再确认更新后的组合；要逐项问的事项超过 6 个时，先问继续、缩小范围还是分批；每个逐项问题用 `D<N>.k` 显示题号并对应用户回复；细节按需读 `${PARAX_ROOT}/docs/askuserquestion-split.md`。
-- 非 ASCII 文字（中日韩等）直接写，不转成 `\uXXXX`；细节按需读 `${PARAX_ROOT}/docs/askuserquestion-cjk.md`。
-- 发出前按清单自查。
-- 提问失败 hook 与本节采用同一分流：可能已经展示的问题保持等待，不再重复工具调用或另发文字问题。hook 不能用通用的自动选择或文字回退指令覆盖这项例外。
+Codex 的普通题在正文解释背景、选错的后果、取舍和适用的推荐理由，再用简短选择框收一次答案。两宿主遇到覆盖范围不同的选项用 `Completeness: N/10`：10 为完整覆盖，7 为正常路径，3 为捷径；用途不同用 `Note: options differ in kind, not coverage — no completeness score.`。涉及耗时时同时给人工和 AI 的预计用时。
+
+交互文字题保留当前题号、标题、背景和利害；每个选项用一段、两至四句写明取舍，按题意给分或写不打分说明。普通题给推荐项、标记和理由，最后用 `Net:` 总结，请用户回复选项键；自由输入收原文。在计划模式中，发完文字等答也结束本轮。
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 选择提问工具 | 有 MCP 版就优先用它，否则用工具列表里的原生版本；两者都没有才按工具缺席处理 | `genAskUserFormat` | `test/resolver-ask-user-format.test.ts` |
-| 工具存在，调用报错或没有结果，且确认未展示问题 | 原样重试一次；得到答案就采用；没有答案且可能已展示就等；确认重试仍失败且未展示才按会话处理 | 同上 | 同上 |
-| 问题可能已展示 | 保持等待，不重复调用、不另发文字问题 | 本节及提问失败 hook 遵守同一规则 | 已显示但结果丢失不能造成重复提问 |
-| spawned、interactive 的失败处理 | 仅在确认没有待答问题时，spawned 在已有授权内选推荐项，interactive 用文字提问；SESSION_KIND 为空或缺失时按 interactive 处理 | 同上；实际提问失败 hook 不覆盖待答保护 | 生成规则和 hook 分别核对已展示问题的处理 |
-| 文字版的回复对应和破坏性确认 | 按编号对应；破坏性的要明确确认 | 同上 | 同上 |
-| 正常提问 | 按固定格式 | 同上 | 同上 |
-| Completeness 打分 | 覆盖范围不同才打分，按 10、7、3 的含义；用途或方向不同写不打分说明句 | 同上 | 同上 |
-| 用户明确选择 Completeness ≤ 7 且会长期影响架构或工作范围的选项 | 记一条决定，理由写清能做到哪一步和什么情况下补全；写入失败就报告实际错误，不说已保存；实现时在每个省掉的地方加 `parax-shortcut(<决定 id>)` 注释标记，没拿到 id 不加标记 | `parax-decision.ts write` 或 `supersede` 返回的决定 id；代码注释 | 同上 |
-| 单向问题或破坏性操作确认 | 只有停止选项可以使用固定的 No cons 说明；由调用方规定哪些单向操作需要用户亲自确认 | `genAskUserFormat` 生成格式说明，模型按此提问 | 核对生成文字中 No cons 说明的适用范围 |
-| 超过 4 个选项 | 先展示全部；互斥备选每批至多四项，含调用方要求的结束选项；当前都不合适，再问剩余的；独立事项逐个问后确认整体 | 每次至多四项 | 生成说明与引用文档一致，全部第二层前言调用方保留该规则 |
-| 拆开提问的事项超过 6 个 | 先用 `D<N>.0` 询问继续、缩小范围还是分批处理，再按选择处理后续提问 | 同上 | `test/resolver-ask-user-format.test.ts`：生成说明保留超过6项时先问的规则；正文、流程图和本表一致 |
-| 逐项提问中选 Hold、选出的组合有依赖冲突，或确认整体时要改其中一项 | 拆开前先查选项之间的依赖并写进各项说明；Hold 立即停下提问链先讨论，用户说继续或点名下一项再接着问；依赖冲突单独问，`D<N>.final` 确认实际选择和用户明确接受的后果；改一项只用 `D<N>.revise-<k>` 重问这一项，再确认更新后的组合，不重跑整条链 | 同上 | `test/resolver-ask-user-format.test.ts`：Hold 写明停下提问链；事先查依赖和冲突重问；子编号、整体确认和单项修订编号 |
-| 非 ASCII 文字 | 直接写 | 同上 | 同上 |
-| 引用的两份说明文档 | 文件存在 | `docs/askuserquestion-split.md`、`docs/askuserquestion-cjk.md` | `test/gen-ask-user-format.test.ts`：引用的文档存在 |
+| Claude 普通题 | 优先已列出的 `mcp__*__AskUserQuestion`，其次为已列出的原生工具 | 使用上方决策说明；互斥选项超过四个先列全，每批含必要停止项，当前批都不合适才问余项 | `test/auq-format-checks.test.ts`、`test/resolver-ask-user-format.test.ts` |
+| Codex 普通题或选择框装不下 | 二至三项在正文解释，同轮用 `request_user_input`；四项以上、逐项四动作或当前模式缺工具，首次就按会话处理 | 交互会话用一题展示全部互斥选项，独立事项只展示当前一项的全部动作 | `test/resolver-ask-user-format.test.ts` |
+| 升级通知 | 保持三项中立；工具强求默认时首次就按会话处理 | 沿用[升级通知](../../../../skills/upgrade/SKILL.md.tmpl)的明确选择，无答不安装、不存偏好 | 同上 |
+| 工具调用含重试 | 有答案即采用；可能已展示就只等；确认未展示且调用方要求文字则直接按会话处理，其余至多原样重试一次 | Claude 失败 Hook 对轻量入口也尊重调用方；只有 Skill 带公共格式才引用它 | `test/auq-fallback-hook.test.ts`、`test/resolver-ask-user-format.test.ts` |
+| 工具缺席、不适用或重试仍未展示 | interactive 发完整文字等答。spawned 在已有授权内选推荐，不发文字题 | Plan 的 Accept 或 Autoplan 最终确认等本人批准处停下等人 | 同上 |
+| 文字答复 | 按 D 编号和后缀对应；只回字母且有多个待答题时问清归属 | 不可逆或破坏性操作要说明后果，等用户明确输入选项字母或词；含糊则保持待定并问清 | `test/resolver-ask-user-format.test.ts` |
+| 独立事项 | 一次一项。超过六项先问 `D<N>.0`（继续、缩小范围、分批）。`D<N>.k` 说明依赖，给 Include、Defer、Cut、Hold 四动作 | Hold 立即停，用户要求继续或点名下一项再恢复。先解冲突，再用 `D<N>.final` 确认组合及用户接受的后果；改一项只问 `D<N>.revise-<k>`，再确认组合 | 同上；按需读 `docs/askuserquestion-split.md` |
+| 用户明确接受长期架构或范围缩减，覆盖评分 ≤ 7 | 立即以 `scope=repo`、`source=user` 记录，理由写清范围、缺口和补全条件；替代有效决定时传旧 id | 沿用[恢复段的写入与替代](gen-context-recovery.md#decision-queries)。写成功，用返回的新 id 在同一次代码修改中标记每个省略处：`parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>`；写失败报原错，不加标记 | `test/resolver-ask-user-format.test.ts`；写入与替代见 `test/gen-context-recovery.test.ts` |
+| 非 ASCII 文字 | 直接写 UTF-8，保留 JSON 必需的转义 | 按需读 `docs/askuserquestion-cjk.md` | `test/gen-ask-user-format.test.ts` 核对两份指南路径 |
 
 ## Dependencies
 
-启动脚本打印的 `SESSION_KIND`、`BRANCH`；提问失败钩子 `hosts/claude/hooks/auq-error-fallback-hook.ts` 及其已注册 wrapper，按本节区分待答问题和未展示的问题；`bin/parax-decision.ts write`、`supersede <id>`（本节使用 `scope=repo`、`source=user`，用返回的决定 id 标记省略处）；`docs/askuserquestion-split.md`、`docs/askuserquestion-cjk.md`。
+启动脚本打印 `SESSION_KIND`、`BRANCH`；Claude 的 `hosts/claude/hooks/auq-error-fallback-hook.ts` 在工具失败时提示等答或回退。[评审抑制规则](../gen-review-suppressions.md)使用决定 id、范围和升级条件核对已接受的取舍。
 
 ## Tests
 
-`test/resolver-ask-user-format.test.ts`、`test/gen-ask-user-format.test.ts`、`test/auq-format-checks.test.ts`；实际失败 hook 另由 `test/auq-fallback-hook.test.ts` 核对同样的等待保护和两种会话的失败处理，不把生成文字断言当作 hook 已遵守。
-
-独立付费测试：`test/skill-e2e-dynamic-gen-ask-user-format.test.ts`。仅载入本生成器，捕获真实 AskUserQuestion 调用，分别核对覆盖差异和种类差异的提问格式；工具不可用时核对 interactive 的完整文字提问。文字版的问题解释及等待回复按语义覆盖检查器核对，不额外强制 ELI10 字面标签或某一种回复句式；固定格式仍做确定性断言。不运行整份 Skill，不把模型自述“会提问”当作已调用工具。运行须另行批准。
+生成说明、指南引用、默认格式和 Hook 的免费测试见分支表。`test/skill-e2e-dynamic-gen-ask-user-format.test.ts` 单独载入默认生成器，捕获真实工具提问及交互文字回退；运行这项模型测试须另行批准。

@@ -55,7 +55,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | 公共经验记录 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 与 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) 管理的原项目存储 | 通过 search 取得并核实；只读到不算已应用 | 仅按既有门槛 log；用原命令的实际结果说明是否保存 |
 | 公共决定记录 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) 与 [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) 的决定存储 | 按公共恢复条件读取；涉及过去决定时 search | 按公共规则在长期决定形成或被取代时记录，沿用提问已写成的同一记录和 id，不增收尾步骤 |
 | 测试失败待办 | 项目根 `TODOS.md`，格式归 [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 不新增入口预读；只执行 failure 模式原有步骤 | 确认是既有失败且用户选择 Add 后写；Skip 不写，不代替 Ship 完成条目 |
-| 公共设置与恢复信息 | [Preamble](scripts/resolvers/gen-preamble.md) 管理的原配置与项目存储 | 按原会话、首次使用和恢复条件读取 | 只执行公共规则已授权的设置动作；不由 Implement 自动写检查点或另建恢复文件 |
+| 公共设置与恢复信息 | [Preamble](scripts/resolvers/gen-preamble.md) 管理的原配置与项目存储 | 按当前会话和公共恢复规则读取 | 只执行公共规则已授权的设置动作；不由 Implement 自动写检查点或另建恢复文件 |
 
 CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不根据标题、当前分支或重跑时间另造身份。CASE 归属、已有报告链接的一致性及批准图关联均引用 Case 的生产者合同。
 

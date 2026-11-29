@@ -15,7 +15,7 @@
 ```text
 结束 Skill
  ─▶ 必须回顾可长期复用的经验
-      ├─ 能省以后 5 分钟以上的项目经验 ─▶ 逐条 printf JSON | bun ${PARAX_ROOT}/bin/parax-learning.ts log
+      ├─ 能省以后 5 分钟以上的项目经验 ─▶ 通过标准输入逐条把 JSON 交给 bun "${PARAX_ROOT}/bin/parax-learning.ts" log
       │    JSON：type=operational、key、insight、confidence 1-10、source=observed、skill
       │    结果 ─▶ 按 Capture Learnings 的 Flow 处理，用于收尾汇报
       └─ 没有 ─▶ 总结中写 No durable learnings this session

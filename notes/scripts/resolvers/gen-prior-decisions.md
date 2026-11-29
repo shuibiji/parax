@@ -4,14 +4,15 @@
 
 ## Purpose
 
-`{{PRIOR_DECISIONS}}` 用在调查或第一个业务问题之前，把当前项目和分支适用的最近决定作为约束，最多五条。plan、plan-review 和 plan-design-review 的模板直接展开本段。
+启动报告 `PARAX_RUNTIME: unavailable` 时跳过整段。运行时可用时，`{{PRIOR_DECISIONS}}` 在调查或第一个业务问题之前，把当前项目和分支适用的最近决定作为约束，最多五条。plan、plan-review 和 plan-design-review 的模板直接展开本段。
 
 其他入口的调用约定分别见 [Autoplan](../../autoplan-doc.md#shared-capability-wiring)、[Plan Eng Review](../../plan-eng-review-doc.md#contract-dependencies)、[Plan Case Review](../../plan-case-review-doc.md#shared-building-blocks)、[Case Review](../../case-review-doc.md#contract-relations)、[Design Consultation](../../design-consultation-doc.md#contract-dependencies)、[Design Shotgun](../../design-shotgun-doc.md#contract-dependencies)、[Design HTML](../../design-html-doc.md#contract-dependencies) 和 [Design Review](../../design-review-doc.md#contract-dependencies)。二级前言的[上下文恢复](preamble/gen-context-recovery.md#decision-queries)只在新会话或压缩后查询，模板单独引用本占位才会生成这一节。
 
 ## Flow
 
 ```text
-这次进入 Skill 时，上下文恢复已为同一项目和分支查过近期决定吗？
+启动报告 PARAX_RUNTIME: unavailable ─▶ 跳过本段
+运行时可用：这次进入 Skill 时，上下文恢复已为同一项目和分支查过近期决定吗？
  ├─ 已查过 ─▶ 沿用这次结果，空数组也算；若已失败，继续当前工作，不重复查询或报告
  └─ 还没查 ─▶ bun "${PARAX_ROOT}/bin/parax-decision.ts" recent
       ├─ 退出 0 且标准输出为 JSON 数组 ─▶ 采用返回的决定；标准错误中有诊断就说明原因，无错且为空时不提
@@ -24,6 +25,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
+| 启动报告运行时缺失 | 跳过整段，不执行 `recent` | 段首读取启动标志 | `test/gen-prior-decisions.test.ts`、`test/decision-log-plan-wiring.test.ts`：11 个入口均在查询前给出跳过条件 |
 | 这次恢复已经查过 | 沿用同一项目和分支的结果，包括空数组；已报告的失败不重试、不重复报告 | 本段的读取条件 | `test/gen-prior-decisions.test.ts`：复用本次查询 |
 | 本次还没查 | 执行 `recent`，用返回的适用决定约束调查和澄清 | `parax-decision.ts recent` | `test/gen-prior-decisions.test.ts`：从生成文字取出命令，写入决定后读回 |
 | 成功返回且有诊断 | 说明实际错误，保留返回的有效记录 | 同一次调用的标准输出和标准错误 | `test/gen-prior-decisions.test.ts`：成功返回时的诊断处理 |
@@ -37,4 +39,4 @@
 
 ## Tests
 
-`test/gen-prior-decisions.test.ts`；Plan 模板顺序和正式生成段见 `test/decision-log-plan-wiring.test.ts`。
+`test/gen-prior-decisions.test.ts`；Plan 模板顺序和 11 个入口的正式生成段见 `test/decision-log-plan-wiring.test.ts`。

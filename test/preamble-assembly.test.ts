@@ -80,6 +80,8 @@ describe("tier composition and order", () => {
         for (const host of ["claude", "codex"]) {
             const output = preamble(2, {host});
             expect(headings(output), host).toEqual(TIER2);
+            const question = sections(output).find(({heading}) => heading === "AskUserQuestion Format")!.body;
+            expect(question, host).toContain(host === "codex" ? "request_user_input" : "mcp__*__AskUserQuestion");
             const voice = sections(output).find(({heading}) => heading === "Voice")!.body.replace(/\s+/g, " ");
             expect(voice, host).toContain("If the user asks for a short answer or no explanation, keep this reply brief");
             expect(voice, host).toContain("still give the answer and any necessary results");

@@ -15,15 +15,17 @@ Two compliant shapes. Pick by reading the options:
    one will be picked. Examples: "major / minor / patch / micro" for a
    version bump, "5 layout variants where the user picks one", "which
    framework: jest / vitest / mocha / none". Show every real option first.
-   Offer up to four options per call, including any end/stop choice the caller
-   requires. Ask about the remaining alternatives only if none of the current ones fits.
-   These alternatives form one decision.
+   On Claude, offer up to four options per batch, including any required stop
+   choice. Ask about the remaining alternatives only if none of the current ones fits.
+   On Codex, four or more alternatives form one complete question in chat in an
+   interactive session; keep every choice and wait for the answer. For a spawned
+   session without a suitable picker, follow the session rule in `AskUserQuestion Format`.
 
 2. **Split per-option** — the options are independent scope items, each
    carrying its own include/defer/cut decision. Examples: "6 plan-review
    findings, which do we fix?", "5 plan-eng-review risks, which do we
-   mitigate now?", "7 review findings, which do we repair?". Fire N
-   sequential AskUserQuestion calls, one per option.
+   mitigate now?", "7 review findings, which do we repair?". Ask one item at
+   a time using the current host's format.
 
 **Default to split per-option when unsure.** Batching wrong options
 together — shoehorning orthogonal scope items into one question — is
@@ -56,7 +58,8 @@ D3.1 → D3.2 → D3.3 → D3.4 → D3.5 → D3.final
 
 ### Per-option call shape
 
-For each option Eₖ, fire an AskUserQuestion with:
+For each item, present the following four actions using the current host's format.
+On interactive Codex, show all four in chat instead of opening the picker:
 
 - `D<N>.k` header (e.g. D3.1, D3.2 ... D3.5)
 - ELI10 of just this option's scope, cost, and any dependency it carries
@@ -106,14 +109,15 @@ say which part of E3 will remain unavailable. For a set without conflicts:
 > C) Cut more"
 
 **Step 3 — targeted revise.** If the user picks B, ask which option to
-revise, then fire ONE per-option AskUserQuestion at `D<N>.revise-<k>`
-to update just that option, then confirm the updated set without rerunning the chain.
+revise, then ask just that item in the current host's format at `D<N>.revise-<k>`,
+then confirm the updated set without rerunning the chain.
 
 ## Sizing rules
 
-- **N ≤ 4**: use the normal single AskUserQuestion form. Don't split.
-- **N = 5 or 6**: split (or batch if a clean grouping exists).
-- **More than six independent items**: BEFORE the chain, fire a meta-AskUserQuestion at `D<N>.0`:
+- **Up to four alternatives**: ask one question. On Codex follow the host rule above for four.
+- **Five or more alternatives**: on Claude, show them all before offering batches;
+  on interactive Codex, ask about the full set in chat. For independent items, use the chain above.
+- **More than six independent items**: first ask `D<N>.0`:
 
   > "About to ask N per-option questions. Options:
   > A) Proceed with the full split (recommended only if every option is
@@ -127,8 +131,8 @@ to update just that option, then confirm the updated set without rerunning the c
 ## Interaction with per-skill rules
 
 This rule **overrides any per-skill "batch decisions" guidance**.
-Per-skill templates that explicitly require one-issue-per-call are
-already compatible — they're a stricter special case of this rule.
+If the skill requires one question per item, keep that sequence and use the current
+host's format for each question.
 
 ## Worked example: 5 plan-eng-review risks
 
