@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证两次浏览器查询、准备命令和两个调用方的处理方式
+ * @fileoverview 验证两次浏览器查询、准备命令和三个调用方的处理方式
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
@@ -20,7 +20,7 @@ describe("genBrowserCapabilityProbe", () => {
             mkdirSync(commands);
             writeFileSync(join(commands, "bun"), `#!/bin/sh\nprintf '%s\\0' bun "$@"\n`, {mode: 0o755});
             writeFileSync(join(commands, "parax"), `#!/bin/sh\nprintf '%s\\0' parax "$@"\necho 'preparation failed' >&2\nexit 17\n`, {mode: 0o755});
-            for (const caller of ["design-html", "design-review"] as const) {
+            for (const caller of ["browse", "design-html", "design-review"] as const) {
                 const blocks = [...genBrowserCapabilityProbe(caller, host).matchAll(/```bash\n([\s\S]*?)```/g)];
                 for (const [index, block] of blocks.entries()) {
                     const result = Bun.spawnSync([Bun.which("bash")!, "-c", block[1]!], {
@@ -41,6 +41,22 @@ describe("genBrowserCapabilityProbe", () => {
         } finally {
             rmSync(home, {recursive: true, force: true});
         }
+    });
+
+    test.each(["claude", "codex"])("browse checks the authorized browser before any page or setup action on %s", (host) => {
+        const gate = genBrowserCapabilityProbe("browse", host);
+        const introduction = gate.split("```bash")[0]!;
+        expect(introduction).toContain("Before the first page action, check browser availability:");
+        expect(introduction).toContain("both status checks and the first browser launch (PARAX_BROWSER_CDP_ENDPOINT or PARAX_BROWSER_EXECUTABLE_PATH)");
+        expect(introduction).toContain("omit any inherited CDP endpoint from those calls and from any authorized restart");
+        expect(introduction).toContain("running: false, report that no ParaX session is active and stop before setup or any page action");
+        expect(introduction).toContain("Take the snapshot only after navigation succeeds. If navigation fails, report its error and stop.");
+        const text = gate.replace(/\s+/g, " ");
+        expect(text).toContain("fails, returns invalid JSON, or gives no boolean result, report its exit code and diagnostic");
+        expect(text).toContain("While approval is pending, stop without running setup or a page action");
+        expect(text).toContain("After setup returns, even on failure, run the check once more in a separate call");
+        expect(text).toContain("If the recheck returns `false`, report its `reason`");
+        expect(text).toContain("If the user declines setup, the recheck returns `false`, or availability is unverified, report BLOCKED, stop before any page command, and do not use another browser");
     });
 
     test("continues once without checking again when available", () => {

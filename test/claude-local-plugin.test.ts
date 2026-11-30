@@ -124,7 +124,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         expect(validateResult.exitCode, `${validateResult.stdout}\n${validateResult.stderr}`).toBe(0);
         expect(validateResult.stdout).toContain("Validation passed");
         expect(detailsResult.exitCode, `${detailsResult.stdout}\n${detailsResult.stderr}`).toBe(0);
-        expect(detailsResult.stdout).toContain("Skills (28)");
+        expect(detailsResult.stdout).toContain("Skills (29)");
         expect(detailsResult.stdout).toContain("Hooks (7)");
         expect(listResult.exitCode, `${listResult.stdout}\n${listResult.stderr}`).toBe(0);
 
@@ -158,7 +158,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
             .toBe(join(home, ".parax", "runtime", "claude-plugin"));
 
         const skills = readdirSync(join(pluginRoot, "skills")).sort();
-        expect(skills).toHaveLength(28);
+        expect(skills).toHaveLength(29);
         expect(skills).toContain("plan");
         expect(skills).toContain("review");
         expect(skills).toContain("implement");

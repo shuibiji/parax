@@ -27,7 +27,7 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
-const EXPECTED_CODEX_SKILL_COUNT = 27;
+const EXPECTED_CODEX_SKILL_COUNT = 28;
 const RETIRED_ASSETS = [
     "lib/retired-capability.ts",
     "skills/retired/SKILL.md",

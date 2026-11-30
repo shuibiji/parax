@@ -23,6 +23,7 @@
 | 完整的规划评审流程 | autoplan |
 | 为正式 Plan 准备和评审 BDD 行为用例 | plan-case-review |
 | 写代码实现 | implement |
+| 查看页面、截图或浏览器日志 | Claude 用 `/parax:browse`，Codex 用 `$parax-browse` |
 | 测试正在运行的站点或功能 | qa 或 qa-only |
 | 代码评审、检查改动 | review |
 | 页面视觉打磨 | design-review |

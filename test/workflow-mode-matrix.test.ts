@@ -76,15 +76,15 @@ describe("no-plan routing", () => {
     });
 });
 
-test("every preamble consumer prints the validated session kind", () => {
+test("every preamble consumer invokes the session startup command", () => {
     const consumers = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})]
         .filter((rel) => /^preamble-tier:\s*\d+/m.test(readFileSync(join(ROOT, rel), "utf8")))
         .map((rel) => rel.split("/")[1]!);
-    expect(consumers).toHaveLength(20);
+    expect(consumers).toHaveLength(21);
     expect(consumers).toContain("plan-design-review");
     expect(consumers).toContain("case-review");
     for (const name of consumers) {
-        expect(skill(name), name).toContain('case "$_SESSION_KIND" in spawned|interactive) ;; *) _SESSION_KIND="interactive" ;; esac echo "SESSION_KIND: $_SESSION_KIND"');
+        expect(skill(name), name).toContain('parax-preamble-start.ts" --host claude');
     }
 });
 

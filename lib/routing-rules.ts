@@ -16,6 +16,7 @@ const ROUTING_RULES: readonly (readonly [intent: string, skills: readonly string
     ["Full plan review pipeline", ["autoplan"]],
     ["Prepare and review BDD behavior cases for a formal Plan", ["plan-case-review"]],
     ["Write the code", ["implement"]],
+    ["Inspect a page, take a screenshot, or check browser logs", ["browse"]],
     ["Test a running site or feature", ["qa", "qa-only"]],
     ["Code review / check my diff", ["review"]],
     ["Visual polish of a page", ["design-review"]],

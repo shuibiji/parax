@@ -317,6 +317,7 @@ describe("browser CLI subprocess", () => {
 document.querySelector('#action').onclick=()=>document.querySelector('#result').textContent=document.querySelector('#name').value+':'+document.querySelector('#choice').value
 document.querySelector('#prompt').onclick=()=>window.prompt('CLI prompt','default')
 console.error('cli-console-entry');fetch('/asset?token=network-secret')
+throw new Error('cli-page-error token=cli-marker')
 </script>`, {headers: {"content-type": "text/html"}});
                 }
                 if (url.pathname === "/second") {
@@ -333,6 +334,9 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
                 }
                 if (url.pathname === "/download") {
                     return new Response("download-body");
+                }
+                if (url.pathname === "/asset") {
+                    return new Response("not found", {status: 404});
                 }
                 return new Response("asset-body");
             },
@@ -362,7 +366,9 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
         expect(result(await invoke("load-html", localHtml))).toMatchObject({url: expect.stringMatching(/^file:/)});
         await invoke("open", `${origin}/page`);
         await invoke("goto", `${origin}/page`);
-        expect(result(await invoke("snapshot"))).toMatchObject({items: expect.any(Array)});
+        const snapshot = result(await invoke("snapshot")) as {items: Array<{name: string; ref: string}>};
+        const ref = snapshot.items.find((item) => item.name.includes("Continue"))!.ref;
+        expectUntrusted(result(await invoke("text", ref)).text, "Continue");
         expect(result(await invoke("accessibility"))).toMatchObject({items: expect.any(Array)});
         const links = result(await invoke("links")) as {links: Array<{text: string}>};
         expectUntrusted(links.links[0]!.text, "Second page");
@@ -389,7 +395,11 @@ console.error('cli-console-entry');fetch('/asset?token=network-secret')
 
         const consoleOutput = JSON.stringify(result(await invoke("console", "--clear")));
         expect(consoleOutput).toContain("cli-console-entry");
-        const networkOutput = JSON.stringify(result(await invoke("network", "--clear")));
+        expect(consoleOutput).toContain("cli-page-error token=[REDACTED]");
+        expect(consoleOutput).not.toContain("cli-marker");
+        const network = result(await invoke("network", "--clear")) as {entries: Array<{url: string; status?: number}>};
+        expect(network.entries.find((entry) => entry.url.includes("/asset?"))!.status).toBe(404);
+        const networkOutput = JSON.stringify(network);
         expect(networkOutput).toContain("token=%5BREDACTED%5D");
         expect(networkOutput).not.toContain("network-secret");
         expect(result(await invoke("perf"))).toMatchObject({timing: expect.any(Object)});

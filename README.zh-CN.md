@@ -84,11 +84,12 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | 完整评审一份已有 Plan | `/parax:autoplan` |
 | 按 Plan 或直接请求实现 | `/parax:implement` |
 | 检查当前分支 | `/parax:review` |
+| 查看页面、截图或浏览器日志 | `/parax:browse` |
 | 执行真实行为 | `/parax:qa` 或 `/parax:qa-only` |
 | 准备一次经过验证的仓库发布 | `/parax:ship` |
 
 <details>
-<summary><strong>查看全部 28 个 Skill</strong></summary>
+<summary><strong>查看全部 29 个 Skill</strong></summary>
 
 <!-- skills:zh:start -->
 ### 计划与规格
@@ -109,6 +110,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 |---|---|
 | `/parax:implement` | 按 Plan 或直接请求实现，过程遵循 TDD 并使用所需 checklist |
 | `/parax:review` | 检查真实分支 diff、测试、完整性和风险 |
+| `/parax:browse` | 检查指定页面、保存截图或读取浏览器诊断信息 |
 | `/parax:qa` | 执行可观察行为，只修复已经复现的问题 |
 | `/parax:qa-only` | 执行同样的行为，只记录结果，不做修复 |
 | `/parax:ship` | 核对发布条件，更新发布文件，提交、推送并创建 PR/MR |
@@ -151,8 +153,8 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 | 宿主 | 安装数量 | 使用方式 |
 |---|---:|---|
-| Claude Code | 28 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
-| Codex | 27 个 Skill | 在 `$CODEX_HOME/skills` 下提供顶层 `$parax-*` 链接；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
+| Claude Code | 29 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
+| Codex | 28 个 Skill | 在 `$CODEX_HOME/skills` 下提供顶层 `$parax-*` 链接；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
 
 在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`。不带参数时，先显示五项公开全局设置的当前值和来源；如果在 Git 仓库里，还会显示当前项目的分支策略。选好要改的内容后才会保存。在终端里用 `parax config` 管理全局设置。
 
@@ -268,6 +270,20 @@ Claude Code 使用本地插件 `parax@skills-dir`，并保持本 README 使用�
 | Codex | `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` | `<仓库>/AGENTS.md` |
 
 任一文件已经包含 `## Skill routing` 时，ParaX 不会再次提议添加规则。如果两个文件都没有路由，并且用户没有拒绝过，Skill 会询问是把规则追加到全局文件，还是继续手动调用 Skill。Setup 不会写入这两个指令文件。
+
+已有 `## Skill routing` 时，可以按宿主手动补入以下一行。
+
+Claude Code：
+
+```text
+- Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
+```
+
+Codex：
+
+```text
+- Inspect a page, take a screenshot, or check browser logs → invoke $parax-browse
+```
 
 拒绝提议后只会记录一项用户级偏好。需要再次显示提议时运行：
 

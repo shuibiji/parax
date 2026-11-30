@@ -2,6 +2,7 @@
  * @fileoverview 登记 Skill 模板占位符及其动态构建函数
  */
 
+import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 import {genPreamble} from "./gen-preamble.ts";
 import {genBaseBranchDetect} from "./gen-base-branch-detect.ts";
 import {genPlanQuestionFormat} from "./gen-plan-question-format.ts";
@@ -79,6 +80,11 @@ type Resolver = (ctx: BuildContext, arg?: string) => string;
 export const RESOLVERS: Record<string, Resolver> = {
     // 通用前置检查与环境配置
     PREAMBLE: resolvePreamble,
+    /**
+     * 在模板渲染时为 browse 生成当前宿主的浏览器检查说明
+     * @param ctx 构建上下文
+     */
+    BROWSE_CAPABILITY_GATE: (ctx) => genBrowserCapabilityProbe("browse", ctx.hostName ?? "claude"),
 
     /**
      * 在模板渲染阶段生成平台与基线分支探测内容
@@ -363,7 +369,7 @@ export const RESOLVERS: Record<string, Resolver> = {
 };
 
 /**
- * 按等级生成当前 Skill 的前言
+ * 按等级生成前言，browse 使用一级，其余带前言的入口使用二级
  * @param ctx 构建上下文
  * @returns 当前模板的前言文本
  */

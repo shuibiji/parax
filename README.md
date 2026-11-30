@@ -84,11 +84,12 @@ Not sure where to start?
 | Review an existing Plan end to end | `/parax:autoplan` |
 | Build an approved Plan or direct request | `/parax:implement` |
 | Review the current branch | `/parax:review` |
+| Inspect a page, screenshot, or browser log | `/parax:browse` |
 | Execute the real behavior | `/parax:qa` or `/parax:qa-only` |
 | Prepare a verified repository release | `/parax:ship` |
 
 <details>
-<summary><strong>Browse all 28 Skills</strong></summary>
+<summary><strong>Browse all 29 Skills</strong></summary>
 
 <!-- skills:en:start -->
 ### Planning and specification
@@ -109,6 +110,7 @@ Not sure where to start?
 |---|---|
 | `/parax:implement` | Builds from a Plan or direct request with TDD and the required checklists |
 | `/parax:review` | Reviews the real branch diff, tests, completeness, and risks |
+| `/parax:browse` | Checks a page, captures a screenshot, or reads browser diagnostics |
 | `/parax:qa` | Executes observable behavior and repairs only reproduced failures |
 | `/parax:qa-only` | Executes the same behavior and reports results without repairs |
 | `/parax:ship` | Verifies release requirements, updates release files, commits, pushes, and opens a PR/MR |
@@ -151,8 +153,8 @@ Not sure where to start?
 
 | Host | Installed set | How Skills are exposed |
 |---|---:|---|
-| Claude Code | 28 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
-| Codex | 27 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
+| Claude Code | 29 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
+| Codex | 28 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
 
 In Claude Code, use `/parax:config`; in Codex, use `$parax-config`. With no arguments, the Skill shows the five public global settings and their sources, plus the branch policy if you're in a Git repository. It waits for your choice before changing anything. In a terminal, use `parax config` for global settings.
 
@@ -268,6 +270,20 @@ When a generated Skill starts, its preamble checks the selected host's global in
 | Codex | `${CODEX_HOME:-$HOME/.codex}/AGENTS.md` | `<repo>/AGENTS.md` |
 
 If either file already contains `## Skill routing`, ParaX does not offer to add the rules again. If neither file contains routing and routing has not been declined, the Skill offers to append the routing rules to the global file or keep manual Skill invocation. Setup does not write either instruction file.
+
+To add page checks to an existing `## Skill routing` section, copy the line for your host.
+
+Claude Code:
+
+```text
+- Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
+```
+
+Codex:
+
+```text
+- Inspect a page, take a screenshot, or check browser logs → invoke $parax-browse
+```
 
 Declining the offer records one user-level preference. Re-enable the offer at any time with:
 

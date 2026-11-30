@@ -35,7 +35,7 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
-const EXPECTED_CODEX_SKILL_COUNT = 27;
+const EXPECTED_CODEX_SKILL_COUNT = 28;
 
 // 只在明确启用 Codex 定期评测时运行真实外部调用
 const describeCodex = evalsEnabled("periodic") && process.env["PARAX_EVALS_CODEX"] === "1"

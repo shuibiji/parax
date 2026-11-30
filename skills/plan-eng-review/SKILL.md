@@ -85,6 +85,7 @@ Key routing rules:
 - Full plan review pipeline → invoke /parax:autoplan
 - Prepare and review BDD behavior cases for a formal Plan → invoke /parax:plan-case-review
 - Write the code → invoke /parax:implement
+- Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
 - Visual polish of a page → invoke /parax:design-review

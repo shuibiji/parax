@@ -4,12 +4,15 @@
 
 ## Purpose
 
-生成 “Browser capability gate” 一节，由 `gen-design-html-policy.ts` 和 `gen-design-review-policy.ts` 嵌入，没有独立占位。创建运行记录或审查报告、执行第一个浏览器动作前查一次可用性。只有初检明确不可用，才说明重装影响并询问是否准备。Design Review 依赖浏览器；Design HTML 可以继续已有预览和反馈。
+生成 “Browser capability gate” 一节，供 `browse` 的 `BROWSE_CAPABILITY_GATE` 占位、`gen-design-html-policy.ts` 和 `gen-design-review-policy.ts` 使用。创建运行记录或审查报告、执行第一个浏览器动作前查一次可用性。只有初检明确不可用，才说明重装影响并询问是否准备。Design Review 依赖浏览器；Design HTML 可以继续已有预览和反馈。
+
+`browse` 在两次查询和首次启动时使用用户指定的 `PARAX_BROWSER_CDP_ENDPOINT` 或 `PARAX_BROWSER_EXECUTABLE_PATH`。用户指定本地可执行文件时，在这些命令和获准执行的 `restart` 子进程中移除继承的 CDP 端点，保留宿主环境原值。端点由用户提供，不探测地址，也不作为 `status` 的参数。设置了端点时，首次页面操作给出实际连接结果。
 
 ## Flow
 
 ```text
 bun "${PARAX_ROOT}/bin/parax-browser.ts" status
+ ├─ browse 只查看当前标签页且 running 为 false → 报告本项目没有活动会话，停止
  ├─ 成功，available 为 true → 继续，本次运行不再检查
  ├─ 查询失败或未取得布尔值 → 报告退出码和原诊断，说明可用性尚未核实，走调用方出口
  └─ 成功，available 为 false → 报告 reason，在同一次询问中说明会重装当前宿主集成并准备浏览器依赖，问是否现在准备（推荐）
@@ -21,17 +24,18 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" status
         └─ 查询失败或未取得布尔值 → 报告退出码和原诊断，说明可用性尚未核实，走调用方出口
 ```
 
-调用方出口：Design Review 在建报前停下，不创建也不完成运行记录或审查报告；Design HTML 说明未执行自动视口核验，继续原有预览和反馈。其他流程照常进行，不临时改用 Playwright。
+调用方出口：browse 报告 `BLOCKED`，不执行页面命令，不换浏览器；等待授权时保留未执行的准备工作。Design Review 在建报前停下，不创建也不完成运行记录或审查报告；Design HTML 说明未执行自动视口核验，继续原有预览和反馈。其他流程照常进行，不临时改用 Playwright。
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
+| 只查看当前标签页 | `running` 为假就报告本项目没有活动会话，不运行 `state`、准备或启动命令 | browse 在首次查询后判断 | 当前标签页说明位于首个命令前 |
 | 初检或复查可用 | 继续，不再检查 | 从成功的 `status` 结果取 `available` | 生成文字的可用分支 |
-| 任一次查询出错或没有布尔结果 | 保留退出码和诊断，说明可用性尚未核实，走调用方出口 | 不据此启动准备 | 未核实分支及两个调用方的文字 |
+| 任一次查询出错或没有布尔结果 | 保留退出码和诊断，说明可用性尚未核实，走调用方出口 | 不据此启动准备 | 未核实分支及三个调用方的文字 |
 | 初检不可用 | 报告 `reason`，说明重装和依赖准备，询问一次；拒绝就走调用方出口 | 获准才执行当前宿主的 setup | 准备问句及两个宿主的命令参数 |
 | 已执行准备 | 保留准备结果，失败先报退出码和诊断；另查一次可用性，按查询结果处理 | 分别调用 setup 和 `status` | 命令替身分别返回失败和成功，检查参数及退出码 |
-| 复查仍不可用 | 报告复查的 `reason`，走调用方出口 | 不再准备或复查 | 复查分支及两个调用方的文字 |
+| 复查仍不可用 | 报告复查的 `reason`，走调用方出口 | 不再准备或复查 | 复查分支及三个调用方的文字 |
 
 ## Dependencies
 
@@ -39,4 +43,4 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 
 ## Tests
 
-`test/gen-browser-capability-probe.test.ts`；接线另见 `test/browser-capability-policy.test.ts`。
+`test/gen-browser-capability-probe.test.ts` 验证三个入口的查询和准备命令。`test/browser-capability-policy.test.ts` 核对两个设计入口，`test/browse-skill-contract.test.ts` 执行 browse 产物中的首次查询。

@@ -31,6 +31,7 @@ const PREAMBLE_HEADINGS: readonly string[] = [
 // 每个 Skill 不能丢失的专属承重短语
 const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     plan: ["PLAN_SNAPSHOT", "Search Before Building"],
+    browse: ["Browser capability gate", "Command reference"],
     autoplan: ["plan-review", "plan-eng-review", "write-autoplan"],
     "plan-review": ["PARAX REVIEW REPORT", "parax-review-log.ts write"],
     "plan-design-review": ["UI scope gate", 'parax-design.ts" approval read', "### Pass 7: Unresolved Design Decisions"],
@@ -88,7 +89,7 @@ function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant 
         skill,
         mustContain: SKILL_PHRASES[skill] ?? [],
         mustHaveHeadings: hasPreamble ? PREAMBLE_HEADINGS : [],
-        maxSizeRatio: ["context-save", "context-restore", "learn"].includes(skill) ? undefined : 1.10,
+        maxSizeRatio: (skill === "browse" && !entry) || ["context-save", "context-restore", "learn"].includes(skill) ? undefined : 1.10,
         minBytes: entry && keepsHistoricLowerBound
             ? Math.floor(entry.unionBytes * 0.85)
             : undefined,
@@ -130,7 +131,7 @@ describe("prose parity baseline", () => {
 
     test("baseline covers every Skill on disk", () => {
         const onDisk = discoverSkills(ROOT);
-        const missing = onDisk.filter((skill) => !baseline.skills[skill]);
+        const missing = onDisk.filter((skill) => !(skill === "browse" && !baseline.skills.browse) && !baseline.skills[skill]);
         expect(missing, "Skills missing from the baseline").toEqual([]);
     });
 

@@ -119,7 +119,7 @@ describe("ParaX philosophy contract", () => {
 
     test("generates one Voice section for Skills with a preamble and none for lightweight Skills", () => {
         const templates = [...new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})].sort();
-        expect(templates).toHaveLength(28);
+        expect(templates).toHaveLength(29);
         for (const relative of templates) {
             const template = readFileSync(join(ROOT, relative), "utf8");
             const viaPreamble = template.includes("{{PREAMBLE}}");

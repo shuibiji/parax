@@ -226,6 +226,10 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         tier: "gate",
     },
     {
+        skill: "browse", mode: "n/a", kind: "static",
+        reason: "the generated instructions, command reference and first status check are covered by the free browse contract tests",
+    },
+    {
         skill: "config", mode: "n/a", kind: "external",
         reason: "the host must present the current values and sources before asking and save only a completed choice",
         externalTest: "test/skill-e2e-config.test.ts", tier: "gate",

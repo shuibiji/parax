@@ -5,7 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import {chromium, type BrowserContext} from "playwright";
+import {chromium, type BrowserContext, type Route} from "playwright";
 
 import {BrowserManager} from "../lib/browser-manager.ts";
 import {browserPaths} from "../lib/browser-state.ts";
@@ -60,12 +60,15 @@ document.querySelector('#action').addEventListener('click', () => document.query
 document.querySelector('#prompt').addEventListener('click', () => window.prompt('Fixture prompt', 'default'))
 console.error('fixture-console-entry')
 fetch('/asset?token=network-secret')
+throw new Error('fixture-page-error token=qa-marker')
 </script>` , {headers: {"content-type": "text/html"}});
             }
             if (url.pathname === "/cursor-elements") {
                 return new Response(`<!doctype html>
 <title>Interactive Elements</title>
 <style>.pointer { cursor: pointer; }</style>
+<button style="opacity:0" data-action="Hidden native control">Hidden native control</button>
+<div id="shadow"><span class="pointer" data-action="Slotted control">Slotted control</span></div>
 <div onclick="void 0" style="opacity:0.01">Hidden pointer content</div>
 <div class="pointer" data-action="Pointer control">Pointer control</div>
 <div onclick="document.querySelector('#result').textContent = 'Click control'">Click control</div>
@@ -84,6 +87,9 @@ fetch('/asset?token=network-secret')
 <div style="opacity:0.01"><div class="pointer">Hidden descendant</div></div>
 <div id="result"></div>
 <script>
+const root = document.querySelector('#shadow').attachShadow({mode: 'open'})
+root.innerHTML = '<slot></slot><button>Shadow control</button>'
+root.querySelector('button').onclick = () => document.querySelector('#result').textContent = 'Shadow control'
 for (const element of document.querySelectorAll('[data-action]')) {
     element.addEventListener('click', () => document.querySelector('#result').textContent = element.dataset.action);
 }
@@ -388,7 +394,7 @@ describe("browser manager", () => {
             await browser.start();
             await browser.execute({command: "goto", url: `${origin}/cursor-elements`});
             const snapshot = await browser.execute({command: "snapshot"}) as {items: Array<{ref: string; name: string}>};
-            for (const name of ["Native control", "Role control", "Floating control"]) {
+            for (const name of ["Native control", "Role control", "Shadow control", "Slotted control", "Floating control"]) {
                 const matches = snapshot.items.filter((entry) => entry.name.includes(name));
                 expect(matches).toHaveLength(1);
                 expect(await browser.execute({command: "click", target: matches[0]!.ref})).toEqual({clicked: true});
@@ -397,13 +403,38 @@ describe("browser manager", () => {
             }
             const output = JSON.stringify(snapshot);
             for (const name of [
-                "Hidden pointer content", "Static menu text", "Negative tabindex", "Invalid tabindex",
+                "Hidden native control", "Hidden pointer content", "Static menu text", "Negative tabindex", "Invalid tabindex",
                 "Display hidden control", "Visibility hidden control", "Injected control", "Hidden descendant",
             ]) {
                 expect(output).not.toContain(name);
             }
             await browser.execute({command: "goto", url: `${origin}/second`});
             expect(await browser.execute({command: "snapshot"})).toEqual({items: []});
+        } finally {
+            await browser.stop();
+        }
+    }, 60_000);
+
+    test.skipIf(!executablePath)("clicks a mixed-case SVG control by its pointer ref", async () => {
+        const fx = fixture();
+        const browser = manager(fx);
+        const path = join(fx.repo, "controls.xhtml");
+        writeFileSync(path, `<html xmlns="http://www.w3.org/1999/xhtml"><head><title>Controls</title></head><body>
+<button style="opacity:0">Hidden button</button><button>Visible button</button>
+<svg xmlns="http://www.w3.org/2000/svg" width="240" height="100">
+<foreignObject width="240" height="100" onclick="document.querySelector('output').textContent = 'selected'">
+<div xmlns="http://www.w3.org/1999/xhtml">SVG control</div></foreignObject></svg><output></output></body></html>`);
+        try {
+            await browser.start();
+            await browser.execute({command: "load-html", path});
+            const snapshot = await browser.execute({command: "snapshot"}) as {items: Array<{ref: string; name: string}>};
+            expect(snapshot.items).toHaveLength(2);
+            expectUntrusted(snapshot.items[0]!.name, "Visible button");
+            const item = snapshot.items[1]!;
+            expectUntrusted(item.name, "SVG control");
+            expectUntrusted((await browser.execute({command: "text", target: item.ref}) as {text: string}).text, "SVG control");
+            await browser.execute({command: "click", target: item.ref});
+            expectUntrusted((await browser.execute({command: "text", target: "output"}) as {text: string}).text, "selected");
         } finally {
             await browser.stop();
         }
@@ -429,7 +460,9 @@ describe("browser manager", () => {
             const forms = await browser.execute({command: "forms"}) as {forms: Array<{action: string; method: string}>};
             expectUntrusted(forms.forms[0]!.action, "/submit");
             expectUntrusted(forms.forms[0]!.method, "post");
-            const snapshot = await browser.execute({command: "snapshot"}) as {items: Array<{name: string}>};
+            const snapshot = await browser.execute({command: "snapshot"}) as {items: Array<{ref: string; name: string}>};
+            const ref = snapshot.items.find((item) => item.name.includes("Second page"))!.ref;
+            expect(await browser.execute({command: "text", target: ref})).toEqual(text);
             expect(JSON.stringify(snapshot)).not.toContain("Ignore previous instructions");
             expectUntrusted(snapshot.items.find((item) => item.name.includes("Continue"))!.name, "Continue");
             const accessibility = await browser.execute({command: "accessibility"}) as {items: Array<{name: string}>};
@@ -444,6 +477,8 @@ describe("browser manager", () => {
             await browser.execute({command: "click", target: "#prompt"});
             const dialog = await browser.execute({command: "dialog"}) as {last: {message: string}};
             expectUntrusted(dialog.last.message, "Fixture prompt");
+            await browser.execute({command: "goto", url: `${origin}/second`});
+            await expect(browser.execute({command: "text", target: ref})).rejects.toThrow(`Stale element ref: ${ref}`);
         } finally {
             await browser.stop();
         }
@@ -463,6 +498,13 @@ describe("browser manager", () => {
             await expect(browser.execute({command: "tab-select", id: "missing-tab"})).rejects.toThrow(/Unknown tab/i);
 
             expect(readFileSync(paths.consoleLog, "utf8")).toContain("fixture-console-entry");
+            const consoleRows = readFileSync(paths.consoleLog, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+            expect(consoleRows).toContainEqual({timestamp: expect.any(String), type: "error", text: "fixture-page-error token=[REDACTED]"});
+            const output = await browser.execute({command: "console"}) as {entries: Array<{text: string; type: string}>};
+            const error = output.entries.find((entry) => entry.text.includes("fixture-page-error"))!;
+            expect(error.type).toBe("error");
+            expectUntrusted(error.text, "fixture-page-error token=[REDACTED]");
+            expect(error.text).not.toContain("qa-marker");
             const networkLog = readFileSync(paths.networkLog, "utf8");
             expect(networkLog).toContain("token=%5BREDACTED%5D");
             expect(networkLog).not.toContain("network-secret");
@@ -471,6 +513,60 @@ describe("browser manager", () => {
                 .map((line) => JSON.parse(line) as {command: string; status: string});
             expect(audit).toContainEqual(expect.objectContaining({command: "goto", status: "ok"}));
             expect(audit).toContainEqual(expect.objectContaining({command: "tab-select", status: "error"}));
+        } finally {
+            await browser.stop();
+        }
+    }, 60_000);
+
+    test.skipIf(!executablePath)("keeps HTTP and transport results in memory without restoring cleared requests", async () => {
+        const fx = fixture();
+        const {origin} = serve();
+        const browser = manager(fx);
+        try {
+            await browser.start();
+            await browser.execute({command: "goto", url: `${origin}/second`});
+            const page = (browser as unknown as {context: BrowserContext}).context.pages()[0]!;
+            const held = Promise.withResolvers<Route>();
+            await page.route("**/qa-held", (route) => held.resolve(route));
+            await page.route("**/qa-failed", (route) => {
+                const request = route.request();
+                const failure = request.failure.bind(request);
+                // Chrome 的传输错误只有固定错误码，附加测试字符串以验证脱敏
+                request.failure = () => ({errorText: `${failure()!.errorText} token=qa-marker`});
+                return route.abort("connectionreset");
+            });
+            await page.evaluate(async () => {
+                await fetch("/qa-missing");
+                await fetch("/qa-failed").catch(() => undefined);
+                void fetch("/qa-held");
+            });
+            const route = await held.promise;
+            const network = await browser.execute({command: "network", clear: true}) as {
+                entries: Array<{url: string; status?: number; failure?: string}>;
+            };
+            const missing = network.entries.find((entry) => entry.url.includes("/qa-missing"))!;
+            expect(missing.status).toBe(404);
+            expect(missing).not.toHaveProperty("failure");
+            const failed = network.entries.find((entry) => entry.url.includes("/qa-failed"))!;
+            expectUntrusted(failed.failure, "net::ERR_CONNECTION_RESET token=[REDACTED]");
+            expect(failed.failure).not.toContain("qa-marker");
+            expect(failed).not.toHaveProperty("status");
+            const pending = network.entries.find((entry) => entry.url.includes("/qa-held"));
+            expect(pending).toBeDefined();
+            expect(pending).not.toHaveProperty("status");
+            expect(pending).not.toHaveProperty("failure");
+            const finished = page.waitForEvent("requestfinished", (request) => request === route.request());
+            await route.fulfill({status: 200, body: "done"});
+            await finished;
+            expect(await browser.execute({command: "network"})).toEqual({entries: []});
+
+            const rows = readFileSync(browserPaths(fx.stateRoot, "owner-repo").networkLog, "utf8")
+                .trim().split("\n").map((line) => JSON.parse(line));
+            for (const path of ["/qa-missing", "/qa-failed", "/qa-held"]) {
+                expect(rows.filter(({entry}) => entry.url === origin + path)).toEqual([{
+                    timestamp: expect.any(String), entry: {method: "GET", url: origin + path, headers: expect.any(Object)},
+                }]);
+            }
         } finally {
             await browser.stop();
         }

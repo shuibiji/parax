@@ -89,6 +89,7 @@ const MAX_PASSES = 6;
 export const SKILL_PREAMBLE_TIERS = {
     autoplan: 2,
     bdd: null,
+    browse: 1,
     careful: null,
     "case-review": 2,
     checklists: null,

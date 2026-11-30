@@ -36,7 +36,7 @@ export function genPreamble(
 ): string {
     const selectedTier = tier === 2 ? 2 : 1;
     const sections = [
-        genPreambleBash(runtimeRootVar, binDir, hostName),
+        genPreambleBash(runtimeRootVar, binDir, hostName, selectedTier),
         genPlanMode(selectedTier, hostName),
         genUpgradeCheck(runtimeRootVar),
         genRoutingInjection(binDir, hostName, selectedTier),

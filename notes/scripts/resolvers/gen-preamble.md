@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`genPreamble(tier, runtimeRootVar, binDir, skillName, model?, hostName?)` 按固定顺序拼出公共前言。[占位注册](index.md#flow)先检查等级，再传入模板实际所属的入口名。当前 20 个带前言的入口都用二级；一级也可直接渲染。
+`genPreamble(tier, runtimeRootVar, binDir, skillName, model?, hostName?)` 按固定顺序拼出公共前言。[占位注册](index.md#flow)先检查等级，再传入模板实际所属的入口名。`browse` 是首个使用一级前言的正式入口，其余 20 个带前言的入口使用二级。
 
 两级共用[启动](preamble/gen-preamble-bash.md#flow)、[计划模式](preamble/gen-plan-mode.md#flow)、[升级提醒](preamble/gen-upgrade-check.md#flow)和[路由提议](preamble/gen-routing-injection.md#flow)。二级先给[宿主提问格式](preamble/gen-ask-user-format.md#flow)，再给模型和语气规则。[恢复](preamble/gen-context-recovery.md#flow)和[长会话说明](preamble/gen-context-health.md#flow)使用入口名，[完整度](preamble/gen-completeness.md#flow)使用通用正文。两级按实际等级和入口名生成[完成状态](preamble/gen-completion-status.md#flow)。
 

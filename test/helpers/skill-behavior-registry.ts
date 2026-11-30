@@ -841,6 +841,12 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         observable: "A real agent reads the learn prose, executes search, and retrieves the seeded JSONL record",
     },
     {
+        skill: "browse", kind: "cli-integration",
+        testFile: "test/browse-skill-contract.test.ts",
+        testName: "browse runs its generated status command without opening a page",
+        observable: "Both hosts' generated status commands report why the browser is unavailable without starting a daemon.",
+    },
+    {
         skill: "config", kind: "cli-integration",
         testFile: "test/config-skill-contract.test.ts",
         testName: "both installed hosts guard the project writer and return the applied patch",

@@ -12,6 +12,7 @@ import {
     type Dialog,
     type Locator,
     type Page,
+    type Request,
 } from "playwright";
 
 import {
@@ -65,6 +66,15 @@ type ElementRef = {
     generation: number;
     pageId: string;
     locator: Locator;
+};
+
+// 请求开始时记录的内容及随后收到的结果
+type NetworkEntry = {
+    method: string;
+    url: string;
+    headers: Record<string, string>;
+    status?: number;
+    failure?: string;
 };
 
 // 下一次浏览器对话框的处理动作
@@ -186,7 +196,7 @@ export class BrowserManager {
     private launchTimeoutMs = 15_000;
     private activeCommands = 0;
     private readonly consoleEntries: unknown[] = [];
-    private readonly networkEntries: unknown[] = [];
+    private readonly networkEntries: NetworkEntry[] = [];
     private headers: Record<string, string> = {};
     private nextDialogAction: DialogAction | null = null;
     private lastDialog: DialogRecord | null = null;
@@ -338,22 +348,42 @@ export class BrowserManager {
                 this.invalidateRefs(id);
             }
         });
-        page.on("console", (message) => {
-            const entry = {
-                type: message.type(),
-                text: redactText(message.text()),
-            };
+        /**
+         * 记录脱敏后的控制台消息和页面异常
+         * @param type 消息类型
+         * @param text 消息正文
+         */
+        const recordConsole = (type: string, text: string): void => {
+            const entry = {type, text: redactText(text)};
             boundedPush(this.consoleEntries, entry);
             appendBrowserLog(this.options.paths.consoleLog, {timestamp: new Date().toISOString(), ...entry});
-        });
+        };
+        page.on("console", (message) => recordConsole(message.type(), message.text()));
+        page.on("pageerror", (error) => recordConsole("error", error.message));
+
+        const requests = new WeakMap<Request, NetworkEntry>();
         page.on("request", (request) => {
             const entry = redactBrowserValue({
                 method: request.method(),
                 url: redactUrl(request.url()),
                 headers: request.headers(),
-            });
+            }) as NetworkEntry;
+            requests.set(request, entry);
             boundedPush(this.networkEntries, entry);
             appendBrowserLog(this.options.paths.networkLog, {timestamp: new Date().toISOString(), entry});
+        });
+        page.on("response", (response) => {
+            const entry = requests.get(response.request());
+            if (entry) {
+                entry.status = response.status();
+            }
+        });
+        page.on("requestfailed", (request) => {
+            const entry = requests.get(request);
+            const failure = request.failure();
+            if (entry && failure) {
+                entry.failure = redactText(failure.errorText);
+            }
         });
         page.on("dialog", (dialog) => void this.handleDialog(dialog));
         return id;
@@ -795,7 +825,7 @@ export class BrowserManager {
                 await markHiddenBrowserElements(page);
                 try {
                     const content = request.target
-                        ? await page.locator(request.target as string).textContent() ?? ""
+                        ? await this.target(request.target).textContent() ?? ""
                         : await cleanBrowserText(page);
                     return {text: this.secureContent(content, "text")};
                 } finally {
@@ -901,19 +931,13 @@ export class BrowserManager {
             }
             case "network": {
                 const entries = this.networkEntries.map((entry) => {
-                    if (typeof entry !== "object" || entry === null) {
-                        return entry;
-                    }
-                    const record = entry as Record<string, unknown>;
-                    const secured = {...record};
-                    if (typeof record.url === "string") {
-                        secured.url = this.secureContent(record.url, "network");
-                    }
-                    if (typeof record.headers === "object" && record.headers !== null) {
-                        secured.headers = this.secureRecordValues(
-                            record.headers as Record<string, unknown>,
-                            "network",
-                        );
+                    const secured = {
+                        ...entry,
+                        url: this.secureContent(entry.url, "network"),
+                        headers: this.secureRecordValues(entry.headers, "network"),
+                    };
+                    if (entry.failure !== undefined) {
+                        secured.failure = this.secureContent(entry.failure, "network");
                     }
                     return secured;
                 });
@@ -1102,17 +1126,11 @@ export class BrowserManager {
         try {
             const pageId = this.activeId!;
             const generation = this.generations.get(pageId) ?? 0;
-            const interactiveSelector = [
-                "a:not([data-parax-hidden])",
-                "button:not([data-parax-hidden])",
-                "input:not([data-parax-hidden])",
-                "select:not([data-parax-hidden])",
-                "textarea:not([data-parax-hidden])",
-                "[role]:not([data-parax-hidden])",
-            ].join(",");
-            const locator = page.locator(interactiveSelector);
-            const count = Math.min(await locator.count(), 500);
-            const locators = Array.from({length: count}, (_, index) => locator.nth(index));
+            const locator = page.locator("a,button,input,select,textarea,[role]");
+            const indices = await locator.evaluateAll((elements) => elements.flatMap((element, index) =>
+                element.hasAttribute("data-parax-hidden") ? [] : [index],
+            ).slice(0, 500));
+            const locators = indices.map((index) => locator.nth(index));
             const cursorSelectors = await page.evaluate((limit) => {
                 const selectors: string[] = [];
                 for (const element of document.querySelectorAll("*")) {
@@ -1135,18 +1153,18 @@ export class BrowserManager {
                     }
                     // 引用不依赖临时隐藏标记，清理标记后仍定位同一元素
                     const parts: string[] = [];
-                    let current = element;
+                    let current: Element = element;
                     while (current.parentElement) {
                         const parent = current.parentElement;
                         const childIndex = Array.from(parent.children).indexOf(current) + 1;
-                        parts.unshift(`${current.tagName.toLowerCase()}:nth-child(${childIndex})`);
+                        parts.unshift(`:nth-child(${childIndex})`);
                         current = parent;
                     }
-                    selectors.push(parts.join(" > "));
+                    selectors.push([":root", ...parts].join(" > "));
                 }
                 return selectors;
-            }, 500 - count);
-            locators.push(...cursorSelectors.map((selector) => page.locator(selector)));
+            }, 500 - locators.length);
+            locators.push(...cursorSelectors.map((selector) => page.locator(`css:light=${selector}`)));
             const items: Array<Record<string, unknown>> = [];
             for (let index = 0; index < locators.length; index++) {
                 const item = locators[index]!;

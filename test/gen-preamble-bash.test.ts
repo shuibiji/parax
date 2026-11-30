@@ -13,6 +13,14 @@ import {npmStub} from "./helpers/npm-stub.ts";
 const BIN = "${PARAX_ROOT}/bin/";
 
 describe("genPreambleBash", () => {
+    test("limits both tier one startup failure notes to the prompts it can skip", () => {
+        const first = genPreambleBash("${PARAX_ROOT}", BIN, "claude", 1);
+        expect(first).toContain("Skip upgrade and routing prompts. Tell the user how to repair or reinstall the runtime");
+        expect(first).toContain("report its stdout and stderr. Use interactive mode for the remaining instructions. Skip upgrade and routing prompts for this run.");
+        expect(first).not.toMatch(/Context Recovery|Prior Decisions/);
+        expect(genPreambleBash("${PARAX_ROOT}", BIN, "claude", 2)).toBe(genPreambleBash("${PARAX_ROOT}", BIN));
+    });
+
     test("reports an unreadable routing preference and continues", () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-preamble-preferences-"));
         const npm = npmStub("1.0.0");
