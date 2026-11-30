@@ -2,7 +2,7 @@
  * @fileoverview 验证提问工具失败后的会话类型回退指令
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync} from "node:fs";
+import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {spawnSync} from "node:child_process";
@@ -37,7 +37,9 @@ function runHook(input: unknown, env: Record<string, string> = {}) {
  * @returns Hook 输出
  */
 function output(input: unknown, env: Record<string, string> = {}) {
-    return JSON.parse(runHook(input, env).stdout) as {
+    const result = runHook(input, env);
+    expect(result.status, result.stderr).toBe(0);
+    return JSON.parse(result.stdout) as {
         hookSpecificOutput?: {hookEventName?: string; additionalContext?: string};
     };
 }
@@ -67,30 +69,27 @@ describe("AUQ failure fallback", () => {
             const result = runHook({
                 hook_event_name: "PostToolUseFailure",
                 tool_name: "AskUserQuestion",
-                tool_response: null,
+                error: "tool unavailable",
+                is_interrupt: false,
             }, {PARAX_SESSION_KIND: kind});
             expect(result.status, result.stderr).toBe(0);
             const text = JSON.parse(result.stdout).hookSpecificOutput.additionalContext as string;
-            expect(text).toMatch(/may already have been shown, wait for the answer; do not retry or ask again in chat/);
-            expect(text).toMatch(/never shown and the skill calls for a text question, follow the session rule now\. Otherwise, retry the same call once if not already retried/);
-            expect(text).toContain("If the retry may have shown the question, wait");
+            expect(text).toStartWith("If the question may have reached the user, wait for the original answer. If it was never shown, follow the skill's own instructions to stop or ask in text. Otherwise retry the same call at most once. Use any answer it returns. If delivery is uncertain, wait. If it definitely failed again before showing the question, follow the session rule below.");
             if (kind === "spawned") {
-                expect(text).toContain("within the authority the user gave you");
-                expect(text).toContain("requires the user's own approval, leave it pending");
-                expect(text).toContain("Do not send a text question");
+                expect(text).toEndWith("SESSION_KIND=spawned. Do not ask in chat. Take a recommended option only within the authority the user gave you. Leave decisions that need the user's own approval pending.");
             } else {
-                expect(text).toContain("present the skill's choices in chat and wait");
-                expect(text).toContain("if the skill includes it");
+                expect(text).toEndWith("SESSION_KIND=interactive. Ask the same question in chat and wait. Use the skill's question format if it has one.");
                 expect(text).not.toMatch(/Completeness|\(recommended\)/);
             }
         }
     });
 
     test("malformed stdin and unrelated tools fail open while preserving event", () => {
-        const malformed = runHook("not-json");
-        expect(malformed.status).toBe(0);
-        expect(JSON.parse(malformed.stdout)).toEqual({hookSpecificOutput: {hookEventName: "PostToolUse"}});
+        for (const input of ["", "   ", "not-json", {}, {hook_event_name: "Other"}]) {
+            expect(runHook(input)).toEqual({status: 0, stdout: "", stderr: ""});
+        }
 
+        expect(readFileSync(join(state, "hook-errors.log"), "utf8")).toContain("stdin parse:");
         for (const hookEventName of ["PostToolUse", "PostToolUseFailure"]) {
             expect(output({hook_event_name: hookEventName, tool_name: "Bash", tool_response: null})).toEqual({
                 hookSpecificOutput: {hookEventName},
@@ -104,19 +103,32 @@ describe("AUQ failure fallback", () => {
             const hook = output({
                 hook_event_name: hookEventName,
                 tool_name: kind === "interactive" ? "mcp__parax__AskUserQuestion" : "AskUserQuestion",
-                tool_response: {is_error: true},
+                ...(hookEventName === "PostToolUse" ? {tool_response: {is_error: true}} : {error: "failed"}),
             }, {PARAX_SESSION_KIND: kind});
             expect(hook.hookSpecificOutput?.hookEventName).toBe(hookEventName);
             expect(hook.hookSpecificOutput?.additionalContext).toContain(`SESSION_KIND=${kind}`);
         }
-        expect(output({hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion", tool_response: "answer"})).toEqual({
-            hookSpecificOutput: {hookEventName: "PostToolUseFailure"},
-        });
+        for (const tool_name of ["AskUserQuestion", "mcp__parax__AskUserQuestion"]) {
+            expect(output({hook_event_name: "PostToolUse", tool_name, tool_response: "answer"})).toEqual({
+                hookSpecificOutput: {hookEventName: "PostToolUse"},
+            });
+        }
     });
 
-    test("defaults an unknown event to PostToolUse and uses interactive fallback", () => {
-        const hook = output({hook_event_name: "Other", tool_name: "AskUserQuestion", tool_response: null});
+    test("an interrupted question or a failure without an error echoes only the event", () => {
+        for (const payload of [{error: "interrupted", is_interrupt: true}, {tool_response: null}]) {
+            for (const kind of ["spawned", "interactive"]) {
+                expect(output({hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion", ...payload}, {PARAX_SESSION_KIND: kind})).toEqual({
+                    hookSpecificOutput: {hookEventName: "PostToolUseFailure"},
+                });
+            }
+        }
+    });
+
+    test("a missing tool result waits for the original answer in an interactive session", () => {
+        const hook = output({hook_event_name: "PostToolUse", tool_name: "AskUserQuestion", tool_response: "Tool result missing"}, {PARAX_SESSION_KIND: ""});
         expect(hook.hookSpecificOutput?.hookEventName).toBe("PostToolUse");
+        expect(hook.hookSpecificOutput?.additionalContext).toStartWith("If the question may have reached the user, wait for the original answer.");
         expect(hook.hookSpecificOutput?.additionalContext).toContain("SESSION_KIND=interactive");
     });
 });

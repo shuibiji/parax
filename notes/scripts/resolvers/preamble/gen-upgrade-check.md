@@ -20,7 +20,7 @@ SESSION_KIND 是 spawned ─▶ 静默跳过
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 子会话 | 静默跳过 | `genUpgradeCheck`（`:14`） | `test/gen-upgrade-check.test.ts`：子会话跳过 |
+| 子会话 | 静默跳过 | `genUpgradeCheck`（`:13`） | `test/gen-upgrade-check.test.ts`：子会话跳过 |
 | 交互会话无升级通知 | 静默继续原任务 | 同上 | 核对生成文字：告知用户和进入内联流程都以相应通知出现为条件 |
 | 刚升级过 | 告诉用户新版本，不打断 | 同上 | `test/gen-upgrade-check.test.ts`：刚升级时告知且不停下 |
 | 有新版本 | 读升级 Skill 里供前言调用的 Inline upgrade flow 一节 | 同上 | `test/gen-upgrade-check.test.ts`：指向升级 Skill 的内联流程；升级 Skill 里确有这一节 |

@@ -23,13 +23,13 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 |---|---|---|---|
 | 查询本项目 | 两个宿主都按有效置信度取前 10 条；需要限定主题时加 `--query "关键词"` | `parax-learning.ts search --limit 10` | 在两个项目都有记录时，只返回当前项目的结果 |
 | 无记录或无匹配 | 正常继续 | 查询返回空数组 | 不报告已应用 |
-| 读取失败 | 报告原错，只丢弃这次失败的输出，保留已有有效结果，继续独立工作 | 查询非零退出 | 不把读取错误当作空账本 |
+| 读取失败 | 报告原错，只丢弃这次失败的输出，保留已有有效结果，继续独立工作 | 查询非零退出 | 读取错误按失败报告 |
 | 有匹配 | 记录只作参考；对照仓库证据核实并实际影响本次工作时，才报告应用 | `Prior learning applied: [key] (confidence N/10, from [date]) — [具体效果和文件或位置]` | N 取 `_effectiveConfidence`；日期取 `ts` 的日期部分，没有时间戳时省略日期 |
 
 ## Search Interface
 
-`bin/parax-learning.ts search` 查询当前项目的 `learnings.jsonl`。`--query`、`--type`、`--limit`、可见记录的归并和排序见 [Learn 账本](../../learn-doc.md#append-visibility-and-confidence)。启动前言在本项目 `rawCount > 5` 时预取前 3 条，见 [Preamble Bash](preamble/gen-preamble-bash.md#flow)；正式检索仍取前 10 条。
+`bin/parax-learning.ts search` 查询当前项目的 `learnings.jsonl`。`--query`、`--type`、`--limit`、可见记录的归并和排序见[项目经验记录](../../learn-doc.md#append-visibility-and-confidence)。本节在入口需要参考本项目经验时查询前 10 条。
 
 ## Tests
 
-`test/gen-prior-learnings.test.ts`；`test/learning-search.test.ts`；接线另见 `test/learnings-wiring.test.ts`。
+`test/gen-prior-learnings.test.ts`；`test/learning-search.test.ts`；使用入口见 `test/learnings-wiring.test.ts`。

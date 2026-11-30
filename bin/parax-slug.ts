@@ -243,6 +243,15 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = true): st
 }
 
 /**
+ * 检查显式指定的状态目录是否为绝对路径
+ */
+export function assertAbsoluteStateRoot(): void {
+    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
+        throw new Error("ParaX state root must be absolute");
+    }
+}
+
+/**
  * 输出当前项目代号，或用 branch 子命令清理分支名
  */
 function main(): void {
@@ -256,8 +265,10 @@ function main(): void {
         process.exitCode = 1;
         return;
     }
-    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
-        process.stderr.write("ParaX state root must be absolute\n");
+    try {
+        assertAbsoluteStateRoot();
+    } catch (error) {
+        console.error((error as Error).message);
         process.exitCode = 1;
         return;
     }

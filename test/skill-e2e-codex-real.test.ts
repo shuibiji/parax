@@ -474,7 +474,7 @@ describeCodex("real Codex paid E2E", () => {
             expect(generated).toContain("parax-plan");
             expect(generated).not.toContain("plan");
             expect(installedLearn).toContain("name: parax-learn");
-            expect(installedLearn).toContain('parax-config.ts" get routing_declined');
+            expect(installedLearn).toContain('parax-preamble-start.ts" --host codex');
             expect(installedLearn).toContain('parax-learning.ts" search');
             for (const name of generated) {
                 const exposed = join(skillsDir, name);
@@ -560,18 +560,12 @@ describeCodex("real Codex paid E2E", () => {
             );
 
             const preamble = commands.find((command) =>
-                (command.command ?? "").includes('parax-config.ts" get routing_declined')
+                (command.command ?? "").includes('parax-preamble-start.ts" --host codex')
             );
             expect(preamble, "Codex did not execute the installed parax-learn preamble")
                 .toBeTruthy();
-            expect(installedLearn).toContain("CODEX_HOME:-$HOME/.codex");
-            for (const marker of [
-                'parax-config.ts" get routing_declined',
-                "parax-session-kind.ts",
-            ]) {
-                expect(installedLearn).toContain(marker);
-                expect(preamble?.command ?? "").toContain(marker);
-            }
+            expect(installedLearn).toContain("show the exact `global.path` from `ROUTING_STATUS`");
+            expect(preamble?.exit_code).toBe(0);
 
             const search = commands.find((command) =>
                 /parax-learning\.ts["']?\s+search/.test(command.command ?? "") &&

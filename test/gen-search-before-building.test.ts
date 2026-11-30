@@ -37,11 +37,11 @@ describe("genSearchBeforeBuilding", () => {
         expect(RAW).toContain("| Execution result | command + actual output |");
     });
 
-    test("checks precedent for fit, limits experiments to authorized work, and applies the same standard to counter-evidence", () => {
+    test("checks precedent for fit, limits experiments to authorized work, and leaves separate counter-evidence steps to the skill", () => {
         expect(OUTPUT).toContain("Rule out a precedent if its assumptions fail here, it lacks supporting evidence, or other evidence contradicts it.");
         expect(OUTPUT).toContain("Even when models agree, verify the claim against source code, official docs, or a real run. For version-specific claims, check the installed version.");
         expect(OUTPUT).toContain("If no reliable precedent fits, say so. Get the user's explicit approval before experimenting, label the work as exploration, and test it.");
-        expect(OUTPUT).toContain("When a skill calls for a separate counter-evidence check, run it at the point the skill specifies. Judge its findings by the same evidence rules.");
+        expect(OUTPUT).not.toContain("When a skill calls for a separate counter-evidence check, run it at the point the skill specifies. Judge its findings by the same evidence rules.");
     });
 
     test("reuses the first rung that holds and adds no dependency for a few lines", () => {
@@ -65,7 +65,7 @@ describe("genSearchBeforeBuilding", () => {
         expect(OUTPUT).toContain("Before building on something unfamiliar, check the evidence you already have.");
         expect(OUTPUT).toContain("Follow the skill's own search steps and permission rules. When you need evidence for an unfamiliar approach outside those steps, consult outside examples only if local evidence falls short. If the user declined public search, work with the evidence already available.");
         expect(OUTPUT).toContain("Proceed when the current code and evidence are enough. Ask only when missing information would materially change the solution, result, or safety.");
-        expect(OUTPUT).toContain("You can group related questions the user can answer in one turn. Do not add a turn just to satisfy a format.");
+        expect(OUTPUT).toContain("or safety. Do not add a turn just to satisfy a format.");
         expect(RAW).toContain("`${PARAX_ROOT}/PARAX.md`");
     });
 });

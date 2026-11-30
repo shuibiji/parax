@@ -18,6 +18,4 @@ assessment: report findings and stop. Don't apply a change until they ask. Befor
 state-changing command (restart, delete, config edit), confirm the evidence supports
 that specific action.
 
-**Delegate independent work.** When a task splits into independent parts, hand them
-to sub-agents and keep working while they run, rather than iterating serially.
-Intervene if a sub-agent goes off track or is missing context.
+**Delegate only when authorized.** If the user authorizes you to delegate this work, give them independent parts of the task and continue your own work. Step in if they go off track or lack context. Otherwise, do the work yourself.

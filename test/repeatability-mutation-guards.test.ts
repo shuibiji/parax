@@ -122,9 +122,9 @@ describe("repeatability mutation guards", () => {
         expect(baseline.exitCode, baseline.output).toBe(0);
 
         expectMutationFailure(
-            "scripts/resolvers/preamble/gen-preamble-bash.ts",
-            "elif [ \"$ROUTING_STATUS\" -eq 3 ]; then\n  HAS_ROUTING=\"no\"",
-            "elif [ \"$ROUTING_STATUS\" -eq 3 ]; then\n  HAS_ROUTING=\"yes\"",
+            "bin/parax-preamble-start.ts",
+            'result.effective ? "yes" : "no"',
+            'result.effective ? "yes" : "yes"',
             ["test/routing-probe.test.ts"],
         );
         expectMutationFailure(

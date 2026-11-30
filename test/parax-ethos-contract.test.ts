@@ -150,10 +150,11 @@ describe("ParaX philosophy contract", () => {
             1,
             "${PARAX_ROOT}",
             "${PARAX_ROOT}/bin/",
+            "review",
             "claude",
             "claude",
         );
-        const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude", "claude");
+        const tier2 = genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "review", "claude", "claude");
         expect(preamble).toContain("## Voice");
         expect(tier2).toContain("## Search Before Building");
         expect(tier2).toContain("`${PARAX_ROOT}/PARAX.md`");

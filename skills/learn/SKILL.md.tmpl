@@ -29,11 +29,11 @@ of whether an upstream workflow ran or completed. It maintains learning records
 and the export document the user selects; it does not implement business code.
 
 Keep the same project working directory and startup environment for every command.
-The shared tool derives the project slug and uses
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/learnings.jsonl`; branches share
-this project ledger. If the project or runtime cannot be determined, explain and STOP.
+The shared tool derives the project slug and stores `learnings.jsonl` in the directory
+returned by `projectDir(slug)`. If the project name consists only of dots, the directory
+name is `unknown`. Branches share this file. If the project or runtime cannot be determined, explain and STOP.
 
-A failed preamble learning stats/search or PRIOR_LEARNINGS search is reported under
+A failed PRIOR_LEARNINGS search is reported under
 its shared rule: use none of its failed or partial output, then continue the selected
 management operation with a fresh current-project read.
 

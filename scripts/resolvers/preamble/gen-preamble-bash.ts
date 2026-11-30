@@ -22,52 +22,12 @@ if [ ! -d "${runtimeRootVar}/bin" ]; then
   echo "PARAX_RUNTIME: unavailable (${runtimeRootVar}/bin not found)"
   exit 0
 fi
-
-if ! SLUG=$(bun "${binDir}parax-slug.ts"); then
-  echo "ERROR: unable to derive the ParaX project slug."
-  exit 1
-fi
-echo "SLUG: $SLUG"
-
-# Subagents must receive the project root as their working directory.
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null || pwd)
-echo "REPO_ROOT: $REPO_ROOT"
-
-ROUTING_STATE=$(bun "${binDir}parax-routing-write.ts" status --host ${host} --project-root "$REPO_ROOT" 2>&1)
-ROUTING_STATUS=$?
-if [ "$ROUTING_STATUS" -eq 0 ]; then
-  HAS_ROUTING="yes"
-elif [ "$ROUTING_STATUS" -eq 3 ]; then
-  HAS_ROUTING="no"
-else
-  HAS_ROUTING="error"
-fi
-ROUTING_DECLINED=$(bun "${binDir}parax-config.ts" get routing_declined) || ROUTING_DECLINED=""
-echo "HAS_ROUTING: $HAS_ROUTING"
-echo "ROUTING_STATUS: $ROUTING_STATE"
-echo "ROUTING_DECLINED: $ROUTING_DECLINED"
-
-_BRANCH=$(git branch --show-current 2>/dev/null || echo "unknown")
-_BRANCH="\${_BRANCH:-unknown}"
-echo "BRANCH: $_BRANCH"
-
-_SESSION_KIND=$(bun "${binDir}parax-session-kind.ts" 2>/dev/null || echo "interactive")
-echo "SESSION_KIND: $_SESSION_KIND"
-
-bun "${binDir}parax-upgrade-check.ts" 2>/dev/null || :
-
-if _LEARN_STATS=$(bun "${binDir}parax-learning.ts" stats); then
-  _LEARN_COUNT=$(printf '%s' "$_LEARN_STATS" | sed -n 's/.*"rawCount":\\([0-9][0-9]*\\).*/\\1/p')
-  echo "LEARNINGS: $_LEARN_COUNT"
-  if [ "$_LEARN_COUNT" -gt 5 ] && _LEARN_TOP=$(bun "${binDir}parax-learning.ts" search --limit 3); then
-    printf '%s\\n' "$_LEARN_TOP"
-  fi
-fi
+bun "${binDir}parax-preamble-start.ts" --host ${host}
 \`\`\`
+
+In any new shell that uses \`$SLUG\`, set it to the value printed on the \`SLUG:\` line.
 
 If startup reports \`PARAX_RUNTIME: unavailable\`, use interactive mode. Skip upgrade and routing prompts, Context Recovery, and Prior Decisions. Tell the user how to repair or reinstall the runtime, then continue with authorized work that does not need it.
 
-If startup exits with \`ERROR:\`, report its stdout and stderr. Use interactive mode, skip upgrade and routing prompts, and continue with authorized work that does not need the missing state.
-
-Report routing preference read errors from stderr. If \`ROUTING_DECLINED\` is blank, skip the routing question for this run.`;
+If startup exits with \`ERROR:\`, report its stdout and stderr. Use interactive mode for the remaining instructions. Skip upgrade and routing prompts, Context Recovery, and Prior Decisions for this run. Continue with authorized work that does not need the missing state.`;
 }

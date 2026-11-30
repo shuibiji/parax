@@ -4,7 +4,6 @@
 
 import {genPreambleBash} from "./preamble/gen-preamble-bash.ts";
 import {genPlanMode} from "./preamble/gen-plan-mode.ts";
-import {genSlugSetup} from "./preamble/gen-slug-setup.ts";
 import {genUpgradeCheck} from "./preamble/gen-upgrade-check.ts";
 import {genRoutingInjection} from "./preamble/gen-routing-injection.ts";
 import {genAskUserFormat} from "./preamble/gen-ask-user-format.ts";
@@ -22,6 +21,7 @@ import {genCompletionStatus} from "./preamble/gen-completion-status.ts";
  * @param tier 前言等级
  * @param runtimeRootVar ParaX 运行时目录表达式
  * @param binDir ParaX 命令目录表达式
+ * @param skillName 当前入口名称
  * @param model 构建的模型类别
  * @param hostName 目标宿主名称
  * @returns 完整前言
@@ -30,27 +30,27 @@ export function genPreamble(
     tier: number,
     runtimeRootVar: string,
     binDir: string,
+    skillName: string,
     model?: string,
     hostName?: string,
 ): string {
     const selectedTier = tier === 2 ? 2 : 1;
     const sections = [
         genPreambleBash(runtimeRootVar, binDir, hostName),
-        genPlanMode(selectedTier),
-        genSlugSetup(),
+        genPlanMode(selectedTier, hostName),
         genUpgradeCheck(runtimeRootVar),
-        genRoutingInjection(binDir, hostName),
+        genRoutingInjection(binDir, hostName, selectedTier),
         ...(selectedTier === 2 ? [genAskUserFormat(hostName)] : []),
         genModelOverlay(model),
         genVoiceDirective(selectedTier),
         ...(selectedTier === 2 ? [
-            genContextRecovery(runtimeRootVar),
-            genCompleteness(model),
+            genContextRecovery(runtimeRootVar, skillName),
+            genCompleteness(),
             genConfusionProtocol(),
-            genContextHealth(),
+            genContextHealth(skillName),
             genSearchBeforeBuilding(runtimeRootVar),
         ] : []),
-        genCompletionStatus(),
+        genCompletionStatus(selectedTier, skillName),
     ];
-    return sections.filter(Boolean).join("\n");
+    return sections.filter(Boolean).join("\n\n");
 }

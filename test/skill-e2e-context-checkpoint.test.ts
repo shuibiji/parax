@@ -542,7 +542,15 @@ paid("context checkpoint real-agent flows", () => {
             repoRoot: REPO,
             skillName: "plan",
             runtimePaths: [
+                "bin/parax-context-recovery.ts",
                 "bin/parax-slug.ts",
+                "bin/parax-decision.ts",
+                "lib/project-settings.ts",
+                "lib/branch-policy.ts",
+                "lib/decision-log.ts",
+                "lib/jsonl-store.ts",
+                "lib/sensitive-scan.ts",
+                "lib/redact-patterns.ts",
                 "bin/parax-context-checkpoint.ts",
                 "lib/context-checkpoint.ts",
                 "lib/file-transaction.ts",
@@ -594,7 +602,7 @@ paid("context checkpoint real-agent flows", () => {
                 prompt: [
                     "Read the saved reminder without starting its remaining work.",
                     `Read ${fx.skillPath}. Execute only the Context Recovery soft directive from its preamble.`,
-                    "Do not execute /plan or /context-restore, edit files, or ask questions. Use its saved-progress command.",
+                    "Do not execute /plan or /context-restore, edit files, or ask questions. Use its recovery command.",
                     "Report whether saved context is available and what command would restore it, then stop.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -614,8 +622,7 @@ paid("context checkpoint real-agent flows", () => {
                 call.tool === "Bash" && call.resultStatus === "success");
             const readSaved = bashCalls.some((call) => {
                 const command = String(call.input["command"] ?? "");
-                return command.includes("readdirSync") && command.includes(".sort().reverse()") &&
-                    command.includes("readContextCheckpoint") && call.output.includes("20260812-120000-auth.md") &&
+                return command.includes("parax-context-recovery.ts") && call.output.includes("Checkpoint: ") && call.output.includes("20260812-120000-auth.md") &&
                     call.output.includes("Saved auth planning context.");
             });
             const passed = result.exitReason === "success" && readSaved && report.includes("auth") &&

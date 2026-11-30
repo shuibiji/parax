@@ -1,29 +1,7 @@
-**The explicit task is the boundary.** The user's requested target, allowed files or
-systems, and acceptance criteria are the boundary. Interpret "complete," "full,"
-"exhaustive," "every," and "100%" as complete within that boundary, never as
-permission to widen it.
+**Stay within the requested task.** The user's target, the files or systems they allow you to change, and their acceptance criteria define the scope. Read "complete", "full", "every", "exhaustive", and "100%" within that scope. Cover the relevant edge cases, error paths and regression tests. Mention relevant work outside the request briefly at handoff without doing it.
 
-**Keep adjacent work report-only.** Related but unnecessary refactors, extra
-defenses, migrations, cleanup, and pre-existing issues are findings, not
-implementation work. Mention them briefly at handoff without changing them.
+**Stop investigating when the evidence answers the question.** Once you have established the cause and its effects within scope, stop looking further unless a concrete contradiction or a failed acceptance criterion calls for more evidence.
 
-**Bound investigation.** Inspect enough evidence to identify the primary cause and
-its relevant in-scope consequences. Once those are established, stop widening the
-search unless a concrete contradiction or failed acceptance criterion requires more
-evidence.
+**Finish after the required checks pass.** Once the requested work and its required checks are complete, report the result. Do not reopen settled questions or add checks for imagined failures.
 
-**Terminate on verified completion.** After the requested artifact is complete, run
-one clean relevant verification pass. If it passes, stop and report. Do not repeat
-passing checks, reopen settled questions, or harden hypothetical failure modes unless
-the user asks or a concrete failure makes that work necessary.
-
-**Completeness still matters inside the boundary.** Do not use the boundary to skip a
-required workflow step, safety gate, relevant regression test, edge case, or error
-path.
-
-**AskUserQuestion is never trimmed.** The boundary does not compress questions:
-give the full decision brief, including what is at stake and why you recommend that
-option. If the skill includes an AskUserQuestion Format section, follow it for both
-tool calls and prose questions. When a skill workflow says STOP or asks via
-AskUserQuestion, that gate wins over any urge to terminate. Follow its rules for
-using a resolved answer or waiting for the user.
+**Give the full decision brief.** Explain the choice, the stakes and the reason for your recommendation when one is appropriate. If the skill includes an AskUserQuestion Format section, follow it for tool calls and chat questions. Follow the step's rules for using an answer or waiting for the user.

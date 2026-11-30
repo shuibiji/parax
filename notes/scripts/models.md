@@ -16,7 +16,7 @@
 - 宿主配置检查默认模型时，用它确认这个名字是认识的模型类别（见[宿主配置](host-config.md)）。
 - 安装 Codex 技能时，安装程序取得模型名后，用 `resolveModel` 判断类别，再按选定的类别生成技能。参数、配置和默认值的选择见下文。
 
-一级和二级前言都按选好的类别生成[模型补充规则](resolvers/preamble/gen-model-overlay.md#flow)。二级前言还按类别选择 [Completeness](resolvers/preamble/gen-completeness.md#flow) 的正文。
+一级和二级前言都按选好的类别生成[模型补充规则](resolvers/preamble/gen-model-overlay.md#flow)。二级还包含各模型共用的[完整度说明](resolvers/preamble/gen-completeness.md#flow)。
 
 ### 给 Codex 安装 ParaX 技能时，怎么选模型类别
 
@@ -24,11 +24,11 @@
 
 - 安装命令写了 `--model`：这次不装 Codex、参数缺值或模型名不认识时，安装命令报错并以非零状态退出。安装包括 Codex 且模型名认识时，使用对应类别，来源记为 `--model`。
 - 没写 `--model`：`CODEX_HOME` 未设置时，从 `$HOME/.codex/config.toml` 读取；已设置时，只从它指定的绝对目录读取 `config.toml`。只看最外层的 `model` 设置；能归类时使用对应类别，来源记为 Codex 配置。
-- 配置文件不存在，或者里面没写 `model`：按 `gpt` 生成（默认值）。
-- `CODEX_HOME` 显式为空或为相对路径时，不读配置，提示后用默认值 `gpt`。配置文件读不出来、格式不对、`model` 不是文字或模型名不认识时，也提示后用默认值 `gpt`。
+- 配置文件缺失或顶层没有 `model` 时，静默使用默认类别 `gpt`。
+- `CODEX_HOME` 显式为空或为相对路径时，不读配置，提示后用默认值 `gpt`。配置文件读取失败或 TOML 解析出错，提示文件路径和实际原因，再按 `gpt` 生成。`model` 类型有误或模型名不认识时，同样报告原因并用 `gpt`。
 - 配置中的 `gpt-5.6-sol` 带后缀（比如日期）时，按 `gpt` 生成，来源仍记为 Codex 配置，并提示 Sol 专用的补充规则只认完整的 `gpt-5.6-sol`。通过 `--model` 显式传入同一个带后缀的名字时，也归到 `gpt`，不发这条配置提示。
 - 提示里引用配置或环境里的文字之前，先去掉控制字符，防止伪造输出。
-- 装完告诉用户：用的是哪个模型类别，它来自 `--model`、Codex 配置还是默认值，以及换模型后怎么重新安装 Codex。`--model` 只管这一次安装，想一直生效要写进 Codex 配置。安装过程只读 Codex 配置，不改它。
+- 装完告诉用户：用的是哪个模型类别，它来自 `--model`、Codex 配置还是默认值，以及换模型后怎么重新安装 Codex。`--model` 只管这一次安装，想一直生效要写进 Codex 配置。安装过程只读 Codex 配置，不改它。成功构建写到 stderr 的诊断在静默和 TUI 模式下原样显示一次；普通模式沿用构建进程的输出。
 
 ## Flow
 

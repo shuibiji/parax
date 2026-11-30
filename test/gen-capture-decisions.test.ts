@@ -6,7 +6,8 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {genCaptureDecisions} from "../scripts/resolvers/gen-capture-decisions.ts";
+import {renderTemplate, SKILL_PREAMBLE_TIERS} from "../scripts/gen-skill-docs.ts";
+import {DECISION_WRITE, genCaptureDecisions} from "../scripts/resolvers/gen-capture-decisions.ts";
 
 // 在 Skill 开始处加入即时规则的入口
 const IMMEDIATE = [
@@ -63,6 +64,30 @@ function runSummaryWrite(stub: string): {status: number; stderr: string; receive
         rmSync(runtime, {recursive: true, force: true});
     }
 }
+
+test("each tier-two skill has exactly one general decision write example across its main text and sections", () => {
+    const dedicated: string[] = [];
+    const shared: string[] = [];
+    for (const [skill, tier] of Object.entries(SKILL_PREAMBLE_TIERS)) {
+        if (tier !== 2) {
+            continue;
+        }
+        const dir = join(import.meta.dir, "..", "skills", skill);
+        const templates = ["SKILL.md.tmpl", ...new Bun.Glob("sections/*.md.tmpl").scanSync(dir)];
+        const rendered = templates.map((name) => renderTemplate(readFileSync(join(dir, name), "utf8"), skill)).join("\n");
+        const recovery = rendered.split("## Context Recovery (soft directive)\n")[1]!.split("\n## ")[0]!;
+        expect(rendered.split(DECISION_WRITE).length - 1, skill).toBe(1);
+        if (recovery.includes(DECISION_WRITE)) {
+            shared.push(skill);
+        } else {
+            dedicated.push(skill);
+            expect(recovery, skill).toContain("use this skill's Capture Decisions section");
+            expect(rendered, skill).toContain("## Capture Decisions");
+        }
+    }
+    expect(dedicated.sort()).toEqual(["plan", ...IMMEDIATE].sort());
+    expect(shared).toHaveLength(11);
+});
 
 describe("immediate capture entries", () => {
     test.each(IMMEDIATE)("%s records a durable decision as soon as it forms, without a Plan", (skill) => {

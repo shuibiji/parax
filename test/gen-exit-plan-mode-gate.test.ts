@@ -30,20 +30,33 @@ describe("genExitPlanModeGate", () => {
     });
 
     test("design review skips all six checks when no UI is in scope", () => {
-        expect(genExitPlanModeGate("plan-design-review")).toContain("If the design review found no UI in scope, skip all six checks below.");
+        expect(genExitPlanModeGate("plan-design-review")).toContain("If the design review found no UI in scope, skip all six checks below. Publish and read back any confirmed changes to design references as the review requires.");
     });
 
     test("both versions skip every check without a selected Plan and block exit when an item fails", () => {
         expect(genExitPlanModeGate("codex")).toContain("the exact unbolded `NO UNRESOLVED DECISIONS`");
         for (const skill of ["plan-review", "codex"]) {
             const output = genExitPlanModeGate(skill).replace(/\s+/g, " ");
-            expect(output).toContain("If no Plan is selected in this invocation's context (for example, a standalone `/parax-codex consult` against a diff), skip every check below.");
-            expect(output).toContain("With a selected Plan, run this self-check before calling ExitPlanMode. If any item fails, do the missing work — do NOT call ExitPlanMode:");
+            expect(output).toContain("If no Plan is selected for this invocation, skip the checks below.");
+            expect(output).toContain("Before leaving plan mode, check the results from this run. If a required item is missing or failed, finish only the missing work before exiting.");
         }
+    });
+
+    test("Autoplan uses the saved batch, separate Case record, same report and strict snapshot", () => {
+        const output = genExitPlanModeGate("autoplan").replace(/\s+/g, " ");
+        expect(output).toContain("VERDICT, MODE, and SCOPE lines.");
+        expect(output).toContain('`parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"`');
+        expect(output).toContain('Use its returned `ledgerPath` and `records`. Separately confirm the Case `parax-review-log.ts write` for the `plan-case-review` record with `via:"autoplan"` and any applicable Case outside-voice record.');
+        expect(output).toContain("Use the same `REVIEW_OUTPUT` returned by this run's `render-report \"$PLAN_FILE\" --review plan-eng-review`");
+        expect(output).toContain("Confirm that its `dashboard` was displayed and its `reportPath` supplied the report published to this formal Plan.");
+        expect(output).toContain("Use the strict snapshot after publication to check the report and its exact independent CASE link.");
+        expect(output).toContain("Do not repeat a confirmed write, render a second report, or reread a snapshot you already have.");
+        expect(output).not.toContain("succeeded at least once");
     });
 
     test("the codex version keeps its generic report and ledger checks", () => {
         const output = genExitPlanModeGate("codex").replace(/\s+/g, " ");
+        expect(output).toContain("For this skill, the checks apply only to an authorized report published to the selected Plan. Skip them when this invocation calls for no Plan report. If a required publication failed or its outcome is still unknown, follow the report's recovery instructions and leave the dependent exit pending.");
         expect(output).toContain("In-body prose that mentions outside voice or Codex findings does not count.");
         expect(output).toContain("a Runs / Status / Findings table and a VERDICT line (CODEX / CROSS-MODEL absorbed when applicable)");
         expect(output).toContain("Confirm `parax-review-log.ts write` succeeded and `parax-review-log.ts read` succeeded at least once.");

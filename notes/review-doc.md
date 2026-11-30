@@ -448,7 +448,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | 上游回调 → 对应 Skill 的公共能力 | 上游自己拥有修订、发布和记录 | 不把上游专用生成器直接加入 Review |
 | Review Ledger → 下游 Dashboard | 准确 Plan、真实 CASE 和当前代码记录 | 不在 Review 添加规划 Dashboard/报告生成阶段 |
 
-提问、恢复和身份分别引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)、[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)、[Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md)、[Completion Status](scripts/resolvers/preamble/gen-completion-status.md) 及 [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)。间接调用与直接调用一样遵守真实失败出口，不以“不是主模板里的占位”跳过。
+提问、恢复和身份分别引用 [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md)、[Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)、[启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose)、[Completion Status](scripts/resolvers/preamble/gen-completion-status.md) 及 [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)。直接调用和经分段调用时，遇到失败都按相应合同处理。
 
 ## Template and Host Wiring
 

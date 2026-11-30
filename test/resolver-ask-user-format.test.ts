@@ -40,15 +40,17 @@ describe("host question formats", () => {
 
     test("Codex explains ordinary choices in chat and collects one answer in the same turn", () => {
         expect(codex).toMatch(/explain the decision, the stakes and the tradeoffs in chat/i);
-        expect(codex).toMatch(/two or three choices with a suitable picker,[^`]+then use\s+`request_user_input` in the same turn/i);
+        expect(codex).toMatch(/two or three choices, use `request_user_input` in the same turn if it can present the question as intended/i);
     });
 
     test("interactive Codex chooses chat before opening an unavailable or undersized picker", () => {
         const format = codex.slice(0, codex.indexOf("Start at `D1`"));
-        expect(format).toMatch(/before showing the question\. In an interactive session, ask the full question\s+in chat and wait/);
-        expect(format).toMatch(/tool is missing, unavailable in the current mode, or cannot show every\s+choice/);
-        expect(format).toMatch(/four or more alternatives together, including any stop choice/);
-        expect(format).toContain("all four actions for the current independent item");
+        expect(format).toMatch(/Choose the format before showing the question/);
+        expect(format).toMatch(/Use the chat format below in an interactive session if the picker is missing, unavailable in this mode, or cannot show all the choices/);
+        expect(format).toMatch(/four or more mutually exclusive choices, present one numbered chat question with every option, including any stop option/);
+        expect(format).toContain("For other independent questions, ask one at a time with the skill's own options.");
+        expect(format).toContain("In a spawned session, follow the session rule below instead of asking in chat.");
+        expect(format).toContain("For independent scope items, show the current item's four scope actions.");
     });
 });
 
@@ -59,36 +61,37 @@ for (const [host, output] of [["claude", claude], ["codex", codex]] as const) {
             expect(output.startsWith("## AskUserQuestion Format\n")).toBe(true);
             expect(text).toContain("Start at `D1` for each skill invocation");
             expect(text).toContain("in the user's current language");
+            expect(text).toContain("Do not invent scores or expand the task to raise one.");
             expect(text).toContain("10 = complete, 7 = happy path, 3 = shortcut");
             expect(text).toContain("Note: options differ in kind, not coverage — no completeness score.");
             expect(text).toContain("(human: ~2 days / AI: ~15 min)");
             expect(text).toContain("directly in UTF-8, using only the escapes JSON requires");
         });
 
-        test("a neutral upgrade has no default and requires an answer before taking action", () => {
-            expect(text).toMatch(/\*\*Upgrade now\*\*, \*\*Not now\*\* and \*\*Never ask again\*\* as equal choices/);
-            expect(text).toContain("Omit scores, recommendations and defaults");
-            expect(text).toContain("requires a neutral question and the picker would force a recommendation, use the session rule below before opening it");
-            expect(text).toContain("Without an explicit answer, do not install anything or save a preference");
+        test("a neutral question follows the skill before a picker can force a recommendation", () => {
+            expect(text).not.toContain("Upgrade now");
+            expect(text).not.toContain("Never ask again");
+            expect(text).toContain("calls for a neutral question and the picker would force a recommendation, use the session rule before showing it");
+            expect(text).toContain("Follow the skill’s own instructions for presenting the choices.");
         });
 
         test("pending questions wait and only a known undisplayed failure permits one retry", () => {
-            expect(text).toMatch(/may have shown the question, wait for its answer; do not retry or ask again in chat/);
-            expect(text).toMatch(/without showing the question and the skill calls for a text question, follow the session rule now\. Otherwise retry the same call once if not already retried/);
-            expect(text).toContain("Use its answer; if the retry may have shown the question, wait");
+            expect(text).toMatch(/If the user cancels, stop that question. If it may already be on screen, wait for the original answer without retrying or asking again in chat/);
+            expect(text).toMatch(/If it was never shown and the skill tells you to stop or ask in text, follow that instruction\. For an ordinary failure before display, retry the same call at most once/);
+            expect(text).toContain("Use any answer it returns. If delivery is uncertain, wait for the original answer. If the retry definitely failed before display, use the session rule below.");
         });
 
         test("spawned recommendations stay within authority and leave approval pending", () => {
-            expect(text).toMatch(/`spawned`: take the recommended option within the authority the user gave you/);
-            expect(text).toMatch(/requires the user's own approval, leave it pending, even if approval is recommended/);
-            expect(text).toContain("Do not send a text question");
+            expect(text).toMatch(/`spawned`: take a recommended option only within the authority the user gave you/);
+            expect(text).toMatch(/Leave personal approval pending/);
+            expect(text).toContain("Do not ask in chat");
         });
 
         test("interactive text explains the choices, waits, and preserves free input", () => {
             expect(text).toContain("`interactive` (also when `SESSION_KIND` is empty or absent)");
             expect(text).toContain("D-number and title, explain the issue and stakes");
-            expect(text).toContain("one paragraph per choice");
-            expect(text).toContain("applicable coverage score per choice or the no-score note");
+            expect(text).toContain("give each choice its own paragraph with two to four sentences about the tradeoffs");
+            expect(text).toContain("applicable score or no-score note");
             expect(text).toContain("`Recommendation: <choice> because <reason>`");
             expect(text).toContain("`Net:`, ask for the option letter or key, and wait");
             expect(text).toContain("For free text, accept the user's wording");
@@ -113,7 +116,7 @@ for (const [host, output] of [["claude", claude], ["codex", codex]] as const) {
             expect(text).toMatch(/user explicitly accepts a lasting architecture or scope cut rated 7\/10 or lower, record it immediately/);
             expect(text).toContain("`scope=repo` and `source=user`");
             expect(text).toContain("what it leaves out and when to finish it");
-            expect(text).toContain("supersede the old ID if replacing an active decision");
+            expect(text).toContain("to replace an active decision, use `supersede` with its exact ID");
             expect(text).toContain("On success, use the returned ID to mark each shortcut in the same code edit");
             expect(text).toContain("`parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>`");
             expect(text).toContain("On failure, report the actual error and add no marker");

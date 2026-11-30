@@ -38,7 +38,7 @@ function readOverlay(model: string, seen: Set<string> = new Set()): string {
     }
     const base = readOverlay(match[1]!, seen);
     const rest = raw.replace(INHERIT_RE, "").trim();
-    return base ? `${base}\n\n${rest}` : rest;
+    return [base, rest].filter(Boolean).join("\n\n");
 }
 
 /**
@@ -55,12 +55,7 @@ export function genModelOverlay(model?: string): string {
         return "";
     }
     const precedence = model === "gpt-5.6-sol"
-        ? `The following instructions disambiguate scope for the ${model} model.
-They govern ambiguous completeness words such as \`complete\`, \`full\`, \`every\`,
-\`exhaustive\`, and \`100%\`, and when to stop iterating on work the user did not ask
-for. Concrete skill workflow steps, STOP points, AskUserQuestion gates, plan-mode
-safety, required tests, skill-mandated re-verification and re-review loops, and
-review gates still win. Never use this patch to skip a concrete requirement.`
+        ? `Follow the skill's concrete steps, STOP points, question and review gates, and plan-mode restrictions. Complete its required tests and any required repeat verification or review before finishing.`
         : `The following nudges are tuned for the ${model} model family. They are
 **subordinate** to skill workflow, STOP points, AskUserQuestion gates, plan-mode
 safety, and review gates. If a nudge below conflicts with skill instructions,

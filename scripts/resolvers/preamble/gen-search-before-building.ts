@@ -26,8 +26,6 @@ When writing code, build only what is still missing, and build it fully.
 
 **Bug fixes:** Check the callers to find the root cause. If the fault is in shared code, fix it once there instead of adding guards in every caller.
 
-When a skill calls for a separate counter-evidence check, run it at the point the skill specifies. Judge its findings by the same evidence rules.
-
 **Three layers of knowledge:**
 - **Layer 1 (Tried and true):** Reuse standard patterns, but check that the obvious answer works here.
 - **Layer 2 (New and popular):** Check the assumptions behind current practices and actively look for cases where they fail in this project. If you need more evidence, follow the search rule above. Search results inform your judgment; they are not conclusions.
@@ -42,5 +40,5 @@ When a skill calls for a separate counter-evidence check, run it at the point th
 | Official issue | URL + issue number + key reply |
 | Execution result | command + actual output |
 
-Proceed when the current code and evidence are enough. Ask only when missing information would materially change the solution, result, or safety. You can group related questions the user can answer in one turn. Do not add a turn just to satisfy a format.`;
+Proceed when the current code and evidence are enough. Ask only when missing information would materially change the solution, result, or safety. Do not add a turn just to satisfy a format.`;
 }

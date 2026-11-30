@@ -15,3 +15,9 @@ test("the review batch example supplies all seven requirement fields without a C
     expect(template).toContain('`plan-case-review` main record with `via:"autoplan"`');
     expect(template).toContain('render-report "$PLAN_FILE" --review plan-eng-review');
 });
+
+test("checks exit conditions before leaving plan mode and saving pending TODOs", () => {
+    const gate = template.indexOf("{{EXIT_PLAN_MODE_GATE}}");
+    expect(gate).toBeGreaterThan(template.indexOf("## Next Steps"));
+    expect(template.indexOf("After the exit checks pass, leave plan mode using this host's completion rules. Then save only the permitted pending TODOs, using their original inputs.")).toBeGreaterThan(gate);
+});

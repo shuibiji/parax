@@ -3,48 +3,45 @@
  */
 
 /**
- * 生成完成状态、经验记录和计划评审收尾检查三节
- * @returns 三节规则
+ * 按前言等级和入口生成完成状态及收尾指引
+ * @param tier 前言等级
+ * @param skillName 当前 Skill 名称
+ * @returns 收尾指引
  */
-export function genCompletionStatus(): string {
-    return `## Completion Status Protocol
+export function genCompletionStatus(tier: number, skillName: string): string {
+    if (tier <= 1) {
+        return `## Completion Status Protocol
 
-When completing a skill workflow, report status using one of:
-- **DONE** — completed with evidence.
-- **DONE_WITH_CONCERNS** — completed, but list concerns.
-- **BLOCKED** — cannot proceed; state blocker and what was tried.
-- **NEEDS_CONTEXT** — missing info; state exactly what is needed.
-
-Written code proves only that code exists. A test file proves only that a test was written.
-For a read-only review, cite what you inspected. To report that behavior works, cite a relevant
-execution result, such as a passing test for the affected path, a command's exit status, an API
-response, or a QA observation.
-
-Escalate after 3 failed attempts. Also escalate if you are unsure about a
-security-sensitive change or cannot verify part of the requested scope. Format: \`STATUS\`, \`REASON\`, \`ATTEMPTED\`, \`RECOMMENDATION\`.
-
-## Operational Self-Improvement
-
-Before completing, review the session for durable learnings and log each one. This step always runs;
-it does not depend on something feeling noteworthy. A durable learning is a project quirk, command fix,
-pitfall, or pattern that would save 5+ minutes in a future session. If the review finds none, state
-"No durable learnings this session" in the completion summary.
+Report the actual result using one status: **DONE** for completed work with evidence, **DONE_WITH_CONCERNS** for completed work with remaining concerns, **BLOCKED** for a blocker, or **NEEDS_CONTEXT** for missing information. Say what happened. If you could not finish, say what you tried or what you need.`;
+    }
+    const learningExample = ["context-save", "context-restore", "learn", "codex"].includes(skillName)
+        ? `For each finding, send one completed JSON record on stdin. Choose the source and confidence that match the evidence.
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
-{"type":"operational","key":"<short-key>","insight":"<one-line insight>","confidence":8,"source":"observed","skill":"<this skill>"}
+{"type":"operational","key":"short-key","insight":"One-line description of the finding","confidence":8,"source":"observed","skill":"${skillName}"}
 JSON
 \`\`\`
 
-Say a learning was saved only if the command succeeds. If it fails, report the error and continue.
-Do not log obvious facts or one-time transient errors. A Skill's own Capture Learnings step still applies.
+Report a learning as saved only if the command exits with code 0. If it fails, report the actual error and continue with independent work.`
+        : `Use this skill's Capture Learnings example to record each finding. If the example is in a review section that this run skips, use just its logging example. If this run already saved the finding, use that result instead of logging it again.`;
+    return `## Completion Status Protocol
+
+Report one status:
+- **DONE**: The requested work is complete. Give the evidence.
+- **DONE_WITH_CONCERNS**: The work is complete. List the remaining concerns.
+- **BLOCKED**: Say what stopped the work and what you tried.
+- **NEEDS_CONTEXT**: Say exactly what information is missing.
+
+For a read-only review, cite what you inspected. To report that behavior works, give the relevant execution result: a test run, command exit status, API response, or QA observation. Say which checks you did not run. If part of the task is blocked, finish the independent work and report what stopped the rest.
+
+## Operational Self-Improvement
+
+Before you finish, review this session for durable learnings. Do this every time. Look for a project quirk, command fix, pitfall, or pattern that would save at least five minutes in a future session. Record each such finding once. Skip obvious facts and one-time errors. If the review finds none, write "No durable learnings this session" in the completion summary.
+
+${learningExample}
 
 ## Plan Status Footer
 
-If this invocation has no selected Plan, skip the exit check. With a selected Plan,
-\`/parax-plan-review\`, \`/parax-plan-design-review\`, \`/parax-plan-eng-review\`, and \`/parax-plan-case-review\`
-must pass the EXIT PLAN MODE GATE before calling ExitPlanMode. \`/parax-codex\` uses the same gate only
-after it publishes an authorized report to the selected Plan. Other skills skip this check.
-Writing the Plan file is the one change to
-project files allowed in plan mode.`;
+If this skill includes an EXIT PLAN MODE GATE, follow its conditions before leaving plan mode.`;
 }

@@ -36,7 +36,7 @@
 | [Preamble](scripts/resolvers/gen-preamble.md) | 入口，plan-review、tier 2 | 公共环境和规则 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 每个业务决定 | 使用真实回答，不重写格式和工具失败处理 |
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)、[Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 需要恢复或结束时 | 上下文证据与真实完成状态 |
-| [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)、[Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md) | 调查与项目入口 | 来源分级和统一项目身份 |
+| [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)、[启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) | 调查与项目入口 | 来源分级和统一项目身份 |
 | [Base Branch Detect](scripts/resolvers/gen-base-branch-detect.md) | 前言之后 | Phase 1 和后续差异比较使用真实基线 |
 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | 评审规则之前 | 有效决定作为本轮约束 |
 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) | Phase 1，plan-review 模式 | 得到唯一准确 Plan 与严格快照；没有 Plan 时停止推荐 plan |
@@ -526,7 +526,7 @@ Codex 宿主跳过独立外审，直接向 Phase 6 传 `outsideVoice=null`。Cla
 
 6. 正式 Plan 发布并严格回读后，引用 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 的 `plan-review` publish 步骤，使用发布前暂存任务所用的同一份最终输入，保留回执 `PHASE_TASKS_PUBLISHED` 中的准确路径。
 
-7. 随后引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，传入 Phase 3 已延期和本阶段选择 Add 的条目；这些决定不重复询问。有已批准的条目待写入，且[宿主计划模式禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-completion-status.md#flow)时，保留已发布的 Plan、阶段任务和原决定，写入前明确说明尚未保存，继续完成 Ledger、决定摘要、看板、报告和 Exit Plan Mode Gate；实际退出计划模式后，再沿用原决定和既有 `add` 写入并按实际回执报告。
+7. 随后引用 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 模式，传入 Phase 3 已延期和本阶段选择 Add 的条目；这些决定不重复询问。有已批准的条目待写入，且[宿主计划模式禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，保留已发布的 Plan、阶段任务和原决定，写入前明确说明尚未保存，继续完成 Ledger、决定摘要、看板、报告和 Exit Plan Mode Gate；实际退出计划模式后，再沿用原决定和既有 `add` 写入并按实际回执报告。
 
 8. 引用 [Review Log](scripts/resolvers/gen-parax-review-log.md) 的 `plan-review` 输出：输入 Completion Summary 冻结的 `unresolved`、`critical_gaps`、主审 `issues_found`、模式、三个范围数，以及公共 Outside Voice 实际返回的结果。保留真实事务结果。
 

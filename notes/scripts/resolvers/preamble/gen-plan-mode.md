@@ -4,42 +4,33 @@
 
 ## Purpose
 
-生成两节计划模式规则，一级、二级前言都有：
-
-- Plan Mode Safe Operations：计划模式下因为能帮助形成计划而允许的操作，即 ParaX 的浏览器命令（`parax-browser.ts`）和设计命令（`parax-design.ts`）、`codex exec`/`codex review`、写 ParaX 状态目录（`${PARAX_STATE_ROOT:-$HOME/.parax}/`）、写计划文件、用 `open` 打开生成的产物。
-- Skill Invocation During Plan Mode：计划模式下用户调用 Skill 时，Skill 优先，按文件里的顺序执行；Skill 发起的每一次提问都是在计划模式里执行流程，不算违反计划模式，无论用哪种提问工具，提问都满足计划模式对结束当前回合的要求；Skill 自己写明可以自行决定的问题，符合条件时可以不问；遇到 STOP 就停，不继续、不调用 ExitPlanMode；标了 “PLAN MODE EXCEPTION — ALWAYS RUN” 的命令照常执行；只有流程走完、用户要求取消 Skill 或要求离开计划模式时才调用 ExitPlanMode。
-
-一级前言没有公共提问格式，直接在对话中提问并等用户回复。二级前言沿用[公共提问格式](gen-ask-user-format.md#flow)。
+`genPlanMode(tier, hostName)` 为两级前言生成 `Plan Mode Safe Operations` 和 `Skill Invocation During Plan Mode`。当前 Skill 要求且用户已授权时，可以调用 ParaX 浏览器和设计命令、运行 `codex exec` 或 `codex review`、写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/`、写 Plan 文件，以及用 `open` 打开生成物。计划模式下可修改的项目文件只有 Plan 文件。
 
 ## Flow
 
 ```text
-一级、二级前言依次生成两节规则：
-1. Plan Mode Safe Operations：计划模式下允许正文所列的六类操作，无需先调用 Skill
-2. Skill Invocation During Plan Mode：用户在计划模式下调用 Skill 时，Skill 优先，按文件顺序执行
-   ├─ Skill 发起提问 ─▶ 结束当前回合；一级在对话中问并等回复，二级按公共提问格式处理
-   ├─ Skill 写明可以自行决定，且条件成立 ─▶ 可以不问
-   ├─ 遇到 STOP ─▶ 立即停在这里，不继续、不调用 ExitPlanMode
-   ├─ 遇到标有 PLAN MODE EXCEPTION — ALWAYS RUN 的命令 ─▶ 照常执行该命令
-   └─ 流程走完、用户要求取消 Skill 或要求离开计划模式 ─▶ 调用 ExitPlanMode
+用户在计划模式下调用 Skill → 按文档顺序执行
+  ├─ 遇到问题 → 满足 Skill 明定的自行决定条件时自行处理，否则按等级和会话类型处理
+  │    ├─ 一级交互 → 在聊天中提问，等答
+  │    ├─ 一级子会话 → 不在聊天中发问，授权内可取推荐项，需要用户批准的保留待定
+  │    └─ 二级 → 沿用公共提问格式
+  ├─ STOP → 立即停止，保持计划模式；标有计划模式例外的命令按指示执行
+  └─ 完成流程、检查和批准，或用户要求取消、退出 → 按宿主规则离开
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 一级前言 | 在对话中提问，等用户回复 | `genPlanMode(1)` | `test/gen-plan-mode.test.ts`：一级文字提问 |
-| 二级前言 | 按[公共提问格式](gen-ask-user-format.md#flow)处理 | `genPlanMode(2)` | `test/gen-plan-mode.test.ts`：二级指向提问格式 |
-| 允许的操作 | 列出上述六类，状态目录写成 `${PARAX_STATE_ROOT:-$HOME/.parax}/` | 同上 | `test/gen-plan-mode.test.ts`：允许操作的列表 |
-| Skill 在计划模式下被调用 | Skill 优先；STOP 就停；例外命令照跑 | 同上 | `test/gen-plan-mode.test.ts`：Skill 优先和 STOP |
-| Skill 发起提问 | 照常问，不算违反计划模式，满足结束当前回合的要求 | 同上，两个等级相同 | `test/gen-plan-mode.test.ts`：两级都有这条 |
-| Skill 写明可以自行决定的问题 | 按 Skill 写的条件处理，符合条件时可以不问 | 同上 | `test/gen-plan-mode.test.ts`：符合条件的问题可以不问 |
-| 退出计划模式 | 流程走完、用户取消 Skill 或要求离开计划模式时调用 ExitPlanMode | 同上 | `test/gen-plan-mode.test.ts`：三种退出时机 |
-
-## Dependencies
-
-二级前言使用[公共提问格式](gen-ask-user-format.md#flow)。
+| 当前步骤要求已授权的操作 | 依本节所列六类操作执行；仓库内只改 Plan 文件 | 两级共用正文 | 检查操作列表、授权条件和项目写入限制 |
+| 一级交互会话 | 在聊天中问并等答；提问结束当前回合 | `genPlanMode(1, hostName)` | 检查聊天和等答说明 |
+| 一级子会话 | 不发聊天题；推荐项限于现有授权，需本人批准的选项留待处理 | 同上 | 检查子会话说明 |
+| 二级 | 使用[公共提问格式](gen-ask-user-format.md#flow) | `genPlanMode(2, hostName)` | 核对对提问格式的引用 |
+| Skill 允许自行决定 | 仅在该步骤写明的条件成立时使用 | 两级共用正文 | 核对决定条件和步骤顺序 |
+| STOP 或例外命令 | 遇到 STOP 保持计划模式；有例外标记的命令按指示执行 | 两宿主正文 | 核对停止点及既有标记 |
+| Claude 退出 | 全部必要检查和批准已完成，或用户要求取消、退出时，调用 `ExitPlanMode` | 默认宿主 `claude` | 检查调用时机 |
+| Codex 退出 | 在同样条件下按 Codex 自身规则退出 | `hostName=codex` | 正文不含 Claude 退出工具名 |
 
 ## Tests
 
-`test/gen-plan-mode.test.ts`。
+`test/gen-plan-mode.test.ts`、`test/preamble-assembly.test.ts`。

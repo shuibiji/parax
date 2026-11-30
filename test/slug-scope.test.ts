@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {genSlugSetup} from "../scripts/resolvers/preamble/gen-slug-setup.ts";
 
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
@@ -42,12 +41,10 @@ describe("generated commands use the printed project slug", () => {
                 }
                 return;
             }
-            const getSlug = entry.indexOf('SLUG=$(bun "${PARAX_ROOT}/bin/parax-slug.ts")');
-            const printSlug = entry.indexOf('echo "SLUG: $SLUG"');
-            const reuse = entry.indexOf(genSlugSetup());
-            expect(getSlug).toBeGreaterThanOrEqual(0);
-            expect(printSlug).toBeGreaterThan(getSlug);
-            expect(reuse).toBeGreaterThan(printSlug);
+            const startup = entry.indexOf('bun "${PARAX_ROOT}/bin/parax-preamble-start.ts" --host claude');
+            const reuse = entry.indexOf('In any new shell that uses `$SLUG`, set it to the value printed on the `SLUG:` line.');
+            expect(startup).toBeGreaterThanOrEqual(0);
+            expect(reuse).toBeGreaterThan(startup);
         });
     }
 });

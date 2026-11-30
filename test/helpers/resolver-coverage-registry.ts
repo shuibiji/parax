@@ -55,7 +55,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
-        file: "scripts/resolvers/gen-capture-decisions.ts", exports: ["genCaptureDecisions"],
+        file: "scripts/resolvers/gen-capture-decisions.ts", exports: ["DECISION_WRITE", "genCaptureDecisions"],
         guards: ["test/plan-design-review-contract.test.ts", "test/gen-capture-decisions.test.ts"],
         upstream: "compared",
     },
@@ -247,12 +247,6 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     {
         file: "scripts/resolvers/preamble/gen-search-before-building.ts", exports: ["genSearchBeforeBuilding"],
         guards: ["test/preamble-assembly.test.ts", "test/gen-search-before-building.test.ts"],
-        via: "scripts/resolvers/gen-preamble.ts",
-        upstream: "compared",
-    },
-    {
-        file: "scripts/resolvers/preamble/gen-slug-setup.ts", exports: ["genSlugSetup"],
-        guards: ["test/preamble-assembly.test.ts", "test/gen-slug-setup.test.ts"],
         via: "scripts/resolvers/gen-preamble.ts",
         upstream: "compared",
     },

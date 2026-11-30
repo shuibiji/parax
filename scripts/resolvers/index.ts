@@ -94,7 +94,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     PRIOR_LEARNINGS: () => genPriorLearnings(),
     /**
      * 在模板渲染阶段生成项目决定读取内容
-     * @returns 供 Plan、Plan Review 和 Plan Design Review 消费的历史决定规则
+     * @returns 供引用 PRIOR_DECISIONS 的入口在调查或首次业务提问前读取既有决定
      */
     PRIOR_DECISIONS: () => genPriorDecisions(),
     /**
@@ -371,5 +371,5 @@ function resolvePreamble(ctx: BuildContext): string {
     if (ctx.tier !== 1 && ctx.tier !== 2) {
         throw new Error(`invalid preamble-tier ${ctx.tier} in skill "${ctx.skillName}" (must be 1-2)`);
     }
-    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.model, ctx.hostName);
+    return genPreamble(ctx.tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, ctx.model, ctx.hostName);
 }

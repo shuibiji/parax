@@ -90,9 +90,9 @@ afterEach(() => {
 describe("routing Skill wiring", () => {
     test("uses strict TypeScript status and global write commands", () => {
         const preamble = genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude");
-        const setup = genRoutingInjection("${PARAX_ROOT}/bin/", "claude");
+        const setup = genRoutingInjection("${PARAX_ROOT}/bin/", "claude", 2);
         expect(preamble).toContain(
-            "parax-routing-write.ts\" status --host claude --project-root \"$REPO_ROOT\"",
+            "parax-preamble-start.ts\" --host claude",
         );
         expect(preamble).not.toContain("grep -q \"## Skill routing\"");
         expect(setup).toContain(

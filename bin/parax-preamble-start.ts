@@ -1,0 +1,68 @@
+/**
+ * @fileoverview 输出会话身份，并为交互会话读取路由偏好和升级通知
+ */
+import {spawnSync} from "node:child_process";
+import {realpathSync} from "node:fs";
+import {inspectRoutingInstructions} from "../lib/routing-write.ts";
+import {getConfigValue} from "./parax-config.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
+import {runUpgradeCheck} from "./parax-upgrade-check.ts";
+
+/**
+ * 读取 Git 的标准输出，查询失败时留空
+ * @param args Git 子命令及参数
+ */
+function git(...args: string[]): string {
+    const result = spawnSync("git", args, {encoding: "utf8"});
+    return result.status === 0 ? result.stdout.replace(/\n$/, "") : "";
+}
+
+/**
+ * 按宿主和会话类型输出启动结果
+ */
+function main(): number {
+    const [option, host, ...rest] = process.argv.slice(2);
+    if (option !== "--host" || (host !== "claude" && host !== "codex") || rest.length) {
+        console.error("Usage: parax-preamble-start.ts --host claude|codex");
+        return 1;
+    }
+    const kind = process.env["PARAX_SESSION_KIND"] === "spawned" ? "spawned" : "interactive";
+    try {
+        assertAbsoluteStateRoot();
+        console.log(`SLUG: ${deriveSlug()}`);
+    } catch (error) {
+        console.error((error as Error).message);
+        console.log("ERROR: unable to derive the ParaX project slug.");
+        return 1;
+    }
+    console.log(`BRANCH: ${git("branch", "--show-current") || "unknown"}`);
+    console.log(`SESSION_KIND: ${kind}`);
+    if (kind === "spawned") {
+        return 0;
+    }
+    try {
+        const root = realpathSync(git("rev-parse", "--show-toplevel") || process.cwd());
+        const result = inspectRoutingInstructions(host, root);
+        console.log(`HAS_ROUTING: ${result.effective ? "yes" : "no"}`);
+        console.log(`ROUTING_STATUS: ${JSON.stringify(result)}`);
+    } catch (error) {
+        console.log("HAS_ROUTING: error");
+        console.error((error as Error).message);
+    }
+    try {
+        console.log(`ROUTING_DECLINED: ${getConfigValue("routing_declined")}`);
+    } catch (error) {
+        console.error((error as Error).message);
+        console.log("ROUTING_DECLINED:");
+    }
+    try {
+        runUpgradeCheck(false, () => {});
+    } catch {
+        // 后台检查失败时继续当前工作
+    }
+    return 0;
+}
+
+if (import.meta.main) {
+    process.exitCode = main();
+}

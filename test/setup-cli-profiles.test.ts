@@ -552,12 +552,36 @@ describe("Codex model selection", () => {
             const result = runCodexSetup(CODEX_ONLY, home);
             expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
             expect(result.stderr).toContain(warning);
+            if (warning === "cannot read") {
+                expect(result.stderr).toContain(`cannot read ${join(home, "config.toml")}: EISDIR`);
+            } else if (warning === "is not valid TOML") {
+                expect(result.stderr).toContain(`${join(home, "config.toml")} is not valid TOML: `);
+                expect(result.stderr).toContain("TOML Parse error: Unterminated array; expected ']'; Codex skills use the gpt model rules.");
+                expect(readFileSync(join(home, "config.toml"), "utf8")).toBe("model = [");
+            }
             expect(result.stderr).toContain("Codex skills use the gpt model rules");
             expect(result.stderr).not.toContain("\nERROR: fake");
             expect(generatedCodexModel(result.home)).toBe("gpt");
             expect(result.stdout).toContain("Codex skill model: gpt (default)");
         }
     }, 60_000);
+
+    test("quiet setup forwards successful build stderr once and installs the generated skills", () => {
+        const fx = fixture();
+        const bun = join(fx.sandbox, "bin", "bun");
+        writeFileSync(bun, `#!/bin/sh
+if [ "$1" = "${join(ROOT, "scripts", "gen-skill-docs.ts")}" ]; then
+    echo 'test build diagnostic' >&2
+fi
+exec "${process.execPath}" "$@"
+`);
+        chmodSync(bun, 0o755);
+        const result = runCodexSetup(CODEX_ONLY, codexHome(), fx);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stderr.split("\n").filter((line) => line === "test build diagnostic")).toHaveLength(1);
+        expect(result.stdout).not.toContain("test build diagnostic");
+        expect(generatedCodexModel(result.home)).toBe("gpt");
+    });
 
     test("warns that a suffixed gpt-5.6-sol uses the gpt rules", () => {
         const home = codexHome('model = "gpt-5.6-sol-2026-08-01"\n');

@@ -115,6 +115,8 @@ describe("Upgrade entry contract", () => {
         expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-upgrade.ts");
         for (const text of [PRODUCT, generated.files[0]!.content]) {
             expect(text).toContain("## Inline upgrade flow");
+            expect(text).toContain("Do not mark any choice as\nrecommended.");
+            expect(text).toContain("No reply, cancellation, or inability to interact\nmeans no installation and no saved preference. Do not repeatedly ask.");
             expect(text).toContain("Offer **Upgrade now**, **Not now**, **Never ask again**.");
         }
         const pointer = genUpgradeCheck("${PARAX_ROOT}").split("\n").find((line) => line.includes("UPGRADE_AVAILABLE"));

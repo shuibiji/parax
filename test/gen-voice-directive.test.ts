@@ -39,6 +39,7 @@ describe("genVoiceDirective", () => {
         expect(FLAT2).toContain("**Bounded closer.** Deliver the requested work in full. Keep any extra closing note to a few short lines: what changed, what was skipped, and what to watch.");
         expect(FLAT2).toContain("Do not restate every change or add design notes nobody asked for.");
         expect(TIER2).toContain("If the explanation outgrows the change, cut the explanation.");
+        expect(TIER2).toContain("Use short paragraphs. End with the next step.");
         expect(TIER2).toContain("Good closer: \"Renamed the flag in 3 files");
         expect(TIER2).toContain("Bad closer: a tour of every edit");
     });

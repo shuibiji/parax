@@ -197,6 +197,32 @@ describe("learning Skill consumers", () => {
         ]);
     });
 
+    test("each tier-two skill has one prefilled learning example in its main text or sections", () => {
+        const mains = skillConsumers("skills/*/SKILL.md", "_Capture learnings_");
+        const sections = skillConsumers("skills/*/sections/*.md", "_Capture learnings_");
+        expect(mains.size).toBe(12);
+        expect([...sections].sort()).toEqual(["plan-case-review", "plan-design-review", "plan-eng-review", "plan-review"]);
+        const skills = skillConsumers("skills/*/SKILL.md", "## Operational Self-Improvement");
+        expect(skills.size).toBe(mains.size + sections.size + 4);
+        expect([...skills].filter((skill) => !mains.has(skill) && !sections.has(skill)).sort()).toEqual(["codex", "context-restore", "context-save", "learn"]);
+        for (const skill of skills) {
+            const main = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
+            const parts = [...new Bun.Glob(`skills/${skill}/sections/*.md`).scanSync({cwd: ROOT})];
+            const text = [main, ...parts.map((path) => readFileSync(join(ROOT, path), "utf8"))].join("\n");
+            const examples = [...text.matchAll(/^bun "\$\{PARAX_ROOT\}\/bin\/parax-learning\.ts" log <<'JSON'\n(\{.+\})\nJSON$/gm)];
+            const records = examples.map((example) => JSON.parse(example[1]!));
+            expect(records, skill).toHaveLength(skill === "review" ? 2 : 1);
+            expect(records.filter((record) => record.key === "short-key").map((record) => record.skill)).toEqual([skill]);
+            if (skill === "review") {
+                expect(records).toContainEqual({skill, type: "pitfall", key: "plan-delivery-gap-<kebab-summary>", insight: "Planned X but delivered Y", confidence: 8, source: "observed", files: ["<plan-file-path>"]});
+            }
+            if (mains.has(skill) || sections.has(skill)) {
+                expect(main).toContain("If the example is in a review section that this run skips, use just its logging example.");
+                expect(main).toContain("If this run already saved the finding, use that result instead of logging it again.");
+            }
+        }
+    });
+
     test("keeps Learn outside capture-placeholder users and all capture users in the reader set", () => {
         const writers = new Set([
             ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),

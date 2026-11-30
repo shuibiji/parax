@@ -20,16 +20,24 @@ describe("gen-resolvers-index", () => {
     });
     test.each([1, 2])("forwards preamble tier %s", (tier) => {
         expect(RESOLVERS.PREAMBLE!({...ctx, tier}))
-            .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir));
+            .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName));
+    });
+    test("forwards the skill name to context health and learning capture", () => {
+        const save = RESOLVERS.PREAMBLE!({...ctx, skillName: "context-save"});
+        const review = RESOLVERS.PREAMBLE!({...ctx, skillName: "review"});
+        expect(save).not.toContain("saving progress with `/parax-context-save`");
+        expect(save).toContain('"skill":"context-save"');
+        expect(review).toContain("saving progress with `/parax-context-save`");
+        expect(review).toContain("Use this skill's Capture Learnings example to record each finding.");
     });
     test("forwards the model to the preamble", () => {
         const own = {...ctx, model: "claude"};
         expect(RESOLVERS.PREAMBLE!(own))
-            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude"));
+            .toBe(genPreamble(2, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", ctx.skillName, "claude"));
     });
     test("forwards the host to the preamble", () => {
         expect(RESOLVERS.PREAMBLE!({...ctx, hostName: "codex"}))
-            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, undefined, "codex"));
+            .toBe(genPreamble(2, ctx.runtimeRootVar, ctx.binDir, ctx.skillName, undefined, "codex"));
     });
     test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
         const own = {...ctx, hostName};

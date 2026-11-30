@@ -89,7 +89,7 @@ Autoplan、implement、review、ship 和 QA 在各自范围消费本 Skill 的�
 | [Preamble](scripts/resolvers/gen-preamble.md) | 入口，plan-eng-review、tier 2 | 公共环境和规则 |
 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) | 全部业务决定 | 真实回答进入决定处理；不重写格式或会话失败分支 |
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md)、[Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 恢复或结束 | 上下文证据和真实状态 |
-| [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)、[Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md) | 调查、入口 | 证据分级和统一项目身份 |
+| [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md)、[启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) | 调查、入口 | 证据分级和统一项目身份 |
 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | 第一个业务问题前 | 相关决定作为工程判断约束 |
 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 入口 read；外审选 D 和常规 Add 的写入时点、Plan Mode 权限见第十一节 | Step 0 对照；消费真实写入结果，已保存条目不重复提问或写入 |
 | [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) | Entry，required 模式 | 保留严格快照及唯一 PLAN_FILE |
@@ -688,7 +688,7 @@ Plan 的任务节点只保存本轮工程任务，不合并其他评审的任务
 
 ## 11. Plan Publication and TODOs
 
-普通会话中，外审选 D 后当场调用既有 `parax-todos.ts add` 写仓库根目录 `TODOS.md`；常规 Required Outputs 选 Add 的条目在下面第 7 步写。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-completion-status.md#flow)时，两处都保留已批准的提案，不写 `TODOS.md`；实际退出 Plan Mode 后，沿用原决定和既有 `add` 写入。常规 Add 仍须先完成 Plan 和阶段任务发布回读。写入前明确说明尚未保存，写入后按实际回执报告，已批准的不重问，已成功的不重写。
+普通会话中，外审选 D 后当场调用既有 `parax-todos.ts add` 写仓库根目录 `TODOS.md`；常规 Required Outputs 选 Add 的条目在下面第 7 步写。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，两处都保留已批准的提案，不写 `TODOS.md`；实际退出 Plan Mode 后，沿用原决定和既有 `add` 写入。常规 Add 仍须先完成 Plan 和阶段任务发布回读。写入前明确说明尚未保存，写入后按实际回执报告，已批准的不重问，已成功的不重写。
 
 发布顺序：
 

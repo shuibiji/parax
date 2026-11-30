@@ -4,42 +4,44 @@
 
 /**
  * 生成计划评审结束阶段的退出检查
- *
- * 需求、设计和工程评审使用规划版；plan-case-review 可取得同一版本。Claude 的 codex Skill 使用通用版
+ * 按当前入口核对本轮已发布的报告和评审记录
  * @param skillName 当前 Skill 名称
  * @returns 计划产物台账和章节顺序的阻断检查
  */
 export function genExitPlanModeGate(skillName: string): string {
     const planning = ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName);
-    // 工程与用例评审沿用共享写入命令，其余评审使用绑定 Plan 的入口
-    const writer = skillName === "plan-eng-review" || skillName === "plan-case-review" ? "write" : `write-${skillName} "$PLAN_FILE"`;
+    // 需求和设计评审使用绑定 Plan 的写入命令
+    const writer = skillName === "plan-review" || skillName === "plan-design-review" ? `write-${skillName} "$PLAN_FILE"` : "write";
     // 规划评审核对报告字段和发布链，其他调用方核对通用报告和台账读取
-    const reportCheck = planning
+    const reportCheck = planning || skillName === "autoplan"
         ? `4. Confirm the review-report section has a Runs / Status / Findings table plus VERDICT, MODE, and
    SCOPE lines.`
         : `   In-body prose that mentions outside voice or Codex findings does not count.
 4. Confirm the review-report section has a Runs / Status / Findings table and a VERDICT line
    (CODEX / CROSS-MODEL absorbed when applicable).`;
-    const ledgerCheck = planning
-        ? `6. Confirm \`parax-review-log.ts ${writer}\` saved all records required for this run.
+    const ledgerCheck = skillName === "autoplan"
+        ? `6. Use the results retained from this run. Confirm that \`parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"\` saved the required batch for this Plan. Use its returned \`ledgerPath\` and \`records\`. Separately confirm the Case \`parax-review-log.ts write\` for the \`plan-case-review\` record with \`via:"autoplan"\` and any applicable Case outside-voice record. A missing Case record does not call for another batch write.
+
+   Use the same \`REVIEW_OUTPUT\` returned by this run's \`render-report "$PLAN_FILE" --review plan-eng-review\`. Confirm that its \`dashboard\` was displayed and its \`reportPath\` supplied the report published to this formal Plan. Use the strict snapshot after publication to check the report and its exact independent CASE link. Keep successful results. Do not repeat a confirmed write, render a second report, or reread a snapshot you already have. A malformed, ambiguous, or unreadable ledger blocks exit.`
+        : planning
+            ? `6. Confirm \`parax-review-log.ts ${writer}\` saved all records required for this run.
    Use the successful write result or the ledger step's confirmation that the complete write was saved.
    Do not repeat a confirmed write. Confirm this run's \`parax-review-log.ts render-report "$PLAN_FILE"\` succeeded and
    \`REVIEW_OUTPUT.dashboard\` was displayed before \`REVIEW_OUTPUT.reportPath\` was published through
    the shared Plan revision chain and strictly read back. A malformed, ambiguous, or unreadable
    Ledger blocks exit; it is never equivalent to an empty history.`
-        : `6. Confirm \`parax-review-log.ts write\` succeeded and \`parax-review-log.ts read\` succeeded at least
+            : `6. Confirm \`parax-review-log.ts write\` succeeded and \`parax-review-log.ts read\` succeeded at least
    once. A malformed, ambiguous, or unreadable ledger blocks exit; it is never equivalent to an empty
    history. A successfully validated empty array is the optional no-review state and does not fail this
    integrity check.`;
+    const scope = skillName === "plan-design-review"
+        ? "If the design review found no UI in scope, skip all six checks below. Publish and read back any confirmed changes to design references as the review requires.\n\n"
+        : skillName === "codex" ? "For this skill, the checks apply only to an authorized report published to the selected Plan. Skip them when this invocation calls for no Plan report. If a required publication failed or its outcome is still unknown, follow the report's recovery instructions and leave the dependent exit pending.\n\n" : "";
     return `## EXIT PLAN MODE GATE (BLOCKING)
 
-If no Plan is selected in this invocation's context (for example, a standalone \`/parax-codex consult\`
-against a diff), skip every check below.
+If no Plan is selected for this invocation, skip the checks below.
 
-${skillName === "plan-design-review"
-    ? "If the design review found no UI in scope, skip all six checks below. The usual Plan publication and readback requirements for confirmed reference changes still apply.\n\nWith a selected Plan and UI in scope"
-    : "With a selected Plan"}, run this self-check before calling ExitPlanMode. If any item fails, do the
-missing work — do NOT call ExitPlanMode:
+${scope}Before leaving plan mode, check the results from this run. If a required item is missing or failed, finish only the missing work before exiting.
 
 1. Confirm that this run's report was published to the selected \`PLAN_FILE\`. If publication is uncertain,
    follow the report's recovery instructions first. Use the strict snapshot taken after the latest write to
@@ -56,7 +58,5 @@ ${reportCheck}
    prose, or a missing status fails this gate.
 ${ledgerCheck}
 
-Failing this gate and calling ExitPlanMode anyway is a contract violation. Review prose in the Plan
-body is not the report; only the structured table-bearing section in the valid generated section
-order satisfies the gate.`;
+Leave plan mode only after the applicable checks pass. Review prose elsewhere in the Plan does not replace the structured final report.`;
 }

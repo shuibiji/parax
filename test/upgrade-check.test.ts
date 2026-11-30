@@ -2,7 +2,7 @@
  * @fileoverview 验证升级检查的配置、缓存、包身份和隔离状态
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {delimiter, join} from "node:path";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
@@ -43,10 +43,8 @@ beforeEach(() => {
     PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
   });
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
-  copyFileSync(
-    join(ROOT, "lib", "file-transaction.ts"),
-    join(fixtureRoot, "lib", "file-transaction.ts"),
-  );
+  symlinkSync(join(ROOT, "bin/parax-config.ts"), join(fixtureRoot, "bin/parax-config.ts"));
+  symlinkSync(join(ROOT, "lib/file-transaction.ts"), join(fixtureRoot, "lib/file-transaction.ts"));
   writeFileSync(
     join(fixtureRoot, "package.json"),
     '{"name":"parax-skills","version":"1.2.3"}\n',
@@ -61,7 +59,7 @@ beforeEach(() => {
   chmodSync(fakeNpm, 0o755);
 
   const fakeBun = join(binDir, "bun");
-  writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_BUN_LOG"\nif [ "\${FAKE_BUN_FAIL:-0}" = 1 ]; then exit 1; fi\nprintf '%s' "$FAKE_CONFIG_VALUE"\n`);
+  writeFileSync(fakeBun, `#!/bin/sh\nprintf '%s\\n' "$*" >> "$FAKE_BUN_LOG"\nexit 91\n`);
   chmodSync(fakeBun, 0o755);
 });
 
@@ -80,7 +78,6 @@ function childEnvironment(overrides: Record<string, string> = {}): Record<string
     FAKE_NPM_LOG: npmLog,
     FAKE_BUN_LOG: bunLog,
     FAKE_NPM_VERSION: "1.2.3",
-    FAKE_CONFIG_VALUE: "true",
     ...overrides,
   };
   assertLifecycleIsolation(sandbox, childEnv, [fixtureRoot, npmLog, bunLog]);
@@ -150,17 +147,45 @@ function cacheContent(entry: Record<string, unknown>): string {
 
 describe("parax-upgrade-check with fake registry and local fixture", () => {
   test("respects update_check=false without invoking the registry", () => {
-    const r = run([], {FAKE_CONFIG_VALUE: "false", FAKE_NPM_VERSION: "9.9.9"});
+    writeHomeState("config.json", JSON.stringify({update_check: "false"}));
+    const r = run([], {FAKE_NPM_VERSION: "9.9.9"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("");
-    expect(invocations(bunLog)).toEqual([`${join(fixtureRoot, "bin", "parax-config.ts")} get update_check`]);
+    expect(invocations(bunLog)).toEqual([]);
     expect(invocations(npmLog)).toEqual([]);
     expect(existsSync(join(home, ".parax"))).toBe(false);
   });
 
+  test("startup and recovery each run without a child Bun process", () => {
+    for (const [command, ...args] of [["parax-preamble-start.ts", "--host", "claude"], ["parax-context-recovery.ts", "--slug", "sandbox"], ["parax-context-recovery.ts"]] as const) {
+      const result = Bun.spawnSync([process.execPath, join(ROOT, "bin", command), ...args], {
+        cwd: fixtureRoot, env: {...process.env, ...childEnvironment(), PARAX_SESSION_KIND: "interactive"}, stdout: "pipe", stderr: "pipe",
+      });
+      expect(result.exitCode, result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString()).toContain(command === "parax-preamble-start.ts" ? "SESSION_KIND: interactive" : "Active decisions: []");
+      expect(invocations(bunLog)).toEqual([]);
+    }
+  });
+
+  test("reports usage before reading state for invalid startup or recovery arguments", () => {
+    for (const [command, usage, ...args] of [
+      ["parax-preamble-start.ts", "--host claude|codex"],
+      ["parax-preamble-start.ts", "--host claude|codex", "--host", "unknown"],
+      ["parax-context-recovery.ts", "[--slug <slug>] [--skip-checkpoint]", "--slug"],
+    ] as const) {
+      const result = Bun.spawnSync([process.execPath, join(ROOT, "bin", command), ...args], {cwd: fixtureRoot, env: childEnvironment()});
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout.toString()).toBe("");
+      expect(result.stderr.toString()).toBe(`Usage: ${command} ${usage}\n`);
+    }
+    expect(invocations(bunLog)).toEqual([]);
+    expect(invocations(npmLog)).toEqual([]);
+  });
+
   test("--force overrides update_check=false as an explicit user request", () => {
     // 显式强制检查不受自动检查偏好限制
-    const r = run(["--force"], {FAKE_CONFIG_VALUE: "false", FAKE_NPM_VERSION: "9.9.9"});
+    writeHomeState("config.json", JSON.stringify({update_check: "false"}));
+    const r = run(["--force"], {FAKE_NPM_VERSION: "9.9.9"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout, "Manual --force was blocked by update_check=false").toBe(
       "UPGRADE_AVAILABLE 1.2.3 9.9.9\n",

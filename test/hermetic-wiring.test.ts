@@ -11,6 +11,7 @@ import {
     runSkill,
 } from "./helpers/session-runner.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {npmStub} from "./helpers/npm-stub.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {
     buildHermeticEnv,
@@ -81,14 +82,16 @@ describe("hermetic runner wiring", () => {
         ] as const) {
             const env = hermeticChildEnv(ROOT, overrides, {credentials: "none"});
             expect(env.PARAX_SESSION_KIND).toBe(expected);
-            const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-session-kind.ts")], {
-                cwd: ROOT,
-                env,
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-            expect(result.exitCode, result.stderr.toString()).toBe(0);
-            expect(result.stdout.toString()).toBe(expected);
+            const npm = npmStub("1.0.0");
+            try {
+                const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-preamble-start.ts"), "--host", "claude"], {
+                    cwd: ROOT, env: npm.env(env), stdout: "pipe", stderr: "pipe",
+                });
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                expect(result.stdout.toString().split("\n")).toContain(`SESSION_KIND: ${expected}`);
+            } finally {
+                npm.dispose();
+            }
         }
     });
 

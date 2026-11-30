@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{CAPTURE_DECISIONS}}` 把会约束以后工作或会话的长期决定写进决定日志：用户确认的记 source=user，模型在授权范围内自己定下的记 source=agent。直接展开本段的模板属于 plan、plan-review 和 plan-design-review。plan 在 Accept 发布后记录本轮长期决定。按调用约定，plan-review、plan-design-review、plan-eng-review、plan-case-review 和四个设计入口应从第一步起使用即时规则，决定形成时就记录，不等 Plan 或设计产物发布。plan-review 收尾另写一条方向摘要。所有入口：同一决定已由 [Question Format](preamble/gen-ask-user-format.md#flow) 按新建或替换的要求记录完整的，沿用那条记录和它的 id，不再写一条。
+`{{CAPTURE_DECISIONS}}` 把会约束以后工作或会话的长期决定写进决定日志：用户确认的记 source=user，模型在授权范围内自己定下的记 source=agent。九个入口使用专属决定段；恢复正文只引用其写入时机。其他二级入口由恢复正文直接展开共用的 `DECISION_WRITE` 示例。plan 在 Accept 发布后记录本轮长期决定。按调用约定，plan-review、plan-design-review、plan-eng-review、plan-case-review 和四个设计入口应从第一步起使用即时规则，决定形成时就记录，不等 Plan 或设计产物发布。plan-review 收尾另写一条方向摘要。所有入口：同一决定已由 [Question Format](preamble/gen-ask-user-format.md#flow) 按新建或替换的要求记录完整的，沿用那条记录和它的 id，不再写一条。
 
 工程评审的工程方向摘要由调用方在本轮 Ledger 写入成功后通过 write 接口提供，和即时规则记录的长期决定分别记录。
 
@@ -14,11 +14,13 @@ plan-review、plan-design-review、plan-eng-review、plan-case-review 以及 des
 
 新决定使用 `write`，改口使用原决定准确 id 的 `supersede`；JSON 字段、作用范围、序列化和 `read-active` 沿用下面的长期决定规则。写入命令拒绝含指令注入内容、密钥或个人敏感信息的决定，退出 1，什么都不写。写入成功时，以命令返回的事件和 id 确认这次保存。每次即时写入尝试后读取全项目有效快照，只核对本次相关记录。回读成功且有诊断时，报告实际原因，保留返回的数组；回读失败不影响已确认的写入。写入结果未确认时，不拿以前的同名记录认领本次写入，也不自动重写。出错时说明受影响的决定，再继续原步骤。这里不要求 `PLAN_FILE`、`PLAN_SNAPSHOT` 或产物已经保存。
 
-plan-review 的方向摘要把本轮模式、范围结果、结论和实际比较过的方案填入同一个对象，将完整对象序列化成一行 JSON，在同一次调用中从标准输入交给写入命令；它和工程评审的工程方向摘要按各自的收尾规则另写。图片批准、Taste、设计系统发布、Plan 写回和 Learning 各自按自己的确认、写入与调用时机执行，决定日志不能代替这些业务产物。
+plan-review 的方向摘要把本轮模式、范围结果、结论和实际比较过的方案填入同一个对象，将完整对象序列化成一行 JSON，在同一次调用中从标准输入交给写入命令；它和工程评审的工程方向摘要按各自的收尾规则另写。图片批准、Taste、设计系统发布、Plan 写回和 Learning 各自按自己的确认、写入与调用时机执行，决定日志只记录长期决定，各业务产物仍按各自规则保存。
 
 ## Flow
 
 ```text
+构建二级前言 → 有专属段时从该段取写入示例；其余入口在恢复正文展开同一示例
+
 plan-review、plan-design-review、plan-eng-review、plan-case-review、design-consultation、design-shotgun、design-html、design-review：
   Skill 开始处加入即时规则 → 执行本 Skill 的业务步骤
   任一步出现决定
@@ -60,6 +62,7 @@ plan：
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
+| 写入示例的位置 | 同一入口只放一份通用示例 | `DECISION_WRITE` 供捕获段与[恢复段](preamble/gen-context-recovery.md#flow)共用 | 对照实际入口和分段，另算评审方向摘要 |
 | 即时规则入口（plan-review、三个计划评审、四个设计入口）形成长期决定（用户确认或模型授权内自定） | 在决定形成时立即记录，随后回到当前步骤 | Skill 开始处加入 `genCaptureDecisions` 的当前 Skill 分支；使用 write/supersede 和 read-active | 无 Plan、主产物尚未发布时也能记录；改口使用准确原 id；不延后至收尾 |
 | 即时规则入口没有适用的新决定 | 不写，继续当前步骤 | 普通单轮选择、草稿、未获准建议及提问规则已记录完整的同一决定不重复调用写入命令 | 不强造决定，不把每次图片选择或评审发现当成长期约束 |
 | 即时规则入口写入或回读失败 | 报告真实错误和保存情况，继续当前步骤 | 命令的真实返回 | 不声称 Plan 已发布或失败记录已保存，不跳到 Handoff |

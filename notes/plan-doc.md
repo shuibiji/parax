@@ -47,7 +47,7 @@
 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) | 需要恢复上下文或查询以前决定时 | 把返回内容当证据 |
 | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 结束 | 报告本轮真实状态和经验结果 |
 | [Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md) | 调查和 Phase 2.75 | 为前提和方案提供有来源的证据 |
-| [Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md) | 公共入口 | 复用项目身份，不另定项目目录算法 |
+| [启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) | 公共入口 | 复用项目身份，不另定项目目录算法 |
 | [Prior Decisions](scripts/resolvers/gen-prior-decisions.md) | HARD GATE 后、Phase 1 前 | 相关有效决定作为调查约束 |
 | [TODO Policy](scripts/resolvers/gen-todos-policy.md) | Phase 1，`read` | 判断哪些已知待办与本需求有关，不写 TODO |
 | [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) | Phase 1 列出已有 Plan 后，读取当前项目经验 | 把核实适用的经验用于本轮调查 |
@@ -462,7 +462,7 @@ Section self-check 后引用 [Capture Learnings](scripts/resolvers/gen-capture-l
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
 ```
 
-项目身份使用 [Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md) 提供的 `$SLUG`。`{user}` 是清理后的系统登录名，取不到时为 `unknown`。`{branch}` 是清理后的当前分支名，不在任何分支上时为 `head`。作者与分支之间用 `--` 分隔；两段清理后均不含连续连字符，自动发现和 `Supersedes` 选择据此匹配完整分支段，不从歧义文件名推断分支。显式选择的既有 Plan 仍按准确路径严格读取。时间戳用本地时间。不在 git 仓库中运行 `publish` 时报 `PLAN: NOT_GIT_REPOSITORY`。
+项目身份使用 [启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) 提供的 `$SLUG`。`{user}` 是清理后的系统登录名，取不到时为 `unknown`。`{branch}` 是清理后的当前分支名，不在任何分支上时为 `head`。作者与分支之间用 `--` 分隔；两段清理后均不含连续连字符，自动发现和 `Supersedes` 选择据此匹配完整分支段，不从歧义文件名推断分支。显式选择的既有 Plan 仍按准确路径严格读取。时间戳用本地时间。不在 git 仓库中运行 `publish` 时报 `PLAN: NOT_GIT_REPOSITORY`。
 
 上述完整命名同时是正式 Plan 的发现边界。Phase 1 的历史列表、`find-related`、`Supersedes` 查找和 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的分支、全项目及候选列表都只发现这一类文件，再按各自已有规则排序、选择和读取。不能仅凭 `*-plan-*.md` 或文件名中含 `plan` 判断类型；工程 Test Plan Artifact 等其他产物即使放在同一项目目录也不是正式 Plan。命中正式 Plan 命名但正文损坏时，仍报告对应严格读取错误，不跳过后伪称没有 Plan。显式或已交接路径仍直接严格读取，不重新查找。
 

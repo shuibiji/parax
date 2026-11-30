@@ -5,7 +5,6 @@ import {describe, expect, test} from "bun:test";
 import {RESOLVERS} from "../scripts/resolvers";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
-import {genSlugSetup} from "../scripts/resolvers/preamble/gen-slug-setup.ts";
 
 const RUNTIME_ROOT = "${PARAX_ROOT}";
 const BIN = "${PARAX_ROOT}/bin/";
@@ -17,7 +16,7 @@ const BIN = "${PARAX_ROOT}/bin/";
  * @returns 完整前言
  */
 function preamble(tier: number, options: {model?: string; host?: string} = {}): string {
-    return genPreamble(tier, RUNTIME_ROOT, BIN, "model" in options ? options.model : "claude", options.host);
+    return genPreamble(tier, RUNTIME_ROOT, BIN, "review", "model" in options ? options.model : "claude", options.host);
 }
 
 /**
@@ -55,8 +54,7 @@ const TIER1 = [
     "Preamble (run first)", "Plan Mode Safe Operations", "Skill Invocation During Plan Mode", "Upgrade check",
     "Routing Setup",
     "Model-Specific Behavioral Patch (claude)", "Voice",
-    "Completion Status Protocol", "Operational Self-Improvement",
-    "Plan Status Footer",
+    "Completion Status Protocol",
 ];
 
 // 二级前言的小节顺序
@@ -88,12 +86,12 @@ describe("tier composition and order", () => {
         }
     });
 
-    test("the project slug sentences sit between plan mode and the upgrade check", () => {
+    test("the startup block explains how to reuse the project slug before plan mode", () => {
         for (const tier of [1, 2]) {
             const output = preamble(tier);
-            const slug = output.indexOf(genSlugSetup());
-            expect(slug).toBeGreaterThan(output.indexOf("## Skill Invocation During Plan Mode"));
-            expect(slug).toBeLessThan(output.indexOf("## Upgrade check"));
+            const slug = output.indexOf("In any new shell that uses `$SLUG`");
+            expect(slug).toBeGreaterThan(output.indexOf("parax-preamble-start.ts"));
+            expect(slug).toBeLessThan(output.indexOf("## Plan Mode Safe Operations"));
         }
     });
 
@@ -101,7 +99,7 @@ describe("tier composition and order", () => {
         for (const tier of [1, 2]) {
             expect(preamble(tier, {model: undefined})).not.toContain("## Model-Specific Behavioral Patch");
         }
-        expect(preamble(1, {model: undefined})).toContain(`${genRoutingInjection(BIN)}\n## Voice`);
+        expect(preamble(1, {model: undefined})).toContain(`${genRoutingInjection(BIN, "claude", 1)}\n\n## Voice`);
     });
 
     test("the registry rejects invalid tiers while direct calls fall back to tier 1", () => {
@@ -124,6 +122,22 @@ describe("tier composition and order", () => {
 });
 
 describe("cross-section rules the generators share", () => {
+    test.each(["claude", "codex"])("keeps scoring in questions and Sol scope in both tiers on %s", (host) => {
+        const scale = "10 = complete, 7 = happy path, 3 = shortcut";
+        for (const tier of [1, 2]) {
+            const output = preamble(tier, {host, model: "gpt-5.6-sol"});
+            expect(output.split(scale).length - 1).toBe(tier === 1 ? 0 : 1);
+            expect(output).toContain('Read "complete", "full", "every", "exhaustive", and "100%" within that scope.');
+            expect(output).toContain("Complete its required tests and any required repeat verification or review before finishing.");
+            if (tier === 2) {
+                const parts = sections(output);
+                expect(parts.find(({heading}) => heading === "AskUserQuestion Format")!.body).toContain(scale);
+                const ordinary = sections(preamble(tier, {host})).find(({heading}) => heading === "Completeness")!;
+                expect(parts.find(({heading}) => heading === "Completeness")).toEqual(ordinary);
+            }
+        }
+    });
+
     test("tier 1 has no context recovery", () => {
         expect(preamble(1)).not.toContain("## Context Recovery");
     });

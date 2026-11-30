@@ -15,7 +15,7 @@ const ROOT = join(import.meta.dir, "..");
 // 一般模型类别的优先级说明
 const ORDINARY_NOTE = "the skill wins. Treat these as preferences, not rules.";
 // gpt-5.6-sol 专用的优先级说明
-const SOL_NOTE = "Never use this patch to skip a concrete requirement.";
+const SOL_NOTE = "Follow the skill's concrete steps, STOP points, question and review gates, and plan-mode restrictions. Complete its required tests and any required repeat verification or review before finishing.";
 // 各模型类别自己的补充规则里与合同内容逐项对应的句子，第一句是这一类独有的标题
 const RULES: Record<string, string[]> = {
     "claude": [
@@ -26,22 +26,22 @@ const RULES: Record<string, string[]> = {
     ],
     "opus-4-7": [
         "**Pace questions to the skill.**",
-        "Use the question tool, stop, and wait for the user's response",
+        "Use the question format available to this skill.",
         "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
-        "If a step in the skill's workflow tells you to `STOP. AskUserQuestion`, ask one question per turn",
-        "Do not batch. A finding with an \"obvious fix\" is still a finding and still needs user approval",
-        "Only batch clarifying questions upfront when the workflow has no such step and you need multiple unrelated clarifications",
-        "When in doubt, ask one question per turn.",
+        "When a step asks you to stop for a decision, ask one question and wait for the user's answer before continuing.",
+        "Do not batch decisions that the workflow asks separately. A proposed fix still needs approval when the step calls for it, even if the fix looks obvious.",
+        "Group unrelated opening clarifications only if you need them to begin and the workflow sets no question-by-question sequence.",
+        "When in doubt, ask one question at a time.",
         "Do what the user explicitly asked, and deliver the full scope of it.",
         "clarify it once at the pace set by the workflow. Then carry out the full request.",
     ],
     "opus-4-8": [
         "**Pace questions to the skill.**",
         "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
-        "If a step in the skill's workflow tells you to `STOP. AskUserQuestion`, ask one question per turn",
-        "Do not batch. A finding with an \"obvious fix\" is still a finding and still needs user approval",
-        "Only batch clarifying questions upfront when the workflow has no such step and you need multiple unrelated clarifications",
-        "When in doubt, ask one question per turn.",
+        "When a step asks you to stop for a decision, ask one question and wait for the user's answer before continuing.",
+        "Do not batch decisions that the workflow asks separately. A proposed fix still needs approval when the step calls for it, even if the fix looks obvious.",
+        "Group unrelated opening clarifications only if you need them to begin and the workflow sets no question-by-question sequence.",
+        "When in doubt, ask one question at a time.",
         "Do what the user explicitly asked, and deliver the full scope of it.",
         "clarify it once at the pace set by the workflow. Then carry out the full request.",
     ],
@@ -54,8 +54,8 @@ const RULES: Record<string, string[]> = {
         "If tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.",
         "the deliverable is your assessment: report findings and stop. Don't apply a change until they ask.",
         "Before a state-changing command (restart, delete, config edit), confirm the evidence supports that specific action.",
-        "hand them to sub-agents and keep working while they run",
-        "Intervene if a sub-agent goes off track or is missing context.",
+        "If the user authorizes you to delegate this work, give them independent parts of the task and continue your own work.",
+        "Step in if they go off track or lack context. Otherwise, do the work yourself.",
     ],
     "sonnet-5": [
         "**Instructions are read literally.**",
@@ -83,16 +83,14 @@ const RULES: Record<string, string[]> = {
         "Cap answers at the shortest form that contains the answer.",
     ],
     "gpt-5.6-sol": [
-        "**The explicit task is the boundary.**",
-        "Interpret \"complete,\" \"full,\" \"exhaustive,\" \"every,\" and \"100%\" as complete within that boundary, never as permission to widen it.",
-        "Related but unnecessary refactors, extra defenses, migrations, cleanup, and pre-existing issues are findings, not implementation work. Mention them briefly at handoff",
-        "stop widening the search unless a concrete contradiction or failed acceptance criterion requires more evidence.",
-        "run one clean relevant verification pass. If it passes, stop and report.",
-        "Do not repeat passing checks, reopen settled questions, or harden hypothetical failure modes",
-        "Do not use the boundary to skip a required workflow step, safety gate, relevant regression test, edge case, or error path.",
-        "The boundary does not compress questions",
-        "If the skill includes an AskUserQuestion Format section, follow it for both tool calls and prose questions.",
-        "When a skill workflow says STOP or asks via AskUserQuestion, that gate wins",
+        "**Stay within the requested task.**",
+        "The user's target, the files or systems they allow you to change, and their acceptance criteria define the scope. Read \"complete\", \"full\", \"every\", \"exhaustive\", and \"100%\" within that scope. Cover the relevant edge cases, error paths and regression tests. Mention relevant work outside the request briefly at handoff without doing it.",
+        "**Stop investigating when the evidence answers the question.**",
+        "Once you have established the cause and its effects within scope, stop looking further unless a concrete contradiction or a failed acceptance criterion calls for more evidence.",
+        "**Finish after the required checks pass.**",
+        "Once the requested work and its required checks are complete, report the result. Do not reopen settled questions or add checks for imagined failures.",
+        "**Give the full decision brief.**",
+        "Explain the choice, the stakes and the reason for your recommendation when one is appropriate. If the skill includes an AskUserQuestion Format section, follow it for tool calls and chat questions. Follow the step's rules for using an answer or waiting for the user.",
     ],
     "gemini": [
         "**Conciseness.**",
@@ -189,8 +187,9 @@ describe("genModelOverlay", () => {
 
     test("Sol rules only scope completeness words and when to stop, and concrete requirements still win", () => {
         const output = genModelOverlay("gpt-5.6-sol");
-        expect(flat(output)).toContain("They govern ambiguous completeness words such as `complete`, `full`, `every`, `exhaustive`, and `100%`, and when to stop iterating on work the user did not ask for.");
-        expect(flat(output)).toContain("Concrete skill workflow steps, STOP points, AskUserQuestion gates, plan-mode safety, required tests, skill-mandated re-verification and re-review loops, and review gates still win. Never use this patch to skip a concrete requirement.");
+        const [prefix, body] = output.split("\n\n").slice(1, 3);
+        expect(prefix).toBe(SOL_NOTE);
+        expect(body).toContain('Read "complete", "full", "every", "exhaustive", and "100%" within that scope.');
         expect(output).not.toContain("Treat these as preferences");
     });
 
@@ -200,6 +199,9 @@ describe("genModelOverlay", () => {
         for (const model of ["opus-4-7", "opus-4-8", "fable-5", "sonnet-5"]) {
             expect(genModelOverlay(model)).toContain(`\n\n${claude}\n\n`);
         }
+        expect(readFileSync(join(ROOT, "model-overlays", "opus-4-8.md"), "utf8")).toBe("{{INHERIT:opus-4-7}}\n");
+        expect(genModelOverlay("opus-4-7").split(claude)).toHaveLength(2);
+        expect(genModelOverlay("opus-4-8")).toBe(genModelOverlay("opus-4-7").replaceAll("opus-4-7", "opus-4-8"));
         expect(genModelOverlay("gpt-5.4")).toContain(`\n\n${gpt}\n\n`);
         expect(genModelOverlay("gpt-5.6-sol")).not.toContain(gpt);
     });

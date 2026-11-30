@@ -256,13 +256,14 @@ describe("Context Save entry", () => {
             ["codex", buildExternalSkill(getHostConfig("codex"), "context-save", TEMPLATE, ROOT, join(home, "generated")).files[0]!.content],
         ] as const;
         for (const [host, output] of outputs) {
-            const fragment = output.match(/if ! SLUG=[\s\S]*?echo "SLUG: \$SLUG"/)?.[0];
+            const fragment = output.match(/## Preamble \(run first\)\n\n```bash\n([\s\S]*?)```/)?.[1];
             expect(fragment).toBeDefined();
             const slug = `selected-${host}`;
-            const env = {PARAX_ROOT: ROOT, PARAX_PROJECT_SLUG: slug, SLUG: "stale-project"};
+            const env = {PARAX_ROOT: ROOT, PARAX_PROJECT_SLUG: slug, SLUG: "stale-project", PARAX_SESSION_KIND: "spawned"};
             const startup = command(["bash", "-c", fragment!], env);
             expect(startup.status, startup.stderr).toBe(0);
-            expect(startup.stdout).toBe(`SLUG: ${slug}`);
+            expect(fragment).toContain(`parax-preamble-start.ts" --host ${host}`);
+            expect(startup.stdout.split("\n").filter((line) => line.startsWith("SLUG:"))).toEqual([`SLUG: ${slug}`]);
             const saved = save(input(), env);
             expect(saved.path).toBe(join(stateRoot, "projects", slug, "checkpoints", "20260812-120000-authentication-refactor.md"));
             for (const args of [["list"], ["list", "--all"]]) {
@@ -631,7 +632,7 @@ describe("Context checkpoint list and read", () => {
 
     test("uses shared project derivation when no project override is supplied", () => {
         git("remote", "add", "origin", "https://example.test/acme/context-fixture.git");
-        const overrides = {PARAX_PROJECT_SLUG: undefined, SLUG: "stale-project", PARAX_STATE_ROOT: `${stateRoot}///`};
+        const overrides = {PARAX_PROJECT_SLUG: undefined, SLUG: "stale-project", PARAX_SESSION_KIND: "spawned", PARAX_STATE_ROOT: `${stateRoot}///`};
         const saved = save(input(), overrides);
         expect(saved.path).toBe(join(stateRoot, "projects", "acme-context-fixture", "checkpoints", "20260812-120000-authentication-refactor.md"));
         const list = run(["list", "--all"], undefined, overrides);

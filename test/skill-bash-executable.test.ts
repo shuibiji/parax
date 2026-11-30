@@ -30,14 +30,12 @@ function bashBlocks(skill: string): string[] {
 }
 
 /**
- * 识别公共恢复章节里自带内联 JS 花括号导入、可直接执行的可运行脚本
+ * 识别公共前言中按启动项目名读取资料的恢复命令
  * @param block Bash 代码块正文
  * @returns 是否属于公共恢复的可执行脚本
  */
 function isRecoveryCommand(block: string): boolean {
-    return block.includes("readContextCheckpoint")
-        || (block.includes("/plan-directions\"") && block.includes("find \"$D\""))
-        || block.includes("-reviews.jsonl");
+    return block.trim() === 'bun "${PARAX_ROOT}/bin/parax-context-recovery.ts" ${SLUG:+--slug "$SLUG"}';
 }
 
 // 已核对过输入和副作用的单行本地命令
@@ -209,7 +207,7 @@ describe("generated Bash execution", () => {
                     continue;
                 }
                 // 公共前言会查更新，基线工具可能查远端认证，PR 评论和流水线探测另需外部输入
-                if (block.includes("parax-upgrade-check.ts") || block.includes("parax-base-branch.ts") || block.startsWith("gh api ") || block.includes(".gitlab-ci.yml")) {
+                if (block.includes("parax-preamble-start.ts") || block.includes("parax-base-branch.ts") || block.startsWith("gh api ") || block.includes(".gitlab-ci.yml")) {
                     continue;
                 }
                 const cli = /^bun "\$\{PARAX_ROOT\}\/bin\/parax-([\w-]+)\.ts" ([^\n]+)$/.exec(block.trim());
@@ -257,11 +255,10 @@ describe("generated Bash execution", () => {
                     expect(record.exitCode, name).toBe(0);
                     expect(JSON.parse(record.stdout.toString()), name).toMatchObject({exit: 0, label: env.LABEL, status: "FRESH"});
                 } else if (recovery) {
-                    if (block.includes("-reviews.jsonl")) {
-                        expect(out, name).toMatch(/^\d+$/);
-                    } else {
-                        expect(out, name).toBe("");
-                    }
+                    expect(out, name).toMatch(/^Review file lines: \d+$/m);
+                    expect(out, name).toContain("Direction files: []");
+                    expect(out, name).not.toContain("Checkpoint:");
+                    expect(JSON.parse(out.match(/^Active decisions: (.+)$/m)![1]!)).toBeArray();
                 }
             }
             expect(ran, skill).toBeGreaterThan(before);

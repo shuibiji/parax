@@ -450,7 +450,7 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 | 提问格式与工具失败 | 所有确需用户决定的地方；已有明确决定不重问，不能取得许可时不代选 | [Ask User Format](scripts/resolvers/preamble/gen-ask-user-format.md) |
 | 中断恢复与过去决定 | 新会话或压缩恢复按公共条件使用已有信息，涉及过去决定时搜索；长期决定沿公共规则就地记录 | [Context Recovery](scripts/resolvers/preamble/gen-context-recovery.md) |
 | 完成状态与经验回顾 | 实际执行证据决定完成状态；Implement 不写 Plan 报告，不执行规划评审页脚门禁 | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) |
-| 项目身份与证据规则 | 公共项目路径和来源分级；不另造 slug、来源记录或证据标准 | [Slug Setup](scripts/resolvers/preamble/gen-slug-setup.md)、[Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md) |
+| 项目身份与证据规则 | 公共项目路径和来源分级；不另造 slug、来源记录或证据标准 | [启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose)、[Search Before Building](scripts/resolvers/preamble/gen-search-before-building.md) |
 
 ### Indirect Calls
 

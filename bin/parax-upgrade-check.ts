@@ -9,6 +9,8 @@ import {fileURLToPath} from "node:url";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 
+import {getConfigValue} from "./parax-config.ts";
+
 // 当前脚本目录
 const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 // 本地包清单路径
@@ -318,14 +320,15 @@ function readCache(): CacheEntry | null {
 /**
  * 原子写入更新检查缓存
  * @param entry 缓存条目
+ * @param warn 接收状态文件读写警告
  */
-function writeCache(entry: CacheEntry): void {
+function writeCache(entry: CacheEntry, warn: (message: string) => void): void {
     try {
         withFileLock(CACHE_FILE, "parax update state", () => {
             writeFileAtomic(CACHE_FILE, serializeCache(entry));
         });
     } catch (error) {
-        console.warn(`parax-upgrade-check: cache was not saved: ${(error as Error).message}`);
+        warn(`parax-upgrade-check: cache was not saved: ${(error as Error).message}`);
     }
 }
 
@@ -345,8 +348,9 @@ function parseVersionMarker(content: string): string | null {
 /**
  * 消费一次性升级标记并输出已确认的版本变化
  * @param local 当前版本
+ * @param warn 接收状态文件读写警告
  */
-function consumeUpgradeMarker(local: string): void {
+function consumeUpgradeMarker(local: string, warn: (message: string) => void): void {
     try {
         withFileLock(CACHE_FILE, "parax update state", () => {
             if (!existsSync(MARKER_FILE)) {
@@ -361,21 +365,22 @@ function consumeUpgradeMarker(local: string): void {
             }
         });
     } catch (error) {
-        console.warn(`parax-upgrade-check: upgrade notice cleanup failed: ${(error as Error).message}`);
+        warn(`parax-upgrade-check: upgrade notice cleanup failed: ${(error as Error).message}`);
     }
 }
 
 /**
  * 在更新状态锁内清除检查缓存和暂缓提醒
+ * @param warn 接收状态文件读写警告
  */
-function clearCheckState(): void {
+function clearCheckState(warn: (message: string) => void): void {
     try {
         withFileLock(CACHE_FILE, "parax update state", () => {
             rmSync(CACHE_FILE, {force: true});
             rmSync(SNOOZE_FILE, {force: true});
         });
     } catch (error) {
-        console.warn(`parax-upgrade-check: cleanup failed: ${(error as Error).message}`);
+        warn(`parax-upgrade-check: cleanup failed: ${(error as Error).message}`);
     }
 }
 
@@ -396,16 +401,7 @@ function cacheMinutesOld(entry: CacheEntry): number {
  */
 function updateCheckEnabled(): boolean {
     try {
-        const value = execFileSync(
-            "bun",
-            [join(SCRIPT_DIR, "parax-config.ts"), "get", "update_check"],
-            {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-                timeout: 5000,
-            },
-        ).trim();
-        return value !== "false";
+        return getConfigValue("update_check") !== "false";
     } catch {
         // 配置不可达时默认开启
         return true;
@@ -443,61 +439,69 @@ function main(): void {
         process.exit(2);
     }
 
-    const force = args[0] === "--force";
+    runUpgradeCheck(args[0] === "--force", console.warn);
+}
+
+/**
+ * 检查版本并输出本次升级通知
+ * @param force 是否立即查询远端版本
+ * @param warn 接收状态文件读写警告
+ */
+export function runUpgradeCheck(force: boolean, warn: (message: string) => void): void {
     if (force) {
-        clearCheckState();
+        clearCheckState(warn);
     }
 
     // 手动强制检查不受自动更新开关限制
     if (!force && !updateCheckEnabled()) {
-        process.exit(0);
+        return;
     }
 
     const local = localVersion();
     if (!local || !looksLikeVersion(local)) {
-        process.exit(0);
+        return;
     }
 
     // 告知刚完成的升级后，继续检查远端版本
-    consumeUpgradeMarker(local);
+    consumeUpgradeMarker(local, warn);
 
     // 优先使用仍在有效期内的缓存
     const cached = force ? null : readCache();
     if (cached && cached.local === local && cacheMinutesOld(cached) >= 0) {
         const ageMin = cacheMinutesOld(cached);
         if (cached.token === "UP_TO_DATE" && ageMin < CACHE_TTL_UP_TO_DATE) {
-            process.exit(0);
+            return;
         }
         // 暂时故障采用较短缓存，避免离线时频繁查询
         if (cached.token === "CHECK_FAILED" && ageMin < CACHE_TTL_CHECK_FAILED) {
-            process.exit(0);
+            return;
         }
         if (cached.token === "UPGRADE_AVAILABLE" && ageMin < CACHE_TTL_UPGRADE) {
             const remote = cached.remote!;
             if (snoozeExpired(remote)) {
                 process.stdout.write(`UPGRADE_AVAILABLE ${local} ${remote}\n`);
             }
-            process.exit(0);
+            return;
         }
     }
 
     // 缓存未命中时查询远端
     const remote = remoteVersion();
     if (!looksLikeVersion(remote)) {
-        writeCache({token: "CHECK_FAILED", local, ts: Date.now()});
-        process.exit(0);
+        writeCache({token: "CHECK_FAILED", local, ts: Date.now()}, warn);
+        return;
     }
 
     if (!remoteIsNewer(local, remote)) {
         // 远端版本相同或更低时不提示升级
-        writeCache({token: "UP_TO_DATE", local, ts: Date.now()});
-        process.exit(0);
+        writeCache({token: "UP_TO_DATE", local, ts: Date.now()}, warn);
+        return;
     }
 
-    writeCache({token: "UPGRADE_AVAILABLE", local, remote, ts: Date.now()});
+    writeCache({token: "UPGRADE_AVAILABLE", local, remote, ts: Date.now()}, warn);
 
     if (!force && !snoozeExpired(remote)) {
-        process.exit(0);
+        return;
     }
 
     process.stdout.write(`UPGRADE_AVAILABLE ${local} ${remote}\n`);

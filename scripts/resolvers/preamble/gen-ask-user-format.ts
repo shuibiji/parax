@@ -8,16 +8,9 @@
  * @returns 二级前言的提问说明
  */
 export function genAskUserFormat(hostName = "claude"): string {
-    const hostFormat = hostName === "codex" ? `When a step says AskUserQuestion, explain the decision, the stakes and the tradeoffs in chat.
-For two or three choices with a suitable picker, give your recommendation and reason when appropriate,
-then use \`request_user_input\` in the same turn. Keep the question short and give each choice a distinct
-label and a brief description. The picker collects the answer; explain the decision only once.
+    const hostFormat = hostName === "codex" ? `When a step says AskUserQuestion, explain the decision, the stakes and the tradeoffs in chat. For two or three choices, use \`request_user_input\` in the same turn if it can present the question as intended. Give a recommendation and its reason when appropriate. Give each option a short, distinct label and description. The picker collects the answer; explain the decision only once.
 
-Choose the format before showing the question. In an interactive session, ask the full question
-in chat and wait if the tool is missing, unavailable in the current mode, or cannot show every
-choice. In that chat question, show four or more alternatives together, including any stop choice,
-or all four actions for the current independent item. If the skill needs free text instead of a
-menu choice, ask for the user's own words in an interactive session.`
+Choose the format before showing the question. For four or more mutually exclusive choices, present one numbered chat question with every option, including any stop option. For independent scope items, show the current item's four scope actions. For other independent questions, ask one at a time with the skill's own options. Use the chat format below in an interactive session if the picker is missing, unavailable in this mode, or cannot show all the choices. If the step needs free text, ask for the user's own words. In a spawned session, follow the session rule below instead of asking in chat.`
         : `Prefer a listed \`mcp__*__AskUserQuestion\` tool; otherwise use native AskUserQuestion if listed.
 Use this decision brief for ordinary tool questions. Keep the labels and option keys as shown:
 
@@ -53,34 +46,18 @@ rest if none fits; ask about the remaining alternatives only then.`;
 
 ${hostFormat}
 
-Start at \`D1\` for each skill invocation and number questions in order. Write titles, explanations,
-recommendations, tradeoffs and impacts in the user's current language. For choices that differ in coverage,
-use \`Completeness: N/10\` (10 = complete, 7 = happy path, 3 = shortcut). For choices that differ
-in kind, use \`Note: options differ in kind, not coverage — no completeness score.\` instead.
-When effort matters, give both time estimates, e.g. \`(human: ~2 days / AI: ~15 min)\`.
+Start at \`D1\` for each skill invocation and number questions in order. Write titles, explanations, recommendations, tradeoffs and impacts in the user's current language. Score options only when they differ in coverage within the agreed scope. Use \`Completeness: N/10\`: 10 = complete, 7 = happy path, 3 = shortcut. Do not invent scores or expand the task to raise one. When options differ in kind, use \`Note: options differ in kind, not coverage — no completeness score.\` When effort matters, give both estimates, for example \`(human: ~2 days / AI: ~15 min)\`.
 
-If a skill requires a neutral question and the picker would force a recommendation, use the session
-rule below before opening it. For an upgrade notice, present **Upgrade now**, **Not now** and
-**Never ask again** as equal choices. Omit scores, recommendations and defaults. Without an
-explicit answer, do not install anything or save a preference.
+When a skill calls for a neutral question and the picker would force a recommendation, use the session rule before showing it. Follow the skill’s own instructions for presenting the choices.
 
 ### When to wait or use chat
 
-Use any answer the tool returns. If a call may have shown the question, wait for its answer;
-do not retry or ask again in chat. If it definitely failed without showing the question and the
-skill calls for a text question, follow the session rule now. Otherwise retry the same call once
-if not already retried. Use its answer; if the retry may have shown the question, wait.
+Use any answer the tool returns. If the user cancels, stop that question. If it may already be on screen, wait for the original answer without retrying or asking again in chat. If it was never shown and the skill tells you to stop or ask in text, follow that instruction. For an ordinary failure before display, retry the same call at most once. Use any answer it returns. If delivery is uncertain, wait for the original answer. If the retry definitely failed before display, use the session rule below.
 
-When no suitable tool is available or the retry failed without showing the question:
-- \`spawned\`: take the recommended option within the authority the user gave you. If the step
-  requires the user's own approval, leave it pending, even if approval is recommended. Do not
-  send a text question.
-- \`interactive\` (also when \`SESSION_KIND\` is empty or absent): ask the current question in chat.
-  Use its D-number and title, explain the issue and stakes, then give one paragraph per choice
-  with 2–4 sentences on its tradeoffs. Include the applicable coverage score per choice or the
-  no-score note. For ordinary choices, give a \`Recommendation: <choice> because <reason>\` line
-  and mark the recommended choice \`(recommended)\`. Close with \`Net:\`, ask for the option letter or key, and wait. For free
-  text, accept the user's wording. Waiting here also ends the turn in plan mode.
+When the tool is unavailable or the last call definitely did not show the question, follow the skill's own stop condition, if any. Otherwise:
+
+- \`spawned\`: take a recommended option only within the authority the user gave you. Leave personal approval pending. Do not ask in chat.
+- \`interactive\` (also when \`SESSION_KIND\` is empty or absent): give the D-number and title, explain the issue and stakes, and give each choice its own paragraph with two to four sentences about the tradeoffs. For ordinary choices, include the applicable score or no-score note, give \`Recommendation: <choice> because <reason>\`, and mark that choice \`(recommended)\`. Close with \`Net:\`, ask for the option letter or key, and wait. For free text, accept the user's wording. Waiting for the reply also ends the turn in plan mode.
 
 Match a typed reply to its D-number, including any suffix. A bare letter answers the one pending
 question; if several are open, ask which one it answers. For irreversible or destructive actions,
@@ -100,12 +77,7 @@ For worked examples with more than four options, read \`\${PARAX_ROOT}/docs/asku
 
 ### Accepted shortcuts
 
-If the user explicitly accepts a lasting architecture or scope cut rated 7/10 or lower, record it
-immediately with \`scope=repo\` and \`source=user\`. State how far it goes, what it leaves out and
-when to finish it. Use the write example in Context Recovery, or supersede the old ID if replacing
-an active decision. On success, use the returned ID to mark each shortcut in the same code edit:
-\`parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>\`. On failure, report the
-actual error and add no marker. Do not record a choice you made yourself as the user's decision.
+If the user explicitly accepts a lasting architecture or scope cut rated 7/10 or lower, record it immediately with \`scope=repo\` and \`source=user\`. State how far it goes, what it leaves out and when to finish it. Use the decision write example provided by this skill; to replace an active decision, use \`supersede\` with its exact ID. On success, use the returned ID to mark each shortcut in the same code edit: \`parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>\`. On failure, report the actual error and add no marker. Do not record a choice you made yourself as the user's decision.
 
 Write non-ASCII characters directly in UTF-8, using only the escapes JSON requires. For CJK
 examples, read \`\${PARAX_ROOT}/docs/askuserquestion-cjk.md\`.`;

@@ -201,7 +201,7 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
 
 ## Entry, Scope and Safety
 
-明确只报告时，直接沿用目标、范围和已有决定交 [QA-only](qa-only-doc.md)，不进入可写流程。仅在用户意图确实不清时补问。实际宿主处于 [Plan Mode](scripts/resolvers/preamble/gen-plan-mode.md#flow) 时，按 [Completion Status](scripts/resolvers/preamble/gen-completion-status.md#flow) 区分可执行的取证和 ParaX 状态目录写入，与受限的非 Plan 项目写入。已有批准的源码、测试、CI、项目说明、根 TODOS.md、工作树及 Git 操作仍受宿主限制；保留准确对象、输入、授权和原停点，说明待执行，先完成独立检查。待写项目不挡退出；实际恢复可写后从原步骤按原决定续做，不重问、不重放。QA 不执行规划评审的退出检查。
+明确只报告时，直接沿用目标、范围和已有决定交 [QA-only](qa-only-doc.md)，不进入可写流程。仅在用户意图确实不清时补问。实际宿主处于 [Plan Mode](scripts/resolvers/preamble/gen-plan-mode.md#flow) 时，按该节的写入限制区分可执行的取证和 ParaX 状态目录写入，与受限的非 Plan 项目写入。已有批准的源码、测试、CI、项目说明、根 TODOS.md、工作树及 Git 操作仍受宿主限制；保留准确对象、输入、授权和原停点，说明待执行，先完成独立检查。待写项目不挡退出；实际恢复可写后从原步骤按原决定续做，不重问、不重放。QA 不执行规划评审的退出检查。
 
 检查实际仓库、分支、工作树和目标。引用既有 `BASE_BRANCH_DETECT`，差异使用真实返回的基线；不写死 main，不把空 merge-base 或 Git 失败当成没有改动。不创建分支、worktree，不自动合并或推送。默认分支上也可以验证明确的应用、接口或命令。
 

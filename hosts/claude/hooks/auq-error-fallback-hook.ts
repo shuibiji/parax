@@ -3,10 +3,9 @@
  * @fileoverview 在 AskUserQuestion 失败后注入对应会话类型的降级指令
  */
 
-import {spawnSync} from "node:child_process";
-import {appendFileSync, existsSync, mkdirSync} from "node:fs";
+import {appendFileSync, mkdirSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, join, resolve} from "node:path";
+import {join} from "node:path";
 
 /**
  * AskUserQuestion 钩子的输入字段
@@ -15,7 +14,8 @@ interface HookStdin {
     hook_event_name?: string;
     tool_name?: string;
     tool_response?: unknown;
-    cwd?: string;
+    error?: string;
+    is_interrupt?: boolean;
 }
 
 // 钩子支持回显的事件名称
@@ -61,15 +61,6 @@ function readStdin(): Promise<string> {
         process.stdin.on("error", () => resolveInput(buffer));
         setTimeout(() => resolveInput(buffer), 2000);
     });
-}
-
-/**
- * 解析需要回显给宿主的实际事件名称
- * @param stdin 钩子输入
- * @returns 受支持的事件名称
- */
-function resolveEvent(stdin: HookStdin): FallbackEvent {
-    return stdin.hook_event_name === "PostToolUseFailure" ? "PostToolUseFailure" : "PostToolUse";
 }
 
 /**
@@ -132,42 +123,18 @@ export function isErrorResponse(response: unknown): boolean {
 }
 
 /**
- * 探测当前 Claude 会话类型
- * @param cwd 当前工作目录
- * @returns 会话类型
- */
-export function sessionKind(cwd?: string): "spawned" | "interactive" {
-    try {
-        const here = dirname(new URL(import.meta.url).pathname);
-        const bin = resolve(here, "..", "..", "..", "bin", "parax-session-kind");
-        const result = spawnSync("bun", [bin], {
-            encoding: "utf-8",
-            timeout: 3000,
-            cwd: cwd && existsSync(cwd) ? cwd : undefined,
-        });
-        const output = (result.stdout || "").trim();
-        if (output === "spawned" || output === "interactive") {
-            return output;
-        }
-    } catch (error) {
-        logHookError(`sessionKind: ${(error as Error).message}`);
-    }
-    return "interactive";
-}
-
-/**
  * 生成当前会话类型的 AskUserQuestion 降级指令
  * @param kind 会话类型
  * @returns 降级指令
  */
 export function directiveFor(kind: "spawned" | "interactive"): string {
-    const lead = "If the question may already have been shown, wait for the answer; do not retry or ask again in chat. If it was never shown and the skill calls for a text question, follow the session rule now. Otherwise, retry the same call once if not already retried. Use any answer it returns. If the retry may have shown the question, wait. If it failed without showing the question, follow the session rule: ";
+    const lead = "If the question may have reached the user, wait for the original answer. If it was never shown, follow the skill's own instructions to stop or ask in text. Otherwise retry the same call at most once. Use any answer it returns. If delivery is uncertain, wait. If it definitely failed again before showing the question, follow the session rule below. ";
     switch (kind) {
         case "spawned":
-            return lead + "SESSION_KIND=spawned — take the recommended option within the authority the user gave you. If the step requires the user's own approval, leave it pending, even if approval is recommended. Do not send a text question.";
+            return lead + "SESSION_KIND=spawned. Do not ask in chat. Take a recommended option only within the authority the user gave you. Leave decisions that need the user's own approval pending.";
         case "interactive":
         default:
-            return lead + "SESSION_KIND=interactive — present the skill's choices in chat and wait for the reply. Use the shared question format if the skill includes it.";
+            return lead + "SESSION_KIND=interactive. Ask the same question in chat and wait. Use the skill's question format if it has one.";
     }
 }
 
@@ -177,31 +144,37 @@ export function directiveFor(kind: "spawned" | "interactive"): string {
 async function main(): Promise<void> {
     const raw = await readStdin();
     if (!raw.trim()) {
-        return defer("PostToolUse");
+        process.exit(0);
     }
     let stdin: HookStdin;
     try {
         stdin = JSON.parse(raw);
     } catch (error) {
         logHookError(`stdin parse: ${(error as Error).message}`);
-        return defer("PostToolUse");
+        process.exit(0);
     }
 
-    const event = resolveEvent(stdin);
+    const event = stdin?.hook_event_name;
+    if (event !== "PostToolUse" && event !== "PostToolUseFailure") {
+        process.exit(0);
+    }
     const toolName = stdin.tool_name || "";
     if (toolName !== "AskUserQuestion" && !/^mcp__.+__AskUserQuestion$/.test(toolName)) {
         return defer(event);
     }
-    if (!isErrorResponse(stdin.tool_response)) {
+    if (event === "PostToolUseFailure") {
+        if (stdin.is_interrupt || !stdin.error?.trim()) {
+            return defer(event);
+        }
+    } else if (!isErrorResponse(stdin.tool_response)) {
         return defer(event);
     }
-
-    inject(event, directiveFor(sessionKind(stdin.cwd)));
+    inject(event, directiveFor(process.env["PARAX_SESSION_KIND"] === "spawned" ? "spawned" : "interactive"));
 }
 
 if (import.meta.main) {
     main().catch((error) => {
         logHookError(`main crash: ${(error as Error).message}`);
-        defer("PostToolUse");
+        process.exit(0);
     });
 }

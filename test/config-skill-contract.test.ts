@@ -86,6 +86,11 @@ describe("session configuration entry", () => {
             expect(product).not.toContain("## Preamble");
             expect(product).toContain(host === "claude" ? "AskUserQuestion" : "request_user_input");
             expect(product).toMatch(/present the same choices in text and wait/i);
+            expect(product).toContain("In an interactive session, if the tool is absent or its call failed before showing the question, present the same choices in text and wait for the user's reply.");
+            const stop = product.indexOf("If `PARAX_SESSION_KIND=spawned`, stop after displaying the settings.");
+            expect(stop).toBeGreaterThan(-1);
+            expect(product.indexOf("Otherwise, ask which setting and action")).toBeGreaterThan(stop);
+            expect(product).toContain("In a spawned session, leave any missing choice pending without asking in chat or changing any settings.");
             expect(product).toMatch(/delivery is uncertain, leave it pending/i);
             expect(product).toMatch(/Cancellation, no answer, view-only, or an incomplete choice makes no change/i);
         }

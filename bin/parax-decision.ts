@@ -104,7 +104,7 @@ function output(value: unknown): void {
  * @param rows 当前有效决定
  * @returns 保持结构不变的安全输出
  */
-function datamarkRows(rows: readonly ActiveDecision[]): Array<Record<string, unknown>> {
+export function datamarkRows(rows: readonly ActiveDecision[]): Array<Record<string, unknown>> {
     return rows.map((decision) => {
         const marked: Record<string, unknown> = {...decision};
         for (const field of DATAMARK_FIELDS) {

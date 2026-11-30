@@ -8,10 +8,12 @@ import {dirname, join} from "node:path";
 
 import {routingBlockForHost, type RoutingHost} from "../lib/routing-rules.ts";
 import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
+import {npmStub, type NpmStub} from "./helpers/npm-stub.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = `${join(ROOT, "bin")}/`;
+let npm: NpmStub;
 let sandbox = UNINITIALIZED_DIR;
 let home = UNINITIALIZED_DIR;
 
@@ -22,12 +24,9 @@ let home = UNINITIALIZED_DIR;
  */
 function routingProbe(host: "claude" | "codex"): string {
     const rendered = genPreambleBash("${PARAX_ROOT}", BIN, host);
-    const start = rendered.indexOf("ROUTING_STATE=");
-    const endMarker = 'echo "ROUTING_DECLINED: $ROUTING_DECLINED"';
-    const end = rendered.indexOf(endMarker, start);
-    expect(start).toBeGreaterThan(-1);
-    expect(end).toBeGreaterThan(start);
-    return rendered.slice(start, end + endMarker.length);
+    const command = rendered.match(/^bun ".*parax-preamble-start\.ts" --host (?:claude|codex)$/m);
+    expect(command).not.toBeNull();
+    return command![0];
 }
 
 /**
@@ -35,25 +34,27 @@ function routingProbe(host: "claude" | "codex"): string {
  * @param host 目标宿主
  * @returns 路由状态输出
  */
-function runProbe(host: "claude" | "codex"): string {
+function runProbe(host: "claude" | "codex") {
     const child = Bun.spawnSync([
         "bash",
         "-c",
-        `REPO_ROOT="$PWD"\n${routingProbe(host)}\nprintf 'RESULT: %s %s\\n' "$HAS_ROUTING" "$ROUTING_DECLINED"`,
+        routingProbe(host),
     ], {
         cwd: sandbox,
-        env: {
+        env: npm.env({
             ...process.env,
+            PARAX_SESSION_KIND: "interactive",
             HOME: home,
             CLAUDE_CONFIG_DIR: join(home, ".claude"),
             CODEX_HOME: join(home, ".codex"),
             PARAX_STATE_ROOT: join(home, ".parax"),
-        },
+        }),
         stdout: "pipe",
         stderr: "pipe",
     });
     expect(child.exitCode, child.stderr.toString()).toBe(0);
-    return child.stdout.toString();
+    const stdout = child.stdout.toString();
+    return {routing: stdout.match(/^HAS_ROUTING: (.*)$/m)?.[1], declined: stdout.match(/^ROUTING_DECLINED: ?(.*)$/m)?.[1], stdout, stderr: child.stderr.toString()};
 }
 
 /**
@@ -91,11 +92,13 @@ function setRoutingDeclined(value: "true" | "false"): void {
 }
 
 beforeEach(() => {
+    npm = npmStub("1.0.0");
     sandbox = mkdtempSync(join(tmpdir(), "parax-routing-probe-"));
-    home = join(sandbox, "home");
+    home = join(sandbox, "home with spaces");
 });
 
 afterEach(() => {
+    npm.dispose();
     rmSync(sandbox, {recursive: true, force: true});
 });
 
@@ -105,7 +108,7 @@ describe("routing probe", () => {
         ["codex", join(".codex", "AGENTS.md")],
     ] as const)("detects %s routing in the global instruction file", (host, relative) => {
         writeRouting(join(home, relative), host);
-        expect(runProbe(host)).toContain("RESULT: yes false");
+        expect(runProbe(host)).toMatchObject({routing: "yes", declined: "false"});
     });
 
     test.each([
@@ -113,13 +116,15 @@ describe("routing probe", () => {
         ["codex", "AGENTS.md"],
     ] as const)("detects %s routing in the project instruction file", (host, file) => {
         writeRouting(join(sandbox, file), host);
-        expect(runProbe(host)).toContain("RESULT: yes false");
+        expect(runProbe(host)).toMatchObject({routing: "yes", declined: "false"});
     });
 
     test.each(["claude", "codex"] as const)(
         "reports no %s routing when both instruction files are absent",
         (host) => {
-            expect(runProbe(host)).toContain("RESULT: no false");
+            const result = runProbe(host);
+            expect(result).toMatchObject({routing: "no", declined: "false"});
+            expect(JSON.parse(result.stdout.match(/^ROUTING_STATUS: (.+)$/m)![1]!).global.path).toBe(join(home, host === "codex" ? ".codex/AGENTS.md" : ".claude/CLAUDE.md"));
         },
     );
 
@@ -127,9 +132,9 @@ describe("routing probe", () => {
         "preserves and resets the routing_declined config gate for %s",
         (host) => {
             setRoutingDeclined("true");
-            expect(runProbe(host)).toContain("RESULT: no true");
+            expect(runProbe(host)).toMatchObject({routing: "no", declined: "true"});
             setRoutingDeclined("false");
-            expect(runProbe(host)).toContain("RESULT: no false");
+            expect(runProbe(host)).toMatchObject({routing: "no", declined: "false"});
         },
     );
 
@@ -139,7 +144,7 @@ describe("routing probe", () => {
     ] as const)("accepts duplicate %s routing markers without another offer", (host, global, project) => {
         writeRouting(join(home, global), host);
         writeRouting(join(sandbox, project), host);
-        expect(runProbe(host)).toContain("RESULT: yes false");
+        expect(runProbe(host)).toMatchObject({routing: "yes", declined: "false"});
     });
 
     test.each([
@@ -149,7 +154,7 @@ describe("routing probe", () => {
         const file = join(home, relative);
         mkdirSync(dirname(file), {recursive: true});
         writeFileSync(file, "## Other routing\n\nRules\n", "utf8");
-        expect(runProbe(host)).toContain("RESULT: no false");
+        expect(runProbe(host)).toMatchObject({routing: "no", declined: "false"});
     });
 
     test.each([
@@ -159,13 +164,17 @@ describe("routing probe", () => {
         const file = join(home, global);
         mkdirSync(dirname(file), {recursive: true});
         writeFileSync(file, "## Skill routing\n\nMy own rules\n", "utf8");
-        expect(runProbe(host)).toContain("RESULT: yes false");
+        expect(runProbe(host)).toMatchObject({routing: "yes", declined: "false"});
         writeFileSync(file, Buffer.from([0xff, 0x0a]));
         const unreadable = runProbe(host);
-        expect(unreadable).toContain("RESULT: error false");
-        expect(unreadable).toContain(`ROUTING_STATUS: routing command failed: routing instructions are not valid UTF-8 at ${file}`);
+        expect(unreadable).toMatchObject({routing: "error", declined: "false"});
+        expect(unreadable.stdout).not.toContain("ROUTING_STATUS:");
+        expect(unreadable.stderr).toContain(`routing instructions are not valid UTF-8 at ${file}`);
         writeRouting(join(sandbox, project), host);
-        expect(runProbe(host)).toContain("RESULT: yes false");
+        const mixed = runProbe(host);
+        expect(mixed).toMatchObject({routing: "yes", declined: "false"});
+        expect(mixed.stderr).toContain(`routing instructions are not valid UTF-8 at ${file}`);
+        expect(JSON.parse(mixed.stdout.match(/^ROUTING_STATUS: (.+)$/m)![1]!)).toMatchObject({effective: "project"});
     });
 
     test("skips the optional offer when the config file is corrupt", () => {
@@ -173,7 +182,7 @@ describe("routing probe", () => {
         mkdirSync(dirname(config), {recursive: true});
         writeFileSync(config, "{broken\n", "utf8");
         const result = runProbe("claude");
-        expect(result).toContain("RESULT: no ");
-        expect(result).not.toContain("RESULT: no false");
+        expect(result).toMatchObject({routing: "no", declined: ""});
+        expect(result.stderr).toContain(`config: ${config} is not valid JSON:`);
     });
 });

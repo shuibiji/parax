@@ -287,13 +287,13 @@ function selectCodexModel(modelArg: string | null): CodexModelChoice {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return fallback;
         }
-        return warn(`cannot read ${printable(configPath)}`);
+        return warn(`cannot read ${printable(configPath)}: ${printable((error as Error).message)}`);
     }
     let config: Record<string, unknown>;
     try {
         config = Bun.TOML.parse(text) as Record<string, unknown>;
-    } catch {
-        return warn(`${printable(configPath)} is not valid TOML`);
+    } catch (error) {
+        return warn(`${printable(configPath)} is not valid TOML: ${printable((error as Error).message)}`);
     }
     if (!Object.hasOwn(config, "model")) {
         return fallback;
@@ -1052,6 +1052,9 @@ function installCodex(host: HostConfig): void {
                 details = `\n${build.stderr.trim()}`;
             }
             throw new Error(`${host.name} build exited ${build.status ?? "unknown"}${details}`);
+        }
+        if (build.stderr) {
+            process.stderr.write(build.stderr);
         }
         if (isOwnedRuntime(host)) {
             // 复制运行时前先保留所有权证据

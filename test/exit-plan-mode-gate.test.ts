@@ -84,9 +84,9 @@ describe("gate generator remains blocking", () => {
         expect(gate, "Check 6 ledger read is missing").toContain("`parax-review-log.ts read`");
         expect(gate.indexOf("parax-review-log.ts write"), "Ledger read precedes write")
             .toBeLessThan(gate.indexOf("parax-review-log.ts read"));
-        expect(gate, "Gate no longer blocks ExitPlanMode").toContain("do NOT call ExitPlanMode");
+        expect(gate, "Gate no longer blocks ExitPlanMode").toContain("Leave plan mode only after the applicable checks pass.");
         expect(gate.replace(/\s+/g, " "), "No-plan skip is missing")
-            .toContain("If no Plan is selected in this invocation's context (for example, a standalone `/parax-codex consult` against a diff), skip every check below.");
+            .toContain("If no Plan is selected for this invocation, skip the checks below.");
         for (const number of [1, 2, 3, 4, 5, 6]) {
             expect(gate, `Check number ${number} is missing`)
                 .toMatch(new RegExp(`^${number}\\. `, "m"));

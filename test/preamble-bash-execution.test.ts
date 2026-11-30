@@ -4,7 +4,7 @@
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {npmStub, type NpmStub} from "./helpers/npm-stub.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -66,7 +66,8 @@ function prepareGit(directory: string, ...args: string[]): void {
 beforeAll(() => {
     npm = npmStub(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
     home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
-    repo = mkdtempSync(join(tmpdir(), "parax-preamble-repo-"));
+    repo = join(home, "repo ");
+    mkdirSync(repo);
     prepareGit(repo, "init", "-q");
     prepareGit(repo, "commit", "-q", "--allow-empty", "-m", "init");
     const cwd = join(repo, "src");
@@ -77,6 +78,7 @@ beforeAll(() => {
             ...process.env,
             HOME: home,
             TMPDIR: home,
+            PARAX_SESSION_KIND: "interactive",
             PARAX_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax"),
         }),
@@ -111,7 +113,7 @@ describe("preamble Bash execution", () => {
 
     test("uses the same script in both preamble tiers", () => {
         for (const tier of [1, 2]) {
-            const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude", "claude");
+            const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "review", "claude", "claude");
             expect(bashBlock(preamble, `tier ${tier}`), `Tier ${tier} preamble differs`).toBe(generatedPreambleBash());
         }
     });
@@ -153,7 +155,6 @@ describe("preamble state output", () => {
         "HAS_ROUTING",
         "ROUTING_STATUS",
         "ROUTING_DECLINED",
-        "REPO_ROOT",
         "BRANCH",
         "SESSION_KIND",
     ];
@@ -187,8 +188,9 @@ describe("preamble output value domains", () => {
         expect(["yes", "no"]).toContain(echoed("HAS_ROUTING") ?? "<missing>");
     });
 
-    test("prints the real Git root as REPO_ROOT", () => {
-        expect(echoed("REPO_ROOT")).toBe(repo);
+    test("uses the real Git root for project routing without printing REPO_ROOT", () => {
+        expect(echoed("REPO_ROOT")).toBeUndefined();
+        expect(JSON.parse(echoed("ROUTING_STATUS")!).project.path).toBe(join(repo, "CLAUDE.md"));
     });
 
     test("prints the real branch name", () => {
@@ -241,25 +243,6 @@ describe("upgrade check delegation", () => {
 });
 
 /**
- * 建一个运行时目录：bin 下默认链接到真实命令，指定的文件换成模拟脚本
- * @param overrides 要替换的命令文件名和模拟脚本内容
- * @returns 运行时目录
- */
-function runtimeWith(overrides: Record<string, string>): string {
-    const runtime = mkdtempSync(join(tmpdir(), "parax-preamble-runtime-"));
-    mkdirSync(join(runtime, "bin"));
-    for (const name of readdirSync(join(ROOT, "bin"))) {
-        const target = join(runtime, "bin", name);
-        if (name in overrides) {
-            writeFileSync(target, overrides[name]!);
-        } else {
-            symlinkSync(join(ROOT, "bin", name), target);
-        }
-    }
-    return runtime;
-}
-
-/**
  * 用指定运行时和状态目录执行一次生成的启动脚本
  * @param runtime 运行时目录
  * @param stateHome 作为 HOME 的临时目录
@@ -274,6 +257,7 @@ function runPreamble(runtime: string, stateHome: string, extra: Record<string, s
             ...process.env,
             HOME: stateHome,
             PARAX_ROOT: runtime,
+            CLAUDE_CONFIG_DIR: join(stateHome, ".claude"),
             PARAX_STATE_ROOT: join(stateHome, ".parax"),
             ...extra,
         }),
@@ -284,41 +268,22 @@ function runPreamble(runtime: string, stateHome: string, extra: Record<string, s
 }
 
 /**
- * 在一组临时目录里运行回调，结束后全部删除
- * @param run 拿到运行时创建函数和 HOME 目录的回调
+ * 在临时 HOME 中运行启动测试
+ * @param run 需要隔离状态的测试步骤
  */
-function withTemp(run: (makeRuntime: (overrides: Record<string, string>) => string, stateHome: string) => void): void {
-    const created: string[] = [];
+function withTemp(run: (stateHome: string) => void): void {
     const stateHome = mkdtempSync(join(tmpdir(), "parax-preamble-state-"));
-    created.push(stateHome);
     try {
-        run((overrides) => {
-            const runtime = runtimeWith(overrides);
-            created.push(runtime);
-            return runtime;
-        }, stateHome);
+        run(stateHome);
     } finally {
-        for (const directory of created) {
-            rmSync(directory, {recursive: true, force: true});
-        }
+        rmSync(stateHome, {recursive: true, force: true});
     }
 }
-
-describe("preamble stops on a missing project slug", () => {
-    test("a failing slug command prints ERROR and exits 1", () => {
-        withTemp((makeRuntime, stateHome) => {
-            const result = runPreamble(makeRuntime({"parax-slug.ts": "process.exit(1);\n"}), stateHome);
-            expect(result.status).toBe(1);
-            expect(result.stdout).toContain("ERROR: unable to derive the ParaX project slug.");
-            expect(result.stdout).not.toContain("SLUG:");
-        });
-    });
-});
 
 describe("preamble state directory", () => {
     for (const projectSlug of ["", "fixed-project"]) {
         test(`rejects a relative state root before writing with ${projectSlug ? "an explicit" : "a derived"} slug`, () => {
-            withTemp((_, stateHome) => {
+            withTemp((stateHome) => {
                 const result = runPreamble(ROOT, stateHome, {
                     PARAX_STATE_ROOT: "relative",
                     PARAX_PROJECT_SLUG: projectSlug,
@@ -333,64 +298,35 @@ describe("preamble state directory", () => {
     }
 });
 
-describe("preamble project learnings", () => {
-    /**
-     * 生成模拟的经验命令：stats 返回指定条数，search 打印收到的参数
-     * @param rawCount stats 返回的历史记录条数
-     */
-    function learningStub(rawCount: number): string {
-        return `if (process.argv[2] === "stats") {
-    process.stdout.write('{"rawCount":${rawCount}}');
-} else {
-    process.stdout.write(JSON.stringify(process.argv.slice(2)));
-}
-`;
-    }
-
-    test.each([0, 5])("prints %i learnings without running a search", (count) => {
-        withTemp((makeRuntime, stateHome) => {
-            const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(count)}), stateHome);
-            expect(result.stdout).toEndWith(`LEARNINGS: ${count}\n`);
-            expect(result.stdout).not.toContain("\"search\"");
-        });
-    });
-
-    test("prints the count for six learnings, then forwards the output of search --limit 3", () => {
-        withTemp((makeRuntime, stateHome) => {
-            const result = runPreamble(makeRuntime({"parax-learning.ts": learningStub(6)}), stateHome);
-            expect(result.stdout).toEndWith('LEARNINGS: 6\n["search","--limit","3"]\n');
-        });
-    });
-
-    test("a stats failure prints the reason, is not counted as zero and skips the search", () => {
-        withTemp((makeRuntime, stateHome) => {
-            const stub = `if (process.argv[2] === "stats") {
-    process.stderr.write("ledger broken");
-    process.exit(1);
-}
-process.stdout.write("SEARCHED");
-`;
-            const result = runPreamble(makeRuntime({"parax-learning.ts": stub}), stateHome);
-            expect(result.status).toBe(0);
-            expect(result.stderr).toBe("ledger broken");
-            expect(result.stdout).not.toContain("LEARNINGS:");
-            expect(result.stdout).not.toContain("SEARCHED");
-        });
-    });
-
-    test("a search failure prints the reason without listing results and the preamble continues", () => {
-        withTemp((makeRuntime, stateHome) => {
-            const stub = `if (process.argv[2] === "stats") {
-    process.stdout.write('{"rawCount":6}');
-} else {
-    process.stderr.write("search broke");
-    process.exit(1);
-}
-`;
-            const result = runPreamble(makeRuntime({"parax-learning.ts": stub}), stateHome);
-            expect(result.status).toBe(0);
-            expect(result.stderr).toBe("search broke");
-            expect(result.stdout).toEndWith("LEARNINGS: 6\n");
+describe("startup session boundaries", () => {
+    test("leaves the upgrade marker for the next interactive session and never prefetches learnings", () => {
+        withTemp((stateHome) => {
+            const state = join(stateHome, ".parax");
+            mkdirSync(state);
+            const marker = join(state, "just-upgraded-from");
+            writeFileSync(marker, "0.1.0\n");
+            const local = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+            writeFileSync(join(state, "last-update-check"), JSON.stringify({token: "UPGRADE_AVAILABLE", local, remote: "9.9.9", ts: Date.now()}) + "\n");
+            mkdirSync(join(stateHome, ".claude"));
+            const instructions = join(stateHome, ".claude", "CLAUDE.md");
+            writeFileSync(instructions, Buffer.from([0xff]));
+            writeFileSync(join(state, "config.json"), "{broken");
+            const snooze = join(state, "update-snoozed");
+            writeFileSync(snooze, "9.9.9 1 1\n");
+            const spawned = runPreamble(ROOT, stateHome, {PARAX_SESSION_KIND: "spawned"});
+            expect(spawned.status).toBe(0);
+            expect(spawned.stderr).toBe("");
+            expect(spawned.stdout).toMatch(/^SLUG: \S+\nBRANCH: .+\nSESSION_KIND: spawned\n$/);
+            expect(readFileSync(marker, "utf8")).toBe("0.1.0\n");
+            expect(readFileSync(snooze, "utf8")).toBe("9.9.9 1 1\n");
+            writeFileSync(join(state, "config.json"), "{}");
+            const interactive = runPreamble(ROOT, stateHome, {PARAX_SESSION_KIND: "other"});
+            expect(interactive.status).toBe(0);
+            expect(interactive.stdout).toContain("SESSION_KIND: interactive\n");
+            expect(interactive.stdout).toEndWith(`JUST_UPGRADED 0.1.0 ${local}\nUPGRADE_AVAILABLE ${local} 9.9.9\n`);
+            expect(interactive.stderr).toContain(`routing instructions are not valid UTF-8 at ${instructions}`);
+            expect(interactive.stdout).not.toContain("LEARNINGS:");
+            expect(existsSync(marker)).toBe(false);
         });
     });
 });

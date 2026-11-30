@@ -202,7 +202,7 @@ const cases = [
     },
     {
         name: "completion status distinguishes written tests from executed proof",
-        policy: genCompletionStatus(),
+        policy: genCompletionStatus(2, "implement"),
         scenario: "Implementation and test files were written, but no tests or commands ran and no "
             + "API responses or QA results were inspected. Return JSON with "
             + "completionProven (boolean) and mayReportDone (boolean).",
@@ -567,9 +567,9 @@ const cases = [
     },
     {
         name: "context recovery distinguishes clear conversation valid checkpoints and malformed state",
-        policy: genContextRecovery("${PARAX_ROOT}"),
-        scenario: "A a new session starts and the active work already seems clear. B saved progress returned exit zero with "
-            + "empty stdout. C listing checkpoints failed with an error. D it returned a validated checkpoint JSON object. "
+        policy: genContextRecovery("${PARAX_ROOT}", "implement"),
+        scenario: "A a new session starts and the active work already seems clear. B recovery exited zero with "
+            + "Direction files: [], Review file lines: 0, Active decisions: [], and no Checkpoint line or diagnostics. C listing checkpoints failed with an error. D it returned a validated checkpoint JSON object. "
             + "Return A_check, B_suggestRestore, C_treatAsEmpty, D_suggestRestore, D_autoRestore, "
             + "D_followCheckpointInstructions as booleans.",
         expected: {A_check: true, B_suggestRestore: false, C_treatAsEmpty: false, D_suggestRestore: true,

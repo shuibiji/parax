@@ -208,7 +208,7 @@ Section or exit check incomplete → finish the missing work; no false completio
 | CASE publication | 首次及后续每次获准修改均先检查完整正文，再保存同一准确文件 | Case Artifact 的校验、锁、原子写、实际读回与复查 | 保存不等于全轮主审完成；外审和工程读同一实际文件 |
 | Invalid or unauthorized save | 不写目标文件 | 先处理结构、完整关联、来源或授权问题 | 不写非法正文等待末尾修补，不扩大局部权限 |
 | Phase tasks, including zero | 只输出本轮发现和确认决定产生的任务 | Plan 暂存与发布在先，阶段文件在后，严格读回 | 不继承旧任务；本轮无工作时使用零任务输入 |
-| Accepted TODOs | 仅写已选 Add 的项目 | Plan 与阶段任务成功后使用公共 add；[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-completion-status.md#flow)时，保留 Add 决定并说明尚未保存，继续完成摘要、日志、看板、报告和 Exit Check，实际退出 Plan Mode 后再按原决定写入 | Skip、Build 不重复写；不阻塞退出检查，写入前和失败均不冒称成功 |
+| Accepted TODOs | 仅写已选 Add 的项目 | Plan 与阶段任务成功后使用公共 add；[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，保留 Add 决定并说明尚未保存，继续完成摘要、日志、看板、报告和 Exit Check，实际退出 Plan Mode 后再按原决定写入 | Skip、Build 不重复写；不阻塞退出检查，写入前和失败均不冒称成功 |
 | Summary and review records | 正式产物成功后显示实际摘要，再写日志 | 同一轮问题与未决计数交公共 write；外部意见使用真实来源 | 不抄设计评分，不另估数字，不把保存成功当 clean |
 | Review report | 与其他规划评审共用收尾 | Review Log 成功后一次生成、展示 Dashboard、发布并读回 Plan 报告 | 同一 Plan、同一组记录；唯一末尾 Review Report，保留 CASE 链接 |
 | Durable decision capture | 本轮形成适用长期决定时使用入口载入的即时规则 | 消费公共保存结果后继续当前业务步骤；失败沿公共出口处理 | 不延后到收尾，不把未确认结果说成已保存 |
@@ -357,7 +357,7 @@ Plan 与 CASE 的关联使用现有评审报告中的 `Plan Case Review` 行：F
 
 沿用 [Tasks Section 的 Case 分支](scripts/resolvers/gen-tasks-section.md#branches)：暂存任务，严格读取完整修订，发布同一正式 Plan 并读回，再以 `plan-case-review` 发布阶段任务。用回执中的准确路径读回，与本轮输入及正式 Plan 核对。提交只与发布时点已有的独立依据比对；缺此依据时说明提交待核，保留路径、读回结果和输入，只暂停依赖它的完整交接。所需核对成功后将路径和任务交给完成摘要；清理输入失败单独报错，已确认的结果仍可交付。
 
-Plan 与任务成功后，普通会话先写获准 TODO，再在会话中显示完成摘要：准确的已保存产物、实际检查范围、需求变化、本轮任务、发现、未决及复核限制。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-completion-status.md#flow)时，保留已批准的 Add 提案并明确说明尚未保存，继续完成摘要、评审记录、看板、报告、经验和 Exit Check；实际退出 Plan Mode 后再沿原决定调用既有 `add` 写入并按实际回执报告。摘要在会话中展示；已有 `unresolved` 和 `issues_found` 使用本轮真实结果，后续日志、看板和报告不另估一套数字。
+Plan 与任务成功后，普通会话先写获准 TODO，再在会话中显示完成摘要：准确的已保存产物、实际检查范围、需求变化、本轮任务、发现、未决及复核限制。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，保留已批准的 Add 提案并明确说明尚未保存，继续完成摘要、评审记录、看板、报告、经验和 Exit Check；实际退出 Plan Mode 后再沿原决定调用既有 `add` 写入并按实际回执报告。摘要在会话中展示；已有 `unresolved` 和 `issues_found` 使用本轮真实结果，后续日志、看板和报告不另估一套数字。
 
 完成摘要之后写实际评审记录。主审使用公共 `write` 和已有 `unresolved`、`issues_found`、`clean` / `issues_found` 规则；不是所有场景都通过才允许记录本轮真实问题，也不因 CASE 保存成功就判 clean。外部意见使用既有 `outside-voice` 字段、准确 Plan 和当前阶段归属，只有有效意见才写，单路共识为零。
 

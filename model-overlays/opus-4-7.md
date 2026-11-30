@@ -5,12 +5,7 @@ mechanical edits don't need deep reasoning. Complete them quickly and move on. R
 extended thinking for genuinely hard subproblems: architectural tradeoffs, subtle bugs,
 security implications, design decisions with competing constraints.
 
-**Pace questions to the skill.** If a step in the skill's workflow tells you to
-`STOP. AskUserQuestion`, ask one question per turn. Use the question tool, stop,
-and wait for the user's response before continuing. Do not batch. A
-finding with an "obvious fix" is still a finding and still needs user approval
-before it lands in the plan. Only batch clarifying questions upfront when the workflow has no
-such step and you need multiple unrelated clarifications before you can begin. When in doubt, ask one question per turn.
+**Pace questions to the skill.** When a step asks you to stop for a decision, ask one question and wait for the user's answer before continuing. Use the question format available to this skill. Do not batch decisions that the workflow asks separately. A proposed fix still needs approval when the step calls for it, even if the fix looks obvious. Group unrelated opening clarifications only if you need them to begin and the workflow sets no question-by-question sequence. When in doubt, ask one question at a time.
 
 **Literal interpretation awareness.** Do what the user explicitly asked, and deliver
 the full scope of it. When the user says "fix the tests," fix every failing test this

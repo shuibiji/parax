@@ -825,7 +825,7 @@ Build in the current Plan
 
 `Build in the current Plan` 表示在当前 finding 的处理过程中，把接受的设计决定写入同一个 `PLAN_TEMP`，严格回读，并沿用现有检查和重新评分步骤处理该要求，再结束当前检查；对应实施工作纳入最终阶段任务输入。已经取得的决定不重复询问，原有七项检查仍全部执行；不在 `/plan-design-review` 中编写应用代码。
 
-普通会话在正式 Plan 和阶段任务发布回读后，沿 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 逐项保存已批准提案。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-completion-status.md#flow)时，保留原 Add 决定和语义输入，说明根 `TODOS.md` 尚未写入；继续独立收尾，实际退出 Plan Mode 后再沿原决定调用 `add`。待写项不作为退出条件。按已有回执报告保存结果；单项失败或未确认时保留其输入和原诊断，继续其他独立项和收尾，不重写成功项。Skip 不写；Build 已在当前修订内处理，不重复提问。
+普通会话在正式 Plan 和阶段任务发布回读后，沿 [TODO Policy](scripts/resolvers/gen-todos-policy.md) 的 `add` 逐项保存已批准提案。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，保留原 Add 决定和语义输入，说明根 `TODOS.md` 尚未写入；继续独立收尾，实际退出 Plan Mode 后再沿原决定调用 `add`。待写项不作为退出条件。按已有回执报告保存结果；单项失败或未确认时保留其输入和原诊断，继续其他独立项和收尾，不重写成功项。Skip 不写；Build 已在当前修订内处理，不重复提问。
 
 <a id="pdr-18"></a>
 
