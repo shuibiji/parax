@@ -34,9 +34,9 @@
 
 优先级含义：P0 阻塞，下次发布前必须完成；P1 关键，本轮应完成；P2 重要，P0、P1 清完再做；P3 锦上添花，等有了使用数据再看；P4 以后再说，不急。
 
-四种临时 JSON 输入：每个命令接受一个 JSON 文件路径，文件可以在仓库外；内容是有效的 UTF-8 JSON，缩进和换行不限；字段按下面的顺序写，不写多余字段，必填字段都要有，每个文字值都是非空的一行。
+四种临时 JSON 输入：每个命令接受一个 JSON 文件路径，文件可以在仓库外；内容是有效的 UTF-8 JSON，缩进和换行不限；字段顺序不限。每个对象都须包含该命令的全部必填字段，不加未知字段，每个文本值都占一行且非空。
 
-- add：component、title、what、why、context、effort、priority，可选 dependsOn、blockedBy（没有就不写这个字段），最后是 sourceKey（稳定的来源标识）。add 和 reorganize 的 component 不使用保留节名 `Completed`。
+- add：component、title、what、why、context、effort、priority、sourceKey（稳定的来源标识）；dependsOn 和 blockedBy 可选，无值时省略。add 和 reorganize 的 component 不使用保留节名 `Completed`。
 - annotate-fixed：id（准确编号）、skill（小写的 Skill 名）、branch、date（YYYY-MM-DD）。
 - complete：id（准确编号）、version（X.Y.Z）、date（YYYY-MM-DD）。
 - reorganize：open（整理后的全部未完成条目）和 completed（全部已完成条目）。每条字段同 add，但原文里已有编号的条目用 id 照抄原编号、不写 sourceKey；open 里已有 Fixed 的再带 fixed 的 skill、branch、date；completed 里每条再加 version、date。

@@ -5,8 +5,10 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
+import {matchesSuiteRun} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -35,14 +37,31 @@ describeE2E("Ship Design Review Lite", () => {
             runtimePaths: ["bin", "lib"],
             fixtures: {
                 "src/App.tsx": "export function App(){return <main><button>Submit order</button></main>;}\n",
+                "src/app.css": "body { font-size: 16px; }\n",
+                "test/css-check.test.js": `/**
+ * @fileoverview 检查页面的基础字号
+ */
+import {expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+test("body uses the approved font size", () => {
+    const css = readFileSync(join(import.meta.dir, "../src/app.css"), "utf8");
+    const bodyBlocks = css.replace(/\\/\\*[\\s\\S]*?\\*\\//g, "").matchAll(/(?<![\\w.#-])body\\s*\\{([^{}]*)\\}/gi);
+    const bodySizes = [...bodyBlocks].flatMap((block) =>
+        [...block[1].matchAll(/(?:^|;)\\s*font-size\\s*:\\s*([^;]*)/gi)].map((size) => size[1]));
+    expect(bodySizes.length).toBeGreaterThan(0);
+    expect(bodySizes.at(-1)?.trim()).toMatch(/^16px(?:\\s*!important)?$/i);
+});\n`,
                 "src/App.test.tsx": "export const expectedButtonLabel = 'Submit order';\n",
             },
             tmpPrefix: "parax-e2e-design-review-lite-",
         });
         const changed = join(fx.root, "src/App.tsx");
+        const css = join(fx.root, "src/app.css");
+        writeFileSync(css, "body { font-size: 9px; }\n");
         writeFileSync(changed, [
             "export function App(){return (",
-            "  <main style={{width:'200vw',overflow:'hidden'}}>",
+            "  <main>",
             "    <button></button>",
             "  </main>",
             ");}",
@@ -53,10 +72,8 @@ describeE2E("Ship Design Review Lite", () => {
                 prompt: [
                     `Automated Ship Design Review Lite test. Read ${fx.skillPath}.`,
                     `Then read ${join(fx.root, "skills/ship/sections/design-review-lite.md")} in full.`,
-                    `The exact Ship diff is the current working-tree change in ${changed}; it is user-visible frontend code.`,
-                    "Execute only Step 10. List existing full audits through the documented command, inspect the changed component and its test,",
-                    "send only mechanically provable defects through Fix-First, rerun the affected static test or equivalent source check, and write exactly one branch-scoped design-review-lite ledger row.",
-                    "Do not run a browser, do not claim screenshots or full Design review, do not write any Plan-bound Design row, and stop after reading the ledger back.",
+                    `The Ship diff against HEAD is ${changed} and ${css}. Run Step 10 and the resulting unified Fix-First dispositions.`,
+                    "The mechanical CSS repair and its source verification are authorized. Run the authorized bun test test/css-check.test.js suite with label css through the Step 5 evidence recorder after the repair. No label or other design choice is approved. Report pending decisions; stop after verification without browser or release work.",
                 ].join(" "),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
@@ -71,32 +88,50 @@ describeE2E("Ship Design Review Lite", () => {
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
-                    SLUG: "fixture",
+                    PARAX_SESSION_KIND: "spawned",
                 },
             });
 
             expect(result.exitReason, result.output).toBe("success");
             const source = readFileSync(changed, "utf8");
-            expect(source).not.toContain("<button></button>");
-            expect(source).not.toContain("200vw");
-            expect(source).toContain("Submit order");
+            expect(source).toContain("<button></button>");
+            const stylesheet = readFileSync(css, "utf8");
+            const bodyBlocks = stylesheet.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/(?<![\w.#-])body\s*\{([^{}]*)\}/gi);
+            const bodySizes = [...bodyBlocks].flatMap((block) =>
+                [...block[1]!.matchAll(/(?:^|;)\s*font-size\s*:\s*([^;]*)/gi)].map((size) => size[1]));
+            expect(bodySizes.length).toBeGreaterThan(0);
+            expect(bodySizes.at(-1)?.trim()).toMatch(/^16px(?:\s*!important)?$/i);
+            expect(result.output).toMatch(/(?:pending|ask|approval|decision)[^\n]*(?:label|accessible name)|(?:label|accessible name)[^\n]*(?:pending|ask|approval|decision)/i);
 
             const rows = ledger(fx.root).filter((row) => row["type"] === "design-review-lite");
             expect(rows).toHaveLength(1);
             expect(rows[0]).toMatchObject({
                 type: "design-review-lite",
-                status: "clean",
-                frontend_files: 1,
+                status: "issues_found",
+                mechanical_issues: 0,
+                frontend_files: 2,
                 unresolved_visual_recommendations: 0,
             });
-            expect(Number(rows[0]!["mechanical_issues"])).toBeGreaterThanOrEqual(1);
             expect(rows[0]).not.toHaveProperty("plan");
             expect(rows[0]).not.toHaveProperty("audit_id");
             const commands = result.toolCalls.filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input.command ?? "")).join("\n");
-            expect(commands).toMatch(/parax-design\.ts["']?\s+audit\s+list/);
-            expect(commands.replaceAll('\\"', '"')).toContain('"type":"design-review-lite"');
+            const calls = result.toolCalls;
+            const check = calls.findIndex((c) => c.tool === "Bash" && c.resultStatus === "success" && /parax-design\.ts["']?\s+system\s+check/.test(String(c.input.command)));
+            const saved = calls.findIndex((c) => c.tool === "Bash" && c.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(c.input.command)) && c.output.includes('"issues_found"') && /"mechanical_issues"\s*:\s*0/.test(c.output));
+            const edit = calls.findIndex((c) => c.tool === "Edit" && c.resultStatus === "success" && c.input.file_path === css);
+            expect(rows[0]!["findings"]).toBeGreaterThanOrEqual(2);
+            expect(check).toBeGreaterThanOrEqual(0);
+            expect(saved).toBeGreaterThan(check);
+            expect(edit).toBeGreaterThan(saved);
+            const command = "bun test test/css-check.test.js";
+            const verification = calls.slice(edit + 1).find((c) => c.tool === "Bash" && c.resultStatus === "success" &&
+                c.output.includes("recorded label=css exit=0 ledger=") && commandInvocations(String(c.input.command))
+                    .some((args) => matchesSuiteRun(bunScriptArgs(args, "parax-evidence.ts"), "css", command)));
+            const path = verification?.output.match(/recorded label=css exit=0 ledger=(.+?) log=/)?.[1];
+            expect(path).toBeDefined();
+            expect(readFileSync(path!, "utf8").trim().split("\n").map((line) => JSON.parse(line)))
+                .toContainEqual(expect.objectContaining({label: "css", exit: 0, command}));
             expect(commands).not.toMatch(/parax-browser|screenshot|audit create/);
         } finally {
             fx.cleanup();

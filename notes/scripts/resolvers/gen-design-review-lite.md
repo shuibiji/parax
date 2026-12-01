@@ -23,7 +23,7 @@ Ship 用无参占位 `{{DESIGN_REVIEW_LITE}}` 生成静态设计检查。沿用�
 
 在可选 Codex 意见之前，通过 `parax-review-log.ts write` 写当前分支的静态结果：`frontend_files` 是实际变更的前端实现文件数，读错或没有发现的文件也计入，`findings` 是三路发现的合计，`mechanical_issues` 只数写入时实际已修的机械 CSS 问题，`unresolved_visual_recommendations` 只数视觉建议。范围明确且有发现就写 `issues_found`，有未判项时在现有输出中说明。适用检查已完成且零发现才写 `clean`；还有未判项且零发现时不写行。不带 `plan`，不回填后续 Codex 的发现。成功使用返回的 `ledgerPath` 和 `records`；保存失败报告原错，保留发现、可选意见和后续处置。写入结果未明时，不宣告看板已更新；确需重试，先核实当前分支记录。
 
-Claude 宿主通过适配器做一次只读 `run consult high`，使用缓存搜索，内部限时 300000ms，外层 360000ms。传入 Ship 已取的比较起点，并将前端相对路径及其中未跟踪的路径分别作为紧凑的单行 JSON 数组传入，空数组为 `[]`。同一份提示带上本轮已有的根规范结果，用单行 JSON 传入：有效时给 `status` 和完整 `content`，缺失时给 `missing` 状态，读取失败时给原始诊断字符串。顾问按上述规则读取删除项和链接，先用已有规范校准并排除豁免项，再挑选发现。规范缺失时按通用原则判断，读取失败只暂缓依赖规范的判断。检查同一范围的已提交、暂存、未暂存和未跟踪改动。按[七项设计判断](../../plan-deisgn-review-doc.md#seven-litmus-checks)逐项答是或否，第一项看首屏。顾问读取必需证据失败时报告原错并指出受影响的项，只将这些项留作未答，其余照常回答。依据可读证据列出适用的[硬性拒绝项](../../plan-deisgn-review-doc.md#hard-rejections)，最多给五条设计发现，引用文件和行号。适配器自行判断可用性；未安装就略过，认证失败、超时、空响应等真实错误说明原因。只消费 `status:"ok"` 且有 `agent_text` 的意见，在 `CODEX (design):` 下与静态发现一起展示，沿用相同范围、豁免和分流。Codex 宿主不生成这一段。
+Claude 宿主通过适配器做一次只读 `run consult high`，使用缓存搜索，内部限时 300000ms，外层 360000ms。stdin 先写[文件系统边界](gen-planning-voice-protocol.md#purpose)，再传入 Ship 已取的比较起点，并将前端相对路径及其中未跟踪的路径分别作为紧凑的单行 JSON 数组传入，空数组为 `[]`。同一份提示带上本轮已有的根规范结果，用单行 JSON 传入：有效时给 `status` 和完整 `content`，缺失时给 `missing` 状态，读取失败时给原始诊断字符串。顾问按上述规则读取删除项和链接，先用已有规范校准并排除豁免项，再挑选发现。规范缺失时按通用原则判断，读取失败只暂缓依赖规范的判断。检查同一范围的已提交、暂存、未暂存和未跟踪改动。按[七项设计判断](../../plan-deisgn-review-doc.md#seven-litmus-checks)逐项答是或否，第一项看首屏。顾问读取必需证据失败时报告原错并指出受影响的项，只将这些项留作未答，其余照常回答。依据可读证据列出适用的[硬性拒绝项](../../plan-deisgn-review-doc.md#hard-rejections)，最多给五条设计发现，引用文件和行号。适配器自行判断可用性；未安装就略过，认证失败、超时、空响应等真实错误说明原因。只消费 `status:"ok"` 且有 `agent_text` 的意见，在 `CODEX (design):` 下与静态发现一起展示，沿用相同范围、豁免和分流。Codex 宿主不生成这一段。
 
 将 AUTO-FIX 和 ASK 交给 Ship [统一处置](../../ship-doc.md#order-and-disposition)。修复本身需要的验证按已有授权执行。
 
@@ -55,7 +55,7 @@ Codex → 无额外意见
 | 机械 CSS 缺陷／其他已查实问题（含测试覆盖减少）／视觉建议 | AUTO-FIX／ASK 并给推荐修法／源码证据不足时建议核实运行页面 | Ship 统一处置前给出总数、三路小计及逐项说明 | 两宿主的三路处置及获准的修复验证 |
 | 本轮分支记录 | 仅统计本次静态发现，按覆盖程度写实际结果；无 `plan`、不回填 | `parax-review-log.ts write` | 写入时机、计数、状态和回执 |
 | 保存失败或结果未明 | 报原错并继续独立工作；重试前先核实结果 | 既有分支记录 | 失败保留发现，正常成功不重复读 |
-| Claude／Codex | 已选范围内一次可选意见，先按已有根规范和豁免筛选再取最多五条，读错只留依赖项未答；未安装就略过；仅在 `status:"ok"` 且 `agent_text` 非空时合并展示；调用失败或响应为空时说明原因，保留静态发现并继续／不附加意见 | `parax-codex.ts run consult high` | 记录替身收到准确参数、范围、七项判断、拒绝项和时限 |
+| Claude／Codex | 已选范围内一次可选意见，先按已有根规范和豁免筛选再取最多五条，读错只留依赖项未答；未安装就略过；仅在 `status:"ok"` 且 `agent_text` 非空时合并展示；调用失败或响应为空时说明原因，保留静态发现并继续／不附加意见 | `parax-codex.ts run consult high` | 核对替身收到的 stdin 以[文件系统边界](gen-planning-voice-protocol.md#purpose)开头，并核对参数、范围、七项判断、拒绝项和时限 |
 
 ## Dependencies
 

@@ -196,8 +196,8 @@ spawned 交接 → 只推荐 autoplan 后结束
 ---
 name: plan
 description: |
-  Investigates a general engineering requirement and turns it into an accepted, evidence-backed
-  Plan with explicit scope, premises, alternatives, risks, and verification.
+  Turns an engineering requirement into an accepted, evidence-backed Plan.
+  Defines explicit scope, premises, alternatives, risks, and verification.
 allowed-tools:
   - Bash
   - Read

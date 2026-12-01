@@ -1,25 +1,24 @@
 /**
- * @fileoverview 采集不保存文件正文的 Git 工作区快照
+ * @fileoverview 记录 Git 工作区状态与文件原始字节
  */
-import {createHash} from "node:crypto";
 import {lstatSync, readFileSync, readlinkSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 /**
- * 单个工作区路径的内容指纹
+ * 工作区路径的类型、权限和内容
  */
-export interface CheckoutFileFingerprint {
+export interface CheckoutFileSnapshot {
     path: string;
     kind: "file" | "symlink" | "other" | "missing";
     mode?: number;
     size?: number;
-    sha256?: string;
+    bytes?: string;
     target?: string;
 }
 
 /**
- * Git 引用、索引和文件指纹快照
+ * Git 引用、索引和工作区文件快照
  */
 export interface CheckoutStateSnapshot {
     head: string;
@@ -31,17 +30,8 @@ export interface CheckoutStateSnapshot {
     worktreeDiff: string;
     trackedDiff: string;
     localConfig: string;
-    tracked: CheckoutFileFingerprint[];
-    untracked: CheckoutFileFingerprint[];
-}
-
-/**
- * 计算输入内容的 SHA-256
- * @param value 文本或字节内容
- * @returns 十六进制摘要
- */
-function sha256(value: string | Buffer): string {
-    return createHash("sha256").update(value).digest("hex");
+    tracked: CheckoutFileSnapshot[];
+    untracked: CheckoutFileSnapshot[];
 }
 
 /**
@@ -80,12 +70,12 @@ function listedPaths(root: string, args: readonly string[]): string[] {
 }
 
 /**
- * 采集单个路径的类型和内容指纹
+ * 读取单个路径的类型、权限和内容
  * @param root 仓库根目录
  * @param path 仓库内路径
- * @returns 路径指纹
+ * @returns 路径快照
  */
-function fingerprint(root: string, path: string): CheckoutFileFingerprint {
+function snapshotFile(root: string, path: string): CheckoutFileSnapshot {
     const absolute = join(root, path);
     try {
         const stat = lstatSync(absolute);
@@ -99,7 +89,7 @@ function fingerprint(root: string, path: string): CheckoutFileFingerprint {
                 kind: "file",
                 mode,
                 size: stat.size,
-                sha256: sha256(readFileSync(absolute)),
+                bytes: readFileSync(absolute).toString("latin1"),
             };
         }
         return {path, kind: "other", mode};
@@ -131,15 +121,7 @@ export function checkoutStateSnapshot(root: string): CheckoutStateSnapshot {
      * @returns 文本输出
      */
     const text = (args: readonly string[], allowExitOne = false): string => {
-        return git(root, args, allowExitOne).toString("utf8");
-    };
-    /**
-     * 计算 Git 输出摘要
-     * @param args Git 参数
-     * @returns 输出摘要
-     */
-    const digest = (args: readonly string[]): string => {
-        return sha256(git(root, args));
+        return git(root, args, allowExitOne).toString("latin1");
     };
 
     return {
@@ -147,12 +129,12 @@ export function checkoutStateSnapshot(root: string): CheckoutStateSnapshot {
         symbolicHead: text(["symbolic-ref", "--quiet", "HEAD"], true).trim(),
         refs: text(["for-each-ref", "--format=%(refname):%(objectname)", "refs"]),
         status: text(["status", "--porcelain=v1", "--untracked-files=all"]),
-        indexEntries: digest(["ls-files", "--stage", "-z"]),
-        indexDiff: digest(["diff", "--binary", "--no-ext-diff", "--cached", "HEAD", "--"]),
-        worktreeDiff: digest(["diff", "--binary", "--no-ext-diff", "--"]),
-        trackedDiff: digest(["diff", "--binary", "--no-ext-diff", "HEAD", "--"]),
-        localConfig: digest(["config", "--local", "--null", "--list"]),
-        tracked: trackedPaths.map((path) => fingerprint(root, path)),
-        untracked: untrackedPaths.map((path) => fingerprint(root, path)),
+        indexEntries: text(["ls-files", "--stage", "-z"]),
+        indexDiff: text(["diff", "--binary", "--no-ext-diff", "--cached", "HEAD", "--"]),
+        worktreeDiff: text(["diff", "--binary", "--no-ext-diff", "--"]),
+        trackedDiff: text(["diff", "--binary", "--no-ext-diff", "HEAD", "--"]),
+        localConfig: text(["config", "--local", "--null", "--list"]),
+        tracked: trackedPaths.map((path) => snapshotFile(root, path)),
+        untracked: untrackedPaths.map((path) => snapshotFile(root, path)),
     };
 }

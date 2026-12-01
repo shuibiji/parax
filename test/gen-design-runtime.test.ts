@@ -9,6 +9,7 @@ import {basename, join} from "node:path";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import type {BuildContext} from "../scripts/resolvers";
+import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 import {genDesignRuntime, genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices, genUXPrinciples} from "../scripts/resolvers/gen-design-runtime.ts";
@@ -509,7 +510,7 @@ process.exit(process.env.DESIGN_TEST_FAIL === "1" ? 7 : 0);
         const env = {DESIGN_CHECK_PROMPT: "Synthetic complete input", CODEX_HOME: fx.root, CODEX_API_KEY: "fixture"};
         const result = run(fx, command, env);
         expect(result.status, result.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(args, "utf8"))).toEqual({input: env.DESIGN_CHECK_PROMPT, args: [
+        expect(JSON.parse(readFileSync(args, "utf8"))).toEqual({input: `${FILESYSTEM_BOUNDARY}\n\n${env.DESIGN_CHECK_PROMPT}`, args: [
             "exec", "-", "-C", fx.repo, "-s", "read-only", "-c", `model_reasoning_effort="${effort}"`, "-c", 'web_search="cached"', "--json",
         ]});
         expect(result.stdout).toBe("CODEX SAYS:\n> Synthetic Codex output\n> Second line\n");
@@ -549,7 +550,7 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         const prompt = "Complete current Plan\nRequirement finding: keep recovery visible.\nLiteral $value and 'quotes'.";
         expect(JSON.parse(ok(fx, command, {DESIGN_CHECK_PROMPT: prompt}))).toEqual({status: "ok", agent_text: "Synthetic design result"});
         expect(JSON.parse(readFileSync(recorded, "utf8"))).toEqual({
-            args: [join(fx.env.PARAX_ROOT!, "bin/parax-codex.ts"), "run", "review", "high"], timeout: "600000", input: prompt,
+            args: [join(fx.env.PARAX_ROOT!, "bin/parax-codex.ts"), "run", "review", "high"], timeout: "600000", input: `${FILESYSTEM_BOUNDARY}\n\n${prompt}`,
         });
     });
 

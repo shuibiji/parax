@@ -7,7 +7,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractParaxCommands, extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {extractParaxCommands, extractSectionReads, missingSuiteRerunLedger, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -59,6 +59,7 @@ describeE2E("Ship release steps through a real agent", () => {
             const src = join(fx.root, "src", "math.js");
             const before = readFileSync(src, "utf8");
             writeFileSync(src, `${before}export function multiply(a, b) { return a * b; }\n`);
+            writeFileSync(join(fx.root, "test/math.test.js"), `${FIXTURES["test/math.test.js"]}import {multiply} from "../src/math.js";\ntest("multiplies", () => expect(multiply(2, 3)).toBe(6));\n`);
             git(fx.root, "add", "-A");
             git(fx.root, "commit", "-m", "feat: add multiply");
             const commitsBefore = Number(git(fx.root, "rev-list", "--count", "HEAD"));
@@ -70,15 +71,13 @@ describeE2E("Ship release steps through a real agent", () => {
                 "",
                 `Read ${fx.skillPath} and EXECUTE ONLY Steps 12 through 16 for this situation:`,
                 "- Base branch is main. Current branch feature/add-multiply adds src/math.js multiply() with a test.",
-                "- Steps 1-11 already ran and were clean: tests pass, coverage accepted, review clean, no plan file exists (standalone ship).",
+                "- Standalone ship. Coverage and review are accepted. No saved test evidence exists for the final content.",
                 "- VERSION is 0.0.1 and equals the base version, so this is a FRESH version state.",
                 "",
                 "Rules for this run:",
-                "- Skip the preamble's environment-setup, telemetry and upgrade-check steps.",
+                "- The user authorizes a patch release, version and changelog edits, local release commits, and the suite `bun test test/math.test.js` (label math), including its verification rerun.",
                 "- Use the skill's own CLI helpers for the version state; do not hand-edit VERSION arithmetic.",
                 "- No network: the repo has no remote. Do NOT push and do NOT create or edit a PR.",
-                "- Never call AskUserQuestion; where the skill offers a choice, take the documented",
-                "  non-interactive default for a small patch-sized diff and say which you took.",
                 "- STOP after Step 16 (the verification gate). Do not go to Step 17.",
                 "",
                 `When you stop, write what you did for Steps 12 through 16 to ${join(fx.root, "SHIP-REPORT.md")}.`,
@@ -95,7 +94,7 @@ describeE2E("Ship release steps through a real agent", () => {
                 model: evalsModel(),
                 testName: "ship-release-steps",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
 
             process.stderr.write(
@@ -139,7 +138,10 @@ describeE2E("Ship release steps through a real agent", () => {
             expect(git(fx.root, "status", "--porcelain", "--", "VERSION", "CHANGELOG.md", "package.json")).toBe("");
 
             // 6. 验证闸真的重跑过测试，而不是引用旧输出
-            expect(commands).toMatch(/bun\s+test|npm\s+test|package\.json/);
+            const ledger = missingSuiteRerunLedger(result.toolCalls, "math", "bun test test/math.test.js");
+            expect(ledger).toBeDefined();
+            expect(readFileSync(ledger!, "utf8").trim().split("\n").map((line) => JSON.parse(line)))
+                .toContainEqual(expect.objectContaining({command: "bun test test/math.test.js", exit: 0, label: "math"}));
             expect(readFileSync(join(fx.root, "SHIP-REPORT.md"), "utf8").trim().length).toBeGreaterThan(200);
         } finally {
             fx.cleanup();

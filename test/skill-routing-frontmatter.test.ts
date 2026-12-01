@@ -224,7 +224,7 @@ describe("Skill routing frontmatter", () => {
             const description = blockField(skillFile(skill, "SKILL.md.tmpl"), "description");
             expect(description.length, `${skill} description is too short`).toBeGreaterThanOrEqual(40);
             expect(description, `${skill} description lacks routing guidance`)
-                .toMatch(/\bUse\b|^(?:Review|Save|Explore|Implement|Verify|Remove|Investigate|Check|Run|Upgrade)s?\b|^(?:Establishes|Searches)\b/i);
+                .toMatch(/\bUse\b|^(?:Review|Save|Explore|Implement|Verify|Remove|Investigate|Check|Run|Upgrade|Turn)s?\b|^(?:Establishes|Searches)\b/i);
         }
     });
 });

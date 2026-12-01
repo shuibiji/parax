@@ -1,0 +1,240 @@
+{
+  "tag": "v1.0.0-browse-r1",
+  "capturedAt": "2026-12-01T15:45:25.687Z",
+  "totalSkills": 29,
+  "totalCorpusBytes": 1853365,
+  "skills": {
+    "autoplan": {
+      "skill": "autoplan",
+      "skeletonBytes": 96811,
+      "unionBytes": 96811,
+      "lines": 1308,
+      "descriptionBytes": 90,
+      "sectioned": false
+    },
+    "bdd": {
+      "skill": "bdd",
+      "skeletonBytes": 9452,
+      "unionBytes": 9452,
+      "lines": 169,
+      "descriptionBytes": 56,
+      "sectioned": false
+    },
+    "browse": {
+      "skill": "browse",
+      "skeletonBytes": 14242,
+      "unionBytes": 14242,
+      "lines": 210,
+      "descriptionBytes": 118,
+      "sectioned": false
+    },
+    "careful": {
+      "skill": "careful",
+      "skeletonBytes": 6986,
+      "unionBytes": 6986,
+      "lines": 137,
+      "descriptionBytes": 74,
+      "sectioned": false
+    },
+    "case-review": {
+      "skill": "case-review",
+      "skeletonBytes": 36512,
+      "unionBytes": 36512,
+      "lines": 528,
+      "descriptionBytes": 75,
+      "sectioned": false
+    },
+    "checklists": {
+      "skill": "checklists",
+      "skeletonBytes": 8686,
+      "unionBytes": 8686,
+      "lines": 145,
+      "descriptionBytes": 79,
+      "sectioned": false
+    },
+    "codex": {
+      "skill": "codex",
+      "skeletonBytes": 62142,
+      "unionBytes": 77041,
+      "lines": 1333,
+      "descriptionBytes": 88,
+      "sectioned": true
+    },
+    "config": {
+      "skill": "config",
+      "skeletonBytes": 6387,
+      "unionBytes": 6387,
+      "lines": 83,
+      "descriptionBytes": 105,
+      "sectioned": false
+    },
+    "context-restore": {
+      "skill": "context-restore",
+      "skeletonBytes": 32418,
+      "unionBytes": 32418,
+      "lines": 524,
+      "descriptionBytes": 105,
+      "sectioned": false
+    },
+    "context-save": {
+      "skill": "context-save",
+      "skeletonBytes": 35955,
+      "unionBytes": 35955,
+      "lines": 613,
+      "descriptionBytes": 81,
+      "sectioned": false
+    },
+    "design-consultation": {
+      "skill": "design-consultation",
+      "skeletonBytes": 36812,
+      "unionBytes": 81302,
+      "lines": 1264,
+      "descriptionBytes": 65,
+      "sectioned": true
+    },
+    "design-html": {
+      "skill": "design-html",
+      "skeletonBytes": 62188,
+      "unionBytes": 72483,
+      "lines": 1079,
+      "descriptionBytes": 109,
+      "sectioned": true
+    },
+    "design-review": {
+      "skill": "design-review",
+      "skeletonBytes": 55874,
+      "unionBytes": 86482,
+      "lines": 1154,
+      "descriptionBytes": 97,
+      "sectioned": true
+    },
+    "design-shotgun": {
+      "skill": "design-shotgun",
+      "skeletonBytes": 38170,
+      "unionBytes": 75331,
+      "lines": 1217,
+      "descriptionBytes": 89,
+      "sectioned": true
+    },
+    "freeze": {
+      "skill": "freeze",
+      "skeletonBytes": 7949,
+      "unionBytes": 7949,
+      "lines": 152,
+      "descriptionBytes": 95,
+      "sectioned": false
+    },
+    "implement": {
+      "skill": "implement",
+      "skeletonBytes": 69476,
+      "unionBytes": 69476,
+      "lines": 895,
+      "descriptionBytes": 78,
+      "sectioned": false
+    },
+    "learn": {
+      "skill": "learn",
+      "skeletonBytes": 38356,
+      "unionBytes": 38356,
+      "lines": 611,
+      "descriptionBytes": 66,
+      "sectioned": false
+    },
+    "plan": {
+      "skill": "plan",
+      "skeletonBytes": 48003,
+      "unionBytes": 59525,
+      "lines": 893,
+      "descriptionBytes": 72,
+      "sectioned": true
+    },
+    "plan-case-review": {
+      "skill": "plan-case-review",
+      "skeletonBytes": 65589,
+      "unionBytes": 96854,
+      "lines": 1290,
+      "descriptionBytes": 63,
+      "sectioned": true
+    },
+    "plan-design-review": {
+      "skill": "plan-design-review",
+      "skeletonBytes": 87197,
+      "unionBytes": 128687,
+      "lines": 1970,
+      "descriptionBytes": 107,
+      "sectioned": true
+    },
+    "plan-eng-review": {
+      "skill": "plan-eng-review",
+      "skeletonBytes": 52849,
+      "unionBytes": 102363,
+      "lines": 1392,
+      "descriptionBytes": 112,
+      "sectioned": true
+    },
+    "plan-review": {
+      "skill": "plan-review",
+      "skeletonBytes": 76055,
+      "unionBytes": 121013,
+      "lines": 1653,
+      "descriptionBytes": 58,
+      "sectioned": true
+    },
+    "qa": {
+      "skill": "qa",
+      "skeletonBytes": 31048,
+      "unionBytes": 91386,
+      "lines": 1117,
+      "descriptionBytes": 80,
+      "sectioned": true
+    },
+    "qa-only": {
+      "skill": "qa-only",
+      "skeletonBytes": 28797,
+      "unionBytes": 75080,
+      "lines": 994,
+      "descriptionBytes": 111,
+      "sectioned": true
+    },
+    "review": {
+      "skill": "review",
+      "skeletonBytes": 92862,
+      "unionBytes": 160737,
+      "lines": 2172,
+      "descriptionBytes": 82,
+      "sectioned": true
+    },
+    "ship": {
+      "skill": "ship",
+      "skeletonBytes": 76203,
+      "unionBytes": 235066,
+      "lines": 3406,
+      "descriptionBytes": 107,
+      "sectioned": true
+    },
+    "tdd": {
+      "skill": "tdd",
+      "skeletonBytes": 10759,
+      "unionBytes": 10759,
+      "lines": 195,
+      "descriptionBytes": 64,
+      "sectioned": false
+    },
+    "unfreeze": {
+      "skill": "unfreeze",
+      "skeletonBytes": 5699,
+      "unionBytes": 5699,
+      "lines": 108,
+      "descriptionBytes": 100,
+      "sectioned": false
+    },
+    "upgrade": {
+      "skill": "upgrade",
+      "skeletonBytes": 10327,
+      "unionBytes": 10327,
+      "lines": 202,
+      "descriptionBytes": 87,
+      "sectioned": false
+    }
+  }
+}

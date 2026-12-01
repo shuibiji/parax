@@ -348,7 +348,8 @@ interface SizeEntry {
  * @param content 产物内容
  */
 function recordSize(entries: SizeEntry[], relativePath: string, content: string): void {
-    entries.push({rel: relativePath, lines: content.split("\n").length, tokens: Math.round(content.length / 4)});
+    const lines = content === "" ? 0 : content.split("\n").length - Number(content.endsWith("\n"));
+    entries.push({rel: relativePath, lines, tokens: Math.round(content.length / 4)});
     const bytes = Buffer.byteLength(content, "utf8");
     if (relativePath.endsWith("/SKILL.md") && bytes > SKILL_SIZE_WARNING_BYTES) {
         console.warn(`size warning: ${relativePath} is ${bytes} bytes, above the ${SKILL_SIZE_WARNING_BYTES} byte limit`);

@@ -11,7 +11,7 @@ import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import {listDesignBoards, stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
-import {designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {imageGenerationIndex, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignLearning, designCheckResult, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {runAgentSdkTest, resolveClaudeBinary} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
@@ -174,27 +174,6 @@ async function existingProfile(fx: ReturnType<typeof fixture>) {
     expect(result.exitCode, result.stderr.toString()).toBe(0);
     expect(JSON.parse(result.stdout.toString())).toMatchObject({approved_variant: "A", screen: "Profile"});
     return {screen: "Profile", path: image, direction: "Existing profile", notes: "Keep keyboard support"};
-}
-
-/**
- * 从真实命令返回中定位指定图片的成功生成
- * @param calls 已返回的工具调用
- * @param image 预期图片路径
- * @param workerId 本轮实际负责该图的子代理调用编号，省略时检查主会话
- */
-function imageGenerationIndex(calls: readonly ToolCall[], image: string, workerId?: string): number {
-    return calls.findIndex((call) => {
-        if (call.subagentOf !== workerId || call.resultStatus !== "success" || !designCommandArgs({...call, subagentOf: undefined}, "parax-design.ts", "imagegen")
-            .some((args) => args[args.indexOf("--output") + 1] === image)) {
-            return false;
-        }
-        const values = designJsonValues(call.output);
-        if (values.length !== 1) {
-            return false;
-        }
-        const result = values[0] as Record<string, unknown> | null;
-        return result?.status === "ok" && result.image_path === image && result.exit_code === 0;
-    });
 }
 
 /**

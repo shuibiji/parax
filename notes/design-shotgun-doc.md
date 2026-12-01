@@ -145,7 +145,7 @@ Plan 写回 → 保留其他 screen，替换或确认移除后写完整列表，
 
 ## Context, Concepts and Source Images
 
-入口执行共享前言，并只执行 `DESIGN_SETUP` 中已有图片能力检查。随后在入口调用已有 `bun ${PARAX_ROOT}/bin/parax-browser.ts status`，保留 `available` 与 `reason` 供原图步骤使用；读取 `PRIOR_DECISIONS`（读法与[Prior Decisions](scripts/resolvers/gen-prior-decisions.md)相同），并在历史会话或输入选择之前展开现有 `UX_PRINCIPLES`，再区分新的视觉探索、以原图为依据的改进，以及 Existing Design Inputs 中的 Revisit。三者都可独立运行，也可使用调用方提供的输入。新探索或原图改进已有完整上下文和设计说明时，直接复用，仅在用户明确另给尚未读取的准确路径时按该输入的原规则补读，然后进入偏好步骤；已有明确确认继续使用，生成前仍补齐所缺的概念、数量、费用和完整 briefs 确认。需要收集上下文时，先取得五项内容：谁使用、要完成的任务、当前实现、进入和离开页面的用户流、空/加载/错误/长内容等边界状态。读取现有页面与组件、通过 `system check` 消费项目最上层的 `DESIGN.md`，并按下述方式读取可选的 [正式 Plan](plan-doc.md#formal-plan) 背景。已有资料预填，并在同一个上下文问题中询问方案数量（默认三张，重要页面最多八张）；补问最多两轮，随后明示仍未确认的假设；准确输入、生成数量和费用确认仍是生成前必需的决定。默认遵守既有系统，用户明确同意的偏离进入所有相关 briefs。
+入口执行共享前言，并只执行 `DESIGN_SETUP` 中已有图片能力检查。随后在入口调用已有 `bun "${PARAX_ROOT}/bin/parax-browser.ts" status`，保留 `available` 与 `reason` 供原图步骤使用；读取 `PRIOR_DECISIONS`（读法与[Prior Decisions](scripts/resolvers/gen-prior-decisions.md)相同），并在历史会话或输入选择之前展开现有 `UX_PRINCIPLES`，再区分新的视觉探索、以原图为依据的改进，以及 Existing Design Inputs 中的 Revisit。三者都可独立运行，也可使用调用方提供的输入。新探索或原图改进已有完整上下文和设计说明时，直接复用，仅在用户明确另给尚未读取的准确路径时按该输入的原规则补读，然后进入偏好步骤；已有明确确认继续使用，生成前仍补齐所缺的概念、数量、费用和完整 briefs 确认。需要收集上下文时，先取得五项内容：谁使用、要完成的任务、当前实现、进入和离开页面的用户流、空/加载/错误/长内容等边界状态。读取现有页面与组件、通过 `system check` 消费项目最上层的 `DESIGN.md`，并按下述方式读取可选的 [正式 Plan](plan-doc.md#formal-plan) 背景。已有资料预填，并在同一个上下文问题中询问方案数量（默认三张，重要页面最多八张）；补问最多两轮，随后明示仍未确认的假设；准确输入、生成数量和费用确认仍是生成前必需的决定。默认遵守既有系统，用户明确同意的偏离进入所有相关 briefs。
 
 可选 Plan 背景沿用 [Formal Plan](plan-doc.md#formal-plan) 的项目目录与完整命名规则。需要补读用户或上游给出的准确背景路径时，直接调用现有 `parax-plan.ts read-published` 严格读取该路径，不重新搜索；收集上下文时，没有准确背景路径才沿用既有规范候选发现，对候选逐份严格读取。从各自完整快照判断相关性，将适用内容预填五项上下文，不把文件名、分支、时间或 mtime 当作相关性证明。不确定或相互矛盾的背景留给原有上下文补问，不自动合并冲突要求。根规范由 `system check` 提供；所用 Plan 严格快照中的 `proposedDesign`、`approvedDesignDirection` 按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md#purpose) 的 consumer 规则读取。即使上下文已齐，用户选定 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 某行作视觉参考时，也须用本轮实际读到的该行准确 `path` 的 PNG，将画面及其 `direction`、`notes` 用在相关 brief；读图失败报告原错，只停依赖该图的步骤。没有候选、全部不相关或用户全部不采用时，直接根据当前项目资料和用户需求继续独立视觉探索。
 
@@ -160,7 +160,7 @@ Plan 写回 → 保留其他 screen，替换或确认移除后写完整列表，
 用户明确表示“改进现在这个页面”时，在上下文阶段确认准确页面 URL 或用户提供的准确原图；概念、数量／费用和 briefs 确认之后、生成之前，再截取或读取该原图。使用运行中页面时，使用入口开头 `parax-browser.ts status` 的结果，可用时 `goto "<exact-current-url>"`，消费 snapshot 确认当前页面和状态，再截图。浏览器截图先写入其既有受管路径，成功后复制到本次设计目录的固定输入 `current.png`：
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot "<exact-browser-input-png>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<exact-browser-input-png>" || exit $?
 cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png" || exit $?
 ```
 

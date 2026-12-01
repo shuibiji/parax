@@ -9,11 +9,11 @@ Build one prompt beginning with the full filesystem boundary from the entry. Nam
 the current repository and verified baseline, ask Codex to inspect the actual
 changes against that ref, then cover edge cases, races, security, resource leaks,
 failure handling, and silent data corruption. Preserve the user's optional focus.
-Use technical checks, not personas. Send the prompt as data in PROMPT_FILE; do not
-interpolate user text into executable shell. Set CODEX_EFFORT to high or explicit
-xhigh, CODEX_MODEL to the explicit model or empty, and RESULT_FILE to the private
-capture path. Wait beyond the 600000 ms inner budget using the host's tracked
-background task when its foreground limit cannot accommodate 660000 ms:
+Send the prompt as data in PROMPT_FILE; do not interpolate user text into
+executable shell. Set CODEX_EFFORT to high or explicit xhigh, CODEX_MODEL to the
+explicit model or empty, and RESULT_FILE to the private capture path. Wait beyond
+the 600000 ms inner budget using the host's tracked background task when its
+foreground limit cannot accommodate 660000 ms:
 
 ```bash
 model=()

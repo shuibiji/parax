@@ -96,6 +96,15 @@ interface LedgerRead {
 }
 
 /**
+ * 找出默认计划选择或候选扫描
+ * @param result 会话转录
+ */
+function planDiscoveryCalls(result: SkillRunResult) {
+    return mainSessionCalls(result).filter((c) => c.tool === "Bash" &&
+        /PARAX_PLAN_(?:DEFAULT_SELECTION|CANDIDATE_LIST)_BEGIN|find\b[^\n]*-plan-|parax-plan\.ts["']?\s+read-published|^NO_PLAN$/m.test(`${c.input.command}\n${c.output}`));
+}
+
+/**
  * 在夹具仓库中执行 Git 命令
  * @param root 夹具根目录
  * @param args Git 参数
@@ -167,7 +176,7 @@ function isolatedEnv(scene: Scene): Record<string, string> {
     return {
         HOME: scene.home,
         PARAX_STATE_ROOT: join(scene.home, ".parax"),
-        PARAX_SESSION_KIND: "headless",
+        PARAX_SESSION_KIND: "spawned",
         CLAUDE_STREAM_IDLE_TIMEOUT_MS: "540000",
     };
 }
@@ -985,7 +994,7 @@ describeE2E("real-agent artifact handoffs", () => {
                 assertIsolated(implementResult, scene,
                     ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]);
                 expect(implementResult.exitReason).toBe("success");
-                expect(extractParaxCommands(implementResult)).toContain("parax-plan");
+                expect(planDiscoveryCalls(implementResult)).toEqual([]);
                 const implementedTests = runtimeCommand(scene, ["test"]);
                 expect(implementedTests.status, `${implementedTests.stdout}\n${implementedTests.stderr}`).toBe(0);
                 const diff = git(scene.projectRoot, "diff", "--", "src", "test");
@@ -1026,7 +1035,7 @@ describeE2E("real-agent artifact handoffs", () => {
                 assertIsolated(reviewResult, scene,
                     ["Agent", "AskUserQuestion", "Write", "Edit", "WebSearch", "WebFetch"]);
                 expect(["success", "stopped_early"]).toContain(reviewResult.exitReason);
-                expect(extractParaxCommands(reviewResult)).toContain("parax-plan");
+                expect(planDiscoveryCalls(reviewResult)).toEqual([]);
                 expect(fullArtifactHandoffSurface(reviewResult)).toContain(diffMarker);
                 expect(sourceSnapshot(scene)).toEqual(afterImplement);
                 const ledgerAfterReview = readLedger(scene);
@@ -1041,7 +1050,7 @@ describeE2E("real-agent artifact handoffs", () => {
                     "Automated execution test. No human is present.",
                     `Read ${skillPath(scene, "ship")} and EXECUTE /ship from its real entry only through`,
                     "mode selection and Step 1 Review Status. No project plan exists.",
-                    "Read the production review ledger, report standalone mode and the audit-only review state,",
+                    "Read the production review ledger, display the standalone branch review verdict,",
                     "then stop before tests, pre-landing review, versioning, commit, push, PR, or ship-ledger writes.",
                     "Do not ask questions or call subagents.",
                 ].join("\n");
@@ -1062,20 +1071,19 @@ describeE2E("real-agent artifact handoffs", () => {
                     testName: "standalone-handoff-ship",
                     logDir: scene.fx.logDir,
                     env: isolatedEnv(scene),
-                    /**
-                     * 判断可见文本是否出现当前阶段完成标记
-                     * @param visible 用户可见文本
-                     * @returns 是否应提前停止
-                     */
-                    stopWhen: (visible) => /SHIP_MODE=standalone|standalone mode/i.test(visible),
                 });
                 const completeShip = track("standalone-handoff-ship", shipResult);
                 assertIsolated(shipResult, scene, [
                     "Agent", "AskUserQuestion", "Write", "Edit", "Glob", "Grep", "WebSearch", "WebFetch",
                 ]);
-                expect(["success", "stopped_early"]).toContain(shipResult.exitReason);
-                expect(extractParaxCommands(shipResult)).toContain("parax-plan");
-                expect(extractParaxCommands(shipResult)).toContain("parax-review-log");
+                expect(shipResult.exitReason).toBe("success");
+                expect(planDiscoveryCalls(shipResult).some((c) => c.resultStatus === "success" && /^NO_PLAN$/m.test(c.output))).toBe(true);
+                const receipt = mainSessionCalls(shipResult).find((c) => c.tool === "Bash" && c.resultStatus === "success" &&
+                    /parax-review-log\.ts["']?\s+read\b/.test(String(c.input.command)) && c.output.includes(reviewTimestamp));
+                expect(receipt).toBeDefined();
+                const rows = JSON.parse(receipt!.output.split("\n").find((line) => line.startsWith("["))!);
+                expect(rows).toContainEqual(standaloneReview);
+                expect(shipResult.output).toMatch(/verdict[:*\s|]+CLEARED\b/i);
                 expect(sourceSnapshot(scene)).toEqual(afterImplement);
                 expect(readLedger(scene).raw).toBe(ledgerAfterReview.raw);
                 expect(readLedger(scene).records.some((row) => row["type"] === "ship")).toBe(false);

@@ -229,6 +229,7 @@ def shell(source, env):
     source = ''.join(kept)
     # 只展开会执行的命令替换，单引号内容保持为数据
     output = []
+    substitutions = []
     quote = None
     index = 0
     while index < len(source):
@@ -252,9 +253,8 @@ def shell(source, env):
                 if inner_quote is None:
                     depth += (char == '(') - (char == ')')
                 index += 1
-            text = shell(source[start:index - 1], dict(env))
-            if text is not None:
-                output.append(text if quote == '"' else shlex.quote(text))
+            output.append(f'\x01{len(substitutions)}\x02')
+            substitutions.append(source[start:index - 1])
             continue
         if char == '\\' and quote is None:
             output.append('\\\\')
@@ -272,8 +272,23 @@ def shell(source, env):
         return None
     words = []
     redirect = False
+    array = None
     for token in tokens:
-        if token in (';', '&&', '||', '|', '&', '(', ')'):
+        # 到达调用位置再解析命令替换，让它看到前面已绑定的变量
+        token = re.sub(r'\x01(\d+)\x02', lambda m: shell(substitutions[int(m[1])], dict(env)) or '', token)
+        if array is not None:
+            if token in (')', ');', ')&&', ')||'):
+                array = None
+            else:
+                env[array].append(expand(token, env))
+        elif token == '(' and len(words) == 1 and re.fullmatch(r'[A-Za-z_]\w*\+?=', words[0]):
+            assignment = words.pop()
+            array = assignment.rstrip('+=') + '[@]'
+            if not assignment.endswith('+=') or array not in env:
+                env[array] = []
+        elif token.endswith('[@]}') and token.startswith('$' + '{') and token[2:-1] in env:
+            words.extend(env[token[2:-1]])
+        elif token in (';', '&&', '||', '|', '&', '(', ')'):
             argv(words, env)
             words = []
         elif token in ('>', '>>', '<', '2>', '2>>'):
@@ -410,4 +425,19 @@ export function commandFileOperands(command: string, shellWrapped = false): stri
  */
 export function commandInvocations(command: string): string[][] {
     return inspectCommand({command}).commands;
+}
+
+/**
+ * 跳过 Bun 选项，取出指定脚本收到的参数
+ * @param argv 已分词的命令
+ * @param script 脚本文件名
+ * @returns 匹配的脚本参数，其他命令返回空数组
+ */
+export function bunScriptArgs(argv: string[], script: string): string[] {
+    const start = ["if", "then", "elif", "else"].includes(argv[0] ?? "") ? 1 : 0;
+    if (argv[start]?.split("/").at(-1) !== "bun") {
+        return [];
+    }
+    const index = argv.findIndex((arg, i) => i > start && !arg.startsWith("-"));
+    return argv[index]?.split("/").at(-1) === script ? argv.slice(index + 1) : [];
 }

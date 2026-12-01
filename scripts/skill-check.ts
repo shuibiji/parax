@@ -73,9 +73,9 @@ function transientSkillProblems(skillsRoot: string, skillNames: readonly string[
     if (!existsSync(skillsRoot)) {
         return [`${skillsRoot}: generated skills directory is missing`];
     }
-    // 残留的 Claude 调用写法，后面紧跟文件名字符的不算
+    // 按调用名两侧的字符区分独立调用和文件路径
     const leftovers = skillNames.flatMap((name) => [`/parax-${name}`, `/parax:${name}`])
-        .map((form) => new RegExp(`${form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9._/-])`));
+        .map((form) => new RegExp(`(?<![\\w./~}+-])${form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![a-z0-9._/-])`));
     const entries = readForCheck(skillsRoot, problems, () => readdirSync(skillsRoot, {withFileTypes: true}));
     for (const entry of entries ?? []) {
         if (!entry.isDirectory()) {

@@ -37,7 +37,7 @@ describeE2E("Design system export confirmation", () => {
             const previewPath = join(fx.root, "tmp", "system-preview.json");
             const screenshot = join(fx.root, "tmp", "observed-page.png");
             const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp,
-                SLUG: "fixture", PARAX_SESSION_KIND: "headless"};
+                SLUG: "fixture", PARAX_SESSION_KIND: "interactive"};
             writeFileSync(source, PAGE);
             writeFileSync(join(fx.root, "README.md"), "# Queue console\nInspect deployment queues and retain operator annotations.\n");
             mkdirSync(join(fx.root, ".parax", "tmp"), {recursive: true});

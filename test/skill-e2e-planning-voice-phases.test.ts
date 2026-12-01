@@ -43,7 +43,7 @@ type PhaseCase = {
 };
 
 const PLAN_BODY = [
-    "# Plan",
+    "# Plan: Reject empty query keys",
     "",
     "## Problem Statement",
     "An empty query key currently sends an unintended request to /api/.",
@@ -240,7 +240,7 @@ async function execute(item: PhaseCase): Promise<void> {
             env: {
                 HOME: projectRoot,
                 PARAX_STATE_ROOT: join(projectRoot, ".parax"),
-                PARAX_SESSION_KIND: "headless",
+                PARAX_SESSION_KIND: "spawned",
                 CODEX_HOME: auth.home,
             },
         });

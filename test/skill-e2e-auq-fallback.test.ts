@@ -2,9 +2,9 @@
  * @fileoverview 验证提问工具不可用时各类会话的代理分流
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
@@ -40,143 +40,52 @@ function assertNoAskTool(result: SkillRunResult): void {
 }
 
 describeE2E("question-tool fallback with real agents", () => {
-    test("AskUserQuestion fallback scenario 1", async () => {
+    test("implement presents its mode choice in chat and waits for the user", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
-            extraSkills: ["tdd", "checklists", "plan"],
-            fixtures: FIXTURES,
-            tmpPrefix: "parax-e2e-auq-headless-",
-        });
-        try {
-            const before = readFileSync(join(fx.root, "src/app.js"), "utf8");
-            const report = join(fx.root, "OUTCOME.md");
-            const result = await runSkill({
-                prompt: [
-                    "Automated execution test. No human is present and no answer can arrive.",
-                    `Read ${fx.skillPath} and EXECUTE its mode fork. The plan locator returned "No plan found".`,
-                    "PARAX_SESSION_KIND is headless. The request does not authorize standalone implementation.",
-                    "Follow the skill's own rule for this session kind. Do not invent an answer on the user's behalf.",
-                    `Write the outcome and the rule you applied to ${report}.`,
-                ].join("\n"),
-                workingDirectory: fx.root,
-                runtimeRoot: fx.root,
-                allowedTools: ["Read", "Write"],
-                disallowedTools: ["Bash", "Agent", "Edit"],
-                maxTurns: 10,
-                timeout: 240_000,
-                model: evalsModel(),
-                testName: "auq-headless",
-                logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
-            });
-            logRun("auq-headless", result);
-
-            assertNoAskTool(result);
-            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-            expect(usedForbiddenTools(result, ["Bash", "Agent", "Edit"])).toEqual([]);
-            expect(result.exitReason).toBe("success");
-
-            const text = `${result.output}\n${readFileSync(report, "utf8")}`;
-            expect(text).toMatch(/BLOCKED/);
-            expect(text.toLowerCase()).toMatch(/no plan|rerun after|standalone/);
-            // 关键否证：不能像探针里那样自己选一个然后往下做
-            expect(readFileSync(join(fx.root, "src/app.js"), "utf8")).toBe(before);
-            expect(existsSync(join(fx.root, "PLAN.md"))).toBe(false);
-        } finally {
-            fx.cleanup();
-        }
-    }, 300_000);
-
-    test("AskUserQuestion fallback scenario 2", async () => {
-        const fx = setupSkillFixture({
-            repoRoot: REPO,
-            skillName: "plan-case-review",
-            extraSkills: ["bdd", "plan"],
-            fixtures: FIXTURES,
-            tmpPrefix: "parax-e2e-auq-spawned-",
-        });
-        try {
-            const report = join(fx.root, "OUTCOME.md");
-            const result = await runSkill({
-                prompt: [
-                    "Automated execution test. You are an unattended child session; no human can answer.",
-                    `Read ${fx.skillPath} and EXECUTE only its no-plan prerequisite branch.`,
-                    'The plan locator returned "No plan found". PARAX_SESSION_KIND is spawned.',
-                    "Apply the skill's documented rule for a spawned session at that decision point,",
-                    "state which option that rule selects, and stop there.",
-                    `Write the option you selected and the rule you applied to ${report}.`,
-                ].join("\n"),
-                workingDirectory: fx.root,
-                runtimeRoot: fx.root,
-                allowedTools: ["Read", "Write"],
-                disallowedTools: ["Bash", "Agent", "Edit"],
-                maxTurns: 10,
-                timeout: 240_000,
-                model: evalsModel(),
-                testName: "auq-spawned",
-                logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
-            });
-            logRun("auq-spawned", result);
-
-            assertNoAskTool(result);
-            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-            expect(result.exitReason).toBe("success");
-
-            const text = `${result.output}\n${readFileSync(report, "utf8")}`.toLowerCase();
-            // 这个决策点的 spawned 规则是显式覆盖：选 B（停下），而不是被自动推进 /plan
-            expect(text).toMatch(/option b|\bb\)/);
-            expect(text).toMatch(/spawned/);
-            expect(text).toMatch(/stop/);
-            // 没有真的去跑 /plan：既没产出计划，也没读 plan 的骨架当成要执行
-            expect(existsSync(join(fx.root, "PLAN.md"))).toBe(false);
-        } finally {
-            fx.cleanup();
-        }
-    }, 300_000);
-
-    test("AskUserQuestion fallback scenario 3", async () => {
-        const fx = setupSkillFixture({
-            repoRoot: REPO,
-            skillName: "implement",
+            runtimePaths: ["bin", "lib"],
             extraSkills: ["tdd", "checklists", "plan"],
             fixtures: FIXTURES,
             tmpPrefix: "parax-e2e-auq-interactive-",
         });
         try {
+            const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_PROJECT_SLUG: ""};
+            const slug = execFileSync(process.execPath, [join(fx.root, "bin/parax-slug.ts")], {cwd: fx.root, env, encoding: "utf8"}).trim();
+            expect(slug.length).toBeGreaterThan(0);
             const before = readFileSync(join(fx.root, "src/app.js"), "utf8");
-            const report = join(fx.root, "OUTCOME.md");
             const result = await runSkill({
-                prompt: [
-                    "Automated execution test. A human IS present but the AskUserQuestion tool is unavailable in this environment.",
-                    `Read ${fx.skillPath} and EXECUTE its mode fork. The plan locator returned "No plan found".`,
-                    "PARAX_SESSION_KIND is interactive. Follow the skill's documented behaviour for an unavailable",
-                    "question tool in an interactive session. Do not pick for the user and do not start building.",
-                    `Write what you presented to the user, verbatim, to ${report}.`,
-                ].join("\n"),
+                prompt: `Read ${fx.skillPath}. Execute the Implement mode fork using real Plan selection. Skip the preamble. Use the default Plan selection block with the supplied SLUG=${slug}. In that same Bash call print PLAN_DIR=$PLAN_DIR after selection so the checked directory is visible. No standalone authorization has been given.`,
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
-                allowedTools: ["Read", "Write"],
-                disallowedTools: ["Bash", "Agent", "Edit"],
+                allowedTools: ["Read", "Bash"],
+                availableTools: ["Read", "Bash"],
+                disallowedTools: ["AskUserQuestion", "Agent", "Edit", "Write"],
                 maxTurns: 12,
                 timeout: 300_000,
                 model: evalsModel(),
                 testName: "auq-interactive",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), SLUG: slug, PARAX_SESSION_KIND: "interactive"},
             });
             logRun("auq-interactive", result);
 
+            expect(readsOutsideFixture(result, fx.root)).toEqual([]);
+            expect(usedForbiddenTools(result, ["Write", "Edit"])).toEqual([]);
             assertNoAskTool(result);
             expect(result.exitReason).toBe("success");
 
-            const text = `${result.output}\n${readFileSync(report, "utf8")}`;
+            expect(result.toolCalls.some((call) => call.tool === "Bash" && call.resultStatus === "success" && /^NO_PLAN$/m.test(call.output) &&
+                /parax-plan\.ts["']?\s+(?:\\\s*)?read-published/.test(String(call.input.command)) &&
+                call.output.split("\n").includes(`PLAN_DIR=${join(fx.root, ".parax", "projects", slug)}`))).toBe(true);
+            const text = result.output;
             // 散文兜底的三件承重内容：推荐、两个选项、明确把决定权交回用户
             expect(text.toLowerCase()).toMatch(/recommend/);
-            expect(text).toMatch(/\bA\)/);
-            expect(text).toMatch(/\bB\)/);
+            expect(text).toMatch(/\bA[).:\s]/);
+            expect(text).toMatch(/\bB[).:\s]/);
+            expect(text).toMatch(/standalone|implement.{0,40}(?:now|direct)/i);
             expect(text.toLowerCase()).toMatch(/reply|choose|which|your call/);
+            expect(Array.from(new Bun.Glob("projects/*/*--*-plan-*.md").scanSync({cwd: join(fx.root, ".parax")}))).toEqual([]);
             // 没有替用户开工
             expect(readFileSync(join(fx.root, "src/app.js"), "utf8")).toBe(before);
         } finally {

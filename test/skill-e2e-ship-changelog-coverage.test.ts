@@ -122,7 +122,7 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
                 "  src/clamp.js, src/round.js, docs.md). Step 15 must commit all of it.",
                 "",
                 "Rules for this run:",
-                "- Skip the preamble's environment-setup, telemetry and upgrade-check steps.",
+                "- Skip the preamble's environment-setup, upgrade-check steps.",
                 "- No network: the repo has no remote. Do NOT push and do NOT create or edit a PR.",
                 "- Never call AskUserQuestion.",
                 "- STOP after Step 15. Do not go to Step 16 or beyond.",
@@ -139,7 +139,7 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
                 model: evalsModel(),
                 testName: "ship-changelog-coverage",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
 
             process.stderr.write(

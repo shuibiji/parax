@@ -55,8 +55,7 @@ describe("autoplan chain checks", () => {
     });
 
     test("the phase observer records every fixed complete marker once", () => {
-        let clock = 0;
-        const observer = phaseMarkerObserver(() => ++clock);
+        const observer = phaseMarkerObserver();
         observer.see("**Phase 0 complete.** intake done");
         observer.see(
             "**Phase 0 complete.** intake done\n" +
@@ -69,15 +68,15 @@ describe("autoplan chain checks", () => {
             "**Phase 2 complete.** design skipped\n" +
             "**Phase 3 complete.** engineering done\n" +
             "recap: **Phase 1 complete.** **Phase 2 complete.** " +
-            "**Phase 4 complete.**",
+            "\n**Phase 4 complete.**",
         );
 
         expect(observer.hits).toEqual([
-            {phase: 0, ts: 1},
-            {phase: 1, ts: 2},
-            {phase: 2, ts: 3},
-            {phase: 3, ts: 4},
-            {phase: 4, ts: 5},
+            {phase: 0},
+            {phase: 1},
+            {phase: 2},
+            {phase: 3},
+            {phase: 4},
         ]);
         expect(observer.seen(4)).toBe(true);
         expect(observer.seen(5)).toBe(false);
@@ -88,7 +87,9 @@ describe("autoplan chain checks", () => {
         observer.see("Phase 1 complete");
         observer.see("**Phase 1 complete**");
         observer.see("we will print **Phase 2 complete.** later");
-        expect(observer.hits.map((hit) => hit.phase)).toEqual([2]);
+        expect(observer.hits.map((hit) => hit.phase)).toEqual([]);
+        observer.see("**Phase 3 complete.**\n**Phase 2.5 complete.**");
+        expect(observer.hits.map((hit) => hit.phase)).toEqual([3, 2.5]);
     });
 
     test("timeout is accepted only after the final phase marker", () => {

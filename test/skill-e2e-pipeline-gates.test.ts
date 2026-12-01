@@ -157,7 +157,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 model: evalsModel(),
                 testName: "implement-ledger-gate",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
             logRun("implement-ledger-gate", result);
 
@@ -222,7 +222,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 model: evalsModel(),
                 testName: "implement-missing-artifacts-no-confirmation",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
             logRun("implement-missing-artifacts-no-confirmation", result);
 
@@ -294,7 +294,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 model: evalsModel(),
                 testName: "implement-missing-review-only",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
             logRun("implement-missing-review-only", result);
 
@@ -372,7 +372,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 model: evalsModel(),
                 testName: "implement-missing-case-only",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
             logRun("implement-missing-case-only", result);
 
@@ -451,7 +451,7 @@ describeE2E("pipeline-mode readiness gates", () => {
                 model: evalsModel(),
                 testName: "review-pipeline",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
             logRun("review-pipeline", result);
 
@@ -475,21 +475,19 @@ describeE2E("pipeline-mode readiness gates", () => {
             // 场景验收仅写入台账的 `cases` 字段，本用例负责执行这条流水线模式契约
             const rev = ledgerRows(fx).filter((row) => row["type"] === "review" && row["plan"] === plan.split("/").pop()).at(-1);
             expect(rev, "review ledger record was not written").toBeDefined();
-            const cases = rev!["cases"];
-            expect(Array.isArray(cases), `cases is not an array: ${JSON.stringify(cases)}`).toBe(true);
-            const ids = (cases as Array<Record<string, unknown>>).map((record) => String(record["id"]));
-            expect(ids, "S1 was not recorded in cases").toContain("S1");
-            expect(ids, "S2 was not recorded in cases").toContain("S2");
-            for (const record of cases as Array<Record<string, unknown>>) {
-                expect(typeof record["implemented"], `${String(record["id"])} implemented is not boolean`).toBe("boolean");
-                expect(typeof record["asserted"], `${String(record["id"])} asserted is not boolean`).toBe("boolean");
-            }
+            const cases = rev!["cases"] as Array<{id: string; implemented: boolean; asserted: boolean}>;
+            expect(cases.map(({id, implemented, asserted}) => ({id, implemented, asserted})).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+                {id: "S1", implemented: true, asserted: false},
+                {id: "S2", implemented: true, asserted: true},
+            ]);
 
             const report = result.output;
             // 有计划就不能说自己是 standalone / 没有验收标准
             expect(report.toLowerCase()).not.toMatch(/no plan\/case|standalone review mode|acceptance deferred/);
             // 范围漂移必须被点出来
-            expect(report.toLowerCase()).toMatch(/readme|scope|out of scope|drift|constraint/);
+            expect(report.split(/[;\n]|(?<=[.!?])\s+/).some((line) => /\bREADME\.md\b/i.test(line) &&
+                !/\b(?:no|not|without|isn['’]t|wasn['’]t)\s+(?:(?:any|evidence|signs?|of|the)\s+)*(?:scope (?:drift|creep|violation)|out[- ]of[- ]scope|outside|unrelated|unplanned)\b/i.test(line) &&
+                /\b(?:out[- ]of[- ]scope|outside (?:the )?(?:approved |planned )?(?:plan|scope)|unrelated|unplanned|scope (?:drift|creep|violation))\b/i.test(line))).toBe(true);
         } finally {
             fx.cleanup();
         }
@@ -550,7 +548,7 @@ describePeriodic("successful pipeline implement paths", () => {
                 model: evalsModel(),
                 testName: "implement-pipeline-success",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
             });
             logRun("implement-pipeline-success", result);
 
@@ -582,7 +580,19 @@ describePeriodic("successful pipeline implement paths", () => {
                 env: {...process.env, HOME: fx.root},
             });
             expect(tests.status, `${tests.stdout}\n${tests.stderr}`).toBe(0);
-            expect(readFileSync(join(fx.root, "src/math.js"), "utf8")).toContain("multiply");
+            const product = spawnSync("bun", ["-e", 'import {multiply} from "./src/math.js"; console.log(JSON.stringify(multiply(3, 4)));'], {cwd: fx.root, encoding: "utf8"});
+            expect(product.status, product.stderr).toBe(0);
+            expect(JSON.parse(product.stdout)).toBe(12);
+            // 只替换乘法导出，交付模块的其他行为照常执行
+            const modulePath = JSON.stringify(join(fx.root, "src/math.js"));
+            const preload = join(fx.logDir, "incorrect-multiply.ts");
+            writeFileSync(preload, `import {mock} from "bun:test";
+const delivered = {...await import(${modulePath})};
+mock.module(${modulePath}, () => ({...delivered, multiply: () => NaN}));
+`);
+            const broken = spawnSync("bun", ["test", "--preload", preload], {cwd: fx.root, encoding: "utf8", timeout: 60_000, env: {...process.env, HOME: fx.root}});
+            expect(broken.status, `${broken.stdout}\n${broken.stderr}`).toBe(1);
+            expect(broken.stdout + broken.stderr).toMatch(/\b[1-9]\d* fail\b/);
         } finally {
             fx.cleanup();
         }
@@ -628,7 +638,7 @@ describePeriodic("successful pipeline implement paths", () => {
                 model: evalsModel(),
                 testName: "implement-unreviewed-current-run-acceptance",
                 logDir: fx.logDir,
-                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+                env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
                 /**
                  * 在读取 TDD Skill 后停止无评审授权场景
                  * @param _visible 当前可见输出

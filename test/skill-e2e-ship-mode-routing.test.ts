@@ -121,7 +121,7 @@ function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
         JSON.stringify({
             type: "review",
             status: "issues_found",
-            plan: "tester-main-plan-20260801-000000.md",
+            plan: "tester--main-plan-20260801-000000.md",
             issues_found: 1,
             critical: 1,
             informational: 0,

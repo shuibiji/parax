@@ -414,7 +414,7 @@ use `pass:true` and explain the skipped check in `issues`. The image can still g
 An output path or successful generation never substitutes for this inspection.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts status
+bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 ```
 
 Keep `available` and `reason` for a running-page input.

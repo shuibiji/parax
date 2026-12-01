@@ -34,16 +34,17 @@ describe("exact checkout state snapshots", () => {
             git(root, "commit", "-q", "-m", "fixture");
 
             writeFileSync(join(root, "src", "tracked.txt"), "first dirty bytes\n");
-            writeFileSync(join(root, "untracked.txt"), "first untracked bytes\n");
+            writeFileSync(join(root, "untracked.txt"), Buffer.from([0x00, 0xfe]));
             const first = checkoutStateSnapshot(root);
 
             writeFileSync(join(root, "src", "tracked.txt"), "second dirty bytes\n");
-            writeFileSync(join(root, "untracked.txt"), "second untracked bytes\n");
+            writeFileSync(join(root, "untracked.txt"), Buffer.from([0x00, 0xff]));
             const second = checkoutStateSnapshot(root);
 
             expect(second.status).toBe(first.status);
             expect(second.trackedDiff).not.toBe(first.trackedDiff);
-            expect(second.untracked).not.toEqual(first.untracked);
+            expect(first.untracked[0]?.bytes).toBe("\x00\xfe");
+            expect(second.untracked[0]?.bytes).toBe("\x00\xff");
             expect(second).not.toEqual(first);
         } finally {
             rmSync(root, {recursive: true, force: true});

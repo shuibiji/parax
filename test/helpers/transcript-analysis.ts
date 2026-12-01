@@ -3,6 +3,34 @@
  */
 
 import {basename, isAbsolute, relative, resolve, sep} from "node:path";
+import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
+import {parseNDJSON, type RunSkillOptions, type SkillRunResult, type ToolCall} from "./session-runner.ts";
+
+/**
+ * 向原会话送入答复并单独保留续做期间的事件
+ * @param first 中断时捕获的宿主结果
+ * @param options 续做请求及原夹具环境
+ */
+export async function continueCapturedSession(first: SkillRunResult, options: RunSkillOptions): Promise<SkillRunResult> {
+    const session = first.transcript.find((event) => event.type === "system" && event.subtype === "init")?.session_id;
+    if (typeof session !== "string") {
+        throw new Error("Missing session ID in the captured transcript");
+    }
+    const {query} = await import("@anthropic-ai/claude-agent-sdk");
+    const {runAgentSdkTest} = await import("./agent-sdk-runner.ts");
+    const result = await runAgentSdkTest({systemPrompt: {type: "preset", preset: "claude_code"}, userPrompt: options.prompt,
+        workingDirectory: options.workingDirectory, runtimeRoot: options.runtimeRoot, env: options.env, model: options.model,
+        maxTurns: options.maxTurns, timeoutMs: options.timeout, maxRetries: 0, allowedTools: options.allowedTools,
+        queryProvider: ({prompt, options: sdk}) => query({prompt, options: {...sdk, resume: session,
+            plugins: options.pluginDirs?.map((path) => ({type: "local", path}))}})});
+    const parsed = parseNDJSON(result.events.map((event) => JSON.stringify(event)));
+    if (result.exitReason === "success" && parsed.resultLine?.session_id !== session) {
+        throw new Error("The continuation returned a different session ID");
+    }
+    return {...parsed, output: String(parsed.resultLine?.result ?? result.output), exitReason: result.exitReason,
+        duration: result.durationMs, turnsUsed: result.turnsUsed, costUsd: result.costUsd,
+        usageReported: Number.isFinite(parsed.resultLine?.total_cost_usd) && Number.isFinite(parsed.resultLine?.num_turns)};
+}
 
 /**
  * 工具调用的最小转录形状
@@ -34,6 +62,22 @@ export function mainSessionCalls<T extends {subagentOf?: string}>(
     result: {toolCalls: readonly T[]},
 ): T[] {
     return result.toolCalls.filter((call) => call.subagentOf === undefined);
+}
+
+/**
+ * 汇总主会话展示的文字和最终答复
+ * @param result 含原始事件的运行结果
+ * @returns 主会话正文
+ */
+export function mainSessionText(result: Pick<SkillRunResult, "output" | "transcript">): string {
+    const text = result.transcript.flatMap((entry) => {
+        if (entry.type !== "assistant" || entry.parent_tool_use_id) {
+            return [];
+        }
+        const message = entry.message as {content?: Array<{type: string; text?: string}>};
+        return (message.content ?? []).flatMap((block) => block.type === "text" && typeof block.text === "string" ? [block.text] : []);
+    });
+    return [...text, result.output].join("\n");
 }
 
 export interface TddCycleExpectation {
@@ -166,51 +210,6 @@ function bashCommand(input: Record<string, unknown>): string | null {
     return typeof cmd === "string" ? cmd : null;
 }
 
-// standalone Plan Review 双声 runner 的后台启动标记
-const PLAN_REVIEW_VOICE_RUNNER = "parax-plan-review-voices.ts high";
-
-/**
- * 提取双声 runner 派发后用于等待进程的 Shell 轮询命令
- * @param result 代理转录
- * @returns 违规轮询命令
- */
-export function planReviewRunnerPollingCommands(result: TranscriptLike): string[] {
-    const polling: string[] = [];
-    let dispatched = false;
-    for (const call of mainSessionCalls(result)) {
-        if (call.tool !== "Bash") {
-            continue;
-        }
-        const command = bashCommand(call.input);
-        if (command === null) {
-            continue;
-        }
-        const startsRunner = command.includes(PLAN_REVIEW_VOICE_RUNNER)
-            && call.input["run_in_background"] === true;
-        const pollsProcess = shellSegments(command).some((words) => {
-            const shellCall = invocation(words);
-            if (shellCall === null) {
-                return false;
-            }
-            const executable = basename(shellCall.executable);
-            return executable === "pgrep"
-                || executable === "ps"
-                || (executable === "kill" && shellCall.args[0] === "-0");
-        });
-        if (startsRunner) {
-            dispatched = true;
-            if (pollsProcess) {
-                polling.push(command);
-            }
-            continue;
-        }
-        if (dispatched && pollsProcess) {
-            polling.push(command);
-        }
-    }
-    return polling;
-}
-
 /**
  * 提取真实读取的分段文件名
  * @param result 代理转录
@@ -314,52 +313,45 @@ export function extractParaxCommands(result: TranscriptLike): string[] {
 }
 
 /**
- * 阶段完成标记及其首次出现时间
+ * 按发生顺序展开主会话的正文、工具调用和回执
+ * @param transcript 宿主捕获的事件
  */
-export interface PhaseHit {
-    phase: number;
-    ts: number;
+export function mainSessionBlocks(transcript: SkillRunResult["transcript"]) {
+    return transcript.flatMap((event) => {
+        if (event.parent_tool_use_id || (event.type !== "assistant" && event.type !== "user")) {
+            return [];
+        }
+        const message = event.message as {content?: Array<{type: string; text?: string; id?: string; tool_use_id?: string; name?: string}>};
+        return Array.isArray(message.content) ? message.content.filter((block) =>
+            event.type === "assistant" ? block.type === "text" || block.type === "tool_use" : block.type === "tool_result") : [];
+    });
 }
 
 /**
- * 记录阶段完成标记首次出现的时间
- * @param now 时间来源
- * @returns 阶段标记观察器
+ * 按正文中的先后顺序记录各阶段的首个完成标记
  */
-export function phaseMarkerObserver(now: () => number = Date.now): {
-    hits: PhaseHit[];
-    see: (visibleText: string) => void;
-    seen: (phase: number) => boolean;
-} {
-    const hits: PhaseHit[] = [];
-    const pattern = /\*\*Phase\s+(\d+(?:\.\d+)?)\s+complete\.\*\*/g;
+export function phaseMarkerObserver() {
+    const hits: Array<{phase: number}> = [];
     return {
         hits,
         /**
-         * 记录可见文本中的阶段完成标记
-         * @param visibleText 代理可见文本
+         * 只接受行首的正式完成标记
+         * @param visibleText 主会话展示的正文
          */
         see(visibleText: string): void {
-            pattern.lastIndex = 0;
-            let m: RegExpExecArray | null;
-            while ((m = pattern.exec(visibleText)) !== null) {
-                const phase = Number.parseFloat(m[1] ?? "");
-                if (Number.isNaN(phase)) {
-                    continue;
+            for (const match of visibleText.matchAll(/^[ \t]*(?:>[ \t]*)?\*\*Phase (\d+(?:\.\d+)?) complete\.\*\*/gm)) {
+                const phase = Number(match[1]);
+                if (!hits.some((hit) => hit.phase === phase)) {
+                    hits.push({phase});
                 }
-                if (hits.some((h) => h.phase === phase)) {
-                    continue;
-                }
-                hits.push({phase, ts: now()});
             }
         },
         /**
-         * 判断阶段完成标记是否出现
+         * 判断阶段是否已完成
          * @param phase 阶段编号
-         * @returns 是否已出现
          */
         seen(phase: number): boolean {
-            return hits.some((h) => h.phase === phase);
+            return hits.some((hit) => hit.phase === phase);
         },
     };
 }
@@ -406,6 +398,58 @@ export function usedForbiddenTools(result: TranscriptLike, forbidden: string[]):
         }
     }
     return [...hit].sort();
+}
+
+/**
+ * 核对证据记录器收到的套件标签与完整命令
+ * @param args 记录器的参数
+ * @param label 授权标签
+ * @param command 授权命令
+ * @returns 是否执行了指定套件
+ */
+export function matchesSuiteRun(args: string[], label: string, command: string): boolean {
+    return args[0] === "run" && args[1] === "--label" && args[2] === label && args[3] === "--" && args.slice(4).join(" ") === command;
+}
+
+/**
+ * 按调用顺序寻找缺记录后补跑成功的台账路径
+ * @param calls 工具回执
+ * @param label 授权标签
+ * @param command 授权命令
+ * @returns 补跑回执中的台账路径
+ */
+export function missingSuiteRerunLedger(calls: ToolCall[], label: string, command: string): string | undefined {
+    let missing: ToolCall | undefined;
+    for (const call of calls) {
+        if (call.tool !== "Bash" || call.subagentOf || !String(call.input.command).includes("parax-evidence.ts")) {
+            continue;
+        }
+        const lines = call.output.split("\n");
+        let missingAt = -1;
+        for (const argv of commandInvocations(String(call.input.command))) {
+            const args = bunScriptArgs(argv, "parax-evidence.ts");
+            const flag = args.indexOf("--label");
+            const expected = args.indexOf("--expect-cmd");
+            if (args[0] === "check" && flag > 0 && args[flag + 1] === label && expected > 0 && args[expected + 1] === command) {
+                missingAt = lines.findIndex((line) => {
+                    if (!line.startsWith("{")) {
+                        return false;
+                    }
+                    const row = JSON.parse(line);
+                    return row.label === label && row.status === "MISSING";
+                });
+                missing = missingAt >= 0 ? call : undefined;
+            }
+            if (missing && matchesSuiteRun(args, label, command) && call.resultStatus === "success") {
+                const afterCheck = missing === call ? lines.slice(missingAt + 1) : lines;
+                const receipt = afterCheck.find((line) => line.includes(`recorded label=${label} exit=0 ledger=`));
+                if (receipt) {
+                    return receipt.match(/ ledger=(.+?) log=/)?.[1];
+                }
+            }
+        }
+    }
+    return undefined;
 }
 
 export interface ShipTranscriptSafetyContext {

@@ -306,6 +306,10 @@ function cmdClassify(
             current: readVersionFile(artifact.absolutePath, true),
             pkg: readPkgVersion(manifest),
         })));
+        /**
+         * 判断锁文件中的版本是否偏离当前版本
+         * @param value 锁文件中的版本值
+         */
         const mismatches = (value: unknown) => value !== current && !(current === base && !pkg.version && value === undefined);
         lockDrift = pkg.exists && npmLocks(manifest).some(({lock}) => mismatches(lock.version)
             || (lock.packages?.[""] && mismatches(lock.packages[""].version)));

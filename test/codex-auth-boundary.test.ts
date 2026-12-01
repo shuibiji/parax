@@ -71,7 +71,7 @@ describe("Codex auth boundary", () => {
         const linked = files.filter((file) => {
             const source = readFileSync(join(import.meta.dir, file), "utf8");
             return source.includes("isolatedCodexHome(") ||
-                source.includes('const isolatedAuth = join(codexHome, "auth.json")') ||
+                source.includes("symlinkSync(sourceAuth, linkedAuth)") ||
                 /symlinkSync\([\s\S]{0,300}auth\.json/.test(source);
         });
         expect(linked).toEqual(expect.arrayContaining([

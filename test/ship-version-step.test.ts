@@ -35,7 +35,7 @@ describe("Ship version step", () => {
 
     test("keeps ordinary pre-release Ship separate from first publication and later bump decisions", () => {
         const step = versionStep();
-        expect(step.indexOf("ordinary Ship keeps the actual current version")).toBeLessThan(step.indexOf("parax-version-bump.ts classify"));
+        expect(step.indexOf("ordinary Ship keeps the actual current version")).toBeLessThan(step.indexOf('parax-version-bump.ts" classify'));
         expect(step).toContain("First release preparation uses `1.0.0`");
         expect(step).toContain("actual `npm publish` needs final approval");
         expect(step).toContain("500 lines or more, ask the user to choose `patch` or `minor`");

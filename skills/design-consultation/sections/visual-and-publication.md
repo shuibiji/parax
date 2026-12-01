@@ -311,9 +311,9 @@ the selected Plan's proposal. Keep confirmed choices and any rationale or constr
 For typography, color, and spacing, use values extracted from the approved image in place of earlier
 proposal values unless the user explicitly chose a different value for the final document.
 Use other available design context for relevant constraints.
-Stage one temporary JSON object with exactly these fields in order:
+Stage one temporary JSON object with exactly these fields:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
-`layout`, `motion`, and `decision`. The nested `decision` fields, in order, are `date`, `decision`,
+`layout`, `motion`, and `decision`. The nested `decision` object requires exactly `date`, `decision`,
 and `rationale`. Keep `project` and the three `decision` values on one line each, use a real
 `YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a
 Decisions Log table row. Section values are semantic bodies, without formal headings. TypeScript renders the

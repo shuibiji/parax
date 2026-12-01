@@ -5,7 +5,7 @@
 /**
  * 生成规划评审完成阶段的台账写入规则
  *
- * 由 plan-review plan-design-review 和 plan-eng-review Skills 在仪表盘与报告前消费
+ * 供四个规划评审在生成仪表盘和报告前写入本轮记录
  * @param skillName Skill 名称
  * @returns 当前评审类型的台账字段和写入规则
  */

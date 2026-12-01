@@ -19,14 +19,14 @@ Conventions:
 - [config](skills/config/SKILL.md): Use this to view or change global ParaX settings and the current project's branch policy in this session.
 - [context-restore](skills/context-restore/SKILL.md): Restores a saved project checkpoint and shows its work, decisions, and next steps without executing them.
 - [context-save](skills/context-save/SKILL.md): Save current work, decisions, and next steps for a later context-restore session.
-- [design-consultation](skills/design-consultation/SKILL.md): Establishes or revises a design system for a requirement or task from project context, optional research, and confirmed preferences, with three visual previews.
+- [design-consultation](skills/design-consultation/SKILL.md): Establishes or revises a design system for a requirement or task.
 - [design-html](skills/design-html/SKILL.md): Turns one approved direction, Plan, image, prototype, or description into validated HTML or framework output.
 - [design-review](skills/design-review/SKILL.md): Audits a running page at multiple widths, records Browser evidence, and may fix confirmed issues.
 - [design-shotgun](skills/design-shotgun/SKILL.md): Explore distinct visual directions, improve an existing screen, or compare existing PNGs.
 - [freeze](skills/freeze/SKILL.md): Restricts later Write and Edit operations to one directory until unfreeze removes the boundary.
 - [implement](skills/implement/SKILL.md): Implement a selected Plan or a direct request using TDD and shared checklists.
 - [learn](skills/learn/SKILL.md): Searches, summarizes, exports, or prunes project learning records.
-- [plan](skills/plan/SKILL.md): Investigates a general engineering requirement and turns it into an accepted, evidence-backed Plan with explicit scope, premises, alternatives, risks, and verification.
+- [plan](skills/plan/SKILL.md): Turns an engineering requirement into an accepted, evidence-backed Plan.
 - [plan-case-review](skills/plan-case-review/SKILL.md): Review a formal Plan's behavior against concrete BDD scenarios.
 - [plan-design-review](skills/plan-design-review/SKILL.md): Reviews UI and UX decisions in an existing Plan and writes approved constraints back before implementation.
 - [plan-eng-review](skills/plan-eng-review/SKILL.md): Reviews how to build an existing Plan: scope, architecture, code quality, tests, performance, and failure modes.

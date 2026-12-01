@@ -38,7 +38,7 @@ bun -e '
 Before displaying each candidate, strictly read it:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts approval read "<exact-design-dir>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "<exact-design-dir>" || exit $?
 ```
 
 Show its date, screen, approved_variant and feedback summary. Missing root or no records means an
@@ -98,7 +98,7 @@ named `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md` under `${PARAX_STATE_ROOT:-
 Strictly read each canonical candidate:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "<exact-background-path>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-background-path>" || exit $?
 ```
 
 Use only relevant requirements, `proposedDesign` and `approvedDesignDirection` from each complete
@@ -120,7 +120,7 @@ For source improvement establish the exact URL or image path now; analyze the im
 ## Taste and Direction Concepts
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-design.ts taste show || exit $?
+bun "${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 ```
 
 Consume returned likes and dislikes with their confidence and counts. In the same discovery scope
@@ -153,15 +153,15 @@ After concept, brief, count and spend confirmation and before generation, use th
 status for a running-page source. If available, navigate and check the snapshot for the correct page and state:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts goto "<exact-page-url>" || exit $?
-bun ${PARAX_ROOT}/bin/parax-browser.ts snapshot || exit $?
+bun "${PARAX_ROOT}/bin/parax-browser.ts" goto "<exact-page-url>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-browser.ts" snapshot || exit $?
 ```
 
 The managed screenshot path is `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/browser/design-current.png`.
 After checking the page, capture and copy:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-browser.ts screenshot "<exact-browser-input-png>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-browser.ts" screenshot "<exact-browser-input-png>" || exit $?
 cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png" || exit $?
 ```
 

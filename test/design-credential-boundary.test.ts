@@ -70,7 +70,7 @@ describe("design credential boundary regressions", () => {
 
     test("resolves the actual Codex home without hiding credential files or external paths", () => {
         const home = "/fixture/design-test-codex";
-        const command = `printf 'PARAX_ROOT=%s\nPARAX_STATE_ROOT=%s\nCODEX_HOME=%s\n' "$PARAX_ROOT" "$PARAX_STATE_ROOT" "$CODEX_HOME"; command -v bun; command -v codex; sha256sum /fixture/state/current.png`;
+        const command = `printf 'PARAX_ROOT=%s\nPARAX_STATE_ROOT=%s\nCODEX_HOME=%s\n' "$PARAX_ROOT" "$PARAX_STATE_ROOT" "$CODEX_HOME"; command -v bun; command -v codex; wc -c /fixture/state/current.png`;
         expect(violations(command, home)).toEqual([]);
         expect(violations(command.replaceAll("$CODEX_HOME", "${CODEX_HOME}"), home)).toEqual([]);
         expect(violations(command).length).toBeGreaterThan(0);

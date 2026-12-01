@@ -49,6 +49,22 @@ function run(command: string[], overrides: NodeJS.ProcessEnv = {}) {
 }
 
 /**
+ * 执行当前宿主的恢复命令并检查保留的三个信息来源
+ * @param output 宿主生成的入口正文
+ */
+function assertRecoveryWithoutCheckpoint(output: string): void {
+    const command = block(output, "## Context Recovery (soft directive)");
+    expect(command).toMatch(/parax-context-recovery\.ts"[^\n]* --skip-checkpoint/);
+    const result = run(["bash", "-c", command]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stderr).toBe("");
+    for (const label of ["Direction files:", "Review file lines:", "Active decisions:"]) {
+        expect(result.stdout).toContain(label);
+    }
+    expect(result.stdout).not.toContain("Checkpoint:");
+}
+
+/**
  * 生成带指定时间和分支的正式检查点
  * @param index 距固定起点的秒数
  * @param branch 保存分支
@@ -109,6 +125,7 @@ describe("context restore production flow", () => {
         expect(source.match(/\{\{\w+\}\}/g)).toEqual(["{{PREAMBLE}}"]);
         expect(source).toMatch(/allowed-tools:\n  - Bash\n  - Read\n  - AskUserQuestion/);
         for (const output of outputs) {
+            expect(output).toContain("## Context Recovery (soft directive)");
             expect(output.indexOf("## Context Recovery (soft directive)")).toBeLessThan(output.indexOf("## Step 0 — Detect mode"));
             expect(output).toContain("## AskUserQuestion Format");
             expect(block(output, "Step 1 — Discover validated candidates")).toContain("list --all");
@@ -146,10 +163,7 @@ describe("context restore production flow", () => {
 
     test("returns a valid empty list for missing or empty checkpoint directories", () => {
         for (const output of outputs) {
-            const reminder = run(["bash", "-c", block(output, "1. Saved progress:")]);
-            expect(reminder.status, reminder.stderr).toBe(0);
-            expect(reminder.stdout).toBe("");
-            expect(reminder.stderr).toBe("");
+            assertRecoveryWithoutCheckpoint(output);
             expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
             mkdirSync(directory, {recursive: true});
             writeFileSync(join(directory, "ignored.txt"), "not a checkpoint");
@@ -166,11 +180,7 @@ describe("context restore production flow", () => {
             expect(result.checkpoints).toHaveLength(20);
             expect(result.checkpoints.some((entry) => entry.path === paths[0])).toBe(false);
             expect(result.unreadable).toEqual([]);
-            const reminder = run(["bash", "-c", block(output, "1. Saved progress:")]);
-            expect(reminder.status, reminder.stderr).toBe(0);
-            const progress = JSON.parse(reminder.stdout);
-            expect(progress.path).toBe(paths[200]);
-            expect(progress.checkpoint.branch).toBe("other");
+            assertRecoveryWithoutCheckpoint(output);
         }
     });
 

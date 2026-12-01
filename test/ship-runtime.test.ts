@@ -57,6 +57,28 @@ afterEach(() => {
     rmSync(root, {recursive: true, force: true});
 });
 
+test("Step 4 detects Maven, Gradle and Django projects and offers offline test frameworks", () => {
+    const template = readFileSync(join(import.meta.dir, "../skills/ship/sections/tests.md.tmpl"), "utf8");
+    const step = template.split("## Step 5:")[0]!;
+    const probe = step.split("# Detect project runtime\n")[1]!.split("# Check for existing test infrastructure")[0]!;
+    for (const file of ["pom.xml", "build.gradle", "build.gradle.kts", "manage.py"]) {
+        writeFileSync(join(repo, file), "");
+        const {out} = exec(["bash", "-c", probe]);
+        const lines = out.split("\n");
+        if (file === "manage.py") {
+            expect(lines).toContain("RUNTIME:python");
+            expect(lines).toContain("FRAMEWORK:django");
+        } else {
+            expect(lines).toContain("RUNTIME:jvm");
+        }
+        rmSync(join(repo, file));
+    }
+    expect(step).toContain("H) JVM (Maven/Gradle) I) This project doesn't need tests.");
+    expect(step).toContain("If the user picks I, run `parax-design.ts audit bootstrap-decline`");
+    expect(step).toContain("| Django | pytest + pytest-django | `python manage.py test` |");
+    expect(step).toContain("| JVM (Maven/Gradle) | JUnit 5 + AssertJ | JUnit 5 only |");
+});
+
 test("runs the exact shell command and keeps separate results for a failing suite", () => {
     const command = "printf passed; printf diagnostic >&2";
     const pass = cli("evidence", "run", "--label", "unit", "--", command);

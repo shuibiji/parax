@@ -290,7 +290,7 @@ describe("npm packaged parax doctor", () => {
         expect(result.exitCode, output(result)).toBe(0);
         expect(result.stdout).toContain("Installed hosts: claude");
         expect(result.stdout).toContain(`Claude Code runtime ${packageVersion}`);
-        expect(result.stdout).toContain("runtime assets 16/16");
+        expect(result.stdout).toContain("runtime assets 15/15");
         expect(result.stdout).toContain("Claude Code plugin parax@skills-dir");
         expect(result.stdout).toContain("legacy flat skill registrations absent");
         expect(result.stdout).toContain("skills 29/29");
@@ -309,7 +309,7 @@ describe("npm packaged parax doctor", () => {
         expect(result.exitCode, output(result)).toBe(0);
         expect(result.stdout).toContain("Installed hosts: codex");
         expect(result.stdout).toContain(`OpenAI Codex CLI runtime ${packageVersion}`);
-        expect(result.stdout).toContain("runtime assets 16/16");
+        expect(result.stdout).toContain("runtime assets 15/15");
         expect(result.stdout).toContain("Codex legacy recursive runtime absent");
         expect(result.stdout).toContain("Codex legacy plugin registration absent");
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");

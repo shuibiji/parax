@@ -58,7 +58,7 @@ function offerProblems(text: string): string[] {
         "Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline",
         "skip plan's Preamble block",
         "its Phase 6: Handoff section",
-        "keep its exact canonical `PLAN_FILE` and strict `PLAN_SNAPSHOT`",
+        "Use the returned `PLAN_FILE` even if the accompanying snapshot is missing or incomplete",
         "Do not re-run default selection or scan the Plan directory",
         "`read-published` against that same `PLAN_FILE`",
         "continue this skill from the step after the plan check above",
@@ -296,7 +296,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
         ));
         expect(postPublicationScans, "original skill rescanned after Plan publication").toEqual([]);
         const preambleCommands = result.toolCalls.filter((call) =>
-            /parax-(?:routing|upgrade-check)\.ts/.test(command(call))
+            /parax-(?:preamble-start|upgrade-check)\.ts/.test(command(call))
         );
         expect(preambleCommands, "inline plan re-ran a preamble command").toEqual([]);
         const postPublicationAutoplanReads = result.toolCalls.slice(publication.index + 1).filter((call) =>
@@ -393,7 +393,7 @@ async function executeDecline(skill: RequiredPlanSkill): Promise<void> {
         expect(planReads, "declined prerequisite still entered /plan").toEqual([]);
         const writes = result.toolCalls.filter((call) => call.tool === "Write" || call.tool === "Edit");
         expect(writes, "declined prerequisite wrote an artifact").toEqual([]);
-        expect(result.output).toMatch(/run `?\/plan`?[\s\S]*re-run/i);
+        expect(result.output).toMatch(/Once your plan is ready, re-run/i);
         expect(readFileSync(sourcePath, "utf8")).toBe(sourceBefore);
     } catch (error) {
         failure = error;
@@ -433,7 +433,7 @@ gate("required-plan prerequisite contract", () => {
     test("the guard rejects loss of the original-skill resume instruction", () => {
         const source = genBenefitsFrom();
         const mutated = source.replace(
-            "the complete returned object, and continue this skill from the step after the\n" +
+            "the complete returned object and continue this skill from the step after the\n" +
             "plan check above.",
             "the complete returned object, then finish after plan publication.",
         );

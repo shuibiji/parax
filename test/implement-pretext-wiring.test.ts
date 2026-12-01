@@ -106,7 +106,16 @@ describe("Implement Pretext dependency handoff", () => {
         writeFileSync(join(local, "index.js"), "exports.ready = true;\n");
         writeFileSync(join(fx.project, "package.json"), JSON.stringify({name: "fixture", private: true, workspaces: ["packages/*"], dependencies: {"@chenglou/pretext": "0.0.8"}}));
         rmSync(join(fx.project, fx.lockName));
-        const env = {...process.env, HOME: fx.root, npm_config_offline: "true", npm_config_audit: "false", npm_config_fund: "false"};
+        const env = {
+            ...process.env,
+            HOME: fx.root,
+            npm_config_cache: join(fx.root, "npm-cache"),
+            npm_config_userconfig: join(fx.root, "npmrc"),
+            npm_config_update_notifier: "false",
+            npm_config_offline: "true",
+            npm_config_audit: "false",
+            npm_config_fund: "false",
+        };
         const options = {cwd: fx.project, env, stdout: "pipe", stderr: "pipe"} as const;
         const prepare = Bun.spawnSync(["npm", "install", "--package-lock-only", "--ignore-scripts"], options);
         expect(prepare.exitCode, prepare.stderr.toString()).toBe(0);
@@ -145,7 +154,16 @@ describe("Implement Pretext dependency handoff", () => {
         writeFileSync(join(fx.project, "package.json"), JSON.stringify(owner));
         const lockPath = join(fx.project, fx.lockName);
         rmSync(lockPath);
-        const env = {...process.env, HOME: fx.root, npm_config_offline: "true", npm_config_audit: "false", npm_config_fund: "false"};
+        const env = {
+            ...process.env,
+            HOME: fx.root,
+            npm_config_cache: join(fx.root, "npm-cache"),
+            npm_config_userconfig: join(fx.root, "npmrc"),
+            npm_config_update_notifier: "false",
+            npm_config_offline: "true",
+            npm_config_audit: "false",
+            npm_config_fund: "false",
+        };
         const options = {cwd: fx.project, env, stdout: "pipe", stderr: "pipe"} as const;
         const prepare = Bun.spawnSync(["npm", "install", "--ignore-scripts"], options);
         expect(prepare.exitCode, prepare.stderr.toString()).toBe(0);

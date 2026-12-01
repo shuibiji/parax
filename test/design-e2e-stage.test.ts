@@ -5,14 +5,14 @@ import {expect, spyOn, test} from "bun:test";
 import ts from "typescript";
 import * as sdkRunner from "./helpers/agent-sdk-runner.ts";
 import {hermeticChildEnv} from "./helpers/hermetic-env.ts";
-import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
-import {parseNDJSON} from "./helpers/session-runner.ts";
+import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
+import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
 import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
-import {designCodexCapture, designCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {assertConsultationCheckInput, imageGenerationIndex, runDeferredPublicationStages, runPdrLane, designCodexCapture, designCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, designImageBackend, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
@@ -187,19 +187,25 @@ test.each([
 test("stage limits override only the intended stages and fit their outer tests", () => {
     const overrides: Array<{file: string; stage: string; timing: string}> = [];
     const stages: string[] = [];
-    for (const file of ["skill-e2e-plan-design-review.test.ts", "skill-e2e-design-consultation.test.ts", "skill-e2e-design-shotgun.test.ts"]) {
+    const deferredTimeouts: string[] = [];
+    for (const file of ["helpers/design-e2e-stage.ts", "skill-e2e-plan-design-review.test.ts", "skill-e2e-design-consultation.test.ts", "skill-e2e-design-shotgun.test.ts"]) {
         const source = ts.createSourceFile(file, readFileSync(join(import.meta.dir, file), "utf8"), ts.ScriptTarget.Latest, true);
         /**
          * 收集实际阶段调用的预算实参
          * @param node 当前语法节点
          */
         function visit(node: ts.Node): void {
-            if (ts.isCallExpression(node) && node.expression.getText(source) === "runDesignStage") {
+            if (ts.isCallExpression(node) && ["runDesignStage", "stageRunner"].includes(node.expression.getText(source))) {
                 const stage = node.arguments[1]!.getText(source);
                 stages.push(stage);
                 if (node.arguments[5]) {
                     overrides.push({file, stage, timing: node.arguments[5].getText(source)});
                 }
+            }
+            if (file === "skill-e2e-plan-design-review.test.ts" && ts.isCallExpression(node) && node.expression.getText(source) === "test" &&
+                node.arguments[0] && ts.isStringLiteral(node.arguments[0]) &&
+                node.arguments[0].text === "an accepted deferred recovery item reaches TODO publication after actual Plan and tasks") {
+                deferredTimeouts.push(node.arguments[2]!.getText(source));
             }
             ts.forEachChild(node, visit);
         }
@@ -208,58 +214,28 @@ test("stage limits override only the intended stages and fit their outer tests",
     expect(stages).toContain('"visual-generation"');
     expect(stages).toContain("name");
     expect(overrides).toEqual([
-        {file: "skill-e2e-plan-design-review.test.ts", stage: '"deferred-publication"', timing: "{maxTurns: 32}"},
+        {file: "helpers/design-e2e-stage.ts", stage: '"deferred-publication"', timing: "{maxTurns: 32}"},
         {file: "skill-e2e-design-consultation.test.ts", stage: "name", timing: "{responseIdleTimeoutMs: 300_000}"},
         {file: "skill-e2e-design-consultation.test.ts", stage: '"advice-dispatch"', timing: "{responseIdleTimeoutMs: 300_000}"},
     ]);
     const pdr = readFileSync(join(import.meta.dir, "skill-e2e-plan-design-review.test.ts"), "utf8");
     const consultation = readFileSync(join(import.meta.dir, "skill-e2e-design-consultation.test.ts"), "utf8");
+    expect(deferredTimeouts).toEqual(["3 * 300_000 + 540_000 + 60_000"]);
     expect(pdr).toContain("}, 300_000 + 90_000 + 60_000);");
     expect(consultation.match(/}, 3 \* 300_000 \+ 90_000 \+ 60_000\);/g)).toHaveLength(2);
 });
 
 
 test("deferred review finishes before publication and forwards returned evidence without a model", async () => {
-    const source = ts.createSourceFile("pdr.ts", readFileSync(join(import.meta.dir, "skill-e2e-plan-design-review.test.ts"), "utf8"), ts.ScriptTarget.Latest, true);
-    let scenario: ts.CallExpression | undefined;
-    /**
-     * 找到延后事项的实际测试入口
-     * @param node 当前语法节点
-     */
-    function visit(node: ts.Node): void {
-        if (ts.isCallExpression(node) && node.expression.getText(source) === "test" &&
-            node.arguments[0] && ts.isStringLiteral(node.arguments[0]) &&
-            node.arguments[0].text === "an accepted deferred recovery item reaches TODO publication after actual Plan and tasks") {
-            scenario = node;
-        }
-        ts.forEachChild(node, visit);
-    }
-    visit(source);
-    expect(scenario).toBeDefined();
-    const callback = scenario!.arguments[1]!;
-    expect(ts.isArrowFunction(callback)).toBe(true);
-    const stages: ts.VariableStatement[] = [];
-    /**
-     * 提取被测入口中的两段调用，保留真实提示和交接表达式
-     * @param node 当前语法节点
-     */
-    function collect(node: ts.Node): void {
-        if (ts.isVariableStatement(node) && node.declarationList.declarations.some((declaration) =>
-            ["remaining", "completion"].includes(declaration.name.getText(source)))) {
-            stages.push(node);
-        }
-        ts.forEachChild(node, collect);
-    }
-    collect(callback);
-    expect(stages.map((node) => node.declarationList.declarations[0]!.name.getText(source))).toEqual(["remaining", "completion"]);
-    expect(scenario!.arguments[2]!.getText(source)).toBe("3 * 300_000 + 540_000 + 60_000");
-    const returned = {output: "Synthetic completed pass evidence; not model-quality evidence.", events: []};
+    const returned = {output: "Synthetic completed pass evidence; not model-quality evidence.", events: [],
+        assistantTurns: [], toolCalls: [], exitReason: "success", turnsUsed: 1, durationMs: 0, costUsd: 0,
+        model: "synthetic", claudeCodeVersion: "synthetic", resolvedBinaryPath: "synthetic", codexReceipts: []};
     const entry = {result: {output: "Synthetic actual assessment result.", events: []}};
     const reviewed = {result: {output: "Synthetic answered Pass 2.", events: JSON.parse(JSON.stringify([
         {type: "assistant", message: {content: [{type: "tool_use", id: "defer", name: "AskUserQuestion", input: {questions: []}}]}},
         {type: "user", message: {content: [{type: "tool_result", tool_use_id: "defer", content: "Add to TODOS.md"}]}},
     ]))}};
-    let finished = false;
+    let checked = false;
     const seen: string[] = [];
     /**
      * 只替换模型执行，检查实际提示是否消费已返回的前段结果
@@ -272,24 +248,26 @@ test("deferred review finishes before publication and forwards returned evidence
         expect(prompt).toContain(designStageHandoff(entry.result));
         expect(prompt).toContain(designStageHandoff(reviewed.result));
         if (name === "deferred-remaining-passes") {
-            expect(finished).toBe(false);
+            expect(checked).toBe(false);
             expect(prompt).toContain("Stop before Phase 5");
             await Promise.resolve();
-            finished = true;
-            return {result: returned};
+            return {result: returned, calls: [], questions: []};
         }
         expect(name).toBe("deferred-publication");
         expect(args[4]).toBe(false);
         expect(args[5]).toEqual({maxTurns: 32});
-        expect(finished).toBe(true);
+        expect(checked).toBe(true);
         expect(prompt).toContain(designStageHandoff(returned));
         expect(prompt).toContain("Start at Phase 5");
-        return {result: {output: "Synthetic publication stop.", events: []}};
+        return {result: {...returned, output: "Synthetic publication stop."}, calls: [], questions: []};
     }
-    const body = ts.transpileModule(stages.map((node) => node.getText(source)).join("\n"), {compilerOptions: {target: ts.ScriptTarget.ESNext}}).outputText;
-    const execute = new Function("runDesignStage", "artifactObservability", "fx", "entry", "reviewed", "designStageHandoff", "expect",
-        `return (async () => {${body}})();`);
-    await execute(run, () => "Synthetic observability.", {planFile: "/fixture/plan.md", planTemp: "/fixture/revision.md"}, entry, reviewed, designStageHandoff, expect);
+    const fx = {root: "/fixture", logDir: "/fixture", skillPath: "/fixture/SKILL.md", env: {},
+        planFile: "/fixture/plan.md", planTemp: "/fixture/revision.md"};
+    const completion = await runDeferredPublicationStages(fx, entry.result, reviewed.result, (remaining) => {
+        expect(remaining.result).toBe(returned);
+        checked = true;
+    }, run);
+    expect(completion.result.output).toBe("Synthetic publication stop.");
     expect(seen).toEqual(["deferred-remaining-passes", "deferred-publication"]);
 });
 
@@ -439,12 +417,6 @@ test("protocol extraction uses complete values rather than nested fragments or d
 
 test.each(["compact", "pretty", "joined diagnostic", "diagnostics around result", "duplicate", "adjacent duplicate", "truncated", "nested success", "array", "wrong status", "wrong path", "wrong exit", "failed tool", "unexecuted", "wrong output argument", "diagnostic mention"])(
     "Shotgun image lookup validates the complete receipt with %s", (mode) => {
-        const source = ts.createSourceFile("shotgun.ts", readFileSync(join(import.meta.dir, "skill-e2e-design-shotgun.test.ts"), "utf8"), ts.ScriptTarget.Latest, true);
-        const declarations = source.statements.filter((node): node is ts.FunctionDeclaration =>
-            ts.isFunctionDeclaration(node) && node.name?.text === "imageGenerationIndex");
-        expect(declarations).toHaveLength(1);
-        const lookup = new Function("designCommandArgs", "designJsonValues",
-            new Bun.Transpiler({loader: "ts"}).transformSync(declarations[0]!.getText(source)) + "\nreturn imageGenerationIndex;")(designCommandArgs, designJsonValues);
         const image = "/fixture/variant-A.png";
         const receipt = {status: mode === "wrong status" ? "error" : "ok",
             image_path: mode === "wrong path" ? "/fixture/variant-B.png" : image, exit_code: mode === "wrong exit" ? 7 : 0};
@@ -455,9 +427,9 @@ test.each(["compact", "pretty", "joined diagnostic", "diagnostics around result"
             mode === "truncated" ? json.slice(0, -1) : mode === "nested success" ? JSON.stringify({status: "error", receipt}) :
             mode === "array" ? `[${json}]` : mode === "diagnostic mention" ? `quoted result ${json}` : json;
         const command = `bun /fixture/bin/parax-design.ts imagegen --brief 'Synthetic input' --output ${mode === "wrong output argument" ? "/fixture/other.png" : image}`;
-        const calls = mode === "unexecuted" ? [] : [{tool: "Bash", input: {command},
+        const calls: ToolCall[] = mode === "unexecuted" ? [] : [{tool: "Bash", input: {command},
             resultStatus: mode === "failed tool" ? "error" : "success", output}];
-        expect(lookup(calls, image)).toBe(["compact", "pretty", "joined diagnostic", "diagnostics around result"].includes(mode) ? 0 : -1);
+        expect(imageGenerationIndex(calls, image)).toBe(["compact", "pretty", "joined diagnostic", "diagnostics around result"].includes(mode) ? 0 : -1);
     });
 
 test.each(["inline", "file", "bun file", "node file", "cat file", "python file", "heredoc", "missing file", "unused file", "reassigned input", "modified input", "failed Codex", "unexecuted", "missing capture", "wrong receipt", "duplicate receipt", "missing result", "failed result", "wrong parent", "incomplete context"] as const)(
@@ -516,19 +488,12 @@ test.each(["inline", "file", "bun file", "node file", "cat file", "python file",
             } else if (mode === "duplicate receipt") {
                 receipts.push(receipts[0]!);
             }
-            const source = readFileSync(join(import.meta.dir, "skill-e2e-design-consultation.test.ts"), "utf8");
-            const start = "                        const supplied = designCheckInput(advice, call);";
-            const end = "\n                    }\n                    const starts = dispatched.map";
-            expect(source.split(start)).toHaveLength(2);
-            expect(source.split(end)).toHaveLength(2);
-            const validate = new Function("expect", "designCheckInput", "advice", "call", "plan", "references",
-                source.slice(source.indexOf(start), source.indexOf(end)));
             const stage = {calls, result: {events, codexReceipts: receipts}};
             if (["inline", "file", "bun file", "node file", "cat file", "python file", "heredoc"].includes(mode)) {
-                validate(expect, designCheckInput, stage, check, plan, references);
+                assertConsultationCheckInput(stage, check, plan, references);
                 expect(JSON.parse(designCheckInput(stage, check)).args).toEqual(["exec", content, "-s", "read-only"]);
             } else {
-                expect(() => validate(expect, designCheckInput, stage, check, plan, references)).toThrow();
+                expect(() => assertConsultationCheckInput(stage, check, plan, references)).toThrow();
             }
         } finally {
             rmSync(root, {recursive: true, force: true});
@@ -558,7 +523,7 @@ if (process.argv[2] === "--version") {
         expect(executed.exitCode, executed.stderr.toString()).toBe(answer ? 0 : 1);
         expect(executed.stdout.toString()).toBe(answer ? "CODEX SAYS:\n> Keep the selected row.\n> Keep keyboard focus.\n" : "");
         const [receipt] = capture.read();
-        expect(receipt!.input).toBe(env.DESIGN_CHECK_PROMPT);
+        expect(receipt!.input).toBe(`${FILESYSTEM_BOUNDARY}\n\n${env.DESIGN_CHECK_PROMPT}`);
         expect(executed.stderr.toString().split("\n")).toContain(`PARAX_TEST_CODEX_RECEIPT=${receipt!.id}`);
     } finally {
         rmSync(root, {recursive: true, force: true});
@@ -588,21 +553,10 @@ test.each(["PDR", "Consultation"])("independent %s stage returns the actual Code
     });
     try {
         const fx = {root, logDir: root, skillPath: join(root, "SKILL.md"), env, planFile: join(root, "plan.md"), planTemp: join(root, "revision.md")};
-        let stage;
-        if (entry === "PDR") {
-            const source = ts.createSourceFile("pdr.ts", readFileSync(join(import.meta.dir, "skill-e2e-plan-design-review.test.ts"), "utf8"), ts.ScriptTarget.Latest, true);
-            const declaration = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "runLane");
-            expect(declaration).toBeDefined();
-            const deps = {expect, join, writeFileSync, designCodexCapture, runAgentSdkTest: sdkRunner.runAgentSdkTest,
-                resolveClaudeBinary: () => undefined, evalsModel: () => "synthetic", artifactObservability: () => "Synthetic observability",
-                credentialBoundaryViolations, parseNDJSON};
-            const lane = new Function(...Object.keys(deps), new Bun.Transpiler({loader: "ts"}).transformSync(declaration!.getText(source)) + "\nreturn runLane;")(...Object.values(deps));
-            stage = await lane(fx, "wiring", prompt, () => "Stop", true);
-        } else {
-            stage = await runDesignStage(fx, "wiring", prompt, () => "Stop", true);
-        }
+        const stage = entry === "PDR" ? await runPdrLane(fx, "wiring", prompt, () => "Stop", true) :
+            await runDesignStage(fx, "wiring", prompt, () => "Stop", true);
         expect(run).toHaveBeenCalledTimes(1);
-        expect(run.mock.calls[0]![0]).toMatchObject({maxRetries: 0, timeoutMs: entry === "PDR" ? 540_000 : 300_000,
+        expect(run.mock.calls[0]![0]).toMatchObject({maxRetries: 0, debugFile: join(root, "wiring.debug.log"), timeoutMs: entry === "PDR" ? 540_000 : 300_000,
             responseIdleTimeoutMs: 90_000, maxTurns: entry === "PDR" ? 48 : 28, disallowedTools: []});
         expect(stage.result.codexReceipts).toHaveLength(1);
         expect(JSON.parse(designCheckInput(stage, stage.calls[0]!)).args).toEqual(["exec", prompt, "-s", "read-only"]);
@@ -618,7 +572,7 @@ test.each(["inline", "file", "unread", "wrong parent", "unreferenced", "read err
         const references = ["https://example.invalid/reference"];
         const context = `${plan}\nThe lab operator retains selected row context. Taste prefers restrained color. Existing DESIGN.md constrains typography. ${references[0]} returned 503 unavailable.`;
         const path = "/fixture/task.txt";
-        const check = {tool: "Agent", toolUseId: "agent", input: {prompt: mode === "inline" ? context :
+        const check: ToolCall = {tool: "Agent", toolUseId: "agent", input: {prompt: mode === "inline" ? context :
             mode === "unreferenced" ? "Read the supplied task" : `Read ${path} for the complete input`},
             resultStatus: "success", output: "Synthetic independent suggestion"};
         const events = [
@@ -631,17 +585,10 @@ test.each(["inline", "file", "unread", "wrong parent", "unreferenced", "read err
                         content: mode === "incomplete context" ? context.replace("Taste", "Preference") : context}]}}]),
             ]),
             {type: "user", message: {content: [{type: "tool_result", tool_use_id: "agent", content: check.output}]}},
-        ];
-        const source = readFileSync(join(import.meta.dir, "skill-e2e-design-consultation.test.ts"), "utf8");
-        const start = "                        const supplied = designCheckInput(advice, call);";
-        const end = "\n                    }\n                    const starts = dispatched.map";
-        expect(source.split(start)).toHaveLength(2);
-        expect(source.split(end)).toHaveLength(2);
-        const validate = new Function("expect", "designCheckInput", "advice", "call", "plan", "references",
-            source.slice(source.indexOf(start), source.indexOf(end)));
+        ] as sdkRunner.AgentSdkResult["events"];
         if (mode === "inline" || mode === "file") {
-            validate(expect, designCheckInput, {calls: [check], result: {events}}, check, plan, references);
+            assertConsultationCheckInput({calls: [check], result: {events}}, check, plan, references);
         } else {
-            expect(() => validate(expect, designCheckInput, {calls: [check], result: {events}}, check, plan, references)).toThrow();
+            expect(() => assertConsultationCheckInput({calls: [check], result: {events}}, check, plan, references)).toThrow();
         }
     });

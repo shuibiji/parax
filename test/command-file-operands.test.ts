@@ -2,12 +2,14 @@
  * @fileoverview 校准批准命令的静态路径解析与实际 Shell 变量写法
  */
 import {expect, test} from "bun:test";
-import {existsSync, mkdtempSync, rmSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {commandFileOperands, commandInvocations} from "./helpers/command-file-operands.ts";
+import {bunScriptArgs, commandFileOperands, commandInvocations} from "./helpers/command-file-operands.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
+import type {ToolCall} from "./helpers/session-runner.ts";
+import {matchesSuiteRun, missingSuiteRerunLedger} from "./helpers/transcript-analysis.ts";
 
 test.each([
     'PARAX_ROOT="/fixture"',
@@ -200,4 +202,47 @@ test.each(["\n", "; "])("syntax-only inspection matches actual Bash execution be
 
 test("rejects valid shell syntax that the static tokenizer cannot represent", () => {
     expect(() => commandFileOperands("printf '%s' $'can\\'t'")).toThrow("Cannot parse observed command operands");
+});
+
+const cli = 'bun --no-env-file "${PARAX_ROOT}/bin/parax-evidence.ts"';
+
+/**
+ * 将一段脚本和输出配成 Bash 回执
+ * @param command 脚本正文
+ * @param output 合并输出
+ * @param resultStatus 工具结果
+ * @returns Bash 调用及其回执
+ */
+function bash(command: string, output: string, resultStatus: ToolCall["resultStatus"] = "success"): ToolCall {
+    return {tool: "Bash", input: {command}, resultStatus, output};
+}
+
+test("Step 16 checks and reruns the bound suite in the production script", () => {
+    const math = "bun test test/math.test.js";
+    const check = `${cli} check --label 'math' --expect-cmd '${math}'`;
+    const run = `${cli} run --label math -- ${math}`;
+    const row = '{"label":"math","status":"MISSING"}';
+    const receipt = "parax-evidence: recorded label=math exit=0 ledger=/ledger log=/log";
+    const ship = readFileSync(join(import.meta.dir, "../skills/ship/SKILL.md"), "utf8");
+    const gate = ship.match(/```bash\n(CHECK_ARGS=\([\s\S]*?)\n```/)![1];
+    const script = `LABEL="math"\nTEST_COMMAND='${math}'\n${gate}`;
+    expect(missingSuiteRerunLedger([bash(script, `${row}\n${receipt}`)], "math", math)).toBe("/ledger");
+    expect(missingSuiteRerunLedger([bash(check, row, "error"), bash(run, receipt)], "math", math)).toBe("/ledger");
+    const inline = `CHECK_ARGS=(--label math --expect-cmd '${math}'); ${cli} check "\${CHECK_ARGS[@]}"; if [ "$?" -eq 1 ]; then ${run}; fi`;
+    expect(missingSuiteRerunLedger([bash(inline, `${row}\n${receipt}`)], "math", math)).toBe("/ledger");
+    expect(missingSuiteRerunLedger([bash(`${cli} check --label math`, row), bash(run, receipt)], "math", math)).toBeUndefined();
+    for (const wrong of [script.replace('CHECK_ARGS=(--label "$LABEL"', 'CHECK_ARGS=(--label other'),
+        `${run}; RECORD=$(${check})`, `${check}; ${run.replace("math.test", "other.test")}`]) {
+        expect(missingSuiteRerunLedger([bash(wrong, `${row}\n${receipt}`)], "math", math)).toBeUndefined();
+    }
+    expect(missingSuiteRerunLedger([bash(script, `${receipt}\n${row}`)], "math", math)).toBeUndefined();
+});
+
+test.each([
+    ["app", "bun test test/app.test.js", `${cli} run --label app -- "bun test test/app.test.js"`],
+    ["css", "bun test test/css-check.test.js", `${cli} run --label css -- 'bun test test/css-check.test.js'`],
+    ["css", "bun test test/css-check.test.js", `LABEL=css; TEST_COMMAND='bun test test/css-check.test.js'; ${cli} run --label "$LABEL" -- "$TEST_COMMAND"`],
+    ["css", "bun test test/css-check.test.js", "bun bin/parax-evidence.ts run --label css -- bun test test/css-check.test.js"],
+])("matches the authorized %s suite in %s: %s", (label, command, script) => {
+    expect(commandInvocations(script).some((argv) => matchesSuiteRun(bunScriptArgs(argv, "parax-evidence.ts"), label, command))).toBe(true);
 });

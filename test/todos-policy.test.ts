@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 
-import {genTodosPolicy, TODOS_POLICY_MODES} from "../scripts/resolvers/gen-todos-policy.ts";
+import {genTodosFormat, genTodosPolicy, TODOS_POLICY_MODES} from "../scripts/resolvers/gen-todos-policy.ts";
 
 const roleWords = /\b(expert|persona|reviewer|army|committee|panel)\b/i;
 
@@ -52,6 +52,13 @@ describe("shared TODOS policy", () => {
         expect(text).toContain("Otherwise, use the one-item Add/Skip flow below");
         expect(text).not.toContain("parax-todos.ts\" complete");
         expect(text).not.toMatch(roleWords);
+    });
+
+    test("temporary JSON accepts fields in any order and requires non-empty text on one line", () => {
+        const text = genTodosFormat();
+        expect(text).toContain("Include every required field and no unknown fields.");
+        expect(text).toContain("Field order, indentation and line endings do not matter.");
+        expect(text).toContain("Each text value must fit on one non-empty line.");
     });
 
     test("failure mode records a confirmed unresolved failure as P0 with full fields", () => {

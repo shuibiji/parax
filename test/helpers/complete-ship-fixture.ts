@@ -123,7 +123,7 @@ function fixtureEnvironment(paths: {
         CLAUDE_CONFIG_DIR: paths.claudeConfigRoot,
         PARAX_ROOT: paths.runtimeRoot,
         PARAX_STATE_ROOT: paths.stateRoot,
-        PARAX_SESSION_KIND: "headless",
+        PARAX_SESSION_KIND: "spawned",
         TMPDIR: paths.tmpRoot,
         GIT_ALLOW_PROTOCOL: "file",
         GIT_TERMINAL_PROMPT: "0",

@@ -22,16 +22,18 @@ const ok = <T extends {ok: boolean}>(result: T): void => expect(result.ok).toBe(
 const bad = <T extends {ok: boolean}>(result: T): void => expect(result.ok).toBe(false);
 
 describe("config argv", () => {
-    test("accepts documented get, set, is-set, list, and defaults shapes", () => {
+    test("accepts documented get, set, reset, is-set, list, and defaults shapes", () => {
         ok(parseConfigArgv(["get", "codex_reviews"]));
         ok(parseConfigArgv(["set", "codex_reviews", "disabled"]));
         ok(parseConfigArgv(["is-set", "codex_reviews"]));
+        ok(parseConfigArgv(["reset", "codex_reviews"]));
         ok(parseConfigArgv(["list"]));
         ok(parseConfigArgv(["defaults"]));
     });
 
     test("rejects missing keys, missing values, and unsupported values", () => {
         bad(parseConfigArgv(["get"]));
+        bad(parseConfigArgv(["reset"]));
         bad(parseConfigArgv(["set", "codex_reviews"]));
         bad(parseConfigArgv(["set", "codex_reviews", "sometimes"]));
     });

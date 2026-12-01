@@ -1,6 +1,7 @@
 /**
  * @fileoverview 构建发布阶段只看源码的轻量设计检查说明
  */
+import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
 
 // 七项设计判断，内容与 Plan Design Review 的定义一致，轻量设计检查和 Design Review 的源码核对共用
 export const LITMUS_CHECKS = [
@@ -49,6 +50,7 @@ as a JSON string on failure. Use single-line JSON so line breaks in the content 
 
 \`\`\`bash
 CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run consult high <<'PARAX_DESIGN_LITE'
+${FILESYSTEM_BOUNDARY}
 Comparison base: <Ship comparison base>
 Frontend paths: <frontend paths JSON>
 Untracked frontend paths: <untracked frontend paths JSON>

@@ -74,7 +74,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
        ├─ 准确 Plan → 使用本轮仍适用的完整快照、工程要求及对应独立 CASE；缺少所需输入才读
        │    ├─ CASE 文件和引用都无 → NOT_PROVIDED，继续已有要求
        │    ├─ CASE 存在 → 采用已核对完整正文或补读；核对普通链接、结构和全部批准图；每个场景及每个 Then 映射实际断言，报告未收尾也读取
-       │    └─ 错链／缺文件／不可读／结构或关联错误 → 停 CASE 依赖
+       │    └─ 错链／引用目标丢失／不可读／校验失败 → init 报原错，不创建正式运行目录；主会话只报告无需该目录的独立检查结果
        ├─ 可选上游未做／产物真缺席 → 使用已有要求并说明限制
        ├─ 所需正式结果未发布／材料坏或冲突／预期未定 → 停相关依赖并交所属方
        ├─ 设计系统真缺席 → 继续；无正式 CASE 且某屏缺 Plan 批准图 → 跳过正式比较，该屏视觉项记 UNVERIFIED；正式 CASE 缺必需映射 → 整组视觉比较记 UNVERIFIED。文字和行为仍可检查
@@ -109,9 +109,9 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
   → Phase 6 Wrap Up：完整报告、严重程度数量、主要问题、console 及适用页面评分
        ├─ 页面分项 → 沿 QA 现行分档直接计分，实际可算分项写现有 Findings；观察不足说明限制，不另问口径
        └─ Regression → 同一报告比较已修、新增、仍在、未验证及评分变化；可比评分下降在 Fixes and Regression 列前后值并提示
-  → 同一报告的必需更新已保存、每个选定 scope 有终态、整轮有必需终态 → 按公共规则填写 Final Status，再由 finalize 核对 ending checkout
+  → 同一报告的必需更新已保存、每个选定 scope 有终态、整轮有必需终态 → 按公共规则填写 Final Status，主会话比对 refs、索引及可取得的文件内容
        ├─ checkout 改变 → 停依赖，保留原运行、报告和差异，由用户处理
-       └─ checkout 未变 → 消费本次 finalize 回执
+       └─ checkout 未变 → 调用 finalize 核对 commit 和 dirty，按回执判断是否封存
             ├─ 准确 runId、state=finalized、overall 对应 0 PASS／2 FAIL／3 UNVERIFIED → 已封存
             └─ 写前被拒保留诊断；结果未明且后续需用时才 read 本次准确 run
                  ├─ 确认 finalized → 保持封存
@@ -169,7 +169,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | 必需预期未定／选定材料损坏或冲突／正式结果未发布 | 停止依赖该输入的检查，报告准确问题，不自行换源或当作缺席 |
 | 独立 CASE 文件与引用都无 | NOT_PROVIDED，继续验证已有要求，不声称正式 CASE 覆盖 |
 | 独立 CASE 存在／报告未收尾 | 从准确 Plan 推出对应 CASE 路径，使用已有完整正文和核对结果，缺少则读全；核对普通链接、结构和同一 Plan 的完整 approvedMockups，每个场景、每个 Then 对应真实断言 |
-| CASE 错链、引用目标丢失、不可读或关联错误 | 停 CASE 依赖；关联检查使用完整批准图集合，不先筛选 |
+| 绑定 Plan 的 CASE 错链、引用目标丢失、不可读或校验失败 | `parax-qa-run.ts init` 报告原错，不创建正式 QA 运行目录。保留所选 Plan；主会话只报告无需正式运行目录的独立检查结果。核对图片关联时使用完整批准图集合 |
 | 工程或 Ship 清单存在／多候选／缺席 | 指定路径或本轮交接优先，沿用该清单有效完整 reader 结果。reader 校验规范文件名和 generatedBy，并核对实际相关性；发现中的坏候选报原错再看其余；多个相关候选尚未选定才问，选定必需清单读错只停依赖项；没有相关清单则继续 |
 | 根设计系统／Plan 设计 | `DESIGN_SYSTEM_POLICY:consumer` 只读适用根文件与同一 Plan 节点；根文件真缺席可继续，坏文件停相关依赖 |
 | Plan 批准图缺失 | 无正式 CASE 时跳过正式比较，缺图屏的视觉要求记 `UNVERIFIED`；正式 CASE 缺必需映射时整组视觉比较记 `UNVERIFIED`，无必需映射则略过正式比较。文字和行为照常检查 |
@@ -224,7 +224,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 
 ## Finalization and Handoff
 
-封存时由 finalize 捕捉 ending checkout，核对 HEAD、refs、本地 Git 配置、index、tracked 和已有 untracked 内容与初始化状态。运行中发现变化就停止依赖并保留差异；不自行 reset、clean、stash 或覆盖。由用户处理后，变化的当前代码使用新只报告运行，旧 run 和证据保留。
+封存前，主会话对照检查开始时的状态，逐项比对 HEAD、Git 引用（refs）、本地 Git 配置、索引，以及能取得的已跟踪文件和原有未跟踪文件的内容。`finalize` CLI 负责核对结束时的 `commit` 和 `dirty` 是否与初始化记录一致。运行中发现变化就停止依赖并保留差异；不自行 reset、clean、stash 或覆盖。由用户处理后，变化的当前代码使用新只报告运行，旧 run 和证据保留。
 
 按 [Report Lifecycle](scripts/resolvers/gen-qa-methodology.md#report-lifecycle)，每个选定 scope 有终态、整轮至少一条必需终态，按必需终态 FAIL 优先、其次 UNVERIFIED、其余 PASS 填同一报告的 Final Status。必需更新已保存才用 `QA_RUN_DIR` 和同目录 `QA_REPORT` 调用 finalize。只消费准确 runId、state=finalized 且 overall 与 0/PASS、2/FAIL、3/UNVERIFIED 对应的回执。明确写前被拒就保留诊断；其余结果未明且后续需用才 read 准确 run。已封存直接续未完成的消费，open 才按原停点续做，未确认只停依赖。已完成操作不重放。
 
@@ -251,7 +251,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | 无 Plan／部分上游／真缺席 | 从直接需求或已有正式材料检查 | null 分支或完整 strict read | 不强制补跑上游，不伪造覆盖 |
 | Plan 待选／清单多候选 | 按所属规则准确选择 | 显式或携带路径优先，清单核对内容 | 未决定停选择，不以 mtime 代选 |
 | 坏材料／冲突／必需预期未定／未发布 | 停相关依赖，交所属方 | 准确输入、错误和停点 | 不换源或当缺席，返回后重读，变化新建 |
-| CASE 真缺席／存在／错误 | NOT_PROVIDED／完整消费／停依赖 | 准确 Plan 对应文件、普通链接、完整批准图 | 未收尾也读，每个 Then 对应实际断言 |
+| CASE 文件与引用均缺席／存在／错链、引用目标丢失或校验失败 | 真缺席记 NOT_PROVIDED；有效时完整读取；错误时 `init` 报原错，不创建正式运行目录 | 按所选 Plan 核对文件、普通链接和完整批准图 | 有效 CASE 的每个 Then 对应实际断言；建档失败时只报告无需正式运行目录的独立检查结果 |
 | 工程或 Ship 清单缺席／可选候选出错／必需来源出错 | 继续／报错再看其余／停相关依赖 | 沿用指定或交接的四节 reader 结果，没有已选来源时才发现并按内容核对 | 不代写，不把清单当执行结果 |
 | 工程或Ship测试清单需修订 | 按准确来源交实际生产者 | 工程来源交工程评审；Ship来源只先交接，另有明确请求才运行完整Ship | 准确新路径返回后核对输入，清单纠错不授权完整发布 |
 | 设计缺席／缺图／选定成品或报告 | 继续适用检查／无正式 CASE 时跳过正式比较，缺图屏视觉项记 UNVERIFIED；正式 CASE 缺必需映射时整组记 UNVERIFIED；文字与行为继续／严格读取 | consumer 与所属 reader | 历史图片和源码不当本轮运行证据 |

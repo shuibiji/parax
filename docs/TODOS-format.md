@@ -49,7 +49,7 @@ The formal file must be a regular non-symlink file containing valid UTF-8 text. 
 
 ## Temporary semantic inputs
 
-`add`, `annotate-fixed`, `complete`, and `reorganize` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be valid UTF-8 JSON with no unknown fields, every required field, the listed field order, and each text value on one non-empty line; indentation and line endings do not matter.
+`add`, `annotate-fixed`, `complete`, and `reorganize` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be valid UTF-8 JSON. Include every required field and no unknown fields. Field order, indentation and line endings do not matter. Each text value must fit on one non-empty line.
 
 `add` input:
 
@@ -68,7 +68,7 @@ The formal file must be a regular non-symlink file containing valid UTF-8 text. 
 }
 ```
 
-`Completed` is reserved for the final section; use a component name other than `Completed` in add and reorganize inputs. The two optional fields are omitted when absent. When present, `dependsOn` precedes `blockedBy`, and `sourceKey` remains the final field.
+`Completed` is reserved for the final section; use a component name other than `Completed` in add and reorganize inputs. Omit `dependsOn` and `blockedBy` when they do not apply.
 
 `annotate-fixed` input:
 
@@ -131,7 +131,7 @@ The formal file must be a regular non-symlink file containing valid UTF-8 text. 
 }
 ```
 
-Every item carries the `add` fields. An item that already has an ID in the original file keeps it as `id` and omits `sourceKey`; an item without one carries `sourceKey` instead, in the same position. An open item that already has a `Fixed` line carries `fixed`; every completed item carries `version` and `date`.
+Every item carries the `add` fields. An item that already has an ID in the original file keeps it as `id` and omits `sourceKey`; an item without one carries `sourceKey` instead. An open item that already has a `Fixed` line carries `fixed`; every completed item carries `version` and `date`.
 
 ## Commands
 

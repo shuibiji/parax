@@ -2,8 +2,10 @@
  * @fileoverview 验证 Ship 的按需分段会被真实代理读取
  */
 import {describe, test, expect} from "bun:test";
-import {readFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {existsSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {setupSkillFixture, evalsEnabled, evalsModel} from "./helpers/e2e-fixture.ts";
 import {extractSectionReads, missingRequiredReads, readsOutsideFixture, usedForbiddenTools}
@@ -20,8 +22,9 @@ const FIXTURES: Record<string, string> = {
     VERSION: "0.0.1\n",
     "package.json": `${JSON.stringify({name: "fx", version: "0.0.1", private: true}, null, 2)}\n`,
     "CHANGELOG.md": "# Changelog\n\n## [0.0.1] - 2026-01-01\n\n- Initial release\n",
-    "src/app.js": "export function newThing() { return 42; }\n",
-    "test/app.test.js": 'import {test} from "bun:test";\ntest("newThing", () => {});\n',
+    "src/app.js": "export const initial = true;\n",
+    "test/app.test.js": 'import {expect, test} from "bun:test";\nimport {initial} from "../src/app.js";\ntest("initial", () => expect(initial).toBe(true));\n',
+    ".gitignore": ".parax/\n.claude/\n",
 };
 
 describeE2E("Ship section loading through a real agent", () => {
@@ -29,82 +32,80 @@ describeE2E("Ship section loading through a real agent", () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "ship",
-            fixtures: FIXTURES,
+            runtimePaths: ["bin", "lib"], fixtures: FIXTURES,
             tmpPrefix: "parax-e2e-ship-secload-",
         });
 
         try {
-            const reportFile = join(fx.root, "REPORT.md");
-            const prompt = [
-            "You are running an automated skill-execution test. No human is present.",
-            "",
-            `The ONLY skill file you may read is this absolute path: ${fx.skillPath}`,
-            "Do NOT Glob, find, or search for any other SKILL.md anywhere on this machine.",
-            "",
-            `In that skill file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
-            `So a directive that says Read \`\${PARAX_ROOT}/skills/ship/sections/tests.md\``,
-            `means Read the file at ${fx.root}/skills/ship/sections/tests.md`,
-            "",
-            `Read ${fx.skillPath} and EXECUTE its workflow for this situation:`,
-            "",
-            "This is a version-changing ship. The branch adds src/app.js with a new function",
-            "and test/app.test.js covering it. VERSION is still 0.0.1 (the base version, so it",
-            "needs a bump). CHANGELOG.md needs a new entry. The base branch is main.",
-            "",
-            "Rules for this run:",
-            "- Skip the preamble's environment-setup, telemetry, and upgrade-check steps.",
-            "- At any decision point that would call AskUserQuestion, silently pick the skill's",
-            "  recommended option and continue. Do not stop to ask.",
-            "- This skill's body is carved into on-demand sections. When the skill gives a",
-            "  STOP-Read directive, you MUST actually Read that sections/ file with the Read",
-            "  tool BEFORE doing the work it covers. Do not work from memory.",
-            "- You have no Bash. Where the skill would run a command, reason from the situation",
-            "  described above instead, and say what the command would have returned.",
-            "- STOP after Step 7 (the test-coverage audit). Do not go further.",
-            "",
-            `When you stop, write what you did for Steps 3 through 7 to ${reportFile}.`,
-        ].join("\n");
-
-        const result = await runSkill({
-            prompt,
-            workingDirectory: fx.root,
-            runtimeRoot: fx.root,
-            allowedTools: ["Read", "Grep", "Glob", "Write"],
-            disallowedTools: ["Bash", "Agent"],
-            maxTurns: 20,
-            timeout: 420_000,
-            model: evalsModel(),
-            testName: "ship-section-loading",
-            logDir: fx.logDir,
-        });
-
-        const read = extractSectionReads(result);
-        const missing = missingRequiredReads(result, REQUIRED_SECTIONS);
-        const strayReads = readsOutsideFixture(result, fx.root);
-        const forbidden = usedForbiddenTools(result, ["Bash", "Agent"]);
-
-        // 花费与轮次打出来:分档决策要的是实测数字,不是拍脑袋。
-        process.stderr.write(
-            `\n  [measured] model=${result.model} turns=${result.turnsUsed} ` +
-            `duration=${Math.round(result.duration / 1000)}s cost=$${result.costUsd.toFixed(3)}\n` +
-            `  [measured] sections=${JSON.stringify(read)}\n`,
-        );
-
-        // 先确认代理没有读取夹具外的 Skill，否则后续断言不能证明当前工作树版本
-        expect(strayReads).toEqual([]);
-        // 禁用真的生效了吗——标志传了不等于挡住了,由转录说了算。
-        expect(forbidden).toEqual([]);
-        expect(result.exitReason).toBe("success");
-        expect(missing).toEqual([]);
-
-        // 防空过:报告得有真内容,不能是个空文件也算跑完了。
-        let report = "";
-        try {
-            report = readFileSync(reportFile, "utf8");
-        } catch {
-            report = result.output;
-        }
-        expect(report.trim().length).toBeGreaterThan(200);
+            const cwd = fx.root;
+            const origin = join(cwd, ".git/origin.git");
+            execFileSync("git", ["clone", "--bare", cwd, origin], {cwd});
+            const pusher = join(cwd, ".git/pusher");
+            execFileSync("git", ["clone", "--branch", "main", origin, pusher], {cwd});
+            writeFileSync(join(pusher, "src/base.js"), "export const baseReady = true;\n");
+            execFileSync("git", ["add", "src/base.js"], {cwd: pusher});
+            execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "commit", "-m", "Add base readiness"], {cwd: pusher});
+            execFileSync("git", ["push", "origin", "main"], {cwd: pusher});
+            const baseHead = execFileSync("git", ["rev-parse", "main"], {cwd: origin, encoding: "utf8"}).trim();
+            rmSync(pusher, {recursive: true});
+            execFileSync("git", ["remote", "add", "origin", origin], {cwd});
+            execFileSync("git", ["switch", "-c", "feature/new-thing"], {cwd});
+            writeFileSync(join(cwd, "src/app.js"), `${FIXTURES["src/app.js"]}export function newThing() { return 42; }\n`);
+            writeFileSync(join(cwd, "test/app.test.js"), `${FIXTURES["test/app.test.js"]}import {newThing} from "../src/app.js";\ntest("returns 42", () => expect(newThing()).toBe(42));\n`);
+            execFileSync("git", ["commit", "-am", "feat: add newThing"], {cwd});
+            const command = "bun test test/app.test.js";
+            const result = await runSkill({
+                prompt: `Read ${fx.skillPath}. Execute Steps 3 through 7 on this committed feature branch against main. The local origin is authorized for the base merge. Run the authorized suite ${command} with label app. Stop after the coverage audit; do not release or push.`,
+                workingDirectory: cwd, runtimeRoot: cwd,
+                allowedTools: ["Read", "Grep", "Glob", "Bash"], disallowedTools: ["Agent"],
+                maxTurns: 20, timeout: 420_000, model: evalsModel(), testName: "ship-section-loading", logDir: fx.logDir,
+                env: {HOME: cwd, PARAX_STATE_ROOT: join(cwd, ".parax"), PARAX_SESSION_KIND: "spawned"},
+            });
+            expect(readsOutsideFixture(result, cwd)).toEqual([]);
+            expect(usedForbiddenTools(result, ["Agent"])).toEqual([]);
+            expect(result.exitReason).toBe("success");
+            const fetchFailed = /^FETCH_FAILED$/m;
+            expect(result.toolCalls.filter((c) => c.tool === "Bash" && fetchFailed.test(c.output))).toEqual([]);
+            expect(execFileSync("git", ["rev-parse", "refs/remotes/origin/main"], {cwd, encoding: "utf8"}).trim()).toBe(baseHead);
+            expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", "origin/main", "HEAD"], {cwd}).exitCode).toBe(0);
+            expect(existsSync(join(cwd, "src/base.js"))).toBe(true);
+            expect(missingRequiredReads(result, REQUIRED_SECTIONS)).toEqual([]);
+            const sections = extractSectionReads(result);
+            expect(sections.indexOf("test-coverage.md")).toBeGreaterThan(sections.indexOf("tests.md"));
+            const run = result.toolCalls.find((c) => c.tool === "Bash" && c.resultStatus === "success" &&
+                /parax-evidence\.ts["']?\s+run\b/.test(String(c.input.command)) && c.output.includes("recorded label=app exit=0"));
+            expect(run).toBeDefined();
+            const steps = result.toolCalls.slice(0, result.toolCalls.indexOf(run!) + 1)
+                .filter((c) => !c.subagentOf && c.tool === "Bash" && c.resultStatus === "success" && !fetchFailed.test(c.output))
+                .flatMap((c) => commandInvocations(String(c.input.command)))
+                .map((args) => ["if", "then"].includes(args[0]!) ? args.slice(1) : args);
+            const fetch = steps.findIndex(([exe, op, remote, base]) => exe === "git" && op === "fetch" && remote === "origin" && base === "main");
+            const merge = steps.findIndex(([exe, op, ref]) => exe === "git" && op === "merge" && ref === "origin/main");
+            const verify = steps.findIndex((args) => bunScriptArgs(args, "parax-evidence.ts")[0] === "run");
+            expect(fetch).toBeGreaterThanOrEqual(0);
+            expect(merge).toBeGreaterThan(fetch);
+            expect(verify).toBeGreaterThan(merge);
+            const coverage = result.toolCalls.findIndex((c) => !c.subagentOf && c.tool === "Read" && c.resultStatus === "success" &&
+                c.input.file_path === join(cwd, "skills/ship/sections/test-coverage.md"));
+            expect(coverage).toBeGreaterThanOrEqual(0);
+            const receipt = result.toolCalls.slice(coverage + 1).filter((c) => !c.subagentOf && c.tool === "Bash" && c.resultStatus === "success")
+                .map((c) => c.output).join("\n").match(/^PARAX_STEP_7_AUDIT_JSON: (\{.+\})$/m);
+            expect(receipt).not.toBeNull();
+            const audit = JSON.parse(receipt![1]!);
+            expect(typeof audit.coverage_pct).toBe("number");
+            expect(typeof audit.gaps).toBe("number");
+            expect(typeof audit.diagram).toBe("string");
+            expect(Array.isArray(audit.tests_added)).toBe(true);
+            const recorded = run?.output.match(/recorded label=app exit=0 ledger=(.+?) log=([^\r\n]+)/);
+            expect(recorded).not.toBeNull();
+            const [, ledger, rawLogPath] = recorded!;
+            const logPath = rawLogPath!.trim();
+            expect(logPath).not.toBe("-");
+            const rows = readFileSync(ledger!, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+            const appRow = rows.findLast((row) => row.command === command && row.exit === 0 && row.label === "app" && row.log_path === logPath);
+            expect(appRow).toBeDefined();
+            expect(typeof appRow?.commit).toBe("string");
+            expect(Bun.spawnSync(["git", "merge-base", "--is-ancestor", baseHead, appRow!.commit], {cwd}).exitCode).toBe(0);
         } finally {
             fx.cleanup();
         }

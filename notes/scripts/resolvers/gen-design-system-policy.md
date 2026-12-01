@@ -6,7 +6,7 @@
 
 支持 consultation、consumer、review、html 四种模式。根目录 `DESIGN.md` 经 `system check` 读取；consultation 在发布时沿用资料阶段取得的结果。`missing` 表示没有根规范；`canonical` 给出准确路径、完整正文和八个固定节。读取失败时报告原错，保留文件，不把失败当作缺失，不执行依赖这份规范的判断或写入；其余工作继续。已选 Plan 的设计数据取自同一份 `PLAN_SNAPSHOT` 的 `proposedDesign` 和 `approvedDesignDirection`，`null` 表示对应节点缺失。必需 Plan 读取失败只停依赖它的步骤，不改选输出目标。
 
-DESIGN.md 的固定节依次是 Product Context、Aesthetic Direction、Typography、Color、Spacing、Layout、Motion、Decisions Log。三个写入模式按现有接口的顺序提供语义 JSON：外层依次为 `project`、`product_context`、`aesthetic_direction`、`typography`、`color`、`spacing`、`layout`、`motion`、`decision`；内层 `decision` 依次为 `date`、`decision`、`rationale`。各节只给正文，跟随用户语言。项目名和决定的三个字段各占一行，日期是有效的 `YYYY-MM-DD`，决定和理由不含表格分隔符 `|`。写入命令生成固定结构，按原顺序保留**写入目标自己**的决定记录，再追加本次决定。
+DESIGN.md 的固定节依次是 Product Context、Aesthetic Direction、Typography、Color、Spacing、Layout、Motion、Decisions Log。三个写入模式使用相同的 JSON 字段，内外两层的字段顺序都不限。外层字段为 `project`、`product_context`、`aesthetic_direction`、`typography`、`color`、`spacing`、`layout`、`motion`、`decision`；内层 `decision` 的字段为 `date`、`decision`、`rationale`。各节只给正文，跟随用户语言。项目名和决定的三个字段各占一行，日期是有效的 `YYYY-MM-DD`，决定和理由不含表格分隔符 `|`。写入命令生成固定结构，按原顺序保留**写入目标自己**的决定记录，再追加本次决定。
 
 - consumer：只读。准备视觉 brief 时，有根规范就按它约束视觉风格；缺失时，在用户和已选 Plan 的约束内探索不同方向。代码审查在需要前端设计检查时读取：按根规范判断设计偏差，不把规范认可的做法报为问题；根规范缺失时按通用设计原则继续检查。无视觉影响的改动跳过这一步。
 - consultation：沿用已确认的设计选择。获批图片已有字体、颜色或间距的提取值时，根规范和 Plan 提案采用这些实测值，保留早期提案中仍有效的理由和约束；用户对最终稿另有明确指定时，采用指定值。两种输出都在最终预览旁指出稿中尚未经用户明确确认的默认值，随整份文档一次确认。根输出用 `system render` 生成预览，原样展示准确路径和完整正文；一次最终确认后，沿用同一份输入执行 `system write`。图片批准传准确的设计目录，文字确认用 `DESIGN_SYSTEM_TEXT_APPROVED=true`，二选一。文字确认不产生图片批准。
@@ -44,7 +44,7 @@ review → 实际页面提取 → 入口读取失败：跳过导出，继续审�
 | 非法模式 | 构建失败 | 抛错 | 空或未知参数 |
 | 根规范／已选 Plan | 根规范区分缺失、可用和真错；必需 Plan 不可用时不换目标 | `system check`／复用资料阶段结果；读已有 `PLAN_SNAPSHOT` 字段 | 准确路径、全文、字段及失败范围 |
 | consumer | 只在视觉探索或适用的前端审查中消费 | 使用设计约束，不创建、不覆盖 | 无视觉影响的改动跳过，无写命令 |
-| 固定结构 | 八个固定节，保留目标原有决定再追加 | 按两层键序提供语义输入，writer 生成 Markdown | 输出节点、顺序与决定历史 |
+| 固定结构 | 八个固定节，保留目标原有决定再追加 | 按内外两层的字段名提供 JSON，由写入命令生成 Markdown | 输出节点、顺序与决定历史 |
 | consultation 根输出 | 展示完整预览后最终确认 | 同一份语义输入，一种批准方式，写后读回 | 核对目标和全文；文字批准不产生图片 |
 | consultation Plan 输出 | 只改选定 Plan；文字路径保留原方向 | 准备工作稿、更新适用节点、一次读回比对、发布、读正式 Plan | 根文件不动，路径、完整提案、方向吻合 |
 | html／review | HTML 仅对缺失的根文件提议创建；Review 仅在入口读取成功时提议，已有文件展示实际差异 | 接受提议后完整预览、最终确认、写入并读回 | 读取失败不提议，拒绝不写；保留页面或报告，继续独立交付 |

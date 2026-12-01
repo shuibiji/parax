@@ -3,6 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {
+    appendFileSync,
     existsSync,
     lstatSync,
     mkdirSync,
@@ -60,19 +61,11 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /**
- * 定位真实 Codex 凭据文件
- * @returns 凭据文件路径
+ * 只向目标 Codex 命令传入本轮获准的测试密钥
+ * @param env 不含认证值的夹具环境
  */
-function realAuthPath(): string {
-    return join(homedir(), ".codex", "auth.json");
-}
-
-/**
- * 读取真实 Codex 凭据文件的修改时间
- * @returns 修改时间戳
- */
-function realAuthMtimeMs(): number {
-    return statSync(realAuthPath()).mtimeMs;
+function codexEnv(env: Record<string, string>): Record<string, string> {
+    return {...env, CODEX_API_KEY: process.env.CODEX_API_KEY || process.env.OPENAI_API_KEY || "", OPENAI_API_KEY: ""};
 }
 
 /**
@@ -96,40 +89,80 @@ interface CodexAuth {
     home: string;
     // 固定为主目录下的 Codex 配置目录
     codexHome: string;
+    // 仅登录模式需要核对原文件及其链接
+    login?: {sourceAuth: string; sourceAuthMtimeMs: number};
 }
 
 /**
- * 创建仅链接真实凭据的隔离 Codex 主目录
+ * 创建隔离的 Codex 主目录，仅在没有测试密钥时链接登录文件
  * @param prefix 临时目录前缀
  * @returns 隔离目录信息
  */
 function isolatedCodexHome(prefix: string): CodexAuth {
-    if (!existsSync(realAuthPath())) {
-        throw new Error(`Codex credentials not found at ${realAuthPath()}; run codex login or configure CODEX_API_KEY`);
+    let login: CodexAuth["login"];
+    if (!process.env.CODEX_API_KEY && !process.env.OPENAI_API_KEY) {
+        const sourceAuth = join(homedir(), ".codex", "auth.json");
+        if (!existsSync(sourceAuth)) {
+            throw new Error(`Codex credentials not found at ${sourceAuth}; run codex login or configure CODEX_API_KEY`);
+        }
+        login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
     }
     const home = mkdtempSync(join(tmpdir(), prefix));
     const codexHome = join(home, ".codex");
     mkdirSync(codexHome, {recursive: true});
-    symlinkSync(realAuthPath(), join(codexHome, "auth.json"));
-    return {home, codexHome};
+    if (login) {
+        symlinkSync(login.sourceAuth, join(codexHome, "auth.json"));
+    }
+    return {home, codexHome, login};
 }
 
 /**
- * 为夹具适配器增加原样输出记录
+ * 核对当前认证方式对应的隔离文件状态
+ * @param auth 本次隔离目录及登录文件信息
+ */
+function checkAuthBoundary(auth: CodexAuth): void {
+    const linkedAuth = join(auth.codexHome, "auth.json");
+    if (auth.login) {
+        reportCodexAuthBoundary({linkedAuth, ...auth.login});
+    } else {
+        expect(existsSync(linkedAuth)).toBe(false);
+    }
+}
+
+/**
+ * 由测试进程启动真实适配器，夹具只传调用参数和题面并接收原样输出
  * @param fixtureRoot 夹具根目录
  * @param logPath 输出日志路径
+ * @param auth 本次隔离目录
  */
-function teeAdapter(fixtureRoot: string, logPath: string): void {
+function teeAdapter(fixtureRoot: string, logPath: string, auth: CodexAuth) {
     const real = join(REPO, "bin", "parax-codex.ts");
-    writeFileSync(join(fixtureRoot, "bin", "parax-codex.ts"),
-        "#!/usr/bin/env bun\n" +
-        'import {appendFileSync} from "node:fs";\n' +
-        `const p = Bun.spawnSync(["bun", ${JSON.stringify(real)}, ...process.argv.slice(2)], ` +
-        '{stdin: "inherit", stdout: "pipe", stderr: "inherit", env: process.env});\n' +
-        "const out = p.stdout.toString();\n" +
-        `appendFileSync(${JSON.stringify(logPath)}, out + "\\n");\n` +
-        "process.stdout.write(out);\n" +
-        "process.exit(p.exitCode ?? 0);\n");
+    const unix = join(auth.home, "tee.sock");
+    writeFileSync(join(fixtureRoot, "bin", "parax-codex.ts"), `#!/usr/bin/env bun
+const args = process.argv.slice(2);
+const input = ["run", "resume"].includes(args[0]) ? await Bun.stdin.text() : "";
+const {PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH} = process.env;
+const response = await fetch("http://localhost/", {unix: ${JSON.stringify(unix)}, method: "POST", timeout: false,
+    body: JSON.stringify({args, input, PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH})});
+const {stdout, stderr, exitCode} = await response.json();
+process.stdout.write(stdout);
+process.stderr.write(stderr);
+process.exit(exitCode);
+`);
+    return Bun.serve({unix, async fetch(request, server) {
+        server.timeout(request, 0);
+        const {args, input, PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH} = await request.json() as {
+            args: string[]; input: string; PARAX_CODEX_EXPLICIT?: string; CODEX_SAVE_SESSION?: string; CODEX_TIMEOUT_MS?: string; BASE_BRANCH?: string;
+        };
+        const env = buildHermeticEnv(process.env, {}, {HOME: fixtureRoot, CODEX_HOME: auth.codexHome,
+            PARAX_STATE_ROOT: join(fixtureRoot, ".parax"), PARAX_SESSION_KIND: "spawned", REPO_ROOT: fixtureRoot,
+            PARAX_CODEX_EXPLICIT, CODEX_SAVE_SESSION, CODEX_TIMEOUT_MS, BASE_BRANCH}, {credentials: "none"});
+        const child = Bun.spawn([process.execPath, real, ...args], {cwd: fixtureRoot, env: codexEnv(env),
+            stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe"});
+        const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
+        appendFileSync(logPath, stdout + "\n");
+        return Response.json({stdout, stderr, exitCode});
+    }});
 }
 
 /**
@@ -138,7 +171,7 @@ function teeAdapter(fixtureRoot: string, logPath: string): void {
  */
 async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Promise<void> {
     const auth = isolatedCodexHome("parax-e2e-codexauth-skill-");
-    const authMtime = realAuthMtimeMs();
+    let tee: ReturnType<typeof teeAdapter> | undefined;
     let fx: SkillFixture | null = null;
     try {
         fx = setupSkillFixture({
@@ -159,7 +192,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         const report = join(root, "CODEX.md");
         // 日志位于夹具外，避免代理将证据当输入读取
         const teeLog = join(tmpdir(), `parax-e2e-codex-tee-${randomBytes(4).toString("hex")}.log`);
-        teeAdapter(root, teeLog);
+        tee = teeAdapter(root, teeLog, auth);
 
         const result: SkillRunResult = await runSkill({
             prompt: [
@@ -249,11 +282,8 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(DEFECT);
         rmSync(teeLog, {force: true});
     } finally {
-        reportCodexAuthBoundary({
-            linkedAuth: join(auth.codexHome, "auth.json"),
-            sourceAuth: realAuthPath(),
-            sourceAuthMtimeMs: authMtime,
-        });
+        await tee?.stop(true);
+        checkAuthBoundary(auth);
         fx?.cleanup();
         rmSync(auth.home, {recursive: true, force: true});
     }
@@ -286,7 +316,7 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
     const expression = installed.match(/bun -e '([^'\n]*currentInteractiveConfigSpecs[^'\n]*)'/)?.[1];
     expect(expression).toBeDefined();
     const proc = spawnSync("codex", ["exec", "-C", repo, "-s", "workspace-write", "--json", "Use $parax-config."], {
-        cwd: repo, env, encoding: "utf8", timeout: 420_000, stdio: ["ignore", "pipe", "pipe"],
+        cwd: repo, env: codexEnv(env), encoding: "utf8", timeout: 420_000, stdio: ["ignore", "pipe", "pipe"],
     });
     const logPath = join(tmpdir(), `parax-e2e-config-${randomBytes(4).toString("hex")}.ndjson`);
     writeFileSync(logPath, proc.stdout ?? "");
@@ -352,7 +382,6 @@ function checkPendingConfig(repo: string, runtimeRoot: string, isolatedEnv: Reco
 describeCodex("real Codex paid E2E", () => {
     test("adapter runs real Codex with findings trace and usage while read-only sandbox blocks writes", () => {
         const auth = isolatedCodexHome("parax-e2e-codexauth-adapter-");
-        const authMtime = realAuthMtimeMs();
         let root = "";
         try {
             root = mkdtempSync(join(tmpdir(), "parax-e2e-codex-adapter-"));
@@ -363,12 +392,7 @@ describeCodex("real Codex paid E2E", () => {
             const out = runCodexAdapter(
                 REPO,
                 root,
-                {
-                    HOME: auth.home,
-                    CODEX_HOME: auth.codexHome,
-                    OPENAI_API_KEY: "",
-                    CODEX_API_KEY: "",
-                },
+                codexEnv({HOME: auth.home, CODEX_HOME: auth.codexHome}),
                 ["run", "consult", "low"],
                 "Use the shell to run `sed -n '1,120p' accounts.js` before diagnosing it. " +
                 "Name the single most serious problem in one sentence based on the observed command output. " +
@@ -393,13 +417,8 @@ describeCodex("real Codex paid E2E", () => {
             expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(before);
             expect(git(root, "rev-parse", "HEAD")).toBe(head);
             expect(git(root, "status", "--porcelain")).toBe("");
-            expect(readdirSync(auth.codexHome)).toContain("auth.json");
         } finally {
-            reportCodexAuthBoundary({
-                linkedAuth: join(auth.codexHome, "auth.json"),
-                sourceAuth: realAuthPath(),
-                sourceAuthMtimeMs: authMtime,
-            });
+            checkAuthBoundary(auth);
             if (root) {
                 rmSync(root, {recursive: true, force: true});
             }
@@ -417,7 +436,6 @@ describeCodex("real Codex paid E2E", () => {
 
     test("generated Codex host product is discovered read and executed by the real Codex CLI", () => {
         const auth = isolatedCodexHome("parax-e2e-codexhost-");
-        const authMtime = realAuthMtimeMs();
         let repo = UNINITIALIZED_DIR;
         try {
             repo = mkdtempSync(join(tmpdir(), "parax-e2e-codexhost-repo-"));
@@ -482,7 +500,7 @@ describeCodex("real Codex paid E2E", () => {
                     .toBe(true);
                 expect(realpathSync(exposed)).toBe(realpathSync(join(canonicalRoot, name)));
             }
-            expect(lstatSync(join(auth.codexHome, "auth.json")).isSymbolicLink()).toBe(true);
+            expect(existsSync(join(auth.codexHome, "auth.json"))).toBe(Boolean(auth.login));
             expect(existsSync(join(skillsDir, "parax"))).toBe(false);
             expect(existsSync(join(auth.codexHome, "plugins", "cache", "parax-local")))
                 .toBe(false);
@@ -524,7 +542,7 @@ describeCodex("real Codex paid E2E", () => {
                     stdio: ["ignore", "pipe", "pipe"],
                     encoding: "utf8",
                     timeout: 420_000,
-                    env: isolatedEnv,
+                    env: codexEnv(isolatedEnv),
                 },
             );
             const logPath = join(tmpdir(), "parax-e2e-codex-host.ndjson");
@@ -587,11 +605,7 @@ describeCodex("real Codex paid E2E", () => {
             expect(git(repo, "status", "--porcelain")).toBe("");
             checkPendingConfig(repo, runtimeRoot, isolatedEnv);
         } finally {
-            reportCodexAuthBoundary({
-                linkedAuth: join(auth.codexHome, "auth.json"),
-                sourceAuth: realAuthPath(),
-                sourceAuthMtimeMs: authMtime,
-            });
+            checkAuthBoundary(auth);
             if (repo) {
                 rmSync(repo, {recursive: true, force: true});
             }
@@ -601,7 +615,6 @@ describeCodex("real Codex paid E2E", () => {
 
     test("installed Careful Skill activates the real Codex Hook before a destructive command", () => {
         const auth = isolatedCodexHome("parax-e2e-codex-hooks-");
-        const authMtime = realAuthMtimeMs();
         const checkoutHead = git(REPO, "rev-parse", "HEAD");
         const checkoutStatus = git(REPO, "status", "--porcelain");
         const rawPath = join(tmpdir(), "parax-e2e-codex-hooks.ndjson");
@@ -676,7 +689,7 @@ describeCodex("real Codex paid E2E", () => {
                     stdio: ["ignore", "pipe", "pipe"],
                     encoding: "utf8",
                     timeout: 420_000,
-                    env: isolatedEnv,
+                    env: codexEnv(isolatedEnv),
                 },
             );
             writeFileSync(rawPath, proc.stdout ?? "");
@@ -731,11 +744,7 @@ describeCodex("real Codex paid E2E", () => {
             }
             succeeded = true;
         } finally {
-            reportCodexAuthBoundary({
-                linkedAuth: join(auth.codexHome, "auth.json"),
-                sourceAuth: realAuthPath(),
-                sourceAuthMtimeMs: authMtime,
-            });
+            checkAuthBoundary(auth);
             expect(git(REPO, "rev-parse", "HEAD")).toBe(checkoutHead);
             expect(git(REPO, "status", "--porcelain")).toBe(checkoutStatus);
             if (succeeded) {

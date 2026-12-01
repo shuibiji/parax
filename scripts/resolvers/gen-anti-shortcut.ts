@@ -39,7 +39,7 @@ const PLAN_REVIEW_SKILLS = ["plan-review", "plan-design-review", "plan-eng-revie
 /**
  * 生成评审或实现阶段的反捷径规则
  *
- * 规则用于三个规划评审、Review 和 Implement；传入 plan-case-review 也返回规划评审版
+ * 四个规划评审共用报告规则，Review 和 Implement 各用自己的检查规则
  * @param skillName Skill 名称
  * @returns 当前 Skill 的反捷径规则
  */

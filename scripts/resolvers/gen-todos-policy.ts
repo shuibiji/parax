@@ -23,7 +23,7 @@ If the write result is unclear and a dependent step or retry needs it, pass \`ch
 // 已批准待办的单项新增规则
 const ADD = `Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful \`add\` receipt from this run (including \`false/completed\`) without writing again. For an undecided item, explain the work, why it is worth tracking, and any known cost or dependency that affects the choice. Then ask once for Add or Skip. Skip writes nothing.
 
-After an explicit Add decision, prepare one temporary JSON file with the fields and order in \`\${PARAX_ROOT}/docs/TODOS-format.md\`. Do not stage formal Markdown. Use a stable \`sourceKey\` derived from the producing Skill, selected Plan or run identity, and finding identity. ${INPUT_PATH}
+After an explicit Add decision, prepare one temporary JSON file using the fields specified in \`\${PARAX_ROOT}/docs/TODOS-format.md\`. Do not stage formal Markdown. Use a stable \`sourceKey\` derived from the producing Skill, selected Plan or run identity, and finding identity. ${INPUT_PATH}
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"
@@ -89,7 +89,7 @@ bun "\${PARAX_ROOT}/bin/parax-todos.ts" reorganize "$TODO_INPUT"
 
 Reorganize returns a status, not a list of items. Use \`check\` to get the current open records and their IDs for the comparison. Reuse a current snapshot if recovery already supplied it.
 
-For a canonical file, compare each returned \`open\` record with the release diff, commits, and scope already collected. Complete only an item whose whole \`what\` the diff and commits clearly prove done; uncertain items stay open. For each proven item prepare \`id\`, the exact \`X.Y.Z\` release version, and UTC \`YYYY-MM-DD\` date in order. ${INPUT_PATH}
+For a canonical file, compare each returned \`open\` record with the release diff, commits, and scope already collected. Complete only an item whose whole \`what\` the diff and commits clearly prove done; uncertain items stay open. For each proven item prepare \`id\`, the exact \`X.Y.Z\` release version, and UTC \`YYYY-MM-DD\` date. ${INPUT_PATH}
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-todos.ts" complete "$TODO_INPUT"
@@ -185,7 +185,7 @@ The formal file must be a regular non-symlink file containing valid UTF-8 text. 
 
 ## Temporary semantic inputs
 
-\`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be valid UTF-8 JSON with no unknown fields, every required field, the listed field order, and each text value on one non-empty line; indentation and line endings do not matter.
+\`add\`, \`annotate-fixed\`, \`complete\`, and \`reorganize\` each accept exactly one JSON file path. The path may be outside the repository because the file is temporary semantic input, not a formal artifact. The input must be valid UTF-8 JSON. Include every required field and no unknown fields. Field order, indentation and line endings do not matter. Each text value must fit on one non-empty line.
 
 \`add\` input:
 
@@ -204,7 +204,7 @@ The formal file must be a regular non-symlink file containing valid UTF-8 text. 
 }
 \`\`\`
 
-\`Completed\` is reserved for the final section; use a component name other than \`Completed\` in add and reorganize inputs. The two optional fields are omitted when absent. When present, \`dependsOn\` precedes \`blockedBy\`, and \`sourceKey\` remains the final field.
+\`Completed\` is reserved for the final section; use a component name other than \`Completed\` in add and reorganize inputs. Omit \`dependsOn\` and \`blockedBy\` when they do not apply.
 
 \`annotate-fixed\` input:
 
@@ -267,7 +267,7 @@ The formal file must be a regular non-symlink file containing valid UTF-8 text. 
 }
 \`\`\`
 
-Every item carries the \`add\` fields. An item that already has an ID in the original file keeps it as \`id\` and omits \`sourceKey\`; an item without one carries \`sourceKey\` instead, in the same position. An open item that already has a \`Fixed\` line carries \`fixed\`; every completed item carries \`version\` and \`date\`.
+Every item carries the \`add\` fields. An item that already has an ID in the original file keeps it as \`id\` and omits \`sourceKey\`; an item without one carries \`sourceKey\` instead. An open item that already has a \`Fixed\` line carries \`fixed\`; every completed item carries \`version\` and \`date\`.
 
 ## Commands
 

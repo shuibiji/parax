@@ -1,7 +1,6 @@
 /**
  * @fileoverview 解析、校验并原子更新项目待办产物
  */
-import {createHash} from "node:crypto";
 import {
     lstatSync,
     readFileSync,
@@ -978,10 +977,16 @@ function immutableItemMatchesInput(item: ParsedItem, input: TodoInput): boolean 
  * @returns 稳定的待办标识
  */
 export function todoId(component: string, sourceKey: string): string {
-    const normalizedComponent = validateText(component, "component").toLowerCase();
-    const normalizedSourceKey = validateText(sourceKey, "sourceKey");
-    const key = `${normalizedComponent}\0${normalizedSourceKey}`;
-    return `todo-${createHash("sha256").update(key).digest("hex").slice(0, 20)}`;
+    const key = `${validateText(component, "component")}-${validateText(sourceKey, "sourceKey")}`;
+    const slug = key.replace(/[^\x00-\x7f]/gu, (char) => `u${char.codePointAt(0)!.toString(36)}`)
+        .toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+    // 长编号保留开头的组件名和末尾的发现标识
+    if (slug.length > 59) {
+        const start = slug.slice(0, 29).replace(/-$/, "");
+        const end = slug.slice(-29).replace(/^-/, "");
+        return `todo-${start}-${end}`;
+    }
+    return `todo-${slug.padEnd(3, "0")}`;
 }
 
 /**

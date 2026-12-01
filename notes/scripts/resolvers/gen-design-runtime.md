@@ -22,7 +22,7 @@ Autoplan 内的 PDR 图片选择、Board 反馈决定和摘要确认沿 [Autopla
 - Design Review：两路看相关前端源码和已有页面观察。Codex 按间距、字体、颜色、响应式、可访问性、动效和卡片这些设计硬规则，以及 litmus 和硬性拒绝项检查，每条引用 file:line；Claude 子代理看跨文件的一致性。
 - Consultation：两路都拿完整任务背景、确认的产品特点、系统约束、设计偏好和研究证据（Plan 输出模式另带 Plan 路径和适用约束），各自提出具体的视觉方向、字体、色值、CSS 变量、布局和至少两处刻意区别于同类产品常见做法的设计。Codex 说明首屏怎样构图，以及背景、容器、主要文字、次要文字和强调色各用什么颜色；Claude 子代理说明自己的方案希望用户在最初三秒有什么感受。Consultation 的 Codex 调用用中等推理，其余入口用高推理。
 
-独立调用的 PDR、Consultation 和 Design Review 在进入独立意见前（前两者是用户同意后）先读 codex_reviews：关闭或读取失败均不探测、不派任何一路，说明关闭或报告原错，按不可用出口继续主审。仅启用时通过适配器 probe 判断可用性；可用才同时发出两路；不可用就说明原因，来源记 unavailable，继续主流程。完整提示经 stdin 交给既有适配器 run review，模型预算 5 分钟，外层等 6 分钟。保留适配器退出码，reason 和 stderr_tail 作诊断，只取 status=ok 的 agent_text。只有成功且正文含有非空白内容时，才在 `CODEX SAYS:` 标题下逐行引用正文；没有这段回答就按无可用意见处理，失败时不采用部分正文。已发出的 Codex 最多 5 分钟，认证失败、超时或空结果算不可用，保留可用的 Claude 结果并标明只有一路；等已发出的两路都取得实际结果（成功、失败、超时或空结果）后再综合。
+独立调用的 PDR、Consultation 和 Design Review 在进入独立意见前（前两者是用户同意后）先读 codex_reviews：关闭或读取失败均不探测、不派任何一路，说明关闭或报告原错，按不可用出口继续主审。仅启用时通过适配器 probe 判断可用性；可用才同时发出两路；不可用就说明原因，来源记 unavailable，继续主流程。独立调用和 Autoplan 编排都将[文件系统边界](gen-planning-voice-protocol.md#purpose)放在设计题面之前，经 stdin 交给适配器 run review。独立调用的模型预算 5 分钟，外层等 6 分钟。保留适配器退出码，reason 和 stderr_tail 作诊断，只取 status=ok 的 agent_text。只有成功且正文含有非空白内容时，才在 `CODEX SAYS:` 标题下逐行引用正文；没有这段回答就按无可用意见处理，失败时不采用部分正文。已发出的 Codex 最多 5 分钟，认证失败、超时或空结果算不可用，保留可用的 Claude 结果并标明只有一路；等已发出的两路都取得实际结果（成功、失败、超时或空结果）后再综合。
 
 Autoplan 内的 PDR 复用父级按 [Planning Voice Protocol](gen-planning-voice-protocol.md) 已保留的开关和预检结果。先发起全新 Claude 盲审，等其返回或失败，再在 Codex 可用时准备带上下文的提示，沿既有 Codex 适配器调用，最多十分钟。关闭或不可用时不调用 Codex，仍运行盲审；某一路失败、超时或返回空结果时只使用实际可用的一路，两路都无可用结果时说明限制并继续七项检查。当前调用关系决定使用哪种规则，编排内不再执行独立 PDR 的选做提问、二进制检查和并行派发。
 

@@ -144,7 +144,8 @@ describe("gen-qa-methodology", () => {
         expect(text).toContain("Otherwise read the entire file if it exists, even if the report is unfinished.");
         expect(text).toContain("full approvedMockups collection, not a filtered subset");
         expect(text).toContain("Only absence of both the file and its reference means NOT_PROVIDED");
-        expect(text).toMatch(/reader cannot consume[^.]*dependent/i);
+        expect(text).toContain("`parax-qa-run.ts init` returns the original diagnostic without creating a run directory");
+        expect(text).toContain("only the results of independent checks that need no formal run");
         expect(text).toContain("never fall back to an embedded CASE");
     });
     test("list errors preserve diagnostics; recovery uses only the selected open run", () => {

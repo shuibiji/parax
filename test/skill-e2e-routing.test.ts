@@ -144,6 +144,7 @@ describeE2E("natural-language Skill routing", () => {
     for (const [intent, expected, name] of [
         ["check my diff", "parax:review", "route-review"],
         ["plan this feature: add a rate limiter to the API", "parax:plan", "route-plan"],
+        ["inspect this page and check the browser console logs", "parax:browse", "route-browse"],
         ["ship it", "parax:ship", "route-ship"],
         ["write test cases for the current plan", "parax:plan-case-review", "route-plan-case-review"],
     ] as const) {

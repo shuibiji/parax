@@ -119,6 +119,7 @@ test("Ship lite fixture reads the review ledger array before the HEAD trailer", 
     expect(source).toContain('.split("\\n---HEAD---\\n")[0]');
     expect(source).not.toContain('.trim().split("\\n").filter(Boolean)');
     expect(source).not.toContain('toContain("parax-design.ts audit list")');
-    expect(source).toContain("commands.replaceAll");
+    expect(source).toContain('parax-review-log\\.ts["\']?\\s+write');
+    expect(source).toContain('type: "design-review-lite"');
     expect(source).not.toContain('expect(commands).toContain(\'"type":"design-review-lite"\')');
 });

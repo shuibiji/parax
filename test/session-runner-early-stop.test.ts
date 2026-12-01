@@ -6,7 +6,6 @@ import {chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {runSkill} from "./helpers/session-runner.ts";
-import {planReviewRunnerPollingCommands} from "./helpers/transcript-analysis.ts";
 
 /**
  * 创建按阶段输出事件后保持运行的假 Claude 命令
@@ -100,15 +99,17 @@ function fakeToolResultClaudeDir(): string {
     return dir;
 }
 
+// 假会话用这条命令查询后台进程
+const pollingCommand = 'kill -0 "$!"';
+
 /**
- * 创建先派发双声 runner 再尝试 Shell 轮询的假 Claude 命令
+ * 创建启动后台任务再输出轮询命令的假 Claude 命令
  * @returns 假命令目录和后代进程标记
  */
-function fakePlanReviewPollingClaudeDir(): {bin: string; descendantMarker: string} {
-    const bin = mkdtempSync(join(tmpdir(), "parax-fake-plan-review-polling-"));
+function fakePollingClaudeDir(): {bin: string; descendantMarker: string} {
+    const bin = mkdtempSync(join(tmpdir(), "parax-fake-polling-"));
     const descendantMarker = join(bin, "descendant-survived");
-    const runnerCommand = 'bun /runtime/bin/parax-plan-review-voices.ts high < "$OUTSIDE_VOICE_PROMPT_FILE"';
-    const pollingCommand = 'while kill -0 "$(pgrep -f parax-plan-review-voices.ts)"; do sleep 1; done';
+    const runnerCommand = `(sleep 2; printf survived > ${JSON.stringify(descendantMarker)})`;
     const dispatch = JSON.stringify({
         type: "assistant",
         message: {
@@ -140,9 +141,9 @@ function fakePlanReviewPollingClaudeDir(): {bin: string; descendantMarker: strin
     const script = [
         "#!/bin/sh",
         "cat >/dev/null",
-        `echo '${dispatch}'`,
+        `printf '%s\\n' '${dispatch}'`,
         `echo '${dispatchResult}'`,
-        `(sleep 2; printf survived > ${JSON.stringify(descendantMarker)}) &`,
+        `${runnerCommand} &`,
         "sleep 0.2",
         `echo '${polling}'`,
         "exec sleep 30",
@@ -314,22 +315,9 @@ describe("runSkill early termination", () => {
         });
     }, 10_000);
 
-    test("stops when Plan Review waits through shell process polling", async () => {
-        const fx = fakePlanReviewPollingClaudeDir();
-        const cwd = mkdtempSync(join(tmpdir(), "parax-plan-review-polling-cwd-"));
-        const legalDispatch = {
-            toolCalls: [{
-                tool: "Bash",
-                input: {
-                    command: 'bun /runtime/bin/parax-plan-review-voices.ts high < "$OUTSIDE_VOICE_PROMPT_FILE"',
-                    run_in_background: true,
-                },
-                resultStatus: "success" as const,
-            }],
-        };
-        expect(planReviewRunnerPollingCommands(legalDispatch)).toEqual([]);
-
-        let detected: string[] = [];
+    test("stops a session and its descendant when the session polls a background command", async () => {
+        const fx = fakePollingClaudeDir();
+        const cwd = mkdtempSync(join(tmpdir(), "parax-polling-cwd-"));
         const started = Date.now();
         try {
             const result = await runSkill({
@@ -338,19 +326,14 @@ describe("runSkill early termination", () => {
                 runtimeRoot: cwd,
                 model: "fake-model",
                 timeout: 5_000,
-                stopWhen: (_visible, calls) => {
-                    detected = planReviewRunnerPollingCommands({toolCalls: calls});
-                    return detected.length > 0;
-                },
+                stopWhen: (_visible, calls) => calls.some((call) => call.tool === "Bash" && call.input.command === pollingCommand),
                 env: {PATH: `${fx.bin}:${process.env["PATH"] ?? ""}`},
             });
             const elapsed = Date.now() - started;
 
             expect(result.exitReason).toBe("stopped_early");
             expect(elapsed, `Polling did not stop promptly: ${elapsed}ms`).toBeLessThan(15_000);
-            expect(detected).toEqual([
-                'while kill -0 "$(pgrep -f parax-plan-review-voices.ts)"; do sleep 1; done',
-            ]);
+            expect(result.toolCalls.map((call) => call.input.command)).toEqual([expect.stringContaining("sleep 2"), pollingCommand]);
             await Bun.sleep(2_500);
             expect(existsSync(fx.descendantMarker), "The stopped session left its descendant alive")
                 .toBe(false);

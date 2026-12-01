@@ -371,8 +371,15 @@ describe("build entry rules", () => {
         const lf = build();
         expect(lf.exitCode, lf.stderr).toBe(0);
         expect(lf.stdout).toContain("Token Budget (claude host)");
-        expect(lf.stdout).toContain("skills/learn/SKILL.md");
-        expect(lf.stdout).toContain("skills/ship/sections/tests.md");
+        let totalLines = 0;
+        for (const template of new Bun.Glob("skills/**/*.md.tmpl").scanSync(root)) {
+            const file = template.slice(0, -".tmpl".length);
+            const lines = readFileSync(join(root, file), "utf8").match(/\n/g)?.length ?? 0;
+            const row = lf.stdout.split("\n").find((line) => line.trimStart().startsWith(`${file} `));
+            expect(row?.trim().split(/\s+/).slice(0, 3)).toEqual([file, String(lines), "lines"]);
+            totalLines += lines;
+        }
+        expect(lf.stdout).toMatch(new RegExp(`TOTAL\\s+${totalLines} lines`));
         expect(lf.stdout.indexOf("TOTAL")).toBeLessThan(lf.stdout.indexOf("built "));
         const output = readFileSync(join(root, "skills/learn/SKILL.md"), "utf8");
         const template = join(root, "skills/learn/SKILL.md.tmpl");

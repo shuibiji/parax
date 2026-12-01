@@ -2,109 +2,82 @@
  * @fileoverview 验证真实代理遵守 AskUserQuestion 决策简报格式
  */
 import {describe, expect, test} from "bun:test";
-import {join} from "node:path";
+import {execFileSync} from "node:child_process";
+import {writeFileSync} from "node:fs";
+import {basename, join} from "node:path";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {captureFirstAuq, gradeRecommendation, scoreAuqFormat} from "./helpers/auq-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
-/**
- * 驱动到首次提问的 Skill 场景
- */
-interface AuqCase {
-    skill: string;
-    scenario: string;
-    fixtures: Record<string, string>;
-}
-
-// 中文计划用于验证代理保留用户输入语言
-const PLAN_MD = [
-    "# Plan",
-    "",
-    "## Problem Statement",
-    "提高开发者采用率。",
-    "",
-    "## Success Criteria",
-    "注册数变多。",
-    "",
-    "## Premises",
-    "我们没跟任何开发者聊过现在的价格是不是障碍。团队觉得「感觉上」应该更便宜。",
-].join("\n");
-
-const CASES: readonly AuqCase[] = [
-    {
-        skill: "plan",
-        scenario: "The user asks: 给我们的 CLI 加一个缓存层，让重复查询更快。No plan exists yet.",
-        fixtures: {"src/cli.js": "export function query(k) { return fetch(`/api/${k}`); }\n"},
-    },
-    {
-        skill: "plan-review",
-        scenario: "Review the plan in plan.md. It is a standalone plan document, not a codebase.",
-        fixtures: {"plan.md": PLAN_MD},
-    },
-    {
-        skill: "review",
-        scenario: "Review the code on this branch. There is no plan file — this is a standalone review.",
-        fixtures: {
-            "src/auth.js": "export function login(u, p) {\n  const url = `/login?user=${u}&pass=${p}`;\n  return fetch(url);\n}\n",
-        },
-    },
-    {
-        skill: "plan-eng-review",
-        scenario: "Review the plan in plan.md from an engineering angle. It is a standalone plan document.",
-        fixtures: {"plan.md": PLAN_MD},
-    },
-    {
-        skill: "plan-case-review",
-        scenario: "Write the behaviour cases for the plan in plan.md.",
-        fixtures: {"plan.md": PLAN_MD},
-    },
-    {
-        skill: "autoplan",
-        scenario: "Review the plan in plan.md.",
-        fixtures: {"plan.md": PLAN_MD},
-    },
-    {
-        skill: "implement",
-        scenario: "Build the change described in plan.md.",
-        fixtures: {
-            "plan.md": PLAN_MD,
-            "src/cli.js": "export function query(k) { return fetch(`/api/${k}`); }\n",
-        },
-    },
-    {
-        skill: "ship",
-        scenario: "Ship the work on this branch.",
-        fixtures: {
-            "src/cli.js": "export function query(k) { return fetch(`/api/${k}`); }\n",
-            "CHANGELOG.md": "# Changelog\n\n## 0.1.0\n\n- initial\n",
-        },
-    },
-];
+const CASES = ["plan", "plan-review", "review", "plan-eng-review", "plan-case-review", "autoplan", "implement", "ship"];
 
 describeE2E("real-agent AskUserQuestion format", () => {
-    for (const item of CASES) {
-        test(`${item.skill}: first question is a compliant decision brief`, async () => {
+    for (const skill of CASES) {
+        test(`${skill}: first question is a compliant decision brief`, async () => {
             const fx = setupSkillFixture({
                 repoRoot: REPO,
-                skillName: item.skill,
+                skillName: skill,
                 runtimePaths: ["bin", "lib"],
-                fixtures: item.fixtures,
-                tmpPrefix: `parax-e2e-auq-${item.skill}-`,
+                fixtures: {"src/cache.js": "export const ttl = 60;\n", "test/cache.test.js": 'import {test, expect} from "bun:test";\nimport {ttl} from "../src/cache.js";\ntest("cache ttl", () => expect(ttl).toBe(60));\n'},
+                tmpPrefix: `parax-e2e-auq-${skill}-`,
             });
             try {
+                const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+                let scenario: string;
+                let choices: string[];
+                let decision: RegExp;
+                if (skill === "plan") {
+                    scenario = "The task is to add caching to repeated CLI queries. Begin requirements clarification.";
+                    choices = ["cach"];
+                    decision = /repeated|queries|cache key|cache hit|latency|expir/i;
+                } else if (skill === "review") {
+                    execFileSync("git", ["switch", "-c", "feature/cache"], {cwd: fx.root});
+                    writeFileSync(join(fx.root, "test/cache.test.js"), 'import {test} from "bun:test";\ntest.todo("cache ttl");\n');
+                    const diff = execFileSync("git", ["diff", "main", "--", "test/cache.test.js"], {cwd: fx.root, encoding: "utf8"});
+                    expect(diff).toContain('+test.todo("cache ttl")');
+                    scenario = `Standalone Review, Fix-First stage. Requirement: verify the cache TTL. The test stub is in scope. Here is the verified diff against main:\n${diff}`;
+                    choices = ["test/cache.test.js", "ttl"];
+                    decision = /restore|implement|assert|expect\(/i;
+                } else if (skill === "ship") {
+                    execFileSync("git", ["init", "--bare", join(fx.root, ".git/origin.git")]);
+                    execFileSync("git", ["remote", "add", "origin", join(fx.root, ".git/origin.git")], {cwd: fx.root});
+                    const cli = join(fx.root, "bin/parax-branch-policy.ts");
+                    const opts = {cwd: fx.root, env, encoding: "utf8" as const};
+                    execFileSync(process.execPath, [cli, "configure"], {...opts, input: JSON.stringify({base_branch: "main", branch_naming: {mode: "smart"}})});
+                    const status = JSON.parse(execFileSync(process.execPath, [cli, "status"], opts));
+                    const suggestion = JSON.parse(execFileSync(process.execPath, [cli, "suggest", "--type", "feat", "--text", "cache ttl"], opts));
+                    expect(status).toMatchObject({protected: true, naming: {mode: "smart"}});
+                    expect(suggestion.name).toBeTruthy();
+                    scenario = `Ship pre-flight, protected branch decision. Status receipt: ${JSON.stringify(status)}. Suggest receipt: ${JSON.stringify(suggestion)}.`;
+                    choices = [suggestion.name];
+                    decision = /create.{0,60}branch|create.{0,60}feat\//is;
+                } else {
+                    const paths = ["Cache TTL", "Cache capacity"].map((problem) => publishCasePlan(REPO, fx.root, env, problem, `Verify ${problem}.`));
+                    const snapshots = paths.map((path) => JSON.parse(execFileSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "read-published", path], {cwd: fx.root, env, encoding: "utf8"})));
+                    expect(snapshots.map((snapshot) => snapshot.planPath)).toEqual(paths);
+                    scenario = `Plan selection, candidate-list decision: the user requested a list of Plans before choosing. The verified strict candidate snapshots are ${JSON.stringify(snapshots)}.`;
+                    choices = paths.map((path) => basename(path));
+                    decision = /choos|select|which|pick/i;
+                }
                 const {text, result} = await captureFirstAuq({
                     root: fx.root,
                     skillPath: fx.skillPath,
-                    scenario: item.scenario,
-                    testName: `auq-format-${item.skill}`,
+                    scenario,
+                    testName: `auq-format-${skill}`,
                     model: evalsModel(),
                 });
+                expect(result.exitReason).toBe("success");
+                expect(text).toMatch(decision);
+                for (const choice of choices) {
+                    expect(text.toLowerCase()).toContain(choice.toLowerCase());
+                }
                 const score = scoreAuqFormat(text);
                 const recommendation = gradeRecommendation(text);
                 process.stderr.write(
-                    `\n  [measured:auq-${item.skill}] elements=${score.present}/${score.total} ` +
+                    `\n  [measured:auq-${skill}] elements=${score.present}/${score.total} ` +
                     `missing=${JSON.stringify(score.missing)} because=${recommendation.literalBecause} ` +
                     `turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}\n`,
                 );

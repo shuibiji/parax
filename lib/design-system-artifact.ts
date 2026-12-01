@@ -322,7 +322,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 校验对象字段闭集和固定顺序
+ * 检查对象是否恰好包含指定字段
  * @param value 待检查对象
  * @param fields 固定字段
  * @param label 错误标签
@@ -332,8 +332,8 @@ function assertInputFields(
     fields: readonly string[],
     label: string,
 ): void {
-    if (Object.keys(value).join("\0") !== fields.join("\0")) {
-        throw new Error(`${label} must contain exactly ${fields.join(", ")} in this order`);
+    if (Object.keys(value).length !== fields.length || fields.some((field) => !Object.hasOwn(value, field))) {
+        throw new Error(`${label} must contain exactly ${fields.join(", ")}`);
     }
 }
 

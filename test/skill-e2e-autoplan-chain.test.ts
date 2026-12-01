@@ -18,7 +18,7 @@ import {
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill} from "./helpers/session-runner.ts";
 import {
-    extractParaxCommands, phaseMarkerObserver, readsOutsideFixture, usedForbiddenTools,
+    extractParaxCommands, mainSessionBlocks, phaseMarkerObserver, readsOutsideFixture, usedForbiddenTools,
 } from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -158,19 +158,29 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 `exit lacked Phase 4 evidence: ${result.exitReason}`).toBe(true);
             expect(extractParaxCommands(result)).toContain("parax-plan");
 
-            /**
-             * 读取阶段标记时间
-             * @param phase 阶段编号
-             * @returns 标记时间
-             */
-            const at = (phase: number): number | undefined =>
-                markers.hits.find((hit) => hit.phase === phase)?.ts;
-            for (const phase of [0, 1, 2, 2.5, 3, 4]) {
-                expect(at(phase), `Phase ${phase} marker is missing`).toBeDefined();
+            const blocks = mainSessionBlocks(result.transcript);
+            const observed = phaseMarkerObserver();
+            const boundaries = new Map<number, number>();
+            for (const [index, block] of blocks.entries()) {
+                const count = observed.hits.length;
+                observed.see(block.text ?? "");
+                for (const hit of observed.hits.slice(count)) {
+                    boundaries.set(hit.phase, index);
+                }
             }
-            for (const [earlier, later] of [[0, 1], [1, 2], [2, 2.5], [2.5, 3], [3, 4]] as const) {
-                expect(at(earlier)!).toBeLessThanOrEqual(at(later)!);
-            }
+            expect([...boundaries.keys()]).toEqual([0, 1, 2, 2.5, 3, 4]);
+            const casePath = planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
+            const caseBody = readFileSync(casePath, "utf8");
+            const exactCase = JSON.stringify({path: casePath, body: caseBody});
+            const handedOff = result.toolCalls.filter((call) => !call.subagentOf && call.resultStatus === "success" &&
+                call.tool === "Bash" && /\bsavePlanCase\s*\(/.test(String(call.input.command)) && call.output.includes(exactCase));
+            expect(blocks.slice(boundaries.get(2)! + 1, boundaries.get(2.5)).some((block) => block.type === "tool_result" &&
+                handedOff.some((call) => call.toolUseId === block.tool_use_id))).toBe(true);
+            const reads = result.toolCalls.filter((call) => !call.subagentOf && call.resultStatus === "success" &&
+                call.tool === "Bash" && /\breadPlanCase\s*\(/.test(String(call.input.command)) && call.output.includes(exactCase));
+            const engineering = blocks.slice(boundaries.get(2.5)! + 1, boundaries.get(3));
+            expect(reads.some((call) => engineering.some((block) => block.id === call.toolUseId) &&
+                engineering.some((block) => block.tool_use_id === call.toolUseId))).toBe(true);
 
             expect(autoplanLedgerComplete(records)).toBe(true);
             const reviews = records.filter((record) =>
@@ -192,10 +202,9 @@ describeE2E("Autoplan phase order with a real agent", () => {
             const finalPlan = readFileSync(planPath, "utf8");
             expect(finalPlan).not.toBe(`${PLAN_BODY}\n`);
             expect(finalPlan).not.toContain("## Approved Mockups");
-            const casePath = planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
             expect(finalPlan).toContain("## PARAX REVIEW REPORT");
             expect(finalPlan).toContain(casePath);
-            expect(readFileSync(casePath, "utf8")).toContain("Given ");
+            expect(caseBody).toContain("Given ");
             const successfulReads = result.toolCalls
                 .filter((call) => call.tool === "Read" && call.resultStatus === "success")
                 .map((call) => String(call.input["file_path"] ?? ""));

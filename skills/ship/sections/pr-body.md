@@ -19,7 +19,7 @@ is the single source of truth for the rule.
 1. Read the current title: `CURRENT=$(gh pr view "$PR_ID" --repo "$PR_REPO" --json title -q .title)` (or
    `glab mr view "$PR_ID" --repo "$PR_REPO" -F json | jq -r .title`).
 2. Compose the inspected `TITLE_SUBJECT` as `<type>: <summary>` from the actual changes. Reuse the existing subject without its version prefix if it already meets that format and describes the changes. For a new entry, compose it the same way. Apply the existing version helper to that subject:
-   `NEW_TITLE=$(bun ${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "$TITLE_SUBJECT")`.
+   `NEW_TITLE=$(bun "${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts" "$NEW_VERSION" "$TITLE_SUBJECT")`.
 3. If `NEW_TITLE` differs from `CURRENT`, run `gh pr edit "$PR_ID" --repo "$PR_REPO" --title "$NEW_TITLE"` (or
    `glab mr update "$PR_ID" --repo "$PR_REPO" -t "$NEW_TITLE"`).
 4. **Self-check:** read the selected entry’s full title back and compare it with `NEW_TITLE`. If it differs, retry the title edit once; report a remaining mismatch and stop before recording delivery.

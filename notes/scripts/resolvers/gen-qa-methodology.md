@@ -16,7 +16,7 @@
 
 Ship 恢复同次调用，已有仍适用的封存结果时，直接按 [Report Lifecycle](#report-lifecycle) 处理结果和交付，不重查 CASE。新检查，或确实缺少 CASE 信息来判断结果是否仍适用时，才核对所需输入。
 
-有 Plan 时，沿用 [Plan Selection Policy](gen-plan-selection-policy.md) 已为准确 `PLAN_FILE` 返回的完整 `PLAN_SNAPSHOT`；只有已选路径还没读过时才调用正式 reader。按 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 根据这份 Plan 的正式文件名取得对应的独立 CASE 路径。本次已有该路径仍适用的完整 CASE 就直接使用；缺少完整内容时，文件存在就读全，报告未收尾也照常读取。核对 Plan 报告中的普通链接、CASE 结构，并按完整 approvedMockups 集合检查图片关联；这些输入已经核对过的部分沿用结果。只有文件和引用都不存在才是 NOT_PROVIDED。错引、目标丢失、不可读、结构或关联错误时，停下依赖这份材料的后续步骤，不能当成缺席。无 Plan 时使用直接需求及 null 分支，不伪造正式 CASE 身份。
+有 Plan 时，沿用 [Plan Selection Policy](gen-plan-selection-policy.md) 已为准确 `PLAN_FILE` 返回的完整 `PLAN_SNAPSHOT`；只有已选路径还没读过时才调用正式 reader。按 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 根据这份 Plan 的正式文件名取得对应的独立 CASE 路径。本次已有该路径仍适用的完整 CASE 就直接使用；缺少完整内容时，文件存在就读全，报告未收尾也照常读取。核对 Plan 报告中的普通链接、CASE 结构，并按完整 approvedMockups 集合检查图片关联；这些输入已经核对过的部分沿用结果。只有文件和引用都不存在才是 NOT_PROVIDED。绑定 Plan 的 CASE 引用有误、目标丢失、文件不可读或校验失败时，`parax-qa-run.ts init` 报原错，不创建正式运行目录。主会话保留所选 Plan，只报告无需该目录的独立检查结果。无 Plan 时使用直接需求及 null 分支，不伪造正式 CASE 身份。
 
 直接 QA 和 QA-only 沿用准备阶段已选好的本次 open run 和当前记录。尚未选定时，用本次已有的有效列表；没有当前列表才调用 list。退出零且返回合法空列表时可以新建；列表读取失败保留原诊断，停下依赖列表的选择与初始化，不把错误当成空列表。只恢复同一 owner、需求、Plan/CASE/Design、目标及版本、基线和范围都匹配的 open run。没有匹配项就新建；多个可恢复候选且尚未选定时才选择，不按时间代选。用选中条目的 `runDir` 和 `run.runId` 分别设置 `QA_RUN_DIR` 和 `QA_RUN_ID`，直接使用当前 run 和执行记录；中断后需要当前状态时才按准确 run 用 read。
 
@@ -90,6 +90,7 @@ baseline → 明确本地／测试或指定外部目标的范围 → 冻结目�
   │    └─ QA-only／Ship 的提交或工作区已变化 → 不恢复旧 run
   ├─ 输入变化／finalized → 后续检查用新运行，不续写旧运行
   └─ 没有匹配的运行 → init
+       ├─ 绑定 Plan 的 CASE 引用、读取或校验出错 → init 报原错，不建目录；只报告无需正式运行目录的独立检查结果
        ├─ 成功且回执可用 → 取 runDir、run.runId，在本次目录按模板创建 report.md
        └─ 创建结果未明 → 仅在后续需要本次身份时用 list，必要时 read
             ├─ 找回本次运行 → 沿用该条目的 runDir、run.runId；符合上方恢复条件的 open run 转入下方“恢复报告”，已封存则保留封存结果
@@ -166,7 +167,7 @@ Ship 取得真实封存结果 → 从同一 run 取三个 QA 字段，先按结�
 |---|---|---|---|
 | 模式非法 | 拒绝 | 按模式解析 | 不生成其他模式正文 |
 | 无 Plan／有 Plan | 直接需求／沿用准确 Plan 的完整快照 | null 分支；只给了尚未读取的准确路径时才用所属 reader | 不补造正式 CASE |
-| 独立 CASE 存在／真缺席／错误 | 沿用仍适用的完整 CASE，缺少完整内容才读全／NOT_PROVIDED／停止依赖它的步骤 | 准确 Plan 对应路径、报告链接、结构和图片关联检查 | 未收尾不忽略已有文件，完整批准图不先过滤，错误不当缺席 |
+| 独立 CASE 存在／真缺席／错误 | 沿用仍适用的完整 CASE，缺少完整内容才读全／NOT_PROVIDED／停止依赖它的步骤 | 准确 Plan 对应路径、报告链接、结构和图片关联检查 | 未收尾也读取已有文件，并按完整批准图集合检查；绑定 Plan 的 CASE 出错时，init 报原错，不建正式运行目录，只报告无需该目录的独立检查结果 |
 | baseline | 按实际边界选执行方式，同时涉及网页、接口或命令时逐个验证 | 页面用 Browser，接口用有界真实请求，服务、模块、命令行、构建等用 argv 命令或测试，批准图片的比对用 visual；纯后端范围的 Browser 和 visual 记 NOT_APPLICABLE；目标授权 | 执行类型与权限 |
 | 首次执行与复现权限 | 本地／测试发现及指定外部范围；生产或不确定目标默认只读，有副作用先取得准确目标许可 | 已有决定不重复问；许可不足不执行副作用，必需检查记 UNVERIFIED；QA-only/Ship 仍只读 | 生成正文保留默认值与目标许可；不运行负载或 DoS 测试，凭证沿共享认证边界；只有依赖受阻会话的页面检查等待 |
 | 执行与视觉证据 | 同一 run 的执行证据；准确 CASE、批准图和对应状态截图交已有视觉执行器 | 复用执行回执，额外日志仅保留断言需要的脱敏片段；页面取证、截图命名、sourcePath 和证据消费沿 [Execution Evidence](#execution-evidence)；仅展示失败时保留比对结果；无正式 CASE 或无需映射时略过比较；完整映射正常完成才引用封存结果；缺必需映射保留截图，不单交子集 | 核对固定路径和映射；按 [Execution Evidence](#execution-evidence) 区分未启动和已启动的比对，保留实际结果、证据和诊断，不替换批准图或借用 Design Review PASS |

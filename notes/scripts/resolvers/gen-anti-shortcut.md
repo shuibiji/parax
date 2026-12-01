@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{ANTI_SHORTCUT}}` 提醒调用方先处理发现、做好实际验证，再报告结果。plan-review、plan-design-review 和 plan-eng-review 的模板引用规划评审版；注册器传入 plan-case-review 时也返回这一版。implement 引用实现版，review 引用代码评审版。
+`{{ANTI_SHORTCUT}}` 提醒调用方先处理发现、做好实际验证，再报告结果。plan-review、plan-design-review、plan-case-review 和 plan-eng-review 的模板都引用规划评审版，构建后写入各自的评审正文。implement 引用实现版，review 引用代码评审版。
 
 ## Flow
 

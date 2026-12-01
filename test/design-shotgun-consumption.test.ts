@@ -38,19 +38,19 @@ describe("Design Shotgun entry consumption", () => {
         const main = render("SKILL.md.tmpl", host);
         const inputs = render("sections/exploration.md.tmpl", host);
         const finish = render("sections/feedback-and-approval.md.tmpl", host);
-        ordered(main, "## Step 0", "only the image capability check", "### Design Setup", "parax-browser.ts status",
+        ordered(main, "## Step 0", "only the image capability check", "### Design Setup", 'parax-browser.ts" status',
             "parax-decision.ts", "## Capture Decisions", "### User Behavior Rules", "## Step 1");
         expect(main.match(/### User Behavior Rules/g)).toHaveLength(1);
         ordered(inputs, "approval read", "## Revisit", "even without `approved.json`", "nonempty comparison list",
             "## Exact Input and Context", "Skip collection", "read-published", "`direction` and `notes`",
             "same question", "taste show", "at most ten prior approvals", "two concept revision rounds",
-            "## Source-image Improvement", "parax-browser.ts goto", "parax-browser.ts snapshot", "parax-browser.ts screenshot",
+            "## Source-image Improvement", 'parax-browser.ts" goto', 'parax-browser.ts" snapshot', 'parax-browser.ts" screenshot',
             'cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png"', "Read `$_DESIGN_DIR/current.png`",
             "every confirmed brief", "Reconfirm changed", "explicitly switch to text exploration");
         ordered(finish, "show each actual retained image", "### Generate and Inspect", "### Comparison Board",
             "### Confirm and Save Approval", "## Approved Result", "skip the standalone question", "- A:", "- B:", "- C:", "- D:",
-            "Only for C", "candidate-listing branch", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", "prepare-revision", "parax-plan.ts read-revision",
-            "parax-plan.ts replace-mockups", "parax-plan.ts read-revision", "parax-plan.ts publish-revision", "parax-plan.ts read-published",
+            "Only for C", "candidate-listing branch", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", "prepare-revision", 'parax-plan.ts" read-revision',
+            'parax-plan.ts" replace-mockups', 'parax-plan.ts" read-revision', 'parax-plan.ts" publish-revision', 'parax-plan.ts" read-published',
             "full list matches", "CASE", "Learning and handoff");
         expect(main).toContain("first unfinished step");
         expect(main).toContain("as\nunsaved");

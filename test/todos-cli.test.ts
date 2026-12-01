@@ -207,13 +207,20 @@ describe("TODOS CLI", () => {
         expect(existsSync(fx.target)).toBe(true);
     });
 
-    test("rejects malformed temporary inputs and fields out of order before writing", () => {
+    test("writes the same backlog when add input fields are reordered", () => {
+        const ordered = fixture();
+        const reordered = fixture();
         const {title, component, ...rest} = item();
+        expect(run(ordered, ["add", writeInput(ordered, "input.json", item())]).status).toBe(0);
+        expect(run(reordered, ["add", writeInput(reordered, "input.json", {title, component, ...rest})]).status).toBe(0);
+        expect(readFileSync(reordered.target, "utf8")).toBe(readFileSync(ordered.target, "utf8"));
+    });
+
+    test("rejects malformed temporary inputs before writing", () => {
         const cases: Array<{name: string; body: string | Buffer}> = [
             {name: "invalid.json", body: "{\n"},
             {name: "unknown.json", body: `${JSON.stringify({...item(), surprise: "no"}, null, 2)}\n`},
             {name: "wrong-type.json", body: `${JSON.stringify({...item(), priority: 1}, null, 2)}\n`},
-            {name: "reordered.json", body: `${JSON.stringify({title, component, ...rest}, null, 2)}\n`},
             {name: "invalid-utf8.json", body: Buffer.from([0xc3, 0x28])},
         ];
         for (const entry of cases) {
@@ -231,7 +238,7 @@ describe("TODOS CLI", () => {
         ["compact.json", `${JSON.stringify(item())}\n`],
         ["crlf.json", `${JSON.stringify(item(), null, 2).replaceAll("\n", "\r\n")}\r\n`],
         ["missing-newline.json", JSON.stringify(item(), null, 4)],
-    ])("accepts %s when every field is present and in order", (name, body) => {
+    ])("accepts %s when all required fields are present", (name, body) => {
         const fx = fixture();
         const path = join(fx.root, name);
         writeFileSync(path, body);
@@ -280,13 +287,14 @@ describe("TODOS CLI", () => {
         const fx = fixture();
         writeFileSync(fx.target, "# TODO\n\n- [ ] keep this item\n");
         const {sourceKey, ...fields} = item();
+        const {component, title, ...details} = fields;
         const input = writeInput(fx, "reorganize.json", {
-            open: [
-                {...fields, id: "todo-existing-0001"},
-                {...fields, component: "Ship", title: "Record the release", sourceKey, fixed: {skill: "review", branch: "main", date: "2026-10-20"}},
-            ],
             completed: [
                 {...fields, component: "Docs", title: "Old note", sourceKey: "docs:old", version: "1.0.0", date: "2026-10-01"},
+            ],
+            open: [
+                {title, component, ...details, id: "todo-existing-0001"},
+                {...fields, component: "Ship", title: "Record the release", sourceKey, fixed: {date: "2026-10-20", branch: "main", skill: "review"}},
             ],
         });
         const result = run(fx, ["reorganize", input]);
@@ -306,10 +314,9 @@ describe("TODOS CLI", () => {
         expect(readFileSync(fx.target, "utf8")).toBe(before);
     });
 
-    test("reorganize refuses a missing file, duplicate IDs, bad identities, and unlisted or reordered fields", () => {
+    test("reorganize refuses a missing file, duplicate IDs, bad identities, and unlisted fields", () => {
         const missing = fixture();
         const {sourceKey, ...fields} = item();
-        const {component, title, ...details} = fields;
         const valid = writeInput(missing, "valid.json", {open: [{...fields, sourceKey}], completed: []});
         expect(run(missing, ["reorganize", valid]).status).toBe(2);
         expect(existsSync(missing.target)).toBe(false);
@@ -319,7 +326,6 @@ describe("TODOS CLI", () => {
             ["both.json", [{...fields, id: "todo-existing-0001", sourceKey}]],
             ["neither.json", [{...fields}]],
             ["unknown.json", [{...fields, sourceKey, surprise: "no"}]],
-            ["reordered.json", [{title, component, ...details, sourceKey}]],
         ] as const) {
             const fx = fixture();
             const original = "# TODO\n\n- [ ] keep this item\n";

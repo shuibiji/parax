@@ -100,6 +100,9 @@ as a JSON string on failure. Use single-line JSON so line breaks in the content 
 
 ```bash
 CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run consult high <<'PARAX_DESIGN_LITE'
+Review the maintainer's repository in read-only mode. Do not read or execute
+installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
+at the repository root. Review the repository's own source, including its skills/ directory.
 Comparison base: <Ship comparison base>
 Frontend paths: <frontend paths JSON>
 Untracked frontend paths: <untracked frontend paths JSON>

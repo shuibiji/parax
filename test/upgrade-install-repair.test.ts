@@ -10,7 +10,7 @@ import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {chromium} from "playwright";
 import {readClaudeRecoverySession} from "../lib/claude-recovery.ts";
-import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {PACK_INSTALL_TIMEOUT_MS, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -29,7 +29,7 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? chromium.executablePath();
 type Result = {exitCode: number; stdout: string; stderr: string};
 
-let sandbox = "";
+let sandbox = UNINITIALIZED_DIR;
 let home = "";
 let bothHome = "";
 let legacyHome = "";
@@ -228,7 +228,7 @@ esac
 }, PACK_INSTALL_TIMEOUT_MS);
 
 afterAll(() => {
-    if (sandbox) {
+    if (sandbox && sandbox !== UNINITIALIZED_DIR) {
         rmSync(sandbox, {recursive: true, force: true});
     }
 });
@@ -565,18 +565,20 @@ esac
         const safety = JSON.parse(readFileSync(join(isolated.CODEX_HOME, "hooks.json"), "utf8")).hooks as Groups;
         const inputs = [
             [repaired.UserPromptExpansion!, {hook_event_name: "UserPromptExpansion", session_id: session, cwd: sandbox, transcript_path: join(sandbox, "transcript.jsonl"), permission_mode: "default", expansion_type: "slash_command", command_name: "parax:plan", command_source: "plugin"}],
-            [repaired.PostToolUseFailure!, {hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion"}],
+            [repaired.PostToolUseFailure!, {hook_event_name: "PostToolUseFailure", tool_name: "AskUserQuestion", error: "tool unavailable"}],
             [safety.PreToolUse!, {hook_event_name: "PreToolUse", session_id: session, tool_name: "Bash", tool_input: {command: "pwd"}}],
         ] as const;
         const outputs = inputs.map(([entries, payload]) => {
             const hook = Bun.spawnSync(["sh", "-c", entries[0]!.hooks[0]!.command], {
-                cwd: sandbox, env: {...process.env, ...isolated}, stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe",
+                cwd: sandbox, env: {...process.env, ...isolated, PARAX_SESSION_KIND: "interactive"}, stdin: Buffer.from(JSON.stringify(payload)), stdout: "pipe", stderr: "pipe",
             });
             expect(hook.exitCode, hook.stderr.toString()).toBe(0);
             return hook.stdout.toString();
         });
         expect(readClaudeRecoverySession(session, isolated)?.status).toBe("active");
-        expect(JSON.parse(outputs[1]!).hookSpecificOutput.additionalContext).toContain("keep it pending and wait");
+        const directive = JSON.parse(outputs[1]!).hookSpecificOutput.additionalContext;
+        expect(directive).toContain("If the question may have reached the user, wait for the original answer.");
+        expect(directive).toContain("SESSION_KIND=interactive");
         expect(JSON.parse(outputs[2]!)).toEqual({});
     }, PACK_INSTALL_TIMEOUT_MS);
 

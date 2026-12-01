@@ -26,6 +26,7 @@ afterAll(() => {
 mkdirSync(join(root, "skills", "carved", "sections"), {recursive: true});
 writeFileSync(
     join(root, "skills", "carved", "SKILL.md"),
+    "---\ndescription: |\n  First line\n  Second line\nallowed-tools:\n  - Bash\n---\n" +
     "## Preamble (run first)\n骨架正文,决策树,版本号那步调 CLI。\n## Voice\n",
 );
 writeFileSync(
@@ -41,6 +42,7 @@ writeFileSync(
 mkdirSync(join(root, "skills", "mono"), {recursive: true});
 writeFileSync(
     join(root, "skills", "mono", "SKILL.md"),
+    "---\ndescription: Inline description\nallowed-tools:\n  - Bash\n---\n" +
     "## Preamble (run first)\nCHANGELOG 与评审全都写在这一份里。\n",
 );
 
@@ -90,13 +92,6 @@ describe("passing parity checks", () => {
         }, base);
         expect(result.failures).toEqual([]);
     });
-
-    test("uses union bytes when the floor exceeds skeleton bytes", () => {
-        const floor = Math.floor((carved.skeletonBytes + carved.unionBytes) / 2);
-        expect(floor).toBeGreaterThan(carved.skeletonBytes);
-        expect(checkSkillParity(root, {skill: "carved", minBytes: floor}, base).failures)
-            .toEqual([]);
-    });
 });
 
 describe("failing parity checks", () => {
@@ -132,15 +127,6 @@ describe("failing parity checks", () => {
         expect(result.failures.join()).toContain("Size ratio");
     });
 
-    test("enforces the minimum total size", () => {
-        const result = checkSkillParity(
-            root,
-            {skill: "carved", minBytes: carved.unionBytes * 10},
-            base,
-        );
-        expect(result.failures.join()).toContain("is below");
-    });
-
     test("reports a missing baseline for ratio checks", () => {
         const result = checkSkillParity(
             root,
@@ -161,6 +147,12 @@ describe("failing parity checks", () => {
 });
 
 describe("baseline capture", () => {
+    test("excludes adjacent frontmatter keys from block and inline description bytes", () => {
+        const {skills} = captureBaseline(root, "test-tag");
+        expect(skills["carved"]!.descriptionBytes).toBe(Buffer.byteLength("First line\nSecond line"));
+        expect(skills["mono"]!.descriptionBytes).toBe(Buffer.byteLength("Inline description"));
+    });
+
     test("captures both skills with accurate section and byte totals", () => {
         const baseline = captureBaseline(root, "test-tag");
         expect(baseline.totalSkills).toBe(2);

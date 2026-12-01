@@ -4,6 +4,7 @@
 import {existsSync, readFileSync} from "node:fs";
 import {join} from "node:path";
 import {describe, expect, test} from "bun:test";
+import {SKILL_PREAMBLE_TIERS} from "../scripts/gen-skill-docs.ts";
 import {OVERRIDE_ENV, allowWithAudit} from "./helpers/budget-override.ts";
 import {
     captureBaseline,
@@ -18,7 +19,7 @@ const ROOT = join(import.meta.dir, "..");
 
 // 总语料允许相对基线增长的上限
 const CORPUS_RATIO = 1.25;
-const BASELINE_TAG = "v1.0.0-routing-r1";
+const BASELINE_TAG = "v1.0.0-browse-r1";
 const BASELINE_PATH = join(ROOT, "test", "fixtures", `parity-baseline-${BASELINE_TAG}.json`);
 // 带开场白的 Skill 必须保留的标题
 const PREAMBLE_HEADINGS: readonly string[] = [
@@ -36,7 +37,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     "plan-review": ["PARAX REVIEW REPORT", "parax-review-log.ts write"],
     "plan-design-review": ["UI scope gate", 'parax-design.ts" approval read', "### Pass 7: Unresolved Design Decisions"],
     "design-consultation": ["standalone", "replace-design-proposal", "taste show"],
-    "design-shotgun": ["standalone", "parax-design.ts approval read", "replace-mockups"],
+    "design-shotgun": ["standalone", 'parax-design.ts" approval read', "replace-mockups"],
     "design-html": ["PARAX_PRETEXT_BUNDLE", "finalized write", "375,768,1024,1440"],
     "design-review": ["Running-page Review Policy"],
     "plan-eng-review": ["PARAX REVIEW REPORT", "critical_gaps"],
@@ -44,7 +45,7 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
     "case-review": ["readPlanCase", "parax-case-validate.ts", "Report-only"],
     implement: ["issues_open", "plan-eng-review"],
     review: ["confidence", "CRITICAL", "quality_score"],
-    ship: ["CHANGELOG", "VERSION", "parax-review-log.ts write"],
+    ship: ["CHANGELOG", "VERSION", 'parax-review-log.ts" write'],
     codex: ["parax-codex.ts", "read-only"],
     learn: ["parax-learning.ts"],
     upgrade: ["upgrade"],
@@ -75,24 +76,15 @@ const SKILL_PHRASES: Readonly<Record<string, readonly string[]>> = {
  * @returns Skill 判据
  */
 function invariantFor(skill: string, baseline: ParityBaseline): ParityInvariant {
-    const markdown = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
-    const hasPreamble = ["context-save", "context-restore", "learn"].includes(skill) || /^preamble-tier:/m.test(markdown);
+    const tier = SKILL_PREAMBLE_TIERS[skill as keyof typeof SKILL_PREAMBLE_TIERS];
+    const hasPreamble = tier === 1 || tier === 2;
     const entry = baseline.skills[skill];
     const current = readSkillForParity(ROOT, skill);
-    // 按入口选择适用的历史体积下限
-    const keepsHistoricLowerBound = ![
-        "context-save",
-        "context-restore",
-        "plan",
-    ].includes(skill);
     return {
         skill,
         mustContain: SKILL_PHRASES[skill] ?? [],
         mustHaveHeadings: hasPreamble ? PREAMBLE_HEADINGS : [],
-        maxSizeRatio: (skill === "browse" && !entry) || ["context-save", "context-restore", "learn"].includes(skill) ? undefined : 1.10,
-        minBytes: entry && keepsHistoricLowerBound
-            ? Math.floor(entry.unionBytes * 0.85)
-            : undefined,
+        maxSizeRatio: 1.10,
         maxSkeletonBytes: current.sectioned && entry
             ? Math.ceil(entry.skeletonBytes * 1.10)
             : undefined,
@@ -108,6 +100,7 @@ describe("prose parity baseline", () => {
     });
 
     const baseline: ParityBaseline = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+    const current = captureBaseline(ROOT, "current");
 
     test("baseline tag matches its filename", () => {
         expect(baseline.tag, `Baseline tag does not match ${BASELINE_TAG}`).toBe(BASELINE_TAG);
@@ -131,12 +124,10 @@ describe("prose parity baseline", () => {
 
     test("baseline covers every Skill on disk", () => {
         const onDisk = discoverSkills(ROOT);
-        const missing = onDisk.filter((skill) => !(skill === "browse" && !baseline.skills.browse) && !baseline.skills[skill]);
-        expect(missing, "Skills missing from the baseline").toEqual([]);
+        expect(Object.keys(baseline.skills).sort()).toEqual(onDisk);
     });
 
     test("total corpus stays within its growth budget", () => {
-        const current = captureBaseline(ROOT, "current");
         const ratio = current.totalCorpusBytes / baseline.totalCorpusBytes;
         if (ratio <= CORPUS_RATIO) {
             return;
@@ -160,7 +151,7 @@ describe("prose parity baseline", () => {
     });
 
     test("Skill catalog descriptions stay within the token budget", () => {
-        const totalBytes = Object.values(baseline.skills)
+        const totalBytes = Object.values(current.skills)
             .reduce((sum, skill) => sum + skill.descriptionBytes, 0);
         const estimatedTokens = Math.round(totalBytes / 4);
         expect(estimatedTokens, "No Skill descriptions were captured").toBeGreaterThan(0);

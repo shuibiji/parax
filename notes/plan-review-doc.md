@@ -280,13 +280,13 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 2. 准备修订：
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+   bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
    ```
 
    保留准备命令实际返回的 `PLAN_FILE` 和 `PLAN_TEMP`：前者是正式 Plan 的确切路径，后者是本轮唯一的暂存修订。使用该 `PLAN_TEMP` 严格回读：
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+   bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
    ```
 
    将严格回读的结果保留为 `PLAN_SNAPSHOT`。准备或回读失败时停止，后面的产物和记录都不写；有 `PLAN_TEMP` 就保留。内容单薄的 Plan 也能评审：缺什么字段就指出来，不编内容。
@@ -309,7 +309,7 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
    再读 `CLAUDE.md` 和现有的架构文档，结合前面通过公共 TODO 读取步骤得到的内容。说清系统现状、在途工作（其他打开的 PR、分支和 stash）、相关痛点，以及要动的文件中有没有 FIXME 或 TODO 注释。
 
-   通过既有 `bun ${PARAX_ROOT}/bin/parax-plan-direction.ts latest` 查询当前 Repo、Branch 最新的历史方向。返回准确路径时保留该路径，再执行 `bun ${PARAX_ROOT}/bin/parax-plan-direction.ts read "<exact-returned-path>"`，把严格结果中与当前需求有关的内容用于 Foundation Analysis。返回 `none` 时继续；查询或读取非零时报告实际错误，略过依赖该历史证据的判断，继续其余评审，不使用部分结果。历史方向只是证据，不与选定 Plan 一对一绑定，不代替当前确认的需求、范围或本轮批准。所有模式都保留这项只读输入；它不展开 Phase 3 的 Plan Direction 生成步骤，不触发写入、归档或 Spec Review。
+   通过既有 `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest` 查询当前 Repo、Branch 最新的历史方向。返回准确路径时保留该路径，再执行 `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact-returned-path>"`，把严格结果中与当前需求有关的内容用于 Foundation Analysis。返回 `none` 时继续；查询或读取非零时报告实际错误，略过依赖该历史证据的判断，继续其余评审，不使用部分结果。历史方向只是证据，不与选定 Plan 一对一绑定，不代替当前确认的需求、范围或本轮批准。所有模式都保留这项只读输入；它不展开 Phase 3 的 Plan Direction 生成步骤，不触发写入、归档或 Spec Review。
 
 6. 回顾检查：查看本分支的提交历史。以前因为评审而重构或回滚过的地方，本 Plan 再次涉及时检查得更严；反复出问题的区域作为架构问题提出。
 
@@ -517,9 +517,9 @@ Codex 宿主跳过独立外审，直接向 Phase 6 传 `outsideVoice=null`。Cla
 5. 发布正式 Plan：
 
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-   bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-   bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+   bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+   bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+   bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
    ```
 
    发布前把 Phase 5–6 新接受的可实施工作并入本轮完整任务输入；有变化时重新执行同一 emit 步骤并严格回读，保留这份最终输入给发布后的阶段任务步骤。确认接受的基础修改、失败模式和实施任务都在，没有新的二级标题，Plan 身份没有变。发布失败时停止，后面的产物和记录都不写；不直接改正式 Plan 修补。发布已成功而严格回读未完成时，只补读同一 `PLAN_FILE`，成功后再发布阶段任务。

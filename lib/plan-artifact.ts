@@ -331,6 +331,10 @@ export function extractPlanBase(text: string): PlanBaseDraft {
 function hasUnexpectedHeadings(text: string, expected: number): boolean {
     let count = 0;
     let nested = false;
+    /**
+     * 检查引用或列表中是否含有一级或二级标题
+     * @param children 已渲染的子节点内容
+     */
     const checkNested = (children: string) => {
         nested ||= children.includes("\0");
         return "";

@@ -1,8 +1,6 @@
 ---
 name: plan
-description: |
-  Investigates a general engineering requirement and turns it into an accepted, evidence-backed
-  Plan with explicit scope, premises, alternatives, risks, and verification.
+description: Turns an engineering requirement into an accepted, evidence-backed Plan.
 allowed-tools:
   - Bash
   - Read
@@ -20,6 +18,11 @@ metadata:
 ---
 <!-- AUTO-GENERATED from plan/SKILL.md.tmpl — do not edit directly -->
 <!-- Regenerate: Run PARAX_HOST=claude bun run build with the original build options, omitting --dry-run. -->
+
+## When to invoke this skill
+
+Defines explicit scope, premises, alternatives, risks, and verification.
+
 
 <!-- parax-decision:route:direct -->
 

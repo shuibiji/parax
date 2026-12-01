@@ -21,6 +21,7 @@ may you finish the unfinished steps, at most once. If that attempt fails, apply 
  * 由以下 Skills 消费
  * - plan-review
  * - plan-design-review
+ * - plan-case-review
  * - plan-eng-review
  * - codex
  * @param skillName Skill 名称

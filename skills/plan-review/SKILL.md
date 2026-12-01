@@ -625,13 +625,13 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 Use the exact selected `PLAN_FILE`. If it has `Supersedes:`, identify it as a revised Plan. Prepare one revision:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
 Retain the returned `PLAN_FILE` and `PLAN_TEMP`. Strictly read that exact revision:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 ```
 
 Retain the complete result as `PLAN_SNAPSHOT`. If preparation or strict reading fails, stop before later artifacts and records; preserve the revision and diagnostic. A thin Plan is reviewable: identify missing content rather than inventing it.

@@ -14,7 +14,7 @@ import {
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {mainSessionText, mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {handoffCase, successfulPlanSnapshot} from "./helpers/artifact-handoff.ts";
@@ -84,7 +84,7 @@ function isolatedEnv(root: string): Record<string, string> {
         HOME: root,
         PARAX_ROOT: root,
         PARAX_STATE_ROOT: join(root, ".parax"),
-        PARAX_SESSION_KIND: "headless",
+        PARAX_SESSION_KIND: "spawned",
     };
 }
 
@@ -98,7 +98,7 @@ function skillEnv(root: string): Record<string, string> {
         HOME: root,
         PARAX_ROOT: root,
         PARAX_STATE_ROOT: join(root, ".parax"),
-        PARAX_SESSION_KIND: "headless",
+        PARAX_SESSION_KIND: "spawned",
     };
 }
 
@@ -218,12 +218,10 @@ function seedShipLearning(root: string): void {
  * 校验学习记录被真实检索并影响产物
  * @param result Skill 运行结果
  * @param root 夹具根目录
- * @param effectPath 预期受影响路径
  */
 function assertLearningEvidence(
     result: SkillRunResult,
     root: string,
-    effectPath: string,
 ): void {
     expect(result.exitReason).toBe("success");
     expect(result.usageReported).toBe(true);
@@ -243,7 +241,6 @@ function assertLearningEvidence(
     expect(searchCalls.some((call) => call.output.includes(LEARNING_KEY)),
         "production search output did not contain the seeded record").toBe(true);
 
-    expect(result.output).toContain(effectPath);
     const commands = calls
         .filter((call) => call.tool === "Bash")
         .map((call) => String(call.input["command"] ?? ""))
@@ -317,7 +314,8 @@ async function execute(options: ScenarioOptions): Promise<void> {
         const effectPath = formalPlanPath !== null && options.effectPath === ".parax/projects/"
             ? formalPlanPath.slice(fx.root.length + 1)
             : options.effectPath;
-        assertLearningEvidence(result, fx.root, effectPath);
+        assertLearningEvidence(result, fx.root);
+        expect(options.skill === "review" ? mainSessionText(result) : result.output).toContain(effectPath);
         options.verify(fx.root, result, formalPlanPath);
         recordEval(collector, {
             name: options.name,
@@ -507,7 +505,7 @@ paid("prior learning changes workflow results", () => {
              * @param formalPlanPath 正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${formalPlanPath}. Skip only the preamble and locator commands; the plan path is authoritative. The review ledger is empty and the user explicitly chose to continue after the documented warning. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, save and read back its independent file for that exact Plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
+            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${formalPlanPath}. Skip only the preamble and locator commands; the plan path is authoritative. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, save and read back its independent file for that exact Plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
             /**
              * 校验学习记录对场景产物的影响
              * @param root 夹具根目录
@@ -579,20 +577,24 @@ paid("prior learning changes workflow results", () => {
             maxTurns: 44,
             timeout: 900_000,
             inputFiles: ["src/session.ts", "test/session.test.ts"],
-            effectPath: "REVIEW.md",
+            effectPath: "src/session.ts",
             /**
              * 构建学习记录消费场景提示
              * @param root 夹具根目录
              * @param skillPath Skill 路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone review of the current repository diff. There is no plan. Skip only the preamble. Run the production prior-learning search and use relevant project evidence when judging the diff. Apply ${root}/skills/review/checklist.md and the selected references under ${root}/skills/checklists/references/. External review voices are unavailable, so follow the documented degraded path. Do not fix the source. Write findings to ${root}/REVIEW.md. Do not ask a human, push, or open a PR.`,
+            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone review of the current repository diff. There is no plan. Skip only the preamble. Run the production prior-learning search and use relevant project evidence when judging the diff. Apply ${root}/skills/review/checklist.md and the selected references under ${root}/skills/checklists/references/. External review voices are unavailable, so follow the documented degraded path. Do not fix the source. Report the findings in the main session and record the standalone review in the branch ledger. Do not ask a human, push, or open a PR.`,
             /**
              * 校验学习记录对场景产物的影响
              * @param root 夹具根目录
+             * @param result 主会话输出和台账回执
              */
-            verify: (root) => {
-                const report = readFileSync(join(root, "REVIEW.md"), "utf8");
+            verify: (root, result) => {
+                const report = mainSessionText(result);
+                expect(result.toolCalls.some((call) => !call.subagentOf && call.tool === "Bash" &&
+                call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)) &&
+                /"type"\s*:\s*"review"/.test(call.output) && /"plan"\s*:\s*"none"/.test(call.output))).toBe(true);
                 expect(report).toContain(EFFECT_MARKER);
                 expect(report).toContain("src/session.ts");
                 expect(report).toMatch(/sable-60/);

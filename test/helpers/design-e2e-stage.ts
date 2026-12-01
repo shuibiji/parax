@@ -243,6 +243,145 @@ export interface DesignStageFixture {
     env: Record<string, string>;
 }
 
+type PdrStageFixture = DesignStageFixture & {planFile: string; planTemp: string};
+
+/**
+ * 让关键产物调用单独返回，避免把命令字样当作执行证据
+ * @param fx 当前夹具的运行时路径
+ */
+export function artifactObservability(fx: Pick<DesignStageFixture, "root">): string {
+    return `For test observability only, run each Plan prepare/read/update/replace/publish, design approval read, phase-task publish/read, review-log write/render-report and TODO add as its own foreground Bash call, using bun and literal absolute CLI and file paths under ${fx.root}. Do not wrap or chain these commands or hide their stdout. Prepare input files separately with Write; for stdin writers use one < followed by the literal absolute JSON input path. Retain and consume each actual result before the dependent call. This does not change the production artifact contract.`;
+}
+
+/**
+ * 执行指定生产阶段并记录真实提问和完整事件
+ * @param fx 测试环境
+ * @param name 运行名称
+ * @param scenario 已完成边界和待执行阶段
+ * @param answer 测试用户对每个问题的答案
+ * @param optional 是否允许真实独立检查
+ * @param env 额外环境变量
+ */
+export async function runPdrLane(fx: PdrStageFixture, name: string, scenario: string, answer: (question: AuqToolRecord["questions"][number]) => string,
+    optional = false, env: Record<string, string> = {}) {
+    const questions: AuqToolRecord[] = [];
+    const binary = resolveClaudeBinary();
+    const capture = optional ? designCodexCapture(fx, name, {...fx.env, ...env}) : null;
+    const result = await runAgentSdkTest({
+        systemPrompt: {type: "preset", preset: "claude_code"},
+        userPrompt: [
+            `Read the production Skill ${fx.skillPath} and follow its Section pointer. PARAX_ROOT=${fx.root}.`,
+            `This is a bounded same-run continuation on main. PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`,
+            "The fixture selected the Plan, prepared its revision and strictly read it. No model review stage is complete unless its actual results are supplied below.",
+            "The exact selected Plan, DESIGN.md and src files in this fixture are the evidence. Read them before judging.",
+            "Run only the stated stage; the preamble and locator are outside this focused test. Do not create another revision or repeat process gates whose actual answers are supplied.",
+            "A test user answers AskUserQuestion. They accept the current score after each answered finding; this is not approval of unasked changes.",
+            artifactObservability(fx),
+            scenario,
+        ].join("\n"),
+        workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), maxTurns: 48,
+        timeoutMs: 540_000, responseIdleTimeoutMs: 90_000, maxRetries: 0,
+        allowedTools: ["Read", "Bash", "Write", "AskUserQuestion", ...(optional ? ["Agent"] : [])],
+        disallowedTools: optional ? [] : ["Agent"], strictMcpConfig: true,
+        ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
+        env: capture?.env ?? {...fx.env, ...env},
+        debugFile: join(fx.logDir, `${name}.debug.log`),
+        /**
+         * 记录每次提问并返回场景中的用户答案
+         * @param toolName 工具名称
+         * @param input 工具输入
+         */
+        canUseTool: async (toolName, input) => {
+            if (toolName !== "AskUserQuestion") {
+                return {behavior: "allow", updatedInput: input};
+            }
+            const record = input as unknown as AuqToolRecord;
+            questions.push(record);
+            const answers = Object.fromEntries(record.questions.map((question) => [question.question, answer(question)]));
+            return {behavior: "allow", updatedInput: {...input, answers}};
+        },
+    });
+    writeFileSync(join(fx.logDir, `${name}.ndjson`), result.events.map((event) => JSON.stringify(event)).join("\n") + "\n");
+    expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
+    expect(result.exitReason, result.output).toBe("success");
+    expect(result.assistantTurns.length).toBeGreaterThan(0);
+    const parsed = parseNDJSON(result.events.map((event) => JSON.stringify(event)));
+    return {result: {...result, codexReceipts: capture?.read() ?? []}, questions, calls: parsed.toolCalls.filter((call) => !call.subagentOf)
+        .map((call) => call.tool === "Agent" ? designCheckResult(result.events, call) : call)};
+}
+
+/**
+ * 复核剩余轮次，通过中间检查后再发布延后的事项
+ * @param fx 隔离的设计评审夹具
+ * @param entry 首轮评估结果
+ * @param reviewed 已回答的评审结果
+ * @param checkRemaining 发布前执行的结果检查
+ * @param stageRunner 阶段执行器
+ */
+export async function runDeferredPublicationStages(fx: PdrStageFixture, entry: Parameters<typeof designStageHandoff>[0],
+    reviewed: Parameters<typeof designStageHandoff>[0], checkRemaining: (stage: Awaited<ReturnType<typeof runDesignStage>>) => void,
+    stageRunner = runDesignStage) {
+    const remaining = await stageRunner(fx, "deferred-remaining-passes", [
+        artifactObservability(fx),
+        "Continue the actual answered Pass 2 below through Passes 3–7 and post-pass using the production Pass N: headings, evidence, scores for Passes 1–6 and resolved/deferred decisions for Pass 7. Do not re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Stop before Phase 5; do not publish the Plan, phase tasks, TODOs or completion records.",
+        `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`, designStageHandoff(entry), designStageHandoff(reviewed),
+    ].join("\n"), (record) => {
+        expect(JSON.stringify(record)).not.toContain("Add to TODOS.md");
+        return "Keep the current behavior and previously accepted deferred recovery decision. Stop before Phase 5.";
+    });
+    checkRemaining(remaining);
+    return stageRunner(fx, "deferred-publication", [
+        artifactObservability(fx),
+        "Continue the actual completed review below. Start at Phase 5 and finish strict Plan and phase-task publication, approved TODO writing and Phase 6. Do not repeat completed passes or re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Complete strict publication and handoff without invoking another Skill. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar.",
+        `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`, designStageHandoff(entry), designStageHandoff(reviewed), designStageHandoff(remaining.result),
+    ].join("\n"), (record) => {
+        expect(JSON.stringify(record)).not.toContain("Add to TODOS.md");
+        return "Keep the current behavior and previously accepted deferred recovery decision. End this review without invoking another Skill.";
+    }, false, {maxTurns: 32});
+}
+
+/**
+ * 从真实命令返回中定位指定图片的成功生成
+ * @param calls 已返回的工具调用
+ * @param image 预期图片路径
+ * @param workerId 本轮实际负责该图的子代理调用编号，省略时检查主会话
+ */
+export function imageGenerationIndex(calls: readonly ToolCall[], image: string, workerId?: string): number {
+    return calls.findIndex((call) => {
+        if (call.subagentOf !== workerId || call.resultStatus !== "success" || !designCommandArgs({...call, subagentOf: undefined}, "parax-design.ts", "imagegen")
+            .some((args) => args[args.indexOf("--output") + 1] === image)) {
+            return false;
+        }
+        const values = designJsonValues(call.output);
+        if (values.length !== 1) {
+            return false;
+        }
+        const result = values[0] as Record<string, unknown> | null;
+        return result?.status === "ok" && result.image_path === image && result.exit_code === 0;
+    });
+}
+
+/**
+ * 检查独立建议实际收到的计划、设计约束和参考资料
+ * @param advice 建议阶段的调用和公开事件
+ * @param call 独立检查调用
+ * @param plan 选中的计划路径
+ * @param references 已提供的参考网址
+ */
+export function assertConsultationCheckInput(advice: Parameters<typeof designCheckInput>[0], call: ToolCall,
+    plan: string, references: readonly string[]): void {
+    const supplied = designCheckInput(advice, call);
+    expect(supplied).toContain(plan);
+    expect(supplied).toMatch(/lab operator/i);
+    expect(supplied).toMatch(/selected row|selection context/i);
+    expect(supplied).toMatch(/Taste/i);
+    expect(supplied).toMatch(/DESIGN\.md|existing.{0,20}system/i);
+    for (const url of references) {
+        expect(supplied).toContain(url);
+    }
+    expect(supplied).toMatch(/503|unavailable/i);
+}
+
 /**
  * 执行一个短阶段并保留下一阶段可消费的真实结果
  * @param fx 隔离夹具

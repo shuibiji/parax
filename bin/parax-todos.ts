@@ -39,12 +39,12 @@ export type TodosArgvParseResult =
     | {ok: true; value: {command: TodosSubcommand; input?: string}}
     | {ok: false; error: string};
 
-// 整理输入里一条待办的字段顺序，id 和 sourceKey 二选一
+// 整理输入里一条待办的字段，id 和 sourceKey 二选一
 const REORGANIZE_ITEM_FIELDS = [
     "component", "title", "what", "why", "context", "effort", "priority",
     "dependsOn", "blockedBy", "id", "sourceKey",
 ] as const;
-// 已修复标注的字段顺序
+// 已修复标注的字段
 const REORGANIZE_FIXED_FIELDS = ["skill", "branch", "date"] as const;
 
 /**
@@ -107,9 +107,9 @@ function readInputJson(path: string): unknown {
 }
 
 /**
- * 校验闭合 JSON 对象只含允许的字段且按固定顺序书写
+ * 检查 JSON 对象中是否有未知字段
  * @param value 解析后的值
- * @param allowed 允许出现的字段顺序
+ * @param allowed 允许出现的字段
  * @param label 错误中的对象名称
  * @returns 校验后的对象
  */
@@ -122,10 +122,6 @@ function closedObject(value: unknown, allowed: readonly string[], label: string)
         if (!allowed.includes(key)) {
             throw new Error(`unknown ${label} field '${key}'`);
         }
-    }
-    const ordered = allowed.filter((key) => Object.hasOwn(record, key));
-    if (Object.keys(record).join("\0") !== ordered.join("\0")) {
-        throw new Error(`${label} fields must follow the documented order`);
     }
     return record;
 }
@@ -141,9 +137,9 @@ function readReorganizeInput(path: string): TodosReorganizeInput {
         throw new Error("reorganize input needs open and completed arrays");
     }
     /**
-     * 校验一条待办的字段集合、顺序和类型
+     * 检查一条待办的字段名和值的类型
      * @param entry 一条待办
-     * @param extra 这一类待办额外的字段顺序
+     * @param extra 这一类待办额外的字段
      * @returns 校验后的待办
      */
     const itemFields = (entry: unknown, extra: readonly string[]): Record<string, unknown> => {
@@ -166,7 +162,7 @@ function readReorganizeInput(path: string): TodosReorganizeInput {
 /**
  * 从规范临时文件读取闭合 JSON 对象
  * @param path 临时 JSON 路径
- * @param allowed 允许出现的字段顺序
+ * @param allowed 允许出现的字段
  * @param required 必须提供的字段
  * @returns 已校验的对象
  */
@@ -192,10 +188,6 @@ function readObject(
         if (typeof record[key] !== "string" || (record[key] as string).trim() === "") {
             throw new Error(`TODO input field '${key}' is required`);
         }
-    }
-    const ordered = allowed.filter((key) => Object.hasOwn(record, key));
-    if (Object.keys(record).join("\0") !== ordered.join("\0")) {
-        throw new Error("TODO input fields must follow the documented order");
     }
     return record;
 }

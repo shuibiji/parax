@@ -199,7 +199,7 @@ describe("Design System workflow consumption", () => {
     test("requires canonical DESIGN updates to append decision history", () => {
         const policy = genDesignSystemPolicy("consultation").replace(/\s+/g, " ");
         expect(policy).toContain("start from the validated `system check` result");
-        expect(policy).toContain("Stage one temporary JSON object with exactly these fields in order");
+        expect(policy).toContain("Stage one temporary JSON object with exactly these fields:");
         expect(policy).toContain("TypeScript renders the fixed Markdown structure");
         expect(policy).toContain("preserves every existing Decisions Log row in order");
         expect(policy).toContain("appends the approved decision");

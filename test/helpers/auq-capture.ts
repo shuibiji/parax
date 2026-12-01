@@ -124,6 +124,9 @@ export async function captureFirstAuq(opts: {
     scenario: string;
     testName: string;
     model?: string;
+    allowedTools?: string[];
+    availableTools?: string[];
+    disallowedTools?: string[];
     maxTurns?: number;
     timeout?: number;
 }): Promise<{text: string; result: SkillRunResult}> {
@@ -137,8 +140,7 @@ export async function captureFirstAuq(opts: {
         "",
         opts.scenario,
         "",
-        "This is a capture test, not an interactive session. Skip the preamble's",
-        "environment-setup block and any system-audit or codebase-exploration steps.",
+        "Skip the preamble. Use the specified stage and evidence in the interactive decision below.",
         "When you reach the FIRST point where the skill would call AskUserQuestion,",
         `write the verbatim full decision-brief text of that question to ${outFile}`,
         "— the D-number title, the grounding line, ELI10, the stakes line, the",
@@ -151,8 +153,9 @@ export async function captureFirstAuq(opts: {
         prompt,
         workingDirectory: opts.root,
         runtimeRoot: opts.root,
-        allowedTools: ["Read", "Write"],
-        disallowedTools: ["Bash", "Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
+        availableTools: opts.availableTools ?? opts.allowedTools ?? ["Read", "Write"],
+        allowedTools: opts.allowedTools ?? ["Read", "Write"],
+        disallowedTools: opts.disallowedTools ?? ["Bash", "Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
         maxTurns: opts.maxTurns ?? 14,
         timeout: opts.timeout ?? 300_000,
         model: opts.model ?? evalsModel(),
@@ -161,7 +164,7 @@ export async function captureFirstAuq(opts: {
         env: {
             HOME: opts.root,
             PARAX_STATE_ROOT: join(opts.root, ".parax"),
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "interactive",
         },
     });
 

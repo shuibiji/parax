@@ -164,7 +164,12 @@ describe("real-agent short-chain handoff contracts", () => {
         expect(standaloneChain).toContain('expect(standaloneReview["plan"]).toBe("none")');
         expect(standaloneChain).toContain('expect(standaloneReview["status"]).toBe("clean")');
         expect(standaloneChain).toContain("expect(shipPrompt).not.toContain(reviewTimestamp)");
-        expect(standaloneChain).toContain('expect(extractParaxCommands(shipResult)).toContain("parax-review-log")');
+        expect(standaloneChain).toContain("expect(planDiscoveryCalls(implementResult)).toEqual([])");
+        expect(standaloneChain).toContain("expect(planDiscoveryCalls(reviewResult)).toEqual([])");
+        expect(standaloneChain).toContain('c.resultStatus === "success" && /^NO_PLAN$/m.test(c.output)');
+        expect(standaloneChain).toContain("c.output.includes(reviewTimestamp)");
+        expect(standaloneChain).toContain("expect(rows).toContainEqual(standaloneReview)");
+        expect(standaloneChain).toContain(String.raw`expect(shipResult.output).toMatch(/verdict[:*\s|]+CLEARED\b/i)`);
         expect(standaloneChain).toContain("expect(readLedger(scene).raw).toBe(ledgerAfterReview.raw)");
         expect(standaloneChain).toContain('row["type"] === "ship"');
         expect(standaloneChain).toContain("disallowedReadOnlyShipOperations({");

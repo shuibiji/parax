@@ -108,11 +108,12 @@ Freeze the requested behavior, environment, target, mutation permission, exact P
 checkout before execution. A missing Plan is valid for direct QA and uses the existing null identity.
 When a Plan is selected, reuse the complete \`PLAN_SNAPSHOT\` for its exact \`PLAN_FILE\`.
 If the selected path has not yet been read, get its snapshot once through the formal reader. ${CASE_INPUTS}
-Only absence of both the file and its reference means NOT_PROVIDED. A wrong reference, missing referenced
-file, unreadable input, malformed CASE, unknown approved target, or identity mismatch stops dependent
-work. If the production reader cannot consume the required material, report its diagnostic and pause only dependent
-checks. Preserve independent results; never fall back to an embedded CASE, substitute another Plan, choose
-newest/mtime, or downgrade a broken Plan-bound run to standalone.
+Only absence of both the file and its reference means NOT_PROVIDED. If the reference is wrong, the referenced
+file is missing or unreadable, or CASE validation fails (including an unknown approved target or an identity
+mismatch), \`parax-qa-run.ts init\` returns the original diagnostic without creating a run directory. Report
+that error and only the results of independent checks that need no formal run. Keep the selected Plan;
+never fall back to an embedded CASE, substitute another Plan, choose newest/mtime, or downgrade a broken
+Plan-bound run to standalone.
 
 Classify the real observable boundary before starting an executor. Record the business scope separately,
 then select only these executable kinds: \

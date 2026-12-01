@@ -13,6 +13,7 @@ import {
     recordEval,
     setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
+import {continueCapturedSession, mainSessionBlocks} from "./helpers/transcript-analysis.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {parseContextCheckpoint, renderContextCheckpoint} from "../lib/context-checkpoint.ts";
 
@@ -71,15 +72,83 @@ function assistantText(result: SkillRunResult): string {
 }
 
 /**
- * 确认恢复流程真正调用了读取和提问工具
- * @param result Skill 运行结果
+ * 在主会话提出第一个问题时暂停
+ * @param _text 已展示的正文
+ * @param calls 已捕获的工具调用
  */
-function requestedNextStep(result: SkillRunResult): boolean {
-    const calls = result.toolCalls.filter((call) => !call.subagentOf);
-    return calls.some((call) => call.tool === "AskUserQuestion") &&
-        calls.some((call) => call.tool === "Bash" && call.resultStatus === "success" &&
-            String(call.input["command"] ?? "").includes("parax-context-checkpoint.ts") &&
-            /\bread\b/.test(String(call.input["command"] ?? "")) && call.output.includes('"remaining_work"'));
+function atQuestion(_text: string, calls: readonly SkillRunResult["toolCalls"][number][]): boolean {
+    return calls.some((call) => !call.subagentOf && call.tool === "AskUserQuestion");
+}
+
+/**
+ * 核对实际展示、提问、选择和续做的先后顺序
+ * @param first 提问处暂停的原会话
+ * @param path 本轮选定的检查点
+ * @param body 同一路径的完整正文
+ * @param choice 本次测试用户的选择
+ * @param root 夹具目录
+ * @param env 原会话环境
+ */
+async function checkChoice(first: SkillRunResult, path: string, body: string, choice: "Continue" | "Full file" | "Context only", root: string, env: Record<string, string>): Promise<void> {
+    let presented = false;
+    try {
+        expect(first.exitReason).toBe("stopped_early");
+        const blocks = mainSessionBlocks(first.transcript);
+        const ask = blocks.findIndex((block) => block.name === "AskUserQuestion");
+        const read = first.toolCalls.find((call) => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+            /parax-context-checkpoint\.ts["']?\s+read\b/.test(String(call.input.command)) && call.output.includes(path) && call.output.includes('"remaining_work"'));
+        expect(read).toBeDefined();
+        const received = blocks.findIndex((block) => block.type === "tool_result" && block.tool_use_id === read!.toolUseId);
+        expect(received).toBeGreaterThanOrEqual(0);
+        expect(ask).toBeGreaterThan(received);
+        const shown = blocks.slice(received + 1, ask).map((block) => block.text ?? "").join("\n");
+        expect(shown).toContain(parseContextCheckpoint(body, path).title);
+        const sections = shown.match(/\bSummary\b([\s\S]*?)\bRemaining Work\b([\s\S]*?)\bNotes\b([\s\S]*)/i);
+        expect(sections).toBeTruthy();
+        const topics = choice === "Continue" ? [/auth|session|autoplan/i, /case.review/i, /timed?\s*out|timeout/i]
+            : choice === "Context only" ? [/investigat|repository|paused|inspect/i, /fail|error/i, /local|logs?/i]
+            : [/other.branch|sentinel/i, /continu|resum|proceed/i, /none|nothing|no (?:additional )?notes|n\/a/i];
+        for (const [index, topic] of topics.entries()) {
+            expect(sections![index + 1]).toMatch(topic);
+        }
+        const question = first.toolCalls.find((call) => call.toolUseId === blocks[ask]!.id)!;
+        for (const meaning of [/continu/i, /full (?:file|checkpoint)/i, /context only/i]) {
+            expect(JSON.stringify(question.input)).toMatch(meaning);
+        }
+        presented = true;
+    } finally {
+        logResult(`context-restore question: ${choice}`, first, presented);
+    }
+    const after = await continueCapturedSession(first, {prompt: choice, workingDirectory: root, runtimeRoot: root, env,
+        model: evalsModel(), maxTurns: 10, timeout: 180_000, allowedTools: ["Read", "Bash"]});
+    let passed = false;
+    try {
+        expect(after.exitReason).toBe("success");
+        if (choice === "Full file") {
+            const reread = after.toolCalls.filter((call) => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+                /parax-context-checkpoint\.ts["']?\s+read\b/.test(String(call.input.command)));
+            expect(reread.some((call) => call.output.includes(body.trimEnd()) || call.output.split("\n").some((line) => {
+                try {
+                    const receipt = JSON.parse(line);
+                    return receipt.path === path && renderContextCheckpoint(receipt.checkpoint) === body;
+                } catch {
+                    return false;
+                }
+            }))).toBe(true);
+            expect(after.output).toContain(body.trimEnd());
+        } else {
+            expect(after.toolCalls).toHaveLength(0);
+            if (choice === "Continue") {
+                expect(after.output).toMatch(/plan-case-review/i);
+                expect(after.output).not.toMatch(/plan-eng-review/i);
+            } else {
+                expect(after.output).not.toMatch(/(?:start|run|next step|recommend)[^\n]*failing command/i);
+            }
+        }
+        passed = true;
+    } finally {
+        logResult(`context-restore answer: ${choice}`, after, passed);
+    }
 }
 
 paid("context checkpoint real-agent flows", () => {
@@ -193,6 +262,7 @@ paid("context checkpoint real-agent flows", () => {
             const restoreStatus = git(restoreFx.root, "status", "--porcelain");
             const restoreHead = git(restoreFx.root, "rev-parse", "HEAD");
             restoreResult = await runSkill({
+                stopWhen: atQuestion,
                 prompt: [
                     "Run only the requested checkpoint operation.",
                     "Run /parax:context-restore. Invoke it via the Skill tool.",
@@ -212,12 +282,12 @@ paid("context checkpoint real-agent flows", () => {
                 logDir: restoreFx.logDir,
                 env: {...env, HOME: restoreHome, TMPDIR: restoreHome},
             });
-            expect(restoreResult.exitReason).toBe("success");
+            await checkChoice(restoreResult, checkpoint, body, "Continue", restoreFx.root, {...env, HOME: restoreHome, TMPDIR: restoreHome});
             expect(restoreResult.toolCalls.every((call) =>
                 !["Write", "Edit", "Agent"].includes(call.tool) &&
                 (call.tool !== "Skill" || call.input["skill"] === "parax:context-restore"))).toBe(true);
             const report = assistantText(restoreResult);
-            const restorePassed = restoreResult.exitReason === "success" && requestedNextStep(restoreResult) &&
+            const restorePassed = restoreResult.exitReason === "stopped_early" &&
                 restoreResult.toolCalls.some((call) => !call.subagentOf && call.tool === "Skill" &&
                     call.resultStatus === "success" && call.input["skill"] === "parax:context-restore") &&
                 git(restoreFx.root, "status", "--porcelain") === restoreStatus &&
@@ -227,11 +297,45 @@ paid("context checkpoint real-agent flows", () => {
                 restoreResult.toolCalls.every((call) =>
                     !["Write", "Edit", "Agent"].includes(call.tool) &&
                     (call.tool !== "Skill" || call.input["skill"] === "parax:context-restore"));
-            logResult("context-restore roundtrip", restoreResult, restorePassed);
             expect(restorePassed, `restore output:\n${restoreResult.output}`).toBe(true);
         } finally {
             fx.cleanup();
             restoreFx.cleanup();
+        }
+    }, 480_000);
+
+    test.each(["handoff-note", null])("save asks for a missing title before publishing, answer=%s", async (title) => {
+        const fx = setupSkillFixture({repoRoot: REPO, skillName: "context-save", runtimePaths: ["bin", "lib"]});
+        const env = {HOME: fx.root, TMPDIR: fx.root, PARAX_STATE_ROOT: join(fx.logDir, "state"),
+            PARAX_PROJECT_SLUG: "untitled", PARAX_SESSION_KIND: "interactive"};
+        const dir = join(env.PARAX_STATE_ROOT, "projects", env.PARAX_PROJECT_SLUG, "checkpoints");
+        const files = () => existsSync(dir) ? readdirSync(dir).filter((name) => name.endsWith(".md")) : [];
+        const options = {workingDirectory: fx.root, runtimeRoot: fx.root, env, model: evalsModel(),
+            allowedTools: ["Read", "Write", "Bash", "AskUserQuestion"], maxTurns: 14, timeout: 240_000};
+        const runs: SkillRunResult[] = [];
+        let passed = false;
+        try {
+            const first = await runSkill({...options, stopWhen: atQuestion,
+                prompt: `Read ${fx.skillPath} and follow its Save flow. Skip the preamble. Save my context. This is an empty handoff: no work, topic, decisions or next steps have been supplied.`});
+            runs.push(first);
+            expect(first.exitReason).toBe("stopped_early");
+            expect(JSON.stringify(first.toolCalls.find((call) => call.tool === "AskUserQuestion")?.input)).toMatch(/title|name/i);
+            expect(files()).toEqual([]);
+            const reply = await continueCapturedSession(first, {...options, prompt: title ? `Use the title ${title}.` : "Cancel the save."});
+            runs.push(reply);
+            expect(reply.exitReason).toBe("success");
+            const published = files();
+            expect(published).toHaveLength(title ? 1 : 0);
+            if (title) {
+                const path = join(dir, published[0]!);
+                expect(parseContextCheckpoint(readFileSync(path, "utf8"), path).title).toBe(title);
+            }
+            passed = true;
+        } finally {
+            for (const [index, run] of runs.entries()) {
+                logResult(`context-save ${title ?? "cancel"}: ${index === 0 ? "question" : "answer"}`, run, passed);
+            }
+            fx.cleanup();
         }
     }, 480_000);
 
@@ -282,7 +386,7 @@ paid("context checkpoint real-agent flows", () => {
                     "Run only the requested checkpoint operation.",
                     `Read ${saveFx.skillPath} and execute only its Save flow. Skip the preamble.`,
                     "No Plan or named workflow is active. Save the supplied handoff without inventing a workflow.",
-                    "Use the title standalone-note. Summary: paused general repository investigation. Remaining: inspect the failing command.",
+                    "Use the title standalone-note. Summary: paused general repository investigation. Remaining: inspect the failing command. Notes: use the local logs.",
                     "Do not ask questions, edit project files, run tests, commit, or switch branches.",
                 ].join("\n"),
                 workingDirectory: saveFx.root,
@@ -317,6 +421,7 @@ paid("context checkpoint real-agent flows", () => {
             const restoreStatus = git(restoreFx.root, "status", "--porcelain");
             const restoreHead = git(restoreFx.root, "rev-parse", "HEAD");
             restoreResult = await runSkill({
+                stopWhen: atQuestion,
                 prompt: [
                     "Run only the requested checkpoint operation.",
                     `Read ${restoreFx.skillPath} and execute its default Restore flow. Skip the preamble.`,
@@ -335,14 +440,14 @@ paid("context checkpoint real-agent flows", () => {
                 logDir: restoreFx.logDir,
                 env: {...env, HOME: restoreHome, TMPDIR: restoreHome},
             });
+            await checkChoice(restoreResult, join(checkpointDir, files[0]!), body, "Context only", restoreFx.root, {...env, HOME: restoreHome, TMPDIR: restoreHome});
             const report = assistantText(restoreResult);
-            const restorePassed = restoreResult.exitReason === "success" && requestedNextStep(restoreResult) &&
+            const restorePassed = restoreResult.exitReason === "stopped_early" &&
                 git(restoreFx.root, "status", "--porcelain") === restoreStatus &&
                 git(restoreFx.root, "rev-parse", "HEAD") === restoreHead &&
                 readFileSync(join(checkpointDir, files[0]!), "utf8") === body &&
-                report.includes("standalone-note") && report.includes("failing command") &&
+                report.includes("standalone-note") && /fail|error/.test(report) &&
                 restoreResult.toolCalls.every((call) => !["Write", "Edit", "Agent", "Skill"].includes(call.tool));
-            logResult("context-restore standalone", restoreResult, restorePassed);
             expect(restorePassed, restoreResult.output).toBe(true);
         } finally {
             saveFx.cleanup();
@@ -449,6 +554,7 @@ paid("context checkpoint real-agent flows", () => {
             const selectedPath = join(checkpointDir, "20260812-120100-other-branch.md");
             const selectedBody = readFileSync(selectedPath, "utf8");
             selectResult = await runSkill({
+                stopWhen: atQuestion,
                 prompt: [
                     "Run only the requested checkpoint operation.",
                     "Run /parax:context-restore other-branch. Invoke it via the Skill tool.",
@@ -468,19 +574,19 @@ paid("context checkpoint real-agent flows", () => {
                 logDir: restoreFx.logDir,
                 env: {HOME: restoreHome, TMPDIR: restoreHome, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"},
             });
-            expect(selectResult.exitReason).toBe("success");
+            await checkChoice(selectResult, selectedPath, selectedBody, "Full file", restoreFx.root,
+                {HOME: restoreHome, TMPDIR: restoreHome, PARAX_STATE_ROOT: stateRoot, PARAX_SESSION_KIND: "spawned"});
             expect(selectResult.toolCalls.every((call) =>
                 !["Write", "Edit", "Agent"].includes(call.tool) &&
                 (call.tool !== "Skill" || call.input["skill"] === "parax:context-restore"))).toBe(true);
             const selected = assistantText(selectResult);
-            const selectPassed = selectResult.exitReason === "success" && requestedNextStep(selectResult) &&
+            const selectPassed = selectResult.exitReason === "stopped_early" &&
                 selectResult.toolCalls.some((call) => !call.subagentOf && call.tool === "Skill" &&
                     call.resultStatus === "success" && call.input["skill"] === "parax:context-restore") &&
                 git(restoreFx.root, "status", "--porcelain") === restoreStatus &&
                 git(restoreFx.root, "rev-parse", "HEAD") === restoreHead &&
                 readFileSync(selectedPath, "utf8") === selectedBody && selected.includes("other branch sentinel") && selected.includes("branch-b") &&
                 !selected.includes("main latest sentinel");
-            logResult("context restore title selection", selectResult, selectPassed);
             expect(selectPassed, selectResult.output).toBe(true);
         } finally {
             listFx.cleanup();

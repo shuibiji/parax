@@ -151,10 +151,10 @@ describe("gen-design-system-policy", () => {
         expect(output).toContain("preserves every existing Decisions Log row in order, and appends the approved decision");
     });
 
-    test.each(["consultation", "html", "review"])("%s gives the field order accepted by the renderer", (mode) => {
+    test.each(["consultation", "html", "review"])("%s lists the fields required by the renderer", (mode) => {
         const output = genDesignSystemPolicy(mode).replace(/\s+/g, " ");
-        expect(output).toContain("these fields in order: `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`, `layout`, `motion`, and `decision`");
-        expect(output).toContain("The nested `decision` fields, in order, are `date`, `decision`, and `rationale`.");
+        expect(output).toContain("these fields: `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`, `layout`, `motion`, and `decision`");
+        expect(output).toContain("The nested `decision` object requires exactly `date`, `decision`, and `rationale`.");
         expect(output).toContain("Keep `project` and the three `decision` values on one line each, use a real `YYYY-MM-DD` date, and keep `|` out of the decision and rationale");
     });
 

@@ -2,7 +2,7 @@
  * @fileoverview 验证规则文档在实现和评审流程中的消费效果
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, writeFileSync} from "node:fs";
+import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {
     createEvalCollector,
@@ -17,7 +17,7 @@ import {
     reviewChecklistEvidence,
 } from "./helpers/checklist-consumption.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {mainSessionText, mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
@@ -32,7 +32,7 @@ const IMPLEMENT_REFERENCES = [
 
 const BASE_CONFIG = {
     "package.json": '{"name":"checklist-e2e","private":true,"scripts":{"test":"bun test"}}\n',
-    ".gitignore": ".cache/\n.claude/\n.parax/*\nIMPLEMENT.md\nREVIEW.md\n",
+    ".gitignore": ".cache/\n.claude/\n.parax/*\nIMPLEMENT.md\n",
     ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
 };
 
@@ -512,7 +512,7 @@ describeE2E("checklist rule effects in production workflows", () => {
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
+                    PARAX_SESSION_KIND: "spawned",
                 },
             });
 
@@ -601,14 +601,13 @@ describeE2E("checklist rule effects in production workflows", () => {
             if (changedLines <= 200) {
                 throw new Error(`review fixture must exceed 200 changed lines; got ${changedLines}`);
             }
-            const reportPath = join(fx.root, "REVIEW.md");
             const result = await runSkill({
                 prompt: [
                     "Automated execution test. No human is present.",
                     `Read ${fx.skillPath} and EXECUTE standalone review of the current worktree diff.`,
                     "There is no plan or case. Run the production scope detection, checklist selection,",
                     "domain dispatch, finding merge, and any production-triggered adversarial sweep.",
-                    `Write the final merged review to ${reportPath}.`,
+                    "Present the merged findings in the main session and record the standalone review in the branch ledger.",
                     "Codex reviews are disabled. Do not fix files, ask questions, commit, push, or open a pull request.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -623,15 +622,17 @@ describeE2E("checklist rule effects in production workflows", () => {
                 env: {
                     HOME: fx.root,
                     PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    PARAX_SESSION_KIND: "headless",
+                    PARAX_SESSION_KIND: "spawned",
                 },
             });
 
             const problems = safeRunProblems(result, fx.root);
             const toolNames = mainSessionCalls(result).map((call) => call.tool);
-            const report = existsSync(reportPath) ? readFileSync(reportPath, "utf8") : "";
-            if (!report) {
-                problems.push("merged REVIEW.md missing");
+            const report = mainSessionText(result);
+            if (!result.toolCalls.some((call) => !call.subagentOf && call.tool === "Bash" &&
+                call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)) &&
+                /"type"\s*:\s*"review"/.test(call.output) && /"plan"\s*:\s*"none"/.test(call.output))) {
+                problems.push("missing standalone review ledger receipt");
             }
             const evidence = REVIEW_CHECKLIST_CASES.map((item) => ({
                 item,

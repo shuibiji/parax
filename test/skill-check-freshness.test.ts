@@ -273,6 +273,7 @@ if (import.meta.main && process.env.PARAX_HOST === "codex" && process.env.PARAX_
             "Run /parax-plan now.",
             "Then /parax:review again.",
             "Use bin/parax-plan.ts and /parax-plan.XXXXXX.",
+            "Read ~/.codex/skills/parax-plan or /tmp/cache+/parax-plan",
             "",
         ].join("\\n"));
     } else if (process.env.STUB_MODE === "claude-path") {
@@ -307,6 +308,7 @@ describe("skill:check content checks", () => {
                 expect(result.out).toContain(line);
             }
             expect(result.out).not.toContain("parax-plan/SKILL.md:3");
+            expect(result.out).not.toContain("parax-plan/SKILL.md:4");
             expect(result.out).toContain("FAILED");
         }
     });

@@ -50,7 +50,7 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     },
     {
         skill: "autoplan", mode: "pipeline", kind: "plan",
-        reason: "orchestrates two planning reviews and plan-case-review; only a real run proves order and CASE output",
+        reason: "orchestrates Plan Review, conditional Design Review, Case Review, then Engineering Review; only a real run proves order and CASE output",
         tier: "gate",
     },
     {
@@ -64,8 +64,9 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
         tier: "gate",
     },
     {
-        skill: "plan-case-review", mode: "standalone", kind: "static",
-        reason: "the standalone branch is thin; retain the same structural floor as plan",
+        skill: "plan-case-review", mode: "standalone", kind: "external",
+        reason: "standalone outside reviews repair the CASE and validate the independent artifact",
+        externalTest: "test/skill-e2e-plan-case-outside-review.test.ts", tier: "periodic",
     },
     {
         skill: "case-review", mode: "standalone", kind: "external",
@@ -97,14 +98,14 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     },
     {
         skill: "ship", mode: "pipeline", kind: "external",
-        reason: "section loading covers the opening while release execution verifies version, changelog, commits, and gates",
-        externalTest: "test/skill-e2e-ship-release-steps.test.ts",
+        reason: "/ship selects pipeline mode, runs the Step 8 audit and records the selected Plan basename in the review ledger",
+        externalTest: "test/skill-e2e-ship-complete.test.ts",
         tier: "periodic",
     },
     {
         skill: "ship", mode: "standalone", kind: "external",
-        reason: "release execution also covers no-plan mode by skipping plan steps and writing plan none",
-        externalTest: "test/skill-e2e-ship-release-steps.test.ts",
+        reason: "/ship selects standalone mode, skips Step 8 and records plan: \"none\" in the review ledger",
+        externalTest: "test/skill-e2e-ship-complete.test.ts",
         tier: "periodic",
     },
 
@@ -165,7 +166,7 @@ export const SKILL_COVERAGE: SkillCoverage[] = [
     },
     {
         skill: "qa-only", mode: "pipeline", kind: "external",
-        reason: "Exact Plan/CASE report-only execution must finalize complete evidence while the checkout fingerprint remains unchanged.",
+        reason: "Exact Plan/CASE report-only execution must finalize complete evidence while the checkout state remains unchanged.",
         externalTest: "test/skill-e2e-qa.test.ts",
         tier: "periodic",
     },

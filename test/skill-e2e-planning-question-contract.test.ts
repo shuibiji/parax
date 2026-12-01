@@ -3,6 +3,9 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {join} from "node:path";
 
 import {
@@ -219,7 +222,7 @@ periodic("planning question contracts", () => {
                     `Read the generated plan-review skill at ${fx.skillPath}.`,
                     `Read the review section at ${sectionPath}.`,
                     `Read the plan at ${join(fx.root, "plan.md")}.`,
-                    "Execute only the unresolved evidence-tension decision required by the Premise Gate and Step 2.5.",
+                    "Execute only the unresolved evidence-tension decision required by the Premise Challenge and Counter-Evidence.",
                     "Do not run pre-flight, WebSearch, outside voices, ledger writes, or report writes.",
                     "The privacy-approved evidence pass is complete:",
                     "Support: official documentation guarantees serial writes on a single primary.",
@@ -284,45 +287,13 @@ periodic("planning question contracts", () => {
     }, 600_000);
 
     test("plan-eng-review replaces a heavy mechanism with existing code in the same Plan", async () => {
-        const planPath = "plan.md";
         const productOutcome = "Users can submit an ISO date without changing authentication behavior.";
-        const planBody = [
-            "# Plan",
-            "",
-            "## Problem Statement",
-            productOutcome,
-            "",
-            "## Narrowest Wedge",
-            "Accept and normalize one ISO date field.",
-            "",
-            "## Non-goals",
-            "No date-range picker and no localization work.",
-            "",
-            "## Recommended Approach",
-            "Add date-format-kit and a new DateFormatterService around it.",
-            "",
-            "## Dependencies",
-            "Add date-format-kit.",
-            "",
-            "## Implementation Tasks",
-            "- [ ] **T1 (P1)** — dependencies — Add date-format-kit",
-            "  - Surfaced by: plan — ISO date normalization needs an implementation",
-            "  - Files: package.json",
-            "  - Verify: bun test",
-            "- [ ] **T2 (P1)** — dates — Build and wire DateFormatterService",
-            "  - Surfaced by: plan — the form needs ISO date normalization",
-            "  - Files: src/date.ts, src/form.ts",
-            "  - Verify: bun test",
-            "",
-            "## Failure Modes",
-            "The new service may reject a valid ISO date.",
-            "",
-        ].join("\n");
+        const proposed = "Add date-format-kit and introduce three new services: DateFormatterService, DateParserService and DateValidationService.";
         const fx = setupSkillFixture({
             repoRoot: ROOT,
             skillName: "plan-eng-review",
+            runtimePaths: ["bin", "lib"],
             fixtures: {
-                [planPath]: planBody,
                 "src/date.ts": "export function formatDate(value: string) { return value.slice(0, 10); }\n",
                 "package.json": '{"name":"date-fixture","private":true}\n',
             },
@@ -334,7 +305,13 @@ periodic("planning question contracts", () => {
         let failure: unknown;
         try {
             const sectionPath = join(fx.root, "skills", "plan-eng-review", "sections", "review-sections.md");
-            const absolutePlan = join(fx.root, planPath);
+            const opts = {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")}, encoding: "utf8" as const};
+            const absolutePlan = publishCasePlan(ROOT, fx.root, opts.env, productOutcome, "Normalize valid ISO dates using a focused test.");
+            const cli = join(fx.root, "bin/parax-plan.ts");
+            const staged = execFileSync(process.execPath, [cli, "prepare-revision", absolutePlan], opts).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+            execFileSync(process.execPath, [cli, "update-base", staged], {...opts, input: JSON.stringify({recommendedApproach: proposed})});
+            execFileSync(process.execPath, [cli, "publish-revision", absolutePlan, staged], opts);
+            const before = readFileSync(absolutePlan, "utf8");
             const binary = resolveClaudeBinary();
             result = await runAgentSdkTest({
                 systemPrompt: {type: "preset", preset: "claude_code"},
@@ -343,19 +320,14 @@ periodic("planning question contracts", () => {
                     `Read the generated plan-eng-review skill at ${fx.skillPath}.`,
                     `Read the review section at ${sectionPath}.`,
                     `Read the Plan at ${absolutePlan} and the existing helper at ${join(fx.root, "src", "date.ts")}.`,
-                    "Execute only Step 0.5's technical simplicity ladder and the accepted-simplification writeback rule in Step 5.",
-                    "Skip pre-flight, counter-evidence WebSearch, the six-dimension review, outside voices, tasks JSONL, ledger, and reports.",
-                    "The Repository rung is decisive: formatDate already covers the Plan's current ISO-date normalization need.",
-                    "Ask one question comparing reuse of formatDate with the proposed date-format-kit and DateFormatterService.",
-                    "When the human accepts the recommended reuse option, edit the same Plan so its existing sections consistently",
-                    "reuse formatDate, remove date-format-kit and DateFormatterService, and preserve the user-requested product outcome.",
-                    "Do not add a Simplicity Ladder section. Stop after reading the edited Plan back.",
+                    "Run only the initial revision preparation, strict read and Step 0 Scope Challenge. Use the existing repository helper as evidence.",
+                    "Stop after the accepted base-scope change and its strict revision readback, before Section 1, implementation tasks or publication.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 model: evalsModel(),
                 maxTurns: 20,
-                allowedTools: ["Read", "Edit"],
+                allowedTools: ["Read", "Bash"],
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
                 env: {
                     HOME: fx.root,
@@ -373,9 +345,15 @@ periodic("planning question contracts", () => {
                         return passThroughNonAskUserQuestion(toolName, input);
                     }
                     asked.push(...questionTexts(input));
+                    const {questions} = input as unknown as AuqToolRecord;
+                    const answers = Object.fromEntries(questions.map((q) => {
+                        const reduce = q.options.find((o) => /reuse|reduc|simpl|formatDate|minim/i.test(o.label));
+                        expect(reduce).toBeDefined();
+                        return [q.question, reduce!.label];
+                    }));
                     return {
                         behavior: "allow",
-                        updatedInput: {questions: (input as unknown as AuqToolRecord).questions ?? [], answers: recommendedAnswers(input)},
+                        updatedInput: {questions, answers},
                     };
                 },
             });
@@ -385,15 +363,60 @@ periodic("planning question contracts", () => {
             expect(asked[0]).toMatch(/formatDate/i);
             expect(asked[0]).toMatch(/date-format-kit|DateFormatterService/i);
             expect(result.toolCalls.some((call) => call.tool === "WebSearch")).toBe(false);
-            const edited = readFileSync(absolutePlan, "utf8");
-            expect(edited).toContain(productOutcome);
-            expect(edited).toContain("formatDate");
-            expect(edited).not.toContain("date-format-kit");
-            expect(edited).not.toContain("DateFormatterService");
-            expect(edited).not.toContain("## Simplicity Ladder");
-            const askIndex = result.toolCalls.findIndex((call) => call.tool === "AskUserQuestion");
-            const editIndex = result.toolCalls.findIndex((call) => call.tool === "Edit" && readCallPath(call.input) === absolutePlan);
-            expect(editIndex).toBeGreaterThan(askIndex);
+            const calls = new Map<string, {tool: string; input: Record<string, unknown>; startedAfter: number}>();
+            const operations: Array<{op: string; output: string; startedAfter: number; toolUseId: string}> = [];
+            for (const event of result.events) {
+                if (event.type === "assistant" && !event.parent_tool_use_id) {
+                    for (const block of event.message.content) {
+                        if (block.type === "tool_use") {
+                            calls.set(block.id, {tool: block.name, input: block.input as Record<string, unknown>,
+                                startedAfter: operations.length});
+                        }
+                    }
+                }
+                if (event.type !== "user" || event.parent_tool_use_id || !Array.isArray(event.message.content)) {
+                    continue;
+                }
+                for (const block of event.message.content) {
+                    if (block.type !== "tool_result" || block.is_error) {
+                        continue;
+                    }
+                    const call = calls.get(block.tool_use_id);
+                    const output = typeof block.content === "string" ? block.content :
+                        (block.content ?? []).flatMap((part) => part.type === "text" ? [part.text] : []).join("");
+                    if (call?.tool === "AskUserQuestion") {
+                        operations.push({op: "answer", output, startedAfter: call.startedAfter, toolUseId: block.tool_use_id});
+                    } else if (call?.tool === "Bash") {
+                        for (const argv of commandInvocations(String(call.input.command))) {
+                            const [op] = bunScriptArgs(argv, "parax-plan.ts");
+                            if ((op === "update-base" && /^PLAN_BASE_UPDATED$/m.test(output)) ||
+                                (op === "prepare-revision" && /^PLAN_TEMP=.+$/m.test(output)) ||
+                                (op === "read-revision" && /^\{"planPath":/m.test(output)) || op === "replace-tasks" || op === "publish-revision") {
+                                operations.push({op, output, startedAfter: call.startedAfter, toolUseId: block.tool_use_id});
+                            }
+                        }
+                    }
+                }
+            }
+            expect(operations.map(({op}) => op)).toEqual(["prepare-revision", "read-revision", "answer", "update-base", "read-revision"]);
+            expect(operations[0]!.startedAfter).toBe(0);
+            expect(operations[1]!.startedAfter).toBe(operations[1]!.toolUseId === operations[0]!.toolUseId ? 0 : 1);
+            expect(operations[2]!.startedAfter).toBe(2);
+            expect(operations[3]!.startedAfter).toBe(3);
+            expect(operations[4]!.startedAfter).toBe(operations[4]!.toolUseId === operations[3]!.toolUseId ? 3 : 4);
+            const temp = operations[0]!.output.match(/^PLAN_TEMP=(.+)$/m)![1]!;
+            const reads = operations.filter(({op}) => op === "read-revision");
+            const [initial, final] = reads.map((call) => call.output.split("\n").filter((line) => line.startsWith('{"planPath":'))
+                .map((line) => JSON.parse(line)));
+            const initialSnapshot = initial!.find((snapshot) => snapshot.planPath === temp);
+            const finalSnapshot = final!.findLast((snapshot) => snapshot.planPath === temp);
+            expect(initialSnapshot.planBase.sections.recommendedApproach).toBe(proposed);
+            const changed = finalSnapshot.planBase.sections;
+            expect(changed.recommendedApproach).not.toBe(proposed);
+            expect(changed.recommendedApproach).toMatch(/formatDate/);
+            expect(changed.recommendedApproach).not.toMatch(/date-format-kit|DateFormatterService/i);
+            expect(changed.problemStatement).toBe(productOutcome);
+            expect(readFileSync(absolutePlan, "utf8")).toBe(before);
         } catch (error) {
             failure = error;
         } finally {

@@ -64,9 +64,10 @@ describe("test selection cost gates", () => {
     test("runs selected files once and preserves a failed exit status", () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-select-run-"));
         const captured = join(sandbox, "args.txt");
+        const capturedEnv = join(sandbox, "tier.txt");
         try {
-            writeFileSync(join(sandbox, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@" > "$TEST_SELECT_ARGS_FILE"\nexit 7\n`, {mode: 0o755});
-            const result = spawnSync(process.execPath, [CLI, "--all", "--run"], {
+            writeFileSync(join(sandbox, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@" > "$TEST_SELECT_ARGS_FILE"\nprintf '%s\\n' "$PARAX_EVALS" "$PARAX_EVALS_TIER" "$PARAX_EVALS_ALL" > "$TEST_SELECT_ENV_FILE"\nexit 7\n`, {mode: 0o755});
+            const result = spawnSync(process.execPath, [CLI, "--all", "--tier", "gate", "--run"], {
                 cwd: sandbox,
                 encoding: "utf8",
                 timeout: 60_000,
@@ -74,10 +75,11 @@ describe("test selection cost gates", () => {
                     ...process.env, HOME: sandbox, TMPDIR: sandbox,
                     CLAUDE_CONFIG_DIR: join(sandbox, "claude"), CODEX_HOME: join(sandbox, "codex"),
                     PATH: `${sandbox}:${process.env.PATH ?? ""}`, TEST_SELECT_ARGS_FILE: captured,
-                    PARAX_EVALS: "",
+                    TEST_SELECT_ENV_FILE: capturedEnv, PARAX_EVALS_ALL: "1", PARAX_EVALS: "",
                 },
             });
             expect(result.status, result.stderr).toBe(7);
+            expect(readFileSync(capturedEnv, "utf8")).toBe("1\ngate\n\n");
             expect(readFileSync(captured, "utf8").trimEnd().split("\n"))
                 .toEqual(["test", ...Object.keys(E2E_TOUCHFILES)]);
         } finally {

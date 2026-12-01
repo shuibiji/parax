@@ -119,7 +119,7 @@ describe("version queue exit classification", () => {
         return [
             "STATE=CLEAN CURRENT_VERSION=1.0.0 BASE_VERSION=0.9.0 BUMP_LEVEL=patch",
             fake,
-            block.replace("bun ${PARAX_ROOT}/bin/parax-next-version.ts", "_fake").replace("<base>", "main"),
+            block.replace('bun "${PARAX_ROOT}/bin/parax-next-version.ts"', "_fake").replace("<base>", "main"),
             'echo "___NEW=$NEW_VERSION"',
             'echo "___JSON=$QUEUE_JSON"',
         ].join("\n");

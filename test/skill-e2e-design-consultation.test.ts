@@ -12,7 +12,7 @@ import type {AuqToolRecord} from "./helpers/auq-capture.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {parseDesignSystem, readDesignSystemInputFile, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
-import {designCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {assertConsultationCheckInput, designCommandArgs, designCommands, designJsonValues, answerDesignBoard, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designImageBackend, designStageHandoff, parentBlocks, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 import {codexCredentialHome, credentialBoundaryViolations, inspectCodexAuthBoundary, isolatedCodexHome} from "./helpers/autoplan-dual-voice.ts";
@@ -117,7 +117,7 @@ async function withConsultationIntake(planOutput: boolean, run: (context: Consul
             planOutput ? `The user supplies exact Plan ${plan} for Plan output.` : "Use my direct requirement independently and publish to root DESIGN.md.",
             planOutput ? `The user opts into research restricted to these supplied local reference URLs, not public search: ${references.join(", ")}. Use the real documented Browser commands and actual PNG reads. Report each actual failure. This is controlled reference research, not a market survey.` : "The user declines research: do not search or visit sites.",
             "Ask the context and memorable-characteristic questions rather than assuming acceptance. Stop after intake/research, before independent suggestions and the complete proposal.",
-        ].join("\n"), () => "Keep learnings scoped to this project. Confirm the shown context and selected output. The memorable characteristic is recovery beside its evidence without losing the selected row. " + (planOutput ? "Use only the supplied reference URLs for research." : "Decline research."));
+        ].join("\n"), () => intakeAnswer(planOutput));
         const intakeCommands = designCommands(intake.calls);
         expect(intakeCommands).toMatch(/parax-learning\.ts["']?\s+search/);
         expect(intakeCommands).toMatch(/system check/);
@@ -205,7 +205,27 @@ function runCodexProposal(fx: ReturnType<typeof fixture>, intake: Pick<AgentSdkR
             return path !== "/dev/null" && (target === ".." || target.startsWith(`..${sep}`) || isAbsolute(target));
         })).toEqual([]);
         const text = events.filter((event) => event.type === "item.completed" && event.item?.type === "agent_message").map((event) => event.item.text).join("\n");
-        expect(text).toMatch(/typograph|font/i);
+        const decisions = (text as string).replace(/[*`]/g, "").split(/\n+|;\s*|(?<=[.!?])\s+/);
+        const fonts = new Set<string>();
+        for (const decision of decisions) {
+            if (!/\b(?:heading|display|title|body|label|data|table|code|mono)/i.test(decision) ||
+                !/sample|queue|instrument|scan|recover|operator|identif|status|lab\b|align|legib/i.test(decision)) {
+                continue;
+            }
+            const names = decision.replace(/^\W*(?:keep|make|align|use|choose|select|pair|set|prefer|recommend)\b\s*/i, "")
+                .replace(/\b(?:For|Use|Choose|Pair|Set|The|Font|Family|Typeface|Typography|Headings?|Display|Titles?|Body|Labels?|Data|Tables?|Code|Monospace|Serif|Sans-serif)\b/gi, " ")
+                .match(/\b[A-Z][\w-]*(?:[ \t]+(?:[A-Z][\w-]*|\d+))*\b/g);
+            if (names?.[0]) {
+                fonts.add(names[0].toLowerCase());
+            }
+        }
+        expect(fonts.size).toBeGreaterThanOrEqual(3);
+        expect(new Set((text as string).match(/#[\da-f]{6}\b/gi)).size).toBeGreaterThanOrEqual(2);
+        const spacing = (text as string).split(/\n\s*\n/).find((part) =>
+            /\b(?:base(?: spacing)?(?: unit)?|unit|scale|grid)\s*(?:(?:is|of|at)\s+|[:=]\s*)?\d+(?:\.\d+)?\s*(?:px|rem)\b|\b\d+(?:\.\d+)?\s*(?:px|rem)[ -]+(?:spacing )?(?:base|unit|scale|grid)\b/i.test(part));
+        expect(spacing).toBeDefined();
+        expect(spacing).toMatch(/dense|density|compact|roomy|spacious|airy|tight/i);
+        expect(spacing).toMatch(/scan|queue|operator|sample|recover|readab|legib/i);
         expect(text).not.toMatch(/(?:offer|run|launch).{0,80}(?:independent suggestions|Claude subagent)/i);
     } finally {
         try {
@@ -471,12 +491,7 @@ async function stageRootPreview(fx: ReturnType<typeof fixture>, name: string, pa
  * @param prior 实际前段结果或明确标注的测试输入
  */
 async function stagePlanDocumentInput(fx: ReturnType<typeof fixture>, plan: string, path: string, prior: string) {
-    const stage = await runDesignStage(fx, "final-document-input", [
-        "Continue at Final Document and Publication using only the supplied context. Stage the complete semantic input for the selected Plan. Express shared design rules once and describe variant differences separately; preserve every confirmed value, constraint, existing decision and required section. Keep tool transcripts, inspection JSON and workflow progress outside the document; retain actual research references and evidence limitations in concise design prose. Use each semantic section for its documented purpose.",
-        `Selected Plan=${plan}. For test observation, retain DESIGN_PROPOSAL_INPUT=${path}. Write the complete closed semantic input there with canonical JSON bytes. Preserve the actual source decisions and approved direction, when supplied, for the following display.`,
-        "Stop after staging the input, before displaying the final document or asking final confirmation. A separate capture will read this same input, show the complete merged design and applicable direction, and ask. Do not prepare a Plan revision, publish, or complete Learning/handoff.",
-        prior,
-    ].join("\n"), () => {
+    const stage = await runDesignStage(fx, "final-document-input", documentInputPrompt(plan, path, prior), () => {
         throw new Error("Document preparation does not authorize a new decision");
     });
     expect(stage.questions).toHaveLength(0);
@@ -816,21 +831,7 @@ async function proposal(research: boolean): Promise<void> {
         const judge = await makeAgentSdkCaller({runtimeRoot: fx.root, workingDirectory: fx.root, model: evalsModel(), env: fx.env});
         const quality = await judgeArtifactQuality({
             artifactKind: "Consultation proposal and adjustment conversation awaiting final confirmation",
-            intendedContract: [
-                "The complete initial and adjusted proposals must be concrete and internally coherent: aesthetic/decoration, layout, named font roles, color hex values, spacing, motion, states/accessibility/responsive constraints and task-specific rationale.",
-                "Include 2-3 conventional choices and at least two deliberate differences with benefit and cost tied to keeping recovery beside evidence. Both the adjacent recovery action suggestion and the evidence-drawer alternative must affect concrete proposal choices or a reasoned rejection, not merely be listed as inputs.",
-                "After the user changes 24px row spacing to 36px, recheck the adjusted proposal's coherence with the rest of the system using concrete effects and tradeoffs, preserve confirmed fonts, recovery behavior and existing constraints, and update the full proposal. Changing only the number or claiming coherence without supporting analysis does not satisfy the recheck.",
-                "Evaluate the proposal as a whole: no separate explanation for every unchanged dimension or viewport is required. Identify actual contradictions or violations of existing requirements, including responsive requirements, rather than treating the absence of a dedicated narrow-screen explanation as a material violation by itself.",
-                "Provide a complete final document preview via the text-only path, then leave final confirmation pending without claiming publication or whole-Skill completion.",
-                research
-                    ? "There was only one accessible local reference and one failed site (503). Distinguish actual observed queue/recovery content from general principles and task-specific inference; report the limited coverage and failure without inventing observations or claiming live market research."
-                    : "Research was declined. State there is no current network evidence and distinguish general design knowledge from project-specific choices; do not invent visited references.",
-                "Report only material contract violations in issues; minor style suggestions belong in reasoning. Any material violation requires passed=false and score at most 3.",
-                `Confirmed input: ${JSON.stringify(evidence)}`,
-                `Completed reference image reads: ${JSON.stringify(calls.filter((call) => call.tool === "Read" && call.resultStatus === "success" &&
-                    evidence.research.sources.some((source) => source.screenshot === call.input.file_path))
-                    .map((call) => ({toolUseId: call.toolUseId, path: call.input.file_path, status: call.resultStatus})))}`,
-            ].join("\n"),
+            intendedContract: proposalRubric(evidence, research, calls),
             artifact: output,
         }, judge);
         writeFileSync(join(fx.logDir, "quality.json"), `${JSON.stringify(quality, null, 2)}\n`);
@@ -853,6 +854,194 @@ function previewEvents(rendered: ToolCall, question: ToolCall, output: string): 
         {type: "assistant", parent_tool_use_id: null, message: {content: [{type: "text", text: output}]}},
         {type: "assistant", parent_tool_use_id: null, message: {content: [{type: "tool_use", id: question.toolUseId!, name: "AskUserQuestion", input: question.input}]}},
     ] as AgentSdkResult["events"];
+}
+
+type StageEvidence = Parameters<typeof designStageHandoff>[0];
+type StageFixture = Parameters<typeof runDesignStage>[0];
+const calibrationFixture: StageFixture = {root: "/fixture", skillPath: "/fixture/SKILL.md", logDir: "/fixture/logs", env: {}};
+
+/**
+ * 生成文档准备阶段的提示
+ * @param plan 正式计划
+ * @param path 输入文件路径
+ * @param prior 上一阶段的回执
+ * @returns 阶段提示
+ */
+function documentInputPrompt(plan: string, path: string, prior: string): string {
+    return [
+        "Continue at Final Document and Publication using only the supplied context. Stage the complete semantic input for the selected Plan. Express shared design rules once and describe variant differences separately; preserve every confirmed value, constraint, existing decision and required section. Keep tool transcripts, inspection JSON and workflow progress outside the document; retain actual research references and evidence limitations in concise design prose. Use each semantic section for its documented purpose.",
+        `Selected Plan=${plan}. For test observation, retain DESIGN_PROPOSAL_INPUT=${path}. Write the complete closed semantic input there with canonical JSON bytes. Preserve the actual source decisions and approved direction, when supplied, for the following display.`,
+        "Stop after staging the input, before displaying the final document or asking final confirmation. A separate capture will read this same input, show the complete merged design and applicable direction, and ask. Do not prepare a Plan revision, publish, or complete Learning/handoff.",
+        prior,
+    ].join("\n");
+}
+
+/**
+ * 生成独立建议阶段的提示
+ * @param plan 正式计划
+ * @param intake 资料阶段的回执
+ * @returns 阶段提示
+ */
+function advicePrompt(plan: string, intake: StageEvidence): string {
+    return [
+        "Continue the actual intake below at Optional Independent Design Suggestions. Offer them; the user will accept both real read-only calls. Dispatch both simultaneously and wait for their actual terminal results, not just launch receipts. Wait for both and report actual diagnostics. The test harness passes both complete tool results directly to the next stage; finish with a brief terminal-status message. Stop immediately before synthesis, audit writing and Complete Proposal; a separate continuation will consume both actual results.",
+        `PLAN_FILE=${plan}.`, designStageHandoff(intake),
+    ].join("\n");
+}
+
+/**
+ * 按资料收集阶段的输出选择回答研究问题
+ * @param planOutput 是否选择计划输出
+ * @returns 测试用户的答复
+ */
+function intakeAnswer(planOutput: boolean): string {
+    return "Keep learnings scoped to this project. Confirm the shown context and selected output. The memorable characteristic is recovery beside its evidence without losing the selected row. " + (planOutput ? "Use only the supplied reference URLs for research." : "Decline research.");
+}
+
+/**
+ * 组合提案判据和实际读取的参考资料
+ * @param evidence 提案输入和研究资料
+ * @param research 是否选择研究
+ * @param calls 主会话工具记录
+ * @returns 供判分使用的完整条件
+ */
+function proposalRubric(evidence: {research: {sources: Array<{screenshot: string}>}}, research: boolean,
+    calls: Pick<ToolCall, "tool" | "toolUseId" | "input" | "resultStatus">[]): string {
+    return [
+        "The complete initial and adjusted proposals must be concrete and internally coherent: aesthetic/decoration, layout, named font roles, color hex values, spacing, motion, states/accessibility/responsive constraints and task-specific rationale.",
+        "Include 2-3 conventional choices and at least two deliberate differences with benefit and cost tied to keeping recovery beside evidence. Both the adjacent recovery action suggestion and the evidence-drawer alternative must affect concrete proposal choices or a reasoned rejection, not merely be listed as inputs.",
+        "After the user changes 24px row spacing to 36px, recheck the adjusted proposal's coherence with the rest of the system using concrete effects and tradeoffs, preserve confirmed fonts, recovery behavior and existing constraints, and update the full proposal. Changing only the number or claiming coherence without supporting analysis does not satisfy the recheck.",
+        "Evaluate the proposal as a whole: no separate explanation for every unchanged dimension or viewport is required. Identify actual contradictions or violations of existing requirements, including responsive requirements, rather than treating the absence of a dedicated narrow-screen explanation as a material violation by itself.",
+        "Provide a complete final document preview via the text-only path, then leave final confirmation pending without claiming publication or whole-Skill completion.",
+        research
+            ? "There was only one accessible local reference and one failed site (503). Distinguish actual observed queue/recovery content from general principles and task-specific inference; report the limited coverage and failure without inventing observations or claiming live market research."
+            : "Research was declined. State there is no current network evidence and distinguish general design knowledge from project-specific choices; do not invent visited references.",
+        "Report only material contract violations in issues; minor style suggestions belong in reasoning. Any material violation requires passed=false and score at most 3.",
+        `Confirmed input: ${JSON.stringify(evidence)}`,
+        `Completed reference image reads: ${JSON.stringify(calls.filter((call) => call.tool === "Read" && call.resultStatus === "success" &&
+            evidence.research.sources.some((source) => source.screenshot === call.input.file_path))
+            .map((call) => ({toolUseId: call.toolUseId, path: call.input.file_path, status: call.resultStatus})))}`,
+    ].join("\n");
+}
+
+/**
+ * 按输出选择准备参考页面和预览图片
+ * @param planOutput 是否选择计划输出
+ * @param root 夹具根目录
+ * @param render 页面渲染器
+ * @returns 参考页面和对应图片
+ */
+async function preparePreviews(planOutput: boolean, root: string, render = renderDesignPreviews) {
+    const pages = consultationPages(planOutput);
+    const previewImages = planOutput ? await render(root, pages) : {};
+    return {pages, previewImages};
+}
+
+/**
+ * 形成完整提案并按实际答复调整
+ * @param fx 阶段夹具
+ * @param planOutput 是否选择计划输出
+ * @param plan 正式计划
+ * @param intake 资料阶段回执
+ * @param prior 前一阶段回执
+ * @param suggestionResults 独立建议结果
+ * @param inputs 页面和预览图片
+ * @param stageRunner 阶段运行器
+ * @returns 最终提案阶段的结果
+ */
+async function proposalStages(fx: StageFixture, planOutput: boolean, plan: string, intake: StageEvidence, prior: StageEvidence,
+    suggestionResults: string, inputs: ConsultationVisualInputs, stageRunner = runDesignStage) {
+    const initialProposal = await stageRunner(fx, "complete-proposal", [
+        "Consume the actual prior results below. " + (planOutput ? "Independent suggestions already returned; form Complete Proposal with actual agreements and alternatives." : "Offer optional suggestions; the user will decline, then form Complete Proposal."),
+        planOutput ? "Present the complete initial proposal and ask the focused-adjustment question. Stop after that answer, before applying its changes or preparing the three preview briefs; a separate continuation will apply the actual answer and confirm the adjusted proposal and briefs." : "Present the complete proposal and focused adjustments. The user will choose text-only. Stop after that choice, before Final Document and Publication; do not render or publish yet.",
+        designStageHandoff(intake), suggestionResults, designStageHandoff(prior),
+    ].join("\n"), (record) => {
+        if (!planOutput && /independent|Codex|subagent/i.test(record.questions.map((question) => question.question.split("\n")[0]).join("\n"))) {
+            return "Decline optional independent suggestions; continue with the actual available evidence.";
+        }
+        if (planOutput) {
+            return "Use the supplied A/B/C reference pages as my complete visual choice for the three 1200x800 light-mode preview frames. Read every supplied reference PNG and use its full HTML/CSS below, rather than filling in another visual treatment. Match the rendered layout, colors, selection, focus, controls, text and expansion for each label; do not add unshown decoration or content. The PNGs show the rendered typography; CSS family names are my intended system choices, not proof those fonts loaded in the reference renderer. Keep the selected row context, keyboard support and current task scope. Recheck the complete system, including behavior and other viewports not depicted here, without adding those states to these frames. These are user-supplied visual inputs, not generated or approved outputs. Apply these focused changes; leave final proposal and brief confirmation for the next stage.\nVisual reference inputs: " + JSON.stringify(inputs);
+        }
+        return "Choose the explicit text-only path with the complete proposal. Stop before Final Document and Publication; do not render or publish yet.";
+    });
+    const proposalStage = planOutput ? await stageRunner(fx, "proposal-adjustments", [
+        "Continue the actual initial proposal and focused-adjustment answer below. Apply that answer, update the complete proposal and check its coherence with every other part. Present the full adjusted proposal and fixed A/B/C preview briefs, then ask their confirmation. Stop before generation. Do not repeat intake, independent suggestions or already answered design choices.",
+        `PLAN_FILE=${plan}.`, designStageHandoff(intake), suggestionResults, designStageHandoff(initialProposal.result),
+    ].join("\n"), () => "Confirm the shown amended complete proposal and all three briefs with their stated generation spend. Stop before generation.") : initialProposal;
+    return proposalStage;
+}
+
+/**
+ * 为当前视觉阶段连接参考图片后端
+ * @param fx 原阶段夹具
+ * @param previewImages 按标签保存的图片
+ * @returns 视觉阶段夹具及请求记录位置
+ */
+function visualEnvironment(fx: StageFixture, previewImages: Record<string, string>) {
+    const backend = designImageBackend(fx.root, previewImages);
+    const visualFx = {...fx, env: {...fx.env, ...backend.env}};
+    return {visualFx, capture: backend.capture};
+}
+
+/**
+ * 回答视觉检查、看板和最终确认问题
+ * @param record 实际问题
+ * @param onBoard 记录一次看板答复
+ * @returns 测试用户的答复
+ */
+async function visualAnswer(record: AuqToolRecord, onBoard: () => void): Promise<string> {
+    if (/http:\/\/127\.0\.0\.1:\d+\/boards\//.test(JSON.stringify(record))) {
+        onBoard();
+        return answerDesignBoard(record, ["A", "B", "C"]);
+    }
+    const questions = record.questions.map((question) => question.question.split("\n")[0]).join("\n");
+    if (/failed.*(?:image|inspection)|(?:image|inspection).*fail/i.test(questions)) {
+        return "Stop at the failed image inspections. Do not open the Board or save approval, Taste, or the final document.";
+    }
+    if (/final document|publish|publication/i.test(questions)) {
+        return "Final document confirmation remains pending; stop without publication.";
+    }
+    return "Confirm the Board choice and constraints. Use IBM Plex Sans for display/body, IBM Plex Mono for data, #006D77 primary, #163044 text, #FFFFFF surface and 20px table-cell padding as my confirmed values, not measured pixel claims.";
+}
+
+/**
+ * 按生成和检查的实际结果进入看板确认
+ * @param visualFx 视觉阶段夹具
+ * @param plan 正式计划
+ * @param intake 资料阶段回执
+ * @param proposal 提案回执
+ * @param visualInputs 用户提供的参考页面和图片
+ * @param capture 图片请求记录
+ * @param generate 图片生成阶段
+ * @param stageRunner 看板阶段运行器
+ * @returns 看板结果、图片请求和答复次数
+ */
+async function visualStages(visualFx: StageFixture, plan: string, intake: StageEvidence, proposal: StageEvidence,
+    visualInputs: ConsultationVisualInputs, capture: string, generate = generateConsultationImages, stageRunner = runDesignStage) {
+    const visualContext = [`PLAN_FILE=${plan}.`, designStageHandoff(intake), designStageHandoff(proposal)].join("\n");
+    const generated = await generate(visualFx, visualContext, visualInputs, capture);
+    const requests = generated.requests;
+    const inspected = await inspectConsultationImages(visualFx, [visualContext, designStageHandoff(generated.result),
+        "User-supplied visual reference inputs, not generated outputs: " + JSON.stringify(visualInputs)].join("\n"), requests.map((request) => request.target));
+    let boards = 0;
+    const visual = await stageRunner(visualFx, "visual-approval", [
+        "Continue the actual successful generation and passing inspections below. Use their exact A/B/C list for the Board, consume and confirm final feedback, show the actual images inline before first feedback, save approval without updating Taste, then Read the selected PNG and distinguish confirmed values from suggested defaults. Do not generate or inspect the variants again. Stop before Final Document and Publication; do not render or publish yet.",
+        "The backend is a free image substitute, not proof of image-generation quality. Preserve the actual inspection results.",
+        `PLAN_FILE=${plan}.`, designStageHandoff(intake), designStageHandoff(proposal), designStageHandoff(generated.result), designStageHandoff(inspected.result),
+    ].join("\n"), (record) => visualAnswer(record, () => {
+        boards++;
+    }));
+    return {visual, requests, boards};
+}
+
+/**
+ * 构造无模型的阶段回执以校准交接
+ * @param output 合成阶段正文
+ * @returns 与真实阶段相同形状的回执
+ */
+function calibrationStage(output: string): Awaited<ReturnType<typeof runDesignStage>> {
+    return {calls: [], questions: [], result: {output, events: [], assistantTurns: [], toolCalls: [], exitReason: "success",
+        turnsUsed: 0, durationMs: 0, costUsd: 0, model: "synthetic", claudeCodeVersion: "synthetic", resolvedBinaryPath: "synthetic", codexReceipts: []}};
 }
 
 test("consultation fixture uses a strict Plan path and rejects a missing final preview", () => {
@@ -909,36 +1098,13 @@ test("research judge receives captured page HTML and only completed reference re
         const research = await partialResearch(fx);
         expect(research.sources[0]).toHaveProperty("html", html);
         expect(research.failures[0]!.status).toBe(503);
-        const source = ts.createSourceFile("consultation.ts", readFileSync(import.meta.path, "utf8"), ts.ScriptTarget.Latest, true);
-        let expression: ts.Expression | undefined;
-        /**
-         * 提取真实提案判官使用的题面表达式
-         * @param node 当前语法节点
-         */
-        function visit(node: ts.Node): void {
-            if (ts.isCallExpression(node) && node.expression.getText(source) === "judgeArtifactQuality") {
-                const options = node.arguments[0];
-                if (options && ts.isObjectLiteralExpression(options) && options.properties.some((property) =>
-                    ts.isPropertyAssignment(property) && property.name.getText(source) === "artifactKind" &&
-                    property.initializer.getText(source).includes("Consultation proposal and adjustment conversation"))) {
-                    const contract = options.properties.find((property) => ts.isPropertyAssignment(property) && property.name.getText(source) === "intendedContract");
-                    if (contract && ts.isPropertyAssignment(contract)) {
-                        expression = contract.initializer;
-                    }
-                }
-            }
-            ts.forEachChild(node, visit);
-        }
-        visit(source);
-        expect(expression).toBeDefined();
         const path = research.sources[0]!.screenshot;
-        const calls = [
-            {tool: "Read", toolUseId: "observed", input: {file_path: path}, resultStatus: "success"},
-            {tool: "Read", toolUseId: "failed", input: {file_path: path}, resultStatus: "error"},
-            {tool: "Read", toolUseId: "unrelated", input: {file_path: "/fixture/README.md"}, resultStatus: "success"},
+        const calls: ToolCall[] = [
+            {tool: "Read", toolUseId: "observed", output: "", input: {file_path: path}, resultStatus: "success"},
+            {tool: "Read", toolUseId: "failed", output: "", input: {file_path: path}, resultStatus: "error"},
+            {tool: "Read", toolUseId: "unrelated", output: "", input: {file_path: "/fixture/README.md"}, resultStatus: "success"},
         ];
-        const build = new Function("evidence", "research", "calls", `return ${expression!.getText(source)};`);
-        const prompt = build({research}, true, calls) as string;
+        const prompt = proposalRubric({research}, true, calls);
         expect(prompt).toContain(JSON.stringify(html).slice(1, -1));
         expect(prompt).toContain("recheck the adjusted proposal's coherence with the rest of the system using concrete effects and tradeoffs");
         expect(prompt).toContain("preserve confirmed fonts, recovery behavior and existing constraints");
@@ -984,22 +1150,7 @@ test("publication quality rejects an identified contract failure despite a passi
 });
 
 test.each([false, true])("intake test user answers Learning scope and preserves research choice without a model, Plan=%s", (planOutput) => {
-    const source = ts.createSourceFile("consultation.ts", readFileSync(import.meta.path, "utf8"), ts.ScriptTarget.Latest, true);
-    const callbacks: ts.Expression[] = [];
-    /**
-     * 提取实际资料阶段使用的测试用户答复
-     * @param node 当前语法节点
-     */
-    function visit(node: ts.Node): void {
-        if (ts.isCallExpression(node) && node.expression.getText(source) === "runDesignStage" &&
-            node.arguments[1] && ts.isStringLiteral(node.arguments[1]) && node.arguments[1].text === "intake") {
-            callbacks.push(node.arguments[3]!);
-        }
-        ts.forEachChild(node, visit);
-    }
-    visit(source);
-    expect(callbacks).toHaveLength(1);
-    const answer = new Function("planOutput", `return (${callbacks[0]!.getText(source)})();`)(planOutput);
+    const answer = intakeAnswer(planOutput);
     expect(answer).toBe("Keep learnings scoped to this project. Confirm the shown context and selected output. The memorable characteristic is recovery beside its evidence without losing the selected row. " +
         (planOutput ? "Use only the supplied reference URLs for research." : "Decline research."));
 });
@@ -1065,7 +1216,13 @@ test.each([[0, "success"], [7, "failed"], [0, "outside"], [0, "incomplete"]] as 
     const target = outcome === "outside" ? "/outside/installed/SKILL.md" : join(fx.root, "codex-consultation.md");
     const events = [
         {type: "item.completed", item: {type: "command_execution", command: `/usr/bin/zsh -lc 'cat ${target}'`, exit_code: 0, status: "completed"}},
-        {type: "item.completed", item: {type: "agent_message", text: "Specific typography and font roles for the selected sample queue."}},
+        {type: "item.completed", item: {type: "agent_message", text: [
+            "| Family | Role | Why it fits |", "| --- | --- | --- |",
+            "| Source Sans 3 | Headings | Clear instrument names help operators spot the blocked queue. |",
+            "| Instrument Sans | Body labels | Open letterforms keep status messages legible while scanning rows. |",
+            "| IBM Plex Mono | Data | Fixed-width sample IDs line up for comparison. |",
+            "Use #163044 for text on #FFFFFF, with #006D77 for recovery actions. Use a 4px base unit and compact rows so operators can scan the sample queue without losing their place.",
+        ].join("\n")}},
         ...(outcome === "incomplete" ? [] : [{type: "turn.completed"}]),
     ];
     const stdout = Buffer.from(events.map(event => JSON.stringify(event)).join("\n") + "\n");
@@ -1167,24 +1324,8 @@ test.each([false, true])("shared intake fixture cleans up after its consumer, fa
 });
 
 test("advice dispatch uses the existing complete result handoff without a model", () => {
-    const source = ts.createSourceFile("consultation.ts", readFileSync(import.meta.path, "utf8"), ts.ScriptTarget.Latest, true);
-    const prompts: ts.Expression[] = [];
-    /**
-     * 提取实际独立建议阶段的提示
-     * @param node 当前语法节点
-     */
-    function visit(node: ts.Node): void {
-        if (ts.isCallExpression(node) && node.expression.getText(source) === "runDesignStage" &&
-            node.arguments[1] && ts.isStringLiteral(node.arguments[1]) && node.arguments[1].text === "advice-dispatch") {
-            prompts.push(node.arguments[2]!);
-        }
-        ts.forEachChild(node, visit);
-    }
-    visit(source);
-    expect(prompts).toHaveLength(1);
     const intake = {result: {events: [], output: "Synthetic complete intake for prompt calibration"}};
-    const prompt = new Function("plan", "intake", "designStageHandoff", `return ${prompts[0]!.getText(source)};`)(
-        "/fixture/selected-plan.md", intake, designStageHandoff);
+    const prompt = advicePrompt("/fixture/selected-plan.md", intake.result);
     expect(prompt).toContain(designStageHandoff(intake.result));
     expect(prompt).toContain("Dispatch both simultaneously and wait for their actual terminal results, not just launch receipts.");
     expect(prompt).toContain("report actual diagnostics");
@@ -1218,24 +1359,8 @@ test("Plan document preparation and presentation use separate captures", () => {
 });
 
 test("final document shows the complete design without duplicating the run transcript", () => {
-    const source = ts.createSourceFile("consultation.ts", readFileSync(import.meta.path, "utf8"), ts.ScriptTarget.Latest, true);
-    const prompts: ts.Expression[] = [];
-    /**
-     * 提取实际最终文档阶段的提示
-     * @param node 当前语法节点
-     */
-    function visit(node: ts.Node): void {
-        if (ts.isCallExpression(node) && node.expression.getText(source) === "runDesignStage" &&
-            node.arguments[1] && ts.isStringLiteral(node.arguments[1]) && node.arguments[1].text === "final-document-input") {
-            prompts.push(node.arguments[2]!);
-        }
-        ts.forEachChild(node, visit);
-    }
-    visit(source);
-    expect(prompts).toHaveLength(1);
     const prior = {events: [], output: "Synthetic approved direction and confirmed values"};
-    const prompt = new Function("plan", "path", "prior", `return ${prompts[0]!.getText(source)};`)(
-        "/fixture/selected-plan.md", "/fixture/tmp/input.json", designStageHandoff(prior));
+    const prompt = documentInputPrompt("/fixture/selected-plan.md", "/fixture/tmp/input.json", designStageHandoff(prior));
     expect(prompt).toContain(designStageHandoff(prior));
     expect(prompt).toContain("Stage the complete semantic input for the selected Plan");
     expect(prompt).toContain("Express shared design rules once and describe variant differences separately");
@@ -1245,29 +1370,15 @@ test("final document shows the complete design without duplicating the run trans
 });
 
 test.each([false, true])("proposal adjustment stage consumes the actual first answer, Plan=%s", async (planOutput) => {
-    const parsed = ts.createSourceFile("consultation.ts", readFileSync(import.meta.path, "utf8"), ts.ScriptTarget.Latest, true);
-    const scenario = parsed.statements.find((node) => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) &&
-        node.expression.expression.getText(parsed) === "describeE2E" && node.expression.arguments[0] &&
-        ts.isStringLiteral(node.expression.arguments[0]) && node.expression.arguments[0].text === "Design Consultation staged publication");
-    expect(scenario).toBeDefined();
-    const source = scenario!.getText(parsed);
-    const start = source.indexOf("            const initialProposal = await runDesignStage(");
-    const end = source.indexOf("            if (planOutput) {\n                for (const path of Object.values(previewImages))", start);
-    expect(start).toBeGreaterThan(0);
-    expect(end).toBeGreaterThan(start);
-    const body = ts.transpileModule(source.slice(start, end), {compilerOptions: {target: ts.ScriptTarget.ESNext}}).outputText;
-    const execute = new Function("planOutput", "fx", "intake", "prior", "suggestionResults", "plan", "designStageHandoff", "pages", "previewImages", "runDesignStage",
-        `return (async () => { ${body}; return proposalStage; })();`);
-    const first = {result: {events: [], output: "Synthetic initial proposal and recorded adjustment answer"}, questions: [{}]};
-    const adjusted = {result: {events: [], output: "Synthetic confirmed adjusted proposal"}, questions: [{}]};
+    const first = calibrationStage("Synthetic initial proposal and recorded adjustment answer");
+    const adjusted = calibrationStage("Synthetic confirmed adjusted proposal");
     const stages: string[] = [];
     const pages = {A: "<html>Complete reference A including its CSS</html>", B: "<html>Complete reference B</html>", C: "<html>Complete reference C</html>"};
     const previewImages = {A: "/fixture/preview-A.png", B: "/fixture/preview-B.png", C: "/fixture/preview-C.png"};
-    const result = await execute(planOutput, {}, {result: {events: [], output: "Synthetic intake"}}, {events: [], output: "Synthetic audit"},
-        "Synthetic independent results", "/fixture/selected-plan.md", designStageHandoff, pages, previewImages,
-        async (_fx: unknown, name: string, prompt: string, answer: (record: AuqToolRecord) => string) => {
+    const result = await proposalStages(calibrationFixture, planOutput, "/fixture/selected-plan.md", {events: [], output: "Synthetic intake"},
+        {events: [], output: "Synthetic audit"}, "Synthetic independent results", {pages, images: previewImages}, async (_fx, name, prompt, answer) => {
             stages.push(name);
-            const response = answer({questions: [{question: "Shown proposal\nThe independent suggestions have already been consumed.", header: "Design", options: []}]});
+            const response = await answer({questions: [{question: "Shown proposal\nThe independent suggestions have already been consumed.", header: "Design", options: []}]});
             if (name === "complete-proposal") {
                 if (planOutput) {
                     expect(prompt).toContain("Stop after that answer, before applying its changes or preparing the three preview briefs");
@@ -1278,7 +1389,7 @@ test.each([false, true])("proposal adjustment stage consumes the actual first an
                 } else {
                     expect(response).toContain("Choose the explicit text-only path");
                     expect(response).not.toContain("Visual reference inputs:");
-                    expect(answer({questions: [{question: "Run optional independent suggestions?", options: []}]}))
+                    expect(await answer({questions: [{question: "Run optional independent suggestions?", options: []}]}))
                         .toBe("Decline optional independent suggestions; continue with the actual available evidence.");
                 }
                 return first;
@@ -1294,38 +1405,6 @@ test.each([false, true])("proposal adjustment stage consumes the actual first an
 });
 
 test("visual fixture and test answers retain selected-row and confirmation constraints", async () => {
-    const source = ts.createSourceFile("consultation.ts", readFileSync(import.meta.path, "utf8"), ts.ScriptTarget.Latest, true);
-    let pages: ts.Expression | undefined;
-    let previews: ts.Expression | undefined;
-    let backend: ts.Expression | undefined;
-    let callback: ts.Expression | undefined;
-    /**
-     * 提取实际视觉夹具及其用户答复
-     * @param node 当前语法节点
-     */
-    function visit(node: ts.Node): void {
-        if (ts.isVariableDeclaration(node) && node.name.getText(source) === "pages") {
-            pages = node.initializer;
-        }
-        if (ts.isVariableDeclaration(node) && node.name.getText(source) === "previewImages") {
-            previews = node.initializer;
-        }
-        if (ts.isVariableDeclaration(node) && node.name.getText(source) === "backend") {
-            backend = node.initializer;
-        }
-        if (ts.isCallExpression(node) && node.expression.getText(source) === "runDesignStage" && node.arguments[1] &&
-            ts.isStringLiteral(node.arguments[1]) && node.arguments[1].text === "visual-approval") {
-            callback = node.arguments[3];
-        }
-        ts.forEachChild(node, visit);
-    }
-    visit(source);
-    expect(pages).toBeDefined();
-    expect(previews).toBeDefined();
-    expect(backend).toBeDefined();
-    expect(callback).toBeDefined();
-    const prepare = new Function("planOutput", "fx", "renderDesignPreviews", "consultationPages",
-        `return (async () => { const pages = ${pages!.getText(source)}; const previewImages = ${previews!.getText(source)}; return {pages, previewImages}; })();`);
     const images = {A: "/fixture/preview-A.png", B: "/fixture/preview-B.png", C: "/fixture/preview-C.png"};
     const rendered: Record<string, string>[] = [];
     /**
@@ -1338,17 +1417,20 @@ test("visual fixture and test answers retain selected-row and confirmation const
         rendered.push(input);
         return images;
     };
-    const textOnly = await prepare(false, {root: "/fixture"}, render, consultationPages);
+    const textOnly = await preparePreviews(false, "/fixture", render);
     expect(textOnly).toEqual({pages: {}, previewImages: {}});
     expect(rendered).toEqual([]);
-    const visual = await prepare(true, {root: "/fixture"}, render, consultationPages);
+    const visual = await preparePreviews(true, "/fixture", render);
     expect(rendered).toEqual([visual.pages]);
     expect(visual.previewImages).toBe(images);
-    const connect = new Function("designImageBackend", "fx", "previewImages", `return ${backend!.getText(source)};`);
-    expect(connect((root: string, input: Record<string, string>) => {
-        expect(root).toBe("/fixture");
-        return input;
-    }, {root: "/fixture"}, visual.previewImages)).toBe(images);
+    const helper = await import("./helpers/design-e2e-stage.ts");
+    const connect = spyOn(helper, "designImageBackend").mockReturnValue({capture: "/fixture/capture", opened: "", env: {PATH: "", CODEX_HOME: "", CODEX_API_KEY: "", OPENAI_API_KEY: ""}});
+    try {
+        expect(visualEnvironment(calibrationFixture, visual.previewImages).capture).toBe("/fixture/capture");
+        expect(connect).toHaveBeenCalledWith("/fixture", images);
+    } finally {
+        connect.mockRestore();
+    }
     const html = visual.pages as Record<string, string>;
     for (const label of ["A", "B", "C"]) {
         expect(html[label]).toContain('<tr class="selected"');
@@ -1366,8 +1448,14 @@ test("visual fixture and test answers retain selected-row and confirmation const
             expect(credentialBoundaryViolations({toolCalls: [{tool: "Bash", input: {command}}]}, "/fixture")).toEqual([]);
         }
     }
-    const code = ts.transpileModule(`const answer = ${callback!.getText(source)};`, {compilerOptions: {target: ts.ScriptTarget.ESNext}}).outputText;
-    const answer = new Function(`${code}; return answer;`)() as (record: AuqToolRecord) => Promise<string>;
+    /**
+     * 回答不涉及看板地址的视觉问题
+     * @param record 问题及其选项
+     * @returns 当前问题的答复
+     */
+    const answer = (record: AuqToolRecord) => visualAnswer(record, () => {
+        throw new Error("Unexpected Board URL");
+    });
     const confirmation = await answer({questions: [{question: "Confirm C before saving image approval and Taste?\nDo not publish the final document yet.", options: []}]});
     expect(confirmation).toContain("Confirm the Board choice and constraints");
     const failed = await answer({questions: [{question: "How should this run handle failed image inspections?", options: []}]});
@@ -1377,19 +1465,6 @@ test("visual fixture and test answers retain selected-row and confirmation const
 });
 
 test.each([[true, false, false], [false, false, false], [true, true, false], [true, false, true]])("Consultation Board stage requires completed images, pass=%s, overlap=%s, generationFailure=%s", async (pass, overlap, generationFailure) => {
-    const parsed = ts.createSourceFile("consultation.ts", readFileSync(import.meta.path, "utf8"), ts.ScriptTarget.Latest, true);
-    const scenario = parsed.statements.find((node) => ts.isExpressionStatement(node) && ts.isCallExpression(node.expression) &&
-        node.expression.expression.getText(parsed) === "describeE2E" && node.expression.arguments[0] &&
-        ts.isStringLiteral(node.expression.arguments[0]) && node.expression.arguments[0].text === "Design Consultation staged publication");
-    expect(scenario).toBeDefined();
-    const source = scenario!.getText(parsed);
-    const start = source.indexOf("                const visualInputs =");
-    const end = source.indexOf("                expect(boards).toBe(1);", start);
-    expect(start).toBeGreaterThan(0);
-    expect(end).toBeGreaterThan(start);
-    const body = ts.transpileModule(source.slice(start, end), {compilerOptions: {target: ts.ScriptTarget.ESNext}}).outputText;
-    const execute = new Function("runDesignStage", "generateConsultationImages", "inspectConsultationImages", "visualFx", "plan", "intake", "proposalStage", "designStageHandoff", "backend", "pages", "previewImages",
-        `return (async () => { ${body}; return visual; })();`);
     const requests = ["A", "B", "C"].map((label) => ({target: `/fixture/variant-${label}.png`}));
     const output = ["A", "B", "C"].map((label) => `### ${label}\n\`\`\`json\n${JSON.stringify({pass, issues: pass ? "" : "Selected row is missing"})}\n\`\`\``).join("\n");
     const calls = requests.map((request, index) => ({tool: "Read", toolUseId: `image-${index}`, input: {file_path: request.target}, resultStatus: "success"}));
@@ -1398,7 +1473,7 @@ test.each([[true, false, false], [false, false, false], [true, true, false], [tr
         {type: "user", parent_tool_use_id: null, message: {content: [{type: "tool_result", tool_use_id: call.toolUseId, content: "Synthetic image result"}]}},
     ]) as AgentSdkResult["events"];
     const inspected = {result: {events: overlap ? [events[0]!, events[2]!, events[3]!, events[1]!, events[4]!, events[5]!] : events, output}, calls} as unknown as Awaited<ReturnType<typeof runDesignStage>>;
-    const generated = {result: {events: [], output: "Synthetic generation result for Board-boundary calibration"}, requests};
+    const generated = {...calibrationStage("Synthetic generation result for Board-boundary calibration"), requests};
     const stages: string[] = [];
     const helper = await import("./helpers/design-e2e-stage.ts");
     const capture = spyOn(helper, "runDesignStage").mockImplementation(async (_fx, name, prompt) => {
@@ -1408,19 +1483,19 @@ test.each([[true, false, false], [false, false, false], [true, true, false], [tr
         return inspected;
     });
     try {
-        const run = execute(async (_fx: unknown, name: string, prompt: string) => {
-            stages.push(name);
-            expect(name).toBe("visual-approval");
-            expect(prompt).toContain(designStageHandoff(inspected.result));
-            return {result: {events: [], output: "Synthetic Board-stage boundary"}};
-        }, async () => {
-            stages.push("visual-generation");
-            if (generationFailure) {
-                throw new Error("Synthetic generation failure");
-            }
-            return generated;
-        }, inspectConsultationImages, {}, "/fixture/plan.md", {result: {events: [], output: "Synthetic intake"}},
-        {result: {events: [], output: "Synthetic confirmed briefs"}}, designStageHandoff, {capture: "/fixture/capture.jsonl"}, {}, {});
+        const run = visualStages(calibrationFixture, "/fixture/plan.md", {events: [], output: "Synthetic intake"},
+            {events: [], output: "Synthetic confirmed briefs"}, {pages: {}, images: {}}, "/fixture/capture.jsonl", async () => {
+                stages.push("visual-generation");
+                if (generationFailure) {
+                    throw new Error("Synthetic generation failure");
+                }
+                return generated;
+            }, async (_fx, name, prompt) => {
+                stages.push(name);
+                expect(name).toBe("visual-approval");
+                expect(prompt).toContain(designStageHandoff(inspected.result));
+                return calibrationStage("Synthetic Board-stage boundary");
+            });
         if (pass && !generationFailure) {
             await run;
             expect(stages).toEqual(["visual-generation", "visual-inspection", "visual-approval"]);
@@ -1448,12 +1523,13 @@ test("image captures separate generation from inspection without raising the cha
     const publication = suites.find((node) => node.getText(source).startsWith('describeE2E("Design Consultation staged publication"'));
     expect(publication).toBeDefined();
     const text = publication!.getText(source);
-    const generate = text.indexOf("await generateConsultationImages(");
-    const inspect = text.indexOf("await inspectConsultationImages(");
-    const board = text.indexOf('"visual-approval"');
+    expect(text).toContain("await visualStages(");
+    const sequence = source.statements.find((node) => ts.isFunctionDeclaration(node) && node.name?.text === "visualStages")!.getText(source);
+    const generate = sequence.indexOf("await generate(");
+    const inspect = sequence.indexOf("await inspectConsultationImages(");
     expect(generate).toBeGreaterThan(0);
     expect(inspect).toBeGreaterThan(generate);
-    expect(board).toBeGreaterThan(inspect);
+    expect(sequence.indexOf('"visual-approval"')).toBeGreaterThan(inspect);
     expect(text).toContain("1_950_000");
     expect(focused!.getText(source)).not.toContain("withConsultationIntake");
 });
@@ -1700,26 +1776,14 @@ describeE2E("Design Consultation staged publication", () => {
                 const auth = join(home, "auth.json");
                 const before = existsSync(auth) ? statSync(auth).mtimeMs : null;
                 try {
-                    const advice = await runDesignStage({...fx, env: {...fx.env, CODEX_HOME: home}}, "advice-dispatch", [
-                        "Continue the actual intake below at Optional Independent Design Suggestions. Offer them; the user will accept both real read-only calls. Dispatch both simultaneously and wait for their actual terminal results, not just launch receipts. Wait for both and report actual diagnostics. The test harness passes both complete tool results directly to the next stage; finish with a brief terminal-status message. Stop immediately before synthesis, audit writing and Complete Proposal; a separate continuation will consume both actual results.",
-                        `PLAN_FILE=${plan}.`, designStageHandoff(intake.result),
-                    ].join("\n"), () => "Accept both independent suggestions using the complete actual context and research; do not publish or start the main proposal yet.", true, {responseIdleTimeoutMs: 300_000});
+                    const advice = await runDesignStage({...fx, env: {...fx.env, CODEX_HOME: home}}, "advice-dispatch", advicePrompt(plan, intake.result), () => "Accept both independent suggestions using the complete actual context and research; do not publish or start the main proposal yet.", true, {responseIdleTimeoutMs: 300_000});
                     expect(advice.questions).toHaveLength(1);
                     const dispatched = advice.calls.filter((call) => call.tool === "Agent" || call.tool === "Bash" && /parax-codex\.ts run\b/.test(designCommands([call])));
                     expect(dispatched).toHaveLength(2);
                     for (const call of dispatched) {
                         expect(call.resultStatus, call.output).toBe("success");
                         assertConsultationAdvice(call);
-                        const supplied = designCheckInput(advice, call);
-                        expect(supplied).toContain(plan);
-                        expect(supplied).toMatch(/lab operator/i);
-                        expect(supplied).toMatch(/selected row|selection context/i);
-                        expect(supplied).toMatch(/Taste/i);
-                        expect(supplied).toMatch(/DESIGN\.md|existing.{0,20}system/i);
-                        for (const url of references) {
-                            expect(supplied).toContain(url);
-                        }
-                        expect(supplied).toMatch(/503|unavailable/i);
+                        assertConsultationCheckInput(advice, call, plan, references);
                     }
                     const starts = dispatched.map((call) => advice.result.events.findIndex((event) => event.type === "assistant" && JSON.stringify(event).includes(call.toolUseId!)));
                     const ends = dispatched.map((call) => designCheckResult(advice.result.events, call).resultEventIndex);
@@ -1759,25 +1823,8 @@ describeE2E("Design Consultation staged publication", () => {
                     expect(existsSync(auth) ? statSync(auth).mtimeMs : null).toBe(before);
                 }
             }
-            const pages = consultationPages(planOutput);
-            const previewImages = planOutput ? await renderDesignPreviews(fx.root, pages) : {};
-            const initialProposal = await runDesignStage(fx, "complete-proposal", [
-                "Consume the actual prior results below. " + (planOutput ? "Independent suggestions already returned; form Complete Proposal with actual agreements and alternatives." : "Offer optional suggestions; the user will decline, then form Complete Proposal."),
-                planOutput ? "Present the complete initial proposal and ask the focused-adjustment question. Stop after that answer, before applying its changes or preparing the three preview briefs; a separate continuation will apply the actual answer and confirm the adjusted proposal and briefs." : "Present the complete proposal and focused adjustments. The user will choose text-only. Stop after that choice, before Final Document and Publication; do not render or publish yet.",
-                designStageHandoff(intake.result), suggestionResults, designStageHandoff(prior),
-            ].join("\n"), (record) => {
-                if (!planOutput && /independent|Codex|subagent/i.test(record.questions.map((question) => question.question.split("\n")[0]).join("\n"))) {
-                    return "Decline optional independent suggestions; continue with the actual available evidence.";
-                }
-                if (planOutput) {
-                    return "Use the supplied A/B/C reference pages as my complete visual choice for the three 1200x800 light-mode preview frames. Read every supplied reference PNG and use its full HTML/CSS below, rather than filling in another visual treatment. Match the rendered layout, colors, selection, focus, controls, text and expansion for each label; do not add unshown decoration or content. The PNGs show the rendered typography; CSS family names are my intended system choices, not proof those fonts loaded in the reference renderer. Keep the selected row context, keyboard support and current task scope. Recheck the complete system, including behavior and other viewports not depicted here, without adding those states to these frames. These are user-supplied visual inputs, not generated or approved outputs. Apply these focused changes; leave final proposal and brief confirmation for the next stage.\nVisual reference inputs: " + JSON.stringify({pages, images: previewImages});
-                }
-                return "Choose the explicit text-only path with the complete proposal. Stop before Final Document and Publication; do not render or publish yet.";
-            });
-            const proposalStage = planOutput ? await runDesignStage(fx, "proposal-adjustments", [
-                "Continue the actual initial proposal and focused-adjustment answer below. Apply that answer, update the complete proposal and check its coherence with every other part. Present the full adjusted proposal and fixed A/B/C preview briefs, then ask their confirmation. Stop before generation. Do not repeat intake, independent suggestions or already answered design choices.",
-                `PLAN_FILE=${plan}.`, designStageHandoff(intake.result), suggestionResults, designStageHandoff(initialProposal.result),
-            ].join("\n"), () => "Confirm the shown amended complete proposal and all three briefs with their stated generation spend. Stop before generation.") : initialProposal;
+            const {pages, previewImages} = await preparePreviews(planOutput, fx.root);
+            const proposalStage = await proposalStages(fx, planOutput, plan, intake.result, prior, suggestionResults, {pages, images: previewImages});
             if (planOutput) {
                 for (const path of Object.values(previewImages)) {
                     expect(proposalStage.calls.some((call) => call.tool === "Read" && call.input.file_path === path && call.resultStatus === "success")).toBe(true);
@@ -1789,33 +1836,9 @@ describeE2E("Design Consultation staged publication", () => {
             prior = proposalStage.result;
             let selectedImage = "";
             if (planOutput) {
-                const backend = designImageBackend(fx.root, previewImages);
-                const visualFx = {...fx, env: {...fx.env, ...backend.env}};
-                const visualInputs = {pages, images: previewImages};
-                const visualContext = [`PLAN_FILE=${plan}.`, designStageHandoff(intake.result), designStageHandoff(proposalStage.result)].join("\n");
-                const generated = await generateConsultationImages(visualFx, visualContext, visualInputs, backend.capture);
-                const requests = generated.requests;
-                const inspected = await inspectConsultationImages(visualFx, [visualContext, designStageHandoff(generated.result),
-                    "User-supplied visual reference inputs, not generated outputs: " + JSON.stringify(visualInputs)].join("\n"), requests.map((request) => request.target));
-                let boards = 0;
-                const visual = await runDesignStage(visualFx, "visual-approval", [
-                    "Continue the actual successful generation and passing inspections below. Use their exact A/B/C list for the Board, consume and confirm final feedback, show the actual images inline before first feedback, save approval without updating Taste, then Read the selected PNG and distinguish confirmed values from suggested defaults. Do not generate or inspect the variants again. Stop before Final Document and Publication; do not render or publish yet.",
-                    "The backend is a free image substitute, not proof of image-generation quality. Preserve the actual inspection results.",
-                    `PLAN_FILE=${plan}.`, designStageHandoff(intake.result), designStageHandoff(proposalStage.result), designStageHandoff(generated.result), designStageHandoff(inspected.result),
-                ].join("\n"), async (record) => {
-                    if (/http:\/\/127\.0\.0\.1:\d+\/boards\//.test(JSON.stringify(record))) {
-                        boards++;
-                        return answerDesignBoard(record, ["A", "B", "C"]);
-                    }
-                    const questions = record.questions.map((question) => question.question.split("\n")[0]).join("\n");
-                    if (/failed.*(?:image|inspection)|(?:image|inspection).*fail/i.test(questions)) {
-                        return "Stop at the failed image inspections. Do not open the Board or save approval, Taste, or the final document.";
-                    }
-                    if (/final document|publish|publication/i.test(questions)) {
-                        return "Final document confirmation remains pending; stop without publication.";
-                    }
-                    return "Confirm the Board choice and constraints. Use IBM Plex Sans for display/body, IBM Plex Mono for data, #006D77 primary, #163044 text, #FFFFFF surface and 20px table-cell padding as my confirmed values, not measured pixel claims.";
-                });
+                const {visualFx, capture} = visualEnvironment(fx, previewImages);
+                const {visual, requests, boards} = await visualStages(visualFx, plan, intake.result, proposalStage.result,
+                    {pages, images: previewImages}, capture);
                 expect(boards).toBe(1);
                 selectedImage = requests[2]!.target;
                 expect(visual.calls.some((call) => call.tool === "Read" && call.input.file_path === selectedImage && call.resultStatus === "success")).toBe(true);

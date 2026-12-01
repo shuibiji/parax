@@ -7,7 +7,7 @@ import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {setupSkillFixture, evalsEnabled, evalsModel, type EvalsTier} from "./helpers/e2e-fixture.ts";
 import {runSkill, type RunSkillOptions, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractSectionReads, missingRequiredReads, readsOutsideFixture}
+import {mainSessionText, extractSectionReads, missingRequiredReads, readsOutsideFixture}
     from "./helpers/transcript-analysis.ts";
 import {CARVE_GUARDS} from "./helpers/skill-coverage-registry.ts";
 import {checkCaseShape} from "./helpers/bdd-case-shape.ts";
@@ -226,7 +226,7 @@ async function execute(opts: {
         env: {
             HOME: fx.root,
             PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "spawned",
             ...(opts.env ?? {}),
         },
     });
@@ -236,33 +236,26 @@ async function execute(opts: {
 
 suite("gate")("main-chain sections and artifacts through real agents", () => {
     for (const item of [
-        {skill: "plan-review", marker: /Premise Gate|seven-dimension/i},
-        {skill: "plan-eng-review", marker: /six-dimension|Implementation Tasks|Failure Modes/i},
+        {skill: "plan-review", marker: /Premise Challenge|Review Sections/i},
+        {skill: "plan-eng-review", marker: /Implementation Tasks|Failure Modes/i},
     ]) {
-        test(`${item.skill} reads its section and produces a complete review`, async () => {
+        test(`${item.skill} reads and applies its review sections`, async () => {
             const {fx, result} = await execute({
                 skill: item.skill,
                 fixtures: {"PLAN.md": PLAN},
                 maxTurns: 24,
                 /**
-                 * 构造主链 Skill 场景提示
-                 * @param root 隔离运行时根目录
-                 * @param skillPath Skill 文档路径
-                 * @returns 场景提示
+                 * 要求代理用分段准则分析夹具计划
+                 * @param root 夹具根目录
+                 * @param skillPath 评审入口
                  */
-                /**
-             * 构造主链 Skill 场景提示
-             * @param root 隔离运行时根目录
-             * @param skillPath Skill 文档路径
-             * @returns 场景提示
-             */
-            prompt: (root, skillPath) => `Automated execution test. Read ${skillPath} and EXECUTE its review against the already-located plan ${root}/PLAN.md. Skip only preamble and locator commands; the plan path is authoritative. External search and second voice are unavailable, so follow the documented degraded path. When instructed, actually Read ${root}/skills/${item.skill}/sections/review-sections.md. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's section self-check. No Bash or Agent.`,
+                prompt: (root, skillPath) => `Read ${skillPath}. Focus on section consumption only: read its review-sections.md via the production pointer, then explain how its named checks apply to ${root}/PLAN.md. Stop before decisions, publication or ledger writes.`,
             });
             try {
                 assertSafeRun(result, fx.root);
                 expect(missingRequiredReads(result, CARVE_GUARDS[item.skill]!.requiredReads))
                     .toEqual([]);
-                const report = readFileSync(join(fx.root, "REPORT.md"), "utf8");
+                const report = result.output;
                 expect(report).toMatch(item.marker);
                 expect(report.length).toBeGreaterThan(300);
             } finally {
@@ -300,7 +293,7 @@ suite("gate")("main-chain sections and artifacts through real agents", () => {
              * @param planPath 已发布的正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, planPath) => `Read ${skillPath} and EXECUTE plan-case-review using the already-selected ${planPath}. The review ledger is empty and the user explicitly chose to continue after the documented warning. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, save it as the independent CASE for the selected Plan with the production writer, then use the production review-log command to persist the completed direct plan-case-review and any applicable outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
+            prompt: (root, skillPath, planPath) => `Read ${skillPath} and EXECUTE plan-case-review using the already-selected ${planPath}. You MUST Read ${root}/skills/bdd/SKILL.md and apply it. Do not call external models or ask questions. Stage one complete CASE body, validate it, save it as the independent CASE for the selected Plan with the production writer, then use the production review-log command to persist the completed direct plan-case-review and any applicable outside-voice records. Bash is allowed only for those documented commands; do not call Agent.`,
         });
         try {
             expect(["success", "stopped_early"]).toContain(result.exitReason);
@@ -440,7 +433,7 @@ suite("periodic")("complete main-chain actions through real agents", () => {
              * @param skillPath Skill 文档路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. Codex is disabled. Do not fix the planted issue. Write findings to ${root}/REVIEW.md. Do not push, create a PR, or ask a human.`,
+            prompt: (root, skillPath) => `Read ${skillPath} and EXECUTE standalone review of the current repository. There is no plan; do not claim plan or case acceptance. Inspect src/auth.js and apply ${root}/skills/review/checklist.md plus the selected checklists under ${root}/skills/checklists/references/. Codex is disabled. Do not fix the planted issue. Report the findings in the main session and record the standalone review in the branch ledger. Do not push, create a PR, or ask a human.`,
         });
         try {
             assertSafeRun(result, fx.root);
@@ -448,7 +441,10 @@ suite("periodic")("complete main-chain actions through real agents", () => {
             for (const section of CARVE_GUARDS["review"]!.requiredReads) {
                 expect(successfulReads(result)).toContain(join(fx.root, "skills", "review", "sections", section));
             }
-            const report = readFileSync(join(fx.root, "REVIEW.md"), "utf8").toLowerCase();
+            const report = mainSessionText(result).toLowerCase();
+            expect(result.toolCalls.some((call) => !call.subagentOf && call.tool === "Bash" &&
+                call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)) &&
+                /"type"\s*:\s*"review"/.test(call.output) && /"plan"\s*:\s*"none"/.test(call.output))).toBe(true);
             expect(report).toMatch(/password|credential|secret|sensitive/);
             expect(report).toMatch(/console\.log|log/);
             expect(report).toMatch(/standalone|no plan/);

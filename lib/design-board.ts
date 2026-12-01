@@ -121,9 +121,6 @@ document.querySelectorAll('[data-action]').forEach(button => {
         });
     });
 });
-/**
- * 收集方案选择和用户文字
- */
 function collectFeedback() {
     const selected = document.querySelector('input[name="preferred"]:checked');
     const comments = {};
@@ -136,9 +133,6 @@ function collectFeedback() {
     const overall = document.getElementById('overall').value;
     return {preferred:selected ? selected.value : null, ratings, comments, overall:overall.trim() ? overall : null};
 }
-/**
- * 等待同一个看板重新加载
- */
 function poll() {
     let ticks = 0;
     const timer = setInterval(async () => {
@@ -164,10 +158,6 @@ function poll() {
         }
     }, 2000);
 }
-/**
- * 提交反馈并显示服务端确认结果
- * @param regenerateAction 重新生成要求，正式提交时不传
- */
 async function send(regenerateAction) {
     const input = collectFeedback();
     const regenerated = regenerateAction !== undefined;

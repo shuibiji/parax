@@ -21,7 +21,7 @@ bun "${PARAX_ROOT}/bin/parax-todos.ts" reorganize "$TODO_INPUT"
 
 Reorganize returns a status, not a list of items. Use `check` to get the current open records and their IDs for the comparison. Reuse a current snapshot if recovery already supplied it.
 
-For a canonical file, compare each returned `open` record with the release diff, commits, and scope already collected. Complete only an item whose whole `what` the diff and commits clearly prove done; uncertain items stay open. For each proven item prepare `id`, the exact `X.Y.Z` release version, and UTC `YYYY-MM-DD` date in order. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
+For a canonical file, compare each returned `open` record with the release diff, commits, and scope already collected. Complete only an item whose whole `what` the diff and commits clearly prove done; uncertain items stay open. For each proven item prepare `id`, the exact `X.Y.Z` release version, and UTC `YYYY-MM-DD` date. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-todos.ts" complete "$TODO_INPUT"

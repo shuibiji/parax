@@ -45,7 +45,7 @@ function isolatedEnv(fx: SkillFixture): Record<string, string> {
     return {
         HOME: fx.root,
         PARAX_STATE_ROOT: join(fx.root, ".parax"),
-        PARAX_SESSION_KIND: "headless",
+        PARAX_SESSION_KIND: "spawned",
     };
 }
 

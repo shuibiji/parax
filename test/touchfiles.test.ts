@@ -2,7 +2,7 @@
  * @fileoverview 验证付费用例按改动选择的匹配规则与登记完整性
  */
 import {describe, expect, test} from "bun:test";
-import {readFileSync, readdirSync} from "node:fs";
+import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
 import {
     E2E_TOUCHFILES,
@@ -48,9 +48,57 @@ describe("paid test selection by changed files", () => {
     test("selects only tests driven by one Skill product", () => {
         const result = selectTests(["skills/ship/SKILL.md"]);
         expect(result.selected).toContain("test/skill-e2e-ship-mode-routing.test.ts");
-        expect(result.selected).not.toContain("test/skill-e2e-auq-format.test.ts");
-        expect(result.skipped).toContain("test/skill-e2e-auq-format.test.ts");
+        expect(result.selected).toContain("test/skill-e2e-auq-format.test.ts");
+        expect(result.skipped).toContain("test/skill-e2e-bdd.test.ts");
         expect(result.reason).toBe("diff");
+    });
+
+    test("a paid file selects itself without a matching dependency", () => {
+        const file = "test/skill-e2e-auq-format.test.ts";
+        expect(selectTests([file]).selected).toEqual([file]);
+    });
+
+    test("selects consumers of routing, formal Plans and review receipts", () => {
+        for (const [suites, dependencies] of [
+            [["auq-invocation"], ["case-review", "context-restore", "context-save", "learn", "autoplan", "codex", "implement", "plan-case-review", "plan-eng-review", "plan-review", "qa", "qa-only", "review", "ship", "plan-design-review"].map((skill) => `skills/${skill}/SKILL.md`)],
+            [["auq-format"], ["plan", "plan-review", "review", "plan-eng-review", "plan-case-review", "autoplan", "implement", "ship"].map((skill) => `skills/${skill}/SKILL.md`)],
+            [["exception-branches"], ["autoplan", "plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "implement", "review"].map((skill) => `skills/${skill}/SKILL.md`)],
+            [["no-plan-branches"], ["skills/implement/SKILL.md"]],
+            [["exception-branches", "no-plan-branches"], ["test/helpers/plan-case-fixture.ts", "test/helpers/agent-sdk-runner.ts", "scripts/resolvers/gen-benefits-from.ts"]],
+            [["carve-ab", "review-finding-floor"], ["test/helpers/review-finding-floor.ts", "test/helpers/command-file-operands.ts", "test/helpers/agent-sdk-runner.ts", "bin/parax-review-log.ts"]],
+            [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/plan-artifact.ts", "bin/parax-plan.ts"]],
+            [["exception-branches", "auq-fallback"], ["lib/plan-artifact.ts"]],
+            [["auq-fallback", "no-plan-branches"], ["bin/parax-slug.ts"]],
+            [["auq-fallback"], ["scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts"]],
+            [["design-consultation", "design-shotgun", "tdd-branches"], ["test/helpers/command-file-operands.ts"]],
+            [["review-finding-floor", "tdd-entry", "tdd-branches"], ["test/helpers/llm-judge.ts"]],
+            [["dynamic-generators"], ["scripts/resolvers/gen-browser-capability-probe.ts", "scripts/resolvers/gen-design-review-lite.ts", "bin/parax-context-recovery.ts"]],
+            [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],
+            [["qa"], ["lib/case-artifact.ts"]],
+            [["autoplan-chain"], ["skills/plan-design-review/SKILL.md", "skills/plan-case-review/SKILL.md", "skills/bdd/SKILL.md", "bin/parax-phase-tasks.ts"]],
+            [["design-review-lite"], ["lib/design-system-artifact.ts"]],
+            [["auq-invocation", "review-finding-floor", "carve-ab", "main-workflows", "ship-subagent-steps"], ["test/helpers/transcript-analysis.ts"]],
+            [["design-review-lite", "ship-release-steps"], ["bin/parax-evidence.ts"]],
+            [["auq-format"], ["lib/branch-policy.ts", "bin/parax-branch-policy.ts", "lib/project-settings.ts"]],
+            [["auq-invocation", "routing"], ["lib/routing-rules.ts", "scripts/resolvers/preamble/gen-routing-injection.ts"]],
+        ] as const) {
+            for (const path of dependencies) {
+                const selected = selectTests([path]).selected;
+                for (const suite of suites) {
+                    expect(selected, path).toContain(`test/skill-e2e-${suite}.test.ts`);
+                }
+            }
+        }
+        expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).skipped)
+            .toContain("test/skill-e2e-autoplan-chain.test.ts");
+        for (const cli of ["bin/parax-preamble-start.ts", "bin/parax-context-recovery.ts"]) {
+            const {selected, skipped} = selectTests([cli]);
+            expect(selected).toContain("test/skill-e2e-auq-invocation.test.ts");
+            expect(selected).toContain("test/skill-e2e-context-checkpoint.test.ts");
+            expect(skipped).toContain("test/skill-e2e-qa.test.ts");
+            expect(skipped).toContain("test/skill-e2e-design-quality.test.ts");
+            expect(skipped).toContain("test/skill-e2e-tdd-entry.test.ts");
+        }
     });
 
     test("selects all five suites that import the artifact handoff helper", () => {
@@ -63,6 +111,7 @@ describe("paid test selection by changed files", () => {
         ];
         expect(selectTests(["test/helpers/artifact-handoff.ts"]).selected.sort()).toEqual(suites);
         const selected = selectTests(["lib/case-artifact.ts"]).selected;
+        expect(selected).toContain("test/skill-e2e-autoplan-chain.test.ts");
         for (const suite of suites) {
             expect(selected).toContain(suite);
         }
@@ -210,6 +259,9 @@ describe("paid test registry completeness", () => {
 
     test("gives every test a pattern and every literal global dependency a file", () => {
         for (const [name, patterns] of Object.entries(E2E_TOUCHFILES)) {
+            for (const path of patterns.filter((pattern) => !pattern.includes("*"))) {
+                expect(existsSync(join(ROOT, path)), `${name}: ${path}`).toBe(true);
+            }
             expect(patterns.length, `${name} has no dependency patterns`).toBeGreaterThan(0);
         }
         for (const pattern of GLOBAL_TOUCHFILES) {

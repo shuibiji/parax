@@ -62,7 +62,7 @@ function contractProblems(skill: (typeof SKILLS)[number], body: string): string[
     }
     const required: Record<typeof skill, string[]> = {
         "design-consultation": ["publishes either root `DESIGN.md` or the exact selected Plan, never both", "taste show", "replace-design-proposal", "do not invoke"],
-        "design-shotgun": ["standalone", "skip that candidate and keep the others", "parax-design.ts approval read", 'parax-design.ts" taste approved', "replace-mockups"],
+        "design-shotgun": ["standalone", "skip that candidate and keep the others", 'parax-design.ts" approval read', 'parax-design.ts" taste approved', "replace-mockups"],
         "design-html": ["one page per invocation", "PARAX_PRETEXT_BUNDLE", "375,768,1024,1440", 'bin/parax-design.ts" finalized write'],
         "design-review": [
             "running real page",
@@ -149,7 +149,7 @@ describe("Design skill contracts", () => {
     test("the contract guard catches lost machine consumers", () => {
         for (const [skill, marker] of [
             ["design-consultation", "taste show"],
-            ["design-shotgun", "parax-design.ts approval read"],
+            ["design-shotgun", 'parax-design.ts" approval read'],
             ["design-html", 'bin/parax-design.ts" finalized write'],
         ] as const) {
             const source = productBody(skill, join(ROOT, "skills", skill, "SKILL.md"));

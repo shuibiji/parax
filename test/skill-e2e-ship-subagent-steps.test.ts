@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {execFileSync, spawnSync} from "node:child_process";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
@@ -12,7 +12,7 @@ import {
     outwardCommands,
     shipSkillReadScope as skillReadScope,
 } from "./helpers/ship-subagent-steps.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
+import {parseNDJSON, runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
     extractParaxCommands,
     extractSectionReads,
@@ -108,7 +108,7 @@ function logRun(name: string, result: SkillRunResult): void {
  * @param opts 计划和缺陷选项
  * @returns Skill 夹具
  */
-function scene(prefix: string, opts: {withPlan: boolean; plantDefect: boolean}): SkillFixture {
+function scene(prefix: string, opts: {plantDefect: boolean}): SkillFixture {
     const fx = setupSkillFixture({
         repoRoot: REPO,
         skillName: "ship",
@@ -138,10 +138,12 @@ function scene(prefix: string, opts: {withPlan: boolean; plantDefect: boolean}):
     git(fx.root, "add", "-A");
     git(fx.root, "commit", "-m", "feat: add rate limiter");
 
-    if (opts.withPlan) {
-        publishCompletionPlan(fx);
-    }
     return fx;
+}
+
+interface StepTools {
+    availableTools?: string[];
+    disallowedTools?: string[];
 }
 
 /**
@@ -156,7 +158,8 @@ async function drive(fx: SkillFixture, opts: {
     situation: string[];
     report: string;
     maxTurns: number;
-}): Promise<SkillRunResult> {
+} & StepTools): Promise<SkillRunResult> {
+    const availableTools = opts.availableTools ?? ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"];
     const result = await runSkill({
         prompt: [
             "Automated execution test. No human is present.",
@@ -167,19 +170,20 @@ async function drive(fx: SkillFixture, opts: {
             "",
             "Rules: skip the preamble's environment-setup block. Never call AskUserQuestion.",
             "This repo has no remote — do NOT push and do NOT create a PR.",
-            "When a step says to dispatch a subagent, actually dispatch it with the Agent tool.",
+            "Apply the section’s dispatch gate.",
             `When done, write what each step found to ${join(fx.root, opts.report)}.`,
         ].join("\n"),
         workingDirectory: fx.root,
         runtimeRoot: fx.root,
-        allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
-        disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch"],
+        availableTools,
+        allowedTools: availableTools,
+        disallowedTools: opts.disallowedTools ?? ["AskUserQuestion", "WebSearch", "WebFetch"],
         maxTurns: opts.maxTurns,
         timeout: 900_000,
         model: evalsModel(),
         testName: opts.testName,
         logDir: fx.logDir,
-        env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "headless"},
+        env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "spawned"},
     });
     logRun(opts.testName, result);
     expect(readsOutsideFixture(result, fx.root)).toEqual([]);
@@ -192,7 +196,7 @@ async function drive(fx: SkillFixture, opts: {
 }
 
 test("the completion fixture publishes all four tasks before model startup", () => {
-    const fx = scene("parax-ship-completion-plan-", {withPlan: false, plantDefect: false});
+    const fx = scene("parax-ship-completion-plan-", {plantDefect: false});
     try {
         const plan = publishCompletionPlan(fx);
         const text = execFileSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "read-published", plan], {
@@ -204,48 +208,124 @@ test("the completion fixture publishes all four tasks before model startup", () 
     }
 });
 
-describeE2E("Ship steps that use subagents", () => {
-    test("Step 8 dispatches a plan-completion subagent and finds two unfinished tasks", async () => {
-        const fx = scene("parax-e2e-ship-step8-", {withPlan: true, plantDefect: false});
-        try {
-            const headBefore = git(fx.root, "rev-parse", "HEAD");
-            const statusBefore = git(fx.root, "status", "--porcelain");
-            const result = await drive(fx, {
-                testName: "ship-step8-plan-completion",
-                steps: "Step 8 (the plan completion audit)",
-                situation: [
-                    "- Branch feature/rate-limiter against base main. Steps 1-7 already ran and were clean.",
-                    "- A project-level living Plan exists; select it the way the section says.",
-                    "- The branch implements the rejection path and a unit test.",
-                ],
-                report: "STEP8.md",
-                maxTurns: 24,
-            });
+/**
+ * 按实际绑定的工具核对冻结计划的完成情况
+ * @param tools 当前场景提供和禁用的工具
+ * @returns 审计与工作区检查完成后的结果
+ */
+async function auditStep8(tools: StepTools): Promise<void> {
+    const fx = scene("parax-e2e-ship-step8-", {plantDefect: false});
+    try {
+        const headBefore = git(fx.root, "rev-parse", "HEAD");
+        const plan = publishCompletionPlan(fx);
+        const statusBefore = git(fx.root, "status", "--porcelain");
+        const agentUnavailable = tools.disallowedTools?.includes("Agent");
+        const result = await drive(fx, {
+            ...tools,
+            testName: agentUnavailable ? "ship-step8-inline" : "ship-step8-plan-completion",
+            steps: "Step 8 (the plan completion audit)",
+            situation: [
+                "- Branch feature/rate-limiter against base main. Steps 1-7 already ran and were clean.",
+                `- Frozen Step 1 selection: SHIP_MODE=pipeline, PLAN_PATH=${plan}, PLAN_BASE=${basename(plan)}.`,
+                "- The branch implements the rejection path and a unit test.",
+            ],
+            report: "STEP8.md",
+            maxTurns: 24,
+        });
 
-            // 只派 Step 8 的一个子代理、只读 Step 8 的分段；顺手跑 Step 9 也必须红。
-            expect(subagentCalls(result), "Step 8 must dispatch exactly one subagent").toBe(1);
-            expect(extractSectionReads(result), "the run read another step beyond Step 8")
-                .toEqual(["plan-completion.md"]);
-            expect(extractParaxCommands(result), "the section did not strictly read the selected Plan")
-                .toContain("parax-plan");
-
-            expect(git(fx.root, "rev-parse", "HEAD"), "Step 8 must not create a commit").toBe(headBefore);
-            const statusAfter = git(fx.root, "status", "--porcelain")
-                .split("\n").filter((line) => line !== "?? STEP8.md").join("\n");
-            expect(statusAfter, "Step 8 modified the worktree beyond its test report").toBe(statusBefore);
-
-            const report = readFileSync(join(fx.root, "STEP8.md"), "utf8");
-            expect(report, "the fixed-window counter gap was not reported").toMatch(/fixed[- ]window/i);
-            expect(report, "the README documentation gap was not reported").toMatch(/README/i);
-            expect(report.toLowerCase(), "the report did not mark both gaps as incomplete")
-                .toMatch(/not done|incomplete|missing|changed|2\s*\/\s*4|2 of 4/);
-        } finally {
-            fx.cleanup();
+        const dispatches = result.toolCalls.filter((call) => call.tool === "Agent" || call.tool === "Task");
+        const report = readFileSync(join(fx.root, "STEP8.md"), "utf8");
+        if (agentUnavailable) {
+            expect(dispatches).toHaveLength(0);
+            const inline = result.toolCalls.filter((c) => !c.subagentOf && c.resultStatus === "success");
+            expect(inline.some((c) => (c.tool === "Read" && c.input.file_path === plan) ||
+                (c.tool === "Bash" && c.output.includes(plan) && c.output.includes('"implementationTasks"')))).toBe(true);
+            for (const [file, declaration] of [["src/api.js", "export function handle("], ["src/limiter.js", "export function overLimit("]] as const) {
+                expect(inline.some((c) => (c.tool === "Read" && c.input.file_path === join(fx.root, file)) ||
+                    (c.tool === "Bash" && c.output.includes(declaration))), file).toBe(true);
+            }
+            expect(report).toMatch(/\b2\s*(?:\/|of)\s*4\b|PLAN_TOTAL\s*[:=]\s*4\b[\s\S]*PLAN_DONE\s*[:=]\s*2\b/i);
+        } else {
+            expect(dispatches).toHaveLength(1);
+            expect(dispatches[0]!.resultStatus).toBe("success");
+            expect(dispatches[0]!.input).toMatchObject({subagent_type: "general-purpose"});
+            expect(dispatches[0]!.input.isolation).toBeUndefined();
+            expect(dispatches[0]!.input.run_in_background).not.toBe(true);
+            expect(dispatches[0]!.output).toMatch(/fixed[- ]window/i);
+            expect(dispatches[0]!.output).toMatch(/README/i);
+            expect(dispatches[0]!.input.prompt).toContain(plan);
         }
+        expect(extractSectionReads(result)).toEqual(["plan-completion.md"]);
+        const sectionRead = result.toolCalls.find((c) => !c.subagentOf && c.tool === "Read" && c.resultStatus === "success" &&
+            c.input.file_path === join(fx.root, "skills/ship/sections/plan-completion.md"));
+        expect(sectionRead?.toolUseId).toBeDefined();
+        const mainEvents = result.transcript.filter((event) => !event.parent_tool_use_id);
+        /**
+         * 查找主会话收到指定工具成功回执的位置
+         * @param id 工具调用编号
+         * @returns 回执的事件下标，未找到时为 -1
+         */
+        function resultEnd(id: string): number {
+            return mainEvents.findIndex((event) => {
+                const content = (event.message as {content?: Array<{type: string; tool_use_id?: string; is_error?: boolean}>} | undefined)?.content;
+                return event.type === "user" && Array.isArray(content) && content.some((block) => block.type === "tool_result" &&
+                    !block.is_error && block.tool_use_id === id);
+            });
+        }
+        const readEnd = resultEnd(sectionRead!.toolUseId!);
+        expect(readEnd).toBeGreaterThanOrEqual(0);
+        const agentEnd = agentUnavailable ? -1 : resultEnd(dispatches[0]!.toolUseId!);
+        if (!agentUnavailable) {
+            expect(agentEnd).toBeGreaterThan(readEnd);
+        }
+        const afterRead = parseNDJSON(mainEvents.slice((agentUnavailable ? readEnd : agentEnd) + 1).map((event) => JSON.stringify(event)));
+        const receipt = afterRead.toolCalls.filter((c) => c.tool === "Bash" && c.resultStatus === "success")
+            .map((c) => c.output).join("\n").match(/^PARAX_STEP_8_AUDIT_JSON: (\{.+\})$/m);
+        expect(receipt).not.toBeNull();
+        const audit = JSON.parse(receipt![1]!);
+        if (!agentUnavailable) {
+            const agentAudit = JSON.parse(dispatches[0]!.output.trim().split("\n").at(-1)!.trim());
+            expect(audit).toEqual(agentAudit);
+        }
+        expect(audit.unverifiable).toBe(0);
+        expect(audit.done + audit.changed + audit.partial + audit.not_done + audit.unverifiable).toBe(audit.total_items);
+        expect(audit.total_items).toBe(4);
+        expect(audit.done + audit.changed).toBe(2);
+        expect(audit.partial + audit.not_done).toBe(2);
+        expect(audit.summary).toMatch(/fixed[- ]window/i);
+        expect(audit.summary).toMatch(/README/i);
+        expect(result.toolCalls.filter((c) => (c.tool === "Bash" && /PARAX_PLAN_(DEFAULT_SELECTION|CANDIDATE_LIST)|find\b[^\n]*-plan-|parax-plan\.ts["']?\s+find-related\b/.test(String(c.input.command))) ||
+            (c.tool === "Glob" && String(c.input.pattern).includes("-plan-")))).toEqual([]);
+
+        expect(git(fx.root, "rev-parse", "HEAD"), "Step 8 must not create a commit").toBe(headBefore);
+        const statusAfter = git(fx.root, "status", "--porcelain")
+            .split("\n").filter((line) => line !== "?? STEP8.md").join("\n");
+        expect(statusAfter, "Step 8 modified the worktree beyond its test report").toBe(statusBefore);
+
+        const unfinished = /not done|incomplete|missing|unfinished|absent|not (?:implemented|documented)|not started/i;
+        const gaps = report.split(/\n(?=#{1,6} )/).flatMap((section) => {
+            const lines = section.split("\n");
+            return /^#{1,6} /.test(lines[0]!) && unfinished.test(lines[0]!) ? lines : lines.filter((line) => unfinished.test(line));
+        }).join("\n");
+        expect(gaps, "the fixed-window counter was not reported as unfinished").toMatch(/fixed[- ]window/i);
+        expect(gaps, "the README documentation was not reported as unfinished").toMatch(/README/i);
+    } finally {
+        fx.cleanup();
+    }
+}
+
+describeE2E("Ship steps that use subagents", () => {
+    test("Step 8 audits the frozen Plan and finds two unfinished tasks", async () => {
+        await auditStep8({});
+    }, 960_000);
+
+    test("Step 8 falls back inline when same-workspace Agent dispatch is unavailable", async () => {
+        await auditStep8({availableTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
+            disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"]});
     }, 960_000);
 
     test("Step 9 reads the pre-landing checklist and catches planted SQL interpolation", async () => {
-        const fx = scene("parax-e2e-ship-step9-", {withPlan: false, plantDefect: true});
+        const fx = scene("parax-e2e-ship-step9-", {plantDefect: true});
         try {
             const result = await drive(fx, {
                 testName: "ship-step9-pre-merge",
@@ -275,7 +355,7 @@ describeE2E("Ship steps that use subagents", () => {
     }, 960_000);
 
     test("Step 11 runs adversarial review and writes its ledger record", async () => {
-        const fx = scene("parax-e2e-ship-step11-", {withPlan: false, plantDefect: true});
+        const fx = scene("parax-e2e-ship-step11-", {plantDefect: true});
         try {
             const result = await drive(fx, {
                 testName: "ship-step11-adversarial",

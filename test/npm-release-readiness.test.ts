@@ -155,7 +155,7 @@ describe("npm 1.0.0 release readiness", () => {
             expect(entries, path).toContain(path);
         }
         expect(entries.some((path) => path.includes("/.git/"))).toBe(false);
-        expect(entries.some((path) => path.startsWith("package/.notes/"))).toBe(false);
+        expect(entries.some((path) => path.startsWith("package/notes/"))).toBe(false);
         expect(entries.some((path) => path.startsWith("package/test/"))).toBe(false);
         expect(entries.some((path) => /(?:^|\/)\.npmrc$/.test(path))).toBe(false);
     });

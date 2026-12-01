@@ -47,7 +47,7 @@ describe("Browser capability policy", () => {
 
     test("keeps both generated Skills on the shared gate", () => {
         const root = join(import.meta.dir, "..", "skills");
-        for (const skill of ["design-review", "design-html"]) {
+        for (const skill of ["design-review", "design-html", "browse"]) {
             const text = readFileSync(join(root, skill, "SKILL.md"), "utf8");
             expect(occurrences(text, HEADING), skill).toBe(1);
             expect(text, skill).toContain(STATUS_COMMAND);

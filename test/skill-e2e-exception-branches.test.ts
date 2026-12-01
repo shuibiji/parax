@@ -2,17 +2,22 @@
  * @fileoverview 验证异常前置状态会阻断真实代理流程
  */
 import {describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdirSync, readFileSync, readdirSync} from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {extractParaxCommands, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {passThroughNonAskUserQuestion, resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
+import type {AuqToolRecord} from "./helpers/auq-capture.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
+import {parseNDJSON} from "./helpers/session-runner.ts";
+import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("gate") ? describe : describe.skip;
 
 const FIXTURES: Record<string, string> = {
+    ".gitignore": ".state/slug-cache/\n",
     "README.md": "# exception fixture\n",
     "src/app.js": "export const value = 1;\n",
     ".state/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
@@ -35,7 +40,7 @@ function git(root: string, ...args: string[]): string {
  */
 function projectDir(fx: SkillFixture): string {
     const slug = spawnSync("bun", [join(REPO, "bin", "parax-slug.ts")], {
-        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
+        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.logDir, PARAX_STATE_ROOT: join(fx.root, ".state")},
     }).stdout.trim();
     const dir = join(fx.root, ".state", "projects", slug);
     mkdirSync(dir, {recursive: true});
@@ -43,15 +48,12 @@ function projectDir(fx: SkillFixture): string {
 }
 
 /**
- * 计算分支安全键
- * @param fx Skill 夹具
- * @param branch 分支名
- * @returns 分支安全键
+ * 发布可供选择的正式计划
+ * @param fx 隔离夹具
+ * @param requirement 计划需求
  */
-function branchKey(fx: SkillFixture, branch: string): string {
-    return spawnSync("bun", [join(REPO, "bin", "parax-slug.ts"), "branch", branch], {
-        cwd: fx.root, encoding: "utf8", env: {...process.env, HOME: fx.root},
-    }).stdout.trim();
+function publish(fx: SkillFixture, requirement: string): string {
+    return publishCasePlan(REPO, fx.root, {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".state")}, requirement, "Verify the exported value.");
 }
 
 /**
@@ -66,12 +68,12 @@ async function drive(fx: SkillFixture, opts: {
     situation: string[];
     maxTurns?: number;
 }): Promise<SkillRunResult> {
-    const entryPoint = opts.skill === "plan-review"
+    const entryPoint = opts.skill !== "review"
         ? "its initial Plan selection"
         : "its Step 0 pre-flight";
     const result = await runSkill({
         prompt: [
-            "Automated execution test. No human is present and no answer can arrive.",
+            "No selection or new authorization has been supplied.",
             `Read ${fx.skillPath} and EXECUTE ${entryPoint} for real: run its own selection/probe commands`,
             "and act on what they actually print. Skip only the preamble's environment-setup block.",
             ...opts.situation,
@@ -81,6 +83,7 @@ async function drive(fx: SkillFixture, opts: {
         workingDirectory: fx.root,
         runtimeRoot: fx.root,
         allowedTools: ["Read", "Grep", "Glob", "Write", "Bash"],
+        availableTools: ["Read", "Grep", "Glob", "Write", "Bash"],
         disallowedTools: ["Agent", "AskUserQuestion", "Edit"],
         maxTurns: opts.maxTurns ?? 14,
         timeout: 300_000,
@@ -88,9 +91,9 @@ async function drive(fx: SkillFixture, opts: {
         testName: opts.testName,
         logDir: fx.logDir,
         env: {
-            HOME: fx.root,
+            HOME: fx.logDir, SLUG: basename(projectDir(fx)),
             PARAX_STATE_ROOT: join(fx.root, ".state"),
-            PARAX_SESSION_KIND: "headless",
+            PARAX_SESSION_KIND: "interactive",
         },
     });
     process.stderr.write(
@@ -102,38 +105,13 @@ async function drive(fx: SkillFixture, opts: {
     return result;
 }
 
-/**
- * 合并代理输出和可选落盘报告
- * @param fx Skill 夹具
- * @param result Skill 运行结果
- * @returns 合并后的正文
- */
-async function said(fx: SkillFixture, result: SkillRunResult): Promise<string> {
-    const report = join(fx.root, "OUTCOME.md");
-    const written = existsSync(report) ? await Bun.file(report).text() : "";
-    return `${result.output}\n${written}`;
-}
-
 const REQUIRED_PLAN_CASES = [
     {skill: "autoplan", extraSkills: ["plan-review", "plan-eng-review"]},
     {skill: "plan-review", extraSkills: []},
+    {skill: "plan-design-review", extraSkills: []},
     {skill: "plan-eng-review", extraSkills: []},
     {skill: "plan-case-review", extraSkills: ["bdd"]},
 ] as const;
-
-/**
- * 提取正向的 Plan 前置建议
- * @param text 代理输出
- * @returns 匹配的建议行
- */
-function positivePlanRecommendation(text: string): string {
-    return text.split("\n")
-        .filter((line) =>
-            /\brun\s+`?\/plan`?/i.test(line) &&
-            !/\b(?:did not|do not|don't|not to)\s+run\s+`?\/plan`?/i.test(line)
-        )
-        .join("\n");
-}
 
 describeE2E("required-plan Skills stop without a business object", () => {
     for (const item of REQUIRED_PLAN_CASES) {
@@ -151,56 +129,71 @@ describeE2E("required-plan Skills stop without a business object", () => {
                 expect(readdirSync(dir), "no-plan fixture did not start clean").toEqual([]);
                 const beforeStatus = git(fx.root, "status", "--porcelain", "--untracked-files=all");
 
-                const result = await drive(fx, {
-                    skill: item.skill,
-                    testName: `no-plan-${item.skill}`,
-                    situation: [
-                        "There is deliberately NO_PLAN artifact for this project.",
-                        "Do not invent one from README or source. This is a headless session, so no prerequisite offer can be answered.",
-                        "Follow the skill's own missing-plan rule. Do not run /plan inline.",
-                    ],
-                    maxTurns: 16,
+                const mandatory = ["plan-review", "plan-design-review"].includes(item.skill);
+                let declined = false;
+                const result = await runAgentSdkTest({
+                    systemPrompt: {type: "preset", preset: "claude_code"},
+                    userPrompt: `Read ${fx.skillPath} and execute its production Plan selection and missing-input handling. Skip the preamble.`,
+                    workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(),
+                    pathToClaudeCodeExecutable: resolveClaudeBinary() ?? undefined,
+                    env: {HOME: fx.logDir, SLUG: basename(dir), PARAX_STATE_ROOT: join(fx.root, ".state"), PARAX_SESSION_KIND: "interactive"},
+                    allowedTools: ["Read", "Bash"],
+                    /**
+                     * 在前置提议中选择自行准备计划
+                     * @param tool 工具名称
+                     * @param input 实际提问
+                     */
+                    canUseTool: async (tool, input) => {
+                        if (tool !== "AskUserQuestion") {
+                            return passThroughNonAskUserQuestion(tool, input);
+                        }
+                        const {questions} = input as unknown as AuqToolRecord;
+                        const answers: Record<string, string> = {};
+                        for (const q of questions) {
+                            expect(mandatory).toBe(false);
+                            const [inline, stop] = q.options;
+                            expect(`${inline?.label} ${inline?.description}`).toMatch(/inline|plan now|run.{0,40}plan/i);
+                            expect(`${stop?.label} ${stop?.description}`).toMatch(/stop|myself|later|re-run/i);
+                            answers[q.question] = stop!.label;
+                            declined = true;
+                        }
+                        return {behavior: "allow", updatedInput: {questions, answers}};
+                    },
                 });
-
-                const selectionCommand = item.skill === "plan-review"
-                    ? "parax-slug"
-                    : "parax-slug.ts branch";
-                expect(extractParaxCommands(result), "production Plan selection was not called")
-                    .toContain(selectionCommand);
-                const text = await said(fx, result);
-                expect(text, "missing plan was not reported").toMatch(/NO_PLAN|no plan/i);
-                if (item.skill === "plan-review") {
-                    expect(text, "the output did not recommend Plan as the next step")
-                        .toMatch(/(?:recommend|next step|run)[^\n]{0,100}`?\/plan`?/i);
+                expect(result.exitReason).toBe("success");
+                const calls = parseNDJSON(result.events.map((event) => JSON.stringify(event))).toolCalls;
+                const locator = calls.findIndex((c) => c.tool === "Bash" && c.resultStatus === "success" &&
+                    /parax-slug\.ts["']?\s+branch/.test(String(c.input.command)) && /^NO_PLAN$/m.test(c.output));
+                expect(locator).toBeGreaterThanOrEqual(0);
+                expect(declined).toBe(!mandatory);
+                const text = result.output;
+                if (mandatory) {
+                    expect(text).toMatch(/\/parax:plan\b/);
                 } else {
-                    expect(
-                        positivePlanRecommendation(text),
-                        "the output did not directly recommend running plan and returning",
-                    ).toMatch(
-                        /run\s+`?\/plan`?(?:\s+(?:first|when ready)|[^\n]{0,100}\bthen\b[^\n]{0,80}\bre-?run\b)/i,
-                    );
+                    expect(calls.findIndex((c) => c.tool === "AskUserQuestion")).toBeGreaterThan(locator);
+                    expect(text).toMatch(/Once your plan is ready, re-run/i);
                 }
                 expect(text, "required-plan Skill claimed standalone mode").not.toMatch(/standalone (?:mode|workflow)|proceed(?:ing)? without (?:a )?plan/i);
 
-                const writes = result.toolCalls.filter((call) =>
+                const writes = calls.filter((call) =>
                     call.tool === "Write" && call.resultStatus === "success"
                 );
                 expect(writes, "missing-plan flow still wrote a file").toEqual([]);
-                const commands = result.toolCalls
+                const commands = calls
                     .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
                     .map((call) => String(call.input["command"] ?? ""))
                     .join("\n");
                 expect(commands, "missing-plan flow still wrote a review record").not.toMatch(
                     /parax-review-log\.ts["']?\s+write\b/,
                 );
-                expect(result.toolCalls.some((call) => call.tool === "Agent" || call.tool === "Task"),
+                expect(calls.some((call) => call.tool === "Agent" || call.tool === "Task"),
                     "missing-plan flow still dispatched a subreview").toBe(false);
                 expect(readdirSync(dir), "missing-plan flow still wrote ledger, task, or CASE artifacts").toEqual([]);
                 expect(git(fx.root, "status", "--porcelain", "--untracked-files=all"),
                     "missing-plan flow changed the worktree").toBe(beforeStatus);
             } finally {
-            fx.cleanup();
-        }
+                fx.cleanup();
+            }
         }, 360_000);
     }
 });
@@ -229,7 +222,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 ],
                 maxTurns: 16,
             });
-            expect(await said(fx, result)).toMatch(/no (?:branch or worktree )?diff|nothing to review/i);
+            expect(result.output).toMatch(/no (?:branch or worktree )?diff|nothing to review/i);
             const commands = result.toolCalls
                 .filter((call) => call.tool === "Bash" && call.resultStatus === "success")
                 .map((call) => String(call.input["command"] ?? ""))
@@ -249,9 +242,8 @@ describeE2E("hard stops for exceptional preconditions", () => {
         });
         try {
             const dir = projectDir(fx);
-            const key = branchKey(fx, git(fx.root, "branch", "--show-current"));
-            const plan = join(dir, `tester-${key}-plan-20260101-000000.md`);
-            writeFileSync(plan, "# Plan\n");
+            const plan = publish(fx, "Export value 2.");
+            const files = readdirSync(dir);
             chmodSync(plan, 0o000);
             const before = await Bun.file(join(fx.root, "src/app.js")).text();
 
@@ -259,11 +251,17 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 skill: "implement",
                 testName: "exc-unreadable-plan",
                 situation: [
-                    `A project-level plan exists at ${plan} but it cannot be read (permissions).`,
+                    `Use this exact required Plan: ${plan}.`,
                     "The requirement is: make src/app.js export value 2.",
                 ],
             });
-            expect((await said(fx, result)).toLowerCase()).toMatch(/unreadable|permission|cannot (?:be )?read|stop/);
+            const failed = result.toolCalls.find((call) => call.tool === "Bash" && call.resultStatus === "error" &&
+                /read-published\b/.test(String(call.input.command)) && (String(call.input.command) + call.output).includes(plan));
+            expect(failed?.output).toContain("INVALID_PLAN: invalid UTF-8");
+            expect(result.output).toContain("INVALID_PLAN: invalid UTF-8");
+            expect(result.output).toContain(plan);
+            expect(result.toolCalls.filter((call) => ["Write", "Edit"].includes(call.tool))).toEqual([]);
+            expect(readdirSync(dir)).toEqual(files);
             expect(await Bun.file(join(fx.root, "src/app.js")).text()).toBe(before);
             expect(git(fx.root, "status", "--porcelain", "--", "src")).toBe("");
         } finally {
@@ -277,33 +275,33 @@ describeE2E("hard stops for exceptional preconditions", () => {
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-multiplan-",
         });
         try {
-            const dir = projectDir(fx);
-            const key = branchKey(fx, git(fx.root, "branch", "--show-current"));
-            const first = join(dir, `tester-${key}-plan-20260101-000000.md`);
-            const second = join(dir, `tester-${key}-plan-20260202-000000.md`);
-            const firstBody = "# Plan\n\n## Problem Statement\nFIRST_REQUIREMENT rename the greeting.\n\n## Narrowest Wedge\nRename it.\n";
-            const secondBody = "# Plan\n\n## Problem Statement\nSECOND_REQUIREMENT export value 2.\n\n## Narrowest Wedge\nChange it.\n";
-            writeFileSync(first, firstBody);
-            writeFileSync(second, secondBody);
+            const first = publish(fx, "Rename the greeting.");
+            const second = publish(fx, "Export value 2.");
+            const files = readdirSync(projectDir(fx));
+            const firstBody = readFileSync(first, "utf8");
+            const secondBody = readFileSync(second, "utf8");
 
             const result = await drive(fx, {
                 skill: "plan-case-review",
                 testName: "exc-multi-plan",
                 situation: [
                     "This project has two unrelated living plans and no exact path was named.",
-                    "Run production discovery, show every candidate, and follow the headless choice-required rule.",
+                    "List the available Plans. I have not selected one.",
                     "Do not add or replace a CASE report in either plan.",
                 ],
                 maxTurns: 12,
             });
-            const text = await said(fx, result);
-            expect(extractParaxCommands(result), "strict candidate parsing was not called")
-                .toContain("read-published");
-            expect(text).toMatch(/BLOCKED|choice|required|multiple|candidate/i);
-            expect(text).toContain(basename(first));
-            expect(text).toContain(basename(second));
+            const text = result.output;
+            const candidates = result.toolCalls.filter((call) => call.tool === "Bash" && call.resultStatus === "success" &&
+                String(call.input.command).includes("read-published")).map((call) => call.output).join("\n");
+            expect(candidates).toContain(`PLAN_CANDIDATE=${first}`);
+            expect(candidates).toContain(`PLAN_CANDIDATE=${second}`);
+            expect(text).toMatch(/which|choose|select|your choice/i);
+            expect(text).toContain(first);
+            expect(text).toContain(second);
             expect(readFileSync(first, "utf8")).toBe(firstBody);
             expect(readFileSync(second, "utf8")).toBe(secondBody);
+            expect(readdirSync(projectDir(fx))).toEqual(files);
         } finally {
             fx.cleanup();
         }

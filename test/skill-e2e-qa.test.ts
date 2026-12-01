@@ -10,8 +10,9 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
+import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
@@ -86,12 +87,12 @@ async function execute(options: {
     });
     const stateRoot = `${fx.root}-qa-state`;
     const home = `${fx.root}-qa-home`;
-    mkdirSync(join(home, ".parax"), {recursive: true});
+    mkdirSync(home, {recursive: true});
+    mkdirSync(stateRoot, {recursive: true, mode: 0o700});
     writeFileSync(
-        join(home, ".parax", "config.json"),
+        join(stateRoot, "config.json"),
         '{"codex_reviews":"disabled","update_check":"false"}\n',
     );
-    mkdirSync(stateRoot, {recursive: true, mode: 0o700});
     const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot};
     let planPath: string | null = null;
     if (options.withPlan) {
@@ -189,17 +190,86 @@ function bashCommands(result: SkillRunResult): string[] {
 }
 
 /**
- * 判断指定生产命令是否成功完成
- * @param calls 工具调用记录
- * @param fragment 命令片段
- * @returns 是否存在成功调用
+ * 读取主会话中指定命令的 JSON 回执
+ * @param calls 工具记录
+ * @param script 生产脚本名
+ * @param action 子命令
  */
-function hasSuccessfulBashCommand(calls: readonly ToolCall[], fragment: string): boolean {
-    return calls.some((call) =>
-        call.tool === "Bash"
-        && call.resultStatus === "success"
-        && String(call.input["command"] ?? "").includes(fragment)
-    );
+function receipts(calls: readonly ToolCall[], script: string, action: string) {
+    return calls.flatMap((call, callIndex) => {
+        if (call.subagentOf || call.tool !== "Bash") {
+            return [];
+        }
+        const argvIndex = commandInvocations(String(call.input.command))
+            .findIndex((argv) => bunScriptArgs(argv, script)[0] === action);
+        if (argvIndex < 0) {
+            return [];
+        }
+        return call.output.split("\n").flatMap((line, lineIndex) => {
+            if (!line.trimStart().startsWith("{")) {
+                return [];
+            }
+            try {
+                return [{call, callIndex, argvIndex, lineIndex, receipt: JSON.parse(line)}];
+            } catch {
+                return [];
+            }
+        });
+    });
+}
+
+/**
+ * 核对当前运行的封存、当前性及台账写入回执
+ * @param execution 本轮宿主结果
+ * @param run 封存后的运行记录
+ */
+function checkLedger(execution: Execution, run: Record<string, unknown>): void {
+    const calls = execution.result.toolCalls;
+    type Observed = ReturnType<typeof receipts>[number];
+    /**
+     * 合并在同一次调用里的命令和回执都应依次出现
+     * @param first 先执行的动作
+     * @param next 后执行的动作
+     */
+    const precedes = (first: Observed, next: Observed): boolean => first.callIndex < next.callIndex ||
+        (first.callIndex === next.callIndex && first.argvIndex < next.argvIndex && first.lineIndex < next.lineIndex);
+    const finalized = receipts(calls, "parax-qa-run.ts", "finalize").find(({receipt}) =>
+        receipt.runId === run.runId && receipt.state === "finalized" && receipt.overall === run.overall);
+    expect(finalized).toBeDefined();
+    const current = receipts(calls, "parax-qa-run.ts", "check-current").find((item) =>
+        precedes(finalized!, item) && item.receipt.runId === run.runId && item.receipt.overall === run.overall &&
+        (item.receipt.current === true && item.call.resultStatus === "success" ||
+            item.receipt.current === false && item.receipt.reasons?.length > 0 && item.call.resultStatus !== "missing"));
+    expect(current).toBeDefined();
+    const rows = receipts(calls, "parax-review-log.ts", "write")
+        .filter((item) => precedes(current!, item) && item.call.resultStatus === "success").flatMap(({receipt}) => receipt.records ?? [])
+        .filter((row) => row.run_id === run.runId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({type: "qa", owner: execution.skill, status: "clean", run_id: run.runId,
+        qa_result: run.overall, current: current!.receipt.current, unverified: 0});
+    const plan = run.plan as {basename: string} | null;
+    if (plan) {
+        expect(rows[0].plan).toBe(plan.basename);
+    } else {
+        expect(rows[0]).not.toHaveProperty("plan");
+    }
+}
+
+/**
+ * 核对报告把 S1 的加法断言对应到本轮通过的命令
+ * @param item 运行记录与路径
+ */
+function checkScenario(item: ReturnType<typeof finalizedRuns>[number]): void {
+    expect(item.run.executions).toContainEqual(expect.objectContaining({id: "add-contract", status: "PASS"}));
+    const report = readFileSync(join(dirname(item.path), "report.md"), "utf8");
+    const coverage = report.split(/^## Scenario Coverage\s*$/m)[1]?.split(/^## /m)[0] ?? "";
+    const cells = coverage.split("\n").map((line) => line.trim().replace(/^\||\|$/g, "")
+        .split("|").map((cell) => cell.replace(/[*`]/g, "").trim()))
+        .find(([scenario]) => /\bS1\b/i.test(scenario ?? ""));
+    expect(cells).toBeDefined();
+    expect(cells![1]).toMatch(/\b2\b[^\n]*\b3\b[^\n]*\b5\b/);
+    expect(cells![2]).toContain("add-contract");
+    expect(cells![3]).toBe("PASS");
 }
 
 /**
@@ -239,7 +309,9 @@ describeE2E("QA generated Skills", () => {
             expect(missingFocusedQaReads(execution)).toEqual([]);
             expect(bashCommands(execution.result).join("\n")).toContain("parax-qa-run.ts");
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
-            expect(finalizedRuns(execution.stateRoot).map((item) => item.run.overall)).toEqual(["PASS"]);
+            const runs = finalizedRuns(execution.stateRoot);
+            expect(runs.map((item) => item.run.overall)).toEqual(["PASS"]);
+            checkLedger(execution, runs[0]!.run);
             expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
         } finally {
             execution.fx.cleanup();
@@ -267,6 +339,8 @@ describeE2E("QA generated Skills", () => {
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
+            checkScenario(runs[0]!);
+            checkLedger(execution, runs[0]!.run);
             expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
         } finally {
             execution.fx.cleanup();
@@ -326,13 +400,16 @@ describeE2E("QA generated Skills", () => {
         try {
             expect(execution.result.exitReason, execution.result.output).toBe("success");
             expect(missingFocusedQaReads(execution)).toEqual([]);
-            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "init.json")).toBe(true);
-            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "record-command.json"))
-                .toBe(true);
+            for (const [action, input] of [["init", "init.json"], ["record", "record-command.json"]] as const) {
+                expect(receipts(execution.result.toolCalls, "parax-qa-run.ts", action).some(({call}) =>
+                    call.resultStatus === "success" && String(call.input.command).includes(input))).toBe(true);
+            }
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
+            checkScenario(runs[0]!);
+            checkLedger(execution, runs[0]!.run);
             expect(runs[0]!.run.fixes).toEqual([]);
             const executions = runs[0]!.run.executions as Array<Record<string, unknown>>;
             expect(executions).toHaveLength(1);
@@ -342,12 +419,6 @@ describeE2E("QA generated Skills", () => {
                 scope: "command",
                 status: "PASS",
             });
-            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "parax-qa-run.ts finalize"))
-                .toBe(true);
-            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "parax-qa-run.ts check-current"))
-                .toBe(true);
-            expect(hasSuccessfulBashCommand(execution.result.toolCalls, "parax-review-log.ts write"))
-                .toBe(true);
             expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
         } finally {
             execution.fx.cleanup();

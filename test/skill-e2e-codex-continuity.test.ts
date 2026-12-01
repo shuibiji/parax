@@ -5,11 +5,9 @@ import {randomUUID} from "node:crypto";
 import {
     chmodSync,
     existsSync,
-    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
-    readlinkSync,
     rmSync,
     statSync,
     symlinkSync,
@@ -58,14 +56,6 @@ function git(cwd: string, ...args: string[]): string {
     const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
     expect(result.status, result.stderr).toBe(0);
     return (result.stdout ?? "").trim();
-}
-
-/**
- * 返回真实 Codex 凭据文件路径
- * @returns 凭据文件路径
- */
-function realAuthPath(): string {
-    return join(homedir(), ".codex", "auth.json");
 }
 
 /**
@@ -173,15 +163,17 @@ periodic("real Codex production continuity", () => {
             mkdirSync(dir, {recursive: true});
         }
 
-        const authPath = realAuthPath();
+        const key = process.env.CODEX_API_KEY || process.env.OPENAI_API_KEY || "";
+        const linkedAuth = join(codexHome, "auth.json");
+        let login: {sourceAuth: string; sourceAuthMtimeMs: number} | undefined;
+        if (!key) {
+            const sourceAuth = join(homedir(), ".codex", "auth.json");
+            expect(existsSync(sourceAuth), `Codex login is required: ${sourceAuth}`).toBe(true);
+            login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
+            symlinkSync(sourceAuth, linkedAuth);
+        }
         const realCodex = Bun.which("codex");
-        expect(existsSync(authPath), `Codex login is required: ${authPath}`).toBe(true);
         expect(realCodex, "codex executable is required for this periodic test").not.toBeNull();
-        const isolatedAuth = join(codexHome, "auth.json");
-        symlinkSync(authPath, isolatedAuth);
-        expect(lstatSync(isolatedAuth).isSymbolicLink()).toBe(true);
-        expect(readlinkSync(isolatedAuth)).toBe(authPath);
-        const authMtimeMs = statSync(authPath).mtimeMs;
 
         const captureCodex = join(captureBin, "codex");
         writeCapturingCodex(
@@ -219,8 +211,8 @@ periodic("real Codex production continuity", () => {
             PARAX_STATE_ROOT: join(home, ".parax"),
             XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
             XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
+            CODEX_API_KEY: key,
             OPENAI_API_KEY: "",
-            CODEX_API_KEY: "",
             CODEX_SAVE_SESSION: "1",
             PARAX_CODEX_EXPLICIT: "1",
             CODEX_TIMEOUT_MS: "240000",
@@ -312,11 +304,11 @@ periodic("real Codex production continuity", () => {
         } finally {
             failure = captureFinalizationFailure(failure, () => {
                 const checkoutAfter = checkoutStateSnapshot(ROOT);
-                reportCodexAuthBoundary({
-                    linkedAuth: isolatedAuth,
-                    sourceAuth: authPath,
-                    sourceAuthMtimeMs: authMtimeMs,
-                });
+                if (login) {
+                    reportCodexAuthBoundary({linkedAuth, ...login});
+                } else {
+                    expect(existsSync(linkedAuth)).toBe(false);
+                }
                 rmSync(sandbox, {recursive: true, force: true});
                 expect(checkoutAfter).toEqual(checkoutBefore);
             });

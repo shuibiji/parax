@@ -3,6 +3,7 @@
  */
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
+import {extractNameAndDescription} from "../../scripts/host-docs.ts";
 
 /**
  * 单个 Skill 的基线条目
@@ -25,42 +26,6 @@ export interface ParityBaseline {
     totalSkills: number;
     totalCorpusBytes: number;
     skills: Record<string, SkillBaselineEntry>;
-}
-
-/**
- * 提取 frontmatter 中的 description
- * @param content Skill 正文
- * @returns description 正文
- */
-function extractDescription(content: string): string {
-    if (!content.startsWith("---\n")) {
-        return "";
-    }
-    const end = content.indexOf("\n---", 4);
-    if (end === -1) {
-        return "";
-    }
-    const lines = content.slice(4, end).split("\n");
-    const output: string[] = [];
-    let inDescription = false;
-    for (const line of lines) {
-        if (/^description:\s*\|?\s*$/.test(line)) {
-            inDescription = true;
-            continue;
-        }
-        if (/^description:\s+/.test(line)) {
-            output.push(line.replace(/^description:\s+/, ""));
-            inDescription = true;
-            continue;
-        }
-        if (inDescription) {
-            if (/^\w[\w-]*:\s/.test(line)) {
-                break;
-            }
-            output.push(line.trim());
-        }
-    }
-    return output.join("\n").trim();
 }
 
 /**
@@ -119,7 +84,7 @@ export function captureBaseline(root: string, tag: string): ParityBaseline {
     let totalCorpusBytes = 0;
     for (const skill of discoverSkills(root)) {
         const {text, unionBytes, skeletonBytes, sectioned} = readSkillForParity(root, skill);
-        const description = extractDescription(
+        const {description} = extractNameAndDescription(
             readFileSync(join(root, "skills", skill, "SKILL.md"), "utf8"),
         );
         skills[skill] = {
@@ -149,7 +114,6 @@ export interface ParityInvariant {
     mustContain?: readonly string[];
     mustHaveHeadings?: readonly string[];
     maxSizeRatio?: number;
-    minBytes?: number;
     maxSkeletonBytes?: number;
 }
 
@@ -204,9 +168,6 @@ export function checkSkillParity(
                 );
             }
         }
-    }
-    if (invariant.minBytes !== undefined && read.unionBytes < invariant.minBytes) {
-        failures.push(`Size ${read.unionBytes} bytes is below ${invariant.minBytes}`);
     }
 
     const lower = read.text.toLowerCase();

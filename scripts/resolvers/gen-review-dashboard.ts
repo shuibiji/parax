@@ -8,6 +8,7 @@
  * 由以下 Skills 消费
  * - plan-review
  * - plan-design-review
+ * - plan-case-review
  * - plan-eng-review
  * - ship
  * @param skillName Skill 名称

@@ -732,7 +732,7 @@ export function readDesignBaseline(path: string): ReportBaseline {
 }
 
 /**
- * 从 Phase 6 实际报告保存初始评分和问题
+ * 从初始审查实际报告保存基线评分和问题
  * @param reportPath 准确主报告路径
  */
 export function writeDesignBaseline(reportPath: string): {path: string; baseline: ReportBaseline} {

@@ -441,7 +441,7 @@ describe("Agent SDK option forwarding", () => {
         const stub: Stub = {calls: [], streams: [[successResult()]]};
         await runAgentSdkTest({
             ...BASE_OPTIONS,
-            env: {PARAX_SESSION_KIND: "headless"},
+            env: {PARAX_SESSION_KIND: "interactive"},
             queryProvider: makeStub(stub),
         });
         const env = stub.calls[0]!.options.env as Record<string, string>;
@@ -453,7 +453,7 @@ describe("Agent SDK option forwarding", () => {
         ).toBeTruthy();
         expect(env["PARAX_ROOT"], "PARAX_ROOT is missing from the subprocess environment")
             .toBe("/tmp/plugin");
-        expect(env["PARAX_SESSION_KIND"]).toBe("headless");
+        expect(env["PARAX_SESSION_KIND"]).toBe("interactive");
         expect(
             Object.keys(env).length,
             "subprocess environment does not contain the inherited variables",

@@ -427,9 +427,9 @@ text follows the user's language. Use the available root system and selected Pla
 and apply the user's confirmed design choices.
 
 At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains the page; skip export. Only Create proceeds with values extracted from the approved page.
-Keep every still-valid choice. Stage one temporary JSON object with exactly these fields in order:
+Keep every still-valid choice. Stage one temporary JSON object with exactly these fields:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
-`layout`, `motion`, and `decision`. The nested `decision` fields, in order, are `date`, `decision`,
+`layout`, `motion`, and `decision`. The nested `decision` object requires exactly `date`, `decision`,
 and `rationale`. Keep `project` and the three `decision` values on one line each, use a real
 `YYYY-MM-DD` date, and keep `|` out of the decision and rationale; they become the title line and a
 Decisions Log table row. Section values are semantic bodies, without formal headings. TypeScript renders the

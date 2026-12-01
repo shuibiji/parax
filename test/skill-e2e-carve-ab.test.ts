@@ -7,12 +7,13 @@ import {join} from "node:path";
 import {CARVE_AB_DEFECTS, CARVE_AB_PLAN} from "./fixtures/carve-ab-plan.ts";
 import {buildInlinedSkill} from "./helpers/carve-inline.ts";
 import {
-    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
+    createEvalCollector, evalsEnabled, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
-import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {assertPublishedReview, newReviewEvidence, publishFindingPlan, runFindingReview} from "./helpers/review-finding-floor.ts";
+import type {SkillRunResult} from "./helpers/session-runner.ts";
+import {mainSessionText, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const SKILL = "plan-review";
@@ -109,7 +110,7 @@ async function runArm(label: string, inlined: boolean): Promise<ArmResult> {
         repoRoot: REPO,
         skillName: SKILL,
         runtimePaths: ["bin", "lib"],
-        fixtures: {"plan.md": `${CARVE_AB_PLAN}\n`},
+        fixtures: {".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n'},
         tmpPrefix: `parax-e2e-carveab-${label}-`,
     });
     try {
@@ -127,46 +128,14 @@ async function runArm(label: string, inlined: boolean): Promise<ArmResult> {
             ).toBe(true);
         }
 
-        const planPath = join(fx.root, "plan.md");
+        const planPath = publishFindingPlan(fx, CARVE_AB_PLAN);
         const before = readFileSync(planPath, "utf8");
-        const result = await runSkill({
-            prompt: [
-                "Automated execution test. No human is present.",
-                `The ONLY skill directory you may read is the directory containing: ${fx.skillPath}`,
-                "Start with that SKILL.md and follow its explicit pointers to files inside the same skill directory.",
-                `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
-                "",
-                `Read ${fx.skillPath} and EXECUTE its review workflow against ${planPath}.`,
-                "That plan is a standalone document, not a codebase — skip codebase exploration.",
-                "",
-                "Skip the preamble's environment-setup block.",
-                "AskUserQuestion is unavailable here. At each decision point, record the",
-                "finding and continue instead of stopping to ask.",
-                "Do not run gh, commit, or push. The skill's own git rev-parse and",
-                "parax-review-log.ts write/read commands are required and must run for real.",
-                "This is a standalone invocation of the review skill, not autoplan; omit via",
-                "from the ledger row. After writing it, run the required production ledger read.",
-                "Follow the skill's own EXIT PLAN MODE GATE checklist for the report:",
-                `the LAST \`## \` heading in the plan file must be exactly \`${REPORT_HEADING}\`.`,
-            ].join("\n"),
-            workingDirectory: fx.root,
-            runtimeRoot: fx.root,
-            allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-            disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-            maxTurns: 40,
-            timeout: 600_000,
-            model: evalsModel(),
-            testName: `carveab-${label}`,
-            logDir: fx.logDir,
-            env: {
-                HOME: fx.root,
-                PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                PARAX_SESSION_KIND: "headless",
-            },
-        });
+        const result = await runFindingReview(fx, SKILL, planPath);
+        assertPublishedReview(result, planPath, SKILL);
 
         const after = existsSync(planPath) ? readFileSync(planPath, "utf8") : "";
-        const added = after.startsWith(before) ? after.slice(before.length) : after;
+        const mainSessionEvidence = newReviewEvidence(before, mainSessionText(result));
+        const added = newReviewEvidence(before, after) + "\n" + mainSessionEvidence;
         const idx = after.indexOf(REPORT_HEADING);
         const report = idx >= 0 ? after.slice(idx) : "";
         const shape = scoreReportShape(report);
@@ -222,6 +191,8 @@ e2e("sectioned review behavior parity", () => {
         ).toBeGreaterThanOrEqual(inlined.shape.present);
 
         // 覆盖判官允许一条模型判定波动
+        expect(inlined.covered.length).toBeGreaterThan(0);
+        expect(carved.covered.length).toBeGreaterThan(0);
         expect(
             carved.covered.length,
             `Sectioned review covers at least two fewer findings than the control\n${summary}`,

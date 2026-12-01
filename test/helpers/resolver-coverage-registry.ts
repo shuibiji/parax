@@ -55,7 +55,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
         upstream: "compared",
     },
     {
-        file: "scripts/resolvers/gen-capture-decisions.ts", exports: ["DECISION_WRITE", "genCaptureDecisions"],
+        file: "scripts/resolvers/gen-capture-decisions.ts", exports: ["genCaptureDecisions"],
         guards: ["test/plan-design-review-contract.test.ts", "test/gen-capture-decisions.test.ts"],
         upstream: "compared",
     },

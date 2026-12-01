@@ -61,12 +61,12 @@ function callCounts(): Array<{file: string; n: number}> {
 describe("Codex call-site boundary coverage", () => {
     test("discovers the exact call-site and invocation counts", () => {
         const counts = callCounts();
-        expect(counts.length, `Discovered ${counts.length} call-site files; expected 11`).toBe(11);
+        expect(counts.length, `Discovered ${counts.length} call-site files; expected 14`).toBe(14);
         const total = counts.reduce((sum, item) => sum + item.n, 0);
         expect(
             total,
             `Codex invocation count changed to ${total}; inspect every new or removed call`,
-        ).toBe(14);
+        ).toBe(18);
     });
 
     for (const path of callSites()) {
@@ -112,11 +112,18 @@ describe("per-invocation boundary coverage", () => {
                 if (sharedConsult) {
                     expect(flat(text)).toContain("Every new and resumed prompt starts with the FULL filesystem boundary");
                 }
-                const ownSection = flat(lines.slice(sharedConsult ? 0 : previous + 1, next).join("\n"));
+                const delimiter = lines[index]!.match(/<<\s*'?([A-Za-z0-9_-]+)'?/)?.[1];
+                let end = index + 1;
+                if (delimiter) {
+                    const offset = lines.slice(end, next).findIndex((line) => line.trim() === delimiter);
+                    expect(offset, `${file}:${index + 1} lacks ${delimiter}`).toBeGreaterThanOrEqual(0);
+                    end += offset + 1;
+                }
+                const ownSection = flat(lines.slice(sharedConsult ? 0 : previous + 1, end).join("\n"));
                 expect(
                     ownSection,
                     `${file}:${index + 1} has no boundary in its own invocation section`,
-                ).toMatch(/authorized read-only review\s+of the maintainer's own repository|filesystem boundary|full boundary from the entry|`<boundary>`/i);
+                ).toMatch(/authorized read-only review\s+of the maintainer's own repository|Review the maintainer's repository in read-only mode|filesystem boundary|full boundary from the entry|`<boundary>`/i);
             }
         });
     }

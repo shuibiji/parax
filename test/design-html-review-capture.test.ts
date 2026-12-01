@@ -9,7 +9,7 @@ import * as sdk from "./helpers/agent-sdk-runner.ts";
 
 import {captureDesignCli, cli, expectSimplePretextExecution, fixture, template} from "./helpers/design-html-e2e-fixture.ts";
 import {inlinePretextHtml} from "../lib/pretext-artifact.ts";
-import {publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {runDesignCapture, successfulDesignCommands} from "./helpers/design-html-review-capture.ts";
@@ -113,7 +113,8 @@ test("records actual Plan and browser execution even when the parent shell fails
     const fx = fixture("cli-observation");
     const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp, SLUG: "fixture"};
     try {
-        const {planPath} = publishedCheckoutPlan(fx, fx.browserTmp);
+        const marker = "Keep the checkout retry action visible";
+        const planPath = publishCasePlan(fx.root, fx.root, env, marker, "Retry is available after checkout fails.");
         const capture = captureDesignCli(fx);
         const relativePlan = planPath.slice(fx.root.length + 1);
         const executed = Bun.spawnSync(["bash", "-c", `
@@ -127,7 +128,7 @@ if false; then
 fi
 exit 7`], {cwd: fx.root, env: {...env, ...capture.env}, stdout: "pipe", stderr: "pipe"});
         expect(executed.exitCode, executed.stderr.toString()).toBe(7);
-        expect(executed.stdout.toString()).toContain("Blue header with one clear retry action");
+        expect(executed.stdout.toString()).toContain(marker);
         expect(capture.read("parax-plan.ts")).toEqual([{args: ["read-published", planPath], exitCode: 0}]);
         expect(capture.read("parax-browser.ts")).toEqual([{args: ["snapshot"], exitCode: 0}]);
         expect(capture.read()).toEqual([]);
@@ -150,7 +151,7 @@ exit 7`], {cwd: fx.root, env: {...env, ...capture.env}, stdout: "pipe", stderr: 
             {cwd: fx.root, env, stdout: "ignore", stderr: "ignore"});
         fx.cleanup();
     }
-});
+}, 30_000);
 
 for (const denied of [true, false]) {
     test(denied ? "retains a native denied call without treating it as executed" : "does not hide an executed call merely because it prints a denial message", async () => {

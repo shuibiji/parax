@@ -23,7 +23,6 @@ import {
     initializeTodos,
     inspectTodos,
     readTodosSnapshot,
-    todoId,
     todoStats,
     type TodoInput,
     type TodosInspection,
@@ -100,7 +99,7 @@ describe("TODOS artifact", () => {
 
         const added = addTodo(fx.target, input());
         expect(added).toMatchObject({changed: true, state: "open"});
-        expect(added.id).toBe(todoId("Review", "review:plan-a:T1"));
+        expect(added.id).toBe("todo-review-review-plan-a-t1");
         expect(text(fx.target)).toBe([
             "# TODOS",
             "",
@@ -132,6 +131,19 @@ describe("TODOS artifact", () => {
         expect(second).toEqual({...first, changed: false});
         expect(text(fx.target)).toBe(before);
         expect(text(fx.target).match(/parax-todo-id/g)).toHaveLength(1);
+    });
+
+    test("keeps two findings on the same formal Plan as separate items", () => {
+        const fx = fixture();
+        const plan = "tester--feature-checkout-plan-20261201-120000.md";
+        const first = input({title: "First finding", sourceKey: `plan-review:${plan}:T1`});
+        const second = input({title: "Second finding", sourceKey: `plan-review:${plan}:T2`});
+        const a = addTodo(fx.target, first);
+        const b = addTodo(fx.target, second);
+        expect(a.id).toEndWith("-t1");
+        expect(b.id).toEndWith("-t2");
+        expect(addTodo(fx.target, first)).toEqual({...a, changed: false});
+        expect(readTodosSnapshot(fx.target).open.map((item) => item.title)).toEqual([first.title, second.title]);
     });
 
     test("sorts components and open items by their fixed deterministic keys", () => {
@@ -215,7 +227,8 @@ describe("TODOS artifact", () => {
             "",
         ].join("\n"));
         expect(inspectTodos(fx.target).status).toBe("canonical");
-        addTodo(fx.target, input({component: "设计", title: "验证中文布局", sourceKey: "设计:布局:1"}));
+        const added = addTodo(fx.target, input({component: "设计", title: "验证中文布局", sourceKey: "设计:布局:1"}));
+        expect(added.id).toBe("todo-urlqurkx-urlqurkx-uikjui80-1");
         const body = text(fx.target);
         expect(body).toContain("## Fake\n### Fake item");
         expect(body).toContain("## 设计");

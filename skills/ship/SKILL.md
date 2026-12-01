@@ -619,7 +619,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Step 1: Pre-flight
 
-1. Run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` before changing any file.
+1. Run `bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status` before changing any file.
    Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
    exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
    Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
@@ -876,7 +876,7 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
 1. **Classify state** — pure reader, never writes. Keep the JSON: step 3 needs three values
    out of it, and the queue basis differs per state.
    ```bash
-   CLASSIFY_JSON=$(bun ${PARAX_ROOT}/bin/parax-version-bump.ts classify --base <base>)
+   CLASSIFY_JSON=$(bun "${PARAX_ROOT}/bin/parax-version-bump.ts" classify --base <base>)
    echo "$CLASSIFY_JSON"
    STATE=$(echo "$CLASSIFY_JSON" | jq -r .state)
    BASE_VERSION=$(echo "$CLASSIFY_JSON" | jq -r .baseVersion)
@@ -913,7 +913,7 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
    EXCLUDE_ARGS=()
    if [ -n "${CURRENT_REQUEST_NUMBER:-}" ]; then EXCLUDE_ARGS=(--exclude-pr "$CURRENT_REQUEST_NUMBER"); fi
    QUEUE_RC=0
-   QUEUE_JSON=$(bun ${PARAX_ROOT}/bin/parax-next-version.ts --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" "${EXCLUDE_ARGS[@]}" 2>"$QUEUE_ERR") || QUEUE_RC=$?
+   QUEUE_JSON=$(bun "${PARAX_ROOT}/bin/parax-next-version.ts" --base <base> --bump "$BUMP_LEVEL" --current-version "$VERSION_FOR_QUEUE" "${EXCLUDE_ARGS[@]}" 2>"$QUEUE_ERR") || QUEUE_RC=$?
    if [ "$QUEUE_RC" -ne 0 ]; then
      if [ "$QUEUE_RC" -eq 2 ]; then echo "BUG — next-version rejected its arguments:"; fi
      cat "$QUEUE_ERR" >&2
@@ -936,7 +936,7 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
 
 4. **Write the bump** (FRESH, or an approved rebump):
    ```bash
-   bun ${PARAX_ROOT}/bin/parax-version-bump.ts write --version "$NEW_VERSION"
+   bun "${PARAX_ROOT}/bin/parax-version-bump.ts" write --version "$NEW_VERSION"
    ```
    The CLI validates the 3-part `MAJOR.MINOR.PATCH` SemVer and writes **both**
    VERSION and package.json. On a half-write (VERSION written, package.json failed) it
@@ -1031,7 +1031,7 @@ Run the authorized build separately. Follow the existing rules for Plan Verify, 
 
 ## Step 17: Push
 
-**Hard branch guard:** Re-run `bun ${PARAX_ROOT}/bin/parax-branch-policy.ts status` immediately
+**Hard branch guard:** Re-run `bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status` immediately
 before any push. Use its JSON only after exit 0, or after exit 3 with the command's closed status JSON.
 Any other non-zero exit is a parser or read failure: STOP and report it.
 If it exits 3 or reports `base: null`, STOP because the protection boundary is unknown. If it reports `detached: true` or `protected: true`, STOP. Do not reinterpret the original
@@ -1066,7 +1066,7 @@ section below):** Any PR or MR you create OR update in the next step MUST have a
 that starts with `v$NEW_VERSION` (the actual release version from Step 12), in the format
 `v<NEW_VERSION> <type>: <summary>`. Never create or edit a PR/MR title without this
 prefix. Compose the actual `<type>: <summary>` and apply the existing version helper:
-`bun ${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts "$NEW_VERSION" "$TITLE_SUBJECT"`.
+`bun "${PARAX_ROOT}/bin/parax-pr-title-rewrite.ts" "$NEW_VERSION" "$TITLE_SUBJECT"`.
 The full create/update procedure (idempotency, self-check) is in the section below.
 
 > **STOP.** Before creating or updating the PR/MR (Step 19), Read `${PARAX_ROOT}/skills/ship/sections/pr-body.md` and execute it
@@ -1081,7 +1081,7 @@ Substitute REAL values from earlier steps; `plan` is the located plan's basename
 (pipeline mode) or `"none"` (standalone):
 
 ```bash
-echo '{"type":"ship","plan":"<basename|none>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","qa_run_id":"<exact-run-id|none>","qa_result":"PASS|FAIL|UNVERIFIED|NOT_APPLICABLE","qa_unverified":N}' | bun ${PARAX_ROOT}/bin/parax-review-log.ts write
+echo '{"type":"ship","plan":"<basename|none>","status":"shipped","version":"<VERSION>","coverage_pct":COVERAGE_PCT,"plan_items_total":PLAN_TOTAL,"plan_items_done":PLAN_DONE,"verification_result":"pass|fail|skipped","qa_run_id":"<exact-run-id|none>","qa_result":"PASS|FAIL|UNVERIFIED|NOT_APPLICABLE","qa_unverified":N}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
 Each completed invocation appends one audit row. A rerun may therefore produce another row with the

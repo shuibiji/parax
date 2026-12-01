@@ -6,6 +6,7 @@ import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
+import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {genDesignReviewLite} from "../scripts/resolvers/gen-design-review-lite.ts";
 
 const CLAUDE = genDesignReviewLite("claude");
@@ -170,6 +171,7 @@ await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({a
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             const call = JSON.parse(readFileSync(join(runtime, "call.json"), "utf8")) as {args: string[]; input: string; timeout: string};
             expect(call.args).toEqual(["run", "consult", "high"]);
+            expect(call.input.startsWith(`${FILESYSTEM_BOUNDARY}\nComparison base:`)).toBe(true);
             expect(call.input).toContain("Comparison base: release-base");
             const lines = call.input.split("\n");
             expect(lines).toContain(`Frontend paths: ${JSON.stringify(paths)}`);

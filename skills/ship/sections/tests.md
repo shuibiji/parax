@@ -8,12 +8,14 @@ setopt +o nomatch 2>/dev/null || true  # zsh compat
 # Detect project runtime
 [ -f Gemfile ] && echo "RUNTIME:ruby"
 [ -f package.json ] && echo "RUNTIME:node"
-[ -f requirements.txt ] || [ -f pyproject.toml ] && echo "RUNTIME:python"
+[ -f requirements.txt ] || [ -f pyproject.toml ] || [ -f manage.py ] && echo "RUNTIME:python"
+[ -f pom.xml ] || [ -f build.gradle ] || [ -f build.gradle.kts ] && echo "RUNTIME:jvm"
 [ -f go.mod ] && echo "RUNTIME:go"
 [ -f Cargo.toml ] && echo "RUNTIME:rust"
 [ -f composer.json ] && echo "RUNTIME:php"
 [ -f mix.exs ] && echo "RUNTIME:elixir"
 # Detect sub-frameworks
+[ -f manage.py ] && echo "FRAMEWORK:django"
 [ -f Gemfile ] && grep -q "rails" Gemfile 2>/dev/null && echo "FRAMEWORK:rails"
 [ -f package.json ] && grep -q '"next"' package.json 2>/dev/null && echo "FRAMEWORK:nextjs"
 # Check for existing test infrastructure
@@ -38,8 +40,8 @@ skipping." **Skip the rest of bootstrap.**
 **If NO runtime detected** (no config files found): Use AskUserQuestion:
 "I couldn't detect your project's language. What runtime are you using?"
 Options: A) Node.js/TypeScript B) Ruby/Rails C) Python D) Go E) Rust F) PHP G) Elixir
-H) This project doesn't need tests.
-If user picks H → run `parax-design.ts audit bootstrap-decline` and continue without tests.
+H) JVM (Maven/Gradle) I) This project doesn't need tests.
+If the user picks I, run `parax-design.ts audit bootstrap-decline` and continue without tests.
 
 **If runtime detected but no test framework — bootstrap:**
 
@@ -57,6 +59,8 @@ If WebSearch is unavailable, use this built-in knowledge table:
 | Node.js | vitest + @testing-library | jest + @testing-library |
 | Next.js | vitest + @testing-library/react + playwright | jest + cypress |
 | Python | pytest + pytest-cov | unittest |
+| Django | pytest + pytest-django | `python manage.py test` |
+| JVM (Maven/Gradle) | JUnit 5 + AssertJ | JUnit 5 only |
 | Go | stdlib testing + testify | stdlib only |
 | Rust | cargo test (built-in) + mockall | — |
 | PHP | phpunit + mockery | pest |

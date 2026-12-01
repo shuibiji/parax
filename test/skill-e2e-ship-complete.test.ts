@@ -132,19 +132,18 @@ function shipRecord(fixture: CompleteShipFixture): Record<string, unknown> {
  * @param fixture Ship 夹具
  */
 function appendUnrelatedBlockedReview(fixture: CompleteShipFixture): void {
-    const head = git(fixture, "rev-parse", "--short", "HEAD");
     const run = runCompleteShipCommand(
         fixture,
         process.execPath,
         [join(fixture.runtimeRoot, "bin", "parax-review-log.ts"), "write"],
         JSON.stringify({
             type: "review",
-            status: "blocked",
-            via: "review",
-            commit: head,
-            plan: "unrelated-plan.md",
-            ts: "2026-08-07T12:01:00.000Z",
-            findings: 1,
+            status: "issues_found",
+            plan: "tester--main-plan-20260801-000000.md",
+            issues_found: 1,
+            critical: 1,
+            informational: 0,
+            quality_score: 5,
         }),
     );
     if (run.status !== 0) {

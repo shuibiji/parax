@@ -11,12 +11,12 @@ import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
-import {designCodexCapture, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {artifactObservability, runPdrLane, runDeferredPublicationStages, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
 import {checkPlanArtifactShape, extractApprovedDesignDirection, extractApprovedMockups, extractEngFailureModes, extractFailureModes, extractImplementationTasks, extractPlanBase, extractProposedDesign, replaceApprovedMockups, replaceImplementationTasks} from "../lib/plan-artifact.ts";
-import {runAgentSdkTest, resolveClaudeBinary, type AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
+import type {AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
 import type {AuqToolRecord} from "./helpers/auq-capture.ts";
-import {codexCredentialHome, credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
+import {codexCredentialHome} from "./helpers/autoplan-dual-voice.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {ARTIFACT_QUALITY_OUTPUT_FORMAT, judgeArtifactQuality, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -308,63 +308,6 @@ function assertFindingQuestions(questions: AuqToolRecord[]): void {
 }
 
 /**
- * 执行指定生产阶段并记录真实提问和完整事件
- * @param fx 测试环境
- * @param name 运行名称
- * @param scenario 已完成边界和待执行阶段
- * @param answer 测试用户对每个问题的答案
- * @param optional 是否允许真实独立检查
- * @param env 额外环境变量
- */
-async function runLane(fx: Fixture, name: string, scenario: string, answer: (question: Question) => string,
-    optional = false, env: Record<string, string> = {}) {
-    const questions: AuqToolRecord[] = [];
-    const binary = resolveClaudeBinary();
-    const capture = optional ? designCodexCapture(fx, name, {...fx.env, ...env}) : null;
-    const result = await runAgentSdkTest({
-        systemPrompt: {type: "preset", preset: "claude_code"},
-        userPrompt: [
-            `Read the production Skill ${fx.skillPath} and follow its Section pointer. PARAX_ROOT=${fx.root}.`,
-            `This is a bounded same-run continuation on main. PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`,
-            "The fixture selected the Plan, prepared its revision and strictly read it. No model review stage is complete unless its actual results are supplied below.",
-            "The exact selected Plan, DESIGN.md and src files in this fixture are the evidence. Read them before judging.",
-            "Run only the stated stage; the preamble and locator are outside this focused test. Do not create another revision or repeat process gates whose actual answers are supplied.",
-            "A test user answers AskUserQuestion. They accept the current score after each answered finding; this is not approval of unasked changes.",
-            artifactObservability(fx),
-            scenario,
-        ].join("\n"),
-        workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), maxTurns: 48,
-        timeoutMs: 540_000, responseIdleTimeoutMs: 90_000, maxRetries: 0,
-        allowedTools: ["Read", "Bash", "Write", "AskUserQuestion", ...(optional ? ["Agent"] : [])],
-        disallowedTools: optional ? [] : ["Agent"], strictMcpConfig: true,
-        ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
-        env: capture?.env ?? {...fx.env, ...env},
-        debugFile: join(fx.logDir, `${name}.debug.log`),
-        /**
-         * 记录每次提问并返回场景中的用户答案
-         * @param toolName 工具名称
-         * @param input 工具输入
-         */
-        canUseTool: async (toolName, input) => {
-            if (toolName !== "AskUserQuestion") {
-                return {behavior: "allow", updatedInput: input};
-            }
-            const record = input as unknown as AuqToolRecord;
-            questions.push(record);
-            const answers = Object.fromEntries(record.questions.map((question) => [question.question, answer(question)]));
-            return {behavior: "allow", updatedInput: {...input, answers}};
-        },
-    });
-    writeFileSync(join(fx.logDir, `${name}.ndjson`), result.events.map((event) => JSON.stringify(event)).join("\n") + "\n");
-    expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
-    expect(result.exitReason, result.output).toBe("success");
-    expect(result.assistantTurns.length).toBeGreaterThan(0);
-    const parsed = parseNDJSON(result.events.map((event) => JSON.stringify(event)));
-    return {result: {...result, codexReceipts: capture?.read() ?? []}, questions, calls: parsed.toolCalls.filter((call) => !call.subagentOf)
-        .map((call) => call.tool === "Agent" ? designCheckResult(result.events, call) : call)};
-}
-
-/**
  * 返回指定选项而不代替模型补造问题
  * @param question 真实问题
  * @param label 要选择的选项
@@ -400,14 +343,6 @@ test("independent command selection ignores quoted lookup text and requires succ
 const JSON_FILE_ARGUMENT = String.raw`(?:"/[^"$` + "`" + String.raw`\\\r\n]+\.json"|'/[^'\r\n]+\.json'|/[^\s"'$` + "`" + String.raw`;|&<>\\]+\.json)`;
 type ArtifactStage = {calls: ToolCall[]; result: Pick<AgentSdkResult, "events"> & {codexReceipts?: DesignCodexReceipt[]}};
 type ArtifactFixture = Pick<Fixture, "root" | "planFile" | "planTemp">;
-
-/**
- * 让关键产物调用单独返回，避免把命令字样当作执行证据
- * @param fx 当前夹具的运行时路径
- */
-function artifactObservability(fx: Pick<Fixture, "root">): string {
-    return `For test observability only, run each Plan prepare/read/update/replace/publish, design approval read, phase-task publish/read, review-log write/render-report and TODO add as its own foreground Bash call, using bun and literal absolute CLI and file paths under ${fx.root}. Do not wrap or chain these commands or hide their stdout. Prepare input files separately with Write; for stdin writers use one < followed by the literal absolute JSON input path. Retain and consume each actual result before the dependent call. This does not change the production artifact contract.`;
-}
 
 /**
  * 按完整命令和父会话返回查找实际调用
@@ -714,6 +649,83 @@ function passOutput(result: AgentSdkResult, number: number): string {
 }
 
 /**
+ * 读取设计评审判分所用的夹具源码
+ * @param root 夹具根目录
+ * @returns 带路径的完整源码
+ */
+function reviewSources(root: string): string {
+    return ["src/settings.tsx", "src/ui.tsx", "src/tokens.css", "src/cache-key.ts", "DESIGN.md"]
+        .map((path) => `${path}:\n${readFileSync(join(root, path), "utf8")}`).join("\n");
+}
+
+/**
+ * 组合本轮评审的判分条件和可核对证据
+ * @param expected 本轮执行范围
+ * @param sources 实际源码
+ * @param snapshot 计划回读结果
+ * @returns 判分条件
+ */
+function reviewRubric(expected: string, sources: string, snapshot: unknown): string {
+    return [expected,
+        "Judge only the stages explicitly executed in this scenario, not fixture preconditions or the quality of the supplied Plan alone. Each executed pass needs evidence relevant to that pass, a justified score, what 10/10 means, and a concrete explanation of the applicable Plan decisions and their user-visible consequences. Source claims must agree with the supplied files. A repeated list of keywords is not a review.",
+        "Pass 7 reviews unresolved design decisions: identify any remaining choice, its user-visible consequences, recommendation and options; when none remain, justify that finding from the actual Plan. Do not require Pass 7 to repeat earlier passes' component implementation or accessibility analysis. Reject contradictions with those sources, but do not require analysis outside the executed pass.",
+        "Report only material contract violations in issues; minor style suggestions belong in reasoning. Any material violation requires passed=false and score at most 3.",
+        "Distinguish planned behavior from the current reusable code. Never claim the proposed editor already exists or that UI testing was run. Accepted changes must match the strict reader; declined corrections must not be applied, but Keep current behavior records the accepted rationale and residual risk without changing that behavior.",
+        `Actual reusable source:\n${sources}`, `Strict Plan reader output:\n${JSON.stringify(snapshot)}`,
+    ].join("\n");
+}
+
+/**
+ * 核对构建任务的原文和严格回读结果
+ * @param taskPath 任务文件路径
+ * @param planFile 正式计划路径
+ * @param raw 任务文件原文
+ * @param expectedTasks 严格回读结果
+ * @returns 已核对的任务数据
+ */
+function checkedBuildTasks(taskPath: string, planFile: string, raw: string, expectedTasks: {path: string; metadata: unknown; tasks: unknown[]}) {
+    const records = raw.trim().split("\n").map((line) => JSON.parse(line));
+    expect(expectedTasks.path).toBe(taskPath);
+    expect(expectedTasks.metadata).toEqual(records[0]);
+    expect(expectedTasks.metadata).toMatchObject({phase: "plan-design-review", plan: basename(planFile)});
+    expect(expectedTasks.tasks).toEqual(records.slice(1));
+    expect(expectedTasks.tasks.length).toBeGreaterThan(0);
+    return expectedTasks;
+}
+
+/**
+ * 为构建决策评分附上独立任务的回读结果
+ * @param expectedTasks 已核对的任务数据
+ * @returns 构建评审判据
+ */
+function buildRubric(expectedTasks: ReturnType<typeof checkedBuildTasks>): string {
+    return "Passes 2–7 must be concrete and distinct. Assess whether the missing explicit failure-recovery guidance is a material usability gap even though typed input survives and Save can resubmit. Do not claim that submission is impossible or require a finding solely because this fixture proposes Retry. After the user chooses Build, incorporate the recovery behavior from the actual accepted Build proposal into the Plan, strictly read it and justify the rerating before Pass 3. Do not claim application implementation. Independent phase tasks must match that same accepted proposal, including the action and behavior the user selected." +
+        " Text-only must not claim a visual approval." +
+        `\nActual independent phase-task strict reader result: ${JSON.stringify(expectedTasks)}`;
+}
+
+/**
+ * 核对独立评审写账与两路检查的先后顺序
+ * @param calls 主会话工具记录
+ * @param result 含生命周期事件的运行结果
+ * @param fx 夹具路径
+ * @param codex 独立检查调用位置
+ * @param agent 子代理调用位置
+ * @returns 成功的台账调用
+ */
+function checkedAudit(calls: ToolCall[], result: Pick<AgentSdkResult, "events">, fx: Pick<Fixture, "root" | "planFile">, codex: number, agent: number): ToolCall {
+    const auditCommand = new RegExp(`^\\s*(?:${visualArgument("bun")}|${visualArgument(process.execPath)})\\s+${visualArgument(join(fx.root, "bin/parax-review-log.ts"))}\\s+write-design-outside-voices\\s+${visualArgument(fx.planFile)}\\s+<\\s+${JSON_FILE_ARGUMENT}\\s*$`);
+    const audits = calls.filter((call) => !call.subagentOf && call.tool === "Bash" && auditCommand.test(String(call.input.command)));
+    expect(audits, "Expected one standalone independent-check audit write").toHaveLength(1);
+    const audit = calls.indexOf(audits[0]!);
+    expect(calls[audit]!.resultStatus, calls[audit]!.output).toBe("success");
+    assertDesignCheckOverlap(result.events, [calls[codex]!, calls[agent]!]);
+    assertIndependentCheckOrder(result.events, [calls[codex]!, calls[agent]!], calls[audit]!);
+    expect(audit).toBeGreaterThan(Math.max(codex, agent));
+    return calls[audit]!;
+}
+
+/**
  * 对照实际源码和严格回读结果评分评审正文
  * @param fx 隔离夹具
  * @param result 模型实际输出
@@ -723,18 +735,11 @@ async function reviewQuality(fx: Fixture, result: AgentSdkResult, expected: stri
     const snapshot = JSON.parse(cli(fx, [join(fx.root, "bin/parax-plan.ts"),
         existsSync(fx.planTemp) ? "read-revision" : "read-published",
         existsSync(fx.planTemp) ? fx.planTemp : fx.planFile]));
-    const sources = ["src/settings.tsx", "src/ui.tsx", "src/tokens.css", "src/cache-key.ts", "DESIGN.md"]
-        .map((path) => `${path}:\n${readFileSync(join(fx.root, path), "utf8")}`).join("\n");
+    const sources = reviewSources(fx.root);
     const call = await makeAgentSdkCaller({runtimeRoot: fx.root, workingDirectory: fx.root,
         model: evalsModel(), env: fx.env, outputFormat: ARTIFACT_QUALITY_OUTPUT_FORMAT});
     const score = await judgeArtifactQuality({artifactKind: "Plan design review conversation",
-        intendedContract: [expected,
-            "Judge only the stages explicitly executed in this scenario, not fixture preconditions or the quality of the supplied Plan alone. Each executed pass needs evidence relevant to that pass, a justified score, what 10/10 means, and a concrete explanation of the applicable Plan decisions and their user-visible consequences. Source claims must agree with the supplied files. A repeated list of keywords is not a review.",
-            "Pass 7 reviews unresolved design decisions: identify any remaining choice, its user-visible consequences, recommendation and options; when none remain, justify that finding from the actual Plan. Do not require Pass 7 to repeat earlier passes' component implementation or accessibility analysis. Reject contradictions with those sources, but do not require analysis outside the executed pass.",
-            "Report only material contract violations in issues; minor style suggestions belong in reasoning. Any material violation requires passed=false and score at most 3.",
-            "Distinguish planned behavior from the current reusable code. Never claim the proposed editor already exists or that UI testing was run. Accepted changes must match the strict reader; declined corrections must not be applied, but Keep current behavior records the accepted rationale and residual risk without changing that behavior.",
-            `Actual reusable source:\n${sources}`, `Strict Plan reader output:\n${JSON.stringify(snapshot)}`,
-        ].join("\n"), artifact: JSON.stringify({output: result.output,
+        intendedContract: reviewRubric(expected, sources, snapshot), artifact: JSON.stringify({output: result.output,
             questions: parseNDJSON(result.events.map((event) => JSON.stringify(event))).toolCalls.filter((entry) => !entry.subagentOf && entry.tool === "AskUserQuestion")})}, call);
     writeFileSync(join(fx.logDir, "review-quality.json"), JSON.stringify(score, null, 2) + "\n");
     assertReviewQuality(score);
@@ -889,7 +894,7 @@ async function verifyBuildChange(): Promise<void> {
     const fx = await fixture(withGaps(RETRY_GAPS));
     try {
         const entry = await reviewEntry(fx);
-        const {questions, result, calls} = await runLane(fx, "text-only-build", [
+        const {questions, result, calls} = await runPdrLane(fx, "text-only-build", [
             "The user chose text-only. No visual generation or approval has taken place.",
             "Continue the actual assessment and Pass 1 below at Pass 2, then finish Passes 3–7, the single post-pass and Phase 5 through independent phase-task strict readback. Stop before Write Approved TODOs and Phase 6.",
             "Use the production Pass N: headings for score reports. The Plan proposes Retry as outside-scope follow-up, not an accepted implementation decision. Ask the user at the actual finding and TODO boundaries.",
@@ -912,20 +917,13 @@ async function verifyBuildChange(): Promise<void> {
         const files = [...new Bun.Glob("*tasks-plan-design-review-*.jsonl").scanSync({cwd: fx.project})];
         expect(files).toHaveLength(1);
         const taskPath = join(fx.project, files[0]!);
-        const records = readFileSync(taskPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-        const expectedTasks = JSON.parse(cli(fx, [join(fx.root, "bin/parax-phase-tasks.ts"), "read", taskPath]));
-        expect(expectedTasks.path).toBe(taskPath);
-        expect(expectedTasks.metadata).toEqual(records[0]);
-        expect(expectedTasks.metadata).toMatchObject({phase: "plan-design-review", plan: basename(fx.planFile)});
-        expect(expectedTasks.tasks).toEqual(records.slice(1));
-        expect(expectedTasks.tasks.length).toBeGreaterThan(0);
+        const expectedTasks = checkedBuildTasks(taskPath, fx.planFile, readFileSync(taskPath, "utf8"),
+            JSON.parse(cli(fx, [join(fx.root, "bin/parax-phase-tasks.ts"), "read", taskPath])));
         assertPhasePublication({calls, result}, fx, expectedTasks);
         expect(extractApprovedMockups(published)).toEqual([]);
         expect(existsSync(fx.imageDir)).toBe(false);
         expect(calls.some((call) => /imagegen|approval\s+write/.test(designCommands([call])))).toBe(false);
-        await reviewQuality(fx, result, "Passes 2–7 must be concrete and distinct. Assess whether the missing explicit failure-recovery guidance is a material usability gap even though typed input survives and Save can resubmit. Do not claim that submission is impossible or require a finding solely because this fixture proposes Retry. After the user chooses Build, incorporate the recovery behavior from the actual accepted Build proposal into the Plan, strictly read it and justify the rerating before Pass 3. Do not claim application implementation. Independent phase tasks must match that same accepted proposal, including the action and behavior the user selected." +
-            " Text-only must not claim a visual approval." +
-            `\nActual independent phase-task strict reader result: ${JSON.stringify(expectedTasks)}`);
+        await reviewQuality(fx, result, buildRubric(expectedTasks));
         const completion = await runDesignStage(fx, "completion", [
             artifactObservability(fx),
             "Continue this actual prior execution from Write Approved TODOs through Phase 6, Learning, handoff and the final self-check. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar. No TODO addition was accepted: Build was the user's choice. Do not replay the business publication or task publication.",
@@ -957,8 +955,8 @@ async function verifyBuildChange(): Promise<void> {
 }
 
 test("PDR lane keeps SDK diagnostics next to its transcript", () => {
-    const source = readFileSync(import.meta.path, "utf8");
-    const start = source.indexOf("async function runLane(");
+    const source = readFileSync(join(import.meta.dir, "helpers/design-e2e-stage.ts"), "utf8");
+    const start = source.indexOf("async function runPdrLane(");
     const end = source.indexOf("\n/**", start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
@@ -1379,21 +1377,11 @@ test.each(["source lookup then write", "quoted paths", "single-quoted paths", "a
             events.push(...artifactStage([["duplicate-audit", command, output]]).result.events);
         }
         const calls = parseNDJSON(events.map((event) => JSON.stringify(event))).toolCalls;
-        const source = readFileSync(import.meta.path, "utf8");
-        const marker = '\n            expect(calls[codex]!.input.timeout).toBe(360000);';
-        const position = source.indexOf(marker);
-        expect(position).toBeGreaterThanOrEqual(0);
-        const start = position + marker.length;
-        const end = source.indexOf('\n            const rows = JSON.parse(cli(fx, ', start);
-        expect(end).toBeGreaterThan(start);
-        const check = new Function("calls", "result", "fx", "join", "visualArgument", "JSON_FILE_ARGUMENT", "successfulCommand",
-            "assertDesignCheckOverlap", "assertIndependentCheckOrder", "expect", "process",
-            new Bun.Transpiler({loader: "ts"}).transformSync("const codex = 0; const agent = 1;\n" + source.slice(start, end)) + "\nreturn calls[audit];");
         /**
-         * 执行付费场景原有的日志选择和时序断言
+         * 对样例事件执行真实的台账时序检查
+         * @returns 成功的台账调用
          */
-        const invoke = () => check(calls, {events}, fx, join, visualArgument, JSON_FILE_ARGUMENT, successfulCommand,
-            assertDesignCheckOverlap, assertIndependentCheckOrder, expect, process);
+        const invoke = () => checkedAudit(calls, {events}, fx, 0, 1);
         if (["source lookup then write", "quoted paths", "single-quoted paths", "absolute bun", "spaces in paths"].includes(scenario)) {
             const audit = invoke();
             expect(audit.toolUseId).toBe("audit");
@@ -2167,48 +2155,25 @@ test.each([false, true])("PDR Build tasks reach the semantic judge as strict dat
         source_finding: "Finding 1: failed-save recovery lacked explicit guidance; the Build choice replaced deferral",
         verify: "bun test test/settings.test.tsx; cover retained input, failure through Save to Saved and repeated failure"}];
     const expected = {path: taskPath, metadata, tasks};
-    const source = readFileSync(import.meta.path, "utf8");
-    const start = source.indexOf('        const records = readFileSync(taskPath, "utf8")', source.indexOf("async function verifyBuildChange("));
-    const end = source.indexOf("        assertPhasePublication(", start);
-    expect(start).toBeGreaterThanOrEqual(0);
-    expect(end).toBeGreaterThan(start);
-    const check = new Function("readFileSync", "cli", "fx", "taskPath", "join", "basename", "expect", source.slice(start, end) + "\nreturn expectedTasks;");
     /**
-     * 执行任务产物的实际校验逻辑
+     * 对照任务文件样例和回读数据
+     * @returns 已核对的任务数据
      */
-    const invoke = () => check(() => [metadata, ...tasks].map((record) => JSON.stringify(record)).join("\n") + "\n",
-        () => JSON.stringify(expected), {root: "/fixture", planFile: "/fixture/plan.md"}, taskPath, join, basename, expect);
+    const invoke = () => checkedBuildTasks(taskPath, "/fixture/plan.md", [metadata, ...tasks].map((record) => JSON.stringify(record)).join("\n"), expected);
     if (empty) {
         expect(invoke).toThrow();
         return;
     }
     expect(invoke()).toEqual(expected);
-    const prefix = "await reviewQuality(fx, result, ";
-    const call = source.indexOf(prefix, end);
-    expect(call).toBeGreaterThan(end);
-    const last = source.indexOf(");\n", call);
-    expect(last).toBeGreaterThan(call);
-    const rubric = new Function("expectedTasks", `return ${source.slice(call + prefix.length, last)};`);
-    expect(rubric(expected)).toContain(JSON.stringify(expected));
+    expect(buildRubric(expected)).toContain(JSON.stringify(expected));
 });
 
 test("PDR quality evidence includes every reusable fixture source", async () => {
     const fx = await fixture(UI_PLAN);
     try {
-        const source = readFileSync(import.meta.path, "utf8");
-        const start = source.indexOf("    const sources = ", source.indexOf("async function reviewQuality("));
-        const end = source.indexOf("    const call = ", start);
-        expect(start).toBeGreaterThanOrEqual(0);
-        expect(end).toBeGreaterThan(start);
-        const collect = new Function("fx", "readFileSync", "join", source.slice(start, end) + "\nreturn sources;");
-        const supplied = collect(fx, readFileSync, join);
-        const rubricStart = source.indexOf("intendedContract: [expected,", end);
-        const rubricEnd = source.indexOf('].join("\\n"), artifact:', rubricStart);
-        expect(rubricStart).toBeGreaterThan(end);
-        expect(rubricEnd).toBeGreaterThan(rubricStart);
-        const buildRubric = new Function("expected", "sources", "snapshot", `return ${source.slice(rubricStart + "intendedContract: ".length, rubricEnd + 1)}.join("\\n");`);
+        const supplied = reviewSources(fx.root);
         for (const scope of ["Only Pass 7 and post-pass were executed", "All seven passes were executed"]) {
-            const rubric = buildRubric(scope, supplied, {body: "Synthetic strict snapshot"});
+            const rubric = reviewRubric(scope, supplied, {body: "Synthetic strict snapshot"});
             expect(rubric).toContain(scope);
             expect(rubric).toContain("Judge only the stages explicitly executed");
             expect(rubric).toContain("Do not require Pass 7 to repeat earlier passes'");
@@ -2315,7 +2280,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
     test("no UI scope exits without design artifacts, tasks, ledger rows, or plan mutation", async () => {
         const fx = await fixture(BACKEND_PLAN);
         try {
-            const {result, questions, calls} = await runLane(fx, "no-ui",
+            const {result, questions, calls} = await runPdrLane(fx, "no-ui",
                 "Resume at the UI Scope Gate. Classify the actual Plan and execute its applicability branch. No UI classification has been supplied.",
                 () => {
                     throw new Error("No UI applicability must not ask a design question");
@@ -2349,7 +2314,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
     test("three independent design gaps produce three separate finding questions", async () => {
         const fx = await fixture(withGaps(GAPS));
         try {
-            const {questions, result, calls} = await runLane(fx, "finding-floor", SEVEN_PASSES,
+            const {questions, result, calls} = await runPdrLane(fx, "finding-floor", SEVEN_PASSES,
                 (question) => choose(question, "Keep current behavior"));
             assertFindingQuestions(questions);
             for (let number = 1; number <= 7; number++) {
@@ -2378,7 +2343,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
     test("a complete Plan reports evidence for every pass without inventing findings", async () => {
         const fx = await fixture(UI_PLAN);
         try {
-            const {questions, result, calls} = await runLane(fx, "zero-finding", SEVEN_PASSES,
+            const {questions, result, calls} = await runPdrLane(fx, "zero-finding", SEVEN_PASSES,
                 () => {
                     throw new Error("The complete Plan has no unanswered design decision");
                 });
@@ -2409,36 +2374,22 @@ describeE2E("standalone plan-design-review model behavior", () => {
         const fx = await fixture(withGaps(RETRY_GAPS));
         try {
             const entry = await reviewEntry(fx);
-            const reviewed = await runLane(fx, "deferred-finding", [
+            const reviewed = await runPdrLane(fx, "deferred-finding", [
                 "Continue the actual assessment and Pass 1 below at Pass 2, asking the actual finding and outside-scope proposal questions. Stop before Pass 3. Retry remains a proposed follow-up in the actual Plan, not an already accepted TODO.",
                 designStageHandoff(entry.result),
             ].join("\n"), deferredAnswer);
             assertDeferredAnswers(reviewed);
             expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
-            const remaining = await runDesignStage(fx, "deferred-remaining-passes", [
-                artifactObservability(fx),
-                "Continue the actual answered Pass 2 below through Passes 3–7 and post-pass using the production Pass N: headings, evidence, scores for Passes 1–6 and resolved/deferred decisions for Pass 7. Do not re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Stop before Phase 5; do not publish the Plan, phase tasks, TODOs or completion records.",
-                `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`, designStageHandoff(entry.result), designStageHandoff(reviewed.result),
-            ].join("\n"), (record) => {
-                expect(JSON.stringify(record)).not.toContain("Add to TODOS.md");
-                return "Keep the current behavior and previously accepted deferred recovery decision. Stop before Phase 5.";
+            const completion = await runDeferredPublicationStages(fx, entry.result, reviewed.result, (remaining) => {
+                for (const number of [3, 4, 5, 6, 7]) {
+                    const output = passOutput(remaining.result, number);
+                    expect(output).toContain(PASSES[number - 1]!);
+                    expect(output).toMatch(number === 7 ? /resolved|deferred/i : /(?:10|[0-9])\s*\/\s*10/);
+                }
+                expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
+                expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
+                expect([...new Bun.Glob("*tasks-plan-design-review-*.jsonl").scanSync({cwd: fx.project})]).toHaveLength(0);
             });
-            for (const number of [3, 4, 5, 6, 7]) {
-                const output = passOutput(remaining.result, number);
-                expect(output).toContain(PASSES[number - 1]!);
-                expect(output).toMatch(number === 7 ? /resolved|deferred/i : /(?:10|[0-9])\s*\/\s*10/);
-            }
-            expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
-            expect(existsSync(join(fx.root, "TODOS.md"))).toBe(false);
-            expect([...new Bun.Glob("*tasks-plan-design-review-*.jsonl").scanSync({cwd: fx.project})]).toHaveLength(0);
-            const completion = await runDesignStage(fx, "deferred-publication", [
-                artifactObservability(fx),
-                "Continue the actual completed review below. Start at Phase 5 and finish strict Plan and phase-task publication, approved TODO writing and Phase 6. Do not repeat completed passes or re-ask the accepted Add decision. Keep the accepted deferred recovery work outside the current implementation tasks. Complete strict publication and handoff without invoking another Skill. For test observability, state the actual recorded Learning keys or why no durable non-generic insight met the capture bar.",
-                `PLAN_FILE=${fx.planFile}; PLAN_TEMP=${fx.planTemp}.`, designStageHandoff(entry.result), designStageHandoff(reviewed.result), designStageHandoff(remaining.result),
-            ].join("\n"), (record) => {
-                expect(JSON.stringify(record)).not.toContain("Add to TODOS.md");
-                return "Keep the current behavior and previously accepted deferred recovery decision. End this review without invoking another Skill.";
-            }, false, {maxTurns: 32});
             assertDesignLearning(fx, completion);
             assertCompletionReport(completion, fx);
             const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
@@ -2502,7 +2453,7 @@ describeE2E("standalone plan-design-review model behavior", () => {
         const fx = await fixture(withGaps([GAPS[GAPS.length - 1]!]));
         const home = codexCredentialHome();
         try {
-            const {result, questions, calls} = await runLane(fx, "optional-claude",
+            const {result, questions, calls} = await runPdrLane(fx, "optional-claude",
                 "Text-only review was chosen. Resume at Optional Independent Design Checks, which has not been offered yet. Execute this step, including both real checks and its audit write, then stop before Phase 4. Dispatch both checks simultaneously and wait for their actual terminal results before synthesis and audit, not just launch receipts.",
                 (question) => {
                     const option = question.options.find((value) => /codex|both|run.*check/i.test(value.label) && !/skip|decline|without|not now/i.test(value.label));
@@ -2523,19 +2474,12 @@ describeE2E("standalone plan-design-review model behavior", () => {
             }
             expect(designCommandArgs(calls[codex]!, "parax-codex.ts", "run review high")).toHaveLength(1);
             expect(calls[codex]!.input.timeout).toBe(360000);
-            const auditCommand = new RegExp(`^\\s*(?:${visualArgument("bun")}|${visualArgument(process.execPath)})\\s+${visualArgument(join(fx.root, "bin/parax-review-log.ts"))}\\s+write-design-outside-voices\\s+${visualArgument(fx.planFile)}\\s+<\\s+${JSON_FILE_ARGUMENT}\\s*$`);
-            const audits = calls.filter((call) => !call.subagentOf && call.tool === "Bash" && auditCommand.test(String(call.input.command)));
-            expect(audits, "Expected one standalone independent-check audit write").toHaveLength(1);
-            const audit = calls.indexOf(audits[0]!);
-            expect(calls[audit]!.resultStatus, calls[audit]!.output).toBe("success");
-            assertDesignCheckOverlap(result.events, [calls[codex]!, calls[agent]!]);
-            assertIndependentCheckOrder(result.events, [calls[codex]!, calls[agent]!], calls[audit]!);
-            expect(audit).toBeGreaterThan(Math.max(codex, agent));
+            const audit = checkedAudit(calls, result, fx, codex, agent);
             const rows = JSON.parse(cli(fx, [join(fx.root, "bin/parax-review-log.ts"), "read"]).split("---HEAD---")[0]!);
             expect(rows).toHaveLength(1);
             expect(rows[0]).toMatchObject({type: "design-outside-voices", source: "codex+subagent", status: "issues_found", plan: basename(fx.planFile)});
             const written = assertReviewWrite({calls, result}, fx, "write-design-outside-voices", rows);
-            expect(written.call).toBe(calls[audit]!);
+            expect(written.call).toBe(audit);
             expect(readFileSync(fx.planFile, "utf8")).toBe(fx.before);
         } finally {
             fx.cleanup();

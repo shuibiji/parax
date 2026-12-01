@@ -453,13 +453,13 @@ keep the approved images, report no writeback, recommend `/plan` and proceed to 
 prepare one revision:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts prepare-revision "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
 Retain the exact returned `PLAN_TEMP`, then immediately read:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 ```
 
 Consume this latest complete snapshot. Merge the strict approval and exact selected PNG into the
@@ -481,15 +481,15 @@ Use Write to save the complete list, not just this selection:
 ```
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts replace-mockups "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-mockups "$PLAN_TEMP" "$APPROVED_MOCKUPS_INPUT" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 ```
 
 Verify the returned `planPath` is the exact `PLAN_TEMP` and `approvedMockups` equals the complete intended list before publication:
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 ```
 
 Verify the returned `planPath` equals `PLAN_FILE` and the full list matches, then remove the consumed

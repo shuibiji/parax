@@ -6,9 +6,9 @@
 type DesignSystemPolicyMode = "consultation" | "consumer" | "review" | "html";
 
 // 三种写入模式共用的语义输入格式
-const SYSTEM_INPUT_RULE = `Stage one temporary JSON object with exactly these fields in order:
+const SYSTEM_INPUT_RULE = `Stage one temporary JSON object with exactly these fields:
 \`project\`, \`product_context\`, \`aesthetic_direction\`, \`typography\`, \`color\`, \`spacing\`,
-\`layout\`, \`motion\`, and \`decision\`. The nested \`decision\` fields, in order, are \`date\`, \`decision\`,
+\`layout\`, \`motion\`, and \`decision\`. The nested \`decision\` object requires exactly \`date\`, \`decision\`,
 and \`rationale\`. Keep \`project\` and the three \`decision\` values on one line each, use a real
 \`YYYY-MM-DD\` date, and keep \`|\` out of the decision and rationale; they become the title line and a
 Decisions Log table row. Section values are semantic bodies, without formal headings. TypeScript renders the
@@ -21,7 +21,7 @@ If only readback is unfinished or the root write is unconfirmed, use \`system ch
 /**
  * 生成设计阶段的设计系统产物规则
  *
- * 由 design-consultation design-html design-review design-shotgun 和 review Skills 消费
+ * 供设计、实现、评审和 QA 入口按各自模式读取或更新项目设计规范
  * @param rawMode 设计系统规则的使用模式
  * @returns 当前模式对应的设计系统产物规则
  */

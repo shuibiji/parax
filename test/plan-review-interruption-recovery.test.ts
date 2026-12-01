@@ -138,7 +138,7 @@ afterEach(() => {
     }
 });
 
-describe("planning-review interruption recovery without fingerprints", () => {
+describe("planning-review interruption recovery", () => {
     test("a partial trailing JSONL write preserves the completed row but blocks strict reads", () => {
         const fx = fixture();
         const written = writeReview(fx);
@@ -164,11 +164,11 @@ describe("planning-review interruption recovery without fingerprints", () => {
         )).toBe(true);
     });
 
-    test("planning products retire fingerprint production and consumption", () => {
+    test("the retired Plan identity command stays absent", () => {
         expect(existsSync(join(ROOT, "bin", "parax-plan-fingerprint.ts"))).toBe(false);
     });
 
-    test("Claude templates require corrective review reruns without hashes", () => {
+    test("Claude templates require corrective reviews for the selected Plan", () => {
         const files = [
             "skills/plan/SKILL.md.tmpl",
             "skills/plan-eng-review/SKILL.md.tmpl",
@@ -183,7 +183,7 @@ describe("planning-review interruption recovery without fingerprints", () => {
         expect(text).toMatch(/No applicable record[\s\S]*explicitly continue for this run[\s\S]*without writing a false pass/);
     });
 
-    test("Codex products retain the same no-fingerprint plan gate", () => {
+    test("Codex products require reviews for the same Plan", () => {
         for (const skill of ["plan-eng-review", "plan-case-review", "implement"]) {
             const generated = buildExternalSkill(
                 getHostConfig("codex"),

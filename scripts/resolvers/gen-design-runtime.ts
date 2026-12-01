@@ -3,6 +3,7 @@
  */
 import type {BuildContext} from ".";
 import {HARD_REJECTIONS, LITMUS_CHECKS} from "./gen-design-review-lite.ts";
+import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
 
 /**
  * 生成 design-consultation 和 design-shotgun 在视觉阶段使用的公共流程
@@ -410,7 +411,7 @@ the same complete current Plan and design questions above.
    blind answer. Assign the complete serialized prompt to that variable in the same Bash call:
 
 \`\`\`bash
-printf '%s' "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high
+printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high
 \`\`\`
 
 The adapter uses cached search and allows ten minutes. Wait for its terminal JSON; only
@@ -446,7 +447,7 @@ fully serialized Codex input to \`DESIGN_CHECK_PROMPT\`, and allow 300000ms for 
 
 \`\`\`bash
 rc=0
-DESIGN_RESULT=$(printf '%s' "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review ${consultation ? "medium" : "high"}) || rc=$?
+DESIGN_RESULT=$(printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review ${consultation ? "medium" : "high"}) || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2

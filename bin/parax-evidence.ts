@@ -165,6 +165,10 @@ async function run(label: string, args: string[]) {
 function changed(commit: string, allow: string[]): boolean {
     const repo = git("rev-parse", "--show-toplevel").trim();
     const versionPath = resolveVersionArtifactPath(repo).relativePath;
+    /**
+     * 读取 Git 按空字符分隔的文件路径
+     * @param args 输出路径列表的 Git 命令参数
+     */
     const names = (args: string[]) => git("-C", repo, ...args).split("\0").filter(Boolean);
     const untracked = names(["ls-files", "--others", "--exclude-standard", "-z"]);
     const outgoing = names(["diff", "--name-only", "--no-renames", "-z", commit, "HEAD", "--"]);

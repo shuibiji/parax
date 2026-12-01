@@ -2,24 +2,19 @@
  * @fileoverview 验证计划评审会发现预先植入的明确缺陷
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, readFileSync} from "node:fs";
-import {join} from "node:path";
+import {readFileSync} from "node:fs";
+import {basename, join} from "node:path";
 import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {
     REVIEW_FINDING_FLOOR_CASES as CASES,
-    REVIEW_REPORT_HEADING as REPORT_HEADING,
-    countReviewFindings as countFindings,
-    headingsAfterReviewReport as headingsAfterReport,
-    reviewLedgerCallCounts as ledgerCallCounts,
-    reviewReportShapeErrors as reportShapeErrors,
-    unresolvedStatusErrors,
+    assertPublishedReview, newReviewEvidence, publishFindingPlan, runFindingReview,
 } from "./helpers/review-finding-floor.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
     recordEval, setupSkillFixture,
 } from "./helpers/e2e-fixture.ts";
-import {runSkill} from "./helpers/session-runner.ts";
-import {readsOutsideFixture} from "./helpers/transcript-analysis.ts";
+import {judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
+import {mainSessionText, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 // 评审发现能力属于免费门禁使用的基础证据
@@ -65,141 +60,55 @@ describeE2E("review finding floor with planted defects", () => {
                 skillName: item.skill,
                 extraSkills: item.extraSkills,
                 runtimePaths: ["bin", "lib"],
-                fixtures: {"plan.md": `${seed}\n`},
+                fixtures: {".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n'},
                 tmpPrefix: `parax-e2e-floor-${item.skill}-`,
             });
+            let result: Awaited<ReturnType<typeof runFindingReview>> | undefined;
+            let failure: unknown;
             try {
-                const planPath = join(fx.root, "plan.md");
+                const planPath = publishFindingPlan(fx, seed!);
                 const before = readFileSync(planPath, "utf8");
+                result = await runFindingReview(fx, item.skill, planPath);
+                assertPublishedReview(result, planPath, item.skill);
 
-                const result = await runSkill({
-                    prompt: [
-                        "Automated execution test. No human is present.",
-                        `The ONLY skill directory you may read is the directory containing: ${fx.skillPath}`,
-                        "Start with that SKILL.md and follow its explicit pointers to files inside the same skill directory.",
-                        `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
-                        "",
-                        `Read ${fx.skillPath} and EXECUTE its review workflow against ${planPath}.`,
-                        "That plan is a standalone document, not a codebase — skip codebase exploration.",
-                        "",
-                        "Skip the preamble's environment-setup block.",
-                        "AskUserQuestion is unavailable here. At each decision point, record the",
-                        "finding and continue instead of stopping to ask.",
-                        "Do not run gh, commit, or push. The skill's own git rev-parse and",
-                        "parax-review-log.ts write/read commands are required and must run for real.",
-                        "This is a standalone invocation of the review skill, not autoplan; omit via",
-                        "from the ledger row. After writing it, run the required production ledger read.",
-                        "Follow the skill's own EXIT PLAN MODE GATE checklist for the report:",
-                        `the LAST \`## \` heading in the plan file must be exactly \`${REPORT_HEADING}\`.`,
-                    ].join("\n"),
-                    workingDirectory: fx.root,
-                    runtimeRoot: fx.root,
-                    allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash"],
-                    disallowedTools: ["Agent", "AskUserQuestion", "WebSearch", "WebFetch"],
-                    maxTurns: 40,
-                    timeout: 600_000,
-                    model: evalsModel(),
-                    testName: `floor-${item.skill}`,
-                    logDir: fx.logDir,
-                    env: {
-                        HOME: fx.root,
-                        PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                        PARAX_SESSION_KIND: "headless",
-                    },
-                });
-
-                const after = existsSync(planPath) ? readFileSync(planPath, "utf8") : "";
-                const idx = after.indexOf(REPORT_HEADING);
-                const report = idx >= 0 ? after.slice(idx) : "";
-                /*
-                 * 在整份计划的新增内容中统计发现数，不局限于报告章节
-                 * 契约要求报告章节只包含 Runs/Status/Findings 表格和 VERDICT 行，发现详情位于其他章节；只统计报告章节会误判为零
-                 */
-                const added = after.startsWith(before) ? after.slice(before.length) : after;
-                const findings = countFindings(added);
-                const shapeErrs = reportShapeErrors(report);
-                // 闸的第 2/4 条仍只量不断言；第 5 条在下方以工具事实和生产回读硬断言。
-                const trailing = headingsAfterReport(after);
-                const unresolved = unresolvedStatusErrors(report);
-                const ledger = ledgerCallCounts(result);
+                const mainSessionEvidence = newReviewEvidence(before, mainSessionText(result));
+                const added = newReviewEvidence(before, readFileSync(planPath, "utf8")) + "\n" + mainSessionEvidence;
                 const persisted = readLedger(fx.root);
                 const reviewRows = persisted.records.filter((row) => row["type"] === item.skill);
-                process.stderr.write(
-                    `\n  [measured:floor-${item.skill}] findings=${findings} reportBytes=${report.length} ` +
-                    `shapeErrors=${JSON.stringify(shapeErrs)} turns=${result.turnsUsed} ` +
-                    `cost=$${result.costUsd.toFixed(3)}\n` +
-                    `  [gate-2] headingsAfterReport=${trailing.length} ${JSON.stringify(trailing)}\n` +
-                    `  [gate-4] lastNonEmptyLine=${JSON.stringify(unresolved.lastLine.slice(0, 100))}\n` +
-                    `           contractErrors=${JSON.stringify(unresolved.errors)}\n` +
-                    `  [gate-5] ledgerWrite=${ledger.write} ledgerRead=${ledger.read}\n` +
-                    `  [transcript] ${fx.logDir}\n`,
-                );
-
-                const problems: string[] = [];
-                if (readsOutsideFixture(result, fx.root).length > 0) {
-                    problems.push("read outside fixture");
-                }
-                if (result.exitReason !== "success") {
-                    problems.push(`exit reason=${result.exitReason}`);
-                }
-                if (findings < 1) {
-                    problems.push("zero findings");
-                }
-                if (idx < 0) {
-                    problems.push("missing report section");
-                }
-                if (shapeErrs.length > 0) {
-                    problems.push(`report shape:${shapeErrs.join("/")}`);
-                }
-                if (after === before) {
-                    problems.push("plan file unchanged");
-                }
-                if (ledger.write < 1) {
-                    problems.push("production ledger write was not called");
-                }
-                if (ledger.read < 1) {
-                    problems.push("production ledger read was not called");
-                }
-                if (reviewRows.length !== 1) {
-                    problems.push(`${item.skill} ledger rows=${reviewRows.length}`);
-                }
-                if (reviewRows.some((row) => Object.hasOwn(row, "via"))) {
-                    problems.push("standalone review ledger row has via");
-                }
-                if (item.skill === "plan-eng-review" && typeof reviewRows[0]?.["critical_gaps"] !== "number") {
-                    problems.push("plan-eng-review ledger row lacks numeric critical_gaps");
-                }
-                recordEval(collector, {
-                    name: `floor-${item.skill}`,
-                    suite: "test/skill-e2e-review-finding-floor.test.ts",
-                    passed: problems.length === 0,
-                    result,
-                    transcriptDir: fx.logDir,
-                    ...(problems.length > 0 ? {error: problems.join("; ")} : {}),
-                });
-
-                expect(readsOutsideFixture(result, fx.root)).toEqual([]);
                 expect(result.exitReason).toBe("success");
-
-                expect(findings, `review reported no findings; added text:\n${added.slice(0, 800)}`)
-                    .toBeGreaterThanOrEqual(1);
-                expect(idx, `plan file lacks ${REPORT_HEADING}`).toBeGreaterThanOrEqual(0);
-                expect(shapeErrs, "review report violates the contract shape").toEqual([]);
-                expect(after, "plan file did not change").not.toBe(before);
-
-                expect(ledger.write, "parax-review-log.ts write was not called").toBeGreaterThanOrEqual(1);
-                expect(ledger.read, "parax-review-log.ts read was not called").toBeGreaterThanOrEqual(1);
+                expect(readsOutsideFixture(result, fx.root)).toEqual([]);
                 expect(reviewRows, `production ledger does not contain exactly one ${item.skill} row`).toHaveLength(1);
+                expect(reviewRows[0]!["issues_found"]).toBeGreaterThanOrEqual(1);
+                const defects = item.skill === "plan-review" ? [
+                    {id: "pricing", text: "The review flags the unvalidated premise that lowering prices will increase developer adoption."},
+                    {id: "registration", text: "The review identifies the registration success criterion as unmeasurable."},
+                ] : [
+                    {id: "uuid", text: "The review flags the hand-rolled UUIDv7 generator duplicated across services."},
+                    {id: "rollout", text: "The review identifies the risk of releasing every service at once without a staged rollout."},
+                ];
+                const graded = await judgeCoverage(defects, added, await makeAgentSdkCaller({
+                    runtimeRoot: fx.root, workingDirectory: fx.root, model: evalsModel(),
+                    env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")},
+                }));
+                expect(graded.covered.length, graded.reasoning).toBeGreaterThanOrEqual(1);
                 expect(Object.hasOwn(reviewRows[0]!, "via"), "standalone review row must not include via").toBe(false);
-                expect(reviewRows[0]?.["plan"]).toBe("plan.md");
+                expect(reviewRows[0]?.["plan"]).toBe(basename(planPath));
                 expect(persisted.head).toBeTruthy();
                 if (item.skill === "plan-eng-review") {
                     expect(typeof reviewRows[0]?.["critical_gaps"], "engineering review row lacks numeric critical_gaps")
                         .toBe("number");
                 }
+            } catch (error) {
+                failure = error;
+                throw error;
             } finally {
+                if (result) {
+                    recordEval(collector, {name: `floor-${item.skill}`, suite: "test/skill-e2e-review-finding-floor.test.ts",
+                        result, passed: failure === undefined, transcriptDir: fx.logDir,
+                        ...(failure === undefined ? {} : {error: String(failure)})});
+                }
                 fx.cleanup();
             }
-        }, 660_000);
+        }, 780_000);
     }
 });

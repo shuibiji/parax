@@ -91,9 +91,9 @@ Before publication, display the mode, audit, approach and scope decisions; for e
 Include all Phase 5–6 accepted implementable work in the final task input. If it changed, emit and strictly read it again. Retain that same input for phase publication. Check all accepted changes, the requirement registry (absent when empty), tasks, unchanged identity and preserved nodes in the latest revision.
 
 ```bash
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-revision "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
-bun ${PARAX_ROOT}/bin/parax-plan.ts read-published "$PLAN_FILE" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 ```
 
 A failed publish stops downstream writes. If publication succeeded and only strict readback is outstanding, retry only `read-published` on that same `PLAN_FILE`. Retain the published `PLAN_SNAPSHOT` before proceeding.

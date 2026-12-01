@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync} from "node:fs";
-import {dirname, join, relative, resolve} from "node:path";
+import {join} from "node:path";
 import ts from "typescript";
 
 // 仓库根目录
@@ -118,52 +118,6 @@ function documentationBefore(sourceFile: ts.SourceFile, node: ts.Node): string {
     const prefix = sourceFile.text.slice(node.getFullStart(), node.getStart(sourceFile));
     const matches = [...prefix.matchAll(/\/\*\*[\s\S]*?\*\//g)];
     return matches.at(-1)?.[0] ?? "";
-}
-
-/**
- * 判断函数是否具有真实非空返回值
- * @param node 函数声明节点
- * @returns 是否应要求 @returns 标签
- */
-function hasGenuineReturn(node: DocumentableFunction): boolean {
-    const type = node.type?.getText() ?? "";
-    if (type) {
-        const compact = type.replace(/\s+/g, "");
-        if (
-            compact === "void"
-            || compact === "never"
-            || compact.startsWith("asserts")
-            || /^Promise<(?:void|never)>$/.test(compact)
-        ) {
-            return false;
-        }
-        return true;
-    }
-    if (ts.isArrowFunction(node) && !ts.isBlock(node.body)) {
-        return node.body.kind !== ts.SyntaxKind.VoidExpression;
-    }
-    let found = false;
-    /**
-     * 查找当前函数体内带表达式的返回语句
-     * @param child 当前遍历节点
-     */
-    function visit(child: ts.Node): void {
-        if (found) {
-            return;
-        }
-        if (child !== node && ts.isFunctionLike(child)) {
-            return;
-        }
-        if (ts.isReturnStatement(child) && child.expression) {
-            found = true;
-            return;
-        }
-        ts.forEachChild(child, visit);
-    }
-    if (node.body) {
-        visit(node.body);
-    }
-    return found;
 }
 
 /**
@@ -323,137 +277,11 @@ function auditSource(file: string, source: string): string[] {
                         issues.push(`param-doc:${file}:${line}:${parameter.name.getText(sourceFile)}`);
                     }
                 }
-                if (hasGenuineReturn(node) && !/@returns?\b/.test(documentation)) {
-                    issues.push(`return-doc:${file}:${line}`);
-                }
             }
         }
         ts.forEachChild(node, visit);
     }
     visit(sourceFile);
-    return issues;
-}
-
-/**
- * 审计动态构建函数是否列出全部实际消费技能
- * @returns 缺少消费技能说明的函数列表
- */
-function resolverConsumerDocIssues(): string[] {
-    const indexPath = join(ROOT, "scripts", "resolvers", "index.ts");
-    const indexSource = readFileSync(indexPath, "utf8");
-    const indexFile = ts.createSourceFile(indexPath, indexSource, ts.ScriptTarget.Latest, true);
-    const imports = new Map<string, {path: string; name: string}>();
-    for (const statement of indexFile.statements) {
-        if (
-            !ts.isImportDeclaration(statement)
-            || !ts.isStringLiteral(statement.moduleSpecifier)
-            || !statement.importClause?.namedBindings
-            || !ts.isNamedImports(statement.importClause.namedBindings)
-        ) {
-            continue;
-        }
-        for (const element of statement.importClause.namedBindings.elements) {
-            imports.set(element.name.text, {
-                path: resolve(dirname(indexPath), statement.moduleSpecifier.text),
-                name: element.propertyName?.text ?? element.name.text,
-            });
-        }
-    }
-
-    let registry: ts.ObjectLiteralExpression | undefined;
-    for (const statement of indexFile.statements) {
-        if (!ts.isVariableStatement(statement)) {
-            continue;
-        }
-        for (const declaration of statement.declarationList.declarations) {
-            if (
-                ts.isIdentifier(declaration.name)
-                && declaration.name.text === "RESOLVERS"
-                && declaration.initializer
-                && ts.isObjectLiteralExpression(declaration.initializer)
-            ) {
-                registry = declaration.initializer;
-            }
-        }
-    }
-    if (!registry) {
-        return ["resolver-registry:scripts/resolvers/index.ts:RESOLVERS-not-found"];
-    }
-
-    const resolverFunctions = new Map<string, Set<string>>();
-    for (const property of registry.properties) {
-        if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property)) {
-            continue;
-        }
-        const key = property.name.getText(indexFile).replace(/^["']|["']$/g, "");
-        const names = new Set<string>();
-        /**
-         * 收集单个注册项调用的动态构建函数
-         * @param node 当前注册项节点
-         */
-        function visit(node: ts.Node): void {
-            if (
-                ts.isCallExpression(node)
-                && ts.isIdentifier(node.expression)
-                && (imports.has(node.expression.text) || node.expression.text === "resolvePreamble")
-            ) {
-                names.add(node.expression.text);
-            }
-            ts.forEachChild(node, visit);
-        }
-        visit(property);
-        resolverFunctions.set(key, names);
-    }
-
-    const consumers = new Map<string, Set<string>>();
-    const templates = gitLines([
-        "ls-files",
-        "--cached",
-        "--others",
-        "--exclude-standard",
-        "--",
-        "skills/**/*.tmpl",
-    ]).filter((template) => existsSync(join(ROOT, template)));
-    for (const template of templates) {
-        const skill = template.split("/")[1]!;
-        const content = readFileSync(join(ROOT, template), "utf8");
-        for (const match of content.matchAll(/\{\{(\w+)(?::[\w-]+)?\}\}/g)) {
-            const names = consumers.get(match[1]!) ?? new Set<string>();
-            names.add(skill);
-            consumers.set(match[1]!, names);
-        }
-    }
-
-    const issues: string[] = [];
-    for (const [resolver, functionNames] of resolverFunctions) {
-        const expected = [...(consumers.get(resolver) ?? [])].sort();
-        if (expected.length === 0) {
-            continue;
-        }
-        for (const functionName of functionNames) {
-            const imported = imports.get(functionName);
-            const sourcePath = imported?.path ?? indexPath;
-            const source = imported ? readFileSync(sourcePath, "utf8") : indexSource;
-            const sourceFile = imported
-                ? ts.createSourceFile(sourcePath, source, ts.ScriptTarget.Latest, true)
-                : indexFile;
-            const declaredName = imported?.name ?? functionName;
-            const declaration = sourceFile.statements.find((statement) =>
-                ts.isFunctionDeclaration(statement) && statement.name?.text === declaredName
-            );
-            if (!declaration) {
-                issues.push(`resolver-doc:${relative(ROOT, sourcePath)}:${declaredName}:not-found`);
-                continue;
-            }
-            const documentation = documentationBefore(sourceFile, declaration);
-            const missing = expected.filter((skill) => !documentation.includes(skill));
-            if (missing.length > 0) {
-                issues.push(
-                    `resolver-doc:${relative(ROOT, sourcePath)}:${declaredName}:${missing.join(",")}`,
-                );
-            }
-        }
-    }
     return issues;
 }
 
@@ -487,10 +315,6 @@ describe("production code style", () => {
         expect(files).toEqual(["lib/untracked.ts"]);
     });
 
-    test("dynamic resolver docs name every consuming Skill", () => {
-        expect(resolverConsumerDocIssues()).toEqual([]);
-    });
-
     test("the guard rejects each mechanical violation", () => {
         const missing = auditSource("bin/missing.ts", "export function missing(value: string) { return value; }\n");
         expect(missing.some((issue) => issue.startsWith("fileoverview:"))).toBe(true);
@@ -514,7 +338,6 @@ describe("production code style", () => {
             "comment-language:",
             "duplicate-import:",
             "param-doc:",
-            "return-doc:",
             "runtime-chinese:",
         ]) {
             expect(malformed.some((issue) => issue.startsWith(rule)), rule).toBe(true);

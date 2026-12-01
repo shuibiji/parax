@@ -189,12 +189,12 @@ describe("design system artifact", () => {
         const rendered = renderDesignSystemInput(systemInput("Input Project"));
         expect(rendered.content).toBe(system("Input Project"));
 
-        const {project, ...rest} = systemInput("Input Project");
+        const {project: _project, ...withoutProject} = systemInput("Input Project");
         const invalid: unknown[] = [
             {...systemInput("Input Project"), extra: "value"},
             {...systemInput("Input Project"), motion: undefined},
-            {...rest, project},
-            {...systemInput("Input Project"), decision: {decision: "Initial system", date: "2026-08-24", rationale: "Approved consultation direction"}},
+            withoutProject,
+            {...systemInput("Input Project"), decision: {date: "2026-08-24", decision: "Initial system"}},
             {
                 ...systemInput("Input Project"),
                 decision: {
@@ -224,17 +224,21 @@ describe("design system artifact", () => {
         expect(accepted).toEqual([]);
     });
 
-    test("reads a staged input file in any JSON layout but only with the fixed field order", () => {
+    test("renders identical Markdown when staged JSON fields are reordered", () => {
         const fx = fixture();
         const input = systemInput("Input Project");
         const path = join(fx.root, "input.json");
         writeFileSync(path, JSON.stringify(input, null, 2).replaceAll("\n", "\r\n"));
         expect(readDesignSystemInputFile(path)).toEqual(input);
-        const {project, ...rest} = input;
-        writeFileSync(path, JSON.stringify({...rest, project}));
-        expect(() => readDesignSystemInputFile(path)).toThrow("in this order");
-        writeFileSync(path, JSON.stringify({...input, decision: {rationale: input.decision.rationale, date: input.decision.date, decision: input.decision.decision}}));
-        expect(() => readDesignSystemInputFile(path)).toThrow("in this order");
+        const {project, decision, ...rest} = input;
+        writeFileSync(path, JSON.stringify({
+            ...rest,
+            decision: {rationale: decision.rationale, date: decision.date, decision: decision.decision},
+            project,
+        }));
+        const reordered = readDesignSystemInputFile(path);
+        expect(reordered).toEqual(input);
+        expect(renderDesignSystemInput(reordered).content).toBe(renderDesignSystemInput(input).content);
     });
 
     test("rejects extra fixed-level sections and malformed formal disk bytes", () => {
