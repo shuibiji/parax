@@ -23,13 +23,6 @@ printf '%s' "$DECISION_JSON" | bun "\${PARAX_ROOT}/bin/parax-decision.ts" supers
 
 A successful write or replacement returns the saved event and its id. If the outcome is unclear, do not automatically write again or use an older entry with the same text as confirmation.`;
 
-// 各入口共用的决定回读规则
-const READ_ACTIVE = `\`\`\`bash
-bun "\${PARAX_ROOT}/bin/parax-decision.ts" read-active
-\`\`\`
-
-Report any diagnostics on stderr, even when the read succeeds. On success, use the JSON array to check the relevant records; the snapshot includes active decisions from across the project. If the command fails or stdout is not a JSON array, explain why the snapshot could not be read. A readback error does not undo a confirmed write.`;
-
 /**
  * 生成长期决定的记录规则：plan 在发布后记录，其他入口在决定形成时记录
  * @param skillName 记录决定的 Skill 名称
@@ -50,11 +43,7 @@ Plan published successfully.
 Decision Log write failed: <actual error>
 \`\`\`
 
-Continue with any remaining decisions. After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
-
-${READ_ACTIVE}
-
-Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.`;
+Continue with any remaining decisions. Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.`;
     }
     const summary = skillName === "plan-review"
         ? `
@@ -75,18 +64,12 @@ fi
 \`\`\`
 
 Show the command's actual error when it fails. Do not claim the summary was saved and do not roll back, block, or invalidate the already published Plan. Ordinary findings, risks, and tasks stay in their own outputs.`
-        : skillName === "plan-eng-review"
-            ? "\n\nThe engineering direction summary is a separate record: this skill writes it through the existing generic writer after this run's Ledger succeeds, and it is not one of the durable decisions above."
-            : "";
+        : "";
     return `## Capture Decisions
 
-Apply this rule throughout this skill, from its first step: as soon as a durable decision forms — an architecture, scope, tool, or vendor choice that should constrain future work or sessions, or a reversal of an existing durable decision — record it before continuing the current step. This covers decisions the user explicitly confirmed and decisions you made within the authority the user gave you. An explicit confirmation is enough; do not ask for it again. Skip ordinary one-round choices, drafts, unapproved suggestions, and a decision the question rules already recorded in full (reuse that record and its id). Do not record every design option, image approval, or finding as a durable decision. No \`PLAN_FILE\`, \`PLAN_SNAPSHOT\`, or saved artifact is required.
+Apply this rule throughout this skill, from its first step: as soon as a durable decision forms (an architecture, scope, tool, or vendor choice that should constrain future work or sessions, or a reversal of an existing durable decision), record it before continuing the current step. This covers decisions the user explicitly confirmed and decisions you made within the authority the user gave you. An explicit confirmation is enough; do not ask for it again. Skip ordinary one-round choices, drafts, unapproved suggestions, and a decision the question rules already recorded in full (reuse that record and its id). Do not record every design option, image approval, or finding as a durable decision. No \`PLAN_FILE\`, \`PLAN_SNAPSHOT\`, or saved artifact is required.
 
 ${DECISION_WRITE}
 
-After each write attempt, read the active snapshot:
-
-${READ_ACTIVE}
-
-Report any write error. If a write or readback fails, identify the affected decision and continue the current step. Image approval, Taste, design-system publication, Plan write-back, and Learning keep their own confirmation, write, and timing rules; the Decision Log never replaces them.${summary}`;
+Report any write error, identify the affected decision, and continue the current step. Other skill artifacts and logs keep their own confirmation, write, and timing rules; the Decision Log never replaces them.${summary}`;
 }

@@ -76,7 +76,6 @@ describe("Plan Decision Log resolver wiring", () => {
         const capture = genCaptureDecisions("plan");
         expect(capture).toContain("DECISION_JSON");
         expect(capture).toContain("printf '%s' \"$DECISION_JSON\"");
-        expect(capture).toContain('parax-decision.ts" read-active');
         expect(capture).toContain("Plan published successfully.");
         expect(capture).toContain("Decision Log write failed: <actual error>");
         expect(capture).toContain("continue to Handoff");

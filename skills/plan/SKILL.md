@@ -237,20 +237,20 @@ If recovery prints `SLUG: <value>`, set `$SLUG` to that value in each new shell 
 
 If a checkpoint is listed, use two sentences to say where work stopped and name the checkpoint's branch, even if it differs from the current branch. Suggest `/parax:context-restore` to choose and restore a checkpoint.
 
-Name the listed direction documents, up to three, including archived ones. Read the newest useful one by its exact path:
+If direction documents are listed, name up to three, including archived ones, and read the newest useful one by its exact path:
 ```bash
 bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact path>"
 ```
 
 If `Review file lines` is positive, say once in the user's language: “The review file for this branch has N lines.”
 
-List the returned active decisions for this project and branch, up to five. Treat them as settled. If you propose reversing one, name it and explain why. When a question touches a past decision, search by keyword:
+List the returned active decisions for this project and branch, up to five. Treat them as settled. If you propose reversing one, name it and explain why. When a question touches an active earlier decision, search by keyword:
 ```bash
 bun "${PARAX_ROOT}/bin/parax-decision.ts" search "<keyword>"
 ```
 If the user names an issue, add `--issue "<id>"` after the keyword. An empty result means there was no match in that scope. Report read errors and keep any decisions the query returned.
 
-For a durable decision, use this skill's Capture Decisions section for the write or replacement command and its timing. Reuse the record and its ID if this question already recorded the same decision in full.
+For a durable decision, use this skill's Capture Decisions section (in `sections/plan-writing.md` when not inline) for the write or replacement command; ordinary Plan decisions wait for publication, while a question rule that requires immediate recording uses that command now and reuses the record and its ID.
 
 ## Completeness
 

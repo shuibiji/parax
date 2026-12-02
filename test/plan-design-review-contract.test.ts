@@ -152,6 +152,7 @@ describe("standalone plan design review contract", () => {
             "{{PLAN_SELECTION_POLICY:plan-design-review}}", 'parax-plan.ts" prepare-revision',
             'parax-plan.ts" read-revision', "{{TODOS_POLICY:read}}", "### UI Scope Gate"]);
         expect(block("PRIOR_DECISIONS")).toBe(genPriorDecisions());
+        expect(block("CAPTURE_DECISIONS")).toBe(genCaptureDecisions("plan-design-review"));
         expect(template).toContain("PLAN_BODY");
         expect(template).toContain("PLAN_BASENAME");
         expect(template).toContain("This Plan has no UI scope. Plan Design Review is not applicable.");
@@ -260,12 +261,6 @@ describe("standalone plan design review contract", () => {
         expect(text).toContain("issues_open");
         expect(text).toContain("overall_score >= 8");
         expect(text).toContain("frozen");
-    });
-
-    test("keeps Decision Log failure nonblocking without skipping report steps", () => {
-        const text = block("CAPTURE_DECISIONS");
-        expect(text).toBe(genCaptureDecisions("plan-design-review"));
-        expectOrder(template, ["{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}", "{{PLAN_SELECTION_POLICY:plan-design-review}}"]);
     });
 
     test.each(["claude", "codex"])("expands the production main and section for %s", (hostName) => {

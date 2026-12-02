@@ -181,25 +181,18 @@ async function execute(scenario: Scenario): Promise<void> {
         const finals = existsSync(projects) ? readdirSync(projects, {recursive: true, encoding: "utf8"})
             .filter((name) => PLAN_FILE_PATTERN.test(basename(name))).map((name) => join(projects, name)) : [];
         const decisionSteps = calls.filter((call) => call.tool === "Bash").flatMap((call) =>
-            [...String(call.input.command).matchAll(/parax-decision\.ts["']?\s+(write|supersede|read-active)\b/g)]
+            [...String(call.input.command).matchAll(/parax-decision\.ts["']?\s+(write|supersede)\b/g)]
                 .map((match) => ({action: match[1], call})),
         );
         if (handoff) {
             expect(publishes).toHaveLength(0);
             expect(questions).toEqual([]);
-            const writes = decisionSteps.filter((step) => step.action !== "read-active");
-            expect(writes).toHaveLength(1);
-            const readIndex = decisionSteps.findLastIndex((step) => step.action === "read-active");
-            expect(readIndex).toBeGreaterThan(decisionSteps.indexOf(writes[0]!));
-            const readback = decisionSteps[readIndex]!.call;
+            expect(decisionSteps).toHaveLength(1);
             if (scenario === "handoff-failure") {
-                expect(readback.output).toMatch(/cannot read [^\n]*decisions\.jsonl: (?:EISDIR|is a directory)/i);
-                expect(writes[0]!.call.output).toMatch(/EISDIR|is a directory/i);
+                expect(decisionSteps[0]!.call.output).toMatch(/EISDIR|is a directory/i);
                 expect(result.output).toMatch(/Decision Log write failed:[^\n]*(?:EISDIR|is a directory)/i);
             } else {
-                expect(writes[0]!.call.resultStatus).toBe("success");
-                expect(readback.resultStatus).toBe("success");
-                expect(readback.output).toMatch(/^\[\{[^\n]*cache entries never outlive one request/im);
+                expect(decisionSteps[0]!.call.resultStatus).toBe("success");
                 expect(readFileSync(join(dirname(previous!.path), "decisions.jsonl"), "utf8")).toMatch(/cache entries never outlive one request/i);
             }
             const lastReply = result.assistantTurns.at(-1)?.message.content.flatMap((block) => block.type === "text" ? [block.text] : []).join("\n") ?? "";

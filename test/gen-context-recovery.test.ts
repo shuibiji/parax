@@ -45,13 +45,14 @@ describe("genContextRecovery", () => {
     test("names the checkpoint branch, direction documents and actual line count", () => {
         expect(OUTPUT).toContain("use two sentences to say where work stopped and name the checkpoint's branch, even if it differs from the current branch");
         expect(OUTPUT).toContain("Suggest `/parax-context-restore` to choose and restore a checkpoint.");
-        expect(OUTPUT).toContain("Name the listed direction documents, up to three, including archived ones.");
+        expect(OUTPUT).toContain("If direction documents are listed, name up to three, including archived ones, and read the newest useful one by its exact path:");
         expect(OUTPUT).toContain('bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact path>"');
         expect(OUTPUT).toContain("The review file for this branch has N lines.");
     });
 
     test("treats active decisions as settled and searches only the requested scope", () => {
         expect(OUTPUT).toContain("up to five. Treat them as settled. If you propose reversing one, name it and explain why.");
+        expect(OUTPUT).toContain("When a question touches an active earlier decision, search by keyword:");
         expect(OUTPUT).toContain('bun "${PARAX_ROOT}/bin/parax-decision.ts" search "<keyword>"');
         expect(OUTPUT).toContain('If the user names an issue, add `--issue "<id>"` after the keyword.');
         expect(OUTPUT).toContain("An empty result means there was no match in that scope. Report read errors and keep any decisions the query returned.");
@@ -63,7 +64,11 @@ describe("genContextRecovery", () => {
         expect(OUTPUT).toContain('printf \'%s\' "$DECISION_JSON" | bun "${PARAX_ROOT}/bin/parax-decision.ts" write');
         expect(OUTPUT).toContain('supersede "<target-id>"');
         expect(OUTPUT).toContain("If writing fails, report the error without claiming it was recorded and continue.");
-        for (const skill of ["plan", "plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "design-consultation", "design-shotgun", "design-html", "design-review"]) {
+        const planText = genContextRecovery("${PARAX_ROOT}", "plan");
+        expect(planText).toContain("use this skill's Capture Decisions section (in `sections/plan-writing.md` when not inline) for the write or replacement command");
+        expect(planText).toContain("reuses the record and its ID");
+        expect(planText).not.toContain("$DECISION_JSON");
+        for (const skill of ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review", "design-consultation", "design-shotgun", "design-html", "design-review"]) {
             const text = genContextRecovery("${PARAX_ROOT}", skill);
             expect(text).toContain("use this skill's Capture Decisions section for the write or replacement command and its timing");
             expect(text).toContain("Reuse the record and its ID");
@@ -197,10 +202,10 @@ describe("generated recovery commands", () => {
              * @param decision 决定内容
              */
             const decisionJson = (decision: string) => JSON.stringify({decision, rationale: "test", alternatives_considered: "none", scope: "repo", source: "agent", confidence: 8});
-            const written = run(["env", `DECISION_JSON=${decisionJson("Record durable choices")}`, "bash", "-c", write]);
+            const written = run(["env", "-u", "PARAX_ROOT", `DECISION_JSON=${decisionJson("Record durable choices")}`, "bash", "-c", write]);
             expect(written.code, written.err).toBe(0);
             const writtenId = (JSON.parse(written.out) as {id: string}).id;
-            const replaced = run(["env", `DECISION_JSON=${decisionJson("Record durable choices in the log")}`, "bash", "-c", supersede.replace("<target-id>", writtenId)]);
+            const replaced = run(["env", "-u", "PARAX_ROOT", `DECISION_JSON=${decisionJson("Record durable choices in the log")}`, "bash", "-c", supersede.replace("<target-id>", writtenId)]);
             expect(replaced.code, replaced.err).toBe(0);
             const active = (field(run(["bash", "-c", recovery]).out, "Active decisions") as {decision: string}[]).map((entry) => entry.decision);
             expect(active).toContain("Record durable choices in the log");

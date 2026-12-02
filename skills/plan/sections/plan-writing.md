@@ -124,15 +124,7 @@ Plan published successfully.
 Decision Log write failed: <actual error>
 ```
 
-Continue with any remaining decisions. After all write attempts, or immediately when there is nothing durable to write, read the active snapshot:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-decision.ts" read-active
-```
-
-Report any diagnostics on stderr, even when the read succeeds. On success, use the JSON array to check the relevant records; the snapshot includes active decisions from across the project. If the command fails or stdout is not a JSON array, explain why the snapshot could not be read. A readback error does not undo a confirmed write.
-
-Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.
+Continue with any remaining decisions. Keep the published Plan. For a standalone Plan, continue to Handoff. If another workflow called Plan, finish the applicable post-publication steps and return the published Plan path and snapshot to the caller.
 
 ---
 

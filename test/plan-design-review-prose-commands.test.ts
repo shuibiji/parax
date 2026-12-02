@@ -336,7 +336,7 @@ describe("plan-design-review executable production prose", () => {
         });
         expect(decision.status).not.toBe(0);
         expect(decision.stderr).toContain("scope must be repo, branch, or issue");
-        expect(JSON.parse(ok(fx, block(DESIGN.slice(DESIGN.indexOf("## Capture Decisions")), "parax-decision.ts read-active")))).toEqual([]);
+        expect(JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-decision.ts" read-active'))).toEqual([]);
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
         expect(readFileSync(logged.ledgerPath, "utf8")).toBe(before);
         const review = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));

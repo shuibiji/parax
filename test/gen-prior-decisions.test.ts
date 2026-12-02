@@ -30,7 +30,7 @@ describe("genPriorDecisions", () => {
         expect(OUTPUT).toContain("If the result is empty and there are no diagnostics, continue without mentioning it.");
     });
 
-    test("a failed or invalid read is reported and the workflow continues", () => {
+    test("reports a failed read and continues the workflow", () => {
         expect(OUTPUT).toContain("If the read fails, report the reason, say that prior decisions were not loaded, and continue.");
         expect(OUTPUT).not.toContain("2>/dev/null");
     });

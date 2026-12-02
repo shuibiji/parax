@@ -620,7 +620,8 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-plan-confirmation-effects.test.ts": [
         "lib/plan-artifact.ts", "test/helpers/autoplan-dual-voice.ts", "test/helpers/e2e-finalization.ts",
-        "skills/plan/**", "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
+        "skills/plan/**", "scripts/resolvers/gen-capture-decisions.ts",
+        "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],
     "test/skill-e2e-planning-question-contract.test.ts": [
         "test/helpers/checkout-state.ts", "test/helpers/e2e-finalization.ts",
