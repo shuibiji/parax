@@ -24,8 +24,8 @@ Use for an explicit cross-model second opinion. Claude Code only.
 ## Preamble (run first)
 
 ```bash
-if [ ! -d "${PARAX_ROOT}/bin" ]; then
-  echo "PARAX_RUNTIME: unavailable (${PARAX_ROOT}/bin not found)"
+if [ ! -f "${PARAX_ROOT}/bin/parax-preamble-start.ts" ]; then
+  echo "PARAX_RUNTIME: unavailable (${PARAX_ROOT}/bin/parax-preamble-start.ts not found)"
   exit 0
 fi
 bun "${PARAX_ROOT}/bin/parax-preamble-start.ts" --host claude

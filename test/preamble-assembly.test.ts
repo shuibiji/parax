@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {RESOLVERS} from "../scripts/resolvers";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
+import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 
 const RUNTIME_ROOT = "${PARAX_ROOT}";
@@ -15,7 +16,7 @@ const BIN = "${PARAX_ROOT}/bin/";
  * @param options 模型和宿主
  * @returns 完整前言
  */
-function preamble(tier: number, options: {model?: string; host?: string} = {}): string {
+function preamble(tier: 1 | 2, options: {model?: string; host?: string} = {}): string {
     return genPreamble(tier, RUNTIME_ROOT, BIN, "review", "model" in options ? options.model : "claude", options.host);
 }
 
@@ -70,7 +71,11 @@ const TIER2 = [
 describe("tier composition and order", () => {
     test("tier 1 has every section in the flowchart order on both hosts", () => {
         for (const host of ["claude", "codex"]) {
-            expect(headings(preamble(1, {host})), host).toEqual(TIER1);
+            const output = preamble(1, {host});
+            expect(headings(output), host).toEqual(TIER1);
+            const startup = sections(output).find(({heading}) => heading === "Preamble (run first)")!.body;
+            expect(startup, host).toContain(`--host ${host}`);
+            expect(startup, host).toContain("Skip upgrade and routing prompts.");
         }
     });
 
@@ -78,6 +83,9 @@ describe("tier composition and order", () => {
         for (const host of ["claude", "codex"]) {
             const output = preamble(2, {host});
             expect(headings(output), host).toEqual(TIER2);
+            const startup = sections(output).find(({heading}) => heading === "Preamble (run first)")!.body;
+            expect(startup, host).toContain(`--host ${host}`);
+            expect(startup, host).toContain("Skip upgrade and routing prompts, Context Recovery, and Prior Decisions.");
             const question = sections(output).find(({heading}) => heading === "AskUserQuestion Format")!.body;
             expect(question, host).toContain(host === "codex" ? "request_user_input" : "mcp__*__AskUserQuestion");
             const voice = sections(output).find(({heading}) => heading === "Voice")!.body.replace(/\s+/g, " ");
@@ -87,7 +95,7 @@ describe("tier composition and order", () => {
     });
 
     test("the startup block explains how to reuse the project slug before plan mode", () => {
-        for (const tier of [1, 2]) {
+        for (const tier of [1, 2] as const) {
             const output = preamble(tier);
             const slug = output.indexOf("In any new shell that uses `$SLUG`");
             expect(slug).toBeGreaterThan(output.indexOf("parax-preamble-start.ts"));
@@ -96,13 +104,14 @@ describe("tier composition and order", () => {
     });
 
     test("without a model there is no model patch", () => {
-        for (const tier of [1, 2]) {
+        for (const tier of [1, 2] as const) {
             expect(preamble(tier, {model: undefined})).not.toContain("## Model-Specific Behavioral Patch");
         }
         expect(preamble(1, {model: undefined})).toContain(`${genRoutingInjection(BIN, "claude", 1)}\n\n## Voice`);
+        expect(preamble(2, {model: undefined})).toContain(`${genAskUserFormat("claude")}\n\n## Voice`);
     });
 
-    test("the registry rejects invalid tiers while direct calls fall back to tier 1", () => {
+    test("the registry rejects invalid tiers and accepts tiers 1 and 2", () => {
         /**
          * 通过生产注册表渲染指定层级的前言
          * @param tier 前言层级
@@ -117,14 +126,13 @@ describe("tier composition and order", () => {
         for (const valid of [1, 2]) {
             expect(() => render(valid)).not.toThrow();
         }
-        expect(preamble(3)).toBe(preamble(1));
     });
 });
 
 describe("cross-section rules the generators share", () => {
     test.each(["claude", "codex"])("keeps scoring in questions and Sol scope in both tiers on %s", (host) => {
         const scale = "10 = complete, 7 = happy path, 3 = shortcut";
-        for (const tier of [1, 2]) {
+        for (const tier of [1, 2] as const) {
             const output = preamble(tier, {host, model: "gpt-5.6-sol"});
             expect(output.split(scale).length - 1).toBe(tier === 1 ? 0 : 1);
             expect(output).toContain('Read "complete", "full", "every", "exhaustive", and "100%" within that scope.');

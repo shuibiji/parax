@@ -4,15 +4,20 @@
 
 ## Purpose
 
-启动块先看运行时的 `bin/` 是否存在，再执行 `bun "<命令目录>/parax-preamble-start.ts" --host claude|codex`。宿主由构建器填入。末尾参数 `tier` 默认取 2，只影响启动失败后的说明，两级执行相同的 Bash。一次启动只运行一个 Bun；身份、路由、偏好和后台升级都在该进程内处理。新开 Shell 使用 `$SLUG` 时，从本次 `SLUG:` 行取值。正式项目目录由产物写入命令创建。
+`genPreambleBash(binDir, hostName = "claude", tier = 2)` 生成先检查 `"${binDir}parax-preamble-start.ts"` 文件是否存在、再执行 `bun "${binDir}parax-preamble-start.ts" --host claude|codex` 的启动块。`hostName` 为 `"codex"` 时传 `codex`，其余值回退为 `claude`。`tier` 默认取 `2`，只区分启动失败说明里跳过的段落范围，两级执行相同的 Bash。一次启动只运行一个 Bun；身份、路由、偏好和后台升级都在该进程内处理。新开 Shell 使用 `$SLUG` 时，从本次 `SLUG:` 行取值。正式项目目录由产物写入命令创建。
 
 ## Flow
 
 ```text
-缺少 bin/ → 只打印 PARAX_RUNTIME: unavailable (<runtime>/bin not found)，退出 0
-有 bin/ → 检查 --host → 判会话 → 检查状态根 → 取项目标识
+生成期：hostName === "codex" 用 codex，其余用 claude；tier === 1 与 tier === 2 生成对应跳过范围说明
+
+运行期：
+缺少 <binDir>parax-preamble-start.ts → 只打印 PARAX_RUNTIME: unavailable (<binDir>parax-preamble-start.ts not found)，退出 0
+  └─ 模型按交互会话继续：跳过本级对应提示段，告知用户修复或重装运行时，继续不依赖运行时的已授权工作
+文件存在 → 检查 --host → 判会话 → 检查状态根 → 取项目标识
   ├─ 参数错误 → 用法写到 stderr，退出 1
   ├─ 状态根或项目标识出错 → stdout 打印 ERROR，stderr 保留原因，退出 1
+  │    └─ 模型原样报告 stdout/stderr，按交互会话继续，本轮跳过对应提示段，继续不依赖缺失状态的已授权工作
   └─ 成功 → 依次打印 SLUG、BRANCH、SESSION_KIND
        ├─ spawned → 退出 0
        └─ interactive → 查路由 → 读偏好 → 检查升级 → 退出 0
@@ -20,26 +25,27 @@
             后台升级出错 → 静默略过
 ```
 
-运行时缺失时，告诉用户如何修复或重装。取得项目标识失败时，原样报告两路输出。两种情况下，余下步骤都按交互会话处理，继续已授权且不依赖缺失状态的工作。一级只跳过升级和路由提问；二级还跳过恢复和历史决定。父流程按约定借用 Plan 并跳过启动时，沿用父流程的结果。
+运行时缺失时，告知用户如何修复或重装。取得项目标识失败时，原样报告两路输出。两种情况下，余下步骤都按交互会话处理，继续已授权且不依赖缺失状态的工作。一级只跳过升级和路由提问；二级还跳过恢复和历史决定。
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 缺运行时或宿主参数错误 | 缺目录由 Bash 打印路径；参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` | 启动块、启动命令 | 检查退出码 0、1 及两路输出 |
-| 状态根覆盖值为相对路径，或取项目标识失败 | 只打印 `ERROR: unable to derive the ParaX project slug.` 和实际错误；余项跳过 | `assertAbsoluteStateRoot()` 后才调用 `deriveSlug()` | 相对目录无缓存，默认目录也无写入 |
+| 生成期宿主与等级分支 | `hostName === "codex"` 传 `--host codex`，其他值回退 `--host claude`；`tier === 1` 只跳过升级和路由提示，其余跳过升级、路由、恢复与历史决定 | `genPreambleBash(binDir, hostName, tier)` | `test/gen-preamble-bash.test.ts`：核对宿主参数回退与两级失败说明差异 |
+| 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/preamble-bash-execution.test.ts`：检查退出码 0、1 及两路输出 |
+| 状态根覆盖值为相对路径，或取项目标识失败 | 打印 `ERROR: unable to derive the ParaX project slug.` 和实际错误并退出 1；余项跳过，模型报告两路输出后继续独立授权工作 | `assertAbsoluteStateRoot()` 后才调用 `deriveSlug()` | 相对目录无缓存，默认目录也无写入 |
 | 身份 | `PARAX_SESSION_KIND=spawned` 表示子会话，其他值及未设均为 `interactive`。`BRANCH` 取 `git branch --show-current`，查不到或结果为空时显示 `unknown` | 该分支名供提问简报展示 | 核对三行顺序、具名分支和游离分支 |
 | 子会话 | 打印身份后返回，宿主说明文件、偏好、升级标记和暂缓文件保持原样 | `parax-preamble-start.ts` | 子会话只输出三行；下一次交互启动才消费升级标记 |
 | 交互会话查路由 | 项目根取 `git rev-parse --show-toplevel`，失败取当前目录，再解析实际路径。先查全局说明文件，再查项目文件 | `inspectRoutingInstructions(host, root)` | 两宿主、项目子目录和带空格的宿主目录 |
 | 路由存在或干净缺席 | `HAS_ROUTING: yes` 或 `no`；`ROUTING_STATUS:` 后是返回对象的单行 JSON。全局读错但项目有效时仍报告原错 | 启动命令 | 分开核对 stdout 的 JSON 与 stderr 的诊断 |
 | 路由检查抛错 | `HAS_ROUTING: error`，不输出 `ROUTING_STATUS:`，继续读取偏好 | 同上 | 损坏的说明文件且无有效来源 |
 | 读取偏好 | `getConfigValue("routing_declined")` 成功时输出 `ROUTING_DECLINED: true` 或 `false`，失败时留空。提议条件见[路由设置](gen-routing-injection.md#flow) | 同上 | 损坏的配置保留原错，其余步骤继续 |
-| 后台升级 | `runUpgradeCheck(false, warn)` 静默处理升级诊断；有通知时依次保留 `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 原行，无通知时不加文字 | 启动命令直接调用升级模块 | 检查标记、缓存和假 npm 的调用次数，额外 Bun 调用为零 |
+| 后台升级 | `runUpgradeCheck(false, () => {})` 静默忽略升级诊断；有通知时依次保留 `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 原行，无通知时不加文字 | 启动命令直接调用升级模块 | 检查标记、缓存和模拟 npm 的调用次数，额外 Bun 调用为零 |
 
 ## Project Slug
 
 1. `PARAX_PROJECT_SLUG` 清理后还有内容，就用清理后的值；为空则按下面的顺序推导。
-2. 把当前目录绝对路径里的 `/` 换成 `_`，用作状态目录下 `slug-cache` 中的文件名。文件里有可用的标识就沿用。有两种记录要重新算：记的是当前目录名，而往上找到的当前目录位于项目最外层之下；记的是项目最外层的目录名，那里有 `.git` 但没有 origin，而当前目录往上另有带 origin 的仓库。
+2. 把当前目录绝对路径里的 `/` 换成 `_`，用作状态目录下 `slug-cache` 中的文件名。文件里有可用的标识就沿用。有两种记录要重新算：记的是当前目录名，但往上能找到更外层的项目目录；记的是项目最外层的目录名，那里有 `.git` 但没有 origin，而当前目录往上另有带 origin 的仓库。
 3. 从当前目录往上找最外层那个带 origin 的 Git 仓库。去掉地址末尾的 `.git`；结尾符合 `/owner/repo` 或 `:owner/repo` 时，把最后两段拼成 `owner-repo`，否则清理剩下的整串地址。清理后的结果为空、`.` 或 `..` 时继续下一步。
 4. 没有得到可用的 origin 标识，就用项目最外层的目录名。项目最外层是当前目录往上，最外层那个带 `.git`、`.project.yaml`、`package.json`、`pyproject.toml`、`Cargo.toml`、`Gemfile` 或 `go.mod` 的目录；这些都没有时，取最外层那个带 `README`、`README.md`、`README.rst`、`LICENSE` 或 `LICENSE.md` 的目录。
 5. 前面几步都没得到非空的标识（找不到项目最外层，或最外层的目录名清理后为空），就用当前目录名；当前目录名清理后也为空，就用 `unknown`。

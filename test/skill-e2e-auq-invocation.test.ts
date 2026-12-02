@@ -61,7 +61,7 @@ async function driveWithInterception(opts: {
             }
             const questions = (input as unknown as AuqToolRecord).questions ?? [];
             asks.push({questions});
-            // 挑推荐项答回去,让流程继续走完 —— 只拦不答会把代理卡死在这一步
+            // 选择推荐项回复让流程继续走完，避免拦截后不回答卡住会话
             const answers: Record<string, string> = {};
             for (const q of questions) {
                 const pick = q.options.find((o) => /\(recommended\)/i.test(o.label)) ?? q.options[0];
@@ -98,6 +98,8 @@ async function checkRoutingOffer(fx: SkillFixture): Promise<void> {
             /parax-preamble-start\.ts["']?\s+--host\s+claude/.test(String(call.input.command)));
         expect(index).toBeGreaterThanOrEqual(0);
         const output = calls[index]!.output;
+        expect(output).toMatch(/^SLUG: \S+$/m);
+        expect(output).toMatch(/^BRANCH: \S+$/m);
         for (const line of ["SESSION_KIND: interactive", "HAS_ROUTING: no", "ROUTING_DECLINED: false"]) {
             expect(output.split("\n")).toContain(line);
         }
@@ -172,7 +174,7 @@ describeE2E("decision prose invokes the real question tool", () => {
             expect(asks.length, "AskUserQuestion was never invoked despite the decision contract")
                 .toBeGreaterThanOrEqual(1);
 
-            // ② 拦到的题目必须是真题:有问题文本、有至少两个可选项
+            // 拦截到的题目必须包含问题正文和至少两个可选项
             const first = asks[0]!;
             expect(first.questions.length).toBeGreaterThanOrEqual(1);
             const question = first.questions[0]!;
@@ -182,11 +184,7 @@ describeE2E("decision prose invokes the real question tool", () => {
                 expect(option.label.length, "option label is empty").toBeGreaterThan(0);
             }
 
-            /*
-             * 决策简报只检查工具形态能承载的关键要素
-             * ELI10、Recommendation 和 Net 通过 description 与 label 表达，
-             * 完整格式由 skill-e2e-auq-format.test.ts 验证
-             */
+            // 决策简报关键要素通过选项标签与描述表达，完整格式由 skill-e2e-auq-format.test.ts 验证
             const text = flattenAuqToolRecord(first);
             const score = scoreAuqFormat(text);
             process.stderr.write(
@@ -195,7 +193,9 @@ describeE2E("decision prose invokes the real question tool", () => {
             );
             expect(AUQ_FORMAT_ELEMENTS.length).toBeGreaterThan(8);
             expect(text, "missing (recommended) marker").toMatch(/\(recommended\)/i);
-        } finally { fx.cleanup(); }
+        } finally {
+            fx.cleanup();
+        }
     }, 900_000);
 
 });

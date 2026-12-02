@@ -91,7 +91,7 @@ describe("paid test selection by changed files", () => {
         }
         expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).skipped)
             .toContain("test/skill-e2e-autoplan-chain.test.ts");
-        for (const cli of ["bin/parax-preamble-start.ts", "bin/parax-context-recovery.ts"]) {
+        for (const cli of ["bin/parax-preamble-start.ts", "scripts/resolvers/preamble/gen-preamble-bash.ts", "bin/parax-context-recovery.ts"]) {
             const {selected, skipped} = selectTests([cli]);
             expect(selected).toContain("test/skill-e2e-auq-invocation.test.ts");
             expect(selected).toContain("test/skill-e2e-context-checkpoint.test.ts");

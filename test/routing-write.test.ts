@@ -89,7 +89,7 @@ afterEach(() => {
 
 describe("routing Skill wiring", () => {
     test("uses strict TypeScript status and global write commands", () => {
-        const preamble = genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "claude");
+        const preamble = genPreambleBash("${PARAX_ROOT}/bin/", "claude");
         const setup = genRoutingInjection("${PARAX_ROOT}/bin/", "claude", 2);
         expect(preamble).toContain(
             "parax-preamble-start.ts\" --host claude",

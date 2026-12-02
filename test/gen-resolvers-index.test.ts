@@ -18,7 +18,7 @@ describe("gen-resolvers-index", () => {
         expect(() => RESOLVERS.PREAMBLE!({...ctx, tier}))
             .toThrow(`invalid preamble-tier ${tier} in skill "${ctx.skillName}"`);
     });
-    test.each([1, 2])("forwards preamble tier %s", (tier) => {
+    test.each([1, 2] as const)("forwards preamble tier %s", (tier) => {
         expect(RESOLVERS.PREAMBLE!({...ctx, tier}))
             .toBe(genPreamble(tier, ctx.runtimeRootVar, ctx.binDir, ctx.skillName));
     });

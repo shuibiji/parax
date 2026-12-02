@@ -4,14 +4,12 @@
 
 /**
  * 生成读取运行环境并逐行打印状态值的启动脚本
- * @param runtimeRootVar ParaX 运行时目录表达式
  * @param binDir ParaX 命令目录表达式
  * @param hostName 目标宿主名称
  * @param tier 前言等级，默认二级
  * @returns 启动脚本和报错后的处理说明
  */
 export function genPreambleBash(
-    runtimeRootVar: string,
     binDir: string,
     hostName = "claude",
     tier = 2,
@@ -21,8 +19,8 @@ export function genPreambleBash(
     return `## Preamble (run first)
 
 \`\`\`bash
-if [ ! -d "${runtimeRootVar}/bin" ]; then
-  echo "PARAX_RUNTIME: unavailable (${runtimeRootVar}/bin not found)"
+if [ ! -f "${binDir}parax-preamble-start.ts" ]; then
+  echo "PARAX_RUNTIME: unavailable (${binDir}parax-preamble-start.ts not found)"
   exit 0
 fi
 bun "${binDir}parax-preamble-start.ts" --host ${host}

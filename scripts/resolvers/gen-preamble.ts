@@ -17,7 +17,7 @@ import {genSearchBeforeBuilding} from "./preamble/gen-search-before-building.ts"
 import {genCompletionStatus} from "./preamble/gen-completion-status.ts";
 
 /**
- * 生成指定等级的完整前言：等级是 2 用二级，否则用一级，空段丢掉
+ * 生成指定等级的完整前言，空段丢掉
  * @param tier 前言等级
  * @param runtimeRootVar ParaX 运行时目录表达式
  * @param binDir ParaX 命令目录表达式
@@ -27,30 +27,29 @@ import {genCompletionStatus} from "./preamble/gen-completion-status.ts";
  * @returns 完整前言
  */
 export function genPreamble(
-    tier: number,
+    tier: 1 | 2,
     runtimeRootVar: string,
     binDir: string,
     skillName: string,
     model?: string,
     hostName?: string,
 ): string {
-    const selectedTier = tier === 2 ? 2 : 1;
     const sections = [
-        genPreambleBash(runtimeRootVar, binDir, hostName, selectedTier),
-        genPlanMode(selectedTier, hostName),
+        genPreambleBash(binDir, hostName, tier),
+        genPlanMode(tier, hostName),
         genUpgradeCheck(runtimeRootVar),
-        genRoutingInjection(binDir, hostName, selectedTier),
-        ...(selectedTier === 2 ? [genAskUserFormat(hostName)] : []),
+        genRoutingInjection(binDir, hostName, tier),
+        ...(tier === 2 ? [genAskUserFormat(hostName)] : []),
         genModelOverlay(model),
-        genVoiceDirective(selectedTier),
-        ...(selectedTier === 2 ? [
+        genVoiceDirective(tier),
+        ...(tier === 2 ? [
             genContextRecovery(runtimeRootVar, skillName),
             genCompleteness(),
             genConfusionProtocol(),
             genContextHealth(skillName),
             genSearchBeforeBuilding(runtimeRootVar),
         ] : []),
-        genCompletionStatus(selectedTier, skillName),
+        genCompletionStatus(tier, skillName),
     ];
     return sections.filter(Boolean).join("\n\n");
 }

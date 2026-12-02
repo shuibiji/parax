@@ -18,7 +18,7 @@ const ROOT = join(import.meta.dir, "..");
  * @returns 可执行 Bash 正文
  */
 function generatedPreambleBash(): string {
-    return bashBlock(genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/"), "genPreambleBash");
+    return bashBlock(genPreambleBash("${PARAX_ROOT}/bin/"), "genPreambleBash");
 }
 
 /**
@@ -112,7 +112,7 @@ describe("preamble Bash execution", () => {
     });
 
     test("uses the same script in both preamble tiers", () => {
-        for (const tier of [1, 2]) {
+        for (const tier of [1, 2] as const) {
             const preamble = genPreamble(tier, "${PARAX_ROOT}", "${PARAX_ROOT}/bin/", "review", "claude", "claude");
             expect(bashBlock(preamble, `tier ${tier}`), `Tier ${tier} preamble differs`).toBe(generatedPreambleBash());
         }
@@ -140,7 +140,7 @@ describe("preamble Bash execution", () => {
                 stderr: "pipe",
             });
             expect(child.exitCode).toBe(0);
-            expect(child.stdout.toString()).toBe(`PARAX_RUNTIME: unavailable (${isolatedHome}/missing-runtime/bin not found)\n`);
+            expect(child.stdout.toString()).toBe(`PARAX_RUNTIME: unavailable (${isolatedHome}/missing-runtime/bin/parax-preamble-start.ts not found)\n`);
             expect(child.stderr.toString()).toBe("");
             expect(existsSync(join(isolatedHome, ".parax", "projects"))).toBe(false);
         } finally {
@@ -250,7 +250,7 @@ describe("upgrade check delegation", () => {
  * @returns 退出码、标准输出和标准错误
  */
 function runPreamble(runtime: string, stateHome: string, extra: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
-    const script = bashBlock(genPreambleBash("${PARAX_ROOT}", "${PARAX_ROOT}/bin/"), "genPreambleBash");
+    const script = bashBlock(genPreambleBash("${PARAX_ROOT}/bin/"), "genPreambleBash");
     const child = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
         env: npm.env({

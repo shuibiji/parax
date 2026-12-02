@@ -729,7 +729,7 @@ for (const [suite, patterns] of Object.entries(suiteDependencies)) {
         .filter(([skill]) => patterns.includes(`skills/${skill}/**`))
         .map(([, tier]) => tier);
     if (tiers.includes(1) || tiers.includes(2)) {
-        patterns.push("bin/parax-preamble-start.ts");
+        patterns.push("bin/parax-preamble-start.ts", "scripts/resolvers/preamble/gen-preamble-bash.ts");
     }
     if (tiers.includes(2)) {
         patterns.push("bin/parax-context-recovery.ts");

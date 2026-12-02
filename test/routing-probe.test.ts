@@ -23,7 +23,7 @@ let home = UNINITIALIZED_DIR;
  * @returns 可独立执行的 Bash 片段
  */
 function routingProbe(host: "claude" | "codex"): string {
-    const rendered = genPreambleBash("${PARAX_ROOT}", BIN, host);
+    const rendered = genPreambleBash(BIN, host);
     const command = rendered.match(/^bun ".*parax-preamble-start\.ts" --host (?:claude|codex)$/m);
     expect(command).not.toBeNull();
     return command![0];
