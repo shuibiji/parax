@@ -13,17 +13,14 @@ import {evalDir, type EvalResult} from "../test/helpers/eval-store.ts";
 export interface TestStats {
     name: string;
     runs: number;
-    passed: number;
     // 范围为零到一的通过率
     passRate: number;
     avgCostUsd: number;
     usageSamples: number;
-    avgDurationMs: number;
     avgTurns: number;
     turnSamples: number;
     // 最近一次评测是否通过
     lastPassed: boolean;
-    lastTimestamp: string;
 }
 
 /**
@@ -33,7 +30,6 @@ interface Accumulator {
     runs: number;
     passed: number;
     cost: number;
-    duration: number;
     turns: number;
     usageSamples: number;
     turnSamples: number;
@@ -71,7 +67,6 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
                 runs: 0,
                 passed: 0,
                 cost: 0,
-                duration: 0,
                 turns: 0,
                 usageSamples: 0,
                 turnSamples: 0,
@@ -90,7 +85,6 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
                     accumulator.turnSamples++;
                 }
             }
-            accumulator.duration += test.durationMs;
             // 最近状态严格按记录时间戳选择
             if ((result.timestamp ?? "") >= accumulator.lastTimestamp) {
                 accumulator.lastTimestamp = result.timestamp ?? "";
@@ -105,15 +99,12 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
         output.push({
             name,
             runs: accumulator.runs,
-            passed: accumulator.passed,
-            passRate: accumulator.runs > 0 ? accumulator.passed / accumulator.runs : 0,
+            passRate: accumulator.passed / accumulator.runs,
             avgCostUsd: accumulator.usageSamples > 0 ? accumulator.cost / accumulator.usageSamples : 0,
             usageSamples: accumulator.usageSamples,
-            avgDurationMs: accumulator.runs > 0 ? accumulator.duration / accumulator.runs : 0,
             avgTurns: accumulator.turnSamples > 0 ? accumulator.turns / accumulator.turnSamples : 0,
             turnSamples: accumulator.turnSamples,
             lastPassed: accumulator.lastPassed,
-            lastTimestamp: accumulator.lastTimestamp,
         });
     }
     // 优先展示通过率最低且平均花费最高的用例
@@ -124,11 +115,14 @@ export function aggregate(dir: string, tier?: string): TestStats[] {
 /**
  * 将逐用例统计排版为终端表格
  * @param stats 逐用例统计
+ * @param filtered 是否带有档位筛选条件
  * @returns 终端表格
  */
-export function formatStats(stats: readonly TestStats[]): string {
+export function formatStats(stats: readonly TestStats[], filtered = false): string {
     if (stats.length === 0) {
-        return "No paid eval runs yet. Start with: PARAX_EVALS=1 bun run test:gate";
+        return filtered
+            ? "No matching paid eval runs."
+            : "No paid eval runs yet. Start with: PARAX_EVALS=1 bun run test:gate";
     }
     const lines: string[] = [
         "",
@@ -149,7 +143,7 @@ export function formatStats(stats: readonly TestStats[]): string {
     lines.push("─".repeat(88));
     const flaky = stats.filter((stat) => stat.runs >= 2 && stat.passRate > 0 && stat.passRate < 1);
     if (flaky.length > 0) {
-        lines.push(`  Flaky tests: ${flaky.length}: ${flaky.map((stat) => stat.name).join(", ")}`);
+        lines.push(`  Flaky tests (${flaky.length}): ${flaky.map((stat) => stat.name).join(", ")}`);
         lines.push("  (A pass rate between 0 and 1 means the same test both passed and failed.)");
     }
     return lines.join("\n");
@@ -160,8 +154,9 @@ export function formatStats(stats: readonly TestStats[]): string {
  */
 function main(): void {
     const index = process.argv.indexOf("--tier");
-    const tier = index >= 0 ? process.argv[index + 1] : undefined;
-    process.stdout.write(`${formatStats(aggregate(evalDir(), tier))}\n`);
+    const next = index >= 0 ? process.argv[index + 1] : undefined;
+    const tier = next && !next.startsWith("--") ? next : undefined;
+    process.stdout.write(`${formatStats(aggregate(evalDir(), tier), Boolean(tier))}\n`);
 }
 
 if (import.meta.main) {

@@ -3,13 +3,15 @@
  */
 
 import {describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {formatRuns, loadRuns, parseListArgs} from "../scripts/eval-list.ts";
 import {pickPair, resolveEvalPath} from "../scripts/eval-compare.ts";
 import {aggregate, formatStats} from "../scripts/eval-summary.ts";
 import type {EvalResult, EvalTestEntry} from "./helpers/eval-store.ts";
+
+const ROOT = join(import.meta.dir, "..");
 
 /**
  * 在临时评测目录中执行测试操作
@@ -87,11 +89,17 @@ describe("eval:list argument parsing", () => {
         expect(parseListArgs([])).toEqual({branch: null, tier: null, limit: 20});
     });
 
-    test("keeps the default limit for invalid values", () => {
-        // 零或非数字限制都会静默生成空表
+    test("keeps the default limit for invalid values and does not swallow subsequent flags", () => {
+        // 无效限制保持默认值二十
+        expect(parseListArgs(["--limit", "0"]).limit).toBe(20);
+        expect(parseListArgs(["--limit", "1x"]).limit).toBe(20);
         expect(parseListArgs(["--limit", "abc"]).limit).toBe(20);
         expect(parseListArgs(["--limit", "-3"]).limit).toBe(20);
         expect(parseListArgs(["--limit"]).limit).toBe(20);
+        expect(parseListArgs(["--branch", "--tier", "periodic"]))
+            .toEqual({branch: null, tier: "periodic", limit: 20});
+        expect(parseListArgs(["--tier", "--limit", "5"]))
+            .toEqual({branch: null, tier: null, limit: 5});
     });
 });
 
@@ -127,7 +135,7 @@ describe("eval:list storage", () => {
         expect(loadRuns("/nonexistent-xyz")).toEqual([]);
     });
 
-    test("marks failed runs and gives an empty-state command", () => {
+    test("marks failed runs and distinguishes empty history from unmatched filters", () => {
         withDir((dir) => {
             writeRun(dir, "a.json", {tests: [entry("x", true), entry("y", false)]});
             const output = formatRuns(loadRuns(dir), 20);
@@ -137,6 +145,7 @@ describe("eval:list storage", () => {
             ).toBe(true);
         });
         expect(formatRuns([], 20)).toContain("PARAX_EVALS=1");
+        expect(formatRuns([], 20, true)).toBe("No matching paid eval runs.");
     });
 
     test("shows unknown usage without erasing measured costs", () => {
@@ -168,20 +177,18 @@ describe("eval:compare pair selection", () => {
         });
     });
 
-    test("finds the previous run for one named file", () => {
+    test("finds only an older previous run for one named file and returns null for the earliest run", () => {
         withDir((dir) => {
-            writeRun(dir, "old.json", {timestamp: "2026-07-28T09:00:00Z", tests: [entry("x", true)]});
-            const newer = writeRun(
-                dir,
-                "new.json",
-                {timestamp: "2026-07-28T11:00:00Z", tests: [entry("x", true)]},
-            );
-            expect(pickPair(dir, ["new.json"])).toEqual({before: join(dir, "old.json"), after: newer});
+            writeRun(dir, "oldest.json", {timestamp: "2026-07-28T08:00:00Z", tests: [entry("x", true)]});
+            const middle = writeRun(dir, "middle.json", {timestamp: "2026-07-28T10:00:00Z", tests: [entry("x", true)]});
+            writeRun(dir, "newest.json", {timestamp: "2026-07-28T12:00:00Z", tests: [entry("x", true)]});
+            expect(pickPair(dir, ["middle.json"])).toEqual({before: join(dir, "oldest.json"), after: middle});
+            expect(pickPair(dir, ["oldest.json"])).toBeNull();
         });
     });
 
     test("does not mix tiers when selecting recent runs", () => {
-        // 不同档位运行不同用例集不能混合比较
+        // 不同档位运行不同用例集，跨档位差额无比较意义
         withDir((dir) => {
             writeRun(dir, "g1.json", {tier: "gate", timestamp: "2026-07-28T08:00:00Z", tests: [entry("x", true)]});
             writeRun(dir, "g2.json", {tier: "gate", timestamp: "2026-07-28T09:00:00Z", tests: [entry("x", true)]});
@@ -190,11 +197,12 @@ describe("eval:compare pair selection", () => {
         });
     });
 
-    test("orders a same-tier pair from older to newer", () => {
+    test("orders a same-tier pair from older to newer and prefers the same branch", () => {
         withDir((dir) => {
-            writeRun(dir, "g1.json", {tier: "gate", timestamp: "2026-07-28T08:00:00Z", tests: [entry("x", true)]});
-            writeRun(dir, "g2.json", {tier: "gate", timestamp: "2026-07-28T09:00:00Z", tests: [entry("x", true)]});
-            expect(pickPair(dir, [])).toEqual({before: join(dir, "g1.json"), after: join(dir, "g2.json")});
+            writeRun(dir, "g-main-old.json", {branch: "main", tier: "gate", timestamp: "2026-07-28T08:00:00Z", tests: [entry("x", true)]});
+            writeRun(dir, "g-other.json", {branch: "feat/other", tier: "gate", timestamp: "2026-07-28T09:00:00Z", tests: [entry("x", true)]});
+            writeRun(dir, "g-main-new.json", {branch: "main", tier: "gate", timestamp: "2026-07-28T10:00:00Z", tests: [entry("x", true)]});
+            expect(pickPair(dir, [])).toEqual({before: join(dir, "g-main-old.json"), after: join(dir, "g-main-new.json")});
         });
     });
 
@@ -272,15 +280,15 @@ describe("eval:summary aggregation", () => {
         });
     });
 
-    test("sorts the lowest pass rate first", () => {
+    test("sorts the lowest pass rate first and highest average cost within ties", () => {
         withDir((dir) => {
             writeRun(dir, "a.json", {
-                tests: [entry("always-pass", true), entry("always-fail", false), entry("half", true)],
+                tests: [entry("cheap-fail", false, 1), entry("expensive-fail", false, 4), entry("half", true), entry("always-pass", true)],
             });
             writeRun(dir, "b.json", {
-                tests: [entry("always-pass", true), entry("always-fail", false), entry("half", false)],
+                tests: [entry("cheap-fail", false, 1), entry("expensive-fail", false, 4), entry("half", false), entry("always-pass", true)],
             });
-            expect(aggregate(dir).map((stat) => stat.name)).toEqual(["always-fail", "half", "always-pass"]);
+            expect(aggregate(dir).map((stat) => stat.name)).toEqual(["expensive-fail", "cheap-fail", "half", "always-pass"]);
         });
     });
 
@@ -297,13 +305,140 @@ describe("eval:summary aggregation", () => {
             writeRun(dir, "a.json", {tests: [entry("flaky", true), entry("stable", true)]});
             writeRun(dir, "b.json", {tests: [entry("flaky", false), entry("stable", true)]});
             const output = formatStats(aggregate(dir));
-            expect(output).toContain("Flaky tests");
-            expect(output).toContain("flaky");
+            expect(output).toContain("Flaky tests (1): flaky");
             expect(output.split("Flaky tests")[1] ?? "").not.toContain("stable");
         });
     });
 
-    test("gives an empty-state command", () => {
+    test("distinguishes empty history from unmatched tier filters", () => {
         expect(formatStats([])).toContain("PARAX_EVALS=1");
+        expect(formatStats([], true)).toBe("No matching paid eval runs.");
+    });
+});
+
+describe("eval CLI entrypoints", () => {
+    /**
+     * 在隔离状态目录中运行指定的评测查询脚本
+     * @param sandbox 临时沙箱根目录
+     * @param script 脚本相对路径
+     * @param args 命令行参数
+     * @returns 退出码和输出
+     */
+    function runCli(sandbox: string, script: string, args: string[] = []): {code: number; out: string; err: string} {
+        const result = Bun.spawnSync(["bun", join(ROOT, script), ...args], {
+            cwd: sandbox,
+            env: {
+                PATH: process.env.PATH ?? "",
+                HOME: join(sandbox, "home"),
+                TMPDIR: join(sandbox, "tmp"),
+                PARAX_STATE_ROOT: join(sandbox, "state"),
+                PARAX_PROJECT_SLUG: "eval-cli-suite",
+            },
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        return {
+            code: result.exitCode ?? -1,
+            out: result.stdout.toString(),
+            err: result.stderr.toString(),
+        };
+    }
+
+    test("handles empty history, unmatched filters, and truncated list totals", () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-eval-cli-exec-"));
+        try {
+            mkdirSync(join(sandbox, "home"), {recursive: true});
+            mkdirSync(join(sandbox, "tmp"), {recursive: true});
+            const evals = join(sandbox, "state", "projects", "eval-cli-suite", "evals");
+
+            const emptyList = runCli(sandbox, "scripts/eval-list.ts");
+            expect(emptyList.code).toBe(0);
+            expect(emptyList.out).toContain("No paid eval runs yet. Start with: PARAX_EVALS=1 bun run test:gate");
+
+            const emptySummary = runCli(sandbox, "scripts/eval-summary.ts");
+            expect(emptySummary.code).toBe(0);
+            expect(emptySummary.out).toContain("No paid eval runs yet. Start with: PARAX_EVALS=1 bun run test:gate");
+
+            mkdirSync(evals, {recursive: true});
+            writeRun(evals, "run1.json", {
+                timestamp: "2026-07-28T09:00:00Z",
+                tier: "gate",
+                tests: [entry("flaky-case", true, 2, 8), entry("solid-case", true, 1, 5)],
+            });
+            writeRun(evals, "run2.json", {
+                timestamp: "2026-07-28T11:00:00Z",
+                tier: "gate",
+                tests: [entry("flaky-case", false, 4, 12), entry("solid-case", true, 1, 5)],
+            });
+            writeFileSync(join(evals, "_partial-gate.json"), JSON.stringify({tier: "gate", tests: [entry("ignored", false, 99, 99)]}));
+
+            const unmatchedList = runCli(sandbox, "scripts/eval-list.ts", ["--tier", "codex"]);
+            expect(unmatchedList.code).toBe(0);
+            expect(unmatchedList.out.trim()).toBe("No matching paid eval runs.");
+
+            const unmatchedSummary = runCli(sandbox, "scripts/eval-summary.ts", ["--tier", "codex"]);
+            expect(unmatchedSummary.code).toBe(0);
+            expect(unmatchedSummary.out.trim()).toBe("No matching paid eval runs.");
+
+            const limitedList = runCli(sandbox, "scripts/eval-list.ts", ["--limit", "1"]);
+            expect(limitedList.code).toBe(0);
+            expect(limitedList.out).toContain("Paid eval runs (2 total, showing latest 1)");
+            expect(limitedList.out).toContain("Total cost: $8.00");
+
+            const summary = runCli(sandbox, "scripts/eval-summary.ts");
+            expect(summary.code).toBe(0);
+            expect(summary.out).toContain("Flaky tests (1): flaky-case");
+            expect(summary.out).not.toContain("ignored");
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test("enforces eval:compare exit codes for missing files, earliest runs, tier mismatches, and valid pairs", () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-eval-compare-exec-"));
+        try {
+            mkdirSync(join(sandbox, "home"), {recursive: true});
+            mkdirSync(join(sandbox, "tmp"), {recursive: true});
+            const evals = join(sandbox, "state", "projects", "eval-cli-suite", "evals");
+            mkdirSync(evals, {recursive: true});
+
+            const oneMissing = runCli(sandbox, "scripts/eval-compare.ts", ["missing.json"]);
+            expect(oneMissing.code).toBe(1);
+            expect(oneMissing.err).toContain("File not found:");
+
+            const twoMissing = runCli(sandbox, "scripts/eval-compare.ts", ["a.json", "b.json"]);
+            expect(twoMissing.code).toBe(1);
+            expect(twoMissing.err).toContain("File not found:");
+
+            writeRun(evals, "gate-old.json", {
+                timestamp: "2026-07-28T09:00:00Z",
+                tier: "gate",
+                tests: [entry("case-a", true, 1, 5)],
+            });
+            writeRun(evals, "gate-new.json", {
+                timestamp: "2026-07-28T11:00:00Z",
+                tier: "gate",
+                tests: [entry("case-a", false, 2, 10)],
+            });
+            writeRun(evals, "periodic.json", {
+                timestamp: "2026-07-28T12:00:00Z",
+                tier: "periodic",
+                tests: [entry("case-b", true, 3, 8)],
+            });
+
+            const earliest = runCli(sandbox, "scripts/eval-compare.ts", ["gate-old.json"]);
+            expect(earliest.code).toBe(0);
+            expect(earliest.out).toContain("No comparable eval runs found.");
+
+            const mismatch = runCli(sandbox, "scripts/eval-compare.ts", ["gate-old.json", "periodic.json"]);
+            expect(mismatch.code).toBe(1);
+            expect(mismatch.err).toContain("Cannot compare different tiers: gate vs periodic.");
+
+            const compared = runCli(sandbox, "scripts/eval-compare.ts", ["gate-new.json"]);
+            expect(compared.code).toBe(0);
+            expect(compared.out).toContain("case-a");
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
     });
 });

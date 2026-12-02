@@ -25,16 +25,15 @@ export function parseListArgs(argv: readonly string[]): Args {
     const output: Args = {branch: null, tier: null, limit: 20};
     for (let index = 0; index < argv.length; index++) {
         const next = argv[index + 1];
-        if (argv[index] === "--branch" && next) {
+        if (argv[index] === "--branch" && next && !next.startsWith("--")) {
             output.branch = next;
             index++;
-        } else if (argv[index] === "--tier" && next) {
+        } else if (argv[index] === "--tier" && next && !next.startsWith("--")) {
             output.tier = next;
             index++;
-        } else if (argv[index] === "--limit" && next) {
-            const limit = Number.parseInt(next, 10);
-            if (Number.isFinite(limit) && limit > 0) {
-                output.limit = limit;
+        } else if (argv[index] === "--limit" && next && !next.startsWith("--")) {
+            if (/^[1-9]\d*$/.test(next)) {
+                output.limit = Number(next);
             }
             index++;
         }
@@ -50,7 +49,6 @@ export interface RunSummary {
     timestamp: string;
     branch: string;
     tier: string;
-    version: string;
     passed: number;
     total: number;
     costUsd: number;
@@ -87,7 +85,6 @@ export function loadRuns(dir: string, filter: Partial<Args> = {}): RunSummary[] 
                 timestamp: result.timestamp ?? "",
                 branch: result.branch ?? "?",
                 tier: result.tier ?? "?",
-                version: result.version ?? "?",
                 passed: result.passed ?? 0,
                 total: result.totalTests ?? 0,
                 costUsd: result.totalCostUsd ?? 0,
@@ -95,7 +92,7 @@ export function loadRuns(dir: string, filter: Partial<Args> = {}): RunSummary[] 
                 durationMs: result.totalDurationMs ?? 0,
             });
         } catch {
-            // 跳过无法解析的历史评测记录
+            // 略过损坏的历史评测记录
         }
     }
     runs.sort((left, right) => right.timestamp.localeCompare(left.timestamp));
@@ -106,11 +103,14 @@ export function loadRuns(dir: string, filter: Partial<Args> = {}): RunSummary[] 
  * 将评测摘要排版为终端表格
  * @param runs 评测摘要
  * @param limit 最大显示数量
+ * @param filtered 是否带有筛选条件
  * @returns 终端表格
  */
-export function formatRuns(runs: readonly RunSummary[], limit: number): string {
+export function formatRuns(runs: readonly RunSummary[], limit: number, filtered = false): string {
     if (runs.length === 0) {
-        return "No paid eval runs yet. Start with: PARAX_EVALS=1 bun run test:gate";
+        return filtered
+            ? "No matching paid eval runs."
+            : "No paid eval runs yet. Start with: PARAX_EVALS=1 bun run test:gate";
     }
     const lines: string[] = [
         `\nPaid eval runs (${runs.length} total, showing latest ${Math.min(limit, runs.length)})`,
@@ -144,7 +144,8 @@ export function formatRuns(runs: readonly RunSummary[], limit: number): string {
  */
 function main(): void {
     const args = parseListArgs(process.argv.slice(2));
-    process.stdout.write(`${formatRuns(loadRuns(evalDir(), args), args.limit)}\n`);
+    const filtered = Boolean(args.branch || args.tier);
+    process.stdout.write(`${formatRuns(loadRuns(evalDir(), args), args.limit, filtered)}\n`);
 }
 
 if (import.meta.main) {

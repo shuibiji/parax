@@ -8,7 +8,6 @@ import {isAbsolute, join} from "node:path";
 import {
     compareRuns,
     evalDir,
-    findPreviousRun,
     formatComparison,
     type EvalResult,
 } from "../test/helpers/eval-store.ts";
@@ -27,7 +26,7 @@ export function resolveEvalPath(dir: string, given: string): string {
 /**
  * 根据参数选择需要比较的两次评测
  *
- * 无参数时只在最新评测的同一档位内选择最近两次记录
+ * 单参和无参都在同一档位内按时间寻找早于目标记录的前一次评测，优先匹配同分支
  * @param dir 评测记录目录
  * @param argv 命令行参数
  * @returns 前后评测文件或空值
@@ -36,26 +35,38 @@ export function pickPair(dir: string, argv: readonly string[]): {before: string;
     if (argv.length >= 2) {
         return {before: resolveEvalPath(dir, argv[0]!), after: resolveEvalPath(dir, argv[1]!)};
     }
+    const runs = loadRuns(dir);
+    let after: string;
+    let tier: string | undefined;
+    let branch: string | undefined;
+    let timestamp: string;
     if (argv.length === 1) {
-        const after = resolveEvalPath(dir, argv[0]!);
+        after = resolveEvalPath(dir, argv[0]!);
         if (!existsSync(after)) {
             return null;
         }
-        const result = JSON.parse(readFileSync(after, "utf8")) as EvalResult;
-        const before = findPreviousRun(dir, result.tier, result.branch, after);
-        return before ? {before, after} : null;
+        const target = JSON.parse(readFileSync(after, "utf8")) as EvalResult;
+        tier = target.tier;
+        branch = target.branch;
+        timestamp = target.timestamp ?? "";
+    } else {
+        const latest = runs[0];
+        if (!latest) {
+            return null;
+        }
+        after = join(dir, latest.file);
+        tier = latest.tier;
+        branch = latest.branch;
+        timestamp = latest.timestamp;
     }
-    // 无参数时按最新记录的档位选择最近两次
-    const runs = loadRuns(dir);
-    if (runs.length < 2) {
+    const candidates = runs.filter(
+        (run) => run.tier === tier && join(dir, run.file) !== after && run.timestamp <= timestamp,
+    );
+    if (candidates.length === 0) {
         return null;
     }
-    const tier = runs[0]!.tier;
-    const sameTier = runs.filter((run) => run.tier === tier);
-    if (sameTier.length < 2) {
-        return null;
-    }
-    return {before: join(dir, sameTier[1]!.file), after: join(dir, sameTier[0]!.file)};
+    const chosen = candidates.find((run) => run.branch === branch) ?? candidates[0]!;
+    return {before: join(dir, chosen.file), after};
 }
 
 /**
@@ -63,16 +74,18 @@ export function pickPair(dir: string, argv: readonly string[]): {before: string;
  */
 function main(): void {
     const dir = evalDir();
-    const pair = pickPair(dir, process.argv.slice(2));
-    if (!pair) {
-        process.stdout.write("No comparable eval runs found. Run `bun run eval:list` to inspect available records.\n");
-        process.exit(0);
-    }
-    for (const path of [pair.before, pair.after]) {
+    const args = process.argv.slice(2);
+    for (const given of args.slice(0, 2)) {
+        const path = resolveEvalPath(dir, given);
         if (!existsSync(path)) {
             process.stderr.write(`File not found: ${path}\n`);
             process.exit(1);
         }
+    }
+    const pair = pickPair(dir, args);
+    if (!pair) {
+        process.stdout.write("No comparable eval runs found. Run `bun run eval:list` to inspect available records.\n");
+        process.exit(0);
     }
     const before = JSON.parse(readFileSync(pair.before, "utf8")) as EvalResult;
     const after = JSON.parse(readFileSync(pair.after, "utf8")) as EvalResult;
