@@ -99,6 +99,14 @@ describe("paid test selection by changed files", () => {
             expect(skipped).toContain("test/skill-e2e-design-quality.test.ts");
             expect(skipped).toContain("test/skill-e2e-tdd-entry.test.ts");
         }
+        const codexModel = selectTests(["model-overlays/gpt.md"]);
+        expect(codexModel.reason).toBe("diff");
+        expect(codexModel.selected.sort()).toEqual([
+            "test/skill-e2e-codex-planning-host.test.ts",
+            "test/skill-e2e-codex-real.test.ts",
+            "test/skill-e2e-design-consultation.test.ts",
+            "test/skill-e2e-plan-design-review.test.ts",
+        ]);
     });
 
     test("selects all five suites that import the artifact handoff helper", () => {

@@ -2,7 +2,7 @@
  * @fileoverview 按模型类别读取补充规则文件，生成前言里的模型补充规则一节
  */
 
-import {readFileSync} from "node:fs";
+import {existsSync, readFileSync} from "node:fs";
 import {join, resolve} from "node:path";
 
 // 补充规则文件目录
@@ -15,7 +15,7 @@ const INHERIT_RE = /^\s*\{\{INHERIT:([a-z0-9-]+(?:\.[a-z0-9-]+)*)\}\}\s*\n/;
  * 读取一个模型类别的补充规则，被继承的内容排在前面，每个类别只读一次
  * @param model 模型类别
  * @param seen 已经读过的模型类别
- * @returns 合并后的补充规则；当前文件缺失或读取失败时为空字符串
+ * @returns 合并后的补充规则，没有文件时为空字符串
  */
 function readOverlay(model: string, seen: Set<string> = new Set()): string {
     if (seen.has(model)) {
@@ -23,15 +23,10 @@ function readOverlay(model: string, seen: Set<string> = new Set()): string {
     }
     seen.add(model);
     const filePath = join(OVERLAY_DIR, `${model}.md`);
-    let raw: string;
-    try {
-        raw = readFileSync(filePath, "utf-8");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-            console.error(`cannot read model overlay ${filePath}: ${(error as Error).message}`);
-        }
+    if (!existsSync(filePath)) {
         return "";
     }
+    const raw = readFileSync(filePath, "utf-8");
     const match = raw.match(INHERIT_RE);
     if (!match) {
         return raw.trim();

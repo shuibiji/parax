@@ -18,4 +18,4 @@ assessment: report findings and stop. Don't apply a change until they ask. Befor
 state-changing command (restart, delete, config edit), confirm the evidence supports
 that specific action.
 
-**Delegate only when authorized.** If the user authorizes you to delegate this work, give them independent parts of the task and continue your own work. Step in if they go off track or lack context. Otherwise, do the work yourself.
+**Delegate only when authorized.** If the user authorizes delegation, assign independent parts of the task to subagents and continue your own work. Step in if they go off track or lack context. Otherwise, do the work yourself.

@@ -13,7 +13,7 @@
 用到它的地方：
 
 - 生成技能时可以用 `--model` 指定模型。显式传入的模型名为空或不认识时，生成命令报错退出。没指定就用宿主的默认值：Claude 默认 `claude`，Codex 默认 `gpt`（`hosts/claude.ts:13`、`hosts/codex.ts:13`）。
-- 宿主配置检查默认模型时，用它确认这个名字是认识的模型类别（见[宿主配置](host-config.md)）。
+- 宿主配置检查默认模型时，用它确认这个名字是认识的模型类别（见[宿主配置](host-config.md#flow)）。
 - 安装 Codex 技能时，安装程序取得模型名后，用 `resolveModel` 判断类别，再按选定的类别生成技能。参数、配置和默认值的选择见下文。
 
 一级和二级前言都按选好的类别生成[模型补充规则](resolvers/preamble/gen-model-overlay.md#flow)。二级还包含各模型共用的[完整度说明](resolvers/preamble/gen-completeness.md#flow)。
@@ -28,7 +28,7 @@
 - `CODEX_HOME` 显式为空或为相对路径时，不读配置，提示后用默认值 `gpt`。配置文件读取失败或 TOML 解析出错，提示文件路径和实际原因，再按 `gpt` 生成。`model` 类型有误或模型名不认识时，同样报告原因并用 `gpt`。
 - 配置中的 `gpt-5.6-sol` 带后缀（比如日期）时，按 `gpt` 生成，来源仍记为 Codex 配置，并提示 Sol 专用的补充规则只认完整的 `gpt-5.6-sol`。通过 `--model` 显式传入同一个带后缀的名字时，也归到 `gpt`，不发这条配置提示。
 - 提示里引用配置或环境里的文字之前，先去掉控制字符，防止伪造输出。
-- 装完告诉用户：用的是哪个模型类别，它来自 `--model`、Codex 配置还是默认值，以及换模型后怎么重新安装 Codex。`--model` 只管这一次安装，想一直生效要写进 Codex 配置。安装过程只读 Codex 配置，不改它。成功构建写到 stderr 的诊断在静默和 TUI 模式下原样显示一次；普通模式沿用构建进程的输出。
+- 装完告诉用户：用的是哪个模型类别，它来自 `--model`、Codex 配置还是默认值，以及换模型后怎么重新安装 Codex。`--model` 只管这一次安装，想一直生效要写进 Codex 配置。安装过程只读 Codex 配置，不改它。
 
 ## Flow
 
@@ -47,7 +47,7 @@
  ├─ claude-sonnet-5，或以 claude-sonnet-5- 开头 ─▶ sonnet-5
  ├─ claude，或以 claude- 开头 ─▶ claude
  ├─ gemini，或以 gemini- 开头 ─▶ gemini
- └─ 都不是 ─▶ 不认识，返回 null
+ └─ 其他名字 ─▶ 不认识，返回 null
 ```
 
 分得更细的类别先判断：`gpt-5.4` 排在 `gpt` 前面；`opus-4-7`、`fable-5`、`opus-4-8`、`sonnet-5` 排在 `claude` 前面。
@@ -56,7 +56,7 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 正好是类别名 | 直接用 | `resolveModel`（`:23`） | `test/models.test.ts`：每个类别名原样返回 |
+| 正好是类别名 | 直接用 | `resolveModel`（`:40`） | `test/models.test.ts`：每个类别名原样返回 |
 | 开头或结尾有空白 | 去掉后再判断 | 同上 | `test/models.test.ts`：去掉首尾空白 |
 | 带版本号的模型名 | 归到对应类别 | 同上 | `test/models.test.ts`：版本号归到对应类别 |
 | 既符合细分类别又符合大类别 | 用细分类别 | 同上 | `test/models.test.ts`：先判断更细的类别 |

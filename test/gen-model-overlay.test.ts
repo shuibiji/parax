@@ -2,8 +2,7 @@
  * @fileoverview 验证模型补充规则的读取、继承和优先级说明
  */
 import {describe, expect, test} from "bun:test";
-import {spawnSync, type SpawnSyncReturns} from "node:child_process";
-import {chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {pathToFileURL} from "node:url";
 import {join} from "node:path";
@@ -16,6 +15,18 @@ const ROOT = join(import.meta.dir, "..");
 const ORDINARY_NOTE = "the skill wins. Treat these as preferences, not rules.";
 // gpt-5.6-sol 专用的优先级说明
 const SOL_NOTE = "Follow the skill's concrete steps, STOP points, question and review gates, and plan-mode restrictions. Complete its required tests and any required repeat verification or review before finishing.";
+// opus-4-7 与 opus-4-8 共用的补充规则断言
+const OPUS_4_7_RULES = [
+    "**Pace questions to the skill.**",
+    "Use the question format available to this skill.",
+    "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
+    "When a step asks you to stop for a decision, ask one question and wait for the user's answer before continuing.",
+    "Do not batch decisions that the workflow asks separately. A proposed fix still needs approval when the step calls for it, even if the fix looks obvious.",
+    "Group unrelated opening clarifications only if you need them to begin and the workflow sets no question-by-question sequence.",
+    "When in doubt, ask one question at a time.",
+    "Do what the user explicitly asked, and deliver the full scope of it.",
+    "clarify it once at the pace set by the workflow. Then carry out the full request.",
+];
 // 各模型类别自己的补充规则里与合同内容逐项对应的句子，第一句是这一类独有的标题
 const RULES: Record<string, string[]> = {
     "claude": [
@@ -24,27 +35,8 @@ const RULES: Record<string, string[]> = {
         "mark it skipped with a one-line reason.",
         "Prefer Read, Edit, Write, Glob, Grep over shell equivalents (cat, sed, find, grep).",
     ],
-    "opus-4-7": [
-        "**Pace questions to the skill.**",
-        "Use the question format available to this skill.",
-        "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
-        "When a step asks you to stop for a decision, ask one question and wait for the user's answer before continuing.",
-        "Do not batch decisions that the workflow asks separately. A proposed fix still needs approval when the step calls for it, even if the fix looks obvious.",
-        "Group unrelated opening clarifications only if you need them to begin and the workflow sets no question-by-question sequence.",
-        "When in doubt, ask one question at a time.",
-        "Do what the user explicitly asked, and deliver the full scope of it.",
-        "clarify it once at the pace set by the workflow. Then carry out the full request.",
-    ],
-    "opus-4-8": [
-        "**Pace questions to the skill.**",
-        "Complete them quickly and move on. Reserve extended thinking for genuinely hard subproblems",
-        "When a step asks you to stop for a decision, ask one question and wait for the user's answer before continuing.",
-        "Do not batch decisions that the workflow asks separately. A proposed fix still needs approval when the step calls for it, even if the fix looks obvious.",
-        "Group unrelated opening clarifications only if you need them to begin and the workflow sets no question-by-question sequence.",
-        "When in doubt, ask one question at a time.",
-        "Do what the user explicitly asked, and deliver the full scope of it.",
-        "clarify it once at the pace set by the workflow. Then carry out the full request.",
-    ],
+    "opus-4-7": OPUS_4_7_RULES,
+    "opus-4-8": OPUS_4_7_RULES,
     "fable-5": [
         "**Act when you have enough to act.**",
         "Do not re-derive facts already established in the conversation, re-litigate a decision the user has already made",
@@ -54,7 +46,7 @@ const RULES: Record<string, string[]> = {
         "If tests fail, say so with the output; if a step was skipped, say that; when something is done and verified, state it plainly without hedging.",
         "the deliverable is your assessment: report findings and stop. Don't apply a change until they ask.",
         "Before a state-changing command (restart, delete, config edit), confirm the evidence supports that specific action.",
-        "If the user authorizes you to delegate this work, give them independent parts of the task and continue your own work.",
+        "If the user authorizes delegation, assign independent parts of the task to subagents and continue your own work.",
         "Step in if they go off track or lack context. Otherwise, do the work yourself.",
     ],
     "sonnet-5": [
@@ -123,7 +115,7 @@ function flat(value: string): string {
  */
 async function withIsolatedOverlays(
     files: Record<string, string>,
-    run: (module: typeof import("../scripts/resolvers/preamble/gen-model-overlay.ts"), overlays: string) => void,
+    run: (module: typeof import("../scripts/resolvers/preamble/gen-model-overlay.ts")) => void,
 ): Promise<void> {
     const root = mkdtempSync(join(tmpdir(), "parax-overlay-"));
     try {
@@ -136,28 +128,16 @@ async function withIsolatedOverlays(
         for (const [name, body] of Object.entries(files)) {
             writeFileSync(join(overlays, `${name}.md`), body);
         }
-        run(await import(pathToFileURL(modulePath).href), overlays);
+        run(await import(pathToFileURL(modulePath).href));
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
 }
 
-/**
- * 在独立进程里生成补充规则，收集输出、错误和退出状态
- * @param overlays 隔离的补充规则目录
- * @param model 模型类别
- */
-function runOverlay(overlays: string, model: string): SpawnSyncReturns<string> {
-    const modulePath = join(overlays, "../scripts/resolvers/preamble/gen-model-overlay.ts");
-    const script = `import {genModelOverlay} from ${JSON.stringify(pathToFileURL(modulePath).href)};
-console.log(JSON.stringify(genModelOverlay(${JSON.stringify(model)})));
-console.log("INDEPENDENT_STEP");`;
-    return spawnSync(process.execPath, ["-e", script], {encoding: "utf8"});
-}
-
 describe("genModelOverlay", () => {
     test("returns nothing without a model", () => {
         expect(genModelOverlay()).toBe("");
+        expect(genModelOverlay("")).toBe("");
     });
 
     test("every model category has its contract rules under the heading and the precedence note", () => {
@@ -214,44 +194,8 @@ describe("genModelOverlay", () => {
     });
 
     test("a category without a rules file returns nothing", async () => {
-        await withIsolatedOverlays({}, (_module, overlays) => {
-            const result = runOverlay(overlays, "claude");
-            expect(result.status).toBe(0);
-            expect(result.stdout).toBe('""\nINDEPENDENT_STEP\n');
-            expect(result.stderr).toBe("");
-        });
-    });
-
-    test.each([
-        {name: "an unreadable file", model: "base", target: "base.md", errorFile: "base.md", expected: ""},
-        {name: "an unreadable parent", model: "child", target: "base.md", errorFile: "base.md", expected: "Child policy"},
-        {name: "an inaccessible directory", model: "child", target: ".", errorFile: "child.md", expected: ""},
-    ])("continues after $name with a visible error", async ({model, target, errorFile, expected}) => {
-        await withIsolatedOverlays({base: "Base policy", child: "{{INHERIT:base}}\nChild policy"}, (module, overlays) => {
-            const blockedPath = join(overlays, target);
-            chmodSync(blockedPath, 0o000);
-            try {
-                const result = runOverlay(overlays, model);
-                expect(result.status).toBe(0);
-                const [body, continuation] = result.stdout.trimEnd().split("\n");
-                const output = JSON.parse(body!);
-                if (expected === "") {
-                    expect(output).toBe("");
-                } else {
-                    expect(output).toContain(expected);
-                    expect(output).not.toContain("Base policy");
-                }
-                expect(continuation).toBe("INDEPENDENT_STEP");
-                expect(result.stderr).toContain(`cannot read model overlay ${join(overlays, errorFile)}:`);
-                expect(result.stderr).toContain("EACCES");
-            } finally {
-                chmodSync(blockedPath, target === "." ? 0o755 : 0o644);
-            }
-            const restored = module.genModelOverlay(model);
-            expect(restored).toContain("Base policy");
-            if (model === "child") {
-                expect(restored).toContain("Child policy");
-            }
+        await withIsolatedOverlays({}, (module) => {
+            expect(module.genModelOverlay("claude")).toBe("");
         });
     });
 });
@@ -260,6 +204,8 @@ describe("isolated model overlay inputs", () => {
     test.each<IsolatedCase>([
         {name: "inheritance from a dotted model name with a suffix", files: {"gpt-5.6-sol": "Base policy", "gpt-5.4": "{{INHERIT:gpt-5.6-sol}}\nChild policy"}, model: "gpt-5.4", expected: "Base policy\n\nChild policy"},
         {name: "missing parent", files: {"child": "{{INHERIT:missing}}\nChild policy"}, model: "child", expected: "Child policy"},
+        {name: "whitespace-only parent", files: {"blank": "  \n", "child": "{{INHERIT:blank}}\nChild policy"}, model: "child", expected: "Child policy"},
+        {name: "pure inheritance without child body", files: {"base": "Base policy", "alias": "{{INHERIT:base}}\n"}, model: "alias", expected: "Base policy"},
         {name: "cycle", files: {"alpha": "{{INHERIT:beta}}\nAlpha policy", "beta": "{{INHERIT:alpha}}\nBeta policy"}, model: "alpha", expected: "Beta policy\n\nAlpha policy"},
         {name: "empty file", files: {"empty": "  \n"}, model: "empty", expected: ""},
     ])("handles $name without touching the project rules", async ({files, model, expected}) => {
