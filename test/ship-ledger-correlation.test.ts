@@ -192,16 +192,10 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
         }
     });
 
-    test("Step 8 JSON owns one heading-free summary that the parent copies verbatim", () => {
-        for (const file of [
-            "skills/ship/sections/plan-completion.md.tmpl",
-            "skills/ship/sections/plan-completion.md",
-        ]) {
-            const section = readFileSync(join(ROOT, file), "utf8");
-            expect(section).toContain("`summary` is the body of the PR's `## Plan Completion` section");
-            expect(section).toContain("Copy `summary` verbatim");
-            expect(section).toContain("Do not shorten, rewrite, or omit any checklist line");
-        }
+    test("Step 8 requests a heading-free summary", () => {
+        const section = readFileSync(join(ROOT, "skills/ship/sections/plan-completion.md"), "utf8");
+        expect(section).toContain("`summary` is the body of the PR's `## Plan Completion` section");
+        expect(section).toContain("without that heading or Scope Check text");
     });
 
     test("subagent and inline paths emit the same machine audit evidence", () => {
@@ -225,43 +219,70 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
         }
     });
 
-    test("PR assembly command preserves audit fields byte for byte", () => {
-        const section = readFileSync(join(ROOT, "skills/ship/sections/pr-body.md"), "utf8");
-        const match = /```bash\npython3[^\n]*<<'PY'\n([\s\S]*?)\nPY\n```/.exec(section);
-        expect(match).not.toBeNull();
+    test("Step 8 hands its receipt to the PR body assembly command", () => {
+        const completion = readFileSync(join(ROOT, "skills/ship/sections/plan-completion.md"), "utf8");
+        const pr = readFileSync(join(ROOT, "skills/ship/sections/pr-body.md"), "utf8");
 
+        /**
+         * 取出指定步骤后的完整 Bash 命令
+         * @param section 生成的分段正文
+         * @param anchor 命令所属步骤
+         */
+        function bashAfter(section: string, anchor: string): string {
+            const start = section.indexOf(anchor);
+            expect(start, anchor).toBeGreaterThanOrEqual(0);
+            const block = /```bash\n([\s\S]*?)\n```/.exec(section.slice(start));
+            expect(block, anchor).not.toBeNull();
+            return block![1]!;
+        }
+
+        const success = bashAfter(completion, "**On success, including inline success:");
+        const skipped = bashAfter(completion, "**A)** Skip the audit and ship anyway");
+        const standalone = bashAfter(completion, "`SHIP_MODE=standalone`");
+        const compose = bashAfter(pr, "Write the body through the `## Plan Completion` heading");
+        const insert = bashAfter(pr, "**Exact audit insertion:");
+        const counts = {total_items: 3, done: 1, changed: 1, partial: 1, not_done: 0, unverifiable: 0};
+        const summary = "  - [x] exact item\n- Completion: 2/3  \n";
+        const reason = "Unable to read the selected Plan: missing section 7.";
+        const diagram = "branch A     ★★★\nbranch B  ★★\n";
         const dir = mkdtempSync(join(tmpdir(), "parax-ship-pr-audit-"));
+        const bodyPath = join(dir, "body.md");
+        const coveragePath = join(dir, "coverage.json");
+        const completionPath = join(dir, "completion.json");
         try {
-            const bodyPath = join(dir, "body.md");
-            const coveragePath = join(dir, "coverage.json");
-            const completionPath = join(dir, "completion.json");
-            const diagram = "branch A     ★★★\nbranch B  ★★\n";
-            const summary = "- [x] exact item\n- Completion: 1/1 DONE";
-            writeFileSync(bodyPath, [
-                "## Test Coverage",
-                "__PARAX_STEP7_DIAGRAM__",
-                "",
-                "## Plan Completion",
-                "__PARAX_STEP8_SUMMARY__",
-                "",
-            ].join("\n"));
             writeFileSync(coveragePath, JSON.stringify({diagram}));
-            writeFileSync(completionPath, JSON.stringify({summary}));
-
-            const run = spawnSync(
-                "python3",
-                ["-", bodyPath, coveragePath, completionPath],
-                {input: match![1]!, encoding: "utf8"},
-            );
-            expect(run.status, run.stderr).toBe(0);
-            expect(readFileSync(bodyPath, "utf8")).toBe([
-                "## Test Coverage",
-                diagram,
-                "",
-                "## Plan Completion",
-                summary,
-                "",
-            ].join("\n"));
+            for (const [assignment, receipt, text, totalDone, error] of [
+                [success, {...counts, summary}, summary, "3/2", null],
+                [skipped, {audit_failed: true, reason}, reason, "-1/-1", null],
+                [standalone, null, STANDALONE_PLAN_SUMMARY, "0/0", null],
+                [success, counts, "", "3/2", "KeyError: 'summary'"],
+                [success, {...counts, summary}, "", "3/2", "unresolved ParaX audit token"],
+            ] as const) {
+                const extra = error === "unresolved ParaX audit token" ? "__PARAX_STEP_UNKNOWN__\n" : "";
+                writeFileSync(bodyPath, `${extra}## Test Coverage\n__PARAX_STEP7_DIAGRAM__\n\n## Plan Completion\n`);
+                if (receipt) {
+                    writeFileSync(completionPath, JSON.stringify(receipt));
+                }
+                // 记录插入器收到的实参，再原样交给 Python 执行
+                const run = spawnSync("bash", ["-ec", [
+                    'python3() { printf "%s\\n" "$#:$4"; command python3 "$@"; }',
+                    assignment, 'printf "%s/%s\\n" "$PLAN_TOTAL" "$PLAN_DONE"',
+                    'if [[ "$SHIP_MODE" == standalone ]]; then printf "%s\\n" "$verification_result"; fi',
+                    compose, insert,
+                ].join("\n")], {encoding: "utf8", env: {
+                    ...process.env, PR_BODY_FILE: bodyPath, STEP7_AUDIT_FILE: coveragePath,
+                    STEP8_AUDIT_FILE: receipt ? completionPath : "", SHIP_MODE: receipt ? "pipeline" : "standalone",
+                }});
+                const verify = assignment === standalone ? "skipped\n" : "";
+                expect(run.stdout).toBe(`${totalDone}\n${verify}4:${assignment === success ? completionPath : ""}\n`);
+                if (error) {
+                    expect(run.status).toBe(1);
+                    expect(run.stderr).toContain(error);
+                } else {
+                    expect(run.status, run.stderr).toBe(0);
+                    expect(readFileSync(bodyPath, "utf8")).toBe(`## Test Coverage\n${diagram}\n\n## Plan Completion\n${text}\n`);
+                }
+            }
         } finally {
             rmSync(dir, {recursive: true, force: true});
         }
@@ -391,17 +412,6 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
         result.toolCalls[0]!.output = wrapped(`${coverage(100)}\ntrailing model prose`);
         expect(correlate(result, ledger(), VERIFY_MARKERS, pipelineContext()))
             .toContain("missing valid Step 7 coverage audit JSON");
-    });
-
-    test("the production PR body and correlation guard share one standalone summary", () => {
-        for (const file of [
-            "skills/ship/sections/pr-body.md.tmpl",
-            "skills/ship/sections/pr-body.md",
-        ]) {
-            expect(readFileSync(join(ROOT, file), "utf8")).toContain(
-                `<Standalone mode: "${STANDALONE_PLAN_SUMMARY}">`,
-            );
-        }
     });
 
     test("standalone uses only Step 7 and records the fixed no-plan state", () => {
@@ -614,14 +624,11 @@ describe("Step 20 ledger fallback values", () => {
             .toMatch(/silently missing altogether/i);
     });
 
-    test("keeps the skip-after-failed-inline-fallback branch", () => {
-        const completionSection = readFileSync(
-            join(ROOT, "skills", "ship", "sections", "plan-completion.md"),
-            "utf8",
-        );
-        expect(completionSection, "failed inline fallback branch is missing")
-            .toMatch(/If the inline\s*\n?fallback ALSO fails/);
-        expect(completionSection, "skip-and-ship option is missing")
-            .toMatch(/Skip the audit and ship anyway/);
+    test("failed inline audit routes explicit A to Verify and leaves B or no decision at the audit", () => {
+        const section = readFileSync(join(ROOT, "skills", "ship", "sections", "plan-completion.md"), "utf8");
+        const choice = section.split("If the inline fallback ALSO fails")[1]!.split("\n---")[0]!;
+        const [skip, stop] = choice.split("- **B)**");
+        expect(skip).toMatch(/\*\*A\)\*\* Skip the audit and ship anyway[\s\S]*Run the separate Step 8\.1 Verify/);
+        expect(stop).toMatch(/On B or while undecided, stay here; do not\s+proceed to the PR or record shipped/);
     });
 });

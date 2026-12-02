@@ -5,9 +5,15 @@
 
 - `SHIP_MODE=standalone` → do **not** call an Agent for Step 8 and do not run or invent
   plan `Verify:` commands. Print "No plan file detected — skipping plan completion audit."
-  Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No project plan selected —
-  standalone ship."`, and `verification_result="skipped"` for Steps 19–20, then continue
-  with QA `none/NOT_APPLICABLE/0` to Prior Learnings and Scope Drift below, before Step 9.
+  Set the Step 19–20 values, then continue with QA `none/NOT_APPLICABLE/0` to Prior Learnings and Scope Drift below, before Step 9.
+
+```bash
+STEP8_SUMMARY_FILE=''
+PLAN_TOTAL=0
+PLAN_DONE=0
+verification_result=skipped
+```
+
 - `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.
   Do not rerun the locator or select another plan.
 
@@ -227,51 +233,60 @@ Choosing B is the Add decision for the listed items. Use the shared policy withi
 > `{"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"<markdown checklist for the PR body>"}`
 >
 > `summary` is the body of the PR's `## Plan Completion` section. Include only the
-> checklist and its completion line. Do not include that heading or Scope Check text;
-> scope drift is handled separately.
+> checklist and its completion line, without that heading or Scope Check text. For a readable
+> plan with no actionable items, return zero counts and the skip sentence above as `summary`.
+> For a partial audit, state the examined and unexamined scope in `summary`.
 >
 > If you could not run the audit (plan unreadable, parse failure), output this instead — never
 > a count object: `{"audit_failed":true,"reason":"<one line>"}`
 
 **Parent processing:**
 
-1. Parse the LAST line of the subagent's output as JSON.
-2. `total_items` → `PLAN_TOTAL` and `done + changed` → `PLAN_DONE` for the Step 20 ledger
-   record. Use `summary` for the PR body. These come from the JSON, not from re-reading prose.
-3. If `not_done > 0`, `partial > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
-   out above (NOT DONE first, then UNVERIFIABLE one at a time) before continuing.
-4. Copy `summary` verbatim into the PR body's `## Plan Completion` section (Step 19).
-   Do not shorten, rewrite, or omit any checklist line. If UNVERIFIABLE items were confirmed
-   individually, also embed `## Plan Completion — Manual Verifications` listing each confirmed
-   item with the evidence the user cited.
-5. Store this exact parsed object once in a private temp JSON file and retain its path as
-   `STEP8_AUDIT_FILE`. Create it under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` with `mktemp`,
-   mode 0600, and validate it with `jq -e .`. Do not later reconstruct the object or rewrite
-   `summary` from prose.
-6. Print one machine-evidence line as plain text, without backticks or a code fence, by reading
-the compact object from that file:
-   `PARAX_STEP_8_AUDIT_JSON: {"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"..."}`.
-   Emit it with `printf 'PARAX_STEP_8_AUDIT_JSON: %s\n' "$(jq -c . "$STEP8_AUDIT_FILE")"`.
-   This line is required whether the audit ran in a subagent or inline.
+Parse the last line of the subagent's output as JSON. If same-workspace dispatch is unavailable,
+the subagent fails, or its last line is invalid JSON or `audit_failed`, run the same audit inline.
+Store the final parsed object (including an inline failure with its `reason`) once in a private
+temp JSON file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` using `mktemp`, mode 0600. Retain
+its path as `STEP8_AUDIT_FILE` and validate it with `jq -e .`. Run the following command and
+emit its output as a plain-text evidence line, required whether the audit ran in a subagent or inline:
+`printf 'PARAX_STEP_8_AUDIT_JSON: %s\n' "$(jq -c . "$STEP8_AUDIT_FILE")"`.
 
-**If same-workspace dispatch is unavailable, or the subagent fails, returns invalid JSON, or
-returns `audit_failed`:** run the audit inline and store its result in `STEP8_AUDIT_FILE`. The
-parent applies the same extraction and classification logic and prints the same `PARAX_STEP_8_AUDIT_JSON:` evidence line. If the inline
-fallback ALSO fails, do **NOT** silently pass. Surface it with AskUserQuestion:
-"Plan completion audit could not run ({reason})."
-- **A)** Skip the audit and ship anyway — keep both completion counts at -1 and disclose the audit reason in the PR. Run the separate Step 8.1 Verify and record its actual pass, fail or skipped result.
-- **B)** Stop and fix the audit.
+**On success, including inline success:** hand the original receipt to Step 19. For Step 20,
+use `total_items` → `PLAN_TOTAL` and `done + changed` → `PLAN_DONE`:
 
-Default and recommended: **B**. Shipping with a silently skipped audit leaves a PR and a ledger
-record that both read as if delivery was verified when nothing checked it.
+```bash
+STEP8_SUMMARY_FILE="$STEP8_AUDIT_FILE"
+PLAN_TOTAL=$(jq -r '.total_items' "$STEP8_AUDIT_FILE")
+PLAN_DONE=$(jq -r '.done + .changed' "$STEP8_AUDIT_FILE")
+```
+
+Only on this path apply the completion gates for NOT DONE, PARTIAL, and UNVERIFIABLE items
+in the audit's priority order. Retain the user's evidence for each individually confirmed
+item in `## Plan Completion — Manual Verifications`. Continue to Step 8.1.
+
+**If the inline fallback ALSO fails**, use AskUserQuestion: "Plan completion audit could not run ({reason})."
+
+- **A)** Skip the audit and ship anyway. Only after this choice, keep the failure receipt for
+  Step 19 and set:
+
+```bash
+STEP8_SUMMARY_FILE=''
+PLAN_TOTAL=-1
+PLAN_DONE=-1
+```
+
+  Run the separate Step 8.1 Verify and record its actual pass, fail or skipped result.
+- **B)** Stop and fix the audit (recommended). On B or while undecided, stay here; do not
+  proceed to the PR or record shipped.
 
 ---
 
-### Step 8.1: Plan Verification
+## Step 8.1: Plan Verification
 
 Verify this Plan's own verification items with the read-only QA workflow.
 
-**1. Collect the verification items.** From the same `PLAN_PATH`, collect the items in this
+### 1. Collect the verification items
+
+From the same `PLAN_PATH`, collect the items in this
 round's delivery scope: the Success Criteria, the **Verify** line of every P1 and P2 task in
 `## Implementation Tasks`, and checks from verification or testing sections such as `## Verification`.
 Include expected outcomes even when no action is specified. Elsewhere in the Plan, include an address,
@@ -280,7 +295,9 @@ and P3 follow-up tasks.
 
 No verification items → skip with "No verification steps found in plan — skipping auto-verification."
 
-**2. Find the page address** for items that need a page, in this order:
+### 2. Find page targets
+
+For each page check, reuse its confirmed target if it still applies. If the address is missing, look in this order:
 
 1. The project instructions (`CLAUDE.md`, `AGENTS.md`): use a documented dev URL or the URL or port specified in a dev command. If neither is given, check the Plan next.
 2. The Plan: an address named by the verification item.
@@ -314,17 +331,23 @@ No verification items → skip with "No verification steps found in plan — ski
 )
 ```
 
-Use the `DEV_SERVER` address even if an earlier port reported an error.
-With `NO_SERVER`, record each item that needs a page as SKIPPED because no page server responded.
-If the probe fails, mark only the page checks SKIPPED and give the actual error as the reason.
-If no checks remain, go straight to step 5 with that reason, without loading qa-only.
+Treat the `DEV_SERVER` address as a candidate for step 3, even if an earlier port reported an error.
+With `NO_SERVER`, skip only the checks that needed the probe and say no page server responded.
+If the probe fails, skip those checks with the actual error. If no checks remain, go straight to step 5.
 
-**3. Run the remaining checks with qa-only.** Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read,
-skip with "Could not load /parax:qa-only — skipping plan verification." Include the actual read error in the skip reason. Otherwise follow its workflow
-with these changes: skip its preamble (Ship already ran it), report only and never fix, run only
-these verification items, and do not expand into a whole-site check. Use the page address selected in step 2 as the base URL for relative page paths.
+### 3. Run the checks with qa-only
 
-**4. Gate.**
+Run this step even if the only remaining checks depend on the candidate.
+Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read,
+skip with "Could not load /parax:qa-only — skipping plan verification." Include the actual read error in the skip reason.
+Start at the qa-only intake. Reuse the platform and base branch from Ship Step 1; skip qa-only's preamble and standalone base-branch detection.
+Run only the Plan verification items. Report the results without fixing issues or expanding into a whole-site check.
+
+If the probe found a candidate, use intake to establish whether it belongs to this project and the check is permitted.
+Reuse any decision that still applies; ask once if a decision is missing. Only use a confirmed address to resolve relative paths, navigate or collect page evidence.
+If the candidate is unconfirmed or belongs elsewhere, skip only its dependent checks. Continue independent commands and checks with their own targets.
+
+### 4. Handle the results
 
 - All applicable items PASS → continue. "Plan verification: PASS."
 - Any FAIL → show the failures and their evidence. If QA captured a screenshot for a failed page check, show it or give its location. Reuse a decision that still applies to the same failure; otherwise ask:
@@ -333,11 +356,13 @@ these verification items, and do not expand into a whole-site check. Use the pag
   Keep this run's FAIL in the results for either choice.
 - No FAIL, but an applicable item was not verified → continue and report the skipped checks below.
 
-**5. PR body and ledger.** Add a `## Verification Results` section to the PR body.
+### 5. Report in the PR and ledger
+
+Add a `## Verification Results` section to the PR body.
 If verification ran, write `Verification: N PASS, M FAIL, K SKIPPED`.
-Count each QA UNVERIFIED item and each page check skipped in step 2 once in K, even when another check failed.
+Count each unverified Plan item once in K, including QA UNVERIFIED items and skipped checks, even when another check failed.
 Give the reason for each skip and leave QA's own records unchanged.
-If the whole step was skipped, report why (no Plan, no verification items, no page server responded, the port probe failed, or qa-only could not be loaded).
+If the whole step was skipped, report why.
 Record `verification_result` for the Step 20 ledger record:
 
 - any FAIL → `"fail"`;

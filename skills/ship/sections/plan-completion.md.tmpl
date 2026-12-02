@@ -4,9 +4,15 @@
 
 - `SHIP_MODE=standalone` → {{SHIP_SUBAGENT_PROTOCOL:completion-standalone}} and do not run or invent
   plan `Verify:` commands. Print "No plan file detected — skipping plan completion audit."
-  Set `PLAN_TOTAL=0`, `PLAN_DONE=0`, `PLAN_COMPLETION_SUMMARY="No project plan selected —
-  standalone ship."`, and `verification_result="skipped"` for Steps 19–20, then continue
-  with QA `none/NOT_APPLICABLE/0` to Prior Learnings and Scope Drift below, before Step 9.
+  Set the Step 19–20 values, then continue with QA `none/NOT_APPLICABLE/0` to Prior Learnings and Scope Drift below, before Step 9.
+
+```bash
+STEP8_SUMMARY_FILE=''
+PLAN_TOTAL=0
+PLAN_DONE=0
+verification_result=skipped
+```
+
 - `SHIP_MODE=pipeline` → continue below using the already frozen `PLAN_PATH` and `PLAN_BASE`.
   Do not rerun the locator or select another plan.
 
@@ -32,43 +38,50 @@ audit reads the same current business branch as the parent's later checks.
 > `{"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"<markdown checklist for the PR body>"}`
 >
 > `summary` is the body of the PR's `## Plan Completion` section. Include only the
-> checklist and its completion line. Do not include that heading or Scope Check text;
-> scope drift is handled separately.
+> checklist and its completion line, without that heading or Scope Check text. For a readable
+> plan with no actionable items, return zero counts and the skip sentence above as `summary`.
+> For a partial audit, state the examined and unexamined scope in `summary`.
 >
 > If you could not run the audit (plan unreadable, parse failure), output this instead — never
 > a count object: `{"audit_failed":true,"reason":"<one line>"}`
 
 {{SHIP_SUBAGENT_PROTOCOL:completion-collect}}**Parent processing:**
 
-1. Parse the LAST line of the subagent's output as JSON.
-2. `total_items` → `PLAN_TOTAL` and `done + changed` → `PLAN_DONE` for the Step 20 ledger
-   record. Use `summary` for the PR body. These come from the JSON, not from re-reading prose.
-3. If `not_done > 0`, `partial > 0` or `unverifiable > 0`, run the gates in the priority order the audit lays
-   out above (NOT DONE first, then UNVERIFIABLE one at a time) before continuing.
-4. Copy `summary` verbatim into the PR body's `## Plan Completion` section (Step 19).
-   Do not shorten, rewrite, or omit any checklist line. If UNVERIFIABLE items were confirmed
-   individually, also embed `## Plan Completion — Manual Verifications` listing each confirmed
-   item with the evidence the user cited.
-5. Store this exact parsed object once in a private temp JSON file and retain its path as
-   `STEP8_AUDIT_FILE`. Create it under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` with `mktemp`,
-   mode 0600, and validate it with `jq -e .`. Do not later reconstruct the object or rewrite
-   `summary` from prose.
-6. Print one machine-evidence line as plain text, without backticks or a code fence, by reading
-the compact object from that file:
-   `PARAX_STEP_8_AUDIT_JSON: {"total_items":N,"done":N,"partial":N,"not_done":N,"changed":N,"unverifiable":N,"summary":"..."}`.
-   Emit it with `printf 'PARAX_STEP_8_AUDIT_JSON: %s\n' "$(jq -c . "$STEP8_AUDIT_FILE")"`.
-   This line is required whether the audit ran in a subagent or inline.
+Parse the last line of the subagent's output as JSON. If same-workspace dispatch is unavailable,
+the subagent fails, or its last line is invalid JSON or `audit_failed`, run the same audit inline.
+Store the final parsed object (including an inline failure with its `reason`) once in a private
+temp JSON file under `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp` using `mktemp`, mode 0600. Retain
+its path as `STEP8_AUDIT_FILE` and validate it with `jq -e .`. Run the following command and
+emit its output as a plain-text evidence line, required whether the audit ran in a subagent or inline:
+`printf 'PARAX_STEP_8_AUDIT_JSON: %s\n' "$(jq -c . "$STEP8_AUDIT_FILE")"`.
 
-**If same-workspace dispatch is unavailable, or the subagent fails, returns invalid JSON, or
-returns `audit_failed`:** run the audit inline and store its result in `STEP8_AUDIT_FILE`. The
-parent applies the same extraction and classification logic and prints the same `PARAX_STEP_8_AUDIT_JSON:` evidence line. If the inline
-fallback ALSO fails, do **NOT** silently pass. Surface it with AskUserQuestion:
-"Plan completion audit could not run ({reason})."
-- **A)** Skip the audit and ship anyway — keep both completion counts at -1 and disclose the audit reason in the PR. Run the separate Step 8.1 Verify and record its actual pass, fail or skipped result.
-- **B)** Stop and fix the audit.
+**On success, including inline success:** hand the original receipt to Step 19. For Step 20,
+use `total_items` → `PLAN_TOTAL` and `done + changed` → `PLAN_DONE`:
 
-Default and recommended: **B**. Shipping with a silently skipped audit leaves a PR and a ledger
-record that both read as if delivery was verified when nothing checked it.
+```bash
+STEP8_SUMMARY_FILE="$STEP8_AUDIT_FILE"
+PLAN_TOTAL=$(jq -r '.total_items' "$STEP8_AUDIT_FILE")
+PLAN_DONE=$(jq -r '.done + .changed' "$STEP8_AUDIT_FILE")
+```
+
+Only on this path apply the completion gates for NOT DONE, PARTIAL, and UNVERIFIABLE items
+in the audit's priority order. Retain the user's evidence for each individually confirmed
+item in `## Plan Completion — Manual Verifications`. Continue to Step 8.1.
+
+**If the inline fallback ALSO fails**, use AskUserQuestion: "Plan completion audit could not run ({reason})."
+
+- **A)** Skip the audit and ship anyway. Only after this choice, keep the failure receipt for
+  Step 19 and set:
+
+```bash
+STEP8_SUMMARY_FILE=''
+PLAN_TOTAL=-1
+PLAN_DONE=-1
+```
+
+  Run the separate Step 8.1 Verify and record its actual pass, fail or skipped result.
+- **B)** Stop and fix the audit (recommended). On B or while undecided, stay here; do not
+  proceed to the PR or record shipped.
 
 ---
 

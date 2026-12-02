@@ -95,10 +95,11 @@ function calls(fixture: RepoFixture, name: "gh" | "glab"): string[] {
 /**
  * 执行基线分支 CLI
  * @param fixture 仓库夹具
+ * @param args 基线探测命令的参数
  * @returns 退出码和输出
  */
-function run(fixture: RepoFixture): {exitCode: number; stdout: string; stderr: string} {
-    const result = Bun.spawnSync([BUN, SCRIPT], {
+function run(fixture: RepoFixture, ...args: string[]): {exitCode: number; stdout: string; stderr: string} {
+    const result = Bun.spawnSync([BUN, SCRIPT, ...args], {
         cwd: fixture.repo,
         env: {HOME: fixture.home, PATH: fixture.path},
         stdout: "pipe",
@@ -122,16 +123,16 @@ describe("parax-base-branch", () => {
         const fx = fixture("git@github.com:example/project.git");
         fakeCommand(fx, "gh", `
 case "$1 $2" in
-  "pr view") printf '%s\\n' release ;;
+  "pr view") printf '%s\\n' main ;;
   "repo view") printf '%s\\n' trunk ;;
   "auth status") exit 0 ;;
   *) exit 1 ;;
 esac`);
         fakeCommand(fx, "glab", "exit 1");
 
-        expect(run(fx)).toEqual({
+        expect(run(fx, "--fallback-base", "trunk")).toEqual({
             exitCode: 0,
-            stdout: "PLATFORM: github\nBASE_BRANCH: release\n",
+            stdout: "PLATFORM: github\nBASE_BRANCH: main\n",
             stderr: "",
         });
         expect(calls(fx, "glab")).toEqual([]);
@@ -232,7 +233,7 @@ esac`);
         git(fx.repo, "update-ref", "refs/remotes/origin/main", "HEAD");
         git(fx.repo, "update-ref", "refs/remotes/origin/master", "HEAD");
 
-        expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: main\n");
+        expect(run(fx, "--fallback-base", "trunk").stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: main\n");
     });
 
     test("infers the baseline from origin master without origin HEAD", () => {
@@ -244,14 +245,17 @@ esac`);
         expect(run(fx).stdout).toBe("PLATFORM: unknown\nBASE_BRANCH: master\n");
     });
 
-    test("returns unknown and main when every probe fails", () => {
+    test.each([
+        [[], "main"],
+        [["--fallback-base", "trunk"], "trunk"],
+    ] as const)("returns the final fallback for %j when every probe fails", (args, expected) => {
         const fx = fixture();
         fakeCommand(fx, "gh", "exit 1");
         fakeCommand(fx, "glab", "exit 1");
 
-        expect(run(fx)).toEqual({
+        expect(run(fx, ...args)).toEqual({
             exitCode: 0,
-            stdout: "PLATFORM: unknown\nBASE_BRANCH: main\n",
+            stdout: `PLATFORM: unknown\nBASE_BRANCH: ${expected}\n`,
             stderr: "",
         });
     });

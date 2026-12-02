@@ -342,26 +342,6 @@ Use this skill's Capture Learnings example to record each finding. If the exampl
 
 If this skill includes an EXIT PLAN MODE GATE, follow its conditions before leaving plan mode.
 
-## Detect platform and base branch
-
-Before the first diff-based step, identify the Git hosting platform and the base branch:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-base-branch.ts"
-```
-
-On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
-PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
-If the platform is unknown or neither lookup returns a branch, it tries
-`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
-If all fail, it falls back to `main`.
-It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
-
-In every subsequent `git diff`, `git log`, `git merge-base`, `git fetch`,
-`git merge`, and any other command that takes the base branch, substitute the
-printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
-`<base>`.
-
 # Ship: Fully Automated Ship Workflow
 
 A repository Ship authorizes ordinary named commits, branch push and PR/MR delivery, subject to project and user restrictions. A plan-only request produces a plan only. If this host temporarily restricts authorized writes, retain the exact pending step and continue independent checks. Store submission and third-party errands are outside Ship; do only the authorized repository portion. Actual npm publication requires separate final approval.
@@ -619,7 +599,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Step 1: Pre-flight
 
-1. Run `bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status` before changing any file.
+1. Capture `BRANCH_STATUS=$(bun "${PARAX_ROOT}/bin/parax-branch-policy.ts" status)` before changing any file.
    Use the JSON only after exit 0, or after exit 3 with the command's closed status JSON. Any other non-zero
    exit means the project branch settings are malformed or unreadable: STOP and report the parser error.
    Never read `~/.parax/projects/$SLUG/config.json` directly or recover partial settings with shell text tools.
@@ -627,31 +607,52 @@ sections. Read a section in full before doing its step; do not work from memory.
      branch could not be established. Restore origin access or configure `base_branch`; never infer
      that the current branch is unprotected.
    - `detached: true` → STOP. Ship requires a named branch.
+   - Keep the validated base for the detector: `SHIP_POLICY_BASE=$(jq -r '.base' <<<"$BRANCH_STATUS")`.
    - `protected: false` → continue on the existing non-protected branch. Never rename it automatically.
    - `protected: true` → Ship may not commit or push until a non-protected branch exists. Read
      `naming.mode` from the same status result.
-     - `ask` → do not generate or imply a suggestion. Ask for the complete branch name, validate it
-       with `parax-branch-policy.ts validate --name "<name>"`, then ask whether to create that exact
-       branch or stop Ship.
-     - `smart` → classify the work and run
-       `parax-branch-policy.ts suggest --type <type> --text "<task>"`. Show the exact returned name,
-       then use AskUserQuestion:
-       A) Create that exact branch (recommended)
-       B) Use another complete branch name
-       C) Stop Ship
+     - `ask` → do not generate or imply a suggestion. Ask for the complete branch name.
+     - `smart` → classify the work and run `parax-branch-policy.ts suggest --type <type> --text "<task>"`.
 
-   Validate every user-supplied name with `parax-branch-policy.ts validate --name "<name>"`. Exit 2
-   means the name is invalid. Exit 3 or `remote: "unknown"` means the live remote could not be checked:
-   STOP before switching, creating, fetching, or editing release files. `local: true` or
-   `remote: "exists"` is a collision; reuse that exact branch only after naming it to the user and
-   receiving explicit confirmation. Otherwise create the validated branch with `git switch -c <name>`.
-   There is no stay-and-push option. Stopping leaves the branch and working tree unchanged. Branch
-   creation does not authorize merging the eventual PR/MR.
+   Use the `suggest` receipt for its exact candidate. For every user-supplied name use
+   `parax-branch-policy.ts validate --name "<name>"`. Exit 2 means the name is invalid:
+   ask for another name or stop. Exit 3 or `remote: "unknown"` means the live remote could
+   not be checked: STOP before switching, creating, fetching, or editing release files.
 
-2. Run `git status` and inspect staged, unstaged and untracked files. Confirm scope when ownership is unclear; never discard, automatically stash or include unrelated changes.
+   Only a candidate receipt with `protected: false` may proceed to confirmation. Otherwise
+   offer another complete name or stop Ship. For `local: true` or `remote: "exists"`, name
+   the existing branch and ask for explicit confirmation before using `git switch <name>`;
+   the user may instead choose another name or stop. For an available name, show it and use AskUserQuestion:
+   A) Create that exact branch (recommended)
+   B) Use another complete branch name
+   C) Stop Ship
+   Create the branch with `git switch -c <name>` only on approval. There is no stay-and-push option.
+   Stopping leaves the branch and working tree unchanged. Branch creation does not authorize merging the eventual PR/MR.
 
-3. Run `git diff <base>...HEAD --stat` and `git log <base>..HEAD --oneline` to
-   understand what's being shipped. If there are no changes to deliver, commits to push or PR updates to make, stop without manufacturing a release or ledger row.
+On the admitted branch, after any approved switch succeeds:
+
+### Detect platform and base branch
+
+Use the validated `status.base` from this pre-flight as `SHIP_POLICY_BASE`:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-base-branch.ts" --fallback-base "$SHIP_POLICY_BASE"
+```
+
+On GitHub or GitLab, the command asks the hosting CLI (gh/glab) for the current
+PR/MR's target branch. If it gets no target, it asks for the repo's default branch.
+If the platform is unknown or neither lookup returns a branch, it tries
+`git symbolic-ref refs/remotes/origin/HEAD`, `origin/main`, then `origin/master`.
+If all fail, it uses the branch passed with `--fallback-base`.
+Use the printed `PLATFORM` for delivery. Where a delivery step takes a branch name,
+substitute the printed `BASE_BRANCH` for `<base>`. For Git comparisons, use the ref specified in Step 1.
+
+2. Run `git status` to list staged, unstaged and untracked files. Read untracked files as needed to determine scope. Confirm scope when ownership is unclear; never discard, automatically stash or include unrelated changes.
+
+3. Run `git diff <base>...HEAD --stat` and `git log <base>..HEAD --oneline` to see the branch changes and commits.
+   For local `diff`, `log` and `merge-base` comparisons, use `origin/<base>` when only the remote-tracking ref exists.
+   If neither ref is available, report the Git error without fetching ahead of Step 3. Keep the detected branch name for
+   fetch, merge, version commands and the PR/MR target. If there are no changes to deliver, commits to push or PR updates to make, stop without manufacturing a release or ledger row.
 
 4. Check review readiness:
 
@@ -1112,11 +1113,9 @@ Use the successful writer receipt `ledgerPath/records`. On failure report the ac
 
 ## Section self-check (before you finish)
 
-You ran a carved skill. For your situation, list every section the Section index named
-as applying, and confirm you issued a Read for each one. If you executed any of those
-steps from memory without reading its section, you skipped the source of truth — STOP,
-Read it and complete the first missing action without replaying successful side effects. Deterministic version work goes through
-`parax-version-bump`; never hand-roll the VERSION/package.json write.
+For each applicable step, confirm that you carried out the full section provided there.
+If you missed an action, resume at the first unfinished action without repeating completed work.
+Use `parax-version-bump` for deterministic version writes.
 
 ---
 

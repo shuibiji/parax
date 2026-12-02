@@ -1,8 +1,8 @@
 {
   "tag": "v1.0.0-browse-r1",
-  "capturedAt": "2026-12-01T15:45:25.687Z",
+  "capturedAt": "2026-12-02T07:33:30.597Z",
   "totalSkills": 29,
-  "totalCorpusBytes": 1853365,
+  "totalCorpusBytes": 1853573,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -206,9 +206,9 @@
     },
     "ship": {
       "skill": "ship",
-      "skeletonBytes": 76203,
-      "unionBytes": 235066,
-      "lines": 3406,
+      "skeletonBytes": 76523,
+      "unionBytes": 235274,
+      "lines": 3439,
       "descriptionBytes": 107,
       "sectioned": true
     },

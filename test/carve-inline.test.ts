@@ -47,7 +47,7 @@ describe("sectioned Skill A/B control", () => {
             "plan-eng-review": "Check the four sections, Tests checklist write/readback",
             "plan-review": "and the eleven checks, Required Outputs and Review Report followed it",
             "qa-only": "If one was missed, read it and complete only the missing work",
-            ship: "If you executed any of those",
+            ship: "For each applicable step,",
         })) {
             const carved = readFileSync(join(REPO, "skills", skill, "SKILL.md"), "utf8");
             const heading = carved.indexOf(SELF_CHECK_HEADING);

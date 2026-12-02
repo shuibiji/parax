@@ -200,6 +200,16 @@ describe("branch policy CLI", () => {
         git(remote, "symbolic-ref", "HEAD", "refs/heads/trunk");
         git(repo, "remote", "set-head", "origin", "main");
         git(repo, "remote", "set-head", "origin", "-d");
+
+        const candidate = run("validate", "--name", "trunk");
+        expect(candidate.exitCode, candidate.stderr).toBe(0);
+        expect(JSON.parse(candidate.stdout)).toEqual({
+            name: "trunk",
+            valid: true,
+            local: false,
+            remote: "exists",
+            protected: true,
+        });
         git(repo, "switch", "-c", "trunk");
 
         const result = run("status");
@@ -326,6 +336,7 @@ describe("branch policy CLI", () => {
             pattern: "{ticket}-{slug}",
             local: false,
             remote: "absent",
+            protected: false,
         });
     });
 
@@ -343,6 +354,7 @@ describe("branch policy CLI", () => {
 
     test("infers a convention from live remote branches without tracking refs", () => {
         configureGlobalMode("smart");
+        writeProjectSettings("owner-repo", {protected_branches: ["feature/*"]}, env);
         git(repo, "push", "origin", "main:refs/heads/feature/login");
         git(repo, "push", "origin", "main:refs/heads/feature/checkout");
         git(repo, "update-ref", "-d", "refs/remotes/origin/feature/login");
@@ -357,6 +369,7 @@ describe("branch policy CLI", () => {
             pattern: "feature/{slug}",
             local: false,
             remote: "absent",
+            protected: true,
         });
     });
 
@@ -386,6 +399,7 @@ describe("branch policy CLI", () => {
             valid: true,
             local: false,
             remote: "exists",
+            protected: false,
         });
     });
 

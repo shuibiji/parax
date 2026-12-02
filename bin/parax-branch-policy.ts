@@ -20,6 +20,7 @@ import {
     writeProjectSettings,
     type BranchNamingSettings,
     type ProjectSettings,
+    type ResolvedBranchSettings,
 } from "../lib/project-settings.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
@@ -220,22 +221,28 @@ function remoteBranches(root: string): RemoteBranches {
 }
 
 /**
- * 检查本地和实时远端分支是否存在
+ * 查询候选分支的存在情况，远端可查时一并判断是否受保护
  * @param root 仓库根目录
  * @param name 分支名称
  * @param remote 已完成的远端查询
- * @returns 本地和远端存在状态
+ * @param settings 项目生效的分支策略
+ * @returns 候选名称的存在情况和保护状态
  */
-function branchExistence(
+function candidateStatus(
     root: string,
     name: string,
     remote: RemoteBranches,
-): {local: boolean; remote: "exists" | "absent" | "unknown"} {
+    settings: ResolvedBranchSettings,
+): {local: boolean; remote: "exists" | "absent" | "unknown"; protected?: boolean | null} {
+    const local = gitResult(["show-ref", "--verify", `refs/heads/${name}`], root).exitCode === 0;
+    if (remote.state === "unknown") {
+        return {local, remote: "unknown"};
+    }
+    const base = detectBase(root, settings.baseBranch);
     return {
-        local: gitResult(["show-ref", "--verify", `refs/heads/${name}`], root).exitCode === 0,
-        remote: remote.state === "unknown"
-            ? "unknown"
-            : remote.names.has(name) ? "exists" : "absent",
+        local,
+        remote: remote.names.has(name) ? "exists" : "absent",
+        protected: base === null ? null : isProtectedBranch(name, base, settings.protectedBranches),
     };
 }
 
@@ -354,30 +361,31 @@ function dispatch(args: BranchArgs): number {
                     ...remote.names,
                 ],
             });
-        const existence = branchExistence(args.projectRoot, suggestion.name, remote);
+        const candidate = candidateStatus(args.projectRoot, suggestion.name, remote, settings);
         process.stdout.write(`${JSON.stringify({
             mode: "smart",
             ...suggestion,
-            ...existence,
+            ...candidate,
         })}\n`);
-        return existence.remote === "unknown" ? 3 : 0;
+        return candidate.remote === "unknown" ? 3 : 0;
     }
     const result = validateBranchName(args.name!);
     if (!result.valid) {
         process.stdout.write(`${JSON.stringify({name: args.name, ...result})}\n`);
         return 2;
     }
-    const existence = branchExistence(
+    const candidate = candidateStatus(
         args.projectRoot,
         args.name!,
         remoteBranches(args.projectRoot),
+        settings,
     );
     process.stdout.write(`${JSON.stringify({
         name: args.name,
         ...result,
-        ...existence,
+        ...candidate,
     })}\n`);
-    return existence.remote === "unknown" ? 3 : 0;
+    return candidate.remote === "unknown" ? 3 : 0;
 }
 
 /**

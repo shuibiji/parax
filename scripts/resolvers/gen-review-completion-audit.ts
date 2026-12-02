@@ -383,11 +383,13 @@ ${DEFERRAL_RESULT}`;
  * @returns 注入 `ship` 技能计划完成度审计阶段的验证文本
  */
 export function genShipPlanVerification(): string {
-    return `### Step 8.1: Plan Verification
+    return `## Step 8.1: Plan Verification
 
 Verify this Plan's own verification items with the read-only QA workflow.
 
-**1. Collect the verification items.** From the same \`PLAN_PATH\`, collect the items in this
+### 1. Collect the verification items
+
+From the same \`PLAN_PATH\`, collect the items in this
 round's delivery scope: the Success Criteria, the **Verify** line of every P1 and P2 task in
 \`## Implementation Tasks\`, and checks from verification or testing sections such as \`## Verification\`.
 Include expected outcomes even when no action is specified. Elsewhere in the Plan, include an address,
@@ -396,7 +398,9 @@ and P3 follow-up tasks.
 
 No verification items → skip with "No verification steps found in plan — skipping auto-verification."
 
-**2. Find the page address** for items that need a page, in this order:
+### 2. Find page targets
+
+For each page check, reuse its confirmed target if it still applies. If the address is missing, look in this order:
 
 1. The project instructions (\`CLAUDE.md\`, \`AGENTS.md\`): use a documented dev URL or the URL or port specified in a dev command. If neither is given, check the Plan next.
 2. The Plan: an address named by the verification item.
@@ -430,17 +434,23 @@ No verification items → skip with "No verification steps found in plan — ski
 )
 \`\`\`
 
-Use the \`DEV_SERVER\` address even if an earlier port reported an error.
-With \`NO_SERVER\`, record each item that needs a page as SKIPPED because no page server responded.
-If the probe fails, mark only the page checks SKIPPED and give the actual error as the reason.
-If no checks remain, go straight to step 5 with that reason, without loading qa-only.
+Treat the \`DEV_SERVER\` address as a candidate for step 3, even if an earlier port reported an error.
+With \`NO_SERVER\`, skip only the checks that needed the probe and say no page server responded.
+If the probe fails, skip those checks with the actual error. If no checks remain, go straight to step 5.
 
-**3. Run the remaining checks with qa-only.** Read \`\${PARAX_ROOT}/skills/qa-only/SKILL.md\`. If it cannot be read,
-skip with "Could not load /parax-qa-only — skipping plan verification." Include the actual read error in the skip reason. Otherwise follow its workflow
-with these changes: skip its preamble (Ship already ran it), report only and never fix, run only
-these verification items, and do not expand into a whole-site check. Use the page address selected in step 2 as the base URL for relative page paths.
+### 3. Run the checks with qa-only
 
-**4. Gate.**
+Run this step even if the only remaining checks depend on the candidate.
+Read \`\${PARAX_ROOT}/skills/qa-only/SKILL.md\`. If it cannot be read,
+skip with "Could not load /parax-qa-only — skipping plan verification." Include the actual read error in the skip reason.
+Start at the qa-only intake. Reuse the platform and base branch from Ship Step 1; skip qa-only's preamble and standalone base-branch detection.
+Run only the Plan verification items. Report the results without fixing issues or expanding into a whole-site check.
+
+If the probe found a candidate, use intake to establish whether it belongs to this project and the check is permitted.
+Reuse any decision that still applies; ask once if a decision is missing. Only use a confirmed address to resolve relative paths, navigate or collect page evidence.
+If the candidate is unconfirmed or belongs elsewhere, skip only its dependent checks. Continue independent commands and checks with their own targets.
+
+### 4. Handle the results
 
 - All applicable items PASS → continue. "Plan verification: PASS."
 - Any FAIL → show the failures and their evidence. If QA captured a screenshot for a failed page check, show it or give its location. Reuse a decision that still applies to the same failure; otherwise ask:
@@ -449,11 +459,13 @@ these verification items, and do not expand into a whole-site check. Use the pag
   Keep this run's FAIL in the results for either choice.
 - No FAIL, but an applicable item was not verified → continue and report the skipped checks below.
 
-**5. PR body and ledger.** Add a \`## Verification Results\` section to the PR body.
+### 5. Report in the PR and ledger
+
+Add a \`## Verification Results\` section to the PR body.
 If verification ran, write \`Verification: N PASS, M FAIL, K SKIPPED\`.
-Count each QA UNVERIFIED item and each page check skipped in step 2 once in K, even when another check failed.
+Count each unverified Plan item once in K, including QA UNVERIFIED items and skipped checks, even when another check failed.
 Give the reason for each skip and leave QA's own records unchanged.
-If the whole step was skipped, report why (no Plan, no verification items, no page server responded, the port probe failed, or qa-only could not be loaded).
+If the whole step was skipped, report why.
 Record \`verification_result\` for the Step 20 ledger record:
 
 - any FAIL → \`"fail"\`;

@@ -30,14 +30,14 @@ version, and forces the format on PRs that were created without it.
 Use the same composed and inspected title and body for both update and create. Only for the specific GitHub `repository.pullRequest.projectCards` retirement error on update, use the selected GitHub REST endpoint `repos/$PR_REPO/pulls/$PR_ID` with that identical content and permission. Read back both fields from that exact entry and compare with the complete inspected title and body before continuing to Step 20.
 
 If no PR/MR exists: create a pull request (GitHub) or merge request (GitLab) using
-the platform detected in the preamble.
+the platform and base branch selected in Step 1.
 
 The PR/MR body should contain these sections (omit a section entirely when its step
 did not run or produced nothing):
 
 ```
 ## Summary
-<Summarize ALL changes being shipped. Run `git log <base>..HEAD --oneline` to
+<Summarize ALL changes being shipped. Run `git log <comparison-ref>..HEAD --oneline` with the same local comparison ref as Step 1 to
 enumerate every commit. Exclude the VERSION/CHANGELOG metadata commit (that's this
 PR's bookkeeping, not a substantive change). Group the remaining commits into logical
 sections (e.g., "**Performance**", "**Dead Code Removal**", "**Infrastructure**").
@@ -59,8 +59,7 @@ isn't reflected in the summary, you missed it.>
 <If no scope drift: omit this section>
 
 ## Plan Completion
-<Pipeline with an actual summary: __PARAX_STEP8_SUMMARY__; otherwise give the actual reason and limitations.>
-<Standalone mode: "No project plan selected — standalone ship.">
+<Write this section using the Step 8 handoff below.>
 
 ## Verification Results
 <If verification ran: summary from Step 8.1 (N PASS, M FAIL, K SKIPPED)>
@@ -73,8 +72,6 @@ isn't reflected in the summary, you missed it.>
 <one checked line per suite actually run in Step 5 / re-verified in Step 16, with the
 REAL counts from that output (e.g. "- [x] bun test: 98 pass, 0 fail"). Never invent a
 suite that did not run. List actual failures separately and explain why each unverified suite remains unverified. Include applicable project eval results/cost, design evidence, optional feedback, TODO and verbatim documentation_section. Keep private evidence paths in the handoff.>
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
 ```
 
 **Compose-then-send:** write the composed body to a temp file and pass the SAME file
@@ -82,15 +79,27 @@ to `gh`/`glab` — the bytes you reviewed are exactly the bytes sent. The PR bod
 world-readable on a public repo: before sending, re-read the composed body once for
 anything that looks like a credential or internal secret and remove it.
 
-**Exact audit insertion:** never redraw the coverage diagram or rewrite the Plan summary.
-Compose with the literal tokens above, then replace each token from its Step 7/8 JSON file
-using code, not model transcription. Include each token only when the corresponding applicable audit produced its text; missing required evidence stops sending. Explicitly skipped or partial work retains its real reason. Standalone mode
-uses the fixed sentence and must not include the Step 8 token. Assert each applicable token
-occurs exactly once before replacement and that no `__PARAX_STEP` token remains afterward.
-The inserted strings must be exactly `diagram` and `summary`, including whitespace.
+Write the body through the `## Plan Completion` heading, then append its text from the Step 8
+handoff. In pipeline mode only the user's explicit choice A sets `PLAN_TOTAL=-1`:
 
 ```bash
-python3 - "$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_AUDIT_FILE:-}" <<'PY'
+if [[ "$SHIP_MODE" == standalone ]]; then
+  printf '%s\n' 'No project plan selected — standalone ship.'
+elif [[ "$PLAN_TOTAL" == -1 ]]; then
+  reason=$(jq -er .reason "$STEP8_AUDIT_FILE") || exit $?
+  printf '%s\n' "$reason"
+else
+  printf '%s\n' '__PARAX_STEP8_SUMMARY__'
+fi >> "$PR_BODY_FILE"
+```
+
+Append any manual verifications retained in Step 8, then the remaining PR sections.
+**Exact audit insertion:** replace each applicable token once with the unchanged text from
+its receipt. A missing required field, an insertion error, or any remaining `__PARAX_STEP`
+token stops sending.
+
+```bash
+python3 - "$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_SUMMARY_FILE:-}" <<'PY'
 import json
 import sys
 from pathlib import Path

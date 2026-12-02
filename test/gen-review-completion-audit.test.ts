@@ -239,22 +239,29 @@ describe("ship audit", () => {
         expect(output).toContain("Elsewhere in the Plan, include an address, page or action only when it is part of a verification step. Leave out explicitly deferred items, Non-goals, and P3 follow-up tasks.");
         expect(output).toContain("No verification items → skip with \"No verification steps found in plan — skipping auto-verification.\"");
         expect(output).toContain("Read `${PARAX_ROOT}/skills/qa-only/SKILL.md`. If it cannot be read, skip with \"Could not load /parax-qa-only — skipping plan verification.\"");
-        expect(output).toContain("skip its preamble (Ship already ran it), report only and never fix, run only these verification items, and do not expand into a whole-site check.");
+        expect(output).toMatch(/Run only the Plan verification items\.[^.]*without fixing issues or expanding into a whole-site check/);
         expect(output).toContain("Include the actual read error in the skip reason.");
-        expect(output).toContain("With `NO_SERVER`, record each item that needs a page as SKIPPED because no page server responded.");
-        expect(output).toContain("If the probe fails, mark only the page checks SKIPPED and give the actual error as the reason.");
-        expect(output).toContain("Use the page address selected in step 2 as the base URL for relative page paths.");
     });
 
-    test("finds the page address from instructions, then the Plan, then common ports", () => {
+    test("hands a port candidate to QA-only intake before using it for a page", () => {
         const output = genShipPlanVerification();
-        const order = [
-            "1. The project instructions (`CLAUDE.md`, `AGENTS.md`): use a documented dev URL or the URL or port specified in a dev command. If neither is given, check the Plan next.",
-            "2. The Plan: an address named by the verification item.",
-            "3. Common local ports, only when 1 and 2 found nothing:",
-        ].map((label) => output.indexOf(label));
-        expect(order.every((position) => position > -1)).toBe(true);
-        expect([...order].sort((a, b) => a - b)).toEqual(order);
+        expect(output.match(/^#{2,3} .+$/gm)).toEqual([
+            "## Step 8.1: Plan Verification",
+            "### 1. Collect the verification items",
+            "### 2. Find page targets",
+            "### 3. Run the checks with qa-only",
+            "### 4. Handle the results",
+            "### 5. Report in the PR and ledger",
+        ]);
+        const [, , targets, intake] = output.split(/^### \d+\. .+$/m);
+        expect(targets).toMatch(/confirmed target[\s\S]*project instructions[\s\S]*2\. The Plan:[\s\S]*3\. Common local ports/);
+        expect(targets).toMatch(/`DEV_SERVER`[^.]*candidate for step 3/);
+        expect(targets).toMatch(/`NO_SERVER`[\s\S]*only the checks that needed the probe[\s\S]*actual error/);
+        expect(targets).toContain("If no checks remain, go straight to step 5");
+        expect(intake).toMatch(/only remaining checks depend on the candidate[\s\S]*qa-only\/SKILL\.md/);
+        expect(intake).toMatch(/qa-only intake[\s\S]*platform and base branch from Ship Step 1[\s\S]*standalone base-branch detection/);
+        expect(intake).toMatch(/belongs to this project and the check is permitted[\s\S]*ask once[\s\S]*confirmed address[\s\S]*relative paths/);
+        expect(intake).toMatch(/unconfirmed or belongs elsewhere[\s\S]*only its dependent checks[\s\S]*independent commands and checks with their own targets/);
     });
 
     test("the generated port probe distinguishes a connection refusal from a probe failure", () => {
@@ -264,15 +271,16 @@ describe("ship audit", () => {
         const diagnostic = expect.stringContaining("curl: (52) Empty reply from server");
         expect(probePorts([], "3000")).toMatchObject({status: 52, stdout: "", stderr: diagnostic});
         expect(probePorts(["8080"], "3000")).toMatchObject({status: 0, stdout: "DEV_SERVER: http://localhost:8080 (200)\n", stderr: diagnostic});
-        expect(genShipPlanVerification().replace(/\s+/g, " ")).toContain("If no checks remain, go straight to step 5 with that reason, without loading qa-only.");
     });
 
     test("asks on a failure and records pass, fail, or skipped", () => {
         const output = genShipPlanVerification().replace(/\s+/g, " ");
         expect(output).toContain("A) Fix the failures before shipping (recommended when functionality is broken) B) Ship anyway and list the known issues in the PR (recommended when the failures are cosmetic)");
         expect(output).toContain("Reuse a decision that still applies to the same failure; otherwise ask:");
-        const prSummary = output.split("**5. PR body and ledger.**")[1];
-        expect(prSummary).toContain("Count each QA UNVERIFIED item and each page check skipped in step 2 once in K, even when another check failed. Give the reason for each skip and leave QA's own records unchanged.");
+        const prSummary = output.split("### 5.")[1];
+        expect(prSummary).toMatch(/If verification ran[^.]*N PASS, M FAIL, K SKIPPED/);
+        expect(prSummary).toMatch(/each unverified Plan item once in K[\s\S]*QA UNVERIFIED[\s\S]*skipped checks[\s\S]*another check failed/);
+        expect(prSummary).toContain("If the whole step was skipped, report why.");
         expect(output).toContain("- any FAIL → `\"fail\"`; - no FAIL, but an applicable item was not verified, or nothing ran → `\"skipped\"`; - every applicable item PASS → `\"pass\"`.");
     });
 });

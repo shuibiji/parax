@@ -46,7 +46,7 @@
 | Design evidence | 选定报告、索引所指报告、baseline、PNG 或明确选用的 HTML | 各自 reader 和实际内容，核对范围及适用性 |
 | Coverage audit | 本轮私有临时 JSON 的 `coverage_pct/gaps/diagram/tests_added` | 真实覆盖、实际新增测试和 PR 原样插入 |
 | Ship test plan | 项目状态目录的 `<user>-<branch>-ship-test-plan-<datetime>.md` | 覆盖审计后生成，QA、QA-only 通过同一正式 reader 读取 |
-| Completion audit | 私有临时 JSON 的计数和 `summary`，或真实 `audit_failed/reason` | 全 Plan 完成度、Verify、PR 和 Ship 记录 |
+| Completion audit | 私有临时 JSON：成功回执保留 `total_items/done/partial/not_done/changed/unverifiable/summary`，失败回执保留 `audit_failed/reason` | [Step 8](#completion-verification-and-bounded-qa) 决定后续 Verify、PR 正文和 Ship 记录使用的计数 |
 | Ship QA | `projects/<slug>/qa-runs/<uuid>/run.json`、同目录 `report.md` 和 `evidence/` | 准确 owner、源输入、执行结果和 currentness |
 | Release files | 项目版本来源、指定或固定的 npm manifest 及其已有 npm 锁文件、CHANGELOG.md、根 TODOS.md | 在适用且获准的版本写入和具名提交阶段使用 |
 | Review and Ship records | 项目状态目录的既有 `<branch>-reviews.jsonl` | `parax-review-log.ts write/read`，以严格写入和回读为准 |
@@ -57,7 +57,7 @@
 ## Execution Flow
 
 ```text
-进入 /ship：同轮续做先定位首个未完步骤，沿用准确输入、决定和回执；新调用执行 tier 2 前言、真实项目约束、base、Section 索引
+进入 /ship：同轮续做先定位首个未完步骤，沿用准确输入、决定和回执；新调用执行 tier 2 前言，按项目约束办理
   ├─ 只要求方案 → 仅交方案；已授权但宿主暂限项目写入 → 待写，先做独立检查，实际可写后续原步骤
   ├─ 只要求商店上架或第三方代办 → 说明范围，不代做也不改为仓库交付
   └─ 仓库交付 → 明确直接需求沿 standalone；需要选择 Plan 才用公共选择
@@ -65,10 +65,14 @@
       ├─ 公共选择结果允许独立继续 → standalone，保留真实缺席或错误说明
       ├─ 需用户选定目标 → 沿公共候选选择，未决定停选择依赖
       └─ 公共选择结果要求停止或等待 → 只停依赖该 Plan 的步骤
-    → 分支与范围
-      ├─ detached／base 未知／策略错误 → 停止
-      ├─ 保护分支 → 按既有命名策略确认并校验；冲突复用须明确确认
-      ├─ 项目限制不允许所需动作 → 停止，不绕过
+    → 在入口分支冻结 Plan 或 standalone → SECTION_INDEX:ship → Step 1 首项：按下文预检规则检查分支
+      ├─ detached／策略基线未知／策略错误／项目不允许所需动作 → 停止
+      ├─ 当前分支允许交付 → 留在原分支
+      └─ 当前分支受保护 → 创建或复用前读候选回执；仅 protected=false 可确认创建或明确确认复用
+          ├─ 其余候选或名称无效 → 换名或停止；远端未知 → 停在预检
+          └─ 获准且切换成功 → 继续；未切换成功 → 停在预检
+    → Step 1 的三级基线子节：在实际交付分支探测一次，传入已校验的 status.base，直接采用输出的平台和基线
+    → git status → 首次 diff/log（只有远端跟踪引用时用 origin/<base>；无可比较引用则报 Git 原错，不提前 fetch）
       ├─ dirty／untracked／范围变化 → 核对归属，不全收、丢弃或自动 stash
       └─ 既无交付差异、也无待推提交和 PR 更新 → 无交付内容，不造版本或 shipped 行
     → 完整输入与 Dashboard
@@ -118,22 +122,22 @@
     → Ship Test Plan：覆盖分析后生成四节清单，严格回读并展示准确路径
       ├─ 无 Plan／无 CASE／无新测试或无缺口 → 仍写真实适用检查，不适用写原因
       └─ writer 缺失／写入或回读失败／同名冲突 → 保留审计，只停清单依赖
-    → plan-completion、适用Verify和只读QA：按各自权限与结果规则执行
-      ├─ standalone → 不派完成度，计数0，Verify skipped，Ship QA NOT_APPLICABLE
-      └─ pipeline → 完整 Plan完成度
-          ├─ 按公共派发规则需要 inline → 执行同一审计；仍失败由用户明确跳过或停止，未知计数 -1
-          ├─ NOT DONE／PARTIAL／UNVERIFIABLE → 按公共规则逐项处置
-          ├─ 上游范围或产物错误 → 返回准确生产者；未正式解决保留未决
-          └─ Verify → 实际 pass／fail／skipped
-              ├─ FAIL → 沿用或取得先修／披露继续的决定，保留 fail；适用项未执行且无 FAIL 则记 skipped
-              └─ 已完成适用处置 → 后续检查
-              → CASE有界QA
-                ├─ 真无CASE → NOT_APPLICABLE，不造run
-                └─ 有CASE → owner=ship、同一八节报告、准确映射的只读执行
-                    ├─ 需写操作／缺条件 → UNVERIFIED；真实执行和证据进入同一报告
-                    ├─ 报告或封存出错 → 沿公共 QA 保存规则只补未完成项；结果未明且需用才核实
-                    ├─ finalized 且仍适用 → 消费同一结果；open 且仍适用 → 续做；状态未明仅停依赖
-                    └─ FAIL 按同一结果的先修／披露继续决定；UNVERIFIED 披露数量和原因后继续
+    → Step 8：按本轮模式处理完成度
+      ├─ standalone → 不做审计，摘要参数为空，计数 0/0；Verify skipped，Ship QA 不建 run
+      └─ pipeline → 审入口冻结的完整 Plan，需要时按公共协议内联执行
+          ├─ 审计成功（含内联成功）→ 从回执取计数和摘要，处置完成度；零条目保留跳过原文，部分审计说明范围
+          │   └─ 上游范围或产物错误 → 返回准确生产者；未正式解决保留未决
+          └─ 子任务不可用或失败，内联仍失败 → 保留原回执；明确选 A 则计数 -1/-1、摘要参数为空；选 B 或尚未决定则停在审计，不进 PR 或记账
+        → Step 8.1：审计成功并完成处置或双失败选 A 后，独立执行 Plan Verify
+          ├─ 按下文链接的 Step 8.1 入口规则进入 QA-only intake，复用 Step 1 的平台和基线
+          └─ 取实际 pass／fail／skipped 和逐项结果；保留真实 FAIL，沿用或取得先修／披露继续的决定
+        → 完成 Verify 处置后，另做 CASE 有界 QA
+          ├─ 真无 CASE → NOT_APPLICABLE，不造 run
+          └─ 有 CASE → owner=ship、同一八节报告、准确映射的只读执行
+              ├─ 需写操作／缺条件 → UNVERIFIED；真实执行和证据进入同一报告
+              ├─ 报告或封存出错 → 沿公共 QA 保存规则只补未完成项；结果未明且需用才核实
+              ├─ finalized 且仍适用 → 消费同一结果；open 且仍适用 → 续做；状态未明仅停依赖
+              └─ FAIL 按同一结果的先修／披露继续决定；UNVERIFIED 披露数量和原因后继续
     → 两种模式都加载经验和 Scope Drift
     → pre-merge-review：完整主清单、Plan／CASE、置信度
       → design-review-lite，在技术清单和统一修复之前
@@ -194,14 +198,16 @@
       ├─ 完整入口可用且获准 → 完整执行；按文档回执的文件和提交核对受影响验证；沿用实际推送结果，再准备 PR
       ├─ 无变化 → 不造文档节
       └─ 不可用／失败／非法结果 → 警告，保留部分成功，不冒称同步
-    → PR/MR
-      ├─ 开放条目已有／确认没有 → 更新／创建；适用审计用原 JSON，无覆盖／合法跳过则披露原因，只对仍必需的缺失停发送
+    → Step 19：沿用 Step 1 的平台和基线，组装同一份 PR/MR 正文，不加固定署名
+      ├─ Step 7 有覆盖图 → 原样插入；合法跳过 → 披露原因
+      ├─ Step 8 成功 → 原样插入摘要一次；双失败选 A → 从原回执取 reason 写入正文；standalone → 使用独立交付固定句
+      ├─ 开放条目已有／确认没有 → 用已检查的正文更新／创建；缺必需字段或仍有占位符则停发送
       ├─ 查询失败／正文插入错误 → 停平台写入，不当不存在
       ├─ 无CLI → 交付实际已推分支和人工创建方法，交接部分成功；PR/MR未核实完成前不写shipped
       └─ 更新遇指定平台退役错误 → 同一权限及内容走既有平台替代接口；其他平台写入或回读失败只补未完成动作，不写 shipped
-    → 实际PR/MR交付及必需平台核实完成 → 正式Ship记录：真实字段、严格write/read
+    → 平台回读确认 PR/MR 及必需动作完成 → Step 20：以本轮完成度、Verify 和独立 Ship QA 结果写正式记录，严格 write/read
       ├─ schema不接通／写读失败 → 停止记录，不重开 PR 或补造成功行；直接交付真实 PR/MR URL、原错和账本停点
-      └─ 成功 → Section自检、经验、准确交接
+      └─ 成功 → Section self-check：按各步骤提供的完整分段核对执行情况，漏项从首个未完成动作补起 → 经验、准确交接
     → 同轮从首个未完步骤续做；新调用按当前来源重审，版本、push、PR 依实际状态幂等
       ├─ 同次仍适用的 finalized → 直接消费；输入或 checkout 已变且需验证当前状态 → 新 run
       └─ 只补报告、Ledger或平台保存 → 不重放成功检查和副作用
@@ -213,11 +219,17 @@
 
 新调用先区分[实际宿主模式](scripts/resolvers/preamble/gen-plan-mode.md#flow)和本轮业务授权。只要求方案时仅做方案；项目政策禁止的操作不执行。已授权的源码、测试、版本、根 TODO、Git 或交付操作受宿主暂限时，保留准确目标、原输入、决定和停点；先做许可内的读取、检查与状态目录记录，待写不挡正常退出。实际可写后回原步骤按既有授权续做，不重问、不重放；不执行规划评审的退出门。
 
-需要选择 Plan 时引用 `BASE_BRANCH_DETECT`、`PLAN_SELECTION_POLICY:standalone` 和 `SECTION_INDEX:ship`。已明确按直接需求或准确非 Plan 来源独立交付时直接使用该输入；已有主要 Plan 再补材料仍受原 Plan 约束。其余按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 消费已有来源与完整快照。pipeline 传 `SHIP_MODE=pipeline`、准确 `PLAN_PATH` 与 basename `PLAN_BASE`；standalone 传 `SHIP_MODE=standalone`、空 `PLAN_PATH` 与 `PLAN_BASE=none`。确认改用新来源时，按实际交付路径严格读取，一次更新 `SHIP_MODE/PLAN_PATH/PLAN_BASE` 及快照；新来源只影响相关下游。
+在入口分支选定并冻结 Plan 或 standalone。已明确按直接需求或准确非 Plan 来源独立交付时直接使用该输入；已有主要 Plan 再补材料仍受原 Plan 约束。其余用 `PLAN_SELECTION_POLICY:standalone` 按 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 消费已有来源与完整快照。pipeline 传 `SHIP_MODE=pipeline`、准确 `PLAN_PATH` 与 basename `PLAN_BASE`；standalone 传 `SHIP_MODE=standalone`、空 `PLAN_PATH` 与 `PLAN_BASE=none`。确认改用新来源时，按实际交付路径严格读取，一次更新 `SHIP_MODE/PLAN_PATH/PLAN_BASE` 及快照；新来源只影响相关下游。冻结后展开[分段索引](scripts/resolvers/gen-sections.md#flow) `SECTION_INDEX:ship`，再进入 Step 1。
 
-`parax-branch-policy.ts status` 的合法闭集结果控制保护分支、命名与校验。detached、未知base、命令错误或未知远端不当普通分支。ask由用户给名称，smart才用既有suggest；validate的无效名称、查询失败、已存在名称分开处理，复用须确认。项目禁止建分支时不换worktree绕过。
+Step 1 首项运行 `parax-branch-policy.ts status`。detached、策略基线未知或策略命令错误就停止；项目禁止的分支操作不改用 worktree 绕过。当前分支允许交付就留在原处。受保护时，`ask` 只接受用户给出的完整名称并校验；`smart` 可给出建议，用户另给的名称仍须校验。
 
-读取完整 staged、unstaged、untracked 差异和分支提交，核对归属。用户改动不丢弃、不自动 stash。不把未知或无关改动加入交付。只有既无待交付差异、也无待推提交和 PR 更新时，才结束。按[通用 Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) 读取实际账本，仅以准确 Plan 或独立分支的结果作准备信息；保留本轮对同一 Plan 和 CASE 已取得的完整正文与关联校验结果，供下游直接使用。缺工程记录说明本轮仍做预审，大差异按实际范围提示工程评审；相关前端缺设计记录说明本轮静态检查及可选页面审查。不写规划 Dashboard 或改写 Plan Review Report，历史 clean 不代替本轮评审。
+Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校验结果。仅在候选名称有效且远端状态已知时，回执中的 `protected` 表示该名称是否命中 `status` 所用的有效策略基线或保护模式；基线未知时返回 `null`。名称是否合法、是否已存在仍看各自字段。只有 `protected: false` 才可请用户确认创建，或在已重名时明确确认复用；获准后才创建并切换或切到已有分支。其余候选沿用换名或停止的选择。无效名称（退出 2）须换名才可继续，远端未知（退出 3）停止。只有 Ship 使用候选的 `protected`；Implement 不读取它。
+
+原分支已获准，或获准切换且实际成功后，在同一步的 `### Detect platform and base branch` 中展开一次 `BASE_BRANCH_DETECT`。按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)用 `--fallback-base` 传入入口已校验的 `status.base`，直接使用输出的 `PLATFORM` 和 `BASE_BRANCH`。
+
+接着用 `git status` 列出已暂存、未暂存和未跟踪的文件；检查交付范围时按需读取未跟踪文件的实际内容。首次 `git diff <base>...HEAD --stat` 和 `git log <base>..HEAD --oneline` 分别查看本分支自分叉以来的改动概况和基线之外的提交。`diff`、`log`、`merge-base` 只有远端跟踪引用可用时，以 `origin/<base>` 比较；无可比较引用就报告 Git 原错，不提前 fetch。Step 3 的 fetch/merge、后续版本和 Step 19 PR/MR 都沿用同一个基线分支名，平台参数不带 `origin/`。
+
+用户改动不丢弃、不自动 stash。不把未知或无关改动加入交付。只有既无待交付差异、也无待推提交和 PR 更新时，才结束。按[通用 Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) 读取实际账本，仅以准确 Plan 或独立分支的结果作准备信息；保留本轮对同一 Plan 和 CASE 已取得的完整正文与关联校验结果，供下游直接使用。缺工程记录说明本轮仍做预审，大差异按实际范围提示工程评审；相关前端缺设计记录说明本轮静态检查及可选页面审查。不写规划 Dashboard 或改写 Plan Review Report，历史 clean 不代替本轮评审。
 
 新独立 CLI、库或工具按实际发行要求检查流水线。缺失时选择在授权内补充、延期登记根 TODO 或不需要。延期按已批准的决定使用[根 TODO writer](scripts/resolvers/gen-todos-policy.md#flow)，只在 PR 说明实际保存结果；不借此写回 Plan 或执行发行。在测试前 fetch 实际 base 并 merge；只在已有授权内处理无歧义的简单冲突；fetch 失败、复杂或有歧义的冲突保留现场，不改写历史。
 
@@ -318,11 +330,20 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>-<branch>-ship-test-plan
 
 ## Completion, Verification and Bounded QA
 
-standalone 不派完成度，计数 0、Verify skipped、Ship QA NOT_APPLICABLE；仍做经验、Scope Drift、评审和交付。pipeline 在父流程确定的 `PLAN_PATH` 上调用 [Completion and Verify](scripts/resolvers/gen-review-completion-audit.md#flow) 及 completion 三片段。审计按上限列实际 Plan 条目和覆盖范围，独立 CASE 留给预审和有界 QA，不重复计入完成度。
+Step 8 的父流程沿用入口冻结的模式和 `PLAN_PATH`，用[派发协议](scripts/resolvers/gen-ship-subagent-protocol.md#flow)的 completion 三片段处理独立交付、派发和收集。pipeline 按[完成度审计](scripts/resolvers/gen-review-completion-audit.md#flow)核对完整 Plan，保留实际审计范围；独立 CASE 留给预审和有界 QA。`STEP8_AUDIT_FILE` 保留原审计回执，`STEP8_SUMMARY_FILE` 只向 Step 19 传成功回执的路径。
 
-保留 `total_items/done/partial/not_done/changed/unverifiable/summary`，PR 原样使用实际汇总。降级按[派发协议](scripts/resolvers/gen-ship-subagent-protocol.md#flow)；仍失败则沿已有决定跳过或停止，跳过保留 `audit_failed/reason`、未知计数 -1。分类、手工确认、延期和 Verify 均用公共流程；Verify FAIL 沿用或取得先修／披露后继续的决定。PR 报实际 PASS、FAIL、SKIPPED 及原因，Ledger 保留原 `pass/fail/skipped`，不回填完成度再问一次。
+| Step 8 result | Handoff to Step 19 | Verify and ledger counts |
+|---|---|---|
+| pipeline 审计成功，含内联成功 | 设 `STEP8_SUMMARY_FILE="$STEP8_AUDIT_FILE"`，不另存副本；仅此分支读取计数字段、按公共规则处理完成度，并保留适用的手工确认证据 | 完成处置后运行 Step 8.1；总数取 `total_items`，完成数取 `done + changed` |
+| 子任务不可用或失败，内联仍失败，用户明确选 A 继续 | 保留 `audit_failed/reason` 原回执，摘要路径置空；Step 19 从该回执取原因写入正文 | Step 8.1 照常；计数 `-1/-1` |
+| 双失败，选 B 或尚未决定 | 停在审计处理，不进入 PR | 不写 shipped |
+| standalone | 跳过审计，摘要路径置空；Step 19 用独立交付固定句 | Verify `skipped`，计数 `0/0`，Ship QA 为 `none/NOT_APPLICABLE/0`；经验、Scope Drift、评审和交付照常 |
 
-Verify 后按 [QA Methodology](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) 的 Ship 分支执行。有合法 CASE 的新一次 Ship 创建 `owner=ship` 只读运行，使用 init 回执的 `runDir` 和 `run.runId`，按实际依赖顺序检查每个映射和 Then，限定在已授权目标，不探索整站或修改项目。无 Plan 或合法 Plan 真无 CASE 时不建 run，三项取 `none/NOT_APPLICABLE/0`；错引或读取错误只停依赖。
+已读完 Plan 且确实没有可提取条目时，沿用成功回执，完成度为 `0/0`，`summary` 保留[公共提取规则](scripts/resolvers/gen-review-completion-audit.md#flow)的跳过原文。只审完部分内容时，汇总写明已审和未审范围。两者都由 Step 19 逐字插入，不编造完成清单。读取 Plan 失败则走内联及其失败分支。
+
+Step 8.1 验证同一 `PLAN_PATH`，按[计划验证的入口规则](scripts/resolvers/gen-review-completion-audit.md#flow)进入 QA-only intake，复用 Step 1 的 `PLATFORM` 和 `BASE_BRANCH`。PR 的 `Verification Results` 取 Verify 的 PASS、FAIL、SKIPPED 和原因，每个未验证项只计一次；Step 20 取同次 `verification_result`。Verify FAIL 沿用或取得先修／披露后继续的决定，不回填完成度再问一次。
+
+完成 Verify 处置后，按 [QA Methodology](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) 的 Ship 分支另做有界 QA。有合法 CASE 的新一次 Ship 创建 `owner=ship` 只读运行，使用 init 回执的 `runDir` 和 `run.runId`，按实际依赖顺序检查每个映射和 Then，限定在已授权目标，不探索整站或修改项目。无 Plan 或合法 Plan 真无 CASE 时不建 run，三项取 `none/NOT_APPLICABLE/0`；错引或读取错误只停依赖。
 
 在同一目录创建并更新 [QA 八节报告](qa-doc.md#fixed-report)，执行和证据进同一 run；按公共报告生命周期处理写入、恢复与封存。正常消费准确 finalized 回执和对应 0/PASS、2/FAIL、3/UNVERIFIED。明确写前拒绝保留诊断；仅结果未明且需续做才读取准确目录。仍适用的 finalized 直接消费，open 且工作区未变才从原停点续做。FAIL 沿同一结果已选的先修或披露继续，未决定才问；UNVERIFIED 直接披露数量和原因并继续。PR 和 Ledger 取同一封存运行的 ID、overall、必需终态未验证数，即使总体 FAIL 仍保留实际数量。
 
@@ -393,9 +414,11 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 文档同步在 push 后、PR 创建前，已授权且有完整入口才执行；不可用或失败报实际限制并继续。有文档改动时，父流程按回执的 `files_updated` 报告实际改动的文档，使用 `commit_sha` 对应的新提交核对受影响的验证和 QA。依 `pushed` 衔接既有推送：已推到目标远端就沿用结果，不重复推送；尚未推送则完成必要验证及普通 push，确认远端后再交付 PR。无改动的回执为 `files_updated=[]`、`commit_sha=null`、`pushed=false`、`documentation_section=null`，直接继续 PR，不为文档另行提交、推送或生成文档节。
 
-平台查询成功但无开放条目才创建，已有则更新；认证、网络、命令或JSON失败停平台写入，不变成NO_PR。正文以本轮结果重建，覆盖所有实质提交，按适用性保留Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确Ship清单路径在交接中提供，私有本地路径不伪装成可公开访问的附件。适用时一并列出设计、项目评测、PR 反馈、TODO 汇总，以及文档同步返回的 `documentation_section` 原文；无变化省略对应文档节。
+Step 19 沿用 Step 1 的平台和基线。平台查询成功但无开放条目才创建，已有则更新；认证、网络、命令或 JSON 失败停平台写入，不变成 NO_PR。正文不加固定署名，以本轮结果重建，覆盖所有实质提交，按适用性保留 Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确Ship清单路径在交接中提供，私有本地路径不伪装成可公开访问的附件。适用时一并列出设计、项目评测、PR 反馈、TODO 汇总，以及文档同步返回的 `documentation_section` 原文；无变化省略对应文档节。
 
-有覆盖图或完成度汇总时，分别保留 `STEP7_AUDIT_FILE`、`STEP8_AUDIT_FILE`，编写 PR 时从各自合法 JSON 原样插入一次；已有逐项手工确认附其真实依据，不残留 `__PARAX_STEP`。纯测试差异未作覆盖审计、standalone 无 Plan、无可提取条目或按规定已明确跳过或只取得部分内容的审计，按真实状态与原因生成对应说明，不要求不存在的图或汇总。须有的审计结果缺失、非法或插入失败时停发送，不以跳过说明覆盖真正的问题。仅在 GitHub 更新遇已知 `repository.pullRequest.projectCards` 退役错误时，在原授权内用 GitHub REST 更新同一已检查的正文或标题，沿原回执继续，其他错误不套此分支。创建和更新都检查实际标题与最终正文，使用同一已检查内容。测试节列出实际执行的套件、真实失败及每项未验证的具体原因。
+覆盖图从 `STEP7_AUDIT_FILE` 的 `diagram` 原样插入；纯测试差异等合法跳过覆盖审计的情形说明实际原因，部分审计保留实际范围。`## Plan Completion` 沿用 [Step 8 的决定](#completion-verification-and-bounded-qa)。成功时在正文放一个 `__PARAX_STEP8_SUMMARY__`，逐字保留摘要中的完成清单、无条目说明或部分审计范围，另附适用的手工确认证据；双失败选 A 时，组装正文的命令从 `STEP8_AUDIT_FILE` 读取 `reason` 写入本节；standalone 写 `No project plan selected — standalone ship.`。后两种正文均不放摘要占位符。
+
+将 `"$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_SUMMARY_FILE:-}"` 三个实参交给插入器；第三个非空就从该文件严格读取 `summary`，连同空白原样插入，空参数跳过摘要插入。每个适用的占位符只出现一次，缺少必需字段、插入出错或仍有占位符时停发送。仅在 GitHub 更新遇已知 `repository.pullRequest.projectCards` 退役错误时，在原授权内用 GitHub REST 更新同一已检查的正文或标题，沿原回执继续，其他错误不套此分支。创建和更新都检查实际标题与最终正文，使用同一已检查内容。测试节列出实际执行的套件、真实失败及每项未验证的具体原因。
 
 标题 `v<version> <type>: <summary>` 用 `parax-pr-title-rewrite.ts`，写后回读，不符按既有规则补一次，仍失败报告。创建、正文及标题分别核实，部分成功只补失败动作。无CLI时交付实际已推分支、远端及人工创建方法，说明本轮只有部分成功，不造URL、不称PR已完成，也不写shipped。只有实际PR/MR交付及必需平台核实完成后，才进入正式Ship记录；查询、创建、更新或必需回读尚未完成时，同样保留实际停点。
 
@@ -403,7 +426,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 ### Ship Record
 
-实际 PR/MR 交付及必需平台核实完成后，按 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的通用 `write` 保存 shipped。消费该 writer 严格读回的 `ledgerPath/records`；失败及结果未明按公共规则处理，不额外重复读取。只有 push 或平台未核实时交接部分成功。正式时间、commit、目录和序列化归 CLI。
+Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，按 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的通用 `write` 保存 shipped。消费该 writer 严格读回的 `ledgerPath/records`；失败及结果未明按公共规则处理，不额外重复读取。只有 push 或平台未核实时交接部分成功。正式时间、commit、目录和序列化归 CLI。
 
 | Field | Source |
 |---|---|
@@ -411,7 +434,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 | plan | 冻结的正式basename，standalone为none |
 | version | 实际版本，不猜测 |
 | coverage_pct | 真实百分比，未知-1 |
-| plan_items_total, plan_items_done | 实际总数、DONE+CHANGED；无Plan为0，无法审计为-1 |
+| plan_items_total, plan_items_done | 取 [Step 8 交接](#completion-verification-and-bounded-qa)：成功为 `total_items`、`done + changed`，双失败选 A 为 `-1/-1`，standalone 为 `0/0` |
 | verification_result | Plan Verify的真实pass/fail/skipped；不代替项目测试结果 |
 | qa_run_id, qa_result, qa_unverified | 同一封存 Ship run 的 runId、overall 和必需且仍为终态的 UNVERIFIED 数；无适用 QA 时 none/NOT_APPLICABLE/0 |
 
@@ -425,7 +448,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 ### Handoff
 
-交付真实到达阶段、版本、验证与限制、准确Plan/CASE/Ship清单/QA路径、远端提交及PR/MR URL。只有推送成功或平台动作尚未核实则交接部分成功，不写shipped；无URL、文档失败、正式记录未完成明确写出。平台已交付但账本写读失败时，仍交付真实 URL、原错和账本停点，不把push等同PR完成。Section自检确认适用段确实已读执行，漏读回准确阶段但不盲目重放已成功动作。最后按 `CAPTURE_LEARNINGS` 保存有价值经验，无内容不凑，失败如实说明。
+交付真实到达阶段、版本、验证与限制、准确Plan/CASE/Ship清单/QA路径、远端提交及PR/MR URL。只有推送成功或平台动作尚未核实则交接部分成功，不写shipped；无URL、文档失败、正式记录未完成明确写出。平台已交付但账本写读失败时，仍交付真实 URL、原错和账本停点，不把push等同PR完成。记账后的 `Section self-check` 对所有宿主使用同一段说明：逐个核对适用步骤实际提供的完整分段是否已执行；有遗漏就回到首个未完成动作，保留已成功的操作。版本写入仍用 `parax-version-bump`。最后按 `CAPTURE_LEARNINGS` 保存有价值经验，无内容不凑，失败如实说明。
 
 ## Branch Table
 
@@ -433,7 +456,9 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 |---|---|---|---|
 | 只要方案／商店或第三方代办／宿主暂限已准操作 | 仅交方案／说明范围／保留原输入、权限和待写步骤 | 先做允许的独立检查，不挡退出 | 实际可写后续原步骤，不重放 |
 | 同轮续做／明确独立来源／Plan 选择或明确换源 | 原停点／standalone／按公共选择结果使用准确主要来源 | [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) | 补充材料不换主来源；仅对变化的下游更新准确参数和快照 |
-| detached／未知base／策略错／保护分支或冲突 | 停止或明确选合法分支 | status/suggest/validate | 不绕过项目禁令、不自动复用冲突 |
+| 入口分支允许／detached、策略基线未知、策略错误或项目禁止所需动作 | 留在原分支／停止 | 冻结主要来源、展开索引后，Step 1 首项查 `status` | 不用另一工作树绕过禁令 |
+| 入口受保护，需创建或复用 | 按[预检的候选回执规则](#selection-branch-and-scope)，仅 `protected: false` 进入确认；创建和复用均须获准 | smart 读 `suggest`，手输名读 `validate`，确认在切换前 | 其余候选或无效名换名或停；远端未知停在预检；冲突不自动复用 |
+| 原分支允许交付／已获准并成功切换 | Step 1 三级子节只探测一次，传入已校验的 `status.base` | 按[基线探测](scripts/resolvers/gen-base-branch-detect.md#flow)直接用输出，再看工作区、首次 diff/log 和 Dashboard | 仅有远端跟踪引用时比较 `origin/<base>`；无可比较引用报 Git 原错，不提前 fetch |
 | dirty、untracked或范围变化／无交付内容 | 核归属／说明无事可发 | 完整Git状态与PR状态 | 不全收、丢弃或造版本记录 |
 | 部分上游／材料缺席或可选读取失败 | 复用准确路径和有效快照；缺席略过，真失败报原错只停受影响项 | 各生产者 reader | 不强制规划全链或新加报告门 |
 | CASE存在／真缺席／错误 | 全文场景／全Plan／停依赖 | 复用本轮全文及完整批准列表的校验结果，只补缺项 | 每Then及false保留，不筛图 |
@@ -460,9 +485,11 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 | 清单无适用项／接口缺失、冲突或保存失败 | N/A 原因／停依赖 | 沿共享 writer/reader | 不冒充工程清单，不为补档重做审计 |
 | 清单需更新／保存结果未明且需用 | 范围变化回覆盖／按准确已知路径只核实所需清单 | 已有成功快照直接消费 | 不重做成功的测试和提交 |
 | QA读取两种清单／多候选／无相关清单 | 准确消费／真实选择／按已有要求 | 同一read，内容相关性 | 清单不是执行结果、不自动启动QA |
-| standalone／pipeline 完成度 | 0 和 skipped／按当前准确 Plan 及公共条目上限审计 | completion 三片段；CASE 在预审和 QA 单独核 | 超限披露，经验和 Scope Drift 照常执行 |
-| 完成度派发或 inline 失败 | 沿公共协议及已有决定跳过或停止 | 保留实际原因和审计停点 | 失败时未知计数 -1，不说成无 Plan |
-| 完成度未决／Verify FAIL 或有适用项未执行 | 按各自公共分流处置，不把 Verify 失败改记为 NOT DONE 再问 | 先修或披露继续；按实际结果交付 | 保留本轮 fail 或 skipped、数量与原因 |
+| standalone | 不做完成度审计，摘要参数为空，PR 用固定句 | Verify skipped，完成度 `0/0`；无 Ship QA run | 经验、Scope Drift 和交付照常 |
+| pipeline 审计成功，含内联成功 | 有条目按公共上限审计并披露范围，确无条目保留跳过原文；完成处置后做 Verify | [Step 8](#completion-verification-and-bounded-qa) 用同一成功回执交接摘要和计数 | 逐字插入摘要；总数 `total_items`，完成数 `done + changed` |
+| 子任务不可用或失败，内联仍失败 | A 明确继续：摘要参数为空，保留失败回执，照常做 Verify；B 或尚未决定：停在审计 | A 的 PR 正文从原回执读取原因，完成度 `-1/-1` | A 不放摘要占位符；B 或未决定不进 PR、不写 shipped |
+| Step 8.1 计划验证 | 按[计划验证的入口规则](scripts/resolvers/gen-review-completion-audit.md#flow)进入 QA-only intake | 复用 Step 1 的平台和基线 | 每个未验证项只计一次 SKIPPED，保留实际原因 |
+| Verify 有 FAIL／无 FAIL 但有未验证项或全未执行／全部适用项通过 | 按公共处置保留 `fail`／`skipped`／`pass` | PR 和 Ledger 使用同次 Verify 结果 | 不回填完成度；有界 QA 另取自身回执 |
 | 无CASE的Ship QA／有CASE | 不建run／新owner=ship只读run | QA_METHODOLOGY:ship | 仅准确映射和真实NOT_APPLICABLE |
 | QA需写或缺条件 | UNVERIFIED | 同一八节报告及准确映射 | 无越权、无伪造终态 |
 | QA 报告或封存失败 | 明确写前拒绝保留原错；结果未明且需用才读准确 run | [Report Lifecycle](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) | ID、finalized、overall 及退出一致才消费 |
@@ -493,25 +520,25 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 | Ship QA不current／currentness错误 | 新只读run／停止 | 既有检查 | 不改身份、不加版本豁免 |
 | 远端同一提交／不同／push失败或状态变 | 不重复／普通push／停止 | ref查询和成功回查 | 无force，真实远端 |
 | 文档入口可用／无变化／不可用失败 | 完整获准流程／省节／警告 | push后PR前 | 不冒充同步，新提交重核证据 |
-| 开放PR已有／确认无／查询失败 | 更新／创建／停写 | gh/glab真实结果 | 不把错误当NO_PR |
-| 无适用覆盖或完成度汇总／适用结果插入失败／平台部分成功 | 按实际原因说明／停发送／只补失败动作 | 保留适用原始结果和 PR 内容 | 不要求快速出口虚构审计对象；无假 URL，PR/MR 未核实不写 shipped |
+| 开放 PR 已有／确认无／查询失败 | 用同一份已检查的正文更新／创建／停写 | 沿用 Step 1 的平台和基线，正文无固定署名 | 不把错误当 NO_PR，Git 提交署名照旧 |
+| 正文需插图或摘要／必需字段缺失或占位符残留／平台部分成功 | 按 Step 7 和 Step 8 回执插入／停发送／只补失败动作 | 使用 [Step 19 正文组装](#documentation-and-pr)的实际参数 | 不编造审计结果或 URL；平台回读确认前不写 shipped |
 | 标题正确／不符／GitHub 更新特定 GraphQL 退役错误 | 不改／helper 修正／以同一权限和已检查内容走 REST | 原平台核实与部分成功规则 | 分开保留标题、正文回执，其他错误不套此替代路径 |
 | PR/MR及必需平台动作已核实完成 | 写本轮真实shipped记录 | 既有正式write/read | 推送成功本身不足以进入本分支 |
 | Ledger无来源、schema不通或写读失败 | 停记录，交接已有真实 URL、原错和停点 | 正式write/read | 不造字段、不重复外部动作 |
 | 同轮恢复／新调用 | 续首个未完成步骤／按真实输入重审 | 已有准确回执优先；必要时核实状态 | 只补未完成操作，仍适用的封存 QA 不重建；真实交付后才写 shipped |
-| 漏读Section／成功提示／无经验或保存失败 | 回准确阶段／marker规则／如实说明 | 现有分段、配置、学习 | 不重放成功动作、不凑记录 |
+| 分段有未完成动作／成功提示／无经验或保存失败 | 从首个漏项补起／按 marker 规则／如实说明 | 记账后统一核对各适用步骤所提供的完整分段；沿用版本命令 | 不重放成功动作、不凑记录 |
 
 ## Shared Building Blocks
 
 | Existing capability | Invocation | Contract |
 |---|---|---|
 | PREAMBLE | tier 2，入口一次 | [Preamble](scripts/resolvers/gen-preamble.md) |
-| BASE_BRANCH_DETECT | 差异和合并前 | [Base](scripts/resolvers/gen-base-branch-detect.md) |
-| PLAN_SELECTION_POLICY:standalone | 冻结模式与路径 | [Selection](scripts/resolvers/gen-plan-selection-policy.md) |
-| SECTION_INDEX:ship, SECTION | 索引及九个分段触发点 | [Sections](scripts/resolvers/gen-sections.md) |
+| PLAN_SELECTION_POLICY:standalone | 在入口分支冻结模式与路径 | [Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) |
+| SECTION_INDEX:ship, SECTION | 冻结后展开索引；在各适用步骤执行相应分段 | [Sections](scripts/resolvers/gen-sections.md#flow) |
+| BASE_BRANCH_DETECT | Step 1 分支准入及获准切换后、工作区和首次比较前，传已校验的 `status.base`，采用输出的平台和基线 | [Base](scripts/resolvers/gen-base-branch-detect.md#flow) |
 | REVIEW_DASHBOARD | 范围预检消费通用 read 的状态表和诊断；不生成规划报告 | [Dashboard](scripts/resolvers/gen-review-dashboard.md#flow) |
-| SHIP_SUBAGENT_PROTOCOL | coverage-dispatch/collect，completion-standalone/dispatch/collect | [Protocol](scripts/resolvers/gen-ship-subagent-protocol.md) |
-| SHIP_COMPLETION_AUDIT, SHIP_PLAN_VERIFICATION | 全Plan审计及Verify | [Completion](scripts/resolvers/gen-review-completion-audit.md) |
+| SHIP_SUBAGENT_PROTOCOL | coverage-dispatch/collect，completion-standalone/dispatch/collect | [Protocol](scripts/resolvers/gen-ship-subagent-protocol.md#flow) |
+| SHIP_COMPLETION_AUDIT, SHIP_PLAN_VERIFICATION | Step 8 按冻结的 Plan 审计；Step 8.1 独立验证，随后才做有界 QA | [Completion and Verify](scripts/resolvers/gen-review-completion-audit.md#flow) |
 | QA_METHODOLOGY:ship | Verify 后；同轮续做和最终当前性沿 Ship 分支 | [QA](scripts/resolvers/gen-qa-methodology.md#report-lifecycle) |
 | PRIOR_LEARNINGS, REVIEW_SCOPE_DRIFT | 两种模式核心评审前 | [Learnings](scripts/resolvers/gen-prior-learnings.md)、[Scope](scripts/resolvers/gen-review-scope-drift.md) |
 | 既有parax-learning.ts search本地调用 | 外审及处置后、版本和CHANGELOG前，主功能关键词、limit 5 | [Learnings](scripts/resolvers/gen-prior-learnings.md) 的读取与实际应用规则；本合同规定此处输入及调用时机 |
@@ -524,7 +551,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 | TODOS_POLICY:ship | CHANGELOG后、最终提交前 | [TODO](scripts/resolvers/gen-todos-policy.md) |
 | CO_AUTHOR_TRAILER, CAPTURE_LEARNINGS | 提交署名、最后经验 | [Co-author](scripts/resolvers/gen-co-author-trailer.md)、[Capture](scripts/resolvers/gen-capture-learnings.md) |
 
-主模板、九组Section模板、manifest和实际生成正文一起核对。manifest只登记；Claude读指针、Codex既有构建内联，同一业务、各自真实宿主能力。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；parax-evidence 的 run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
+主模板、九组 Section 模板、manifest 和实际成品一起核对。manifest 只登记；按[分段展开规则](scripts/resolvers/gen-sections.md#flow)，Claude 在适用步骤依指针读完整分段，Codex 在同一步执行内联正文。记账后的自检使用同一段文字，不要求回入口索引读文件。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；parax-evidence 的 run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
 
 前言间接的slug、base、配置、会话、升级、路由、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；仅构建成功不证明接通。无法满足时报告并停依赖。
 
@@ -536,6 +563,11 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 |---|---|
 | Contract consistency | 正文、流程图、分支表一致；共享内部分支引用所属合同 |
 | Stage wiring | 主模板、适用分段、两宿主展开和真实能力与上述接线一致 |
+| Branch preflight | `test/branch-policy-cli.test.ts` 执行 CLI，核对手输保护名、命中保护模式且尚未创建的 smart 候选、普通名、冲突和远端未知的实际 JSON 与退出码。`test/branch-guard.test.ts` 核对指令顺序：创建或复用前消费候选回执，Step 17 推送前仍检查实际分支 |
+| Delivery base | `test/branch-guard.test.ts` 核对入口冻结、索引、分支准入及获准切换、一次探测、工作区和首次比较的顺序。按[基线验证](scripts/resolvers/gen-base-branch-detect.md#tests)，`test/gen-base-branch-detect.test.ts` 执行生成命令核对传参，`test/base-branch.test.ts` 执行实际 CLI 核对命中和链尾回退 |
+| Plan Verify | `test/gen-review-completion-audit.test.ts` 按[生成器合同](scripts/resolvers/gen-review-completion-audit.md#tests)执行生成的端口探针，核对生成指令中 intake 先于用址及混合结果的计数；模型是否按需询问，以实际会话为据 |
+| Completion receipt | `test/ship-ledger-correlation.test.ts` 执行生成分段里的 Step 8 路径赋值、Step 19 取值和正文组装，以及带实际参数的完整 Bash 调用。成功摘要与 Step 7 图逐字保留；A 的原因由组装命令从失败夹具取出，standalone 用固定句，两者第三实参均为空；成功回执缺摘要或正文残留占位符时停发送 |
+| Host closeout | 按 `test/ship-design-evidence.test.ts` 的读取方法核对两宿主真实成品：Claude 的 `skills/ship/SKILL.md` 保留步骤指针及收尾，`skills/ship/sections/pr-body.md` 无固定署名；`codexSkillPath("ship")` 单文件的 Step 19 无固定署名，收尾不要求读取缺席的索引。`test/carve-inline.test.ts` 只验实验对照保留业务收尾；公共展开由 `test/section-mechanism.test.ts` 核对 |
 | Upstream combinations | 无Plan、Plan无CASE、部分上游、未收尾、坏引用、缺图、错来源、未发布、reader失败真实区分 |
 | Full consumption | 完整九字段、独立CASE所有Then、完整批准图、选定报告截图、两种测试清单的实际用途；逐一对接Plan、需求/设计/工程评审、Autoplan、Case及Case Review、Implement、Review、设计HTML/Review、QA/QA-only合同，完整及部分交付都核对 |
 | Test plan roundtrip | 两种source闭集、路径和generatedBy匹配、三行元数据、四节、全部快照字段、同名冲突、结构错误、读写失败；两QA消费者接受Ship清单且不当执行结果 |
@@ -547,6 +579,6 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 | Ship QA | 只读 CASE 映射；同一八节报告；准确封存回执、三项字段与当前性；FAIL 依原决定、UNVERIFIED 如实披露，正常回执和封存结果不重读或重放 |
 | Release | 首次正式 npm 1.0.0、成功前日常不自动升版、实际 publish 最终批准；其余常规流程按四状态、队列、半写、决定回执及版本文件归属；具名提交及真实远端和 PR 回执 |
 | Records and recovery | 真实闭集字段与计数；严格回读；部分成功只补失败保存；新调用重审但外部动作幂等 |
-| Public integration | 不改冻结生成器；消费者和runtime reader须按产物合同接通；生产及测试各查孤儿，不以只有测试调用认作生产使用 |
+| Public integration | 公共生成内容与运行时 reader 按各自合同接入 Ship；生产及测试各查孤儿，不以只有测试调用认作生产使用 |
 
 实施时先核对同类测试的真实输入、步骤和断言，再做定向验证。全量单测、浏览器和付费 E2E 按实际授权；同版免费和已批付费测试各完整两轮才是产品验收。合同静态核查不计产品测试轮次。

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证基线分支探测的通用版和 Codex 版
+ * @fileoverview 验证各入口的基线探测段落和实际命令
  */
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, rmSync, symlinkSync} from "node:fs";
@@ -9,7 +9,11 @@ import {join} from "node:path";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 
 describe("genBaseBranchDetect", () => {
-    test.each(["review", "codex"])("%s generated command runs through a spaced installation path", (skillName) => {
+    test.each([
+        ["review", "main"],
+        ["codex", "main"],
+        ["ship", "release/trunk"],
+    ])("%s generated command runs through a spaced installation path", (skillName, expected) => {
         const command = /```bash\n([\s\S]*?)```/.exec(genBaseBranchDetect(skillName))?.[1]?.trim();
         expect(command).toBeDefined();
         const home = mkdtempSync(join(tmpdir(), "parax-base-command-"));
@@ -21,15 +25,19 @@ describe("genBaseBranchDetect", () => {
             symlinkSync(process.execPath, join(commands, "bun"));
             const result = Bun.spawnSync([Bun.which("bash")!, "-c", command!], {
                 cwd: home,
-                env: {HOME: home, TMPDIR: home, PATH: commands, PARAX_ROOT: runtime,
+                env: {HOME: home, TMPDIR: home, PATH: commands, PARAX_ROOT: runtime, SHIP_POLICY_BASE: "release/trunk",
                     CLAUDE_CONFIG_DIR: join(home, "claude"), CODEX_HOME: join(home, "codex")},
                 stdout: "pipe", stderr: "pipe",
             });
             expect(result.exitCode, result.stderr.toString()).toBe(0);
-            expect(result.stdout.toString()).toBe("PLATFORM: unknown\nBASE_BRANCH: main\n");
+            expect(result.stdout.toString()).toBe(`PLATFORM: unknown\nBASE_BRANCH: ${expected}\n`);
         } finally {
             rmSync(home, {recursive: true, force: true});
         }
+    });
+
+    test("Ship nests detection in pre-flight", () => {
+        expect(genBaseBranchDetect("ship").startsWith("### Detect platform and base branch\n")).toBe(true);
     });
 
     test("Codex explains when to use the detected base and what happens if Git cannot resolve it", () => {

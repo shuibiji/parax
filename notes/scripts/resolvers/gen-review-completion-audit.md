@@ -80,20 +80,25 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
        仍待手工确认的超过 5 条 ─▶ 先给这些项编号列出，问逐条确认（默认、推荐）、停下缩小范围，还是明确接受一次性确认（附风险提醒）
   3 有 PARTIAL，且没有 NOT DONE 或 UNVERIFIABLE ─▶ 在 PR 里注明还缺什么并继续；清单里也可以有 DONE 或 CHANGED
   4 全部 DONE 或 CHANGED ─▶ 只有审完整份计划才报告全部通过；超过 50 条时保留汇总行的范围说明，继续后续步骤
-Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围内的内容收集验证项：Success Criteria、P1 和 P2 任务的 Verify 行，以及 Verification 等验证或测试小节中的检查，包括只写了预期结果的检查。
-  其他小节里的地址、页面和操作只在用于验证时纳入；明确推迟的、Non-goals 和 P3 后续任务不纳入
-  没有验证内容 ─▶ 跳过，说明 “No verification steps found in plan — skipping auto-verification.”
-  需要页面的验证项先确定页面地址：项目说明文件（CLAUDE.md、AGENTS.md）里的开发地址，或其中开发命令写明的地址或端口 ─▶ Plan 里写的地址 ─▶ 常用本地端口；
-    连接被拒就看下一个端口；单个端口的请求出现其他错误时保留诊断，继续查剩余候选。找到 HTTP 响应就用该地址；curl 本身无法执行时保留原错和退出码，结束本次查找
-    所有候选端口都连不上 ─▶ 依赖页面的项记 SKIPPED，说明没有页面服务响应；查找失败且未找到地址 ─▶ 同样只跳过依赖页面的项，原因写实际错误
-    若已无其他检查，直接按相应原因记入 PR 和台账
-  还有可执行项 ─▶ 读取 qa-only Skill，只读执行剩余检查：相对页面路径沿用上一步选定的基址；跳过前言（Ship 已处理），只报告不修复，只做 Plan 里的验证项，不扩展成整站检查
-    读不了 ─▶ 跳过，说明 “Could not load /parax-qa-only — skipping plan verification.” 并附实际读取错误
-  全部适用的项 PASS ─▶ 继续
-  有 FAIL ─▶ 展示失败和证据。页面检查已有对应截图时，展示截图或给出其位置。沿用对同一失败仍适用的决定；需要新决定时提问：A 先修再发布（功能问题推荐）；B 照样发布，PR 里写明已知问题（只是外观问题时推荐）；两种选择都保留本轮 fail
-  没有 FAIL，但有适用的项没验证 ─▶ 继续，在 PR 里报告跳过的检查
-  PR 的 Verification Results：执行了就写 N PASS、M FAIL、K SKIPPED。QA 的 UNVERIFIED 项和查找页面地址时跳过的项，每项在 K 中计一次并写明原因；其他项出现 FAIL 也照此统计，QA 原记录不改。整步跳过就写实际原因（没有 Plan、没有验证内容、没有页面服务响应、端口探测失败、读不了 qa-only）
-  verification_result：有 FAIL ─▶ fail；没有 FAIL 但有适用的项没验证，或什么都没执行 ─▶ skipped；全部适用的项都 PASS ─▶ pass
+```
+
+`genShipPlanVerification` 生成与 Step 8 同级的 `## Step 8.1: Plan Verification`，下设五个 `###` 小节。第 2 节收集目标线索，第 3 节按 QA-only 的 [Entry and Read-only Boundary](../../qa-only-doc.md#entry-and-read-only-boundary) 确认目标归属与只读许可。Plan 验证单独汇总；后续 `owner=ship` 的有界 QA 按 [Completion, Verification and Bounded QA](../../ship-doc.md#completion-verification-and-bounded-qa) 交付自己的结果。
+
+```text
+1. 收集验证项：从同一 PLAN_PATH 提取本轮的 Success Criteria、P1 和 P2 任务的 Verify 行、验证或测试小节的检查，包括只写了预期结果的项
+   其他小节的地址、页面和操作只在用于验证时纳入；略过明确推迟的项、Non-goals 和 P3 后续任务
+   没有验证项 ─▶ 跳过，说明 “No verification steps found in plan — skipping auto-verification.”
+2. 查找页面目标：同一项已有明确、仍适用的确认目标就沿用；缺地址才依次查项目说明（CLAUDE.md、AGENTS.md 中的开发地址或开发命令指定的地址、端口）、该 Plan 验证项写明的地址、常用本地端口
+   端口探针用 curl 依次检查 3000、8080、5173、4000、4321、8000；连接被拒（7）继续，curl 无法执行（126、127）保留原错并以原码退出；其他请求错误保留诊断后继续
+   首个 HTTP 响应 ─▶ 输出 DEV_SERVER: <地址> (<状态码>)，退出 0，即使前一端口报错也将此地址作为候选交第 3 节；此处不提问、不用候选访问页面
+   未得到响应 ─▶ 全部连接被拒时输出 NO_SERVER，退出 0；有其他请求错误时返回最后一次该类错误的退出码。按无服务或实际错误只跳过依赖探针的项，保留独立命令和另有明确地址的检查
+3. 只读执行：还有待验项就读取 qa-only Skill，包括只剩依赖端口候选的页面项；已无待验项才直接去第 5 节。读取失败则说明 “Could not load /parax-qa-only — skipping plan verification.” 并附原错
+   从 QA-only 的 intake 开始，沿用 Ship Step 1 确定的平台和基线，跳过 QA-only 的前言及其后的独立基线探测。只读执行收集到的 Plan 验证项，不修复、不扩展到整站；沿用仍适用的目标决定，缺决定才在 intake 问一次
+   确认候选属于当前项目且有相应许可 ─▶ 才用该地址解析相对路径、导航或取页面证据；归属未确认或属于其他项目 ─▶ 只跳过依赖该候选的项，继续独立命令和另有明确地址的检查
+4. 处理结果：有 FAIL ─▶ 展示失败和证据，页面检查附已有截图或其位置。沿用同一失败仍适用的决定；仍待决定才问 A 先修再发布（功能问题推荐）或 B 在 PR 列明已知问题后发布（外观问题推荐）；两种选择都保留本轮 FAIL
+   全部适用项 PASS ─▶ 继续；无 FAIL 但有未验证项 ─▶ 披露跳过项并继续
+5. 填 PR 和台账：执行过验证，在 PR 的 ## Verification Results 写 Verification: N PASS, M FAIL, K SKIPPED；每个未验证项在 K 中只计一次并注明原因，包括 QA 的 UNVERIFIED 和已跳过的依赖项。保留 QA 原记录；整步跳过就写实际原因
+   verification_result：有真实 FAIL ─▶ fail；否则有未验证项或全未执行 ─▶ skipped；其余全部适用项通过 ─▶ pass
 ```
 
 ## Branches
@@ -119,14 +124,15 @@ Step 8.1（genShipPlanVerification）：从这份 PLAN_PATH 本轮交付范围�
 | ship 读父流程确定的 Plan | 只读 PLAN_PATH，Plan 读不了不输出计数；已有补丁和文件内容仍答不出才补读，读取失败保留原错和可判定的结果 | SHIP_HEAD（`:327`） | `test/gen-review-completion-audit.test.ts`：ship 只读父流程确定的 Plan |
 | Ship 的 CASE 场景 | 交 Step 9 读取并检查这份 Plan 对应的独立 CASE，本审计不重复计数 | 按独立 CASE 的来源和职责分工 | 不要求嵌入 PARAX CASE REPORT，不将同一场景重复计入完成度 |
 | ship 关卡四级 | 按优先级处理，沿用仍适用的同项选择和手工确认；B 推迟的逐条记 P1 待办并列进 PR，C、D 有意去掉的写进 PR；尚待手工确认的 UNVERIFIABLE 项默认逐条问，剩余超过 5 条时先列出这些项再选确认方式；任何 N 按 NOT DONE 停下；有 PARTIAL 且没有 NOT DONE 或 UNVERIFIABLE 时，在 PR 注明缺口并继续 | SHIP_GATE（`:351`） | `test/gen-review-completion-audit.test.ts`：ship 关卡顺序 |
-| Ship 计划验证 | 只从本轮交付范围收集：Success Criteria、P1 和 P2 任务的 Verify 行、验证或测试小节里的预期结果和检查，以及其他小节中用于验证的地址、页面或操作；推迟的、Non-goals 和 P3 不纳入；用 qa-only 只读执行，只做这些验证项 | `genShipPlanVerification`（`:390`）；qa-only Skill | `test/gen-review-completion-audit.test.ts`：验证项范围、只读执行和三种结果的判定 |
-| 计划验证跳过 | 没有验证内容时正常跳过；读不了 qa-only 时跳过并附实际错误；单个端口出错后仍使用后续找到的地址；最终未找到地址时只跳过页面项，区分正常无响应和查找错误；若无剩余项，保留相应原因，跳过 qa-only 加载 | 同上 | 跳过原因写进 PR |
-| 计划验证有项未验证 | 执行过验证时，QA 的 UNVERIFIED 项和查找页面地址时跳过的项各计一次 SKIPPED，实际原因写进 PR，QA 原记录不改；同时有 FAIL 就记整轮 fail，没有 FAIL 则继续并记 skipped | 同上 | 三种结果的判定 |
-| 计划验证失败 | 展示失败和证据，页面检查附已有截图或其位置；只在还需决定时问 A 先修或 B 在 PR 写明已知问题后发布，两种选择都保留本轮 fail | 同上 | 两个选项和推荐条件 |
+| Ship 计划验证 | 从冻结的 Plan 收集本轮 Success Criteria、P1/P2 Verify 和验证或测试检查；其他小节只收用于验证的内容，排除推迟项、Non-goals 和 P3 | `genShipPlanVerification` 生成 Step 8.1 及五个小节；无验证项直接说明原因 | 核对生成文本的标题层级、顺序和验证范围 |
+| 页面目标 | 沿用同项仍适用的确认目标；缺地址才看项目说明、该 Plan 验证项、常用端口 | 首个响应只产出 `DEV_SERVER` 候选；前一端口报错仍保留诊断 | 实际运行生成的探针，核对候选地址、状态码、诊断及退出码 |
+| 无服务或探针失败 | 区分 `NO_SERVER` 与原错，只跳过依赖探针的项；独立命令和另有明确地址的检查继续 | 已无待验项才略过 qa-only 加载并报告原因 | 执行探针核对连接被拒、请求错误和 curl 执行失败；核对生成文本的依赖范围 |
+| QA-only 接手 | 即使只剩依赖候选的页面项也进入 intake；沿用已有决定，缺决定才问一次。归属和许可确认后才用候选解析相对路径、导航、取证；归属未确认或属于别处只跳过依赖项 | 第 3 节读取 qa-only，读取失败附原错；从 intake 开始，沿用 Ship Step 1 的平台和基线，跳过 QA-only 的前言和独立基线探测。只报告不修复，只验 Plan 项 | 核对生成文本指定的入口、复用的基线、先确认后用址和独立项继续；实际询问次数看模型运行记录 |
+| 验证结果与交付 | 有 FAIL 展示证据及已有截图，未决才问先修或披露后发布，均保留 fail；否则有未验证项或全未执行记 skipped，全部适用项通过记 pass | 有执行时 PR 按项计 N/M/K，未验证项注明原因且每项只进 K 一次；整步跳过写实际原因。台账取本次 Verify 结果 | 核对生成文本中 FAIL 与未验证项并存时仍计 K 且整轮记 fail；与后续有界 QA 分开 |
 
 ## Dependencies
 
-`gen-todos-policy.ts` 的 add 模式；`bin/parax-todos.ts check`；`bin/parax-learning.ts log` 及 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 的记录结果处理；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证还有可执行项时，读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行，只报告不修复。
+`gen-todos-policy.ts` 的 add 模式；`bin/parax-todos.ts check`；`bin/parax-learning.ts log` 及 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 的记录结果处理；`{{BASE_BRANCH_DETECT}}` 得到的基线。Ship 的 CASE 来源遵守 [QA Methodology](gen-qa-methodology.md) 与独立 CASE 产物合同，不在完成度审计里另设读取流程。Ship 计划验证第 3 节读取 `${PARAX_ROOT}/skills/qa-only/SKILL.md` 内联执行。
 
 ## Tests
 

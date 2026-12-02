@@ -2,6 +2,9 @@
  * @fileoverview 验证 SECTION 分段在不同宿主中的指针和内联行为
  */
 import {describe, expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {codexSkillPath} from "./helpers/generated-host-products";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {getHostConfig} from "../hosts";
 
@@ -35,6 +38,39 @@ describe("host-aware SECTION rendering", () => {
     test("Codex omits the redundant section index", () => {
         const output = renderTemplate(TMPL, "ship", getHostConfig("codex"));
         expect(output).not.toContain("## Section index");
+    });
+
+    test("Ship products use the host commit trailer, an unsigned PR body and the same post-ledger check", () => {
+        const dir = join(import.meta.dir, "../skills/ship");
+        const closeouts = ["claude", "codex"].map((host) => {
+            const cli = host === "claude";
+            const skill = readFileSync(cli ? join(dir, "SKILL.md") : codexSkillPath("ship"), "utf8");
+            const commit = skill.match(/^## Step 15:[\s\S]*?(?=^## Step 16:)/m)?.[0];
+            expect(commit, host).toContain(getHostConfig(host).coAuthorTrailer!);
+
+            const ledger = skill.indexOf("## Step 20:");
+            const trigger = cli ? "**STOP.** Before creating or updating the PR/MR (Step 19), Read" : "## Step 19: Create PR/MR";
+            const start = skill.indexOf(trigger, skill.indexOf("## Step 17:"));
+            expect(start, host).toBeGreaterThanOrEqual(0);
+            expect(ledger, host).toBeGreaterThan(start);
+            const section = skill.slice(start, ledger);
+            if (cli) {
+                expect(section).toContain("/skills/ship/sections/pr-body.md` and execute it");
+            }
+            const pr = cli ? readFileSync(join(dir, "sections/pr-body.md"), "utf8") : section;
+            expect(pr, host).toContain("## Test plan");
+            expect(pr, host).not.toMatch(/Generated with|Co-Authored-By:/i);
+
+            const check = skill.indexOf("## Section self-check", ledger);
+            expect(check, host).toBeGreaterThan(ledger);
+            expect(skill.slice(ledger, check), host).toContain("`ledgerPath/records`");
+            return skill.slice(check, skill.indexOf("\n---", check));
+        });
+        expect(closeouts[1]).toBe(closeouts[0]);
+        expect(closeouts[1]).not.toMatch(/Section index|issued a Read/i);
+        expect(closeouts[1]).toContain("full section provided there");
+        expect(closeouts[1]).toContain("first unfinished action without repeating completed work");
+        expect(closeouts[1]).toContain("`parax-version-bump`");
     });
 
     test("rejects an unknown section id during generation", () => {

@@ -69,8 +69,7 @@ function inlineReadInstructions(text: string): string {
         .replace("Claude read the generated `sections/review-sections.md`\npointed to by the index, or Codex fully executed the same inline Section", "you fully executed the inline review Section")
         .replace("On Claude confirm you read the generated `sections/review-sections.md` from the index; on Codex execute the same section inline.", "Confirm you executed the full inline review section.")
         .replace("(read the pointed-to file on Claude; use the inline text on Codex)", "(use the inline text)")
-        .replace("sections named by the Section index were read at their triggers and applied", "inline sections were read at their triggers and applied")
-        .replace("You ran a carved skill. For your situation, list every section the Section index named\nas applying, and confirm you issued a Read for each one.", "List every applicable inline section and confirm you read each one.");
+        .replace("sections named by the Section index were read at their triggers and applied", "inline sections were read at their triggers and applied");
 }
 
 /**

@@ -99,9 +99,10 @@ function gitNativeBase(): string {
 /**
  * 按平台和本地引用确定基线分支
  * @param platform 托管平台
+ * @param fallbackBase 所有查询都没有结果时采用的分支名
  * @returns 基线分支
  */
-function detectBaseBranch(platform: Platform): string {
+function detectBaseBranch(platform: Platform, fallbackBase = "main"): string {
     let base = "";
     if (platform === "github") {
         base = githubBase();
@@ -111,7 +112,7 @@ function detectBaseBranch(platform: Platform): string {
     if (!base) {
         base = gitNativeBase();
     }
-    return base || "main";
+    return base || fallbackBase;
 }
 
 /**
@@ -119,7 +120,7 @@ function detectBaseBranch(platform: Platform): string {
  */
 function main(): void {
     const platform = detectPlatform();
-    const base = detectBaseBranch(platform);
+    const base = detectBaseBranch(platform, process.argv[2] === "--fallback-base" ? process.argv[3] : undefined);
     process.stdout.write(`PLATFORM: ${platform}\n`);
     process.stdout.write(`BASE_BRANCH: ${base}\n`);
 }

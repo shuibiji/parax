@@ -86,15 +86,50 @@ describe("Review protected branch worktree", () => {
 
 describe("Ship protected branch boundary", () => {
     test("requires a validated non-protected branch and blocks unknown remotes", () => {
-        const text = template("ship");
+        const source = template("ship");
+        const text = source.slice(source.indexOf("## Step 1: Pre-flight"), source.indexOf("{{BASE_BRANCH_DETECT}}"));
         expect(text).toContain("`ask` → do not generate or imply a suggestion");
         expect(text).toContain("`smart` → classify the work");
-        expect(text).toContain("A) Create that exact branch (recommended)");
+        const suggest = text.indexOf("parax-branch-policy.ts suggest");
+        const validate = text.indexOf("parax-branch-policy.ts validate");
+        expect(suggest).toBeGreaterThan(-1);
+        expect(validate).toBeGreaterThan(-1);
+        const candidate = text.indexOf("`protected: false`", Math.max(suggest, validate));
+        expect(candidate).toBeGreaterThan(Math.max(suggest, validate));
+        const reuse = text.indexOf("explicit confirmation", candidate);
+        expect(reuse).toBeGreaterThan(candidate);
+        expect(text.indexOf("git switch <name>")).toBeGreaterThan(reuse);
+        const create = text.indexOf("A) Create that exact branch (recommended)");
+        expect(create).toBeGreaterThan(candidate);
+        expect(text.indexOf("git switch -c <name>")).toBeGreaterThan(create);
         expect(text).toContain("B) Use another complete branch name");
         expect(text).toContain("C) Stop Ship");
         expect(text).toContain("Exit 3 or `remote: \"unknown\"`");
         expect(text).toContain("There is no stay-and-push option");
         expect(text).toMatch(/branch and working tree unchanged/);
+    });
+
+    test("Ship freezes the Plan before branch admission and resolves the delivery base once before comparison", () => {
+        const text = template("ship");
+        const detector = "{{BASE_BRANCH_DETECT}}";
+        expect(text.split(detector)).toHaveLength(2);
+        const switched = "On the admitted branch, after any approved switch succeeds:";
+        const lastSwitch = Math.max(text.indexOf("git switch <name>"), text.indexOf("git switch -c <name>"));
+        expect(text.indexOf(switched)).toBeGreaterThan(lastSwitch);
+        const stages = [
+            "`PLAN_BASE=none`", "{{SECTION_INDEX:ship}}", "## Step 1: Pre-flight", 'parax-branch-policy.ts" status',
+            `SHIP_POLICY_BASE=$(jq -r '.base' <<<"$BRANCH_STATUS")`, switched, detector, "`git status`",
+            "git diff <base>...HEAD", "git log <base>..HEAD", "{{REVIEW_DASHBOARD}}", "git fetch origin <base>",
+        ];
+        let previous = -1;
+        for (const stage of stages) {
+            const position = text.indexOf(stage);
+            expect(position).toBeGreaterThan(previous);
+            previous = position;
+        }
+        const comparison = text.slice(text.indexOf("git diff <base>...HEAD"), text.indexOf("{{REVIEW_DASHBOARD}}"));
+        expect(comparison).toMatch(/`origin\/<base>` when only the remote-tracking ref exists/);
+        expect(comparison).toMatch(/neither ref is available, report the Git error/);
     });
 
     test("rechecks protection immediately before push", () => {
