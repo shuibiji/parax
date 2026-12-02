@@ -189,7 +189,7 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If Claude supplied it and
    the fallback has not already been explained, give the reason from the original Codex probe or call.
-   Retain the actual source and distinct findings for the parent's transaction. Do not drop substantive findings. There is at most one usable Outside Voice;
+   Retain the actual source and distinct findings. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
@@ -214,14 +214,11 @@ AskUserQuestion with your recommendation and reason:
 - C) Investigate first, then return to the same question
 - D) Record a TODO in TODOS.md
 
-If the user chooses D, use the shared TODO add policy now for that finding. Report the returned item ID,
-state, and write result on success. If it fails, follow that policy’s write-failure instructions and
-report the actual error.
+If the user chooses D, save that finding now through the shared TODO add policy unless host Plan Mode prohibits root TODOS.md writes, in which case retain the approval for the post-exit add and state that it is pending. When written now, report the returned item ID, state, and write result on success, or follow that policy's write-failure instructions and report the actual error.
 
 Agreement with the outside voice is evidence, not permission to act — the user decides.
 If a usable outside result has no tension with the primary review, note: "No review tension — both reviewers agree."
-If no usable outside result exists, report that and do not claim outside evidence. If the user
-chooses B, keep the current approach without re-arguing.
+If no usable outside result exists, report that and do not claim outside evidence.
 
 **Ledger record.** After handling the usable result, append one Plan-bound machine record.
 If no outside result is usable, do not write this record. Substitute the actual single source and
@@ -233,14 +230,7 @@ echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>",
 
 `plan` is the exact durable `PLAN_FILE` basename. `status` is `clean` when
 `findings` is zero and `issues_found` otherwise, including findings accepted and fixed in this run.
-If the write succeeds, use its receipt. On failure, keep the input and diagnostic.
-If either attempt fails to acquire the write lock with exit 1, report the original error and state that this run was not recorded, even if an older
-record has identical values. Pause only steps that depend on this record.
-For other write failures, use `read` to match the exact Plan, phase, commit, and all semantic values.
-Retry the same input at most once, and only if the first read confirms the record was not saved.
-If the retry fails for another reason, read back once more without writing again. Use a record confirmed by either read
-without appending it again. If the record is still missing or its status is unknown, report that outcome
-and pause only steps that depend on this record.
+If the write succeeds, use its receipt. If it fails, report the actual diagnostic, state that this Outside Voice run was not recorded, and continue with the primary review's outputs.
 
 Carry only actual outside decisions and applicable records into Required Outputs; no usable result means no fabricated record.
 

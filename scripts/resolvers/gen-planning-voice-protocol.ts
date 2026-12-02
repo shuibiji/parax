@@ -78,7 +78,6 @@ interface SingleVoiceSpec {
     promptFile: string;
     inputs: string;
     exclude: string;
-    closing: string;
 }
 
 // 单独运行的 Plan Review 和工程评审各自的单份外审设置
@@ -93,11 +92,6 @@ this section, do not probe, invoke either reviewer, or write an outside record.`
 the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
 its exact absolute path; the repository root; and the complete current Plan Direction when one exists`,
         exclude: "primary-review conclusions or another reviewer's output",
-        closing: `
-
-When an outside opinion is available, report agreement without reopening settled decisions. Ask the
-user about any substantive disagreement that remains open. Wait for the user's decision before resolving
-that disagreement. Apply an outside recommendation to the Plan only if the user has explicitly approved that change.`,
     },
     "plan-eng-review": {
         title: "Engineering outside voice",
@@ -108,7 +102,6 @@ The primary review is not an Outside Voice. If preflight skipped this section, d
 the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger,
 its absolute path, and the repository root`,
         exclude: "Plan Direction, primary-review conclusions, or another reviewer's output",
-        closing: "",
     },
 };
 
@@ -210,12 +203,12 @@ ${voice.intro}
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If Claude supplied it and
    the fallback has not already been explained, give the reason from the original Codex probe or call.
-   Retain the actual source and distinct findings for the parent's transaction. Do not drop substantive findings. There is at most one usable Outside Voice;
+   Retain the actual source and distinct findings. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    \`source: unavailable\`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
 6. Keep the prompt until the attempted calls finish and their findings have been handled, then
-   remove it if it was created. Report cleanup failure without erasing completed evidence.${voice.closing}`;
+   remove it if it was created. Report cleanup failure without erasing completed evidence.`;
 }
 
 /**

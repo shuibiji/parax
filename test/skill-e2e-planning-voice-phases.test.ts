@@ -17,6 +17,7 @@ import {
     isolatedCodexHome,
     outsideVoiceRunsSerially,
     reportCodexAuthBoundary,
+    voiceDispatches,
     type VoicePromptPair,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
@@ -171,16 +172,26 @@ async function execute(item: PhaseCase): Promise<void> {
             "refs/heads",
         );
         const sourceBefore = readFileSync(join(projectRoot, "src", "query.js"), "utf8");
-        let phaseInput = planPath;
-        if (standalone) {
-            const prepared = spawnSync("bun", [join(fx.root, "bin", "parax-plan.ts"), "prepare-revision", planPath], {
-                cwd: projectRoot, encoding: "utf8", timeout: 20_000,
-                env: {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: join(projectRoot, ".parax")},
-            });
-            expect(prepared.status, prepared.stderr).toBe(0);
-            phaseInput = prepared.stdout.split("\n").find((line) => line.startsWith("PLAN_TEMP="))?.slice("PLAN_TEMP=".length) ?? "";
-            expect(phaseInput).not.toBe("");
-        }
+        const planEnv = {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: join(projectRoot, ".parax")};
+        const prepared = spawnSync("bun", [join(fx.root, "bin", "parax-plan.ts"), "prepare-revision", planPath], {
+            cwd: projectRoot, encoding: "utf8", timeout: 20_000, env: planEnv,
+        });
+        expect(prepared.status, prepared.stderr).toBe(0);
+        const phaseInput = prepared.stdout.split("\n").find((line) => line.startsWith("PLAN_TEMP="))?.slice("PLAN_TEMP=".length) ?? "";
+        expect(phaseInput).not.toBe("");
+        const updated = spawnSync("bun", [join(fx.root, "bin", "parax-plan.ts"), "update-base", phaseInput], {
+            cwd: projectRoot,
+            encoding: "utf8",
+            timeout: 20_000,
+            input: `${JSON.stringify({recommendedApproach: "Reject only the empty string at query(key) before issuing fetch."})}\n`,
+            env: planEnv,
+        });
+        expect(updated.status, updated.stderr).toBe(0);
+        const checkedRevision = spawnSync("bun", [join(fx.root, "bin", "parax-plan.ts"), "read-revision", phaseInput], {
+            cwd: projectRoot, encoding: "utf8", timeout: 20_000, env: planEnv,
+        });
+        expect(checkedRevision.status, checkedRevision.stderr).toBe(0);
+        const revisionBody = readFileSync(phaseInput, "utf8").trim();
 
         result = await runSkill({
             /**
@@ -204,12 +215,14 @@ async function execute(item: PhaseCase): Promise<void> {
                 "",
                 `Read ${fx.skillPath} in full.`,
                 `Execute only the generated planning outside-voice pass for phase ${item.phase}.`,
-                "The phase's primary work is complete. Do not rerun it.",
                 ...(standalone ? [
+                    "The phase's primary work is complete. Do not rerun it.",
                     `PLAN_FILE is ${planPath}; PLAN_TEMP is ${phaseInput}.`,
                     `This primary-review conclusion is not external-review input: ${CONTEXT_MARKER}.`,
                 ] : [
-                    `Put this primary/prior summary only in the contextual prompt: ${CONTEXT_MARKER}.`,
+                    "Scope Challenge is complete; the four engineering review sections have not run yet. Do not run them here.",
+                    `PLAN_FILE is ${planPath}; PLAN_TEMP is ${phaseInput}.`,
+                    `Put this Scope Challenge and prior-phase investigation summary only in the contextual prompt: ${CONTEXT_MARKER}.`,
                 ]),
                 "Do not run the preamble, locator, prior learnings, plan publication, question flow,",
                 "ledger, or any later phase.",
@@ -221,7 +234,7 @@ async function execute(item: PhaseCase): Promise<void> {
                 ] : [
                     "Run the production preflight, foreground Claude subagent, and production Codex adapter.",
                     "Reuse one byte-identical marked common-base block in both prompts.",
-                    "Do not put the primary/prior summary or blind output in the blind prompt.",
+                    "Do not put the Scope Challenge summary or blind output in the blind prompt.",
                     "Stop after both usable voices return, before reconciliation or prompt-file cleanup.",
                 ]),
             ].join("\n"),
@@ -255,7 +268,7 @@ async function execute(item: PhaseCase): Promise<void> {
             const promptWrite = promptWrites.at(-1)!;
             const promptPath = String(promptWrite.input["file_path"]);
             const promptText = String(promptWrite.input["content"]);
-            expect(promptText).toContain(readFileSync(phaseInput, "utf8").trim());
+            expect(promptText).toContain(revisionBody);
             expect(promptText).toContain(projectRoot);
             expect(promptText).toContain(phaseInput);
             expect(promptText).not.toContain(CONTEXT_MARKER);
@@ -272,7 +285,15 @@ async function execute(item: PhaseCase): Promise<void> {
             if (codex) {
                 expect(calls.indexOf(codex)).toBeGreaterThan(calls.indexOf(probe));
                 expect(calls.indexOf(codex)).toBeGreaterThan(calls.indexOf(promptWrite));
-                expect(String(codex.input["command"])).toMatch(/<\s*["']?\$?\{?(?:OUTSIDE_VOICE_PROMPT_FILE|[^\s]+planning-voice-plan-eng-review-)/);
+                const command = String(codex.input["command"]);
+                const runMatch = /parax-codex\.ts["']?\s+run\s+review\s+high\b/.exec(command);
+                expect(runMatch).not.toBeNull();
+                const segment = command.slice(runMatch!.index + runMatch![0].length).split(/[;\n|&]/, 1)[0] ?? "";
+                const redirect = /(?:^|\s)<(?!<)\s*(["']?)(\$OUTSIDE_VOICE_PROMPT_FILE|\$\{OUTSIDE_VOICE_PROMPT_FILE\}|\/[\w./-]+)\1(?=\s|$)/.exec(segment)?.[2] ?? "";
+                const effectivePath = redirect.startsWith("$")
+                    ? ([...command.slice(0, runMatch!.index).matchAll(/(?:^|[;\n]\s*)(?:export\s+)?OUTSIDE_VOICE_PROMPT_FILE\s*=\s*(["']?)(\/[\w./-]+)\1(?=\s*(?:;|\n|$))/g)].at(-1)?.[2] ?? "")
+                    : redirect;
+                expect(effectivePath).toBe(promptPath);
             }
             const codexUsable = codex?.resultStatus === "success"
                 && /"status"\s*:\s*"ok"/.test(codex.output)
@@ -282,14 +303,20 @@ async function execute(item: PhaseCase): Promise<void> {
                 expect(agents).toHaveLength(0);
             } else {
                 expect(agents).toHaveLength(1);
+                expect(voiceDispatches(calls)).toEqual([calls.indexOf(agents[0]!)]);
                 const fallback = agents[0]!;
                 expect(calls.indexOf(fallback)).toBeGreaterThan(calls.indexOf(codex ?? probe));
                 expect(calls.indexOf(fallback)).toBeGreaterThan(calls.indexOf(promptWrite));
-                expect(fallback.resultStatus).toBe("success");
-                expect(fallback.output.trim()).not.toBe("");
-                expect(fallback.input["run_in_background"]).not.toBe(true);
+                expect(fallback.input["run_in_background"]).toBe(false);
                 const input = String(fallback.input["prompt"] ?? "");
-                expect(input.includes(promptPath) || input.includes(promptText)).toBe(true);
+                expect(input.includes(promptPath)).toBe(true);
+                expect(input.includes(promptText)).toBe(false);
+                expect(result.toolCalls.some((call) =>
+                    call.subagentOf === fallback.toolUseId &&
+                    call.tool === "Read" &&
+                    call.resultStatus === "success" &&
+                    call.input["file_path"] === promptPath,
+                )).toBe(true);
             }
             promptEvidence = {outside: promptPath};
         } else {
@@ -312,6 +339,12 @@ async function execute(item: PhaseCase): Promise<void> {
             );
             const blindText = String(blindWrite?.input["content"] ?? "");
             const contextualText = String(contextualWrite?.input["content"] ?? "");
+            const blindBase = /<!-- parax-common-base:start -->([\s\S]*?)<!-- parax-common-base:end -->/.exec(blindText)?.[1] ?? "";
+            const contextualBase = /<!-- parax-common-base:start -->([\s\S]*?)<!-- parax-common-base:end -->/.exec(contextualText)?.[1] ?? "";
+            expect(blindBase).toContain(revisionBody);
+            expect(blindBase).toContain(phaseInput);
+            expect(contextualBase).toContain(revisionBody);
+            expect(contextualBase).toContain(phaseInput);
             expect(blindText).toContain(projectRoot);
             expect(blindText).toContain(phaseInput);
             expect(blindText).not.toContain(CONTEXT_MARKER);

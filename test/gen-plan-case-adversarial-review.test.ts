@@ -34,7 +34,7 @@ describe("genPlanCaseAdversarialReview", () => {
             expect(challengeAt).toBeGreaterThan(-1);
             const handoff = output.slice(challengeAt + challenge.length).replace(/\s+/g, " ");
             expect(handoff).toContain("Carry the observations and any usable outside opinions into the complete primary review for verification.");
-            expect(handoff).toContain("Retain the actual source, consensus counts, and any limitations.");
+            expect(handoff).toContain("Retain the actual source, distinct findings count, consensus counts, and any limitations.");
             expect(handoff).toContain("If no usable outside opinion was obtained, report that and continue the full review.");
             expect(handoff).toContain("At completion the owning workflow writes an outside-voice record only when a usable outside opinion was obtained.");
         }

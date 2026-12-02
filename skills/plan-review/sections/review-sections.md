@@ -213,16 +213,12 @@ its exact absolute path; the repository root; and the complete current Plan Dire
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If Claude supplied it and
    the fallback has not already been explained, give the reason from the original Codex probe or call.
-   Retain the actual source and distinct findings for the parent's transaction. Do not drop substantive findings. There is at most one usable Outside Voice;
+   Retain the actual source and distinct findings. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
 6. Keep the prompt until the attempted calls finish and their findings have been handled, then
    remove it if it was created. Report cleanup failure without erasing completed evidence.
-
-When an outside opinion is available, report agreement without reopening settled decisions. Ask the
-user about any substantive disagreement that remains open. Wait for the user's decision before resolving
-that disagreement. Apply an outside recommendation to the Plan only if the user has explicitly approved that change.
 
 Show every substantive outside finding and any disagreement with the primary review. If the user has
 already settled an item, report their decision without asking again unless new evidence could change it.
@@ -236,7 +232,7 @@ If a usable outside result has no tension with the primary review, note:
 "No review tension — both reviewers agree."
 
 Apply only accepted changes through the same typed base, Failure Modes, Implementation Tasks, and Plan
-Direction writers used earlier. Run `parax-plan.ts read-revision "$PLAN_TEMP"` after each Plan write
+Direction writers used earlier. Run `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"` after each Plan write
 and retain the result as `PLAN_SNAPSHOT`. Use that snapshot to recheck affected sections and review any
 previously skipped section that now applies, following the Phase 4 rules for review depth.
 Carry the latest snapshot into Phase 6. Deferred findings join the Phase 6 TODO proposals; rejected

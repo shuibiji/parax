@@ -857,7 +857,7 @@ complete artifacts and repository evidence. Agreement that a problem exists is s
 not a clean result. With fewer than two usable outside voices, consensus is N/A and both counts are zero.
 
 Carry the observations and any usable outside opinions into the complete primary review for verification.
-Retain the actual source, consensus counts, and any limitations. If no usable outside opinion was obtained,
+Retain the actual source, distinct findings count, consensus counts, and any limitations. If no usable outside opinion was obtained,
 report that and continue the full review. At completion the owning workflow writes an outside-voice
 record only when a usable outside opinion was obtained.
 

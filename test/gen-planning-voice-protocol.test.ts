@@ -223,7 +223,6 @@ ${command}`], {
         expect(flat(output)).toContain("Give Claude the absolute path of the same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full");
         expect(output).toContain("both consensus counts are zero");
         expect(output).toContain("300000ms");
-        expect(flat(output)).toContain("Wait for the user's decision before resolving that disagreement.");
         expect(output).not.toContain("parax-plan-review-voices.ts");
         expect(output).not.toContain("TaskOutput");
     });

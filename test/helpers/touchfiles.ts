@@ -363,7 +363,8 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-autoplan-dual-voice.test.ts": [
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts", "test/fixtures/autoplan-chain.ts",
         "skills/autoplan/**", "skills/plan-review/**",
-        "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-slug.ts",
+        "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-autoplan-voice-rules.ts",
+        "bin/parax-config.ts", "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-slug.ts",
     ],
 
     // 代码评审双声覆盖 Claude 子任务和真实 Codex 的两条计划路径
@@ -617,6 +618,8 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/e2e-finalization.ts", "test/helpers/plan-case-fixture.ts",
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "skills/plan-case-review/**", "skills/bdd/**",
+        "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-plan-case-adversarial-review.ts",
+        "scripts/resolvers/gen-parax-review-log.ts", "bin/parax-config.ts",
         "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
         "bin/parax-slug.ts", "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
         "test/helpers/autoplan-dual-voice.ts",
@@ -648,6 +651,8 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/bdd/**",
+        "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-outside-voice.ts",
+        "scripts/resolvers/gen-autoplan-voice-rules.ts", "bin/parax-config.ts",
         "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
         "bin/parax-slug.ts", "bin/parax-case-validate.ts",
         "test/helpers/autoplan-dual-voice.ts",

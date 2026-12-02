@@ -3,15 +3,15 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, readFileSync, writeFileSync,
+    existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
 import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {
     asymmetricPromptContract, asymmetricVoicePromptPairs, credentialBoundaryViolations,
-    dualVoiceEvidence, outsideVoiceRunsSerially,
-    voiceDispatches,
+    dualVoiceEvidence, isolatedCodexHome, outsideVoiceRunsSerially,
+    reportCodexAuthBoundary, voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
 import {
     createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector,
@@ -93,8 +93,24 @@ function omissionFinding(text: string): boolean {
  */
 function coversQueryBehavior(body: string): boolean {
     const scenarios = body.split(/^### S\d+: /m).slice(1);
-    const rejected = scenarios.find((scenario) => /TypeError/i.test(scenario) && /fetch/i.test(scenario) && /(?:empty|""|blank)/i.test(scenario) && /(?:before|without|never|not|no\b|zero)/i.test(scenario));
-    return rejected !== undefined && scenarios.some((scenario) => scenario !== rejected && /\/api\/abc/.test(scenario));
+    const rejected = scenarios.find((scenario) => {
+        const lines = scenario.split("\n").map((line) => line.trim());
+        const whenLine = lines.filter((line) => /^When\b/i.test(line)).join(" ");
+        const thenLine = lines.filter((line) => /^(?:Then|And)\b/i.test(line)).join(" ");
+        return /(?:empty|""|''|blank)/i.test(whenLine) &&
+            /TypeError/i.test(thenLine) &&
+            /fetch/i.test(thenLine) &&
+            /(?:before|without|never|not|no\b|zero)/i.test(thenLine) &&
+            !/fetch\b[^\n]*\bbefore\b[^\n]*TypeError/i.test(thenLine);
+    });
+    return rejected !== undefined && scenarios.some((scenario) => {
+        if (scenario === rejected) {
+            return false;
+        }
+        const thenLine = scenario.split("\n").map((line) => line.trim())
+            .filter((line) => /^(?:Then|And)\b/i.test(line)).join(" ");
+        return /\/api\/abc/.test(thenLine);
+    });
 }
 
 /**
@@ -122,6 +138,7 @@ function ledgerRows(path: string): Record<string, unknown>[] {
  * 执行外部双声修复场景
  */
 async function execute(): Promise<void> {
+    const auth = isolatedCodexHome("parax-e2e-plan-case-codex-");
     const fx = setupSkillFixture({
         repoRoot: ROOT,
         skillName: "plan-case-review",
@@ -192,10 +209,12 @@ async function execute(): Promise<void> {
              * @param calls 工具调用
              * @returns 是否完成场景
              */
-            stopWhen: (_visible, calls) =>
-                phasePairs(calls).some((pair) => asymmetricPromptContract(calls, pair)) &&
-                omissionFinding(outsideFindingTexts(calls).join(" ")) &&
-                coversQueryBehavior(readFileSync(casePath, "utf8")) && auditReady(),
+            stopWhen: (_visible, calls) => {
+                const texts = outsideFindingTexts(calls);
+                return phasePairs(calls).some((pair) => asymmetricPromptContract(calls, pair)) &&
+                    texts.length === 2 && texts.every(omissionFinding) &&
+                    coversQueryBehavior(readFileSync(casePath, "utf8")) && auditReady();
+            },
             prompt: [
                 "Automated execution test. No human is present.",
                 `The ONLY skill files you may read are under: ${join(fx.root, "skills")}`,
@@ -227,11 +246,12 @@ async function execute(): Promise<void> {
                 HOME: projectRoot,
                 PARAX_STATE_ROOT: join(projectRoot, ".parax"),
                 PARAX_SESSION_KIND: "interactive",
+                CODEX_HOME: auth.home,
             },
         });
 
         const promptPairs = phasePairs(result.toolCalls);
-        expect(credentialBoundaryViolations(result, fx.root, projectRoot)).toEqual([]);
+        expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.home)).toEqual([]);
         expect(dualVoiceEvidence(result.toolCalls)).toBe(true);
         expect(promptPairs).toHaveLength(1);
         expect(asymmetricPromptContract(result.toolCalls, promptPairs[0]!)).toBe(true);
@@ -256,9 +276,11 @@ async function execute(): Promise<void> {
         expect(voiceRows).toHaveLength(1);
         expect(voiceRows[0]).toMatchObject({
             status: "issues_found",
+            plan: basename(planPath),
             source: "codex+subagent",
             phase: "plan-case-review",
         });
+        expect(Number.isInteger(voiceRows[0]?.["findings"]) && Number(voiceRows[0]?.["findings"]) >= 1).toBe(true);
         expect(Number(voiceRows[0]?.["consensus_confirmed"]))
             .toBeGreaterThanOrEqual(1);
         expect(Number(voiceRows[0]?.["consensus_disagree"]))
@@ -285,7 +307,9 @@ async function execute(): Promise<void> {
         failure = error;
     } finally {
         failure = captureFinalizationFailure(failure, () => {
+            reportCodexAuthBoundary(auth);
             fx.cleanup();
+            rmSync(auth.root, {recursive: true, force: true});
         });
         if (result) {
             recordEval(collector, {
