@@ -24,7 +24,7 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 | 查询本项目 | 两个宿主都按有效置信度取前 10 条；需要限定主题时加 `--query "关键词"` | `parax-learning.ts search --limit 10` | 在两个项目都有记录时，只返回当前项目的结果 |
 | 无记录或无匹配 | 正常继续 | 查询返回空数组 | 不报告已应用 |
 | 读取失败 | 报告原错，只丢弃这次失败的输出，保留已有有效结果，继续独立工作 | 查询非零退出 | 读取错误按失败报告 |
-| 有匹配 | 记录只作参考；对照仓库证据核实并实际影响本次工作时，才报告应用 | `Prior learning applied: [key] (confidence N/10, from [date]) — [具体效果和文件或位置]` | N 取 `_effectiveConfidence`；日期取 `ts` 的日期部分，没有时间戳时省略日期 |
+| 有匹配 | 记录只作参考；对照仓库证据核实并实际影响本次工作时，才报告应用 | `Prior learning applied: [key] (confidence N/10, from [date]) — [concrete effect and file/section]` | N 取 `_effectiveConfidence`；日期取 `ts` 的日期部分，没有时间戳时省略日期 |
 
 ## Search Interface
 
@@ -32,4 +32,4 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 
 ## Tests
 
-`test/gen-prior-learnings.test.ts`；`test/learning-search.test.ts`；使用入口见 `test/learnings-wiring.test.ts`。
+`test/gen-prior-learnings.test.ts`；`test/learning-search.test.ts`；`test/learning-cli-contract.test.ts`；`test/learning-application-contract.test.ts`；使用入口见 `test/learnings-wiring.test.ts`；关联付费测试见 `test/skill-e2e-dynamic-generators.test.ts`、`test/skill-e2e-learning-consumption.test.ts`。

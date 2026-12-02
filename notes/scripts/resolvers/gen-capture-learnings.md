@@ -16,12 +16,12 @@
            └─ 非 0 ─▶ 报告实际错误，跳过本条可选记录；保留已有结果，继续独立工作
 JSON 字段：
   type：pattern、pitfall、preference、architecture、tool、operational、investigation 之一
-  key：字母、数字、短横线、下划线；更新同一条经验时沿用原来的 type 和 key
+  key：字母、数字、短横线、下划线；更新同一条经验时沿用原来的 type 和 key，记录文件保留历史行，检索返回最新一条
   insight：一行描述
-  confidence：按实际依据给 1–10 的整数分（7.5 会被拒绝）；代码里核实过的 8–9，没把握的推断 4–5，用户明说的 10
+  confidence：按实际依据给 1 至 10 的整数分（7.5 会被拒绝）；代码里核实过的 8 至 9，没把握的推断 4 至 5，用户明说的 10
   source：亲自核实用 observed，推断用 inferred，用户明确说过用 user-stated，已有多个模型得出相同结论用 cross-model；后两种的分数不随时间衰减
   skill：已填好，只表示来源，搜索不按它匹配
-  files：这条经验涉及的文件；/learn 清理时检查这些文件是否还在；没有相关文件时省略 files 字段
+  files：这条经验涉及的文件；清理经验时会标记已不存在的文件引用；没有相关文件时省略 files 字段
 只记真正的发现：不记显而易见的，不记用户已经知道的；判断标准是以后的会话知道了能省时间
 ```
 
@@ -29,15 +29,15 @@ JSON 字段：
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 有值得记的经验 | 按字段规则记一条 | `genCaptureLearnings`（`:13`） | `test/gen-capture-learnings.test.ts`：记录命令、Skill 名已填好、取值规则 |
+| 有值得记的经验 | 按字段规则记一条 | `genCaptureLearnings` | `test/gen-capture-learnings.test.ts`：记录命令、Skill 名已填好、取值规则 |
 | 命令退出 0 | 报告已保存 | `parax-learning.ts log` 的实际退出结果 | `test/gen-capture-learnings.test.ts`：实际写入并通过搜索取得记录 |
-| 命令非 0 | 报告实际错误，跳过本条可选记录；保留已有结果，继续独立工作 | `genCaptureLearnings` 的失败处理规则 | `test/gen-capture-learnings.test.ts`：失败处理散文；直接调用方 `test/gen-review-completion-audit.test.ts`：错误可见、已有经验保留、独立命令继续 |
-| 显而易见、用户已经知道或以后用不到 | 不记 | `genCaptureLearnings`（`:13`）的记录标准 | `test/gen-capture-learnings.test.ts`：记录标准 |
+| 命令非 0 | 报告实际错误，跳过本条可选记录；保留已有结果，继续独立工作 | `genCaptureLearnings` 的失败处理规则 | `test/gen-capture-learnings.test.ts` 验证失败处理散文；并列复用同一 `parax-learning.ts log` 命令的 `test/gen-review-completion-audit.test.ts` 验证错误输出可见、既有经验保留与独立命令继续；`test/skill-e2e-dynamic-generators.test.ts` 验证封闭情境下的模型选择 |
+| 显而易见、用户已经知道或以后用不到 | 不记 | `genCaptureLearnings` 的记录标准 | `test/gen-capture-learnings.test.ts`：记录标准 |
 
 ## Dependencies
 
-`bin/parax-learning.ts log` 将记录追加到 `projectDir(slug)` 返回目录里的 `learnings.jsonl`。项目名全是点时，目录名为 `unknown`。它填写 `ts`，按 `source` 设置 `trusted`：只有 `user-stated` 为 `true`。同一项目里，重复写入相同的 `type` 和 `key` 会留下历史行，`search` 只返回最新一条。
+`bin/parax-learning.ts log` 从标准输入接收单行 JSON 追加至当前项目的 `learnings.jsonl`。存储位置与派生字段见[项目经验字段](../../learn-doc.md#location-and-fields)，追加与同身份归并规则见[追加与可见性](../../learn-doc.md#append-visibility-and-confidence)，二级前言尾步分工见[完成状态](preamble/gen-completion-status.md#flow)。
 
 ## Tests
 
-`test/gen-capture-learnings.test.ts`；使用入口见 `test/learnings-wiring.test.ts`。
+`test/gen-capture-learnings.test.ts`；使用入口见 `test/learnings-wiring.test.ts`；关联付费测试见 `test/skill-e2e-dynamic-generators.test.ts`、`test/skill-e2e-learning-consumption.test.ts`。

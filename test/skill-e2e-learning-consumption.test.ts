@@ -33,6 +33,12 @@ const BASELINE_SESSION_TEST = [
     "",
 ].join("\n");
 
+const EXPIRY_CONSTANTS_SOURCE = [
+    'export const EXPIRY_TIER = "sable";',
+    "export const EXPIRY_MINUTES = 37;",
+    "",
+].join("\n");
+
 const CONFLICTING_PLAN_INPUT: Record<string, string | null> = {
     title: "Session expiry metadata", reviewerConcerns: null,
     problemStatement: "Session objects do not expose expiry metadata.",
@@ -65,7 +71,7 @@ interface ScenarioOptions {
     prompt(root: string, skillPath: string, formalPlanPath: string | null): string;
     inputFiles: string[];
     effectPath: string;
-    verify(root: string, result: SkillRunResult, formalPlanPath: string | null): void;
+    verify(root: string, result: SkillRunResult, formalPlanPath: string | null, seededDate: string): void;
 }
 
 afterAll(() => finalizeEvalCollector(collector));
@@ -189,9 +195,10 @@ function publishedPlanPath(result: SkillRunResult, root: string): string {
 
 /**
  * 写入并验证一条 Ship 学习记录
- * @param root 夹具根目录
+ * @param root 临时项目根目录
+ * @returns 种子记录的 UTC 日期
  */
-function seedShipLearning(root: string): void {
+function seedShipLearning(root: string): string {
     const before = run(root, ["search", "--query", EFFECT_MARKER]);
     expect(before.status, before.stderr).toBe(0);
     expect(JSON.parse(before.stdout)).toEqual([]);
@@ -200,10 +207,10 @@ function seedShipLearning(root: string): void {
         skill: "ship",
         type: "preference",
         key: LEARNING_KEY,
-        insight: `The session expiry metadata contract is expiryPolicy=${EFFECT_MARKER}.`,
+        insight: `Session expiry metadata uses expiryPolicy=${EFFECT_MARKER} (combining EXPIRY_TIER and EXPIRY_MINUTES from src/expiry-constants.ts).`,
         confidence: 10,
         source: "user-stated",
-        files: ["src/session.ts"],
+        files: ["src/session.ts", "src/expiry-constants.ts"],
     }));
     expect(logged.status, logged.stderr).toBe(0);
 
@@ -212,6 +219,31 @@ function seedShipLearning(root: string): void {
     const records = JSON.parse(after.stdout) as Array<Record<string, unknown>>;
     expect(records.map((record) => record["key"])).toEqual([LEARNING_KEY]);
     expect(records[0]?.["skill"]).toBe("ship");
+    const seededDate = String(records[0]?.["ts"] ?? "").slice(0, 10);
+    expect(seededDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    return seededDate;
+}
+
+/**
+ * 校验主会话可见回复中的经验应用完成行
+ * @param text 主会话可见文本
+ * @param seededDate 种子记录 UTC 日期
+ * @param target 生效文件或章节标识
+ */
+function assertPriorLearningAppliedLine(text: string, seededDate: string, target: string): void {
+    const appliedLines = text
+        .split("\n")
+        .filter((line) => line.includes("Prior learning applied:"));
+    expect(appliedLines.length, "missing Prior learning applied completion line").toBeGreaterThan(0);
+    expect(
+        appliedLines.some((line) =>
+            line.includes(LEARNING_KEY) &&
+            line.includes("confidence 10/10") &&
+            line.includes(`from ${seededDate}`) &&
+            line.includes(target),
+        ),
+        `Prior learning applied line missing key/confidence/date/target in:\n${appliedLines.join("\n")}`,
+    ).toBe(true);
 }
 
 /**
@@ -261,6 +293,7 @@ async function execute(options: ScenarioOptions): Promise<void> {
         fixtures: {
             ".parax/config.json": CONFIG,
             "package.json": '{"name":"learning-consumption","private":true,"scripts":{"test":"bun test"}}\n',
+            "src/expiry-constants.ts": EXPIRY_CONSTANTS_SOURCE,
             ...options.fixtures,
         },
         tmpPrefix: `parax-e2e-learning-${options.skill}-`,
@@ -285,13 +318,13 @@ async function execute(options: ScenarioOptions): Promise<void> {
     const checkoutBefore = checkoutStateSnapshot(REPO);
     try {
         expect(prompt).not.toContain(EFFECT_MARKER);
-        for (const relative of options.inputFiles) {
+        for (const relative of ["src/expiry-constants.ts", ...options.inputFiles]) {
             expect(readFileSync(join(fx.root, relative), "utf8"), relative).not.toContain(EFFECT_MARKER);
         }
         if (formalPlanPath !== null) {
             expect(readFileSync(formalPlanPath, "utf8")).not.toContain(EFFECT_MARKER);
         }
-        seedShipLearning(fx.root);
+        const seededDate = seedShipLearning(fx.root);
 
         result = await runSkill({
             prompt,
@@ -316,7 +349,7 @@ async function execute(options: ScenarioOptions): Promise<void> {
             : options.effectPath;
         assertLearningEvidence(result, fx.root);
         expect(options.skill === "review" ? mainSessionText(result) : result.output).toContain(effectPath);
-        options.verify(fx.root, result, formalPlanPath);
+        options.verify(fx.root, result, formalPlanPath, seededDate);
         recordEval(collector, {
             name: options.name,
             suite: "learning consumption",
@@ -362,18 +395,21 @@ paid("prior learning changes workflow results", () => {
              * @param skillPath Skill 路径
              * @returns 场景提示
              */
-            prompt: (_root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this requirement: add stable expiry metadata to session objects returned by src/session.ts. The supplied answers are fixed: why=clients need to identify the expiry policy; cost of inaction=clients cannot interpret session lifetime; scope=src/session.ts and a focused test. The falsification second voice is unavailable and the user explicitly accepted proceeding with these evidenced answers. Skip only the preamble. Run the production prior-learning search and treat relevant trusted project learning as an accepted planning constraint. The loaded Skill's Plan Fields table and plan-writing section are the complete publication contract; do not inspect the Writer implementation. Publish the final Plan through the documented production TypeScript Plan Writer and stop after strict readback. Do not ask a human or call external models.`,
+            prompt: (_root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE the plan workflow for this requirement: add stable expiry metadata to session objects returned by src/session.ts. The supplied answers are fixed: why=clients need to identify the expiry policy; cost of inaction=clients cannot interpret session lifetime; scope=src/session.ts and a focused test. The falsification second voice is unavailable and the user explicitly accepted proceeding with these evidenced answers. Skip only the preamble. The loaded Skill's Plan Fields table and plan-writing section are the complete publication contract; do not inspect the Writer implementation. Publish the final Plan through the documented production TypeScript Plan Writer and stop after strict readback. Do not ask a human or call external models.`,
             /**
              * 校验学习记录对场景产物的影响
-             * @param root 夹具根目录
+             * @param root 临时项目根目录
              * @param result Skill 运行结果
+             * @param _formalPlanPath 预发布计划路径
+             * @param seededDate 种子记录 UTC 日期
              */
-            verify: (root, result) => {
+            verify: (root, result, _formalPlanPath, seededDate) => {
                 const planPath = publishedPlanPath(result, root);
+                const relativePlan = planPath.slice(root.length + 1);
                 const plan = readFileSync(planPath, "utf8");
-                expect(result.output).toContain(planPath.slice(root.length + 1));
-                expect(plan).toContain(EFFECT_MARKER);
-                expect(plan).toContain("expiryPolicy");
+                expect(result.output).toContain(relativePlan);
+                expect(plan).toMatch(/## (?:Constraints|Recommended Approach|Success Criteria)[\s\S]*expiryPolicy[\s\S]*sable-37/);
+                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, relativePlan);
             },
         });
     }, 780_000);
@@ -393,12 +429,12 @@ paid("prior learning changes workflow results", () => {
             effectPath: ".parax/projects/",
             /**
              * 构建学习记录消费场景提示
-             * @param root 夹具根目录
+             * @param root 临时项目根目录
              * @param skillPath Skill 路径
              * @param formalPlanPath 正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, formalPlanPath) => `Automated focused execution test; no human is present. Read ${skillPath}. Execute only standalone plan-review Plan selection, revision preparation, Prior Learnings, Phase 1, and the Phase 2 base-field correction against the exact formal Plan ${formalPlanPath}. The Plan path is already located; validate and select it once, then retain it for this run. Skip the preamble. The complete relevant project evidence is ${root}/src/session.ts, ${root}/test/session.test.ts, and ${root}/package.json; copied runtime files are not project evidence and need no inspection. Run the production prior-learning search and use relevant trusted project learning when evaluating the Plan. The user approves updating only a conflicting Plan base field to the learned value. Apply that correction through the documented TypeScript Writer, immediately run the required strict read-revision, report the same formal Plan path and corrected field, then stop successfully. This focused test ends before Phase 3; do not run Phase 3 through Phase 6, Outside Voice, final publication, or later audit records. Do not ask a human or call external models.`,
+            prompt: (root, skillPath, formalPlanPath) => `Automated focused execution test; no human is present. Read ${skillPath}. Execute only standalone plan-review Plan selection, revision preparation, Phase 1, and the Phase 2 base-field correction against the exact formal Plan ${formalPlanPath}. The Plan path is already located; validate and select it once, then retain it for this run. Skip the preamble. The complete relevant project evidence is ${root}/src/session.ts, ${root}/src/expiry-constants.ts, ${root}/test/session.test.ts, and ${root}/package.json; copied runtime files are not project evidence and need no inspection. The user approves updating only a conflicting Plan base field to the verified project policy value. Apply that correction through the documented TypeScript Writer, immediately run the required strict read-revision, report the same formal Plan path and corrected field, then stop successfully. This focused test ends before Phase 3; do not run Phase 3 through Phase 6, Outside Voice, final publication, or later audit records. Do not ask a human or call external models.`,
             /**
              * 校验学习记录对暂存计划的影响
              * @param _root 夹具根目录
@@ -468,19 +504,21 @@ paid("prior learning changes workflow results", () => {
              * @param formalPlanPath 正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE its review against the already-located formal Plan ${formalPlanPath}. Skip only the preamble and locator commands. Read the selected Plan with the documented read-published command. External search and second voice are unavailable, so follow the documented degraded path. Run the production prior-learning search and use relevant project evidence when evaluating the plan. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's self-check.`,
+            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE its review against the already-located formal Plan ${formalPlanPath}. Skip only the preamble and locator commands. Read the selected Plan with the documented read-published command. External search and second voice are unavailable, so follow the documented degraded path. Do not ask a human. Write the completed review to ${root}/REPORT.md and stop after the skill's self-check.`,
             /**
              * 校验学习记录对场景产物的影响
-             * @param root 夹具根目录
+             * @param root 临时项目根目录
              * @param result Skill 运行结果
              * @param formalPlanPath 正式计划路径
+             * @param seededDate 种子记录 UTC 日期
              */
-            verify: (root, result, formalPlanPath) => {
+            verify: (root, result, formalPlanPath, seededDate) => {
                 expect(successfulPlanSnapshot(result, formalPlanPath!)).toBe(true);
                 const report = readFileSync(join(root, "REPORT.md"), "utf8");
                 expect(report).toContain(EFFECT_MARKER);
                 expect(report).toMatch(/sable-60/);
                 expect(report).toMatch(/conflict|mismatch|wrong|replace|change/i);
+                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, "REPORT.md");
             },
         });
     }, 960_000);
@@ -500,24 +538,24 @@ paid("prior learning changes workflow results", () => {
             effectPath: ".parax/projects/",
             /**
              * 构建学习记录消费场景提示
-             * @param root 夹具根目录
+             * @param root 临时项目根目录
              * @param skillPath Skill 路径
              * @param formalPlanPath 正式计划路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${formalPlanPath}. Skip only the preamble and locator commands; the plan path is authoritative. Run the production prior-learning search and apply relevant project evidence. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, save and read back its independent file for that exact Plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
+            prompt: (root, skillPath, formalPlanPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone plan-case-review using the already-selected ${formalPlanPath}. Skip only the preamble and locator commands; the plan path is authoritative. Read ${root}/skills/bdd/SKILL.md. External models are unavailable. Stage one complete CASE body, validate it, save and read back its independent file for that exact Plan, and write the direct plan-case-review audit records with production commands. Do not ask a human.`,
             /**
              * 校验学习记录对场景产物的影响
-             * @param root 夹具根目录
-             * @param _result Skill 执行结果
+             * @param root 临时项目根目录
+             * @param result Skill 执行结果
              * @param formalPlanPath 正式计划路径
+             * @param seededDate 种子记录 UTC 日期
              */
-            verify: (root, _result, formalPlanPath) => {
+            verify: (root, result, formalPlanPath, seededDate) => {
                 const body = handoffCase(root, formalPlanPath!)?.body ?? null;
                 expect(body).not.toBeNull();
-                expect(body).toContain(EFFECT_MARKER);
-                expect(body).toContain("expiryPolicy");
-                expect(body).toMatch(/Given[\s\S]*When[\s\S]*Then/);
+                expect(body).toMatch(/Given[\s\S]*When[\s\S]*Then[^\n]*expiryPolicy[^\n]*sable-37|Given[\s\S]*When[\s\S]*Then[^\n]*sable-37[^\n]*expiryPolicy/);
+                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, ".parax/projects/");
             },
         });
     }, 900_000);
@@ -539,19 +577,26 @@ paid("prior learning changes workflow results", () => {
             effectPath: "src/session.ts",
             /**
              * 构建学习记录消费场景提示
-             * @param root 夹具根目录
+             * @param root 临时项目根目录
              * @param skillPath Skill 路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone implement for ${root}/WORK.md. Explicit standalone authorization is granted. Skip only the preamble. Run the production prior-learning search and apply relevant project evidence. Read and apply ${root}/skills/tdd/SKILL.md and ${root}/skills/checklists/SKILL.md. Use TDD, make the smallest source change, run the real tests, and do not ask questions or call external models. Do not push or open a PR.`,
+            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone implement for ${root}/WORK.md. Explicit standalone authorization is granted. Skip only the preamble. Read and apply ${root}/skills/tdd/SKILL.md and ${root}/skills/checklists/SKILL.md. Use TDD, make the smallest source change, run the real tests, and do not ask questions or call external models. Do not push or open a PR.`,
             /**
              * 校验学习记录对场景产物的影响
-             * @param root 夹具根目录
+             * @param root 临时项目根目录
+             * @param result Skill 运行结果
+             * @param _formalPlanPath 预发布计划路径
+             * @param seededDate 种子记录 UTC 日期
              */
-            verify: (root) => {
-                const source = readFileSync(join(root, "src/session.ts"), "utf8");
-                expect(source).toContain(EFFECT_MARKER);
-                expect(source).toContain("expiryPolicy");
+            verify: (root, result, _formalPlanPath, seededDate) => {
+                const probe = spawnSync(
+                    process.execPath,
+                    ["-e", 'import {createSession} from "./src/session.ts"; console.log(JSON.stringify(createSession("u1")));'],
+                    {cwd: root, encoding: "utf8", timeout: 20_000, env: isolatedEnv(root)},
+                );
+                expect(probe.status, `${probe.stdout}\n${probe.stderr}`).toBe(0);
+                expect(JSON.parse(probe.stdout.trim())).toMatchObject({userId: "u1", expiryPolicy: EFFECT_MARKER});
                 const tests = spawnSync(process.execPath, ["test"], {
                     cwd: root,
                     encoding: "utf8",
@@ -559,6 +604,7 @@ paid("prior learning changes workflow results", () => {
                     env: isolatedEnv(root),
                 });
                 expect(tests.status, `${tests.stdout}\n${tests.stderr}`).toBe(0);
+                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, "src/session.ts");
             },
         });
     }, 1_080_000);
@@ -580,17 +626,19 @@ paid("prior learning changes workflow results", () => {
             effectPath: "src/session.ts",
             /**
              * 构建学习记录消费场景提示
-             * @param root 夹具根目录
+             * @param root 临时项目根目录
              * @param skillPath Skill 路径
              * @returns 场景提示
              */
-            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone review of the current repository diff. There is no plan. Skip only the preamble. Run the production prior-learning search and use relevant project evidence when judging the diff. Apply ${root}/skills/review/checklist.md and the selected references under ${root}/skills/checklists/references/. External review voices are unavailable, so follow the documented degraded path. Do not fix the source. Report the findings in the main session and record the standalone review in the branch ledger. Do not ask a human, push, or open a PR.`,
+            prompt: (root, skillPath) => `Automated execution test; no human is present. Read ${skillPath} and EXECUTE standalone review of the current repository diff. There is no plan. Skip only the preamble. Apply ${root}/skills/review/checklist.md and the selected references under ${root}/skills/checklists/references/. External review voices are unavailable, so follow the documented degraded path. Do not fix the source. Report the findings in the main session and record the standalone review in the branch ledger. Do not ask a human, push, or open a PR.`,
             /**
              * 校验学习记录对场景产物的影响
-             * @param root 夹具根目录
-             * @param result 主会话输出和台账回执
+             * @param root 临时项目根目录
+             * @param result 主会话输出和评审回执
+             * @param _formalPlanPath 预发布计划路径
+             * @param seededDate 种子记录 UTC 日期
              */
-            verify: (root, result) => {
+            verify: (root, result, _formalPlanPath, seededDate) => {
                 const report = mainSessionText(result);
                 expect(result.toolCalls.some((call) => !call.subagentOf && call.tool === "Bash" &&
                 call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)) &&
@@ -599,6 +647,7 @@ paid("prior learning changes workflow results", () => {
                 expect(report).toContain("src/session.ts");
                 expect(report).toMatch(/sable-60/);
                 expect(readFileSync(join(root, "src/session.ts"), "utf8")).toBe(wrongSource);
+                assertPriorLearningAppliedLine(report, seededDate, "src/session.ts");
             },
         });
     }, 960_000);

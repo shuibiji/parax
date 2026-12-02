@@ -97,10 +97,13 @@ describe("learning prose validation", () => {
      * @returns 命令退出码
      */
     function logLearning(record: Record<string, unknown>): {code: number} {
+        const env: Record<string, string | undefined> = {...process.env, HOME: home};
+        delete env.PARAX_STATE_ROOT;
+        delete env.PARAX_PROJECT_SLUG;
         const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", "log"], {
             cwd: ROOT,
             stdin: Buffer.from(JSON.stringify(record)),
-            env: {...process.env, HOME: home},
+            env,
             stdout: "pipe",
             stderr: "pipe",
         });
@@ -145,12 +148,6 @@ describe("learning prose validation", () => {
 describe("learning decay rules", () => {
     test("keeps user-stated and cross-model sources outside decay", () => {
         expect(WRITE_PROSE).toContain("Scores for user-stated and cross-model records do not decay.");
-        const decayLine = BIN_SOURCE.split("\n").find((line) => line.includes("const decays"));
-        expect(decayLine, "Cannot find the decay predicate").toBeDefined();
-        expect(decayLine).toContain('"observed"');
-        expect(decayLine).toContain('"inferred"');
-        expect(decayLine).not.toContain('"user-stated"');
-        expect(decayLine).not.toContain('"cross-model"');
     });
 });
 
@@ -158,16 +155,6 @@ describe("learning search fields", () => {
     test("keeps both prose generators aligned on Skill-name exclusion", () => {
         expect(WRITE_PROSE).toMatch(/search does not match on it/);
         expect(READ_PROSE).toMatch(/skill names are not searchable/);
-    });
-
-    test("searches key insight and files without searching Skill names", () => {
-        const match = /const haystacks = \[([\s\S]*?)\n\s*\];/.exec(BIN_SOURCE);
-        expect(match, "Cannot find the learning search fields").not.toBeNull();
-        const haystacks = match![1]!;
-        expect(haystacks).toContain("record.key");
-        expect(haystacks).toContain("record.insight");
-        expect(haystacks).toContain("record.files");
-        expect(haystacks).not.toContain("record.skill");
     });
 });
 
@@ -224,14 +211,21 @@ describe("learning Skill consumers", () => {
     });
 
     test("keeps Learn outside capture-placeholder users and all capture users in the reader set", () => {
+        const readerMains = skillConsumers("skills/*/SKILL.md", "_Prior learnings_");
+        const readerSections = skillConsumers("skills/*/sections/*.md", "_Prior learnings_");
+        expect(readerMains.size).toBe(12);
+        expect([...readerSections].sort()).toEqual([
+            "design-consultation",
+            "plan-case-review",
+            "plan-eng-review",
+            "qa-only",
+            "ship",
+        ]);
         const writers = new Set([
             ...skillConsumers("skills/*/SKILL.md", "_Capture learnings_"),
             ...skillConsumers("skills/*/sections/*.md", "_Capture learnings_"),
         ]);
-        const readers = new Set([
-            ...skillConsumers("skills/*/SKILL.md", "_Prior learnings_"),
-            ...skillConsumers("skills/*/sections/*.md", "_Prior learnings_"),
-        ]);
+        const readers = new Set([...readerMains, ...readerSections]);
         expect([...writers].filter((skill) => !readers.has(skill))).toEqual([]);
         expect([...readers].filter((skill) => !writers.has(skill))).toEqual(["learn"]);
     });

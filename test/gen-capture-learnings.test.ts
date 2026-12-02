@@ -30,8 +30,6 @@ describe("genCaptureLearnings", () => {
         expect(text).toContain("exits with code 0, report that the learning was saved");
         expect(text).toContain("If logging fails, report the actual error");
         expect(text).toContain("skip this optional record, and continue independent work with the results already obtained");
-        expect(OUTPUT).not.toContain("Use the existing Learning reader");
-        expect(OUTPUT).not.toContain("STOP dependent steps");
     });
 
     test("records only real discoveries that save a future session time", () => {
