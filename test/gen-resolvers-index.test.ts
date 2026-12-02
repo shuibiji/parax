@@ -11,6 +11,11 @@ import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 import {genPriorLearnings} from "../scripts/resolvers/gen-prior-learnings.ts";
 import {genCompletionAudit} from "../scripts/resolvers/gen-review-completion-audit.ts";
+import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capability-probe.ts";
+import {genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
+import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
+import {genDesignReviewPolicy} from "../scripts/resolvers/gen-design-review-policy.ts";
+import {genDesignReviewLite} from "../scripts/resolvers/gen-design-review-lite.ts";
 
 describe("gen-resolvers-index", () => {
 
@@ -42,6 +47,20 @@ describe("gen-resolvers-index", () => {
     test.each(["claude", "codex"])("forwards host context on %s", (hostName) => {
         const own = {...ctx, hostName};
         expect(RESOLVERS.DESIGN_SETUP!(own)).toBe(genDesignSetup(own));
+        expect(RESOLVERS.BROWSE_CAPABILITY_GATE!(own)).toBe(genBrowserCapabilityProbe("browse", hostName));
+        expect(RESOLVERS.REVIEW_PARALLEL_CHECKLISTS!({...own, skillName: "review"}))
+            .toBe(genReviewParallelChecklists("review", hostName));
+        expect(RESOLVERS.DESIGN_HTML_POLICY!(own)).toBe(genDesignHtmlPolicy(hostName));
+        expect(RESOLVERS.DESIGN_REVIEW_POLICY!(own)).toBe(genDesignReviewPolicy(hostName));
+        expect(RESOLVERS.DESIGN_REVIEW_LITE!(own)).toBe(genDesignReviewLite(hostName));
+    });
+    test("defaults omitted hostName to claude for host-aware resolvers", () => {
+        expect(RESOLVERS.BROWSE_CAPABILITY_GATE!(ctx)).toBe(genBrowserCapabilityProbe("browse", "claude"));
+        expect(RESOLVERS.REVIEW_PARALLEL_CHECKLISTS!({...ctx, skillName: "review"}))
+            .toBe(genReviewParallelChecklists("review", "claude"));
+        expect(RESOLVERS.DESIGN_HTML_POLICY!(ctx)).toBe(genDesignHtmlPolicy("claude"));
+        expect(RESOLVERS.DESIGN_REVIEW_POLICY!(ctx)).toBe(genDesignReviewPolicy("claude"));
+        expect(RESOLVERS.DESIGN_REVIEW_LITE!(ctx)).toBe(genDesignReviewLite("claude"));
     });
     test("returns an empty section index for codex", () => {
         expect(RESOLVERS.SECTION_INDEX!({...ctx, hostName: "codex"})).toBe("");

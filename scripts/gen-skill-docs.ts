@@ -205,7 +205,7 @@ export function renderTemplate(
         output = next;
     }
     if (output.includes("{{")) {
-        const named = output.match(/\{\{(\w+)\}\}/g);
+        const named = output.match(/\{\{(\w+(?::[\w-]+)?)\}\}/g);
         throw new Error(
             `unresolved placeholders in skill "${skillName}": ${named ? named.join(", ") : "(malformed {{ braces)"}`,
         );
@@ -447,7 +447,7 @@ interface GeneratedFile {
  * 判断生成标记是否位于构建写入的位置
  * @param content 文件内容
  */
-function hasGeneratedHeader(content: string): boolean {
+export function hasGeneratedHeader(content: string): boolean {
     const opening = /^---\r?\n/.exec(content);
     if (!opening) {
         return content.startsWith(GENERATED_MARKER);
@@ -697,7 +697,7 @@ function main(): void {
 
         const generatedSkillsRoot = join(outputRoot, host.hostSubdir, "skills");
         if (DRY_RUN && existsSync(generatedSkillsRoot)) {
-            for (const entry of readdirSync(generatedSkillsRoot, {withFileTypes: true})) {
+            for (const entry of readdirSync(generatedSkillsRoot, {withFileTypes: true}).sort((a, b) => a.name.localeCompare(b.name))) {
                 if (!entry.isDirectory() || expectedDirs.has(entry.name)) {
                     continue;
                 }
@@ -772,11 +772,11 @@ function main(): void {
         const sectionsDir = join(SKILLS_DIR, skillName, "sections");
         if (existsSync(sectionsDir)) {
             const tier = readTier(templates.get(skillName)!);
-            for (const fileName of readdirSync(sectionsDir)) {
+            for (const fileName of readdirSync(sectionsDir).sort()) {
                 if (!fileName.endsWith(".md.tmpl")) {
                     continue;
                 }
-                const sectionTemplate = readFileSync(join(sectionsDir, fileName), "utf8");
+                const sectionTemplate = readTemplate(join(sectionsDir, fileName));
                 assertSinglePreamble(sectionTemplate, `skills/${skillName}/sections/${fileName}`);
                 const sectionRendered = rewriteClaudeSkillInvocations(
                     applyToolRewrites(

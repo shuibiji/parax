@@ -5,7 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {getHostConfig} from "../hosts";
-import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {SKILL_PREAMBLE_TIERS, renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
 
@@ -62,6 +62,19 @@ function outputMarker(token: string, skill: string): string {
     return line;
 }
 
+/**
+ * 按正式构建规则读取模板所属 Skill 的前言层级
+ * @param rel 模板相对路径
+ * @returns 分段模板取所属主模板层级，主模板由 renderTemplate 自行读取
+ */
+function tierOf(rel: string): number | null | undefined {
+    if (!rel.includes("/sections/")) {
+        return undefined;
+    }
+    const skill = skillOf(rel) as keyof typeof SKILL_PREAMBLE_TIERS;
+    return SKILL_PREAMBLE_TIERS[skill];
+}
+
 describe("template and host render matrix", () => {
     test("the matrix contains main and section templates", () => {
         expect(templates.length).toBeGreaterThan(19);
@@ -71,7 +84,7 @@ describe("template and host render matrix", () => {
     for (const hostName of ["claude", "codex"] as const) {
         test(`${hostName} renders every template without unresolved placeholders`, () => {
             for (const rel of templates) {
-                const rendered = renderTemplate(source(rel), skillOf(rel), getHostConfig(hostName));
+                const rendered = renderTemplate(source(rel), skillOf(rel), getHostConfig(hostName), tierOf(rel));
                 expect(rendered, `${hostName}:${rel} rendered an empty product`).not.toBe("");
                 expect(rendered, `${hostName}:${rel} retained a placeholder`)
                     .not.toMatch(/\{\{[A-Z_]+(?::[\w-]+)?\}\}/);
@@ -97,8 +110,10 @@ describe("host resolver suppression removes complete sections", () => {
             const marker = outputMarker(token, skillOf(files[0]!));
             for (const rel of files) {
                 const skill = skillOf(rel);
-                const claude = renderTemplate(source(rel), skill, getHostConfig("claude"));
-                const stripped = renderTemplate(source(rel), skill, codex);
+                const text = source(rel);
+                const tier = tierOf(rel);
+                const claude = renderTemplate(text, skill, getHostConfig("claude"), tier);
+                const stripped = renderTemplate(text, skill, codex, tier);
                 expect(claude, `${rel} Claude product is missing ${token}`).toContain(marker);
                 expect(stripped, `${rel} Codex product still contains ${token}`).not.toContain(marker);
             }
@@ -111,7 +126,7 @@ describe("external-host rendering removes Claude runtime variables", () => {
         const codex = getHostConfig("codex");
         let rewritten = 0;
         for (const rel of templates) {
-            const rendered = renderTemplate(source(rel), skillOf(rel), codex);
+            const rendered = renderTemplate(source(rel), skillOf(rel), codex, tierOf(rel));
             const final = applyPathRewrites(rendered, codex);
             expect(final, `${rel} retained a PARAX_ROOT placeholder`).not.toContain("${PARAX_ROOT}");
             if (rendered.includes("${PARAX_ROOT}")) {

@@ -226,6 +226,7 @@ periodic("generated Codex planning host", () => {
             "Pass the accepted semantic fields directly to the production publish instruction",
             "exactly once, then report the canonical path and returned snapshot.",
             "Use these accepted semantic values:",
+            "title: Add bounded in-memory request cache.",
             "problemStatement: Repeated API queries perform the same network request.",
             "motivation: Avoid duplicate requests for the same cache key.",
             "constraints: Preserve uncached behavior and explicit invalidation.",
@@ -241,6 +242,7 @@ periodic("generated Codex planning host", () => {
             "distributionPlan: Ship with the existing package release.",
             "nextSteps: Implement the cache and focused tests.",
             "independentReviewEvidence: null.",
+            "reviewerConcerns: null.",
         ].join(" ");
         const startedAt = Date.now();
         let failure: unknown;
@@ -274,9 +276,11 @@ periodic("generated Codex planning host", () => {
                 .filter(({type}) => type === "agent_message")
                 .map(({text}) => text ?? "");
             const finalMessage = messages.at(-1) ?? "";
-            const commandOutput = commands
-                .map(({aggregated_output}) => aggregated_output ?? "")
-                .join("\n");
+            const publishCommands = commands.filter(({command, exit_code}) =>
+                (command ?? "").includes("parax-plan.ts")
+                && /\bpublish\b/.test(command ?? "")
+                && exit_code === 0,
+            );
 
             expect(stream.some(({type}) => type === "thread.started")).toBe(true);
             expect(stream.some(({type}) => type === "turn.completed")).toBe(true);
@@ -284,9 +288,10 @@ periodic("generated Codex planning host", () => {
             expect(commands.some(({command}) =>
                 (command ?? "").includes(`${skillName}/SKILL.md`)
             )).toBe(true);
-            expect(commandOutput).toContain("PLAN_PUBLISHED=");
-            expect(commandOutput).toContain("\"planPath\"");
-            expect(commandOutput).toContain("\"problemStatement\"");
+            expect(publishCommands).toHaveLength(1);
+            const publishOutput = publishCommands[0]!.aggregated_output ?? "";
+            expect(publishOutput).toContain("PLAN_PUBLISHED=");
+            expect(publishOutput).toContain("PLAN_SNAPSHOT=");
             expect(finalMessage).toMatch(/Plan|published|snapshot/i);
 
             const slugResult = spawnSync(
@@ -312,14 +317,20 @@ periodic("generated Codex planning host", () => {
             expect(body.indexOf("## Premises")).toBeLessThan(
                 body.indexOf("## Approaches Considered"),
             );
-            const snapshotMatch = /^PLAN_SNAPSHOT=(\{.+\})$/m.exec(commandOutput);
+            const publishedMatch = /^PLAN_PUBLISHED=(.+)$/m.exec(publishOutput);
+            expect(publishedMatch, "publish output is missing PLAN_PUBLISHED").not.toBeNull();
+            expect(publishedMatch![1]!.trim()).toBe(planPath);
+            const snapshotMatch = /^PLAN_SNAPSHOT=(\{.+\})$/m.exec(publishOutput);
             expect(snapshotMatch, "publish output is missing PLAN_SNAPSHOT").not.toBeNull();
             expect(JSON.parse(snapshotMatch![1]!)).toMatchObject({
+                planPath,
                 planBase: {
+                    title: "Add bounded in-memory request cache.",
                     sections: {
                         problemStatement: "Repeated API queries perform the same network request.",
                     },
                     independentReviewEvidence: null,
+                    reviewerConcerns: null,
                 },
             });
             expect(checkoutStateSnapshot(auth.root)).toEqual(fixtureBefore);

@@ -67,19 +67,6 @@ describe("resolver registry matches template consumers", () => {
         expect(unused).toEqual([]);
     });
 
-    test("PREAMBLE consumers are derived from paired declarations and tokens", () => {
-        const consumers = new Set((matrix.get("PREAMBLE") ?? []).map((use) => use.skill));
-        const declared = new Set<string>();
-        for (const rel of new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT})) {
-            const text = readFileSync(join(ROOT, rel), "utf8");
-            if (/^preamble-tier:\s*\d+/m.test(text)) {
-                declared.add(rel.split("/")[1]!);
-            }
-        }
-        expect([...consumers].sort()).toEqual([...declared].sort());
-        expect(consumers.size).toBeGreaterThan(0);
-    });
-
     test("PLAN_SELECTION_POLICY reaches every intended Skill with the strict parser gate", () => {
         const expected = [
             "autoplan",

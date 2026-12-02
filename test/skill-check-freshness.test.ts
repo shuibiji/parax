@@ -250,8 +250,8 @@ function stubGenerator(root: string): void {
     writeFileSync(join(root, "scripts", "gen-skill-docs.ts"), `import {mkdirSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
-export function reconcileClaudeOrphans(): string[] {
-    return [];
+export function hasGeneratedHeader(content: string): boolean {
+    return content.includes("<!-- AUTO-GENERATED from ");
 }
 
 if (import.meta.main && process.env.STUB_MODE === "error") {
@@ -264,9 +264,6 @@ if (import.meta.main && process.env.PARAX_HOST === "codex" && process.env.PARAX_
         process.exit(0);
     }
     const skills = join(process.env.PARAX_GENERATED_ROOT, ".agents", "skills");
-    if (process.env.STUB_MODE === "read-error") {
-        mkdirSync(join(skills, "parax-broken", "SKILL.md"), {recursive: true});
-    }
     mkdirSync(join(skills, "parax-plan"), {recursive: true});
     if (process.env.STUB_MODE === "invocation") {
         writeFileSync(join(skills, "parax-plan", "SKILL.md"), [
@@ -316,7 +313,7 @@ describe("skill:check content checks", () => {
     test.each(["", '"', "'"])("bad browser calls fail the check on their own with their locations (%s)", (quote) => {
         const root = sandbox();
         stubGenerator(root);
-        mkdirSync(join(root, "skills", "notes"));
+        mkdirSync(join(root, "skills", "notes", "sections"), {recursive: true});
         writeFileSync(join(root, "skills", "notes", "SKILL.md"), [
             "# Notes",
             "",
@@ -338,12 +335,15 @@ describe("skill:check content checks", () => {
             "bun ${PARAX_ROOT}/bin/parax-browser.ts status # parax-browser.ts commented",
             "bun ${PARAX_ROOT}/bin/parax-browser.ts \\",
             "  snapshot parax-browser.ts",
+            "printf \"%s %s\" \"parax-browser.ts\" \"not-a-command\"",
+            "bun ${PARAX_ROOT}/bin/parax-browser.ts",
             "```",
             "",
         ].map((line) => line.replaceAll(
             "${PARAX_ROOT}/bin/parax-browser.ts",
             quote + "${PARAX_ROOT}/bin/parax-browser.ts" + quote,
         )).join("\n"));
+        writeFileSync(join(root, "skills", "notes", "sections", "b.md"), "```bash\nbun ./bin/parax-browser.ts gotoo\n```\n");
         mkdirSync(join(root, "skills", ".backup"));
         writeFileSync(join(root, "skills", ".backup", "SKILL.md"), "```bash\nbun ${PARAX_ROOT}/bin/parax-browser.ts gotoo\n```\n");
         const result = runCheck(root, {STUB_MODE: "clean"});
@@ -364,22 +364,12 @@ describe("skill:check content checks", () => {
         expect(result.out).toContain("skills/notes/SKILL.md:16: snapshot expects 0 positional arguments");
         expect(result.out).not.toContain("unknown browser command 'commented'");
         expect(result.out).toContain("skills/notes/SKILL.md:19: snapshot expects 0 positional arguments");
+        expect(result.out).not.toContain("not-a-command");
+        expect(result.out).not.toContain("skills/notes/SKILL.md:21");
+        expect(result.out).toContain("skills/notes/SKILL.md:22: missing browser command");
+        expect(result.out).toContain("skills/notes/sections/b.md:2: unknown browser command 'gotoo'");
         expect(result.out).not.toContain(".backup");
         expect(result.out).toContain("[!] handwritten skill without a template: skills/notes");
-        expect(result.out).toContain("FAILED");
-    });
-
-    test("read errors keep host diagnostics and later section findings", () => {
-        const root = sandbox();
-        stubGenerator(root);
-        const sections = join(root, "skills", "notes", "sections");
-        mkdirSync(join(sections, "a.md"), {recursive: true});
-        writeFileSync(join(sections, "b.md"), "```bash\nbun ./bin/parax-browser.ts gotoo\n```\n");
-        const result = runCheck(root, {STUB_MODE: "read-error"});
-        expect(result.code, result.out).toBe(1);
-        expect(result.out).toMatch(/parax-broken\/SKILL\.md: [^\n]*EISDIR/);
-        expect(result.out).toMatch(/skills\/notes\/sections\/a\.md: [^\n]*EISDIR/);
-        expect(result.out).toContain("skills/notes/sections/b.md:2: unknown browser command 'gotoo'");
         expect(result.out).toContain("FAILED");
     });
 

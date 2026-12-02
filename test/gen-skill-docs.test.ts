@@ -9,6 +9,7 @@ import {join} from "node:path";
 import {getHostConfig} from "../hosts/index.ts";
 import {templateDirectories} from "../scripts/gen-llms-txt.ts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
+import {RESOLVERS} from "../scripts/resolvers";
 import {genTodosFormat} from "../scripts/resolvers/gen-todos-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -70,6 +71,13 @@ describe("renderTemplate", () => {
 
     test("rejects text that still contains placeholder braces", () => {
         expect(() => renderTemplate("{{ broken", "plan")).toThrow("unresolved placeholders");
+        RESOLVERS.LOOP_TEST = (_ctx, arg) => `{{LOOP_TEST:${arg ?? "next"}}}`;
+        try {
+            expect(() => renderTemplate("{{LOOP_TEST:step-1}}", "plan"))
+                .toThrow('unresolved placeholders in skill "plan": {{LOOP_TEST:step-1}}');
+        } finally {
+            delete RESOLVERS.LOOP_TEST;
+        }
     });
 });
 
@@ -382,11 +390,15 @@ describe("build entry rules", () => {
         expect(lf.stdout).toMatch(new RegExp(`TOTAL\\s+${totalLines} lines`));
         expect(lf.stdout.indexOf("TOTAL")).toBeLessThan(lf.stdout.indexOf("built "));
         const output = readFileSync(join(root, "skills/learn/SKILL.md"), "utf8");
+        const sectionOutput = readFileSync(join(root, "skills/ship/sections/tests.md"), "utf8");
         const template = join(root, "skills/learn/SKILL.md.tmpl");
+        const sectionTemplate = join(root, "skills/ship/sections/tests.md.tmpl");
         writeFileSync(template, readFileSync(template, "utf8").replaceAll("\n", "\r\n"));
+        writeFileSync(sectionTemplate, readFileSync(sectionTemplate, "utf8").replaceAll("\n", "\r\n"));
         const crlf = build();
         expect(crlf.exitCode, crlf.stderr).toBe(0);
         expect(readFileSync(join(root, "skills/learn/SKILL.md"), "utf8")).toBe(output);
+        expect(readFileSync(join(root, "skills/ship/sections/tests.md"), "utf8")).toBe(sectionOutput);
         const checked = build(["--dry-run"]);
         expect(checked.exitCode, checked.stderr).toBe(0);
         expect(checked.stdout).not.toContain("Token Budget");
@@ -671,10 +683,29 @@ describe("build entry rules", () => {
         expect(generated.files[0]!.content).toContain("/tools/parax-");
         expect(generated.files[0]!.content).not.toContain("/runtime/bin/");
     });
+
+    test("fails when a fixed preamble assignment is missing its production template", () => {
+        const {root, build} = buildSandbox();
+        rmSync(join(root, "skills/learn/SKILL.md.tmpl"));
+        const result = build();
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("preamble-contract: learn: fixed preamble assignment has no production template");
+    });
+
+    test("fails when external host configuration validation reports errors", () => {
+        const {root, build} = buildSandbox();
+        const codexFile = join(root, "hosts/codex.ts");
+        writeFileSync(codexFile, readFileSync(codexFile, "utf8").replace('hostSubdir: ".agents",', 'hostSubdir: "",'));
+        const outputRoot = tempDir();
+        const result = build([], {PARAX_HOST: "codex", PARAX_GENERATED_ROOT: outputRoot});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("host-config [codex]:");
+        expect(existsSync(join(outputRoot, ".agents"))).toBe(false);
+    });
 });
 
 describe("model option", () => {
-    test("rejects a missing or unknown model before building", () => {
+    test("rejects a missing or unknown model before building and applies a valid model override", () => {
         const root = tempDir();
         const missing = runBuild(["--model"], root);
         expect(missing.exitCode).toBe(1);
@@ -683,5 +714,11 @@ describe("model option", () => {
         expect(unknown.exitCode).toBe(1);
         expect(unknown.stderr).toContain("unknown model 'llama-3'");
         expect(existsSync(join(root, ".agents"))).toBe(false);
+
+        const overridden = runBuild(["--model=claude"], root);
+        expect(overridden.exitCode, overridden.stderr).toBe(0);
+        const plan = readFileSync(join(root, ".agents", "skills", "parax-plan", "SKILL.md"), "utf8");
+        expect(plan).toContain("**Todo-list discipline.**");
+        expect(plan).not.toContain("**Completion bias.**");
     });
 });

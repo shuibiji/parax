@@ -116,7 +116,8 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/gen-tasks-section.ts", "scripts/resolvers/gen-todos-policy.ts",
         "bin/parax-plan.ts", "bin/parax-design.ts", "bin/parax-phase-tasks.ts",
         "bin/parax-review-log.ts", "lib/plan-artifact.ts", "lib/design-artifact.ts",
-        "hosts/codex.ts", "scripts/host-docs.ts", "test/helpers/generated-host-products.ts",
+        "hosts/codex.ts", "scripts/host-docs.ts", "scripts/resolvers/index.ts",
+        "test/helpers/generated-host-products.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
         "test/helpers/autoplan-dual-voice.ts",
@@ -158,7 +159,8 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-design-consultation.test.ts": [
         "lib/design-daemon-client.ts", "lib/design-daemon-state.ts", "test/helpers/plan-case-fixture.ts",
-        "test/helpers/generated-host-products.ts", "test/helpers/skill-coverage-registry.ts",
+        "test/helpers/generated-host-products.ts", "scripts/resolvers/index.ts",
+        "test/helpers/skill-coverage-registry.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
         "test/helpers/command-file-operands.ts",
@@ -413,17 +415,17 @@ const suiteDependencies: Record<string, string[]> = {
         "test/skill-e2e-codex-real.test.ts",
         "bin/parax-codex-safety.ts", "hosts/codex/hooks/safety-hook*", "lib/careful-policy.ts",
         "bin/parax-codex.ts", "bin/parax-learning.ts",
-        "hosts/codex.ts", "scripts/host-docs.ts", "scripts/gen-skill-docs.ts",
+        "hosts/codex.ts", "scripts/host-docs.ts", "scripts/resolvers/index.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/*.md",
     ],
 
-    // Codex 计划宿主覆盖生成协议、真实执行和生产账本
+    // Codex 计划宿主覆盖生成协议、真实执行和评审记录
     "test/skill-e2e-codex-planning-host.test.ts": [
         "test/helpers/e2e-finalization.ts", "test/helpers/generated-host-products.ts",
-        "skills/plan-review/**", "scripts/resolvers/gen-planning-voice-protocol.ts",
-        "hosts/codex.ts", "scripts/gen-skill-docs.ts",
+        "skills/plan/**", "skills/plan-review/**", "scripts/resolvers/gen-planning-voice-protocol.ts",
+        "hosts/codex.ts", "scripts/resolvers/index.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
-        "bin/parax-review-log.ts", "bin/parax-slug.ts",
+        "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts",
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts",
     ],
 
