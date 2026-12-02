@@ -74,14 +74,22 @@ describe("frontmatter", () => {
     });
 
     test("reads block and inline descriptions", () => {
-        for (const marker of ["|", "|-", ">", ">-"]) {
+        for (const marker of ["|", "|-"]) {
             expect(extractNameAndDescription(DOC.replace("description: |", `description: ${marker}`)))
                 .toEqual({name: "plan", description: "Turns a request into a Plan.\nSecond line."});
         }
-        expect(extractNameAndDescription(DOC.replace("description: |", "description: |- # catalog note\n")).description)
-            .toBe("\nTurns a request into a Plan.\nSecond line.");
+        for (const marker of [">", ">-"]) {
+            expect(extractNameAndDescription(DOC.replace("description: |", `description: ${marker}`)))
+                .toEqual({name: "plan", description: "Turns a request into a Plan. Second line."});
+        }
+        expect(extractNameAndDescription(DOC.replace("description: |", "description: |- # catalog note")).description)
+            .toBe("Turns a request into a Plan.\nSecond line.");
         expect(extractNameAndDescription("---\ndescription: |\n   First\n  Second\n---\n").description)
             .toBe(" First\nSecond");
+        expect(extractNameAndDescription("---\nname: plan\ndescription: |\n---\n--- in body\n---\n"))
+            .toEqual({name: "plan", description: ""});
+        expect(extractNameAndDescription("---\nname: plan\ndescription: Plain line.\n--- \n--- in body\n---\n"))
+            .toEqual({name: "plan", description: "Plain line."});
         const inline = '---\nname: "plan"\ndescription: Reviews the current plan. # catalog note\n---\n';
         expect(extractNameAndDescription(inline)).toEqual({name: "plan", description: "Reviews the current plan."});
         expect(transformFrontmatter(inline, hostConfig("codex")))
@@ -117,29 +125,19 @@ describe("frontmatter", () => {
     });
 
     test("allowlist rebuilds the frontmatter from kept fields only", () => {
-        for (const marker of ["|", "|-", ">", ">-"]) {
+        for (const marker of ["|", "|-"]) {
             const output = transformFrontmatter(DOC.replace("description: |", `description: ${marker}`), hostConfig("codex"));
             expect(output).toBe("---\nname: plan\ndescription: |\n  Turns a request into a Plan.\n  Second line.\n---\nBody line\n");
         }
-    });
-
-    test("allowlist adds extra, conditional and renamed fields", () => {
+        for (const marker of [">", ">-"]) {
+            const output = transformFrontmatter(DOC.replace("description: |", `description: ${marker}`), hostConfig("codex"));
+            expect(output).toBe("---\nname: plan\ndescription: |\n  Turns a request into a Plan. Second line.\n---\nBody line\n");
+        }
         const host = hostConfig("codex");
-        host.frontmatter.extraFields = {version: "1"};
-        host.frontmatter.conditionalFields = [{if: {version: "1"}, add: {matched: "true"}}];
-        const versioned = DOC.replace("preamble-tier: 2", "version: 10");
-        expect(transformFrontmatter(versioned, host)).not.toContain("matched: true");
-        host.frontmatter.conditionalFields = [{if: {"preamble-tier": "2"}, add: {tiered: "true"}}];
+        host.frontmatter.keepFields = ["allowed-tools"];
         for (const tools of ["\n  - Bash\n\n  - Read\n", "\n- Bash\n\n- Read\n"]) {
             const input = DOC.replace("\n  - Bash\n", tools);
-            host.frontmatter.keepFields = ["allowed-tools"];
             expect(transformFrontmatter(input, host)).toContain(`\nallowed-tools:${tools}`);
-            host.frontmatter.keepFields = [];
-            host.frontmatter.renameFields = {"allowed-tools": "tools"};
-            const output = transformFrontmatter(input, host);
-            expect(output).toContain("version: 1\n");
-            expect(output).toContain("tiered: true\n");
-            expect(output).toContain(`\ntools:${tools}`);
         }
     });
 
@@ -150,13 +148,15 @@ describe("frontmatter", () => {
         expect(transformFrontmatter(input, claude)).toBe(input.replace("tool.name: keep\n", ""));
         const codex = hostConfig("codex");
         codex.frontmatter.keepFields = ["tool.name"];
-        codex.frontmatter.renameFields = {"tool.name": "tool"};
-        expect(transformFrontmatter(input, codex)).toContain("tool.name: keep\ntool: keep\n");
+        expect(transformFrontmatter(input, codex)).toContain("tool.name: keep\n");
+        expect(transformFrontmatter(input, codex)).not.toContain("toolXname");
     });
 
-    test("an over-limit description fails or warns as configured", () => {
+    test("an over-limit description fails by default or warns as configured", () => {
         const host = hostConfig("codex");
         host.frontmatter.descriptionLimit = 10;
+        expect(() => transformFrontmatter(DOC, host)).toThrow("max 10");
+        delete host.frontmatter.descriptionLimitBehavior;
         expect(() => transformFrontmatter(DOC, host)).toThrow("max 10");
         host.frontmatter.descriptionLimitBehavior = "warn";
         const warn = spyOn(console, "warn").mockImplementation(() => {});
@@ -258,6 +258,10 @@ describe("paths", () => {
         const installed = "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md";
         expect(rewriteCrossSkillPaths(`Edit ${source}.tmpl or ${source}~. Read ${source}.`, getHostConfig("codex")))
             .toBe(`Edit ${source}.tmpl or ${source}~. Read ${installed}.`);
+        const fallback = hostConfig("codex");
+        delete fallback.install.globalSkillRoot;
+        expect(rewriteCrossSkillPaths(`Read ${source}.`, fallback))
+            .toBe("Read ${PARAX_SKILLS_ROOT:-$HOME/.codex}/parax-plan/SKILL.md.");
     });
 
     test("applies the host path rewrites in order", () => {

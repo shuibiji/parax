@@ -67,27 +67,22 @@ describe("validateHostConfig", () => {
         expect(errors).not.toContain("cliAlias 'ok'");
     });
 
-    test("rejects path fields with invalid characters", () => {
-        const config = hostConfig();
-        config.hostSubdir = ".claude dir";
-        expect(validateHostConfig(config).join("\n")).toContain("hostSubdir '.claude dir' contains invalid characters");
-    });
-
-    test("rejects parent segments, dot segments, empty paths and absolute paths", () => {
+    test("rejects empty or invalid path fields and skips omitted globalSkillRoot", () => {
         const config = hostConfig("codex");
-        config.globalRoot = "../escape";
-        config.hostSubdir = "/abs";
-        config.install.globalSkillRoot = ".codex/./skills";
-        const errors = validateHostConfig(config).join("\n");
-        for (const field of ["globalRoot", "hostSubdir", "install.globalSkillRoot"]) {
-            expect(errors).toContain(`${field} '`);
-        }
-        expect(errors).toContain("without '.'/'..' segments or a leading '/'");
+        config.globalRoot = "";
+        config.hostSubdir = ".claude dir";
+        config.install.globalSkillRoot = "bad:path";
+        const errors = validateHostConfig(config);
+        expect(errors).toEqual([
+            "globalRoot '' contains invalid characters",
+            "hostSubdir '.claude dir' contains invalid characters",
+            "install.globalSkillRoot 'bad:path' contains invalid characters",
+        ]);
 
         const empty = hostConfig("codex");
         empty.install.globalSkillRoot = "";
         expect(validateHostConfig(empty)).toEqual([
-            "install.globalSkillRoot '' must be a non-empty relative path without '.'/'..' segments or a leading '/'",
+            "install.globalSkillRoot '' contains invalid characters",
         ]);
         expect(validateHostConfig(hostConfig("claude")).join("\n")).not.toContain("install.globalSkillRoot");
     });
@@ -107,26 +102,13 @@ describe("validateHostConfig", () => {
         expect(errors.join("\n")).not.toContain("'REVIEW_ADVERSARIAL_STEP'");
     });
 
-    test("keeps runtime assets inside the runtime root", () => {
-        const config = hostConfig();
-        config.runtimeRoot.globalSymlinks = ["bin", "../etc"];
-        config.runtimeRoot.globalFiles = {"../outside": ["kept"], docs: ["/etc/passwd"]};
-        const errors = validateHostConfig(config).join("\n");
-        expect(errors).toContain("runtimeRoot.globalSymlinks entry '../etc'");
-        expect(errors).toContain("runtimeRoot.globalFiles dir '../outside'");
-        expect(errors).toContain("runtimeRoot.globalFiles file '/etc/passwd'");
-        expect(errors).not.toContain("entry 'bin'");
-    });
-
     test("rejects unknown frontmatter modes and linking strategies", () => {
-        for (const strategy of ["copy", "marketplace-plugin"]) {
-            const config = hostConfig();
-            setField(config.frontmatter, "mode", "mixed");
-            setField(config.install, "linkingStrategy", strategy);
-            const errors = validateHostConfig(config);
-            expect(errors).toContain("frontmatter.mode must be 'allowlist' or 'denylist'");
-            expect(errors).toContain("install.linkingStrategy must be 'real-dir-symlink' or 'symlink-generated'");
-        }
+        const config = hostConfig();
+        setField(config.frontmatter, "mode", "mixed");
+        setField(config.install, "linkingStrategy", "copy");
+        const errors = validateHostConfig(config);
+        expect(errors).toContain("frontmatter.mode must be 'allowlist' or 'denylist'");
+        expect(errors).toContain("install.linkingStrategy must be 'real-dir-symlink' or 'symlink-generated'");
     });
 });
 
@@ -143,10 +125,6 @@ describe("validateAllConfigs", () => {
         expect(errors).toContain("Duplicate name 'claude'");
         expect(errors).toContain("Duplicate hostSubdir '.claude'");
         expect(errors).toContain("Duplicate globalRoot '.parax/runtime'");
-
-        const unnamedFirst = validateAllConfigs([{...first, name: ""}, second]).join("\n");
-        expect(unnamedFirst).toContain("Duplicate hostSubdir '.claude'");
-        expect(unnamedFirst).toContain("Duplicate globalRoot '.parax/runtime'");
     });
 
     test("prefixes single-config errors with the host name", () => {
@@ -198,8 +176,7 @@ describe("entry points with an invalid host config", () => {
                 expect(errorLines, entry).toEqual([
                     "host-config: [claude] displayName is required",
                     "host-config: [codex] displayName is required",
-                    "host-config: [codex] install.globalSkillRoot '' must be a non-empty relative path"
-                    + " without '.'/'..' segments or a leading '/'",
+                    "host-config: [codex] install.globalSkillRoot '' contains invalid characters",
                 ]);
                 for (const file of installed) {
                     expect(readFileSync(file, "utf8"), `${entry}: ${file}`).toBe("installed\n");

@@ -99,7 +99,7 @@ describe("paid test selection by changed files", () => {
             expect(skipped).toContain("test/skill-e2e-design-quality.test.ts");
             expect(skipped).toContain("test/skill-e2e-tdd-entry.test.ts");
         }
-        for (const path of ["model-overlays/gpt.md", "scripts/resolvers/index.ts"]) {
+        for (const path of ["model-overlays/gpt.md", "scripts/resolvers/index.ts", "scripts/host-config.ts", "hosts/index.ts"]) {
             const codexSuite = selectTests([path]);
             expect(codexSuite.reason).toBe("diff");
             expect(codexSuite.selected.sort()).toEqual([
@@ -109,6 +109,15 @@ describe("paid test selection by changed files", () => {
                 "test/skill-e2e-plan-design-review.test.ts",
             ]);
         }
+        expect(selectTests(["scripts/host-docs.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-careful-activation.test.ts",
+            "test/skill-e2e-carve-ab.test.ts",
+            "test/skill-e2e-codex-planning-host.test.ts",
+            "test/skill-e2e-codex-real.test.ts",
+            "test/skill-e2e-design-consultation.test.ts",
+            "test/skill-e2e-plan-design-review.test.ts",
+        ]);
+        expect(selectTests(["lib/codex-hooks.ts"]).selected).toContain("test/skill-e2e-codex-real.test.ts");
         for (const path of ["skills/plan/SKILL.md.tmpl", "bin/parax-plan.ts"]) {
             expect(selectTests([path]).selected).toContain("test/skill-e2e-codex-planning-host.test.ts");
         }

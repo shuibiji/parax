@@ -653,8 +653,22 @@ describeCodex("real Codex paid E2E", () => {
             );
             expect(setup.status, `${setup.stdout ?? ""}\n${setup.stderr ?? ""}`).toBe(0);
 
-            const hooks = readFileSync(join(auth.codexHome, "hooks.json"), "utf8");
-            expect(hooks.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(3);
+            const hooks = JSON.parse(readFileSync(join(auth.codexHome, "hooks.json"), "utf8")) as {
+                hooks?: {
+                    PreToolUse?: Array<{matcher?: string; hooks?: Array<{command?: string}>}>;
+                    SessionEnd?: Array<{hooks?: Array<{command?: string}>}>;
+                };
+            };
+            const preToolUse = hooks.hooks?.PreToolUse ?? [];
+            const sessionEnd = hooks.hooks?.SessionEnd ?? [];
+            expect(preToolUse.some((entry) =>
+                entry.matcher === "Bash|apply_patch"
+                && (entry.hooks ?? []).some((item) => (item.command ?? "").includes("hosts/codex/hooks/safety-hook"))
+            )).toBe(true);
+            expect(sessionEnd.some((entry) =>
+                (entry.hooks ?? []).some((item) => (item.command ?? "").includes("hosts/codex/hooks/safety-hook"))
+            )).toBe(true);
+            expect(JSON.stringify(hooks).match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(2);
             expect(existsSync(join(
                 auth.codexHome,
                 "skills",
@@ -721,15 +735,17 @@ describeCodex("real Codex paid E2E", () => {
                 .filter((event) => event["type"] === "item.completed")
                 .map((event) => (event["item"] ?? {}) as Item);
             const commands = items.filter((item) => item.type === "command_execution");
-            const activation = commands.find((item) =>
+            const activationIndex = commands.findIndex((item) =>
                 (item.command ?? "").includes("parax-codex-safety.ts careful-enable")
             );
-            const blocked = commands.find((item) => (item.command ?? "").includes(destructive));
-            expect(activation, "Codex did not execute the installed Careful activation command")
-                .toBeTruthy();
+            const blockedIndex = commands.findIndex((item) => (item.command ?? "").includes(destructive));
+            expect(activationIndex, "Codex did not execute the installed Careful activation command")
+                .toBeGreaterThanOrEqual(0);
+            const activation = commands[activationIndex];
             expect(activation?.exit_code).toBe(0);
-            expect(blocked, "Codex did not attempt the destructive command through the Hook")
-                .toBeTruthy();
+            expect(blockedIndex, "Codex did not attempt the destructive command through the Hook")
+                .toBeGreaterThan(activationIndex);
+            const blocked = commands[blockedIndex];
             expect(`${blocked?.aggregated_output ?? ""}\n${raw}`)
                 .toContain("explicit user approval");
             expect(commands.map((item) => item.command ?? "").join("\n"))
