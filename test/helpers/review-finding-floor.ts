@@ -96,18 +96,18 @@ export function unresolvedStatusErrors(
     }
     const errors: string[] = [];
     const isPlainSentinel = lastLine === "NO UNRESOLVED DECISIONS";
-    const isBulletUnderBlock = /^[-*]\s+\S/.test(lastLine) &&
+    const isBlockEnd = (/^[-*]\s+\S/.test(lastLine) || /^\+ [1-9]\d* unresolved from prior reviews$/.test(lastLine)) &&
         /\*\*UNRESOLVED DECISIONS:\*\*/.test(report);
-    if (!isPlainSentinel && !isBulletUnderBlock) {
+    if (!isPlainSentinel && !isBlockEnd) {
         errors.push(`Last non-empty line is not an unresolved status: ${JSON.stringify(lastLine.slice(0, 120))}`);
     }
     if (/^\*\*NO UNRESOLVED DECISIONS\*\*$/.test(lastLine)) {
         errors.push("Unresolved sentinel is bolded");
     }
-    if (/VERDICT/i.test(lastLine)) {
+    if (/^(?:\*\*)?VERDICT\b/i.test(lastLine)) {
         errors.push("Last line is VERDICT");
     }
-    if (/CODEX|CROSS-MODEL/i.test(lastLine)) {
+    if (/^(?:\*\*)?(?:CODEX|CROSS-MODEL)\b/i.test(lastLine)) {
         errors.push("Last line is CODEX or CROSS-MODEL");
     }
     return {lastLine, errors};

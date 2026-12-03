@@ -54,7 +54,7 @@ Main status is \`clean\` only when both \`unresolved\` and
 \`findings\` is zero and \`issues_found\` otherwise. Standalone records never carry \`via\`, and
 \`source:"unavailable"\` is never persisted.
 
-An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record for each review type and phase
+An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record within the last seven days for each review type and phase
 in that Plan's history, and only when it belongs to the current branch. Otherwise publish a new record,
 even when older history matches. Any invalid main or Outside Voice value
 rejects the whole batch before publication. If saving is uncertain, apply these reuse rules when checking
@@ -71,7 +71,7 @@ consumers use the Ledger rather than the Plan report to determine whether Plan R
 
 If the Plan has no UI, skip this ledger write.
 
-**PLAN MODE EXCEPTION:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
+**PLAN MODE EXCEPTION — ALWAYS RUN:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
 After publishing the Plan and phase tasks, use the four verified values from the
 Completion Summary. ${todoTiming} Pass only the fields shown below:
 
@@ -100,7 +100,7 @@ Dashboard and Report from these frozen values.`;
     }
 
     const engineeringReview = skillName === "plan-eng-review";
-    const caseReview = skillName === "plan-case-review";
+    const caseReview = !engineeringReview;
 
     let counts: string;
     if (engineeringReview) {
@@ -139,7 +139,7 @@ branch's JSONL file; \`read\` later merges plan-bound rows from every branch log
 continues to match the selected project plan after a branch switch.
 
 \`\`\`bash
-echo '{"type":"${skillName}","plan":"<basename>","status":"<clean|${engineeringReview ? "issues_open" : "issues_found"}>",${counts}}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
+echo '{"type":"${engineeringReview ? "plan-eng-review" : "plan-case-review"}","plan":"<basename>","status":"<clean|${engineeringReview ? "issues_open" : "issues_found"}>",${counts}}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
 ${engineeringReview ? "Use the verified counts and scope mode from this run's Completion Summary:" : "Substitute every placeholder from this run's actual findings:"}

@@ -40,23 +40,7 @@ the Report also includes fresh branch-scoped Codex evidence. The report file has
 readback. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
-The command strictly reads every Review Ledger candidate. For the Dashboard, it keeps only records
-bound to this exact Plan, ignores records older than seven days, selects the latest record per type,
-counts runs, and computes commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
-Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
-Case outside results are excluded from the planning Outside Voice row.
-Outside Voice combines the exact Plan's \`outside-voice\` records with
-\`phase:"plan-review"\` or \`phase:"plan-eng-review"\`, counts both, and displays the latest. Its
-status displays \`source\`, \`findings\`, and the consensus counts, which are zero for these single-source
-records. Branch-scoped Outside Voice rows from other phases do not feed
-this Dashboard. \`autoplan-voices\` and \`design-outside-voices\` are audit-only and do not feed the
-Dashboard, Report, or gates. The Dashboard also displays the effective \`skip_eng_review\` value
-without changing any review status.
-
-Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
-decisions made. Autoplan design records display their status and source without fabricated scores. TypeScript owns the five table columns, row order, status labels, mode, configuration
-value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
-the Dashboard in model output.
+TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective \`skip_eng_review\` value, and writes the report file. Audit-only records (\`autoplan-voices\`, \`design-outside-voices\`) do not feed the Dashboard, Report, or gates. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
 
 A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
 hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.`;

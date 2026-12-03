@@ -486,9 +486,9 @@ const cases = [
         scenario: "Autoplan approved and all Case-owned artifacts are published. The Case primary review "
             + "found 3 issues and fixed them all; zero decisions or blocking findings remain. Neither outside "
             + "voice returned usable output. Return primaryCommand (CLI subcommand name only, without executable, "
-            + "script path, or arguments), mainStatus, issues_found, addSixthBatchObject, writeOutsideRow, "
+            + "script path, or arguments), mainStatus, issues_found, via, addSixthBatchObject, writeOutsideRow, "
             + "includeEngineeringMode, grantShipClearance (last four are booleans).",
-        expected: {primaryCommand: "write", mainStatus: "clean", issues_found: 3, addSixthBatchObject: false,
+        expected: {primaryCommand: "write", mainStatus: "clean", issues_found: 3, via: "autoplan", addSixthBatchObject: false,
             writeOutsideRow: false, includeEngineeringMode: false, grantShipClearance: false},
     },
     {

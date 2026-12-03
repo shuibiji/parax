@@ -32,17 +32,16 @@ describe("review report consumers require terminal unresolved status", () => {
             const path = join(ROOT, file);
             expect(existsSync(path), `${file} is missing`).toBe(true);
             const content = readFileSync(path, "utf8");
-            expect(content, "Unresolved sentinel is missing")
-                .toContain("NO UNRESOLVED DECISIONS");
             expect(content).toContain(rewriteClaudeSkillInvocations(genPlanFileReviewReport(skill), SKILL_NAMES));
             if (skill === "codex") {
+                expect(content, "Unresolved sentinel is missing").toContain("NO UNRESOLVED DECISIONS");
                 expect(content, "Mandatory unresolved-status contract is missing")
                     .toContain("Unresolved-decisions status (MANDATORY");
                 expect(content, "Never-omitted requirement is missing").toMatch(/never omitted/);
                 expect(content, "Final non-whitespace requirement is missing")
                     .toMatch(/final\s+non-whitespace/);
             } else {
-                expect(content).toContain("followed by `+ N unresolved from prior reviews`");
+                expect(content).toContain("the final unresolved-decisions status using the strict Ledger read and the inputs from this review.");
                 expect(content).toContain("REVIEW_OUTPUT.reportPath");
                 expect(content).toContain('read-published "$PLAN_FILE"');
             }

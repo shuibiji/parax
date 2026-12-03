@@ -23,13 +23,6 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("complete current snapshot's approved mockup paths");
         expect(output).toContain("use the strict `PLAN_SNAPSHOT` retained when that Plan was selected");
     });
-    test("planning Case evidence is informational and does not expand outside aggregation", () => {
-        const output = genReviewDashboard("plan-case-review");
-        expect(output).toContain("it grants no Ship clearance");
-        expect(output).toContain("Case outside results are excluded");
-    });
-
-
     test.each(["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"])("%s uses the shared report renderer", (skill) => {
         const output = genReviewDashboard(skill);
         expect(output).toContain(`render-report "$PLAN_FILE" --review ${skill} \\\n  --cross-model "\${CROSS_MODEL:-}" || exit $?`);
@@ -39,18 +32,15 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("the Dashboard does not show it");
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
         expect(output).toContain("A failure stops both outputs");
-        expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
         expect(output.replace(/\s+/g, " ")).toContain("Both outputs come from one strict Ledger read and share the same fresh Plan-bound records; the Report also includes fresh branch-scoped Codex evidence.");
-        expect(output.replace(/\s+/g, " ")).toContain("For the Dashboard, it keeps only records bound to this exact Plan");
+        expect(output).toContain("TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days");
+        expect(output).toContain("renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file.");
+        expect(output).toContain("Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates.");
+        expect(output).toContain("Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.");
     });
     test("planning output regenerates when the inputs change", () => {
         const output = genReviewDashboard("plan-review").replace(/\s+/g, " ");
         expect(output).toContain("If the inputs change, regenerate using the current exact Plan and review inputs.");
-    });
-    test("planning Dashboard describes both real design record shapes", () => {
-        const output = genReviewDashboard("plan-review").replace(/\s+/g, " ");
-        expect(output).toContain("Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and decisions made.");
-        expect(output).toContain("Autoplan design records display their status and source without fabricated scores");
     });
     test("generic Outside Voice rows respect optional Plan ownership", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");

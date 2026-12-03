@@ -33,7 +33,7 @@
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 规划评审 | 同一快照生成固定状态表和报告临时正文，返回 dashboard/reportPath 两个字符串字段；比对结论和本次未决项只进报告 | render-report 严格读回 tmp/review-report-<unique>.md 后返回；主会话原样展示并把同次 reportPath 交给报告发布步骤，成功后清理；生成或读回失败停止，不使用部分结果；输入变化重新生成；带当前评审名称和本次未决项；适用时附一行比对结论，否则交空值 | 四个规划评审的模板和成品都有状态表，包括 plan-case-review；固定返回结构和实际报告路径；比对结论和未决项不进 Dashboard |
-| 设计记录来源 | 两种记录按真实字段展示，不改写 TypeScript 输出 | 独立记录有评分；Autoplan 只有状态和来源 | 两种记录形状的文字断言和真实 CLI 读写 |
+| 设计记录来源 | 两种记录按真实字段展示，不改写 TypeScript 输出 | 独立记录有评分；Autoplan 只有状态和来源 | 规划版调用契约断言和真实 CLI 验证 |
 | 编排来源 | 最新记录带 via 就显示来源 | 不带 via 按独立运行显示 | 各类记录的来源显示 |
 | 空历史或坏数据 | 分别处理 | 空数组可用，非零停止 | 两路径断言 |
 | 规划 Outside Voice | 同一 Plan 的需求评审和工程评审外部记录合并显示 | 只取 plan-review / plan-eng-review，排除 Case 外审、其他 Plan、过期和分支审计记录 | 真实写入与 render-report 验证只取这两个阶段 |
@@ -52,4 +52,4 @@ parax-review-log.ts read/render-report；parax-config.ts get skip_eng_review（�
 
 ## Tests
 
-test/gen-review-dashboard.test.ts 验证生成规则，并用临时参数记录器执行四种规划调用及通用 read/config 命令，检查普通和含空格安装路径的参数与输入；test/resolver-sections-contract.test.ts 核对同次展示和发布的文字接线；test/review-log-project-plan.test.ts 的定向命令用例验证实际筛选和报告字节。生成文字和模拟命令不证明模型遵循，也不等于完整业务流程已通过。
+test/gen-review-dashboard.test.ts 验证生成规则，并用临时参数记录器执行四种规划调用及通用 read/config 命令，检查普通和含空格安装路径的参数与输入；test/resolver-sections-contract.test.ts 核对同次展示和发布的文字接线；test/review-log-project-plan.test.ts 的定向命令用例验证实际筛选和报告字节。生成文字和模拟命令仅验证指令拼装与参数传递，模型遵循与业务效果由独立评测核验。

@@ -493,23 +493,7 @@ the Report also includes fresh branch-scoped Codex evidence. The report file has
 readback. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
-The command strictly reads every Review Ledger candidate. For the Dashboard, it keeps only records
-bound to this exact Plan, ignores records older than seven days, selects the latest record per type,
-counts runs, and computes commit drift. The rows are Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review.
-Case shows its actual runs, status, findings and unresolved count; it grants no Ship clearance.
-Case outside results are excluded from the planning Outside Voice row.
-Outside Voice combines the exact Plan's `outside-voice` records with
-`phase:"plan-review"` or `phase:"plan-eng-review"`, counts both, and displays the latest. Its
-status displays `source`, `findings`, and the consensus counts, which are zero for these single-source
-records. Branch-scoped Outside Voice rows from other phases do not feed
-this Dashboard. `autoplan-voices` and `design-outside-voices` are audit-only and do not feed the
-Dashboard, Report, or gates. The Dashboard also displays the effective `skip_eng_review` value
-without changing any review status.
-
-Standalone Plan Design Review's Status cell shows its status, initial and final scores, unresolved count, and
-decisions made. Autoplan design records display their status and source without fabricated scores. TypeScript owns the five table columns, row order, status labels, mode, configuration
-value, and final bytes. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild
-the Dashboard in model output.
+TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file. Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
 
 A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
 hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.
@@ -520,19 +504,7 @@ After displaying the Dashboard from `REVIEW_OUTPUT`, publish the already generat
 `REVIEW_OUTPUT.reportPath`. Do not read the Ledger again or regenerate the report. Do not calculate
 values or rewrite the generated Markdown.
 
-TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
-Voice, Plan Eng Review, Plan Design Review, Plan Case Review, and Codex Review rows. The Codex Review row
-uses this branch's `codex-review` records, which carry no Plan, and says it is this branch's result. Outside Voice includes only the selected Plan's
-`outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`, counting both and
-displaying the latest. The report uses the latest fresh Plan Review,
-Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews.
-It appends `eng review required` when Eng Review is not clean and not skipped globally. This summary
-neither changes any review's status nor requires another review to pass before this Skill completes.
-TypeScript also owns the applicable CODEX summary, VERDICT, MODE, SCOPE, and the final unresolved-decisions
-status: the unbolded `NO UNRESOLVED DECISIONS`, or a `**UNRESOLVED DECISIONS:**` block with one bullet per
-open item the Review Status step passed for this review, followed by `+ N unresolved from prior reviews`
-when the other review types' latest fresh records still leave N > 0 unresolved. The CROSS-MODEL line appears only when
-the Review Status step passed a one-line overlap analysis to render-report; TypeScript places it before VERDICT.
+TypeScript renders the full report table (including branch-scoped Codex Review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional CODEX and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
 
 Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 

@@ -172,7 +172,7 @@ describe("review ledger write contract", () => {
         expect(planReview).toContain('"scope_accepted":N');
         expect(planReview).toContain('"scope_deferred":N');
         expect(planReview).toContain("derives `type`, `plan`, `phase`, `status`, `ts`, and `commit`");
-        expect(planReview).toContain("reuses only the latest valid record for each review type and phase");
+        expect(planReview).toContain("reuses only the latest valid record within the last seven days for each review type and phase");
         expect(planReview).toContain('"planReview":{"unresolved":N');
         expect(planReview).toContain('"outsideVoice":null');
         expect(planReview).toContain(
@@ -193,19 +193,12 @@ describe("review ledger write contract", () => {
             expect(dashboard).toContain('parax-review-log.ts" render-report "$PLAN_FILE"');
             expect(dashboard).toContain("`REVIEW_OUTPUT`");
             expect(dashboard).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
-            expect(dashboard).toContain("keeps only records bound to this exact Plan");
-            expect(dashboard).toContain("Plan Review, Outside Voice, Plan Eng Review, Plan Design Review, and Plan Case Review");
-            expect(dashboard).toContain(
-                'Outside Voice combines the exact Plan\'s `outside-voice` records with `phase:"plan-review"` or `phase:"plan-eng-review"`',
-            );
-            expect(dashboard).toContain("`source`, `findings`, and the consensus counts");
-            expect(dashboard).toContain("displays the effective `skip_eng_review` value");
+            expect(dashboard).toContain("TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days");
+            expect(dashboard).toContain("renders the five-column Dashboard with the effective `skip_eng_review` value");
             expect(dashboard).toContain("Do not parse JSONL, calculate counts");
-            expect(dashboard).toContain("`design-outside-voices` are audit-only");
+            expect(dashboard).toContain("Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates.");
             expect(report).toContain("`REVIEW_OUTPUT.reportPath`");
-            expect(report).toContain("Review / Trigger / Why / Runs / Status / Findings table");
-            expect(report).toContain("latest fresh Plan Review, Plan Design Review, Plan Case Review, and Plan Eng Review");
-            expect(report).toContain("`eng review required`");
+            expect(report).toContain("TypeScript renders the full report table (including branch-scoped Codex Review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional CODEX and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.");
             expect(report).toContain("Do not read the Ledger again or regenerate the report");
             expect(report).toContain('"$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP"');
             expect(report).toContain('"$PLAN_FILE" "$REPORT_PLAN_TEMP"');

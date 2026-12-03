@@ -35,19 +35,7 @@ After displaying the Dashboard from \`REVIEW_OUTPUT\`, publish the already gener
 \`REVIEW_OUTPUT.reportPath\`. Do not read the Ledger again or regenerate the report. Do not calculate
 values or rewrite the generated Markdown.
 
-TypeScript owns the Review / Trigger / Why / Runs / Status / Findings table with Plan Review, Outside
-Voice, Plan Eng Review, Plan Design Review, Plan Case Review, and Codex Review rows. The Codex Review row
-uses this branch's \`codex-review\` records, which carry no Plan, and says it is this branch's result. Outside Voice includes only the selected Plan's
-\`outside-voice\` records with \`phase:"plan-review"\` or \`phase:"plan-eng-review"\`, counting both and
-displaying the latest. The report uses the latest fresh Plan Review,
-Plan Design Review, Plan Case Review, and Plan Eng Review to list clean reviews.
-It appends \`eng review required\` when Eng Review is not clean and not skipped globally. This summary
-neither changes any review's status nor requires another review to pass before this Skill completes.
-TypeScript also owns the applicable CODEX summary, VERDICT, MODE, SCOPE, and the final unresolved-decisions
-status: the unbolded \`NO UNRESOLVED DECISIONS\`, or a \`**UNRESOLVED DECISIONS:**\` block with one bullet per
-open item the Review Status step passed for this review, followed by \`+ N unresolved from prior reviews\`
-when the other review types' latest fresh records still leave N > 0 unresolved. The CROSS-MODEL line appears only when
-the Review Status step passed a one-line overlap analysis to render-report; TypeScript places it before VERDICT.
+TypeScript renders the full report table (including branch-scoped Codex Review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional CODEX and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
 
 Set \`REVIEW_REPORT_TEMP\` to the exact \`REVIEW_OUTPUT.reportPath\`, then prepare a new complete revision:
 
@@ -105,6 +93,7 @@ Each review type logs different fields:
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **plan-case-review**: \`status\`, \`unresolved\`, \`issues_found\`, \`commit\`
   → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when the file exists
+- **outside-voice**: \`status\`, \`findings\`, \`consensus_confirmed\`, \`consensus_disagree\`, \`commit\` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree"
 - **codex-review**: \`status\`, \`gate\`, \`findings\`, \`findings_fixed\`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
@@ -129,7 +118,7 @@ Produce this markdown table:
 | Design Review | \`/parax-plan-design-review\` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
 | Plan Case Review | \`/parax-plan-case-review\` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | \`/parax-plan-eng-review\`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| Codex Review | \`/parax-codex review\`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
+| Codex Review | \`/parax-codex review\`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
 \`\`\`
 
 **Plan Review row** — aggregate \`type:"plan-review"\` entries for the current plan

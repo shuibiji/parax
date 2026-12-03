@@ -125,6 +125,29 @@ describe("review finding-floor checks", () => {
             .toEqual([]);
     });
 
+    test.each([
+        "+ 1 unresolved from prior reviews",
+        "+ 12 unresolved from prior reviews",
+        "- Confirm the VERDICT wording",
+        "- Resolve the CODEX finding",
+        "* Compare CROSS-MODEL evidence",
+    ])("accepts the unresolved block ending %s", (lastLine) => {
+        const report = `**VERDICT:** pending\n\n**UNRESOLVED DECISIONS:**\n${lastLine}\n`;
+        expect(unresolvedStatusErrors(report)).toEqual({lastLine, errors: []});
+    });
+
+    test("prior unresolved counts require the block and a positive integer", () => {
+        expect(unresolvedStatusErrors("+ 1 unresolved from prior reviews").errors).not.toEqual([]);
+        for (const count of ["0", "-1", "1.5"]) {
+            expect(unresolvedStatusErrors(`**UNRESOLVED DECISIONS:**\n+ ${count} unresolved from prior reviews`).errors)
+                .not.toEqual([]);
+        }
+        for (const label of ["**CODEX:** fixed", "**CROSS-MODEL:** overlap", "VERDICT: pending"]) {
+            expect(unresolvedStatusErrors(`**UNRESOLVED DECISIONS:**\n- Open item\n${label}`).errors)
+                .not.toEqual([]);
+        }
+    });
+
     describe.each(["plan-review", "plan-eng-review"])("%s publication receipts", (skill) => {
         const plan = "/project/tester--main-plan-20260801-000000.md";
         /**

@@ -869,6 +869,7 @@ Each review type logs different fields:
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **plan-case-review**: `status`, `unresolved`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when the file exists
+- **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree"
 - **codex-review**: `status`, `gate`, `findings`, `findings_fixed`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
 
@@ -893,7 +894,7 @@ Produce this markdown table:
 | Design Review | `/parax:plan-design-review` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
 | Plan Case Review | `/parax:plan-case-review` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | `/parax:plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| Codex Review | `/parax:codex review`    | Independent 2nd opinion        | {runs} | {gate}  | {findings} |
+| Codex Review | `/parax:codex review`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
 ```
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan

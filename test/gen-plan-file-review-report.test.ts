@@ -10,7 +10,7 @@ describe("gen-plan-file-review-report", () => {
         const output = genPlanFileReviewReport(skill);
         expect(output).toContain("REVIEW_OUTPUT.reportPath");
         expect(output).toContain("Do not read the Ledger again");
-        expect(output).toContain('`phase:"plan-review"` or `phase:"plan-eng-review"`');
+        expect(output).toContain("Plan-scoped planning Outside Voice");
         expect(output.replace(/\s+/g, " ")).toContain("keeps the exact independent CASE file link in its Findings cell, labeled with its actual filename");
         expect(output).toContain("unique terminal `## PARAX REVIEW REPORT`");
     });
@@ -32,6 +32,8 @@ describe("gen-plan-file-review-report", () => {
     test("generic report rows count fresh scoped runs and use the latest results", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
         expect(output).toContain("| Outside Voice |");
+        expect(output).toContain('- **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree"');
+        expect(output).toContain("| Codex Review | `/parax-codex review` | Independent second opinion, this branch |");
         expect(output).toContain("the selected Plan's `type:\"outside-voice\"` records with `phase:\"plan-review\"` or `phase:\"plan-eng-review\"`");
         expect(output).toContain("For each row, first apply the Plan or branch scope described below and discard records older than seven days. Set Runs to the number of remaining records and take Status and Findings from the latest remaining record of that type. Use those selected results for VERDICT; a row with no remaining records is not run.");
     });
@@ -119,24 +121,23 @@ ${block}`], {
     });
 
     test("both versions carry this branch's Codex row", () => {
-        expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("Plan Case Review, and Codex Review rows. The Codex Review row uses this branch's `codex-review` records, which carry no Plan, and says it is this branch's result.");
-        expect(genPlanFileReviewReport("plan-review")).toContain("CODEX summary");
+        expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("including branch-scoped Codex Review and Plan-scoped planning Outside Voice");
+        expect(genPlanFileReviewReport("plan-review")).toContain("optional CODEX and CROSS-MODEL lines");
         expect(genPlanFileReviewReport("codex").replace(/\s+/g, " ")).toContain("and say in the row that it is this branch's result.");
         expect(genPlanFileReviewReport("codex")).toContain("Render the `gate` field (pass | fail | advisory) in the Status column.");
         expect(genPlanFileReviewReport("codex")).toContain("- **CODEX:** Summarize the fixes from the latest record selected for the Codex Review row in one line. Omit this line if the row has no selected record.");
     });
 
-    test("planning version takes CROSS-MODEL from the line passed to render-report", () => {
-        expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("The CROSS-MODEL line appears only when the Review Status step passed a one-line overlap analysis to render-report; TypeScript places it before VERDICT.");
+    test("both versions keep optional CROSS-MODEL reporting", () => {
+        expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("optional CODEX and CROSS-MODEL lines");
         expect(genPlanFileReviewReport("codex")).toContain("- **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis");
     });
 
-    test("planning version ends with this review's open items and the other reviews' unresolved count", () => {
-        expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("the final unresolved-decisions status: the unbolded `NO UNRESOLVED DECISIONS`, or a `**UNRESOLVED DECISIONS:**` block with one bullet per open item the Review Status step passed for this review, followed by `+ N unresolved from prior reviews` when the other review types' latest fresh records still leave N > 0 unresolved.");
+    test("planning version delegates the final unresolved status to the renderer", () => {
+        expect(genPlanFileReviewReport("plan-review").replace(/\s+/g, " ")).toContain("the final unresolved-decisions status using the strict Ledger read and the inputs from this review.");
     });
 
-    test("both versions require an engineering review only when it is not clean and not skipped globally", () => {
-        expect(genPlanFileReviewReport("plan-eng-review").replace(/\s+/g, " ")).toContain("It appends `eng review required` when Eng Review is not clean and not skipped globally.");
+    test("generic report requires an engineering review only when it is not clean and not skipped globally", () => {
         const generic = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
         expect(generic).toContain("If the latest Eng Review is clean, no configuration lookup is needed.");
         expect(generic).toContain("reuse this run's successful `skip_eng_review` result if available. Only if there is no such result, read it with");

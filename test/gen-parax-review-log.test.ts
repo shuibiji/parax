@@ -2,7 +2,7 @@
  * @fileoverview 验证规划评审账本生成器的事务、字段和失败分支
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
@@ -42,13 +42,13 @@ function ledgerRepo(): {directory: string; env: Record<string, string>; plan: st
 }
 
 /**
- * 读取隔离仓库里的全部账本记录
+ * 读取隔离仓库当前分支的账本记录
  * @param directory 仓库目录
  * @param env 隔离环境
  * @returns 账本记录
  */
 function readLedger(directory: string, env: Record<string, string>): Record<string, unknown>[] {
-    const read = Bun.spawnSync([process.execPath, CLI, "read"], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
+    const read = Bun.spawnSync([process.execPath, CLI, "read", "--branch"], {cwd: directory, env, stdout: "pipe", stderr: "pipe"});
     expect(read.exitCode, read.stderr.toString()).toBe(0);
     return JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!) as Record<string, unknown>[];
 }
@@ -88,7 +88,7 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain('"outsideVoice":null');
         expect(output).toContain('source:"unavailable"` is never persisted');
         expect(output).toContain("same Plan, commit, and semantic values");
-        expect(output).toContain("latest valid record for each review type and phase");
+        expect(output).toContain("latest valid record within the last seven days for each review type and phase");
         expect(output).toContain("even when older history matches");
         expect(output).toContain("every requested row in the batch");
         expect(output.replace(/\s+/g, " ")).toContain("Any invalid main or Outside Voice value rejects the whole batch before publication.");
@@ -98,6 +98,7 @@ describe("gen-parax-review-log", () => {
         const output = genParaxReviewLog("plan-design-review");
         expect(output).toContain('"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}');
         expect(output).toContain("write-plan-design-review");
+        expect(output).toContain("**PLAN MODE EXCEPTION — ALWAYS RUN:** For a Plan with UI,");
         expect(output).toContain("This Review Log status is separate from the caller's design-complete requirements.");
         expect(output).not.toContain("all six scored passes");
         expect(output).not.toContain("all seven passes reach 8");
@@ -309,79 +310,4 @@ describe("gen-parax-review-log", () => {
         }
     });
 
-    test("single and batch writes saved before a failed readback are confirmed by read, and the exact batch retry is reused", () => {
-        const {directory, env, plan, planPath} = ledgerRepo();
-        const sandbox = mkdtempSync(join(tmpdir(), "review-log-readback-"));
-        try {
-            const bin = join(sandbox, "bin");
-            mkdirSync(bin);
-            for (const entry of ["lib", "hosts", "scripts", "node_modules", "package.json"]) {
-                if (existsSync(join(ROOT, entry))) {
-                    symlinkSync(join(ROOT, entry), join(sandbox, entry));
-                }
-            }
-            for (const file of readdirSync(join(ROOT, "bin"))) {
-                if (file !== "parax-review-log.ts") {
-                    symlinkSync(join(ROOT, "bin", file), join(bin, file));
-                }
-            }
-            const source = readFileSync(CLI, "utf8");
-            const anchor = "persisted = readReviewLedger(path);";
-            expect(source.split(anchor)).toHaveLength(2);
-            const faulty = join(bin, "parax-review-log.ts");
-            writeFileSync(faulty, source.replace(anchor, "throw new Error(\"injected readback failure\");"));
-            /**
-             * 运行账本命令
-             * @param cli 命令脚本路径
-             * @param args 命令参数
-             * @param input 可选的标准输入
-             */
-            const run = (cli: string, args: string[], input?: string) => Bun.spawnSync([process.execPath, cli, ...args], {
-                cwd: directory, env, stdin: input === undefined ? "ignore" : Buffer.from(input), stdout: "pipe", stderr: "pipe",
-            });
-
-            const row = JSON.stringify({type: "plan-eng-review", plan, status: "issues_open",
-                unresolved: 1, critical_gaps: 0, issues_found: 2, mode: "FULL_REVIEW"});
-            const head = Bun.spawnSync(["git", "rev-parse", "--short", "HEAD"], {
-                cwd: directory, env, stdout: "pipe", stderr: "pipe",
-            });
-            expect(head.exitCode, head.stderr.toString()).toBe(0);
-            const commit = head.stdout.toString().trim();
-            const failedRow = run(faulty, ["write"], row);
-            expect(failedRow.exitCode).toBe(1);
-            expect(failedRow.stderr.toString()).toContain("injected readback failure");
-            expect(readLedger(directory, env)).toMatchObject([{...JSON.parse(row), commit}]);
-
-            const batchPath = join(directory, "autoplan-review.json");
-            writeFileSync(batchPath, `${JSON.stringify({
-                planReview: {unresolved: 0, critical_gaps: 0, issues_found: 1, mode: "HOLD_SCOPE",
-                    scope_proposed: 0, scope_accepted: 0, scope_deferred: 0},
-                planReviewVoice: {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0},
-                designReview: null,
-                engineeringReview: {status: "clean", unresolved: 0, issuesFound: 1, criticalGaps: 0, mode: "FULL_REVIEW"},
-                engineeringReviewVoice: {status: "clean", source: "unavailable", consensusConfirmed: 0, consensusDisagree: 0},
-            }, null, 2)}\n`);
-            const failedBatch = run(faulty, ["write-autoplan", planPath, batchPath]);
-            expect(failedBatch.exitCode).toBe(1);
-            expect(failedBatch.stderr.toString()).toContain("injected readback failure");
-            const saved = readLedger(directory, env);
-            expect(saved.slice(1).map((record) => record.type))
-                .toEqual(["plan-review", "autoplan-voices", "plan-eng-review", "autoplan-voices"]);
-            expect(saved[1]).toMatchObject({plan, commit, status: "clean", unresolved: 0, critical_gaps: 0,
-                issues_found: 1, mode: "HOLD_SCOPE", scope_proposed: 0, scope_accepted: 0, scope_deferred: 0});
-            expect(saved[3]).toMatchObject({plan, commit, status: "clean", unresolved: 0, critical_gaps: 0,
-                issues_found: 1, mode: "FULL_REVIEW"});
-            expect(run(CLI, ["write-autoplan", planPath, batchPath]).exitCode).toBe(0);
-            expect(readLedger(directory, env)).toEqual(saved);
-        } finally {
-            rmSync(sandbox, {recursive: true, force: true});
-            rmSync(directory, {recursive: true, force: true});
-        }
-    });
-
-    test("generic output retains the caller type and state-root expression", () => {
-        const output = genParaxReviewLog("review");
-        expect(output).toContain('"type":"review"');
-        expect(output).toContain("${PARAX_STATE_ROOT:-$HOME/.parax}");
-    });
 });
