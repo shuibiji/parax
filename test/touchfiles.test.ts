@@ -169,8 +169,11 @@ describe("paid test selection by changed files", () => {
     test("selects HTML source decisions and design review stages through their dependencies", () => {
         for (const [file, dependencies] of [
             ["test/skill-e2e-design-html.test.ts", ["test/helpers/design-e2e-stage.ts"]],
-            ["test/skill-e2e-design-html-finalized.test.ts", ["lib/browser-setup.ts", "bin/parax-browser.ts"]],
-            ["test/skill-e2e-design-review-observation.test.ts", ["test/helpers/design-html-e2e-fixture.ts"]],
+            ["test/skill-e2e-design-html-preview.test.ts", ["scripts/resolvers/gen-browser-capability-probe.ts"]],
+            ["test/skill-e2e-design-html-finalized.test.ts", ["lib/browser-setup.ts", "bin/parax-browser.ts",
+                "scripts/resolvers/gen-browser-capability-probe.ts"]],
+            ["test/skill-e2e-design-review-observation.test.ts", ["test/helpers/design-html-e2e-fixture.ts",
+                "scripts/resolvers/gen-browser-capability-probe.ts"]],
             ["test/skill-e2e-design-review-baseline.test.ts", ["test/helpers/design-html-e2e-fixture.ts"]],
             ["test/skill-e2e-design-html-sources.test.ts", [
                 "skills/design-html/sections/source-and-generation.md", "lib/design-artifact.ts",
@@ -178,6 +181,7 @@ describe("paid test selection by changed files", () => {
             ]],
             ["test/skill-e2e-design-review-intake.test.ts", [
                 "skills/design-review/sections/intake-and-browser.md", "scripts/resolvers/gen-design-review-policy.ts",
+                "scripts/resolvers/gen-browser-capability-probe.ts",
                 "lib/browser-manager.ts", "test/helpers/design-review-e2e-fixture.ts",
                 "test/helpers/design-html-e2e-fixture.ts", "test/helpers/design-e2e-stage.ts",
             ]],

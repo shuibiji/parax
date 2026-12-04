@@ -2,7 +2,7 @@
  * @fileoverview 验证 HTML 预览阶段的真实浏览器和四宽检查
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, writeFileSync} from "node:fs";
+import {existsSync, realpathSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
@@ -61,7 +61,7 @@ describeE2E("Design HTML preview", () => {
             for (const width of [375, 768, 1024, 1440]) {
                 const screenshot = screenshots.filter((image) => image.width === width).at(-1);
                 expect(screenshot).toBeDefined();
-                expect(screenshot!.path.startsWith(`${fx.browserTmp}/`)).toBe(true);
+                expect(realpathSync(screenshot!.path).startsWith(`${realpathSync(join(fx.root, ".parax", "projects", "fixture", "browser"))}/`)).toBe(true);
                 expect(readImageMetadata(screenshot!.path)).toMatchObject({mimeType: "image/png", width});
                 expect(result.toolCalls.some((call) => call.tool === "Read" && call.resultStatus === "success" &&
                     call.input.file_path === screenshot!.path)).toBe(true);

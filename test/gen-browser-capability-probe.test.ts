@@ -52,7 +52,7 @@ describe("genBrowserCapabilityProbe", () => {
         expect(introduction).toContain("running: false, report that no ParaX session is active and stop before setup or any page action");
         expect(introduction).toContain("Take the snapshot only after navigation succeeds. If navigation fails, report its error and stop.");
         const text = gate.replace(/\s+/g, " ");
-        expect(text).toContain("fails, returns invalid JSON, or gives no boolean result, report its exit code and diagnostic");
+        expect(text).toContain("fails or gives no boolean result, report its exit code and diagnostic");
         expect(text).toContain("While approval is pending, stop without running setup or a page action");
         expect(text).toContain("After setup returns, even on failure, run the check once more in a separate call");
         expect(text).toContain("If the recheck returns `false`, report its `reason`");

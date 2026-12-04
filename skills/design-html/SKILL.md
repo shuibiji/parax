@@ -477,7 +477,7 @@ in particular, a failed approval lookup does not establish the absence required 
 Use the shared `system check` result: apply canonical `content`; missing is normal. On a real error,
 report it and skip only work that needs the root system, including export. Do not read root DESIGN.md directly.
 
-- **Case A — approved.json exists:** use the selected approval list row, including its exact directory
+- **Case A: approved.json exists.** Use the selected approval list row, including its exact directory
   and all five fields: `approved_variant`, `feedback`, `date`, `screen`, `branch`.
   For an explicitly named directory without that result, use
   `parax-design.ts approval read "<exact-design-dir>"`. Read the exact `variant-<approved_variant>.png`
@@ -485,11 +485,11 @@ report it and skip only work that needs the root system, including export. Do no
   approved image. If this task has a prior finalized page and the user hasn't said whether to evolve it or start fresh,
   ask which they prefer.
   Start fresh keeps the selected approved image and applicable Plan.
-- **Case B — Plan and/or unapproved variants, no approval:** use the selected Plan snapshot
+- **Case B: Plan and/or unapproved variants, no approval.** Use the selected Plan snapshot
   if present. If a variant is available, read it for visual context and show the candidate PNG inline
   before asking the user to choose a source. The variant is still unapproved. Offer `/parax:design-shotgun`
   or a user-supplied PNG. Offer direct Plan-to-HTML only when a formal Plan is available.
-- **Case C — neither approval, Plan nor variants:** offer preceding design work or a
+- **Case C: neither approval, Plan nor variants.** Offer preceding design work or a
   freeform description. A prior prototype alone does not trigger Evolve automatically.
 
 If the user chooses Shotgun in Case B or a design skill in Case C, tell them which skill to run
@@ -611,7 +611,9 @@ is available, load the staged page for verification
 (vanilla also via `parax-browser.ts load-html "<staged-finalized.html>"`) and capture all four widths:
 
 ```bash
-PREVIEW_SHOTS=$(mktemp -d) &&
+PREVIEW_BASE="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/${PARAX_PROJECT_SLUG:-$SLUG}/browser" &&
+  mkdir -p "$PREVIEW_BASE" &&
+  PREVIEW_SHOTS=$(mktemp -d "$PREVIEW_BASE/preview-XXXXXX") &&
   bun "${PARAX_ROOT}/bin/parax-browser.ts" responsive "$PREVIEW_SHOTS" --widths "375,768,1024,1440"
 ```
 
@@ -619,7 +621,6 @@ Inspect screenshots, Console, network and DOM at each width. Exercise the primar
 keyboard focus, labels, required states, navigation, text wrapping and overflow. During the browser check for
 standalone HTML, temporarily lengthen the text in one editable element and check that it reflows without clipping.
 Restore that element's original text. Fix any issues found in the exact staged file and repeat affected checks.
-If the browser is unavailable, explain that automatic viewport verification was not run and continue to user preview.
 Open the actual preview for the user and give its exact address: a local HTTP server or the staged file for vanilla,
 the actual rendered preview URL for framework code.
 Before asking for feedback the first time, show any available viewport screenshots inline.

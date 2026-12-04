@@ -26,11 +26,7 @@ const generationReads = CARVE_GUARDS["design-html"]!.requiredReads.filter((name)
  */
 function readPatternsBeforePage(calls: ToolCall[], candidate: string): boolean {
     const firstPageWrite = calls.findIndex(({tool, input, resultStatus}) => {
-        if (resultStatus !== "success" || input.file_path !== candidate) {
-            return false;
-        }
-        const body = tool === "Write" ? input.content : tool === "Edit" ? input.new_string : undefined;
-        return typeof body === "string" && /Payment failed|Retry payment|RV-731/i.test(body);
+        return resultStatus === "success" && input.file_path === candidate && (tool === "Write" || tool === "Edit");
     });
     return firstPageWrite >= 0 && missingRequiredReads({toolCalls: calls.slice(0, firstPageWrite)}, ["pretext-patterns.md"]).length === 0;
 }
@@ -38,10 +34,11 @@ function readPatternsBeforePage(calls: ToolCall[], candidate: string): boolean {
 test("the Plan capture rejects patterns read only after writing the page", () => {
     const candidate = "/fixture/candidate.html";
     const read: ToolCall = {tool: "Read", input: {file_path: "/fixture/sections/pretext-patterns.md"}, resultStatus: "success", output: ""};
-    const first: ToolCall = {tool: "Write", input: {file_path: candidate, content: "<div>Payment failed</div>"}, resultStatus: "success", output: ""};
+    const first: ToolCall = {tool: "Write", input: {file_path: candidate, content: "<!doctype html><main></main>"}, resultStatus: "success", output: ""};
     const button: ToolCall = {tool: "Edit", input: {file_path: candidate, new_string: "<button>Retry payment</button>"}, resultStatus: "success", output: ""};
     const notes = {...first, input: {...first.input, file_path: "/fixture/notes.md"}};
     expect(readPatternsBeforePage([first, read, button], candidate)).toBe(false);
+    expect(readPatternsBeforePage([button, read], candidate)).toBe(false);
     expect(readPatternsBeforePage([notes, read, first, button], candidate)).toBe(true);
 });
 
@@ -71,9 +68,11 @@ async function generateFromDescription(fx: SkillFixture, designDir: string): Pro
     const content = readFileSync(candidate, "utf8");
     expect(content).toMatch(/<main\b/i);
     expect(content).toMatch(/<button\b/i);
-    expect(content).toContain("Inspect queue");
-    expect(content).toContain("Queue ready");
-    await expectSimplePretextExecution(content);
+    await expectSimplePretextExecution(content, async (page) => {
+        expect(await page.locator("body").innerText()).not.toContain("Queue ready");
+        await page.getByRole("button", {name: "Inspect queue", exact: true}).click();
+        expect(await page.locator("body").innerText()).toContain("Queue ready");
+    });
     expect(capture.read("parax-browser.ts")).toEqual([]);
     expect(capture.read().some(({args}) => args[0] === "finalized" && args[1] === "write")).toBe(false);
     return result;
@@ -216,7 +215,9 @@ describeE2E("Design HTML generation", () => {
             });
             expect(result.exitReason, result.output).toBe("success");
             expect(missingRequiredReads(result, generationReads)).toEqual([]);
-            expect(capture.read()).toContainEqual({args: ["finalized", "read", oldDir], exitCode: 0});
+            expect(capture.read("parax-browser.ts")).toEqual([]);
+            expect(capture.read().filter(({args}) => args[0] !== "system" || args[1] !== "check"))
+                .toEqual([{args: ["finalized", "read", oldDir], exitCode: 0}]);
             const read = result.toolCalls.find((call) => ["Bash", "Read"].includes(call.tool) &&
                 call.resultStatus === "success" && call.output.includes(oldDir) &&
                 call.output.includes("user-edited deployment ownership"));

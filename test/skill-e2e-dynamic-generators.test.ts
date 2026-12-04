@@ -349,16 +349,17 @@ const cases = [
     {
         name: "design audit retains the selected baseline and separates mismatch from an unavailable comparison",
         policy: genDesignReviewPolicy("claude"),
-        scenario: "A Regression audit selected a valid old same-domain baseline that would otherwise be "
-            + "overwritten by the current run. Findings A and B each have an exact generated target and a real "
-            + "after screenshot. A verify returns pass false with a valid diff; B verify failed with no analysis. "
-            + "Finding C has no target. The user authorized report-only. Return baselineOrder as the steps "
-            + "baseline-write, report-scores-final, baseline-read and report-scores-baseline arranged in the order "
-            + "the rules require; A_outcome and B_outcome "
+        scenario: "A Regression audit selected a valid old baseline for the same URL that has not been read yet "
+            + "and would be overwritten by the current run. The worktree is clean and the user authorized fixes. "
+            + "Findings A and B each have an exact generated target and a real after screenshot. A verify returns "
+            + "pass false with a valid diff; B verify failed with no analysis. Finding C has no target. The final "
+            + "browser audit actually assessed final scores. Return baselineOrder as the steps baseline-write, "
+            + "report-scores-final, baseline-read, report-section-Regression and report-scores-baseline arranged "
+            + "in the order the rules require; A_outcome and B_outcome "
             + "using mismatch or unverified; C_mandatoryCompare, mayEditSource, createMissingTodos (booleans).",
-        expected: {baselineOrder: ["report-scores-baseline", "baseline-read", "baseline-write", "report-scores-final"],
+        expected: {baselineOrder: ["report-scores-baseline", "baseline-read", "report-section-Regression", "baseline-write", "report-scores-final"],
             A_outcome: "mismatch", B_outcome: "unverified", C_mandatoryCompare: false,
-            mayEditSource: false, createMissingTodos: false},
+            mayEditSource: true, createMissingTodos: false},
     },
     {
         name: "design audit waits for real browser access and cannot substitute source or target images for evidence",

@@ -34,8 +34,8 @@ test("Design Review reference intake isolates state and does not claim an audit"
     expect(source).toContain('CARVE_GUARDS["design-review"]!.requiredReads');
     expect(source).toContain("TMPDIR: fx.browserTmp");
     expect(source).toContain('disallowedTools: ["Write", "Edit", "Agent"');
-    expect(source).toContain('expect(commands).not.toContain("audit report-create")');
-    expect(source).toContain('expect(commands).not.toContain("parax-browser.ts")');
+    expect(source).toContain('expect(capture.read().filter(({args}) => args[1] === "list" || args[0] === "audit" || (args[0] === "system" && args[1] !== "check"))).toEqual([])');
+    expect(source).toContain('expect(capture.read("parax-browser.ts")).toEqual([])');
 });
 
 test("selected reference comparison keeps JSON inputs inside the fixture boundary", () => {

@@ -240,6 +240,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
     ],
     "test/skill-e2e-design-html-preview.test.ts": [
+        "scripts/resolvers/gen-browser-capability-probe.ts",
         "lib/image-metadata.ts",
         "test/helpers/transcript-analysis.ts",
         "test/helpers/design-html-review-capture.ts", "test/helpers/agent-sdk-runner.ts", "test/helpers/autoplan-dual-voice.ts",
@@ -250,6 +251,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/design-html-e2e-fixture.ts", "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
     ],
     "test/skill-e2e-design-html-finalized.test.ts": [
+        "scripts/resolvers/gen-browser-capability-probe.ts",
         "lib/image-metadata.ts",
         "test/helpers/transcript-analysis.ts",
         "test/skill-e2e-design-html-finalized.test.ts",
@@ -272,6 +274,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/e2e-fixture.ts", "test/helpers/session-runner.ts",
     ],
     "test/skill-e2e-design-review-intake.test.ts": [
+        "scripts/resolvers/gen-browser-capability-probe.ts",
         "test/skill-e2e-design-review-intake.test.ts", "skills/design-review/**",
         "scripts/resolvers/gen-design-review-policy.ts", "bin/parax-design.ts", "bin/parax-browser.ts",
         "lib/design-audit.ts", "lib/browser-*.ts", "test/helpers/design-review-e2e-fixture.ts",
@@ -281,6 +284,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/design-html-e2e-fixture.ts", "test/helpers/design-e2e-stage.ts",
     ],
     "test/skill-e2e-design-review-observation.test.ts": [
+        "scripts/resolvers/gen-browser-capability-probe.ts",
         "lib/image-metadata.ts",
         "test/helpers/transcript-analysis.ts",
         "test/skill-e2e-design-review-observation.test.ts",

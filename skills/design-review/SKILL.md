@@ -640,9 +640,10 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-scores "<report-path>" base
 ```
 
 After this round's audit and baseline grades are complete, use the same rule in every mode: if there
-is no earlier baseline for the same URL, skip the read and comparison. Otherwise, select an old
-baseline for that URL and read it in full before replacing it. A candidate file alone is not a
-selected baseline; a baseline for another URL is not comparable.
+is no earlier baseline for the same URL, skip the read and comparison. Otherwise, reuse the matching
+complete baseline already returned by `baseline-read` for that URL, or read the selected file in full
+before replacing it if it has not been read yet. A candidate file alone is not a selected baseline;
+a baseline for another URL is not comparable.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" audit baseline-read "<selected-old-baseline.json>"
@@ -701,12 +702,10 @@ invalid response means unverified; record the actual reason, not a fabricated sc
 For an attempted comparison, write both exact image paths and the actual outcome into the original finding's
 Fix Result. Include the concrete differences when the result is valid. No target means no mandatory comparison. This does not replace browser retesting, final scoring or authorization.
 
-In report-only mode there are no source changes and no post-fix recheck: record each unfixed issue as
-deferred with its actual reason, and write final scores only when they were actually assessed.
-
-After the final browser audit, write final scores only if they were actually assessed. If either the
-design score or the AI slop score fell, call out that score's baseline and final grades in the report.
-Use this round's pre-fix grades for that comparison:
+In report-only mode there are no source changes and no post-fix recheck; record each unfixed issue as
+deferred with its actual reason. Write final scores only when they were actually assessed after the
+final browser audit. If either the design score or the AI slop score fell, call out that score's baseline
+and final grades in the report. Use this round's pre-fix grades for that comparison:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-scores "<report-path>" final "<final-scores-input.json>"

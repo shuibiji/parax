@@ -148,7 +148,7 @@ Run each line of the page example in a separate call. Take the snapshot only aft
 bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 ```
 
-If either status check fails, returns invalid JSON, or gives no boolean result, report its exit code and diagnostic and say
+If either status check fails or gives no boolean result, report its exit code and diagnostic and say
 browser availability is unverified. Read the JSON field `available` on a successful check.
 When it is `true`, continue and do not check again during the same run.
 Only when the initial check returns `false`, report its `reason` and ask: "Reinstall this host's

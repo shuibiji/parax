@@ -5,7 +5,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {expect} from "bun:test";
-import {chromium} from "playwright";
+import {chromium, type Page} from "playwright";
 import {setupSkillFixture, type SkillFixture} from "./e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -142,8 +142,9 @@ if (${JSON.stringify(["parax-design.ts", "parax-plan.ts", "parax-browser.ts"].ma
 /**
  * 在页面副本中核对真实 Pretext API 是否成功执行
  * @param html 模型生成的独立页面
+ * @param afterReady 排版就绪后在同一页面执行的检查
  */
-export async function expectSimplePretextExecution(html: string): Promise<void> {
+export async function expectSimplePretextExecution(html: string, afterReady?: (page: Page) => Promise<void>): Promise<void> {
     const bundle = readFileSync(join(ROOT, "assets/pretext/pretext.js"), "utf8");
     expect(html.split(bundle)).toHaveLength(2);
     const observer = `
@@ -181,6 +182,7 @@ Pretext = new Proxy(Pretext, {
         await page.setContent(html.replace(bundle, bundle + observer));
         await page.waitForFunction("window.__paraxPretextCalls.prepare > 0 && window.__paraxPretextCalls.layout > 0",
             undefined, {timeout: 5_000});
+        await afterReady?.(page);
         expect(errors).toEqual([]);
     } finally {
         await browser.close();
