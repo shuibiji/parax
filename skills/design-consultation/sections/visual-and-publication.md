@@ -85,10 +85,8 @@ This command uses Codex `$imagegen`, saves and validates the selected image, and
 
 Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Return to the caller: when the user has not skipped previews, the caller writes the HTML preview; when the user skipped previews, go to text confirmation. Neither produces a new image approval.
 
-A same-day image write takes effect immediately at that path. Later failure does not undo earlier
-successful images; an existing reference to that path sees the new bytes. The old approval records
-its choice and feedback, not proof that old image bytes remain. An older Board's embedded images do
-not establish the current disk contents. Report changed paths and the first unfinished step on failure.
+Writing an image updates that path immediately, and a later failure does not undo earlier successful images.
+Report changed paths and the first unfinished step on failure.
 
 ### Generate and Inspect
 
@@ -96,8 +94,8 @@ Dispatch generation for all of the images together, each with its own complete b
 target path. When a call is rate-limited, wait a few seconds and retry it, at most 3 times. Then
 inspect every image.
 
-Preserve labels even when the input order changes. A file left by an earlier call is not proof of this
-call's success. Use only exact successful output paths from this round, or the explicit Revisit list.
+Preserve labels even when the input order changes. Use only exact successful output paths from this round,
+or the explicit Revisit list; a preexisting file is not proof of this call's success.
 Generate A, B and C before publishing the Board. If generation or inspection still fails
 after the allowed retries, report the unfinished item and offer to regenerate it. Do not publish a smaller comparison.
 
@@ -162,7 +160,7 @@ Stop if a supplied rating, choice, comment key, or `more_like_<variant>` referen
 - `regenerated:true`: retain the complete request, including `regenerateAction`; preferred may
   be null. Actions include `different`, `match`, `more_like_<variant>`, `custom`, and user text.
   When the request names a source variant for each design element, carry those choices into the new
-  brief using the original labels. Use the mapping in `remixSpec` when the request supplies one.
+  brief using the original labels.
 - JSON `null`: use an explicit choice or regeneration request from the direct reply. Otherwise keep
   waiting. A direct reply needs no feedback file.
 
@@ -192,8 +190,8 @@ final choice. Expiry or reader failure stops this Board loop.
 
 ### Confirm and Save Approval
 
-When the caller supplies an existing approval as input, use the approval read command below with its
-exact design directory. Use the returned label to locate the selected PNG. Reading that choice does
+When the caller supplies an existing approval as input, read it with `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR"`
+and use the returned label to locate the selected PNG. Reading that choice does
 not create a new approval or update Taste.
 
 For submitted feedback, a direct final choice after reader null, or server-start-failure chat feedback,
@@ -223,15 +221,13 @@ DESIGN_APPROVAL=$(bun "${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESI
 printf '%s\n' "$DESIGN_APPROVAL"
 ```
 
-TypeScript validates the selected image, derives the date and branch, atomically writes, and strictly
-reads the five fields `approved_variant`, `feedback`, `date`, `screen`, and `branch`. Verify that
-readback matches the confirmed label, feedback, and screen; combine it with the exact directory to
-identify `variant-<approved_variant>.png`. Only then remove `DESIGN_APPROVAL_INPUT`.
-If the write was confirmed but its return was lost, use `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR"`.
+The writer returns the saved five-field object (`approved_variant`, `feedback`, `date`, `screen`, and `branch`).
+Check that it matches the confirmed label, feedback, and screen, and locate `variant-<approved_variant>.png`
+in `$_DESIGN_DIR`. Only then remove `DESIGN_APPROVAL_INPUT`.
 
 Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to
 the entry. If required approval fails, report the error and keep the images; do not hand off an
-unverified approval. An unconfirmed write result is not permission to repeat it.
+unverified approval.
 
 ## Confirmed Image Values
 

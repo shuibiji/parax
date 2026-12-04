@@ -143,12 +143,11 @@ dispatch neither call, record source `unavailable` below, and continue the prima
 For this standalone check only, read the setting before probing or dispatching either voice:
 
 ```bash
-if REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews); then
-  if [ "$REVIEW_SETTING" = enabled ]; then
-    bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
-  else
-    echo CODEX_DISABLED
-  fi
+REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
+if [ "$REVIEW_SETTING" = enabled ]; then
+  bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+else
+  echo CODEX_DISABLED
 fi
 ```
 
@@ -227,20 +226,10 @@ printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<
   bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices "$PLAN_FILE" || exit $?
 ```
 
-Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
-plus the verified Plan basename when the command has a Plan argument. The same branch Review Log
-holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate result.
-
-If a confirmed write lacks its read result, finish the shared reader:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
-```
-
-Use the retained facts to identify this design-outside-voices row by source, status and applicable Plan.
-If no row matches or multiple rows remain indistinguishable, leave the readback unconfirmed and continue
-with the available findings. Do not replay a successful or unconfirmed append. If the audit write or read fails, report the error and continue to triage
-with the available findings; leave the audit unconfirmed.
+Use the writer's returned `ledgerPath` and `records`. This ordinary audit row stays in the branch Review Log
+and stays outside the Dashboard, Report, and completion gate. Do not replay a successful or unconfirmed
+append. If the audit write fails or its result is unconfirmed, report the error and continue to triage
+with the available findings.
 
 Triage high, medium and polish in that order; mark unfixable, unauthorized or report-only
 items deferred with reasons. Report-only skips only the fix loop, not final publication.

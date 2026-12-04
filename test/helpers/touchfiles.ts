@@ -109,6 +109,8 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/agent-sdk-runner.ts",
     ],
     "test/skill-e2e-plan-design-review.test.ts": [
+        "bin/parax-config.ts",
+        "bin/parax-codex.ts",
         "lib/design-system-artifact.ts", "lib/image-metadata.ts", "lib/design-daemon-client.ts",
         "lib/design-daemon-state.ts", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "test/helpers/transcript-analysis.ts",
@@ -136,6 +138,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
 
     "test/skill-e2e-design-review-lite.test.ts": [
+        "bin/parax-codex.ts",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
         "lib/design-system-artifact.ts", "test/helpers/transcript-analysis.ts", "test/helpers/command-file-operands.ts",
         "bin/parax-evidence.ts",
@@ -159,6 +162,8 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/e2e-fixture.ts",
     ],
     "test/skill-e2e-design-consultation.test.ts": [
+        "bin/parax-config.ts",
+        "bin/parax-codex.ts", "bin/parax-review-log.ts",
         "lib/design-daemon-client.ts", "lib/design-daemon-state.ts", "test/helpers/plan-case-fixture.ts",
         "test/helpers/generated-host-products.ts", "hosts/index.ts", "scripts/host-config.ts",
         "scripts/host-docs.ts", "scripts/resolvers/index.ts",
@@ -193,6 +198,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-slug.ts",
     ],
     "test/skill-e2e-design-html.test.ts": [
+        "scripts/resolvers/gen-design-runtime.ts",
         "test/helpers/skill-coverage-registry.ts",
         "test/helpers/transcript-analysis.ts",
         "test/skill-e2e-design-html.test.ts",
@@ -307,6 +313,8 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/design-html-e2e-fixture.ts",
     ],
     "test/skill-e2e-design-review-source.test.ts": [
+        "bin/parax-config.ts", "bin/parax-codex.ts",
+        "scripts/resolvers/gen-design-review-lite.ts",
         "scripts/resolvers/gen-planning-voice-protocol.ts",
         "skills/design-review/**", "scripts/resolvers/gen-design-runtime.ts", "bin/parax-review-log.ts",
         "test/helpers/design-e2e-stage.ts", "test/helpers/e2e-fixture.ts", "test/helpers/autoplan-dual-voice.ts",

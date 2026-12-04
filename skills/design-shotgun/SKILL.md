@@ -379,10 +379,8 @@ This command uses Codex `$imagegen`, saves and validates the selected image, and
 
 Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection.
 
-A same-day image write takes effect immediately at that path. Later failure does not undo earlier
-successful images; an existing reference to that path sees the new bytes. The old approval records
-its choice and feedback, not proof that old image bytes remain. An older Board's embedded images do
-not establish the current disk contents. Report changed paths and the first unfinished step on failure.
+Writing an image updates that path immediately, and a later failure does not undo earlier successful images.
+Report changed paths and the first unfinished step on failure.
 
 ### Generate and Inspect
 
@@ -393,8 +391,8 @@ seconds and retry, at most 3 times; when the command succeeds but the output is 
 retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
 variant failed, switch to generating them one by one in order and tell the user.
 
-Preserve labels even when the input order changes. A file left by an earlier call is not proof of this
-call's success. Use only exact successful output paths from this round, or the explicit Revisit list.
+Preserve labels even when the input order changes. Use only exact successful output paths from this round,
+or the explicit Revisit list; a preexisting file is not proof of this call's success.
 Only after explicit user agreement, remove an item whose retries are exhausted from the current
 list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
 existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still

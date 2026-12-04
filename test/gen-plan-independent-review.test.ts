@@ -56,7 +56,11 @@ describe("genPlanIndependentReview", () => {
             for (const stored of ['{"codex_reviews":"disabled"}', "{broken", '{"codex_reviews":"enabled"}']) {
                 writeFileSync(join(dir, "config.json"), stored);
                 const result = Bun.spawnSync(["bash", "-c", command], {env, cwd: dir});
-                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                if (stored === "{broken" && skillName !== "plan") {
+                    expect(result.exitCode, result.stderr.toString()).not.toBe(0);
+                } else {
+                    expect(result.exitCode, result.stderr.toString()).toBe(0);
+                }
                 if (stored.includes("enabled")) {
                     expect(JSON.parse(result.stdout.toString()).exitCode).toBe(0);
                     expect(readFileSync(log, "utf8").trim()).toBe("--version");

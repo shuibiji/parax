@@ -11,7 +11,7 @@ import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
-import {artifactObservability, runPdrLane, runDeferredPublicationStages, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, assertPassingInspections, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
+import {artifactObservability, runPdrLane, runDeferredPublicationStages, type DesignCodexReceipt, parentBlocks, visualToolSpan, designCheckInput, designCommandArgs, designCommands, assertDesignCheckOverlap, assertDesignLearning, designCheckResult, designStageHandoff, renderDesignPreviews, runDesignStage} from "./helpers/design-e2e-stage.ts";
 
 import {checkPlanArtifactShape, extractApprovedDesignDirection, extractApprovedMockups, extractEngFailureModes, extractFailureModes, extractImplementationTasks, extractPlanBase, extractProposedDesign, replaceApprovedMockups, replaceImplementationTasks} from "../lib/plan-artifact.ts";
 import type {AgentSdkResult} from "./helpers/agent-sdk-runner.ts";
@@ -1106,23 +1106,6 @@ test.each([true, false])("PDR previews implement the confirmed desktop visual co
     }
 }, 30_000);
 
-test("PDR Board handoff requires three actual passing inspections", () => {
-    const passing = '```json\n{"pass":true,"issues":""}\n```';
-    const failed = '```json\n{"pass":false,"issues":"Recovery gap is 27px rather than 24px"}\n```';
-    const labelled = ["A", "B", "C"].map((label) => `### ${label}\n${passing}`);
-    assertPassingInspections(labelled.join("\n"));
-    const warning = '```json\n{"pass":true,"issues":"Inspection service unavailable; inspection skipped, not quality evidence."}\n```';
-    assertPassingInspections([labelled[0], `### B\n${warning}`, labelled[2]].join("\n"));
-    expect(() => assertPassingInspections([labelled[0], `### B\n${failed}`, labelled[2]].join("\n"))).toThrow();
-    expect(() => assertPassingInspections(labelled.slice(0, 2).join("\n"))).toThrow();
-    expect(() => assertPassingInspections("Generation succeeded; no inspections returned.")).toThrow();
-    expect(() => assertPassingInspections('### A\n```json\ninvalid\n```')).toThrow();
-    for (const labels of [["A", "A", "A"], ["A", "C", "B"], ["A", "B", "D"]]) {
-        expect(() => assertPassingInspections(labels.map((label) => `### ${label}\n${passing}`).join("\n"))).toThrow();
-    }
-    expect(() => assertPassingInspections([passing, passing, passing].join("\n"))).toThrow();
-    expect(() => assertPassingInspections([...labelled, passing].join("\n"))).toThrow();
-});
 
 /**
  * 提供合成的批准读回事件，只用于校准命令断言

@@ -903,25 +903,23 @@ This command uses Codex `$imagegen`, saves and validates the selected image, and
 
 Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Continue the complete text review without a new image approval.
 
-A same-day image write takes effect immediately at that path. Later failure does not undo earlier
-successful images; an existing reference to that path sees the new bytes. The old approval records
-its choice and feedback, not proof that old image bytes remain. An older Board's embedded images do
-not establish the current disk contents. Report changed paths and the first unfinished step on failure.
+Writing an image updates that path immediately, and a later failure does not undo earlier successful images.
+Report changed paths and the first unfinished step on failure.
 
 ### Generate and Inspect
 
 Generate the images one by one in order, finishing each output before the next. When a call is
 rate-limited, wait a few seconds and retry, at most 3 times. Inspect each image after it is generated.
 
-Preserve labels even when the input order changes. A file left by an earlier call is not proof of this
-call's success. Use only exact successful output paths from this round, or the explicit Revisit list.
+Preserve labels even when the input order changes. Use only exact successful output paths from this round,
+or the explicit Revisit list; a preexisting file is not proof of this call's success.
 Generate A, B and C before publishing the Board. If generation still fails
 after the allowed retries, report the unfinished item and offer to regenerate it. Do not publish a smaller comparison.
 
 Read every actual image and compare it with its full brief: headings, labels and body copy are legible
 with no misspellings; every required element is present; the layout and interface are coherent and
 look like a real product interface rather than a collage. A concrete problem counts as a failed
-inspection: flag that image with its issue and offer to regenerate it; when the user declines, keep the image for the Board. Retain one inspection result for every item:
+inspection: flag that image with its issue; in standalone PDR, offer to regenerate it and keep it for the Board if the user declines; inside Autoplan, follow the parent's decision rules. Retain one inspection result for every item:
 
 ```json
 {"pass":true,"issues":""}
@@ -988,7 +986,7 @@ Stop if a supplied rating, choice, comment key, or `more_like_<variant>` referen
 - `regenerated:true`: retain the complete request, including `regenerateAction`; preferred may
   be null. Actions include `different`, `match`, `more_like_<variant>`, `custom`, and user text.
   When the request names a source variant for each design element, carry those choices into the new
-  brief using the original labels. Use the mapping in `remixSpec` when the request supplies one.
+  brief using the original labels.
 - JSON `null`: use an explicit choice or regeneration request from the direct reply. Otherwise keep
   waiting. A direct reply needs no feedback file.
 
@@ -1020,8 +1018,8 @@ final choice. Expiry or reader failure stops this Board loop.
 
 Standalone PDR follows this manual confirmation; Autoplan goes directly to the shared approval input below.
 
-When the caller supplies an existing approval as input, use the approval read command below with its
-exact design directory. Use the returned label to locate the selected PNG. Reading that choice does
+When the caller supplies an existing approval as input, read it with `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR"`
+and use the returned label to locate the selected PNG. Reading that choice does
 not create a new approval or update Taste.
 
 For submitted feedback, a direct final choice after reader null, or server-start-failure chat feedback,
@@ -1051,15 +1049,13 @@ DESIGN_APPROVAL=$(bun "${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESI
 printf '%s\n' "$DESIGN_APPROVAL"
 ```
 
-TypeScript validates the selected image, derives the date and branch, atomically writes, and strictly
-reads the five fields `approved_variant`, `feedback`, `date`, `screen`, and `branch`. Verify that
-readback matches the confirmed label, feedback, and screen; combine it with the exact directory to
-identify `variant-<approved_variant>.png`. Only then remove `DESIGN_APPROVAL_INPUT`.
-If the write was confirmed but its return was lost, use `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR"`.
+The writer returns the saved five-field object (`approved_variant`, `feedback`, `date`, `screen`, and `branch`).
+Check that it matches the confirmed label, feedback, and screen, and locate `variant-<approved_variant>.png`
+in `$_DESIGN_DIR`. Only then remove `DESIGN_APPROVAL_INPUT`.
 
 Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to
 the entry. If required approval fails, report the error and keep the images; do not hand off an
-unverified approval. An unconfirmed write result is not permission to repeat it.
+unverified approval.
 
 Run the shared flow separately for every group, with its own A/B/C list, Board or shared fallback, feedback and strict approval receipt. Match its actual `approved_variant` to the retained successful PNG in that group. For one group use its approved choice directly. For multiple groups of the same screen, finish every group first. Reuse the final group named in this round’s feedback; if undecided, settle only that choice in the same feedback conversation (inline: parent Taste). Do not generate again, open another Board, or repeat approval. Retain the selected group’s actual PNG, direction, and constraints under the original screen name.
 
@@ -1113,12 +1109,11 @@ Continue at Synthesis and Audit below, using the actual outputs; do not run the 
 For this standalone check only, read the setting before probing or dispatching either voice:
 
 ```bash
-if REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews); then
-  if [ "$REVIEW_SETTING" = enabled ]; then
-    bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
-  else
-    echo CODEX_DISABLED
-  fi
+REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
+if [ "$REVIEW_SETTING" = enabled ]; then
+  bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+else
+  echo CODEX_DISABLED
 fi
 ```
 
@@ -1192,20 +1187,10 @@ printf '%s' '{"designOutsideVoices":{"status":"<clean|issues_found>","source":"<
   bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices "$PLAN_FILE" || exit $?
 ```
 
-Consume the writer's strict readback. TypeScript derives type, timestamp, and current short commit,
-plus the verified Plan basename when the command has a Plan argument. The same branch Review Log
-holds this ordinary audit row. It is not a Dashboard, Report, or completion-gate result.
-
-If a confirmed write lacks its read result, finish the shared reader:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
-```
-
-Use the retained facts to identify this design-outside-voices row by source, status and applicable Plan.
-If no row matches or multiple rows remain indistinguishable, leave the readback unconfirmed and continue
-with the available findings. Do not replay a successful or unconfirmed append. If the audit write or read fails, report the error and continue to Phase 4
-with the available findings; leave the audit unconfirmed.
+Use the writer's returned `ledgerPath` and `records`. This ordinary audit row stays in the branch Review Log
+and stays outside the Dashboard, Report, and completion gate. Do not replay a successful or unconfirmed
+append. If the audit write fails or its result is unconfirmed, report the error and continue to Phase 4
+with the available findings.
 
 ### Anti-shortcut clause
 

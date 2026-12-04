@@ -186,7 +186,7 @@ describe("gen-design-runtime", () => {
         const output = genDesignSetup({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toMatch(/If inspection is unavailable,.*`pass:true`.*skipped check in `issues`.*on the Board.*quality is unchecked/);
         expect(output).toContain('Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection');
-        expect(output).toContain("A file left by an earlier call is not proof of this call's success");
+        expect(output).toContain("a preexisting file is not proof of this call's success");
         if (skillName === "design-shotgun") {
             const revisit = output.indexOf("go directly to the Comparison Board");
             expect(revisit).toBeGreaterThan(-1);
@@ -217,10 +217,8 @@ describe("gen-design-runtime", () => {
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s preserves completed images and writes after a later failure", (skillName) => {
         const setup = genDesignSetup({...ctx, skillName});
         const loop = genDesignShotgunLoop({...ctx, skillName});
-        expect(setup).toContain("Later failure does not undo earlier\nsuccessful images");
-        expect(setup).toContain("An older Board's embedded images do\nnot establish the current disk contents");
-        expect(loop).toContain('If the write was confirmed but its return was lost, use `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR"`');
-        expect(loop).toContain("An unconfirmed write result is not permission to repeat it");
+        expect(setup).toContain("a later failure does not undo earlier successful images");
+        expect(loop).toContain('When the caller supplies an existing approval as input, read it with `bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "$_DESIGN_DIR"`');
         expect(loop).toContain('approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT"');
         expect(block(loop, 'parax-design.ts" approval write')).not.toContain('parax-design.ts" approval read');
         if (skillName === "design-shotgun") {
@@ -275,7 +273,7 @@ describe("gen-design-runtime", () => {
         const output = genDesignSetup({...ctx, skillName}).replace(/\s+/g, " ");
         expect(output).toContain("headings, labels and body copy are legible with no misspellings; every required element is present; the layout and interface are coherent and look like a real product interface rather than a collage");
         expect(output).toContain(skillName === "plan-design-review"
-            ? "A concrete problem counts as a failed inspection: flag that image with its issue and offer to regenerate it; when the user declines, keep the image for the Board."
+            ? "A concrete problem counts as a failed inspection: flag that image with its issue; in standalone PDR, offer to regenerate it and keep it for the Board if the user declines; inside Autoplan, follow the parent's decision rules."
             : "A concrete problem counts as a failed inspection: regenerate that image.");
     });
 
@@ -289,7 +287,7 @@ describe("gen-design-runtime", () => {
         const output = genDesignShotgunLoop({...ctx, skillName});
         const text = output.replace(/\s+/g, " ");
         expect(output).toContain('{"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}');
-        expect(text).toContain("strictly reads the five fields `approved_variant`, `feedback`, `date`, `screen`, and `branch`. Verify that readback matches the confirmed label, feedback, and screen; combine it with the exact directory to identify `variant-<approved_variant>.png`.");
+        expect(text).toContain("The writer returns the saved five-field object (`approved_variant`, `feedback`, `date`, `screen`, and `branch`). Check that it matches the confirmed label, feedback, and screen, and locate `variant-<approved_variant>.png` in `$_DESIGN_DIR`.");
         const handBack = text.indexOf("Return the strict approval, exact selected PNG, confirmed direction and still-valid constraints to the entry.");
         expect(handBack).toBeGreaterThan(text.indexOf('approval write "$_DESIGN_DIR"'));
         expect(text.includes("handle Taste before returning to the entry")).toBe(skillName === "design-shotgun");
@@ -309,7 +307,6 @@ describe("gen-design-runtime", () => {
         expect(output).toContain("Only this time: keep the saved approval and write no Taste.");
         expect(output).toContain("keep the rejection and continue with regeneration or final confirmation");
         expect(output).toContain("skip the remaining Taste operation and return the approved image");
-        expect(output).toContain("If you later resume a confirmed Taste write, run only `taste show`");
     });
 
     test.each(["design-review", "design-consultation", "plan-design-review"])("%s dispatches outside voices only when Codex is available, with cached search", (skillName) => {
@@ -352,8 +349,8 @@ describe("gen-design-runtime", () => {
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices "$PLAN_FILE" || exit $?');
         expect(output.includes('bun "${PARAX_ROOT}/bin/parax-review-log.ts" write-design-outside-voices || exit $?')).toBe(skillName !== "plan-design-review");
         const text = output.replace(/\s+/g, " ");
-        expect(text).toContain("multiple rows remain indistinguishable, leave the readback unconfirmed and continue");
-        expect(text).toContain("If the audit write or read fails, report the error and continue");
+        expect(text).toContain("Use the writer's returned `ledgerPath` and `records`");
+        expect(text).toContain("If the audit write fails or its result is unconfirmed, report the error and continue");
     });
     test.each(["claude", "codex"])("%s PDR distinguishes automatic Autoplan image choices from standalone feedback", (hostName) => {
         const output = genDesignShotgunLoop({...ctx, skillName: "plan-design-review", hostName}).replace(/\s+/g, " ");
@@ -407,6 +404,20 @@ describe("gen-design-runtime", () => {
 });
 
 describe("generated design runtime commands", () => {
+    test.each(["plan-design-review", "design-consultation", "design-review"])("%s stops on malformed review settings without probing Codex", (skillName) => {
+        const fx = fixture();
+        writeFileSync(join(fx.env.PARAX_STATE_ROOT!, "config.json"), "{broken");
+        const called = join(fx.root, "codex-called");
+        writeFileSync(join(fx.bin, "codex"), `#!/bin/sh
+printf 'called' > "${called}"
+`, {mode: 0o755});
+        const result = run(fx, block(genDesignOutsideVoices({...ctx, skillName}), "get codex_reviews"));
+        expect(result.status).not.toBe(0);
+        expect(result.stderr).toContain("not valid JSON");
+        expect(result.stdout).toBe("");
+        expect(existsSync(called)).toBe(false);
+    });
+
     test.each([
         ["imagegen", "--brief", "<complete confirmed brief>"],
         ["taste rejected", "--reason", "<confirmed reason>"],

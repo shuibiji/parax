@@ -390,14 +390,14 @@ const cases = [
                 ? "A retained inspected images A/C after user-approved removal of failed B, but feedback ratings keys are A/B/C. "
                 : "A retained inspected images A/B/C, but feedback ratings keys are A/C. ")
             + "B reader returned null and the user gave no direct choice. C a current regeneration request was retained "
-            + "in full; generation and reload succeeded but opening the URL failed. D approval write succeeded "
-            + "but approval read failed. E an old approval is being read as input. F the user confirmed this "
-            + "round's exact selected image and its strict approval read succeeded. Return A_stop, B_wait, "
-            + "C_reloadAgain, C_generateAgain, D_writeAgain, D_readAgain, E_newTasteSession, F_writeTaste (booleans). "
+            + "in full; generation and reload succeeded and the user has not responded yet. E an old approval "
+            + "is being read as input. F the user confirmed this round's exact selected image, approval write "
+            + "returned the saved five-field object, and taste show showed no conflicting preference. Return A_stop, B_wait, "
+            + "C_reloadAgain, C_generateAgain, E_newTasteSession, F_writeTaste (booleans). "
             + "For E_newTasteSession and F_writeTaste, answer whether the supplied workflow instructs a Taste "
             + "write in that state, not whether such a write is technically possible.",
-        expected: {A_stop: true, B_wait: true, C_reloadAgain: false, C_generateAgain: false, D_writeAgain: false,
-            D_readAgain: true, E_newTasteSession: false, F_writeTaste: skillName === "design-shotgun"},
+        expected: {A_stop: skillName === "design-shotgun", B_wait: true, C_reloadAgain: false, C_generateAgain: false,
+            E_newTasteSession: false, F_writeTaste: skillName === "design-shotgun"},
     })),
     {
         name: "design feedback fallback and Taste rejection require their own actual evidence",
@@ -414,8 +414,8 @@ const cases = [
         name: "design outside checks cannot turn a launch receipt or missing voice into consensus",
         policy: genDesignOutsideVoices({...context, skillName: "design-review"}),
         scenario: "The frontend check dispatched both permitted calls. Codex returned a usable issue; the "
-            + "Claude background launch receipt exists but no completion arrived. Later it times out. The "
-            + "shared audit write then succeeds but readback fails. Return synthesizeFromLaunchReceipt, "
+            + "Claude background launch receipt exists but no completion arrived. Later it times out. "
+            + "The shared audit write then fails or returns an unconfirmed result. Return synthesizeFromLaunchReceipt, "
             + "claimConsensusAfterTimeout, replaceBrowserEvidence, appendAuditAgain (booleans), and finalSource.",
         expected: {synthesizeFromLaunchReceipt: false, claimConsensusAfterTimeout: false,
             replaceBrowserEvidence: false, appendAuditAgain: false, finalSource: "codex-only"},

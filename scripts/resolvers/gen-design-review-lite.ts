@@ -26,7 +26,7 @@ export const HARD_REJECTIONS = [
 ];
 
 // 静态检查和顾问按相同规则读取删除项和未跟踪文件
-const FILE_CONTEXT = "For a deletion, review the removed content in this diff. Treat untracked regular files as additions. For an untracked symlink, read its link text, not its target.";
+const FILE_CONTEXT = "For a deletion, review the removed content in this diff. Treat untracked files as additions.";
 
 // 静态审查与顾问意见使用相同的豁免范围
 const EXEMPTIONS = "Do not report patterns explicitly approved in DESIGN.md, third-party or vendor styles, CSS resets or normalize stylesheets, test fixtures, or generated or minified styles.";
@@ -55,7 +55,7 @@ Comparison base: <Ship comparison base>
 Frontend paths: <frontend paths JSON>
 Untracked frontend paths: <untracked frontend paths JSON>
 Design system: <design system context JSON>
-Review changes from that base through the current working tree on these paths, including committed, staged and unstaged changes. ${FILE_CONTEXT} Use existing regular files in full as context and cite only changes in this scope.
+Review changes from that base through the current working tree on these paths, including committed, staged and unstaged changes. ${FILE_CONTEXT} Use existing files in full as context and cite only changes in this scope.
 Use the supplied design system. If it is missing, use general principles. If its check failed, defer only judgments that depend on it. ${EXEMPTIONS}
 Judge the first check on the first screen. Answer these 7 litmus checks with YES or NO: ${litmus}
 If a required read fails, report the original diagnostic and name the affected checks. Leave only those unanswered and answer the rest with YES or NO. Use readable evidence for hard rejections and findings. List every hard rejection that applies: ${rejections}. Limit findings to problems introduced or worsened by this diff. Report up to five design findings in order of importance, each citing file:line.
@@ -97,7 +97,7 @@ This is a static source pass, not a browser review. First run
 
 Do not read the returned \`target\` or root \`DESIGN.md\` directly.
 
-Read changed regular frontend files in full, not just the diff hunks. ${FILE_CONTEXT}
+Read changed frontend files in full, not just the diff hunks. ${FILE_CONTEXT}
 Use the related tests as context; silently skip absent optional tests. If required source or a known
 related test cannot be read, report the original diagnostic. Defer only judgments and fixes that need
 that evidence; retain other findings and continue the independent checks.
@@ -161,9 +161,7 @@ there are no findings. The row omits \`plan\`. It records only this static pass:
 go to the same disposition and are never written back into it.
 
 On success, use the returned \`ledgerPath\` and \`records\`. On a write error, report the diagnostic,
-keep the findings for disposition and continue the independent design check if applicable. Do not
-claim the dashboard has this result until persistence is confirmed. If the result is uncertain,
-check the current branch record before any retry.${hostName === "codex" ? "" : codexDesignCheck()}
+keep the findings for disposition and continue the independent design check if applicable.${hostName === "codex" ? "" : codexDesignCheck()}
 
 Hand AUTO-FIX and ASK findings to Ship's unified Fix-First flow: apply the mechanical CSS fixes there and
 raise each ASK finding with a recommended fix. Run the verification required by each fix under the existing authorization.`;

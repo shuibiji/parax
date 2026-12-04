@@ -55,10 +55,9 @@ describe("genDesignReviewLite", () => {
 
     test("reads changed files in full, checks the six categories and skips the exempt sources", () => {
         const text = flat(CLAUDE);
-        expect(text).toContain("Read changed regular frontend files in full");
+        expect(text).toContain("Read changed frontend files in full");
         expect(text).toContain("For a deletion, review the removed content in this diff");
-        expect(flat(CODEX)).toContain("Treat untracked regular files as additions");
-        expect(flat(CODEX)).toContain("For an untracked symlink, read its link text, not its target");
+        expect(flat(CODEX)).toContain("Treat untracked files as additions");
         expect(text).toContain("Use the related tests as context");
         expect(text).toContain("silently skip absent optional tests");
         expect(text).toContain("If required source or a known related test cannot be read, report the original diagnostic");
@@ -126,7 +125,6 @@ describe("genDesignReviewLite", () => {
         expect(text).toContain("The row omits `plan`");
         expect(text).toContain("use the returned `ledgerPath` and `records`");
         expect(text).toContain("keep the findings for disposition and continue the independent design check");
-        expect(text).toContain("check the current branch record before any retry");
         expect(text).toContain("later Codex findings go to the same disposition and are never written back into it.");
         expect(CLAUDE).not.toContain("\"plan\":");
         expect(CLAUDE.indexOf("parax-review-log.ts\" write")).toBeLessThan(CLAUDE.indexOf("### Codex design check"));
@@ -185,7 +183,7 @@ await Bun.write(${JSON.stringify(join(runtime, "call.json"))}, JSON.stringify({a
             expect(beforeLimit).toMatch(/failed[^.]*defer only[^.]*depend/i);
             expectExemptions(call.input.slice(0, limit));
             expect(call.input).toContain("For a deletion, review the removed content in this diff");
-            expect(call.input).toContain("For an untracked symlink, read its link text, not its target");
+            expect(call.input).toContain("Treat untracked files as additions");
             expect(call.input).toContain("Judge the first check on the first screen");
             expect(call.input).toContain("If a required read fails, report the original diagnostic and name the affected checks. Leave only those unanswered and answer the rest with YES or NO.");
             expect(call.input).toContain("Use readable evidence for hard rejections and findings.");

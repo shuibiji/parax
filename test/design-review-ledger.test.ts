@@ -135,7 +135,7 @@ describe("Design review ledger producers", () => {
         const lite = ledgerCommands(genDesignReviewLite("claude"), "design-review-lite")[0]!;
         const commands = [
             outside.replace("<clean|issues_found>", "clean").replace("<source>", "unavailable"),
-            lite.replace("<clean|issues_found>", "clean").replace(/:N\b/g, ":0"),
+            lite.replace("<clean|issues_found>", "clean").replace('"frontend_files":N', '"frontend_files":1').replace(/:N\b/g, ":0"),
         ];
         for (const source of commands) {
             expect(source).not.toMatch(/<[^>]+>|:N\b/);
@@ -161,6 +161,7 @@ describe("Design review ledger producers", () => {
         expect(records.map((record) => record.type)).toEqual(["design-outside-voices", "design-review-lite"]);
         expect(records[0]).toMatchObject({status: "clean", source: "unavailable"});
         expect(records[0]).not.toHaveProperty("plan");
+        expect(records[1]).toMatchObject({status: "clean", frontend_files: 1});
         expect(records[1]).not.toHaveProperty("plan");
     });
 });
