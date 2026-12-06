@@ -57,10 +57,11 @@ export function inlineSectionPlaceholders(tmpl: string, skill: string): string {
 
 /**
  * 将本 Skill 的分段读取要求换成内联读法，保留同段的业务检查
- * @param text Skill 模板正文
+ * @param text 渲染后的 Skill 正文
  */
 function inlineReadInstructions(text: string): string {
     return text
+        .replace(" (in `sections/plan-writing.md` when not inline)", "")
         .replace("Claude read both indexed Sections or Codex executed their complete inline content", "you executed both inline Sections in full")
         .replace("Read linked sections when supplied, or use\ntheir inline content", "use their inline content")
         .replace("on Claude, read the section at the generated\npointer; on Codex, use the full inline text", "use the full inline text")
@@ -82,7 +83,7 @@ export function buildInlinedSkill(skill: string): string {
     if (!existsSync(tmplPath)) {
         throw new Error(`Cannot build inline Skill: ${tmplPath} does not exist`);
     }
-    const tmpl = inlineReadInstructions(readFileSync(tmplPath, "utf8"));
+    const tmpl = readFileSync(tmplPath, "utf8");
     const rendered = renderTemplate(inlineSectionPlaceholders(tmpl, skill), skill);
-    return rewriteClaudeSkillInvocations(rendered, templateDirectories(REPO));
+    return rewriteClaudeSkillInvocations(inlineReadInstructions(rendered), templateDirectories(REPO));
 }

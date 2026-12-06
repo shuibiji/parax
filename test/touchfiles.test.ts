@@ -131,6 +131,13 @@ describe("paid test selection by changed files", () => {
         }
     });
 
+    test("selects both section-loading suites when the resolver changes", () => {
+        expect(selectTests(["scripts/resolvers/gen-sections.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-carve-ab.test.ts",
+            "test/skill-e2e-ship-section-loading.test.ts",
+        ]);
+    });
+
     test("selects the five question-format suites and their own dependencies", () => {
         expect(selectTests(["scripts/resolvers/preamble/gen-ask-user-format.ts"]).selected.sort()).toEqual([
             "test/skill-e2e-auq-fallback.test.ts",

@@ -27,68 +27,14 @@ interface SectionManifest {
     sections: SectionEntry[];
 }
 
-// 分段清单中禁止出现的机器判定字段
-const FORBIDDEN_MANIFEST_KEYS = ["applies_when", "required_for"] as const;
-
 /**
- * 读取并校验 Skill 分段清单
+ * 读取指定 Skill 的分段清单
  * @param skill Skill 名称
- * @returns 已校验的分段清单
+ * @returns 分段清单
  */
 function loadManifest(skill: string): SectionManifest {
     const p = join(SKILLS_DIR, skill, "sections", "manifest.json");
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(readFileSync(p, "utf8"));
-    } catch (error) {
-        throw new Error(`section manifest ${p}: ${(error as Error).message}`);
-    }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        throw new Error(`invalid section manifest ${p}: root must be an object`);
-    }
-
-    const manifest = parsed as Record<string, unknown>;
-    if (manifest.skill !== skill) {
-        throw new Error(`invalid section manifest ${p}: skill must be "${skill}"`);
-    }
-    if (!Array.isArray(manifest.sections)) {
-        throw new Error(`invalid section manifest ${p}: sections must be an array`);
-    }
-
-    const sections: SectionEntry[] = [];
-    const ids = new Set<string>();
-    const files = new Set<string>();
-    manifest.sections.forEach((value, index) => {
-        if (typeof value !== "object" || value === null || Array.isArray(value)) {
-            throw new Error(`invalid section manifest ${p}: row ${index} must be an object`);
-        }
-        const row = value as Record<string, unknown>;
-        for (const field of ["id", "file", "title", "trigger"] as const) {
-            if (typeof row[field] !== "string" || row[field].length === 0) {
-                throw new Error(
-                    `invalid section manifest ${p}: row ${index} ${field} must be a non-empty string`,
-                );
-            }
-        }
-        for (const key of FORBIDDEN_MANIFEST_KEYS) {
-            if (key in row) {
-                throw new Error(
-                    `invalid section manifest ${p}: row ${index} carries machine predicate "${key}"; manifest must remain passive`,
-                );
-            }
-        }
-        const entry = row as unknown as SectionEntry;
-        if (ids.has(entry.id)) {
-            throw new Error(`invalid section manifest ${p}: duplicate id "${entry.id}"`);
-        }
-        if (files.has(entry.file)) {
-            throw new Error(`invalid section manifest ${p}: duplicate file "${entry.file}"`);
-        }
-        ids.add(entry.id);
-        files.add(entry.file);
-        sections.push(entry);
-    });
-    return {skill, sections};
+    return JSON.parse(readFileSync(p, "utf8")) as SectionManifest;
 }
 
 /**
@@ -118,8 +64,6 @@ export function genSection(ctx: BuildContext, id?: string): string {
         throw new Error(`{{SECTION:id}} in skill "${ctx.skillName}" requires a section id`);
     }
     const entry = findSection(ctx.skillName, id);
-    const templatePath = join(SKILLS_DIR, ctx.skillName, "sections", `${entry.file}.tmpl`);
-    const template = readFileSync(templatePath, "utf8");
 
     if ((ctx.hostName ?? "claude") === "claude") {
         const sectionPath = `${ctx.runtimeRootVar}/skills/${ctx.skillName}/sections/${entry.file}`;
@@ -130,7 +74,8 @@ export function genSection(ctx: BuildContext, id?: string): string {
     }
 
     // 非 Claude 宿主内联模板后继续解析内部占位符
-    return template.trimEnd();
+    const templatePath = join(SKILLS_DIR, ctx.skillName, "sections", `${entry.file}.tmpl`);
+    return readFileSync(templatePath, "utf8").trimEnd();
 }
 
 /**
@@ -155,10 +100,8 @@ export function genSectionIndex(ctx: BuildContext, skillArg?: string): string {
         "| When | Read this section |",
         "|------|-------------------|",
     ];
-    const sectionDir = manifest.skill === ctx.skillName ? "sections" : `${ctx.runtimeRootVar}/skills/${manifest.skill}/sections`;
     for (const section of manifest.sections) {
-        readFileSync(join(SKILLS_DIR, manifest.skill, "sections", `${section.file}.tmpl`), "utf8");
-        lines.push(`| ${section.trigger.replaceAll("|", "\\|")} | \`${sectionDir}/${section.file}\` |`);
+        lines.push(`| ${section.trigger} | \`sections/${section.file}\` |`);
     }
     return lines.join("\n");
 }

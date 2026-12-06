@@ -84,7 +84,7 @@ describe("host-aware SECTION rendering", () => {
             "---\npreamble-tier: 2\n---\n{{SECTION:x}}",
             "learn",
             getHostConfig("claude"),
-        )).toThrow(/section manifest .*[/\\]skills[/\\]learn[/\\]sections[/\\]manifest\.json: ENOENT/);
+        )).toThrow(/ENOENT.*[/\\]skills[/\\]learn[/\\]sections[/\\]manifest\.json/);
     });
 
     test("preserves existing parameterless placeholders", () => {

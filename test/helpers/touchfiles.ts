@@ -568,6 +568,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/ship/**", "bin/parax-evidence.ts",
     ],
     "test/skill-e2e-ship-section-loading.test.ts": [
+        "scripts/resolvers/gen-sections.ts",
         "test/helpers/skill-coverage-registry.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/ship/**", "bin/parax-evidence.ts", "test/helpers/command-file-operands.ts",

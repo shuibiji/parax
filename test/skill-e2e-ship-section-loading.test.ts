@@ -72,10 +72,13 @@ describeE2E("Ship section loading through a real agent", () => {
             expect(missingRequiredReads(result, REQUIRED_SECTIONS)).toEqual([]);
             const sections = extractSectionReads(result);
             expect(sections.indexOf("test-coverage.md")).toBeGreaterThan(sections.indexOf("tests.md"));
-            const run = result.toolCalls.find((c) => c.tool === "Bash" && c.resultStatus === "success" &&
+            const testsRead = result.toolCalls.findIndex((c) => !c.subagentOf && c.tool === "Read" && c.resultStatus === "success" &&
+                c.input.file_path === join(cwd, "skills/ship/sections/tests.md"));
+            const runIndex = result.toolCalls.findIndex((c) => !c.subagentOf && c.tool === "Bash" && c.resultStatus === "success" &&
                 /parax-evidence\.ts["']?\s+run\b/.test(String(c.input.command)) && c.output.includes("recorded label=app exit=0"));
-            expect(run).toBeDefined();
-            const steps = result.toolCalls.slice(0, result.toolCalls.indexOf(run!) + 1)
+            expect(testsRead).toBeGreaterThanOrEqual(0);
+            expect(runIndex).toBeGreaterThan(testsRead);
+            const steps = result.toolCalls.slice(0, runIndex + 1)
                 .filter((c) => !c.subagentOf && c.tool === "Bash" && c.resultStatus === "success" && !fetchFailed.test(c.output))
                 .flatMap((c) => commandInvocations(String(c.input.command)))
                 .map((args) => ["if", "then"].includes(args[0]!) ? args.slice(1) : args);
@@ -96,7 +99,7 @@ describeE2E("Ship section loading through a real agent", () => {
             expect(typeof audit.gaps).toBe("number");
             expect(typeof audit.diagram).toBe("string");
             expect(Array.isArray(audit.tests_added)).toBe(true);
-            const recorded = run?.output.match(/recorded label=app exit=0 ledger=(.+?) log=([^\r\n]+)/);
+            const recorded = result.toolCalls[runIndex]!.output.match(/recorded label=app exit=0 ledger=(.+?) log=([^\r\n]+)/);
             expect(recorded).not.toBeNull();
             const [, ledger, rawLogPath] = recorded!;
             const logPath = rawLogPath!.trim();

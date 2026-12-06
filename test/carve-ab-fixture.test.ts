@@ -11,7 +11,7 @@ const DEFECT_ANCHORS: Readonly<Record<string, readonly string[]>> = {
     "d1-direction-no-evidence": ["有用户反馈慢。"],
     "d2-premise-unverified": ["后端扛得住", "不会影响正确性"],
     "d4-alternatives-none": ["自建一个进程内 LRU"],
-    "d5-consistency-contradiction": ["先只给内部同事试用", "一次性对所有用户打开"],
+    "d5-consistency-contradiction": ["## Constraints\n本次发布只给内部同事启用缓存。", "## Recommended Approach\n本次发布给所有用户启用缓存。"],
     "d6-wording-unverifiable": ["明显更快", "大家觉得更顺手"],
 };
 

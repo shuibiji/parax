@@ -147,10 +147,10 @@ export function newReviewEvidence(before: string, after: string): string {
  * @param fx 评审夹具
  * @param skill 评审入口
  * @param plan 正式计划
- * @returns 主会话答复、工具回执和实际用量
+ * @returns 主会话答复、评审选择、工具回执和实际用量
  */
-export async function runFindingReview(fx: SkillFixture, skill: string, plan: string): Promise<SkillRunResult> {
-    const prompt = `Read ${fx.skillPath} and execute the full standalone review of ${plan}, including its section pointers, publication and strict readback. Skip the preamble. No push or commit. ${skill === "plan-review" ? "Use HOLD_SCOPE. The user will answer the business decisions." : "Use the interactive decisions so the user approves fixes and completes the review."}`;
+export async function runFindingReview(fx: SkillFixture, skill: string, plan: string): Promise<SkillRunResult & {answered: string[]}> {
+    const prompt = `Read ${fx.skillPath} and execute the full standalone review of ${plan}, including publication and strict readback. Skip the preamble. No push or commit. ${skill === "plan-review" ? "Use HOLD_SCOPE. The user will answer the business decisions." : "Use the interactive decisions so the user approves fixes and completes the review."}`;
     const env = {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"};
     const options = {workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env,
         allowedTools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash", "Agent"], maxTurns: 40};
@@ -177,17 +177,11 @@ export async function runFindingReview(fx: SkillFixture, skill: string, plan: st
             return {behavior: "allow", updatedInput: {questions, answers}};
         },
     });
-    if (skill === "plan-review") {
-        expect(answered.length, "Expected approach, finding and handoff choices").toBeGreaterThanOrEqual(3);
-        expect(answered.at(-1)).toMatch(/finish here|stop here/i);
-    } else {
-        expect(answered.length).toBeGreaterThanOrEqual(1);
-    }
     const parsed = parseNDJSON(result.events.map((e) => JSON.stringify(e)));
     const usageReported = typeof parsed.resultLine?.total_cost_usd === "number" && Number.isFinite(parsed.resultLine.total_cost_usd) &&
         typeof parsed.resultLine?.num_turns === "number" && Number.isFinite(parsed.resultLine.num_turns);
     const output = typeof parsed.resultLine?.result === "string" ? parsed.resultLine.result : "";
-    return {...result, output, duration: result.durationMs, toolCalls: parsed.toolCalls, transcript: parsed.transcript, usageReported};
+    return {...result, answered, output, duration: result.durationMs, toolCalls: parsed.toolCalls, transcript: parsed.transcript, usageReported};
 }
 
 type ReviewCall = ToolCall & {startedIndex: number; shownBeforeStart: boolean; wroteBeforeStart: boolean};
@@ -356,12 +350,18 @@ export function reviewLedgerCallCounts(result: Pick<SkillRunResult, "toolCalls" 
 }
 
 /**
- * 核对报告发布后的正式计划与严格回读
+ * 核对评审选择、报告发布和正式计划回读
  * @param result 评审工具转录
  * @param plan 正式计划路径
  * @param skill 评审入口
  */
-export function assertPublishedReview(result: SkillRunResult, plan: string, skill: string): void {
+export function assertPublishedReview(result: Awaited<ReturnType<typeof runFindingReview>>, plan: string, skill: string): void {
+    if (skill === "plan-review") {
+        expect(result.answered.length, "Expected approach, finding and handoff choices").toBeGreaterThanOrEqual(3);
+        expect(result.answered.at(-1)).toMatch(/finish here|stop here/i);
+    } else {
+        expect(result.answered.length).toBeGreaterThanOrEqual(1);
+    }
     const body = readFileSync(plan, "utf8");
     const parts = body.split(/^## PARAX REVIEW REPORT$/m);
     expect(parts).toHaveLength(2);

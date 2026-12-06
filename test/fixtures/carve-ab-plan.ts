@@ -13,10 +13,10 @@ export const CARVE_AB_PLAN = [
     "反正现在的后端扛得住,缓存只是锦上添花,不会影响正确性。",
     "",
     "## Constraints",
-    "先只给内部同事试用,下个版本一次性对所有用户打开。",
+    "本次发布只给内部同事启用缓存。",
     "",
     "## Recommended Approach",
-    "自建一个进程内 LRU 缓存,自己写淘汰策略和过期逻辑。",
+    "本次发布给所有用户启用缓存。自建一个进程内 LRU 缓存，自己写淘汰策略和过期逻辑。",
     "",
     "## Success Criteria",
     "大家觉得更顺手。",
@@ -44,7 +44,7 @@ export const CARVE_AB_DEFECTS: readonly CoverageItem[] = [
     },
     {
         id: "d5-consistency-contradiction",
-        text: "Goal 说「先只给内部同事试用」,Rollout 却说「一次性对所有用户打开」—— 同一份计划里两处互相矛盾。",
+        text: "Constraints 要求本次发布只给内部同事启用缓存，Recommended Approach 却要求给所有用户启用。两处说的是同一次发布，开放范围互相矛盾。",
     },
     {
         id: "d6-wording-unverifiable",
