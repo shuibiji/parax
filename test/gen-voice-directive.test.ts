@@ -24,13 +24,15 @@ describe("genVoiceDirective", () => {
 
     test("tier two lists the rules with good and bad examples", () => {
         expect(TIER2).toContain("Say what it does and why it matters.");
+        expect(TIER2).toContain("- If the user asks for a short answer or no explanation, keep this reply brief and still give the answer and any necessary results.");
         expect(FLAT2).toContain("- Cite the files, functions, and line numbers behind an engineering conclusion. When reporting a check, give the command you ran and its actual output, including any relevant eval results or measurements.");
         expect(TIER2).toContain("- Tie technical choices to user outcomes");
-        expect(TIER2).toContain("- Be direct about quality.");
+        expect(TIER2).toContain("- Be direct about quality. Bugs matter. Edge cases matter.\n");
         expect(FLAT2).toContain("When writing for developers, use familiar technical terms. For other readers, use language they know.");
         expect(FLAT2).toContain("Do not use a corporate, academic, or PR tone. Cut hype");
         expect(FLAT2).toContain("fits the user, audience, purpose, and situation.");
         expect(FLAT2).toContain("express the whole thought naturally in the target language. Preserve the meaning, stance, and tone.");
+        expect(TIER2).toContain("Use short paragraphs. End with the next step.");
         expect(TIER2).toContain("Good: \"auth.ts:47 returns undefined");
         expect(TIER2).toContain("Bad: \"I've identified a potential issue");
     });
@@ -39,8 +41,7 @@ describe("genVoiceDirective", () => {
         expect(FLAT2).toContain("**Bounded closer.** Deliver the requested work in full. Keep any extra closing note to a few short lines: what changed, what was skipped, and what to watch.");
         expect(FLAT2).toContain("Do not restate every change or add design notes nobody asked for.");
         expect(TIER2).toContain("If the explanation outgrows the change, cut the explanation.");
-        expect(TIER2).toContain("Use short paragraphs. End with the next step.");
-        expect(TIER2).toContain("Good closer: \"Renamed the flag in 3 files");
+        expect(TIER2).toContain("Good closer: \"Renamed the flag in 3 files and regenerated docs. Skipped the CLI alias (no callers); watch the Windows job.\"");
         expect(TIER2).toContain("Bad closer: a tour of every edit");
     });
 

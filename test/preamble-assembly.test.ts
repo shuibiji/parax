@@ -7,6 +7,7 @@ import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
 import {genPlanMode} from "../scripts/resolvers/preamble/gen-plan-mode.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
+import {genVoiceDirective} from "../scripts/resolvers/preamble/gen-voice-directive.ts";
 
 const RUNTIME_ROOT = "${PARAX_ROOT}";
 const BIN = "${PARAX_ROOT}/bin/";
@@ -79,6 +80,8 @@ describe("tier composition and order", () => {
             const startup = sections(output).find(({heading}) => heading === "Preamble (run first)")!.body;
             expect(startup, host).toContain(`--host ${host}`);
             expect(startup, host).toContain("Skip upgrade and routing prompts.");
+            const voice = sections(output).find(({heading}) => heading === "Voice")!.body;
+            expect(`## Voice\n${voice}`, host).toBe(`${genVoiceDirective(1)}\n\n`);
         }
     });
 
@@ -93,9 +96,8 @@ describe("tier composition and order", () => {
             expect(startup, host).toContain("Skip upgrade and routing prompts, Context Recovery, and Prior Decisions.");
             const question = sections(output).find(({heading}) => heading === "AskUserQuestion Format")!.body;
             expect(question, host).toContain(host === "codex" ? "request_user_input" : "mcp__*__AskUserQuestion");
-            const voice = sections(output).find(({heading}) => heading === "Voice")!.body.replace(/\s+/g, " ");
-            expect(voice, host).toContain("If the user asks for a short answer or no explanation, keep this reply brief");
-            expect(voice, host).toContain("still give the answer and any necessary results");
+            const voice = sections(output).find(({heading}) => heading === "Voice")!.body;
+            expect(`## Voice\n${voice}`, host).toBe(`${genVoiceDirective(2)}\n\n`);
         }
     });
 

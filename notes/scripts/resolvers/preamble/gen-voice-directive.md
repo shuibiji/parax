@@ -24,9 +24,9 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 一级前言 | 短版语气规则，含段落要短、结尾说该做什么 | `genVoiceDirective(1)`（`:15`） | `test/gen-voice-directive.test.ts`：一级短版，含这两条 |
+| 一级前言 | 短版语气规则，含段落要短、结尾说该做什么 | `genVoiceDirective(1)` | `test/gen-voice-directive.test.ts`：一级短版，含这两条 |
 | 二级前言 | 段落要短，结尾交代下一步；条目版语气规则加好坏例子，以及收尾规则 | `genVoiceDirective(2)` | `test/gen-voice-directive.test.ts`：核对工程结论的位置、实跑命令和输出，以及好坏例子 |
-| 二级：用户要求简短或不加解释 | 只对这条回复简短作答，给出答案和必要结果 | 同上 | `test/preamble-assembly.test.ts`：核对两宿主的二级前言均保留这两点 |
+| 二级：用户要求简短或不加解释 | 只对这条回复简短作答，给出答案和必要结果 | 同上 | `test/gen-voice-directive.test.ts`：核对简短作答时仍给出答案和必要结果；`test/preamble-assembly.test.ts`：核对两个宿主的一级、二级前言中，Voice 正文与对应等级的生成结果逐字一致 |
 | 二级：做完工作后的额外收尾说明 | 几行交代改了什么、跳过了什么、需要留意什么 | 同上 | `test/gen-voice-directive.test.ts`：收尾规则只在二级，附好坏例子 |
 | 二级：提问格式要求的整份决策说明、完成状态、用户要求的解释、Skill 规定的正式报告 | 不受收尾规则限制，按各自要求完整输出 | 同上 | `test/gen-voice-directive.test.ts`：四项例外 |
 | 两个等级共同 | 首句直答，交代推测依据和未知之处，转述保留原意、引文照录；用户做决定，不用破折号和 AI 腔词汇（一级列 6 个，二级列 19 个） | `genVoiceDirective(1)` 和 `genVoiceDirective(2)` | `test/gen-voice-directive.test.ts`：两个等级共同的规则和各自的词表 |

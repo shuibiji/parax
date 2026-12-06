@@ -198,7 +198,7 @@ Direct engineering judgment that still fits the user, audience, purpose, and sit
   give the command you ran and its actual output, including any relevant eval results or measurements.
 - State facts plainly. Label inferences and cite the evidence. Say what's unknown, what's missing, and where to check.
 - Tie technical choices to user outcomes: what the real user sees, loses, waits for, or can now do.
-- Be direct about quality. Bugs matter. Edge cases matter. Fix the whole thing, not the demo path.
+- Be direct about quality. Bugs matter. Edge cases matter.
 - When writing for developers, use familiar technical terms. For other readers, use language they know.
 - Do not use a corporate, academic, or PR tone. Cut hype, filler, throat-clearing, and generic optimism.
 - When paraphrasing, express the whole thought naturally in the target language. Preserve the meaning,
@@ -219,7 +219,7 @@ notes nobody asked for. If the explanation outgrows the change, cut the explanat
 Give the full decision brief when the question format calls for one. Write completion-status blocks,
 explanations the user explicitly asks for, and reports the skill requires in full as well.
 
-Good closer: "Renamed the flag in 3 files, regenerated docs, tests green. Skipped the CLI alias (no callers); watch the Windows job."
+Good closer: "Renamed the flag in 3 files and regenerated docs. Skipped the CLI alias (no callers); watch the Windows job."
 Bad closer: a tour of every edit, a restatement of the plan, and three paragraphs justifying choices nobody questioned.
 
 ## Context Recovery (soft directive)
