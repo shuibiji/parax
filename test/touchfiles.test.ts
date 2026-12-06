@@ -66,7 +66,7 @@ describe("paid test selection by changed files", () => {
             [["auq-format"], ["plan", "plan-review", "review", "plan-eng-review", "plan-case-review", "autoplan", "implement", "ship"].map((skill) => `skills/${skill}/SKILL.md`)],
             [["exception-branches"], ["autoplan", "plan-review", "plan-design-review", "plan-eng-review", "plan-case-review", "implement", "review"].map((skill) => `skills/${skill}/SKILL.md`)],
             [["no-plan-branches"], ["skills/implement/SKILL.md"]],
-            [["exception-branches", "no-plan-branches"], ["test/helpers/plan-case-fixture.ts", "test/helpers/agent-sdk-runner.ts", "scripts/resolvers/gen-benefits-from.ts"]],
+            [["exception-branches", "no-plan-branches"], ["test/helpers/plan-case-fixture.ts", "test/helpers/agent-sdk-runner.ts"]],
             [["carve-ab", "review-finding-floor"], ["test/helpers/review-finding-floor.ts", "test/helpers/command-file-operands.ts", "test/helpers/agent-sdk-runner.ts", "bin/parax-review-log.ts"]],
             [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/plan-artifact.ts", "bin/parax-plan.ts"]],
             [["exception-branches", "auq-fallback"], ["lib/plan-artifact.ts"]],
@@ -129,6 +129,14 @@ describe("paid test selection by changed files", () => {
         for (const path of ["skills/plan/SKILL.md.tmpl", "bin/parax-plan.ts"]) {
             expect(selectTests([path]).selected).toContain("test/skill-e2e-codex-planning-host.test.ts");
         }
+    });
+
+    test("selects only the three suites that consume the prerequisite Plan offer", () => {
+        expect(selectTests(["scripts/resolvers/gen-benefits-from.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-dynamic-generators.test.ts",
+            "test/skill-e2e-exception-branches.test.ts",
+            "test/skill-e2e-prerequisite-inline-plan.test.ts",
+        ]);
     });
 
     test("selects both section-loading suites when the resolver changes", () => {

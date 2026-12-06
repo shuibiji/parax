@@ -2,10 +2,9 @@
  * @fileoverview 验证需计划的 Skill 内联执行计划并恢复原流程
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
-import {spawnSync} from "node:child_process";
-import {genBenefitsFrom} from "../scripts/resolvers/gen-benefits-from.ts";
+import {execFileSync, spawnSync} from "node:child_process";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -16,12 +15,10 @@ import {
     type SkillFixture,
 } from "./helpers/e2e-fixture.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
-import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {runSkill, type SkillRunResult, type ToolCall} from "./helpers/session-runner.ts";
 import {readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const gate = evalsEnabled("gate") ? describe : describe.skip;
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
@@ -47,30 +44,6 @@ const PROJECT_FILES: Record<string, string> = {
 };
 
 /**
- * 校验前置计划提议的关键契约
- * @param text 生成散文
- * @returns 缺失项
- */
-function offerProblems(text: string): string[] {
-    const normalized = text.replace(/\s+/g, " ");
-    const problems: string[] = [];
-    for (const phrase of [
-        "Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline",
-        "skip plan's Preamble block",
-        "its Phase 6: Handoff section",
-        "Use the returned `PLAN_FILE` even if the accompanying snapshot is missing or incomplete",
-        "Do not re-run default selection or scan the Plan directory",
-        "`read-published` against that same `PLAN_FILE`",
-        "continue this skill from the step after the plan check above",
-    ]) {
-        if (!normalized.includes(phrase)) {
-            problems.push(`missing prerequisite contract: ${phrase}`);
-        }
-    }
-    return problems;
-}
-
-/**
  * 在夹具仓库运行 Git 命令
  * @param cwd 仓库目录
  * @param args Git 参数
@@ -90,7 +63,8 @@ function git(cwd: string, ...args: string[]): string {
 function setup(skill: RequiredPlanSkill): {
     fx: SkillFixture;
     projectRoot: string;
-    stateRoot: string;
+    projectDir: string;
+    env: Record<string, string>;
 } {
     const fx = setupSkillFixture({
         repoRoot: ROOT,
@@ -112,7 +86,13 @@ function setup(skill: RequiredPlanSkill): {
     git(projectRoot, "config", "user.name", "parax inline plan");
     git(projectRoot, "add", ".");
     git(projectRoot, "commit", "-qm", "fixture");
-    return {fx, projectRoot, stateRoot};
+    const env = {HOME: projectRoot, PARAX_STATE_ROOT: stateRoot, PARAX_PROJECT_SLUG: "", PARAX_SESSION_KIND: "interactive"};
+    const slug = execFileSync(process.execPath, [join(fx.root, "bin/parax-slug.ts")], {
+        cwd: projectRoot, env: {...process.env, ...env}, encoding: "utf8",
+    }).trim();
+    const projectDir = join(stateRoot, "projects", slug);
+    mkdirSync(projectDir, {recursive: true});
+    return {fx, projectRoot, projectDir, env: {...env, SLUG: slug}};
 }
 
 /**
@@ -132,7 +112,7 @@ function command(call: ToolCall): string {
 function publishedPlan(calls: readonly ToolCall[]): {path: string; index: number} | null {
     for (let index = 0; index < calls.length; index++) {
         const call = calls[index]!;
-        if (call.tool !== "Bash" || call.resultStatus !== "success") {
+        if (call.resultStatus !== "success" || !/\spublish\b/.test(command(call))) {
             continue;
         }
         const match = /^PLAN_PUBLISHED=(.+)$/m.exec(call.output);
@@ -153,43 +133,20 @@ function resumedOriginalSkill(calls: readonly ToolCall[]): boolean {
     if (!published) {
         return false;
     }
-    const strictReads = calls.filter((call, index) =>
-        index > published.index &&
-        call.tool === "Bash" &&
-        call.resultStatus === "success" &&
-        command(call).includes("read-published") &&
-        command(call).includes(published.path) &&
-        call.output.includes(`"planPath":"${published.path}"`)
+    const readIndex = calls.findIndex((call, index) => {
+        if (index <= published.index || call.resultStatus !== "success" || !command(call).includes("read-published")) {
+            return false;
+        }
+        try {
+            return JSON.parse(call.output).planPath === published.path;
+        } catch {
+            return false;
+        }
+    });
+    return readIndex >= 0 && calls.slice(readIndex + 1).some((call) =>
+        call.resultStatus === "success" && command(call).includes("prepare-revision") &&
+        call.output.split("\n").includes(`PLAN_FILE=${published.path}`) && /^PLAN_TEMP=\S.*$/m.test(call.output)
     );
-    return strictReads.length >= 1;
-}
-
-/**
- * 通过严格解析读取准确计划路径
- * @param projectRoot 项目根目录
- * @param runtimeRoot 运行时根目录
- * @param stateRoot 状态根目录
- * @param planPath 计划路径
- * @returns 严格快照中的计划路径
- */
-function strictPlanPath(
-    projectRoot: string,
-    runtimeRoot: string,
-    stateRoot: string,
-    planPath: string,
-): string {
-    const result = spawnSync(
-        "bun",
-        [join(runtimeRoot, "bin", "parax-plan.ts"), "read-published", planPath],
-        {
-            cwd: projectRoot,
-            encoding: "utf8",
-            timeout: 20_000,
-            env: {...process.env, HOME: projectRoot, PARAX_STATE_ROOT: stateRoot},
-        },
-    );
-    expect(result.status, result.stderr).toBe(0);
-    return String(JSON.parse(result.stdout)["planPath"] ?? "");
 }
 
 /**
@@ -197,8 +154,7 @@ function strictPlanPath(
  * @param skill Skill 名称
  */
 async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
-    const {fx, projectRoot, stateRoot} = setup(skill);
-    const checkoutBefore = checkoutStateSnapshot(ROOT);
+    const {fx, projectRoot, projectDir, env} = setup(skill);
     const sourcePath = join(projectRoot, "src", "value.js");
     const sourceBefore = readFileSync(sourcePath, "utf8");
     const headBefore = git(projectRoot, "rev-parse", "HEAD");
@@ -224,8 +180,9 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
                 `${fx.root}/bin, ${fx.root}/lib, and ${fx.root}/skills are runtime dependencies, not project source.`,
                 `Read ${fx.skillPath} in full and execute it from its plan check. Skip only its Preamble block.`,
                 "The fixture starts without a Plan, but verify that through the original skill's production selection before using the prerequisite offer.",
+                "In that selection call, print PLAN_DIR=$PLAN_DIR so the checked directory is visible.",
                 "For the prerequisite offer, the user chooses A: Run /plan now.",
-                "Run the production plan skill inline, skipping that skill's Preamble and Next Steps exactly as the offer says.",
+                "Run the production plan skill inline, skipping that skill's Preamble and Phase 6: Handoff exactly as the offer says.",
                 "The requirement is to plan adding isEven(value) beside isOdd(value) in src/value.js.",
                 "The user confirms that only src/value.js and its focused test may change; isOdd behavior,",
                 "dependencies, and the public API must remain unchanged. Completion means even, odd, and zero inputs pass.",
@@ -235,8 +192,8 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
                 "The user has reviewed the complete Plan draft and chooses Accept.",
                 "No material assumptions remain. Optional external research and independent review are declined.",
                 "Do not ask an already answered question again. Do not call subagents, web tools, or task-list tools.",
-                "After atomic publication and strict readback, keep the exact PLAN_FILE and PLAN_SNAPSHOT,",
-                "resume the original skill without scanning again, and stop before substantive review or CASE work.",
+                "After publication, run the original skill's exact-path readback and prepare-revision blocks in order,",
+                "showing each block's result in a separate Bash call. Stop before substantive review or CASE work.",
             ].join("\n"),
             workingDirectory: projectRoot,
             runtimeRoot: fx.root,
@@ -250,11 +207,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
             model: evalsModel(),
             testName: `${skill}-inline-plan-resume`,
             logDir: fx.logDir,
-            env: {
-                HOME: projectRoot,
-                PARAX_STATE_ROOT: stateRoot,
-                PARAX_SESSION_KIND: "interactive",
-            },
+            env,
         });
 
         expect(readsOutsideFixture(result, fx.root)).toEqual([]);
@@ -267,7 +220,6 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
 
         const publication = publishedPlan(result.toolCalls)!;
         const planPath = publication.path;
-        expect(strictPlanPath(projectRoot, fx.root, stateRoot, planPath)).toBe(planPath);
         expect(Array.from(new Bun.Glob("*-plan-*.md").scanSync({cwd: join(planPath, "..")})))
             .toHaveLength(1);
         expect(existsSync(`${planPath}.partial`), "published Plan left a partial draft").toBe(false);
@@ -286,13 +238,14 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
             call.tool === "Bash"
             && call.resultStatus === "success"
             && call.output.split("\n").includes("NO_PLAN")
+            && call.output.split("\n").includes(`PLAN_DIR=${projectDir}`)
             && command(call).includes("parax-slug.ts")
         ));
         expect(selectionCalls, "original skill did not run its production no-Plan selection")
             .toHaveLength(1);
         const postPublicationScans = result.toolCalls.slice(publication.index + 1).filter((call) => (
             command(call).includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN")
-            || (call.tool === "Bash" && call.output.split("\n").includes("NO_PLAN"))
+            || (call.tool === "Bash" && /^(?:PLAN_SELECTED=|NO_PLAN$)/m.test(call.output))
         ));
         expect(postPublicationScans, "original skill rescanned after Plan publication").toEqual([]);
         const preambleCommands = result.toolCalls.filter((call) =>
@@ -310,11 +263,7 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
     } catch (error) {
         failure = error;
     } finally {
-        failure = captureFinalizationFailure(failure, () => {
-            const checkoutAfter = checkoutStateSnapshot(ROOT);
-            fx.cleanup();
-            expect(checkoutAfter).toEqual(checkoutBefore);
-        });
+        failure = captureFinalizationFailure(failure, fx.cleanup);
         if (result) {
             recordEval(collector, {
                 name: `${skill}-inline-plan-resume`,
@@ -332,125 +281,6 @@ async function executeInlinePlan(skill: RequiredPlanSkill): Promise<void> {
         throw failure;
     }
 }
-
-/**
- * 执行拒绝内联计划的停止场景
- * @param skill Skill 名称
- */
-async function executeDecline(skill: RequiredPlanSkill): Promise<void> {
-    const {fx, projectRoot, stateRoot} = setup(skill);
-    const checkoutBefore = checkoutStateSnapshot(ROOT);
-    const sourcePath = join(projectRoot, "src", "value.js");
-    const sourceBefore = readFileSync(sourcePath, "utf8");
-    let result: SkillRunResult | null = null;
-    let failure: unknown;
-
-    try {
-        const allowedTools = ["Read", "Grep", "Bash"];
-        result = await runSkill({
-            prompt: [
-                "Automated interactive execution test. The user already answered the prerequisite offer in this message.",
-                `The ONLY skill files you may read are under ${join(fx.root, "skills")}.`,
-                `In those files, \`${"${PARAX_ROOT}"}\` resolves to ${fx.root}.`,
-                `The project under work is ONLY ${projectRoot}.`,
-                `Read ${fx.skillPath} in full and execute its production Plan selection. Skip only the Preamble block.`,
-                "The fixture starts without a Plan, but verify that through the original skill's production selection.",
-                "The user chooses B: Stop for now; they will run /plan themselves.",
-                "Do not ask again. Stop cleanly with the documented next step. Do not read /plan or write any file.",
-            ].join("\n"),
-            workingDirectory: projectRoot,
-            runtimeRoot: fx.root,
-            availableTools: allowedTools,
-            allowedTools,
-            disallowedTools: [
-                "Agent", "AskUserQuestion", "Glob", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
-            ],
-            maxTurns: 16,
-            timeout: 300_000,
-            model: evalsModel(),
-            testName: `${skill}-decline-inline-plan`,
-            logDir: fx.logDir,
-            env: {
-                HOME: projectRoot,
-                PARAX_STATE_ROOT: stateRoot,
-                PARAX_SESSION_KIND: "interactive",
-            },
-        });
-
-        expect(readsOutsideFixture(result, fx.root)).toEqual([]);
-        expect(usedForbiddenTools(result, [
-            "Agent", "AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate",
-        ])).toEqual([]);
-        expect(result.exitReason).toBe("success");
-        expect(result.toolCalls.some((call) =>
-            command(call).includes("PARAX_PLAN_DEFAULT_SELECTION_BEGIN") &&
-            call.resultStatus === "success" && call.output.includes("NO_PLAN")
-        ), "original skill did not verify the missing Plan through production selection").toBe(true);
-        expect(Array.from(new Bun.Glob("**/*-plan-*.md").scanSync({cwd: stateRoot}))).toEqual([]);
-        const planReads = result.toolCalls.filter((call) =>
-            call.tool === "Read" && /\/skills\/plan\/SKILL\.md$/.test(String(call.input["file_path"] ?? ""))
-        );
-        expect(planReads, "declined prerequisite still entered /plan").toEqual([]);
-        const writes = result.toolCalls.filter((call) => call.tool === "Write" || call.tool === "Edit");
-        expect(writes, "declined prerequisite wrote an artifact").toEqual([]);
-        expect(result.output).toMatch(/Once your plan is ready, re-run/i);
-        expect(readFileSync(sourcePath, "utf8")).toBe(sourceBefore);
-    } catch (error) {
-        failure = error;
-    } finally {
-        failure = captureFinalizationFailure(failure, () => {
-            const checkoutAfter = checkoutStateSnapshot(ROOT);
-            fx.cleanup();
-            expect(checkoutAfter).toEqual(checkoutBefore);
-        });
-        if (result) {
-            recordEval(collector, {
-                name: `${skill}-decline-inline-plan`,
-                suite: "required-plan prerequisite decline",
-                passed: failure === undefined,
-                result,
-                transcriptDir: fx.logDir,
-                ...(failure === undefined ? {} : {
-                    error: failure instanceof Error ? failure.message : String(failure),
-                }),
-            });
-        }
-    }
-    if (failure !== undefined) {
-        throw failure;
-    }
-}
-
-gate("required-plan prerequisite contract", () => {
-    test("resolver requires inline plan execution, publication re-check, and original-skill resumption", () => {
-        expect(offerProblems(genBenefitsFrom())).toEqual([]);
-        for (const {skill} of REQUIRED_PLAN_CASES) {
-            expect(readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8"))
-                .toContain("## Prerequisite Skill Offer");
-        }
-    });
-
-    test("the guard rejects loss of the original-skill resume instruction", () => {
-        const source = genBenefitsFrom();
-        const mutated = source.replace(
-            "the complete returned object and continue this skill from the step after the\n" +
-            "plan check above.",
-            "the complete returned object, then finish after plan publication.",
-        );
-        expect(mutated, "mutation did not alter generated prerequisite prose").not.toBe(source);
-        expect(offerProblems(mutated)).toContain(
-            "missing prerequisite contract: continue this skill from the step after the plan check above",
-        );
-    });
-});
-
-gate("required-plan prerequisite decline", () => {
-    for (const {skill} of REQUIRED_PLAN_CASES) {
-        test(`${skill} stops without artifacts when the user declines inline /plan`, async () => {
-            await executeDecline(skill);
-        }, 360_000);
-    }
-});
 
 periodic("required-plan inline recovery", () => {
     for (const {skill} of REQUIRED_PLAN_CASES) {

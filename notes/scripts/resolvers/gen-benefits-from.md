@@ -4,7 +4,7 @@
 
 ## Purpose
 
-`{{BENEFITS_FROM}}`，由 autoplan、plan-eng-review、plan-case-review 使用：前面的 Plan 选择返回 NO_PLAN 时（没有候选，或自动选中的 Plan 与当前目标不符），提议先跑 /plan，而不是直接停；已取得 Plan、正在等用户选择或读取失败时，按 Plan 选择对应的出口处理。
+`autoplan`、`plan-eng-review` 和 `plan-case-review` 使用 `{{BENEFITS_FROM}}`。Plan 选择返回 `NO_PLAN` 时（没有候选，或默认选中的 Plan 与当前目标不符），提议先运行 `/plan`。已取得 Plan、正在等用户选择或读取失败时，按 Plan 选择规则处理。
 
 ## Flow
 
@@ -39,4 +39,8 @@
 
 ## Tests
 
-`test/gen-benefits-from.test.ts`。
+- `test/gen-benefits-from.test.ts` 免费核对生成的提议、两种选择、内联交接和停止条件。`test/workflow-mode-matrix.test.ts` 检查三个入口生成后的提议和分流。
+- `test/skill-e2e-dynamic-generators.test.ts` 用一道无工具决策题核对推荐项、拒绝、取消，以及已有准确路径但缺少快照时的回读选择。
+- `test/skill-e2e-prerequisite-inline-plan.test.ts` 检查选 A 后发布 Plan、按原路径回读及父流程准备工作稿的顺序。`test/skill-e2e-exception-branches.test.ts` 检查三个入口实际提问并收到 B 后停下，未读取 Plan Skill，也未写入业务产物。
+
+以上三份 E2E 属付费测试，运行须另行批准。

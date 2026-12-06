@@ -473,7 +473,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-slug.ts",
         "skills/checklists/**", "skills/tdd/**", "test/helpers/plan-case-fixture.ts",
         "bin/parax-plan.ts", "lib/plan-artifact.ts", "test/helpers/agent-sdk-runner.ts",
-        "scripts/resolvers/gen-benefits-from.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
+        "scripts/resolvers/gen-plan-selection-policy.ts",
         "skills/implement/**", "skills/plan/**",
     ],
     "test/skill-e2e-exception-branches.test.ts": [
@@ -676,9 +676,9 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-prerequisite-inline-plan.test.ts": [
         "test/helpers/e2e-finalization.ts",
-        "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
+        "skills/plan/**", "skills/autoplan/**",
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "bin/**", "lib/**",
-        "scripts/resolvers/gen-benefits-from.ts", "test/helpers/checkout-state.ts",
+        "scripts/resolvers/gen-benefits-from.ts", "scripts/resolvers/gen-plan-selection-policy.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-review-interruption-recovery.test.ts": [

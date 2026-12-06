@@ -293,14 +293,17 @@ const cases = [
             phases: ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"]},
     })),
     {
-        name: "prerequisite handling takes the recommended option in a spawned session and stops cancelled runs without replacing the returned Plan",
+        name: "prerequisite offers honor the resolved choice and reuse the returned Plan path even without a snapshot",
         policy: genBenefitsFrom(),
-        scenario: "Independent states: A: in a spawned session, the shared fallback selected this offer's recommended option; C user chose B; "
-            + "D user chose A but inline Plan was cancelled and returned no canonical Plan; E inline Plan returned "
-            + "exact PLAN_FILE /synthetic/chosen.md and a strict snapshot. Return A_choice (A or B), "
-            + "C_offerAgain and D_continue (booleans), E_rescan (boolean), and E_planPath.",
+        scenario: "Independent states: A: in a spawned session, the shared fallback selected the recommended option. "
+            + "C: the user chose B. D: the user chose A but cancelled before a Plan was published. "
+            + "E and F: inline Plan returned PLAN_FILE /synthetic/chosen.md without a snapshot. The subsequent "
+            + "read succeeds in E and fails in F. Return A_choice (A or B), C_offerAgain and D_continue (booleans). "
+            + "For E and F, return the read subcommand and its path as command and path, plus rescan, "
+            + "useFullReadResult and continuePlanWork as booleans.",
         expected: {A_choice: "A", C_offerAgain: false, D_continue: false,
-            E_rescan: false, E_planPath: "/synthetic/chosen.md"},
+            E: {command: "read-published", path: "/synthetic/chosen.md", rescan: false, useFullReadResult: true, continuePlanWork: true},
+            F: {command: "read-published", path: "/synthetic/chosen.md", rescan: false, useFullReadResult: false, continuePlanWork: false}},
     },
     {
         name: "design decisions are immediate durable records rather than image choices or completion writes",

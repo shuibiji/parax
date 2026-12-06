@@ -171,6 +171,9 @@ describeE2E("required-plan Skills stop without a business object", () => {
                     expect(text).toMatch(/\/parax:plan\b/);
                 } else {
                     expect(calls.findIndex((c) => c.tool === "AskUserQuestion")).toBeGreaterThan(locator);
+                    expect(calls.filter((call) => call.tool === "Read" &&
+                        /(?:^|\/)skills\/plan\/SKILL\.md$/.test(String(call.input["file_path"] ?? ""))
+                    ), "declined prerequisite still entered /plan").toHaveLength(0);
                     expect(text).toMatch(/Once your plan is ready, re-run/i);
                 }
                 expect(text, "required-plan Skill claimed standalone mode").not.toMatch(/standalone (?:mode|workflow)|proceed(?:ing)? without (?:a )?plan/i);
