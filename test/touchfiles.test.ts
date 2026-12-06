@@ -143,6 +143,16 @@ describe("paid test selection by changed files", () => {
         ].map((suite) => `test/skill-e2e-${suite}.test.ts`));
     });
 
+    test("selects the five suites that consume Plan fields", () => {
+        expect(selectTests(["scripts/resolvers/gen-plan-sections.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-codex-planning-host.test.ts",
+            "test/skill-e2e-learning-consumption.test.ts",
+            "test/skill-e2e-pipeline-handoffs.test.ts",
+            "test/skill-e2e-plan-review-interruption-recovery.test.ts",
+            "test/skill-e2e-prerequisite-inline-plan.test.ts",
+        ]);
+    });
+
     test("selects only the three suites that consume the prerequisite Plan offer", () => {
         expect(selectTests(["scripts/resolvers/gen-benefits-from.ts"]).selected.sort()).toEqual([
             "test/skill-e2e-dynamic-generators.test.ts",

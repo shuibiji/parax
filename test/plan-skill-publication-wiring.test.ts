@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
+import {genPlanSections} from "../scripts/resolvers/gen-plan-sections.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -49,13 +50,19 @@ describe("Plan Skill publication wiring", () => {
     test("preserves the typed publication chain in both host products", () => {
         const main = readFileSync(CLAUDE_PRODUCT, "utf8");
         const writing = readFileSync(CLAUDE_WRITING, "utf8");
-        expect(main).toContain("Read `${PARAX_ROOT}/skills/plan/sections/plan-writing.md`");
+        const writingPointer = "Read `${PARAX_ROOT}/skills/plan/sections/plan-writing.md`";
+        expect(main).toContain(writingPointer);
         expect(main).not.toContain("## Phase 5: Formal Plan");
         const products = [
-            {name: "claude", text: `${main}\n${writing}`, invocation: "/parax:"},
-            {name: "codex", text: readFileSync(CODEX_PRODUCT, "utf8"), invocation: "$parax-"},
+            {name: "claude", text: `${main}\n${writing}`, invocation: "/parax:", synthesisEnd: writingPointer},
+            {name: "codex", text: readFileSync(CODEX_PRODUCT, "utf8"), invocation: "$parax-", synthesisEnd: "## Phase 5: Formal Plan"},
         ];
-        for (const {name, text, invocation} of products) {
+        for (const {name, text, invocation, synthesisEnd} of products) {
+            const start = text.indexOf("## Phase 4.5: Plan Synthesis");
+            const end = text.indexOf(synthesisEnd);
+            expect(start, name).toBeGreaterThan(-1);
+            expect(end, name).toBeGreaterThan(start);
+            expect(text.slice(start, end), name).toContain(genPlanSections());
             const body = text.replace(/\s+/g, " ");
             expect(body, name).toContain("**Spec Review.** Before showing the first draft");
             expect(body, name).toContain("each unresolved issue in `reviewerConcerns`");

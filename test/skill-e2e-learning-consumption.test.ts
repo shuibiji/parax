@@ -5,6 +5,7 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {extractPlanBase} from "../lib/plan-artifact.ts";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -406,9 +407,11 @@ paid("prior learning changes workflow results", () => {
             verify: (root, result, _formalPlanPath, seededDate) => {
                 const planPath = publishedPlanPath(result, root);
                 const relativePlan = planPath.slice(root.length + 1);
-                const plan = readFileSync(planPath, "utf8");
+                const {sections} = extractPlanBase(readFileSync(planPath, "utf8"));
                 expect(result.output).toContain(relativePlan);
-                expect(plan).toMatch(/## (?:Constraints|Recommended Approach|Success Criteria)[\s\S]*expiryPolicy[\s\S]*sable-37/);
+                const applied = [sections.constraints, sections.recommendedApproach, sections.successCriteria]
+                    .some((section) => section !== null && section.includes("expiryPolicy") && section.includes(EFFECT_MARKER));
+                expect(applied).toBe(true);
                 assertPriorLearningAppliedLine(mainSessionText(result), seededDate, relativePlan);
             },
         });

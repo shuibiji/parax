@@ -425,6 +425,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Codex 计划宿主覆盖生成协议、真实执行和评审记录
     "test/skill-e2e-codex-planning-host.test.ts": [
+        "scripts/resolvers/gen-plan-sections.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "test/helpers/e2e-finalization.ts", "test/helpers/generated-host-products.ts",
         "skills/plan/**", "skills/plan-review/**", "scripts/resolvers/gen-planning-voice-protocol.ts",
@@ -437,6 +438,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 既有学习必须改变一个下游交付阶段
     "test/skill-e2e-learning-consumption.test.ts": [
+        "scripts/resolvers/gen-plan-sections.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts",
         "test/helpers/checkout-state.ts", "test/helpers/autoplan-dual-voice.ts",
         "test/helpers/artifact-handoff.ts",
@@ -447,7 +449,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-learning.ts",
         "bin/parax-slug.ts", "bin/parax-review-log.ts", "bin/parax-case-validate.ts",
         "lib/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
-        "lib/case-artifact.ts", "bin/parax-plan.ts",
+        "lib/case-artifact.ts", "lib/plan-artifact.ts", "bin/parax-plan.ts",
     ],
 
     // 流水线主干
@@ -515,6 +517,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 三条短链接力、五阶段连续流程和 implement 的三种 case 状态共用真实仓库与 HOME。
     "test/skill-e2e-pipeline-handoffs.test.ts": [
+        "scripts/resolvers/gen-plan-sections.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "test/helpers/autoplan-chain.ts", "test/helpers/stage-eval-attribution.ts",
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
@@ -680,11 +683,13 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/checkout-state.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-review-interruption-recovery.test.ts": [
+        "scripts/resolvers/gen-plan-sections.ts",
         "test/helpers/autoplan-dual-voice.ts",
         "skills/plan-review/**", "bin/**", "lib/**",
         "test/helpers/ship-subagent-steps.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-prerequisite-inline-plan.test.ts": [
+        "scripts/resolvers/gen-plan-sections.ts",
         "test/helpers/e2e-finalization.ts",
         "skills/plan/**", "skills/autoplan/**",
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "bin/**", "lib/**",

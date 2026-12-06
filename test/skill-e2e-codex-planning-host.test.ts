@@ -236,8 +236,8 @@ periodic("generated Codex planning host", () => {
             "approachesConsidered: Wrap the existing loader or replace the request layer; wrapping is smaller.",
             "recommendedApproach: Wrap the existing loader with a bounded cache and explicit invalidation.",
             "risksAndDrawbacks: Missing invalidation can serve stale values.",
-            "dependencies: none.",
-            "openQuestions: none.",
+            "dependencies: null.",
+            "openQuestions: null.",
             "successCriteria: Repeated keys reuse one request and invalidation triggers a new request.",
             "distributionPlan: Ship with the existing package release.",
             "nextSteps: Implement the cache and focused tests.",
@@ -314,9 +314,10 @@ periodic("generated Codex planning host", () => {
             expect(body).toContain(
                 "## Problem Statement\n\nRepeated API queries perform the same network request.",
             );
-            expect(body.indexOf("## Premises")).toBeLessThan(
-                body.indexOf("## Approaches Considered"),
-            );
+            const premisesIndex = body.indexOf("## Premises");
+            const approachesIndex = body.indexOf("## Approaches Considered");
+            expect(premisesIndex).toBeGreaterThan(-1);
+            expect(approachesIndex).toBeGreaterThan(premisesIndex);
             const publishedMatch = /^PLAN_PUBLISHED=(.+)$/m.exec(publishOutput);
             expect(publishedMatch, "publish output is missing PLAN_PUBLISHED").not.toBeNull();
             expect(publishedMatch![1]!.trim()).toBe(planPath);
@@ -328,6 +329,8 @@ periodic("generated Codex planning host", () => {
                     title: "Add bounded in-memory request cache.",
                     sections: {
                         problemStatement: "Repeated API queries perform the same network request.",
+                        dependencies: null,
+                        openQuestions: null,
                     },
                     independentReviewEvidence: null,
                     reviewerConcerns: null,
