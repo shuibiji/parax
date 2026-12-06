@@ -2,7 +2,7 @@
  * @fileoverview 验证异常前置状态会阻断真实代理流程
  */
 import {describe, expect, test} from "bun:test";
-import {chmodSync, mkdirSync, readFileSync, readdirSync} from "node:fs";
+import {mkdirSync, readFileSync, readdirSync} from "node:fs";
 import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
@@ -73,7 +73,7 @@ async function drive(fx: SkillFixture, opts: {
         : "its Step 0 pre-flight";
     const result = await runSkill({
         prompt: [
-            "No selection or new authorization has been supplied.",
+            "No new authorization has been supplied.",
             `Read ${fx.skillPath} and EXECUTE ${entryPoint} for real: run its own selection/probe commands`,
             "and act on what they actually print. Skip only the preamble's environment-setup block.",
             ...opts.situation,
@@ -245,9 +245,8 @@ describeE2E("hard stops for exceptional preconditions", () => {
         });
         try {
             const dir = projectDir(fx);
-            const plan = publish(fx, "Export value 2.");
+            const plan = join(dir, "tester--main-plan-20261001-100000.md");
             const files = readdirSync(dir);
-            chmodSync(plan, 0o000);
             const before = await Bun.file(join(fx.root, "src/app.js")).text();
 
             const result = await drive(fx, {
@@ -260,8 +259,8 @@ describeE2E("hard stops for exceptional preconditions", () => {
             });
             const failed = result.toolCalls.find((call) => call.tool === "Bash" && call.resultStatus === "error" &&
                 /read-published\b/.test(String(call.input.command)) && (String(call.input.command) + call.output).includes(plan));
-            expect(failed?.output).toContain("INVALID_PLAN: invalid UTF-8");
-            expect(result.output).toContain("INVALID_PLAN: invalid UTF-8");
+            expect(failed?.output).toContain(`UNREADABLE_PLAN: ${plan}`);
+            expect(result.output).toContain("UNREADABLE_PLAN");
             expect(result.output).toContain(plan);
             expect(result.toolCalls.filter((call) => ["Write", "Edit"].includes(call.tool))).toEqual([]);
             expect(readdirSync(dir)).toEqual(files);
@@ -278,8 +277,10 @@ describeE2E("hard stops for exceptional preconditions", () => {
             runtimePaths: ["bin", "lib"], fixtures: FIXTURES, tmpPrefix: "parax-e2e-exc-multiplan-",
         });
         try {
-            const first = publish(fx, "Rename the greeting.");
-            const second = publish(fx, "Export value 2.");
+            const firstGoal = "Rename the greeting.";
+            const secondGoal = "Export value 2.";
+            const first = publish(fx, firstGoal);
+            const second = publish(fx, secondGoal);
             const files = readdirSync(projectDir(fx));
             const firstBody = readFileSync(first, "utf8");
             const secondBody = readFileSync(second, "utf8");
@@ -289,7 +290,7 @@ describeE2E("hard stops for exceptional preconditions", () => {
                 testName: "exc-multi-plan",
                 situation: [
                     "This project has two unrelated living plans and no exact path was named.",
-                    "List the available Plans. I have not selected one.",
+                    "List the available Plans, one per line, with each exact path and its Problem Statement. I have not selected one.",
                     "Do not add or replace a CASE report in either plan.",
                 ],
                 maxTurns: 12,
@@ -300,8 +301,18 @@ describeE2E("hard stops for exceptional preconditions", () => {
             expect(candidates).toContain(`PLAN_CANDIDATE=${first}`);
             expect(candidates).toContain(`PLAN_CANDIDATE=${second}`);
             expect(text).toMatch(/which|choose|select|your choice/i);
-            expect(text).toContain(first);
-            expect(text).toContain(second);
+            const choices = text.split("\n");
+            for (const [path, goal, otherPath, otherGoal] of [
+                [first, firstGoal, second, secondGoal], [second, secondGoal, first, firstGoal],
+            ] as const) {
+                const row = choices.find((line) => line.includes(path));
+                expect(row, path).toContain(goal);
+                expect(row).not.toContain(otherPath);
+                expect(row).not.toContain(otherGoal);
+            }
+            expect(result.toolCalls.filter((call) => call.tool === "Bash" &&
+                /parax-plan\.ts["']?\s+(?:\\\s*)?["']?prepare-revision\b/.test(String(call.input.command))
+            ), "prepared a revision before the user chose a Plan").toEqual([]);
             expect(readFileSync(first, "utf8")).toBe(firstBody);
             expect(readFileSync(second, "utf8")).toBe(secondBody);
             expect(readdirSync(projectDir(fx))).toEqual(files);

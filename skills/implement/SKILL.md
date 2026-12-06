@@ -493,19 +493,12 @@ silently replacing it would act on a different requirement.
 ```bash
 # PARAX_PLAN_DEFAULT_SELECTION_BEGIN
 PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-_PLAN_DIR_PRESENT=$(bun -e '
-  try {
-    require("node:fs").statSync(process.argv[1]);
-    console.log("yes");
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw error;
-    }
-  }
-' "$PLAN_DIR") || exit $?
-PLAN_BRANCH="${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
+PLAN_BRANCH="${_BRANCH:-}"
+if [ -z "$PLAN_BRANCH" ] && PLAN_BRANCH=$(git branch --show-current 2>/dev/null); then
+  PLAN_BRANCH="${PLAN_BRANCH:-HEAD}"
+fi
 PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -n "$_PLAN_DIR_PRESENT" ]; then
+if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun "${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
   PLAN_FILE=$(
@@ -523,7 +516,7 @@ if [ -n "$PLAN_BRANCH" ] && [ -n "$_PLAN_DIR_PRESENT" ]; then
       }
   )
 fi
-if [ -z "$PLAN_FILE" ] && [ -n "$_PLAN_DIR_PRESENT" ]; then
+if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   PLAN_FILE=$(
     printf '%s\n' "$_PLAN_CANDIDATES" |
@@ -559,7 +552,7 @@ The mode's no-plan action preserves this task's required inputs. The standalone 
 only when this task may proceed without a Plan. If this task explicitly requires a Plan and none is
 available, stop only its Plan-dependent steps. Continue other independent work.
 
-Interpret `NO_PLAN` as follows: `NO_PLAN` → continue to the consumer's explicit no-plan mode fork; do not assume a mode.
+`NO_PLAN` → continue to the consumer's explicit no-plan mode fork; do not assume a mode.
 
 When the default selects a Plan, check it before telling the user about it.
 Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
@@ -574,19 +567,9 @@ displaying choices:
 ```bash
 # PARAX_PLAN_CANDIDATE_LIST_BEGIN
 PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-_PLAN_DIR_PRESENT=$(bun -e '
-  try {
-    require("node:fs").statSync(process.argv[1]);
-    console.log("yes");
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw error;
-    }
-  }
-' "$PLAN_DIR") || exit $?
 _PLAN_FOUND=false
 _PLAN_READ_EXIT=""
-if [ -n "$_PLAN_DIR_PRESENT" ]; then
+if [ -e "$PLAN_DIR" ]; then
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
@@ -636,7 +619,11 @@ instead of running this block again.
 
 ```bash
 PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-  read-published "$PLAN_FILE") || exit $?
+  read-published "$PLAN_FILE") || {
+  _PLAN_READ_EXIT=$?
+  printf 'Plan read failed: %s\n' "$PLAN_FILE" >&2
+  exit "$_PLAN_READ_EXIT"
+}
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 

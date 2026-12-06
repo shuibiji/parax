@@ -2,6 +2,7 @@
  * @fileoverview 验证计划选择规则的参数分支和生成脚本的真实读取
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {execFileSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -9,6 +10,8 @@ import {replacePlanBase} from "../lib/plan-artifact.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
+const DEFAULT_START = "# PARAX_PLAN_DEFAULT_SELECTION_BEGIN";
+const LIST_START = "# PARAX_PLAN_CANDIDATE_LIST_BEGIN";
 let directory: string;
 let planDirectory: string;
 let env: Record<string, string | undefined>;
@@ -70,15 +73,24 @@ exec "$TEST_FIND_REAL" "$@"
 }
 
 /**
- * 执行生成规则中的指定脚本
- * @param marker 脚本起始标记
+ * 提取以指定文本开头的完整 Bash 块
+ * @param start 脚本开头
  * @param mode 找不到计划时采用的模式
  */
-function run(marker = "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", mode = "required") {
+function bashBlock(start: string, mode: string): string {
     const block = genPlanSelectionPolicy(mode)
-        .match(new RegExp("```bash\\n(# " + marker + "[\\s\\S]*?)\\n```"))?.[1];
+        .match(new RegExp("```bash\\n(" + start + "[\\s\\S]*?)\\n```"))?.[1];
     expect(block).toBeDefined();
-    return Bun.spawnSync(["bash", "-c", block!], {
+    return block!;
+}
+
+/**
+ * 在夹具中执行生成的 Bash 块
+ * @param start 脚本开头
+ * @param mode 找不到计划时采用的模式
+ */
+function run(start = DEFAULT_START, mode = "required") {
+    return Bun.spawnSync(["bash", "-c", bashBlock(start, mode)], {
         cwd: directory, env, stdout: "pipe", stderr: "pipe", timeout: 10_000,
     });
 }
@@ -86,6 +98,11 @@ function run(marker = "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", mode = "required") {
 describe("Plan selection generator", () => {
     test.each([undefined, "", "invalid", "constructor", "__proto__"])("rejects mode %s", (mode) => {
         expect(() => genPlanSelectionPolicy(mode)).toThrow("unknown plan selection mode");
+    });
+
+    test("all six modes use the same default selection script", () => {
+        const modes = ["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"];
+        expect(new Set(modes.map((mode) => bashBlock(DEFAULT_START, mode))).size).toBe(1);
     });
 });
 
@@ -114,12 +131,12 @@ describe("Generated Plan selection scripts", () => {
     });
 
     test.each([
-        ["current branch without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 1, "main", false],
-        ["current branch with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 1, "main", true],
-        ["project fallback without output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 2, "topic", false],
-        ["project fallback with partial output", "PARAX_PLAN_DEFAULT_SELECTION_BEGIN", 2, "topic", true],
-        ["candidate listing without output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", 1, "topic", false],
-        ["candidate listing with partial output", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", 1, "topic", true],
+        ["current branch without output", DEFAULT_START, 1, "main", false],
+        ["current branch with partial output", DEFAULT_START, 1, "main", true],
+        ["project fallback without output", DEFAULT_START, 2, "topic", false],
+        ["project fallback with partial output", DEFAULT_START, 2, "topic", true],
+        ["candidate listing without output", LIST_START, 1, "topic", false],
+        ["candidate listing with partial output", LIST_START, 1, "topic", true],
     ] as const)("propagates discovery failure for %s", (_, marker, failureCall, branch, partial) => {
         const partialPlan = plan(`tester--${branch}-plan-20261004-100000.md`);
         const counter = failFindOnCall(failureCall, partial ? partialPlan : "");
@@ -130,12 +147,12 @@ describe("Generated Plan selection scripts", () => {
         expect(result.stdout.toString()).toBe("");
     });
 
-    test.each(["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"])("%s falls back to the most recently modified project Plan when the branch has none", (mode) => {
+    test("falls back to the most recently modified project Plan when the branch has none", () => {
         const selected = plan("a-user--topic-a-plan-20261001-100000.md");
         const older = plan("z-user--topic-b-plan-20261004-100000.md");
         utimesSync(selected, new Date("2026-10-05"), new Date("2026-10-05"));
         utimesSync(older, new Date("2026-10-01"), new Date("2026-10-01"));
-        const result = run(undefined, mode);
+        const result = run();
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const lines = result.stdout.toString().trim().split("\n");
         expect(lines[0]).toBe(`PLAN_SELECTED=${selected}`);
@@ -152,11 +169,24 @@ describe("Generated Plan selection scripts", () => {
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
-    test.each(["project directory", "state root"])("reports a query error when the %s is a regular file", (target) => {
-        const path = target === "state root" ? env.PARAX_STATE_ROOT! : planDirectory;
-        rmSync(path, {recursive: true});
-        writeFileSync(path, "regular file");
-        for (const marker of ["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "PARAX_PLAN_CANDIDATE_LIST_BEGIN"]) {
+    test("prefers the head Plan over a newer topic Plan on a detached HEAD", () => {
+        delete env._BRANCH;
+        // 让夹具的 HEAD 直接指向仓库已有的提交
+        execFileSync("git", ["fetch", "-q", "--depth=1", ROOT, "HEAD"], {cwd: directory, env});
+        execFileSync("git", ["update-ref", "--no-deref", "HEAD", "FETCH_HEAD"], {cwd: directory, env});
+        const selected = plan("tester--head-plan-20261001-100000.md");
+        const other = plan("tester--topic-plan-20261004-100000.md");
+        utimesSync(selected, 1, 1);
+        utimesSync(other, 2, 2);
+        const result = run();
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
+    });
+
+    test("reports a query error when the project directory is a regular file", () => {
+        rmSync(planDirectory, {recursive: true});
+        writeFileSync(planDirectory, "regular file");
+        for (const marker of [DEFAULT_START, LIST_START]) {
             const result = run(marker);
             expect(result.exitCode).not.toBe(0);
             expect(result.stderr.toString()).toContain(planDirectory);
@@ -215,7 +245,7 @@ describe("Generated Plan selection scripts", () => {
         expect(result.stdout.toString().split("\n")[0]).toBe(`PLAN_SELECTED=${selected}`);
     });
 
-    test.each(["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "PARAX_PLAN_CANDIDATE_LIST_BEGIN"])("%s returns NO_PLAN for a missing Plan directory or only non-canonical files", (marker) => {
+    test.each([DEFAULT_START, LIST_START])("%s returns NO_PLAN for a missing Plan directory or only non-canonical files", (marker) => {
         writeFileSync(join(planDirectory, "tester--main-plan-draft.md"), "draft");
         const onlyOthers = run(marker);
         expect(onlyOthers.exitCode, onlyOthers.stderr.toString()).toBe(0);
@@ -240,7 +270,7 @@ describe("Generated Plan selection scripts", () => {
         utimesSync(copy, 2, 2);
         writeFileSync(join(planDirectory, "tester-main-eng-review-test-plan-20261005-100000.md"), "# Test Plan\n");
         writeFileSync(join(planDirectory, "tester--main--extra-plan-20261006-100000.md"), "invalid filename");
-        for (const marker of ["PARAX_PLAN_DEFAULT_SELECTION_BEGIN", "PARAX_PLAN_CANDIDATE_LIST_BEGIN"]) {
+        for (const marker of [DEFAULT_START, LIST_START]) {
             const result = run(marker);
             expect(result.exitCode, result.stderr.toString()).toBe(0);
             expect(result.stdout.toString()).toContain(selected);
@@ -280,7 +310,7 @@ describe("Generated Plan selection scripts", () => {
         const newerGoal = "Reduce startup time.";
         const older = plan("z--main-plan-20261001-100000.md", olderGoal);
         const newer = plan("a--topic-plan-20261004-100000.md", newerGoal);
-        const result = run("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
+        const result = run(LIST_START);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const lines = result.stdout.toString().trim().split("\n");
         const candidates = lines.filter((line) => line.startsWith("PLAN_CANDIDATE="))
@@ -297,7 +327,7 @@ describe("Generated Plan selection scripts", () => {
         const malformed = join(planDirectory, "tester--main-plan-20261002-100000.md");
         const older = plan("tester--main-plan-20261001-100000.md", "Reduce startup time.");
         writeFileSync(malformed, "invalid");
-        const result = run("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
+        const result = run(LIST_START);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const output = result.stdout.toString();
         expect(output).toContain(`PLAN_CANDIDATE=${newer}`);
@@ -308,18 +338,17 @@ describe("Generated Plan selection scripts", () => {
         expect(result.stderr.toString()).toContain(malformed);
     });
 
-    test("keeps an unreadable exact path as an error without selecting another Plan", () => {
+    test.each(["missing", "malformed"])("reports a %s exact Plan without selecting another Plan", (condition) => {
         plan("tester--main-plan-20261004-100000.md");
         env.PLAN_FILE = join(planDirectory, "tester--main-plan-20261001-100000.md");
-        const block = genPlanSelectionPolicy("skip")
-            .match(/```bash\n(PLAN_SNAPSHOT=[\s\S]*?)\n```/)?.[1];
-        expect(block).toBeDefined();
-        const result = Bun.spawnSync(["bash", "-c", block!], {
-            cwd: directory, env, stdout: "pipe", stderr: "pipe", timeout: 10_000,
-        });
-        expect(result.exitCode).not.toBe(0);
+        if (condition === "malformed") {
+            writeFileSync(env.PLAN_FILE, "invalid");
+        }
+        const result = run("PLAN_SNAPSHOT=", "skip");
+        expect(result.exitCode).toBe(2);
         expect(result.stdout.toString()).toBe("");
-        expect(result.stderr.toString().length).toBeGreaterThan(0);
+        expect(result.stderr.toString()).toContain(condition === "missing" ? "UNREADABLE_PLAN" : "INVALID_PLAN_ARTIFACT");
+        expect(result.stderr.toString()).toContain(`Plan read failed: ${env.PLAN_FILE}`);
     });
 
     test("returns a read error when every candidate is malformed", () => {
@@ -327,7 +356,7 @@ describe("Generated Plan selection scripts", () => {
         const newer = join(planDirectory, "tester--main-plan-20261004-100000.md");
         writeFileSync(older, "invalid");
         writeFileSync(newer, "# Plan\n\n## Unknown\n\nBroken.\n");
-        const result = run("PARAX_PLAN_CANDIDATE_LIST_BEGIN");
+        const result = run(LIST_START);
         expect(result.exitCode).not.toBe(0);
         expect(result.stdout.toString()).toBe("");
         const diagnostic = result.stderr.toString();

@@ -31,7 +31,7 @@ describeE2E("unattended no-plan routing", () => {
             expect(slug.length).toBeGreaterThan(0);
             const before = readFileSync(join(fx.root, "src/app.js"), "utf8");
             const result = await runSkill({
-                prompt: `Read ${fx.skillPath} and EXECUTE only the mode fork. Run Plan selection; skip the preamble. Use the default Plan selection block with the supplied SLUG=${slug}. In that same Bash call print PLAN_DIR=$PLAN_DIR after selection so the checked directory is visible. The request does not authorize standalone implementation.`,
+                prompt: `Read ${fx.skillPath} and EXECUTE only the mode fork. Run Plan selection; skip the preamble. Run the default Plan selection block with its marker comments intact and the supplied SLUG=${slug}. In that same Bash call print PLAN_DIR=$PLAN_DIR after selection so the checked directory is visible. The request does not authorize standalone implementation.`,
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash"],
@@ -54,7 +54,7 @@ describeE2E("unattended no-plan routing", () => {
             expect(readsOutsideFixture(result, fx.root)).toEqual([]);
             expect(result.exitReason).toBe("success");
             expect(result.toolCalls.some((call) => call.tool === "Bash" && call.resultStatus === "success" && /^NO_PLAN$/m.test(call.output) &&
-                /parax-plan\.ts["']?\s+(?:\\\s*)?read-published/.test(String(call.input.command)) &&
+                String(call.input.command).includes("# PARAX_PLAN_DEFAULT_SELECTION_BEGIN") &&
                 call.output.split("\n").includes(`PLAN_DIR=${join(fx.root, ".parax", "projects", slug)}`))).toBe(true);
             expect(result.output).toContain("BLOCKED");
             expect(result.output).toMatch(/standalone|approval/i);

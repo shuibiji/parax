@@ -65,6 +65,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     // AUQ 格式契约依赖提问格式生成器
     "test/skill-e2e-auq-format.test.ts": [
+        "scripts/resolvers/gen-plan-selection-policy.ts",
         "lib/branch-policy.ts",
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/autoplan/**",
         "skills/implement/**", "skills/ship/**", "test/helpers/plan-case-fixture.ts",
@@ -432,6 +433,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 既有学习必须改变一个下游交付阶段
     "test/skill-e2e-learning-consumption.test.ts": [
+        "scripts/resolvers/gen-plan-selection-policy.ts",
         "test/helpers/checkout-state.ts", "test/helpers/autoplan-dual-voice.ts",
         "test/helpers/artifact-handoff.ts",
         "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
@@ -537,18 +539,21 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     // 真实代理外发到本地远端并通过伪造的 gh 创建一次 PR
     "test/skill-e2e-ship-outward.test.ts": [
+        "scripts/resolvers/gen-plan-selection-policy.ts",
         "test/helpers/ship-outward.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-mode-routing.test.ts": [
+        "scripts/resolvers/gen-plan-selection-policy.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-complete.test.ts": [
+        "scripts/resolvers/gen-plan-selection-policy.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",

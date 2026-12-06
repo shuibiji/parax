@@ -71,7 +71,7 @@ describe("paid test selection by changed files", () => {
             [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/plan-artifact.ts", "bin/parax-plan.ts"]],
             [["exception-branches", "auq-fallback"], ["lib/plan-artifact.ts"]],
             [["auq-fallback", "no-plan-branches"], ["bin/parax-slug.ts"]],
-            [["auq-fallback"], ["scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts"]],
+            [["auq-fallback"], ["bin/parax-plan.ts"]],
             [["design-consultation", "design-shotgun", "tdd-branches"], ["test/helpers/command-file-operands.ts"]],
             [["review-finding-floor", "tdd-entry", "tdd-branches"], ["test/helpers/llm-judge.ts"]],
             [["dynamic-generators"], ["scripts/resolvers/gen-browser-capability-probe.ts", "scripts/resolvers/gen-design-review-lite.ts", "bin/parax-context-recovery.ts"]],
@@ -129,6 +129,16 @@ describe("paid test selection by changed files", () => {
         for (const path of ["skills/plan/SKILL.md.tmpl", "bin/parax-plan.ts"]) {
             expect(selectTests([path]).selected).toContain("test/skill-e2e-codex-planning-host.test.ts");
         }
+    });
+
+    test("selects every suite that depends on Plan selection", () => {
+        expect(selectTests(["scripts/resolvers/gen-plan-selection-policy.ts"]).selected.sort()).toEqual([
+            "artifact-handoff", "auq-fallback", "auq-format", "autoplan-chain", "autoplan-dual-voice",
+            "checklist-consumption", "dynamic-generators", "exception-branches", "learning-consumption",
+            "no-plan-branches", "pipeline-gates", "pipeline-handoffs", "plan-case-ledger-recovery",
+            "plan-case-outside-review", "planning-voice-phases", "prerequisite-inline-plan", "review-dual-voice",
+            "ship-complete", "ship-mode-routing", "ship-outward", "ship-subagent-steps",
+        ].map((suite) => `test/skill-e2e-${suite}.test.ts`));
     });
 
     test("selects only the three suites that consume the prerequisite Plan offer", () => {

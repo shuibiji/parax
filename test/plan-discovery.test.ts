@@ -9,19 +9,21 @@ import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genPlanSelectionPolicy} from "../scripts/resolvers/gen-plan-selection-policy.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const MODES: Record<string, string> = {
-    autoplan: "required",
-    "plan-review": "plan-review",
-    "plan-design-review": "plan-design-review",
-    "plan-eng-review": "required",
-    "plan-case-review": "required",
-    implement: "choose",
-    "design-html": "standalone",
-    qa: "standalone",
-    "qa-only": "standalone",
-    review: "standalone",
-    ship: "standalone",
-    codex: "skip",
+const MODES: Record<string, [mode: string, section?: string]> = {
+    autoplan: ["required"],
+    "plan-review": ["plan-review"],
+    "plan-design-review": ["plan-design-review"],
+    "plan-eng-review": ["required"],
+    "plan-case-review": ["required"],
+    implement: ["choose"],
+    "design-consultation": ["choose", "intake-and-system"],
+    "design-html": ["standalone"],
+    "design-shotgun": ["standalone", "feedback-and-approval"],
+    qa: ["standalone", "intake"],
+    "qa-only": ["standalone", "intake"],
+    review: ["standalone"],
+    ship: ["standalone"],
+    codex: ["skip"],
 };
 
 /**
@@ -87,15 +89,14 @@ describe("shared project Plan discovery", () => {
         expect(text).toContain("Do not reopen the durable file");
         expect(text).toContain("rescan after selection");
         expect(text).toContain("use `Supersedes` to choose a Plan");
-        expect(text).toContain("Pass the same exact `PLAN_FILE` through every remaining stage");
     });
 
-    for (const [skill, mode] of Object.entries(MODES)) {
+    for (const [skill, [mode, section]] of Object.entries(MODES)) {
         const entry = `skills/${skill}/SKILL.md.tmpl`;
-        const selection = skill === "qa" || skill === "qa-only" ? `skills/${skill}/sections/intake.md.tmpl` : entry;
+        const selection = section ? `skills/${skill}/sections/${section}.md.tmpl` : entry;
         test(`${skill} template declares the intended selection mode`, () => {
-            if (selection !== entry) {
-                expect(file(entry)).toContain("{{SECTION:intake}}");
+            if (section) {
+                expect(file(entry)).toContain(`{{SECTION:${section}}}`);
             }
             expect(file(selection)).toContain(
                 `{{PLAN_SELECTION_POLICY:${mode}}}`,

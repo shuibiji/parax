@@ -18,18 +18,8 @@ type PlanSelectionMode = keyof typeof NO_PLAN_ACTIONS;
 // 正式 Plan 文件名的筛选规则
 const CANONICAL_PLAN_NAME = "'/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\\.md$'";
 
-// 查找正式 Plan 前区分目录缺失和路径访问错误
-const PLAN_DIRECTORY = `PLAN_DIR="\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-_PLAN_DIR_PRESENT=$(bun -e '
-  try {
-    require("node:fs").statSync(process.argv[1]);
-    console.log("yes");
-  } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw error;
-    }
-  }
-' "$PLAN_DIR") || exit $?`;
+// 定位当前项目的正式 Plan 目录
+const PLAN_DIRECTORY = 'PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"';
 
 // 从候选清单里取修改时间最新的正式 Plan，修改时间相同时取完整路径靠后的一份
 const NEWEST_CANONICAL_PLAN = `PLAN_FILE=$(
@@ -94,14 +84,17 @@ silently replacing it would act on a different requirement.
 \`\`\`bash
 # PARAX_PLAN_DEFAULT_SELECTION_BEGIN
 ${PLAN_DIRECTORY}
-PLAN_BRANCH="\${_BRANCH:-$(git branch --show-current 2>/dev/null || true)}"
+PLAN_BRANCH="\${_BRANCH:-}"
+if [ -z "$PLAN_BRANCH" ] && PLAN_BRANCH=$(git branch --show-current 2>/dev/null); then
+  PLAN_BRANCH="\${PLAN_BRANCH:-HEAD}"
+fi
 PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -n "$_PLAN_DIR_PRESENT" ]; then
+if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
   PLAN_BRANCH_KEY=$(bun "\${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
   ${NEWEST_CANONICAL_PLAN}
 fi
-if [ -z "$PLAN_FILE" ] && [ -n "$_PLAN_DIR_PRESENT" ]; then
+if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   ${NEWEST_CANONICAL_PLAN}
 fi
@@ -124,7 +117,7 @@ The mode's no-plan action preserves this task's required inputs. The standalone 
 only when this task may proceed without a Plan. If this task explicitly requires a Plan and none is
 available, stop only its Plan-dependent steps. Continue other independent work.
 
-Interpret \`NO_PLAN\` as follows: ${noPlan}
+${noPlan}
 
 When the default selects a Plan, check it before telling the user about it.
 Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
@@ -141,7 +134,7 @@ displaying choices:
 ${PLAN_DIRECTORY}
 _PLAN_FOUND=false
 _PLAN_READ_EXIT=""
-if [ -n "$_PLAN_DIR_PRESENT" ]; then
+if [ -e "$PLAN_DIR" ]; then
   _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
   while IFS= read -r _PLAN_CANDIDATE; do
     _PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
@@ -191,7 +184,11 @@ instead of running this block again.
 
 \`\`\`bash
 PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\
-  read-published "$PLAN_FILE") || exit $?
+  read-published "$PLAN_FILE") || {
+  _PLAN_READ_EXIT=$?
+  printf 'Plan read failed: %s\\n' "$PLAN_FILE" >&2
+  exit "$_PLAN_READ_EXIT"
+}
 printf '%s\\n' "$PLAN_SNAPSHOT"
 \`\`\`
 
