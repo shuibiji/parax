@@ -40,7 +40,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {
         file: "scripts/resolvers/gen-base-branch-detect.ts", exports: ["genBaseBranchDetect"],
-        guards: ["test/resolver-sections-contract.test.ts", "test/gen-base-branch-detect.test.ts"],
+        guards: ["test/gen-base-branch-detect.test.ts"],
         upstream: "compared",
     },
     {

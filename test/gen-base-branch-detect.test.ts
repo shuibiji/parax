@@ -36,8 +36,16 @@ describe("genBaseBranchDetect", () => {
         }
     });
 
-    test("Ship nests detection in pre-flight", () => {
-        expect(genBaseBranchDetect("ship").startsWith("### Detect platform and base branch\n")).toBe(true);
+    test("Ship uses the pre-flight policy fallback and delegates comparison refs to Step 1", () => {
+        const output = genBaseBranchDetect("ship");
+        const flat = output.replace(/\s+/g, " ");
+        expect(output.startsWith("### Detect platform and base branch\n")).toBe(true);
+        expect(flat).toContain("Use the validated `status.base` from this pre-flight as `SHIP_POLICY_BASE`");
+        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts" --fallback-base "$SHIP_POLICY_BASE"');
+        expect(flat).toContain("If all fail, it uses the branch passed with `--fallback-base`");
+        expect(flat).toContain("Use the printed `PLATFORM` for delivery");
+        expect(flat).toContain("Where a delivery step takes a branch name, substitute the printed `BASE_BRANCH` for `<base>`");
+        expect(flat).toContain("For Git comparisons, use the ref specified in Step 1");
     });
 
     test("Codex explains when to use the detected base and what happens if Git cannot resolve it", () => {
@@ -64,7 +72,10 @@ describe("genBaseBranchDetect", () => {
         expect([...order].sort((a, b) => a - b)).toEqual(order);
         expect(output).toContain("`PLATFORM: github|gitlab|unknown`");
         expect(output).toContain("`BASE_BRANCH: <name>`");
-        expect(flat).toMatch(/`git diff`[^.]*substitute[^.]*`BASE_BRANCH`[^.]*"the base branch"[^.]*`<base>`/);
+        expect(flat).toContain("`BASE_BRANCH` is the bare branch name");
+        expect(flat).toContain("In `git fetch origin <base>` and other commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`");
+        expect(flat).toContain("If a command already uses `origin/<base>`, replace only `<base>`");
+        expect(flat).toContain("For local `git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>` when only the remote-tracking ref exists");
         expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-base-branch.ts"');
     });
 });

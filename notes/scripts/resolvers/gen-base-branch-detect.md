@@ -29,18 +29,18 @@ Ship 在 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope) 中展开
     都没取到 ─▶ 有 --fallback-base 就取传入值；无参数就取 main
   依次打印两行：PLATFORM: github|gitlab|unknown 和 BASE_BRANCH: <名字>
   codex：提示词使用默认基线时，用打印的 BASE_BRANCH 替换 <base>；Git 找不到对应引用时，这次分支比较无法进行
-  ship：直接用打印的 BASE_BRANCH 作为交付分支名；Git 比较引用按 Ship 的 Selection, Branch and Scope 选取
-  其余八个入口：后续 git diff、log、merge-base、fetch、merge 和其他需要基线的命令使用打印的 BASE_BRANCH
+  ship：交付时使用打印的 PLATFORM；需要分支名时，用 BASE_BRANCH 替换 <base>。Git 比较使用 Step 1 选定的引用
+  其余八个入口：BASE_BRANCH 是不带远端前缀的分支名。git fetch origin <base> 等需要分支名的命令直接用它；命令已写 origin/<base> 时，只替换 <base>。若只有远端跟踪引用，本地 git diff、log、merge-base、merge 使用 origin/<base>
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| ship | 在 Step 1 生成三级子标题，命令用 `--fallback-base` 传入已校验的 `status.base`；直接用打印的 `BASE_BRANCH` 作为交付分支名，Git 比较引用按 [Ship 预检](../../ship-doc.md#selection-branch-and-scope)选取 | `genBaseBranchDetect("ship")` | `test/gen-base-branch-detect.test.ts`：核对标题层级和生成命令实际传入的策略值 |
+| ship | 在 Step 1 生成三级子标题，命令用 `--fallback-base` 传入已校验的 `status.base`；交付时使用打印的 `PLATFORM`，交付命令的 `<base>` 用 `BASE_BRANCH` 替换。Git 比较使用 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope)选定的引用 | `genBaseBranchDetect("ship")` | `test/gen-base-branch-detect.test.ts`：执行命令核对策略回退值；核对标题、交付平台、分支名和 Step 1 的比较引用说明 |
 | codex | 二级标题，无参调用。提示词使用默认基线时，用 `BASE_BRANCH` 替换 `<base>`；Git 找不到该引用时，这次分支比较无法进行 | `genBaseBranchDetect("codex")` | `test/gen-base-branch-detect.test.ts`：核对生成文字中的替换条件和引用缺失对比较的影响 |
-| 其余八个入口 | 通用二级标题，无参调用。后续需要基线的命令使用打印的 `BASE_BRANCH`，代入“基线分支”或 `<base>` | `genBaseBranchDetect(...)` | `test/gen-base-branch-detect.test.ts`：核对生成文字中的查找顺序、两个输出字段和基线用法 |
-| 平台判定 | 地址按 `github.com`、`gitlab` 的顺序匹配；均未命中才按 `gh`、`glab` 的顺序查登录。首次命中即选定平台，只用对应工具；均未命中则记为 `unknown` | `bin/parax-base-branch.ts` | 三种平台结果 |
+| 其余八个入口 | 通用二级标题，无参调用。`git fetch origin <base>` 等命令的分支名参数使用打印的 `BASE_BRANCH`；命令已写 `origin/<base>` 时只替换 `<base>`。若只有远端跟踪引用，本地 `git diff`、`git log`、`git merge-base`、`git merge` 使用 `origin/<base>` | `genBaseBranchDetect(...)` | `test/gen-base-branch-detect.test.ts`：核对生成文字中的查找顺序、两个输出字段、分支名参数和远端跟踪引用的用法 |
+| 平台判定 | 地址按 `github.com`、`gitlab` 的顺序匹配；均未命中才按 `gh`、`glab` 的顺序查登录。首次命中即选定平台，只用对应工具；均未命中则记为 `unknown` | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：核对 GitHub、GitLab 和 `unknown` 的输出、对应平台工具的调用，以及未知地址下的登录探测顺序 |
 | 已识别平台的基线查询 | 先取该平台 PR/MR 的目标分支，再取仓库默认分支；命中即返回，查不到转 Git 回退 | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：核对平台查询顺序，命中 `main` 也直接使用 |
 | 平台未知或平台查询失败 | 按顺序取第一个命中项：`origin/HEAD` 取目标引用去掉 `refs/remotes/origin/` 前缀后的分支名；`origin/main` 取 `main`；`origin/master` 取 `master` | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：核对 Git 回退顺序，命中值优先于传入值 |
 | 整条探测链落空 | 有 `--fallback-base` 时取其值，无参数时取 `main` | `bin/parax-base-branch.ts` | `test/base-branch.test.ts`：传 `trunk` 得 `trunk`，无参数得 `main` |
@@ -51,4 +51,9 @@ Ship 在 [Step 1 预检](../../ship-doc.md#selection-branch-and-scope) 中展开
 
 ## Tests
 
-`test/gen-base-branch-detect.test.ts` 核对生成段落、命令和参数；`test/base-branch.test.ts` 执行 CLI，核对两行输出和各分支结果。Ship Step 1 的调用顺序由 `test/branch-guard.test.ts` 验证。
+- `test/gen-base-branch-detect.test.ts` 执行三个变体的生成命令，核对参数、输出和各入口使用基线的说明。
+- `test/base-branch.test.ts` 在隔离仓库执行 CLI，核对平台选择、分支查找顺序、回退值和两行输出。
+- `test/base-branch-wiring.test.ts` 按十个入口核对模板占位与生成命令，并检查所有使用 `<base>` 的主文件和分段能否找到探测说明。
+- `test/branch-guard.test.ts` 核对 Ship 在分支获准后执行探测，再用选定的引用比较。
+- `test/resolver-coverage.test.ts` 核对生成器专测的覆盖登记。`test/touchfiles.test.ts` 核对单改生成器或 CLI 时会选中 Codex 真实测试。
+- `test/skill-e2e-codex-real.test.ts` 的默认 Review 和 Challenge 场景使用只有远端跟踪引用的基线，核对探测命令、Review 实参和 Challenge 题面中的引用。

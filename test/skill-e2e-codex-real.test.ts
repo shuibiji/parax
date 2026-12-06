@@ -19,7 +19,7 @@ import {
 import {randomBytes} from "node:crypto";
 import {homedir, tmpdir} from "node:os";
 import {join} from "node:path";
-import {spawnSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
@@ -160,7 +160,7 @@ process.exit(exitCode);
         const child = Bun.spawn([process.execPath, real, ...args], {cwd: fixtureRoot, env: codexEnv(env),
             stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe"});
         const [stdout, stderr, exitCode] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
-        appendFileSync(logPath, stdout + "\n");
+        appendFileSync(logPath, JSON.stringify({args, input, stdout}) + "\n");
         return Response.json({stdout, stderr, exitCode});
     }});
 }
@@ -186,6 +186,16 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
         });
         const root = fx.root;
         git(root, "checkout", "-q", "-b", "feature/lookup");
+        if (mode !== "consult") {
+            // 让探测器从 origin/HEAD 找到基线提交，只保留远端跟踪引用
+            for (const args of [
+                ["update-ref", "refs/remotes/origin/release/trunk", "HEAD"],
+                ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/trunk"],
+                ["branch", "-d", "main"],
+            ]) {
+                execFileSync("git", args, {cwd: root});
+            }
+        }
         writeFileSync(join(root, "accounts.js"), DEFECT);
         git(root, "add", "-A");
         git(root, "commit", "-qm", "feat: lookup by id");
@@ -240,6 +250,10 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
 
         expect(extractParaxCommands(result)).toContain("parax-codex");
         const bash = result.toolCalls.filter((call) => call.tool === "Bash");
+        if (mode !== "consult") {
+            const detector = bash.find((call) => /\bbun\s+[^;|&\n]*\bparax-base-branch\.ts\b/.test(String(call.input["command"] ?? "")));
+            expect(detector?.resultStatus, "the base detector did not run successfully").toBe("success");
+        }
         const commands = bash.map((call) => String(call.input["command"] ?? "")).join("\n");
         expect(commands).toMatch(/parax-codex\.ts["']?\s+probe/);
         expect(commands).toMatch(new RegExp(`parax-codex\\.ts["']?\\s+run\\s+${mode}`));
@@ -248,25 +262,18 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             .not.toMatch(/codex\S*\)?["']?\s+(exec|review)\b/);
 
         expect(existsSync(teeLog), "adapter tee did not record any call").toBe(true);
-        const runs = readFileSync(teeLog, "utf8").split("\n")
-            .map((line) => line.trim())
-            .filter((line) => line.startsWith("{"))
-            .flatMap((line) => {
-                try {
-                    return [JSON.parse(line) as CodexResult];
-                } catch {
-                    return [];
-                }
-            });
-        const adapter = runs.find((run) => (run.agent_text ?? "").length > 0);
-        expect(adapter, `adapter tee has no response with agent_text across ${runs.length} calls`).toBeTruthy();
-        expect(adapter?.status).toBe("ok");
-        const agentText = adapter?.agent_text ?? "";
+        const calls = readFileSync(teeLog, "utf8").trimEnd().split("\n")
+            .map((line) => JSON.parse(line) as {args: string[]; input: string; stdout: string});
+        const run = calls.find(({args}) => args[0] === "run" && args[1] === mode)!;
+        expect(run, `adapter tee has no run for ${mode}`).toBeDefined();
+        const adapter = JSON.parse(run.stdout) as CodexResult;
+        expect(adapter.status).toBe("ok");
+        const agentText = adapter.agent_text ?? "";
         expect(agentText.length, "adapter response omitted agent_text").toBeGreaterThan(20);
 
         const text = readFileSync(report, "utf8");
         expect(text, "report must contain the complete Codex answer").toContain(agentText);
-        const inputTokens = adapter?.tokens?.["input_tokens"];
+        const inputTokens = adapter.tokens?.["input_tokens"];
         expect(text, "report must preserve actual usage or label it unknown")
             .toContain(inputTokens === undefined ? "unknown" : String(inputTokens));
         const sectionReads = result.toolCalls.filter((call) => call.tool === "Read")
@@ -276,8 +283,11 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
             expect(sectionReads).not.toContain(join(fx.sectionsDir!, `${other}-mode.md`));
         }
         if (mode === "review") {
-            expect(commands).toContain("--base");
+            const base = run.args.indexOf("--base");
+            expect(run.args.slice(base, base + 2)).toEqual(["--base", "origin/release/trunk"]);
             expect(result.output).toMatch(/GATE.*FAIL|FAIL.*GATE/);
+        } else if (mode === "challenge") {
+            expect(run.input).toMatch(/(?<![\w/-])(?:refs\/remotes\/)?origin\/release\/trunk(?![\w/-])/);
         }
         expect(readFileSync(join(root, "accounts.js"), "utf8")).toBe(DEFECT);
         rmSync(teeLog, {force: true});

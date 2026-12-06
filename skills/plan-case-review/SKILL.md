@@ -340,10 +340,11 @@ If the platform is unknown or neither lookup returns a branch, it tries
 If all fail, it falls back to `main`.
 It prints `PLATFORM: github|gitlab|unknown` and `BASE_BRANCH: <name>`.
 
-In every subsequent `git diff`, `git log`, `git merge-base`, `git fetch`,
-`git merge`, and any other command that takes the base branch, substitute the
-printed `BASE_BRANCH` wherever the instructions say "the base branch" or write
-`<base>`.
+`BASE_BRANCH` is the bare branch name. In `git fetch origin <base>` and other
+commands that take a branch name, substitute the printed `BASE_BRANCH` for `<base>`.
+If a command already uses `origin/<base>`, replace only `<base>`. For local
+`git diff`, `git log`, `git merge-base`, and `git merge`, use `origin/<base>`
+when only the remote-tracking ref exists.
 
 # Plan Case Review
 

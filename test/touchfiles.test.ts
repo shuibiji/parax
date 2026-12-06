@@ -87,6 +87,7 @@ describe("paid test selection by changed files", () => {
             [["design-review-lite", "ship-release-steps"], ["bin/parax-evidence.ts"]],
             [["auq-format"], ["lib/branch-policy.ts", "bin/parax-branch-policy.ts", "lib/project-settings.ts"]],
             [["auq-invocation", "routing"], ["lib/routing-rules.ts"]],
+            [["codex-real"], ["scripts/resolvers/gen-base-branch-detect.ts", "bin/parax-base-branch.ts"]],
             [["auq-invocation", "routing", "codex-real"], ["scripts/resolvers/preamble/gen-routing-injection.ts"]],
             [["auq-invocation"], ["lib/routing-write.ts", "bin/parax-routing-write.ts", "bin/parax-config.ts"]],
         ] as const) {

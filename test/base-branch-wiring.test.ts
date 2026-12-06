@@ -44,6 +44,12 @@ function parentSkill(rel: string): string | undefined {
     return join(dirname(dirname(rel)), "SKILL.md");
 }
 
+// 合同列出的十个基线探测入口
+const DETECTOR_SKILLS = [
+    "autoplan", "codex", "implement", "plan-case-review", "plan-design-review",
+    "plan-review", "qa", "qa-only", "review", "ship",
+];
+
 const USERS = products().filter((rel) => read(rel).includes("<base>"));
 
 describe("generated products using <base> trace to branch detection", () => {
@@ -67,25 +73,20 @@ describe("generated products using <base> trace to branch detection", () => {
 });
 
 describe("base branch detector contract", () => {
-    test("all generated variants call the shared detector", () => {
-        const withDetect = products().filter((rel) => read(rel).includes(DETECT_CALL));
-        expect(withDetect.length).toBeGreaterThan(1);
-        for (const rel of withDetect) {
-            expect(read(rel), `${rel} does not call the shared detector`).toContain(
-                `bun "\${PARAX_ROOT}/${DETECT_CALL}"`,
-            );
-        }
+    test("the declared Skill templates include the detector placeholder", () => {
+        const templates = new Bun.Glob("skills/*/SKILL.md.tmpl").scanSync({cwd: ROOT});
+        const consumers = [...templates].filter((rel) => read(rel).includes("{{BASE_BRANCH_DETECT}}"));
+        expect(consumers.map((rel) => basename(dirname(rel))).sort()).toEqual(DETECTOR_SKILLS);
     });
 
-    test("detector sections require substituting the printed branch", () => {
-        for (const rel of products().filter((entry) => read(entry).includes(DETECT_CALL))) {
-            const text = read(rel);
-            expect(
-                /substitute\s+the\s+printed\s+\\?`BASE_BRANCH\\?`/i.test(text),
-                `${rel} does not substitute the detected branch for <base>`,
-            ).toBe(true);
-        }
-    });
+    for (const skill of DETECTOR_SKILLS) {
+        test(`${skill} calls the shared detector and uses the printed branch`, () => {
+            const text = read(`skills/${skill}/SKILL.md`);
+            const args = skill === "ship" ? ' --fallback-base "$SHIP_POLICY_BASE"' : "";
+            expect(text).toContain(`\`\`\`bash\nbun "\${PARAX_ROOT}/${DETECT_CALL}"${args}\n\`\`\``);
+            expect(text).toMatch(/substitute\s+the\s+printed\s+`BASE_BRANCH`/i);
+        });
+    }
 
     test("Codex explains the consequence of an unresolved base", () => {
         const text = read("skills/codex/SKILL.md");

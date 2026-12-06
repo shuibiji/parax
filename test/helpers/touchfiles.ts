@@ -406,6 +406,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Codex 适配器、宿主配置和宿主产物生成链
     "test/skill-e2e-codex-real.test.ts": [
+        "scripts/resolvers/gen-base-branch-detect.ts", "bin/parax-base-branch.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts", "scripts/resolvers/preamble/gen-routing-injection.ts",
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/fixture-dirs.ts", "test/helpers/codex-real.ts",
         "test/helpers/transcript-analysis.ts",

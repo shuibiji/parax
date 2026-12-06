@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
-import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
 import {genOutsideVoice} from "../scripts/resolvers/gen-outside-voice.ts";
@@ -32,20 +31,6 @@ const context = (overrides: Partial<BuildContext> = {}): BuildContext => ({
     runtimeRootVar: "${PARAX_ROOT}",
     binDir: "${PARAX_ROOT}/bin/",
     ...overrides,
-});
-
-describe("base branch detection", () => {
-    for (const skill of ["review", "codex"]) {
-        test(`${skill} substitutes the detected BASE_BRANCH`, () => {
-            expect(flat(genBaseBranchDetect(skill)))
-                .toMatch(/[Ss]ubstitut\w+ the printed `BASE_BRANCH`/);
-        });
-    }
-
-    test("Codex explains why an unresolved base prevents a branch comparison", () => {
-        expect(flat(genBaseBranchDetect("codex")))
-            .toContain("If Git cannot resolve that base, it cannot compare the branches.");
-    });
 });
 
 describe("co-author trailer follows the target host", () => {
