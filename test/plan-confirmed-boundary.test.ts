@@ -210,7 +210,12 @@ describe("confirmed Plan workflow", () => {
             "SECOND OPINION (Codex):",
         ]);
         expect(claude).toContain("CODEX_TIMEOUT_MS=300000");
-        expect(claude).toContain("`auth`, `login`, `unauthorized`, or `API key`");
+        expect(claude).toContain("Use the adapter's `status`:");
+        expect(claude).toContain("`auth_failed` means authentication failed");
+        expect(claude).toContain("`timeout` means the call timed out");
+        expect(claude).toContain("`no_content` means it returned no review text");
+        expect(claude).toContain("Use `reason` and `stderr_tail` for diagnostics");
+        expect(claude).toContain("If there is no adapter JSON, report the original prompt or Bash error");
         expect(claude).toContain("SECOND OPINION (Claude subagent):");
         expect(claude).toContain("Keep at most one usable result");
         expect(claude).toContain("never treat the reviewer's opinion as the user's decision");

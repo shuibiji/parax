@@ -76,7 +76,8 @@ describe("paid test selection by changed files", () => {
             [["design-consultation", "design-shotgun", "tdd-branches"], ["test/helpers/command-file-operands.ts"]],
             [["review-finding-floor", "tdd-entry", "tdd-branches"], ["test/helpers/llm-judge.ts"]],
             [["dynamic-generators"], ["scripts/resolvers/gen-browser-capability-probe.ts", "scripts/resolvers/gen-design-review-lite.ts", "bin/parax-context-recovery.ts"]],
-            [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite", "autoplan-dual-voice", "plan-case-outside-review", "planning-voice-phases"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],
+            [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite", "autoplan-dual-voice", "plan-case-outside-review", "planning-voice-phases", "plan-common-mechanisms"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],
+            [["plan-common-mechanisms"], ["scripts/resolvers/gen-plan-independent-review.ts", "bin/parax-codex.ts"]],
             [["dynamic-generators", "planning-voice-phases"], ["scripts/resolvers/gen-outside-voice.ts"]],
             [["plan-case-outside-review"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
             [["qa"], ["lib/case-artifact.ts"]],
@@ -99,6 +100,8 @@ describe("paid test selection by changed files", () => {
                 }
             }
         }
+        expect(selectTests(["scripts/resolvers/gen-plan-independent-review.ts"]).skipped)
+            .toContain("test/skill-e2e-planning-question-contract.test.ts");
         expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).skipped)
             .toContain("test/skill-e2e-autoplan-chain.test.ts");
         for (const cli of ["bin/parax-preamble-start.ts", "scripts/resolvers/preamble/gen-preamble-bash.ts", "bin/parax-context-recovery.ts"]) {

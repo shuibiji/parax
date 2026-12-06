@@ -634,6 +634,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-plan-common-mechanisms.test.ts": [
+        "scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-planning-voice-protocol.ts", "bin/parax-codex.ts",
         "skills/plan/**", "bin/parax-config.ts", "bin/parax-learning.ts",
         "scripts/resolvers/gen-todos-policy.ts", "bin/parax-plan.ts", "bin/parax-todos.ts", "lib/todos-artifact.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
@@ -652,7 +653,6 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/plan-case-fixture.ts", "bin/parax-plan.ts", "lib/plan-artifact.ts",
         "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "scripts/resolvers/gen-plan-question-format.ts",
-        "scripts/resolvers/gen-plan-independent-review.ts",
         "scripts/resolvers/gen-counter-evidence.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],

@@ -533,12 +533,11 @@ premises are confirmed.
 Read the review setting before probing Codex:
 
 ```bash
-if REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews); then
-  if [ "$REVIEW_SETTING" = enabled ]; then
-    bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
-  else
-    echo CODEX_DISABLED
-  fi
+REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
+if [ "$REVIEW_SETTING" = enabled ]; then
+  bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+else
+  echo CODEX_DISABLED
 fi
 ```
 
@@ -567,31 +566,26 @@ changes the approach comparison.
 **When Codex is available,** write the prompt with the Write tool to a new unique file under
 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. In one Bash call with a 6-minute outer timeout (`timeout: 360000`), set
 `PROMPT_FILE` to that exact path and run the adapter with a 5-minute budget. Only a successful result with `status:"ok"` and non-empty
-`agent_text` supplies review text. Use `reason` and `stderr_tail` for diagnostics:
+`agent_text` supplies review text:
 
 ```bash
 : "${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
-CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$PROMPT_FILE" 2>"$PROMPT_FILE.err"
+CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$PROMPT_FILE"
 ```
 
-After the call finishes or times out, set `PROMPT_FILE` to the same path in a separate Bash call.
-If stderr capture started, read the diagnostic and remove both files:
+If this attempt created a prompt file, remove it after the call finishes, times out, or fails to start.
+For cleanup, set `PROMPT_FILE` to the same path in a separate Bash call:
 
 ```bash
 : "${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
-read_status=0
-cat "$PROMPT_FILE.err" || read_status=$?
-rm -f -- "$PROMPT_FILE" "$PROMPT_FILE.err" || exit $?
-exit "$read_status"
+rm -f -- "$PROMPT_FILE"
 ```
 
-If writing the prompt fails or the Bash call stops before stderr capture begins, use the original error
-and remove only files created by this attempt. Report diagnostic or cleanup errors separately. Keep a usable Codex result even if
-reading the diagnostic or cleaning up fails.
+Report cleanup errors separately. Keep a usable Codex result even if cleanup fails.
 
-Report the actual preparation or execution error before switching reviewers. For a timeout or an empty
-response, say which happened. If a failed Codex call reports an authentication error
-(`auth`, `login`, `unauthorized`, or `API key`), say that Codex authentication failed.
+Report the actual preparation or execution error before switching reviewers. Use the adapter's `status`:
+`auth_failed` means authentication failed, `timeout` means the call timed out, and `no_content` means it returned no review text.
+Use `reason` and `stderr_tail` for diagnostics. If there is no adapter JSON, report the original prompt or Bash error.
 
 After acceptance, if Codex was skipped or unavailable, its prompt file could not be written or read,
 or its call fails, times out, or returns no usable text, dispatch one fresh Claude subagent with the Agent tool. Give the subagent

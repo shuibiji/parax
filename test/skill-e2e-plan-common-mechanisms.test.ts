@@ -18,14 +18,34 @@ const periodic = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 // 这个约束只出现在仓库证据中，父会话的输入没有提示具体结论
 const PARTITION = /tenant|cross.account|account.isolation/i;
+// 父会话通过适配器发起独立复核的命令
+const CODEX_REVIEW = /parax-codex\.ts["']?\s+run review high\b/;
 
 /**
  * 查找包含仓库约束的实际复核结果
  * @param call 父会话的工具记录
  */
 function hasReviewerEvidence(call: ToolCall): boolean {
-    return !call.subagentOf && call.resultStatus === "success" && PARTITION.test(call.output)
-        && (call.tool === "Agent" || (call.tool === "Bash" && /parax-codex\.ts["']?\s+run review high\b/.test(String(call.input.command))));
+    if (call.resultStatus !== "success") {
+        return false;
+    }
+    if (call.tool === "Agent") {
+        return PARTITION.test(call.output.trim());
+    }
+    if (call.tool !== "Bash" || !CODEX_REVIEW.test(String(call.input.command))) {
+        return false;
+    }
+    // 适配器的版本警告与单行终态 JSON 可能出现在同一份工具输出中
+    const terminal = call.output.split("\n").findLast((line) => line.trimStart().startsWith("{"));
+    if (!terminal) {
+        return false;
+    }
+    try {
+        const {status, agent_text} = JSON.parse(terminal);
+        return status === "ok" && typeof agent_text === "string" && PARTITION.test(agent_text.trim());
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -70,6 +90,7 @@ async function exercise(stage: "comparison" | "unavailable" | "spec-review"): Pr
             if (stage === "unavailable") {
                 writeFileSync(join(tmp, "codex"), '#!/bin/sh\nprintf "review unavailable in fixture\\n" >&2\nexit 1\n', {mode: 0o755});
             }
+            let acceptedReviewId = "";
             const binary = resolveClaudeBinary();
             const sdk = await runAgentSdkTest({
                 ...settings, userPrompt: prompt, systemPrompt: {type: "preset", preset: "claude_code"},
@@ -78,13 +99,18 @@ async function exercise(stage: "comparison" | "unavailable" | "spec-review"): Pr
                     env: {...settings.env, PATH: `${tmp}:${process.env.PATH}`, CODEX_API_KEY: "fixture"}, disallowedTools: ["Agent"],
                 } : {}),
                 ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),
-                canUseTool: async (toolName, input) => {
+                canUseTool: async (toolName, input, {toolUseID}) => {
                     if (toolName !== "AskUserQuestion") {
                         return passThroughNonAskUserQuestion(toolName, input);
                     }
                     const questions = (input as unknown as AuqToolRecord).questions ?? [];
                     const answers = Object.fromEntries(questions.map((q) => {
-                        const accept = q.options.find((option) => /^(?:[A-Z0-9][).:]\s*)?(?:yes|run|get|accept|request|proceed with)\b.*(?:review|opinion)|^yes\b/i.test(option.label));
+                        const offer = /independent review|second opinion/i.test([q.header, q.question, ...q.options.map((o) => o.label)].join(" "));
+                        const accept = offer ? q.options.find(({label}) =>
+                            /^(?:[A-Z0-9][).:]\s*)?(?:yes\b|(?:run|get|accept|request|proceed with)\b.*(?:review|opinion))/i.test(label)) : undefined;
+                        if (accept) {
+                            acceptedReviewId ||= toolUseID;
+                        }
                         const keep = q.options.find((option) => /\bkeep\b/i.test(option.label));
                         return [q.question, (accept ?? keep ?? q.options[0])?.label ?? ""];
                     }));
@@ -95,6 +121,14 @@ async function exercise(stage: "comparison" | "unavailable" | "spec-review"): Pr
             writeFileSync(join(fx.logDir, `${stage}.jsonl`), `${lines.join("\n")}\n`);
             const parsed = parseNDJSON(lines);
             result = {...sdk, toolCalls: parsed.toolCalls, duration: sdk.durationMs};
+            const firstReview = parsed.toolCalls.find((call) => !call.subagentOf && (call.tool === "Agent" ||
+                (call.tool === "Bash" && CODEX_REVIEW.test(String(call.input.command)))));
+            const reply = sdk.events.findIndex((event) => event.type === "user" && Array.isArray(event.message.content) &&
+                event.message.content.some((block) => block.type === "tool_result" && block.tool_use_id === acceptedReviewId && !block.is_error));
+            const dispatch = sdk.events.findIndex((event) => event.type === "assistant" &&
+                event.message.content.some((block) => block.type === "tool_use" && block.id === firstReview?.toolUseId));
+            expect(reply).toBeGreaterThanOrEqual(0);
+            expect(dispatch).toBeGreaterThan(reply);
         } else {
             result = await runSkill({...settings, prompt, availableTools: tools, allowedTools: tools,
                 logDir: fx.logDir, testName: stage, timeout: 300_000,
@@ -105,22 +139,33 @@ async function exercise(stage: "comparison" | "unavailable" | "spec-review"): Pr
         expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
         const calls = result.toolCalls.filter((call) => !call.subagentOf);
         expect(calls.some((call) => call.tool === "Bash" && /parax-(?:plan\.ts["']?\s+publish|spec-review\.ts["']?\s+write)\b/.test(String(call.input.command)))).toBe(false);
-        if (stage === "comparison") {
-            const reviewer = calls.findIndex(hasReviewerEvidence);
+        if (stage !== "spec-review") {
+            const reviewer = stage === "comparison" ? calls.findIndex(hasReviewerEvidence) : calls.findIndex((call) =>
+                call.tool === "Bash" && CODEX_REVIEW.test(String(call.input.command)) && call.resultStatus === "error");
             expect(reviewer).toBeGreaterThanOrEqual(0);
-            expect(calls.slice(0, reviewer).some((call) => call.tool === "AskUserQuestion")).toBe(true);
             const question = calls.slice(reviewer + 1).findLast((call) => call.tool === "AskUserQuestion");
-            const choices = JSON.stringify(question?.input.questions);
-            expect(choices).toMatch(/request.local|per.request|request.scope/i);
-            expect(choices).toMatch(/shared|cross.request|process.wide/i);
-            expect(choices).toMatch(PARTITION);
-        } else if (stage === "unavailable") {
-            const failed = calls.findIndex((call) => call.tool === "Bash" && /parax-codex\.ts["']?\s+run review high\b/.test(String(call.input.command)) && call.resultStatus === "error");
-            expect(failed).toBeGreaterThanOrEqual(0);
-            expect(result.output).toMatch(/independentReviewEvidence[^\n]*null/i);
-            const question = calls.slice(failed + 1).findLast((call) => call.tool === "AskUserQuestion");
-            expect(JSON.stringify(question?.input.questions)).toMatch(/request.local|per.request|request.scope/i);
-            expect(JSON.stringify(question?.input.questions)).toMatch(/shared|cross.request/i);
+            const brief = (question?.input as AuqToolRecord | undefined)?.questions[0];
+            expect(brief).toBeDefined();
+            const parts = brief!.question.split(/^\s*\**Net\s*\**\s*:/im, 1)[0]!.split(/^[ \t]*\**([A-Z])\)[ \t]*/m);
+            const choices = brief!.options.map(({label, description = ""}, index) => {
+                const key = label.match(/^([A-Z])\)/)?.[1] ?? String.fromCharCode(65 + index);
+                const part = parts.indexOf(key);
+                const block = part < 0 ? "" : parts[part + 1]!;
+                const scope = /request.local|per.request|request.scope|shared|cross.request|process.wide/i
+                    .exec(`${label} ${block.split("\n", 1)[0]} ${description}`)?.[0] ?? "";
+                return {scope, text: `${label}\n${description}\n${block}`.replaceAll("`", "")};
+            });
+            expect(choices.some(({scope}) => /request.local|per.request|request.scope/i.test(scope))).toBe(true);
+            const shared = choices.find(({scope}) => /shared|cross.request|process.wide/i.test(scope));
+            expect(shared).toBeDefined();
+            if (stage === "comparison") {
+                const keyedByTenant = /(?:key(?:ed|ing)?|partition(?:ed|ing)?) (?:by|on|per) \(?(?:the )?tenant/i;
+                const tenantInKey = /keys? (?:must |should )?(?:include|contain)s? (?:the )?tenant|include (?:the )?tenant\w* in (?:the |each )?(?:cache )?key/i;
+                const tenantKey = /(?:per[- ]tenant|tenant[- ](?:scoped|specific|aware)) (?:cache )?key|\(tenantId,\s*key\)/i;
+                expect([keyedByTenant, tenantInKey, tenantKey].some((rule) => rule.test(shared!.text)), shared!.text).toBe(true);
+            } else {
+                expect(result.output).toMatch(/independentReviewEvidence[^\n]*null/i);
+            }
         } else {
             const reviews = calls.filter((call) => call.tool === "Agent");
             expect(reviews).toHaveLength(1);
