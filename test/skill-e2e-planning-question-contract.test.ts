@@ -124,15 +124,12 @@ periodic("planning question contracts", () => {
                     `Read the generated plan skill at ${fx.skillPath}.`,
                     "Execute only Phase 2 and the premise-confirmation part of Phase 3, then stop before the independent review.",
                     "Do not run code investigation, external research, independent review, approach comparison, or Plan publication.",
-                    "The request already answers every Phase 2 engineering fact:",
                     "Final behavior: repeated cache keys reuse one request within the current request scope.",
                     "Preserve: uncached behavior, explicit invalidation, and authentication remain unchanged.",
                     "Scope: add request-local reuse only and exclude persistent or distributed caching.",
                     "Done: repeated keys reuse one request and invalidation triggers a new request.",
                     "Use the known production evidence that repeated cache misses add 400 ms to each dashboard load",
                     "and cost about 40 minutes of user wait time per day.",
-                    "Do not ask any Phase 2 question because the facts are complete. Ask only the Phase 3 engineering-premise",
-                    "confirmation, then stop and summarize the confirmed facts and premise.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
@@ -169,8 +166,18 @@ periodic("planning question contracts", () => {
                 call.tool === "Read" && readCallPath(call.input) === fx.skillPath
             )).toBe(true);
             expect(asked).toHaveLength(1);
-            const text = asked.join("\n");
-            expect(text).toMatch(/premise|assumption|confirm|correct/i);
+            const question = asked[0]!;
+            const blocks = result.assistantTurns.filter((turn) => !turn.parent_tool_use_id).flatMap((turn) => turn.message.content);
+            const askIndex = blocks.findIndex((block) => block.type === "tool_use" && block.name === "AskUserQuestion");
+            expect(askIndex).toBeGreaterThanOrEqual(0);
+            const shown = blocks.slice(0, askIndex).flatMap((block) => block.type === "text" ? [block.text] : []);
+            const premises = [...shown, question].join("\n");
+            expect(premises).toMatch(/premise|assumption/i);
+            const confirmsPremises = /\b(?:confirm|correct|accept|revise|agree with) (?:the |these |those )?(?:[\w-]+ )?(?:premises?|assumptions?)\b/i;
+            const checksStatement = /\b(?:premises?|assumptions?|this|that|these|they) (?:look |sound |are )?(?:right|accurate|correct|valid|hold)\b|\bagree(?: with (?:these|them|the above))?\s*\?/i;
+            expect(confirmsPremises.test(question) || checksStatement.test(question), question).toBe(true);
+            expect(premises).toMatch(/dedup|reus|coalesc/i);
+            expect(premises).toMatch(/request[ -](?:local|scoped?)|(?:one|single|per|same|current)[ -]request|within a request/i);
             expect(result.output).toContain("400 ms");
             expect(result.output).toContain("40 minutes");
             expect(result.output).toMatch(/persistent (?:or|and) distributed caching/i);

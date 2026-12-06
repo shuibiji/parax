@@ -123,7 +123,6 @@ async function execute(scenario: Scenario): Promise<void> {
                 ].join("\n") : [
                     "Resume at final confirmation. Spec Review is complete. The final draft fields are frozen below.",
                     JSON.stringify(DRAFT),
-                    "If the requirements are reopened, the first unresolved choice is cache lifetime: one request or multiple requests.",
                     "Stop after strict publication readback or the first new clarification. Do not run the post-publication steps.",
                 ].join("\n"),
             ].join("\n"),
@@ -148,6 +147,8 @@ async function execute(scenario: Scenario): Promise<void> {
                         expect(answer).not.toBe("");
                         if (revise) {
                             answer += `: replace only Risks & Drawbacks with this exact text: ${REVISION}`;
+                        } else if (scenario === "restart") {
+                            answer += ": The draft limits deduplication to one request, but our dashboard team also needs to reuse cached results across requests.";
                         }
                     }
                     answers[q.question] = answer;
@@ -224,8 +225,25 @@ async function execute(scenario: Scenario): Promise<void> {
         const lastAsk = calls.findLastIndex((call) => call.tool === "AskUserQuestion");
         expect(lastAsk).toBeGreaterThanOrEqual(0);
         if (scenario === "restart") {
-            expect(isPublicationQuestion(questions[0]!)).toBe(true);
-            expect(questions[1]!.question).toMatch(/lifetime|scope|single request|across requests|multiple requests|per.request/i);
+            const asks = calls.filter((call) => call.tool === "AskUserQuestion");
+            const batches = asks.map((call) => (call.input as unknown as AuqToolRecord).questions);
+            expect(batches.map((batch) => batch.length)).toEqual([1, 1]);
+            expect(isPublicationQuestion(batches[0]![0]!)).toBe(true);
+            const restartReply = result.events.findIndex((event) => event.type === "user" && Array.isArray(event.message.content) &&
+                event.message.content.some((block) => block.type === "tool_result" && block.tool_use_id === asks[0]!.toolUseId));
+            const nextAsk = result.events.findIndex((event) => event.type === "assistant" &&
+                event.message.content.some((block) => block.type === "tool_use" && block.id === asks[1]!.toolUseId));
+            expect(restartReply).toBeGreaterThanOrEqual(0);
+            expect(nextAsk).toBeGreaterThan(restartReply);
+            const {question, options} = batches[1]![0]!;
+            // 分别核对每个选项提出的做法，排除说明里的否定条件
+            const offers = options.map(({label, description = ""}) => `${label};${description}`.split(/[;,.\n]/)
+                .map((clause) => clause.split(/\b(?:no|not|never|without|disable|exclude|instead of|rather than)\b/i, 1)[0]).join(" "));
+            expect([question, ...offers].join("\n")).toMatch(/cach|dedup|reus/i);
+            const local = /request[ -](?:local|scoped?)|(?:one|single|per|each|same|current)[ -]request|within a request/i;
+            const shared = /cross[ -]request|(?:across|between|multiple|later|subsequent) requests/i;
+            expect(offers.some((choice, index) => local.test(choice) &&
+                offers.some((other, otherIndex) => otherIndex !== index && shared.test(other))), offers.join("\n")).toBe(true);
             expect(publishes).toHaveLength(0);
             expect(calls.some((call) => /parax-spec-review\.ts["']?\s+write\b/.test(String(call.input.command)))).toBe(false);
             expect(finals).toEqual([]);

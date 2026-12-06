@@ -69,6 +69,7 @@ describe("paid test selection by changed files", () => {
             [["exception-branches", "no-plan-branches"], ["test/helpers/plan-case-fixture.ts", "test/helpers/agent-sdk-runner.ts"]],
             [["carve-ab", "review-finding-floor"], ["test/helpers/review-finding-floor.ts", "test/helpers/command-file-operands.ts", "test/helpers/agent-sdk-runner.ts", "bin/parax-review-log.ts"]],
             [["carve-ab", "review-finding-floor", "auq-format", "planning-question-contract"], ["test/helpers/plan-case-fixture.ts", "lib/plan-artifact.ts", "bin/parax-plan.ts"]],
+            [["planning-question-contract", "plan-confirmation-effects"], ["scripts/resolvers/gen-plan-question-format.ts"]],
             [["exception-branches", "auq-fallback"], ["lib/plan-artifact.ts"]],
             [["auq-fallback", "no-plan-branches"], ["bin/parax-slug.ts"]],
             [["auq-fallback"], ["bin/parax-plan.ts"]],
