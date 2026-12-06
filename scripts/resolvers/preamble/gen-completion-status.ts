@@ -12,7 +12,7 @@ export function genCompletionStatus(tier: number, skillName: string): string {
     if (tier <= 1) {
         return `## Completion Status Protocol
 
-Report the actual result using one status: **DONE** for completed work with evidence, **DONE_WITH_CONCERNS** for completed work with remaining concerns, **BLOCKED** for a blocker, or **NEEDS_CONTEXT** for missing information. Say what happened. If you could not finish, say what you tried or what you need.`;
+Report the actual result using one status. For **DONE**, give evidence that the work is complete. For **DONE_WITH_CONCERNS**, say what you completed and list the remaining concerns. For **BLOCKED**, explain what stopped the work and what you tried. For **NEEDS_CONTEXT**, name the information you still need.`;
     }
     const learningExample = ["context-save", "context-restore", "learn", "codex"].includes(skillName)
         ? `For each finding, send one completed JSON record on stdin. Choose the source and confidence that match the evidence.
@@ -21,10 +21,8 @@ Report the actual result using one status: **DONE** for completed work with evid
 bun "\${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
 {"type":"operational","key":"short-key","insight":"One-line description of the finding","confidence":8,"source":"observed","skill":"${skillName}"}
 JSON
-\`\`\`
-
-Report a learning as saved only if the command exits with code 0. If it fails, report the actual error and continue with independent work.`
-        : `Use this skill's Capture Learnings example to record each finding. If the example is in a review section that this run skips, use just its logging example. If this run already saved the finding, use that result instead of logging it again.`;
+\`\`\``
+        : `Use this skill's Capture Learnings example to record each finding. If the example is in a review section that this run skips, use just its logging example.`;
     return `## Completion Status Protocol
 
 Report one status:
@@ -40,6 +38,8 @@ For a read-only review, cite what you inspected. To report that behavior works, 
 Before you finish, review this session for durable learnings. Do this every time. Look for a project quirk, command fix, pitfall, or pattern that would save at least five minutes in a future session. Record each such finding once. Skip obvious facts and one-time errors. If the review finds none, write "No durable learnings this session" in the completion summary.
 
 ${learningExample}
+
+If you already tried to log a finding this session, use that result instead of logging it again. Report a learning as saved only if the command exits with code 0. If it fails, report the actual error, skip that optional record, and continue with independent work.
 
 ## Plan Status Footer
 

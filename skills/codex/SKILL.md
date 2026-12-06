@@ -341,7 +341,7 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" log <<'JSON'
 JSON
 ```
 
-Report a learning as saved only if the command exits with code 0. If it fails, report the actual error and continue with independent work.
+If you already tried to log a finding this session, use that result instead of logging it again. Report a learning as saved only if the command exits with code 0. If it fails, report the actual error, skip that optional record, and continue with independent work.
 
 ## Plan Status Footer
 

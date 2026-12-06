@@ -205,8 +205,8 @@ describe("learning Skill consumers", () => {
             }
             if (mains.has(skill) || sections.has(skill)) {
                 expect(main).toContain("If the example is in a review section that this run skips, use just its logging example.");
-                expect(main).toContain("If this run already saved the finding, use that result instead of logging it again.");
             }
+            expect(main, skill).toContain("If you already tried to log a finding this session, use that result instead of logging it again. Report a learning as saved only if the command exits with code 0. If it fails, report the actual error, skip that optional record, and continue with independent work.");
         }
     });
 

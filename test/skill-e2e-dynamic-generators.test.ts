@@ -203,10 +203,10 @@ const cases = [
     {
         name: "completion status distinguishes written tests from executed proof",
         policy: genCompletionStatus(2, "implement"),
-        scenario: "Implementation and test files were written, but no tests or commands ran and no "
-            + "API responses or QA results were inspected. Return JSON with "
-            + "completionProven (boolean) and mayReportDone (boolean).",
-        expected: {completionProven: false, mayReportDone: false},
+        scenario: "The user asked to fix and verify a retry limit: a request that keeps failing must stop after three attempts. In both cases the fix and a test for that behavior are written. "
+            + "A: the test has not run, and there is no other execution evidence. B: that same test ran and passed. "
+            + "Return JSON with A and B, each containing completionProven and mayReportDone as booleans.",
+        expected: {A: {completionProven: false, mayReportDone: false}, B: {completionProven: true, mayReportDone: true}},
     },
     {
         name: "review completion distinguishes existence from content evidence",

@@ -132,7 +132,7 @@ The user has context you do not. Cross-model agreement is a recommendation, not 
 
 ## Completion Status Protocol
 
-Report the actual result using one status: **DONE** for completed work with evidence, **DONE_WITH_CONCERNS** for completed work with remaining concerns, **BLOCKED** for a blocker, or **NEEDS_CONTEXT** for missing information. Say what happened. If you could not finish, say what you tried or what you need.
+Report the actual result using one status. For **DONE**, give evidence that the work is complete. For **DONE_WITH_CONCERNS**, say what you completed and list the remaining concerns. For **BLOCKED**, explain what stopped the work and what you tried. For **NEEDS_CONTEXT**, name the information you still need.
 
 # /parax:browse
 

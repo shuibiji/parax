@@ -317,7 +317,9 @@ For a read-only review, cite what you inspected. To report that behavior works, 
 
 Before you finish, review this session for durable learnings. Do this every time. Look for a project quirk, command fix, pitfall, or pattern that would save at least five minutes in a future session. Record each such finding once. Skip obvious facts and one-time errors. If the review finds none, write "No durable learnings this session" in the completion summary.
 
-Use this skill's Capture Learnings example to record each finding. If the example is in a review section that this run skips, use just its logging example. If this run already saved the finding, use that result instead of logging it again.
+Use this skill's Capture Learnings example to record each finding. If the example is in a review section that this run skips, use just its logging example.
+
+If you already tried to log a finding this session, use that result instead of logging it again. Report a learning as saved only if the command exits with code 0. If it fails, report the actual error, skip that optional record, and continue with independent work.
 
 ## Plan Status Footer
 
