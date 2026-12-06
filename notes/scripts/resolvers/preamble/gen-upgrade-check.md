@@ -20,16 +20,21 @@ SESSION_KIND 是 spawned ─▶ 静默跳过
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 子会话 | 静默跳过 | `genUpgradeCheck`（`:13`） | `test/gen-upgrade-check.test.ts`：子会话跳过 |
-| 交互会话无升级通知 | 静默继续原任务 | 同上 | 核对生成文字：告知用户和进入内联流程都以相应通知出现为条件 |
-| 刚升级过 | 告诉用户新版本，不打断 | 同上 | `test/gen-upgrade-check.test.ts`：刚升级时告知且不停下 |
-| 有新版本 | 读升级 Skill 里供前言调用的 Inline upgrade flow 一节 | 同上 | `test/gen-upgrade-check.test.ts`：指向升级 Skill 的内联流程；升级 Skill 里确有这一节 |
-| 处理完 | 按内联流程的结果回到当前任务 | 同上 | `test/gen-upgrade-check.test.ts`：按内联流程的结果处理当前任务的后续步骤 |
+| 子会话 | 静默跳过 | `genUpgradeCheck` | `test/gen-upgrade-check.test.ts`：子会话跳过 |
+| 交互会话无升级通知 | 静默继续原任务 | `genUpgradeCheck` | 核对生成文字：告知用户和进入内联流程都以相应通知出现为条件 |
+| 刚升级过 | 告诉用户新版本，不打断 | `genUpgradeCheck` | `test/gen-upgrade-check.test.ts`：刚升级时告知且不停下 |
+| 有新版本 | 读升级 Skill 里供前言调用的 Inline upgrade flow 一节 | `genUpgradeCheck` | `test/gen-upgrade-check.test.ts`：指向升级 Skill 的内联流程；升级 Skill 里确有这一节 |
+| 两种通知同时出现 | 先告知刚完成的升级，再进入新版本的内联流程 | `genUpgradeCheck` | `test/gen-upgrade-check.test.ts`：`JUST_UPGRADED` 排在 `UPGRADE_AVAILABLE` 前面 |
+| 处理完 | 按内联流程的结果回到当前任务 | `genUpgradeCheck` | `test/gen-upgrade-check.test.ts`：按内联流程的结果处理当前任务的后续步骤 |
 
 ## Dependencies
 
-本节读取启动脚本打印的 `SESSION_KIND` 和升级行。生成器用传入的运行时根目录表达式 `runtimeRootVar` 拼出 `${runtimeRootVar}/skills/upgrade/SKILL.md`，最终路径见[宿主文档的路径改写规则](../../host-docs.md#flow)。内联升级中的选择由[升级合同的 Inline Choice](../../../upgrade-doc.md#inline-choice)规定。
+前言从[启动脚本的输出](gen-preamble-bash.md#flow)读取 `SESSION_KIND` 和升级通知。生成器用传入的运行时根目录表达式 `runtimeRootVar` 拼出 `${runtimeRootVar}/skills/upgrade/SKILL.md`，最终路径见[宿主文档的路径改写规则](../../host-docs.md#flow)。有新版本时进入[升级流程](../../../upgrade-doc.md#flow)的内联入口，选项见[升级合同的 Inline Choice](../../../upgrade-doc.md#inline-choice)。
 
 ## Tests
 
-`test/gen-upgrade-check.test.ts`；升级检查命令另见 `test/preamble-bash-execution.test.ts`。
+- `test/gen-upgrade-check.test.ts`：核对跳过条件、两种通知的文字与顺序、传入的运行时路径和返回原任务的指引。
+- `test/preamble-assembly.test.ts`：核对本节在两种宿主的一级、二级前言中的位置。
+- `test/upgrade-skill-contract.test.ts`：核对 `review` 在两种宿主上指向的升级路径，以及目标文档的内联章节和选项。
+- `test/preamble-bash-execution.test.ts`：执行启动块，核对它输出的升级通知。
+- `test/upgrade-check.test.ts`：直接运行检查器，核对升级标记、缓存和通知输出。

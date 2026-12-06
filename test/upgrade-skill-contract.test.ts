@@ -109,7 +109,7 @@ describe("Upgrade entry contract", () => {
         expect(text.indexOf("Handle every output line separately.")).toBeLessThan(text.indexOf("## Inline upgrade flow"));
     });
 
-    test("both hosts retain the exact inline entry used by the shared generator", () => {
+    test("both hosts retain the exact inline entry used by the shared generator", async () => {
         const generated = buildExternalSkill(getHostConfig("codex"), "upgrade", TEMPLATE, ROOT, "/tmp/parax-upgrade-render-only");
         expect(generated.files[0]!.content).toContain("name: parax-upgrade");
         expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-upgrade.ts");
@@ -119,9 +119,14 @@ describe("Upgrade entry contract", () => {
             expect(text).toContain("No reply, cancellation, or inability to interact\nmeans no installation and no saved preference. Do not repeatedly ask.");
             expect(text).toContain("Offer **Upgrade now**, **Not now**, **Never ask again**.");
         }
-        const pointer = genUpgradeCheck("${PARAX_ROOT}").split("\n").find((line) => line.includes("UPGRADE_AVAILABLE"));
-        expect(pointer).toContain("${PARAX_ROOT}/skills/upgrade/SKILL.md");
-        expect(pointer).toContain('"Inline upgrade flow"');
+        const review = join(ROOT, "skills/review/SKILL.md.tmpl");
+        const {renderTemplate} = await import("../scripts/gen-skill-docs.ts");
+        const {rewriteClaudeSkill} = await import("../setup.ts");
+        const claude = rewriteClaudeSkill(renderTemplate(readFileSync(review, "utf8"), "review"), "/fixture/runtime");
+        const codex = buildExternalSkill(getHostConfig("codex"), "review", review, ROOT).files[0]!.content;
+        const pointer = '`UPGRADE_AVAILABLE <old> <new>`: read and follow the "Inline upgrade flow" section in ';
+        expect(claude).toContain(pointer + "`/fixture/runtime/skills/upgrade/SKILL.md`.");
+        expect(codex).toContain(pointer + "`${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-upgrade/SKILL.md`.");
     });
 
     test("direct force check preserves its real exit and uses one quoted runtime path", () => {
