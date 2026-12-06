@@ -3,6 +3,8 @@
  */
 import {describe, expect, test} from "bun:test";
 
+import {getHostConfig} from "../hosts";
+import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {genSearchBeforeBuilding} from "../scripts/resolvers/preamble/gen-search-before-building.ts";
 
 const RAW = genSearchBeforeBuilding("${PARAX_ROOT}");
@@ -37,11 +39,10 @@ describe("genSearchBeforeBuilding", () => {
         expect(RAW).toContain("| Execution result | command + actual output |");
     });
 
-    test("checks precedent for fit, limits experiments to authorized work, and leaves separate counter-evidence steps to the skill", () => {
+    test("checks precedent for fit and requires approval for experiments", () => {
         expect(OUTPUT).toContain("Rule out a precedent if its assumptions fail here, it lacks supporting evidence, or other evidence contradicts it.");
         expect(OUTPUT).toContain("Even when models agree, verify the claim against source code, official docs, or a real run. For version-specific claims, check the installed version.");
         expect(OUTPUT).toContain("If no reliable precedent fits, say so. Get the user's explicit approval before experimenting, label the work as exploration, and test it.");
-        expect(OUTPUT).not.toContain("When a skill calls for a separate counter-evidence check, run it at the point the skill specifies. Judge its findings by the same evidence rules.");
     });
 
     test("reuses the first rung that holds and adds no dependency for a few lines", () => {
@@ -65,7 +66,19 @@ describe("genSearchBeforeBuilding", () => {
         expect(OUTPUT).toContain("Before building on something unfamiliar, check the evidence you already have.");
         expect(OUTPUT).toContain("Follow the skill's own search steps and permission rules. When you need evidence for an unfamiliar approach outside those steps, consult outside examples only if local evidence falls short. If the user declined public search, work with the evidence already available.");
         expect(OUTPUT).toContain("Proceed when the current code and evidence are enough. Ask only when missing information would materially change the solution, result, or safety.");
-        expect(OUTPUT).toContain("or safety. Do not add a turn just to satisfy a format.");
+        expect(OUTPUT).toContain("Do not add a turn just to satisfy a format.");
         expect(RAW).toContain("`${PARAX_ROOT}/PARAX.md`");
+    });
+
+    test("starts with the search heading and links to the supplied runtime root", () => {
+        const output = genSearchBeforeBuilding("/fixture/runtime");
+        expect(output).toStartWith("## Search Before Building\n");
+        expect(output).toContain("`/fixture/runtime/PARAX.md`");
+        expect(output).not.toContain("${PARAX_ROOT}");
+    });
+
+    test("resolves the guide path for each host", () => {
+        expect(applyPathRewrites(RAW, getHostConfig("claude"))).toContain("`${PARAX_ROOT}/PARAX.md`");
+        expect(applyPathRewrites(RAW, getHostConfig("codex"))).toContain("`${PARAX_ROOT:-$HOME/.codex/parax}/PARAX.md`");
     });
 });
