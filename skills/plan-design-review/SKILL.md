@@ -43,7 +43,9 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations when the current skill calls for them and the user has authorized the work: the ParaX browser command (`parax-browser.ts`), the ParaX design command (`parax-design.ts`), `codex exec` or `codex review`, writes to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), writes to the plan file, and `open` for generated artifacts. The Plan file is the only project file you may edit in plan mode.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+
+Write only to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) or the host's own plan file. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
@@ -51,7 +53,7 @@ When the user invokes a skill in plan mode, follow the skill's instructions in t
 
 For questions, follow AskUserQuestion Format.
 
-At a STOP point, stop immediately and leave plan mode active. Run commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" as directed. Call ExitPlanMode only after the skill workflow is complete, including its required checks and approvals, or when the user asks to cancel the skill or leave plan mode.
+At a STOP point, stop immediately and leave plan mode active. Run commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" as directed. Call ExitPlanMode only after you complete the steps and checks the skill requires before exit and obtain the required approvals, or when the user asks to cancel the skill or leave plan mode.
 
 ## Upgrade check
 

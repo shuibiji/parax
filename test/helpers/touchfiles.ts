@@ -103,6 +103,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/agent-sdk-runner.ts",
     ],
     "test/skill-e2e-plan-design-review.test.ts": [
+        "scripts/resolvers/preamble/gen-plan-mode.ts",
         "bin/parax-config.ts",
         "bin/parax-codex.ts",
         "lib/design-system-artifact.ts", "lib/image-metadata.ts", "lib/design-daemon-client.ts",
@@ -154,6 +155,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
     ],
     "test/skill-e2e-design-consultation.test.ts": [
+        "scripts/resolvers/preamble/gen-plan-mode.ts",
         "bin/parax-config.ts",
         "bin/parax-codex.ts", "bin/parax-review-log.ts",
         "lib/design-daemon-client.ts", "lib/design-daemon-state.ts", "test/helpers/plan-case-fixture.ts",
@@ -402,6 +404,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Codex 适配器、宿主配置和宿主产物生成链
     "test/skill-e2e-codex-real.test.ts": [
+        "scripts/resolvers/preamble/gen-plan-mode.ts",
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/fixture-dirs.ts", "test/helpers/codex-real.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/codex/**", "skills/learn/**", "skills/careful/**", "skills/config/**",
@@ -416,6 +419,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Codex 计划宿主覆盖生成协议、真实执行和评审记录
     "test/skill-e2e-codex-planning-host.test.ts": [
+        "scripts/resolvers/preamble/gen-plan-mode.ts",
         "test/helpers/e2e-finalization.ts", "test/helpers/generated-host-products.ts",
         "skills/plan/**", "skills/plan-review/**", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
@@ -504,6 +508,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 三条短链接力、五阶段连续流程和 implement 的三种 case 状态共用真实仓库与 HOME。
     "test/skill-e2e-pipeline-handoffs.test.ts": [
+        "scripts/resolvers/preamble/gen-plan-mode.ts",
         "test/helpers/autoplan-chain.ts", "test/helpers/stage-eval-attribution.ts",
         "skills/plan/**", "skills/autoplan/**", "skills/plan-review/**",
         "skills/plan-eng-review/**", "skills/plan-case-review/**", "skills/bdd/**",
@@ -537,6 +542,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-mode-routing.test.ts": [
+        "scripts/resolvers/preamble/gen-plan-mode.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",

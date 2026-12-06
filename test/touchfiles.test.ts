@@ -129,6 +129,17 @@ describe("paid test selection by changed files", () => {
         }
     });
 
+    test("selects only the six suites that consume plan mode", () => {
+        expect(selectTests(["scripts/resolvers/preamble/gen-plan-mode.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-codex-planning-host.test.ts",
+            "test/skill-e2e-codex-real.test.ts",
+            "test/skill-e2e-design-consultation.test.ts",
+            "test/skill-e2e-pipeline-handoffs.test.ts",
+            "test/skill-e2e-plan-design-review.test.ts",
+            "test/skill-e2e-ship-mode-routing.test.ts",
+        ]);
+    });
+
     test("selects all five suites that import the artifact handoff helper", () => {
         const suites = [
             "test/skill-e2e-artifact-handoff.test.ts",

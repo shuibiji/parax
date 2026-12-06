@@ -6,10 +6,10 @@ import {describe, expect, test} from "bun:test";
 import {genPlanMode} from "../scripts/resolvers/preamble/gen-plan-mode.ts";
 
 describe("genPlanMode", () => {
-    test("lists the six kinds of operation allowed in plan mode", () => {
-        expect(genPlanMode(2)).toContain(
-            "use the following operations when the current skill calls for them and the user has authorized the work: the ParaX browser command (`parax-browser.ts`), the ParaX design command (`parax-design.ts`), `codex exec` or `codex review`, writes to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), writes to the plan file, and `open` for generated artifacts.",
-        );
+    test("lists the authorized operations and distinguishes the formal Plan from the host plan file", () => {
+        const output = genPlanMode(2);
+        expect(output).toContain("In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.");
+        expect(output).toContain("Write only to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) or the host's own plan file. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.");
     });
 
     test("both tiers list safe operations before skill invocation and allow skill questions to end the turn", () => {
@@ -25,24 +25,33 @@ describe("genPlanMode", () => {
         }
     });
 
-    test("the skill wins, STOP halts and exception commands still run", () => {
-        const output = genPlanMode(2);
-        expect(output).toContain("When the user invokes a skill in plan mode");
-        expect(output).toContain("follow the skill's instructions in their documented order.");
-        expect(output).toContain("At a STOP point, stop immediately and leave plan mode active.");
-        expect(output).toContain("Run commands marked \"PLAN MODE EXCEPTION — ALWAYS RUN\" as directed.");
+    test("both hosts follow the documented order, stop at STOP and run marked commands", () => {
+        for (const host of ["claude", "codex"]) {
+            const output = genPlanMode(2, host);
+            expect(output).toContain("When the user invokes a skill in plan mode");
+            expect(output).toContain("follow the skill's instructions in their documented order.");
+            expect(output).toContain("At a STOP point, stop immediately and leave plan mode active.");
+            expect(output).toContain('Run commands marked "PLAN MODE EXCEPTION — ALWAYS RUN" as directed.');
+        }
     });
 
-    test("ExitPlanMode is called only on completion, cancel or leaving plan mode", () => {
-        expect(genPlanMode(1)).toContain("Call ExitPlanMode only after the skill workflow is complete, including its required checks and approvals, or when the user asks to cancel the skill or leave plan mode.");
+    test("both hosts exit after the required pre-exit work or at the user's request", () => {
+        const when = "only after you complete the steps and checks the skill requires before exit and obtain the required approvals, or when the user asks to cancel the skill or leave plan mode.";
+        for (const tier of [1, 2]) {
+            expect(genPlanMode(tier)).toContain(`Call ExitPlanMode ${when}`);
+            const codex = genPlanMode(tier, "codex");
+            expect(codex).toContain(`End plan mode according to this host's rules ${when}`);
+            expect(codex).not.toContain("ExitPlanMode");
+        }
     });
 
-    test("tier two follows the shared question format and tier one asks in chat", () => {
-        expect(genPlanMode(2)).toContain("For questions, follow AskUserQuestion Format.");
-        expect(genPlanMode(1)).toContain("In an interactive session, ask in chat and wait for the user's reply.");
-        expect(genPlanMode(1)).toContain("In a spawned session, do not send a chat question.");
-        expect(genPlanMode(2, "codex")).toContain("follow this host's rules for ending plan mode");
-        expect(genPlanMode(2, "codex")).not.toContain("ExitPlanMode");
-        expect(genPlanMode(1)).not.toContain("AskUserQuestion Format");
+    test("tier two uses the shared question format and tier one respects session authority", () => {
+        for (const host of ["claude", "codex"]) {
+            expect(genPlanMode(2, host)).toContain("For questions, follow AskUserQuestion Format.");
+            const first = genPlanMode(1, host);
+            expect(first).toContain("In an interactive session, ask in chat and wait for the user's reply.");
+            expect(first).toContain("In a spawned session, do not send a chat question. Take the recommended option only within the authority the user gave you. Leave any decision that needs the user's own approval pending.");
+            expect(first).not.toContain("AskUserQuestion Format");
+        }
     });
 });

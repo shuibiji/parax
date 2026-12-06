@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {RESOLVERS} from "../scripts/resolvers";
 import {genPreamble} from "../scripts/resolvers/gen-preamble.ts";
 import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
+import {genPlanMode} from "../scripts/resolvers/preamble/gen-plan-mode.ts";
 import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 
 const RUNTIME_ROOT = "${PARAX_ROOT}";
@@ -73,6 +74,7 @@ describe("tier composition and order", () => {
         for (const host of ["claude", "codex"]) {
             const output = preamble(1, {host});
             expect(headings(output), host).toEqual(TIER1);
+            expect(output, host).toContain(genPlanMode(1, host));
             const startup = sections(output).find(({heading}) => heading === "Preamble (run first)")!.body;
             expect(startup, host).toContain(`--host ${host}`);
             expect(startup, host).toContain("Skip upgrade and routing prompts.");
@@ -83,6 +85,7 @@ describe("tier composition and order", () => {
         for (const host of ["claude", "codex"]) {
             const output = preamble(2, {host});
             expect(headings(output), host).toEqual(TIER2);
+            expect(output, host).toContain(genPlanMode(2, host));
             const startup = sections(output).find(({heading}) => heading === "Preamble (run first)")!.body;
             expect(startup, host).toContain(`--host ${host}`);
             expect(startup, host).toContain("Skip upgrade and routing prompts, Context Recovery, and Prior Decisions.");
