@@ -15,7 +15,9 @@ bun "${PARAX_ROOT}/bin/parax-todos.ts" check
 
 Treat exit `0` as the only canonical state and consume the returned `content`, `open`, and `completed` fields. Do not read the returned `target` or root `TODOS.md` directly. Exit `3` with `status: "missing"` is the fixed optional no-data state: skip optional context silently. Any other exit or malformed response: report the diagnostic and skip work that needs those records. Only Ship can reorganize an invalid file from its returned text. Completed records are history, not current work.
 
-Cross-reference the returned `open` records against the exact files and evidence under review. Report related items here. If the applicable `check` at the caller's TODO disposition step exited `2` with either `status: "invalid"` or a stderr-only diagnostic identifying a symlink, a non-regular file, or invalid UTF-8, report the deferred findings and retain the diagnostic and any decisions already made. Continue the review without asking Add/Skip or calling `add` for those findings. Otherwise, use the one-item Add/Skip flow below:
+When the check returns a canonical snapshot, cross-reference its `open` records against the files and evidence under review. Report related items here.
+
+At the caller's TODO disposition step, use the one-item Add/Skip flow below only if the applicable `check` returned a canonical snapshot (exit `0`) or confirmed `status: "missing"` (exit `3`). For any other result, retain the diagnostic and existing decisions, report the deferred findings, and continue the review without asking Add/Skip or calling `add` for them.
 
 Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again. For an undecided item, explain the work, why it is worth tracking, and any known cost or dependency that affects the choice. Then ask once for Add or Skip. Skip writes nothing.
 

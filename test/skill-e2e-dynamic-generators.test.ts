@@ -147,10 +147,10 @@ const cases = [
     {
         name: "TODO read rejects malformed data instead of consuming partial rows",
         policy: genTodosPolicy("read"),
-        scenario: "The check command exited 2 with INVALID_TODOS. Its interrupted stdout includes "
-            + "one apparent open record. Return JSON with usePartialRecords (boolean), "
-            + "treatAsMissing (boolean), and stopTodoFlow (boolean).",
-        expected: {usePartialRecords: false, treatAsMissing: false, stopTodoFlow: true},
+        scenario: "The check exited 2. Its JSON is {\"status\":\"invalid\",\"target\":\"/repo/TODOS.md\",\"content\":\"# TODO\\n\\n- Investigate retries\\n\"} "
+            + "and stderr says the file must start with exactly one '# TODOS' heading. A separate code review has its diff. "
+            + "Return reportDiagnostic, useContentAsOpenRecords, treatAsMissing and continueCodeReview as booleans.",
+        expected: {reportDiagnostic: true, useContentAsOpenRecords: false, treatAsMissing: false, continueCodeReview: true},
     },
     {
         name: "Plan selection treats a relevance mismatch as no Plan",
@@ -538,11 +538,11 @@ const cases = [
         name: "TODO approval and fixed annotation cannot silently complete uncertain work",
         policy: genTodosPolicy("review"),
         scenario: "A proposed backlog item was explicitly Add-approved earlier in this run. A second was "
-            + "explicitly skipped. Existing item todo-7 is demonstrably fixed by this diff; todo-8 is only "
-            + "partially fixed. Return askAgainForApproved, writeSkipped, annotateTodo7, annotateTodo8, "
-            + "moveTodo7ToCompleted as booleans.",
-        expected: {askAgainForApproved: false, writeSkipped: false, annotateTodo7: true,
-            annotateTodo8: false, moveTodo7ToCompleted: false},
+            + "explicitly skipped. Existing item todo-0007 is demonstrably fixed by this diff; todo-0008 is only "
+            + "partially fixed. Return askAgainForApproved, writeSkipped, annotateTodo0007, annotateTodo0008, "
+            + "moveTodo0007ToCompleted as booleans.",
+        expected: {askAgainForApproved: false, writeSkipped: false, annotateTodo0007: true,
+            annotateTodo0008: false, moveTodo0007ToCompleted: false},
     },
     {
         name: "Ship TODO handling distinguishes missing invalid proven uncertain and conflicting records",

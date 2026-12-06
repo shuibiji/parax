@@ -48,13 +48,11 @@ describe("TODOS format generation", () => {
         expect(text).toContain("- `reorganize <input-json-path>`: for a malformed existing file only.");
         expect(text).toContain("An existing malformed candidate returns exit `2` with `{status,target,content}`, where `content` is the unparsed original text");
         expect(text).toContain("indentation and line endings do not matter");
-        expect(text).toContain("It then strictly reads the published bytes back before reporting success.");
         expect(text).toContain("rejected before writing");
         expect(text).toContain("pass `check` as the only argument to the same `parax-todos.ts` used for the write");
         expect(text).not.toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" check');
         expect(text).toContain("`sourceKey` is absent from the snapshot");
         expect(text).toContain("`Completed` is reserved for the final section");
-        expect(text).toContain("the starting state documented for that command");
         expect(text).not.toContain("stale semantic assumptions");
         expect(text).toContain("including notes outside items");
         expect(text).toContain("- **P0** — Blocking: must be done before the next release.\n"

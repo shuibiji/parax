@@ -21,6 +21,8 @@ const bindings: [string, string, string, string?, number?][] = [
     ["plan-review", "sections/review-sections", "add"],
     ["plan-design-review", "SKILL", "read"],
     ["plan-design-review", "sections/review-sections", "add"],
+    ["plan-case-review", "SKILL", "read"],
+    ["plan-case-review", "sections/review-sections", "add"],
     ["plan-eng-review", "SKILL", "read"],
     ["plan-eng-review", "sections/review-sections", "add"],
     ["qa-only", "sections/intake", "read"],

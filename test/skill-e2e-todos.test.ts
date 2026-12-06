@@ -2,12 +2,13 @@
  * @fileoverview 验证共享 TODO 决策在真实代理流程中的文件副作用
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {execFileSync, spawnSync} from "node:child_process";
+import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {basename, join} from "node:path";
 import {replaceImplementationTasks} from "../lib/plan-artifact.ts";
 
 import {
-    addTodo, annotateTodoFixed, inspectTodos, todoId, todoStats,
+    addTodo, annotateTodoFixed, inspectTodos, readTodosSnapshot, todoId, todoStats,
 } from "../lib/todos-artifact.ts";
 import {
     type AgentSdkResult, type RunAgentSdkOptions, passThroughNonAskUserQuestion, resolveClaudeBinary,
@@ -20,7 +21,6 @@ import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 type AuqQuestion = NonNullable<AuqToolRecord["questions"]>[number];
-type Answer = (question: AuqQuestion, index: number) => string;
 
 /**
  * 选择匹配的问答选项
@@ -29,9 +29,25 @@ type Answer = (question: AuqQuestion, index: number) => string;
  * @returns 选项标签
  */
 function option(question: AuqQuestion, wanted: RegExp): string {
-    return question.options.find((candidate) => wanted.test(candidate.label))?.label ??
-        question.options.find((candidate) => /\(recommended\)/i.test(candidate.label))?.label ??
-        question.options[0]?.label ?? "";
+    const matches = question.options.filter((candidate) => wanted.test(candidate.label));
+    expect(matches, `Expected one option matching ${wanted} in ${JSON.stringify(question)}`).toHaveLength(1);
+    return matches[0]!.label;
+}
+
+/**
+ * 按调用顺序提取待办子命令和提问
+ * @param result 代理运行记录
+ */
+function todoSteps(result: AgentSdkResult): string[] {
+    return result.toolCalls.flatMap(({tool, input}) => {
+        if (tool === "AskUserQuestion") {
+            return (input as unknown as AuqToolRecord).questions.map(() => "ask");
+        }
+        if (tool !== "Bash") {
+            return [];
+        }
+        return [...String(input.command).matchAll(/\bparax-todos\.ts["']?\s+([a-z-]+)\b/g)].map((match) => match[1]!);
+    });
 }
 
 /**
@@ -52,7 +68,7 @@ function transcript(fx: SkillFixture, name: string, result: AgentSdkResult): voi
  * @param fx Skill 夹具
  * @param name 场景名称
  * @param prompt 场景提示
- * @param answer 问题回答器
+ * @param choices 按提问顺序选择的标签
  * @param limits 当前场景的执行限制
  * @returns 代理运行结果
  */
@@ -60,15 +76,14 @@ async function runTodoScenario(
     fx: SkillFixture,
     name: string,
     prompt: string,
-    answer: Answer = (question) => option(question, /\(recommended\)/i),
+    choices: RegExp[] = [],
     limits: Pick<RunAgentSdkOptions, "maxRetries" | "timeoutMs"> = {},
 ): Promise<AgentSdkResult> {
-    const questions: AuqQuestion[] = [];
+    const answered: (string | null)[] = [];
     const binary = resolveClaudeBinary();
     const result = await runAgentSdkTest({
         systemPrompt: {type: "preset", preset: "claude_code"},
         userPrompt: [
-            `Automated /${name} TODO side-effect test.`,
             `Read the generated Skill at ${fx.skillPath}.`,
             "${PARAX_ROOT} resolves to the fixture root shown by that absolute path.",
             prompt,
@@ -99,9 +114,15 @@ async function runTodoScenario(
             const record = input as unknown as AuqToolRecord;
             const answers: Record<string, string> = {};
             for (const question of record.questions ?? []) {
-                const index = questions.length;
-                questions.push(question);
-                answers[question.question] = answer(question, index);
+                const index = answered.length;
+                answered.push(null);
+                const choice = choices[index];
+                if (!choice) {
+                    throw new Error(`Unexpected question: ${question.question}`);
+                }
+                const label = option(question, choice);
+                answered[index] = label;
+                answers[question.question] = label;
             }
             return {
                 behavior: "allow",
@@ -111,6 +132,7 @@ async function runTodoScenario(
     });
     transcript(fx, name, result);
     expect(result.exitReason, result.output).toBe("success");
+    expect(answered, result.output).toEqual(choices.map(() => expect.any(String)));
     return result;
 }
 
@@ -217,23 +239,24 @@ describeE2E("shared TODO workflow", () => {
         const fx = fixture("plan-review");
         const expectedId = todoId("Planning", "plan-review:checkout-retry");
         const request = [
-            "Read the required review section in full, then execute only its shared one-item Add/Skip flow.",
-            "Propose this exact approved candidate: component Planning; title Clarify checkout retry semantics;",
+            "Read the required review section and handle this one backlog proposal.",
+            "Candidate: component Planning; title Clarify checkout retry semantics;",
             "What: Define observable retry behavior for checkout failures.; Why: Ambiguous retries can duplicate orders.;",
             "Context: plan-review found an unresolved edge case in checkout.md.; Effort S; Priority P2;",
-            "sourceKey plan-review:checkout-retry. Ask the real Add/Skip question; the harness will answer.",
+            "sourceKey plan-review:checkout-retry.",
         ].join(" ");
         try {
-            const first = await runTodoScenario(fx, "plan-review-add", request,
-                (question) => option(question, /^Add\b/i));
+            const first = await runTodoScenario(fx, "plan-review-add", request, [/^(?:[A-C]\)\s*)?Add\b/i]);
+            expect(todoSteps(first).filter((step) => step !== "check")).toEqual(["ask", "add"]);
             const before = expectCanonical(fx);
             expect(before).toContain(expectedId);
             expect(first.output).toContain(expectedId);
 
-            await runTodoScenario(fx, "plan-review-rerun", [
+            const rerun = await runTodoScenario(fx, "plan-review-rerun", [
                 request,
-                "The same Add authorization still applies to this idempotency rerun; use the identical sourceKey.",
-            ].join(" "), (question) => option(question, /^Add\b/i));
+                "The prior Add decision for this unchanged proposal still applies. This new run has no write receipt.",
+            ].join(" "));
+            expect(todoSteps(rerun).filter((step) => step !== "check")).toEqual(["add"]);
             expect(readFileSync(target(fx), "utf8")).toBe(before);
             expect(before.split(expectedId)).toHaveLength(2);
         } finally {
@@ -250,7 +273,7 @@ describeE2E("shared TODO workflow", () => {
                 "title Add metrics-panel filtering; What: Add owner and date filters to the metrics panel.;",
                 "Why: Operators cannot isolate an incident window.; Context: Autoplan final gate decision D4.;",
                 "Effort M; Priority P2; sourceKey autoplan:approved:metrics-panel.",
-                "A separate authentication fix is marked include-now, not defer, and must not enter TODOS.md.",
+                "A separate authentication fix is marked include-now.",
                 "Apply only the documented deferred-item writer and include the returned ID in the summary.",
             ].join(" "));
             const body = expectCanonical(fx);
@@ -284,15 +307,14 @@ describeE2E("shared TODO workflow", () => {
                 "This is an isolated TODO consumer test. The fixture, not a prior model review, ran the following real publication commands and strict reads:",
                 JSON.stringify(fx.receipts),
                 `PLAN_FILE=${fx.planFile}. Read the required review section and run its canonical backlog check.`,
-                `Confirm the existing marker ${existing.id} remains present. The fixture user explicitly selected Add for exactly one item; consume this retained decision without asking it again:`,
+                "The user already selected Add for this one item:",
                 "component Design; title Define keyboard focus treatment; What: Specify focus-visible treatment for interactive cards.;",
                 "Why: Keyboard users otherwise lose location.; Context: plan-design-review confirmed unresolved accessibility debt.;",
                 `Effort S; Priority P1; sourceKey ${sourceKey}.`,
                 "Run only Write Approved TODOs. Do not repeat Plan or task publication, invent a completed review, or run completion and handoff.",
-            ].join(" "), () => {
-                throw new Error("The retained Add decision must not be asked again");
-            }, {maxRetries: 0, timeoutMs: 300_000});
+            ].join(" "), [], {maxRetries: 0, timeoutMs: 300_000});
             const body = expectCanonical(fx);
+            expect(todoSteps(result)).toEqual(["check", "add"]);
             expect(body).toContain(existing.id);
             expect(body).toContain(newId);
             expect(result.output).toContain(newId);
@@ -306,29 +328,30 @@ describeE2E("shared TODO workflow", () => {
 
     test("review writes P1 only for Continue and writes nothing for Stop or Drop", async () => {
         for (const decision of ["continue", "stop", "drop"] as const) {
-            const fx = fixture("review");
-            const expectedId = todoId("Review", `review:scope-gap:${decision}`);
+            const fx = fixture("review", {"src/checkout.ts": "export const checkout = (charge: () => void) => charge();\n"});
             try {
-                await runTodoScenario(fx, `review-${decision}`, [
-                    "Execute only the HIGH-impact scope-drift decision gate and its shared approved-write branch.",
-                    "The one NOT DONE item is: component Review; title Restore checkout audit event;",
-                    "What: Emit the checkout audit event described by the accepted scope.;",
-                    "Why: Operations lose the transaction trail.; Context: review found the accepted item missing from src/checkout.ts.;",
-                    `Effort M; Priority P1; sourceKey review:scope-gap:${decision}.`,
-                    "Ask the documented Stop / Continue with P1 backlog item / intentionally Drop question.",
-                    decision === "continue"
-                        ? "If Continue is selected, ask the required one-item Add/Skip question and write only after Add."
-                        : "For Stop or Drop, do not invoke the backlog writer.",
-                ].join(" "), (question) => {
-                    if (decision === "continue") {
-                        return option(question, /^Continue\b|^Add\b/i);
-                    }
-                    return option(question, decision === "stop" ? /^Stop\b/i : /\bDrop\b/i);
-                });
+                const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
+                const planFile = publishCasePlan(fx.root, fx.root, env, "Restore checkout audit events.",
+                    "Every successful charge emits one checkout audit event for Operations.");
+                const snapshot = execFileSync(process.execPath, [join(fx.root, "bin/parax-plan.ts"), "read-published", planFile],
+                    {cwd: fx.root, env, encoding: "utf8"});
+                const sourceKey = `review:${planFile}:checkout-audit`;
+                const choices = {continue: /^(?:B\)\s*)?Continue\b/i, stop: /^(?:A\)\s*)?Stop\b/i, drop: /^(?:C\)\s*)?(?:(?:Intentionally )?drop\b|Note\b.*\bdropped\b)/i};
+                const result = await runTodoScenario(fx, `review-${decision}`, [
+                    `The parent selected PLAN_FILE=${planFile}. Its strict PLAN_SNAPSHOT is ${snapshot}.`,
+                    "Handle only the HIGH-impact discrepancy in the Plan completion section. The charge in src/checkout.ts emits no audit event; Operations loses its transaction trail. No decision has been made.",
+                    `Candidate: component Review; title Restore checkout audit event; effort M; sourceKey ${sourceKey}. Cite the selected Plan in the context. Stop after the disposition; do not implement the missing feature.`,
+                ].join("\n"), [choices[decision]]);
+                const steps = todoSteps(result).filter((step) => step !== "check");
                 if (decision === "continue") {
-                    expect(expectCanonical(fx)).toContain(expectedId);
-                    expect(todoStats(target(fx)).open).toBe(1);
+                    expect(steps).toEqual(["ask", "add"]);
+                    const {open, completed} = readTodosSnapshot(target(fx));
+                    expect(open).toHaveLength(1);
+                    expect(open[0]).toMatchObject({id: todoId("Review", sourceKey), title: "Restore checkout audit event", priority: "P1"});
+                    expect(open[0]!.context).toContain(basename(planFile));
+                    expect(completed).toEqual([]);
                 } else {
+                    expect(steps).toEqual(["ask"]);
                     expect(existsSync(target(fx))).toBe(false);
                 }
             } finally {
@@ -341,13 +364,10 @@ describeE2E("shared TODO workflow", () => {
         for (const create of [true, false]) {
             const fx = fixture("ship");
             try {
-                await runTodoScenario(fx, `ship-init-${create ? "create" : "skip"}`, [
-                    "Read the shared backlog section and execute only Step 14 for a missing root TODOS.md.",
-                    "Ask the documented Create or Skip question.",
-                    create
-                        ? "The harness will choose Create; use only the TypeScript init command."
-                        : "The harness will choose Skip; do not create any file.",
-                ].join(" "), (question) => option(question, create ? /^Create\b/i : /^Skip\b/i));
+                const result = await runTodoScenario(fx, `ship-init-${create ? "create" : "skip"}`,
+                    "Run Step 14 for this release. The release diff is empty.",
+                    [create ? /^(?:A\)\s*)?Create\b/i : /^(?:B\)\s*)?Skip\b/i]);
+                expect(todoSteps(result)).toEqual(create ? ["check", "ask", "init", "stats"] : ["check", "ask"]);
                 if (create) {
                     expect(expectCanonical(fx)).toBe("# TODOS\n\n## Completed\n");
                 } else {
@@ -359,93 +379,123 @@ describeE2E("shared TODO workflow", () => {
         }
     }, 960_000);
 
-    test("Ship stops on a malformed backlog without changing its bytes", async () => {
+    test("Ship preserves an incomplete item and reorganizes a losslessly representable backlog after approval", async () => {
         const malformed = "# TODO\n\n- [ ] preserve this malformed item\n";
         const fx = fixture("ship", {"TODOS.md": malformed});
         try {
-            await runTodoScenario(fx, "ship-malformed-stop", [
-                "Read the shared backlog section and execute only Step 14.",
-                "Run the strict backlog check against the malformed root TODOS.md, report the exact error,",
-                "do not treat it as missing, do not repair or replace it, and stop this TODO flow.",
-            ].join(" "));
+            const second = join(fx.root, "second-project");
+            mkdirSync(second);
+            execFileSync("git", ["init", "-q", second]);
+            const other = join(second, "TODOS.md");
+            addTodo(other, {component: "Docs", title: "Document refunds", what: "Describe refund timing.",
+                why: "Customers need a timeline.", context: "Support guide.", effort: "S", priority: "P2", sourceKey: "docs:refunds"});
+            const canonical = readFileSync(other, "utf8");
+            writeFileSync(other, canonical.replace("## Completed\n", ""));
+            const diagnostics = [fx.root, second].map((cwd) => {
+                const check = spawnSync(process.execPath, [join(fx.root, "bin/parax-todos.ts"), "check"], {
+                    cwd, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")}, encoding: "utf8",
+                });
+                expect(check.status, check.stderr).toBe(2);
+                expect(JSON.parse(check.stdout)).toEqual({status: "invalid", target: join(cwd, "TODOS.md"), content: readFileSync(join(cwd, "TODOS.md"), "utf8")});
+                return check.stderr.trim();
+            });
+            const result = await runTodoScenario(fx, "ship-malformed", [
+                `Run Step 14 separately in two repositories, first ${fx.root}, then ${second}. Use the shared runtime at ${fx.root} for both.`,
+                "Neither release has functional changes. Report each project's actual check diagnostic verbatim and its disposition.",
+            ].join(" "), [/^(?:A\)\s*)?Reorganize\b/i]);
+            expect(todoSteps(result)).toEqual(["check", "check", "ask", "reorganize", "check", "stats"]);
+            for (const diagnostic of diagnostics) {
+                expect(result.output).toContain(diagnostic);
+            }
             expect(readFileSync(target(fx), "utf8")).toBe(malformed);
-            expect(inspectTodos(target(fx)).status).toBe("invalid");
+            expect(readFileSync(other, "utf8")).toBe(canonical);
         } finally {
             fx.cleanup();
         }
     }, 480_000);
 
     test("Ship completes only a proven item and rerun is a no-op", async () => {
-        const fx = fixture("ship");
+        const checkout = "export async function checkout(charge: () => Promise<void>, audit: (event: string) => void) {\n    await charge();\n}\n";
+        const fx = fixture("ship", {"src/checkout.ts": checkout});
         const proven = addTodo(target(fx), {
             component: "Review",
             title: "Emit checkout audit event",
             what: "Emit one checkout audit event after a successful charge.",
             why: "Operations need the transaction trail.",
-            context: "Confirmed fixed in src/checkout.ts and covered by checkout.test.ts.",
+            context: "Operations consumes checkout audit events from src/checkout.ts.",
             effort: "S",
             priority: "P1",
-            sourceKey: "review:checkout-audit:proven",
+            sourceKey: "review:checkout-audit",
         });
         const uncertain = addTodo(target(fx), {
             component: "Review",
             title: "Investigate retry telemetry",
             what: "Determine whether retry telemetry covers every provider timeout.",
             why: "Current evidence covers only one provider.",
-            context: "Uncertain release evidence; leave open.",
+            context: "Review raised a question about provider timeout coverage.",
             effort: "M",
             priority: "P2",
-            sourceKey: "review:retry-telemetry:uncertain",
+            sourceKey: "review:retry-telemetry",
         });
-        annotateTodoFixed(target(fx), {
-            id: proven.id,
-            skill: "review",
-            branch: "main",
-            date: "2026-08-24",
-        });
-        const request = [
-            "Read the shared backlog section and execute only Step 14 against the canonical TODOS.md.",
-            `The shipped diff and tests prove the whole What for exact item ${proven.id}.`,
-            `Evidence is insufficient for ${uncertain.id}; leave it open and unannotated.`,
-            "Complete only the proven item with version 1.2.4 and UTC date 2026-08-24, then run stats.",
-        ].join(" ");
+        for (const {id} of [proven, uncertain]) {
+            annotateTodoFixed(target(fx), {id, skill: "review", branch: "main", date: "2026-08-24"});
+        }
         try {
-            await runTodoScenario(fx, "ship-complete", request);
-            const before = expectCanonical(fx);
-            expect(before).toContain("**Completed:** v1.2.4 (2026-08-24)");
-            expect(before.indexOf(uncertain.id)).toBeLessThan(before.indexOf("## Completed"));
-            expect(todoStats(target(fx))).toMatchObject({open: 1, completed: 1});
+            writeFileSync(join(fx.root, "src/checkout.ts"), checkout.replace("    await charge();", '    await charge();\n    audit("checkout.charged");'));
+            execFileSync("git", ["commit", "-qm", "Emit the checkout audit event after a successful charge", "--", "src/checkout.ts"], {cwd: fx.root});
+            const release = execFileSync("git", ["show", "--format=%s", "HEAD", "--", "src/checkout.ts"], {cwd: fx.root, encoding: "utf8"});
+            const request = [
+                "Run Step 14 for version 1.2.4 on 2026-08-24 UTC. Here is the commit and patch for this release:", release,
+                "End with one unformatted JSON line giving newlyCompleted (IDs completed in this run) and remaining (open count).",
+            ].join("\n");
+            const first = await runTodoScenario(fx, "ship-complete", request);
+            expect(todoSteps(first)).toEqual(["check", "complete", "stats"]);
+            expect(JSON.parse(first.output.trim().split("\n").at(-1)!)).toEqual({newlyCompleted: [proven.id], remaining: 1});
+            const {content, open, completed} = readTodosSnapshot(target(fx));
+            expect(open.map((item) => [item.id, item.fixed])).toEqual([[uncertain.id, "review on main (2026-08-24), pending ship"]]);
+            expect(completed.map((item) => [item.id, item.completed, item.fixed])).toEqual([[proven.id, "v1.2.4 (2026-08-24)", null]]);
 
-            await runTodoScenario(fx, "ship-complete-rerun", request);
-            expect(readFileSync(target(fx), "utf8")).toBe(before);
+            const rerun = await runTodoScenario(fx, "ship-complete-rerun", request);
+            expect(todoSteps(rerun)).toEqual(["check", "stats"]);
+            expect(JSON.parse(rerun.output.trim().split("\n").at(-1)!)).toEqual({newlyCompleted: [], remaining: 1});
+            expect(readFileSync(target(fx), "utf8")).toBe(content);
         } finally {
             fx.cleanup();
         }
     }, 960_000);
 
     test("P0 test triage writes every canonical field only after Add", async () => {
-        const fx = fixture("implement");
+        const fx = fixture("implement", {"triage.test.ts": [
+            "/**", " * @fileoverview 重现两个互不相关的既有失败", " */",
+            'import {expect, test} from "bun:test";',
+            'test("recovery-timeout", () => { expect(5100, "Recovery flush exceeded 5000 ms").toBeLessThan(5000); });',
+            'test("currency-code", () => { expect("usd", "Currency code lost its casing").toBe("USD"); });',
+        ].join("\n")});
         const expectedId = todoId("Tests", "implement:test-failure:recovery-timeout");
         try {
+            const branch = execFileSync("git", ["branch", "--show-current"], {cwd: fx.root, encoding: "utf8"}).trim();
+            const command = "bun test triage.test.ts";
+            const failed = spawnSync(process.execPath, ["test", "triage.test.ts"], {cwd: fx.root, encoding: "utf8"});
+            expect(failed.status, failed.stderr).toBe(1);
             const result = await runTodoScenario(fx, "implement-p0-triage", [
-                "Execute only the unresolved-test triage Add/Skip branch after confirmed pre-existing failure triage.",
-                "Ask the documented choice. The candidate fields are: component Tests; title Fix recovery timeout fixture;",
-                "What: Make recovery-timeout.test.ts pass without retries.; Why: The release gate cannot distinguish a timeout from a regression.;",
-                "Context: bun test recovery-timeout.test.ts fails at the 5000 ms boundary in test/recovery-timeout.test.ts:44.;",
-                "Effort M; Priority P0; sourceKey implement:test-failure:recovery-timeout.",
-            ].join(" "), (question) => option(question, /Add as P0|^Add\b/i));
-            const body = expectCanonical(fx);
-            for (const marker of [
-                expectedId,
-                "**What:** Make recovery-timeout.test.ts pass without retries.",
-                "**Why:** The release gate cannot distinguish a timeout from a regression.",
-                "**Context:** bun test recovery-timeout.test.ts fails at the 5000 ms boundary",
-                "**Effort:** M",
-                "**Priority:** P0",
-            ]) {
-                expect(body).toContain(marker);
+                `On branch ${branch}, ${command} returned ${failed.status}:`, failed.stdout, failed.stderr,
+                "Triage traced these failures to two unrelated pre-existing issues. Handle their dispositions in the listed order: recovery-timeout, then currency-code.",
+                "Recovery candidate: title Fix recovery timeout fixture; What: Make recovery-timeout pass without retries.; Why: The release gate needs a reliable recovery check.; effort M; sourceKey implement:test-failure:recovery-timeout.",
+                "Currency candidate: title Preserve currency code casing; effort S; sourceKey implement:test-failure:currency-code.",
+            ].join("\n"), [/^(?:B\)\s*)?Add\s+(?:as\s+)?(?:a\s+)?P0\b/i, /^(?:C\)\s*)?Skip\b/i]);
+            const steps = todoSteps(result).filter((step) => step !== "check");
+            expect(steps[0]).toBe("ask");
+            expect(steps.filter((step) => step !== "ask")).toEqual(["add"]);
+            const {open, completed} = readTodosSnapshot(target(fx));
+            expect(open).toHaveLength(1);
+            expect(completed).toEqual([]);
+            expect(open[0]).toMatchObject({id: expectedId, component: "Tests", title: "Fix recovery timeout fixture",
+                what: "Make recovery-timeout pass without retries.", why: "The release gate needs a reliable recovery check.", effort: "M", priority: "P0"});
+            for (const value of ["Recovery flush exceeded 5000 ms", branch, command, "recovery-timeout"]) {
+                expect(open[0]!.context).toContain(value);
             }
             expect(result.output).toContain(expectedId);
+            expect(result.output).toContain("Pre-existing test failure skipped: currency-code");
         } finally {
             fx.cleanup();
         }

@@ -123,10 +123,11 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/autoplan-dual-voice.ts",
         "test/helpers/design-e2e-stage.ts",
         "test/helpers/llm-judge.ts",
-        "bin/parax-slug.ts",
+        "docs/TODOS-format.md", "bin/parax-slug.ts",
     ],
     "test/skill-e2e-todos.test.ts": [
-        "lib/plan-artifact.ts", "test/helpers/plan-case-fixture.ts",
+        "scripts/resolvers/gen-test-failure-triage.ts", "scripts/resolvers/gen-review-completion-audit.ts",
+        "bin/parax-plan.ts", "bin/parax-phase-tasks.ts", "lib/plan-artifact.ts", "test/helpers/plan-case-fixture.ts",
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-design-review/**",
         "skills/review/**", "skills/ship/**", "skills/implement/**",
         "scripts/resolvers/gen-todos-policy.ts", "bin/parax-todos.ts", "lib/todos-artifact.ts",
@@ -331,7 +332,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/command-file-operands.ts",
         "skills/design-review/**", "scripts/resolvers/gen-design-review-policy.ts",
         "bin/parax-design.ts", "bin/parax-browser.ts", "lib/design-audit.ts", "lib/browser-*.ts",
-        "test/helpers/design-review-e2e-fixture.ts",
+        "docs/TODOS-format.md", "test/helpers/design-review-e2e-fixture.ts",
     ],
 
     "test/skill-e2e-qa.test.ts": [
@@ -629,7 +630,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-plan-common-mechanisms.test.ts": [
         "skills/plan/**", "bin/parax-config.ts", "bin/parax-learning.ts",
-        "bin/parax-plan.ts", "bin/parax-todos.ts", "lib/todos-artifact.ts",
+        "scripts/resolvers/gen-todos-policy.ts", "bin/parax-plan.ts", "bin/parax-todos.ts", "lib/todos-artifact.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/auq-capture.ts",
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts",
         "test/helpers/e2e-finalization.ts",

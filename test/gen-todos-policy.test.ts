@@ -26,7 +26,6 @@ describe("genTodosPolicy", () => {
         expect(output).toContain("why it is worth tracking");
         expect(output).toContain("ask once for Add or Skip. Skip writes nothing.");
         expect(output).toContain("For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again.");
-        expect(output).toContain('bun "${PARAX_ROOT}/bin/parax-todos.ts" add "$TODO_INPUT"');
         expect(output).toContain("`true/open` means the open item was created or updated");
         expect(output).toContain("`false/open` means it was already open and unchanged");
         expect(output).toContain("`false/completed`, keep the Add decision and report the historical ID: this deferral was not recorded as open");
@@ -37,9 +36,6 @@ describe("genTodosPolicy", () => {
         const output = genTodosPolicy("review");
         expect(output).toContain("if preparation already ran an applicable `check` for this project");
         expect(output).toContain("reuse its exit status, diagnostic, and any output even if it returned no JSON");
-        const disposition = output.split("\n\n").find((paragraph) => paragraph.includes("at the caller's TODO disposition step"));
-        expect(disposition).toContain('exited `2` with either `status: "invalid"` or a stderr-only diagnostic identifying a symlink, a non-regular file, or invalid UTF-8');
-        expect(disposition).toContain("Continue the review without asking Add/Skip or calling `add` for those findings.");
         expect(output).toContain("If `annotate-fixed` fails or returns no receipt, follow the write failure rules above.");
         expect(output).toContain("`changed: true, state: open` records a new annotation");
         expect(output).toContain("`false/open` means the same annotation was already present");

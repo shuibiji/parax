@@ -24,13 +24,13 @@
 
 正式结构：
 
-- 文件以唯一的 `# TODOS` 开头；`## Completed` 只出现一次，是最后一个二级标题；其余每个二级标题是一个组件（Skill 或模块），组件名不能为空、前后不能有空格、不能重复，下面放它的未完成条目。
+- 文件以唯一的 `# TODOS` 开头；`## Completed` 只出现一次，是最后一个二级标题；其余每个二级标题是一个组件（Skill 或模块），组件名非空、首尾无空格，全篇唯一，下面放它的未完成条目。
 - 排列顺序：组件按名称的 UTF-16 码元升序排列；组件内的条目按优先级从 P0 到 P4 排列，同一优先级再按标题、编号排列；已完成条目按 Completed 的值、标题、编号排列。
-- 每个条目先有一行 `<!-- parax-todo-id: <稳定编号> -->`，编号由 8 到 64 个小写字母、数字或连字符组成，以字母或数字开头，不能重复；紧跟一个非空、前后没有空格的三级标题；必填字段依次是 `**What:**`、`**Why:**`、`**Context:**`、`**Effort:**`（S、M、L、XL）、`**Priority:**`（P0 到 P4）；可选字段 `**Depends on:**`、`**Blocked by:**` 依次跟在后面。每个字段只出现一次，值不能为空。
+- 每个条目先有一行 `<!-- parax-todo-id: <稳定编号> -->`，编号由 8 到 64 个小写字母、数字或连字符组成，以字母或数字开头，全篇唯一；紧跟一个非空、前后没有空格的三级标题；必填字段依次是 `**What:**`、`**Why:**`、`**Context:**`、`**Effort:**`（S、M、L、XL）、`**Priority:**`（P0 到 P4）；可选字段 `**Depends on:**`、`**Blocked by:**` 依次跟在后面。每个字段只出现一次，值非空。
 - 确实修好、还没发布的未完成条目可以在依赖字段后面带一行 `**Fixed:** <skill> on <branch> (YYYY-MM-DD), pending ship`。
 - 完成的条目移到 `## Completed`，保留原有字段，有 Fixed 就去掉，最后追加 `**Completed:** vX.Y.Z (YYYY-MM-DD)`。
-- 代码块必须闭合，代码块里的标题和字段样例不算数。`# TODOS` 以外的一级标题、`## Completed` 后面的二级标题、前面没有编号行的三级标题，以及条目里不认识的字段，都算格式错。单项更新保留不归本次操作的说明文字。整份整理仅接受条目字段；包含独立说明时，也须按原文保留，否则维持原文件。
-- 正式文件必须是普通文件，不能是链接，内容是有效的 UTF-8；用 CRLF 换行的文件也能读，写入时一律用 LF。新建文件的权限是 0600，更新时保留原权限。
+- 代码块必须闭合，代码块里的标题和字段样例不算数。`# TODOS` 以外的一级标题、`## Completed` 后面的二级标题、前面没有编号行的三级标题，以及条目里不认识的字段，都算格式错。单项更新保留不归本次操作的说明文字。整份整理只写输入中列出的条目。原文另有条目外的说明，且整理输入无法原样保留这些说明时，保持文件原样。
+- 正式文件只接受非符号链接的普通文件，内容须为有效的 UTF-8 文本；用 CRLF 换行的文件也能读，写入时一律用 LF。新建文件的权限是 0600，更新时保留原权限。
 
 优先级含义：P0 阻塞，下次发布前必须完成；P1 关键，本轮应完成；P2 重要，P0、P1 清完再做；P3 锦上添花，等有了使用数据再看；P4 以后再说，不急。
 
@@ -43,15 +43,15 @@
 
 七个命令：
 
-- check：不存在返回退出 3 和 `{status,target}`；格式正确返回退出 0 和 `{status,target,content,open,completed}`；已有文件格式错返回退出 2 和 `{status,target,content}`（content 是未解析的原文），错误说明写到标准错误；文件是链接、不是普通文件或不是有效的 UTF-8 时返回退出 2，只在标准错误里说明。
+- check：不存在返回退出 3 和 `{status,target}`；格式正确返回退出 0 和 `{status,target,content,open,completed}`；已有文件格式错返回退出 2 和 `{status,target,content}`（content 是未解析的原文），错误说明写到标准错误；读取失败时也返回退出 2，只在标准错误里说明原因，例如权限不足、目标为链接或目录、内容含无效 UTF-8。
 - init：文件不存在时建空的正式结构；已有正式文件时不动；已有文件格式错就拒绝。
-- add：按 component 和 sourceKey 算出编号，新建一条未完成条目，或更新同一编号的未完成条目，已有的 Fixed 保留；文件不存在时直接建出含这一条的正式文件。完全相同的重试不改动；条目已完成时，内容字段不能再改，内容变了就拒绝。
+- add：按 component 和 sourceKey 算出编号，新建一条未完成条目，或更新同一编号的未完成条目，已有的 Fixed 保留；文件不存在时直接建出含这一条的正式文件。完全相同的重试不改动；条目已完成时保留原有内容，拒绝字段发生变化的写入。
 - annotate-fixed：给一条准确编号的未完成条目写上或更新 Fixed；完全相同的重试不改动；这个编号已完成时不动。
 - complete：只由 Ship 调用；把条目移到 `## Completed`，有 Fixed 就去掉，追加 Completed；原来的组件里不再有条目、也没有说明文字时，连组件标题一起去掉。完全相同的重试不改动；同一编号换了版本或日期就拒绝。
-- reorganize：只由 Ship 在已有文件格式错时调用。输入上面的 reorganize JSON，命令按正式结构重写整个文件，用一次重命名替换并严格读回；带 id 的条目沿用原编号，其余按 component 和 sourceKey 算出编号；命令只写输入里的条目；输入无法无损表达的原文不交给它重写；文件已经是正式结构时不动，文件不存在时拒绝。
+- reorganize：只由 Ship 在已有文件格式错时调用。输入上面的 reorganize JSON，命令按正式结构重写整个文件；带 id 的条目沿用原编号，其余按 component 和 sourceKey 算出编号；命令只写输入里的条目；输入无法无损表达的原文不交给它重写；文件已经是正式结构时不动，文件不存在时拒绝。
 - stats：返回未完成、已完成和未完成条目各优先级的数量；文件不存在或格式错就拒绝。
 
-写入：每个写操作先拿 `TODOS.md` 的跨进程文件锁（锁过期时由共用的加锁实现回收），清掉上次中断留下的 `TODOS.md.<pid>.<uuid>.tmp`，按各命令规定的起始状态处理，在同一目录写临时文件、整体替换，写完严格读回、确认后才报告成功。add 在文件不存在时新建，init 建空文件；annotate-fixed 和 complete 要求已有格式正确的文件，reorganize 要求已有格式错的文件；已有文件格式错（reorganize 除外）、与已完成条目的内容或完成记录冲突时，报错并保留原文件。最后附上前面的写入失败核实规则。
+写入前提：add 在文件不存在时新建，init 建空文件；annotate-fixed 和 complete 要求已有格式正确的文件，reorganize 要求已有格式错的文件；已有文件格式错（reorganize 除外）、与已完成条目的内容或完成记录冲突时，报错并保留原文件。最后附上前面的写入失败核实规则。
 
 ## Flow
 
@@ -82,8 +82,8 @@ add ─▶ 每项沿用已有决定。尚未决定时，先说明要做什么、
         true/open 报本次新建或更新，false/open 报已有开放项；false/completed 保留 Add 决定和历史编号，说明本次延期未登记为开放项
         已完成项内容冲突时报错；此模式不完成条目
 review ─▶ 准备阶段已做过适用检查就沿用当次结果，包括只有错误输出的情况；有规范快照时用 open 核对并报告；延期项留到调用方的待办处置步骤处理
-          处置时仍适用的 check 退出 2，且满足以下任一条件：返回 status 为 invalid；或仅在标准错误中明确指出目标是符号链接、非普通文件或含无效 UTF-8 → 沿用诊断，照常报告延期发现，保留已有决定；不问 Add/Skip、不写入这些项，继续其余评审工作
-          其他情况 → 延期项走逐项 add
+          处置时有规范快照（退出 0），或明确缺失（退出 3 且 status 为 missing）→ 延期项走逐项 add
+          其余结果 → 保留诊断和已有决定，照常报告延期发现；跳过这些项的提问和登记，继续其余评审工作
           本轮确实修好既有项 → 同一编号、Skill、分支和 UTC 日期已有本轮成功标注回执就沿用；否则按格式说明用这四项调用 annotate-fixed，只标待发布
           标注回执 → true/open 本次写入标注，false/open 同一标注已在，false/completed 已完成且本次未标注
           只修好一部分或缺少证据 → 保持开放，不标注
@@ -118,7 +118,7 @@ ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
 | 写入失败 | 写前拒绝直接报告；不清楚且需判明才按身份、内容核实，保留其他结果 | WRITE_FAILURE | 原参数/输入错误；生成的核实规则 |
 | read | 只读，不标注、不完成 | `genTodosPolicy("read")` | 只读模式用例 |
 | add | 沿用已有决定；尚未决定的项先说明登记理由及相关代价或依赖，再逐项询问，Skip 不写；按回执报告本次新建或更新、已有开放项、历史完成项。历史项不计为开放延期 | ADD | 临时输入路径、逐项批准和回执 |
-| review | 复用已有检查结果；处置时仍适用的 check 退出 2，且返回 invalid，或在同一退出状态下仅由标准错误明确指出符号链接、非普通文件或无效 UTF-8 时，只跳过延期登记：保留诊断和决定，报告发现，不问 Add/Skip、不写入这些项；标注沿用同一输入的本轮成功回执，没有才标注；根据回执区分本次写入、原标注已在和已完成 | REVIEW | 标注时机、三种回执和注入命令 |
+| review | 复用已有检查结果；处置延期项时，有规范快照或明确缺失才走逐项 add；其余结果保留诊断、决定和发现，跳过这些项的提问和登记，继续评审；标注沿用同一输入的本轮成功回执，没有才标注；根据回执区分本次写入、原标注已在和已完成 | REVIEW | 标注时机、三种回执和注入命令 |
 | failure | 已获准的既有失败沿用相同输入的本轮成功回执，没有才用单行 context 调用 add；确认当前 P0 待办开放后按不阻塞继续；已完成回执记为历史，保留选择 | FAILURE | 字段、单行错误及实际命令参数 |
 | Ship 缺失 | Create 后区分新建空文件与原有正式文件；Skip 不统计 | SHIP、init | 初始化回执、按需获取开放项 |
 | Ship 已有格式错的文件 | 表达不了原文或缺事实则不整理；可无损整理才问 Reorganize/Keep；整理后取快照，Keep 不统计 | SHIP、reorganize | 生成规则与整理命令的输入 |
@@ -133,6 +133,10 @@ ship ─▶ 缺席 → Create 或 Skip；Skip 不写、不统计，继续发布
 
 ## Tests
 
-`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式与安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和两宿主正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。命令替身、真实 CLI 及模型执行分别记录。
+`test/gen-todos-policy.test.ts` 和 `test/todos-policy.test.ts` 覆盖生成规则及普通、带空格安装路径下的命令参数和空标准输入。`test/todos-format-generation.test.ts` 核对格式与安装声明；`test/todos-skill-matrix.test.ts` 通过真实注册和两宿主正式片段核对直接、间接消费。`test/todos-prose-commands.test.ts` 从实际产物提取原命令。`test/todos-cli.test.ts` 验证命令的退出码、诊断和文件内容；`test/todos-mutation-guards.test.ts` 在隔离副本中移除命令或更改规则，验证实际用例能发现这些改动。
 
-独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `TODO read rejects malformed data`。只把本生成器和封闭情境交给模型，核对决定，不运行整份 Skill；该场景不证明真实工具执行。运行须另行批准。
+`test/skill-e2e-todos.test.ts` 用实际 Skill、用户选择、命令回执和项目根目录的文件核对待办读写。`test/skill-e2e-dynamic-generators.test.ts` 把生成规则与封闭情境交给模型，核对以下三项决定，不调用工具。这两份付费测试须另行批准后运行。
+
+- `TODO read rejects malformed data instead of consuming partial rows`
+- `TODO approval and fixed annotation cannot silently complete uncertain work`
+- `Ship TODO handling distinguishes missing invalid proven uncertain and conflicting records`
