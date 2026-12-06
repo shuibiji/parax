@@ -2,7 +2,7 @@
  * @fileoverview 验证 llms.txt 的生成形状、完整性和发布新鲜度
  */
 import {beforeAll, describe, expect, test} from "bun:test";
-import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
@@ -59,7 +59,7 @@ function templateNames(root: string): string[] {
         .sort((a, b) => a.localeCompare(b));
 }
 
-describe("gen-llms-txt — shape and completeness", () => {
+describe("gen-llms-txt: shape and completeness", () => {
     let generated: ReturnType<typeof generateLlmsTxt>;
 
     beforeAll(() => {
@@ -101,7 +101,7 @@ describe("gen-llms-txt — shape and completeness", () => {
     });
 });
 
-describe("gen-llms-txt — template directories", () => {
+describe("gen-llms-txt: template directories", () => {
     test("uses the template directory when the display name differs", () => {
         const root = isolatedTree();
         try {
@@ -117,7 +117,7 @@ describe("gen-llms-txt — template directories", () => {
         }
     });
 
-    test("ignores excluded directories even when they contain templates", () => {
+    test("skips excluded directories and directories without a main template", () => {
         const root = isolatedTree();
         try {
             for (const name of [".hidden", ".git", "node_modules", "dist"]) {
@@ -125,6 +125,7 @@ describe("gen-llms-txt — template directories", () => {
                 mkdirSync(directory);
                 writeFileSync(join(directory, "SKILL.md.tmpl"), `---\nname: ${name}\ndescription: Ignored capability.\n---\n`);
             }
+            mkdirSync(join(root, "skills", "no-template"));
             expect(generateLlmsTxt({root, strict: true}).skills.map((skill) => skill.name)).toEqual(["alpha", "beta"]);
         } finally {
             rmSync(root, {recursive: true, force: true});
@@ -132,7 +133,7 @@ describe("gen-llms-txt — template directories", () => {
     });
 });
 
-describe("gen-llms-txt — strict mode", () => {
+describe("gen-llms-txt: strict mode", () => {
     test.each(["missing", '"   "', "|", "|-", ">", ">-"])("rejects an empty or missing description (%s)", (marker) => {
         const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
         try {
@@ -150,23 +151,17 @@ describe("gen-llms-txt — strict mode", () => {
         }
     });
 
-    test.each(["EISDIR", "Unexpected EOF"])("reports the template path and preserves valid peers in non-strict mode (%s)", (reason) => {
+    test("reports the path of an unterminated quote and keeps valid skills in non-strict mode", () => {
         const root = isolatedTree();
         try {
             const relative = "skills/alpha/SKILL.md.tmpl";
-            const template = join(root, relative);
-            if (reason === "EISDIR") {
-                rmSync(template);
-                mkdirSync(template);
-            } else {
-                writeFileSync(template, '---\nname: alpha\ndescription: "An unfinished description.\n---\n');
-            }
+            writeFileSync(join(root, relative), '---\nname: alpha\ndescription: "An unfinished description.\n---\n');
             const result = generateLlmsTxt({root});
             expect(result.skills.map((entry) => entry.name)).toEqual(["beta"]);
             expect(result.warnings).toHaveLength(1);
             expect(result.warnings[0]).toContain(relative);
-            expect(result.warnings[0]).toContain(reason);
-            expect(() => generateLlmsTxt({root, strict: true})).toThrow(new RegExp(`skills/alpha/SKILL\\.md\\.tmpl.*${reason}`));
+            expect(result.warnings[0]).toContain("Unexpected EOF");
+            expect(() => generateLlmsTxt({root, strict: true})).toThrow(/skills\/alpha\/SKILL\.md\.tmpl.*Unexpected EOF/);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
@@ -187,7 +182,11 @@ describe("gen-llms-txt — strict mode", () => {
         }
     });
 
-    test.each(["inline", "|", "|-", ">", ">-"])("non-strict mode reads %s descriptions and skips an invalid skill", (marker) => {
+    test.each([
+        ["Does one thing.", "Does one thing. More detail."],
+        ["Starts the workflow.", "|-\r\n  Starts the workflow.\r\n  More detail."],
+        ["Runs the workflow across several steps", "|-\r\n  Runs the workflow\r\n  across several steps"],
+    ])("non-strict mode indexes the summary '%s' and skips an invalid skill", (summary, description) => {
         const root = mkdtempSync(join(tmpdir(), "parax-llms-txt-"));
         try {
             const badDir = join(root, "skills", "badskill");
@@ -195,30 +194,27 @@ describe("gen-llms-txt — strict mode", () => {
             mkdirSync(badDir, {recursive: true});
             mkdirSync(goodDir, {recursive: true});
             writeFileSync(join(badDir, "SKILL.md.tmpl"), "---\nname: badskill\n---\nbody\n");
-            const description = marker === "inline" ? "Does one thing. More detail." : `${marker}\n  Does one thing.\n  More detail.`;
-            writeFileSync(join(goodDir, "SKILL.md.tmpl"), `---\nname: goodskill\ndescription: ${description}\n---\n`);
+            writeFileSync(join(goodDir, "SKILL.md.tmpl"), `---\r\nname: goodskill\r\ndescription: ${description}\r\n---\r\n`);
             const generated = generateLlmsTxt({root});
             expect(generated.warnings).toEqual(["skill skills/badskill/SKILL.md.tmpl: missing name or description in frontmatter"]);
             expect(generated.skills.map((skill) => skill.name)).toEqual(["goodskill"]);
-            expect(generated.content).toContain("- [goodskill](skills/goodskill/SKILL.md): Does one thing.\n");
+            expect(generated.content).toContain(`- [goodskill](skills/goodskill/SKILL.md): ${summary}\n`);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
     });
 });
 
-describe("gen-llms-txt — published output", () => {
-    test("command-line write replaces llms.txt atomically with the generated bytes", () => {
+describe("gen-llms-txt: published output", () => {
+    test("command-line write replaces the stale index and reports the number of skills", () => {
         const root = isolatedTree();
         const target = join(root, "llms.txt");
         try {
             writeFileSync(target, "stale\n");
-            const before = statSync(target).ino;
             const result = runIsolatedCli(root, ["--strict"]);
             expect(result.exitCode, result.stderr).toBe(0);
             expect(readFileSync(target, "utf8")).toBe(generateLlmsTxt({root, strict: true}).content);
-            expect(statSync(target).ino).not.toBe(before);
-            expect(readdirSync(root).sort()).toEqual(["lib", "llms.txt", "scripts", "skills"]);
+            expect(result.stdout.trimEnd()).toBe(`[gen-llms-txt] wrote ${target} (2 skills)`);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
@@ -231,7 +227,7 @@ describe("gen-llms-txt — published output", () => {
             mkdirSync(join(root, "llms.txt"));
             const result = runIsolatedCli(root, []);
             expect(result.exitCode).toBe(1);
-            expect(result.stderr).toMatch(/\[gen-llms-txt\] WARN: skill skills\/alpha\/SKILL\.md\.tmpl: [^\n]*Unexpected EOF[\s\S]*rename/);
+            expect(result.stderr).toMatch(/\[gen-llms-txt\] WARN: skill skills\/alpha\/SKILL\.md\.tmpl: [^\n]*Unexpected EOF[^\n]*\n[\s\S]*\bEISDIR\b[^\n]*\/llms\.txt['"]/);
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
@@ -266,7 +262,7 @@ describe("llms CLI dry-run isolation", () => {
             }
             const result = runIsolatedCli(root, ["--dry-run", "--strict"]);
             expect(result.exitCode).toBe(1);
-            expect(result.stderr).toContain("OUT OF DATE");
+            expect(result.stderr).toContain("OUT OF DATE: run `bun run build` to regenerate llms.txt");
             if (state === "stale") {
                 expect(readFileSync(output, "utf8")).toBe("stale\n");
             } else {

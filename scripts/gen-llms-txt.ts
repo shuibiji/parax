@@ -152,7 +152,7 @@ if (import.meta.main) {
     if (dryRun) {
         const existing = existsSync(OUTPUT) ? readFileSync(OUTPUT, "utf8") : "";
         if (existing !== result.content) {
-            console.error("[gen-llms-txt] OUT OF DATE — run `bun run build` to regenerate llms.txt");
+            console.error("[gen-llms-txt] OUT OF DATE: run `bun run build` to regenerate llms.txt");
             process.exit(1);
         }
         console.log("[gen-llms-txt] up to date");
