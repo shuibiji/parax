@@ -3,7 +3,7 @@
  */
 
 import {existsSync, readFileSync, readdirSync} from "node:fs";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {RESOLVER_COVERAGE} from "./resolver-coverage-registry.ts";
 
 /**
@@ -23,15 +23,12 @@ export interface Dimension {
 }
 
 // 需要测试守卫的非生成器脚本
-export const SCRIPT_GUARD_TODO = [
+const SCRIPT_GUARD_TODO = [
     "scripts/test-select.ts",
 ] as const;
 
 // 上游付费用例密度下限
 export const UPSTREAM_PAID_DENSITY = 149 / 54;
-
-// 扫描测试引用时排除看板自身
-const BOARD_OWN_FILES = ["completion-board.ts"];
 
 /**
  * 读取测试目录中的 TypeScript 源码
@@ -46,14 +43,11 @@ function testSources(root: string): string[] {
      * @param directory 当前目录
      */
     const walk = (directory: string): void => {
-        if (!existsSync(directory)) {
-            return;
-        }
         for (const entry of readdirSync(directory, {withFileTypes: true})) {
             const entryPath = join(directory, entry.name);
             if (entry.isDirectory()) {
                 walk(entryPath);
-            } else if (entry.name.endsWith(".ts") && !BOARD_OWN_FILES.includes(entry.name)) {
+            } else if (entry.name.endsWith(".ts") && entry.name !== "completion-board.ts") {
                 output.push(readFileSync(entryPath, "utf8"));
             }
         }
@@ -67,7 +61,7 @@ function testSources(root: string): string[] {
  * 列出没有测试守卫的生成器
  * @returns 没有测试守卫的生成器路径
  */
-export function unguardedResolvers(): string[] {
+function unguardedResolvers(): string[] {
     return RESOLVER_COVERAGE
         .filter((resolver) => resolver.guards.length === 0)
         .map((resolver) => resolver.file)
@@ -78,7 +72,7 @@ export function unguardedResolvers(): string[] {
  * 列出尚未完成上游比对的生成器
  * @returns 上游比对状态未知的生成器路径
  */
-export function upstreamUnknownResolvers(): string[] {
+function upstreamUnknownResolvers(): string[] {
     return RESOLVER_COVERAGE
         .filter((resolver) => resolver.upstream === "unknown")
         .map((resolver) => resolver.file)
@@ -90,21 +84,11 @@ export function upstreamUnknownResolvers(): string[] {
  * @param root 仓库根目录
  * @returns 仍缺少测试引用的脚本路径
  */
-export function scriptsWithoutGuards(root: string): string[] {
+function scriptsWithoutGuards(root: string): string[] {
     const sources = testSources(root);
     return SCRIPT_GUARD_TODO.filter((relativePath) => {
-        const baseName = relativePath.split("/").pop()!.replace(/\.ts$/, "");
-        let names = [baseName];
-        try {
-            const source = readFileSync(join(root, relativePath), "utf8");
-            names = names.concat(
-                [...source.matchAll(/export (?:async )?(?:function|const) ([A-Za-z0-9_]+)/g)]
-                    .map((match) => match[1]!),
-            );
-        } catch {
-            // 读取失败时只按文件名判断
-        }
-        return !sources.some((source) => names.some((name) => source.includes(name)));
+        const baseName = basename(relativePath, ".ts");
+        return !sources.some((source) => source.includes(baseName));
     }).sort();
 }
 
@@ -113,7 +97,7 @@ export function scriptsWithoutGuards(root: string): string[] {
  * @param root 仓库根目录
  * @returns 付费用例数量 Skill 数量和平均密度
  */
-export function paidDensity(root: string): {cases: number; skills: number; perSkill: number} {
+function paidDensity(root: string): {cases: number; skills: number; perSkill: number} {
     const testDirectory = join(root, "test");
     let cases = 0;
     for (const file of readdirSync(testDirectory)) {
@@ -163,7 +147,7 @@ export function board(root: string): Dimension[] {
         },
         {
             name: "Paid cases per Skill",
-            current: Number(density.perSkill.toFixed(2)),
+            current: density.perSkill,
             direction: "up",
             source: `${density.cases} cases in test/skill-e2e-*.test.ts divided by ${density.skills} Skills`,
             items: [],
