@@ -131,7 +131,7 @@ If only a read is unfinished, finish that read; do not repeat a write automatica
     } else if (mode === "html" || mode === "review") {
         writePolicy = `${mode === "html"
             ? "At Save, offer Create / Skip only when root DESIGN.md is absent. An existing system constrains the page; skip export. Only Create proceeds with values extracted from the approved page."
-            : "At Phase 2, extract the system from the actual pages. If setup failed, skip the export offer and continue the page audit and report. With `missing` or `canonical`, offer to export the inferred system. If declined, continue the audit. Acceptance starts a proposal, not permission to write."}
+            : "At Phase 2, extract the system from the actual pages. If the initial system check failed, skip the export offer and continue the page audit and report. With `missing` or `canonical`, offer to export the inferred system. If declined, continue the audit. Acceptance starts a proposal, not permission to write."}
 Keep every still-valid choice. ${SYSTEM_INPUT_RULE}
 
 \`\`\`bash
@@ -161,7 +161,7 @@ as a design deviation. If the root system is missing, review the changes against
     const readPolicy = mode === "consultation"
         ? "Use the root `system check` result already obtained during intake."
         : `${mode === "consumer"
-            ? "Use this section before drafting visual briefs or when a code review reaches a frontend design check. For code with no visual impact, skip this section."
+            ? "Read the root design system when the current step calls for it, including for visual briefs, UI planning or implementation, visual QA, and frontend design checks. Skip this read in code review for changes with no visual impact unless the step explicitly requires it."
             : "At setup, read the project-root design system:"}
 
 \`\`\`bash

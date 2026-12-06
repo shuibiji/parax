@@ -410,7 +410,7 @@ The fixed machine structure is `Product Context`, `Aesthetic Direction`, `Typogr
 text follows the user's language. Use the available root system and selected Plan as context,
 and apply the user's confirmed design choices.
 
-At Phase 2, extract the system from the actual pages. If setup failed, skip the export offer and continue the page audit and report. With `missing` or `canonical`, offer to export the inferred system. If declined, continue the audit. Acceptance starts a proposal, not permission to write.
+At Phase 2, extract the system from the actual pages. If the initial system check failed, skip the export offer and continue the page audit and report. With `missing` or `canonical`, offer to export the inferred system. If declined, continue the audit. Acceptance starts a proposal, not permission to write.
 Keep every still-valid choice. Stage one temporary JSON object with exactly these fields:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
 `layout`, `motion`, and `decision`. The nested `decision` object requires exactly `date`, `decision`,

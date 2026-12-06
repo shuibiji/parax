@@ -744,7 +744,7 @@ bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"
 
 ## Design System Artifact Policy
 
-Use this section before drafting visual briefs or when a code review reaches a frontend design check. For code with no visual impact, skip this section.
+Read the root design system when the current step calls for it, including for visual briefs, UI planning or implementation, visual QA, and frontend design checks. Skip this read in code review for changes with no visual impact unless the step explicitly requires it.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" system check

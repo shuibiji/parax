@@ -29,6 +29,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/case-review-fixture.ts", "test/helpers/transcript-analysis.ts", "test/helpers/agent-sdk-runner.ts",
     ],
     "test/skill-e2e-design-continuation.test.ts": [
+        "scripts/resolvers/gen-design-system-policy.ts",
         "skills/design-consultation/**", "bin/parax-design.ts", "bin/parax-plan.ts", "lib/plan-artifact.ts",
         "test/helpers/design-e2e-stage.ts", "lib/design-system-artifact.ts", "test/helpers/plan-case-fixture.ts",
     ],
@@ -105,6 +106,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/agent-sdk-runner.ts",
     ],
     "test/skill-e2e-plan-design-review.test.ts": [
+        "scripts/resolvers/gen-design-system-policy.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "bin/parax-config.ts",
         "bin/parax-codex.ts",

@@ -110,9 +110,11 @@ describe("gen-design-system-policy", () => {
         expect(output).toContain("Do not read root `DESIGN.md` directly");
         expect(output).toContain("PLAN_SNAPSHOT.proposedDesign");
     });
-    test("the consumer reads only for visual exploration or a frontend design check and never writes", () => {
+    test("the consumer follows the current step and never writes", () => {
         const output = genDesignSystemPolicy("consumer");
-        expect(output).toContain("before drafting visual briefs or when a code review reaches a frontend design check");
+        expect(output).toContain("Read the root design system when the current step calls for it");
+        expect(output).toContain("visual briefs, UI planning or implementation, visual QA, and frontend design checks");
+        expect(output).toContain("Skip this read in code review for changes with no visual impact unless the step explicitly requires it.");
         expect(output).toContain("Do not create or overwrite");
         expect(output).not.toContain("system write");
     });
@@ -123,7 +125,7 @@ describe("gen-design-system-policy", () => {
     });
     test("review skips the export offer after a failed setup read and continues the page audit", () => {
         const policy = genDesignSystemPolicy("review");
-        expect(policy).toContain("If setup failed, skip the export offer and continue the page audit and report.");
+        expect(policy).toContain("If the initial system check failed, skip the export offer and continue the page audit and report.");
         expect(policy).toContain("With `missing` or `canonical`, offer to export the inferred system.");
     });
     test.each(["html", "review"])("%s compares the canonical target and content and keeps the delivery on export failure", (mode) => {
@@ -136,6 +138,7 @@ describe("gen-design-system-policy", () => {
         const confirmation = output.indexOf("Obtain one final document confirmation before creating a Plan revision");
         expect(confirmation).toBeGreaterThan(0);
         const preview = output.slice(0, confirmation).replace(/\s+/g, " ");
+        expect(preview).toContain("start from the validated `system check` result");
         expect(preview).toContain("show the exact `PLAN_FILE`");
         expect(preview).toContain("Decisions Log from that Plan's `proposedDesign`");
         expect(preview).toContain("the existing `approvedDesignDirection` stays unchanged");

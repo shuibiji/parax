@@ -2,7 +2,7 @@
  * @fileoverview 验证设计系统产物在规划评审和实现阶段的消费接线
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {
@@ -55,29 +55,18 @@ function planFixture(): PlanFixture {
 }
 
 /**
- * 读取指定 Skill 的全部生成产物
- * @param skill Skill 名称
- * @returns 合并后的产物正文
+ * 读取指定生成产物中两个步骤标记之间的内容
+ * @param file 相对于技能目录的产物路径
+ * @param start 步骤起点
+ * @param end 下一段的起点
  */
-function product(skill: string): string {
-    const root = join(ROOT, "skills", skill);
-    const files: string[] = [];
-    /**
-     * 递归收集 Skill 生成产物
-     * @param directory 当前目录
-     */
-    const walk = (directory: string): void => {
-        for (const name of readdirSync(directory)) {
-            const path = join(directory, name);
-            if (statSync(path).isDirectory()) {
-                walk(path);
-            } else if (path.endsWith(".md") && !path.endsWith(".tmpl")) {
-                files.push(path);
-            }
-        }
-    };
-    walk(root);
-    return files.sort().map((path) => readFileSync(path, "utf8")).join("\n");
+function step(file: string, start: string, end: string): string {
+    const text = readFileSync(join(ROOT, "skills", file), "utf8");
+    const from = text.indexOf(start);
+    const to = text.indexOf(end, from + start.length);
+    expect(from, `${file}: ${start}`).toBeGreaterThanOrEqual(0);
+    expect(to, `${file}: ${end}`).toBeGreaterThan(from);
+    return text.slice(from, to);
 }
 
 /**
@@ -169,15 +158,8 @@ describe("Design System workflow consumption", () => {
         expect(published.status, published.stderr).toBe(0);
         expect(JSON.parse(published.stdout)).toMatchObject({planPath: fixture.plan, proposedDesign: parsed.proposedDesign,
             approvedDesignDirection: parsed.approvedDesignDirection});
-        const consultation = product("design-consultation");
+        const consultation = step("design-consultation/sections/visual-and-publication.md", "## Design System\n", "After verified root publication");
         expect(consultation).toContain(genDesignSystemPolicy("consultation"));
-        const designReview = product("plan-design-review");
-        expect(designReview).toContain('parax-plan.ts" read-revision');
-        expect(designReview).toContain("Read the complete Plan snapshot");
-        expect(designReview).toContain("Do not read root `DESIGN.md` directly");
-        expect(product("review")).toContain(genDesignSystemPolicy("consumer"));
-        expect(consultation).toContain("replace-design-proposal");
-        expect(consultation).toContain("replace-design-direction");
         expect(consultation).toContain('prepare-revision "$PLAN_FILE"');
         expect(consultation).toContain('replace-design-proposal "$PLAN_TEMP"');
         expect(consultation).toContain('replace-design-direction "$PLAN_TEMP"');
@@ -186,35 +168,40 @@ describe("Design System workflow consumption", () => {
         );
         expect(consultation).not.toContain('replace-design-proposal "$PLAN_FILE"');
         expect(consultation).not.toContain('replace-design-direction "$PLAN_FILE"');
-        const implement = product("implement");
+        const selection = step("plan-design-review/SKILL.md", "### Select and prepare the Plan", "### Pre-review System Audit");
+        expect(selection).toContain('parax-plan.ts" read-revision "$PLAN_TEMP"');
+        const audit = step("plan-design-review/SKILL.md", "### Pre-review System Audit", "### UI Scope Gate");
+        expect(audit).toContain("Read the complete Plan snapshot");
+        expect(audit).toContain("Do not read root `DESIGN.md` directly");
+    });
+
+    test.each([
+        ["design-shotgun/sections/exploration.md", "When context is missing, inspect relevant screens", "For an exact Plan background path"],
+        ["implement/SKILL.md", "For visual implementation, use the consumer policy below.", "For each applicable `screen`"],
+        ["plan-design-review/SKILL.md", "before classifying UI scope and use its result", "Read the complete Plan snapshot"],
+        ["plan-review/sections/review-sections.md", "Only when `UI_SCOPE=yes` and mode is not `SCOPE_REDUCTION`", "Use the returned project design system"],
+        ["qa/sections/intake.md", "Use the reader's source and all four sections", "Use the checked root DESIGN.md"],
+        ["qa-only/sections/intake.md", "For relevant design input apply the following consumer policy:", "Use the selected Plan rows' exact PNGs"],
+        ["review/SKILL.md", "### Current implementation and planning inputs", "Distinguish `proposedDesign`"],
+    ])("%s reads the root system in the calling step", (file, start, end) => {
+        const policy = step(file, start, end);
+        expect(policy).toContain(genDesignSystemPolicy("consumer"));
+        expect(policy).not.toContain('parax-design.ts" system write');
+    });
+
+    test("standalone implementation does not search for a Design run", () => {
+        const implement = step("implement/SKILL.md", "4. **Design artifact handoff**", "5. **Codebase and test evidence.");
         expect(implement).toContain("PLAN_SNAPSHOT.proposedDesign");
         expect(implement).toContain("PLAN_SNAPSHOT.approvedDesignDirection");
         expect(implement).toContain('parax-design.ts" system check');
         expect(implement).not.toContain('parax-design.ts" system write');
-    });
-
-    /**
-     * 验证设计系统更新保留现有决策并追加变更记录
-     */
-    test("requires canonical DESIGN updates to append decision history", () => {
-        const policy = genDesignSystemPolicy("consultation").replace(/\s+/g, " ");
-        expect(policy).toContain("start from the validated `system check` result");
-        expect(policy).toContain("Stage one temporary JSON object with exactly these fields:");
-        expect(policy).toContain("TypeScript renders the fixed Markdown structure");
-        expect(policy).toContain("preserves every existing Decisions Log row in order");
-        expect(policy).toContain("appends the approved decision");
-        expect(policy).not.toContain("<staged-design-system.md>");
-        expect(policy).not.toContain("local or shared");
-    });
-
-    test("standalone implementation does not search for a Design run", () => {
-        const implement = product("implement");
         const normalized = implement.replace(/\s+/g, " ");
         expect(normalized).toContain("Only for an explicitly selected HTML/component artifact, read the exact directory");
         expect(normalized).toContain(
             "Do not choose the latest artifact, invent provenance, modify the original, install dependencies or integrate any code at intake",
         );
-        expect(implement).not.toMatch(
+        const preflight = step("implement/SKILL.md", "## Step 0", "## Detect platform and base branch");
+        expect(preflight).not.toMatch(
             /NO_PLAN[\s\S]{0,300}(?:STOP|BLOCKED)[\s\S]{0,300}Design/,
         );
     });
