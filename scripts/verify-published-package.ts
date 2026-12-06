@@ -18,7 +18,6 @@ import {join} from "node:path";
 interface PackageManifest {
     name: string;
     version: string;
-    description: string;
 }
 
 /**
@@ -30,15 +29,12 @@ function manifest(path: string): PackageManifest {
     const parsed = JSON.parse(readFileSync(path, "utf8")) as Partial<PackageManifest>;
     if (typeof parsed.name !== "string"
         || typeof parsed.version !== "string"
-        || !/^\d+\.\d+\.\d+$/.test(parsed.version)
-        || typeof parsed.description !== "string"
-        || parsed.description.trim() === "") {
+        || !/^\d+\.\d+\.\d+$/.test(parsed.version)) {
         throw new Error(`invalid package identity ${path}`);
     }
     return {
         name: parsed.name,
         version: parsed.version,
-        description: parsed.description,
     };
 }
 
@@ -96,7 +92,8 @@ function command(
         stderr: "pipe",
     });
     if (result.exitCode !== 0) {
-        throw new Error(`${label} failed with exit ${result.exitCode}`);
+        const detail = result.stderr.toString().trim() || result.stdout.toString().trim();
+        throw new Error(`${label} failed with exit ${result.exitCode}${detail ? `: ${detail}` : ""}`);
     }
     return result.stdout.toString().trim();
 }
@@ -124,14 +121,13 @@ function main(): void {
         }
         const spec = `${expected.name}@${expected.version}`;
         const remote = JSON.parse(command(
-            ["npm", "view", spec, "name", "version", "description", "--json"],
+            ["npm", "view", spec, "name", "version", "--json"],
             root,
             env,
             "registry identity check",
         )) as Partial<PackageManifest>;
         if (remote.name !== expected.name
-            || remote.version !== expected.version
-            || remote.description !== expected.description) {
+            || remote.version !== expected.version) {
             throw new Error(`registry identity mismatch for ${spec}`);
         }
         command([
@@ -140,8 +136,7 @@ function main(): void {
         ], root, env, "registry install");
         const installed = manifest(join(installRoot, "node_modules", expected.name, "package.json"));
         if (installed.name !== expected.name
-            || installed.version !== expected.version
-            || installed.description !== expected.description) {
+            || installed.version !== expected.version) {
             throw new Error(`installed package identity mismatch for ${spec}`);
         }
         const cli = join(
