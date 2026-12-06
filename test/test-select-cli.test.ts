@@ -4,7 +4,7 @@
 
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {E2E_TOUCHFILES} from "./helpers/touchfiles.ts";
@@ -45,20 +45,37 @@ describe("test selection cost gates", () => {
         expect(result.err).toContain("periodic");
     });
 
-    test("previews without run and identifies the paid action", () => {
-        // 预览必须明确说明只有 --run 才会执行付费评测
+    test("previews all registered files in order and identifies the paid action", () => {
         const result = run("--all");
-        expect(result.code, "Preview returned a non-zero exit code").toBe(0);
-        expect(result.out, "Preview did not mention --run").toContain("--run");
-        expect(result.out, "Preview did not identify paid tests").toContain("paid tests");
+        const files = Object.keys(E2E_TOUCHFILES);
+        expect(result.code).toBe(0);
+        expect(result.out).toContain(`Selected ${files.length}/${files.length} `);
+        expect(result.out.split("\n").filter((line) => line.startsWith("  -> ")))
+            .toEqual(files.map((file) => `  -> ${file}`));
+        expect(result.out).toContain("(Preview only. Add --run to execute paid tests.)");
     });
 
-    test("all selects every registered paid test file", () => {
-        const result = run("--all");
-        expect(result.code).toBe(0);
-        const match = result.out.match(/Selected (\d+)\/(\d+) /);
-        expect(match, "Output did not contain Selected N/M").not.toBeNull();
-        expect(match![1], "--all did not select every registered file").toBe(match![2]!);
+    test("rejects malformed arguments before selection or execution", () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-select-invalid-"));
+        const marker = join(sandbox, "called");
+        try {
+            writeFileSync(join(sandbox, "bun"), '#!/bin/sh\ntouch "$TEST_SELECT_MARKER"\n', {mode: 0o755});
+            for (const args of [
+                ["--base", "--all", "--run"], ["--base"], ["--base", "--run"],
+                ["--tier"], ["--tier", "--run"], ["--all", "--run", "extra"],
+                ["--tier", "gate", "--tier", "bogus", "--all", "--run"],
+            ]) {
+                const result = spawnSync(process.execPath, [CLI, ...args], {
+                    cwd: sandbox, encoding: "utf8",
+                    env: {...process.env, PATH: `${sandbox}:${process.env.PATH}`, TEST_SELECT_MARKER: marker},
+                });
+                expect(existsSync(marker), args.join(" ")).toBe(false);
+                expect(result.status, args.join(" ")).toBe(2);
+                expect(result.stdout).toBe("");
+            }
+        } finally {
+            rmSync(sandbox, {recursive: true, force: true});
+        }
     });
 
     test("runs selected files once and preserves a failed exit status", () => {
@@ -66,7 +83,7 @@ describe("test selection cost gates", () => {
         const captured = join(sandbox, "args.txt");
         const capturedEnv = join(sandbox, "tier.txt");
         try {
-            writeFileSync(join(sandbox, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@" > "$TEST_SELECT_ARGS_FILE"\nprintf '%s\\n' "$PARAX_EVALS" "$PARAX_EVALS_TIER" "$PARAX_EVALS_ALL" > "$TEST_SELECT_ENV_FILE"\nexit 7\n`, {mode: 0o755});
+            writeFileSync(join(sandbox, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@" >> "$TEST_SELECT_ARGS_FILE"\nprintf '%s\\n' "$PARAX_EVALS" "$PARAX_EVALS_TIER" "$PARAX_EVALS_ALL" >> "$TEST_SELECT_ENV_FILE"\nexit 7\n`, {mode: 0o755});
             const result = spawnSync(process.execPath, [CLI, "--all", "--tier", "gate", "--run"], {
                 cwd: sandbox,
                 encoding: "utf8",

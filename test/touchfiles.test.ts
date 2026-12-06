@@ -2,7 +2,9 @@
  * @fileoverview 验证付费用例按改动选择的匹配规则与登记完整性
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, readFileSync, readdirSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {
     E2E_TOUCHFILES,
@@ -78,6 +80,8 @@ describe("paid test selection by changed files", () => {
             [["plan-case-outside-review"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
             [["qa"], ["lib/case-artifact.ts"]],
             [["autoplan-chain"], ["skills/plan-design-review/SKILL.md", "skills/plan-case-review/SKILL.md", "skills/bdd/SKILL.md", "bin/parax-phase-tasks.ts"]],
+            [["autoplan-chain"], ["skills/plan-design-review/SKILL.md.tmpl"]],
+            [["routing"], ["skills/browse/SKILL.md.tmpl"]],
             [["design-review-lite"], ["lib/design-system-artifact.ts"]],
             [["auq-invocation", "review-finding-floor", "carve-ab", "main-workflows", "ship-subagent-steps"], ["test/helpers/transcript-analysis.ts"]],
             [["design-review-lite", "ship-release-steps"], ["bin/parax-evidence.ts"]],
@@ -322,11 +326,37 @@ describe("base reference and change list", () => {
         expect(detectBaseBranch(ROOT)).toBeTruthy();
     });
 
-    test("returns null for an unknown reference", () => {
-        expect(getChangedFiles("definitely-not-a-ref-xyz", ROOT)).toBeNull();
-    });
+    test("combines committed, staged, unstaged and untracked paths without duplicates", () => {
+        const cwd = mkdtempSync(join(tmpdir(), "parax-select-git-"));
+        /**
+         * 在临时仓库中准备改动
+         * @param args Git 参数
+         */
+        function git(...args: string[]): void {
+            execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args], {cwd});
+        }
+        try {
+            git("init", "-q");
+            writeFileSync(join(cwd, "tracked.txt"), "base");
+            git("add", "tracked.txt");
+            git("commit", "-qm", "base");
+            expect(getChangedFiles("HEAD", cwd)).toEqual([]);
+            expect(getChangedFiles("definitely-not-a-ref-xyz", cwd)).toBeNull();
 
-    test("returns an empty array for a successful comparison without changes", () => {
-        expect(getChangedFiles("HEAD", ROOT)).toEqual([]);
+            writeFileSync(join(cwd, "committed.txt"), "committed");
+            writeFileSync(join(cwd, "shared.txt"), "committed");
+            git("add", "committed.txt", "shared.txt");
+            git("commit", "-qm", "change");
+            writeFileSync(join(cwd, "staged.txt"), "staged");
+            git("add", "staged.txt");
+            writeFileSync(join(cwd, "tracked.txt"), "unstaged");
+            writeFileSync(join(cwd, "shared.txt"), "also unstaged");
+            writeFileSync(join(cwd, "新 file.txt"), "untracked");
+            expect(getChangedFiles("HEAD~1", cwd)?.sort()).toEqual([
+                "committed.txt", "shared.txt", "staged.txt", "tracked.txt", "新 file.txt",
+            ]);
+        } finally {
+            rmSync(cwd, {recursive: true, force: true});
+        }
     });
 });

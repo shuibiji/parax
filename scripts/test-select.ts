@@ -10,36 +10,51 @@ import {E2E_TOUCHFILES, detectBaseBranch, getChangedFiles, selectTests} from "..
 // 仓库根目录
 const ROOT = join(import.meta.dir, "..");
 
-// 支持的命令行选项
-const FLAGS = ["--run", "--all", "--tier", "--base", "--help", "-h"] as const;
-
 /**
  * 解析改动范围并选择或运行付费评测
  * @returns 进程退出码
  */
 function main(): number {
     const argv = process.argv.slice(2);
-    for (const argument of argv) {
-        if (argument.startsWith("-") && !FLAGS.includes(argument as typeof FLAGS[number])) {
-            process.stderr.write(`test-select: unknown option ${argument}\n`);
+    let all = false;
+    let run = false;
+    let help = false;
+    let baseRef: string | undefined;
+    let tier: "gate" | "periodic" | undefined;
+    for (let i = 0; i < argv.length; i++) {
+        const argument = argv[i]!;
+        if (argument === "--run") {
+            run = true;
+        } else if (argument === "--all") {
+            all = true;
+        } else if (argument === "--help" || argument === "-h") {
+            help = true;
+        } else if (argument === "--tier") {
+            const value = argv[++i];
+            if (value !== "gate" && value !== "periodic") {
+                process.stderr.write(`test-select: --tier must be gate or periodic, got ${value}\n`);
+                return 2;
+            }
+            tier ??= value;
+        } else if (argument === "--base") {
+            const value = argv[++i];
+            if (!value || value.startsWith("-")) {
+                process.stderr.write("test-select: --base requires a ref\n");
+                return 2;
+            }
+            baseRef ??= value;
+        } else {
+            const error = argument.startsWith("-") ? "unknown option" : "unexpected argument";
+            process.stderr.write(`test-select: ${error} ${argument}\n`);
             return 2;
         }
     }
-    if (argv.includes("--help") || argv.includes("-h")) {
+    if (help) {
         process.stdout.write(
             "usage: bun scripts/test-select.ts [--run] [--all] [--tier gate|periodic] [--base <ref>]\n",
         );
         return 0;
     }
-
-    const tierIndex = argv.indexOf("--tier");
-    const tier = tierIndex >= 0 ? argv[tierIndex + 1] : "gate";
-    if (tier !== "gate" && tier !== "periodic") {
-        process.stderr.write(`test-select: --tier must be gate or periodic, got ${tier}\n`);
-        return 2;
-    }
-    const baseIndex = argv.indexOf("--base");
-    const all = argv.includes("--all");
 
     let selected: string[];
     let reason: string;
@@ -47,16 +62,16 @@ function main(): number {
         selected = Object.keys(E2E_TOUCHFILES);
         reason = "--all";
     } else {
-        const base = baseIndex >= 0 ? argv[baseIndex + 1] : detectBaseBranch(ROOT);
+        const base = baseRef ?? detectBaseBranch(ROOT);
         if (!base) {
             process.stderr.write("test-select: cannot determine a base ref (tried origin/main, origin/master, main, master)\n");
             return 1;
         }
         const changed = getChangedFiles(base, ROOT);
         if (changed === null) {
-            // 无法读取改动清单不能当成没有改动
+            // 读取失败时单独报错，保留空清单的正常退出路径
             process.stderr.write(
-                `test-select: cannot read changed files for ${base}...HEAD (missing ref or not a Git repository).\n`
+                `test-select: cannot read committed changes since ${base}, working tree changes, or untracked files.\n`
                 + "This is not 'no changes'; selection could not be determined. Check --base.\n",
             );
             return 1;
@@ -67,7 +82,7 @@ function main(): number {
     }
 
     process.stdout.write(
-        `Selected ${selected.length}/${Object.keys(E2E_TOUCHFILES).length} paid test files — ${reason}\n`,
+        `Selected ${selected.length}/${Object.keys(E2E_TOUCHFILES).length} paid test files: ${reason}\n`,
     );
     for (const file of selected) {
         process.stdout.write(`  -> ${file}\n`);
@@ -76,7 +91,7 @@ function main(): number {
         process.stdout.write("No tests selected.\n");
         return 0;
     }
-    if (!argv.includes("--run")) {
+    if (!run) {
         process.stdout.write("\n(Preview only. Add --run to execute paid tests.)\n");
         return 0;
     }
@@ -84,7 +99,7 @@ function main(): number {
     const processResult = spawnSync("bun", ["test", ...selected], {
         cwd: ROOT,
         stdio: "inherit",
-        env: {...process.env, PARAX_EVALS_ALL: "", PARAX_EVALS: "1", PARAX_EVALS_TIER: tier},
+        env: {...process.env, PARAX_EVALS_ALL: "", PARAX_EVALS: "1", PARAX_EVALS_TIER: tier ?? "gate"},
     });
     return processResult.status ?? 1;
 }
