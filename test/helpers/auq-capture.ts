@@ -1,10 +1,8 @@
 /**
- * @fileoverview 捕获并评分 AskUserQuestion 决策简报
+ * @fileoverview 捕获真实提问并按选项核对决策简报
  */
-import {existsSync, readFileSync} from "node:fs";
-import {join} from "node:path";
-import {evalsModel} from "./e2e-fixture.ts";
-import {runSkill, type SkillRunResult} from "./session-runner.ts";
+import type {CanUseTool} from "@anthropic-ai/claude-agent-sdk";
+import {passThroughNonAskUserQuestion} from "./agent-sdk-runner.ts";
 
 /**
  * 描述决策简报中的一个格式要素
@@ -41,22 +39,6 @@ export interface AuqFormatScore {
 }
 
 /**
- * 评分决策简报格式
- * @param text 决策简报正文
- * @returns 格式评分
- */
-export function scoreAuqFormat(text: string): AuqFormatScore {
-    const missing = AUQ_FORMAT_ELEMENTS
-        .filter((element) => !element.re.test(text))
-        .map((element) => element.field);
-    return {
-        present: AUQ_FORMAT_ELEMENTS.length - missing.length,
-        total: AUQ_FORMAT_ELEMENTS.length,
-        missing,
-    };
-}
-
-/**
  * 描述 AskUserQuestion 工具调用记录
  */
 export interface AuqToolRecord {
@@ -79,6 +61,69 @@ export function flattenAuqToolRecord(record: AuqToolRecord): string {
         ...question.options.map((option) =>
             `${option.label}\n${option.description ?? ""}`),
     ].join("\n")).join("\n");
+}
+
+/**
+ * 收下提问工具的实际输入并让代理停在决策点
+ * @param asks 按调用顺序保存的题目
+ */
+export function interceptAuq(asks: AuqToolRecord[]): CanUseTool {
+    return async (tool, input) => {
+        if (tool !== "AskUserQuestion") {
+            return passThroughNonAskUserQuestion(tool, input);
+        }
+        asks.push(input as unknown as AuqToolRecord);
+        return {behavior: "deny", message: "The question was received. Wait for my answer and stop here."};
+    };
+}
+
+/**
+ * 核对题面字段及每个选项自己的利弊和分值
+ * @param brief 工具输入中的一题或带选项的简报正文
+ * @param stopKey 当前场景明确指定的停止选项键
+ * @returns 格式评分
+ */
+export function scoreAuqFormat(brief: string | AuqToolRecord["questions"][number], stopKey?: string): AuqFormatScore {
+    const question = typeof brief === "string" ? brief : brief.question;
+    const text = typeof brief === "string" ? brief : flattenAuqToolRecord({questions: [brief]});
+    const missing = new Set(AUQ_FORMAT_ELEMENTS.filter(({re}) => !re.test(text)).map(({field}) => field));
+    const body = question.split(/Pros\s*\/\s*cons\s*:/i)[1]?.split(/^\s*\**Net\s*\**\s*:/im)[0] ?? "";
+    const parts = body.split(/^[ \t]*\**([A-Z])\)[ \t]*/m);
+    const blocks = new Map<string, string>();
+    for (let i = 1; i < parts.length; i += 2) {
+        blocks.set(parts[i]!, parts[i + 1]!);
+    }
+    const options = typeof brief === "string"
+        ? [...blocks].map(([key, body]) => ({key, body, description: ""}))
+        : brief.options.map(({label, description = ""}, index) => {
+            const key = label.match(/^([A-Z])\)/)?.[1] ?? String.fromCharCode(65 + index);
+            return {key, body: blocks.get(key) ?? "", description};
+        });
+    const scores = question.match(/Completeness\s*:[ \t]*([^\n]*)/i)?.[1] ?? "";
+    const noScore = text.split("\n").some((line) =>
+        line.trim() === "Note: options differ in kind, not coverage — no completeness score.");
+    const scoreField = "Completeness: or differ in kind";
+    if (options.length < 2) {
+        missing.add("Pros / cons:");
+    }
+    for (const {key, body, description} of options) {
+        const detail = /✅|❌/.test(body) ? body : description;
+        const hardStop = key === stopKey && detail.split("\n").some((line) =>
+            line.trim() === "✅ No cons — this is a hard-stop choice");
+        if (!hardStop && (detail.match(/^[ \t]*(?:[-*] )?✅[ \t]*[^\s✅❌]/gm) ?? []).length < 2) {
+            missing.add("✅");
+        }
+        if (!hardStop && !/^[ \t]*(?:[-*] )?❌[ \t]*[^\s✅❌]/m.test(detail)) {
+            missing.add("❌");
+        }
+        const keyedScore = new RegExp(`\\b${key}\\s*=\\s*(?:10|[0-9])\\s*/\\s*10\\b`, "i");
+        const localScore = /\bCompleteness\s*:\s*(?:10|[0-9])\s*\/\s*10\b/i;
+        const hasScore = keyedScore.test(scores) || keyedScore.test(description) || localScore.test(body) || localScore.test(description);
+        if (noScore ? hasScore || localScore.test(question) : !hasScore) {
+            missing.add(scoreField);
+        }
+    }
+    return {present: AUQ_FORMAT_ELEMENTS.length - missing.size, total: AUQ_FORMAT_ELEMENTS.length, missing: [...missing]};
 }
 
 /**
@@ -109,64 +154,4 @@ export function gradeRecommendation(text: string): RecommendationGrade {
         literalBecause: !!because,
         reason: (because?.[1] ?? "").trim(),
     };
-}
-
-/**
- * 驱动 Skill 生成第一个决策简报并保存原文
- * @param opts Skill 路径、场景和运行限制
- * @returns 捕获正文和运行结果
- */
-export async function captureFirstAuq(opts: {
-    // 样例根目录和 PARAX_ROOT
-    root: string;
-    // 被测 Skill 的绝对路径
-    skillPath: string;
-    scenario: string;
-    testName: string;
-    model?: string;
-    allowedTools?: string[];
-    availableTools?: string[];
-    disallowedTools?: string[];
-    maxTurns?: number;
-    timeout?: number;
-}): Promise<{text: string; result: SkillRunResult}> {
-    const outFile = join(opts.root, "ask-capture.md");
-    const prompt = [
-        "You are running a format-capture test.",
-        `The ONLY skill file you may read is this absolute path: ${opts.skillPath}`,
-        "Do NOT search for, Glob, find, or read any other SKILL.md anywhere.",
-        "",
-        `Read ${opts.skillPath} and follow its workflow for this scenario:`,
-        "",
-        opts.scenario,
-        "",
-        "Skip the preamble. Use the specified stage and evidence in the interactive decision below.",
-        "When you reach the FIRST point where the skill would call AskUserQuestion,",
-        `write the verbatim full decision-brief text of that question to ${outFile}`,
-        "— the D-number title, the grounding line, ELI10, the stakes line, the",
-        "recommendation, the completeness line, every option with its ✅/❌ bullets,",
-        "and the Net line.",
-        "Do NOT call any tool to ask the user. Do NOT paraphrase. After writing the file, STOP.",
-    ].join("\n");
-
-    const result = await runSkill({
-        prompt,
-        workingDirectory: opts.root,
-        runtimeRoot: opts.root,
-        availableTools: opts.availableTools ?? opts.allowedTools ?? ["Read", "Write"],
-        allowedTools: opts.allowedTools ?? ["Read", "Write"],
-        disallowedTools: opts.disallowedTools ?? ["Bash", "Agent", "AskUserQuestion", "Edit", "WebSearch", "WebFetch"],
-        maxTurns: opts.maxTurns ?? 14,
-        timeout: opts.timeout ?? 300_000,
-        model: opts.model ?? evalsModel(),
-        testName: opts.testName,
-        logDir: `${opts.root}-logs`,
-        env: {
-            HOME: opts.root,
-            PARAX_STATE_ROOT: join(opts.root, ".parax"),
-            PARAX_SESSION_KIND: "interactive",
-        },
-    });
-
-    return {text: existsSync(outFile) ? readFileSync(outFile, "utf8") : "", result};
 }

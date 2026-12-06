@@ -129,6 +129,20 @@ describe("paid test selection by changed files", () => {
         }
     });
 
+    test("selects the five question-format suites and their own dependencies", () => {
+        expect(selectTests(["scripts/resolvers/preamble/gen-ask-user-format.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-auq-fallback.test.ts",
+            "test/skill-e2e-auq-format.test.ts",
+            "test/skill-e2e-auq-invocation.test.ts",
+            "test/skill-e2e-design-auq.test.ts",
+            "test/skill-e2e-dynamic-gen-ask-user-format.test.ts",
+        ]);
+        for (const helper of ["agent-sdk-runner", "claude-bin"]) {
+            expect(selectTests([`test/helpers/${helper}.ts`]).selected).toContain("test/skill-e2e-auq-format.test.ts");
+        }
+        expect(selectTests(["skills/plan-case-review/SKILL.md"]).skipped).toContain("test/skill-e2e-auq-fallback.test.ts");
+    });
+
     test("selects only the six suites that consume plan mode", () => {
         expect(selectTests(["scripts/resolvers/preamble/gen-plan-mode.ts"]).selected.sort()).toEqual([
             "test/skill-e2e-codex-planning-host.test.ts",

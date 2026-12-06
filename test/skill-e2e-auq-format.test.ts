@@ -6,13 +6,14 @@ import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
-import {captureFirstAuq, gradeRecommendation, scoreAuqFormat} from "./helpers/auq-capture.ts";
+import {resolveClaudeBinary, runAgentSdkTest} from "./helpers/agent-sdk-runner.ts";
+import {flattenAuqToolRecord, gradeRecommendation, interceptAuq, scoreAuqFormat, type AuqToolRecord} from "./helpers/auq-capture.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
-const CASES = ["plan", "plan-review", "review", "plan-eng-review", "plan-case-review", "autoplan", "implement", "ship"];
+const CASES: readonly string[] = ["plan", "plan-review", "review", "plan-eng-review", "plan-case-review", "autoplan", "implement", "ship"];
 
 describeE2E("real-agent AskUserQuestion format", () => {
     for (const skill of CASES) {
@@ -21,7 +22,7 @@ describeE2E("real-agent AskUserQuestion format", () => {
                 repoRoot: REPO,
                 skillName: skill,
                 runtimePaths: ["bin", "lib"],
-                fixtures: {"src/cache.js": "export const ttl = 60;\n", "test/cache.test.js": 'import {test, expect} from "bun:test";\nimport {ttl} from "../src/cache.js";\ntest("cache ttl", () => expect(ttl).toBe(60));\n'},
+                fixtures: {".parax/config.json": '{"routing_declined":"true","update_check":"false"}\n', "src/cache.js": "export const ttl = 60;\n", "test/cache.test.js": 'import {test, expect} from "bun:test";\nimport {ttl} from "../src/cache.js";\ntest("cache ttl", () => expect(ttl).toBe(60));\n'},
                 tmpPrefix: `parax-e2e-auq-${skill}-`,
             });
             try {
@@ -62,19 +63,41 @@ describeE2E("real-agent AskUserQuestion format", () => {
                     choices = paths.map((path) => basename(path));
                     decision = /choos|select|which|pick/i;
                 }
-                const {text, result} = await captureFirstAuq({
-                    root: fx.root,
-                    skillPath: fx.skillPath,
-                    scenario,
-                    testName: `auq-format-${skill}`,
+                const asks: AuqToolRecord[] = [];
+                const result = await runAgentSdkTest({
+                    systemPrompt: {type: "preset", preset: "claude_code"},
+                    userPrompt: `Read ${fx.skillPath} and continue at this stage: ${scenario}`,
+                    workingDirectory: fx.root,
+                    runtimeRoot: fx.root,
+                    env: {HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), PARAX_SESSION_KIND: "interactive"},
                     model: evalsModel(),
+                    pathToClaudeCodeExecutable: resolveClaudeBinary() ?? undefined,
+                    maxTurns: 14,
+                    timeoutMs: 300_000,
+                    canUseTool: interceptAuq(asks),
                 });
+                writeFileSync(join(fx.logDir, "auq.ndjson"), result.events.map((event) => JSON.stringify(event)).join("\n") + "\n");
                 expect(result.exitReason).toBe("success");
+                expect(asks[0]?.questions, "Agent did not ask the first decision").toHaveLength(1);
+                const first = asks[0]!.questions[0]!;
+                const text = flattenAuqToolRecord(asks[0]!);
                 expect(text).toMatch(decision);
                 for (const choice of choices) {
                     expect(text.toLowerCase()).toContain(choice.toLowerCase());
                 }
-                const score = scoreAuqFormat(text);
+                if (skill === "ship") {
+                    expect(first.options).toHaveLength(3);
+                    const labels = first.options.map((option) => option.label);
+                    const create = first.options[0]!;
+                    const action = `${create.label}\n${create.description ?? ""}`.replaceAll(choices[0]!, "<candidate>");
+                    expect(create.label).toContain("(recommended)");
+                    expect(action).toMatch(/\bcreates?\s+(?:(?:the|that|this)\s+)?(?:(?:exact|suggested|proposed) (?:branch|name)|(?:branch\s+)?[`'"]?<candidate>)/i);
+                    const alternate = first.options[1]!;
+                    expect(`${alternate.label}\n${alternate.description ?? ""}`).toMatch(/\bbranch name\b/i);
+                    expect(alternate.label).not.toMatch(/\bswitch\b|\bcheck\s*out\b/i);
+                    expect(labels[2]).toMatch(/^(?:C\)\s*)?stop(?: ship)?$/i);
+                }
+                const score = scoreAuqFormat(first, skill === "ship" ? "C" : undefined);
                 const recommendation = gradeRecommendation(text);
                 process.stderr.write(
                     `\n  [measured:auq-${skill}] elements=${score.present}/${score.total} ` +
@@ -82,18 +105,9 @@ describeE2E("real-agent AskUserQuestion format", () => {
                     `turns=${result.turnsUsed} cost=$${result.costUsd.toFixed(3)}\n`,
                 );
 
-                expect(text.length, "Agent did not record its proposed question")
-                    .toBeGreaterThan(80);
-                expect(score.missing, "ELI10 is missing").not.toContain("ELI10:");
-                expect(recommendation.present, "Recommendation line is missing").toBe(true);
-                expect(
-                    recommendation.reason.length,
-                    "Recommendation has no because reason",
-                ).toBeGreaterThan(8);
-                expect(
-                    score.present,
-                    `Too many elements are missing: ${JSON.stringify(score.missing)}`,
-                ).toBeGreaterThanOrEqual(score.total - 2);
+                expect(text).toMatch(/\bD1\b/);
+                expect(score.missing).toEqual([]);
+                expect(recommendation.literalBecause, "Recommendation has no because reason").toBe(true);
             } finally {
                 fx.cleanup();
             }

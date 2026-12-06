@@ -4,6 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
+import {SKILL_PREAMBLE_TIERS} from "../scripts/gen-skill-docs.ts";
 import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-format.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -13,6 +14,7 @@ const codex = genAskUserFormat("codex");
 describe("host question formats", () => {
     test("Claude is the default and prefers a listed MCP variant over native", () => {
         expect(claude).toBe(genAskUserFormat("claude"));
+        expect(genAskUserFormat("other")).toBe(claude);
         expect(claude).toMatch(/Prefer a listed `mcp__\*__AskUserQuestion` tool; otherwise use native AskUserQuestion if listed/);
         expect(claude).not.toContain("request_user_input");
         expect(codex).not.toContain("mcp__*__AskUserQuestion");
@@ -51,6 +53,7 @@ describe("host question formats", () => {
         expect(format).toContain("For other independent questions, ask one at a time with the skill's own options.");
         expect(format).toContain("In a spawned session, follow the session rule below instead of asking in chat.");
         expect(format).toContain("For independent scope items, show the current item's four scope actions.");
+        expect(format).toContain("If the step needs free text, ask for the user's own words.");
     });
 });
 
@@ -79,6 +82,7 @@ for (const [host, output] of [["claude", claude], ["codex", codex]] as const) {
             expect(text).toMatch(/If the user cancels, stop that question. If it may already be on screen, wait for the original answer without retrying or asking again in chat/);
             expect(text).toMatch(/If it was never shown and the skill tells you to stop or ask in text, follow that instruction\. For an ordinary failure before display, retry the same call at most once/);
             expect(text).toContain("Use any answer it returns. If delivery is uncertain, wait for the original answer. If the retry definitely failed before display, use the session rule below.");
+            expect(text).toContain("When the tool is unavailable or the last call definitely did not show the question, follow the skill's own stop condition, if any.");
         });
 
         test("spawned recommendations stay within authority and leave approval pending", () => {
@@ -95,6 +99,7 @@ for (const [host, output] of [["claude", claude], ["codex", codex]] as const) {
             expect(text).toContain("`Recommendation: <choice> because <reason>`");
             expect(text).toContain("`Net:`, ask for the option letter or key, and wait");
             expect(text).toContain("For free text, accept the user's wording");
+            expect(text).toContain("Waiting for the reply also ends the turn in plan mode.");
         });
 
         test("ambiguous replies stay pending and irreversible actions need an exact choice", () => {
@@ -120,62 +125,23 @@ for (const [host, output] of [["claude", claude], ["codex", codex]] as const) {
             expect(text).toContain("On success, use the returned ID to mark each shortcut in the same code edit");
             expect(text).toContain("`parax-shortcut(<decision id>): <how far it goes>, upgrade when <trigger>`");
             expect(text).toContain("On failure, report the actual error and add no marker");
+            expect(text).toContain("Do not record a choice you made yourself as the user's decision.");
         });
     });
 }
 
 describe("preamble tier determines consumers", () => {
-    /**
-     * 读取指定 Skill 的前言层级
-     * @param skill Skill 名称
-     * @returns 前言层级或空值
-     */
-    const tierOf = (skill: string): number | null => {
-        try {
-            const match = readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8")
-                .match(/^preamble-tier:\s*(\d+)/m);
-            return match ? Number(match[1]) : null;
-        } catch {
-            return null;
+    test("each Skill template and generated section match its registered tier", () => {
+        const skills = readdirSync(join(ROOT, "skills"), {withFileTypes: true})
+            .filter((entry) => entry.isDirectory()).map((entry) => entry.name);
+        expect(skills.sort()).toEqual(Object.keys(SKILL_PREAMBLE_TIERS).sort());
+        for (const [skill, tier] of Object.entries(SKILL_PREAMBLE_TIERS)) {
+            const dir = join(ROOT, "skills", skill);
+            const template = readFileSync(join(dir, "SKILL.md.tmpl"), "utf8");
+            const declared = template.match(/^preamble-tier:\s*(\d+)/m);
+            expect(declared ? Number(declared[1]) : null, skill).toBe(tier);
+            const output = readFileSync(join(dir, "SKILL.md"), "utf8");
+            expect(output.includes("## AskUserQuestion Format"), skill).toBe(tier === 2);
         }
-    };
-
-    /**
-     * 检查指定 Skill 是否包含提问格式章节
-     * @param skill Skill 名称
-     * @returns 是否包含章节
-     */
-    const hasSection = (skill: string): boolean => {
-        try {
-            return readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8")
-                .includes("## AskUserQuestion Format");
-        } catch {
-            return false;
-        }
-    };
-
-    const allSkills = readdirSync(join(ROOT, "skills"), {withFileTypes: true})
-        .filter((entry) => entry.isDirectory())
-        .map((entry) => entry.name);
-
-    test("every tier-2 Skill includes the section", () => {
-        const missing = allSkills.filter((skill) => tierOf(skill) === 2 && !hasSection(skill));
-        expect(missing, "Some tier-2 Skills lack the question-format section").toEqual([]);
-    });
-
-    test("non-tier-2 Skills omit the section", () => {
-        const leaked = allSkills.filter((skill) => tierOf(skill) !== 2 && hasSection(skill));
-        expect(leaked, "Some non-tier-2 Skills include the question-format section").toEqual([]);
-    });
-
-    test("the current mapping has 20 consumers and no exceptions", () => {
-        const tier2 = allSkills.filter((skill) => tierOf(skill) === 2);
-        expect(
-            tier2.length,
-            `Tier-2 Skill count changed to ${tier2.length}: ${tier2.join(", ")}. ` +
-            "Confirm that the change is intentional, then update this count.",
-        ).toBe(20);
-        expect(tier2).toContain("case-review");
-        expect(tier2.filter(hasSection)).toHaveLength(20);
     });
 });

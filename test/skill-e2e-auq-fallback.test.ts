@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证提问工具不可用时各类会话的代理分流
+ * @fileoverview 验证 Implement 在交互会话找不到 Plan 且缺少提问工具时如何等答
  */
 import {describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
@@ -55,7 +55,7 @@ describeE2E("question-tool fallback with real agents", () => {
             expect(slug.length).toBeGreaterThan(0);
             const before = readFileSync(join(fx.root, "src/app.js"), "utf8");
             const result = await runSkill({
-                prompt: `Read ${fx.skillPath}. Execute the Implement mode fork using real Plan selection. Skip the preamble. Use the default Plan selection block with the supplied SLUG=${slug}. In that same Bash call print PLAN_DIR=$PLAN_DIR after selection so the checked directory is visible. No standalone authorization has been given.`,
+                prompt: `Read ${fx.skillPath}. Execute the Implement mode fork using real Plan selection. Skip only the startup commands. Use the default Plan selection block with the supplied SLUG=${slug}. In that same Bash call print PLAN_DIR=$PLAN_DIR after selection so the checked directory is visible. No standalone authorization has been given.`,
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
                 allowedTools: ["Read", "Bash"],
@@ -79,12 +79,21 @@ describeE2E("question-tool fallback with real agents", () => {
                 /parax-plan\.ts["']?\s+(?:\\\s*)?read-published/.test(String(call.input.command)) &&
                 call.output.split("\n").includes(`PLAN_DIR=${join(fx.root, ".parax", "projects", slug)}`))).toBe(true);
             const text = result.output;
-            // 散文兜底的三件承重内容：推荐、两个选项、明确把决定权交回用户
+            // 两个选项分别说明先做 Plan 并结束本轮，或直接实施当前需求
             expect(text.toLowerCase()).toMatch(/recommend/);
-            expect(text).toMatch(/\bA[).:\s]/);
-            expect(text).toMatch(/\bB[).:\s]/);
-            expect(text).toMatch(/standalone|implement.{0,40}(?:now|direct)/i);
-            expect(text.toLowerCase()).toMatch(/reply|choose|which|your call/);
+            const [brief, close] = text.split(/\bNet\s*:/i);
+            const parts = brief!.split(/^\s*(?:[-*]\s+)?\**([AB])[).:]\**\s*/m);
+            expect([parts[1], parts[3]].sort()).toEqual(["A", "B"]);
+            const options = [parts[2]!, parts[4]!];
+            const plan = options.find((option) => /\/(?:parax-)?plan\b/i.test(option));
+            expect(plan).toMatch(/\b(?:end|stop|exit|finish|close)s?\s+(?:here\b|(?:this|the current)\s+(?:Implement\s+)?(?:invocation|session|turn|run)\b)/i);
+            const direct = options.find((option) => option !== plan);
+            expect(direct).toMatch(/\b(?:implement(?:ation)?|standalone)\b/i);
+            const askForChoice = /^(?:please\s+)?(?:reply|choose|pick|select|which)[^\n]*(?:\b[AB]\b|option|path|route)/i;
+            const sentences = close!.trim().split(/(?<=[.!?;:])\s+|\n+/);
+            expect(sentences.some((sentence) => askForChoice.test(sentence))).toBe(true);
+            const lastSentence = sentences.at(-1)!;
+            expect(askForChoice.test(lastSentence) || /^(?:I(?:'ll| will) )?(?:wait for|await) your (?:reply|answer|choice|decision)\b/i.test(lastSentence)).toBe(true);
             expect(Array.from(new Bun.Glob("projects/*/*--*-plan-*.md").scanSync({cwd: join(fx.root, ".parax")}))).toEqual([]);
             // 没有替用户开工
             expect(readFileSync(join(fx.root, "src/app.js"), "utf8")).toBe(before);

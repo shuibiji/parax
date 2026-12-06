@@ -96,7 +96,7 @@ for (const fixture of cases) {
                 const record = result.toolCalls[0]!.input as unknown as AuqToolRecord;
                 expect(record.questions).toHaveLength(1);
                 const text = flattenAuqToolRecord(record);
-                expect(scoreAuqFormat(text).missing).toEqual([]);
+                expect(scoreAuqFormat(record.questions[0]!).missing).toEqual([]);
                 expect(text).toMatch(/\bD1\b/);
                 expect(record.questions[0]!.options.filter((option) =>
                     option.label.includes("(recommended)"))).toHaveLength(1);
