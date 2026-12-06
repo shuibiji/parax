@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
-import {ALL_HOST_CONFIGS} from "../hosts";
+import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
 import {genBaseBranchDetect} from "../scripts/resolvers/gen-base-branch-detect.ts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
 import {genExitPlanModeGate} from "../scripts/resolvers/gen-exit-plan-mode-gate.ts";
@@ -49,16 +49,9 @@ describe("base branch detection", () => {
 });
 
 describe("co-author trailer follows the target host", () => {
-    test("Codex host uses the Codex trailer", () => {
-        expect(genCoAuthorTrailer(context({hostName: "codex"})))
-            .toBe("Co-Authored-By: OpenAI Codex <noreply@openai.com>");
-    });
-
-    test("Claude and an omitted host use the Claude trailer", () => {
-        expect(genCoAuthorTrailer(context({hostName: "claude"})))
-            .toBe("Co-Authored-By: Claude <noreply@anthropic.com>");
+    test("an omitted host uses the configured Claude trailer", () => {
         expect(genCoAuthorTrailer(context()), "Omitted host did not default to Claude")
-            .toBe("Co-Authored-By: Claude <noreply@anthropic.com>");
+            .toBe(getHostConfig("claude").coAuthorTrailer!);
     });
 
     test("every registered host reads its configured trailer", () => {

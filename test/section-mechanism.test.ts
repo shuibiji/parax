@@ -46,7 +46,10 @@ describe("host-aware SECTION rendering", () => {
             const cli = host === "claude";
             const skill = readFileSync(cli ? join(dir, "SKILL.md") : codexSkillPath("ship"), "utf8");
             const commit = skill.match(/^## Step 15:[\s\S]*?(?=^## Step 16:)/m)?.[0];
-            expect(commit, host).toContain(getHostConfig(host).coAuthorTrailer!);
+            const messages = [...(commit ?? "").matchAll(/^git commit --only -m "\$\(cat <<'EOF'\n([\s\S]*?)\nEOF$/gm)];
+            expect(messages, host).toHaveLength(1);
+            const message = messages[0]?.[1];
+            expect(message?.split("\n").at(-1), host).toBe(getHostConfig(host).coAuthorTrailer!);
 
             const ledger = skill.indexOf("## Step 20:");
             const trigger = cli ? "**STOP.** Before creating or updating the PR/MR (Step 19), Read" : "## Step 19: Create PR/MR";

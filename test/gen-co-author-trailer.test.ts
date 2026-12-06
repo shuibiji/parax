@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证宿主缺少共同作者署名时的报错
+ * @fileoverview 验证宿主署名随配置变化，以及缺失或为空时的报错
  */
 import {describe, expect, test} from "bun:test";
 
@@ -16,11 +16,13 @@ function context(hostName: string): BuildContext {
 }
 
 describe("genCoAuthorTrailer", () => {
-    test("fails the build when a host has no trailer", () => {
+    test("reads the current trailer and rejects a missing or empty value", () => {
         const config = getHostConfig("claude");
         const trailer = config.coAuthorTrailer;
-        delete config.coAuthorTrailer;
         try {
+            config.coAuthorTrailer = "Co-Authored-By: Test Author <author@example.test>";
+            expect(genCoAuthorTrailer(context("claude"))).toBe(config.coAuthorTrailer);
+            delete config.coAuthorTrailer;
             const expected = new Error("Host 'claude' has no coAuthorTrailer in hosts/claude.ts.");
             expect(() => genCoAuthorTrailer(context("claude"))).toThrow(expected);
             config.coAuthorTrailer = "";
