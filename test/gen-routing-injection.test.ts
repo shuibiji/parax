@@ -23,6 +23,13 @@ describe("genRoutingInjection", () => {
     test("reports read errors and asks only when routing is absent and the preference permits it", () => {
         expect(CLAUDE).toContain("report any routing or preference read error from stderr, even if another file supplies the rules");
         expect(CLAUDE).toContain("Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`");
+        expect(CLAUDE).toContain("A blank preference skips the offer for this run.");
+    });
+
+    test("uses Claude routing for an omitted or unrecognized host", () => {
+        for (const host of [undefined, "other"]) {
+            expect(genRoutingInjection("${PARAX_ROOT}/bin/", host, 2)).toBe(CLAUDE);
+        }
     });
 
     test("offers the displayed rules or manual invocation through each host's question format", () => {

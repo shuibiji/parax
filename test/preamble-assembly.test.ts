@@ -75,6 +75,7 @@ describe("tier composition and order", () => {
             const output = preamble(1, {host});
             expect(headings(output), host).toEqual(TIER1);
             expect(output, host).toContain(genPlanMode(1, host));
+            expect(output, host).toContain(genRoutingInjection(BIN, host, 1));
             const startup = sections(output).find(({heading}) => heading === "Preamble (run first)")!.body;
             expect(startup, host).toContain(`--host ${host}`);
             expect(startup, host).toContain("Skip upgrade and routing prompts.");
@@ -86,6 +87,7 @@ describe("tier composition and order", () => {
             const output = preamble(2, {host});
             expect(headings(output), host).toEqual(TIER2);
             expect(output, host).toContain(genPlanMode(2, host));
+            expect(output, host).toContain(genRoutingInjection(BIN, host, 2));
             const startup = sections(output).find(({heading}) => heading === "Preamble (run first)")!.body;
             expect(startup, host).toContain(`--host ${host}`);
             expect(startup, host).toContain("Skip upgrade and routing prompts, Context Recovery, and Prior Decisions.");

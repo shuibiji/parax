@@ -86,7 +86,9 @@ describe("paid test selection by changed files", () => {
             [["auq-invocation", "review-finding-floor", "carve-ab", "main-workflows", "ship-subagent-steps"], ["test/helpers/transcript-analysis.ts"]],
             [["design-review-lite", "ship-release-steps"], ["bin/parax-evidence.ts"]],
             [["auq-format"], ["lib/branch-policy.ts", "bin/parax-branch-policy.ts", "lib/project-settings.ts"]],
-            [["auq-invocation", "routing"], ["lib/routing-rules.ts", "scripts/resolvers/preamble/gen-routing-injection.ts"]],
+            [["auq-invocation", "routing"], ["lib/routing-rules.ts"]],
+            [["auq-invocation", "routing", "codex-real"], ["scripts/resolvers/preamble/gen-routing-injection.ts"]],
+            [["auq-invocation"], ["lib/routing-write.ts", "bin/parax-routing-write.ts", "bin/parax-config.ts"]],
         ] as const) {
             for (const path of dependencies) {
                 const selected = selectTests([path]).selected;

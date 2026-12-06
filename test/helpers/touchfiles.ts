@@ -91,6 +91,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-review/**", "skills/qa/**", "skills/qa-only/**",
         "skills/review/**", "skills/ship/**", "skills/plan-design-review/**",
         "scripts/resolvers/preamble/gen-routing-injection.ts", "lib/routing-rules.ts",
+        "lib/routing-write.ts", "bin/parax-routing-write.ts", "bin/parax-config.ts",
         "skills/plan/**",
         "scripts/resolvers/preamble/gen-ask-user-format.ts",
         "test/helpers/agent-sdk-runner.ts",
@@ -404,7 +405,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Codex 适配器、宿主配置和宿主产物生成链
     "test/skill-e2e-codex-real.test.ts": [
-        "scripts/resolvers/preamble/gen-plan-mode.ts",
+        "scripts/resolvers/preamble/gen-plan-mode.ts", "scripts/resolvers/preamble/gen-routing-injection.ts",
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/fixture-dirs.ts", "test/helpers/codex-real.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/codex/**", "skills/learn/**", "skills/careful/**", "skills/config/**",
