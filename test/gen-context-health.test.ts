@@ -9,6 +9,7 @@ const OUTPUT = genContextHealth("review");
 
 describe("genContextHealth", () => {
     test("writes periodic progress summaries with three items", () => {
+        expect(OUTPUT).toStartWith("## Context Health (soft directive)\n");
         expect(OUTPUT).toContain("During long-running skill sessions, periodically write a brief `[PROGRESS]` summary: done, next, surprises.");
     });
 
