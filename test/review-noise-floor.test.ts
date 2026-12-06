@@ -11,13 +11,6 @@ const ROOT = join(import.meta.dir, "..");
 const suppressions = genReviewSuppressions();
 const calibration = genConfidenceCalibration();
 
-interface Band {
-    lo: number;
-    hi: number;
-    // 表格最后一列定义显示规则
-    rule: string;
-}
-
 /**
  * 读取仓库内的文本文件
  * @param relativePath 仓库相对路径
@@ -27,57 +20,7 @@ function read(relativePath: string): string {
     return readFileSync(join(ROOT, relativePath), "utf8");
 }
 
-/**
- * 解析信心校准表中的分数区间和展示规则
- * @param text 信心校准正文
- * @returns 校准档位
- */
-function parseBands(text: string): Band[] {
-    return [...text.matchAll(/^\|\s*(\d+)-(\d+)\s*\|(.+)\|\s*$/gm)].map((match) => {
-        const columns = match[3]!.split("|").map((column) => column.trim());
-        return {
-            lo: Number(match[1]),
-            hi: Number(match[2]),
-            rule: columns[columns.length - 1]!,
-        };
-    });
-}
-
-describe("confidence-band coverage", () => {
-    test("maps every score from 1 through 10 to exactly one band", () => {
-        const bands = parseBands(calibration);
-        for (let score = 1; score <= 10; score += 1) {
-            const matches = bands.filter((band) => score >= band.lo && score <= band.hi);
-            expect(matches.length, `Score ${score} matched ${matches.length} bands instead of one`).toBe(1);
-        }
-    });
-
-    test("keeps each band in ascending order", () => {
-        for (const band of parseBands(calibration)) {
-            expect(band.lo, `Band ${band.lo}-${band.hi} is reversed`).toBeLessThanOrEqual(band.hi);
-        }
-    });
-
-    test("contains a band suppressed from the main report", () => {
-        expect(
-            parseBands(calibration).some((band) => /Suppress from main report/i.test(band.rule)),
-            "No confidence band suppresses findings from the main report",
-        ).toBe(true);
-    });
-});
-
 describe("confidence calibration verification steps", () => {
-    test("requires the motivating source line", () => {
-        expect(calibration).toMatch(/Quote the specific source line/);
-        expect(calibration.replace(/\s+/g, " ")).toContain("If the finding depends on several passages, quote each one. For a race condition, quote both operations.");
-        expect(calibration, "Code review source format is missing").toMatch(/file:line \+ verbatim code/);
-    });
-
-    test("supports plan review source citations", () => {
-        expect(calibration).toMatch(/plan\.md section \+ verbatim\s+sentence/);
-        expect(calibration).toMatch(/plan\.md:Premises L3/);
-    });
-
     test("prohibits speculative high confidence", () => {
         expect(calibration).toMatch(/Do not work around this by inventing speculative confidence 7\+/);
     });

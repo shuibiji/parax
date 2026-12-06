@@ -1,12 +1,12 @@
 /**
- * @fileoverview 构建评审发现的信心分级和展示规则
+ * @fileoverview 构建评审发现的置信度分级和展示规则
  */
 
 /**
- * 生成评审阶段的信心校准规则
+ * 生成评审阶段的置信度校准规则
  *
  * 消费方为 review / plan-review / plan-eng-review / ship
- * @returns 信心分级验证门和发现格式
+ * @returns 评分档位、引用要求和评审发现的展示格式
  */
 export function genConfidenceCalibration(): string {
     return [
