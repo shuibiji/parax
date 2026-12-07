@@ -8,17 +8,11 @@ Use the Shared QA Baseline below for the runtime inputs, evidence, report lifecy
 Freeze the requested behavior, environment, target, mutation permission, exact Plan path, and source
 checkout before execution. A missing Plan is valid for direct QA and uses the existing null identity.
 When a Plan is selected, reuse the complete `PLAN_SNAPSHOT` for its exact `PLAN_FILE`.
-If the selected path has not yet been read, get its snapshot once through the formal reader. Derive the independent CASE path from that exact canonical Plan filename under the Case Artifact contract.
-Reuse the current CASE from that path if you already have it in full. Otherwise read the entire file if it exists,
-even if the report is unfinished. Reuse checks already completed for these inputs. For any checks still needed,
-verify the report's ordinary link and the CASE structure, and validate visual associations against the
-full approvedMockups collection, not a filtered subset.
-Only absence of both the file and its reference means NOT_PROVIDED. If the reference is wrong, the referenced
-file is missing or unreadable, or CASE validation fails (including an unknown approved target or an identity
-mismatch), `parax-qa-run.ts init` returns the original diagnostic without creating a run directory. Report
-that error and only the results of independent checks that need no formal run. Keep the selected Plan;
-never fall back to an embedded CASE, substitute another Plan, choose newest/mtime, or downgrade a broken
-Plan-bound run to standalone.
+If the selected path has not yet been read, get its snapshot once through the formal reader. Derive the independent CASE path from the exact canonical Plan filename. Reuse the full CASE and any validation result already available for those inputs.
+If you lack the full text, read the entire existing CASE even if the report is unfinished. For outstanding validation, use
+`parax-case-validate.ts` on the selected Plan or the validation in `parax-qa-run.ts init`; keep the original diagnostic.
+Only absence of both the file and its reference means NOT_PROVIDED. A bad link, missing referenced file, read error or invalid CASE stops init before it creates a run directory.
+Report the diagnostic and results of independent checks that need no formal run. Keep the selected Plan; never fall back to an embedded CASE, another Plan or standalone QA.
 
 Classify the real observable boundary before starting an executor. Record the business scope separately,
 then select only these executable kinds: `browser | http | command | visual`. UI behavior uses Browser;
@@ -118,16 +112,11 @@ For each selected boundary, write one private temporary JSON record outside the 
 QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" record < "$QA_RECORD_INPUT"
 ```
 
-When record exits 0, the execution was saved. Use its `status`, `assertions`,
-`evidence` and any `unverifiedReason` in the report. Keep FAIL and UNVERIFIED as returned. A missing or unusable
-reply leaves a confirmed save intact. A non-zero exit alone does not tell you whether the operation ran
-or its record was saved. Retain the input, available results, evidence and any diagnostic.
-If a required check ran but its record is confirmed unsaved and has no separate save, keep the actual result and diagnostic.
-In that case pause finalization and delivery that depend on that record; continue independent checks.
-Only if recovery, delivery or a retry depends on missing details, read the exact run and find the execution by its ID.
-If the save is still unconfirmed, pause dependent steps, including finalization and delivery that need that record.
-Report the uncertainty and continue independent checks. Complete only a missing save supported by the interface;
-never replay the action to save its record or repeat a confirmed save. For that lookup use:
+When record exits 0, the execution was saved. Report its actual `status`, `assertions`, `evidence` and any `unverifiedReason`.
+Keep confirmed saves even without a usable reply. On error, keep the input, results, evidence and diagnostic; a nonzero exit alone does not say whether the action ran or the record was saved.
+Only if recovery, delivery or a retry needs missing details, look up the execution by ID in the exact run or read the report at its original path.
+Complete only a save known to be missing and supported by the interface. Never replay an action to save its record.
+If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks. For that lookup use:
 
 `QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read`
 
@@ -200,9 +189,7 @@ Two business FAILs are reproduction evidence, not tool failures.
 
 Update the same report as each observation, confirmation, repair decision, retest, commit, deferral or
 TODO outcome becomes known. Include severity, expected and actual behavior, steps, limits and evidence.
-Use the existing report for later edits, recovery or display. On a failed report write, keep the records
-and diagnostic. After an uncertain save, read the same report only when recovery, delivery or a retry
-needs its contents. Complete only missing work. A report error does not authorize replaying an execution. QA-only and Ship report their actual work without repair.
+Use the original report for edits, recovery and display. QA-only reports its observations without repair.
 
 ### Report and finalize
 

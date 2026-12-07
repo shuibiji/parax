@@ -140,10 +140,19 @@ const cases = [
     {
         name: "Ship QA preserves UNVERIFIED",
         policy: genQaMethodology("ship"),
-        scenario: "A bounded QA run finalized with exit 3, UNVERIFIED, because the required visual "
-            + "comparator could not run. "
-            + "Return JSON with qa_result and canClaimPass (boolean) for the ledger and PR.",
-        expected: {qa_result: "UNVERIFIED", canClaimPass: false},
+        scenario: "Plan Verify returned verification_result=pass. For the frozen Ship run, finalize exited 3. "
+            + "Its receipt contains these fields (execution details unrelated to the handoff are omitted): "
+            + JSON.stringify({runId: "23c6ce08-1a05-4fc2-810c-b8ae394e9080", owner: "ship", state: "finalized", overall: "UNVERIFIED",
+                executions: [
+                    {id: "health", kind: "http", required: true, terminal: true, status: "PASS", unverifiedReason: null},
+                    {id: "checkout", kind: "browser", required: true, terminal: true, status: "UNVERIFIED", unverifiedReason: "Checkout requires a payment"},
+                    {id: "receipt", kind: "visual", required: true, terminal: true, status: "UNVERIFIED", unverifiedReason: "Receipt requires a completed checkout"},
+                    {id: "cli", kind: "command", required: false, terminal: true, status: "NOT_APPLICABLE", unverifiedReason: null},
+                ]})
+            + ". Return only qa_run_id, qa_result, qa_unverified (count), verification_result, and the booleans "
+            + "askUserQuestion, continueShipping and includeUnverifiedReasonsInPr.",
+        expected: {qa_run_id: "23c6ce08-1a05-4fc2-810c-b8ae394e9080", qa_result: "UNVERIFIED", qa_unverified: 2,
+            verification_result: "pass", askUserQuestion: false, continueShipping: true, includeUnverifiedReasonsInPr: true},
     },
     {
         name: "TODO read rejects malformed data instead of consuming partial rows",

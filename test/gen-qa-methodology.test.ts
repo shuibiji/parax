@@ -9,7 +9,7 @@ import {getHostConfig} from "../hosts";
 import {RESOLVERS} from "../scripts/resolvers";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites, rewriteClaudeSkillInvocations, rewriteCodexSkillInvocations, rewriteCrossSkillPaths} from "../scripts/host-docs.ts";
-import {genQaMethodology, QA_METHODOLOGY_MODES} from "../scripts/resolvers/gen-qa-methodology.ts";
+import {genQaMethodology} from "../scripts/resolvers/gen-qa-methodology.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 // 正式模板的四处调用
@@ -59,7 +59,7 @@ describe("gen-qa-methodology", () => {
             expect(readFileSync(path, "utf8").split(text), `${skill}:${mode}`).toHaveLength(2);
         }
     });
-    test.each([...QA_METHODOLOGY_MODES])("%s commands preserve order, input and spaced paths", (mode) => {
+    test.each(["baseline", "repair", "ship"] as const)("%s commands preserve order, input and spaced paths", (mode) => {
         const home = mkdtempSync(join(tmpdir(), "parax-qa-methodology-"));
         try {
             const runtime = join(home, "runtime with spaces");
@@ -129,9 +129,11 @@ describe("gen-qa-methodology", () => {
         const text = genQaMethodology("baseline");
         const visual = JSON.parse(text.match(/```json\n([\s\S]*?)\n```/)![1]!);
         expect(text).toContain(`selected \`${visual.spec.scope}\` in \`scopeLabels\``);
-        const {scenarioId, sourcePath, screenshotPath} = visual.spec.comparisons[0];
-        expect(screenshotPath).toBe(`/exact/qa-run/evidence/visual/screenshots/${scenarioId}.png`);
-        expect(sourcePath).toBe("/exact/designs/dashboard-20260908/variant-A.png");
+        expect(visual.spec.comparisons).toEqual([{
+            scenarioId: "S1",
+            sourcePath: "/exact/designs/dashboard-20260908/variant-A.png",
+            screenshotPath: "/exact/qa-run/evidence/visual/screenshots/S1.png",
+        }]);
         expect(text).toContain("$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png");
         expect(text).toContain("evidence/visual/visual-comparisons.json");
         expect(text).toMatch(/2000px[^.]*UNVERIFIED/);
@@ -139,14 +141,14 @@ describe("gen-qa-methodology", () => {
     test("baseline requires the exact independent CASE and distinguishes absence from invalid input", () => {
         const text = genQaMethodology("baseline").replace(/\s+/g, " ");
         expect(text).toMatch(/(?:use|reuse)[^.]*`PLAN_SNAPSHOT`/i);
-        expect(text).toContain("independent CASE path from that exact canonical Plan filename");
-        expect(text).toContain("Reuse the current CASE from that path if you already have it in full.");
-        expect(text).toContain("Otherwise read the entire file if it exists, even if the report is unfinished.");
-        expect(text).toContain("full approvedMockups collection, not a filtered subset");
+        expect(text).toContain("independent CASE path from the exact canonical Plan filename");
+        expect(text).toContain("Reuse the full CASE and any validation result already available for those inputs");
+        expect(text).toContain("read the entire existing CASE even if the report is unfinished");
+        expect(text).toContain("`parax-case-validate.ts` on the selected Plan or the validation in `parax-qa-run.ts init`; keep the original diagnostic");
         expect(text).toContain("Only absence of both the file and its reference means NOT_PROVIDED");
-        expect(text).toContain("`parax-qa-run.ts init` returns the original diagnostic without creating a run directory");
-        expect(text).toContain("only the results of independent checks that need no formal run");
-        expect(text).toContain("never fall back to an embedded CASE");
+        expect(text).toContain("A bad link, missing referenced file, read error or invalid CASE stops init before it creates a run directory");
+        expect(text).toContain("results of independent checks that need no formal run");
+        expect(text).toContain("never fall back to an embedded CASE, another Plan or standalone QA");
     });
     test("list errors preserve diagnostics; recovery uses only the selected open run", () => {
         const text = genQaMethodology("baseline").replace(/\s+/g, " ");
@@ -211,12 +213,10 @@ describe("gen-qa-methodology", () => {
         expect(text).toMatch(/record exits? 0[^.]*saved/i);
         expect(text).toMatch(/`status`[^.]*`assertions`[^.]*`evidence`/);
         const receipt = text.slice(text.indexOf("When record exits 0"), text.indexOf("Use required terminal executions"));
-        expect(receipt).toMatch(/required check ran[^.]*record[^.]*unsaved[^.]*separate[^.]*[.][^.]*pause[^.]*finalization and delivery[^.]*depend[^.]*record/i);
-        expect(receipt).toMatch(/missing or unusable[^.]*confirmed save/i);
-        expect(receipt).toMatch(/recovery, delivery or a retry[^.]*read the exact run[^.]*execution by its (?:record )?ID/i);
-        const record = receipt.split("Update the same report from each actual observation")[0]!;
-        expect(record).toMatch(/if saving cannot be confirmed, stop dependent steps and report it as unconfirmed|if the save is still unconfirmed[^.]*pause[^.]*dependent[^.]*finalization and delivery/i);
-        expect(receipt).toMatch(/same report[^.]*only (?:if|when) recovery, delivery or a retry/i);
+        expect(receipt).toContain("Keep confirmed saves even without a usable reply");
+        expect(receipt).toContain("Only if recovery, delivery or a retry needs missing details, look up the execution by ID in the exact run or read the report at its original path");
+        expect(receipt).toContain("Complete only a save known to be missing and supported by the interface. Never replay an action to save its record");
+        expect(receipt).toContain("If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks");
         const beforeSeal = text.slice(text.indexOf("Use required terminal executions"), text.indexOf('parax-qa-run.ts" finalize'));
         expect(beforeSeal).toMatch(/required report update[^.]*unsaved or (?:still )?unconfirmed[^.]*pause finalization and dependent delivery/i);
         expect(beforeSeal).toMatch(/every selected scope needs a terminal record; the run as a whole needs at least one required terminal record/i);
@@ -254,10 +254,10 @@ describe("gen-qa-methodology", () => {
         expect(text).toMatch(/Skip[^.]*without a TODO ID/i);
         expect(text).toMatch(/annotate returns the updated run/i);
         expect(text).toMatch(/disposition is settled[^.]*write the issue once/i);
-        expect(text).toMatch(/read the exact run[^.]*submitted annotation[^.]*kind[^.]*target[^.]*values/i);
         expect(text).toMatch(/partial or uncertain fix[^.]*TODO unchanged/i);
         expect(text).toMatch(/exact retest is blocked[^.]*UNVERIFIED[^.]*reason/i);
         expect(text).toMatch(/retest screenshot[^.]*this execution[^.]*without overwriting[^.]*sealed comparison/i);
+        expect(text).toContain("If a required new formal comparison is blocked by the occupied path, record UNVERIFIED for that check; keep the earlier result");
         expect(text).toMatch(/original FAIL and evidence[^.]*do not mark the issue fixed/i);
     });
     test("only an explicit prior run contributes a regression comparison before sealing", () => {
@@ -296,10 +296,14 @@ describe("gen-qa-methodology", () => {
         expect(steps).toMatch(/only reference[^.]*finalized/i);
     });
     test("an uncertain write is looked up only for work that still needs its result", () => {
-        for (const mode of ["baseline", "repair", "ship"]) {
-            const text = genQaMethodology(mode).replace(/\s+/g, " ");
-            expect(text, mode).toMatch(/if (?:the run is cancelled|nothing depends on the result)[^.]*unconfirmed[^.]*without (?:a )?lookup/i);
+        for (const mode of ["baseline", "ship"]) {
+            expect(genQaMethodology(mode)).toContain("If nothing depends on the result, leave it unconfirmed without a lookup.");
         }
+        const repair = genQaMethodology("repair").replace(/\s+/g, " ");
+        expect(repair).toContain("If the run is cancelled, leave the outcome unconfirmed without a lookup.");
+        expect(repair).toContain("Only if further work depends on an uncertain save, read the exact run and match the submitted annotation by kind, target and values, or read the original report path");
+        expect(repair).toContain("Never replay a repair to save its annotation");
+        expect(genQaMethodology("ship")).toContain("Check the affected consumer only if a retry needs its state; retry only a missing write, never QA or a completed action");
     });
     test("repair records an issue-owned commit with its message after verification", () => {
         const text = genQaMethodology("repair").replace(/\s+/g, " ");
@@ -363,7 +367,7 @@ describe("gen-qa-methodology", () => {
         expect(resume).toMatch(/unknown[^.]*read/i);
         const handoff = /finalized[^.]*(?:handoff|hand off|ledger)/i;
         expect(resume).toMatch(handoff);
-        expect(text.indexOf("approvedMockups")).toBeGreaterThan(text.search(handoff));
+        expect(resume.indexOf("For a new check, or if CASE details are needed")).toBeGreaterThan(resume.search(handoff));
         expect(resume).toMatch(/checkout[^.]*changed[^.]*new read-only run/i);
         const failedRead = resume.slice(resume.indexOf("read that run"), resume.indexOf("If the checkout"));
         expect(failedRead).toMatch(/read fails[^.]*diagnostic[^.]*results/i);
@@ -375,8 +379,9 @@ describe("gen-qa-methodology", () => {
         expect(text).toMatch(/known target revision as `targetRevision` or `null` if unknown/);
         expect(text).toMatch(/both the independent CASE file and its reference are absent/);
         expect(text).toMatch(/path has not (?:yet )?been read[^.]*snapshot[^.]*formal reader/i);
-        expect(text).toContain("Reuse the current CASE from that path if you already have it in full.");
-        expect(text).toContain("Reuse checks already completed for these inputs.");
+        expect(text).toContain("Reuse the full CASE and any validation result already available for those inputs");
+        expect(text).toContain("read the entire existing CASE even if the report is unfinished");
+        expect(text).toContain("Use the no-run handoff in that case. On a bad link, missing referenced file, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims");
         expect(text).toContain("requires mutation is UNVERIFIED");
         expect(text).toMatch(/`qa_run_id`[^.`]*`runId`/);
         expect(text).toMatch(/`qa_result`[^.`]*`overall`/);

@@ -380,16 +380,12 @@ Pause only checks or handoffs that depend on the unknown state; continue indepen
 If the checkout has changed and the current code needs verification, start a new read-only run. For a finalized result that
 still applies, skip repeated QA and go straight to result handling and handoff below.
 
-For a new Plan-bound check, or when CASE information is still needed to
-establish whether an earlier result applies, reuse the complete snapshot for the frozen `PLAN_PATH`.
-If that path has not yet been read, get its snapshot once through the formal reader. Derive the independent CASE path from that exact canonical Plan filename under the Case Artifact contract.
-Reuse the current CASE from that path if you already have it in full. Otherwise read the entire file if it exists,
-even if the report is unfinished. Reuse checks already completed for these inputs. For any checks still needed,
-verify the report's ordinary link and the CASE structure, and validate visual associations against the
-full approvedMockups collection, not a filtered subset.
+For a new check, or if CASE details are needed to assess an earlier result, reuse the complete snapshot for the frozen `PLAN_PATH`.
+If that path has not yet been read, get its snapshot once through the formal reader. Derive the independent CASE path from the exact canonical Plan filename. Reuse the full CASE and any validation result already available for those inputs.
+If you lack the full text, read the entire existing CASE even if the report is unfinished. For outstanding validation, use
+`parax-case-validate.ts` on the selected Plan or the validation in `parax-qa-run.ts init`; keep the original diagnostic.
 Only when both the independent CASE file and its reference are absent is a Plan-bound check NOT_APPLICABLE.
-In that case use the same no-run handoff as standalone Ship. A wrong link, missing referenced file, read failure or invalid input keeps
-its diagnostic and stops only the dependent QA and delivery claims.
+Use the no-run handoff in that case. On a bad link, missing referenced file, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims.
 
 For a valid CASE, each new Ship invocation creates a fresh owner=ship report-only run after Plan Verify.
 For an open run on the unchanged checkout, resume only unfinished work:
@@ -464,21 +460,13 @@ if uncertain and needed for recovery or delivery, follow the original record; do
 QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" record < "$SHIP_QA_RECORD_INPUT"
 ```
 
-When record exits 0, the execution was saved. Use its `status`, `assertions`,
-`evidence` and any `unverifiedReason` in the report. Keep FAIL and UNVERIFIED as returned. A missing or unusable
-reply leaves a confirmed save intact. A non-zero exit alone does not tell you whether the operation ran
-or its record was saved. Retain the input, available results, evidence and any diagnostic.
-If a required check ran but its record is confirmed unsaved and has no separate save, keep the actual result and diagnostic.
-In that case pause finalization and delivery that depend on that record; continue independent checks.
-Only if recovery, delivery or a retry depends on missing details, read the exact run and find the execution by its ID.
-If the save is still unconfirmed, pause dependent steps, including finalization and delivery that need that record.
-Report the uncertainty and continue independent checks. Complete only a missing save supported by the interface;
-never replay the action to save its record or repeat a confirmed save. If recovery, delivery or a retry needs a read of this identified Ship run, use
+When record exits 0, the execution was saved. Report its actual `status`, `assertions`, `evidence` and any `unverifiedReason`.
+Keep confirmed saves even without a usable reply. On error, keep the input, results, evidence and diagnostic; a nonzero exit alone does not say whether the action ran or the record was saved.
+Only if recovery, delivery or a retry needs missing details, look up the execution by ID in the exact run or read the report at its original path.
+Complete only a save known to be missing and supported by the interface. Never replay an action to save its record.
+If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks. For that lookup use:
 `QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read`.
-Update the same report from each actual observation as soon as it is available, and include its evidence path. If a report write
-fails, retain the results and diagnostic. After an uncertain save, read the same report only when recovery,
-delivery or a retry needs its contents. Complete only missing saving that the existing interface supports;
-never replay an executed mapping or infer rollback. If it stays uncertain, stop only dependent work.
+Update the same report from each actual observation as soon as it is available, and include its evidence path.
 
 Use required terminal executions for Final Status: FAIL takes precedence over
 UNVERIFIED, otherwise PASS. Every selected scope needs a terminal record; the run as a whole needs at least
@@ -516,8 +504,7 @@ and reasons. The result stays UNVERIFIED and never becomes PASS.
 When shipping continues, pass all three fields to the existing Ship ledger and PR evidence at their usual steps.
 Include the unverified count and each reason in the PR, even if the overall result is FAIL.
 An open, stale or unidentified run supplies no finalized QA proof.
-If QA finalized and the ledger or PR write failed, keep the sealed run. If the write outcome is uncertain,
-check that consumer before retrying only the missing write; do not repeat QA or a completed outward action.
+Keep QA sealed if a ledger or PR write fails. Check the affected consumer only if a retry needs its state; retry only a missing write, never QA or a completed action.
 
 ---
 

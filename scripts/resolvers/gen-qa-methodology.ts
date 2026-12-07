@@ -11,16 +11,11 @@ Retry init only when this run was not created. If its identity remains uncertain
 pause dependent work. If the exact run is finalized, keep it sealed; if open, continue only unfinished work.`;
 
 // record 成功保存的执行记录仍可能带有失败或未验证状态
-const RECORD_RECEIPT = `When record exits 0, the execution was saved. Use its \`status\`, \`assertions\`,
-\`evidence\` and any \`unverifiedReason\` in the report. Keep FAIL and UNVERIFIED as returned. A missing or unusable
-reply leaves a confirmed save intact. A non-zero exit alone does not tell you whether the operation ran
-or its record was saved. Retain the input, available results, evidence and any diagnostic.
-If a required check ran but its record is confirmed unsaved and has no separate save, keep the actual result and diagnostic.
-In that case pause finalization and delivery that depend on that record; continue independent checks.
-Only if recovery, delivery or a retry depends on missing details, read the exact run and find the execution by its ID.
-If the save is still unconfirmed, pause dependent steps, including finalization and delivery that need that record.
-Report the uncertainty and continue independent checks. Complete only a missing save supported by the interface;
-never replay the action to save its record or repeat a confirmed save.`;
+const RECORD_RECEIPT = `When record exits 0, the execution was saved. Report its actual \`status\`, \`assertions\`, \`evidence\` and any \`unverifiedReason\`.
+Keep confirmed saves even without a usable reply. On error, keep the input, results, evidence and diagnostic; a nonzero exit alone does not say whether the action ran or the record was saved.
+Only if recovery, delivery or a retry needs missing details, look up the execution by ID in the exact run or read the report at its original path.
+Complete only a save known to be missing and supported by the interface. Never replay an action to save its record.
+If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks.`;
 
 // 恢复时沿用原报告，读错只影响需要该报告的步骤
 const REPORT_RECOVERY = `If this run's initialization is confirmed and no checks have run, finish creating its first report in the same
@@ -95,11 +90,9 @@ if uncertain and needed for recovery or delivery, follow the original record; do
 }
 
 // 基线检查和发布验证共用的独立用例读取与核对规则
-const CASE_INPUTS = `Derive the independent CASE path from that exact canonical Plan filename under the Case Artifact contract.
-Reuse the current CASE from that path if you already have it in full. Otherwise read the entire file if it exists,
-even if the report is unfinished. Reuse checks already completed for these inputs. For any checks still needed,
-verify the report's ordinary link and the CASE structure, and validate visual associations against the
-full approvedMockups collection, not a filtered subset.`;
+const CASE_INPUTS = `Derive the independent CASE path from the exact canonical Plan filename. Reuse the full CASE and any validation result already available for those inputs.
+If you lack the full text, read the entire existing CASE even if the report is unfinished. For outstanding validation, use
+\`parax-case-validate.ts\` on the selected Plan or the validation in \`parax-qa-run.ts init\`; keep the original diagnostic.`;
 
 // QA 与 QA-only 共用的执行和证据基线
 const BASELINE = `## Shared QA Baseline
@@ -108,12 +101,8 @@ Freeze the requested behavior, environment, target, mutation permission, exact P
 checkout before execution. A missing Plan is valid for direct QA and uses the existing null identity.
 When a Plan is selected, reuse the complete \`PLAN_SNAPSHOT\` for its exact \`PLAN_FILE\`.
 If the selected path has not yet been read, get its snapshot once through the formal reader. ${CASE_INPUTS}
-Only absence of both the file and its reference means NOT_PROVIDED. If the reference is wrong, the referenced
-file is missing or unreadable, or CASE validation fails (including an unknown approved target or an identity
-mismatch), \`parax-qa-run.ts init\` returns the original diagnostic without creating a run directory. Report
-that error and only the results of independent checks that need no formal run. Keep the selected Plan;
-never fall back to an embedded CASE, substitute another Plan, choose newest/mtime, or downgrade a broken
-Plan-bound run to standalone.
+Only absence of both the file and its reference means NOT_PROVIDED. A bad link, missing referenced file, read error or invalid CASE stops init before it creates a run directory.
+Report the diagnostic and results of independent checks that need no formal run. Keep the selected Plan; never fall back to an embedded CASE, another Plan or standalone QA.
 
 Classify the real observable boundary before starting an executor. Record the business scope separately,
 then select only these executable kinds: \
@@ -245,9 +234,7 @@ Two business FAILs are reproduction evidence, not tool failures.
 
 Update the same report as each observation, confirmation, repair decision, retest, commit, deferral or
 TODO outcome becomes known. Include severity, expected and actual behavior, steps, limits and evidence.
-Use the existing report for later edits, recovery or display. On a failed report write, keep the records
-and diagnostic. After an uncertain save, read the same report only when recovery, delivery or a retry
-needs its contents. Complete only missing work. A report error does not authorize replaying an execution. QA-only and Ship report their actual work without repair.
+Use the original report for edits, recovery and display. QA-only reports its observations without repair.
 
 ### Report and finalize
 
@@ -340,11 +327,10 @@ Reuse an existing matching issue; keep the diagnostic for conflicting content wi
 QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" annotate < "$QA_ANNOTATION_INPUT"
 \`\`\`
 
-Annotate returns the updated run. Update the same report from that result. On a missing reply or a write
-error, retain confirmed saves, evidence and any diagnostic. Only if recovery, delivery or a retry needs
-the missing result, read the exact run and match the submitted annotation by kind, target and submitted
-values, or read the same report for a report save. Complete only missing, authorized saving. If the run is
-cancelled, leave the outcome unconfirmed without a lookup. Continue independent work. After a code fix recommend
+Annotate returns the updated run; use it to update the original report. On error, keep confirmed saves, evidence and the diagnostic.
+Only if further work depends on an uncertain save, read the exact run and match the submitted annotation by kind, target and values, or read the original report path.
+Complete only confirmed missing, authorized writes. Never replay a repair to save its annotation. If the save remains uncertain or incomplete, pause only work that needs it and continue independent work.
+If the run is cancelled, leave the outcome unconfirmed without a lookup. After a code fix recommend
 \`/parax-review\`; QA never grants its own code clearance.`;
 
 // Ship 发布阶段使用的有界 QA 规则
@@ -359,12 +345,10 @@ Pause only checks or handoffs that depend on the unknown state; continue indepen
 If the checkout has changed and the current code needs verification, start a new read-only run. For a finalized result that
 still applies, skip repeated QA and go straight to result handling and handoff below.
 
-For a new Plan-bound check, or when CASE information is still needed to
-establish whether an earlier result applies, reuse the complete snapshot for the frozen \`PLAN_PATH\`.
+For a new check, or if CASE details are needed to assess an earlier result, reuse the complete snapshot for the frozen \`PLAN_PATH\`.
 If that path has not yet been read, get its snapshot once through the formal reader. ${CASE_INPUTS}
 Only when both the independent CASE file and its reference are absent is a Plan-bound check NOT_APPLICABLE.
-In that case use the same no-run handoff as standalone Ship. A wrong link, missing referenced file, read failure or invalid input keeps
-its diagnostic and stops only the dependent QA and delivery claims.
+Use the no-run handoff in that case. On a bad link, missing referenced file, read error or invalid CASE, keep the diagnostic and stop only dependent QA and delivery claims.
 
 For a valid CASE, each new Ship invocation creates a fresh owner=ship report-only run after Plan Verify.
 For an open run on the unchanged checkout, resume only unfinished work:
@@ -396,12 +380,9 @@ ${visualMapping("$SHIP_QA_RUN_DIR")} Record each boundary:
 QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" record < "$SHIP_QA_RECORD_INPUT"
 \`\`\`
 
-${RECORD_RECEIPT} If recovery, delivery or a retry needs a read of this identified Ship run, use
+${RECORD_RECEIPT} For that lookup use:
 \`QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\`.
-Update the same report from each actual observation as soon as it is available, and include its evidence path. If a report write
-fails, retain the results and diagnostic. After an uncertain save, read the same report only when recovery,
-delivery or a retry needs its contents. Complete only missing saving that the existing interface supports;
-never replay an executed mapping or infer rollback. If it stays uncertain, stop only dependent work.
+Update the same report from each actual observation as soon as it is available, and include its evidence path.
 
 ${REPORT_STATUS} Finalize the same report:
 
@@ -428,11 +409,10 @@ and reasons. The result stays UNVERIFIED and never becomes PASS.
 When shipping continues, pass all three fields to the existing Ship ledger and PR evidence at their usual steps.
 Include the unverified count and each reason in the PR, even if the overall result is FAIL.
 An open, stale or unidentified run supplies no finalized QA proof.
-If QA finalized and the ledger or PR write failed, keep the sealed run. If the write outcome is uncertain,
-check that consumer before retrying only the missing write; do not repeat QA or a completed outward action.`;
+Keep QA sealed if a ledger or PR write fails. Check the affected consumer only if a retry needs its state; retry only a missing write, never QA or a completed action.`;
 
 // QA 规则支持的构建模式
-export const QA_METHODOLOGY_MODES = ["baseline", "repair", "ship"] as const;
+const QA_METHODOLOGY_MODES = ["baseline", "repair", "ship"] as const;
 
 /**
  * 生成 QA 对应阶段的执行规则

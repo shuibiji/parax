@@ -71,11 +71,10 @@ Reuse an existing matching issue; keep the diagnostic for conflicting content wi
 QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" annotate < "$QA_ANNOTATION_INPUT"
 ```
 
-Annotate returns the updated run. Update the same report from that result. On a missing reply or a write
-error, retain confirmed saves, evidence and any diagnostic. Only if recovery, delivery or a retry needs
-the missing result, read the exact run and match the submitted annotation by kind, target and submitted
-values, or read the same report for a report save. Complete only missing, authorized saving. If the run is
-cancelled, leave the outcome unconfirmed without a lookup. Continue independent work. After a code fix recommend
+Annotate returns the updated run; use it to update the original report. On error, keep confirmed saves, evidence and the diagnostic.
+Only if further work depends on an uncertain save, read the exact run and match the submitted annotation by kind, target and values, or read the original report path.
+Complete only confirmed missing, authorized writes. Never replay a repair to save its annotation. If the save remains uncertain or incomplete, pause only work that needs it and continue independent work.
+If the run is cancelled, leave the outcome unconfirmed without a lookup. After a code fix recommend
 `/parax:review`; QA never grants its own code clearance.
 
 Reuse existing proof where it fits. For supplemental automation, read adjacent tests and trace the real input, action and expected result. Choose unit/integration for logic or console problems, request/response integration for forms and data, component tests for JS interactions, or page retest for pure CSS. Create only a new issue-specific test file using the project's next regression number; run that file by its exact test command. If the new file itself fails, correct it once and rerun; if still broken withdraw only that file and defer the supplemental test. Stop exploring a supplemental test after two minutes. Document trigger, action, expected outcome and why protection was skipped/deferred. Keep required RED/GREEN, exact retest and repair evidence. Do not alter existing tests or CI to get green.

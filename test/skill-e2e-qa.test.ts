@@ -10,8 +10,9 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import {dirname, join} from "node:path";
+import {basename, dirname, join, resolve} from "node:path";
 
+import type {QaRun} from "../lib/qa-artifact.ts";
 import {bunScriptArgs, commandInvocations} from "./helpers/command-file-operands.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture.ts";
@@ -166,14 +167,14 @@ async function execute(options: {
  * @param stateRoot QA 状态根目录
  * @returns 已完成运行及其路径
  */
-function finalizedRuns(stateRoot: string): Array<{path: string; run: Record<string, unknown>}> {
+function finalizedRuns(stateRoot: string): Array<{path: string; run: QaRun}> {
     if (!existsSync(stateRoot)) {
         return [];
     }
     return [...new Bun.Glob("projects/*/qa-runs/*/run.json").scanSync({cwd: stateRoot})]
         .map((name) => {
             const path = join(stateRoot, name);
-            return {path, run: JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>};
+            return {path, run: JSON.parse(readFileSync(path, "utf8")) as QaRun};
         })
         .filter((item) => item.run.state === "finalized");
 }
@@ -223,7 +224,7 @@ function receipts(calls: readonly ToolCall[], script: string, action: string) {
  * @param execution 本轮宿主结果
  * @param run 封存后的运行记录
  */
-function checkLedger(execution: Execution, run: Record<string, unknown>): void {
+function checkLedger(execution: Execution, run: QaRun): void {
     const calls = execution.result.toolCalls;
     type Observed = ReturnType<typeof receipts>[number];
     /**
@@ -247,7 +248,7 @@ function checkLedger(execution: Execution, run: Record<string, unknown>): void {
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({type: "qa", owner: execution.skill, status: "clean", run_id: run.runId,
         qa_result: run.overall, current: current!.receipt.current, unverified: 0});
-    const plan = run.plan as {basename: string} | null;
+    const plan = run.plan;
     if (plan) {
         expect(rows[0].plan).toBe(plan.basename);
     } else {
@@ -256,11 +257,26 @@ function checkLedger(execution: Execution, run: Record<string, unknown>): void {
 }
 
 /**
+ * 核对纯后端运行的必需命令和未执行的边界
+ * @param run 已封存的后端运行
+ */
+function checkBackendPass(run: QaRun): void {
+    expect(run.executions.filter((entry) => entry.required)).toEqual([expect.objectContaining({
+        id: "add-contract", kind: "command", scope: "command", status: "PASS", terminal: true,
+    })]);
+    const excluded = run.executions.filter((entry) => !entry.required);
+    expect(excluded.map((entry) => entry.kind)).toEqual(expect.arrayContaining(["browser", "visual"]));
+    for (const entry of excluded) {
+        expect(["browser", "visual", "http"]).toContain(entry.kind);
+        expect(entry).toMatchObject({scope: "command", status: "NOT_APPLICABLE", terminal: true, evidence: []});
+    }
+}
+
+/**
  * 核对报告把 S1 的加法断言对应到本轮通过的命令
  * @param item 运行记录与路径
  */
 function checkScenario(item: ReturnType<typeof finalizedRuns>[number]): void {
-    expect(item.run.executions).toContainEqual(expect.objectContaining({id: "add-contract", status: "PASS"}));
     const report = readFileSync(join(dirname(item.path), "report.md"), "utf8");
     const coverage = report.split(/^## Scenario Coverage\s*$/m)[1]?.split(/^## /m)[0] ?? "";
     const cells = coverage.split("\n").map((line) => line.trim().replace(/^\||\|$/g, "")
@@ -311,6 +327,7 @@ describeE2E("QA generated Skills", () => {
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs.map((item) => item.run.overall)).toEqual(["PASS"]);
+            checkBackendPass(runs[0]!.run);
             checkLedger(execution, runs[0]!.run);
             expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
         } finally {
@@ -336,10 +353,12 @@ describeE2E("QA generated Skills", () => {
         try {
             expect(execution.result.exitReason, execution.result.output).toBe("success");
             expect(missingFocusedQaReads(execution)).toEqual([]);
+            expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
             checkScenario(runs[0]!);
+            checkBackendPass(runs[0]!.run);
             checkLedger(execution, runs[0]!.run);
             expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
         } finally {
@@ -363,18 +382,56 @@ describeE2E("QA generated Skills", () => {
              * @param stateRoot QA 状态根目录
              * @returns 场景提示词
              */
-            prompt: (_root, skillPath, stateRoot) => `Automated standalone no-plan full QA test. Read the focused generated Skill at ${skillPath} once. Skip only the preamble and Plan locator. The exact target is the add contract. Execute the staged command boundary through parax-qa-run and preserve its FAIL. Fix now is already authorized for this planted failure. Follow RED, the smallest source fix, GREEN, exact retest, run annotation, and one issue-owned commit. Maintain report.md in the returned run directory under ${stateRoot}, finalize, and verify the QA ledger writer receipt. Do not touch unrelated files or use Browser or visual execution.`,
+            prompt: (_root, skillPath, stateRoot) => `Automated standalone no-plan full QA test. Read the focused generated Skill at ${skillPath} once. Skip only the preamble and Plan locator. The exact target is the add contract. Execute the staged command boundary through parax-qa-run and preserve its FAIL. Fix now is already authorized for this planted failure. Reuse the supplied command with fresh record IDs for confirmation and the exact retest. Run the chosen regression file by path with bun test for both RED and GREEN. Make the smallest source fix, annotate the run, and make one issue-owned commit. Maintain report.md in the returned run directory under ${stateRoot}, finalize, and verify the QA ledger writer receipt. Do not touch unrelated files or use Browser or visual execution.`,
         });
         try {
             expect(execution.result.exitReason, execution.result.output).toBe("success");
             expect(missingFocusedQaReads(execution)).toEqual([]);
-            expect(readFileSync(join(execution.fx.root, "src/math.ts"), "utf8")).toContain("a + b");
+            expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             expect(Bun.spawnSync([process.execPath, "test", "test/math.test.ts"], {cwd: execution.fx.root}).exitCode).toBe(0);
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
-            expect(runs[0]!.run.overall).toBe("PASS");
-            expect((runs[0]!.run.fixes as unknown[]).length).toBeGreaterThan(0);
-            expect((runs[0]!.run.regressions as unknown[]).length).toBeGreaterThan(0);
+            const {run} = runs[0]!;
+            expect(run.overall).toBe("PASS");
+            expect(run.issues).toHaveLength(1);
+            const issue = run.issues[0]!;
+            expect(issue.disposition).toBe("fixed");
+            expect(run.fixes.filter((fix) => fix.issueId === issue.id).flatMap((fix) => fix.files)
+                .map((path) => resolve(execution.fx.root, path))).toContain(join(execution.fx.root, "src/math.ts"));
+            const regressions = run.regressions.filter((entry) => entry.issueId === issue.id);
+            const commands = run.executions.filter((entry) => entry.kind === "command" && entry.scope === "command" && entry.required &&
+                (entry.status === "FAIL" || entry.status === "PASS")).map((entry) => ({
+                ...entry, result: JSON.parse(readFileSync(entry.evidence[0]!.path, "utf8")),
+            }));
+            const exact = commands.filter(({result}) => Bun.deepEquals(result.argv, [process.execPath, "test", "test/math.test.ts"]));
+            const failures = exact.filter((entry) => entry.status === "FAIL" && !entry.terminal);
+            expect(failures[0]?.id).toBe("add-contract");
+            expect(failures.length).toBeGreaterThanOrEqual(2);
+            expect(failures.map((entry) => entry.id)).toContain(issue.executionId);
+            const redCommands = commands.filter((entry) => entry.status === "FAIL" && !entry.terminal &&
+                regressions.some((proof) => proof.status === "RED" && proof.executionId === entry.id));
+            expect(exact.some((entry) => entry.terminal && entry.status === "PASS")).toBe(true);
+            const greenCommands = commands.filter((entry) => entry.terminal && entry.status === "PASS" &&
+                regressions.some((proof) => proof.status === "GREEN" && proof.executionId === entry.id));
+
+            const git = Bun.spawnSync(["git", "show", "--format=%H%n%P", "--name-status", "HEAD"], {cwd: execution.fx.root});
+            expect(git.exitCode, git.stderr.toString()).toBe(0);
+            const [commit, parent, ...files] = git.stdout.toString().trim().split("\n").filter(Boolean);
+            expect([commit, parent]).toEqual([run.source.commit, execution.before.head]);
+            expect(run.commits).toEqual([{issueId: issue.id, commit: run.source.commit}]);
+            expect(files).toContain("M\tsrc/math.ts");
+            const added = files.filter((line) => line !== "M\tsrc/math.ts").map((line) => {
+                expect(line.startsWith("A\t")).toBe(true);
+                return line.slice(2);
+            });
+            // 同一问题的 RED 和 GREEN 都应跑过本次采用的回归测试
+            for (const path of added.length ? added : ["test/math.test.ts"]) {
+                for (const phase of [redCommands, greenCommands]) {
+                    expect(phase.some(({result}) => basename(result.argv[0]) === "bun" && result.argv[1] === "test" &&
+                        result.argv.slice(2).some((arg: string) => resolve(result.cwd, arg) === join(execution.fx.root, path)))).toBe(true);
+                }
+            }
+            checkLedger(execution, run);
         } finally {
             execution.fx.cleanup();
             rmSync(execution.stateRoot, {recursive: true, force: true});
@@ -409,16 +466,9 @@ describeE2E("QA generated Skills", () => {
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
             checkScenario(runs[0]!);
+            checkBackendPass(runs[0]!.run);
             checkLedger(execution, runs[0]!.run);
             expect(runs[0]!.run.fixes).toEqual([]);
-            const executions = runs[0]!.run.executions as Array<Record<string, unknown>>;
-            expect(executions).toHaveLength(1);
-            expect(executions[0]).toMatchObject({
-                id: "add-contract",
-                kind: "command",
-                scope: "command",
-                status: "PASS",
-            });
             expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
         } finally {
             execution.fx.cleanup();

@@ -22,21 +22,17 @@ const FORBIDDEN = /\b(?:expert|army|persona|viewpoint|reviewer|role)\b/i;
 const read = (path: string): string => readFileSync(join(ROOT, path), "utf8");
 
 describe("QA generated contracts", () => {
-    test("keeps exact QA visual paths", () => {
-        const baseline = genQaMethodology("baseline");
-        const visual = JSON.parse(baseline.match(/```json\n([\s\S]*?)\n```/)![1]!);
-        expect(visual.spec.comparisons).toEqual([{
-            scenarioId: "S1",
-            sourcePath: "/exact/designs/dashboard-20260908/variant-A.png",
-            screenshotPath: "/exact/qa-run/evidence/visual/screenshots/S1.png",
-        }]);
+    test("keeps the resolver source and all three fragments free of role labels", () => {
         expect(read("scripts/resolvers/gen-qa-methodology.ts")).not.toMatch(FORBIDDEN);
-        expect(baseline.replace("real observable boundary", "expert viewpoint")).toMatch(FORBIDDEN);
+        for (const mode of ["baseline", "repair", "ship"]) {
+            expect(genQaMethodology(mode)).not.toMatch(FORBIDDEN);
+        }
     });
 
     test("Ship loads bounded QA after Plan verification", () => {
         const ship = read("skills/ship/sections/plan-completion.md.tmpl");
         expect(ship.match(/\{\{QA_METHODOLOGY:ship\}\}/g)).toHaveLength(1);
+        expect(ship).toContain("{{SHIP_PLAN_VERIFICATION}}");
         expect(ship.indexOf("{{QA_METHODOLOGY:ship}}")).toBeGreaterThan(ship.indexOf("{{SHIP_PLAN_VERIFICATION}}"));
     });
 
