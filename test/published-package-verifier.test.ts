@@ -4,9 +4,11 @@
 import {describe, expect, test} from "bun:test";
 import {
     chmodSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
+    realpathSync,
     rmSync,
     writeFileSync,
 } from "node:fs";
@@ -28,7 +30,7 @@ const spec = `${name}@${version}`;
  * @param scenario 本次模拟的发布包状态或命令结果
  */
 function runVerifier(scenario: string) {
-    const sandbox = mkdtempSync(join(tmpdir(), "parax-published-verify-"));
+    const sandbox = realpathSync(mkdtempSync(join(tmpdir(), "parax-published-verify-")));
     try {
         const env = lifecycleEnvironment(sandbox);
         const fakeBin = join(sandbox, "fake-bin");
@@ -39,18 +41,17 @@ function runVerifier(scenario: string) {
 import assert from "node:assert/strict";
 import {appendFileSync, chmodSync, mkdirSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
+import {assertLifecyclePath} from ${JSON.stringify(join(ROOT, "test/helpers/lifecycle-isolation.ts"))};
 const args = process.argv.slice(2);
 const scenario = ${JSON.stringify(scenario)};
 const root = process.cwd();
-appendFileSync(${JSON.stringify(calls)}, JSON.stringify(args) + "\\n");
+appendFileSync(${JSON.stringify(calls)}, JSON.stringify({args, root}) + "\\n");
 assert.equal(dirname(root), ${JSON.stringify(env.TMPDIR)});
-for (const [key, dir] of Object.entries({
-    HOME: "home", npm_config_cache: "npm-cache", npm_config_prefix: "npm-prefix",
-    npm_config_userconfig: "npmrc", npm_config_globalconfig: "global-npmrc",
-    XDG_CACHE_HOME: "xdg-cache", XDG_CONFIG_HOME: "xdg-config",
-    BUN_INSTALL_CACHE_DIR: "bun-cache", TMPDIR: "tmp",
-})) {
-    assert.equal(process.env[key], join(root, dir));
+for (const key of [
+    "HOME", "npm_config_cache", "npm_config_prefix", "npm_config_userconfig", "npm_config_globalconfig",
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME", "BUN_INSTALL_CACHE_DIR", "TMPDIR",
+]) {
+    assertLifecyclePath(root, process.env[key], key);
 }
 assert.equal(process.env.NPM_TOKEN, undefined);
 assert.equal(process.env.NODE_AUTH_TOKEN, undefined);
@@ -76,8 +77,13 @@ if (args[0] === "view") {
     process.exit(0);
 }
 if (args[0] === "install") {
-    const prefix = join(root, "install");
-    assert.deepEqual(args, ["install", "--prefix", prefix, "--no-audit", "--no-fund", "--ignore-scripts", ${JSON.stringify(spec)}]);
+    const prefix = args[args.indexOf("--prefix") + 1];
+    assert.equal(prefix, join(root, "install"));
+    assert.deepEqual(args.slice(1).sort(), ["--prefix", prefix, "--no-audit", "--no-fund", "--ignore-scripts", ${JSON.stringify(spec)}].sort());
+    if (scenario === "install failure") {
+        console.error("install error");
+        process.exit(23);
+    }
     const pkgDir = join(prefix, "node_modules", pkg.name);
     mkdirSync(pkgDir, {recursive: true});
     if (scenario === "installed name") {
@@ -95,7 +101,8 @@ if (args[0] === "install") {
         mkdirSync(bin, {recursive: true});
         const cli = join(bin, "parax");
         const help = scenario === "wrong help" ? "Other help" : "Usage: parax";
-        writeFileSync(cli, '#!/bin/sh\\n[ "$#" = 1 ] && [ "$1" = "--help" ] || exit 92\\necho "' + help + '"\\n');
+        const exitCode = scenario === "CLI failure" ? 2 : 0;
+        writeFileSync(cli, '#!/bin/sh\\n[ "$#" = 1 ] && [ "$1" = "--help" ] || exit 92\\necho "' + help + '"\\nexit ' + exitCode + '\\n');
         chmodSync(cli, 0o755);
     }
     process.exit(0);
@@ -115,8 +122,10 @@ process.exit(91);
             stdout: "pipe",
             stderr: "pipe",
         });
-        const recorded = readFileSync(calls, "utf8").trim().split("\n")
-            .map((line) => JSON.parse(line) as string[]);
+        const entries = readFileSync(calls, "utf8").trim().split("\n")
+            .map((line) => JSON.parse(line) as {args: string[]; root: string});
+        expect(existsSync(entries[0]!.root)).toBe(false);
+        const recorded = entries.map(({args}) => args);
         return {code: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString(), recorded};
     } finally {
         rmSync(sandbox, {recursive: true, force: true});
@@ -149,16 +158,19 @@ describe("published package verifier", () => {
         const result = runVerifier("malformed version");
         expect(result.code).toBe(1);
         expect(result.recorded.map(([command]) => command)).toEqual(["view", "install"]);
-        const manifest = join(result.recorded[1]![2]!, "node_modules", name, "package.json");
+        const install = result.recorded[1]!;
+        const manifest = join(install[install.indexOf("--prefix") + 1]!, "node_modules", name, "package.json");
         expect(result.stderr).toBe(`published package verification failed: invalid package identity ${manifest}\n`);
     });
 
     test.each([
+        ["install failure", "registry install failed with exit 23: install error"],
         ["installed name", `installed package identity mismatch for ${spec}`],
         ["installed version", `installed package identity mismatch for ${spec}`],
         ["missing CLI", `installed CLI is missing for ${spec}`],
         ["wrong help", `installed CLI returned unexpected help for ${spec}`],
-    ])("rejects %s after install", (scenario, message) => {
+        ["CLI failure", "installed CLI smoke test failed with exit 2: Usage: parax"],
+    ])("rejects %s after the install attempt", (scenario, message) => {
         const result = runVerifier(scenario);
         expect(result.code).toBe(1);
         expect(result.stderr).toBe(`published package verification failed: ${message}\n`);
