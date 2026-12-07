@@ -139,7 +139,7 @@ describe("gen-design-runtime", () => {
     });
     test.each(["consultation", "shotgun"])("%s composes existing setup and loop", (mode) => {
         const entry = {...ctx, skillName: `design-${mode}`};
-        expect(genDesignRuntime(entry, mode)).toBe(`${genDesignSetup(entry)}\n\n${genDesignShotgunLoop(entry)}`);
+        expect(genDesignRuntime(ctx, mode)).toBe(`${genDesignSetup(entry)}\n\n${genDesignShotgunLoop(entry)}`);
     });
     test("keeps the imagegen backend on both hosts", () => {
         expect(genDesignSetup(ctx)).toContain('parax-design.ts" imagegen');
@@ -152,9 +152,9 @@ describe("gen-design-runtime", () => {
         expect(genDesignSetup({...ctx, skillName: "design-consultation"})).toContain("Generate A, B and C before publishing the Board");
         expect(genDesignSetup({...ctx, skillName: "plan-design-review"})).toContain("Generate A, B and C before publishing the Board");
     });
-    test("only PDR keeps an image the user declined to regenerate on the Board", () => {
-        expect(genDesignShotgunLoop({...ctx, skillName: "plan-design-review"}).replace(/\s+/g, " "))
-            .toMatch(/recorded skip.*user chose to keep after a failed inspection/);
+    test("PDR publishes failed inspections retained by the user or the Autoplan parent", () => {
+        const publication = genDesignShotgunLoop({...ctx, skillName: "plan-design-review"}).split("```bash")[0]!;
+        expect(publication.replace(/\s+/g, " ")).toMatch(/recorded skip.*failed inspection.*standalone PDR.*user.*keep.*Autoplan parent decides to retain/);
         expect(genDesignShotgunLoop({...ctx, skillName: "design-consultation"}))
             .toContain("Publish the retained images after following the steps above:");
     });
@@ -176,6 +176,7 @@ describe("gen-design-runtime", () => {
         const output = genDesignOutsideVoices({...ctx, skillName: "design-review"});
         expect(output).toContain("Independent Frontend Source Check");
         expect(output).toContain("cannot replace Browser evidence");
+        expect(output).toMatch(/first check on the first screen[^:]*:[\s\S]*?1\. Is the application/);
         expect(output).toContain("write-design-outside-voices");
     });
     test("declining design suggestions skips dispatch and logging", () => {
@@ -207,7 +208,7 @@ describe("gen-design-runtime", () => {
         expect(compare).toBeGreaterThan(regenerate);
         expect(reload).toBeGreaterThan(compare);
         expect(output).toContain("A direct regeneration reply has no file to delete");
-        expect(output).toContain("retain the same source analysis, regenerate at the same retained target paths with this entry's\ngeneration rule above");
+        expect(output.replace(/\s+/g, " ")).toContain("retain the same source analysis, regenerate at the same retained target paths with this entry's generation rule above");
         const chat = output.indexOf("Without a Board, show the regenerated images");
         expect(chat).toBeGreaterThan(-1);
         expect(chat).toBeLessThan(compare);
@@ -222,20 +223,20 @@ describe("gen-design-runtime", () => {
         expect(loop).toContain('approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT"');
         expect(block(loop, 'parax-design.ts" approval write')).not.toContain('parax-design.ts" approval read');
         if (skillName === "design-shotgun") {
-            expect(loop).toContain("Reading an existing approval as input does\nnot record another approval session");
+            expect(loop.replace(/\s+/g, " ")).toContain("Reading an existing approval as input does not record another approval session");
         }
     });
     test("Board fallback is limited to server startup and malformed feedback stops", () => {
-        const output = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"});
-        expect(output).toContain("Capacity, active-version conflicts, invalid discovery, and HTML or\npublication errors stop at their actual failure");
+        const output = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
+        expect(output).toContain("Capacity, active-version conflicts, invalid discovery, and HTML or publication errors stop at their actual failure");
         expect(output).toContain("If the Board server cannot start, Read the actual images");
         expect(output).toContain("It strictly parses other-Board files before ignoring them");
         const chat = output.indexOf("With no published Board, skip the URL wait and feedback read");
         expect(chat).toBeGreaterThan(-1);
         expect(chat).toBeLessThan(output.indexOf('parax-design.ts" feedback read'));
-        expect(output).toContain("A bad\nfile stops the loop");
-        expect(output).toContain("Otherwise keep\n  waiting. A direct reply needs no feedback file");
-        expect(output.replace(/\s+/g, " ")).toContain("Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection");
+        expect(output).toContain("A bad file stops the loop");
+        expect(output).toContain("Otherwise keep waiting. A direct reply needs no feedback file");
+        expect(output).toContain("Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection");
     });
 
     test("images are generated only after the inputs are confirmed, in the directory under designs/", () => {
@@ -248,7 +249,9 @@ describe("gen-design-runtime", () => {
     test("Shotgun generates in parallel with bounded retries and falls back to one by one", () => {
         const output = genDesignSetup({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
         expect(output).toContain("Generate the variants in parallel: dispatch one subagent per variant");
-        expect(output).toContain("when rate-limited, wait a few seconds and retry, at most 3 times; when the command succeeds but the output is missing or empty, retry once; when inspection fails, regenerate once");
+        expect(output).toContain("when rate-limited, wait a few seconds and retry, at most 3 times");
+        expect(output).toContain("exits with code 1, its stdout JSON reports `exit_code:0`, and the exact target image is missing or empty, retry once");
+        expect(output).toContain("when inspection fails, regenerate once");
         expect(output).toContain("If every variant failed, switch to generating them one by one in order and tell the user.");
     });
 
@@ -257,7 +260,10 @@ describe("gen-design-runtime", () => {
         expect(consultation).toContain("Save or copy its selected result to that item's exact target path.");
         expect(consultation).toContain("Dispatch generation for all of the images together");
         expect(consultation).not.toContain("before starting the next item");
-        expect(genDesignSetup({...ctx, skillName: "design-shotgun", hostName: "codex"})).toContain("Generate the variants in parallel");
+        const shotgun = genDesignSetup({...ctx, skillName: "design-shotgun", hostName: "codex"}).replace(/\s+/g, " ");
+        expect(shotgun).toContain("Generate the variants in parallel");
+        expect(shotgun).toMatch(/succeeds[^;]*output is missing or empty, retry once/);
+        expect(shotgun).not.toContain("exit_code");
         expect(genDesignSetup({...ctx, skillName: "plan-design-review", hostName: "codex"})).toContain("Generate the images one by one in order");
     });
 
@@ -271,10 +277,16 @@ describe("gen-design-runtime", () => {
 
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s inspects every image against the full brief", (skillName) => {
         const output = genDesignSetup({...ctx, skillName}).replace(/\s+/g, " ");
-        expect(output).toContain("headings, labels and body copy are legible with no misspellings; every required element is present; the layout and interface are coherent and look like a real product interface rather than a collage");
-        expect(output).toContain(skillName === "plan-design-review"
-            ? "A concrete problem counts as a failed inspection: flag that image with its issue; in standalone PDR, offer to regenerate it and keep it for the Board if the user declines; inside Autoplan, follow the parent's decision rules."
-            : "A concrete problem counts as a failed inspection: regenerate that image.");
+        expect(output).toContain("headings, labels and body copy are legible with no misspellings");
+        expect(output).toContain("every required element is present");
+        expect(output).toContain("the layout and interface are coherent and look like a real product interface rather than a collage");
+        const failure = output.split("A concrete problem counts as a failed inspection:")[1]?.split("Retain one inspection result")[0];
+        if (skillName === "plan-design-review") {
+            expect(failure).toMatch(/flag that image.*issue.*standalone PDR.*offer to regenerate.*keep it for the Board if the user declines/);
+            expect(failure).toMatch(/inside Autoplan.*parent's decision rules/);
+        } else {
+            expect(failure).toContain("regenerate that image");
+        }
     });
 
     test("each entry has its own exit when the image capability is unavailable", () => {
@@ -332,7 +344,10 @@ describe("gen-design-runtime", () => {
         for (const marker of ["`[codex]`", "`[subagent]`", "`[cross-model]`"]) {
             expect(output).toContain(marker);
         }
-        expect(output).toContain("Feels premium without decorative shadows");
+        const scorecard = output.split("LITMUS SCORECARD")[1]!;
+        expect(scorecard).toContain("purpose clear above the fold");
+        expect(scorecard).toContain("Motion improves hierarchy or atmosphere");
+        expect(scorecard).toContain("Feels premium without decorative shadows");
         expect(output).toMatch(/CONFIRMED.*DISAGREE.*NOT SPEC'D/);
     });
 
@@ -387,6 +402,8 @@ describe("gen-design-runtime", () => {
         expect(automatic).toContain("same complete current Plan and design questions");
         expect(automatic).toContain("preceding requirement findings and disagreements only to Codex");
         expect(automatic).toContain("Do not include the blind answer");
+        expect(automatic).toContain("If Bash supports a 720000ms foreground timeout, use it");
+        expect(automatic).toContain("Otherwise start the command in the background and wait for the same call to finish");
         expect(automatic).toContain("When Codex is disabled or unavailable, still run the blind review");
         expect(automatic).toContain('`status:"ok"` with non-empty `agent_text`');
         expect(automatic).toContain("Continue at Synthesis and Audit below");
@@ -575,9 +592,10 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         const plan = publishCasePlan(ROOT, fx.repo, fx.env, "Improve the sample queue.", "Keep keyboard navigation.");
         const source = block(genDesignOutsideVoices({...ctx, skillName}), command)
             .replace('<clean|issues_found>', "issues_found").replace("<source>", "codex-only");
-        const readback = ok(fx, source, {PLAN_FILE: plan});
-        expect(readback.trim()).not.toBe("");
+        const receipt = JSON.parse(ok(fx, source, {PLAN_FILE: plan}));
+        expect(receipt.ledgerPath).toBe(join(fx.project, "main-reviews.jsonl"));
         const records = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read').split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
+        expect(receipt.records).toEqual(records);
         expect(records).toHaveLength(1);
         expect(records[0]).toMatchObject({type: "design-outside-voices", status: "issues_found", source: "codex-only"});
         expect(records[0]!.plan).toBe(bound ? basename(plan) : undefined);

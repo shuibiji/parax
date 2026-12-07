@@ -126,7 +126,7 @@ without reading Codex's conclusions. Both return concrete issue, impact, severit
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
 Give Codex the following checks: classify the page as marketing/landing, app UI, or hybrid,
-apply the matching design rules, and answer all seven litmus checks:
+apply the matching design rules, and judge the first check on the first screen. Answer all seven litmus checks:
 1. Is the application, service, or screen purpose immediately recognizable?
 2. Is there one strong visual anchor?
 3. Can the page be understood by scanning headlines alone?
@@ -196,12 +196,12 @@ missing voice or an unanswered check is not consensus or a pass:
 INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
 
 Check                                         Claude  Codex  Consensus
-Application or screen purpose unmistakable     —       —      —
+App/service/screen purpose clear above the fold —       —      —
 One strong visual anchor                      —       —      —
 Scannable by headlines only                    —       —      —
 Each section has one job                      —       —      —
 Cards actually necessary                       —       —      —
-Motion improves hierarchy                      —       —      —
+Motion improves hierarchy or atmosphere        —       —      —
 Feels premium without decorative shadows       —       —      —
 Hard rejections triggered                      —       —      —
 ```

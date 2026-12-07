@@ -379,7 +379,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen \
   --output "<exact target image path>" || exit $?
 ```
 
-This command uses Codex `$imagegen`, saves and validates the selected image, and returns its exact path.
+This command uses Codex `$imagegen`. Keep its exit status and stdout JSON for this attempt. On success, use the validated image path.
 
 Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection.
 
@@ -391,7 +391,7 @@ Report changed paths and the first unfinished step on failure.
 Generate the variants in parallel: dispatch one subagent per variant, each using this host's
 image entry above with its own complete brief and exact target path. Each subagent generates its
 image, inspects it as described below, and retries within these limits: when rate-limited, wait a few
-seconds and retry, at most 3 times; when the command succeeds but the output is missing or empty,
+seconds and retry, at most 3 times; when imagegen exits with code 1, its stdout JSON reports `exit_code:0`, and the exact target image is missing or empty,
 retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
 variant failed, switch to generating them one by one in order and tell the user.
 

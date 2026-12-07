@@ -77,9 +77,7 @@ findings above. Apply the same scope, design-system exemptions and three disposi
  * @returns 静态检查、发现分流、记录写入和可选 Codex 检查的规则
  */
 export function genDesignReviewLite(hostName: string): string {
-    return `## Design Review Lite — frontend diffs only
-
-Use Ship's existing diff and actual changed frontend paths, including untracked frontend sources.
+    return `Use Ship's existing diff and actual changed frontend paths, including untracked frontend sources.
 If the diff is unavailable, report the error and leave this pass unrecorded.
 A frontend test can also match the scope flag. Skip silently without a ledger row only if Ship
 found no changed frontend implementation paths.

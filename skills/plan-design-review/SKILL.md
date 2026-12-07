@@ -891,7 +891,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen \
   --output "<exact target image path>" || exit $?
 ```
 
-This command uses Codex `$imagegen`, saves and validates the selected image, and returns its exact path.
+This command uses Codex `$imagegen`. Keep its exit status and stdout JSON for this attempt. On success, use the validated image path.
 
 Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Continue the complete text review without a new image approval.
 
@@ -925,7 +925,7 @@ An output path or successful generation never substitutes for this inspection.
 
 Set `_DESIGN_IMAGES` to the comma-separated exact paths of the current retained list, in display
 order. This list alone supplies the Board's images. Labels come from their filenames; ratings and
-selection retain those identities. Publish all three generated images once each has an inspection result. A recorded skip is enough when inspection was unavailable. Include any image the user chose to keep after a failed inspection:
+selection retain those identities. Publish all three generated images once each has an inspection result. A recorded skip is enough when inspection was unavailable. After a failed inspection, include the image if the standalone PDR user chooses to keep it or if the Autoplan parent decides to retain it:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" compare \
@@ -1089,7 +1089,8 @@ installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ 
 at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high
 ```
 
-The adapter uses cached search and allows ten minutes. Wait for its terminal JSON; only
+The adapter uses cached search and allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish. Read its terminal JSON; only
 `status:"ok"` with non-empty `agent_text` is usable. When Codex is disabled or unavailable, still run
 the blind review and skip the contextual call. A failed, timed-out, empty, or partial answer is not a
 usable voice. Keep the actual failure and any usable other result; with neither, explain the limit
@@ -1154,12 +1155,12 @@ missing voice or an unanswered check is not consensus or a pass:
 INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
 
 Check                                         Claude  Codex  Consensus
-Application or screen purpose unmistakable     —       —      —
+App/service/screen purpose clear above the fold —       —      —
 One strong visual anchor                      —       —      —
 Scannable by headlines only                    —       —      —
 Each section has one job                      —       —      —
 Cards actually necessary                       —       —      —
-Motion improves hierarchy                      —       —      —
+Motion improves hierarchy or atmosphere        —       —      —
 Feels premium without decorative shadows       —       —      —
 Hard rejections triggered                      —       —      —
 ```

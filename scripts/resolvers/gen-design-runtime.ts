@@ -14,7 +14,8 @@ export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
     if (rawMode !== "consultation" && rawMode !== "shotgun") {
         throw new Error(`DESIGN_RUNTIME requires consultation or shotgun — got ${rawMode ?? "(none)"}`);
     }
-    return `${genDesignSetup(ctx)}\n\n${genDesignShotgunLoop(ctx)}`;
+    const entry = {...ctx, skillName: `design-${rawMode}`};
+    return `${genDesignSetup(entry)}\n\n${genDesignShotgunLoop(entry)}`;
 }
 
 /**
@@ -22,7 +23,8 @@ export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
  * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
 export function genDesignSetup(ctx: BuildContext): string {
-    const backend = (ctx.hostName ?? "claude") === "codex"
+    const codex = ctx.hostName === "codex";
+    const backend = codex
         ? `Use the current Codex host's \`$imagegen\` with each complete confirmed brief. If the entry did not check
 this built-in skill, check availability before generating. Save or copy its selected result to that item's exact target path.`
         : `If no capability result was retained at entry, check the Codex image backend with \`command -v codex\`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as \`'\\''\`:
@@ -33,7 +35,7 @@ bun "\${PARAX_ROOT}/bin/parax-design.ts" imagegen \\
   --output "<exact target image path>" || exit $?
 \`\`\`
 
-This command uses Codex \`$imagegen\`, saves and validates the selected image, and returns its exact path.`;
+This command uses Codex \`$imagegen\`. Keep its exit status and stdout JSON for this attempt. On success, use the validated image path.`;
     const shotgun = ctx.skillName === "design-shotgun";
     const consultation = ctx.skillName === "design-consultation";
     const failure = shotgun
@@ -58,7 +60,9 @@ after the allowed retries, report the unfinished item and offer to regenerate it
         ? `Generate the variants in parallel: dispatch one subagent per variant, each using this host's
 image entry above with its own complete brief and exact target path. Each subagent generates its
 image, inspects it as described below, and retries within these limits: when rate-limited, wait a few
-seconds and retry, at most 3 times; when the command succeeds but the output is missing or empty,
+seconds and retry, at most 3 times; ${codex
+        ? "when image generation succeeds but the output is missing or empty"
+        : "when imagegen exits with code 1, its stdout JSON reports `exit_code:0`, and the exact target image is missing or empty"},
 retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
 variant failed, switch to generating them one by one in order and tell the user.`
         : consultation
@@ -164,7 +168,7 @@ without the conflict check.
 Set \`_DESIGN_IMAGES\` to the comma-separated exact paths of the current retained list, in display
 order. This list alone supplies the Board's images. Labels come from their filenames; ratings and
 selection retain those identities. ${keepsDeclinedImage
-        ? "Publish all three generated images once each has an inspection result. A recorded skip is enough when inspection was unavailable. Include any image the user chose to keep after a failed inspection:"
+        ? "Publish all three generated images once each has an inspection result. A recorded skip is enough when inspection was unavailable. After a failed inspection, include the image if the standalone PDR user chooses to keep it or if the Autoplan parent decides to retain it:"
         : "Publish the retained images after following the steps above:"}
 
 \`\`\`bash
@@ -296,12 +300,12 @@ const LITMUS_SCORECARD = `\`\`\`text
 INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
 
 Check                                         Claude  Codex  Consensus
-Application or screen purpose unmistakable     —       —      —
+App/service/screen purpose clear above the fold —       —      —
 One strong visual anchor                      —       —      —
 Scannable by headlines only                    —       —      —
 Each section has one job                      —       —      —
 Cards actually necessary                       —       —      —
-Motion improves hierarchy                      —       —      —
+Motion improves hierarchy or atmosphere        —       —      —
 Feels premium without decorative shadows       —       —      —
 Hard rejections triggered                      —       —      —
 \`\`\``;
@@ -333,7 +337,7 @@ without reading Codex's conclusions. Both return concrete issue, impact, severit
 file:line. Do not send either call to audit the Plan or repeat the running-page browser audit.
 
 Give Codex the following checks: classify the page as marketing/landing, app UI, or hybrid,
-apply the matching design rules, and answer all seven litmus checks:
+apply the matching design rules, and judge the first check on the first screen. Answer all seven litmus checks:
 ${LITMUS_CHECKS.map((item, index) => `${index + 1}. ${item}`).join("\n")}
 Check seven hard rejections separately: ${HARD_REJECTIONS.join("; ")}. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
@@ -410,7 +414,8 @@ the same complete current Plan and design questions above.
 printf '%s\\n\\n%s' "${FILESYSTEM_BOUNDARY}" "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high
 \`\`\`
 
-The adapter uses cached search and allows ten minutes. Wait for its terminal JSON; only
+The adapter uses cached search and allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
+Otherwise start the command in the background and wait for the same call to finish. Read its terminal JSON; only
 \`status:"ok"\` with non-empty \`agent_text\` is usable. When Codex is disabled or unavailable, still run
 the blind review and skip the contextual call. A failed, timed-out, empty, or partial answer is not a
 usable voice. Keep the actual failure and any usable other result; with neither, explain the limit

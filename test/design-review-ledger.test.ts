@@ -137,27 +137,32 @@ describe("Design review ledger producers", () => {
             outside.replace("<clean|issues_found>", "clean").replace("<source>", "unavailable"),
             lite.replace("<clean|issues_found>", "clean").replace('"frontend_files":N', '"frontend_files":1').replace(/:N\b/g, ":0"),
         ];
-        for (const source of commands) {
+        const env = {...process.env, HOME: fx.home, PARAX_PROJECT_SLUG: "repo", PARAX_STATE_ROOT: join(fx.home, ".parax"),
+            TMPDIR: join(fx.home, "..", "tmp"), PARAX_ROOT: ROOT};
+        const receipts = commands.map((source) => {
             expect(source).not.toMatch(/<[^>]+>|:N\b/);
             const result = Bun.spawnSync(["bash", "-c", source], {
                 cwd: fx.repo,
-                env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax"),
-                    TMPDIR: join(fx.home, "..", "tmp"), PARAX_ROOT: ROOT},
+                env,
                 stdout: "pipe",
                 stderr: "pipe",
             });
             expect(result.exitCode, `${source}\n${result.stderr.toString()}`).toBe(0);
-        }
+            return JSON.parse(result.stdout.toString());
+        });
 
         const read = Bun.spawnSync(["bun", join(ROOT, "bin/parax-review-log.ts"), "read"], {
             cwd: fx.repo,
-            env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax"),
-                TMPDIR: join(fx.home, "..", "tmp")},
+            env,
             stdout: "pipe",
             stderr: "pipe",
         });
         expect(read.exitCode, read.stderr.toString()).toBe(0);
         const records = JSON.parse(read.stdout.toString().split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
+        for (const [index, receipt] of receipts.entries()) {
+            expect(receipt.ledgerPath).toBe(join(fx.home, ".parax", "projects", "repo", "main-reviews.jsonl"));
+            expect(receipt.records).toEqual([records[index]]);
+        }
         expect(records.map((record) => record.type)).toEqual(["design-outside-voices", "design-review-lite"]);
         expect(records[0]).toMatchObject({status: "clean", source: "unavailable"});
         expect(records[0]).not.toHaveProperty("plan");

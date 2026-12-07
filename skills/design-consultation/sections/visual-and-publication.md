@@ -81,7 +81,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen \
   --output "<exact target image path>" || exit $?
 ```
 
-This command uses Codex `$imagegen`, saves and validates the selected image, and returns its exact path.
+This command uses Codex `$imagegen`. Keep its exit status and stdout JSON for this attempt. On success, use the validated image path.
 
 Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Return to the caller: when the user has not skipped previews, the caller writes the HTML preview; when the user skipped previews, go to text confirmation. Neither produces a new image approval.
 

@@ -33,6 +33,12 @@ function expectExemptions(text: string): void {
 }
 
 describe("genDesignReviewLite", () => {
+    test("the generated Ship section has no consecutive level-two headings", () => {
+        const section = readFileSync(join(import.meta.dir, "../skills/ship/sections/design-review-lite.md"), "utf8");
+        expect(section).toContain("## Step 10: Design Review Lite");
+        expect(section).not.toMatch(/^## [^\n]+\n\s*## /m);
+    });
+
     test("skips diffs without frontend changes and writes nothing", () => {
         for (const output of [CLAUDE, CODEX]) {
             const text = flat(output);
