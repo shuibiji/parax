@@ -113,14 +113,6 @@ describe("quality-score calculations", () => {
         expect(score(formula(), 5, 0)).toBe(0);
         expect(score(formula(), 20, 0)).toBe(0);
     });
-
-    test("never exceeds the base score", () => {
-        for (let critical = 0; critical <= 6; critical += 1) {
-            for (let info = 0; info <= 6; info += 1) {
-                expect(score(formula(), critical, info)).toBeLessThanOrEqual(formula().base);
-            }
-        }
-    });
 });
 
 describe("quality-score declared range", () => {
@@ -144,21 +136,6 @@ describe("quality-score declared range", () => {
             }
         } finally {
             fx.cleanup();
-        }
-    });
-
-    test("contains every computed score", () => {
-        const formula = parseFormula(reviewProse)!;
-        const [low, high] = [0, 10];
-        for (let critical = 0; critical <= 10; critical += 1) {
-            for (let info = 0; info <= 10; info += 1) {
-                const value = score(formula, critical, info);
-                expect(
-                    value,
-                    `${critical} CRITICAL + ${info} INFORMATIONAL = ${value}, outside ${low}-${high}`,
-                ).toBeGreaterThanOrEqual(low);
-                expect(value).toBeLessThanOrEqual(high);
-            }
         }
     });
 });

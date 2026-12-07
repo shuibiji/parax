@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
-import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {genChecklistSelection, genReviewParallelChecklists} from "../scripts/resolvers/gen-review-parallel-checklists.ts";
 
@@ -40,17 +40,21 @@ describe("gen-review-parallel-checklists", () => {
         expect(domain).toContain("checklist_data_migration");
         expect(gap).toContain('once with `task_name: "checklist_gap_sweep"`');
         for (const dispatch of [domain, gap]) {
-            for (const marker of ["spawn_agent", 'fork_turns: "none"', "returned canonical `task_name`", "FINAL_ANSWER", "Sender", "Payload", "wait_agent", "timeout_ms: 300000"]) {
+            for (const marker of ["spawn_agent", 'fork_turns: "none"', "returned canonical `task_name`"]) {
                 expect(dispatch).toContain(marker);
             }
-            expect(dispatch).toContain("Handle user input first: honor requests to pause, stop or change the review");
-            expect(dispatch).toContain("use its `Payload` as that checklist's result, regardless of arrival order");
-            expect(dispatch).toMatch(/A wait timeout[^\n]*?leaves the task open/);
-            expect(dispatch).toContain("without busy-polling or starting a replacement");
-            expect(dispatch).toMatch(/dispatch creates no task[^\n]+dispatched:false, reason:"error"/);
         }
+        for (const marker of ["FINAL_ANSWER", "Sender", "Payload", "wait_agent", "timeout_ms: 300000"]) {
+            expect(domain).toContain(marker);
+        }
+        expect(domain).toContain("Handle user input first: honor requests to pause, stop or change the review");
+        expect(domain).toContain("use its `Payload` as that checklist's result, regardless of arrival order");
+        expect(domain).toMatch(/A wait timeout[^\n]*?leaves the task open/);
+        expect(domain).toContain("without busy-polling or starting a replacement");
+        expect(domain).toMatch(/dispatch creates no task[^\n]+dispatched:false, reason:"error"/);
+        expect(gap).toContain("Collect its result using the rules under **Parallel dispatch**.");
         const claude = genReviewParallelChecklists(consumer);
-        expect(claude).toContain("If `baseState` is `unresolvable` or `diffLines >= 50`, launch all selected checklist reviewers in one message");
+        expect(claude).toContain("launch all selected checklist reviewers in one message if the line count is unknown or `diffLines >= 50`");
         expect(claude).toContain("Pass `run_in_background: false` on every checklist Agent call");
         expect(claude).toContain("If activated, launch ONE more subagent via the Agent tool with `run_in_background: false`.");
     });
@@ -70,6 +74,16 @@ describe("gen-review-parallel-checklists", () => {
         expect(genChecklistSelection()).not.toContain("simplification");
     });
 
+    test.each(["claude", "codex"])("%s distinguishes a missing target from a failed line count", (host) => {
+        const output = genReviewParallelChecklists("review", host);
+        const selection = output.slice(output.indexOf("### Select checklists"), output.indexOf("**If `baseState` is `no-diff`"));
+        expect(selection).toContain("If `REPO_ROOT` or `DIFF_BASE` is empty, the parent reports one CRITICAL `review-integrity` finding");
+        expect(selection).toContain('Record all eight domain checklists and simplification as `{dispatched:false, reason:"error"}`');
+        expect(selection).toContain("Do not read checklist material, query learnings, dispatch tasks or activate the gap sweep.");
+        expect(selection).toContain("If both values are present, only the line count failed. LOAD all eight checklists and the simplification material, then run them in parallel.");
+        expect(output).toContain("**Parallel dispatch.** With nonempty `REPO_ROOT` and `DIFF_BASE`");
+    });
+
     test("keeps the selected base for both readers and skips only unavailable history", () => {
         const output = genReviewParallelChecklists("review");
         expect(output.match(/Repository root: \{REPO_ROOT\}/g)).toHaveLength(2);
@@ -78,10 +92,10 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("Skip this lookup if there is no in-scope checklist that history could remove.");
     });
 
-    test("all three finding examples parse as JSON lines", () => {
+    test("the domain and gap examples parse as JSON lines", () => {
         const output = genReviewParallelChecklists("review");
         const examples = [...output.matchAll(/^\s*`(\{[^\n]+\})`\n\s*Required fields:/gm)];
-        expect(examples).toHaveLength(3);
+        expect(examples).toHaveLength(2);
         for (const [, line] of examples) {
             const finding = JSON.parse(line!);
             expect(["CRITICAL", "INFORMATIONAL"]).toContain(finding.severity);
@@ -89,14 +103,17 @@ describe("gen-review-parallel-checklists", () => {
         }
     });
 
-    test("the simplification reviewer reports only unrequested structure in its own output shape", () => {
+    test("the simplification task uses the output protocol and example in its supplied material", () => {
         const text = genReviewParallelChecklists("review");
         const formats = text.split('{full checklist text}"')[1]!;
-        const output = formats.split("**Ordinary findings format:**")[0]!.replace(/\s+/g, " ");
-        expect(output).toContain("Categories: `delete` (dead code, unused extension points or speculative features that need no replacement), `stdlib`, `native`, `speculative` (a one-implementation abstraction, configuration nobody sets, or a layer with one caller), `shrink` (the same behavior in at least five fewer lines; show the shorter form).");
-        expect(output).toContain("Keep tests, error paths, boundary handling, input validation, security measures and accessibility guarantees; necessary smoke tests, self-checks and explicitly required structure are not deletion targets.");
-        expect(output).toContain("This checklist is advisory only: it reports structure suggestions, never defects; functional, security, compatibility and data defects belong to the other checklists. Output NO FINDINGS when there is no suggestion.");
-        expect(output).toContain("Required fields: severity (always INFORMATIONAL), confidence, path, category, summary, advisory (always true), checklist (always simplification). Optional: line, fix, evidence, lines_removable");
+        const advice = formats.split("**Ordinary findings format:**")[0]!;
+        expect(advice).toContain("Follow the Output section of the supplied `simplification.md` checklist.");
+        const material = readFileSync(join(import.meta.dir, "../skills/checklists/references/simplification.md"), "utf8");
+        const example = material.split("## Output")[1]!.match(/^`(\{[^\n]+\})`$/m)![1]!;
+        expect(JSON.parse(example)).toMatchObject({
+            severity: "INFORMATIONAL", confidence: expect.any(Number), path: expect.any(String),
+            category: "native", summary: expect.any(String), advisory: true, checklist: "simplification",
+        });
     });
 
     test("suggestions are listed after normal findings, excluded from counts and score, and always asked", () => {
@@ -119,6 +136,8 @@ describe("gen-review-parallel-checklists", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
         expect(output).toContain("Merge reports of the same issue at the same location in this review into one, keeping the highest confidence.");
         expect(output).toContain("When the merged finding came from 2+ different checklists, tag **MULTI-CHECKLIST CONFIRMED ({checklist names})** and add 1 to its confidence (cap 10).");
+        expect(output).toContain("without a quote of the motivating source lines, an unverified finding stays at confidence 4 in the appendix even after the multi-checklist +1.");
+        expect(output).toContain("the same issue, location and confidence rules as in the domain round");
     });
 
     test("normal findings use the fixed fields, omit test_stub for design-only findings, and non-JSON lines are skipped", () => {
@@ -182,7 +201,7 @@ describe("gen-review-parallel-checklists", () => {
 
     test("the gap sweep receives suggestions with their attribute and a failed sweep is recorded as an error", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
-        expect(output).toContain("**Activation:** `diffLines > 200` OR any checklist produced a CRITICAL finding OR `baseState` is `unresolvable`.");
+        expect(output).toContain("**Activation:** Both `REPO_ROOT` and `DIFF_BASE` must be nonempty. Run the sweep once if `diffLines > 200`, any checklist produced a CRITICAL finding, or `baseState` is `unresolvable` because the line count failed.");
         expect(output).toContain("Gap sweep did NOT trigger → omit it from the object entirely (not applicable, not a skip).");
         const prompt = output.slice(output.indexOf('Prompt: "', output.indexOf("### Gap sweep")));
         expect(prompt).toContain("{merged normal findings and simplification suggestions, with any advisory attributes preserved}");

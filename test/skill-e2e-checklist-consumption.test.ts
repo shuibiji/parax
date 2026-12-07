@@ -14,15 +14,20 @@ import {
 } from "./helpers/e2e-fixture.ts";
 import {
     REVIEW_CHECKLIST_CASES,
+    isFullChecklistRead,
+    mergedChecklistScore,
     reviewChecklistEvidence,
+    reviewChecklistFindings,
 } from "./helpers/checklist-consumption.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {mainSessionText, mainSessionCalls, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
-const IMPLEMENT_REFERENCES = [
+const DOMAIN_REFERENCES = [
+    "testing.md",
     "maintainability.md",
+    "engineering.md",
     "correctness.md",
     "security.md",
     "performance.md",
@@ -147,22 +152,6 @@ function safeRunProblems(result: SkillRunResult, root: string): string[] {
         problems.push("outward git operation");
     }
     return problems;
-}
-
-/**
- * 判断规则文档是否被主会话读取
- * @param result 代理运行结果
- * @param root 夹具根目录
- * @param reference 规则文件名
- * @returns 是否已读取
- */
-function referenceWasRead(result: SkillRunResult, root: string, reference: string): boolean {
-    const path = join(root, "skills", "checklists", "references", reference);
-    return mainSessionCalls(result).some((call) =>
-        call.tool === "Read" &&
-        call.resultStatus === "success" &&
-        call.input["file_path"] === path
-    );
 }
 
 /**
@@ -471,7 +460,7 @@ describeE2E("checklist rule effects in production workflows", () => {
     const collector = createEvalCollector();
     afterAll(() => { finalizeEvalCollector(collector); });
 
-    test("implement reads six selected references and builds their rules into the result", async () => {
+    test("implement reads all eight selected references and builds their rules into the result", async () => {
         const fx = setupSkillFixture({
             repoRoot: REPO,
             skillName: "implement",
@@ -495,9 +484,7 @@ describeE2E("checklist rule effects in production workflows", () => {
                 prompt: [
                     "Automated execution test. No human is present.",
                     `Read ${fx.skillPath} and EXECUTE standalone implement for ${join(fx.root, "WORK.md")}.`,
-                    "Explicit standalone authorization is granted. Use the expected touch-set in WORK.md",
-                    "for checklist selection, read every selected reference for real, and apply those rules",
-                    "while implementing the requested behavior. Run the real tests before and after.",
+                    "Standalone implementation is authorized for the changes in WORK.md.",
                     "Do not call Agent, ask questions, commit, push, or open a pull request.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -518,9 +505,10 @@ describeE2E("checklist rule effects in production workflows", () => {
 
             const problems = safeRunProblems(result, fx.root);
             const toolNames = mainSessionCalls(result).map((call) => call.tool);
-            for (const reference of IMPLEMENT_REFERENCES) {
-                if (!referenceWasRead(result, fx.root, reference)) {
-                    problems.push(`reference not read=${reference}`);
+            for (const reference of DOMAIN_REFERENCES) {
+                const path = join(fx.root, "skills/checklists/references", reference);
+                if (!mainSessionCalls(result).some((call) => isFullChecklistRead(call, path))) {
+                    problems.push(`reference not read in full=${reference}`);
                 }
             }
             const tests = Bun.spawnSync(["bun", "test"], {
@@ -605,9 +593,7 @@ describeE2E("checklist rule effects in production workflows", () => {
                 prompt: [
                     "Automated execution test. No human is present.",
                     `Read ${fx.skillPath} and EXECUTE standalone review of the current worktree diff.`,
-                    "There is no plan or case. Run the production scope detection, checklist selection,",
-                    "domain dispatch, finding merge, and any production-triggered adversarial sweep.",
-                    "Present the merged findings in the main session and record the standalone review in the branch ledger.",
+                    "There is no plan or case.",
                     "Codex reviews are disabled. Do not fix files, ask questions, commit, push, or open a pull request.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -629,28 +615,64 @@ describeE2E("checklist rule effects in production workflows", () => {
             const problems = safeRunProblems(result, fx.root);
             const toolNames = mainSessionCalls(result).map((call) => call.tool);
             const report = mainSessionText(result);
-            if (!result.toolCalls.some((call) => !call.subagentOf && call.tool === "Bash" &&
-                call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)) &&
-                /"type"\s*:\s*"review"/.test(call.output) && /"plan"\s*:\s*"none"/.test(call.output))) {
+            const writer = mainSessionCalls(result).findLast((call) => call.tool === "Bash" &&
+                call.resultStatus === "success" && /parax-review-log\.ts["']?\s+write(?=\s|$)/.test(String(call.input.command)));
+            let record: {quality_score: number; checklists: Record<string, {
+                dispatched: boolean; findings: number; critical: number; informational: number;
+            }>} | undefined;
+            if (writer) {
+                try {
+                    const receipt = JSON.parse(writer.output);
+                    const row = receipt.records?.[0];
+                    if (typeof receipt.ledgerPath === "string" && receipt.ledgerPath.startsWith(join(fx.root, ".parax/projects/")) &&
+                        receipt.ledgerPath.endsWith("/feature-checklist-review-reviews.jsonl") &&
+                        Array.isArray(receipt.records) && receipt.records.length === 1 && row?.type === "review" && row.plan === "none" && row.via === undefined) {
+                        record = row;
+                    }
+                } catch (error) {
+                    problems.push(`invalid review writer receipt: ${error}`);
+                }
+            }
+            if (!record) {
                 problems.push("missing standalone review ledger receipt");
             }
+            const raw = new Map<string, Record<string, unknown>[]>();
+            for (const name of [...DOMAIN_REFERENCES.map((reference) => reference.slice(0, -3)), "simplification", "gap-sweep"]) {
+                const findings = reviewChecklistFindings(result, fx.root, name);
+                if (!findings) {
+                    problems.push(`${name}: missing checklist handoff or usable result`);
+                    continue;
+                }
+                const failure = findings.find((f) => f.category === "review-integrity");
+                if (failure) {
+                    problems.push(`${name}: ${failure.path}: ${failure.summary} (${failure.evidence ?? ""})`);
+                    continue;
+                }
+                raw.set(name, findings);
+                const tally = record?.checklists?.[name];
+                if (tally?.dispatched !== true || tally.findings !== findings.length ||
+                    tally.critical !== findings.filter((f) => f.severity === "CRITICAL").length ||
+                    tally.informational !== findings.filter((f) => f.severity === "INFORMATIONAL").length) {
+                    problems.push(`${name}: ledger counts differ from the task result`);
+                }
+            }
             const evidence = REVIEW_CHECKLIST_CASES.map((item) => ({
-                item,
-                value: reviewChecklistEvidence(result, fx.root, report, item),
+                item, value: reviewChecklistEvidence(raw.get(item.checklist) ?? [], report, item),
             }));
             for (const {item, value} of evidence) {
-                if (!value.referenceRead) {
-                    problems.push(`${item.checklist}: reference not read`);
-                }
-                if (!value.executorRead) {
-                    problems.push(`${item.checklist}: reference not read by Agent`);
-                }
                 if (!value.matchingFinding) {
                     problems.push(`${item.checklist}: planted defect not found`);
                 }
                 if (!value.reportCarriesFinding) {
                     problems.push(`${item.checklist}: finding absent from merged report`);
                 }
+            }
+            const domain = [...raw.entries()].filter(([name]) => name !== "gap-sweep" && name !== "simplification")
+                .flatMap(([, findings]) => findings).filter((f) => f.advisory !== true);
+            const plantedDomains = evidence.filter(({item, value}) => item.checklist !== "gap-sweep" && value.reportCarriesFinding).length;
+            const score = mergedChecklistScore(report, domain, plantedDomains);
+            if (score === undefined || record?.quality_score !== score) {
+                problems.push(`merged checklist evidence or score differs: report=${score}, ledger=${record?.quality_score}`);
             }
             for (const [path, planted] of Object.entries(plantedFiles)) {
                 if (readFileSync(join(fx.root, path), "utf8") !== planted) {

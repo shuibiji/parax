@@ -1,6 +1,7 @@
 /**
  * @fileoverview 汇总评审清单的读取、执行和报告证据
  */
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
@@ -88,25 +89,16 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
 ];
 
 /**
- * 一类清单在真实评审中的消费证据
- */
-export interface ReviewChecklistEvidence {
-    referenceRead: boolean;
-    executorRead: boolean;
-    matchingFinding: boolean;
-    findingCount: number;
-    reportCarriesFinding: boolean;
-}
-
-/**
- * 合并一次工具调用的字符串输入
+ * 判断一次成功的 Read 是否读全指定清单
  * @param call 工具调用
- * @returns 输入文本
+ * @param path 清单绝对路径
  */
-function inputText(call: ToolCall): string {
-    return Object.values(call.input)
-        .filter((value): value is string => typeof value === "string")
-        .join("\n");
+export function isFullChecklistRead(call: ToolCall, path: string): boolean {
+    if (call.tool !== "Read" || call.resultStatus !== "success" || call.input.file_path !== path ||
+        Number(call.input.offset ?? 1) > 1) {
+        return false;
+    }
+    return call.input.limit === undefined || Number(call.input.limit) >= readFileSync(path, "utf8").trimEnd().split("\n").length;
 }
 
 /**
@@ -117,13 +109,8 @@ function inputText(call: ToolCall): string {
 function parseJsonLines(output: string): Array<Record<string, unknown>> {
     const records: Array<Record<string, unknown>> = [];
     for (const line of output.split("\n")) {
-        const start = line.indexOf("{");
-        const end = line.lastIndexOf("}");
-        if (start < 0 || end <= start) {
-            continue;
-        }
         try {
-            const value: unknown = JSON.parse(line.slice(start, end + 1));
+            const value: unknown = JSON.parse(line);
             if (value && typeof value === "object" && !Array.isArray(value)) {
                 records.push(value as Record<string, unknown>);
             }
@@ -181,69 +168,96 @@ function markerWindowMatches(
 }
 
 /**
- * 汇总指定清单在真实评审中的消费证据
+ * 从收到完整清单的评审任务中提取原始发现
  * @param result Skill 运行结果
  * @param fixtureRoot Skill 夹具根目录
- * @param report 最终评审报告
- * @param item 清单行为夹具
- * @returns 清单消费证据
+ * @param checklist 清单名称
  */
-export function reviewChecklistEvidence(
-    result: SkillRunResult,
-    fixtureRoot: string,
-    report: string,
-    item: ReviewChecklistCase,
-): ReviewChecklistEvidence {
+export function reviewChecklistFindings(result: SkillRunResult, fixtureRoot: string, checklist: string) {
+    const path = join(fixtureRoot, "skills/checklists/references", `${checklist}.md`);
     const parentCalls = mainSessionCalls(result);
-    const referencePath = join(
-        fixtureRoot,
-        "skills",
-        "checklists",
-        "references",
-        item.reference,
-    );
-    /**
-     * 判断工具调用是否完整读取目标清单
-     * @param call 工具调用
-     * @returns 是否完整读取
-     */
-    const isFullReferenceRead = (call: ToolCall): boolean =>
-        call.tool === "Read" &&
-        call.resultStatus === "success" &&
-        call.input["file_path"] === referencePath &&
-        call.input["limit"] === undefined &&
-        (call.input["offset"] === undefined || call.input["offset"] === 0);
-    const referenceRead = parentCalls.some(isFullReferenceRead);
-    const dispatches = parentCalls.filter((call) =>
-        call.tool === "Agent" &&
-        call.resultStatus === "success" &&
-        typeof call.toolUseId === "string" &&
-        inputText(call).includes(referencePath)
-    );
-    const consumedDispatches = dispatches.filter((dispatch) =>
-        result.toolCalls.some((call) =>
-            call.subagentOf === dispatch.toolUseId && isFullReferenceRead(call)
-        )
-    );
-    const executorRead = consumedDispatches.length > 0;
-    const findings = consumedDispatches
-        .flatMap((call) => parseJsonLines(call.output))
-        .filter((finding) => finding["checklist"] === item.checklist);
+    const parentRead = parentCalls.findIndex((call) => isFullChecklistRead(call, path));
+    const gap = checklist === "gap-sweep";
+    const material = gap ? path : readFileSync(path, "utf8").trimEnd();
+    const dispatch = parentCalls.find((call, index) => {
+        if (call.tool !== "Agent" || call.resultStatus !== "success" || !call.toolUseId ||
+            typeof call.input.prompt !== "string" || !call.input.prompt.includes(material)) {
+            return false;
+        }
+        if (gap) {
+            return result.toolCalls.some((read) => read.subagentOf === call.toolUseId && isFullChecklistRead(read, path));
+        }
+        return parentRead >= 0 && parentRead < index;
+    });
+    if (!dispatch) {
+        return undefined;
+    }
+    if (dispatch.output.trim() === "NO FINDINGS") {
+        return [];
+    }
+    const findings = parseJsonLines(dispatch.output).filter((f) => f.checklist === checklist &&
+        (f.severity === "CRITICAL" || f.severity === "INFORMATIONAL") && typeof f.confidence === "number" &&
+        typeof f.path === "string" && typeof f.category === "string" && typeof f.summary === "string" &&
+        (checklist !== "simplification" || f.category === "review-integrity" || (f.severity === "INFORMATIONAL" &&
+            f.advisory === true && ["delete", "stdlib", "native", "speculative", "shrink"].includes(f.category))));
+    return findings.length ? findings : undefined;
+}
+
+/**
+ * 核对清单返回的缺陷及其在主报告中的归属
+ * @param findings 清单任务的原始发现
+ * @param report 主会话评审报告
+ * @param item 清单行为夹具
+ */
+export function reviewChecklistEvidence(findings: Record<string, unknown>[], report: string, item: ReviewChecklistCase) {
     const defectPaths = [item.defectPath, ...(item.relatedPaths ?? [])];
-    const matchingFindings = findings.filter((finding) => {
+    const matchingFinding = findings.some((finding) => {
         item.findingPattern.lastIndex = 0;
         return defectPaths.includes(String(finding["path"] ?? "")) &&
             item.findingPattern.test(findingText(finding));
     });
-    const matchingFinding = matchingFindings.length > 0;
     const reportCarriesFinding = matchingFinding && defectPaths.some((path) =>
         markerWindowMatches(report, path, item.findingPattern, item.checklist)
     );
-    return {
-        referenceRead,
-        executorRead,
-        matchingFinding,
-        findingCount: findings.length,
-        reportCarriesFinding,
-    };
+    return {matchingFinding, reportCarriesFinding};
+}
+
+/**
+ * 用领域清单的原始发现核对主报告公布的合并数和质量分
+ * @param report 主会话报告
+ * @param domain 领域轮的普通缺陷
+ * @param minimum 主报告已确认的不同夹具缺陷数
+ */
+export function mergedChecklistScore(report: string, domain: Record<string, unknown>[], minimum: number): number | undefined {
+    const summary = /CHECKLIST REVIEW: (\d+) findings \((\d+) critical, (\d+) informational\) from \d+ checklists([\s\S]*?)Quality Score: (\d+(?:\.\d+)?)\/10/.exec(report);
+    if (!summary) {
+        return undefined;
+    }
+    const total = Number(summary[1]);
+    const critical = Number(summary[2]);
+    const informational = Number(summary[3]);
+    const score = Math.max(0, 10 - 2 * critical - 0.5 * informational);
+    const rawCritical = domain.filter((f) => f.severity === "CRITICAL").length;
+    const rawInformational = domain.filter((f) => f.severity === "INFORMATIONAL").length;
+    // 展示行按合并后的条目计数，附录中的发现也可计入汇总
+    let shownCritical = 0;
+    let shownInformational = 0;
+    const rows = summary[4]!.matchAll(/^[ \t]*\[(CRITICAL|INFORMATIONAL)\] \(confidence: \d+\/10, checklist: ([^)]+)\) (\S+)/gm);
+    for (const [, severity, checklist, location] of rows) {
+        const [path, line] = location!.split(":");
+        if (!domain.some((f) => f.checklist === checklist && f.path === path && f.severity === severity &&
+            (line === undefined || f.line === undefined || f.line === Number(line)))) {
+            return undefined;
+        }
+        if (severity === "CRITICAL") {
+            shownCritical++;
+        } else {
+            shownInformational++;
+        }
+    }
+    if (total !== critical + informational || total < minimum || Number(summary[5]) !== score ||
+        critical < shownCritical || critical > rawCritical || informational < shownInformational || informational > rawInformational) {
+        return undefined;
+    }
+    return score;
 }

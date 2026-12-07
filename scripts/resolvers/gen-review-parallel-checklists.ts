@@ -118,15 +118,14 @@ export function genReviewParallelChecklists(
         );
     }
     const codex = hostName === "codex";
-    const codexCollect = `Handle user input first: honor requests to pause, stop or change the review. Otherwise, collect any \`FINAL_ANSWER\` notifications that have already arrived. Match each \`Sender\` to the returned canonical \`task_name\` and use its \`Payload\` as that checklist's result, regardless of arrival order.
-For tasks still active, use \`wait_agent\` with \`timeout_ms: 300000\`. A wait timeout, a status summary, an ordinary \`MESSAGE\` or an unrelated update leaves the task open. Keep waiting for the same task without busy-polling or starting a replacement.
-If dispatch creates no task, or the task itself fails, times out, is cancelled or ends without a usable final answer, report the actual cause and record that checklist as \`{dispatched:false, reason:"error"}\`. Keep any valid findings. Merge only after every task has finished or its failure has been recorded.`;
     const parallelDispatch = codex
-        ? `**Parallel dispatch.** If \`baseState\` is \`unresolvable\` or \`diffLines >= 50\`, call \`spawn_agent\` for every selected checklist whose material was read successfully. Launch the whole batch before waiting. Set \`fork_turns: "none"\` and pass the complete prompt below as \`message\`, including the result format for that checklist. Leave out the ${steps.inlinePass} findings and other reviewers' conclusions.
+        ? `**Parallel dispatch.** With nonempty \`REPO_ROOT\` and \`DIFF_BASE\`, call \`spawn_agent\` for every selected checklist whose material was read successfully if the line count is unknown or \`diffLines >= 50\`. Launch the whole batch before waiting. Set \`fork_turns: "none"\` and pass the complete prompt below as \`message\`, including the result format for that checklist. Leave out the ${steps.inlinePass} findings and other reviewers' conclusions.
 Give each checklist a distinct \`task_name\`, such as \`checklist_testing\` or \`checklist_data_migration\`. Save the returned canonical \`task_name\` with the checklist name.
 
-${codexCollect}`
-        : `**Parallel dispatch.** If \`baseState\` is \`unresolvable\` or \`diffLines >= 50\`, launch all selected checklist reviewers in one message (multiple Agent tool calls, each with \`run_in_background: false\`).
+Handle user input first: honor requests to pause, stop or change the review. Otherwise, collect any \`FINAL_ANSWER\` notifications that have already arrived. Match each \`Sender\` to the returned canonical \`task_name\` and use its \`Payload\` as that checklist's result, regardless of arrival order.
+For tasks still active, use \`wait_agent\` with \`timeout_ms: 300000\`. A wait timeout, a status summary, an ordinary \`MESSAGE\` or an unrelated update leaves the task open. Keep waiting for the same task without busy-polling or starting a replacement.
+If dispatch creates no task, or the task itself fails, times out, is cancelled or ends without a usable final answer, report the actual cause and record that checklist as \`{dispatched:false, reason:"error"}\`. Keep any valid findings. Merge only after every task has finished or its failure has been recorded.`
+        : `**Parallel dispatch.** With nonempty \`REPO_ROOT\` and \`DIFF_BASE\`, launch all selected checklist reviewers in one message if the line count is unknown or \`diffLines >= 50\` (multiple Agent tool calls, each with \`run_in_background: false\`).
 
   **Subagent configuration:**
   - Use \`subagent_type: "general-purpose"\`
@@ -140,7 +139,7 @@ ${codexCollect}`
     const gapDispatch = codex
         ? `If activated, call \`spawn_agent\` once with \`task_name: "checklist_gap_sweep"\` and \`fork_turns: "none"\`. Pass the gap prompt below as \`message\` and save the returned canonical \`task_name\` for \`gap-sweep\`.
 
-${codexCollect}
+Collect its result using the rules under **Parallel dispatch**.
 
 Include the following in the message:`
         : `If activated, launch ONE more subagent via the Agent tool with \`run_in_background: false\`.
@@ -276,10 +275,12 @@ echo "baseState: $baseState | diffLines: $diffLines"
 
 ### Select checklists
 
+**If \`baseState\` is \`unresolvable\`**, keep the original selection diagnostic:
+- If \`REPO_ROOT\` or \`DIFF_BASE\` is empty, the parent reports one CRITICAL \`review-integrity\` finding identifying the missing input, with the actual diagnostic and any known exit status in its evidence. Record all eight domain checklists and simplification as \`{dispatched:false, reason:"error"}\`. Do not read checklist material, query learnings, dispatch tasks or activate the gap sweep. Keep the failure for the verdict.
+- If both values are present, only the line count failed. LOAD all eight checklists and the simplification material, then run them in parallel. A failed size estimate does not establish that the review target is unreadable.
+
 **Always-on (run on every review with 50+ changed lines):**
 ${alwaysList}
-
-**If \`baseState\` is \`unresolvable\`**, selection could not resolve the base or count the changed lines. Keep the actual diagnostic. The reported zero is not a measured size: LOAD all eight checklists and the simplification material, then run them in parallel. A failed size estimate does not establish that the review target is unreadable.
 
 **If \`baseState\` is \`no-diff\`** (branch and worktree have no effective diff):
 dispatch NOTHING (force flags included) and OMIT the \`checklists\` object.
@@ -351,7 +352,7 @@ For each checklist selected for parallel dispatch, the parent first runs:
 Pass only valid records from a successful lookup to that checklist. If none are found, continue silently.
 On a failed lookup, report the actual error, discard the partial output, and dispatch the checklist without learnings.
 
-- **\`baseState: unresolvable\`** → run all eight checklists and simplification in parallel. Pass along the diagnostic from the base lookup or line count, if available. Only the target read determines whether the full diff is available.
+- **\`baseState: unresolvable\`** → follow the missing-input or failed-count rule under Select checklists. For a failed count with both inputs present, pass the diagnostic to the reviewers.
 - **\`baseState: no-diff\`** → nothing runs because branch and worktree have no
   effective diff.
 - **\`baseState: worktree-only\`** → use the normal \`diffLines\` threshold below;
@@ -366,52 +367,32 @@ On a failed lookup, report the actual error, discard the partial output, and dis
 ${parallelDispatch}
 
   Each subagent's prompt: send the shared text below, then append one result format. Use the simplification format for that checklist and the ordinary findings format for all others.
-	  "Domain learnings: {valid records supplied by the parent, if any}.
-	  Review state: {baseState}. Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}. Selection diagnostic: {actual diagnostic, if any}.
-	  Apply the full checklist below to the diff.
-	  ${reviewDiffCommand}
-	  With a readable target, apply every checklist item to the full diff, including the untracked contents.
-	  Stack context: {STACK}. Test framework: {TEST_FW}.
-	  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
+  "Domain learnings: {valid records supplied by the parent, if any}.
+  Review state: {baseState}. Repository root: {REPO_ROOT}. Diff base: {DIFF_BASE}. Selection diagnostic: {actual diagnostic, if any}.
+  Apply the full checklist below to the diff.
+  ${reviewDiffCommand}
+  With a readable target, apply every checklist item to the full diff, including the untracked contents.
+  Stack context: {STACK}. Test framework: {TEST_FW}.
+  Scope signals: {paste the SCOPE_*=true|false lines printed by the Selection step, verbatim}.
 
-	  Output nothing except the requested result.
+  Output nothing except the requested result.
   CHECKLIST:
   {full checklist text}"
 
-  **Simplification result format:**
-  Report only structure the request did not need: an
-	  abstraction with one implementation, an extra wrapper, configuration nobody sets, a hand-written
-	  copy of a standard library or platform capability, or code that can be shortened without changing
-	  behavior. Name the exact location, what can be removed and what replaces it; name the real
-	  standard library function or platform capability. Categories: \`delete\` (dead code, unused
-	  extension points or speculative features that need no replacement), \`stdlib\`, \`native\`,
-	  \`speculative\` (a one-implementation abstraction, configuration nobody sets, or a layer with one
-	  caller), \`shrink\` (the same behavior in at least five fewer lines; show the shorter form). Keep
-	  tests, error paths, boundary handling, input validation, security measures and accessibility
-	  guarantees; necessary smoke tests, self-checks and explicitly required structure are not
-	  deletion targets. Harmless duplication that helps reading, pure style unification and anything
-	  this diff already resolved follow the existing suppressions. This checklist is advisory only:
-	  it reports structure suggestions, never defects; functional, security, compatibility and data
-	  defects belong to the other checklists. Output NO FINDINGS when there is no suggestion. Output
-	  each suggestion as one JSON line:
-	  \`{"severity":"INFORMATIONAL","confidence":9,"path":"src/format.ts","line":12,"category":"stdlib","summary":"The padding loop duplicates String.padStart.","fix":"Use String.padStart.","lines_removable":6,"advisory":true,"checklist":"simplification"}\`
-	  Required fields: severity (always INFORMATIONAL), confidence, path, category, summary,
-	  advisory (always true), checklist (always simplification). Optional: line, fix,
-	  evidence, lines_removable (the expected net lines removed if adopted, not a
-	  change already made).
+  **Simplification result format:** Follow the Output section of the supplied \`simplification.md\` checklist.
 
-	  **Ordinary findings format:**
+  **Ordinary findings format:**
   Use severity CRITICAL or INFORMATIONAL and output each finding as one JSON object per line. Example:
-	  \`{"severity":"INFORMATIONAL","confidence":8,"path":"src/report.ts","line":24,"category":"correctness","summary":"An empty report counts as one row.","fix":"Return zero for an empty report.","checklist":"correctness","test_stub":"expect(rowCount([])).toBe(0)"}\`
-	  Required fields: severity, confidence, path, category, summary, checklist.
-	  Optional: line, fix, evidence, test_stub.
-	  If you can write a test that would catch this issue, include the skeleton
-	  in \`test_stub\` (use the detected test framework TEST_FW — minimal
-	  describe/it/test blocks, clear intent). OMIT the \`test_stub\` field entirely
-	  for architectural or design-only findings — do NOT emit it with a null or
-	  empty value (reclassification keys on the field being PRESENT).
-	  If no findings, output \`NO FINDINGS\` on a single line and nothing else.
-	  Output NOTHING else — no preamble, no summary.
+  \`{"severity":"INFORMATIONAL","confidence":8,"path":"src/report.ts","line":24,"category":"correctness","summary":"An empty report counts as one row.","fix":"Return zero for an empty report.","checklist":"correctness","test_stub":"expect(rowCount([])).toBe(0)"}\`
+  Required fields: severity, confidence, path, category, summary, checklist.
+  Optional: line, fix, evidence, test_stub.
+  If you can write a test that would catch this issue, include the skeleton
+  in \`test_stub\` (use the detected test framework TEST_FW — minimal
+  describe/it/test blocks, clear intent). OMIT the \`test_stub\` field entirely
+  for architectural or design-only findings — do NOT emit it with a null or
+  empty value (reclassification keys on the field being PRESENT).
+  If no findings, output \`NO FINDINGS\` on a single line and nothing else.
+  Output NOTHING else — no preamble, no summary.
 
   Subagent fails/times out → log and continue; partial results beat none. Record it
   \`{dispatched:false, reason:"error"}\` (see Record hit rates) — never \`dispatched:true, findings:0\`.
@@ -430,6 +411,7 @@ ${parallelDispatch}
    simplification suggestion as a normal finding.
 3. Apply the confidence calibration: 9-10 and 7-8 show normally, 5-6 show with a caveat, 3-4 go to
    the appendix only, and 1-2 are reported only when the severity would be P0.
+   Apply the Confidence Calibration gate before publishing: without a quote of the motivating source lines, an unverified finding stays at confidence 4 in the appendix even after the multi-checklist +1.
 
 **Output the merged findings** before they enter Fix-First:
 
@@ -472,10 +454,7 @@ Record this in the review ledger record's \`quality_score\` field.
 
 ### Gap sweep (conditional)
 
-**Activation:** \`diffLines > 200\` OR any checklist produced a CRITICAL finding
-OR \`baseState\` is \`unresolvable\`.
-
-An unknown line count is not a measured zero. Keep the sweep enabled in that state, just as selection keeps the domain checks enabled.
+**Activation:** Both \`REPO_ROOT\` and \`DIFF_BASE\` must be nonempty. Run the sweep once if \`diffLines > 200\`, any checklist produced a CRITICAL finding, or \`baseState\` is \`unresolvable\` because the line count failed.
 
 ${gapDispatch}
 1. The absolute path to the gap-sweep checklist at \`\${PARAX_ROOT}/skills/checklists/references/gap-sweep.md\`.

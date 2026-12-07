@@ -2,10 +2,13 @@
  * @fileoverview 验证清单消费证据提取器的合成转录
  */
 import {describe, expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {
     REVIEW_CHECKLIST_CASES,
+    mergedChecklistScore,
     reviewChecklistEvidence,
+    reviewChecklistFindings,
 } from "./helpers/checklist-consumption.ts";
 import type {SkillRunResult, ToolCall} from "./helpers/session-runner.ts";
 
@@ -70,24 +73,17 @@ function readCall(
 
 /**
  * 构造清单执行 Agent 记录
- * @param path 清单路径
- * @param output Agent 输出
- * @param toolUseId Agent 工具标识
  * @param prompt Agent 提示词
+ * @param output Agent 输出
  * @returns Agent 工具记录
  */
-function agentCall(
-    path: string,
-    output: string,
-    toolUseId = "agent-call",
-    prompt = `Read the complete checklist at this exact path: ${path}`,
-): ToolCall {
+function agentCall(prompt: string, output: string): ToolCall {
     return {
         tool: "Agent",
         input: {prompt},
         resultStatus: "success",
         output,
-        toolUseId,
+        toolUseId: "agent-call",
     };
 }
 
@@ -115,66 +111,63 @@ function finding(item: ChecklistCase): string {
  */
 function consumedCalls(item: ChecklistCase, output = finding(item)): ToolCall[] {
     const path = referencePath(item);
-    return [
-        readCall(path),
-        agentCall(path, output),
-        readCall(path, "agent-call"),
-    ];
+    if (item.checklist === "gap-sweep") {
+        return [agentCall(`Read ${path} in full.`, output), readCall(path, "agent-call")];
+    }
+    return [readCall(path), agentCall(`CHECKLIST:\n${readFileSync(path, "utf8")}`, output)];
 }
 
 describe("review checklist consumption evidence", () => {
     for (const item of REVIEW_CHECKLIST_CASES) {
-        test(`${item.checklist} requires parent read, executor read, finding, and merged report`, () => {
-            expect(reviewChecklistEvidence(
-                result(consumedCalls(item)),
-                ROOT,
-                `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`,
-                item,
-            )).toEqual({
-                referenceRead: true,
-                executorRead: true,
-                matchingFinding: true,
-                findingCount: 1,
-                reportCarriesFinding: true,
-            });
+        test(`${item.checklist} hands off its material and merges its own finding`, () => {
+            const findings = reviewChecklistFindings(result(consumedCalls(item)), ROOT, item.checklist);
+            expect(findings).toEqual([JSON.parse(finding(item))]);
+            expect(reviewChecklistEvidence(findings!, `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`, item))
+                .toEqual({matchingFinding: true, reportCarriesFinding: true});
         });
     }
 
-    test("an executor read cannot borrow a finding from another checklist or path", () => {
+    test("only a successful NO FINDINGS reply counts as zero hits", () => {
         const item = REVIEW_CHECKLIST_CASES[0]!;
-        const output = JSON.stringify({
-            path: "src/unrelated.ts",
-            summary: item.sampleFinding,
-            checklist: "correctness",
-        });
-        expect(reviewChecklistEvidence(
-            result(consumedCalls(item, output)),
-            ROOT,
-            `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`,
-            item,
-        )).toEqual({
-            referenceRead: true,
-            executorRead: true,
-            matchingFinding: false,
-            findingCount: 0,
-            reportCarriesFinding: false,
-        });
+        expect(reviewChecklistFindings(result(consumedCalls(item, "NO FINDINGS\n")), ROOT, item.checklist)).toEqual([]);
+        const other = finding(REVIEW_CHECKLIST_CASES[1]!);
+        for (const reply of ["", "NO FINDINGS\n" + other, other, JSON.stringify({checklist: item.checklist})]) {
+            expect(reviewChecklistFindings(result(consumedCalls(item, reply)), ROOT, item.checklist)).toBeUndefined();
+        }
+    });
+
+    test("only simplification advisories count as suggestions and target errors keep their diagnostic", () => {
+        const path = join(ROOT, "skills/checklists/references/simplification.md");
+        const material = readFileSync(path, "utf8");
+        const suggestion = JSON.parse(material.match(/^`(\{[^\n]+\})`$/m)![1]!);
+        const failure = {severity: "CRITICAL", confidence: 10, path: "src/report.ts", category: "review-integrity",
+            summary: "Target read failed", evidence: "ENOENT", checklist: "simplification"};
+        for (const [row, expected] of [
+            [suggestion, [suggestion]], [failure, [failure]], [{...suggestion, advisory: false}, undefined],
+            [{...suggestion, severity: "CRITICAL"}, undefined], [{...suggestion, category: "correctness"}, undefined],
+        ]) {
+            const calls = [readCall(path), agentCall(material, JSON.stringify(row))];
+            expect(reviewChecklistFindings(result(calls), ROOT, "simplification")).toEqual(expected);
+        }
+    });
+
+    test("a dispatch cannot borrow another checklist's finding or another file's defect", () => {
+        const item = REVIEW_CHECKLIST_CASES[0]!;
+        const other = {...JSON.parse(finding(item)), checklist: "correctness"};
+        const unrelated = {...JSON.parse(finding(item)), path: "src/unrelated.ts"};
+        const calls = consumedCalls(item, [other, unrelated].map((row) => JSON.stringify(row)).join("\n"));
+        const findings = reviewChecklistFindings(result(calls), ROOT, item.checklist);
+        expect(findings).toEqual([unrelated]);
+        expect(reviewChecklistEvidence(findings!, `${item.checklist} ${item.defectPath} ${item.sampleFinding}`, item))
+            .toEqual({matchingFinding: false, reportCarriesFinding: false});
     });
 
     test("an executor finding must survive into the merged report", () => {
         const item = REVIEW_CHECKLIST_CASES[0]!;
-        expect(reviewChecklistEvidence(
-            result(consumedCalls(item)),
-            ROOT,
-            "No matching finding was merged.",
-            item,
-        )).toEqual({
-            referenceRead: true,
-            executorRead: true,
-            matchingFinding: true,
-            findingCount: 1,
-            reportCarriesFinding: false,
-        });
+        const findings = reviewChecklistFindings(result(consumedCalls(item)), ROOT, item.checklist)!;
+        expect(reviewChecklistEvidence(findings, "No matching finding was merged.", item))
+            .toEqual({matchingFinding: true, reportCarriesFinding: false});
+        expect(reviewChecklistEvidence(findings, `${item.defectPath}\n${item.sampleFinding}`, item).reportCarriesFinding).toBe(false);
     });
 
     test("a later merged finding is not hidden by an earlier path inventory", () => {
@@ -182,118 +175,65 @@ describe("review checklist consumption evidence", () => {
         const report = [
             `Files reviewed: ${item.defectPath}`,
             "x".repeat(1_200),
-            `${item.checklist} — ${item.defectPath} — ${item.sampleFinding}`,
+            `${item.checklist}: ${item.defectPath}: ${item.sampleFinding}`,
         ].join("\n");
-        expect(reviewChecklistEvidence(
-            result(consumedCalls(item)),
-            ROOT,
-            report,
-            item,
-        ).reportCarriesFinding).toBe(true);
+        const findings = reviewChecklistFindings(result(consumedCalls(item)), ROOT, item.checklist)!;
+        expect(reviewChecklistEvidence(findings, report, item).reportCarriesFinding).toBe(true);
     });
 
-    test("a checklist excerpt without the executor's exact read is not consumption", () => {
+    test("a domain task needs the full material in its prompt after the parent read", () => {
         const item = REVIEW_CHECKLIST_CASES[0]!;
         const path = referencePath(item);
-        const calls: ToolCall[] = [
-            readCall(path),
-            agentCall(
-                path,
-                finding(item),
-                "agent-call",
-                `${item.heading}\n${item.ruleMarker}`,
-            ),
-        ];
-        expect(reviewChecklistEvidence(
-            result(calls),
-            ROOT,
-            `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`,
-            item,
-        )).toEqual({
-            referenceRead: true,
-            executorRead: false,
-            matchingFinding: false,
-            findingCount: 0,
-            reportCarriesFinding: false,
-        });
+        const dispatch = agentCall(readFileSync(path, "utf8"), finding(item));
+        for (const calls of [
+            [readCall(path), agentCall(`${item.heading}\n${item.ruleMarker}`, finding(item))],
+            [readCall(path), agentCall(path, finding(item)), readCall(path, "agent-call")],
+            [dispatch, readCall(path)],
+            [readCall(path, "other-agent"), dispatch],
+            [readCall(path, undefined, {limit: 1}), dispatch],
+        ]) {
+            expect(reviewChecklistFindings(result(calls), ROOT, item.checklist)).toBeUndefined();
+        }
     });
 
-    test("generic report prose cannot impersonate a merged checklist finding", () => {
-        const item = REVIEW_CHECKLIST_CASES[0]!;
-        expect(reviewChecklistEvidence(
-            result(consumedCalls(item)),
-            ROOT,
-            `${item.defectPath}\n${item.sampleFinding}`,
-            item,
-        ).reportCarriesFinding).toBe(false);
-    });
-
-    test("an executor read cannot impersonate the required parent read", () => {
-        const item = REVIEW_CHECKLIST_CASES[0]!;
+    test("the gap task needs the path and its own full read", () => {
+        const item = REVIEW_CHECKLIST_CASES.find(({checklist}) => checklist === "gap-sweep")!;
         const path = referencePath(item);
-        const calls: ToolCall[] = [
-            agentCall(path, finding(item)),
-            readCall(path, "agent-call"),
-        ];
-        expect(reviewChecklistEvidence(
-            result(calls),
-            ROOT,
-            `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`,
-            item,
-        )).toEqual({
-            referenceRead: false,
-            executorRead: true,
-            matchingFinding: true,
-            findingCount: 1,
-            reportCarriesFinding: true,
-        });
+        const dispatch = agentCall(path, finding(item));
+        for (const calls of [
+            [agentCall(item.heading, finding(item)), readCall(path, "agent-call")],
+            [readCall(path), dispatch],
+            [dispatch, readCall(path, "other-agent")],
+            [dispatch, readCall(path, "agent-call", {limit: 1})],
+        ]) {
+            expect(reviewChecklistFindings(result(calls), ROOT, item.checklist)).toBeUndefined();
+        }
+    });
+});
+
+describe("merged checklist score evidence", () => {
+    const first = {...JSON.parse(finding(REVIEW_CHECKLIST_CASES[0]!)), line: 12};
+    const second = {...first, checklist: "testing"};
+    const info = {...first, severity: "INFORMATIONAL", checklist: "engineering", path: "src/format.ts", confidence: 4};
+    const domain = [first, second, info];
+    const visible = `[CRITICAL] (confidence: 9/10, checklist: ${first.checklist}) ${first.path}:12`;
+    const header = "CHECKLIST REVIEW: 2 findings (1 critical, 1 informational) from 3 checklists";
+    const footer = "Quality Score: 7.5/10";
+
+    test("uses the merged counts without charging for raw duplicates or displayed advice", () => {
+        const report = [header, visible, "[ADVISORY] (confidence: 8/10, checklist: simplification) src/format.ts:12", footer,
+            "Appendix", "[INFORMATIONAL] (confidence: 4/10, checklist: engineering) src/format.ts"].join("\n");
+        expect(mergedChecklistScore(report, domain, 2)).toBe(7.5);
     });
 
-    test("a read from a different subagent cannot satisfy this dispatch", () => {
-        const item = REVIEW_CHECKLIST_CASES[0]!;
-        const path = referencePath(item);
-        const calls: ToolCall[] = [
-            readCall(path),
-            agentCall(path, finding(item)),
-            readCall(path, "other-agent"),
-        ];
-        expect(reviewChecklistEvidence(
-            result(calls),
-            ROOT,
-            `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`,
-            item,
-        ).executorRead).toBe(false);
-    });
-
-    test("a limited executor read cannot count as reading the full checklist", () => {
-        const item = REVIEW_CHECKLIST_CASES[0]!;
-        const path = referencePath(item);
-        const calls: ToolCall[] = [
-            readCall(path),
-            agentCall(path, finding(item)),
-            readCall(path, "agent-call", {limit: 1}),
-        ];
-        expect(reviewChecklistEvidence(
-            result(calls),
-            ROOT,
-            `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`,
-            item,
-        ).executorRead).toBe(false);
-    });
-
-    test("a limited parent read cannot count as reading the full checklist", () => {
-        const item = REVIEW_CHECKLIST_CASES[0]!;
-        const path = referencePath(item);
-        const calls: ToolCall[] = [
-            readCall(path, undefined, {limit: 1}),
-            agentCall(path, finding(item)),
-            readCall(path, "agent-call"),
-        ];
-        expect(reviewChecklistEvidence(
-            result(calls),
-            ROOT,
-            `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`,
-            item,
-        ).referenceRead).toBe(false);
+    test("rejects a foreign source or a visible severity the merged subtotal omits", () => {
+        for (const name of ["gap-sweep", "simplification"]) {
+            const row = `[CRITICAL] (confidence: 9/10, checklist: ${name}) ${first.path}:12`;
+            expect(mergedChecklistScore([header, row, footer].join("\n"), domain, 2)).toBeUndefined();
+        }
+        expect(mergedChecklistScore([header, visible.replace(":12", ":13"), footer].join("\n"), domain, 2)).toBeUndefined();
+        expect(mergedChecklistScore([header, visible.replace(":12", ""), footer].join("\n"), domain, 2)).toBe(7.5);
+        const wrongCounts = "CHECKLIST REVIEW: 1 findings (0 critical, 1 informational) from 3 checklists";
+        expect(mergedChecklistScore([wrongCounts, visible, "Quality Score: 9.5/10"].join("\n"), domain, 1)).toBeUndefined();
     });
 });

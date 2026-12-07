@@ -194,7 +194,9 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(section).toContain("$parax-implement reads the same baseline");
         expect(section).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/skills/checklists/references/simplification.md");
         expect(occurrences(section, "spawn_agent")).toBe(2);
-        expect(occurrences(section, "wait_agent")).toBe(2);
+        expect(occurrences(section, "wait_agent")).toBe(1);
+        expect(section.slice(section.indexOf("### Gap sweep"), section.indexOf('Prompt: "The first N checklists')))
+            .toContain("Collect its result using the rules under **Parallel dispatch**.");
         expect(section).toContain("mark each affected check as `error`");
         expect(section).toContain("Use the material-read error rule above");
     });

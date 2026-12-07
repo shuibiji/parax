@@ -386,8 +386,9 @@ const suiteDependencies: Record<string, string[]> = {
         "test/fixtures/forcing-finding-seeds.ts",
     ],
 
-    // 清单消费效果:implement 把六份领域规则写进代码，review 派发并合并七份规则的发现。
+    // 编写题读取八份清单，评审题核对材料交接、发现合并和记账
     "test/skill-e2e-checklist-consumption.test.ts": [
+        "scripts/resolvers/gen-review-parallel-checklists.ts", "bin/parax-checklist-stats.ts", "bin/parax-learning.ts",
         "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
         "bin/parax-base-branch.ts", "bin/parax-case-validate.ts", "bin/parax-config.ts",
         "bin/parax-diff-scope.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
