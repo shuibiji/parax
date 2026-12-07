@@ -10,7 +10,9 @@
 - `implement` 在依赖选定的库、API 或版本前核对版本、签名和替代做法。综合手头已有的证据，技术问题有答案就继续；确实需要用户取舍，才展示证据并在依赖该选择前取得决定。
 - `review` 在推荐或采用修法前核对：它是否适合项目在用的框架版本、在这个版本里是否仍值得推荐、新版本是否已有内置做法，以及 API 签名是否与当前文档一致。
 
-本轮做过同一查询且结果仍适用时，沿用已有结果，只补查尚未回答的问题。新查询只用通用词，不带项目名称和内部标识。调用方不额外问搜索许可；编排流程管理许可时沿用它的决定。用户已拒绝就不再外搜，用已取得的证据继续。
+本轮做过同一查询且结果仍适用时，沿用已有结果，只补查尚未回答的问题。新查询使用当前宿主的公开搜索工具，只用通用词，不带项目名称和内部标识。调用方不额外问搜索许可；编排流程管理许可时沿用它的决定。用户已拒绝就不再外搜，用已取得的证据继续。
+
+在需求和工程规划评审中，分别记录双方证据及各自适用条件。两边结论一致就直接处理。若只剩技术事实待查，记下疑点并继续。重大争议需要用户取舍时，把双方证据、决定条件和推荐放入调用方已有的同一事项决策题；其余需要用户决定的重大争议，每项用一次 `AskUserQuestion`，正反两面放在同一道题里。
 
 ## Flow
 
@@ -33,7 +35,8 @@
                  → 需求／工程规划评审：分别记录支持和反证及各自适用条件
                     → 指向同一结果 → 直接处理，不提问
                     → 仅有技术事实待核实 → 记下疑点，不提问，继续其余检查
-                    → 重大未决争议确需用户取舍 → 一道题展示双方证据、决定条件和推荐
+                    → 重大争议需用户取舍 → 调用方已有同一事项的决策题 → 双方证据、决定条件和推荐并入该题
+                                         → 其余争议 → 每项提问一次，同题给出双方证据、决定条件和推荐
 ```
 
 ## Branches
@@ -45,14 +48,19 @@
 | 搜索许可 | 不另问；已有拒绝就跳过新外搜，其余工作继续 | 新查询遵守编排方许可，只用通用词，不带项目名称和内部标识 | 检查查询限制和拒绝出口 |
 | 查询结果 | 发出请求前发现工具不可用就说明并继续；查询成功时，有匹配就记来源和层级，无匹配就说明查的是什么、本次未找到，不据此断言所查对象不存在 | 请求已发出且返回错误（包括工具不可用），报告实际错误，保留此前结果，继续独立检查 | 分别检查成功、无匹配、不可用和报错的生成指引 |
 | 实施的技术选择 | 无论外搜结果如何，都用现有证据判断 | 技术疑点已解决就继续；确需用户取舍才在依赖该选择前提问 | 检查两种决定的条件和时机 |
-| 规划评审的支持与反证 | 分别记录证据和适用条件；结论一致不提问 | 仅有技术事实待核实时，记下疑点并继续其余检查，不提问；重大未决争议确需用户取舍时，才合为一道题，展示双方证据、决定条件和推荐 | 这段合题规则只在两种规划评审中出现 |
+| 规划评审的支持与反证 | 分别记录证据和适用条件；结论一致不提问 | 仅有技术事实待核实时，记下疑点并继续其余检查，不提问；需要用户决定的重大争议，已有同一事项决策题就将双方证据、决定条件和推荐并入该题，其余每项争议各提问一次，题内同样列齐这些内容 | 这段合题规则只在两种规划评审中出现 |
 
 ## Dependencies
 
-证据分级遵守 [Search Before Building](preamble/gen-search-before-building.md#purpose)，提问工具与格式遵守 [AskUserQuestion Format](preamble/gen-ask-user-format.md#flow)；检索使用 WebSearch，本生成器不自行执行搜索。
+证据分级遵守 [Search Before Building](preamble/gen-search-before-building.md#purpose)，提问工具与格式遵守 [AskUserQuestion Format](preamble/gen-ask-user-format.md#flow)；检索使用当前宿主的公开搜索工具，本生成器不自行执行搜索。
 
 ## Tests
 
-`test/gen-counter-evidence.test.ts` 检查五个入口与默认空输出。`test/planning-question-contract.test.ts` 检查规划合题；`test/plan-eng-review-scope-gate.test.ts` 的直接片段断言读取实际工程成品；`test/resolver-consumer-matrix.test.ts` 检查注册项有多个真实调用方。
+`test/gen-counter-evidence.test.ts` 检查五个入口与默认空输出。`test/planning-question-contract.test.ts` 检查规划合题；`test/plan-eng-review-scope-gate.test.ts` 在 Claude 与 Codex 的工程成品中依次查找复杂度检查、反证标题、范围决策门槛和后续评审；`test/resolver-consumer-matrix.test.ts` 检查注册项有多个真实调用方。
 
-独立付费场景：`test/skill-e2e-dynamic-generators.test.ts` 的 `counter-evidence reports an unavailable search without claiming no precedent` 给模型一次搜索返回不可用错误的封闭情境，观察它如何报告并继续，不调用真实搜索工具。运行须另行批准。
+以下四个付费场景须另行批准后运行。`test/skill-e2e-dynamic-generators.test.ts` 的前三例用封闭情境核对模型返回的 JSON，不调用搜索或提问工具：
+
+1. `engineering search avoids a new permission question and honors an existing refusal`：区分独立工程评审与已有拒绝的编排流程，检查搜索许可和查询用词。
+2. `counter-evidence reports an unavailable search without claiming no precedent`：先查到具名资料，后续查询返回具体错误，核对报告的错误、保留的资料，以及是否继续检查和如何判断先例。
+3. `counter-evidence distinguishes document scope privacy refusal empty search and one unresolved conflict`：区分纯文档、拒绝搜索、查询无匹配和需用户决定的独立争议。
+4. `test/skill-e2e-planning-question-contract.test.ts` 的 `plan-review presents support and counter-evidence in one unresolved question` 读取实际需求评审成品，记录 Phase 2 的方案提问。核对只有一次调用、一道题，题干和选项合起来给出双方证据、本期范围的决定条件和推荐。

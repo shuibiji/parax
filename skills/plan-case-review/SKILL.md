@@ -735,7 +735,7 @@ Use the evidence standards in Search Before Building. Run this check after the c
    If the calling workflow manages search permission, follow its decision before making a new query.
    Do not add a search-permission question here. If public search was declined, skip new searches
    and continue with the evidence already available.
-   Use WebSearch with general terms only. Leave out project names and internal identifiers.
+   Use the host's public search tool with general terms only. Leave out project names and internal identifiers.
 2. What edge cases or failure modes does the industry routinely test for this kind of feature that these cases miss? Include any gaps you find in the input to the upcoming adversarial review.
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3

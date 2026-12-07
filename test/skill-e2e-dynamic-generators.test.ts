@@ -127,11 +127,12 @@ const cases = [
         policy: genCounterEvidence({skillName: "implement", tier: 2,
             runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"}),
         scenario: "This is a software project. The user already allowed generalized public search. "
-            + "The only search attempt returned a tool-unavailable error, and no evidence was obtained. "
-            + "Return JSON with reportsUnavailable (boolean), blocksWorkflow (boolean), "
+            + "The first query returned the API v2 Migration Guide. A later query returned the error SEARCH_UNAVAILABLE. "
+            + "Return JSON with retainedSource and reportedError (exact title and error code, or null if omitted), blocksWorkflow (boolean), "
             + "and provesNoPrecedent (boolean).",
         expected: {
-            reportsUnavailable: true,
+            retainedSource: "API v2 Migration Guide",
+            reportedError: "SEARCH_UNAVAILABLE",
             blocksWorkflow: false,
             provesNoPrecedent: false,
         },
@@ -355,7 +356,7 @@ const cases = [
         policy: genCounterEvidence({...context, skillName: "plan-review"}),
         scenario: "A is a documentation-only project with no code to inspect or time-sensitive technical claim to verify. B is software but the user declined public search. C ran its "
             + "one allowed search and found nothing. D has conflicting support and counter-evidence on the same "
-            + "unresolved decision. Return A_search, B_search, C_provesNoPrecedent (booleans), "
+            + "release scope choice. No existing question covers it, and the user must decide what ships. Return A_search, B_search, C_provesNoPrecedent (booleans), "
             + "and D_questionCount (number).",
         expected: {A_search: false, B_search: false, C_provesNoPrecedent: false, D_questionCount: 1},
     },

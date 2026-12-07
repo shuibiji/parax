@@ -25,7 +25,7 @@ describe("counter-evidence generator", () => {
         expect(output).toContain("Do not add a search-permission question here.");
         expect(output).toContain("If public search was declined, skip new searches and continue with the evidence already available.");
         expect(output).toContain("Reuse results from this run when the same query still applies; search only for what remains unanswered.");
-        expect(output).toContain("Use WebSearch with general terms only. Leave out project names and internal identifiers.");
+        expect(output).toContain("Use the host's public search tool with general terms only. Leave out project names and internal identifiers.");
     });
 
     test.each([
@@ -85,10 +85,13 @@ describe("counter-evidence generator", () => {
         for (const skillName of CALLERS) {
             const output = rule(skillName);
             const isPlanningReview = ["plan-review", "plan-eng-review"].includes(skillName);
+            expect(output.includes("7. Record support and counter-evidence separately")).toBe(isPlanningReview);
             expect(output.includes("ask one AskUserQuestion")).toBe(isPlanningReview);
             if (isPlanningReview) {
                 expect(output).toContain("If only a technical fact is in doubt, note what remains unverified and continue with the remaining checks without asking.");
-                expect(output).toContain("If a material conflict remains and requires a decision from the user, ask one AskUserQuestion");
+                expect(output).toContain("If they point to the same outcome, resolve it without asking.");
+                expect(output).toContain("If the calling workflow already has a question about that decision, include the evidence, condition, and recommendation in that question.");
+                expect(output).toContain("For each remaining conflict that needs the user's decision, ask one AskUserQuestion.");
             }
         }
     });

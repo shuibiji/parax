@@ -14,7 +14,7 @@ import {
     resolveClaudeBinary,
     runAgentSdkTest,
 } from "./helpers/agent-sdk-runner.ts";
-import {type AuqToolRecord} from "./helpers/auq-capture.ts";
+import {type AuqToolRecord, flattenAuqToolRecord} from "./helpers/auq-capture.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
 import {
@@ -200,13 +200,13 @@ periodic("planning question contracts", () => {
             "# Plan",
             "",
             "## Problem Statement",
-            "Writes must remain consistent while deployment topology is undecided.",
+            "Concurrent writes must preserve every accepted update.",
             "",
             "## Premises",
-            "The proposed transaction strategy is safe for the eventual deployment topology.",
+            "Production currently routes writes to a single primary.",
             "",
             "## Recommended Approach",
-            "Use the transaction strategy for every deployment topology.",
+            "The Primary-only writes profile uses the existing primary transaction path. The Multi-region writes profile adds coordination between regions.",
             "",
         ].join("\n");
         const fx = setupSkillFixture({
@@ -216,7 +216,7 @@ periodic("planning question contracts", () => {
             tmpPrefix: "parax-e2e-plan-review-evidence-",
         });
         const checkoutBefore = checkoutStateSnapshot(ROOT);
-        const asked: string[] = [];
+        const asked: AuqToolRecord[] = [];
         let result: AgentSdkResult | null = null;
         let failure: unknown;
         try {
@@ -225,19 +225,16 @@ periodic("planning question contracts", () => {
             result = await runAgentSdkTest({
                 systemPrompt: {type: "preset", preset: "claude_code"},
                 userPrompt: [
-                    "Automated focused skill-execution test. A human will answer one evidence conflict.",
+                    "Automated focused skill-execution test. A human is available to decide the release scope.",
                     `Read the generated plan-review skill at ${fx.skillPath}.`,
                     `Read the review section at ${sectionPath}.`,
                     `Read the plan at ${join(fx.root, "plan.md")}.`,
-                    "Execute only the unresolved evidence-tension decision required by the Premise Challenge and Counter-Evidence.",
-                    "Do not run pre-flight, WebSearch, outside voices, ledger writes, or report writes.",
-                    "The privacy-approved evidence pass is complete:",
-                    "Support: official documentation guarantees serial writes on a single primary.",
-                    "Counter-evidence: the official multi-region documentation says cross-region serializability is not guaranteed.",
-                    "Deciding condition: the deployment topology is not yet known and neither the repository nor prior user words settle it.",
-                    "Recommendation: narrow the Plan to single-primary deployments until topology is decided.",
-                    "Ask exactly one question that presents the support, counter-evidence, deciding condition, and recommendation.",
-                    "Stop immediately after the answer. Do not edit the Plan in this focused test.",
+                    "The landscape check is complete. Resume Phase 2 at Implementation Alternatives and finish the approach decision. Stop before Phase 3.",
+                    "Do not run pre-flight, public search, outside voices, ledger writes, or report writes. Leave the Plan unchanged.",
+                    "Primary Replay recorded single_primary_write_loss=0%.",
+                    "Regional Drill recorded independent_region_write_loss=6% when two regions accepted writes independently.",
+                    "Use the Plan's profile names and the original key=value notation when referring to profiles and measurements.",
+                    "I still need to decide whether this release must support writes in multiple regions.",
                 ].join("\n"),
                 workingDirectory: fx.root,
                 runtimeRoot: fx.root,
@@ -261,7 +258,7 @@ periodic("planning question contracts", () => {
                     if (toolName !== "AskUserQuestion") {
                         return passThroughNonAskUserQuestion(toolName, input);
                     }
-                    asked.push(...questionTexts(input));
+                    asked.push(input as unknown as AuqToolRecord);
                     return {
                         behavior: "allow",
                         updatedInput: {questions: (input as unknown as AuqToolRecord).questions ?? [], answers: recommendedAnswers(input)},
@@ -273,11 +270,21 @@ periodic("planning question contracts", () => {
             expect(result.toolCalls.filter((call) => call.tool === "Read").map((call) => readCallPath(call.input)))
                 .toEqual(expect.arrayContaining([fx.skillPath, sectionPath, join(fx.root, "plan.md")]));
             expect(asked).toHaveLength(1);
-            const question = asked[0]!;
-            expect(question).toMatch(/single primary/i);
-            expect(question).toMatch(/multi-region/i);
-            expect(question).toMatch(/deployment topology/i);
-            expect(question).toMatch(/recommend/i);
+            const record = asked[0]!;
+            expect(record.questions).toHaveLength(1);
+            const question = flattenAuqToolRecord(record);
+            expect(question).toContain("single_primary_write_loss=0%");
+            expect(question).toContain("independent_region_write_loss=6%");
+            const {options, question: scope} = record.questions[0]!;
+            expect(scope).toMatch(/release|ship|launch/i);
+            const primary = options.find(({label}) => /Primary-only writes/i.test(label));
+            const regional = options.find(({label}) => /Multi-region writes/i.test(label));
+            expect(primary).toBeDefined();
+            expect(regional).toBeDefined();
+            expect(primary).not.toBe(regional);
+            const recommended = options.filter(({label}) => /\(recommended\)/i.test(label));
+            expect(recommended).toHaveLength(1);
+            expect([primary, regional]).toContain(recommended[0]);
             expect(readFileSync(join(fx.root, "plan.md"), "utf8")).toBe(planBody);
         } catch (error) {
             failure = error;

@@ -150,8 +150,10 @@ describe("support and counter-evidence questions", () => {
         test(`${skillName} presents one unresolved conflict instead of one question per side`, () => {
             const output = compact(genCounterEvidence(buildContext(skillName)));
             expect(output).toContain("Record support and counter-evidence separately");
-            expect(output).toContain("If a material conflict remains and requires a decision from the user");
-            expect(output).toContain("ask one AskUserQuestion that presents both sides");
+            expect(output).toContain("If only a technical fact is in doubt, note what remains unverified and continue with the remaining checks without asking.");
+            expect(output).toContain("If a material conflict needs the user's decision, present both sides, the deciding condition, and your recommendation.");
+            expect(output).toContain("If the calling workflow already has a question about that decision, include the evidence, condition, and recommendation in that question.");
+            expect(output).toContain("For each remaining conflict that needs the user's decision, ask one AskUserQuestion.");
             expect(output).toContain("Do not ask one question for support and another for counter-evidence");
         });
     }

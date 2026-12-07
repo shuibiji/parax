@@ -690,7 +690,7 @@ Use the evidence standards in Search Before Building. Run this check inside the 
    If the calling workflow manages search permission, follow its decision before making a new query.
    Do not add a search-permission question here. If public search was declined, skip new searches
    and continue with the evidence already available.
-   Use WebSearch with general terms only. Leave out project names and internal identifiers.
+   Use the host's public search tool with general terms only. Leave out project names and internal identifiers.
 2. Check three things for each architectural pattern,
    infrastructure component, or concurrency approach that remains after the reuse ladder.
    Use the example searches only for questions that still need public evidence.
@@ -709,11 +709,13 @@ Use the evidence standards in Search Before Building. Run this check inside the 
    Do not conclude that it does not exist.
 5. If the search tool is unavailable before you send a query, say so and continue with the remaining checks.
 6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
-7. Record support and counter-evidence separately, including the conditions under which each
-   applies. If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt, note what remains unverified
-   and continue with the remaining checks without asking. If a material conflict remains and requires a decision
-   from the user, ask one AskUserQuestion that presents both sides, the deciding condition,
-   and a recommendation. Do not ask one question for support and another for counter-evidence.
+7. Record support and counter-evidence separately, including the conditions under which each applies.
+   If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt,
+   note what remains unverified and continue with the remaining checks without asking.
+   If a material conflict needs the user's decision, present both sides, the deciding condition, and your recommendation.
+   If the calling workflow already has a question about that decision, include the evidence, condition, and recommendation in that question.
+   For each remaining conflict that needs the user's decision, ask one AskUserQuestion.
+   Do not ask one question for support and another for counter-evidence.
 
 5. Which open TODOs block this work, fit without expanding scope, or should be proposed as follow-up?
 6. Compare the complete option (tests, boundaries, error paths) to shortcuts; recommend completeness when the actual difference in assisted effort is small.

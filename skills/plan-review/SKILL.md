@@ -818,7 +818,7 @@ Use the evidence standards in Search Before Building. Run this check before the 
    If the calling workflow manages search permission, follow its decision before making a new query.
    Do not add a search-permission question here. If public search was declined, skip new searches
    and continue with the evidence already available.
-   Use WebSearch with general terms only. Leave out project names and internal identifiers.
+   Use the host's public search tool with general terms only. Leave out project names and internal identifiers.
 2. Is this a mature, current way to do it, or a dated / fringe / made-up one? Does anyone do it this way? Is there a now-standard alternative the plan ignored?
    If the evidence leaves it unclear why the usual approach works or fails in this setting, look into that question.
    To decide whether the usual approach fits, weigh established practice and any available search results against what this plan's constraints imply.
@@ -830,11 +830,13 @@ Use the evidence standards in Search Before Building. Run this check before the 
    Do not conclude that it does not exist.
 5. If the search tool is unavailable before you send a query, say so and continue with the remaining checks.
 6. If a query fails, report the actual error, keep the results already obtained, and continue with the remaining checks.
-7. Record support and counter-evidence separately, including the conditions under which each
-   applies. If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt, note what remains unverified
-   and continue with the remaining checks without asking. If a material conflict remains and requires a decision
-   from the user, ask one AskUserQuestion that presents both sides, the deciding condition,
-   and a recommendation. Do not ask one question for support and another for counter-evidence.
+7. Record support and counter-evidence separately, including the conditions under which each applies.
+   If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt,
+   note what remains unverified and continue with the remaining checks without asking.
+   If a material conflict needs the user's decision, present both sides, the deciding condition, and your recommendation.
+   If the calling workflow already has a question about that decision, include the evidence, condition, and recommendation in that question.
+   For each remaining conflict that needs the user's decision, ask one AskUserQuestion.
+   Do not ask one question for support and another for counter-evidence.
 
 ## Confidence Calibration
 

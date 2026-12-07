@@ -27,7 +27,8 @@ function expectOrder(text: string, markers: string[]): void {
 
 test("scope choice precedes the four sections and accepted reductions are staged", () => {
     expect(entry.slice(0, entry.indexOf("\n---", 3))).not.toContain("  - Edit");
-    expectOrder(entry, ["## Capture Decisions", "prepare-revision", 'read-revision "$PLAN_TEMP"', "## Step 0: Scope Challenge", "more than 8 files", "more than 2 new classes or services", "AskUserQuestion", "SCOPE_REDUCED", "FULL_REVIEW", "sections/review-sections.md"]);
+    expectOrder(entry, ["## Capture Decisions", "prepare-revision", 'read-revision "$PLAN_TEMP"', "## Step 0: Scope Challenge", "more than 8 files", "more than 2 new classes or services",
+        "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "SCOPE_REDUCED", "FULL_REVIEW", "sections/review-sections.md"]);
 });
 
 test("standalone CASE validation uses the staged snapshot and inline tasks exist before handoff", () => {
@@ -42,7 +43,8 @@ test("the checklist follows the coverage diagram before performance and the outs
 test("Codex inlines Tests without dispatching the standalone outside opinion", () => {
     const output = buildExternalSkill(getHostConfig("codex"), "plan-eng-review", join(directory, "SKILL.md.tmpl"), join(directory, "../.."));
     const body = output.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
-    expectOrder(body, ["## Step 0: Scope Challenge", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Required Outputs"]);
+    expectOrder(body, ["## Step 0: Scope Challenge", "more than 2 new classes or services",
+        "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Required Outputs"]);
     expect(body).not.toContain("## Outside Voice — Independent Challenge");
     expect(section).toContain("## Outside Voice — Independent Challenge");
 });

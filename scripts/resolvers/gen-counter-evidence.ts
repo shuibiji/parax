@@ -77,7 +77,14 @@ function counter(
     pairedDecision = false,
 ): string {
     const conflictPolicy = pairedDecision
-        ? `\n7. Record support and counter-evidence separately, including the conditions under which each\n   applies. If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt, note what remains unverified\n   and continue with the remaining checks without asking. If a material conflict remains and requires a decision\n   from the user, ask one AskUserQuestion that presents both sides, the deciding condition,\n   and a recommendation. Do not ask one question for support and another for counter-evidence.`
+        ? `
+7. Record support and counter-evidence separately, including the conditions under which each applies.
+   If they point to the same outcome, resolve it without asking. If only a technical fact is in doubt,
+   note what remains unverified and continue with the remaining checks without asking.
+   If a material conflict needs the user's decision, present both sides, the deciding condition, and your recommendation.
+   If the calling workflow already has a question about that decision, include the evidence, condition, and recommendation in that question.
+   For each remaining conflict that needs the user's decision, ask one AskUserQuestion.
+   Do not ask one question for support and another for counter-evidence.`
         : "";
     return `**Counter-evidence — try to falsify ${target}**
 
@@ -89,7 +96,7 @@ Use the evidence standards in Search Before Building. Run this check ${timing}.
    If the calling workflow manages search permission, follow its decision before making a new query.
    Do not add a search-permission question here. If public search was declined, skip new searches
    and continue with the evidence already available.
-   Use WebSearch with general terms only. Leave out project names and internal identifiers.
+   Use the host's public search tool with general terms only. Leave out project names and internal identifiers.
 2. ${check}
 3. Found precedent / counter-evidence → record it as a finding WITH its source, and grade it with
    the preamble's three knowledge layers (Layer 1 tried and true, Layer 2 new and popular, Layer 3
