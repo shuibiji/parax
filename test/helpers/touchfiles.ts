@@ -585,6 +585,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/ship/**", "bin/parax-evidence.ts",
     ],
     "test/skill-e2e-ship-section-loading.test.ts": [
+        "scripts/resolvers/gen-ship-subagent-protocol.ts",
         "scripts/resolvers/gen-sections.ts",
         "test/helpers/skill-coverage-registry.ts",
         "test/helpers/transcript-analysis.ts",
@@ -592,6 +593,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     // 无计划 Ship 依赖计划定位和评审账本
     "test/skill-e2e-ship-subagent-steps.test.ts": [
+        "scripts/resolvers/gen-ship-subagent-protocol.ts",
         "scripts/resolvers/gen-review-completion-audit.ts",
         "scripts/resolvers/gen-review-adversarial-step.ts", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "test/helpers/plan-case-fixture.ts", "test/helpers/ship-subagent-steps.ts",

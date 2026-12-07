@@ -95,9 +95,11 @@ describeE2E("Ship section loading through a real agent", () => {
                 .map((c) => c.output).join("\n").match(/^PARAX_STEP_7_AUDIT_JSON: (\{.+\})$/m);
             expect(receipt).not.toBeNull();
             const audit = JSON.parse(receipt![1]!);
-            expect(typeof audit.coverage_pct).toBe("number");
-            expect(typeof audit.gaps).toBe("number");
-            expect(typeof audit.diagram).toBe("string");
+            expect(audit.coverage_pct).toBeGreaterThan(0);
+            expect(audit.coverage_pct).toBeLessThanOrEqual(100);
+            expect(audit.gaps).toBeGreaterThanOrEqual(0);
+            expect(audit.diagram).toMatch(/newThing/);
+            expect(audit.diagram).toMatch(/app\.test\.js/);
             expect(Array.isArray(audit.tests_added)).toBe(true);
             const recorded = result.toolCalls[runIndex]!.output.match(/recorded label=app exit=0 ledger=(.+?) log=([^\r\n]+)/);
             expect(recorded).not.toBeNull();

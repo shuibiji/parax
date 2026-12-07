@@ -5,7 +5,7 @@ Before dispatch, inspect the full scoped diff. For a pure test diff, skip Step 7
 
 **Dispatch this step as a subagent** when the Agent tool supports foreground,
 current-workspace execution using `subagent_type: "general-purpose"`. Do not use worktree or remote
-isolation: generated tests and commits must land on the current business branch. If the Agent tool
+isolation: generated tests must stay in the current workspace for the parent to commit. If the Agent tool
 schema requires isolation, same-workspace dispatch is unavailable; follow the inline fallback below.
 When dispatch is available, the audit runs in a fresh context window and the parent sees only the
 conclusion, not intermediate file reads.

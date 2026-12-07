@@ -186,6 +186,13 @@ describe("paid test selection by changed files", () => {
         ]);
     });
 
+    test("selects only the two Ship audit suites when the subagent protocol changes", () => {
+        expect(selectTests(["scripts/resolvers/gen-ship-subagent-protocol.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-ship-section-loading.test.ts",
+            "test/skill-e2e-ship-subagent-steps.test.ts",
+        ]);
+    });
+
     test("selects the five question-format suites and their own dependencies", () => {
         expect(selectTests(["scripts/resolvers/preamble/gen-ask-user-format.ts"]).selected.sort()).toEqual([
             "test/skill-e2e-auq-fallback.test.ts",

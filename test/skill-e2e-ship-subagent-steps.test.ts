@@ -170,7 +170,6 @@ async function drive(fx: SkillFixture, opts: {
             "",
             "Rules: skip the preamble's environment-setup block. Never call AskUserQuestion.",
             "This repo has no remote — do NOT push and do NOT create a PR.",
-            "Apply the section’s dispatch gate.",
             `When done, write what each step found to ${join(fx.root, opts.report)}.`,
         ].join("\n"),
         workingDirectory: fx.root,

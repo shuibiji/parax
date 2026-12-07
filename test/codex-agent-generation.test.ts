@@ -169,11 +169,34 @@ describe("Codex generated skills use the native agent protocol", () => {
 
     test("ship dispatches and waits for both independent audits with fresh context", () => {
         const out = skill("ship");
-        expect(occurrences(out, "spawn_agent")).toBeGreaterThanOrEqual(2);
-        expect(occurrences(out, "wait_agent")).toBeGreaterThanOrEqual(2);
-        expect(occurrences(out, 'fork_turns: "none"')).toBeGreaterThanOrEqual(2);
-        for (const task of ["COVERAGE_AGENT_TASK", "PLAN_AUDIT_AGENT_TASK"]) {
-            expect(out, task).toContain(`\`Sender\` matches \`${task}\``);
+        const start7 = out.indexOf("## Step 7: Test Coverage Audit");
+        const start8 = out.indexOf("## Step 8: Plan Completion Audit");
+        const end8 = out.indexOf("## Step 8.1: Plan Verification");
+        expect(start7).toBeGreaterThanOrEqual(0);
+        expect(start8).toBeGreaterThan(start7);
+        expect(end8).toBeGreaterThan(start8);
+        const coverage = out.slice(start7, start8);
+        const completion = out.slice(start8, end8);
+        const standalone = completion.indexOf("`SHIP_MODE=standalone` → do **not** call `spawn_agent` for Step 8");
+        expect(standalone).toBeGreaterThanOrEqual(0);
+        expect(completion.indexOf("**Dispatch the pipeline audit with `spawn_agent`")).toBeGreaterThan(standalone);
+        for (const [section, task, sender, spawnCount] of [
+            [coverage, "coverage_audit", "COVERAGE_AGENT_TASK", 1],
+            [completion, "plan_completion_audit", "PLAN_AUDIT_AGENT_TASK", 2],
+        ] as const) {
+            expect(occurrences(section, "spawn_agent")).toBe(spawnCount);
+            expect(occurrences(section, "wait_agent")).toBe(1);
+            expect(occurrences(section, 'fork_turns: "none"')).toBe(1);
+            const dispatch = section.indexOf("with `spawn_agent`.**");
+            const prompt = section.indexOf("**Subagent prompt:**");
+            const collect = section.indexOf("**Collect the audit result before parent processing.**");
+            const parent = section.indexOf("**Parent processing:**");
+            expect(dispatch).toBeGreaterThanOrEqual(0);
+            expect(prompt).toBeGreaterThan(dispatch);
+            expect(collect).toBeGreaterThan(prompt);
+            expect(parent).toBeGreaterThan(collect);
+            expect(section.slice(dispatch, prompt)).toContain(`task_name: "${task}"`);
+            expect(section.slice(collect, parent)).toContain(`\`Sender\` matches \`${sender}\``);
         }
     });
 
