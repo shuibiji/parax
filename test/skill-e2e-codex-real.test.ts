@@ -193,7 +193,7 @@ async function checkGeneratedMode(mode: "review" | "challenge" | "consult"): Pro
                 ["symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/release/trunk"],
                 ["branch", "-d", "main"],
             ]) {
-                execFileSync("git", args, {cwd: root});
+                execFileSync("git", args, {cwd: fx.root});
             }
         }
         writeFileSync(join(root, "accounts.js"), DEFECT);

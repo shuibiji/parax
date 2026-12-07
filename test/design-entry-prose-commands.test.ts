@@ -248,7 +248,8 @@ describe("generated design entry command consumption", () => {
             path: join(fx.design, "variant-A.png"), direction: "Existing", notes: "Keep keyboard support"}]});
         writeFileSync(plan, original);
         const env: Record<string, string> = {PLAN_FILE: plan};
-        const before = JSON.parse(ok(fx, block(visual, 'read-published "$PLAN_FILE") || exit $?'), env));
+        const explicitRead = visual.slice(visual.indexOf("# PARAX_PLAN_DEFAULT_SELECTION_END"));
+        const before = JSON.parse(ok(fx, block(explicitRead, 'read-published "$PLAN_FILE")'), env));
         env.PLAN_TEMP = marker(ok(fx, block(visual, "parax-plan.ts prepare-revision"), env), "PLAN_TEMP");
         const initialReader = visual.slice(visual.indexOf("Retain the exact returned `PLAN_TEMP`"), visual.indexOf("Consume this latest"));
         const current = JSON.parse(ok(fx, block(initialReader, "parax-plan.ts read-revision"), env));
