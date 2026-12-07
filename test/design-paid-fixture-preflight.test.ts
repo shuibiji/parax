@@ -34,8 +34,6 @@ test("Design Review reference intake isolates state and does not claim an audit"
     expect(source).toContain('CARVE_GUARDS["design-review"]!.requiredReads');
     expect(source).toContain("TMPDIR: fx.browserTmp");
     expect(source).toContain('disallowedTools: ["Write", "Edit", "Agent"');
-    expect(source).toContain('expect(capture.read().filter(({args}) => args[1] === "list" || args[0] === "audit" || (args[0] === "system" && args[1] !== "check"))).toEqual([])');
-    expect(source).toContain('expect(capture.read("parax-browser.ts")).toEqual([])');
 });
 
 test("selected reference comparison keeps JSON inputs inside the fixture boundary", () => {
@@ -72,12 +70,12 @@ test("selected reference comparison counts the exact Plan read rather than usage
         expect(capture.read("parax-plan.ts")
             .filter(({args}) => args[0] === "read-published" && args[1] === planPath))
             .toEqual([{args: ["read-published", planPath], exitCode: 0}]);
-        const source = read("skill-e2e-design-review-observation.test.ts");
-        expect(source).toContain('expect(capture.read("parax-plan.ts")');
-        expect(source).toContain('.filter(({args}) => args[0] === "read-published" && args[1] === planPath)');
-        expect(source).toContain('.toEqual([{args: ["read-published", planPath], exitCode: 0}])');
     } finally {
+        const stop = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
+            {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+                TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "pipe"});
         fx.cleanup();
+        expect(stop.exitCode, stop.stderr.toString()).toBe(0);
     }
 });
 

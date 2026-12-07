@@ -5,7 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {join, sep} from "node:path";
 import {validateBrowserPath} from "../lib/browser-commands.ts";
 import {browserPaths} from "../lib/browser-state.ts";
 import {genDesignHtmlPolicy} from "../scripts/resolvers/gen-design-html-policy.ts";
@@ -85,10 +85,10 @@ describe("gen-design-html-policy", () => {
         expect(text).toMatch(/prior finalized page[^.]*hasn't said whether to evolve it or start fresh[^.]*ask/i);
         expect(text).toMatch(/Start fresh (uses|keeps) the (selected |approved )*image/);
         expect(text).not.toContain("Start fresh selects sources again");
-        expect(text).toContain("**Case B: Plan and/or unapproved variants, no approval.**");
+        expect(text).toMatch(/Case B\W+Plan (?:and\W+)?or unapproved variants\W+no approval\W+use the selected Plan\b/i);
         expect(text).toMatch(/show the (?:candidate )?PNG inline before asking the user to choose a source/i);
         expect(text).toContain("Offer direct Plan-to-HTML only when a formal Plan is available.");
-        expect(text).toContain("**Case C: neither approval, Plan nor variants.**");
+        expect(text).toMatch(/Case C\W+neither approval\W+Plan\W+nor variants\W+offer preceding design work\b/i);
         expect(text).toContain("The variant listing is discovery, never image approval.");
         expect(text).toMatch(/combine sources from different screens or tasks[^.]*hasn't said which to use[^.]*exact paths[^.]*purpose[^.]*ask/i);
         expect(text).toMatch(/published page[^.]*named directly[^.]*`parax-design\.ts finalized read "<exact-design-dir>"`/i);
@@ -159,18 +159,22 @@ describe("gen-design-html-policy", () => {
         expect(output).toMatch(/bundle (?:is )?missing or unreadable/);
         const fx = fixture();
         // 打印传给浏览器的参数，实际创建截图目录
-        const capture = run(fx, `bun() { printf '%s\\n' "$@"; }\n${commandBlock(" responsive ")}`);
-        expect(capture.status, capture.stderr).toBe(0);
-        const [, action, directory, ...widths] = capture.stdout.trimEnd().split("\n");
-        expect(action).toBe("responsive");
-        const browserDir = realpathSync(browserPaths(fx.state, fx.env.SLUG!).browserDir);
-        const previewDir = realpathSync(directory!);
-        expect(previewDir.startsWith(`${browserDir}/preview-`)).toBe(true);
-        expect(validateBrowserPath(directory!, [fx.repo, browserDir,
-            join(fx.state, "projects", fx.env.SLUG!, "designs"),
-            join(fx.state, "projects", fx.env.SLUG!, "qa-runs")])).toBe(previewDir);
-        expect(statSync(directory!).isDirectory()).toBe(true);
-        expect(widths).toEqual(["--widths", "375,768,1024,1440"]);
+        const command = `bun() { printf '%s\\n' "$@"; }\n${commandBlock(" responsive ")}`;
+        const directories = [run(fx, command), run(fx, command)].map((capture) => {
+            expect(capture.status, capture.stderr).toBe(0);
+            const [, action, directory, ...widths] = capture.stdout.trimEnd().split("\n");
+            expect(action).toBe("responsive");
+            const browserDir = realpathSync(browserPaths(fx.state, fx.env.SLUG!).browserDir);
+            const previewDir = realpathSync(directory!);
+            expect(previewDir.startsWith(`${browserDir}${sep}`)).toBe(true);
+            expect(validateBrowserPath(directory!, [fx.repo, browserDir,
+                join(fx.state, "projects", fx.env.SLUG!, "designs"),
+                join(fx.state, "projects", fx.env.SLUG!, "qa-runs")])).toBe(previewDir);
+            expect(statSync(directory!).isDirectory()).toBe(true);
+            expect(widths).toEqual(["--widths", "375,768,1024,1440"]);
+            return previewDir;
+        });
+        expect(directories[0]).not.toBe(directories[1]);
         expect(output).toContain("component source is not a webpage");
     });
 

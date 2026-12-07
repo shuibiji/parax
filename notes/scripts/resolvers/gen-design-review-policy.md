@@ -56,7 +56,7 @@
 
 ## Dependencies
 
-gen-browser-capability-probe.ts；parax-design.ts audit/verify；Codex 图片比较执行逻辑；parax-browser.ts；共享设计系统 writer。
+gen-browser-capability-probe.ts；`parax-plan.ts read-published`；`parax-design.ts approval read`；`parax-design.ts finalized read`；parax-design.ts audit/verify；Codex 图片比较执行逻辑；parax-browser.ts；共享设计系统 writer。
 
 ## Tests
 
