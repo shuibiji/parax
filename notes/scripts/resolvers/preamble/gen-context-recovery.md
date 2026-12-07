@@ -53,4 +53,4 @@ bun "${PARAX_ROOT}/bin/parax-context-recovery.ts" ${SLUG:+--slug "$SLUG"}
 
 ## Tests
 
-`test/gen-context-recovery.test.ts`、`test/decision-log.test.ts`、`test/decision-log-contract.test.ts`、`test/skill-bash-executable.test.ts`、`test/preamble-assembly.test.ts`。
+`test/gen-context-recovery.test.ts`、`test/upgrade-check.test.ts`、`test/decision-log.test.ts`、`test/decision-log-contract.test.ts`、`test/skill-bash-executable.test.ts`、`test/preamble-assembly.test.ts`。

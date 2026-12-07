@@ -605,6 +605,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 上下文保存/恢复:两个直接 skill、公共发现段与项目 slug 都是同一条链。
     "test/skill-e2e-context-checkpoint.test.ts": [
+        "bin/parax-decision.ts", "lib/decision-log.ts",
         "test/helpers/agent-sdk-runner.ts", "test/helpers/transcript-analysis.ts",
         "skills/context-save/**", "skills/context-restore/**",
         "scripts/resolvers/preamble/gen-context-recovery.ts",
@@ -643,6 +644,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-plan-common-mechanisms.test.ts": [
+        "scripts/resolvers/gen-prior-decisions.ts", "bin/parax-decision.ts", "lib/decision-log.ts",
         "scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-planning-voice-protocol.ts", "bin/parax-codex.ts",
         "skills/plan/**", "bin/parax-config.ts", "bin/parax-learning.ts",
         "scripts/resolvers/gen-todos-policy.ts", "bin/parax-plan.ts", "bin/parax-todos.ts", "lib/todos-artifact.ts",
@@ -651,6 +653,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/e2e-finalization.ts",
     ],
     "test/skill-e2e-plan-confirmation-effects.test.ts": [
+        "bin/parax-decision.ts", "lib/decision-log.ts",
         "scripts/resolvers/gen-plan-question-format.ts",
         "lib/plan-artifact.ts", "test/helpers/autoplan-dual-voice.ts", "test/helpers/e2e-finalization.ts",
         "skills/plan/**", "scripts/resolvers/gen-capture-decisions.ts",

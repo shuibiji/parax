@@ -175,6 +175,7 @@ describe("plan records after publication", () => {
         expect(output).toContain("Use `scope:\"branch\"` for a decision that applies only to the current branch, or `scope:\"issue\"` with an explicit `issue` value");
         expect(output).toContain("printf '%s' \"$DECISION_JSON\" | bun \"${PARAX_ROOT}/bin/parax-decision.ts\" write");
         expect(output).toContain("| bun \"${PARAX_ROOT}/bin/parax-decision.ts\" supersede \"<target-id>\"");
+        expect(output).toContain("If the outcome is unclear, do not automatically write again or use an older entry with the same text as confirmation.");
     });
 
     test("a failed write reports the error and leaves the Plan on its original return path", () => {

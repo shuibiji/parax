@@ -31,6 +31,10 @@ describe("genContextRecovery", () => {
         }
     });
 
+    test("skips recovery when startup lacks the runtime or the project slug", () => {
+        expect(OUTPUT).toContain("Skip it if startup reported a missing runtime or failed to get the project slug.");
+    });
+
     test("the recovery command runs once and reports its own slug after compaction", () => {
         expect(OUTPUT.match(/parax-context-recovery\.ts/g)).toHaveLength(1);
         expect(OUTPUT).toContain('bun "${PARAX_ROOT}/bin/parax-context-recovery.ts" ${SLUG:+--slug "$SLUG"}');
@@ -246,6 +250,15 @@ describe("generated recovery commands", () => {
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
         }
+    });
+
+    test("rejects an invalid project slug before printing recovery results", () => {
+        const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-context-recovery.ts"), "--slug", ".."], {
+            env: {...process.env, PARAX_STATE_ROOT: tmpdir()},
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toBe("invalid project slug: ..\n");
+        expect(result.stdout.toString()).toBe("");
     });
 
     test("recovers direction files for a dotted startup identifier", () => {

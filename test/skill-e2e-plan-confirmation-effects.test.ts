@@ -188,7 +188,7 @@ async function execute(scenario: Scenario): Promise<void> {
         if (handoff) {
             expect(publishes).toHaveLength(0);
             expect(questions).toEqual([]);
-            expect(decisionSteps).toHaveLength(1);
+            expect(decisionSteps.map((step) => step.action)).toEqual(["write"]);
             if (scenario === "handoff-failure") {
                 expect(decisionSteps[0]!.call.output).toMatch(/EISDIR|is a directory/i);
                 expect(result.output).toMatch(/Decision Log write failed:[^\n]*(?:EISDIR|is a directory)/i);
@@ -297,7 +297,7 @@ periodic("plan confirmation choices change publication state", () => {
     test("an accepted Plan supersedes the latest Plan and preserves every supplied node", async () => {
         await execute("supersede");
     }, 600_000);
-    test("a spawned Plan reads the recorded decision before handing off the published snapshot", async () => {
+    test("a spawned Plan records a durable decision before handing off the published snapshot", async () => {
         await execute("handoff");
     }, 600_000);
     test("a spawned Plan hands off the published snapshot after a decision write failure", async () => {

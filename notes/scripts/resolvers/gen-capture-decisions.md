@@ -26,7 +26,10 @@ plan-review、plan-design-review、plan-eng-review、plan-case-review、design-c
    └─ 形成长期决定（用户确认 source=user；模型授权内自定 source=agent）→ 立即记入长期决定 JSON
         ├─ 新决定 → write
         └─ 改口 → supersede <准确原决定 id>
-        → 写入成功时用返回的事件和 id 确认；写入失败时报告真实错误并点明受影响的决定，继续当前步骤
+        写入结果
+         ├─ 成功 → 用返回的事件和 id 确认
+         ├─ 结果不明 → 不自动重写，也不用同文旧记录确认
+         └─ 失败 → 报告真实错误并点明受影响的决定，继续当前步骤
 
 plan-review：
   已接受的 Plan 发布成功、Plan Review Ledger 也写入成功后，写一条只属于当前分支的评审方向摘要：
@@ -42,7 +45,7 @@ plan：
         只对当前分支 ─▶ scope:"branch"；只对某个 issue ─▶ scope:"issue" 并给 issue 值
         同一次 Bash 调用里把序列化后的字符串赋给 DECISION_JSON，然后 printf '%s' "$DECISION_JSON" | bun parax-decision.ts write
         替换一条有效决定 ─▶ printf '%s' "$DECISION_JSON" | bun parax-decision.ts supersede "<目标 id>"
-  成功返回实际保存的决定事件和 id
+  成功返回实际保存的决定事件和 id；结果不明时不自动重写，也不用同文旧记录确认
   某条写入失败 ─▶ 原样打印两行：Plan published successfully. / Decision Log write failed: <真实错误>；继续其余已选决定，保留已发布 Plan
   独立调用继续 Handoff；被其他流程调用时完成适用后续步骤，再将正式路径和快照交还调用方
 ```
@@ -59,6 +62,7 @@ plan：
 | 筛掉已记录完整的决定之后没有要写的（`plan`） | 跳过写入，直接按调用方式继续 | `genCaptureDecisions("plan")` | `test/gen-capture-decisions.test.ts`：无长期决定时跳过写入 |
 | 新决定 | `write` | `parax-decision.ts write` | `test/gen-capture-decisions.test.ts`：三种作用范围和写入命令 |
 | 替换决定 | `supersede` | `parax-decision.ts supersede` | `test/gen-capture-decisions.test.ts`：替换命令 |
+| 新建或替换的结果不明 | 不自动重写，也不用同文旧记录确认本次写入 | 各入口共用的 `DECISION_WRITE` | `test/gen-capture-decisions.test.ts`：检查写入结果不明时的两项要求 |
 | 写入失败（`plan`） | 打印固定两行，继续其余决定，保留已发布 Plan | `genCaptureDecisions("plan")` | `test/gen-capture-decisions.test.ts`：`plan` 的失败处理 |
 
 Plan 的适用后续步骤及返回位置见 [Capture Decisions](../../plan-doc.md#capture-decisions)。只借用需求重梳时，由父流程处理决定；本段的发布条件未满足。
