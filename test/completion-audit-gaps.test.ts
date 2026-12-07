@@ -32,16 +32,6 @@ function template(text: string): string {
 
 describe("completion audit output groups", () => {
     for (const [name, text] of [["review", review], ["ship", ship]] as const) {
-        test(`${name}: output template has a Test Items group`, () => {
-            expect(template(text), `${name} output template has no Test Items group`)
-                .toContain("## Test Items");
-        });
-
-        test(`${name}: output template has a Migration Items group`, () => {
-            expect(template(text), `${name} output template has no Migration Items group`)
-                .toContain("## Migration Items");
-        });
-
         test(`${name}: keeps all four groups in the required order`, () => {
             const output = template(text);
             const implementation = output.indexOf("## Implementation Items");

@@ -121,7 +121,10 @@ describe("shared audit rules", () => {
         expect(REVIEW).toContain("reuse Step 0's tracked diff and untracked file contents");
         expect(REVIEW).toContain("keep the parent's BLOCKED verdict and its N/A disposition for diff-dependent items");
         expect(SHIP).not.toContain("N/A disposition");
-        expect(SHIP.indexOf("For each item, note the item text")).toBeLessThan(SHIP.indexOf("Use the patch and file contents"));
+        const recordIndex = SHIP.indexOf("For each item, note the item text");
+        const evidenceIndex = SHIP.indexOf("Use the patch and file contents");
+        expect(recordIndex).toBeGreaterThan(-1);
+        expect(recordIndex).toBeLessThan(evidenceIndex);
         expect(SHIP).toContain("Use the patch and file contents already available for this worktree. If they leave a Plan item unresolved, check the path named in the Plan or, if it names none, locate the relevant implementation or tests, including untracked files.");
         expect(SHIP).toContain("report the error and use any readable worktree evidence that settles the item. Mark only items that still need the missing evidence UNVERIFIABLE.");
     });
@@ -154,7 +157,7 @@ describe("review audit", () => {
         expect(fallback).toContain("For any source not yet checked, follow Scope Drift's rules once");
         expect(fallback).toContain("keep missing sources and read errors without retrying them");
         expect(fallback).toContain("Keep each successful result even if another source fails.");
-        expect(fallback).toContain("only if the evidence ties its work to this branch");
+        expect(REVIEW).not.toContain("When the base is unknown, include a recent commit only if the evidence ties its work to this branch.");
         expect(fallback).toContain('"WIP", "tmp", "squash", "merge", "chore", "typo", "fixup"');
         expect(fallback).not.toMatch(/git log|parax-todos\.ts|gh pr view/);
         expect(REVIEW).toContain("Use the existing `PLAN_SNAPSHOT.body` and the selected Plan path.");

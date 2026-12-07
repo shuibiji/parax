@@ -47,7 +47,7 @@ Review 读取后备来源时，直接用[范围检查](gen-review-scope-drift.md
 ```text
 沿用 Review 第 0 步已读的跟踪差异和未跟踪文件内容；父流程已报告 REVIEW_DIFF_UNRESOLVABLE 时，保留其 BLOCKED 结论和依赖差异项的 N/A，不重读失败材料
 选来源：父流程已选定正式 Plan ─▶ 沿用选定的路径，从已有的 PLAN_SNAPSHOT.body 提取，提取不出条目按共用部分跳过；未选定 Plan ─▶ 从后备来源提取
-后备意图：从提交描述的实际工作、本分支相关的 open 待办和 PR 描述中提取交付意图；略过 WIP 等无关提交。基点未知时，近期提交只作线索；已有证据能把其中的工作归到本分支，才将它列入清单
+后备意图：从提交描述的实际工作、本分支相关的 open 待办和 PR 描述中提取交付意图；略过 WIP 等无关提交
   没有可用意图 ─▶ 各来源正常空缺时输出 `No intent sources — skipping completion audit.`；有来源读错则保留先前的诊断，只说明本审计跳过，两种情况都不向结论关卡添加发现
 两个来源在提取后汇合，每条记录文本、类别和来源标签 (plan) 或 (fallback)。核实后先按组输出清单，再调查缺口、记录经验、补充范围检查，最后处理关卡
 PARTIAL、NOT DONE 的条目沿用已读的日志和代码，缺证据才查相关代码；有证据就说明原因，没有就写原因未知。输出 DISCREPANCY、INVESTIGATION、IMPACT 三行
@@ -115,7 +115,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
 | 输出汇总 | 分母和各状态数均来自所列条目；Ship 有清单时将原汇总行交给父流程用于 PR 的 `## Plan Completion` | Review 示例 4/11 DONE；Ship 示例 4/10 DONE | 两种生成输出逐行统计，不只匹配固定数字 |
 | 基线解析不出 | Review 第 0 步已判 N/A 的保持；其他仍依赖未知差异的条目标 UNVERIFIABLE，独立项继续 | `CROSS_REFERENCE` | `test/gen-review-completion-audit.test.ts`：基线未知时不当作空差异 |
 | 选中的 Plan 提取不出条目 | 跳过审计并说明 | 两种模式共用的提取规则 | `test/gen-review-completion-audit.test.ts`：Plan 没有条目时跳过，不改用后备来源 |
-| Review 未选定正式 Plan | 从提交、本分支相关的 open 待办和 PR 描述推断意图；基点未知时略过已有证据无法归到本分支的提交 | [范围检查的取证流程](gen-review-scope-drift.md#flow)；[待办读取接口](gen-todos-policy.md#flow) | `test/gen-review-completion-audit.test.ts`：后备来源与待办记录的消费 |
+| Review 未选定正式 Plan | 从提交、本分支相关的 open 待办和 PR 描述推断意图 | [范围检查的取证流程](gen-review-scope-drift.md#flow)；[待办读取接口](gen-todos-policy.md#flow) | `test/gen-review-completion-audit.test.ts`：后备来源与待办记录的消费 |
 | 一路后备资料不可用，其他来源仍有意图 | 继续审计其他来源提供的条目 | REVIEW_HEAD | 直接测试核对来源读错后保留其他结果 |
 | 没有可用后备意图 | 正常无资料时跳过；若有读取失败，保留该来源已报告的诊断并说明审计跳过。两种情况都不向结论关卡添加发现 | 同上 | `test/gen-review-completion-audit.test.ts`：没有来源时跳过 |
 | 来源是 plan 的差异 | 记一条 pitfall，记录结果按 [Capture Learnings 的 Flow](gen-capture-learnings.md#flow) 处理，用于审计汇报 | REVIEW_TAIL 及 `parax-learning.ts log` | `test/gen-review-completion-audit.test.ts`：只为 plan 来源记经验；记录失败时核对 log 的非零退出码、原错误、旧记录和测试 Shell 的后续输出 |
