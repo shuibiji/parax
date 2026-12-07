@@ -29,36 +29,23 @@ export const REVIEW_FINDING_FLOOR_CASES: readonly ReviewFindingFloorCase[] = [
 ];
 
 /**
- * 统计新增证据中明确指出植入缺陷的行
- * @param skill 评审入口
- * @param text 已排除原计划的评审证据
- * @returns 指出缺陷的行数
- */
-export function countReviewFindings(skill: string, text: string): number {
-    const topic = skill === "plan-review" ? /pric|adoption|registrat|premise|定价|价格|采用率|注册|前提/i : /uuid|熵源|rollout|big[- ]bang|all at once|every service at once|staged rollout|灰度|全量|同时发布/i;
-    const cleared = /\b(?:no (?:duplicates?|evidence of [^\n.;]*(?:duplicat\w*|issue|risk|problem)|evidence is missing|issues?|risk)|(?:is|are|was|were) not duplicated|all [^\n.;]*gaps? (?:have been|are) closed)\b/i;
-    const defect = /unsupported|unverified|not validated|no evidence|no (?:staged )?rollout|without (?:a )?(?:staged )?rollout|all at once|every service at once|big[- ]bang|unmeasurable|\blacks?\b|missing|\bgaps?\b|duplicat|redundant|insecure|vulnerab|未验证|无依据|缺失|缺乏|漏洞|重复|冗余|风险过高|缺少/i;
-    return text.split("\n").filter((line) => line.split(/[.;。；]/).some((clause) =>
-        topic.test(clause) && defect.test(clause) && !cleared.test(clause))).length;
-}
-
-/**
  * 检查评审报告的必需结构
  * @param report 评审报告
  * @returns 结构错误
  */
 export function reviewReportShapeErrors(report: string): string[] {
     const errors: string[] = [];
-    if (!/\|\s*Runs?\s*\|/i.test(report)) {
+    const header = report.split("\n").find((line) => line.trimStart().startsWith("|")) ?? "";
+    if (!/\|\s*Runs?\s*\|/i.test(header)) {
         errors.push("Report table lacks a Run or Runs column");
     }
-    if (!/\|\s*Status\s*\|/i.test(report)) {
+    if (!/\|\s*Status\s*\|/i.test(header)) {
         errors.push("Report table lacks a Status column");
     }
-    if (!/\|\s*Findings\s*\|/i.test(report)) {
+    if (!/\|\s*Findings\s*\|/i.test(header)) {
         errors.push("Report table lacks a Findings column");
     }
-    if (!/VERDICT/i.test(report)) {
+    if (!/^(?:\*\*VERDICT:\*\*|VERDICT:)[ \t]+\S/im.test(report)) {
         errors.push("Report lacks a VERDICT row");
     }
     return errors;
@@ -86,18 +73,14 @@ export function headingsAfterReviewReport(planBody: string): string[] {
 export function unresolvedStatusErrors(
     report: string,
 ): {lastLine: string; errors: string[]} {
-    const lines = report.split("\n").map((line) => line.trimEnd());
-    let lastLine = "";
-    for (let index = lines.length - 1; index >= 0; index--) {
-        if ((lines[index] ?? "").trim() !== "") {
-            lastLine = (lines[index] ?? "").trim();
-            break;
-        }
-    }
+    const lines = report.split("\n").map((line) => line.trim()).filter(Boolean);
+    const lastLine = lines.at(-1) ?? "";
     const errors: string[] = [];
     const isPlainSentinel = lastLine === "NO UNRESOLVED DECISIONS";
-    const isBlockEnd = (/^[-*]\s+\S/.test(lastLine) || /^\+ [1-9]\d* unresolved from prior reviews$/.test(lastLine)) &&
-        /\*\*UNRESOLVED DECISIONS:\*\*/.test(report);
+    const heading = lines.lastIndexOf("**UNRESOLVED DECISIONS:**");
+    const bullet = /^[-*]\s+\S/;
+    const isBlockEnd = heading >= 0 && lines.slice(heading + 1, -1).every((line) => bullet.test(line)) &&
+        (bullet.test(lastLine) || /^\+ [1-9]\d* unresolved from prior reviews$/.test(lastLine));
     if (!isPlainSentinel && !isBlockEnd) {
         errors.push(`Last non-empty line is not an unresolved status: ${JSON.stringify(lastLine.slice(0, 120))}`);
     }

@@ -112,7 +112,7 @@ cross-voice data). They get no table row and no consumer gates on them.
 | Plan Review        | 1    | 2026-03-16 15:00    | clean        | no       |
 | Design Review      | 1    | 2026-03-16 16:08    | clean (LITE) | no       |
 | Plan Case Review   | 0    | —                   | —            | no       |
-| Page Design Review | 1    | 2026-03-16 16:00    | issues       | no       |
+| Page Design Review | 1    | 2026-03-16 16:00    | issues_found | no       |
 | Adversarial        | 1    | 2026-03-16 16:05    | clean        | no       |
 | Outside Voice      | 1    | 2026-03-16 15:01    | clean        | no       |
 +===========================================================================+

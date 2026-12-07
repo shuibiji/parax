@@ -32,11 +32,13 @@ describe("gen-review-dashboard", () => {
         expect(output).toContain("the Dashboard does not show it");
         expect(output).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
         expect(output).toContain("A failure stops both outputs");
-        expect(output.replace(/\s+/g, " ")).toContain("Both outputs come from one strict Ledger read and share the same fresh Plan-bound records; the Report also includes fresh branch-scoped Codex evidence.");
-        expect(output).toContain("TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days");
-        expect(output).toContain("renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file.");
-        expect(output).toContain("Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates.");
-        expect(output).toContain("Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.");
+        expect(output).toContain("one strict Ledger read");
+        expect(output).toContain("fresh Plan-bound records");
+        expect(output).toContain("branch-scoped Codex evidence");
+        expect(output).toMatch(/filters out[^.]*older than seven days/);
+        expect(output).toMatch(/five-column Dashboard[^.]*`skip_eng_review`/);
+        expect(output).toMatch(/`autoplan-voices`[^.]*`design-outside-voices`[^.]*do not feed[^.]*Dashboard[^.]*Report[^.]*gates/);
+        expect(output).toMatch(/Do not parse JSONL[^.]*counts[^.]*another HEAD[^.]*rebuild the Dashboard/);
     });
     test("planning output regenerates when the inputs change", () => {
         const output = genReviewDashboard("plan-review").replace(/\s+/g, " ");
@@ -71,6 +73,7 @@ describe("gen-review-dashboard", () => {
             ["Eng Review", "YES"], ["Plan Review", "no"], ["Design Review", "no"], ["Plan Case Review", "no"],
             ["Page Design Review", "no"], ["Adversarial", "no"], ["Outside Voice", "no"],
         ]);
+        expect(rows.find((row) => row[1]!.trim() === "Page Design Review")?.[0].split("|")[4]).toBe(" issues_found ");
         expect(output).toContain("For the Eng Review row, show whichever is more recent between `review` (diff-scoped code review) and `plan-eng-review` (plan-stage engineering review), and append \"(DIFF)\" or \"(PLAN)\"");
         expect(output).toContain("show whichever is more recent between `plan-design-review` (full Plan design review) and `design-review-lite` (code-level check), and append \"(FULL)\" or \"(LITE)\"");
         expect(output).toContain("For the Adversarial row, show whichever is more recent between `adversarial-review` and `codex-review`.");

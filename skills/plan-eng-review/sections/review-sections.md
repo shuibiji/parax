@@ -445,7 +445,7 @@ nothing was saved, say that this write did not save a record and skip the readba
 
 If saving is uncertain, use `read --branch` on the original branch. Match the Plan, commit at the time
 of the write, type, phase if present, and complete semantic values.
-An older matching row alone does not confirm a new append.
+For an ordinary append, an older matching row alone does not confirm this write.
 If the complete result is confirmed saved, use those records and continue without another write.
 If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
 report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.

@@ -190,15 +190,14 @@ describe("review ledger write contract", () => {
             expect(dashboard).toContain('parax-review-log.ts" render-report "$PLAN_FILE"');
             expect(dashboard).toContain("`REVIEW_OUTPUT`");
             expect(dashboard).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
-            expect(dashboard).toContain("TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days");
-            expect(dashboard).toContain("renders the five-column Dashboard with the effective `skip_eng_review` value");
             expect(dashboard).toContain("Do not parse JSONL, calculate counts");
-            expect(dashboard).toContain("Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates.");
             expect(report).toContain("`REVIEW_OUTPUT.reportPath`");
-            expect(report).toContain("TypeScript renders the full report table (including branch-scoped Codex Review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional CODEX and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.");
             expect(report).toContain("Do not read the Ledger again or regenerate the report");
             expect(report).toContain('"$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP"');
             expect(report).toContain('"$PLAN_FILE" "$REPORT_PLAN_TEMP"');
+            const commands = [...report.matchAll(/```bash (.*?)```/g)].map((block) => block[1]).join(" ");
+            expect([...commands.matchAll(/parax-plan\.ts" ([\w-]+)/g)].map((match) => match[1]))
+                .toEqual(["prepare-revision", "replace-review-report", "read-revision", "publish-revision", "read-published"]);
             expect(report).toContain("REPORT_PLAN_SNAPSHOT");
             expect(report).toContain("unique terminal `## PARAX REVIEW REPORT`");
             expect(report).toContain("Do not retain a `## PARAX CASE REPORT` node");

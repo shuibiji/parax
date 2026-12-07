@@ -448,7 +448,7 @@ If the Plan has no UI, skip this ledger write.
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
 After publishing the Plan and phase tasks, use the four verified values from the
-Completion Summary. Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again. Pass only the fields shown below:
+Completion Summary. Normally, save approved TODOs before this ledger write. If the host forbids writing project TODOs in Plan Mode, keep the approved items pending and continue with the ledger and report; save those TODOs after exiting Plan Mode without asking again. Pass only the fields shown below. Every JSON object must follow the example's key order:
 
 ```bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'
@@ -473,7 +473,7 @@ nothing was saved, say that this write did not save a record and skip the readba
 
 If saving is uncertain, use `read --branch` on the original branch. Match the Plan, commit at the time
 of the write, type, phase if present, and complete semantic values.
-An older matching row alone does not confirm a new append.
+For an ordinary append, an older matching row alone does not confirm this write.
 If the complete result is confirmed saved, use those records and continue without another write.
 If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
 report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.

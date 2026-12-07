@@ -16,7 +16,7 @@ nothing was saved, say that this write did not save a record and skip the readba
 
 If saving is uncertain, use \`read --branch\` on the original branch. Match the Plan, commit at the time
 of the write, type, phase if present, and complete semantic values.
-An older matching row alone does not confirm a new append.
+For an ordinary append, an older matching row alone does not confirm this write.
 If the complete result is confirmed saved, use those records and continue without another write.
 If reading fails, report the read error as well. If the original branch or the outcome of this write is unclear,
 report saving as unconfirmed and pause only the steps that need this result. Keep earlier successful writes.
@@ -31,7 +31,7 @@ ${skillName === "plan-design-review"
 the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) after the selected Plan and phase tasks have been published. ${todoTiming}
 
 Use the seven verified values from this run's Completion Summary for \`planReview\`.
-Pass one batch object with only the fields shown below. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
+Pass only the fields shown below. Every JSON object must follow the example's key order. Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt produced usable evidence;
 otherwise provide exactly \`source\`, \`findings\`, \`consensus_confirmed\`, and
 \`consensus_disagree\`:
 
@@ -57,8 +57,8 @@ Main status is \`clean\` only when both \`unresolved\` and
 An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record within the last seven days for each review type and phase
 in that Plan's history, and only when it belongs to the current branch. Otherwise publish a new record,
 even when older history matches. Any invalid main or Outside Voice value
-rejects the whole batch before publication. If saving is uncertain, apply these reuse rules when checking
-every requested row in the batch.
+rejects the whole batch before publication. If saving is uncertain, check every requested row in the batch.
+When relying on an older row for reuse, use the project-wide \`read\` to select the latest row for that Plan, type, and phase within seven days. Compare that exact row, including its timestamp, with the original branch's \`read --branch\` result. If ownership or any requested row is unclear, report saving as unconfirmed.
 
 ${writeFailure}
 
@@ -73,7 +73,7 @@ If the Plan has no UI, skip this ledger write.
 
 **PLAN MODE EXCEPTION — ALWAYS RUN:** For a Plan with UI, write the review to the ParaX state root even in Plan Mode.
 After publishing the Plan and phase tasks, use the four verified values from the
-Completion Summary. ${todoTiming} Pass only the fields shown below:
+Completion Summary. ${todoTiming} Pass only the fields shown below. Every JSON object must follow the example's key order:
 
 \`\`\`bash
 PLAN_DESIGN_REVIEW_INPUT='{"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}}'

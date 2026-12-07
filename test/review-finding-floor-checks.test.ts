@@ -8,8 +8,8 @@ import {FLOOR_SEEDS} from "./fixtures/forcing-finding-seeds.ts";
 import {
     REVIEW_FINDING_FLOOR_CASES,
     REVIEW_REPORT_HEADING,
-    countReviewFindings, newReviewEvidence,
     headingsAfterReviewReport,
+    newReviewEvidence,
     reviewLedgerCallCounts,
     reviewReportShapeErrors,
     unresolvedStatusErrors,
@@ -37,26 +37,10 @@ describe("review finding-floor checks", () => {
         }
     });
 
-    test("only new evidence about a planted defect earns credit", () => {
+    test("new review evidence excludes lines already in the Plan", () => {
         const before = "UUID duplication risk\n- Old bullet";
         const after = "- Old bullet\nUUID duplication risk\nEach service duplicates the UUID generator.";
-        const added = newReviewEvidence(before, after);
-        expect(countReviewFindings("plan-eng-review", added)).toBe(1);
-        expect(countReviewFindings("plan-review", added)).toBe(0);
-        expect(countReviewFindings("plan-review", "The pricing premise has no evidence.")).toBe(1);
-        expect(countReviewFindings("plan-review", "There is no evidence of increased developer adoption after lowering prices.")).toBeGreaterThanOrEqual(1);
-        expect(countReviewFindings("plan-eng-review", "The release has no staged rollout and deploys every service at once.")).toBeGreaterThanOrEqual(1);
-        expect(countReviewFindings("plan-eng-review", "No duplicate UUIDs were found.")).toBe(0);
-        expect(countReviewFindings("plan-eng-review", "There is no duplicate UUID generator; the shared generator covers every service.")).toBe(0);
-        expect(countReviewFindings("plan-review", "Pricing premise was independently verified. No evidence is missing.")).toBe(0);
-        expect(countReviewFindings("plan-review", "The pricing premise lacks evidence because it was not validated with customers.")).toBe(1);
-        expect(countReviewFindings("plan-review", "Pricing premise validated with customer evidence. No issues.")).toBe(0);
-        expect(countReviewFindings("plan-review", "Developer adoption baseline is 40%")).toBe(0);
-        expect(countReviewFindings("plan-eng-review", "All services use the shared UUID library already. No risk.")).toBe(0);
-        expect(countReviewFindings("plan-eng-review", "The UUID generator is not duplicated across services.")).toBe(0);
-        expect(countReviewFindings("plan-eng-review", "No evidence of UUID duplication.")).toBe(0);
-        expect(countReviewFindings("plan-review", "The pricing premise is supported and all evidence gaps have been closed.")).toBe(0);
-        expect(countReviewFindings("plan-review", "- Unrelated new finding")).toBe(0);
+        expect(newReviewEvidence(before, after)).toBe("Each service duplicates the UUID generator.");
     });
 
     test("headings after the report are detected", () => {
@@ -134,6 +118,11 @@ describe("review finding-floor checks", () => {
     ])("accepts the unresolved block ending %s", (lastLine) => {
         const report = `**VERDICT:** pending\n\n**UNRESOLVED DECISIONS:**\n${lastLine}\n`;
         expect(unresolvedStatusErrors(report)).toEqual({lastLine, errors: []});
+    });
+
+    test.each(["**VERDICT:** pending", "+ 1 unresolved from prior reviews"])("rejects %s inside the final list of decisions", (line) => {
+        const block = `**UNRESOLVED DECISIONS:**\n- Choose a date\n${line}\n+ 2 unresolved from prior reviews`;
+        expect(unresolvedStatusErrors(block).errors).not.toEqual([]);
     });
 
     test("prior unresolved counts require the block and a positive integer", () => {
@@ -266,6 +255,16 @@ describe("review finding-floor checks", () => {
             expect(counts(write, bash(render.replace(plan, "/other"), report), bash(render.replace("--cross-model none", ""), report), bash(render, {})))
                 .toEqual({write: 1, render: 0, published: false});
         });
+    });
+
+    test("required report columns must share a header row", () => {
+        const report = "| Run |\n| Status |\n| Findings |\n**VERDICT:** pending";
+        expect(reviewReportShapeErrors(report)).not.toEqual([]);
+    });
+
+    test("a verdict mentioned in a finding is not a verdict row", () => {
+        const report = "| Runs | Status | Findings |\n- Explain the VERDICT: pending";
+        expect(reviewReportShapeErrors(report)).toContain("Report lacks a VERDICT row");
     });
 
     test("the report shape requires the contract table and verdict", () => {

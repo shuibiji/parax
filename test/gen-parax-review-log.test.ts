@@ -82,6 +82,9 @@ describe("gen-parax-review-log", () => {
     });
 
 
+    test.each(["plan-review", "plan-design-review"])("%s requires the example key order for each JSON object", (skill) => {
+        expect(genParaxReviewLog(skill)).toMatch(/every JSON object[^.]*example[^.]*key order/i);
+    });
     test("Plan Review writes the closed batch and rejects fabricated unavailable evidence", () => {
         const output = genParaxReviewLog("plan-review");
         expect(output).toContain('write-plan-review "$PLAN_FILE"');
@@ -91,6 +94,9 @@ describe("gen-parax-review-log", () => {
         expect(output).toContain("latest valid record within the last seven days for each review type and phase");
         expect(output).toContain("even when older history matches");
         expect(output).toContain("every requested row in the batch");
+        expect(output).toMatch(/project-wide `read`[^.]*latest/);
+        expect(output).toMatch(/including its timestamp[^.]*`read --branch`/);
+        expect(output).toMatch(/ownership[^.]*unconfirmed/i);
         expect(output.replace(/\s+/g, " ")).toContain("Any invalid main or Outside Voice value rejects the whole batch before publication.");
         expect(output.replace(/\s+/g, " ")).toContain("returns the saved records; retain the actual success result.");
     });
