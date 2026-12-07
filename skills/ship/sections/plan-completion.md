@@ -68,14 +68,12 @@ From the plan selected above, extract every item that describes work to be done.
 on this branch. Treat P3 tasks as deferred follow-ups.
 
 **Cap:** Extract at most 50 items, **in the order they appear in the plan file** — first 50,
-never a relevance re-ranking. Reordering makes the same plan pass one run and block the next.
+never a relevance re-ranking.
 If the plan has more, append "Showing first 50 of N plan items." to the COMPLETION line. The overflow is NOT waived:
 the audit is incomplete, so report it as such rather than concluding all items are done.
 
 **No items found:** if the selected Plan contains no extractable actionable items, skip with:
 "Plan file contains no actionable items — skipping completion audit."
-
-Use the patch and file contents already available for this worktree. If they leave a Plan item unresolved, check the path named in the Plan or, if it names none, locate the relevant implementation or tests, including untracked files. If a patch or file read fails, report the error and use any readable worktree evidence that settles the item. Mark only items that still need the missing evidence UNVERIFIABLE.
 
 The independent CASE artifact belonging to this exact Plan supplies the development scenarios. Step 9
 checks each scenario and writes the `cases` audit. Do not read an embedded CASE report or count
@@ -83,6 +81,8 @@ the same scenarios again in this completion audit.
 
 For each item, note the item text (verbatim or concise summary) and its category:
 CODE | TEST | MIGRATION | CONFIG | DOCS.
+
+Use the patch and file contents already available for this worktree. If they leave a Plan item unresolved, check the path named in the Plan or, if it names none, locate the relevant implementation or tests, including untracked files. If a patch or file read fails, report the error and use any readable worktree evidence that settles the item. Mark only items that still need the missing evidence UNVERIFIABLE.
 
 ### Verification Mode
 
@@ -106,7 +106,7 @@ Before judging completion, classify HOW each item can be verified. The diff alon
 
 ### Cross-Reference Against Diff
 
-Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read. Skip these comparisons for Review items already marked N/A by Step 1. Only if a comparison or an unread commit log needs a merge base and this target has no recorded lookup, set `BASE_BRANCH` to the previously reported branch name in this shell and run:
+Reuse this target's merge-base result, tracked patch, and branch log, including an empty base or a failed read. Only if a comparison or an unread commit log needs a merge base and this target has no recorded lookup, set `BASE_BRANCH` to the previously reported branch name in this shell and run:
 
 ```bash
 DIFF_BASE=$(git merge-base "origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "$BASE_BRANCH" HEAD) || {
@@ -134,40 +134,35 @@ Use each check only for the requirement it covers. Then assign one status to the
 
 ### Output
 
-Group items by the category assigned during extraction — a flat list buries
-the two categories most often silently skipped:
+Group items by the category assigned during extraction:
 
-- `TEST` → **Test Items**. A feature shipped without its planned test is not done; merged
-  into Implementation Items it reads as one more line among many.
-- `MIGRATION` → **Migration Items**. A migration that was never written fails at deploy,
-  not in the diff, so it needs its own group to be visible before shipping.
+- `TEST` → **Test Items**.
+- `MIGRATION` → **Migration Items**.
 - `CODE`, `CONFIG`, `DOCS` → **Implementation Items**.
-- Anything classified CROSS-REPO or EXTERNAL-STATE → **Cross-Repo / External Items**,
-  regardless of its category. How it is verified matters more than what kind of work it is.
+- Anything classified CROSS-REPO or EXTERNAL-STATE → **Cross-Repo / External Items**, regardless of its category.
 
-Emit a group only when it has items — an empty `## Migration Items` heading reads as a
-finding ("migrations missing") when it actually means the plan named none.
+Emit a group only when it has items.
 
 ```
 COMPLETION AUDIT — plan: <path>
 ═══════════════════════════════
 
 ## Implementation Items
-  [DONE]         Create UserService — src/services/user.ts (+142)
-  [PARTIAL]      Add validation — model validates, controller checks missing
-  [NOT DONE]     Add caching layer — src/services/user.ts still fetches every repeated request from storage
-  [CHANGED]      "Redis queue" → implemented with the existing job runner
+  [DONE] Create UserService — src/services/user.ts (+142)
+  [PARTIAL] Add validation — model validates, controller checks missing
+  [NOT DONE] Add caching layer — src/services/user.ts still fetches every repeated request from storage
+  [CHANGED] "Redis queue" → implemented with the existing job runner
 
 ## Test Items
-  [DONE]         Test invalid-token rejection — test/auth.test.ts (+38)
-  [NOT DONE]     Test the rate-limit path — the current tests never send an over-limit request
+  [DONE] Test invalid-token rejection — test/auth.test.ts (+38)
+  [NOT DONE] Test the rate-limit path — the current tests never send an over-limit request
 
 ## Migration Items
-  [DONE]         Add `last_seen_at` to users — db/migrate/20260204_add_last_seen.rb
-  [PARTIAL]      Backfill active and archived users — only active users were backfilled
+  [DONE] Add `last_seen_at` to users — db/migrate/20260204_add_last_seen.rb
+  [PARTIAL] Backfill active and archived users — only active users were backfilled
 
 ## Cross-Repo / External Items
-  [DONE]         sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
+  [DONE] sibling-repo has /docs/dashboard.md — verified at ~/Development/sibling-repo/docs/dashboard.md
   [UNVERIFIABLE] DNS-only on api.example.com — external system, manual check required
   ─────────────────────────────────
   COMPLETION: 4/10 DONE · 2 PARTIAL · 2 NOT DONE · 1 CHANGED · 1 UNVERIFIABLE
@@ -201,7 +196,6 @@ Reuse a decision or manual confirmation that still applies to the same item and 
    RECOMMENDATION: concrete and easily verified (a named file, one console setting,
    one command) → Y. Critical-path — auth, DNS, a cross-repo deliverable, anything
    that fails in production rather than in the diff — and the user hesitates → N.
-   A wrong Y ships a hole; a wrong N costs one round of re-checking.
    Any N → STOP and list the items that were not done. All Y/D → continue; embed
    `## Plan Completion — Manual Verifications` in the PR body with each Y's evidence and each
    D as intentionally dropped.
@@ -210,7 +204,7 @@ Reuse a decision or manual confirmation that still applies to the same item and 
 
 4. **All DONE or CHANGED:** Only report a pass if the entire plan was audited. If so, report "Plan completion: PASS — all items addressed."
 
-For option B, use the shared add policy:
+Choosing B is the Add decision for the listed items. Apply the shared add policy within the caller's write permissions.
 
 Handle proposed backlog work one item at a time. An item the user already decided during this run is not asked again. For the same proposal and input, reuse any successful `add` receipt from this run (including `false/completed`) without writing again. For an undecided item, explain the work, why it is worth tracking, and any known cost or dependency that affects the choice. Then ask once for Add or Skip. Skip writes nothing.
 
@@ -225,8 +219,6 @@ Report the returned ID using `changed` and `state`: `true/open` means the open i
 Keep the input, original diagnostic, decisions, and confirmed receipts when a TODO write fails. If the command was rejected before writing (for example, an invalid input path or JSON), report the failed attempt without another check and follow the caller's failure rule.
 
 If the write result is unclear and a dependent step or retry needs it, pass `check` as the only argument to the same `parax-todos.ts` used for the write. Compare the intended state with the canonical result: use the known item ID and its intended fields for a single item, or the intended document for init or reorganize. For add, `sourceKey` is absent from the snapshot; matching text alone does not identify this finding's item. A missing file or an identifiable target lacking the intended change means the change is not present now. If the state is confirmed, use it without replaying the write. If identity, content, or the read is inconclusive, report the result as unknown and pause only what depends on it. Keep other successes and do not retry automatically.
-
-Choosing B is the Add decision for the listed items. Use the shared policy within the caller's write permissions. In the report, distinguish open deferrals from historical IDs and report any failed or unconfirmed deferrals alongside the confirmed ones.
 >
 > After your analysis, output a single JSON object on the LAST LINE of your response (no other
 > text after it):
@@ -286,7 +278,8 @@ Verify this Plan's own verification items with the read-only QA workflow.
 
 ### 1. Collect the verification items
 
-From the same `PLAN_PATH`, collect the items in this
+Reuse the snapshot for this `PLAN_PATH`; if the Plan is unreadable, report the actual reason and skip Step 8.1 with `verification_result: "skipped"`.
+Collect the items in this
 round's delivery scope: the Success Criteria, the **Verify** line of every P1 and P2 task in
 `## Implementation Tasks`, and checks from verification or testing sections such as `## Verification`.
 Include expected outcomes even when no action is specified. Elsewhere in the Plan, include an address,
@@ -299,7 +292,7 @@ No verification items → skip with "No verification steps found in plan — ski
 
 For each page check, reuse its confirmed target if it still applies. If the address is missing, look in this order:
 
-1. The project instructions (`CLAUDE.md`, `AGENTS.md`): use a documented dev URL or the URL or port specified in a dev command. If neither is given, check the Plan next.
+1. The project instructions (`CLAUDE.md`): use a documented dev URL or the URL or port specified in a dev command. If neither is given, check the Plan next.
 2. The Plan: an address named by the verification item.
 3. Common local ports, only when 1 and 2 found nothing:
 

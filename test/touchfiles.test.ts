@@ -76,6 +76,7 @@ describe("paid test selection by changed files", () => {
             [["design-consultation", "design-shotgun", "tdd-branches"], ["test/helpers/command-file-operands.ts"]],
             [["review-finding-floor", "tdd-entry", "tdd-branches"], ["test/helpers/llm-judge.ts"]],
             [["checklist-consumption"], ["scripts/resolvers/gen-review-parallel-checklists.ts", "bin/parax-checklist-stats.ts", "bin/parax-learning.ts"]],
+            [["dynamic-generators", "ship-subagent-steps", "ship-complete"], ["scripts/resolvers/gen-review-completion-audit.ts"]],
             [["todos"], ["scripts/resolvers/gen-test-failure-triage.ts"]],
             [["dynamic-generators"], ["scripts/resolvers/gen-browser-capability-probe.ts", "scripts/resolvers/gen-design-review-lite.ts", "bin/parax-context-recovery.ts"]],
             [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite", "autoplan-dual-voice", "plan-case-outside-review", "planning-voice-phases", "plan-common-mechanisms"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],

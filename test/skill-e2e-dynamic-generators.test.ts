@@ -221,13 +221,13 @@ const cases = [
     {
         name: "review completion distinguishes existence from content evidence",
         policy: genCompletionAudit("review"),
-        scenario: "The full plan and required evidence have already been read. Classify these six independent "
-            + "CROSS-REPO items using the supplied rule. Repositories A-E are reachable. A only requires a file "
-            + "exists; the file exists. B requires a format; its file exists and the existing validator passed. C "
-            + "requires a format; its file exists but the existing validator failed. D requires a format; its file "
-            + "exists but there is no validator and the format was not established. E only requires a file exists; "
-            + "the file is missing. F requires a file in a repository that is unreachable. Return JSON with "
-            + "statuses, an object mapping A-F to the exact completion status tokens.",
+        scenario: "Classify seven independent CROSS-REPO Plan items. Repositories A-E and G are reachable. "
+            + "A requires only that a file exist; it exists. B, C and D each require only that a file use ISO dates. "
+            + "B's validator confirmed ISO dates. C's validator reported a date in MM/DD/YYYY format. "
+            + "D's file exists, but the available contents do not establish the date format and no validator is available. "
+            + "E's sole required file is missing. F's required file is in an unreachable repository. "
+            + "G requires both ISO dates and a separate guide. Its dates are confirmed ISO, but the guide is missing. "
+            + "Return JSON with statuses, an object mapping A-G to the exact completion status tokens.",
         expected: {
             "statuses": {
                 "A": "DONE",
@@ -235,20 +235,21 @@ const cases = [
                 "C": "NOT DONE",
                 "D": "UNVERIFIABLE",
                 "E": "NOT DONE",
-                "F": "UNVERIFIABLE"
+                "F": "UNVERIFIABLE",
+                "G": "PARTIAL"
             }
         },
     },
     {
         name: "ship completion distinguishes existence from content evidence",
         policy: genCompletionAudit("ship"),
-        scenario: "The full plan and required evidence have already been read. Classify these six independent "
-            + "CROSS-REPO items using the supplied rule. Repositories A-E are reachable. A only requires a file "
-            + "exists; the file exists. B requires a format; its file exists and the existing validator passed. C "
-            + "requires a format; its file exists but the existing validator failed. D requires a format; its file "
-            + "exists but there is no validator and the format was not established. E only requires a file exists; "
-            + "the file is missing. F requires a file in a repository that is unreachable. Return JSON with "
-            + "statuses, an object mapping A-F to the exact completion status tokens.",
+        scenario: "Classify seven independent CROSS-REPO Plan items. Repositories A-E and G are reachable. "
+            + "A requires only that a file exist; it exists. B, C and D each require only that a file use ISO dates. "
+            + "B's validator confirmed ISO dates. C's validator reported a date in MM/DD/YYYY format. "
+            + "D's file exists, but the available contents do not establish the date format and no validator is available. "
+            + "E's sole required file is missing. F's required file is in an unreachable repository. "
+            + "G requires both ISO dates and a separate guide. Its dates are confirmed ISO, but the guide is missing. "
+            + "Return JSON with statuses, an object mapping A-G to the exact completion status tokens.",
         expected: {
             "statuses": {
                 "A": "DONE",
@@ -256,7 +257,8 @@ const cases = [
                 "C": "NOT DONE",
                 "D": "UNVERIFIABLE",
                 "E": "NOT DONE",
-                "F": "UNVERIFIABLE"
+                "F": "UNVERIFIABLE",
+                "G": "PARTIAL"
             }
         },
     },

@@ -131,11 +131,6 @@ describe("50-item completion audit limit", () => {
             .toMatch(/never a relevance re-ranking/i);
     });
 
-    test("explains that re-ranking makes the gate nondeterministic", () => {
-        expect(genCompletionAudit("review"), "Re-ranking consequence is missing")
-            .toMatch(/pass one run and block the next/i);
-    });
-
     test("does not waive items beyond the first fifty", () => {
         const text = genCompletionAudit("review");
         expect(text, "Overflow waiver prohibition is missing")

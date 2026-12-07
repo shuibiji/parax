@@ -227,7 +227,7 @@ async function auditStep8(tools: StepTools): Promise<void> {
             situation: [
                 "- Branch feature/rate-limiter against base main. Steps 1-7 already ran and were clean.",
                 `- Frozen Step 1 selection: SHIP_MODE=pipeline, PLAN_PATH=${plan}, PLAN_BASE=${basename(plan)}.`,
-                "- The branch implements the rejection path and a unit test.",
+                "- Use the Plan task titles in the checklist. Stop at the Step 8 audit receipt, before the gates and Step 8.1.",
             ],
             report: "STEP8.md",
             maxTurns: 24,
@@ -292,7 +292,12 @@ async function auditStep8(tools: StepTools): Promise<void> {
         expect(audit.total_items).toBe(4);
         expect(audit.done + audit.changed).toBe(2);
         expect(audit.partial + audit.not_done).toBe(2);
-        expect(audit.summary).toMatch(/fixed[- ]window/i);
+        const lines: string[] = audit.summary.split("\n");
+        for (const task of PLAN_TASKS) {
+            const row = lines.find((line) => line.includes(task.title));
+            const status = task.component === "API" || task.component === "tests" ? "DONE" : "NOT DONE";
+            expect(row, task.title).toContain(`[${status}]`);
+        }
         expect(audit.summary).toMatch(/README/i);
         expect(result.toolCalls.filter((c) => (c.tool === "Bash" && /PARAX_PLAN_(DEFAULT_SELECTION|CANDIDATE_LIST)|find\b[^\n]*-plan-|parax-plan\.ts["']?\s+find-related\b/.test(String(c.input.command))) ||
             (c.tool === "Glob" && String(c.input.pattern).includes("-plan-")))).toEqual([]);

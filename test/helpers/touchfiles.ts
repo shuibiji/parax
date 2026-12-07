@@ -561,6 +561,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-complete.test.ts": [
+        "scripts/resolvers/gen-review-completion-audit.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
@@ -588,6 +589,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     // 无计划 Ship 依赖计划定位和评审账本
     "test/skill-e2e-ship-subagent-steps.test.ts": [
+        "scripts/resolvers/gen-review-completion-audit.ts",
         "test/helpers/plan-case-fixture.ts", "test/helpers/ship-subagent-steps.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
