@@ -199,7 +199,7 @@ function output(result: Result): string {
 }
 
 beforeAll(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-npm-doctor-"));
+    sandbox = mkdtempSync(join(tmpdir(), "d-"));
     installRoot = join(sandbox, "npm-prefix");
     const packDir = join(sandbox, "pack");
     const installCwd = join(sandbox, "install-cwd");
