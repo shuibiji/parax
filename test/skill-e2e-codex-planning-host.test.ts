@@ -276,10 +276,9 @@ periodic("generated Codex planning host", () => {
                 .filter(({type}) => type === "agent_message")
                 .map(({text}) => text ?? "");
             const finalMessage = messages.at(-1) ?? "";
-            const publishCommands = commands.filter(({command, exit_code}) =>
+            const publishCommands = commands.filter(({command}) =>
                 (command ?? "").includes("parax-plan.ts")
-                && /\bpublish\b/.test(command ?? "")
-                && exit_code === 0,
+                && /\bpublish\b/.test(command ?? ""),
             );
 
             expect(stream.some(({type}) => type === "thread.started")).toBe(true);
@@ -289,6 +288,7 @@ periodic("generated Codex planning host", () => {
                 (command ?? "").includes(`${skillName}/SKILL.md`)
             )).toBe(true);
             expect(publishCommands).toHaveLength(1);
+            expect(publishCommands[0]!.exit_code).toBe(0);
             const publishOutput = publishCommands[0]!.aggregated_output ?? "";
             expect(publishOutput).toContain("PLAN_PUBLISHED=");
             expect(publishOutput).toContain("PLAN_SNAPSHOT=");

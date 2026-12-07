@@ -71,10 +71,10 @@ describe("renderTemplate", () => {
 
     test("rejects text that still contains placeholder braces", () => {
         expect(() => renderTemplate("{{ broken", "plan")).toThrow("unresolved placeholders");
-        RESOLVERS.LOOP_TEST = (_ctx, arg) => `{{LOOP_TEST:${arg ?? "next"}}}`;
+        RESOLVERS.LOOP_TEST = (_ctx, arg) => `{{LOOP_TEST:${Number(arg) + 1}}}`;
         try {
-            expect(() => renderTemplate("{{LOOP_TEST:step-1}}", "plan"))
-                .toThrow('unresolved placeholders in skill "plan": {{LOOP_TEST:step-1}}');
+            expect(() => renderTemplate("{{LOOP_TEST:0}}", "plan"))
+                .toThrow('unresolved placeholders in skill "plan": {{LOOP_TEST:6}}');
         } finally {
             delete RESOLVERS.LOOP_TEST;
         }

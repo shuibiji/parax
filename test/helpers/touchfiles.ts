@@ -407,7 +407,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-review/**",
         "test/fixtures/carve-ab-plan.ts", "test/helpers/carve-inline.ts",
         "test/helpers/llm-judge.ts", "scripts/resolvers/gen-sections.ts",
-        "scripts/host-docs.ts",
+        "scripts/host-docs.ts", "scripts/resolvers/index.ts",
     ],
 
     // Codex 适配器、宿主配置和宿主产物生成链

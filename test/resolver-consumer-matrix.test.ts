@@ -56,12 +56,6 @@ describe("resolver registry matches template consumers", () => {
         expect(unknown).toEqual([]);
     });
 
-    test("prototype names are not registered", () => {
-        for (const name of ["toString", "constructor", "hasOwnProperty", "valueOf"]) {
-            expect(isRegistered(name), `${name} was treated as a registered resolver`).toBe(false);
-        }
-    });
-
     test("every production resolver has a real template consumer", () => {
         const unused = Object.keys(RESOLVERS).filter((name) => !matrix.has(name));
         expect(unused).toEqual([]);

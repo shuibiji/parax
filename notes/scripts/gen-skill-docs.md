@@ -4,10 +4,10 @@
 
 ## Purpose
 
-构建入口。读每个 Skill 的模板（`skills/` 下有 `SKILL.md.tmpl` 的目录，跳过以 `.` 开头的目录和 `node_modules`、`.git`、`dist`），把 `{{占位}}` 换成生成器写出的文字，按宿主写出最终的 Skill 文件。`bun run build` 和 `bun run skill:check` 都经过它（`package.json` 的 `build`、`skill:check`）。
+构建入口。按[技能目录发现规则](gen-llms-txt.md#purpose)读取 `skills/` 下各 Skill 的主模板，把 `{{占位}}` 换成生成器写出的文字，按宿主写出最终的 Skill 文件。`bun run build` 和 `bun run skill:check` 都经过它（`package.json` 的 `build`、`skill:check`）。
 
 - 直接运行 `scripts/gen-skill-docs.ts` 时才读取命令行参数并构建。`--model` 和 `--catalog-mode` 按完整名称和值解析，支持 `--选项 值` 和 `--选项=值` 两种写法。导入模块只提供函数，不解析调用方的参数，也不读写产物。
-- 读主模板和分段模板时都先把 Windows 换行（CRLF）统一成普通换行（LF），再核对前言等级、解析 frontmatter 和替换占位；同一份模板不管用哪种换行检出，生成结果都一样。
+- 主模板和 Claude 独立分段在读入时把 CRLF 换成 LF。Codex 内联分段保留读入时的换行，输出主文件时统一成 LF。
 - Claude（默认；`PARAX_HOST` 不设或设为 `claude`）：在仓库里写 `skills/<名字>/SKILL.md`、`skills/<名字>/sections/*.md`、`llms.txt`、`docs/TODOS-format.md`。先处理全部入选的主文件，再处理这些 Skill 的分段。分段沿用所属主文件的 Skill 名、前言等级、宿主和模型。
 - Codex（`PARAX_HOST=codex`）：写到 `PARAX_GENERATED_ROOT` 指定目录下的 `.agents/skills/parax-<名字>/SKILL.md` 和 `agents/openai.yaml`；没指定就报错退出，不往仓库里写。安装和检查时由调用方新建临时目录作为这个输出目录，产物不提交，安装流程从临时目录取走生成的技能，检查规则见 [skill-check](skill-check.md#flow)。跳过 codex 这个 Skill（`hosts/codex.ts`）；解析 `SECTION` 时把所引用的分段内联进 `SKILL.md`（[gen-sections](resolvers/gen-sections.md#flow)）；同样写 `llms.txt` 和 `docs/TODOS-format.md`。某个 Skill 的输出位置经符号链接（文件系统里指向另一个位置的链接）指回 Claude 版产物时，跳过它的主文件和元数据，免得覆盖 Claude 版。
 - 两个宿主都在构建开始时生成 `llms.txt` 和 `docs/TODOS-format.md` 的内容，等本次的技能文件都写完后才写入这两个文件；生成技能文件时报错，构建停止，这两个文件不写。
@@ -36,7 +36,7 @@
  │
 生成 llms.txt 和 docs/TODOS-format.md 的内容
  │
-找出 skills/ 下有 SKILL.md.tmpl 的目录（跳过以 . 开头的目录和 node_modules、.git、dist）
+按技能目录发现规则找出 skills/ 下有 SKILL.md.tmpl 的目录
  │
 读主模板，CRLF 换行统一成 LF
  │
@@ -80,15 +80,15 @@
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 被测试或其他脚本导入 | 保留默认模型选择，不读取调用方的命令行选项，不构建、不读写产物 | 仅在直接运行时取构建参数和执行主流程 | 导入者自带同名选项也能继续运行，产物不变 |
-| 主模板或分段模板是 CRLF 换行 | 读入时统一成 LF，再核对和解析 | `readTemplate` | 同一模板用 CRLF 和 LF 两种换行生成的产物完全相同 |
-| `skills/` 下以 `.` 开头的目录，或 `node_modules`、`.git`、`dist` | 不当作技能目录，不参与构建 | 找模板时 | 这些目录里的 `SKILL.md.tmpl` 不进入构建 |
+| 主模板或 Claude 独立分段使用 CRLF 换行 | 读入时统一成 LF，再核对和解析 | `readTemplate` | 同一模板用 CRLF 和 LF 两种换行生成的产物完全相同 |
+| [技能目录发现规则](gen-llms-txt.md#purpose)排除的目录 | 不当作技能目录，不参与构建 | 找模板时 | 这些目录里的 `SKILL.md.tmpl` 不进入构建 |
 | 宿主配置给了生成名单 | 只生成名单里的 Skill，再去掉排除的；Claude 的主文件和分段一起筛 | 技能循环之前 | 被排除的 Skill 不生成主文件和分段 |
 | 不设 `PARAX_HOST` 或设为 `claude` | 在仓库里生成 Claude 版 | `main()` 的 Claude 分支 | `test/build-idempotency.test.ts`：两次构建字节相同，和仓库里的产物一致，生成标记在 frontmatter 之后 |
 | Claude 分段模板 | 读入时将 CRLF 统一为 LF，按所属 Skill 的上下文渲染、替换工具名与调用名，第一行加生成标记，写 `sections/*.md` | `main()` 的分段循环 | `test/build-idempotency.test.ts`：分段产物两次构建字节相同并与仓库一致 |
 | Claude 分段模板里 `{{PREAMBLE}}` 超过一次 | 报错，构建停止 | 分段替换占位之前 | 分段模板写两次 `{{PREAMBLE}}` 时构建失败 |
 | `PARAX_HOST=codex` | 校验宿主配置后生成 Codex 版，跳过 codex Skill，另写 `agents/openai.yaml` | `buildExternalSkill` | `test/gen-skill-docs.test.ts`：在临时目录生成带前缀的 Skill 和元数据，没有 parax-codex |
 | 外部宿主没指定 `PARAX_GENERATED_ROOT` | 报错，退出 1，不写盘 | 宿主配置校验后、准备公共内容和读取模板前 | 不设输出目录时 Codex 构建失败，仓库里不出现 `.agents` |
-| Codex 遇到 `SECTION` | 把分段模板内联进 `SKILL.md`，继续解析其中占位 | `genSection`（[gen-sections](resolvers/gen-sections.md#flow)） | `test/section-mechanism.test.ts`：Codex 内联分段并解析嵌套占位 |
+| Codex 遇到 `SECTION` | 内联分段并继续解析其中的占位，输出 `SKILL.md` 时统一成 LF | `genSection`（[gen-sections](resolvers/gen-sections.md#flow)） | `test/section-mechanism.test.ts`：Codex 内联分段并解析嵌套占位 |
 | 宿主配置了工具名映射 | Claude 在替换占位后、调用名改写前替换工具名；外部宿主在路径替换之后再替换工具名 | `applyToolRewrites` | 路径和工具名映射有重叠时，按先路径后工具名得到结果 |
 | 外部宿主的输出目录指回同一源 Skill 目录 | 跳过该 Skill 的主文件和元数据，打印跳过说明，不计入已构建或已比对的 Skill 数 | 按目录判断，无需先有 Claude 主文件 | 原构建遇到回指目录时保留 Claude 产物；主文件尚未生成时也能认出同一目录 |
 | 两宿主写 `llms.txt` 和 `docs/TODOS-format.md` | 内容在构建开始时生成；普通构建等本次的技能文件都写完后才写入，生成技能文件时报错就不写；`--dry-run` 与磁盘比较 | `main()` 两个分支在技能文件之后的公共产物写入 | `test/gen-skill-docs.test.ts`：Codex 临时构建写出两个公共文件；`test/llms-txt-shape.test.ts`：已提交的 `llms.txt` 与模板一致；模板含未知占位时构建失败，两个公共文件保持原样 |
@@ -114,7 +114,7 @@
 
 ## Dependencies
 
-`scripts/resolvers/index.ts` 的 RESOLVERS 和 BuildContext；`hosts/index.ts` 的宿主配置；`scripts/host-config.ts` 的配置校验；`scripts/host-docs.ts` 的宿主名称、frontmatter、路径和元数据改写；`scripts/models.ts` 的模型类别；`scripts/gen-llms-txt.ts` 的索引内容、技能目录发现规则和有主模板的技能名单（`skillDirectories`、`templateDirectories`）；`genTodosFormat` 的固定待办格式。模板和分段来自 `skills/`，两宿主共用同一模板源。规则分别见 [host-docs](host-docs.md#flow)、[gen-sections](resolvers/gen-sections.md#flow)、[Preamble](resolvers/gen-preamble.md#purpose)。
+`scripts/resolvers/index.ts` 的 RESOLVERS 和 BuildContext；`hosts/index.ts` 的宿主配置；`scripts/host-config.ts` 的配置校验；`scripts/host-docs.ts` 的宿主名称、frontmatter、路径和元数据改写；`scripts/models.ts` 的模型类别；`scripts/gen-llms-txt.ts` 的索引内容、[技能目录发现规则](gen-llms-txt.md#purpose)和有主模板的技能名单（`skillDirectories`、`templateDirectories`）；`genTodosFormat` 的固定待办格式。模板和分段来自 `skills/`，两宿主共用同一模板源。规则分别见 [host-docs](host-docs.md#flow)、[gen-sections](resolvers/gen-sections.md#flow)、[Preamble](resolvers/gen-preamble.md#purpose)。
 
 ## Tests
 

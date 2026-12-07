@@ -500,17 +500,13 @@ export function reconcileClaudeOrphans(
     skillsDir: string,
     generatedSkills: ReadonlySet<string>,
 ): string[] {
-    if (!existsSync(skillsDir)) {
-        return [];
-    }
     const orphans: string[] = [];
     const directories = skillDirectories(skillsDir)
         .sort((a, b) => a.name.localeCompare(b.name));
 
     for (const directory of directories) {
         const skillDir = join(skillsDir, directory.name);
-        const generated = generatedSkills.has(directory.name)
-            && existsSync(join(skillDir, "SKILL.md.tmpl"));
+        const generated = generatedSkills.has(directory.name);
         if (!generated) {
             const mainFile = join(skillDir, "SKILL.md");
             if (existsSync(mainFile) && hasGeneratedHeader(readFileSync(mainFile, "utf8"))) {
@@ -530,7 +526,7 @@ export function reconcileClaudeOrphans(
                 continue;
             }
             const file = join(sectionsDir, section.name);
-            if (existsSync(file) && readFileSync(file, "utf8").startsWith(GENERATED_MARKER)) {
+            if (readFileSync(file, "utf8").startsWith(GENERATED_MARKER)) {
                 orphans.push(`${directory.name}/sections/${section.name}`);
             }
         }

@@ -337,6 +337,9 @@ describe("skill:check content checks", () => {
             "  snapshot parax-browser.ts",
             "printf \"%s %s\" \"parax-browser.ts\" \"not-a-command\"",
             "bun ${PARAX_ROOT}/bin/parax-browser.ts",
+            "${PARAX_ROOT}/bin/parax-browser.ts gotoo",
+            "bun --smol ${PARAX_ROOT}/bin/parax-browser.ts gotoo",
+            "if FOO=1 bun ${PARAX_ROOT}/bin/parax-browser.ts gotoo; then :; fi",
             "```",
             "",
         ].map((line) => line.replaceAll(
@@ -367,6 +370,9 @@ describe("skill:check content checks", () => {
         expect(result.out).not.toContain("not-a-command");
         expect(result.out).not.toContain("skills/notes/SKILL.md:21");
         expect(result.out).toContain("skills/notes/SKILL.md:22: missing browser command");
+        expect(result.out).toContain("skills/notes/SKILL.md:23: unknown browser command 'gotoo'");
+        expect(result.out).toContain("skills/notes/SKILL.md:24: unknown browser command 'gotoo'");
+        expect(result.out).toContain("skills/notes/SKILL.md:25: unknown browser command 'gotoo'");
         expect(result.out).toContain("skills/notes/sections/b.md:2: unknown browser command 'gotoo'");
         expect(result.out).not.toContain(".backup");
         expect(result.out).toContain("[!] handwritten skill without a template: skills/notes");

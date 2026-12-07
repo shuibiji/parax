@@ -131,6 +131,7 @@ describe("paid test selection by changed files", () => {
             const codexSuite = selectTests([path]);
             expect(codexSuite.reason).toBe("diff");
             expect(codexSuite.selected.sort()).toEqual([
+                ...(path === "scripts/resolvers/index.ts" ? ["test/skill-e2e-carve-ab.test.ts"] : []),
                 "test/skill-e2e-codex-planning-host.test.ts",
                 "test/skill-e2e-codex-real.test.ts",
                 "test/skill-e2e-design-consultation.test.ts",
