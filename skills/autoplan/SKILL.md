@@ -399,7 +399,7 @@ Prioritize completeness and affected scope in Plan Review, clarity and completen
 
 ## Decision Classification
 
-Every auto-decision is classified:
+Every decision is classified:
 
 **Mechanical** — one clearly right answer. Auto-decide silently.
 Examples: keep required evidence, reduce scope on a complete plan (always no).
@@ -436,7 +436,7 @@ believe this is a security/feasibility risk, not just a preference."
   follow their owning public permission rules, not this automatic business classification.
 
 Queue disputed premises for the final gate and keep the original direction. A User Challenge arises when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision. A change to the user's stated direction is only a recommendation until the user
-accepts it at the final gate; retain the original requirement meanwhile.. Ask permission at the first applicable external search and reuse that answer for this run. A decline skips the search. Never auto-authorize external actions.
+accepts it at the final gate; retain the original requirement meanwhile. Ask permission at the first applicable external search and reuse that answer for this run. A decline skips the search. Never auto-authorize external actions.
 
 Record every business decision as it forms, including Mechanical decisions. In `planBase.reviewerConcerns`, preserve previous concerns and append to `### Decision Audit Trail` with columns `# | Phase | Decision | Classification | Principle | Rationale | Rejected`. Supply the complete merged `reviewerConcerns` value to the existing `update-base` stdin writer, then read the revision. A tentative choice is not a durable decision; when a genuinely lasting decision forms, follow the loaded phase's Capture Decisions rule immediately and return here. Do not repeat it at closeout.
 
@@ -731,11 +731,9 @@ Read the full generated `${PARAX_ROOT}/skills/plan-review/SKILL.md`, `${PARAX_RO
 
 Keep the phase investigation, counter-evidence, substantive decisions, checks, node writers, required outputs and task staging. Each phase returns its own `IMPLEMENTATION_TASKS_INPUT`, including a genuine zero-task result. Save each path separately before the next phase overwrites the shared task node. Do not repeat standalone preambles, Plan selection/preparation/publication, phase JSONL publication, TODO adds, final records, dashboard/report, next-skill handoff or exit.
 
-   - the "## Outside Voice" section of plan-review and plan-eng-review (you run your OWN dual
-     voices per phase below and use only the results actually usable in that phase — running the
-     review's too would double the codex + subagent calls); plan-design-review uses the existing
-     Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings,
-     instead of standalone PDR's parallel review; plan-case-review keeps its own review path
+Skip `## Phase 5: Outside Voice` in standalone plan-review and `## Outside Voice — Independent Challenge` in standalone plan-eng-review.
+Autoplan runs its own outside review in each phase — use only the results available in that phase.
+For plan-design-review, use the existing Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings instead of the standalone parallel review. Keep plan-case-review on its own review path.
 
 **Phase 0 complete.** The selected Plan, shared revision, restore point and context are available.
 
@@ -751,7 +749,7 @@ receives the complete current Plan without preceding summaries. Retain the actua
 source, and degradation for verification and the final summary.
 
 Case uses its existing review protocol after actual CASE preparation, save checks, and counter-evidence,
-before the complete behavioral primary review. Contextual input contains only preparation observations,
+before the complete behavioral primary review. When contextual review runs, include only preparation observations,
 actual decisions, and open questions already available at that point, not invented primary conclusions.
 Keep the existing host downgrade and full primary review.
 
@@ -1002,7 +1000,7 @@ Perform Architecture, Code Quality, Tests and Performance in order. Assess actua
 - [ ] plan-review: verify the actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
 - [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 - [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation
-- [ ] plan-case-review: complete CASE candidate, current Plan coverage and any applicable visual associations
+- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact `CASE_FILE` path, its coverage of the current Plan and any applicable visual associations
 - [ ] plan-eng-review: verify the architecture findings, test-gap decisions, actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
 - [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree
@@ -1081,7 +1079,7 @@ Present the latest Plan summary and audit location, actually saved CASE and its 
 ### Review Scores
 - plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>
 - plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · design scorecard <actual results> · source <actual source> · limits <actual limits>
-- plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
+- plan-case-review: <summary> · CASE <exact path of the saved and reviewed CASE> · actual review source and limits
 - plan-eng-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/6 confirmed with both voices, otherwise N/A>
 
 Name concerns independently raised by outside voices in two or more phases and their actual sources. Do not count repeated context as independent evidence. Omit empty challenge/Taste lists; show one to seven directly and group eight or more by phase, calling out high ambiguity. Use the preamble's Ask User format and wait here for an explicit answer:

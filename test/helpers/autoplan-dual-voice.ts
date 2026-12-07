@@ -365,7 +365,7 @@ function successfulWriteContent(calls: readonly ToolCall[], path: string): strin
  * @param content 提示文件正文
  * @returns 公共基础块
  */
-function commonBaseBlock(content: string): string | null {
+export function commonBaseBlock(content: string): string | null {
     const startMarker = "<!-- parax-common-base:start -->";
     const endMarker = "<!-- parax-common-base:end -->";
     const start = content.indexOf(startMarker);
@@ -415,8 +415,8 @@ export function outsideVoiceRunsSerially(
     const readParentById = new Map<string, string>();
     const readReturnedAt = new Map<string, number>();
     const agentReturnedAt = new Map<string, number>();
-    const contextualWriteIds = new Set<string>();
-    const contextualWriteReturnedAt: number[] = [];
+    const contextualWriteStarts = new Map<string, number>();
+    const completedWrites: [number, number][] = [];
     const codexInvokedAt: number[] = [];
     let sequence = 0;
 
@@ -447,7 +447,7 @@ export function outsideVoiceRunsSerially(
                     readParentById.set(item.id, parent);
                 } else if (item.name === "Write" &&
                     input["file_path"] === pair.contextualPath) {
-                    contextualWriteIds.add(item.id);
+                    contextualWriteStarts.set(item.id, sequence);
                 } else if (item.name === "Bash") {
                     const call: ToolCall = {
                         tool: "Bash",
@@ -471,8 +471,9 @@ export function outsideVoiceRunsSerially(
             if (agents.has(item.tool_use_id)) {
                 agentReturnedAt.set(item.tool_use_id, sequence);
             }
-            if (contextualWriteIds.has(item.tool_use_id)) {
-                contextualWriteReturnedAt.push(sequence);
+            const startedAt = contextualWriteStarts.get(item.tool_use_id);
+            if (startedAt !== undefined) {
+                completedWrites.push([startedAt, sequence]);
             }
         }
     }
@@ -481,8 +482,8 @@ export function outsideVoiceRunsSerially(
         const readAt = readReturnedAt.get(id);
         const returnedAt = agentReturnedAt.get(id);
         return readAt !== undefined && returnedAt !== undefined && readAt < returnedAt &&
-            contextualWriteReturnedAt.some((writeAt) => returnedAt < writeAt &&
-                codexInvokedAt.some((codexAt) => writeAt < codexAt));
+            completedWrites.some(([startedAt, writtenAt]) => returnedAt < startedAt &&
+                codexInvokedAt.some((codexAt) => writtenAt < codexAt));
     });
 }
 

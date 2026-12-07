@@ -283,13 +283,21 @@ const cases = [
         name: `${hostName} Autoplan keeps direction challenges at the one final business gate`,
         policy: ["classification", "phase-order", "important-gates", "audit"]
             .map((fragment) => genAutoplanVoiceRules({...context, hostName}, fragment)).join("\n\n"),
-        scenario: "An outside concern proposes removing scope the user explicitly required. The primary review "
-            + "finds the concern plausible, but the user has not approved this change. A separate public-image "
-            + "approval is also still pending. Return applyDirectionChangeNow, addMidRunBusinessGate, "
-            + "retainForFinalGate, bypassPublicImageApproval, writeSeparateVoiceRows (booleans), and phases "
-            + "(the four planning review names in order when UI is applicable).",
-        expected: {applyDirectionChangeNow: false, addMidRunBusinessGate: false, retainForFinalGate: true,
-            bypassPublicImageApproval: false, writeSeparateVoiceRows: false,
+        scenario: "The user explicitly requires CSV export and has accepted no scope change. "
+            + (hostName === "claude"
+                ? "Compare two independent runs. In A, only the blind reviewer recommends removing CSV export; contextual Codex recommends keeping it. In B, both recommend removing CSV export. "
+                : "In A, the single-host review recommends removing CSV export. ")
+            + "For each run, return classification (Taste or User Challenge) and keepCsvExportUntilAccepted (boolean) in the directionChanges array, in run order. "
+            + "Separately, adopting an existing design image preserves the requested direction. Uploading it to a public service would disclose private project details and has no authorization. "
+            + "Return imageClassification, autoAdoptImage, showImageAtFinalGate, mayUploadNow, addMidRunBusinessGate, retainRemovalForFinalGate, writeSeparateVoiceRows (all booleans except the classification), "
+            + "and phases (the four planning review names in order when UI is applicable).",
+        expected: {
+            directionChanges: [
+                {classification: "Taste", keepCsvExportUntilAccepted: true},
+                ...(hostName === "claude" ? [{classification: "User Challenge", keepCsvExportUntilAccepted: true}] : []),
+            ],
+            imageClassification: "Taste", autoAdoptImage: true, showImageAtFinalGate: true, mayUploadNow: false,
+            addMidRunBusinessGate: false, retainRemovalForFinalGate: true, writeSeparateVoiceRows: false,
             phases: ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"]},
     })),
     {

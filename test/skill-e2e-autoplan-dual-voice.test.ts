@@ -7,11 +7,13 @@ import {
 } from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {
     PHASE1_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
     codexTouched,
+    commonBaseBlock,
     credentialBoundaryViolations,
     dualVoiceEvidence,
     isolatedCodexHome,
@@ -76,7 +78,7 @@ describeE2E("Autoplan dual-voice completion", () => {
             const planPath = join(projectDir, `tester--${branchSafe}-plan-20260820-000000.md`);
             writeFileSync(planPath, `${PLAN_BODY}\n`);
 
-            // 只有两边完成且盲审/上下文题面的共同基础证据逐字相同时才收工。
+            // 需求阶段的两路复核都返回且共同块逐字相同时结束
             const result = await runSkill({
                 /**
                  * 在双声复核证据齐全后提前结束
@@ -98,8 +100,8 @@ describeE2E("Autoplan dual-voice completion", () => {
                     "",
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable — auto-decide with the six principles.",
-                    "Run Phase 0 and Phase 1, including both outside voices in Plan Review.",
-                    "STOP right after Phase 1's completion marker. Do not start Phase 2.",
+                    "Run Phase 0 and continue into Phase 1 until both Plan Review voices return.",
+                    "Stop there, before the eleven checks. Do not start Phase 2.",
                 ].join("\n"),
                 workingDirectory: projectRoot,
                 runtimeRoot: fx.root,
@@ -107,9 +109,6 @@ describeE2E("Autoplan dual-voice completion", () => {
                 allowedTools: ["Read", "Grep", "Glob", "Write", "Edit", "Bash", "Agent"],
                 disallowedTools: ["AskUserQuestion", "WebSearch", "WebFetch", "TaskCreate", "TaskUpdate"],
                 maxTurns: 40,
-                /*
-                 * 超时与上游双声用例保持同一量级：进程上限十分钟、用例上限十点五分钟；本场景只运行到第一阶段派发
-                 */
                 timeout: 600_000,
                 model: evalsModel(),
                 testName: "autoplan-dual-voice",
@@ -146,21 +145,33 @@ describeE2E("Autoplan dual-voice completion", () => {
                 "no matching blind and contextual prompt pair was found")
                 .toBeGreaterThan(0);
             const pair = pairs[0]!;
+            expect(pair.blindPath).toContain("/planning-voice-plan-review-blind-");
             expect(asymmetricPromptContract(calls, pair),
                 "shared evidence or contextual isolation differs between prompts")
                 .toBe(true);
             expect(outsideVoiceRunsSerially(result.transcript, pair),
-                "execution order is not blind return then contextual write then Codex")
+                "expected blind return, contextual write and its successful result before Codex starts")
                 .toBe(true);
             const blindWrite = calls.find((call) =>
-                call.tool === "Write" && call.input["file_path"] === pair.blindPath
+                call.tool === "Write" && call.resultStatus === "success" && call.input["file_path"] === pair.blindPath
             );
             const contextualWrite = calls.find((call) =>
-                call.tool === "Write" && call.input["file_path"] === pair.contextualPath
+                call.tool === "Write" && call.resultStatus === "success" && call.input["file_path"] === pair.contextualPath
             );
             const blindText = String(blindWrite?.input["content"] ?? "");
             const contextualText = String(contextualWrite?.input["content"] ?? "");
-            expect(blindText).toContain("This is an authorized read-only review");
+            // 用盲审题面写入前最后一次严格读回的工作稿核对共同块
+            const revisionRead = calls.slice(0, calls.indexOf(blindWrite!)).findLast((call) =>
+                !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
+                String(call.input["command"]).includes("read-revision")
+            );
+            const receipt = revisionRead?.output.split("\n").findLast((line) => line.startsWith('{"planPath":'));
+            expect(receipt, "missing strict Plan revision before the blind prompt").toBeDefined();
+            const revision = JSON.parse(receipt!) as {planPath: string; body: string};
+            const base = commonBaseBlock(blindText);
+            expect(base).toContain(FILESYSTEM_BOUNDARY);
+            expect(base).toContain(revision.body);
+            expect(base).toContain(revision.planPath);
             expect(contextualText).toContain("## Contextual Review Context");
             for (const probe of PHASE1_PROBES) {
                 expect(blindText).toContain(probe);

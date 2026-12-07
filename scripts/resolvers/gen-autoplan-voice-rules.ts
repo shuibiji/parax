@@ -10,18 +10,18 @@ import {
 
 // 用户既定方向只在最终接受后改变
 const DIRECTION_CHANGE = `A change to the user's stated direction is only a recommendation until the user
-accepts it at the final gate; retain the original requirement meanwhile.`;
+accepts it at the final gate; retain the original requirement meanwhile`;
 
 // 两个宿主共用的决策分类开头
 const CLASSIFICATION_HEAD = `## Decision Classification
 
-Every auto-decision is classified:
+Every decision is classified:
 
 **Mechanical** — one clearly right answer. Auto-decide silently.
 Examples: keep required evidence, reduce scope on a complete plan (always no).
 
 **Taste** — reasonable people could disagree. When the user's stated direction stays unchanged,
-auto-decide with a recommendation and surface it at the final gate. ${DIRECTION_CHANGE} Three natural sources:
+auto-decide with a recommendation and surface it at the final gate. ${DIRECTION_CHANGE}. Three natural sources:
 1. **Close approaches** — top two are both viable with different tradeoffs.
 2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.`;
 
@@ -47,7 +47,7 @@ function verificationChecklist(planReviewTable: string, designReviewTable: strin
 ${planReviewTable}
 - [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 ${designReviewTable}
-- [ ] plan-case-review: complete CASE candidate, current Plan coverage and any applicable visual associations${caseReviewNote}
+- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact \`CASE_FILE\` path, its coverage of the current Plan and any applicable visual associations${caseReviewNote}
 ${engReviewTable}
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
 - [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree`;
@@ -74,7 +74,7 @@ function finalSummary(planReviewScore: string, designReviewScore: string, engRev
 ### Review Scores
 ${planReviewScore}
 - plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · ${designReviewScore}
-- plan-case-review: <summary> · CASE <exact candidate> · actual review source and limits
+- plan-case-review: <summary> · CASE <exact path of the saved and reviewed CASE> · actual review source and limits
 ${engReviewScore}`;
 }
 
@@ -103,12 +103,10 @@ believe this is a security/feasibility risk, not just a preference."`,
     "user-challenge-trigger": `when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision. ${DIRECTION_CHANGE}`,
     "eng-architecture-override": `- Architecture: explicit over clever (P5); codex disagrees with a valid reason without changing
   the user's direction → TASTE; if both voices recommend the same change to the user's stated direction → USER CHALLENGE;
-  if only one voice recommends that change → TASTE. ${DIRECTION_CHANGE}`,
-    "outside-skip": `   - the "## Outside Voice" section of plan-review and plan-eng-review (you run your OWN dual
-     voices per phase below and use only the results actually usable in that phase — running the
-     review's too would double the codex + subagent calls); plan-design-review uses the existing
-     Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings,
-     instead of standalone PDR's parallel review; plan-case-review keeps its own review path`,
+  if only one voice recommends that change → TASTE. ${DIRECTION_CHANGE}.`,
+    "outside-skip": `Skip \`## Phase 5: Outside Voice\` in standalone plan-review and \`## Outside Voice — Independent Challenge\` in standalone plan-eng-review.
+Autoplan runs its own outside review in each phase — use only the results available in that phase.
+For plan-design-review, use the existing Design Runtime entry's Autoplan branch with the parent preflight and preceding requirement findings instead of the standalone parallel review. Keep plan-case-review on its own review path.`,
     verification: verificationChecklist(
         "- [ ] plan-review: verify the actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable",
         "- [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation",
@@ -135,13 +133,9 @@ const CODEX_FRAGMENTS: Record<string, string> = {
     classification: `${CLASSIFICATION_HEAD}
 3. **Host uncertainty** — the single-host review has a plausible concern but no independent corroboration.
 
-**User Challenge** — a proposed change to the user's stated direction (merge, split, add,
-remove a premise/scope/approach the user specified) that meets the user-challenge trigger. It is
-NEVER auto-decided and goes to the final gate with richer context:
-- **What the user said** (their original direction)
-- **What is recommended** (the change), **which source supports it**, and **why**
-- **What the review might be missing** (explicit blind-spot acknowledgment)
-- **If the review is wrong, the cost is** (downside of changing a correct direction)
+**User Challenge** — both voices recommend the same change to the user's stated direction:
+merging, splitting, adding, or removing a premise, scope item, or approach the user specified.
+The user decides at the final gate.
 
 On this host only the single-host review runs, so its recommendation to change the user's
 direction does not meet the trigger and is a Taste decision instead.
@@ -155,9 +149,9 @@ for change, not the other way around.
     "user-challenge-trigger": `when both voices recommend the same change to the user's stated direction; this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision. ${DIRECTION_CHANGE}`,
     "eng-architecture-override": `- Architecture: explicit over clever (P5); a plausible host-only concern that does not
   change the user's direction → TASTE; a host-only recommendation that changes the user's stated
-  direction → TASTE, because the single-host review cannot trigger a USER CHALLENGE. ${DIRECTION_CHANGE}`,
-    "outside-skip": `   - the "## Outside Voice" section of standalone plan-review and plan-eng-review only
-     (cross-model review is unavailable on this host; run each inline review once without substituting another local agent)`,
+  direction → TASTE, because the single-host review cannot trigger a USER CHALLENGE. ${DIRECTION_CHANGE}.`,
+    "outside-skip": `On this host, standalone plan-review and plan-eng-review have no outside-review section to skip.
+Run each inline review once at full depth without substituting another local agent.`,
     verification: verificationChecklist(
         "- [ ] plan-review: host-only findings table produced with `Cross-model: N/A` and `[external-claude-unavailable]`",
         "- [ ] plan-design-review: actual host-only design checks with `Cross-model: N/A` when applicable",
@@ -172,7 +166,7 @@ for change, not the other way around.
     audit: `### Cross-model availability values for final publication
 
 Do not publish separate voice rows. Fill both fixed voice objects in \`AUTOPLAN_REVIEW_INPUT\`
-with the phase's real \`status\`, \`source: "unavailable"\`, \`consensusConfirmed: 0\`, and
+with the voice verdict for that phase (\`status\`: \`clean\` or \`issues_found\`), \`source: "unavailable"\`, \`consensusConfirmed: 0\`, and
 \`consensusDisagree: 0\`. The single \`write-autoplan\` transaction validates and publishes these
 voice records with the review records without inventing a second voice.
 
@@ -193,8 +187,8 @@ function planningFragment(ctx: BuildContext, fragment: string): string | undefin
         const reviewMode = isCodex
             ? `The inline plan-review and plan-eng-review phases each complete one full single-host
 review. Run the availability preflight once and reuse its \`[external-claude-unavailable]\`
-downgrade status in all applicable phases. If the Plan includes UI, use the existing Design Runtime entry's Autoplan branch after visual work and before the seven design checks.
-That branch uses the preflight result and the preceding requirement findings for the single-host review.
+downgrade status in all applicable phases. Design Runtime provides no external design review on this host.
+If the Plan includes UI, run all seven design checks on this host after visual work and report \`Cross-model: N/A\`.
 Never substitute another local agent or second local Codex.`
             : `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
 then use the same blind-Agent/contextual-Codex participants before their main checks, byte-identical common-base block,
@@ -209,7 +203,7 @@ source, and degradation for verification and the final summary.`;
 ${reviewMode}
 
 Case uses its existing review protocol after actual CASE preparation, save checks, and counter-evidence,
-before the complete behavioral primary review. Contextual input contains only preparation observations,
+before the complete behavioral primary review. When contextual review runs, include only preparation observations,
 actual decisions, and open questions already available at that point, not invented primary conclusions.
 Keep the existing host downgrade and full primary review.
 
@@ -230,7 +224,7 @@ Use the latest revision and only findings actually available now.
 ${genPlanningVoicePass(ctx, "plan-review")}
 
 ${decisionRule}
-${DIRECTION_CHANGE}
+${DIRECTION_CHANGE}.
 
 **Required Plan Review outputs:** premise result · eleven-check findings · seven-column failure modes in the Plan when present
 (omit the seven-column failure modes section when there are no entries) · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "actual outside-review source and any limitation; consensus table only with two usable opinions"}.`;
@@ -250,7 +244,7 @@ If that CASE is missing, pause the engineering and publication steps that depend
 ${genPlanningVoicePass(ctx, "plan-eng-review")}
 
 ${decisionRule}
-${DIRECTION_CHANGE}
+${DIRECTION_CHANGE}.
 
 **Required Engineering outputs:** architecture findings written to the plan body · auto-decision list retained for
 the final gate · data flow · five-column failure modes for new code paths

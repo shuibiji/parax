@@ -433,6 +433,15 @@ describe("autoplan dual-voice checks", () => {
             dispatch,
             childRead,
             childReturned,
+            contextualWrite,
+            agentReturned,
+            contextualWritten,
+            codex,
+        ], pair)).toBe(false);
+        expect(outsideVoiceRunsSerially([
+            dispatch,
+            childRead,
+            childReturned,
             nestedDispatch,
             nestedReturned,
             contextualWrite,
