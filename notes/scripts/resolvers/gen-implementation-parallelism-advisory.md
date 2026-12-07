@@ -4,7 +4,7 @@
 
 ## Purpose
 
-plan-eng-review 用 `{{IMPLEMENTATION_PARALLELISM_ADVISORY}}` 生成评审指令，autoplan 运行工程评审时也用这段指令。评审根据当前完整 Plan 的实施步骤分析哪些工作可以并行，只把建议写在评审输出里，不写入 `## Implementation Tasks` 或 Plan 的其他章节。再次运行工程评审或由 `/parax-autoplan` 汇总任务都会重写 `## Implementation Tasks`，`/parax-ship` 会把该节的勾选项当作交付物。
+plan-eng-review 用 `{{IMPLEMENTATION_PARALLELISM_ADVISORY}}` 生成评审指令，autoplan 运行工程评审时也用这段指令。评审根据当前完整 Plan 的实施步骤分析哪些工作可以并行，只把建议写在评审输出里，不写入 `## Implementation Tasks` 或 Plan 的其他章节。再次运行工程评审或由 `/parax-autoplan` 汇总任务都会重写 `## Implementation Tasks`，`/parax-ship` 会读取该节以识别本分支应完成的工作。
 
 ## Flow
 
@@ -21,7 +21,7 @@ plan-eng-review 用 `{{IMPLEMENTATION_PARALLELISM_ADVISORY}}` 生成评审指令
 |---|---|---|---|
 | Claude（`hostName` 为 `claude`、未指定或取其他值） | 向用户举例说明可选的隔离方式，如 Agent 工具的 `isolation: "worktree"` 或并行工作区 | `genImplementationParallelismAdvisory` | 单测检查隔离示例，并比较缺省宿主和 Claude 的返回文本 |
 | Codex（`hostName` 为 `codex`） | 介绍不同的 Git 工作树或并行工作区，提醒不要派工 | `genImplementationParallelismAdvisory` | 单测检查生成指令的工作区示例和禁派工说明；成品测试检查建议段在任务段之前，使用通用工作区措辞 |
-| 两个宿主 | 分析完整 Plan 的实施步骤，只在评审输出中给建议 | `genImplementationParallelismAdvisory` | 单测检查分析对象、禁写 Plan 的要求、任务节的重写与勾选项的用途 |
+| 两个宿主 | 分析完整 Plan 的实施步骤，只在评审输出中给建议 | `genImplementationParallelismAdvisory` | 单测检查分析对象、禁写 Plan 的要求、任务节的重写与`/parax-ship` 读取该节的用途 |
 
 ## Dependencies
 

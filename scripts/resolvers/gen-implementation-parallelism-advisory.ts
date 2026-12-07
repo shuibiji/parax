@@ -19,5 +19,5 @@ Show how the user could split the build work across ${workspaces}.
 This is advisory only. Present it in the review output; do NOT ${isCodex ? "dispatch work or " : ""}write it
 into \`## Implementation Tasks\` or any other plan.md section.
 Rerunning the review or aggregating tasks with /parax-autoplan rewrites \`## Implementation Tasks\`.
-/parax-ship extracts that section's checkboxes as deliverables.`;
+/parax-ship reads that section to identify work due on this branch.`;
 }
