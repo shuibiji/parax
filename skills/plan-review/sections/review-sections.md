@@ -136,7 +136,7 @@ hand-written Markdown for this Plan node. With tasks, use:
 ```
 
 With no actionable task, write `{"tasks":[],"placeholder":"No new tasks from plan-review."}`.
-Every new task in this phase must use `checked: false`. The root and task fields are closed.
+Every new task in this phase must use `checked: false`. Use only the fields shown above.
 Priorities are only `P1 | P2 | P3`;
 `effortHuman` and `effortCc` use `~<positive integer><min|h|d|w>`, such as `~15min`,
 `~2h`, `~3d`, or `~1w`; `files` must be a non-empty string array for every task.
@@ -280,9 +280,7 @@ A failed publish stops downstream writes. If publication succeeded and only stri
 Before publication, use the retained input and the task node from the successful Plan transaction.
 The selected plan-review tasks must match this phase's final decisions. Publish zero tasks only if this
 phase completed with none. If the input belongs to another phase or the results disagree, keep the
-input and resolve the discrepancy before publishing. The publisher validates every `Surfaced by` source as a supported planning phase, then
-selects only this phase's tasks. Other valid phases are not rejected and do not enter this phase's record.
-Invalid planning sources are rejected; a missing task node is an error.
+input and resolve the discrepancy before publishing. The publisher checks the Plan's task sources and publishes only this phase's tasks.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish 'plan-review' "$PLAN_FILE" "$PLAN_FILE" || exit $?
@@ -299,11 +297,8 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
-The project directory holds `tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl`. Only the latest artifact for the same Plan and phase can be reused, and only when its
-full commit, branch, and complete task contents match. Otherwise the publisher creates a new artifact,
-even when its contents match an older artifact. Each task retains both effort values;
-phase, Plan, commit, current branch, and task count appear once in the file-level record. A completed
-zero-task phase contains only that `phase-complete` record with `task_count:0`.
+The project directory holds `tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl`. Use the returned path whether the publisher
+creates a file or reuses one. A zero-task file contains just the `phase-complete` record with `task_count:0`.
 
 Retain the exact path in `PHASE_TASKS_PUBLISHED` for handoff to Case. Preserve the published Plan and final input on a phase publication error.
 

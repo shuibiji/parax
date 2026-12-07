@@ -537,8 +537,8 @@ const cases = [
     {
         name: "task synthesis excludes deferred findings and emits an explicit zero-task result",
         policy: genTasksSectionEmit("plan-case-review"),
-        scenario: "The completed primary review has only two findings: one rejected and one explicitly "
-            + "deferred. No actionable work was accepted. Return the exact semantic JSON to stage for this "
+        scenario: "The review found two changes to consider. The user rejected replacing the storage backend "
+            + "and deferred CSV export until the next release. Return the exact semantic JSON to stage for this "
             + "phase's Implementation Tasks node; do not add metadata or execute commands.",
         expected: {tasks: [], placeholder: "No new tasks from plan-case-review."},
     },

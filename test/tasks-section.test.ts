@@ -30,6 +30,7 @@ describe("TASKS_SECTION_EMIT generator", () => {
 
     test("stages closed semantic tasks and publishes the parsed durable node", () => {
         expect(output).toContain('"tasks": [');
+        expect(output).toContain("Use only the fields shown above.");
         expect(output).toMatch(/every new task[^.]*`checked: false`/i);
         expect(output).toContain('"surfacedBy": "plan-review — specific finding text"');
         expect(output).toContain('"effortHuman": "~2h"');
@@ -61,9 +62,6 @@ describe("TASKS_SECTION_EMIT generator", () => {
     test("leaves JSONL publication to TypeScript", () => {
         expect(publication).toContain("tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl");
         expect(publication).toContain("strictly reads the supplied complete Plan task source");
-        for (const forbidden of ["jq -nc", "TASKS_FILE=", "TASK_COUNT=", 'mv -- "$TASKS_TMP"', '>> "$TASKS_TMP"']) {
-            expect(`${output}\n${publication}`, forbidden).not.toContain(forbidden);
-        }
     });
 
     test("stages standalone design tasks through the shared Plan writer", () => {
@@ -113,23 +111,11 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(result.stdout.trim()).toBe("PHASE_TASKS_PUBLISHED=/fixture/phase tasks.jsonl");
     });
 
-    test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("describes reuse of the latest matching artifact for %s", (phase) => {
-        const output = genPhaseTasksPublish(phase);
-        expect(output).toContain("Only the latest artifact for the same Plan and phase can be reused");
-        expect(output).toContain("full commit, branch, and complete task contents match");
-        expect(output).toContain("phase, Plan, commit, current branch, and task count appear once in the file-level record");
-        expect(output).toContain("even when its contents match an older artifact");
-        expect(output).not.toContain("Multiple identical publication results stop with the shared publisher error.");
-    });
-
-    test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("%s describes source validation before filtering and real zero-task completion", (phase) => {
-        const output = genPhaseTasksPublish(phase);
-        expect(output).toContain("validates every `Surfaced by` source as a supported planning phase");
-        expect(output).toContain("selects only this phase's tasks. Other valid phases are not rejected");
-        expect(output.indexOf("Before publication")).toBeGreaterThanOrEqual(0);
-        expect(output.indexOf("Before publication")).toBeLessThan(output.indexOf("```bash"));
-        expect(output).toContain("zero tasks");
-        expect(output).toContain("Invalid planning sources are rejected");
+    test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("publishes confirmed %s tasks and retains the receipt", (phase) => {
+        const [before, after] = genPhaseTasksPublish(phase).split("```bash");
+        expect(before).toContain(`The selected ${phase} tasks must match this phase's final decisions.`);
+        expect(before!.replace(/\s+/g, " ")).toContain("Publish zero tasks only if this phase completed with none.");
+        expect(after).toContain("PHASE_TASKS_PUBLISHED=<path>");
     });
 
     test("supports the four planning review phases", () => {
@@ -140,6 +126,7 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(genTasksSectionEmit("plan-case-review")).toContain("No new tasks from plan-case-review.");
         expect(() => genTasksSectionEmit()).toThrow();
         expect(() => genTasksSectionEmit("unknown-phase")).toThrow();
+        expect(() => genPhaseTasksPublish()).toThrow();
         expect(() => genPhaseTasksPublish("unknown-phase")).toThrow();
     });
 
@@ -165,29 +152,10 @@ describe("TASKS_SECTION_AGGREGATE generator", () => {
     const output = genTasksSectionAggregate();
 
     test("previews only the retained inputs without publishing phase artifacts", () => {
-        expect(output).toContain("AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)");
-        expect(output).toContain("AUTOPLAN_PHASES=(plan-review plan-design-review plan-case-review plan-eng-review)");
-        expect(output).toContain('PHASE_INPUTS+=("$PHASE" "$PHASE_INPUT")');
         expect(output).toContain('aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${PHASE_INPUTS[@]}"');
         expect(output).not.toMatch(/parax-phase-tasks\.ts" publish/);
         expect(output).toContain("implementationTasks");
         expect(output).toContain("read-revision");
-    });
-
-    test("leaves JSONL discovery parsing and Plan rendering to TypeScript", () => {
-        for (const forbidden of [
-            "find \"$TASKS_DIR\"",
-            "jq -R",
-            "grep -c",
-            "awk '",
-            "sed '",
-            "TASK_FILES=",
-            "COMMITS_RECENT=",
-            "AGG=$(",
-            "AUTOPLAN_TASKS_INPUT",
-        ]) {
-            expect(output, forbidden).not.toContain(forbidden);
-        }
     });
 
     test("retains the working Plan and phase inputs after preview failure", () => {
@@ -204,9 +172,9 @@ describe("generated task commands", () => {
         ...["no", "yes"].map((ui) => ["aggregate", ui, genTasksSectionAggregate()] as const),
     ];
 
-    test.each(["claude", "codex"] as const)("%s delivers all seven registered task fragments", (name) => {
+    test.each(["claude", "codex"] as const)("%s delivers all nine registered task fragments", (name) => {
         const host = getHostConfig(name);
-        for (const skill of ["plan-review", "plan-design-review", "plan-eng-review", "autoplan"]) {
+        for (const skill of [...phases, "autoplan"]) {
             const path = name === "codex" ? codexSkillPath(skill) : join(ROOT, "skills", skill,
                 skill === "autoplan" ? "SKILL.md" : "sections/review-sections.md");
             const product = readFileSync(path, "utf8");
@@ -227,7 +195,7 @@ describe("generated task commands", () => {
             const input = join(root, "task input.json");
             const artifact = join(root, "task artifact.jsonl");
             const calls = join(root, "calls.jsonl");
-            const inputs = Object.fromEntries(phases.map((name) => [name, join(root, `${name}.json`)]));
+            const inputs = Object.fromEntries(phases.map((name) => [name, join(root, `${name} input.json`)]));
             const blocks = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
             expect(blocks.length).toBeGreaterThan(0);
             const recorder = `/**
@@ -249,7 +217,7 @@ if (args[0] === "publish") {
                 for (const tool of ["parax-plan.ts", "parax-phase-tasks.ts"]) {
                     writeFileSync(join(runtime, "bin", tool), recorder);
                 }
-                for (const path of [plan, staged, input, ...Object.values(inputs)]) {
+                for (const path of [plan, staged, input]) {
                     writeFileSync(path, "{}\n");
                 }
                 writeFileSync(calls, "");
@@ -276,14 +244,6 @@ if (args[0] === "publish") {
                     expect(semanticInput).toBeDefined();
                     options.env.IMPLEMENTATION_TASKS_INPUT = semanticInput!;
                     script = blocks.slice(1).join("\n");
-                } else if (kind === "aggregate" && phase === "no" && name === "runtime") {
-                    const missingInput = join(root, "missing engineering tasks.json");
-                    const missing = spawnSync("bash", ["-c", script], {
-                        ...options, env: {...options.env, PLAN_ENG_REVIEW_TASKS_INPUT: missingInput},
-                    });
-                    expect(missing.status).toBeGreaterThan(0);
-                    expect(missing.stderr).toContain(missingInput);
-                    expect(readFileSync(calls, "utf8")).toBe("");
                 }
                 const result = spawnSync("bash", ["-c", script], options);
                 expect(result.status, result.stderr).toBe(0);

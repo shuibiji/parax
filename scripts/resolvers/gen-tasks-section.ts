@@ -15,7 +15,7 @@ const EMIT_PHASES = ["plan-review", "plan-design-review", "plan-case-review", "p
 export function genTasksSectionEmit(phase?: string): string {
     if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
         throw new Error(
-            `TASKS_SECTION_EMIT needs one of ${EMIT_PHASES.join(", ")} — got ${phase ?? "(none)"}`,
+            `TASKS_SECTION_EMIT needs one of ${EMIT_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
         );
     }
     const standaloneDesign = phase === "plan-design-review";
@@ -58,7 +58,7 @@ hand-written Markdown for this Plan node. With tasks, use:
 \`\`\`
 
 With no actionable task, write \`{"tasks":[],"placeholder":"No new tasks from ${phase}."}\`.
-Every new task in this phase must use \`checked: false\`. The root and task fields are closed.
+Every new task in this phase must use \`checked: false\`. Use only the fields shown above.
 Priorities are only \`P1 | P2 | P3\`;
 \`effortHuman\` and \`effortCc\` use \`~<positive integer><min|h|d|w>\`, such as \`~15min\`,
 \`~2h\`, \`~3d\`, or \`~1w\`; \`files\` must be a non-empty string array for every task.
@@ -90,7 +90,7 @@ this branch, and P3 is a follow-up TODO.${standaloneDesign ? " Design Review its
 export function genPhaseTasksPublish(phase?: string): string {
     if (!phase || !EMIT_PHASES.includes(phase as (typeof EMIT_PHASES)[number])) {
         throw new Error(
-            `PHASE_TASKS_PUBLISH needs one of ${EMIT_PHASES.join(", ")} — got ${phase ?? "(none)"}`,
+            `PHASE_TASKS_PUBLISH needs one of ${EMIT_PHASES.join(", ")}: got ${phase ?? "(none)"}`,
         );
     }
     const strictReadback = phase === "plan-design-review" || phase === "plan-case-review";
@@ -104,9 +104,7 @@ bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$PHASE_TASKS_FILE" || exit $
     return `Before publication, use the retained input and the task node from the successful Plan transaction${strictReadback ? " and its strict Plan readback" : ""}.
 The selected ${phase} tasks must match this phase's final decisions. Publish zero tasks only if this
 phase completed with none. If the input belongs to another phase or the results disagree, keep the
-input and resolve the discrepancy before publishing. The publisher validates every \`Surfaced by\` source as a supported planning phase, then
-selects only this phase's tasks. Other valid phases are not rejected and do not enter this phase's record.
-Invalid planning sources are rejected; a missing task node is an error.
+input and resolve the discrepancy before publishing. The publisher checks the Plan's task sources and publishes only this phase's tasks.
 
 \`\`\`bash
 ${publication}
@@ -131,18 +129,15 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 \`\`\`
 
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
-The project directory holds \`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\`. Only the latest artifact for the same Plan and phase can be reused, and only when its
-full commit, branch, and complete task contents match. Otherwise the publisher creates a new artifact,
-even when its contents match an older artifact. Each task retains both effort values;
-phase, Plan, commit, current branch, and task count appear once in the file-level record. A completed
-zero-task phase contains only that \`phase-complete\` record with \`task_count:0\`.`;
+The project directory holds \`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\`. Use the returned path whether the publisher
+creates a file or reuses one. A zero-task file contains just the \`phase-complete\` record with \`task_count:0\`.`;
 }
 
 /**
  * 生成 Autoplan 阶段的跨评审任务聚合规则
  *
- * 由 autoplan Skill 消费并把最新有效任务写回计划正文
- * @returns 严格任务选择和计划合并规则
+ * 供 Autoplan 在批准前用本轮阶段输入更新工作稿
+ * @returns 工作稿的任务合并与预览规则
  */
 export function genTasksSectionAggregate(): string {
     return `Before presenting the final approval gate, preview only this run's completed phases from their
@@ -159,43 +154,22 @@ Run the following in one Bash call:
 : "\${PLAN_CASE_REVIEW_TASKS_INPUT:?retain the plan-case-review task input}"
 : "\${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the plan-eng-review task input}"
 : "\${UI_SCOPE:?set UI_SCOPE from the current Plan}"
-AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)
+PHASE_INPUTS=(plan-review "$PLAN_REVIEW_TASKS_INPUT")
 if [ "$UI_SCOPE" = "yes" ]; then
   : "\${DESIGN_REVIEW_TASKS_INPUT:?retain the plan-design-review task input}"
-  AUTOPLAN_PHASES=(plan-review plan-design-review plan-case-review plan-eng-review)
+  PHASE_INPUTS+=(plan-design-review "$DESIGN_REVIEW_TASKS_INPUT")
 elif [ "$UI_SCOPE" != "no" ]; then
   printf '%s\\n' 'ERROR: UI_SCOPE must be yes or no' >&2
   exit 1
 fi
-for PHASE_INPUT in "$PLAN_REVIEW_TASKS_INPUT" "$PLAN_CASE_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT"
-do
-  if [ ! -f "$PHASE_INPUT" ]; then
-    printf 'ERROR: missing current phase input: %s\\n' "$PHASE_INPUT" >&2
-    exit 1
-  fi
-done
-if [ "$UI_SCOPE" = "yes" ] && [ ! -f "$DESIGN_REVIEW_TASKS_INPUT" ]; then
-  printf 'ERROR: missing current design phase input: %s\\n' "$DESIGN_REVIEW_TASKS_INPUT" >&2
-  exit 1
-fi
-
-PHASE_INPUTS=()
-for PHASE in "\${AUTOPLAN_PHASES[@]}"
-do
-  case "$PHASE" in
-    plan-review) PHASE_INPUT="$PLAN_REVIEW_TASKS_INPUT" ;;
-    plan-design-review) PHASE_INPUT="$DESIGN_REVIEW_TASKS_INPUT" ;;
-    plan-case-review) PHASE_INPUT="$PLAN_CASE_REVIEW_TASKS_INPUT" ;;
-    plan-eng-review) PHASE_INPUT="$PLAN_ENG_REVIEW_TASKS_INPUT" ;;
-  esac
-  PHASE_INPUTS+=("$PHASE" "$PHASE_INPUT")
-done
+PHASE_INPUTS+=(plan-case-review "$PLAN_CASE_REVIEW_TASKS_INPUT" plan-eng-review "$PLAN_ENG_REVIEW_TASKS_INPUT")
 bun "\${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "\${PHASE_INPUTS[@]}" || exit $?
 \`\`\`
 
 Use \`implementationTasks\` from the strict working Plan snapshot after the merge, or run
 \`bun "\${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"\` if the snapshot is not available.
-The \`tasks\` or \`empty\` receipt does not contain the list. Compare it with the retained inputs and
+The \`PHASE_TASKS_AGGREGATED=tasks\` or \`PHASE_TASKS_AGGREGATED=empty\` receipt reports status only.
+Compare the snapshot with the retained inputs and
 present the ordered, deduplicated tasks or the actual empty result. Keep all phase inputs and
 \`PLAN_TEMP\` on failure. Return semantic conflicts to their owning phase. The parent publishes and
 rereads the phase artifacts only after final acceptance; standalone historical aggregation is unchanged.`;

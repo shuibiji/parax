@@ -1079,12 +1079,15 @@ describe("emitted phase aggregation commands", () => {
             PLAN_CASE_REVIEW_TASKS_INPUT: inputs["plan-case-review"]!,
             PLAN_ENG_REVIEW_TASKS_INPUT: inputs["plan-eng-review"]!,
         };
+        const beforeMissing = readFileSync(staged, "utf8");
+        const missingPath = join(fx.root, "missing.json");
         const missing = Bun.spawnSync(["bash", "-c", script], {
-            cwd: fx.repo, env: {...env, PLAN_CASE_REVIEW_TASKS_INPUT: join(fx.root, "missing.json")},
+            cwd: fx.repo, env: {...env, PLAN_CASE_REVIEW_TASKS_INPUT: missingPath},
             stdout: "pipe", stderr: "pipe",
         });
         expect(missing.exitCode).toBe(1);
-        expect(missing.stderr.toString()).toContain("missing current phase input");
+        expect(missing.stderr.toString().trim()).toBe(`phase-tasks: UNREADABLE_IMPLEMENTATION_TASKS_INPUT: ${missingPath}`);
+        expect(readFileSync(staged, "utf8")).toBe(beforeMissing);
         expect(taskFiles(fx)).toEqual([]);
         const result = Bun.spawnSync(["bash", "-eu", "-c", script], {
             cwd: fx.repo, env, stdout: "pipe", stderr: "pipe",

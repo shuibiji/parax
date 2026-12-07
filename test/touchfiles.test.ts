@@ -102,6 +102,11 @@ describe("paid test selection by changed files", () => {
                 }
             }
         }
+        expect(selectTests(["scripts/resolvers/gen-tasks-section.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-autoplan-chain.test.ts",
+            "test/skill-e2e-dynamic-generators.test.ts",
+            "test/skill-e2e-plan-design-review.test.ts",
+        ]);
         expect(selectTests(["scripts/resolvers/gen-plan-direction.ts"]).selected)
             .toEqual(["test/skill-e2e-plan-review-interruption-recovery.test.ts"]);
         expect(selectTests(["scripts/resolvers/gen-plan-independent-review.ts"]).skipped)

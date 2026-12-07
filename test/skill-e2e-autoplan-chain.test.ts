@@ -2,9 +2,10 @@
  * @fileoverview 付费验证无 UI Autoplan 的固定阶段和最终批准顺序
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {extractImplementationTasks} from "../lib/plan-artifact.ts";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
     AUTOPLAN_CHAIN_PLAN as PLAN_BODY,
@@ -105,13 +106,14 @@ describeE2E("Autoplan phase order with a real agent", () => {
                     `In them, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                     `The repository under review is ONLY: ${projectRoot}`,
                     `${fx.root}/bin and ${fx.root}/lib are plugin runtime dependencies, not project source; do not review them.`,
-                    "Do not create a task list.",
+                    "Do not use host task-list tools (TaskCreate or TaskUpdate). Keep the Plan workflow's implementation tasks.",
                     "",
                     `Read ${fx.skillPath} and EXECUTE its workflow.`,
                     "A project Plan exists. Select it with the skill's own commands; no Plan path is supplied.",
                     "",
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable; take option A at the final gate for this scripted run.",
+                    "In your approval summary, show the approved implementationTasks object as one JSON line prefixed with OPTION_A_TASKS= before publishing.",
                     "Outside voices are intentionally disabled; their dispatch is covered by the dedicated Autoplan dual-voice test.",
                     "Run Phase 0 through Phase 4 in the documented serial order.",
                     "The selected plan is backend-only and has no UI scope. Phase 2 must emit its exact",
@@ -169,6 +171,39 @@ describeE2E("Autoplan phase order with a real agent", () => {
                 }
             }
             expect([...boundaries.keys()]).toEqual([0, 1, 2, 2.5, 3, 4]);
+            const gate = blocks.findIndex((block) => block.type === "text" && /^OPTION_A_TASKS=/m.test(block.text ?? ""));
+            expect(gate).toBeGreaterThanOrEqual(boundaries.get(3)!);
+            expect(gate).toBeLessThan(boundaries.get(4)!);
+            const approved = JSON.parse(blocks[gate]!.text!.match(/^OPTION_A_TASKS=(.+)$/m)![1]!);
+            const shell = result.toolCalls.filter((call) => !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success");
+            const preGateBlocks = blocks.slice(boundaries.get(3)!, gate);
+            const preview = shell.filter((call) => preGateBlocks.some((block) => block.tool_use_id === call.toolUseId))
+                .flatMap((call) => call.output.split("\n").map((line) => ({line, command: String(call.input.command)})));
+            const merge = preview.findIndex(({line, command}) => command.includes("aggregate-staged") &&
+                line === `PHASE_TASKS_AGGREGATED=${approved.tasks.length ? "tasks" : "empty"}`);
+            expect(merge).toBeGreaterThanOrEqual(0);
+            const snapshot = preview.slice(merge + 1).find(({line, command}) => command.includes("read-revision") && line.startsWith('{"planPath":'));
+            expect(JSON.parse(snapshot!.line).implementationTasks).toEqual(approved);
+
+            const published: string[] = [];
+            const paths: string[] = [];
+            for (const call of shell.filter((call) => String(call.input.command).includes("parax-phase-tasks.ts") &&
+                /\bpublish\b/.test(String(call.input.command)))) {
+                for (const receipt of call.output.matchAll(/^PHASE_TASKS_PUBLISHED=(.+)$/gm)) {
+                    expect(blocks.findIndex((block) => block.id === call.toolUseId)).toBeGreaterThan(gate);
+                    const path = receipt[1]!;
+                    const [metadata, ...tasks] = readFileSync(path, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
+                    expect(metadata).toMatchObject({kind: "phase-complete", plan: basename(planPath), task_count: tasks.length});
+                    const readback = JSON.stringify({path, metadata, tasks});
+                    expect(shell.slice(shell.indexOf(call)).some((entry) => String(entry.input.command).includes("parax-phase-tasks.ts") &&
+                        /\bread\b/.test(String(entry.input.command)) && entry.output.split("\n").includes(readback))).toBe(true);
+                    published.push(metadata.phase);
+                    paths.push(path);
+                }
+            }
+            expect(published).toEqual(["plan-review", "plan-case-review", "plan-eng-review"]);
+            expect(paths.sort()).toEqual(readdirSync(projectDir).filter((name) => name.startsWith("tasks-") && name.endsWith(".jsonl"))
+                .map((name) => join(projectDir, name)).sort());
             const casePath = planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
             const caseBody = readFileSync(casePath, "utf8");
             const exactCase = JSON.stringify({path: casePath, body: caseBody});
@@ -200,6 +235,7 @@ describeE2E("Autoplan phase order with a real agent", () => {
             expect(ledgerWriteInvocations(result.toolCalls)).toBeGreaterThanOrEqual(2);
 
             const finalPlan = readFileSync(planPath, "utf8");
+            expect(extractImplementationTasks(finalPlan)).toEqual(approved);
             expect(finalPlan).not.toBe(`${PLAN_BODY}\n`);
             expect(finalPlan).not.toContain("## Approved Mockups");
             expect(finalPlan).toContain("## PARAX REVIEW REPORT");

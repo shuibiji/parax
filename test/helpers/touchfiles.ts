@@ -354,7 +354,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-design-review/SKILL.md", "skills/plan-design-review/SKILL.md.tmpl",
         "skills/plan-case-review/**", "skills/bdd/**",
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
-        "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-phase-tasks.ts",
+        "scripts/resolvers/gen-tasks-section.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-phase-tasks.ts",
         "bin/parax-plan.ts", "bin/parax-review-log.ts", "bin/parax-slug.ts", "lib/case-artifact.ts",
     ],
 

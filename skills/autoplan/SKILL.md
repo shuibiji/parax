@@ -1021,43 +1021,22 @@ Run the following in one Bash call:
 : "${PLAN_CASE_REVIEW_TASKS_INPUT:?retain the plan-case-review task input}"
 : "${PLAN_ENG_REVIEW_TASKS_INPUT:?retain the plan-eng-review task input}"
 : "${UI_SCOPE:?set UI_SCOPE from the current Plan}"
-AUTOPLAN_PHASES=(plan-review plan-case-review plan-eng-review)
+PHASE_INPUTS=(plan-review "$PLAN_REVIEW_TASKS_INPUT")
 if [ "$UI_SCOPE" = "yes" ]; then
   : "${DESIGN_REVIEW_TASKS_INPUT:?retain the plan-design-review task input}"
-  AUTOPLAN_PHASES=(plan-review plan-design-review plan-case-review plan-eng-review)
+  PHASE_INPUTS+=(plan-design-review "$DESIGN_REVIEW_TASKS_INPUT")
 elif [ "$UI_SCOPE" != "no" ]; then
   printf '%s\n' 'ERROR: UI_SCOPE must be yes or no' >&2
   exit 1
 fi
-for PHASE_INPUT in "$PLAN_REVIEW_TASKS_INPUT" "$PLAN_CASE_REVIEW_TASKS_INPUT" "$PLAN_ENG_REVIEW_TASKS_INPUT"
-do
-  if [ ! -f "$PHASE_INPUT" ]; then
-    printf 'ERROR: missing current phase input: %s\n' "$PHASE_INPUT" >&2
-    exit 1
-  fi
-done
-if [ "$UI_SCOPE" = "yes" ] && [ ! -f "$DESIGN_REVIEW_TASKS_INPUT" ]; then
-  printf 'ERROR: missing current design phase input: %s\n' "$DESIGN_REVIEW_TASKS_INPUT" >&2
-  exit 1
-fi
-
-PHASE_INPUTS=()
-for PHASE in "${AUTOPLAN_PHASES[@]}"
-do
-  case "$PHASE" in
-    plan-review) PHASE_INPUT="$PLAN_REVIEW_TASKS_INPUT" ;;
-    plan-design-review) PHASE_INPUT="$DESIGN_REVIEW_TASKS_INPUT" ;;
-    plan-case-review) PHASE_INPUT="$PLAN_CASE_REVIEW_TASKS_INPUT" ;;
-    plan-eng-review) PHASE_INPUT="$PLAN_ENG_REVIEW_TASKS_INPUT" ;;
-  esac
-  PHASE_INPUTS+=("$PHASE" "$PHASE_INPUT")
-done
+PHASE_INPUTS+=(plan-case-review "$PLAN_CASE_REVIEW_TASKS_INPUT" plan-eng-review "$PLAN_ENG_REVIEW_TASKS_INPUT")
 bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${PHASE_INPUTS[@]}" || exit $?
 ```
 
 Use `implementationTasks` from the strict working Plan snapshot after the merge, or run
 `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"` if the snapshot is not available.
-The `tasks` or `empty` receipt does not contain the list. Compare it with the retained inputs and
+The `PHASE_TASKS_AGGREGATED=tasks` or `PHASE_TASKS_AGGREGATED=empty` receipt reports status only.
+Compare the snapshot with the retained inputs and
 present the ordered, deduplicated tasks or the actual empty result. Keep all phase inputs and
 `PLAN_TEMP` on failure. Return semantic conflicts to their owning phase. The parent publishes and
 rereads the phase artifacts only after final acceptance; standalone historical aggregation is unchanged.
