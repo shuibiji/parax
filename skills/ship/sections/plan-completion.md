@@ -455,10 +455,12 @@ QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" record < "
 
 When record exits 0, the execution was saved. Report its actual `status`, `assertions`, `evidence` and any `unverifiedReason`.
 Keep confirmed saves even without a usable reply. On error, keep the input, results, evidence and diagnostic; a nonzero exit alone does not say whether the action ran or the record was saved.
-Only if recovery, delivery or a retry needs missing details, look up the execution by ID in the exact run or read the report at its original path.
+Only look up missing details if recovery, delivery or a retry needs them:
+- To verify an execution, run `QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read` and match its ID.
+- To check whether a report update was saved or recover missing report text, read `$SHIP_QA_RUN_DIR/report.md` directly.
+
 Complete only a save known to be missing and supported by the interface. Never replay an action to save its record.
-If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks. For that lookup use:
-`QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read`.
+If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks.
 Update the same report from each actual observation as soon as it is available, and include its evidence path.
 
 Use required terminal executions for Final Status: FAIL takes precedence over

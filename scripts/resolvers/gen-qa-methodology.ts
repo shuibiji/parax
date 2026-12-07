@@ -10,12 +10,20 @@ If nothing depends on the result, leave it unconfirmed without a lookup.
 Retry init only when this run was not created. If its identity remains uncertain, report the diagnostic and
 pause dependent work. If the exact run is finalized, keep it sealed; if open, continue only unfinished work.`;
 
-// record 成功保存的执行记录仍可能带有失败或未验证状态
-const RECORD_RECEIPT = `When record exits 0, the execution was saved. Report its actual \`status\`, \`assertions\`, \`evidence\` and any \`unverifiedReason\`.
+/**
+ * 生成执行记录回执与报告的按需核实指引
+ * @param runDir 本次运行的目录变量
+ */
+function recordReceipt(runDir: string): string {
+    return `When record exits 0, the execution was saved. Report its actual \`status\`, \`assertions\`, \`evidence\` and any \`unverifiedReason\`.
 Keep confirmed saves even without a usable reply. On error, keep the input, results, evidence and diagnostic; a nonzero exit alone does not say whether the action ran or the record was saved.
-Only if recovery, delivery or a retry needs missing details, look up the execution by ID in the exact run or read the report at its original path.
+Only look up missing details if recovery, delivery or a retry needs them:
+- To verify an execution, run \`QA_RUN_DIR="${runDir}" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\` and match its ID.
+- To check whether a report update was saved or recover missing report text, read \`${runDir}/report.md\` directly.
+
 Complete only a save known to be missing and supported by the interface. Never replay an action to save its record.
 If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks.`;
+}
 
 // 恢复时沿用原报告，读错只影响需要该报告的步骤
 const REPORT_RECOVERY = `If this run's initialization is confirmed and no checks have run, finish creating its first report in the same
@@ -180,9 +188,7 @@ For each selected boundary, write one private temporary JSON record outside the 
 QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" record < "$QA_RECORD_INPUT"
 \`\`\`
 
-${RECORD_RECEIPT} For that lookup use:
-
-\`QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\`
+${recordReceipt("$QA_RUN_DIR")}
 
 Use \`type=execute\` for real work, \`type=unverified\` with the reason for each required check that
 cannot run, and \`type=not_applicable\` only for true exclusions. Use a new record ID for each actual
@@ -328,7 +334,10 @@ QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" annotate < "$Q
 \`\`\`
 
 Annotate returns the updated run; use it to update the original report. On error, keep confirmed saves, evidence and the diagnostic.
-Only if further work depends on an uncertain save, read the exact run and match the submitted annotation by kind, target and values, or read the original report path.
+Only look up an uncertain save if further work depends on it:
+- To verify an annotation, run \`QA_RUN_DIR="$QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\` and match the submitted kind, target and values.
+- To check whether a report update was saved or recover missing report text, read \`$QA_RUN_DIR/report.md\` directly.
+
 Complete only confirmed missing, authorized writes. Never replay a repair to save its annotation. If the save remains uncertain or incomplete, pause only work that needs it and continue independent work.
 If the run is cancelled, leave the outcome unconfirmed without a lookup. After a code fix recommend
 \`/parax-review\`; QA never grants its own code clearance.`;
@@ -380,8 +389,7 @@ ${visualMapping("$SHIP_QA_RUN_DIR")} Record each boundary:
 QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" record < "$SHIP_QA_RECORD_INPUT"
 \`\`\`
 
-${RECORD_RECEIPT} For that lookup use:
-\`QA_RUN_DIR="$SHIP_QA_RUN_DIR" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\`.
+${recordReceipt("$SHIP_QA_RUN_DIR")}
 Update the same report from each actual observation as soon as it is available, and include its evidence path.
 
 ${REPORT_STATUS} Finalize the same report:

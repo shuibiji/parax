@@ -72,7 +72,10 @@ QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" annotate < "$QA
 ```
 
 Annotate returns the updated run; use it to update the original report. On error, keep confirmed saves, evidence and the diagnostic.
-Only if further work depends on an uncertain save, read the exact run and match the submitted annotation by kind, target and values, or read the original report path.
+Only look up an uncertain save if further work depends on it:
+- To verify an annotation, run `QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read` and match the submitted kind, target and values.
+- To check whether a report update was saved or recover missing report text, read `$QA_RUN_DIR/report.md` directly.
+
 Complete only confirmed missing, authorized writes. Never replay a repair to save its annotation. If the save remains uncertain or incomplete, pause only work that needs it and continue independent work.
 If the run is cancelled, leave the outcome unconfirmed without a lookup. After a code fix recommend
 `/parax:review`; QA never grants its own code clearance.

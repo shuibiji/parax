@@ -84,7 +84,7 @@ describe("gen-qa-methodology", () => {
                 .map((match) => match[1] ?? match[2]!);
             const expected: [string, string?][] = mode === "baseline"
                 ? [["list"], ["init", "QA_INIT_INPUT"], ["record", "QA_RECORD_INPUT"], ["read"], ["finalize"]]
-                : mode === "repair" ? [["annotate", "QA_ANNOTATION_INPUT"]]
+                : mode === "repair" ? [["annotate", "QA_ANNOTATION_INPUT"], ["read"]]
                     : [["init", "SHIP_QA_INIT_INPUT"], ["record", "SHIP_QA_RECORD_INPUT"], ["read"], ["finalize"]];
             expect(commands).toHaveLength(expected.length);
             for (const [index, [action, input]] of expected.entries()) {
@@ -214,7 +214,10 @@ describe("gen-qa-methodology", () => {
         expect(text).toMatch(/`status`[^.]*`assertions`[^.]*`evidence`/);
         const receipt = text.slice(text.indexOf("When record exits 0"), text.indexOf("Use required terminal executions"));
         expect(receipt).toContain("Keep confirmed saves even without a usable reply");
-        expect(receipt).toContain("Only if recovery, delivery or a retry needs missing details, look up the execution by ID in the exact run or read the report at its original path");
+        expect(receipt).toContain("Only look up missing details if recovery, delivery or a retry needs them:");
+        expect(receipt).toContain(`- To verify an execution, run \`QA_RUN_DIR="${runDir}" bun "\${PARAX_ROOT}/bin/parax-qa-run.ts" read\` and match its ID. `
+            + `- To check whether a report update was saved or recover missing report text, read \`${runDir}/report.md\` directly.`);
+        expect(receipt).not.toContain("For that lookup use:");
         expect(receipt).toContain("Complete only a save known to be missing and supported by the interface. Never replay an action to save its record");
         expect(receipt).toContain("If a required record is still uncertain, or is unsaved after execution with no separate save available, pause only steps that need it, including finalization and delivery. Continue independent checks");
         const beforeSeal = text.slice(text.indexOf("Use required terminal executions"), text.indexOf('parax-qa-run.ts" finalize'));
@@ -301,7 +304,9 @@ describe("gen-qa-methodology", () => {
         }
         const repair = genQaMethodology("repair").replace(/\s+/g, " ");
         expect(repair).toContain("If the run is cancelled, leave the outcome unconfirmed without a lookup.");
-        expect(repair).toContain("Only if further work depends on an uncertain save, read the exact run and match the submitted annotation by kind, target and values, or read the original report path");
+        expect(repair).toContain("Only look up an uncertain save if further work depends on it:");
+        expect(repair).toContain('- To verify an annotation, run `QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read` and match the submitted kind, target and values. '
+            + '- To check whether a report update was saved or recover missing report text, read `$QA_RUN_DIR/report.md` directly.');
         expect(repair).toContain("Never replay a repair to save its annotation");
         expect(genQaMethodology("ship")).toContain("Check the affected consumer only if a retry needs its state; retry only a missing write, never QA or a completed action");
     });

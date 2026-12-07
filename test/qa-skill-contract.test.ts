@@ -85,7 +85,9 @@ describe("QA generated contracts", () => {
                     expect(workflow.indexOf('parax-todos.ts" check', reuse)).toBeGreaterThan(reuse);
                     const resume = workflow.indexOf("Match the exact `run.runId` with `run.owner` equal to `qa-only` and `run.state` equal to `open`");
                     expect(resume).toBeGreaterThan(-1);
-                    expect(workflow.indexOf("Select and consume the complete inputs")).toBeLessThan(resume);
+                    const selectInputs = workflow.indexOf("Select and consume the complete inputs");
+                    expect(selectInputs).toBeGreaterThan(-1);
+                    expect(selectInputs).toBeLessThan(resume);
                     const checkout = workflow.indexOf("compare the available checkout evidence with intake");
                     expect(checkout).toBeGreaterThan(-1);
                     expect(workflow.indexOf("## Shared QA Baseline")).toBeGreaterThan(checkout);
