@@ -10,7 +10,7 @@ import {genImplementationParallelismAdvisory} from "../scripts/resolvers/gen-imp
  * 构造指定宿主的最小构建上下文
  * @param hostName 宿主名称
  */
-function context(hostName: string): BuildContext {
+function context(hostName?: string): BuildContext {
     return {skillName: "plan-eng-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin/", hostName};
 }
 
@@ -19,12 +19,12 @@ describe("genImplementationParallelismAdvisory", () => {
         for (const host of ["claude", "codex"]) {
             const output = genImplementationParallelismAdvisory(context(host));
             expect(output).toContain("Analyze the complete current Plan's implementation steps");
-            expect(output).not.toContain("Analyze the Implementation Tasks above");
         }
     });
 
     test("Claude may suggest worktree isolation", () => {
         expect(genImplementationParallelismAdvisory(context("claude"))).toContain("`isolation: \"worktree\"`");
+        expect(genImplementationParallelismAdvisory(context())).toBe(genImplementationParallelismAdvisory(context("claude")));
     });
 
     test("Codex neither mentions the Agent tool nor dispatches work", () => {
@@ -39,6 +39,8 @@ describe("genImplementationParallelismAdvisory", () => {
             const output = genImplementationParallelismAdvisory(context(host)).replace(/\s+/g, " ");
             expect(output).toMatch(/\badvisory only\W+present it in the review output\b/i);
             expect(output).toMatch(/do NOT (?:dispatch work or )?write it into `## Implementation Tasks` or any other plan\.md section/);
+            expect(output).toContain("/parax-autoplan rewrites `## Implementation Tasks`");
+            expect(output).toContain("/parax-ship extracts that section's checkboxes as deliverables");
         }
     });
 });

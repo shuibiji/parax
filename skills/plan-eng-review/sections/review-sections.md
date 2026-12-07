@@ -263,11 +263,12 @@ List explicitly skipped decisions and stage them in `openQuestions`, then reread
 
 ### Implementation parallelism
 
-Analyze the complete current Plan's implementation steps for parallel execution opportunities. This helps
-the user split the build work across git worktrees (via Claude Code's Agent tool with
-`isolation: "worktree"` or parallel workspaces). This is advisory only — present it in the review output;
-do NOT write it into `## Implementation Tasks` or any other plan.md section (a later re-run or /parax:autoplan
-aggregation rewrites that section, and /parax:ship extracts its checkboxes as deliverables).
+Analyze the complete current Plan's implementation steps for parallel execution opportunities.
+Show how the user could split the build work across git worktrees (using Claude Code's Agent tool with `isolation: "worktree"`) or parallel workspaces.
+This is advisory only. Present it in the review output; do NOT write it
+into `## Implementation Tasks` or any other plan.md section.
+Rerunning the review or aggregating tasks with /parax:autoplan rewrites `## Implementation Tasks`.
+/parax:ship extracts that section's checkboxes as deliverables.
 
 Analyze implementation steps in the **whole current Plan**, even when this review produced no tasks. Name actual modules and dependencies. Same or ancestor/descendant directories overlap; sequence unclear modules. For one primary module or fewer than two confirmed independent workstreams, say `Sequential implementation, no parallelization opportunity.` Otherwise show `Step | Modules touched | Depends on`, group independent work, sequence shared modules, list prerequisites and merge order, and flag overlap conflicts. This is advice only: no dispatch, worktree creation or Plan write.
 

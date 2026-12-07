@@ -4,24 +4,24 @@
 
 ## Purpose
 
-`{{IMPLEMENTATION_PARALLELISM_ADVISORY}}`，由 plan-eng-review 使用（autoplan 跑工程评审时沿用这段）：生成一段说明，要求根据当前完整 Plan 的实施步骤分析哪些工作可以并行，帮用户把开发分到不同的工作区。只是建议，写在评审输出里，不写进 `## Implementation Tasks` 或 Plan 的其他节，因为再次运行或 autoplan 汇总会重写那一节，ship 也会把那里的勾选项当交付物。
+plan-eng-review 用 `{{IMPLEMENTATION_PARALLELISM_ADVISORY}}` 生成评审指令，autoplan 运行工程评审时也用这段指令。评审根据当前完整 Plan 的实施步骤分析哪些工作可以并行，只把建议写在评审输出里，不写入 `## Implementation Tasks` 或 Plan 的其他章节。再次运行工程评审或由 `/parax-autoplan` 汇总任务都会重写 `## Implementation Tasks`，`/parax-ship` 会把该节的勾选项当作交付物。
 
 ## Flow
 
 ```text
-生成面向当前完整 Plan 实施步骤的分析说明
-  ├─ Claude ─▶ 可以用 Claude Code 的 Agent 工具加 isolation: "worktree"，或并行工作区
-  └─ Codex ─▶ 只说分到不同的 git 工作区或并行工作区；不派发任何工作
-两个宿主的建议都只写在评审输出里，不写进 Plan 的任何章节
+生成评审指令：分析当前完整 Plan 的实施步骤
+  ├─ hostName 为 codex：举例说明可用不同的 Git 工作树或并行工作区，提醒不要派工
+  └─ hostName 为 claude、未指定或取其他值：向用户举例说明可用 Claude Code 的 Agent 工具隔离工作树，或使用并行工作区
+建议只写在评审输出里，不写入 Plan 的任何章节
 ```
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| Claude | 给并行建议，可提到 Agent 工具的工作区隔离 | `genImplementationParallelismAdvisory`（`:29`） | `test/gen-implementation-parallelism-advisory.test.ts`：Claude 版提到工作区隔离 |
-| Codex | 给并行建议，不派发工作 | 同上 | `test/gen-implementation-parallelism-advisory.test.ts`：Codex 版不提 Agent 工具且不派发 |
-| 两个宿主 | 以当前完整 Plan 的实施步骤为分析对象；建议只放评审输出，不写进 Plan | 同上 | `test/gen-implementation-parallelism-advisory.test.ts`：两个宿主都使用完整 Plan 的输入说明，且建议不写进 Plan |
+| Claude（`hostName` 为 `claude`、未指定或取其他值） | 向用户举例说明可选的隔离方式，如 Agent 工具的 `isolation: "worktree"` 或并行工作区 | `genImplementationParallelismAdvisory` | 单测检查隔离示例，并比较缺省宿主和 Claude 的返回文本 |
+| Codex（`hostName` 为 `codex`） | 介绍不同的 Git 工作树或并行工作区，提醒不要派工 | `genImplementationParallelismAdvisory` | 单测检查生成指令的工作区示例和禁派工说明；成品测试检查建议段在任务段之前，使用通用工作区措辞 |
+| 两个宿主 | 分析完整 Plan 的实施步骤，只在评审输出中给建议 | `genImplementationParallelismAdvisory` | 单测检查分析对象、禁写 Plan 的要求、任务节的重写与勾选项的用途 |
 
 ## Dependencies
 
@@ -29,4 +29,5 @@
 
 ## Tests
 
-`test/gen-implementation-parallelism-advisory.test.ts`。
+- `test/gen-implementation-parallelism-advisory.test.ts`：检查两个宿主的生成指令和缺省宿主的输出。
+- `test/codex-agent-generation.test.ts`：直接调用生成器核对宿主差异，检查 Codex 成品的章节顺序、建议段用语和全文隔离语法。

@@ -263,9 +263,16 @@ describe("Codex generated skills use the native agent protocol", () => {
         expect(out).not.toContain("SECOND OPINION (Codex):");
     });
 
-    test("plan engineering review uses host-neutral workspace guidance", () => {
+    test("plan engineering review gives host-neutral workspace guidance before implementation tasks", () => {
         const out = skill("plan-eng-review");
-        expect(out).toContain("separate git worktrees or parallel workspaces");
+        const advisory = "\n### Implementation parallelism\n";
+        const tasks = "\n### Implementation Tasks\n";
+        expect(occurrences(out, advisory)).toBe(1);
+        expect(occurrences(out, tasks)).toBe(1);
+        const start = out.indexOf(advisory);
+        const end = out.indexOf(tasks);
+        expect(start).toBeLessThan(end);
+        expect(out.slice(start, end)).toContain("separate git worktrees or parallel workspaces");
         expect(out).not.toContain('isolation: "worktree"');
     });
 });
