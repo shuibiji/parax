@@ -4,6 +4,9 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
+import {getHostConfig} from "../hosts";
+import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
+import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {genConfidenceCalibration} from "../scripts/resolvers/gen-confidence-calibration.ts";
 import {genReviewSuppressions} from "../scripts/resolvers/gen-review-suppressions.ts";
 
@@ -66,43 +69,60 @@ describe("conditional review suppressions", () => {
     });
 });
 
-describe("suppression and calibration ordering", () => {
+/**
+ * 从主模板生成 Codex 使用的完整技能正文
+ * @param skill 技能目录名
+ */
+function codexProduct(skill: string): string {
+    return buildExternalSkill(getHostConfig("codex"), skill, join(ROOT, "skills", skill, "SKILL.md.tmpl"), ROOT).files[0]!.content;
+}
+
+describe.each(["claude", "codex"])("%s suppression and calibration ordering", (host) => {
     const HEADING = "**Suppressions — these are NOT findings. Do not report them.**";
 
+    const block = host === "codex" ? applyPathRewrites(suppressions, getHostConfig("codex")) : suppressions;
+
     test("review orders suppressions and calibration before Fix-First", () => {
-        const text = read("skills/review/SKILL.md");
-        const suppression = text.indexOf(HEADING);
+        const text = host === "codex" ? codexProduct("review") : read("skills/review/SKILL.md");
+        const suppression = text.indexOf(block);
+        const step21 = text.indexOf("### 2.1 Requirement and CASE compliance");
         const confidence = text.indexOf("## Confidence Calibration");
         const fixFirst = text.indexOf("### 2.5 Fix-First Review");
         for (const [name, index] of [
             ["suppressions", suppression],
+            ["requirement and CASE compliance", step21],
             ["confidence calibration", confidence],
             ["Fix-First", fixFirst],
         ] as const) {
             expect(index, `Missing review section: ${name}`).toBeGreaterThan(-1);
         }
-        expect(suppression, "Suppressions follow confidence calibration").toBeLessThan(confidence);
+        expect(suppression).toBeLessThan(step21);
+        expect(step21).toBeLessThan(confidence);
         expect(confidence, "Confidence calibration follows Fix-First").toBeLessThan(fixFirst);
     });
 
-    test("ship orders suppressions and calibration before Fix-First", () => {
-        const text = read("skills/ship/sections/pre-merge-review.md");
-        const suppression = text.indexOf(HEADING);
+    test("ship orders suppressions and calibration before finding classification", () => {
+        const text = host === "codex" ? codexProduct("ship") : read("skills/ship/sections/pre-merge-review.md");
+        const suppression = text.indexOf(block);
+        const step4 = text.indexOf("4. Apply the review checklist in two passes:");
         const confidence = text.indexOf("## Confidence Calibration");
-        const fixFirst = text.indexOf("before they enter Fix-First");
+        const classify = text.indexOf("5. **Classify each finding");
         for (const [name, index] of [
             ["suppressions", suppression],
+            ["two-pass checklist", step4],
             ["confidence calibration", confidence],
-            ["Fix-First entry", fixFirst],
+            ["finding classification", classify],
         ] as const) {
             expect(index, `Missing ship section: ${name}`).toBeGreaterThan(-1);
         }
-        expect(suppression).toBeLessThan(confidence);
-        expect(confidence).toBeLessThan(fixFirst);
+        expect(suppression).toBeLessThan(step4);
+        expect(step4).toBeLessThan(confidence);
+        expect(confidence).toBeLessThan(classify);
     });
 
     test("keeps suppressions out of Implement", () => {
-        expect(read("skills/implement/SKILL.md"), "Implement must not contain review suppressions")
+        const text = host === "codex" ? codexProduct("implement") : read("skills/implement/SKILL.md");
+        expect(text, "Implement must not contain review suppressions")
             .not.toContain(HEADING);
     });
 });
