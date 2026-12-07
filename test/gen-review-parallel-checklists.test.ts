@@ -327,6 +327,40 @@ test("uses the reported base for scope and size and keeps an empty base unresolv
 });
 
 
+test("a failed scope probe discards partial signals and keeps the known diff size", () => {
+    const root = mkdtempSync(join(tmpdir(), "parax-checklist-scope-"));
+    try {
+        mkdirSync(join(root, "bin"));
+        writeFileSync(join(root, "bin/parax-diff-scope.ts"), [
+            'console.log("SCOPE_API=true");',
+            'console.error("fixture: scope probe failed");',
+            "process.exit(7);",
+        ].join("\n"));
+        const output = genReviewParallelChecklists("review");
+        const block = output.match(/```bash\n([\s\S]*?)```/)![1]!;
+        const git = `git() {
+  case "$1 $2" in
+    'rev-parse --show-toplevel') pwd ;;
+    'rev-parse HEAD') echo fixture-base ;;
+    'diff --no-color') printf '100\\t1\\tchanges.txt\\n' ;;
+    'ls-files --others') return 0 ;;
+    *) return 2 ;;
+  esac
+}`;
+        const result = spawnSync("bash", ["-c", `${git}\n${block}`], {
+            cwd: root, env: {PATH: process.env.PATH, HOME: root, TMPDIR: root, PARAX_ROOT: root, DIFF_BASE: "fixture-base"}, encoding: "utf8",
+        });
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stderr).toContain("fixture: scope probe failed");
+        expect(result.stderr).toContain("Scope signals unavailable for this round.");
+        expect(result.stdout).not.toContain("SCOPE_");
+        expect(result.stdout).toContain("baseState: worktree-only | diffLines: 101");
+        expect(output).toContain("If the scope command failed, do not use partial signals or treat them as false. Keep the always-on, size-based, and forced selections under the rules above; scope-based selection uses only known signals.");
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
+
 test("detects the Bun test runner from the test script rather than the lockfile", () => {
     const root = mkdtempSync(join(tmpdir(), "parax-checklist-runner-"));
     try {

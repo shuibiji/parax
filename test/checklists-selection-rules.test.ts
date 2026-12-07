@@ -162,10 +162,12 @@ describe("insurance checklist gate exemptions", () => {
     });
 });
 
-describe("selection failures favor loading more guidance", () => {
-    test("loads all eight checklists when the diff base is unresolved", () => {
-        expect(section(), "Unresolved diff base no longer loads all checklists")
-            .toMatch(/Diff base unresolvable → LOAD all 8 defensively/);
+describe("write-time and review-time selection", () => {
+    test("neither host instructs reviewers to load every checklist for a missing diff base", () => {
+        const generated = buildExternalSkill(getHostConfig("codex"), "checklists", join(REPO, "skills/checklists/SKILL.md.tmpl"), REPO);
+        const codex = generated.files.find((file) => file.rel === ".agents/skills/parax-checklists/SKILL.md")!.content;
+        expect(skill()).not.toContain("Diff base unresolvable");
+        expect(codex).not.toContain("Diff base unresolvable");
     });
 
     test("never skips a scoped-in checklist during implementation", () => {

@@ -74,7 +74,6 @@ Read the exact files under `${PARAX_ROOT}/skills/checklists/references/`.
 - Adaptive gate (conditional checklists only — the always-on three never gate):
   a checklist with 0 findings in 10+ dispatches across the project's whole review
   history is skipped. EXCEPTION: security and data-migration are insurance — never gated.
-- Diff base unresolvable → LOAD all 8 defensively.
 
 **Write-time never skips a scoped-in checklist.** Undetermined scope, no file
 list, or selection impossible → read ALL 8 (safer to over-read than miss a
