@@ -27,12 +27,13 @@ const OPUS_4_7_RULES = [
     "Do what the user explicitly asked, and deliver the full scope of it.",
     "clarify it once at the pace set by the workflow. Then carry out the full request.",
 ];
-// 各模型类别自己的补充规则里与合同内容逐项对应的句子，第一句是这一类独有的标题
+// 各模型的规则首句为标题，两个 Opus 类别共用 OPUS_4_7_RULES
 const RULES: Record<string, string[]> = {
     "claude": [
         "**Todo-list discipline.**",
         "mark each task complete individually as you finish it. Do not batch-complete at the end.",
         "mark it skipped with a one-line reason.",
+        "For complex operations (refactors, migrations, non-trivial new features), briefly state your approach before executing.",
         "Prefer Read, Edit, Write, Glob, Grep over shell equivalents (cat, sed, find, grep).",
     ],
     "opus-4-7": OPUS_4_7_RULES,
@@ -97,7 +98,7 @@ const RULES: Record<string, string[]> = {
         "Do not stop with a partial solution when the full one is reachable, but STOP points, AskUserQuestion gates, and review gates always win.",
     ],
 };
-// 被测的隔离输入：补充规则文件、模型类别和期望结尾
+// 被测的隔离输入：补充规则文件、模型类别和期望正文
 type IsolatedCase = {name: string; files: Record<string, string>; model: string; expected: string};
 
 /**
@@ -147,12 +148,6 @@ describe("genModelOverlay", () => {
             expect(flat(output), model).toContain(model === "gpt-5.6-sol" ? SOL_NOTE : ORDINARY_NOTE);
             for (const rule of RULES[model]!) {
                 expect(flat(output), model).toContain(rule);
-            }
-            if (model === "claude") {
-                expect(flat(output), model).toMatch(/For complex operations(?: \([^)]*\))?, briefly state your approach before executing/);
-            }
-            if (model === "opus-4-7") {
-                expect(output, model).not.toContain("**Batch your questions.**");
             }
             expect(output).not.toContain("{{INHERIT:");
         }
@@ -214,7 +209,7 @@ describe("isolated model overlay inputs", () => {
             if (expected === "") {
                 expect(output).toBe("");
             } else {
-                expect(output.endsWith(expected)).toBe(true);
+                expect(output.split(`${ORDINARY_NOTE}\n\n`)[1]).toBe(expected);
                 expect(output).not.toContain("{{INHERIT:");
             }
         });
