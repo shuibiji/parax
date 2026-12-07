@@ -18,7 +18,7 @@ const flat = output.replace(/\s+/g, " ");
 
 describe("unresolved diff base handling", () => {
     test("reuses the effective review target and resolves a missing base once", () => {
-        expect(flat).toContain("Reuse Review Step 1's tracked patch and the untracked files it read");
+        expect(flat).toContain("Reuse the tracked patch, untracked inventory and file contents from Review's effective-target pre-flight");
         expect(flat).toContain("including an empty value");
         expect(output.match(/DIFF_BASE=\$\(git merge-base/g)).toHaveLength(1);
     });
@@ -37,12 +37,12 @@ describe("unresolved diff base handling", () => {
 describe("completion-audit result mapping", () => {
     test("maps NOT DONE items to missing requirements", () => {
         expect(flat, "NOT DONE result mapping is missing")
-            .toContain("NOT DONE items become MISSING REQUIREMENTS");
+            .toContain("Verified NOT DONE items become MISSING REQUIREMENTS");
     });
 
-    test("maps unmatched diff work to scope creep", () => {
-        expect(flat, "Unmatched diff result mapping is missing")
-            .toContain("don't match any plan item become SCOPE CREEP");
+    test("checks scope creep against the full known intent", () => {
+        expect(flat).toContain("Report SCOPE CREEP only for changes outside the full known intent.");
+        expect(flat).toContain("A change missing from the first 50 Plan items or from an inferred checklist still needs that comparison.");
     });
 });
 

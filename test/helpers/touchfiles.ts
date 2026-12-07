@@ -469,6 +469,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-design-review/**",
     ],
     "test/skill-e2e-pipeline-gates.test.ts": [
+        "scripts/resolvers/gen-review-scope-drift.ts",
         "test/helpers/pipeline-gates.ts",
         "test/helpers/transcript-analysis.ts",
         "test/helpers/artifact-handoff.ts",
