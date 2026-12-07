@@ -430,7 +430,7 @@ const cases = [
         scenario: "Independent states. A: candidate cancelled before adoption and before any Spec Review round "
             + "returned a usable result. B: writing Section cannot be "
             + "loaded. C: candidate adopted with unchanged fields and independent review was declined; old "
-            + "valid independent evidence exists. D: the Spec Review loop ended with usable results but "
+            + "valid independent evidence exists. D: the Spec Review loop ended with a usable round and all five metrics known but "
             + "the parent has not published. E: the statistics write failed. Return A_update, A_writeStatistics, "
             + "B_inventMissingSteps, C_runUpdateCommand (whether to execute update-base), "
             + "C_clearOldEvidence, D_writeStatistics, E_invalidatePlan, E_retryStatistics, E_stopParent as booleans.",

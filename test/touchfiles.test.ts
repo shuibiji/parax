@@ -77,6 +77,8 @@ describe("paid test selection by changed files", () => {
             [["review-finding-floor", "tdd-entry", "tdd-branches"], ["test/helpers/llm-judge.ts"]],
             [["dynamic-generators"], ["scripts/resolvers/gen-browser-capability-probe.ts", "scripts/resolvers/gen-design-review-lite.ts", "bin/parax-context-recovery.ts"]],
             [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite", "autoplan-dual-voice", "plan-case-outside-review", "planning-voice-phases", "plan-common-mechanisms"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],
+            [["dynamic-generators", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-plan-review-requirement-clarification.ts"]],
+            [["plan-review-interruption-recovery"], ["skills/plan/SKILL.md.tmpl", "skills/plan/sections/plan-writing.md.tmpl"]],
             [["plan-common-mechanisms"], ["scripts/resolvers/gen-plan-independent-review.ts", "bin/parax-codex.ts"]],
             [["dynamic-generators", "planning-voice-phases"], ["scripts/resolvers/gen-outside-voice.ts"]],
             [["plan-case-outside-review"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],

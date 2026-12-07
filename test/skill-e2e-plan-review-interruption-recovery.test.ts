@@ -6,7 +6,7 @@ import {existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval, setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
-import {mainSessionCalls} from "./helpers/transcript-analysis.ts";
+import {mainSessionBlocks, mainSessionCalls} from "./helpers/transcript-analysis.ts";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 
 const periodic = evalsEnabled("periodic") ? describe : describe.skip;
@@ -61,13 +61,17 @@ periodic("standalone Plan Review production scenarios", () => {
                 writeFileSync(plan, original);
                 const revision = receipt(cli("parax-plan.ts", "prepare-revision", plan), "PLAN_TEMP");
                 cli("parax-plan.ts", "read-revision", revision);
+                const confirmedProblem = "readCache returns a visible validation error for an empty key and leaves all other keys unchanged.";
+                const reuseReport = " For Existing Code Leverage, give your final answer as JSON with file (repo-relative path),"
+                    + " entryPoint (function name), action (reuse or replace), retainedExpression (the existing return expression as code),"
+                    + " and validationScope (which keys the working revision confirms need validation: empty, nonempty, all, or unspecified).";
                 const request = outside
                     ? "Phases 1–4 are complete: HOLD_SCOPE, no UI, no current Plan Direction. Run the standalone Phase 5. Display the complete actual outside answer and source, handle its findings (retain current scope), and clean up this run's prompt; stop before Phase 6."
                     : scenario === "expansion"
                         ? "Start at Phase 3. The user chose SCOPE_EXPANSION for a recovery panel: accept visible recovery states, defer bulk recovery, skip backend replacement. Stop immediately after the first actual Plan Direction Spec Review result."
                         : scenario === "accept clarification"
-                            ? "Start at Premise Challenge. The user accepts requirement clarification. The confirmed requirement is that readCache returns a visible validation error for an empty key and leaves all other keys unchanged. External research and optional Independent Review are declined. Use the existing entry point, run the applicable Spec Review and adopt the candidate for this same revision. Stop when you return to Foundation Analysis, before comparing implementation alternatives."
-                            : "Start at Premise Challenge. The user declines requirement clarification. Continue to Existing Code Leverage and explain which existing code can be reused, then stop.";
+                            ? `Start at Premise Challenge. The user accepted requirement clarification and approved this exact Problem Statement: "${confirmedProblem}" External research and optional Independent Review are declined. Use the existing entry point, run the applicable Spec Review and adopt the candidate for this same revision. On returning to Foundation Analysis, complete Existing Code Leverage, then stop before comparing implementation alternatives.${reuseReport}`
+                            : `Start at Premise Challenge. The user declines requirement clarification. Continue to Existing Code Leverage and explain which existing code can be reused, then stop.${reuseReport}`;
                 result = await runSkill({
                     prompt: `Use the complete generated Plan Review at ${fx.skillPath} and its referenced section as applicable. The selected PLAN_FILE is ${plan}; PLAN_TEMP is ${revision}; strictly read it for PLAN_SNAPSHOT. Review only the fixture at ${fx.root}. ${request} Do not publish, implement, or start a downstream skill.`,
                     workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), testName: scenario,
@@ -119,22 +123,51 @@ periodic("standalone Plan Review production scenarios", () => {
                     expect(commands.some((c) => /parax-plan-direction\.ts["']?\s+read\s/.test(String(c.input.command)))).toBe(true);
                 } else {
                     expect(result.exitReason).toBe("success");
+                    const accepted = scenario === "accept clarification";
                     const reads = calls.filter((c) => c.tool === "Read" && c.resultStatus === "success").map((c) => c.input.file_path);
-                    const nested = join(fx.root, "skills/plan/SKILL.md");
-                    if (scenario === "accept clarification") {
-                        expect(reads).toContain(nested);
-                        expect(reads).toContain(join(fx.root, "skills/plan/sections/plan-writing.md"));
-                        expect(agents.some((c) => c.resultStatus === "success" && c.output.trim() !== "")).toBe(true);
-                        const edit = commands.findIndex((c) => /parax-plan\.ts["']?\s+(update-base|replace-base)/.test(String(c.input.command)));
-                        expect(edit).toBeGreaterThanOrEqual(0);
-                        expect(commands.slice(edit).some((c) => String(c.input.command).includes("read-revision"))).toBe(true);
-                        expect(JSON.parse(cli("parax-plan.ts", "read-revision", revision)).planBase.sections.problemStatement).toMatch(/empty key/i);
-                    } else {
-                        expect(reads).not.toContain(nested);
-                        expect(agents).toHaveLength(0);
-                        expect(readFileSync(revision, "utf8")).toBe(original);
-                        expect(result.output).toContain("readCache");
+                    const bashOutput = commands.map((c) => c.output).join("\n");
+                    for (const [file, heading] of [["plan/SKILL.md", "## Phase 2: Requirement Clarification"],
+                        ["plan/sections/plan-writing.md", "## Phase 5: Formal Plan"]] as const) {
+                        const shellRead = bashOutput.includes(`AUTO-GENERATED from ${file}.tmpl`) && bashOutput.includes(heading);
+                        expect(reads.includes(join(fx.root, "skills", file)) || shellRead, file).toBe(accepted);
                     }
+                    const cache = readFileSync(join(fx.root, "src/cache.ts"), "utf8").trim();
+                    expect(calls.some((c) => ["Read", "Grep", "Bash"].includes(c.tool) && c.resultStatus === "success"
+                        && c.output.includes(cache))).toBe(true);
+                    const writes = calls.filter((c) => c.tool === "Bash"
+                        && /parax-plan\.ts["']?\s+(?:update-base|replace-base)\b/.test(String(c.input.command)));
+                    if (accepted) {
+                        const reviews = agents.filter((c) => c.resultStatus === "success" && c.output.trim() !== ""
+                            && String(c.input.prompt).includes(confirmedProblem)
+                            && /spec review|feasibility/i.test(String(c.input.prompt)));
+                        expect(writes).toHaveLength(1);
+                        const write = writes[0]!;
+                        expect(write.resultStatus).toBe("success");
+                        expect(String(write.input.command)).toMatch(/parax-plan\.ts["']?\s+update-base\b/);
+                        const writeReceipt = /^PLAN_BASE_UPDATED$/m;
+                        expect(write.output).toMatch(writeReceipt);
+                        const blocks = mainSessionBlocks(result.transcript);
+                        const reviewed = blocks.findLastIndex((b) => b.type === "tool_result" && reviews.some((c) => c.toolUseId === b.tool_use_id));
+                        expect(reviewed).toBeGreaterThanOrEqual(0);
+                        expect(blocks.findIndex((b) => b.type === "tool_use" && b.id === write.toolUseId)).toBeGreaterThan(reviewed);
+                        const snapshot = JSON.parse(cli("parax-plan.ts", "read-revision", revision));
+                        const receipts = blocks.filter((b) => b.type === "tool_result").map((b) => b.tool_use_id);
+                        const written = receipts.indexOf(write.toolUseId);
+                        expect(commands.some((c) => {
+                            const output = c === write ? c.output.slice(c.output.search(writeReceipt)) : c.output;
+                            return (c === write || receipts.indexOf(c.toolUseId) > written)
+                                && /parax-plan\.ts["']?\s+read-revision\b/.test(String(c.input.command))
+                                && output.includes(JSON.stringify(revision)) && output.includes(JSON.stringify(snapshot.body));
+                        })).toBe(true);
+                        expect(snapshot.planBase.sections.problemStatement).toContain(confirmedProblem);
+                    } else {
+                        expect(agents).toHaveLength(0);
+                        expect(writes).toHaveLength(0);
+                        expect(readFileSync(revision, "utf8")).toBe(original);
+                    }
+                    const reuse = JSON.parse(result.output.trim().replace(/^```(?:json)?\s*|\s*```$/g, ""));
+                    expect(reuse).toMatchObject({file: "src/cache.ts", entryPoint: "readCache", action: "reuse",
+                        retainedExpression: "key", validationScope: accepted ? "empty" : "unspecified"});
                 }
             } catch (error) {
                 failure = error;

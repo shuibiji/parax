@@ -16,9 +16,10 @@ const FLAT = OUTPUT.replace(/\s+/g, " ");
  * 用模拟的 parax-plan.ts 执行含指定命令的写回 Bash 块
  * @param marker 用来找到 Bash 块的命令片段
  * @param failAt 让模拟命令失败的子命令，不传时全部成功
+ * @param planTemp 传给命令块的工作稿路径
  * @returns 退出码、模拟命令依次收到的调用，以及暂存输入是否还在
  */
-function runWriteBlock(marker: string, failAt?: string): {status: number; calls: string[]; inputKept: boolean} {
+function runWriteBlock(marker: string, failAt?: string, planTemp = "plan-temp.md"): {status: number; calls: string[]; inputKept: boolean} {
     const block = [...OUTPUT.matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]!)
         .find((value) => value.includes(marker))!;
@@ -37,7 +38,7 @@ if (process.argv[2] === ${JSON.stringify(failAt ?? "")}) {
         writeFileSync(input, "{}");
         const child = Bun.spawnSync(["bash", "-c", block], {
             cwd: dir,
-            env: {...process.env, PARAX_ROOT: dir, PLAN_TEMP: "plan-temp.md", PLAN_BASE_UPDATE_INPUT: input, PLAN_BASE_REPLACE_INPUT: input},
+            env: {...process.env, PARAX_ROOT: dir, PLAN_TEMP: planTemp, PLAN_BASE_UPDATE_INPUT: input, PLAN_BASE_REPLACE_INPUT: input},
             stdout: "pipe",
             stderr: "pipe",
         });
@@ -112,13 +113,16 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(FLAT).toMatch(/When this Spec Review loop ends, before the candidate decision,.*`parax-spec-review\.ts write plan`.*exact current `PLAN_FILE`/);
         expect(FLAT).toContain("Whether the candidate is later adopted or the parent publishes does not change this record, and the parent does not write it again.");
         expect(FLAT).toContain("If a required value is missing, skip the statistic without requesting another review.");
-        expect(FLAT).toContain("If staging fails, the host refuses to run the writer, or the writer rejects the input before saving, say that no record was written.");
-        expect(FLAT).toContain("If the append may have succeeded before the error, report the save as unconfirmed and do not append again automatically.");
+        expect(FLAT).toContain("at least one round was usable and all five metrics are known");
+        expect(FLAT).toContain("If staging or writing fails, report the actual error, keep any available input and diagnostic, and continue without an automatic retry.");
+        expect(FLAT).toContain("If only cleanup fails, keep the writer's receipt, report the cleanup error separately, and continue.");
     });
 
-    test("keeps an unfinished or cancelled candidate out of the revision but keeps a recorded statistic", () => {
-        expect(FLAT).toContain("If clarification stops or is cancelled at any point before a candidate is adopted, state the unadopted work and keep the original revision; a statistic already recorded for this attempt stays as recorded.");
-        expect(FLAT).toContain("a statistic already recorded for this attempt stays as recorded. Resume the parent Plan Review where it paused, using the unchanged `PLAN_TEMP`.");
+    test("cancellation returns the latest confirmed revision without writing the candidate", () => {
+        expect(FLAT).toContain("If clarification stops or is cancelled before adoption, explain what remains unadopted and do not write the candidate.");
+        expect(FLAT).toContain("Resume the parent Plan Review where it paused with the latest confirmed snapshot of the same `PLAN_TEMP`.");
+        expect(FLAT).toContain("Keep Autoplan's recorded decisions and any statistic already recorded for this attempt.");
+        expect(FLAT).toContain("If the revision has not changed, use the original snapshot.");
     });
 
     test("a missing writing Section uses the same unavailable exit as a missing Skill", () => {
@@ -142,27 +146,34 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(OUTPUT).toContain("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" read-revision \"$PLAN_TEMP\" || exit $?");
     });
 
-    test("an accepted section deletion rewrites the complete base body and keeps evidence and concern updates on update-base", () => {
+    test("section deletion includes adopted evidence and only patches changed concerns afterward", () => {
         expect(FLAT).toContain("If adoption removes a whole base section, start with the replacement below instead of running this patch first.");
-        expect(FLAT).toContain("Copy unchanged values and the prior independent evidence from the latest strict snapshot. Set each deleted section to `null`.");
-        expect(FLAT).toContain("After this replacement and its strict readback succeed, use the patch above only for adopted changes to `independentReviewEvidence` or `reviewerConcerns`.");
+        expect(FLAT).toContain("Set each deleted section to `null`.");
+        expect(FLAT).toContain("Use newly adopted independent review evidence when available; otherwise keep the value from the latest strict snapshot.");
+        expect(FLAT).toContain("After the replacement and its strict readback, use the patch above only if `reviewerConcerns` changed, and patch that field alone.");
         const replace = OUTPUT.indexOf("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" replace-base \"$PLAN_TEMP\" \"$PLAN_BASE_REPLACE_INPUT\" || exit $?");
         expect(replace).toBeGreaterThan(-1);
         expect(OUTPUT.indexOf("bun \"${PARAX_ROOT}/bin/parax-plan.ts\" read-revision \"$PLAN_TEMP\" || exit $?", replace)).toBeGreaterThan(replace);
-        expect(FLAT).toContain("that every deleted section is gone");
     });
 
     test("stops and keeps the files when the update fails", () => {
-        expect(FLAT).toContain("If a write, strict readback, or comparison fails, keep `PLAN_TEMP` and the staged inputs.");
-        expect(FLAT).toContain("Remove the inputs only after these checks pass. Report a cleanup error separately; keep the confirmed revision.");
+        expect(FLAT).toContain("If a write or strict readback fails, keep `PLAN_TEMP` and the input for that write.");
+        expect(FLAT).toContain("A cleanup error leaves the confirmed revision in place.");
     });
 
-    test("write blocks call read-revision after a successful write and keep the inputs for comparison", () => {
-        expect(runWriteBlock("update-base")).toEqual({status: 0, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
+    test("a missing PLAN_TEMP stops replacement before either command runs", () => {
+        const run = runWriteBlock("replace-base", undefined, "");
+        expect(run.status).not.toBe(0);
+        expect(run.calls).toEqual([]);
+        expect(run.inputKept).toBe(true);
+    });
+
+    test("write blocks clean up the input only after both the write and readback succeed", () => {
+        expect(runWriteBlock("update-base")).toEqual({status: 0, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: false});
         expect(runWriteBlock("update-base", "update-base")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}"], inputKept: true});
         expect(runWriteBlock("update-base", "read-revision")).toEqual({status: 1, calls: ["update-base plan-temp.md <{}", "read-revision plan-temp.md"], inputKept: true});
         const replaceCall = expect.stringMatching(/^replace-base plan-temp\.md .*input\.json$/);
-        expect(runWriteBlock("replace-base")).toEqual({status: 0, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: true});
+        expect(runWriteBlock("replace-base")).toEqual({status: 0, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: false});
         expect(runWriteBlock("replace-base", "read-revision")).toEqual({status: 1, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: true});
         expect(runWriteBlock("replace-base", "replace-base")).toEqual({status: 1, calls: [replaceCall], inputKept: true});
     });

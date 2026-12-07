@@ -2,6 +2,9 @@
  * @fileoverview 验证动态构建片段的关键生产合同和宿主分支
  */
 import {describe, expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
@@ -106,7 +109,6 @@ describe("Plan Review nested Plan clarification", () => {
     const output = flat(genPlanReviewRequirementClarification());
 
     test("loads the complete Plan Skill and borrows its named shaping and review phases", () => {
-        expect(output).toContain("Read tool to load the complete `${PARAX_ROOT}/skills/plan/SKILL.md`");
         for (const phase of [
             "Phase 1: Context Gathering",
             "Phase 2: Requirement Clarification",
@@ -126,13 +128,30 @@ describe("Plan Review nested Plan clarification", () => {
         expect(output).not.toContain("clarification-only");
     });
 
+    test("both hosts render the installed Plan path and their Phase 5 reading instructions", () => {
+        for (const [product, plan, writing] of [
+            [join(import.meta.dir, "../skills/plan-review/SKILL.md"), "${PARAX_ROOT}/skills/plan/SKILL.md",
+                "On Claude, read the referenced writing Section if it has not already been loaded."],
+            [codexSkillPath("plan-review"), "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md",
+                "On Codex, use the Phase 5 text already included in the loaded Skill."],
+        ] as const) {
+            const body = readFileSync(product, "utf8");
+            const start = body.indexOf("### Revisit requirements that need clarification");
+            const section = flat(body.slice(start, body.indexOf("### Existing Code Leverage", start)));
+            expect(section).toContain(`read the complete \`${plan}\``);
+            expect(section).toContain(writing);
+            expect(section).toContain("For a non-empty patch, stage the JSON");
+            expect(section).not.toMatch(/\b(?:Read tool|use Write)\b/i);
+        }
+    });
+
     test("updates only changed non-empty base fields in the same PLAN_TEMP", () => {
         expect(output).toContain("Build one flat `PlanBaseUpdate` JSON object");
         expect(output).toContain("only fields whose confirmed non-empty string value actually changed");
         expect(output).toContain("Do not include `null`, unchanged fields, the title, `supersedes`, `restorePoint`");
         expect(output).toContain('parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT"');
         expect(output).toContain('parax-plan.ts" read-revision "$PLAN_TEMP"');
-        expect(output).toContain("the unchanged `PLAN_TEMP` path");
+        expect(output).toContain("Retain the last successful readback as `PLAN_SNAPSHOT`");
         expect(output).not.toContain("parax-plan.ts publish-revision");
     });
 });

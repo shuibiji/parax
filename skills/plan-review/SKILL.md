@@ -689,7 +689,7 @@ If the user declines, continue this Plan Review from the current evidence and do
 Inside Autoplan, follow the parent's rules for automatic decisions, Taste, and User Challenges without asking for mid-run business confirmation.
 Keep the user's original direction for unresolved challenges; public permissions still apply.
 
-When the user agrees or Autoplan selects clarification, use the Read tool to load the complete
+When the user agrees or Autoplan selects clarification, read the complete
 `${PARAX_ROOT}/skills/plan/SKILL.md`. If that file cannot be loaded, report the read error, state that Plan
 clarification is unavailable, and continue this review from the current `PLAN_TEMP`; never invent the missing Plan rules.
 The parent `/parax:plan-review` controls this nested execution. Execute these existing steps:
@@ -727,12 +727,10 @@ When this Spec Review loop ends, before the candidate decision, record its resul
 round was usable and all five metrics are known. Use the loaded Plan's `parax-spec-review.ts write plan`
 step with the exact current `PLAN_FILE`; the record stores its filename. Use the actual number of usable
 rounds and distinct issues found, fixed and remaining, and the most recent integer score from 1 to 10.
-If a required value is missing, skip the statistic without requesting another review. If staging fails,
-the host refuses to run the writer, or the writer rejects the input before saving, say that no record was written. Report the actual error and
-keep any available input and diagnostic. If the append may have succeeded before the error, report the
-save as unconfirmed and do not append again automatically. If the writer succeeded and only input cleanup
-failed, keep the receipt and report the cleanup error. Continue the review. Whether the candidate is later
-adopted or the parent publishes does not change this record, and the parent does not write it again.
+If a required value is missing, skip the statistic without requesting another review. If staging or writing
+fails, report the actual error, keep any available input and diagnostic, and continue without an automatic retry.
+If only cleanup fails, keep the writer's receipt, report the cleanup error separately, and continue.
+Whether the candidate is later adopted or the parent publishes does not change this record, and the parent does not write it again.
 
 Present actual results and the complete candidate, not only changed fields. Standalone uses Accept, Revise
 and Restart: Accept adopts this candidate; it does not publish the Plan. Revise updates and redisplays the
@@ -740,9 +738,10 @@ candidate without another Spec Review. Restart returns to Phase 2: Requirement C
 that still apply and run Phase 2.5 as soon as you have the requirement statement.
 Inside Autoplan, use automatic decisions or Autoplan's single final business gate. Do not automatically adopt
 a change to the user's direction or a requirement the user has not confirmed.
-If clarification stops or is cancelled at any point before a candidate is adopted, state the unadopted work and keep the original
-revision; a statistic already recorded for this attempt stays as recorded. Resume the parent Plan Review
-where it paused, using the unchanged `PLAN_TEMP`.
+If clarification stops or is cancelled before adoption, explain what remains unadopted and do not write the candidate.
+Resume the parent Plan Review where it paused with the latest confirmed snapshot of the same `PLAN_TEMP`.
+Keep Autoplan's recorded decisions and any statistic already recorded for this attempt. If the revision has not
+changed, use the original snapshot.
 
 Skip the Plan Skill's Preamble, Prior Decisions, Prior Learnings, standalone Plan write,
 publication, Decision Log, Learning, Exit, Handoff, and next-step recommendation. A related Plan found by
@@ -764,7 +763,7 @@ fields, the title, `supersedes`, `restorePoint`, failure modes, tasks, design no
 A finding outside these owned fields remains a concern for the parent, not a completed correction.
 An empty difference means no update command is needed.
 
-For a non-empty patch, use Write to stage the JSON in one unique managed input under
+For a non-empty patch, stage the JSON in one unique managed input under
 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` and update the same revision:
 
 ```bash
@@ -772,28 +771,30 @@ For a non-empty patch, use Write to stage the JSON in one unique managed input u
 : "${PLAN_BASE_UPDATE_INPUT:?set PLAN_BASE_UPDATE_INPUT to the staged JSON path}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" < "$PLAN_BASE_UPDATE_INPUT" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+rm -f -- "$PLAN_BASE_UPDATE_INPUT" || printf 'Could not remove staged input: %s\n' "$PLAN_BASE_UPDATE_INPUT" >&2
 ```
 
 For an accepted section deletion, stage the complete base body as `PLAN_BASE_REPLACE_INPUT` under the
 same directory: `supersedes`, `restorePoint`, all fourteen `sections` and `independentReviewEvidence`.
-Include the adopted changes to other base sections. Copy unchanged values and the prior independent
-evidence from the latest strict snapshot. Set each deleted section to `null`.
+Include the adopted changes to other base sections and copy unchanged values from the latest strict snapshot.
+Set each deleted section to `null`. Use newly adopted independent review evidence when available; otherwise
+keep the value from the latest strict snapshot.
 
 ```bash
+: "${PLAN_TEMP:?set PLAN_TEMP from prepare-revision}"
 : "${PLAN_BASE_REPLACE_INPUT:?set PLAN_BASE_REPLACE_INPUT to the staged base body path}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-base "$PLAN_TEMP" "$PLAN_BASE_REPLACE_INPUT" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
+rm -f -- "$PLAN_BASE_REPLACE_INPUT" || printf 'Could not remove staged input: %s\n' "$PLAN_BASE_REPLACE_INPUT" >&2
 ```
 
-After this replacement and its strict readback succeed, use the patch above only for adopted changes to
-`independentReviewEvidence` or `reviewerConcerns`. Do not patch the base sections a second time.
+After the replacement and its strict readback, use the patch above only if `reviewerConcerns` changed,
+and patch that field alone.
 
-Retain the last successful readback as `PLAN_SNAPSHOT`. Check the adopted values, the unchanged fields,
-that every deleted section is gone, and the unchanged `PLAN_TEMP` path. Remove the inputs only after these
-checks pass. Report a cleanup error separately; keep the confirmed revision. If a write, strict readback,
-or comparison fails, keep `PLAN_TEMP` and the staged inputs. Report what succeeded and stop the parent
-steps that depend on the unconfirmed revision; do not claim rollback. On success or no changes, continue
-the original Foundation Analysis where it left off, using the latest strict snapshot.
+Retain the last successful readback as `PLAN_SNAPSHOT`. If a write or strict readback fails, keep `PLAN_TEMP`
+and the input for that write. Report what succeeded and stop the parent steps that depend on the unconfirmed
+revision; do not claim rollback. A cleanup error leaves the confirmed revision in place. On success or no changes,
+continue the original Foundation Analysis where it left off, using the latest strict snapshot.
 
 ### Existing Code Leverage
 
