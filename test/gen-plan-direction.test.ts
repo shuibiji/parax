@@ -9,6 +9,7 @@ import type {BuildContext} from "../scripts/resolvers";
 const ctx: BuildContext = {skillName: "plan-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin"};
 import {genPlanDirection} from "../scripts/resolvers/gen-plan-direction.ts";
 import {parsePlanDirectionInput} from "../bin/parax-plan-direction.ts";
+import {parseSpecReviewInput} from "../bin/parax-spec-review.ts";
 
 /**
  * 用模拟命令执行方向规则里含指定命令的 Bash 块
@@ -67,13 +68,16 @@ const RECORD_IMPORTS = "import {existsSync, readFileSync} from \"node:fs\";\n";
 
 describe("gen-plan-direction", () => {
 
-    test("generated semantic example passes the production parser", () => {
+    test("both generated JSON examples pass their production parsers", () => {
         const output = genPlanDirection(ctx);
-        const sample = output.match(/```json\n(\{\n[\s\S]*?)\n```/)?.[1];
-        expect(sample).toBeDefined();
-        const parsed = parsePlanDirectionInput(JSON.parse(sample!));
+        const [direction, metrics] = [...output.matchAll(/```json\n([\s\S]*?)\n```/g)].map((match) => JSON.parse(match[1]!));
+        const parsed = parsePlanDirectionInput(direction);
         expect(parsed.mode).toBe("SCOPE_EXPANSION");
         expect(parsed.scopeDecisions[0]?.decision).toBe("ACCEPTED");
+        expect(parseSpecReviewInput(metrics)).toEqual({iterations: 2, issues_found: 4, issues_fixed: 3, remaining: 1, quality_score: 8});
+        expect(output).toContain("Supply only these fields in this order:");
+        expect(output).toContain("This statistic never includes `via`.");
+        expect(output).toContain("Accepted and Deferred lists are derived from `scopeDecisions`");
         expect(output.replace(/\s+/g, " ")).toContain("`featureName`, `featureSlug`, every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck` and a non-null `platonicIdeal` are non-empty and contain no Markdown headings.");
     });
     test("history instructions read a supplied path directly and use latest only for discovery", () => {
@@ -101,7 +105,6 @@ describe("gen-plan-direction", () => {
         for (const failurePoint of ["write", "read"]) {
             runDirectionBlock('parax-plan-direction.ts" write', {
                 "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
-    await Bun.write("saved.md", "direction fixture\\n");
     process.stdout.write("PLAN_DIRECTION=/state/plan-directions/2026-10-24-cache.md\\n");
 }
 if (process.argv[2] === "${failurePoint}") {
@@ -114,7 +117,6 @@ if (process.argv[2] === "${failurePoint}") {
                 expect(result.stderr).toContain("direction readback failed");
                 expect(result.calls.map((call) => call[0]))
                     .toEqual(failurePoint === "write" ? ["write"] : ["write", "read"]);
-                expect(readFileSync(join(dir, "saved.md"), "utf8")).toBe("direction fixture\n");
                 expect(existsSync(join(dir, "input.json"))).toBe(true);
             });
         }
@@ -132,19 +134,6 @@ process.exit(4);
             expect(existsSync(join(dir, "input.json"))).toBe(true);
         });
         runDirectionBlock('parax-spec-review.ts" write plan-review', {
-            "parax-spec-review.ts": `${RECORD_IMPORTS}${RECORD}import {appendFileSync} from "node:fs";
-appendFileSync("saved.jsonl", "{}\\n");
-process.stderr.write("readback failed");
-process.exit(5);
-`,
-        }, (result, dir) => {
-            expect(result.status).toBe(0);
-            expect(result.calls).toHaveLength(1);
-            expect(readFileSync(join(dir, "saved.jsonl"), "utf8")).toBe("{}\n");
-            expect(result.stderr).toContain("Spec Review metrics unavailable: readback failed");
-            expect(existsSync(join(dir, "input.json"))).toBe(true);
-        });
-        runDirectionBlock('parax-spec-review.ts" write plan-review', {
             "parax-spec-review.ts": `process.stdout.write("recorded");
 `,
         }, (result, dir) => {
@@ -152,37 +141,25 @@ process.exit(5);
             expect(result.stdout).toContain("recorded");
             expect(existsSync(join(dir, "input.json"))).toBe(false);
         });
-        runDirectionBlock('parax-spec-review.ts" write plan-review', {
-            "parax-spec-review.ts": `import {mkdirSync, renameSync} from "node:fs";
-renameSync("input.json", "saved-input.json");
-mkdirSync("input.json");
-process.stdout.write("recorded");
-`,
-        }, (result) => {
-            expect(result.status).toBe(0);
-            expect(result.stdout).toContain("recorded");
-            expect(result.stderr).toContain("Spec Review metrics saved; input cleanup failed");
-        });
     });
 
     test("keeps archive approval and bounded review", () => {
         const output = genPlanDirection(ctx);
+        expect(output).toContain('parax-plan-direction.ts" archive-candidates');
         expect(output).toContain("only after the user explicitly");
         expect(output).toContain("Never archive automatically");
         expect(output).toContain("at most three review rounds");
         expect(output).toContain("two consecutive rounds");
         expect(output).toContain("write plan-review");
-        expect(output).toContain("does not affect Plan Direction");
-        expect(output.replace(/\s+/g, " ")).toContain("If the input was rejected before the append, report that no statistic was written.");
-        expect(output.replace(/\s+/g, " ")).toContain("If the append may already have happened, report saving as unconfirmed and do not automatically append the input again.");
-        expect(output.replace(/\s+/g, " ")).toContain("If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps that depend on that result. Keep existing inputs and diagnostics. A failed write or move may already have changed files; report the actual saved state when it is established, otherwise say saving is unconfirmed.");
     });
     test("both hosts run the same spec review with a fresh-context reviewer", () => {
         const claude = genPlanDirection({...ctx, hostName: "claude"}).replace(/\s+/g, " ");
         const codex = genPlanDirection({...ctx, hostName: "codex"}).replace(/\s+/g, " ");
         expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
         expect(codex).toContain("dispatch one reviewer with `spawn_agent`: pass the review prompt as `message` and set `fork_turns: \"none\"` so it starts with a fresh context, then collect its terminal result with `wait_agent`");
+        expect(codex).not.toContain("Agent tool");
         for (const output of [claude, codex]) {
+            expect(output).toContain("This write is best-effort");
             expect(output).toContain("check completeness, consistency, clarity, scope, and implementability");
             expect(output).toContain("For each dimension, ask for `PASS` or numbered issues with a specific correction.");
             expect(output).toContain("Ask the user about each new scope or direction change through one AskUserQuestion per issue.");

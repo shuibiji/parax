@@ -989,9 +989,7 @@ Do not reconstruct the path, add a Plan field, bind the artifact one-to-one to `
 to the repository. Remove `PLAN_DIRECTION_INPUT` only after the final write and strict read succeed.
 
 If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps
-that depend on that result. Keep existing inputs and diagnostics. A failed write or move may already
-have changed files; report the actual saved state when it is established, otherwise say saving is
-unconfirmed.
+that depend on that result. Keep existing inputs and diagnostics.
 
 ### Spec Review
 
@@ -1026,7 +1024,7 @@ Show the reviewer's full output only when the user asks for it.
 
 If any required metric is unknown, skip the statistic without asking for another review. Otherwise,
 after one or more usable rounds, stage one metrics object with the Write tool in the ParaX temporary
-directory. Supply only these fields:
+directory. Supply only these fields in this order:
 
 ```json
 {"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}
@@ -1050,14 +1048,10 @@ else
 fi
 ```
 
-TypeScript generates `skill`, `ts`, and the Plan basename, writes
-`${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl` with private canonical JSONL, and
-strictly reads it back. Standalone Plan Review never writes `via`. This write is best-effort. On a
-writer error, report the diagnostic and keep the input. If the input was rejected before the append,
-report that no statistic was written. If the append may already have happened, report saving as
-unconfirmed and do not automatically append the input again. A successful writer result confirms the
-save even if input cleanup fails. A statistics error does not affect Plan Direction, the formal Plan,
-Outside Voice, Ledger, Dashboard, or Review Report.
+TypeScript generates `skill`, `ts`, and the Plan basename, appends a private JSONL record to
+`${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl`, and strictly reads it back.
+This statistic never includes `via`. This write is best-effort. If the writer fails, report its error,
+keep the input, and continue without automatically retrying the write.
 
 Use this run's strictly read direction in the checks and Outside Voice. If a later decision changes its vision or scope, update and strictly read the same direction before continuing. Hold and Reduction produce no current direction.
 

@@ -271,33 +271,9 @@ describe("review report replacement keeps CASE independent", () => {
 
 describe("Plan Review Plan Direction and Outside Voice", () => {
     test("registers every Plan Review resolver in the production registry", () => {
-        expect(RESOLVERS["PLAN_DIRECTION"]).toBeDefined();
+        expect(RESOLVERS["PLAN_DIRECTION"]).toBe(genPlanDirection);
         expect(RESOLVERS["OUTSIDE_VOICE"]).toBeDefined();
         expect(RESOLVERS["PLAN_REVIEW_REQUIREMENT_CLARIFICATION"]).toBeDefined();
-    });
-
-    test("Plan Direction uses TypeScript structure and the same Spec Review rule on both hosts", () => {
-        const claude = flat(genPlanDirection(context({
-            skillName: "plan-review",
-            hostName: "claude",
-        })));
-        const codex = flat(genPlanDirection(context({
-            skillName: "plan-review",
-            hostName: "codex",
-        })));
-        expect(claude).toContain('parax-plan-direction.ts" archive-candidates');
-        expect(claude).toContain('parax-plan-direction.ts" write "$PLAN_DIRECTION_INPUT"');
-        expect(claude).toContain('parax-plan-direction.ts" read "$PLAN_DIRECTION"');
-        expect(claude).toContain("Accepted and Deferred lists are derived from `scopeDecisions`");
-        expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
-        expect(claude).toContain("Run at most three review rounds");
-        expect(claude).toContain("two consecutive rounds report the same unresolved issue");
-        expect(claude).toContain('parax-spec-review.ts" write');
-        expect(claude).toContain("This write is best-effort");
-        expect(codex).toContain("`fork_turns: \"none\"`");
-        expect(codex).toContain("wait_agent");
-        expect(codex).toContain('parax-spec-review.ts" write');
-        expect(codex).not.toContain("Agent tool");
     });
 
     test("Claude obtains one closed-evidence outside result and Codex omits the phase", () => {

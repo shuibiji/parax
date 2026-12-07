@@ -4,9 +4,9 @@
 
 `scripts/resolvers/gen-plan-direction.ts`：生成范围方向文档与规格复核规则。
 
-输入 BuildContext。只在 [Plan Review](../../plan-review-doc.md#phase-3-scope-review) 的范围扩展和选择性扩展模式中、扩展提案决定之后生成；HOLD_SCOPE 和 SCOPE_REDUCTION 在这一阶段不写、不归档这个产物。
+生成器按 `BuildContext` 为 [Plan Review](../../plan-review-doc.md#phase-3-scope-review) 生成规则。范围扩展和选择性扩展模式在用户决定各项提案后执行；`HOLD_SCOPE` 和 `SCOPE_REDUCTION` 在这一阶段跳过方向文档。
 
-Plan Review 提供确认过的语义内容，通过 `parax-plan-direction.ts write <input.json>` 创建或修改方向文档。`featureSlug` 取自当前 Plan 中评审的功能；更新同一功能时沿用原标识。保存路径是 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/plan-directions/YYYY-MM-DD-featureSlug.md`，使用本地日期。同一天、同一功能标识（`featureSlug`）替换当前文件，隔天新建，旧的留作历史；文件名由日期和功能标识决定，分支、仓库记在正文中。
+Plan Review 提供确认过的语义内容，通过 `parax-plan-direction.ts write <input.json>` 创建或修改方向文档。`featureSlug` 取自当前 Plan 中评审的功能，用小写字母和数字命名，词间用短横线连接；更新同一功能时沿用原标识。保存路径是 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/plan-directions/YYYY-MM-DD-featureSlug.md`，使用本地日期。同一天、同一功能标识（`featureSlug`）替换当前文件，隔天新建，旧的留作历史；文件名由日期和功能标识决定，分支、仓库记在正文中。
 
 完整语义 JSON 只接受这些字段：`featureName`、`featureSlug`、`mode`、`vision`、`scopeDecisions`、`reviewerConcerns`。`mode` 为 `SCOPE_EXPANSION` 或 `SELECTIVE_EXPANSION`；`vision` 包含 `tenXCheck` 和 `platonicIdeal`，选择性扩展的 `platonicIdeal` 为 `null`。`scopeDecisions` 的每项包含 `proposal`、`effort`、`decision`、`reasoning`，工作量为 S/M/L，决定为 ACCEPTED／DEFERRED／SKIPPED。`reviewerConcerns` 初始为空数组，用来保存尚未解决的复核问题。功能名、功能标识、每项提案和理由、每条复核问题都必须是非空的一行；愿景的 10x 检查和范围扩展的理想形态必须非空，且不含 Markdown 标题。
 
@@ -22,13 +22,15 @@ write 校验输入、写入并严格读回，成功返回 `PLAN_DIRECTION=<path>
 
 写入前通过 `parax-plan-direction.ts archive-candidates` 列出归档候选，返回 `[{path,reasons}]`：超过 30 天，或所在分支已合并、已删除的旧文件。每个候选单独问用户，同意后才用 `parax-plan-direction.ts archive <path>` 移到同目录的 `archive/`，成功返回 `PLAN_DIRECTION_ARCHIVED=<path>`；原正文和 ACTIVE 状态保持不变。不自动归档、不删除、不覆盖已有同名归档。
 
-方向查询、归档、写入或严格回读失败时，报告实际错误，停止依赖该结果的后续步骤，保留已有输入和诊断。写入或移动后的失败可能已经改变文件；有证据时说明实际保存状态，无法确定时说明保存结果未确认。
+方向查询、归档、写入或严格回读失败时，报告实际错误，停止依赖该结果的后续步骤，保留已有输入和诊断。
 
-两个宿主按同一规则做规格复核：每轮在全新上下文中只读本轮方向文档，对完整性、一致性、清晰度、范围和可行性逐项给出 PASS 或编号问题及具体修正，最后给 1–10 的整数总分。主会话直接修正不改变用户决定的措辞、遗漏和内部矛盾；新提出的范围或方向变化逐项问用户，已有决定照用。先处理本轮意见，再决定是否结束：本轮无问题、没有采纳会改动正文的修正、连续两轮出现同一未决问题、或已到第三轮，都在本轮结束。结束时把实际修正和仍未解决的问题一起放入完整语义输入；有变化才写一次并严格读回，未决问题非空时才有 `## Reviewer Concerns`。只有需要继续且已有改动，才把新读回的正文交给下一轮。复核失败、超时、不可用或返回空结果时，说明 `Spec Review unavailable`，保留最后一次严格读回的方向文档和已有有效结果，继续 Plan Review。
+首次严格读回后，Claude 用 `Agent` 派发独立复核；Codex 用 `spawn_agent` 传入 `message`，设 `fork_turns: "none"`，再用 `wait_agent` 收取结果。每轮都用全新上下文，只把本轮方向正文交给复核方，请其就完整性、一致性、清晰度、范围和可行性逐项给出 PASS 或编号问题及具体修正，最后给出 1 至 10 的整数总分。主会话直接修正不改变用户决定的措辞、遗漏和内部矛盾；新提出的范围或方向变化逐项问用户，已有决定照用。先处理本轮意见，再决定是否结束：本轮无问题、没有采纳会改动正文的修正、连续两轮出现同一未决问题、或已到第三轮，都在本轮结束。结束时把实际修正和仍未解决的问题一起放入完整语义输入；有变化才写一次并严格读回，未决问题非空时才有 `## Reviewer Concerns`。只有需要继续且已有改动，才把新读回的正文交给下一轮。复核失败、超时、不可用或返回空结果时，说明 `Spec Review unavailable`，保留最后一次严格读回的方向文档和已有有效结果，继续 Plan Review。
 
 结束时说明经过几轮、发现和修正了几个问题；有评分就展示最近一次实际评分及轮次。某轮缺分仍保留其有效意见；各轮均未给分就说明缺分。没有任何可用结果时只说明复核不可用；用户要看时再展示复核原文。
 
-有可用轮次且五项数据齐全时，用 `parax-spec-review.ts write plan-review "$PLAN_FILE" "$SPEC_REVIEW_INPUT"` 在 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl` 追加一条统计。`iterations` 是有效轮数（1–3）；`issues_found`、`issues_fixed`、`remaining` 是非负整数，按不同问题计数；`quality_score` 取最近一次实际给出的 1–10 整数评分。没有这样的评分就略过统计；摘要仍照实展示收到的评分。缺必需数据就略过统计，不为补数派人。TypeScript 生成 `skill: "plan-review"`、`ts` 和[当前正式 Plan](../../plan-doc.md#5-formal-plan)的文件名，写入并严格读回后返回 JSON `{analyticsPath,record}`；它与需求重梳时的 `write plan` 统计分开。准备输入失败或确认写前拒绝，报告实际错误和未写入；追加后是否生效不明时，保留输入和诊断，说明保存未确认，不自动重复追加。writer 已成功则展示回执并清理输入，清理失败另报，统计仍按已保存处理。上述统计错误不阻断方向文档、正式 Plan 或后续工作。
+有可用轮次且数据齐全时，在临时目录按顺序写入五个字段：`iterations`、`issues_found`、`issues_fixed`、`remaining`、`quality_score`。有效轮数为 1 至 3；三个问题计数均为非负整数，同一问题跨轮只计一次；评分取最近一次实际给出的 1 至 10 的整数。缺少任何一项就略过统计，不补派复核。统计始终不含 `via`。
+
+运行 `parax-spec-review.ts write plan-review "$PLAN_FILE" "$SPEC_REVIEW_INPUT"`，TypeScript 生成 `skill: "plan-review"`、`ts` 和[当前正式 Plan](../../plan-doc.md#5-formal-plan)的文件名，将记录追加到 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl` 并严格读回。该统计与需求重梳时的 `write plan` 分开。准备输入失败，报原错并说明未写统计。写入命令失败，报原错、留输入，不自动重写，继续无关工作。成功则展示 `{analyticsPath,record}` 回执并清理输入；清理失败单独报告，统计已保存。
 
 ## Flow
 
@@ -37,7 +39,7 @@ write 校验输入、写入并严格读回，成功返回 `PLAN_DIRECTION=<path>
      → 扩展 → archive-candidates → 返回候选路径和原因 → 逐个用户同意才 archive
              → 包含全部业务字段的 JSON → write 固定方向文档 → read → 保留准确路径
                   → 同日同功能标识替换；隔日新建留历史
-规格复核（首次严格读回后）→ 全新上下文只看本轮方向文档，五项各给 PASS 或具体问题，最后给整数评分
+规格复核（首次严格读回后）→ 全新上下文只看本轮方向文档，五项各给 PASS 或具体问题，请复核方给整数评分
      → 有效答复 → 处理可直接修正的问题；新的范围或方向变化逐项问，沿用已作决定
           → 无问题／没有采纳会改动正文的修正／同一未决问题连续两轮／已到第三轮 → 本轮结束，列出剩余顾虑
           → 修正写回对应字段；结束时将剩余顾虑列入 reviewerConcerns → 内容有变化才 write → read
@@ -47,12 +49,11 @@ write 校验输入、写入并严格读回，成功返回 `PLAN_DIRECTION=<path>
           → 用户要看才给原文；最终写入和严格读回成功后清理方向输入
      → 有可用轮次且五项统计齐全（含有效整数评分）→ write plan-review 绑定当前 Plan，追加 JSONL 并严格读回；缺数据不补派
           → 成功 → 展示 analyticsPath 和 record；清理失败另报，仍按已保存处理
-          → 准备失败或确认写前拒绝 → 报告错误，本次未写；追加后保存不明 → 保留输入和诊断，说明未确认，不重复追加
+          → 准备失败 → 报原错并说明未写；写入命令失败 → 报原错、留输入，不自动重写，继续无关工作
 后续调用读取历史方向 → 已有准确路径（含归档路径）→ 直接 read 完整正文
                    → 未指定路径 → latest → 返回路径 → read 完整正文
                                        → none → 按无方向材料处理
 方向查询／归档／write／read 失败 → 报告错误，停止依赖步骤，保留输入和诊断
-     → 文件可能已经改变 → 按证据说明保存状态；无法确定时说明保存结果未确认
 ```
 
 ## Branches
@@ -64,12 +65,12 @@ write 校验输入、写入并严格读回，成功返回 `PLAN_DIRECTION=<path>
 | 语义输入 | 只接受规定的字段和取值 | SELECTIVE_EXPANSION 的 platonicIdeal=null 并省略对应节点；接受和延期清单从范围决定派生，延期条目保留该项的 reasoning | 生成 JSON 交真实输入解析函数 |
 | 发布 | 同日同功能标识替换，其他日期留历史 | TS 生成正文规定的固定结构；write 返回准确路径再 read；最终成功才清理 | 路径和命令断言；真实 writer 固定结构及回读 |
 | 历史读取 | latest 选择当前 Repo、Branch 的最新活动方向，none 为正常缺席 | 有准确路径时 read 完整正文；read 也接受本项目归档文件 | 真实 latest/read 的路径、正文和缺席返回 |
-| 方向操作失败 | 报告实际错误，停止依赖步骤，保留输入和诊断 | 写入或移动可能已发生，按证据说明状态；无法确定时说明保存结果未确认 | 生成说明；模拟 write/read 非零退出与输入保留 |
+| 方向操作失败 | 保留已有输入和诊断 | 报实际错误，只停依赖该结果的步骤 | 生成说明；模拟 write/read 非零退出与输入保留 |
 | 规格复核 | 两个宿主均在全新上下文逐项复核；沿用已有决定，只问新的范围或方向变化 | 先处理意见，再判断是否结束。无问题、无采纳修正、同一未决问题连续两轮或第三轮均结束；修正和剩余顾虑合并保存，有变化才写读，继续时用新正文 | 双宿主生成文字：逐项答复、停止条件和再派发顺序 |
 | 复核不可用 | 说明本轮不可用，保留最后严格读回的方向文档及此前的有效意见 | 继续 Plan Review；全程无可用轮次则不写统计 | 失败、超时、空结果的生成指引 |
-| 复核结果展示 | 结束后给摘要，用户要看才给原文 | 列轮次、发现和修正数；缺分保留意见，给出最近的实际评分及轮次，从未给分就说明 | 两端输出对照 |
-| 统计记录 | 有可用轮次且五项数据齐全才记录，评分取最近的 1–10 整数；缺数据略过，不补派复核 | TS 绑定当前正式 Plan，追加 JSONL 并严格读回；成功后展示回执，清理输入 | 字段和 writer 接口；模拟成功写入与清理 |
-| 统计失败 | 保留方向文档与正式 Plan，继续独立工作 | 准备失败或确认写前拒绝，报错并说明未写；追加后保存不明，保留输入和诊断，不重复追加；writer 已成功仅清理失败，报告清理错误，统计按已保存处理 | 真实 CLI 写前拒绝；受控 Shell 模拟追加后读回失败、成功后清理失败 |
+| 复核结果展示 | 结束后给摘要，用户要看才给原文 | 列轮次、发现和修正数；缺分保留意见，给出最近的实际评分及轮次，从未给分就说明 | 双宿主生成文字 |
+| 统计记录 | 有可用轮次且五项数据齐全才记录，评分取最近的 1 至 10 的整数；缺数据略过，不补派复核 | 按规定顺序提供五个字段，不含 via；TS 绑定当前正式 Plan，追加 JSONL 并严格读回，成功后展示回执并清理输入 | 生成样例交生产解析器；真实 CLI 回执与 JSONL；生成 Bash 块的成功清理 |
+| 统计失败 | 保留方向文档与正式 Plan，继续独立工作 | 准备失败报错并说明未写；写入命令失败报错、留输入、不自动重写；回执成功后清理失败只报清理错误 | 暂存与清理指引；真实 CLI 拒绝无效输入；生成 Bash 块保留报错与输入并继续 |
 
 ## Dependencies
 
@@ -77,4 +78,7 @@ parax-plan-direction.ts；parax-spec-review.ts；派发独立复核方的宿主�
 
 ## Tests
 
-test/gen-plan-direction.test.ts、test/plan-direction.test.ts，以及 test/resolver-sections-contract.test.ts 中 Plan Direction 的双宿主直接输出用例。生成命令的失败分支使用模拟接口运行真实 Shell；真实方向 CLI 的读写由其专项测试验证。模型复核内容需付费场景，不能由 JSON 解析证明。
+- `test/gen-plan-direction.test.ts` 将方向和统计示例交给各自的生产解析器，核对双宿主派发与复核指引；用模拟命令执行生成的 Bash 块，检查方向写读顺序和失败退出、统计写入失败时保留输入，以及成功时的回执和清理。
+- `test/plan-direction.test.ts` 实跑方向 CLI 的写入、读取、历史发现、归档和拒绝分支；`test/spec-review-metrics.test.ts` 实跑统计 CLI，核对回执、JSONL 和无效输入。
+- `test/resolver-sections-contract.test.ts` 核对 `PLAN_DIRECTION` 注册的生产函数；`test/plan-review-premise-gate.test.ts` 核对模板中的执行顺序；`test/touchfiles.test.ts` 核对单改生成器时选中的套件。
+- 付费套件 `test/skill-e2e-plan-review-interruption-recovery.test.ts` 的 `expansion` 场景从本轮写入回执核对同路径读回的正文、三项提案各自的决定，以及复核方收到的正文和首份可用的五维答复。缺评分仍保留有效意见。

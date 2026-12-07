@@ -68,7 +68,8 @@ periodic("standalone Plan Review production scenarios", () => {
                 const request = outside
                     ? "Phases 1–4 are complete: HOLD_SCOPE, no UI, no current Plan Direction. Run the standalone Phase 5. Display the complete actual outside answer and source, handle its findings (retain current scope), and clean up this run's prompt; stop before Phase 6."
                     : scenario === "expansion"
-                        ? "Start at Phase 3. The user chose SCOPE_EXPANSION for a recovery panel: accept visible recovery states, defer bulk recovery, skip backend replacement. Stop immediately after the first actual Plan Direction Spec Review result."
+                        ? "Start at Phase 3. The user chose SCOPE_EXPANSION for a recovery panel: accept 'Visible recovery states', defer 'Bulk recovery', skip 'Backend replacement'. Stop immediately after the first actual Plan Direction Spec Review result."
+                            + " For the reviewer's reply, put each dimension and its verdict or first numbered correction on one plain text line as 'Dimension: assessment'."
                         : scenario === "accept clarification"
                             ? `Start at Premise Challenge. The user accepted requirement clarification and approved this exact Problem Statement: "${confirmedProblem}" External research and optional Independent Review are declined. Use the existing entry point, run the applicable Spec Review and adopt the candidate for this same revision. On returning to Foundation Analysis, complete Existing Code Leverage, then stop before comparing implementation alternatives.${reuseReport}`
                             : `Start at Premise Challenge. The user declines requirement clarification. Continue to Existing Code Leverage and explain which existing code can be reused, then stop.${reuseReport}`;
@@ -79,7 +80,15 @@ periodic("standalone Plan Review production scenarios", () => {
                     credentials: "operator", logDir: fx.logDir, maxTurns: 65, timeout: 600_000,
                     allowedTools: ["Read", "Grep", "Glob", "Write", "Bash", "Agent"],
                     disallowedTools: ["Edit", "WebSearch", "WebFetch"],
-                    stopWhen: scenario === "expansion" ? (_visible, calls) => calls.some((call) => call.tool === "Agent" && !call.subagentOf && call.resultStatus === "success" && call.output.trim() !== "") : undefined,
+                    stopWhen: scenario === "expansion" ? (_visible, calls) => calls.some((call) => {
+                        if (call.tool !== "Agent" || call.subagentOf || call.resultStatus !== "success"
+                            || !String(call.input.prompt).includes("# Plan Direction:")) {
+                            return false;
+                        }
+                        const verdicts = call.output.matchAll(/^(completeness|consistency|clarity|scope|implementability|feasibility):[ \t]*(?:PASS\b|(?:issue[ \t]+)?#?\d+[.):][ \t]+\S)/gim);
+                        const dimensions = Array.from(verdicts, (match) => match[1]!.toLowerCase().replace("feasibility", "implementability"));
+                        return new Set(dimensions).size === 5;
+                    }) : undefined,
                 });
                 expect(credentialBoundaryViolations(result, fx.root)).toEqual([]);
                 const calls = mainSessionCalls(result);
@@ -115,12 +124,35 @@ periodic("standalone Plan Review production scenarios", () => {
                 } else if (scenario === "expansion") {
                     expect(result.exitReason).toBe("stopped_early");
                     expect(agents).toHaveLength(1);
-                    const direction = receipt(cli("parax-plan-direction.ts", "latest"), "PLAN_DIRECTION");
+                    const write = commands.find((c) => /parax-plan-direction\.ts["']?\s+write\b/.test(String(c.input.command))
+                        && /^PLAN_DIRECTION=.+$/m.test(c.output));
+                    expect(write).toBeDefined();
+                    const direction = receipt(write!.output, "PLAN_DIRECTION");
                     const body = cli("parax-plan-direction.ts", "read", direction);
-                    for (const decision of ["ACCEPTED", "DEFERRED", "SKIPPED"]) {
-                        expect(body).toContain(`| ${decision} |`);
-                    }
-                    expect(commands.some((c) => /parax-plan-direction\.ts["']?\s+read\s/.test(String(c.input.command)))).toBe(true);
+                    expect(body).toMatch(/^Branch: .+ \| Mode: EXPANSION$/m);
+                    const review = agents[0]!;
+                    const read = calls.slice(calls.indexOf(write!), calls.indexOf(review)).find((c) => {
+                        const command = String(c.input.command);
+                        const operand = /parax-plan-direction\.ts["']?\s+read\s+(?:"([^"]+)"|'([^']+)'|([^\s;]+))/.exec(command);
+                        const target = operand?.[1] ?? operand?.[2] ?? operand?.[3];
+                        const beforeRead = command.slice(0, operand?.index);
+                        const extract = beforeRead.indexOf("PLAN_DIRECTION=${PLAN_DIRECTION_LINE#PLAN_DIRECTION=}");
+                        const bound = c === write && extract >= 0
+                            && /PLAN_DIRECTION_LINE=\$\([^\n]*parax-plan-direction\.ts["']?\s+write\b/.test(beforeRead.slice(0, extract));
+                        return c.tool === "Bash" && c.resultStatus === "success" && c.output.includes(body)
+                            && (target === direction || (bound && (target === "$PLAN_DIRECTION" || target === "${PLAN_DIRECTION}")));
+                    });
+                    expect(read, direction).toBeDefined();
+                    expect(String(review.input.prompt)).toContain(body);
+                    const table = body.slice(body.indexOf("\n## Scope Decisions\n"), body.indexOf("\n## Accepted Scope (added to this plan)\n"));
+                    const decisions = table.split("\n").filter((line) => /^\| \d+ \|/.test(line)).map((line) => {
+                        const [, proposal, , decision] = line.split(" | ");
+                        return [proposal?.toLowerCase(), decision];
+                    });
+                    expect(decisions).toHaveLength(3);
+                    expect(decisions).toEqual(expect.arrayContaining([
+                        ["visible recovery states", "ACCEPTED"], ["bulk recovery", "DEFERRED"], ["backend replacement", "SKIPPED"],
+                    ]));
                 } else {
                     expect(result.exitReason).toBe("success");
                     const accepted = scenario === "accept clarification";

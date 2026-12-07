@@ -102,6 +102,8 @@ describe("paid test selection by changed files", () => {
                 }
             }
         }
+        expect(selectTests(["scripts/resolvers/gen-plan-direction.ts"]).selected)
+            .toEqual(["test/skill-e2e-plan-review-interruption-recovery.test.ts"]);
         expect(selectTests(["scripts/resolvers/gen-plan-independent-review.ts"]).skipped)
             .toContain("test/skill-e2e-planning-question-contract.test.ts");
         expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).skipped)
