@@ -451,8 +451,8 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/artifact-handoff.ts",
         "skills/plan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "skills/plan-case-review/**", "skills/implement/**", "skills/review/**",
-        "skills/bdd/**", "skills/tdd/**", "skills/checklists/**", "skills/ship/**",
-        "scripts/resolvers/gen-prior-learnings.ts", "scripts/resolvers/gen-capture-learnings.ts",
+        "skills/bdd/**", "skills/tdd/**", "skills/checklists/**",
+        "scripts/resolvers/gen-prior-learnings.ts",
         "bin/parax-learning.ts",
         "bin/parax-slug.ts", "bin/parax-review-log.ts", "bin/parax-case-validate.ts",
         "lib/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
@@ -654,6 +654,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-plan-common-mechanisms.test.ts": [
+        "scripts/resolvers/gen-prior-learnings.ts",
         "scripts/resolvers/gen-prior-decisions.ts", "bin/parax-decision.ts", "lib/decision-log.ts",
         "scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-planning-voice-protocol.ts", "bin/parax-codex.ts",
         "skills/plan/**", "bin/parax-config.ts", "bin/parax-learning.ts",

@@ -32,4 +32,4 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 
 ## Tests
 
-`test/gen-prior-learnings.test.ts`；`test/learning-search.test.ts`；`test/learning-cli-contract.test.ts`；`test/learning-application-contract.test.ts`；使用入口见 `test/learnings-wiring.test.ts`；关联付费测试见 `test/skill-e2e-dynamic-generators.test.ts`、`test/skill-e2e-learning-consumption.test.ts`。
+`test/gen-prior-learnings.test.ts`；`test/learning-search.test.ts`；`test/learning-cli-contract.test.ts`；`test/learning-application-contract.test.ts`；使用入口见 `test/learnings-wiring.test.ts`；关联付费测试见 `test/skill-e2e-dynamic-generators.test.ts`、`test/skill-e2e-learning-consumption.test.ts`、`test/skill-e2e-plan-common-mechanisms.test.ts`。

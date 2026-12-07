@@ -40,4 +40,4 @@ JSON 字段：
 
 ## Tests
 
-`test/gen-capture-learnings.test.ts`；使用入口见 `test/learnings-wiring.test.ts`；关联付费测试见 `test/skill-e2e-dynamic-generators.test.ts`、`test/skill-e2e-learning-consumption.test.ts`。
+`test/gen-capture-learnings.test.ts`；使用入口见 `test/learnings-wiring.test.ts`；关联付费测试见 `test/skill-e2e-dynamic-generators.test.ts`。

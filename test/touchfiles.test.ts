@@ -52,6 +52,7 @@ describe("paid test selection by changed files", () => {
         expect(result.selected).toContain("test/skill-e2e-ship-mode-routing.test.ts");
         expect(result.selected).toContain("test/skill-e2e-auq-format.test.ts");
         expect(result.skipped).toContain("test/skill-e2e-bdd.test.ts");
+        expect(result.skipped).toContain("test/skill-e2e-learning-consumption.test.ts");
         expect(result.reason).toBe("diff");
     });
 
@@ -152,6 +153,17 @@ describe("paid test selection by changed files", () => {
         for (const path of ["skills/plan/SKILL.md.tmpl", "bin/parax-plan.ts"]) {
             expect(selectTests([path]).selected).toContain("test/skill-e2e-codex-planning-host.test.ts");
         }
+    });
+
+    test("selects the direct consumers of each learning generator", () => {
+        expect(selectTests(["scripts/resolvers/gen-capture-learnings.ts"]).selected).toEqual([
+            "test/skill-e2e-dynamic-generators.test.ts",
+        ]);
+        expect(selectTests(["scripts/resolvers/gen-prior-learnings.ts"]).selected.sort()).toEqual([
+            "test/skill-e2e-dynamic-generators.test.ts",
+            "test/skill-e2e-learning-consumption.test.ts",
+            "test/skill-e2e-plan-common-mechanisms.test.ts",
+        ]);
     });
 
     test("selects every suite that depends on Plan selection", () => {

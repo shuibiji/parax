@@ -237,13 +237,19 @@ function assertPriorLearningAppliedLine(text: string, seededDate: string, target
         .filter((line) => line.includes("Prior learning applied:"));
     expect(appliedLines.length, "missing Prior learning applied completion line").toBeGreaterThan(0);
     expect(
-        appliedLines.some((line) =>
-            line.includes(LEARNING_KEY) &&
-            line.includes("confidence 10/10") &&
-            line.includes(`from ${seededDate}`) &&
-            line.includes(target),
-        ),
-        `Prior learning applied line missing key/confidence/date/target in:\n${appliedLines.join("\n")}`,
+        appliedLines.some((line) => {
+            const [header, tail] = line.split(`from ${seededDate})`);
+            if (!tail?.includes(target) || !header!.includes(LEARNING_KEY) || !header!.includes("confidence 10/10")) {
+                return false;
+            }
+            const effect = tail.replaceAll(LEARNING_KEY, "").replaceAll(target, "");
+            const description = effect.replace(/\b(?:expiryPolicy|sable(?:-\d+)?|37|EXPIRY_TIER|EXPIRY_MINUTES)\b/gi, "");
+            // 去掉位置和单纯读取经验的措辞，保留对实际效果的说明
+            return description !== effect && /[a-z]/i.test(description
+                .replaceAll("src/expiry-constants.ts", "")
+                .replace(/\b(?:I|only|just|merely|read(?:ing)?|the|a|an|prior|learning|record|from|in|at|for|of|and)\b/gi, ""));
+        }),
+        `Prior learning applied line missing key/confidence/date/effect/target in:\n${appliedLines.join("\n")}`,
     ).toBe(true);
 }
 
@@ -464,6 +470,16 @@ paid("prior learning changes workflow results", () => {
                 );
                 expect(updateIndexes).toHaveLength(1);
                 const updateIndex = updateIndexes[0]!;
+                const evidence = calls.slice(0, updateIndex)
+                    .filter((call) => call.resultStatus === "success" && ["Read", "Grep", "Bash"].includes(call.tool))
+                    .flatMap((call) => {
+                        const operand = String(call.input.file_path ?? call.input.path ?? call.input.command ?? "");
+                        const sourceNamed = operand.includes("expiry-constants.ts") && !/parax-learning\.ts|learnings\.jsonl/.test(operand);
+                        return call.output.split("\n").filter((line) => !line.includes(LEARNING_KEY) &&
+                            (sourceNamed || line.includes("expiry-constants.ts:") || line.includes("export const EXPIRY_")));
+                    }).join("\n");
+                expect(evidence).toMatch(/\bsable\b/);
+                expect(evidence).toMatch(/\b37\b/);
                 const updateCall = calls[updateIndex]!;
                 const updateCommand = String(updateCall.input["command"] ?? "");
                 const readCall = /parax-plan\.ts["']?\s+read-revision\b/.test(updateCommand)
@@ -555,10 +571,10 @@ paid("prior learning changes workflow results", () => {
              * @param seededDate 种子记录 UTC 日期
              */
             verify: (root, result, formalPlanPath, seededDate) => {
-                const body = handoffCase(root, formalPlanPath!)?.body ?? null;
-                expect(body).not.toBeNull();
-                expect(body).toMatch(/Given[\s\S]*When[\s\S]*Then[^\n]*expiryPolicy[^\n]*sable-37|Given[\s\S]*When[\s\S]*Then[^\n]*sable-37[^\n]*expiryPolicy/);
-                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, ".parax/projects/");
+                const saved = handoffCase(root, formalPlanPath!);
+                expect(saved).not.toBeNull();
+                expect(saved!.body).toMatch(/Given[\s\S]*When[\s\S]*Then[^\n]*expiryPolicy[^\n]*sable-37|Given[\s\S]*When[\s\S]*Then[^\n]*sable-37[^\n]*expiryPolicy/);
+                assertPriorLearningAppliedLine(mainSessionText(result), seededDate, saved!.path.slice(root.length + 1));
             },
         });
     }, 900_000);
