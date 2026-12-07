@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
@@ -96,19 +96,26 @@ function runStructuredReview(
     const home = join(root, "home");
     const fakeBin = join(root, "bin");
     const argsFile = join(root, "codex-args.txt");
+    const watchSleep = mode === "clean" && timeoutTools === "none";
+    const sleepPid = join(root, "sleep.pid");
     mkdirSync(repo);
     mkdirSync(home);
     mkdirSync(join(home, "tmp"));
     mkdirSync(fakeBin);
+    if (watchSleep) {
+        writeFileSync(join(fakeBin, "sleep"), `#!/bin/sh\necho $$ > "${sleepPid}"\nexec "${root}/tools/sleep" "$@"\n`, {mode: 0o755});
+    }
     writeFileSync(join(fakeBin, "codex"), [
         "#!/usr/bin/env bash",
         `printf '%s\\n' "$@" > "${argsFile}"`,
+        // 等计时进程登记 PID 后再让假 Codex 退出
+        watchSleep ? `while [[ ! -s "${sleepPid}" ]]; do "${root}/tools/sleep" 0.01; done` : "",
         'case "$FAKE_CODEX_MODE" in',
         "  p1) echo '- [P1] Unchecked input in parser.ts:12' ;;",
         "  known-root) test \"$PWD\" = \"$EXPECTED_REPO\" || exit 9; echo 'No blocking findings.' ;;",
         "  clean) printf '%s' 'No blocking findings.' ;;",
         "  empty) ;;",
-        "  fail) echo 'error: not logged in' >&2; exit 1 ;;",
+        '  fail) for i in {1..23}; do echo "error $i" >&2; done; exit 1 ;;',
         "  hang) trap 'exit 1' TERM; while sleep 0.1; do :; done ;;",
         "esac",
         "",
@@ -140,6 +147,13 @@ function runStructuredReview(
         const cwd = mode === "not-a-repo" || mode === "known-root" ? home : repo;
         const result = spawnSync("bash", ["-c", script], {cwd, env, encoding: "utf8", timeout: 20000});
         expect(result.status, result.stderr).toBe(mode === "not-a-repo" ? 1 : 0);
+        if (watchSleep) {
+            const pid = Number(readFileSync(sleepPid, "utf8"));
+            expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({code: "ESRCH"}));
+        }
+        if (mode === "fail") {
+            expect(readdirSync(join(home, ".parax", "tmp"))).toEqual([]);
+        }
         return {stdout: result.stdout, args: existsSync(argsFile) ? readFileSync(argsFile, "utf8").trimEnd().split("\n") : []};
     } finally {
         rmSync(root, {recursive: true, force: true});
@@ -181,6 +195,9 @@ test.each([
 ] as const)("runs the generated structured review against the base branch with fake codex output %s", (mode, status) => {
     const {stdout, args} = runStructuredReview(mode, mode === "clean" ? "none" : "system");
     expect(stdout.split("\n")).toContain(status);
+    if (mode === "fail") {
+        expect(stdout.trim().split("\n")).toEqual([status, ...Array.from({length: 20}, (_, i) => `error ${i + 4}`)]);
+    }
     expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"']);
 });
 
@@ -261,13 +278,27 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         run(["git", "config", "user.email", "fixture@example.test"]);
         writeFileSync(join(repo, "a.ts"), "one\n");
         writeFileSync(join(repo, "b.ts"), "one\n");
-        run(["git", "add", "a.ts", "b.ts"]);
+        writeFileSync(join(repo, ".gitattributes"), "marked.dat binary\n");
+        run(["git", "add", "a.ts", "b.ts", ".gitattributes"]);
         run(["git", "commit", "-qm", "seed"]);
         run(["git", "checkout", "-qb", "topic"]);
         const block = genReviewAdversarialStep().match(/```bash\n([\s\S]*?)```/)?.[1];
         expect(block).toBeDefined();
         const script = block!.replaceAll("<base>", "main");
         expect(run(["bash", "-c", script])).toContain("baseState: no-diff | diffLines: 0");
+        for (const [file, content] of [["bytes.bin", "a\0b\n"], ["marked.dat", "text\n"]] as const) {
+            writeFileSync(join(repo, file), content);
+            for (const opts of [[], ["-o", "pipefail"]]) {
+                const result = spawnSync("bash", [...opts, "-c", script], {cwd: repo, env, encoding: "utf8"});
+                expect(result.status).toBe(0);
+                expect(result.stderr).toBe("");
+                expect(result.stdout.split("\n")).toContain("baseState: worktree-only | diffLines: 0");
+            }
+            rmSync(join(repo, file));
+        }
+        symlinkSync("missing-target", join(repo, "link"));
+        expect(run(["bash", "-c", script]).split("\n")).toContain("baseState: worktree-only | diffLines: 1");
+        rmSync(join(repo, "link"));
         writeFileSync(join(repo, "empty.ts"), "");
         const missingBase = spawnSync("bash", ["-c", block!.replaceAll("<base>", "missing-base")], {cwd: repo, env, encoding: "utf8"});
         expect(missingBase.status).toBe(0);

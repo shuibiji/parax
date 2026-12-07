@@ -31,7 +31,7 @@ if [ -n "$_REPO_ROOT" ] && cd -- "$_REPO_ROOT" && [ -n "$DIFF_BASE" ] &&
   _readable=yes
   while IFS= read -r -d '' _file; do
     _changed=yes
-    if _added=$(git diff --no-index --numstat --text -- /dev/null "./$_file" | awk 'END { if (NR) print $1; else exit 1 }'); then
+    if _added=$(set +o pipefail; git diff --no-index --numstat -- /dev/null "./$_file" | awk 'END { if (NR) print $1 + 0; else exit 1 }'); then
       _lines=$((_lines + _added))
     else
       _readable=no
@@ -170,7 +170,7 @@ if [ -n "$_TIMEOUT_BIN" ]; then
 else
   "${_CODEX_REVIEW[@]}" < /dev/null > "$CODEX_REVIEW_OUT" 2> "$CODEX_REVIEW_ERR" &
   _pid=$!
-  (sleep "$_review_limit" && kill "$_pid") >/dev/null 2>&1 &
+  (trap 'kill "$_s" 2>/dev/null; exit' TERM; sleep "$_review_limit" & _s=$!; wait "$_s" && kill "$_pid") >/dev/null 2>&1 &
   _watch=$!
   wait "$_pid"
   _codex_exit=$?
