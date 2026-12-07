@@ -182,7 +182,12 @@ describe("required Read registry wiring", () => {
     test("requires paid tests to verify successful reads of the registered sections", () => {
         for (const [skill, file] of Object.entries(VERIFIED_BY)) {
             const body = bodyOf(file);
-            if (skill === "plan" || skill === "plan-design-review") {
+            if (skill === "plan") {
+                expect(body, file).toContain('join(fx.root, "skills", file)');
+                for (const section of CARVE_GUARDS[skill]!.requiredReads) {
+                    expect(body, file).toContain(`"${skill}/sections/${section}"`);
+                }
+            } else if (skill === "plan-design-review") {
                 for (const section of CARVE_GUARDS[skill]!.requiredReads) {
                     expect(body, file).toContain(`skills/${skill}/sections/${section}`);
                 }

@@ -466,8 +466,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         kind: "agent-e2e",
         mode: "standalone",
         testFile: "test/skill-e2e-checklist-consumption.test.ts",
-        testName: "implement reads six selected references and builds their rules into the result",
-        observable: "A real agent fully reads six domain references and implements their behavior, compatible API, batch access, and rollback requirements",
+        testName: "implement reads all eight selected references and builds their rules into the result",
+        observable: "A real agent fully reads eight domain references and implements their behavior, compatible API, batch access, and rollback requirements",
     },
     {
         skill: "checklists",
@@ -536,8 +536,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "checklists",
         kind: "consumer-agent-e2e",
         testFile: "test/skill-e2e-checklist-consumption.test.ts",
-        testName: "implement reads six selected references and builds their rules into the result",
-        observable: "A real implement agent consumes six domain references and every planted defect changes final code or migration behavior that passes its probe",
+        testName: "implement reads all eight selected references and builds their rules into the result",
+        observable: "A real implement agent consumes eight domain references and every planted defect changes final code or migration behavior that passes its probe",
     },
     {
         skill: "tdd",
