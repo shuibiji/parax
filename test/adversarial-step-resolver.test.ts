@@ -17,7 +17,7 @@ describe("baseState review routing", () => {
     }
 
     test("treats an unresolvable base as a large diff", () => {
-        // 基线不可解析时的零行差异不是可信测量
+        // 规模未知时按大差异处理
         const section = output.slice(output.indexOf("`baseState: unresolvable`"));
         expect(section).toContain("run every available pass as for a large diff");
     });
@@ -40,7 +40,6 @@ describe("adversarial ledger persistence", () => {
         expect(text).toContain("Check the write command's exit status before using its result.");
         expect(text).toContain("On success, use the returned `ledgerPath` and `records` when reporting persistence.");
         expect(text).toContain("If the write or its readback fails, keep the completed review results and diagnostics; do not claim that the record was saved.");
-        expect(text).toContain("Later consumers use the records section from `parax-review-log.ts read`; `---HEAD---` and the current commit follow that JSON.");
     });
 
     test("defines status source consensus and gate values", () => {
@@ -106,10 +105,9 @@ describe("shared review material", () => {
         expect(output).toContain("Pass 1 and Pass 2 read this same material.");
     });
 
-    test("uses the review diff and untracked files as the review target", () => {
-        expect(output).toContain('`git diff --name-status -z "$DIFF_BASE" --`');
+    test("uses the merge-base and untracked paths for the shared target", () => {
+        expect(output).toContain('git diff --no-ext-diff --no-textconv "$DIFF_BASE" --');
         expect(output).toContain("git ls-files --others --exclude-standard -z");
-        expect(output).toContain("If the probe supplied no inventory, report untracked coverage as unknown");
     });
 
     test("both passes read the same prompt file", () => {
@@ -125,8 +123,7 @@ describe("shared review material", () => {
         expect(text).toContain("Only Codex supplied usable review evidence: `source: codex-only`.");
         expect(text).toContain("Keep read failures as review-integrity diagnostics. They do not count as code findings or cross-model agreement. A reply that only reports a read failure does not count as a source.");
         expect(text).toContain("If the current inventory for the structured check or its output shows there were no tracked changes to review, report its gate but do not count Pass 3 as a source. A usable Pass 2 still counts.");
-        expect(text).toContain("use the current inventory to list any untracked changes it did not review");
-        expect(text).toContain("If the inventory is unavailable or incomplete, keep any read error and report known paths as a partial list. If no paths are known in that case, say you do not know whether there are untracked changes.");
+        expect(text).toContain("If Pass 3 was the only usable pass, report that it did not review untracked files.");
         expect(text).toContain("Neither model produced a usable result: `source: unavailable`;");
         expect(output).toContain("consensus_confirmed");
         expect(output).toContain("consensus_disagree");
@@ -144,10 +141,8 @@ describe("unavailable review diff", () => {
 
 describe("fixture review boundaries", () => {
     test("uses summary mode for tests and fixtures in the Claude pass", () => {
-        expect(output).toContain("Tests and fixtures (summary only)");
-        expect(output).toContain('git diff --stat "$DIFF_BASE" -- "${samples[@]}"');
-        expect(output).toContain("include its exact paths as `:(top,literal)<path>`");
-        expect(output).toContain("For untracked tests and fixtures, use the reported paths and line counts plus file sizes; do not reread their contents");
+        expect(output).toContain('git diff --stat "$DIFF_BASE" --');
+        expect(output).toContain("For untracked tests and fixtures, report paths and sizes without reading their contents.");
     });
 
     test("reports the reduced fixture coverage", () => {

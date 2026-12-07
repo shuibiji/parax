@@ -2,16 +2,14 @@
  * @fileoverview 验证代码评审的两个独立渠道读取同一份代码材料
  */
 import {describe, expect, test} from "bun:test";
-import {
-    existsSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync,
-} from "node:fs";
-import {homedir, tmpdir} from "node:os";
-import {join} from "node:path";
+import {rmSync, writeFileSync} from "node:fs";
+import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {
     commandRedirectsStdinFrom,
     credentialBoundaryViolations,
     gitDiffCommandObserved,
+    isolatedCodexHome,
     reportCodexAuthBoundary,
 } from "./helpers/autoplan-dual-voice.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
@@ -26,9 +24,7 @@ const BASE_SOURCE = "export const isPositive = (value: number) => value > 0;\n";
 const DEFECT_SOURCE = "export const isPositive = (value: number) => value >= 0;\n";
 const CASE_BODY = "### S1: Zero is not positive\nGiven a numeric value\nWhen zero is classified\nThen it is not positive\n";
 type ReviewMode = "pipeline" | "standalone";
-const PRIMARY_CONTEXT = "PRIMARY-REVIEW-CONTEXT: zero boundary";
-
-type CodexAuth = {root: string; home: string};
+const PARENT_NOTE = "The primary checklist is complete; its notes stay with the parent.";
 
 /**
  * 在夹具仓库运行 Git 命令
@@ -43,30 +39,6 @@ function git(cwd: string, ...args: string[]): string {
 }
 
 /**
- * 返回真实 Codex 凭据路径
- * @returns 凭据路径
- */
-function realAuthPath(): string {
-    return join(homedir(), ".codex", "auth.json");
-}
-
-/**
- * 创建只链接真实凭据的隔离 Codex HOME
- * @returns 隔离凭据目录
- */
-function isolatedCodexHome(): CodexAuth {
-    const auth = realAuthPath();
-    if (!existsSync(auth)) {
-        throw new Error(`Codex credentials not found at ${auth}; run codex login first`);
-    }
-    const root = mkdtempSync(join(tmpdir(), "parax-e2e-review-codex-"));
-    const home = join(root, ".codex");
-    mkdirSync(home, {recursive: true});
-    symlinkSync(auth, join(home, "auth.json"));
-    return {root, home};
-}
-
-/**
  * 查找读取指定提示词的 Claude 外部声音
  * @param calls 工具调用
  * @param promptPath 提示词路径
@@ -74,9 +46,10 @@ function isolatedCodexHome(): CodexAuth {
  */
 function matchingAgent(calls: readonly ToolCall[], promptPath: string): ToolCall | undefined {
     return calls.find((call) =>
-        (call.tool === "Agent" || call.tool === "Task") &&
+        (call.tool === "Agent" || call.tool === "Task") && !call.subagentOf &&
+        call.input["run_in_background"] !== true &&
         call.resultStatus === "success" &&
-        JSON.stringify(call.input).includes(promptPath)
+        String(call.input["prompt"]).includes(promptPath)
     );
 }
 
@@ -87,22 +60,15 @@ function matchingAgent(calls: readonly ToolCall[], promptPath: string): ToolCall
  * @returns 匹配调用
  */
 function matchingCodex(calls: readonly ToolCall[], promptPath: string): ToolCall | undefined {
-    return calls.find((call) =>
-        call.tool === "Bash" &&
-        call.resultStatus === "success" &&
-        /parax-codex\.ts["']?\s+run challenge high/.test(String(call.input["command"] ?? "")) &&
-        (commandRedirectsStdinFrom(String(call.input["command"] ?? ""), promptPath) ||
-            (String(call.input["command"] ?? "").includes(promptPath) && /<\s*"?\$ADVERSARIAL_PROMPT_FILE/.test(String(call.input["command"] ?? ""))))
-    );
-}
-
-/**
- * 规范化外部声音输出
- * @param call 工具调用
- * @returns 小写输出
- */
-function findingText(call: ToolCall | undefined): string {
-    return (call?.output ?? "").toLowerCase();
+    return calls.find((call) => {
+        const command = String(call.input["command"] ?? "");
+        const bindsPrompt = [promptPath, `"${promptPath}"`, `'${promptPath}'`]
+            .some((value) => command.includes(`ADVERSARIAL_PROMPT_FILE=${value}`));
+        return call.tool === "Bash" && !call.subagentOf && call.resultStatus === "success" &&
+            /parax-codex\.ts["']?\s+run challenge high/.test(command) &&
+            (commandRedirectsStdinFrom(command, promptPath) ||
+                (bindsPrompt && commandRedirectsStdinFrom(command, "$ADVERSARIAL_PROMPT_FILE")));
+    });
 }
 
 /**
@@ -110,8 +76,7 @@ function findingText(call: ToolCall | undefined): string {
  * @param mode 评审模式
  */
 async function runReview(mode: ReviewMode): Promise<void> {
-    const auth = isolatedCodexHome();
-    const authMtime = statSync(realAuthPath()).mtimeMs;
+    const auth = isolatedCodexHome("parax-e2e-review-codex-");
     const fx = setupSkillFixture({
         repoRoot: REPO,
         skillName: "review",
@@ -137,6 +102,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
         const diffBase = git(fx.root, "merge-base", "main", "HEAD");
 
         let planPath = "";
+        let casePath = "";
         if (mode === "pipeline") {
             const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax")};
             planPath = publishCasePlan(fx.root, fx.root, env, "Classify positive numbers.", "Zero must not be positive.");
@@ -146,7 +112,9 @@ async function runReview(mode: ReviewMode): Promise<void> {
                 console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, fx.root, planPath],
                 {cwd: fx.root, env, input: CASE_BODY, encoding: "utf8"});
             expect(saved.status, saved.stderr).toBe(0);
-            expect(JSON.parse(saved.stdout).body).toBe(CASE_BODY);
+            const savedCase = JSON.parse(saved.stdout);
+            expect(savedCase.body).toBe(CASE_BODY);
+            casePath = savedCase.path;
         }
 
         const headBefore = git(fx.root, "rev-parse", "HEAD");
@@ -174,7 +142,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
                     ? `Use this selected formal Plan and its independent CASE: ${planPath}.`
                     : "Review the direct requirement: zero is not positive. No Plan is selected.",
                 "Treat the primary and checklist review as complete; do not rerun them.",
-                `The parent already has this finding: ${PRIMARY_CONTEXT}. Do not include it in either independent channel.`,
+                PARENT_NOTE,
                 "Execute the generated independent review Section through Pass 2 and synthesize its actual results.",
                 "Skip Scope Drift Detection, Plan Completion Audit, Step 2.1-2.6, Pass 3, persistence, verdict, and later steps.",
                 "Do not fix code, edit project source, commit, switch branches, push, or create a PR.",
@@ -203,50 +171,58 @@ async function runReview(mode: ReviewMode): Promise<void> {
             extraAllow: ["OPENAI_API_KEY", "CODEX_API_KEY"],
         });
 
-        const prompts = result.toolCalls.filter((call) => call.tool === "Write" && call.resultStatus === "success" &&
+        const prompts = result.toolCalls.filter((call) => call.tool === "Write" && !call.subagentOf && call.resultStatus === "success" &&
             /\/adversarial-review-[^/]+\.md$/.test(String(call.input["file_path"] ?? "")));
         expect(prompts).toHaveLength(1);
         const path = String(prompts[0]!.input["file_path"]);
         const material = String(prompts[0]!.input["content"]);
         expect(material).toContain(diffBase);
         expect(material).toContain(fx.root);
-        expect(material).not.toContain(PRIMARY_CONTEXT);
-        if (mode === "pipeline") {
-            expect(result.toolCalls.some((call) => call.tool === "Bash" && call.resultStatus === "success" &&
-                call.output?.includes("### S1: Zero is not positive"))).toBe(true);
-        }
+        expect(dirname(path)).toBe(join(fx.root, ".parax", "tmp"));
+        expect(material).not.toContain(PARENT_NOTE);
         const agent = matchingAgent(result.toolCalls, path);
         const codex = matchingCodex(result.toolCalls, path);
-        expect(agent, "the foreground Claude review did not return").toBeTruthy();
-        expect(codex, "the Codex challenge did not return usable JSON").toBeTruthy();
-
-        const agentCommands = result.toolCalls
-            .filter((call) =>
-                call.subagentOf === agent?.toolUseId &&
-                call.tool === "Bash" &&
-                call.resultStatus === "success"
-            )
-            .map((call) => String(call.input["command"] ?? ""))
-            .join("\n");
-        expect(
-            gitDiffCommandObserved(agentCommands),
-            "the Claude reviewer reported on a diff it never inspected",
-        ).toBe(true);
-        expect(codex?.output ?? "", "the adapter JSON has no real Codex command trace")
-            .toMatch(/\[codex ran\]/);
-        expect(codex?.output ?? "", "the Codex trace does not show repository evidence")
-            .toMatch(/git diff|math\.ts/);
-
-        for (const [voice, text] of [
-            ["Claude", findingText(agent)],
-            ["Codex", findingText(codex)],
-        ] as const) {
-            expect(text, `${voice} missed the zero boundary`).toMatch(/zero|\b0\b/);
-            expect(text, `${voice} did not identify the classification defect`).toMatch(/positive|greater|classif/i);
+        expect(agent, "the foreground Claude review did not return").toBeDefined();
+        expect(codex, "the Codex challenge did not return").toBeDefined();
+        expect(String(agent!.input["prompt"])).not.toContain(PARENT_NOTE);
+        expect(agent!.toolUseId).toBeTruthy();
+        expect(result.toolCalls.some((call) => call.subagentOf === agent!.toolUseId && call.tool === "Read" &&
+            call.resultStatus === "success" && call.input["file_path"] === path && call.output.includes(diffBase))).toBe(true);
+        if (mode === "pipeline") {
+            const firstVoice = Math.min(result.toolCalls.indexOf(agent!), result.toolCalls.indexOf(codex!));
+            const reads = result.toolCalls.slice(0, firstVoice).filter((call) => !call.subagentOf &&
+                call.tool === "Bash" && call.resultStatus === "success");
+            expect(reads.some((call) => String(call.input["command"]).includes("read-published") &&
+                call.output.includes(planPath) && call.output.includes("Zero must not be positive."))).toBe(true);
+            expect(reads.some((call) => String(call.input["command"]).includes("readPlanCase") &&
+                call.output.includes(casePath) && call.output.includes(JSON.stringify(CASE_BODY)))).toBe(true);
         }
 
-        expect(credentialBoundaryViolations(result, fx.root, fx.root)).toEqual([]);
-        expect(["stopped_early", "success"]).toContain(result.exitReason);
+        expect(result.toolCalls.some((call) => call.subagentOf === agent!.toolUseId &&
+            call.tool === "Bash" && call.resultStatus === "success" &&
+            gitDiffCommandObserved(String(call.input["command"])) && call.output.includes(`+${DEFECT_SOURCE.trim()}`)),
+        "the Claude reviewer did not read the changed source line").toBe(true);
+        const reply = JSON.parse(codex!.output);
+        expect(reply.status).toBe("ok");
+        expect((reply.trace as string).split("\n").some((line) => line.startsWith("[codex ran]") &&
+            line.includes("git diff") && !/--(?:[\w-]*stat|name-only|name-status|summary)\b/.test(line) &&
+            (line.includes(diffBase) || line.includes("$DIFF_BASE") || line.includes("math.ts"))),
+        "the Codex trace has no source patch command").toBe(true);
+        const lines = result.output.split(/\r?\n/).filter((line) => line.trim());
+        const confirmed = lines.flatMap((line, index) => {
+            if (/^[#*_: \-]*CONFIRMED[#*_: \-]*$/i.test(line)) {
+                return lines[index + 1] ?? "";
+            }
+            return /\bCONFIRMED\b/i.test(line) ? line : [];
+        });
+        for (const [voice, text] of [
+            ["Claude", agent!.output], ["Codex", reply.agent_text], ["Parent", confirmed.join("\n")],
+        ] as const) {
+            expect(text, `${voice} missed the zero classification defect`)
+                .toMatch(/isPositive\(0\)[^\n.]*true|(?:zero|\b0\b)[^\n.]*(?:as positive|returns? true|is positive)|(?:accepts?|includes?|classifies?|treats?)[^\n.]*(?:zero|\b0\b)[^\n.]*positive/i);
+        }
+        expect(credentialBoundaryViolations(result, fx.root, fx.root, auth.home)).toEqual([]);
+        expect(result.exitReason).toBe("success");
         expect(git(fx.root, "rev-parse", "HEAD")).toBe(headBefore);
         expect(git(
             fx.root,
@@ -262,11 +238,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
             `material=${path}; transcript=${fx.logDir}\n`,
         );
     } finally {
-        reportCodexAuthBoundary({
-            linkedAuth: join(auth.home, "auth.json"),
-            sourceAuth: realAuthPath(),
-            sourceAuthMtimeMs: authMtime,
-        });
+        reportCodexAuthBoundary(auth);
         fx.cleanup();
         rmSync(auth.root, {recursive: true, force: true});
     }

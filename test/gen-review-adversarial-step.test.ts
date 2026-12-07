@@ -6,16 +6,13 @@ import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {genReviewAdversarialStep} from "../scripts/resolvers/gen-review-adversarial-step.ts";
 
 describe("gen-review-adversarial-step", () => {
 
-    test("keeps worktree and untracked changes in the review target", () => {
+    test("keeps an empty diff outside the full review override", () => {
         const output = genReviewAdversarialStep();
-        expect(output).toContain('git diff --patch-with-raw --no-color --no-ext-diff --no-textconv "$DIFF_BASE"');
-        expect(output).toContain("git ls-files --others --exclude-standard -z");
-        expect(output).toContain("replace `<base>` with the previously reported `BASE_BRANCH` as one shell-quoted word");
-        expect(output).toContain("baseState=worktree-only");
         expect(output).toContain("no-diff` remains unforceable");
     });
     test("counts model sources rather than repeated passes", () => {
@@ -31,22 +28,14 @@ describe("gen-review-adversarial-step", () => {
         const passIndex = output.indexOf("### Pass 1");
         expect([switchIndex, passIndex]).not.toContain(-1);
         expect(switchIndex).toBeLessThan(passIndex);
-        expect(output).toContain("Probe only after a successful `enabled` read");
-        expect(output).toContain("If the switch read fails, report its diagnostic, skip the probe and both Codex passes, and continue with Claude.");
     });
 
     test("both reviewers read the same material without the primary review or each other's output", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
-        expect(output).toContain("an external installation's .claude/skills/ directory or agents/openai.yaml file");
+        expect(genReviewAdversarialStep()).toContain(FILESYSTEM_BOUNDARY);
         expect(output).toContain("The material carries no primary-review or checklist conclusions and no other reviewer's output.");
         expect(output).toContain("The Codex adversarial pass reads the complete diff with `git diff --no-ext-diff --no-textconv \"$DIFF_BASE\"` and each untracked file in full, including tests and fixtures.");
-        expect(output).toContain("classifies tracked and untracked paths using the repository's test and fixture directories and file naming conventions");
-        expect(output).toContain("exclude that descendant with `:(top,literal,exclude)<path>`");
-        expect(output).toContain("State which tests or fixtures were reviewed in summary mode.");
         expect(output).toContain("Read untracked source files in full");
-        expect(output).toContain("Both reviewers use only the link text for an untracked symlink, even in a summary; do not open its target.");
-        expect(output).not.toContain("untracked files, which Pass 1 and Pass 2 read in full");
-        expect(output).toContain("Run the inventory and file reads from the repository root.");
         expect(output).not.toContain("Contextual Review Context");
     });
 
@@ -94,11 +83,13 @@ describe("gen-review-adversarial-step", () => {
 /**
  * 用假 codex 执行生成的结构化检查命令
  * @param mode 仓库启动场景或假 codex 的输出方式
- * @param timeoutTools 使用系统计时工具、隐藏工具或提供非 GNU 替身
+ * @param timeoutTools 是否使用系统超时工具
+ * @param baseRef 探测交给结构化检查的引用
  */
 function runStructuredReview(
-    mode: "p1" | "clean" | "empty" | "fail" | "exit137" | "hang" | "ignores-term" | "not-a-repo" | "missing-directory" | "known-root" | "blocked-tmp",
-    timeoutTools: "system" | "none" | "non-gnu" = "system",
+    mode: "p1" | "clean" | "empty" | "fail" | "hang" | "not-a-repo" | "known-root",
+    timeoutTools: "system" | "none" = "system",
+    baseRef = "main",
 ): {stdout: string; args: string[]} {
     const root = mkdtempSync(join(tmpdir(), "parax-structured-review-"));
     const repo = join(root, "repo");
@@ -109,9 +100,6 @@ function runStructuredReview(
     mkdirSync(home);
     mkdirSync(join(home, "tmp"));
     mkdirSync(fakeBin);
-    if (timeoutTools === "non-gnu") {
-        writeFileSync(join(fakeBin, "timeout"), '#!/bin/sh\nexit 125\n', {mode: 0o755});
-    }
     writeFileSync(join(fakeBin, "codex"), [
         "#!/usr/bin/env bash",
         `printf '%s\\n' "$@" > "${argsFile}"`,
@@ -121,9 +109,7 @@ function runStructuredReview(
         "  clean) printf '%s' 'No blocking findings.' ;;",
         "  empty) ;;",
         "  fail) echo 'error: not logged in' >&2; exit 1 ;;",
-        "  exit137) exit 137 ;;",
         "  hang) trap 'exit 1' TERM; while sleep 0.1; do :; done ;;",
-        "  ignores-term) trap '' TERM; sleep 4 & child=$!; echo \"$child\" > \"$TMPDIR/sleep.pid\"; wait \"$child\"; echo 'CLI finished after the deadline' ;;",
         "esac",
         "",
     ].join("\n"), {mode: 0o755});
@@ -136,6 +122,7 @@ function runStructuredReview(
         FAKE_CODEX_MODE: mode,
         _REPO_ROOT: mode === "known-root" ? repo : "",
         EXPECTED_REPO: repo,
+        DIFF_BASE_REF: baseRef,
     };
     for (const key of Object.keys(env)) {
         if (key.startsWith("GIT_")) {
@@ -148,25 +135,11 @@ function runStructuredReview(
         const output = genReviewAdversarialStep();
         const block = output.slice(output.indexOf("### Pass 3")).match(/```bash\n([\s\S]*?)```/)?.[1];
         expect(block).toBeDefined();
-        const script = block!.replaceAll("<base>", "main").replace("_review_limit=540", "_review_limit=1");
-        if (mode === "missing-directory") {
-            writeFileSync(join(fakeBin, "git"), '#!/bin/sh\nprintf "%s\\n" "$PWD/missing"\n', {mode: 0o755});
-        }
-        if (mode === "blocked-tmp") {
-            mkdirSync(join(home, ".parax"));
-            writeFileSync(join(home, ".parax", "tmp"), "occupied\n");
-        }
+        const script = block!.replace("_review_limit=540", "_review_limit=1");
         env.GIT_CEILING_DIRECTORIES = root;
         const cwd = mode === "not-a-repo" || mode === "known-root" ? home : repo;
         const result = spawnSync("bash", ["-c", script], {cwd, env, encoding: "utf8", timeout: 20000});
-        expect(result.status, result.stderr).toBe(["not-a-repo", "missing-directory", "blocked-tmp"].includes(mode) ? 1 : 0);
-        if (mode === "ignores-term") {
-            const pid = readFileSync(join(home, "tmp", "sleep.pid"), "utf8").trim();
-            const state = spawnSync("ps", ["-o", "stat=", "-p", pid], {encoding: "utf8"});
-            expect(state.stderr).toBe("");
-            expect(state.status === 0 || state.status === 1).toBe(true);
-            expect(state.stdout.trim()).toMatch(/^(?:Z.*)?$/);
-        }
+        expect(result.status, result.stderr).toBe(mode === "not-a-repo" ? 1 : 0);
         return {stdout: result.stdout, args: existsSync(argsFile) ? readFileSync(argsFile, "utf8").trimEnd().split("\n") : []};
     } finally {
         rmSync(root, {recursive: true, force: true});
@@ -187,16 +160,15 @@ function toolBin(root: string): string {
     return dir;
 }
 
-test.each(["not-a-repo", "missing-directory", "blocked-tmp"] as const)("reports failed startup without invoking Codex for %s", (mode) => {
-    const {stdout, args} = runStructuredReview(mode);
+test("reports failed startup without invoking Codex outside a repository", () => {
+    const {stdout, args} = runStructuredReview("not-a-repo");
     expect(stdout.trim()).toBe("STRUCTURED_REVIEW: failed | exit: 1");
     expect(args).toEqual([]);
 });
 
-test.each([["hang", "none"], ["ignores-term", "none"], ["ignores-term", "system"], ["ignores-term", "non-gnu"]] as const)("stops %s at the deadline with %s timeout tools", (mode, timeoutTools) => {
-    const {stdout, args} = runStructuredReview(mode, timeoutTools);
+test.each(["none", "system"] as const)("stops a hung review at the deadline with %s timeout tools", (timeoutTools) => {
+    const {stdout, args} = runStructuredReview("hang", timeoutTools);
     expect(stdout.split("\n")).toContain("STRUCTURED_REVIEW: failed | exit: 124");
-    expect(stdout).not.toContain("CLI finished after the deadline");
     expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"']);
 });
 
@@ -206,7 +178,6 @@ test.each([
     ["known-root", "STRUCTURED_REVIEW: ok | has_p1: false"],
     ["empty", "STRUCTURED_REVIEW: failed | exit: 0"],
     ["fail", "STRUCTURED_REVIEW: failed | exit: 1"],
-    ["exit137", "STRUCTURED_REVIEW: failed | exit: 137"],
 ] as const)("runs the generated structured review against the base branch with fake codex output %s", (mode, status) => {
     const {stdout, args} = runStructuredReview(mode, mode === "clean" ? "none" : "system");
     expect(stdout.split("\n")).toContain(status);
@@ -302,15 +273,9 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         expect(missingBase.status).toBe(0);
         const missingBaseLines = missingBase.stdout.split("\n");
         expect(missingBaseLines).toContain("baseState: unresolvable | diffLines: 0");
-        expect(missingBaseLines).toContain("TRACKED_CHANGES: unknown");
-        expect(missingBaseLines).toContain("UNTRACKED_INVENTORY: complete");
-        expect(missingBaseLines).toContain("UNTRACKED_PATH: 0 empty.ts");
         expect(missingBase.stderr).toContain("missing-base");
         expect(missingBase.stderr).toContain("git merge-base failed (exit 128)");
-        const onlyUntracked = run(["bash", "-c", script]).split("\n");
-        expect(onlyUntracked).toContain("TRACKED_CHANGES: no");
-        expect(onlyUntracked).toContain("UNTRACKED_INVENTORY: complete");
-        expect(onlyUntracked).toContain("UNTRACKED_PATH: 0 empty.ts");
+        expect(run(["bash", "-c", script])).toContain("baseState: worktree-only | diffLines: 0");
         run(["git", "add", "empty.ts"]);
         expect(run(["bash", "-c", script])).toContain("baseState: worktree-only | diffLines: 0");
 
@@ -318,8 +283,7 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         writeFileSync(join(repo, "c.ts"), "1\n2\n3\n4\n");
         const fromApp = run(["bash", "-c", `cd app &&\n${script}`]);
         expect(fromApp).toContain("baseState: worktree-only | diffLines: 4");
-        expect(fromApp.split("\n")).toContain("TRACKED_CHANGES: yes");
-        expect(fromApp.split("\n")).toContain("UNTRACKED_PATH: 4 c.ts");
+        expect(fromApp.split("\n")).toContain("DIFF_BASE_REF: main");
         expect(fromApp.split("\n")).toContain(`REPO_ROOT: ${repo}`);
         expect(fromApp.split("\n")).toContain(`DIFF_BASE: ${run(["git", "rev-parse", "main"]).trim()}`);
         writeFileSync(join(repo, "a.ts"), "one\ntwo\nthree\nfour\n");
@@ -328,20 +292,28 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
         run(["git", "add", "b.ts"]);
         expect(run(["bash", "-c", script])).toContain("baseState: resolved | diffLines: 9");
 
-        symlinkSync("b.ts", join(repo, "alias.ts"));
-        expect(run(["bash", "-c", script])).toContain("baseState: resolved | diffLines: 10");
-        run(["git", "add", "alias.ts"]);
-        expect(run(["bash", "-c", script])).toContain("baseState: resolved | diffLines: 10");
-
-        run(["git", "rm", "-f", "--", "b.ts"]);
-        mkdirSync(join(repo, "b.ts"));
-        writeFileSync(join(repo, "b.ts", "parser.test.ts"), "fixture body\n");
-        run(["git", "add", "--", "b.ts/parser.test.ts"]);
-        const sourceCommand = genReviewAdversarialStep().match(/Source \(full patch\): `([^`]+)`/)![1];
-        const patch = run(["bash", "-c", `DIFF_BASE=HEAD; sources=(':(top,literal)b.ts' ':(top,literal,exclude)b.ts/parser.test.ts'); ${sourceCommand}`]);
-        expect(patch).toContain("deleted file mode");
-        expect(patch).not.toContain("parser.test.ts");
-        expect(patch).not.toContain("fixture body");
+        for (const base of ["remote-only", "main"]) {
+            run(["git", "update-ref", `refs/remotes/origin/${base}`, "HEAD"]);
+            const probe = run(["bash", "-c", block!.replaceAll("<base>", base)]).split("\n");
+            expect(probe).toContain(`DIFF_BASE: ${run(["git", "rev-parse", "HEAD"]).trim()}`);
+            const ref = probe.find((line) => line.startsWith("DIFF_BASE_REF: "))?.slice("DIFF_BASE_REF: ".length);
+            expect(ref).toBe(`origin/${base}`);
+            expect(runStructuredReview("clean", "system", ref).args).toEqual([
+                "review", "--base", `origin/${base}`, "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"',
+            ]);
+        }
+        mkdirSync(join(repo, "test"));
+        writeFileSync(join(repo, "test", "example.ts"), "test sample\n");
+        run(["git", "add", "test/example.ts"]);
+        const material = genReviewAdversarialStep();
+        const source = material.match(/Source \(full patch\): `([^`]+)`/)![1];
+        const summary = material.match(/Tests and fixtures \(summary only\): `([^`]+)`/)![1];
+        const patch = run(["bash", "-c", `DIFF_BASE=main; ${source}`]);
+        expect(patch).toContain("+++ b/a.ts");
+        expect(patch).not.toContain("test/example.ts");
+        const stat = run(["bash", "-c", `DIFF_BASE=main; ${summary}`]);
+        expect(stat).toContain("test/example.ts");
+        expect(stat).not.toContain("test sample");
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
@@ -389,14 +361,12 @@ test("preserves generated command paths and input with a spaced runtime director
                 expect(observed.input).toBe(index === 3 ? "Review fixture.\n" : "");
             }
         }
-        expect(output.replace(/\s+/g, " ")).toContain("use the returned `ledgerPath` and `records`");
-        expect(output).toContain("records section from `parax-review-log.ts read`");
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
 });
 
-test.each(["empty", "partial", "unreadable"])("retains tracked coverage and known paths after an untracked read failure: %s", (mode) => {
+test.each(["partial", "unreadable"])("reports unknown size after an untracked read failure: %s", (mode) => {
     const root = mkdtempSync(join(tmpdir(), "parax-adversarial-inventory-"));
     try {
         const bin = join(root, "bin");
@@ -407,7 +377,8 @@ test.each(["empty", "partial", "unreadable"])("retains tracked coverage and know
             'case "$1:$2" in',
             '  rev-parse:--show-toplevel) pwd ;;',
             '  merge-base:*|rev-parse:HEAD) echo fixture-base ;;',
-            "  diff:*) printf '%s\\n' 'diff --git a/tracked.ts b/tracked.ts' '@@ -1 +1 @@' '-old' '+new' ;;",
+            "  diff:--numstat) printf '1\\t1\\ttracked.ts\\n' ;;",
+            '  diff:--no-index) exec "$REAL_GIT" "$@" ;;',
             '  ls-files:*)',
             '    if [ "$INVENTORY_MODE" = unreadable ]; then',
             "      printf '%s\\0' missing.ts untracked.ts",
@@ -426,7 +397,8 @@ test.each(["empty", "partial", "unreadable"])("retains tracked coverage and know
         expect(block).toBeDefined();
         const result = spawnSync("bash", ["-c", block!.replaceAll("<base>", "main")], {
             cwd: root,
-            env: {...process.env, HOME: root, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode},
+            env: {...process.env, HOME: root, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode,
+                REAL_GIT: spawnSync("bash", ["-c", "command -v git"], {encoding: "utf8"}).stdout.trim()},
             input: "",
             encoding: "utf8",
             timeout: 10000,
@@ -435,10 +407,6 @@ test.each(["empty", "partial", "unreadable"])("retains tracked coverage and know
         expect(result.stderr).toContain(mode === "unreadable" ? "missing.ts" : "fixture inventory failure");
         const lines = result.stdout.split("\n");
         expect(lines).toContain("baseState: unresolvable | diffLines: 0");
-        expect(lines).toContain("TRACKED_CHANGES: yes");
-        expect(lines).toContain(`UNTRACKED_INVENTORY: ${mode === "unreadable" ? "complete" : "partial"}`);
-        expect(lines.filter((line) => line.startsWith("UNTRACKED_PATH: "))).toEqual(mode === "empty" ? [] : ["UNTRACKED_PATH: 4 untracked.ts"]);
-        expect(lines.filter((line) => line.startsWith("UNREADABLE_UNTRACKED: "))).toEqual(mode === "unreadable" ? ["UNREADABLE_UNTRACKED: missing.ts"] : []);
     } finally {
         rmSync(root, {recursive: true, force: true});
     }

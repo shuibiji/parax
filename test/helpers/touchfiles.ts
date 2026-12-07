@@ -368,6 +368,8 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 代码评审双声覆盖 Claude 子任务和真实 Codex 的两条计划路径
     "test/skill-e2e-review-dual-voice.test.ts": [
+        "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-base-branch-detect.ts",
+        "lib/case-artifact.ts", "test/helpers/command-file-operands.ts",
         "test/helpers/plan-case-fixture.ts",
         "skills/review/**", "scripts/resolvers/gen-review-adversarial-step.ts",
         "bin/parax-base-branch.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-slug.ts",
@@ -591,6 +593,7 @@ const suiteDependencies: Record<string, string[]> = {
     // 无计划 Ship 依赖计划定位和评审账本
     "test/skill-e2e-ship-subagent-steps.test.ts": [
         "scripts/resolvers/gen-review-completion-audit.ts",
+        "scripts/resolvers/gen-review-adversarial-step.ts", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "test/helpers/plan-case-fixture.ts", "test/helpers/ship-subagent-steps.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
