@@ -123,9 +123,10 @@ function documentationBefore(sourceFile: ts.SourceFile, node: ts.Node): string {
 /**
  * 收集语法树识别出的真实注释范围
  * @param sourceFile TypeScript 语法树
+ * @param includeTokens 是否检查标点和关键字旁的注释
  * @returns 去重后的注释范围
  */
-function commentRanges(sourceFile: ts.SourceFile): ts.CommentRange[] {
+function commentRanges(sourceFile: ts.SourceFile, includeTokens = false): ts.CommentRange[] {
     const ranges = new Map<string, ts.CommentRange>();
     /**
      * 登记一组可选注释范围
@@ -143,7 +144,13 @@ function commentRanges(sourceFile: ts.SourceFile): ts.CommentRange[] {
     function visit(node: ts.Node): void {
         add(ts.getLeadingCommentRanges(sourceFile.text, node.pos));
         add(ts.getTrailingCommentRanges(sourceFile.text, node.end));
-        ts.forEachChild(node, visit);
+        if (includeTokens) {
+            for (const child of node.getChildren(sourceFile)) {
+                visit(child);
+            }
+        } else {
+            ts.forEachChild(node, visit);
+        }
     }
     visit(sourceFile);
     return [...ranges.values()];
@@ -198,9 +205,12 @@ function auditSource(file: string, source: string): string[] {
             issues.push(`shadowed-jsdoc:${file}:${line}`);
         }
     }
-    for (const match of source.matchAll(/\/\*\*[^\n]*\*\//g)) {
-        const line = source.slice(0, match.index).split("\n").length;
-        issues.push(`one-line-jsdoc:${file}:${line}`);
+    for (const range of commentRanges(sourceFile, true)) {
+        const raw = source.slice(range.pos, range.end);
+        if (/^\/\*\*[^\n]*\*\/$/.test(raw)) {
+            const line = source.slice(0, range.pos).split("\n").length;
+            issues.push(`one-line-jsdoc:${file}:${line}`);
+        }
     }
     for (const range of comments) {
         const raw = source.slice(range.pos, range.end);
@@ -313,6 +323,26 @@ describe("production code style", () => {
             "*.js",
         ]);
         expect(files).toEqual(["lib/untracked.ts"]);
+    });
+
+    test("reports only real one-line JSDoc comments at their source lines", () => {
+        const issues = auditSource("bin/comments.ts", [
+            "/**",
+            " * @fileoverview 检查注释位置",
+            " */",
+            "const globs = `git diff -- ':(glob)**/test/**' ':(glob)**/fixtures/**'`;",
+            "const example = '/** example */';",
+            "// 注释示例 /** example */",
+            "/**/",
+            "try {} catch {",
+            "    /** 块尾注释 */",
+            "}",
+            "const value = /** @type {number} */ (1);",
+        ].join("\n"));
+        expect(issues.filter((issue) => issue.startsWith("one-line-jsdoc:"))).toEqual([
+            "one-line-jsdoc:bin/comments.ts:9",
+            "one-line-jsdoc:bin/comments.ts:11",
+        ]);
     });
 
     test("the guard rejects each mechanical violation", () => {

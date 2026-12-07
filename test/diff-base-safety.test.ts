@@ -40,12 +40,23 @@ function unsafeDiffBases(text: string): string[] {
     const unsafe: string[] = [];
     for (const match of text.matchAll(/DIFF_BASE=\$\(git merge-base [^\n)]*\)/g)) {
         const command = match[0];
-        const before = text.slice(0, match.index).split("\n").at(-1)!;
+        const prefix = text.slice(0, match.index);
+        const before = prefix.split("\n").at(-1)!;
         const after = text.slice(match.index + command.length);
         if (command.includes('echo ""') || command.includes("git rev-parse HEAD")) {
             continue;
         }
-        if (/^ \|\| DIFF_BASE=''/.test(after) || /^ \|\| \{\n[^}]*\n\s*DIFF_BASE=""\n}/.test(after)) {
+        if (
+            /^ \|\| DIFF_BASE=''/.test(after)
+            || /^ \|\| \{\n[ \t]+printf '[^'\n]*' "\$\?" >&2\n[ \t]+DIFF_BASE=""\n[ \t]*\}(?:\n|$)/.test(after)
+        ) {
+            continue;
+        }
+        if (
+            /(?:^|\n)DIFF_BASE_REF="origin\/\$_base"\nif ! $/.test(prefix)
+            && command === 'DIFF_BASE=$(git merge-base "$DIFF_BASE_REF" HEAD 2>/dev/null)'
+            && /^; then\n[ \t]+DIFF_BASE_REF="\$_base"\n[ \t]+DIFF_BASE=\$\(git merge-base "\$DIFF_BASE_REF" HEAD\) \|\| \{\n/.test(after)
+        ) {
             continue;
         }
         if (/^\s*if ! $/.test(before) && /^; then\n\s*DIFF_BASE=\$\(git merge-base [^\n]*\) \|\| DIFF_BASE=''/.test(after)) {
@@ -66,6 +77,14 @@ describe("branch diff base fallbacks", () => {
     test("rejects a failed lookup used as an empty diff", () => {
         const command = "DIFF_BASE=$(git merge-base main HEAD)";
         expect(unsafeDiffBases(`${command}\ngit diff \"$DIFF_BASE\"`)).toEqual([command]);
+    });
+
+    test("requires the local retry and its failure reset in the two-step lookup", () => {
+        const probe = readFileSync(join(GEN_DIR, "gen-review-adversarial-step.ts"), "utf8");
+        const remote = 'DIFF_BASE=$(git merge-base "$DIFF_BASE_REF" HEAD 2>/dev/null)';
+        const local = 'DIFF_BASE=$(git merge-base "$DIFF_BASE_REF" HEAD)';
+        expect(unsafeDiffBases(probe.replace('    DIFF_BASE=""\n', ""))).toEqual([local]);
+        expect(unsafeDiffBases(probe.replace(local, "false"))).toEqual([remote]);
     });
 
     test("keeps generator sources free of short-circuiting diff bases", () => {
