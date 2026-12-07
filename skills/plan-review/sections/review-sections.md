@@ -6,10 +6,9 @@
 **The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute
 for it.** Do not dump findings into a plan write instead of handling them.
 If a non-trivial finding still needs a decision, follow the shared question flow
-before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits.
-Reuse an existing applicable decision instead of asking again. Zero findings require no question.
-If you find yourself wanting to write the `## PARAX REVIEW REPORT` while a non-trivial finding
-still needs a decision, stop and follow that flow; a pending answer is not approval.
+before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits;
+a pending answer is not approval. Reuse an existing applicable decision instead of asking again.
+If there are no findings, skip finding-related questions.
 
 Use the latest strict `PLAN_SNAPSHOT` and this run's Plan Direction when available. Sections 1–10 always run at the depth in the mode table below. Evaluate Section 11 only for current UI scope outside Reduction; explain a skip. Recompute `UI_SCOPE` after any accepted scope change: check newly applicable sections in full and revisit affected checks.
 

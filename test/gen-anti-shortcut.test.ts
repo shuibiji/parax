@@ -3,6 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
 
 describe("genAntiShortcut", () => {
@@ -11,16 +12,18 @@ describe("genAntiShortcut", () => {
         for (const skill of ["plan-design-review", "plan-eng-review", "plan-case-review"]) {
             expect(genAntiShortcut(skill)).toBe(output);
         }
+        expect(renderTemplate("{{ANTI_SHORTCUT}}", "plan-review")).toBe(output);
+        expect(output.startsWith("### Anti-shortcut clause\n\n")).toBe(true);
         const text = output.replace(/\s+/g, " ");
         expect(text).toContain("The `## PARAX REVIEW REPORT` is the OUTPUT of the interactive review, not a substitute for it.");
-        expect(text).toContain("If a non-trivial finding still needs a decision, follow the shared question flow before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits.");
+        expect(text).toContain("Do not dump findings into a plan write instead of handling them.");
+        expect(text).toContain("If a non-trivial finding still needs a decision, follow the shared question flow before the verdict: use AskUserQuestion or its existing unavailable-tool and failure exits; a pending answer is not approval.");
         expect(text).toContain("Reuse an existing applicable decision instead of asking again.");
-        expect(text).toContain("Zero findings require no question.");
-        expect(text).toContain("while a non-trivial finding still needs a decision, stop and follow that flow; a pending answer is not approval.");
+        expect(text).toContain("If there are no findings, skip finding-related questions.");
     });
 
     test("Implement forbids weakening tests and requires the applicable real verification", () => {
-        const text = genAntiShortcut("implement").replace(/\s+/g, " ");
+        const text = renderTemplate("{{ANTI_SHORTCUT}}", "implement").replace(/\s+/g, " ");
         expect(text.startsWith("**Anti-shortcut clause for implementation:**")).toBe(true);
         expect(text).toContain("Don't delete or weaken a test to make the suite green.");
         expect(text).toContain("Run the agreed checks before committing.");
@@ -32,7 +35,8 @@ describe("genAntiShortcut", () => {
     });
 
     test("Review asks before deciding, fixes mechanical findings directly, and forbids the other shortcuts", () => {
-        const output = genAntiShortcut("review");
+        const output = renderTemplate("{{ANTI_SHORTCUT}}", "review");
+        expect(renderTemplate("{{ANTI_SHORTCUT}}", "other-skill")).toBe(output);
         const text = output.replace(/\s+/g, " ");
         expect(text.startsWith("**Anti-shortcut clause:**")).toBe(true);
         expect(text).toContain("For an ASK finding, use the shared question flow when Fix-First calls for a new decision in this review. Use AskUserQuestion or the shared flow's existing unavailable-tool and failure exits.");
