@@ -120,7 +120,7 @@ describe("paid test selection by changed files", () => {
             .toContain("test/skill-e2e-planning-question-contract.test.ts");
         expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).skipped)
             .toContain("test/skill-e2e-autoplan-chain.test.ts");
-        for (const cli of ["bin/parax-preamble-start.ts", "scripts/resolvers/preamble/gen-preamble-bash.ts", "bin/parax-context-recovery.ts"]) {
+        for (const cli of ["bin/parax-preamble-start.ts", "bin/parax-context-recovery.ts"]) {
             const {selected, skipped} = selectTests([cli]);
             expect(selected).toContain("test/skill-e2e-auq-invocation.test.ts");
             expect(selected).toContain("test/skill-e2e-context-checkpoint.test.ts");
@@ -207,6 +207,15 @@ describe("paid test selection by changed files", () => {
             expect(selectTests([`test/helpers/${helper}.ts`]).selected).toContain("test/skill-e2e-auq-format.test.ts");
         }
         expect(selectTests(["skills/plan-case-review/SKILL.md"]).skipped).toContain("test/skill-e2e-auq-fallback.test.ts");
+    });
+
+    test("selects only suites that consume the preamble startup block", () => {
+        expect(selectTests(["scripts/resolvers/preamble/gen-preamble-bash.ts"]).selected.sort()).toEqual([
+            "auq-invocation", "autoplan-interruption-recovery", "case-review", "checklist-consumption", "codex-real",
+            "implement-interruption-recovery", "main-workflows", "pipeline-handoffs", "plan-case-review-combinations",
+            "review-interruption-recovery", "ship-complete", "ship-interruption-recovery", "ship-ledger-recovery",
+            "ship-mode-routing", "ship-outward",
+        ].map((suite) => `test/skill-e2e-${suite}.test.ts`));
     });
 
     test("selects only the six suites that consume plan mode", () => {

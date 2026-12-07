@@ -24,6 +24,7 @@ export function matchGlob(file: string, pattern: string): boolean {
  */
 const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-case-review.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "skills/case-review/**", "skills/bdd/**", "bin/parax-case-validate.ts", "bin/parax-plan.ts",
         "bin/parax-review-log.ts", "lib/plan-artifact.ts", "lib/case-artifact.ts",
         "test/helpers/case-review-fixture.ts", "test/helpers/transcript-analysis.ts", "test/helpers/agent-sdk-runner.ts",
@@ -86,6 +87,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // AUQ 工具调用依赖代理运行器、SDK 和提问记录
     "test/skill-e2e-auq-invocation.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/case-review/**", "skills/context-restore/**", "skills/context-save/**",
         "skills/learn/**", "skills/autoplan/**", "skills/codex/**",
@@ -390,6 +392,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 编写题读取八份清单，评审题核对材料交接、发现合并和记账
     "test/skill-e2e-checklist-consumption.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/gen-review-parallel-checklists.ts", "bin/parax-checklist-stats.ts", "bin/parax-learning.ts",
         "skills/implement/**", "skills/review/**", "skills/tdd/**", "skills/checklists/**",
         "bin/parax-base-branch.ts", "bin/parax-case-validate.ts", "bin/parax-config.ts",
@@ -412,6 +415,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Codex 适配器、宿主配置和宿主产物生成链
     "test/skill-e2e-codex-real.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/gen-base-branch-detect.ts", "bin/parax-base-branch.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts", "scripts/resolvers/preamble/gen-routing-injection.ts",
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/fixture-dirs.ts", "test/helpers/codex-real.ts",
@@ -457,6 +461,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 流水线主干
     "test/skill-e2e-main-workflows.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "test/helpers/skill-coverage-registry.ts", "test/helpers/autoplan-chain.ts",
         "test/helpers/transcript-analysis.ts",
         "test/helpers/artifact-handoff.ts",
@@ -521,6 +526,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 三条短链接力、五阶段连续流程和 implement 的三种 case 状态共用真实仓库与 HOME。
     "test/skill-e2e-pipeline-handoffs.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/gen-plan-sections.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "test/helpers/autoplan-chain.ts", "test/helpers/stage-eval-attribution.ts",
@@ -550,6 +556,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     // 真实代理外发到本地远端并通过伪造的 gh 创建一次 PR
     "test/skill-e2e-ship-outward.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts",
         "test/helpers/ship-outward.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
@@ -557,6 +564,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-mode-routing.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
@@ -564,6 +572,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-complete.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/gen-review-completion-audit.ts",
         "scripts/resolvers/gen-plan-selection-policy.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
@@ -571,6 +580,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-ledger-recovery.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/complete-ship-fixture.ts",
         "test/helpers/transcript-analysis.ts",
@@ -680,16 +690,19 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-autoplan-interruption-recovery.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "skills/autoplan/**", "skills/plan-review/**", "skills/plan-eng-review/**",
         "skills/plan-case-review/**", "skills/bdd/**", "bin/**", "lib/**",
         "test/fixtures/autoplan-chain.ts", "test/helpers/autoplan-chain.ts",
         "test/helpers/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-implement-interruption-recovery.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "skills/implement/**", "skills/tdd/**", "skills/checklists/**",
         "bin/**", "lib/**", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-case-review-combinations.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "test/helpers/plan-case-fixture.ts",
         "skills/plan-case-review/**", "skills/bdd/**", "bin/**", "lib/**",
         "test/helpers/checkout-state.ts", "test/helpers/transcript-analysis.ts",
@@ -711,11 +724,13 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-review-interruption-recovery.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "test/helpers/plan-case-fixture.ts",
         "skills/review/**", "skills/checklists/**", "bin/**", "lib/**",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-ship-interruption-recovery.test.ts": [
+        "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "skills/ship/**", "skills/review/**", "skills/checklists/**", "bin/**", "lib/**",
         "test/helpers/complete-ship-fixture.ts", "test/helpers/ship-outward.ts",
         "test/helpers/transcript-analysis.ts",
@@ -769,7 +784,7 @@ for (const [suite, patterns] of Object.entries(suiteDependencies)) {
         .filter(([skill]) => patterns.includes(`skills/${skill}/**`))
         .map(([, tier]) => tier);
     if (tiers.includes(1) || tiers.includes(2)) {
-        patterns.push("bin/parax-preamble-start.ts", "scripts/resolvers/preamble/gen-preamble-bash.ts");
+        patterns.push("bin/parax-preamble-start.ts");
     }
     if (tiers.includes(2)) {
         patterns.push("bin/parax-context-recovery.ts");

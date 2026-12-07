@@ -32,7 +32,7 @@
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 生成期宿主与等级分支 | `hostName === "codex"` 传 `--host codex`，其他值回退 `--host claude`；`tier === 1` 只跳过升级和路由提示，其余跳过升级、路由、恢复与历史决定 | `genPreambleBash(binDir, hostName, tier)` | `test/gen-preamble-bash.test.ts`：核对宿主参数回退与两级失败说明差异 |
-| 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/preamble-bash-execution.test.ts`：检查退出码 0、1 及两路输出 |
+| 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/preamble-bash-execution.test.ts` 核对缺入口时的退出码 0 和两路输出；`test/upgrade-check.test.ts` 核对宿主参数错误时的退出码 1 和两路输出 |
 | 状态根覆盖值为相对路径，或取项目标识失败 | 打印 `ERROR: unable to derive the ParaX project slug.` 和实际错误并退出 1；余项跳过，模型报告两路输出后继续独立授权工作 | `assertAbsoluteStateRoot()` 后才调用 `deriveSlug()` | 相对目录无缓存，默认目录也无写入 |
 | 身份 | `PARAX_SESSION_KIND=spawned` 表示子会话，其他值及未设均为 `interactive`。`BRANCH` 取 `git branch --show-current`，查不到或结果为空时显示 `unknown` | 该分支名供提问简报展示 | 核对三行顺序、具名分支和游离分支 |
 | 子会话 | 打印身份后返回，宿主说明文件、偏好、升级标记和暂缓文件保持原样 | `parax-preamble-start.ts` | 子会话只输出三行；下一次交互启动才消费升级标记 |
