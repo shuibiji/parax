@@ -80,12 +80,18 @@ describe("gen-plan-direction", () => {
         expect(output).toContain("Accepted and Deferred lists are derived from `scopeDecisions`");
         expect(output.replace(/\s+/g, " ")).toContain("`featureName`, `featureSlug`, every `proposal` and `reasoning`, and every reviewer concern are each one non-empty line; `tenXCheck` and a non-null `platonicIdeal` are non-empty and contain no Markdown headings.");
     });
+    test("only expansion modes enter the direction section after proposal decisions", () => {
+        const output = genPlanDirection(ctx).replace(/\s+/g, " ");
+        expect(output).toContain("Run this section only in `SCOPE_EXPANSION` or `SELECTIVE_EXPANSION`, after the user has decided which expansion proposals to accept, defer, or skip.");
+        expect(output).toContain("`HOLD_SCOPE` and `SCOPE_REDUCTION` never create, update, read, or archive a Plan Direction during this phase.");
+    });
     test("history instructions read a supplied path directly and use latest only for discovery", () => {
         const output = genPlanDirection(ctx).replace(/\s+/g, " ");
         expect(output).toMatch(/exact path.*including.*PLAN_DIRECTION_ARCHIVED.*read <path>.*directly/);
         expect(output).toMatch(/no path.*latest.*PLAN_DIRECTION=<path>.*read <path>.*PLAN_DIRECTION=none.*continue without a direction document/);
     });
     test("the generated write block uses the returned path and preserves failed input", () => {
+        expect(genPlanDirection(ctx).replace(/\s+/g, " ")).toContain("If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps that depend on that result. Keep existing inputs and diagnostics.");
         const body = "# Plan Direction: Cache\n\nCache repeated reads.\n";
         runDirectionBlock('parax-plan-direction.ts" write', {
             "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
@@ -123,23 +129,44 @@ if (process.argv[2] === "${failurePoint}") {
     });
 
     test("the generated statistics block keeps the input and continues when the write fails", () => {
+        expect(genPlanDirection(ctx).replace(/\s+/g, " ")).toContain("keep the input, and continue without automatically retrying the write.");
         runDirectionBlock('parax-spec-review.ts" write plan-review', {
-            "parax-spec-review.ts": `process.stderr.write("ledger locked");
+            "parax-spec-review.ts": `${RECORD_IMPORTS}${RECORD}process.stderr.write("ledger locked");
 process.exit(4);
 `,
         }, (result, dir) => {
             expect(result.status).toBe(0);
+            expect(result.calls).toEqual([["write", "plan-review", join(dir, "plan.md"), join(dir, "input.json")]]);
             expect(result.stderr).toContain("Spec Review metrics unavailable: ledger locked");
             expect(result.stderr).toContain("Spec Review metrics exit: 4");
             expect(existsSync(join(dir, "input.json"))).toBe(true);
         });
+    });
+
+    test("the generated statistics block removes the input after a successful write", () => {
         runDirectionBlock('parax-spec-review.ts" write plan-review', {
-            "parax-spec-review.ts": `process.stdout.write("recorded");
+            "parax-spec-review.ts": `${RECORD_IMPORTS}${RECORD}process.stdout.write("recorded");
+`,
+        }, (result, dir) => {
+            expect(result.status).toBe(0);
+            expect(result.calls).toEqual([["write", "plan-review", join(dir, "plan.md"), join(dir, "input.json")]]);
+            expect(result.stdout).toContain("recorded");
+            expect(existsSync(join(dir, "input.json"))).toBe(false);
+        });
+    });
+
+    test("a successful statistics write reports a cleanup failure separately", () => {
+        runDirectionBlock('parax-spec-review.ts" write plan-review', {
+            "parax-spec-review.ts": `import {mkdirSync, unlinkSync} from "node:fs";
+unlinkSync("input.json");
+mkdirSync("input.json");
+process.stdout.write("recorded");
 `,
         }, (result, dir) => {
             expect(result.status).toBe(0);
             expect(result.stdout).toContain("recorded");
-            expect(existsSync(join(dir, "input.json"))).toBe(false);
+            expect(result.stderr).toContain(`Spec Review metrics saved; input cleanup failed: ${join(dir, "input.json")}`);
+            expect(result.stderr).not.toContain("Spec Review metrics unavailable");
         });
     });
 
@@ -158,7 +185,9 @@ process.exit(4);
         expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
         expect(codex).toContain("dispatch one reviewer with `spawn_agent`: pass the review prompt as `message` and set `fork_turns: \"none\"` so it starts with a fresh context, then collect its terminal result with `wait_agent`");
         expect(codex).not.toContain("Agent tool");
+        expect(codex).not.toContain("Write tool");
         for (const output of [claude, codex]) {
+            expect(output).toContain("the host's file editor");
             expect(output).toContain("This write is best-effort");
             expect(output).toContain("check completeness, consistency, clarity, scope, and implementability");
             expect(output).toContain("For each dimension, ask for `PASS` or numbered issues with a specific correction.");

@@ -936,7 +936,7 @@ approves that exact move. Never archive automatically, delete an artifact, or ov
 same-name file in `archive/`.
 
 Derive `featureSlug` from the feature in the Plan under review. Reuse that slug when updating the same feature.
-Create one complete semantic JSON object with the Write tool in a unique file under
+Create one complete semantic JSON object with the host's file editor in a unique file under
 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. Use exactly these fields, with no others:
 
 ```json
@@ -1010,7 +1010,7 @@ Run at most three review rounds. After each usable response:
 3. End the loop if the reviewer reports no issues, no accepted correction changes the document,
    two consecutive rounds report the same unresolved issue, or this is the third round. Apply accepted corrections to the
    fields they affect. If the loop ends, also list any remaining issues in `reviewerConcerns`.
-4. If the content changed, use the Write tool to update the complete semantic JSON once, run the same
+4. If the content changed, use the host's file editor to update the complete semantic JSON once, run the same
    `parax-plan-direction.ts write` command, and strictly read the returned path. Otherwise keep the
    last strict readback. Dispatch another reviewer only if the loop continues, using the updated content.
 
@@ -1025,7 +1025,7 @@ that no score was available. With no usable round, say only that Spec Review was
 Show the reviewer's full output only when the user asks for it.
 
 If any required metric is unknown, skip the statistic without asking for another review. Otherwise,
-after one or more usable rounds, stage one metrics object with the Write tool in the ParaX temporary
+after one or more usable rounds, stage one metrics object with the host's file editor in the ParaX temporary
 directory. Supply only these fields in this order:
 
 ```json
