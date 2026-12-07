@@ -997,7 +997,7 @@ Before leaving plan mode, check the results from this run. If a required item is
   is unique and last and that the Plan has no `## PARAX CASE REPORT` section.
 - Confirm the report has a Runs / Status / Findings table and a VERDICT line (with CODEX / CROSS-MODEL when applicable). In-body prose about outside voice or Codex findings does not count.
 - Check the report's final non-whitespace line. It must be the exact unbolded `NO UNRESOLVED DECISIONS`,
-  or the last line of the final `**UNRESOLVED DECISIONS:**` block: a current item or
+  or the last line of the final `**UNRESOLVED DECISIONS:**` block: a bullet for a current open item or
   `+ N unresolved from prior reviews` with N > 0. A bolded sentinel, trailing report prose, or a missing status fails this gate.
 - Confirm this run's `parax-review-log.ts write` succeeded and reuse the strict `parax-review-log.ts read` result obtained after that write. A validated empty array means no review history.
 

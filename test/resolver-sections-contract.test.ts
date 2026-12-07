@@ -232,7 +232,7 @@ describe("Plan review Exit Gate command alignment", () => {
             expect(output).toContain("Reuse this run's `REVIEW_OUTPUT`: confirm that `REVIEW_OUTPUT.dashboard` was displayed before the report at `REVIEW_OUTPUT.reportPath` was published.");
             expect(output).toContain("Do not repeat a confirmed write or render a second report.");
             expect(output).not.toContain('render-report "$PLAN_FILE"');
-            expect(output).toContain("the final `**UNRESOLVED DECISIONS:**` block: a current item or `+ N unresolved from prior reviews` with N > 0.");
+            expect(output).toContain("the final `**UNRESOLVED DECISIONS:**` block: a bullet for a current open item or `+ N unresolved from prior reviews` with N > 0.");
             expect(output).toContain("a Runs / Status / Findings table and VERDICT, MODE, and SCOPE lines.");
             expect(output).not.toContain('parax-review-log.ts dashboard "$PLAN_FILE"');
         });

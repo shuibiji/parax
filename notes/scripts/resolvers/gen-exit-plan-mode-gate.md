@@ -18,7 +18,7 @@ Claude codex 本次无需发布报告 → 跳过；应发布但失败或结果�
   从快照 body 找到本轮的 ## PARAX REVIEW REPORT。严格读取已核对章节唯一、顺序及无旧 CASE 节
   四个独立评审和 Autoplan → 核对 Runs / Status / Findings 表格及 VERDICT、MODE、SCOPE 行
   Claude codex → 核对同类表格及 VERDICT 行，适用时含 CODEX / CROSS-MODEL
-  六个入口 → 核对报告最后一个非空行：未加粗的 NO UNRESOLVED DECISIONS，或末尾未决块的本轮条目或正数历史汇总
+  六个入口 → 核对报告最后一个非空行：未加粗的 NO UNRESOLVED DECISIONS，或末尾未决块中带列表符号的本轮条目或正数历史汇总
   四个独立评审 → 核对本轮写入回执或台账步骤确认的完整写入结果
   Autoplan → 核对批量写返回的 ledgerPath 和 records、单独写入的 Case 主记录及适用的 Case 外审记录，并核对发布快照中的独立 CASE 链接
     缺 Case 记录 → 只回 Case 写入步骤，保留已保存的批次
@@ -33,11 +33,11 @@ Claude codex 本次无需发布报告 → 跳过；应发布但失败或结果�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 未选 Plan | 跳过退出检查 | 六个入口 | 生成器测试逐一核对跳过条件 |
-| 设计评审本轮无 UI | 跳过退出检查 | 已确认的引用变化按[设计评审合同](../../plan-deisgn-review-doc.md)发布并回读 | 生成器测试核对跳过与回读指引 |
+| 设计评审本轮无 UI | 跳过退出检查 | 已确认的引用变化按[设计评审合同](../../plan-deisgn-review-doc.md#pdr-05)发布并回读 | 生成器测试核对跳过与回读指引 |
 | Claude `codex` 无需报告、发布失败或结果不明 | 无需报告时跳过；失败或结果不明时按报告步骤恢复，暂不退出计划模式 | 仅检查获准发布到所选 Plan 的报告 | 生成器测试核对三种去向 |
 | 本轮报告及快照 | 从所选 Plan 最近一次写入后的严格快照中确认本轮报告，沿用严格读取的章节校验 | 已确认发布但缺快照才补读；读错误解决后只补读 | 检查生成指令及带空格路径的补读参数 |
 | 报告字段 | 检查报告自身的表格和 VERDICT；四个独立评审和 Autoplan 还检查 MODE、SCOPE | Claude `codex` 在适用时纳入 CODEX / CROSS-MODEL | 检查各入口生成的报告要求 |
-| 六个入口的报告末行 | 无未决时用未加粗的 `NO UNRESOLVED DECISIONS`；否则在末尾的 `**UNRESOLVED DECISIONS:**` 块以本轮条目或 `+ N unresolved from prior reviews` 收尾，N 为正数 | 哨兵加粗、末尾另有散文或缺状态都阻止退出 | 生成器与成品测试检查末行要求；台账测试核对实际渲染结果 |
+| 六个入口的报告末行 | 无未决时用未加粗的 `NO UNRESOLVED DECISIONS`；否则在末尾的 `**UNRESOLVED DECISIONS:**` 块以带列表符号的本轮条目或 `+ N unresolved from prior reviews` 收尾，N 为正数 | 哨兵加粗、末尾另有散文或缺状态都阻止退出 | 生成器与成品测试检查末行要求；台账测试核对实际渲染结果 |
 | 四个独立评审 | 沿用本轮回执或已确认的完整写入结果 | 需求和设计评审用 `write-<skill> "$PLAN_FILE"`，工程和 Case 评审用 `write` | 共享合同测试核对四个 writer |
 | Autoplan | 核对 `write-autoplan` 回执、`via:"autoplan"` 的独立 Case 写入及适用外审，检查快照中的独立 CASE 链接 | 缺 Case 只补对应记录；台账出错保留原错，暂停退出 | 生成器测试核对批次、Case 与坏台账 |
 | 四个独立评审和 Autoplan 的展示与发布 | 复用本轮 `REVIEW_OUTPUT` | 先展示 dashboard，再用同次 reportPath 发布；缺哪项回哪一步 | 检查生成指令，不重复渲染报告 |

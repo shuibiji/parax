@@ -1083,7 +1083,7 @@ Before leaving plan mode, check the results from this run. If a required item is
   is unique and last and that the Plan has no `## PARAX CASE REPORT` section.
 - Confirm the report has a Runs / Status / Findings table and VERDICT, MODE, and SCOPE lines.
 - Check the report's final non-whitespace line. It must be the exact unbolded `NO UNRESOLVED DECISIONS`,
-  or the last line of the final `**UNRESOLVED DECISIONS:**` block: a current item or
+  or the last line of the final `**UNRESOLVED DECISIONS:**` block: a bullet for a current open item or
   `+ N unresolved from prior reviews` with N > 0. A bolded sentinel, trailing report prose, or a missing status fails this gate.
 - Use this run's `parax-review-log.ts write-plan-review "$PLAN_FILE"` result or the ledger step's confirmation that all required records were saved.
   Reuse this run's `REVIEW_OUTPUT`: confirm that `REVIEW_OUTPUT.dashboard` was displayed before the report at `REVIEW_OUTPUT.reportPath` was published. Do not repeat a confirmed write or render a second report.
