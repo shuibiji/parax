@@ -832,12 +832,13 @@ export function detectBaseBranch(cwd: string): string | null {
 export function getChangedFiles(baseBranch: string, cwd: string): string[] | null {
     const changed = new Set<string>();
     for (const args of [
-        ["diff", "--name-only", "-z", `${baseBranch}...HEAD`],
-        ["diff", "--name-only", "-z", "HEAD"],
+        ["diff", "--no-renames", "--name-only", "-z", `${baseBranch}...HEAD`],
+        ["diff", "--no-renames", "--name-only", "-z", "HEAD"],
         ["ls-files", "--others", "--exclude-standard", "-z"],
     ]) {
         const result = spawnSync("git", args, {cwd, stdio: "pipe", timeout: 5000, encoding: "utf8"});
-        if (result.status !== 0) {
+        if (result.error || result.status !== 0) {
+            process.stderr.write(result.stderr || `${result.error?.message ?? `git ${args[0]} failed`}\n`);
             return null;
         }
         for (const path of result.stdout.split("\0").filter(Boolean)) {
@@ -847,29 +848,22 @@ export function getChangedFiles(baseBranch: string, cwd: string): string[] | nul
     return [...changed];
 }
 
-export interface Selection {
-    selected: string[];
-    skipped: string[];
-    reason: string;
-}
-
 /**
  * 按改动文件选择付费测试
  * @param changedFiles 改动文件
  * @returns 选择结果
  */
-export function selectTests(changedFiles: readonly string[]): Selection {
-    const all = Object.keys(E2E_TOUCHFILES);
+export function selectTests(changedFiles: readonly string[]): {selected: string[]; reason: string} {
     for (const file of changedFiles) {
         if (GLOBAL_TOUCHFILES.some((g) => matchGlob(file, g))) {
-            return {selected: all, skipped: [], reason: `global: ${file}`};
+            return {selected: Object.keys(E2E_TOUCHFILES), reason: `global: ${file}`};
         }
     }
     const selected: string[] = [];
-    const skipped: string[] = [];
     for (const [name, patterns] of Object.entries(E2E_TOUCHFILES)) {
-        const hit = changedFiles.some((f) => f === name || patterns.some((p) => matchGlob(f, p)));
-        (hit ? selected : skipped).push(name);
+        if (changedFiles.some((f) => f === name || patterns.some((p) => matchGlob(f, p)))) {
+            selected.push(name);
+        }
     }
-    return {selected, skipped, reason: "diff"};
+    return {selected, reason: "diff"};
 }

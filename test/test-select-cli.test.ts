@@ -1,125 +1,155 @@
 /**
- * @fileoverview 验证付费评测选择命令不会静默执行高成本路径
+ * @fileoverview 验证选测命令的预览、执行参数和 Git 诊断
  */
 
-import {describe, expect, test} from "bun:test";
-import {spawnSync} from "node:child_process";
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {execFileSync, spawnSync} from "node:child_process";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {E2E_TOUCHFILES} from "./helpers/touchfiles.ts";
 
-// 仓库根目录
-const ROOT = join(import.meta.dir, "..");
-
 // 付费评测选择命令
-const CLI = join(ROOT, "scripts", "test-select.ts");
+const CLI = join(import.meta.dir, "..", "scripts", "test-select.ts");
+
+let sandbox: string;
+let repo: string;
+let calls: string;
+
+beforeEach(() => {
+    sandbox = mkdtempSync(join(tmpdir(), "parax-select-cli-"));
+    repo = join(sandbox, "repo");
+    calls = join(sandbox, "calls");
+    writeFileSync(join(sandbox, "bun"), `#!/bin/sh
+printf '%s\\n' "$PARAX_EVALS" "$PARAX_EVALS_TIER" "$PARAX_EVALS_ALL" "$@" >> "$TEST_SELECT_CALLS"
+exit 7
+`, {mode: 0o755});
+});
+
+afterEach(() => {
+    rmSync(sandbox, {recursive: true, force: true});
+});
 
 /**
- * 在禁用付费评测的环境中运行选择命令
+ * 用当前 Bun 启动选择器，子命令由替身记录
  * @param args 命令行参数
- * @returns 退出码和标准输出错误输出
  */
-function run(...args: string[]): {code: number; out: string; err: string} {
-    const result = spawnSync("bun", [CLI, ...args], {
-        cwd: ROOT,
-        encoding: "utf8",
-        timeout: 60_000,
-        // 明确清空付费评测开关避免测试意外执行真实评测
-        env: {...process.env, PARAX_EVALS: ""},
+function run(...args: string[]) {
+    return spawnSync(process.execPath, [CLI, ...args], {
+        cwd: sandbox, encoding: "utf8", timeout: 60_000,
+        env: {
+            ...process.env, HOME: sandbox, TMPDIR: sandbox,
+            CLAUDE_CONFIG_DIR: join(sandbox, "claude"), CODEX_HOME: join(sandbox, "codex"),
+            PATH: `${sandbox}:${process.env.PATH}`, TEST_SELECT_CALLS: calls,
+            GIT_DIR: join(repo, ".git"), GIT_WORK_TREE: repo, LC_ALL: "C",
+            PARAX_EVALS_ALL: "1", PARAX_EVALS: "",
+        },
     });
-    return {code: result.status ?? -1, out: result.stdout ?? "", err: result.stderr ?? ""};
+}
+
+/**
+ * 在临时仓库中准备基线和改动
+ * @param args Git 参数
+ */
+function git(...args: string[]): void {
+    execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args], {cwd: repo});
 }
 
 describe("test selection cost gates", () => {
     test("rejects an unknown option with exit code two", () => {
         const result = run("--nope");
-        expect(result.code, "Unknown option did not return exit code two").toBe(2);
-        expect(result.err, "Error did not identify the unknown option").toContain("--nope");
+        expect(result.status, "Unknown option did not return exit code two").toBe(2);
+        expect(result.stderr, "Error did not identify the unknown option").toContain("--nope");
     });
 
     test("rejects an invalid tier and lists valid tiers", () => {
         const result = run("--tier", "expensive");
-        expect(result.code).toBe(2);
-        expect(result.err).toContain("gate");
-        expect(result.err).toContain("periodic");
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("gate");
+        expect(result.stderr).toContain("periodic");
     });
 
-    test("previews all registered files in order and identifies the paid action", () => {
+    test("previews all registered files in order without running them", () => {
         const result = run("--all");
         const files = Object.keys(E2E_TOUCHFILES);
-        expect(result.code).toBe(0);
-        expect(result.out).toContain(`Selected ${files.length}/${files.length} `);
-        expect(result.out.split("\n").filter((line) => line.startsWith("  -> ")))
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain(`Selected ${files.length}/${files.length} `);
+        expect(result.stdout.split("\n").filter((line) => line.startsWith("  -> ")))
             .toEqual(files.map((file) => `  -> ${file}`));
-        expect(result.out).toContain("(Preview only. Add --run to execute paid tests.)");
+        expect(result.stdout).toContain("(Preview only. Add --run to execute paid tests.)");
+        expect(existsSync(calls)).toBe(false);
     });
 
     test("rejects malformed arguments before selection or execution", () => {
-        const sandbox = mkdtempSync(join(tmpdir(), "parax-select-invalid-"));
-        const marker = join(sandbox, "called");
-        try {
-            writeFileSync(join(sandbox, "bun"), '#!/bin/sh\ntouch "$TEST_SELECT_MARKER"\n', {mode: 0o755});
-            for (const args of [
-                ["--base", "--all", "--run"], ["--base"], ["--base", "--run"],
-                ["--tier"], ["--tier", "--run"], ["--all", "--run", "extra"],
-                ["--tier", "gate", "--tier", "bogus", "--all", "--run"],
-            ]) {
-                const result = spawnSync(process.execPath, [CLI, ...args], {
-                    cwd: sandbox, encoding: "utf8",
-                    env: {...process.env, PATH: `${sandbox}:${process.env.PATH}`, TEST_SELECT_MARKER: marker},
-                });
-                expect(existsSync(marker), args.join(" ")).toBe(false);
-                expect(result.status, args.join(" ")).toBe(2);
-                expect(result.stdout).toBe("");
-            }
-        } finally {
-            rmSync(sandbox, {recursive: true, force: true});
+        for (const args of [
+            ["--base", "--all", "--run"], ["--base"], ["--base", "--run"],
+            ["--tier"], ["--tier", "--run"], ["--all", "--run", "extra"],
+            ["--tier", "gate", "--tier", "bogus", "--all", "--run"],
+        ]) {
+            const result = run(...args);
+            expect(existsSync(calls), args.join(" ")).toBe(false);
+            expect(result.status, args.join(" ")).toBe(2);
+            expect(result.stdout).toBe("");
         }
     });
 
-    test("runs selected files once and preserves a failed exit status", () => {
-        const sandbox = mkdtempSync(join(tmpdir(), "parax-select-run-"));
-        const captured = join(sandbox, "args.txt");
-        const capturedEnv = join(sandbox, "tier.txt");
-        try {
-            writeFileSync(join(sandbox, "bun"), `#!/bin/sh\nprintf '%s\\n' "$@" >> "$TEST_SELECT_ARGS_FILE"\nprintf '%s\\n' "$PARAX_EVALS" "$PARAX_EVALS_TIER" "$PARAX_EVALS_ALL" >> "$TEST_SELECT_ENV_FILE"\nexit 7\n`, {mode: 0o755});
-            const result = spawnSync(process.execPath, [CLI, "--all", "--tier", "gate", "--run"], {
-                cwd: sandbox,
-                encoding: "utf8",
-                timeout: 60_000,
-                env: {
-                    ...process.env, HOME: sandbox, TMPDIR: sandbox,
-                    CLAUDE_CONFIG_DIR: join(sandbox, "claude"), CODEX_HOME: join(sandbox, "codex"),
-                    PATH: `${sandbox}:${process.env.PATH ?? ""}`, TEST_SELECT_ARGS_FILE: captured,
-                    TEST_SELECT_ENV_FILE: capturedEnv, PARAX_EVALS_ALL: "1", PARAX_EVALS: "",
-                },
-            });
-            expect(result.status, result.stderr).toBe(7);
-            expect(readFileSync(capturedEnv, "utf8")).toBe("1\ngate\n\n");
-            expect(readFileSync(captured, "utf8").trimEnd().split("\n"))
-                .toEqual(["test", ...Object.keys(E2E_TOUCHFILES)]);
-        } finally {
-            rmSync(sandbox, {recursive: true, force: true});
-        }
+    test.each([
+        [[], "gate"],
+        [["--tier", "gate"], "gate"],
+        [["--tier", "gate", "--tier", "periodic"], "periodic"],
+    ] as const)("runs all files once for %j with tier %s and returns the child status", (args, tier) => {
+        const result = run("--all", ...args, "--run");
+        expect(result.status, result.stderr).toBe(7);
+        expect(readFileSync(calls, "utf8").trimEnd().split("\n"))
+            .toEqual(["1", tier, "", "test", ...Object.keys(E2E_TOUCHFILES)]);
     });
 
     test("help exits zero and lists every option", () => {
         const result = run("--help");
-        expect(result.code).toBe(0);
+        expect(result.status).toBe(0);
         for (const flag of ["--run", "--all", "--tier", "--base"]) {
-            expect(result.out, `Help did not list ${flag}`).toContain(flag);
+            expect(result.stdout, `Help did not list ${flag}`).toContain(flag);
         }
     });
+});
 
-    test("an unresolved base ref returns exit code one", () => {
-        // 缺失基线与没有改动是相反结论
-        const result = run("--base", "refs/heads/definitely-not-a-real-branch-xyz");
-        expect(
-            result.code,
-            `Missing base should return one, got ${result.code}. Error: ${result.err}`,
-        ).toBe(1);
-        expect(result.err, "Error did not distinguish an unresolved selection").toContain("not 'no changes'");
-        expect(result.out, "Command incorrectly reported an empty selection").not.toContain("No tests selected");
+describe("test selection from a Git diff", () => {
+    beforeEach(() => {
+        mkdirSync(repo);
+        git("init", "-q", "-b", "main");
+        git("commit", "-qm", "base", "--allow-empty");
+    });
+
+    test.each([{prefix: []}, {prefix: ["--base", "HEAD"]}])("reports Git's error for a missing final base after $prefix", ({prefix}) => {
+        const bad = "refs/heads/missing";
+        const result = run(...prefix, "--base", bad, "--run");
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain(`fatal: ambiguous argument '${bad}...HEAD'`);
+        expect(result.stdout).toBe("");
+        expect(existsSync(calls)).toBe(false);
+    });
+
+    test("an empty diff with --run never starts the runner", () => {
+        const result = run("--run");
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stdout).toContain("No tests selected.");
+        expect(existsSync(calls)).toBe(false);
+    });
+
+    test("previews the final base diff and runs just the selected suite at the periodic tier", () => {
+        const path = "scripts/resolvers/gen-plan-direction.ts";
+        const suite = "test/skill-e2e-plan-review-interruption-recovery.test.ts";
+        mkdirSync(join(repo, "scripts/resolvers"), {recursive: true});
+        writeFileSync(join(repo, path), "change");
+        git("add", path);
+        git("commit", "-qm", "change");
+        const preview = run("--base", "HEAD", "--base", "HEAD~1");
+        expect(preview.status, preview.stderr).toBe(0);
+        expect(preview.stdout.split("\n").filter((line) => line.startsWith("  -> "))).toEqual([`  -> ${suite}`]);
+        expect(existsSync(calls)).toBe(false);
+
+        const result = run("--base", "HEAD~1", "--tier", "periodic", "--run");
+        expect(result.status, result.stderr).toBe(7);
+        expect(readFileSync(calls, "utf8")).toBe(`1\nperiodic\n\ntest\n${suite}\n`);
     });
 });

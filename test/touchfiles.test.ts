@@ -3,7 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
-import {existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {
@@ -42,8 +42,7 @@ describe("touchfile glob matching", () => {
 describe("paid test selection by changed files", () => {
     test("selects every test when a global dependency changes", () => {
         const result = selectTests(["test/helpers/session-runner.ts"]);
-        expect(result.selected.length).toBe(Object.keys(E2E_TOUCHFILES).length);
-        expect(result.skipped).toEqual([]);
+        expect(result.selected).toEqual(Object.keys(E2E_TOUCHFILES));
         expect(result.reason).toContain("session-runner");
     });
 
@@ -51,8 +50,8 @@ describe("paid test selection by changed files", () => {
         const result = selectTests(["skills/ship/SKILL.md"]);
         expect(result.selected).toContain("test/skill-e2e-ship-mode-routing.test.ts");
         expect(result.selected).toContain("test/skill-e2e-auq-format.test.ts");
-        expect(result.skipped).toContain("test/skill-e2e-bdd.test.ts");
-        expect(result.skipped).toContain("test/skill-e2e-learning-consumption.test.ts");
+        expect(result.selected).not.toContain("test/skill-e2e-bdd.test.ts");
+        expect(result.selected).not.toContain("test/skill-e2e-learning-consumption.test.ts");
         expect(result.reason).toBe("diff");
     });
 
@@ -117,17 +116,17 @@ describe("paid test selection by changed files", () => {
         ]);
         expect(selectTests(["scripts/resolvers/gen-plan-direction.ts"]).selected)
             .toEqual(["test/skill-e2e-plan-review-interruption-recovery.test.ts"]);
-        expect(selectTests(["scripts/resolvers/gen-plan-independent-review.ts"]).skipped)
-            .toContain("test/skill-e2e-planning-question-contract.test.ts");
-        expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).skipped)
-            .toContain("test/skill-e2e-autoplan-chain.test.ts");
+        expect(selectTests(["scripts/resolvers/gen-plan-independent-review.ts"]).selected)
+            .not.toContain("test/skill-e2e-planning-question-contract.test.ts");
+        expect(selectTests(["skills/plan-design-review/sections/review-sections.md"]).selected)
+            .not.toContain("test/skill-e2e-autoplan-chain.test.ts");
         for (const cli of ["bin/parax-preamble-start.ts", "bin/parax-context-recovery.ts"]) {
-            const {selected, skipped} = selectTests([cli]);
+            const {selected} = selectTests([cli]);
             expect(selected).toContain("test/skill-e2e-auq-invocation.test.ts");
             expect(selected).toContain("test/skill-e2e-context-checkpoint.test.ts");
-            expect(skipped).toContain("test/skill-e2e-qa.test.ts");
-            expect(skipped).toContain("test/skill-e2e-design-quality.test.ts");
-            expect(skipped).toContain("test/skill-e2e-tdd-entry.test.ts");
+            expect(selected).not.toContain("test/skill-e2e-qa.test.ts");
+            expect(selected).not.toContain("test/skill-e2e-design-quality.test.ts");
+            expect(selected).not.toContain("test/skill-e2e-tdd-entry.test.ts");
         }
         for (const path of ["model-overlays/gpt.md", "scripts/resolvers/index.ts", "scripts/host-config.ts", "hosts/index.ts", "hosts/codex.ts"]) {
             const codexSuite = selectTests([path]);
@@ -219,7 +218,7 @@ describe("paid test selection by changed files", () => {
         for (const helper of ["agent-sdk-runner", "claude-bin"]) {
             expect(selectTests([`test/helpers/${helper}.ts`]).selected).toContain("test/skill-e2e-auq-format.test.ts");
         }
-        expect(selectTests(["skills/plan-case-review/SKILL.md"]).skipped).toContain("test/skill-e2e-auq-fallback.test.ts");
+        expect(selectTests(["skills/plan-case-review/SKILL.md"]).selected).not.toContain("test/skill-e2e-auq-fallback.test.ts");
     });
 
     test("selects only suites that consume the preamble startup block", () => {
@@ -324,7 +323,6 @@ describe("paid test selection by changed files", () => {
         ]) {
             const result = selectTests([dependency]);
             expect(result.selected).toContain(file);
-            expect(result.skipped).not.toContain(file);
             expect(result.reason).toBe("diff");
         }
         expect(selectTests([file]).selected).toEqual([file]);
@@ -360,7 +358,6 @@ describe("paid test selection by changed files", () => {
         ]) {
             const result = selectTests([dependency]);
             expect(result.selected).toContain(file);
-            expect(result.skipped).not.toContain(file);
             expect(result.reason).toBe("diff");
         }
         expect(selectTests([file]).selected).toEqual([file]);
@@ -377,7 +374,6 @@ describe("paid test selection by changed files", () => {
     test("selects no tests for an unrelated file", () => {
         const result = selectTests(["README.md"]);
         expect(result.selected).toEqual([]);
-        expect(result.skipped.length).toBe(Object.keys(E2E_TOUCHFILES).length);
     });
 
     test("selects no tests for an empty change list", () => {
@@ -440,29 +436,55 @@ describe("base reference and change list", () => {
         expect(detectBaseBranch(ROOT)).toBeTruthy();
     });
 
+    /**
+     * 在临时仓库中准备改动
+     * @param cwd 临时仓库目录
+     * @param args Git 参数
+     */
+    function git(cwd: string, ...args: string[]): void {
+        execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args], {cwd});
+    }
+
+    test("keeps the source suite selected for staged and committed cross-directory renames", () => {
+        const cwd = mkdtempSync(join(tmpdir(), "parax-select-rename-"));
+        const source = "scripts/resolvers/gen-plan-direction.ts";
+        const target = "docs/direction.ts";
+        try {
+            git(cwd, "init", "-q");
+            git(cwd, "config", "diff.renames", "true");
+            mkdirSync(join(cwd, "scripts/resolvers"), {recursive: true});
+            mkdirSync(join(cwd, "docs"));
+            writeFileSync(join(cwd, source), "direction");
+            git(cwd, "add", source);
+            git(cwd, "commit", "-qm", "base");
+            git(cwd, "mv", source, target);
+            expect(getChangedFiles("HEAD", cwd)?.sort()).toEqual([target, source]);
+
+            git(cwd, "commit", "-qm", "move");
+            const changed = getChangedFiles("HEAD~1", cwd);
+            expect(changed?.sort()).toEqual([target, source]);
+            expect(selectTests(changed!).selected).toEqual(["test/skill-e2e-plan-review-interruption-recovery.test.ts"]);
+        } finally {
+            rmSync(cwd, {recursive: true, force: true});
+        }
+    });
+
     test("combines committed, staged, unstaged and untracked paths without duplicates", () => {
         const cwd = mkdtempSync(join(tmpdir(), "parax-select-git-"));
-        /**
-         * 在临时仓库中准备改动
-         * @param args Git 参数
-         */
-        function git(...args: string[]): void {
-            execFileSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", ...args], {cwd});
-        }
         try {
-            git("init", "-q");
+            git(cwd, "init", "-q");
             writeFileSync(join(cwd, "tracked.txt"), "base");
-            git("add", "tracked.txt");
-            git("commit", "-qm", "base");
+            git(cwd, "add", "tracked.txt");
+            git(cwd, "commit", "-qm", "base");
             expect(getChangedFiles("HEAD", cwd)).toEqual([]);
             expect(getChangedFiles("definitely-not-a-ref-xyz", cwd)).toBeNull();
 
             writeFileSync(join(cwd, "committed.txt"), "committed");
             writeFileSync(join(cwd, "shared.txt"), "committed");
-            git("add", "committed.txt", "shared.txt");
-            git("commit", "-qm", "change");
+            git(cwd, "add", "committed.txt", "shared.txt");
+            git(cwd, "commit", "-qm", "change");
             writeFileSync(join(cwd, "staged.txt"), "staged");
-            git("add", "staged.txt");
+            git(cwd, "add", "staged.txt");
             writeFileSync(join(cwd, "tracked.txt"), "unstaged");
             writeFileSync(join(cwd, "shared.txt"), "also unstaged");
             writeFileSync(join(cwd, "新 file.txt"), "untracked");

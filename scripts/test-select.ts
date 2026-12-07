@@ -35,14 +35,14 @@ function main(): number {
                 process.stderr.write(`test-select: --tier must be gate or periodic, got ${value}\n`);
                 return 2;
             }
-            tier ??= value;
+            tier = value;
         } else if (argument === "--base") {
             const value = argv[++i];
             if (!value || value.startsWith("-")) {
                 process.stderr.write("test-select: --base requires a ref\n");
                 return 2;
             }
-            baseRef ??= value;
+            baseRef = value;
         } else {
             const error = argument.startsWith("-") ? "unknown option" : "unexpected argument";
             process.stderr.write(`test-select: ${error} ${argument}\n`);
@@ -69,11 +69,6 @@ function main(): number {
         }
         const changed = getChangedFiles(base, ROOT);
         if (changed === null) {
-            // 读取失败时单独报错，保留空清单的正常退出路径
-            process.stderr.write(
-                `test-select: cannot read committed changes since ${base}, working tree changes, or untracked files.\n`
-                + "This is not 'no changes'; selection could not be determined. Check --base.\n",
-            );
             return 1;
         }
         const result = selectTests(changed);
