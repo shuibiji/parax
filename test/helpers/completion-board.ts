@@ -149,7 +149,8 @@ export function board(root: string): Dimension[] {
             name: "Paid cases per Skill",
             current: density.perSkill,
             direction: "up",
-            source: `${density.cases} cases in test/skill-e2e-*.test.ts divided by ${density.skills} Skills`,
+            source: `${density.cases} ${density.cases === 1 ? "case" : "cases"} in test/skill-e2e-*.test.ts ` +
+                `divided by ${density.skills} ${density.skills === 1 ? "Skill" : "Skills"}`,
             items: [],
         },
     ];

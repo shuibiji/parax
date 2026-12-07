@@ -63,9 +63,10 @@ describe("completion status with fixture inputs", () => {
     test.each([
         [149, 54, "✔", "2.76", "All dimensions complete."],
         [0, 1, "·", "0.00", "Paid-case density is below target."],
+        [1, 2, "·", "0.50", "Paid-case density is below target."],
         [80, 29, "·", "2.76", "Paid-case density is below target."],
         [81, 29, "✔", "2.79", "All dimensions complete."],
-    ] as const)("reports %i paid cases across %i Skills", (cases, skills, mark, value, summary) => {
+    ] as const)("reports paid-case density for a case count of %i and a Skill count of %i", (cases, skills, mark, value, summary) => {
         seed(cases, skills);
         const lines = runBoard(root).trimEnd().split("\n");
         expect(lines.filter((line) => /^[✔·] /.test(line)).map((line) => line.replace(/\s+/g, " "))).toEqual([
@@ -74,7 +75,9 @@ describe("completion status with fixture inputs", () => {
             "✔ Scripts without guards 0 → 0",
             `${mark} Paid cases per Skill ${value} ≥ 2.76`,
         ]);
-        expect(lines).toContain(`  ${cases} cases in test/skill-e2e-*.test.ts divided by ${skills} Skills`);
+        const caseUnit = cases === 1 ? "case" : "cases";
+        const skillUnit = skills === 1 ? "Skill" : "Skills";
+        expect(lines).toContain(`  ${cases} ${caseUnit} in test/skill-e2e-*.test.ts divided by ${skills} ${skillUnit}`);
         expect(lines.at(-1)).toBe(summary);
     });
 
@@ -92,11 +95,19 @@ describe("completion status with fixture inputs", () => {
         seed(0, 1, false);
         writeFileSync(
             join(root, registry),
-            'export const RESOLVER_COVERAGE = [{file: "resolver.ts", guards: [], upstream: "unknown"}];\n',
+            `export const RESOLVER_COVERAGE = [
+                {file: "unguarded.ts", guards: [], upstream: "compared"},
+                {file: "uncompared.ts", guards: ["test/guard.test.ts"], upstream: "unknown"},
+            ];\n`,
         );
         const output = runBoard(root, "--items");
-        expect(output.match(/^· .+$/gm)).toHaveLength(4);
-        expect(output.match(/^    .+$/gm)).toEqual(["    resolver.ts", "    resolver.ts", `    ${trackedScript}`]);
+        const details = output.split("\n").filter((line) => /^(?:· |    )/.test(line));
+        expect(details.map((line) => line.trim().replace(/\s+/g, " "))).toEqual([
+            "· Resolvers without guards 1 → 0", "unguarded.ts",
+            "· Resolvers without an upstream comparison 1 → 0", "uncompared.ts",
+            "· Scripts without guards 1 → 0", trackedScript,
+            "· Paid cases per Skill 0.00 ≥ 2.76",
+        ]);
         expect(output.trimEnd().split("\n").at(-1)).toBe("3 items remaining");
     });
 });

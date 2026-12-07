@@ -27,11 +27,16 @@ describe("completion board dimensions", () => {
     });
 
     test("explains how every dimension is calculated", () => {
-        for (const dimension of dimensions) {
-            expect(
-                dimension.source.trim().length,
-                `${dimension.name}: source must explain how the value is calculated`,
-            ).toBeGreaterThan(10);
+        const anchors = [
+            ["resolver-coverage-registry.ts", "empty guards"],
+            ["resolver coverage registry", "upstream state is unknown"],
+            ["SCRIPT_GUARD_TODO", "unreferenced by tests"],
+            ["test/skill-e2e-*.test.ts", "divided by", "Skill"],
+        ];
+        for (const [index, terms] of anchors.entries()) {
+            for (const term of terms) {
+                expect(dimensions[index]!.source).toContain(term);
+            }
         }
     });
 });
