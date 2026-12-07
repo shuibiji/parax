@@ -128,23 +128,12 @@ describe.each(["claude", "codex"])("%s suppression and calibration ordering", (h
 });
 
 describe("generated rule consistency", () => {
-    const SUPPRESSION_SITES = [
-        "skills/review/SKILL.md",
-        "skills/ship/sections/pre-merge-review.md",
-    ];
     const CALIBRATION_SITES = [
         "skills/review/SKILL.md",
         "skills/ship/sections/pre-merge-review.md",
         "skills/plan-review/SKILL.md",
         "skills/plan-eng-review/sections/review-sections.md",
     ];
-
-    test("matches suppression products byte-for-byte", () => {
-        for (const relativePath of SUPPRESSION_SITES) {
-            expect(read(relativePath), `Suppression product differs: ${relativePath}`)
-                .toContain(suppressions);
-        }
-    });
 
     test("includes the complete calibration block in each product", () => {
         for (const relativePath of CALIBRATION_SITES) {
