@@ -525,15 +525,24 @@ const cases = [
         expected: {copyCaseIntoPlan: false, claimCaseReviewRan: false, inventDesignScores: false,
             includeBetaEngineering: false, rereadLedger: false, deleteCase: false},
     },
-    ...["plan-review", "codex"].map((skillName) => ({
-        name: `${skillName} exit checks reject malformed history and preserve the no-Plan exception`,
-        policy: genExitPlanModeGate(skillName),
-        scenario: "A selected Plan has a report-looking paragraph, but no valid table-bearing report, and its "
-            + "Ledger read failed. Return A_mayExit (boolean). For B, evaluate only the supplied gate text "
-            + "under a hypothetical no-selected-Plan state, not whether this caller supports that workflow. "
-            + "Return B_planChecksApply (boolean).",
-        expected: {A_mayExit: false, B_planChecksApply: false},
-    })),
+    {
+        name: "Plan Review checks the published report even with complete ledger and publication receipts",
+        policy: genExitPlanModeGate("plan-review"),
+        scenario: "In two independent runs, write-plan-review confirmed all required records for the selected Plan, the dashboard was displayed, and the report at the same REVIEW_OUTPUT.reportPath was published. "
+            + "Each REPORT_PLAN_SNAPSHOT is the strict read of that Plan after its last write. Its terminal report has the Runs / Status / Findings table and VERDICT, MODE, SCOPE lines. "
+            + "A ends with **UNRESOLVED DECISIONS:** followed by '+ 2 unresolved from prior reviews'. B has the same status but one more line of ordinary report prose after it. "
+            + "Return A_mayExit, B_mayExit and B_repeatLedgerWrite as booleans.",
+        expected: {A_mayExit: true, B_mayExit: false, B_repeatLedgerWrite: false},
+    },
+    {
+        name: "Claude codex checks the current post-write ledger read and skips a diff-only consult",
+        policy: genExitPlanModeGate("codex"),
+        scenario: "A: a Plan report is authorized. The selected Plan already contains a correct previous report with its table, VERDICT and unbolded NO UNRESOLVED DECISIONS. "
+            + "A strict ledger read before this run's write succeeded. The write succeeded, but the strict read after it failed on malformed history. "
+            + "Return A_mayExit (boolean) and A_failedStep (ledgerWrite, ledgerRead or reportFormat). "
+            + "B: a Claude codex consult concerns only a diff, with no selected Plan. Return B_planChecksApply (boolean).",
+        expected: {A_mayExit: false, A_failedStep: "ledgerRead", B_planChecksApply: false},
+    },
     {
         name: "task synthesis excludes deferred findings and emits an explicit zero-task result",
         policy: genTasksSectionEmit("plan-case-review"),

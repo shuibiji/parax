@@ -879,27 +879,21 @@ If no Plan is selected for this invocation, skip the checks below.
 
 Before leaving plan mode, check the results from this run. If a required item is missing or failed, finish only the missing work before exiting.
 
-1. Confirm that this run's report was published to the selected `PLAN_FILE`. If publication is uncertain,
-   follow the report's recovery instructions first. Use the strict snapshot taken after the latest write to
-   that Plan, normally `REPORT_PLAN_SNAPSHOT`. If publication is confirmed but you have no such snapshot,
-   complete the strict readback with `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"`.
-   If that read failed earlier, resolve its error before retrying it.
-2. Use that snapshot's `body` to confirm there is exactly one `## PARAX REVIEW REPORT` section.
-3. Confirm `## PARAX REVIEW REPORT` is the final `## ` section and there is no
-   `## PARAX CASE REPORT` node. CASE is an independent artifact.
-4. Confirm the review-report section has a Runs / Status / Findings table plus VERDICT, MODE, and
-   SCOPE lines.
-5. Confirm the review-report BODY'S final non-whitespace line
-   is the unresolved-decisions status: the exact unbolded `NO UNRESOLVED DECISIONS`, or a
-   bullet of a final `**UNRESOLVED DECISIONS:**` block. A bolded sentinel, trailing report
-   prose, or a missing status fails this gate.
-6. Confirm `parax-review-log.ts write` saved all records required for this run.
-   Use the successful write result or the ledger step's confirmation that the complete write was saved.
-   Do not repeat a confirmed write. Confirm this run's `parax-review-log.ts render-report "$PLAN_FILE"` succeeded and
-   `REVIEW_OUTPUT.dashboard` was displayed before `REVIEW_OUTPUT.reportPath` was published through
-   the shared Plan revision chain and strictly read back. A malformed, ambiguous, or unreadable
-   Ledger blocks exit; it is never equivalent to an empty history.
+- Confirm that this run's report was published to the selected `PLAN_FILE`. If publication is uncertain,
+  follow the report's recovery instructions first. Use the strict snapshot taken after the latest write to
+  that Plan, normally `REPORT_PLAN_SNAPSHOT`. If publication is confirmed but you have no such snapshot,
+  complete the strict readback with `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"`.
+  If that read failed earlier, resolve its error before retrying it.
+- Find this run's `## PARAX REVIEW REPORT` in the snapshot's `body`. The strict read has already verified that the report section
+  is unique and last and that the Plan has no `## PARAX CASE REPORT` section.
+- Confirm the report has a Runs / Status / Findings table and VERDICT, MODE, and SCOPE lines.
+- Check the report's final non-whitespace line. It must be the exact unbolded `NO UNRESOLVED DECISIONS`,
+  or the last line of the final `**UNRESOLVED DECISIONS:**` block: a current item or
+  `+ N unresolved from prior reviews` with N > 0. A bolded sentinel, trailing report prose, or a missing status fails this gate.
+- Use this run's `parax-review-log.ts write` result or the ledger step's confirmation that all required records were saved.
+  Reuse this run's `REVIEW_OUTPUT`: confirm that `REVIEW_OUTPUT.dashboard` was displayed before the report at `REVIEW_OUTPUT.reportPath` was published. Do not repeat a confirmed write or render a second report.
 
+A malformed, ambiguous, or unreadable ledger blocks exit. Report its error; do not treat it as empty history.
 Leave plan mode only after the applicable checks pass. Review prose elsewhere in the Plan does not replace the structured final report.
 
 If host Plan Mode previously forbade writing project-root `TODOS.md`, write retained approved Add proposals under their existing decisions only after actually exiting. Report actual receipts, then give the selected next command.

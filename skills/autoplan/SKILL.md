@@ -1245,24 +1245,21 @@ If no Plan is selected for this invocation, skip the checks below.
 
 Before leaving plan mode, check the results from this run. If a required item is missing or failed, finish only the missing work before exiting.
 
-1. Confirm that this run's report was published to the selected `PLAN_FILE`. If publication is uncertain,
-   follow the report's recovery instructions first. Use the strict snapshot taken after the latest write to
-   that Plan, normally `REPORT_PLAN_SNAPSHOT`. If publication is confirmed but you have no such snapshot,
-   complete the strict readback with `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"`.
-   If that read failed earlier, resolve its error before retrying it.
-2. Use that snapshot's `body` to confirm there is exactly one `## PARAX REVIEW REPORT` section.
-3. Confirm `## PARAX REVIEW REPORT` is the final `## ` section and there is no
-   `## PARAX CASE REPORT` node. CASE is an independent artifact.
-4. Confirm the review-report section has a Runs / Status / Findings table plus VERDICT, MODE, and
-   SCOPE lines.
-5. Confirm the review-report BODY'S final non-whitespace line
-   is the unresolved-decisions status: the exact unbolded `NO UNRESOLVED DECISIONS`, or a
-   bullet of a final `**UNRESOLVED DECISIONS:**` block. A bolded sentinel, trailing report
-   prose, or a missing status fails this gate.
-6. Use the results retained from this run. Confirm that `parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"` saved the required batch for this Plan. Use its returned `ledgerPath` and `records`. Separately confirm the Case `parax-review-log.ts write` for the `plan-case-review` record with `via:"autoplan"` and any applicable Case outside-voice record. A missing Case record does not call for another batch write.
+- Confirm that this run's report was published to the selected `PLAN_FILE`. If publication is uncertain,
+  follow the report's recovery instructions first. Use the strict snapshot taken after the latest write to
+  that Plan, normally `REPORT_PLAN_SNAPSHOT`. If publication is confirmed but you have no such snapshot,
+  complete the strict readback with `bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"`.
+  If that read failed earlier, resolve its error before retrying it.
+- Find this run's `## PARAX REVIEW REPORT` in the snapshot's `body`. The strict read has already verified that the report section
+  is unique and last and that the Plan has no `## PARAX CASE REPORT` section.
+- Confirm the report has a Runs / Status / Findings table and VERDICT, MODE, and SCOPE lines.
+- Check the report's final non-whitespace line. It must be the exact unbolded `NO UNRESOLVED DECISIONS`,
+  or the last line of the final `**UNRESOLVED DECISIONS:**` block: a current item or
+  `+ N unresolved from prior reviews` with N > 0. A bolded sentinel, trailing report prose, or a missing status fails this gate.
+- Use the `ledgerPath` and `records` returned by `parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"` to confirm this Plan's batch was saved. Separately confirm the Case `parax-review-log.ts write` saved the `plan-case-review` record with `via:"autoplan"` and any applicable Case outside-voice record. If the Case record is missing, do not repeat the batch. Check the report's exact independent CASE link in the published snapshot.
+  Reuse this run's `REVIEW_OUTPUT`: confirm that `REVIEW_OUTPUT.dashboard` was displayed before the report at `REVIEW_OUTPUT.reportPath` was published. Do not repeat a confirmed write or render a second report.
 
-   Use the same `REVIEW_OUTPUT` returned by this run's `render-report "$PLAN_FILE" --review plan-eng-review`. Confirm that its `dashboard` was displayed and its `reportPath` supplied the report published to this formal Plan. Use the strict snapshot after publication to check the report and its exact independent CASE link. Keep successful results. Do not repeat a confirmed write, render a second report, or reread a snapshot you already have. A malformed, ambiguous, or unreadable ledger blocks exit.
-
+A malformed, ambiguous, or unreadable ledger blocks exit. Report its error; do not treat it as empty history.
 Leave plan mode only after the applicable checks pass. Review prose elsewhere in the Plan does not replace the structured final report.
 
 After the exit checks pass, leave plan mode using this host's completion rules. Then save only the permitted pending TODOs, using their original inputs.
