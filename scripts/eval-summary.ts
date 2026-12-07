@@ -10,7 +10,7 @@ import {evalDir, type EvalResult} from "../test/helpers/eval-store.ts";
 /**
  * 单条评测用例的累计统计
  */
-export interface TestStats {
+interface TestStats {
     name: string;
     runs: number;
     // 范围为零到一的通过率
@@ -126,7 +126,7 @@ export function formatStats(stats: readonly TestStats[], filtered = false): stri
     }
     const lines: string[] = [
         "",
-        `Per-test summary (${stats.length} tests, lowest pass rate first)`,
+        `Per-test summary (${stats.length} total, lowest pass rate first)`,
     ];
     lines.push("─".repeat(88));
     lines.push("  Test                                  Pass rate  Runs   Avg cost  Avg turns  Latest");

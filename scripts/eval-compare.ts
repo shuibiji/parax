@@ -42,9 +42,6 @@ export function pickPair(dir: string, argv: readonly string[]): {before: string;
     let timestamp: string;
     if (argv.length === 1) {
         after = resolveEvalPath(dir, argv[0]!);
-        if (!existsSync(after)) {
-            return null;
-        }
         const target = JSON.parse(readFileSync(after, "utf8")) as EvalResult;
         tier = target.tier;
         branch = target.branch;
@@ -60,7 +57,7 @@ export function pickPair(dir: string, argv: readonly string[]): {before: string;
         timestamp = latest.timestamp;
     }
     const candidates = runs.filter(
-        (run) => run.tier === tier && join(dir, run.file) !== after && run.timestamp <= timestamp,
+        (run) => run.tier === tier && join(dir, run.file) !== after && run.timestamp < timestamp,
     );
     if (candidates.length === 0) {
         return null;

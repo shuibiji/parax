@@ -90,7 +90,6 @@ describe("eval:list argument parsing", () => {
     });
 
     test("keeps the default limit for invalid values and does not swallow subsequent flags", () => {
-        // 无效限制保持默认值二十
         expect(parseListArgs(["--limit", "0"]).limit).toBe(20);
         expect(parseListArgs(["--limit", "1x"]).limit).toBe(20);
         expect(parseListArgs(["--limit", "abc"]).limit).toBe(20);
@@ -187,6 +186,16 @@ describe("eval:compare pair selection", () => {
         });
     });
 
+    test("skips equal timestamps unless both files are explicitly named", () => {
+        withDir((dir) => {
+            const before = writeRun(dir, "pass.json", {tests: [entry("x", true)]});
+            const after = writeRun(dir, "fail.json", {tests: [entry("x", false)]});
+            expect(pickPair(dir, ["fail.json"])).toBeNull();
+            expect(pickPair(dir, [])).toBeNull();
+            expect(pickPair(dir, ["pass.json", "fail.json"])).toEqual({before, after});
+        });
+    });
+
     test("does not mix tiers when selecting recent runs", () => {
         // 不同档位运行不同用例集，跨档位差额无比较意义
         withDir((dir) => {
@@ -263,6 +272,7 @@ describe("eval:summary aggregation", () => {
             const stats = aggregate(dir);
             expect(stats[0]!.usageSamples).toBe(1);
             const output = formatStats(stats);
+            expect(output).toContain("Per-test summary (1 total, lowest pass rate first)");
             expect(output).toMatch(/\$2\.00\s+unknown\s+PASS/);
             expect(output).not.toMatch(/\$2\.00\s+0\s+PASS/);
         });
@@ -383,6 +393,8 @@ describe("eval CLI entrypoints", () => {
             const limitedList = runCli(sandbox, "scripts/eval-list.ts", ["--limit", "1"]);
             expect(limitedList.code).toBe(0);
             expect(limitedList.out).toContain("Paid eval runs (2 total, showing latest 1)");
+            expect(limitedList.out).toContain("2026-07-28 11:00");
+            expect(limitedList.out).not.toContain("2026-07-28 09:00");
             expect(limitedList.out).toContain("Total cost: $8.00");
 
             const summary = runCli(sandbox, "scripts/eval-summary.ts");
@@ -411,6 +423,7 @@ describe("eval CLI entrypoints", () => {
             expect(twoMissing.err).toContain("File not found:");
 
             writeRun(evals, "gate-old.json", {
+                branch: "topic",
                 timestamp: "2026-07-28T09:00:00Z",
                 tier: "gate",
                 tests: [entry("case-a", true, 1, 5)],
@@ -436,7 +449,8 @@ describe("eval CLI entrypoints", () => {
 
             const compared = runCli(sandbox, "scripts/eval-compare.ts", ["gate-new.json"]);
             expect(compared.code).toBe(0);
-            expect(compared.out).toContain("case-a");
+            expect(compared.out).toContain("Compared with previous run: topic @ 2026-07-28 09:00");
+            expect(compared.out).toMatch(/case-a +pass → fail  ↓/);
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
         }
