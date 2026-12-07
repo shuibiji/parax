@@ -360,7 +360,7 @@ If a required read already failed for this target, keep its diagnostic and use t
 
 ```bash
 if DIFF_BASE=$(git merge-base "refs/remotes/origin/$BASE_BRANCH" HEAD 2>/dev/null || git merge-base "refs/heads/$BASE_BRANCH" HEAD) &&
-   FILES=$(git -c core.quotePath=false diff --no-relative --no-renames --ignore-submodules=none --name-only "$DIFF_BASE" -- :/ && git -c core.quotePath=false ls-files --others --exclude-standard --full-name -- :/); then
+   FILES=$(git -c core.quotePath=false diff --no-relative --no-renames --name-only "$DIFF_BASE" -- :/ && git -c core.quotePath=false ls-files --others --exclude-standard --full-name -- :/); then
   printf '%s\n' "$FILES"
 else
   echo "BASE_UNRESOLVED"
@@ -386,7 +386,7 @@ the test output; you do not have a programmatic dependency graph.
 
 ### T2 — Stop for in-branch or unresolved failures
 
-**STOP.** Show these failures and do not proceed. For each failure that meets a T1 in-branch criterion, cite the specific change that matched it. If the cause is already known, point to what needs fixing. If ownership is still unknown, say why.
+Stop any step that requires this verification to pass. Report the failures as the calling workflow requires. For each failure that meets a T1 in-branch criterion, cite the specific change that matched it. If the cause is already known, point to what needs fixing. If ownership is still unknown, say why.
 
 ### T3 — Handle pre-existing failures
 
@@ -409,9 +409,7 @@ If **"Investigate and fix now"**:
 - If the caller and this run permit commits, commit only this fix separately with the message
   `fix: pre-existing test failure in <test-file>`. Otherwise leave the fix in the working tree.
 
-If **"Add as P0 TODO"**:
-
-If a receipt from this run still confirms an open P0 TODO for this group, report the failure as deferred without preparing new input or running `add` again. Otherwise, follow the policy below for a first attempt or for the outcome of the previous write.
+If **"Add as P0 TODO"**: apply the following policy to this group.
 
 Use this only after triage confirms that a pre-existing failure remains unresolved and the user explicitly chooses Add. Skip writes nothing. If this run already has a successful `add` receipt for the same failure and input, use that receipt without writing again. Otherwise, prepare the input below and run `add`. Keep the context on a single line: include the actual error, branch, command, and failing case. Use the host's file editor for the temporary JSON; assign its quoted absolute path to `TODO_INPUT` on a separate line before running the write command in the same shell call.
 

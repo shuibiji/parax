@@ -121,6 +121,9 @@ async function runTodoScenario(
                     throw new Error(`Unexpected question: ${question.question}`);
                 }
                 const label = option(question, choice);
+                if (name === "implement-p0-triage" && index === 0) {
+                    expect(existsSync(target(fx))).toBe(false);
+                }
                 answered[index] = label;
                 answers[question.question] = label;
             }

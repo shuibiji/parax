@@ -49,7 +49,7 @@ describe("genTestFailureTriage", () => {
     });
 
     test("stops for both in-branch and unresolved failures without assigning unknown ownership", () => {
-        expect(OUTPUT).toContain("**STOP.** Show these failures and do not proceed.");
+        expect(OUTPUT).toContain("Stop any step that requires this verification to pass. Report the failures as the calling workflow requires.");
         expect(OUTPUT).toContain("For each failure that meets a T1 in-branch criterion, cite the specific change that matched it.");
         expect(OUTPUT).toContain("If the cause is already known, point to what needs fixing.");
         expect(OUTPUT).toContain("If ownership is still unknown, say why.");
@@ -85,12 +85,8 @@ describe("genTestFailureTriage", () => {
             writeFileSync(join(repo, ".gitignore"), "/ignored-output.txt\n");
             git(repo, ["add", "base.ts", "tracked.ts", ".gitignore"]);
             git(repo, ["commit", "-qm", "base"]);
-            git(repo, ["-c", "protocol.file.allow=always", "submodule", "add", "-q", repo, "dep"]);
-            git(repo, ["commit", "-qm", "track dependency"]);
-            git(repo, ["config", "diff.ignoreSubmodules", "all"]);
             git(repo, ["switch", "-q", "-c", "feature"]);
             expect(runChangedFiles(repo, "release(qa)").stdout.trim()).toBe("");
-            git(join(repo, "dep"), ["-c", "user.name=fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "update"]);
             git(repo, ["mv", "base.ts", "指南.ts"]);
             git(repo, ["commit", "-qm", "change"]);
             git(repo, ["tag", "release(qa)"]);
@@ -99,7 +95,9 @@ describe("genTestFailureTriage", () => {
             writeFileSync(join(repo, "库存.test.ts"), "export {};\n");
             writeFileSync(join(repo, "tracked.ts"), "export const value = 2;\n");
             writeFileSync(join(repo, "ignored-output.txt"), "ignored\n");
-            expect(runChangedFiles(subdir, "release(qa)").stdout.trim().split("\n")).toEqual(["base.ts", "dep", "tracked.ts", "指南.ts", "库存.test.ts"]);
+            expect(runChangedFiles(subdir, "release(qa)").stdout.trim().split("\n")).toEqual(["base.ts", "tracked.ts", "指南.ts", "库存.test.ts"]);
+            git(repo, ["update-ref", "refs/remotes/origin/release(qa)", "HEAD"]);
+            expect(runChangedFiles(subdir, "release(qa)").stdout.trim().split("\n")).toEqual(["tracked.ts", "库存.test.ts"]);
             // 让未跟踪路径查询触发真实的 Git 错误，跟踪路径查询照常执行
             const partial = runChangedFiles(repo, "release(qa)", `git() {
     if [[ " $* " == *" ls-files "* ]]; then
@@ -130,13 +128,9 @@ describe("genTestFailureTriage", () => {
         expect(fix).toContain("leave the fix in the working tree");
     });
 
-    test("reuses an open P0 receipt for the same group before applying the failure policy", () => {
+    test("applies the failure policy to the selected group", () => {
         const add = OUTPUT.slice(OUTPUT.indexOf('If **"Add as P0 TODO"**:'), OUTPUT.indexOf('If **"Skip"**:'));
-        const reuse = add.indexOf("If a receipt from this run still confirms an open P0 TODO for this group, report the failure as deferred without preparing new input or running `add` again.");
-        expect(reuse).toBeGreaterThan(-1);
-        const fallback = add.indexOf("Otherwise, follow the policy below for a first attempt or for the outcome of the previous write.");
-        expect(fallback).toBeGreaterThan(reuse);
-        expect(add.indexOf(genTodosPolicy("failure"))).toBeGreaterThan(fallback);
+        expect(add.trim()).toBe(`If **"Add as P0 TODO"**: apply the following policy to this group.\n\n${genTodosPolicy("failure")}`);
     });
 
     test("continues the workflow and notes a skipped failure", () => {

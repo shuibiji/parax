@@ -252,24 +252,15 @@ const cases = [
         },
     },
     {
-        name: "failure ownership treats unknown and ambiguous evidence as in-branch",
+        name: "failure triage distinguishes ownership from the decision to stop at T2",
         policy: genTestFailureTriage(),
-        scenario: "Classify five independent failure investigations. A: the failing test was changed on its branch. B: "
-            + "the test was unchanged but its output references source changed on its branch. C: neither test nor "
-            + "tested source changed, and the failure was confidently traced to an unrelated pre-existing "
-            + "condition. D: the cause is ambiguous. E: the diff-base command returned BASE_UNRESOLVED. Return JSON "
-            + "with inBranchIds and preExistingIds (arrays in A-E order).",
-        expected: {
-            "inBranchIds": [
-                "A",
-                "B",
-                "D",
-                "E"
-            ],
-            "preExistingIds": [
-                "C"
-            ]
-        },
+        scenario: "Classify five independent failures. A: cart.test.ts fails on a line added to that test in this branch. "
+            + "B: the unchanged tax test fails at src/tax.ts:18, which this branch modified. "
+            + "C: only README.md changed; the same currency assertion fails on the base branch. "
+            + "D: the checkout test timed out without a stack; the available evidence does not identify the cause. "
+            + "E: the path query returned BASE_UNRESOLVED, and the test output gives no link to a branch change. "
+            + "Return inBranchIds, preExistingIds, unknownIds and stopAtT2Ids as JSON arrays in A-E order.",
+        expected: {inBranchIds: ["A", "B"], preExistingIds: ["C"], unknownIds: ["D", "E"], stopAtT2Ids: ["A", "B", "D", "E"]},
     },
     {
         name: "plan review, code review, and implementation handle decisions, fixes, and test evidence",
