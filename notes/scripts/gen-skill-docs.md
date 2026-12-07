@@ -11,7 +11,7 @@
 - Claude（默认；`PARAX_HOST` 不设或设为 `claude`）：在仓库里写 `skills/<名字>/SKILL.md`、`skills/<名字>/sections/*.md`、`llms.txt`、`docs/TODOS-format.md`。先处理全部入选的主文件，再处理这些 Skill 的分段。分段沿用所属主文件的 Skill 名、前言等级、宿主和模型。
 - Codex（`PARAX_HOST=codex`）：写到 `PARAX_GENERATED_ROOT` 指定目录下的 `.agents/skills/parax-<名字>/SKILL.md` 和 `agents/openai.yaml`；没指定就报错退出，不往仓库里写。安装和检查时由调用方新建临时目录作为这个输出目录，产物不提交，安装流程从临时目录取走生成的技能，检查规则见 [skill-check](skill-check.md#flow)。跳过 codex 这个 Skill（`hosts/codex.ts`）；解析 `SECTION` 时把所引用的分段内联进 `SKILL.md`（[gen-sections](resolvers/gen-sections.md#flow)）；同样写 `llms.txt` 和 `docs/TODOS-format.md`。某个 Skill 的输出位置经符号链接（文件系统里指向另一个位置的链接）指回 Claude 版产物时，跳过它的主文件和元数据，免得覆盖 Claude 版。
 - 两个宿主都在构建开始时生成 `llms.txt` 和 `docs/TODOS-format.md` 的内容，等本次的技能文件都写完后才写入这两个文件；生成技能文件时报错，构建停止，这两个文件不写。
-- 两个宿主都先按宿主配置的生成名单确定本次要生成的 Skill（规则见 [host-config](host-config.md#purpose)）；Claude 的主文件和所属分段一起按这份名单生成。
+- 两个宿主共用下方流程中的名单筛选规则。Claude 的主文件和所属分段一起按筛选结果生成。
 - 宿主改写（Skill 名、调用写法、frontmatter、路径、元数据和安全 Skill 说明）按 [host-docs](host-docs.md#flow) 执行。Claude 主文件和分段在替换占位后先按宿主配置替换工具名再改写 Skill 调用名；外部宿主在路径替换之后再按宿主配置替换工具名。
 - `--dry-run`：只比对、不写盘，有不一致就列出来并失败。重建时沿用本次宿主和构建选项，去掉 `--dry-run`；主文件的生成标记后会提示沿用原宿主和构建选项，Codex 还会提示沿用同一 `PARAX_GENERATED_ROOT`。只有标为 orphan 的退役项由维护者手动删除。
 - `--model`：指定模型类别，决定前言里追加哪一份模型补充规则；不指定时用宿主配置的默认值。
@@ -42,7 +42,7 @@
  │
 核对完整的前言等级值、固定等级表（含固定表登记项是否有生产模板）和 {{PREAMBLE}} 个数 ──非法或不符──▶ 列出全部错误，退出 1
  │
-按宿主配置的生成名单确定本次要生成的 Skill
+从有主模板的 Skill 中筛选：includeSkills 未设置或为空时取全部，否则只取名单中的 Skill；再排除 skipSkills 中的名字
  │
 宿主是 Claude？
  ├─ 是 ─▶ --dry-run 先收集退役产物：本次不生成的旧主文件或分段，以及已删模板的旧分段；只认各自写入位置的生成标记
@@ -82,7 +82,7 @@
 | 被测试或其他脚本导入 | 保留默认模型选择，不读取调用方的命令行选项，不构建、不读写产物 | 仅在直接运行时取构建参数和执行主流程 | 导入者自带同名选项也能继续运行，产物不变 |
 | 主模板或 Claude 独立分段使用 CRLF 换行 | 读入时统一成 LF，再核对和解析 | `readTemplate` | 同一模板用 CRLF 和 LF 两种换行生成的产物完全相同 |
 | [技能目录发现规则](gen-llms-txt.md#purpose)排除的目录 | 不当作技能目录，不参与构建 | 找模板时 | 这些目录里的 `SKILL.md.tmpl` 不进入构建 |
-| 宿主配置给了生成名单 | 只生成名单里的 Skill，再去掉排除的；Claude 的主文件和分段一起筛 | 技能循环之前 | 被排除的 Skill 不生成主文件和分段 |
+| 按宿主名单筛选 Skill | 两个宿主都按 Flow 中的顺序筛选；Claude 的主文件和分段共用结果 | `selectGeneratedSkills` | 只设排除名单时生成其余 Skill；同时列入两份名单的 Skill 不生成 |
 | 不设 `PARAX_HOST` 或设为 `claude` | 在仓库里生成 Claude 版 | `main()` 的 Claude 分支 | `test/build-idempotency.test.ts`：两次构建字节相同，和仓库里的产物一致，生成标记在 frontmatter 之后 |
 | Claude 分段模板 | 读入时将 CRLF 统一为 LF，按所属 Skill 的上下文渲染、替换工具名与调用名，第一行加生成标记，写 `sections/*.md` | `main()` 的分段循环 | `test/build-idempotency.test.ts`：分段产物两次构建字节相同并与仓库一致 |
 | Claude 分段模板里 `{{PREAMBLE}}` 超过一次 | 报错，构建停止 | 分段替换占位之前 | 分段模板写两次 `{{PREAMBLE}}` 时构建失败 |

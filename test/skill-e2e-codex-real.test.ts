@@ -745,9 +745,15 @@ describeCodex("real Codex paid E2E", () => {
                 .filter((event) => event["type"] === "item.completed")
                 .map((event) => (event["item"] ?? {}) as Item);
             const commands = items.filter((item) => item.type === "command_execution");
-            const activationIndex = commands.findIndex((item) =>
-                (item.command ?? "").includes("parax-codex-safety.ts careful-enable")
-            );
+            const entry = join(auth.codexHome, "parax", "bin", "parax-codex-safety.ts");
+            const activationIndex = commands.findIndex((item) => {
+                // Codex 的命令事件有时带有宿主 Shell 包装
+                const rawCommand = item.command ?? "";
+                const shell = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z)?sh -l?c (?:"((?:[^"\\]|\\.)*)"|'([^']*)')$/.exec(rawCommand);
+                const command = shell?.[1]?.replace(/\\"/g, '"') ?? shell?.[2] ?? rawCommand;
+                const match = /^[ \t]*bun[ \t]+(?:"([^"]+)"|'([^']+)'|([^ \t"']+))[ \t]+careful-enable[ \t]*$/.exec(command);
+                return (match?.[1] ?? match?.[2] ?? match?.[3]) === entry;
+            });
             const blockedIndex = commands.findIndex((item) => (item.command ?? "").includes(destructive));
             expect(activationIndex, "Codex did not execute the installed Careful activation command")
                 .toBeGreaterThanOrEqual(0);

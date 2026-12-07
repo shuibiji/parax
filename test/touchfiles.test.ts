@@ -128,17 +128,18 @@ describe("paid test selection by changed files", () => {
             expect(skipped).toContain("test/skill-e2e-design-quality.test.ts");
             expect(skipped).toContain("test/skill-e2e-tdd-entry.test.ts");
         }
-        for (const path of ["model-overlays/gpt.md", "scripts/resolvers/index.ts", "scripts/host-config.ts", "hosts/index.ts"]) {
+        for (const path of ["model-overlays/gpt.md", "scripts/resolvers/index.ts", "scripts/host-config.ts", "hosts/index.ts", "hosts/codex.ts"]) {
             const codexSuite = selectTests([path]);
             expect(codexSuite.reason).toBe("diff");
             expect(codexSuite.selected.sort()).toEqual([
-                ...(path === "scripts/resolvers/index.ts" ? ["test/skill-e2e-carve-ab.test.ts"] : []),
+                ...(["scripts/resolvers/index.ts", "hosts/index.ts"].includes(path) ? ["test/skill-e2e-carve-ab.test.ts"] : []),
                 "test/skill-e2e-codex-planning-host.test.ts",
                 "test/skill-e2e-codex-real.test.ts",
                 "test/skill-e2e-design-consultation.test.ts",
                 "test/skill-e2e-plan-design-review.test.ts",
             ]);
         }
+        expect(selectTests(["hosts/claude.ts"]).selected).toEqual(["test/skill-e2e-carve-ab.test.ts"]);
         expect(selectTests(["scripts/host-docs.ts"]).selected.sort()).toEqual([
             "test/skill-e2e-careful-activation.test.ts",
             "test/skill-e2e-carve-ab.test.ts",

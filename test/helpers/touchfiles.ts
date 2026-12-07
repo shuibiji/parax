@@ -166,7 +166,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-config.ts",
         "bin/parax-codex.ts", "bin/parax-review-log.ts",
         "lib/design-daemon-client.ts", "lib/design-daemon-state.ts", "test/helpers/plan-case-fixture.ts",
-        "test/helpers/generated-host-products.ts", "hosts/index.ts", "scripts/host-config.ts",
+        "test/helpers/generated-host-products.ts", "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
         "scripts/host-docs.ts", "scripts/resolvers/index.ts",
         "test/helpers/skill-coverage-registry.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/gpt.md",
@@ -410,7 +410,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-review/**",
         "test/fixtures/carve-ab-plan.ts", "test/helpers/carve-inline.ts",
         "test/helpers/llm-judge.ts", "scripts/resolvers/gen-sections.ts",
-        "scripts/host-docs.ts", "scripts/resolvers/index.ts",
+        "scripts/host-docs.ts", "scripts/resolvers/index.ts", "hosts/claude.ts", "hosts/index.ts",
     ],
 
     // Codex 适配器、宿主配置和宿主产物生成链

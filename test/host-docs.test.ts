@@ -82,8 +82,8 @@ describe("frontmatter", () => {
             expect(extractNameAndDescription(DOC.replace("description: |", `description: ${marker}`)))
                 .toEqual({name: "plan", description: "Turns a request into a Plan. Second line."});
         }
-        expect(extractNameAndDescription(DOC.replace("description: |", "description: |- # catalog note")).description)
-            .toBe("Turns a request into a Plan.\nSecond line.");
+        expect(extractNameAndDescription(DOC.replace("description: |", "description: |- # catalog note\n")).description)
+            .toBe("\nTurns a request into a Plan.\nSecond line.");
         expect(extractNameAndDescription("---\ndescription: |\n   First\n  Second\n---\n").description)
             .toBe(" First\nSecond");
         expect(extractNameAndDescription("---\nname: plan\ndescription: |\n---\n--- in body\n---\n"))

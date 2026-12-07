@@ -14,12 +14,12 @@
 
 - 身份：`name`、`displayName`、`cliCommand`、`cliAliases`、`defaultModel`
 - 路径：`globalRoot` 相对用户主目录；生成 Skill 时，`hostSubdir` 相对输出根目录
-- 生成：`frontmatter`（保留或删除字段、描述长度上限及超限处理）、`generation`（`generateMetadata` 决定是否写出 `agents/openai.yaml`；`metadataFormat` 同时供体检查找元数据文件，并在等于 `"openai.yaml"` 时决定外部宿主将调用改写为 `$parax-<名字>`；以及跳过或只生成哪些 Skill）、`pathRewrites`、`toolRewrites`、`suppressedResolvers`
+- 生成：`frontmatter`（保留或删除字段、描述长度上限及超限处理）、`generation`（`generateMetadata` 决定是否写出 `agents/openai.yaml`；`metadataFormat` 同时供体检查找元数据文件，并在等于 `"openai.yaml"` 时决定外部宿主将调用改写为 `$parax-<名字>`；以及选取和排除 Skill 的 `includeSkills`、`skipSkills`）、`pathRewrites`、`toolRewrites`、`suppressedResolvers`
 - 运行时：`runtimeRoot`（`globalSymlinks`、`globalFiles`）
 - 安装：`install`（`prefixable`、相对用户主目录的 `globalSkillRoot`、`linkingStrategy`）
 - 其他：`coAuthorTrailer`
 
-生成文字中的 `${PARAX_ROOT}`、路径改写、调用改写和元数据生成见[宿主文档改写](host-docs.md#flow)；生成名单筛选与文件写出见[构建入口](gen-skill-docs.md#flow)。可选字段：`runtimeRoot.globalFiles` 按目录列出需要单独复制到运行时目录的文件。
+生成文字中的 `${PARAX_ROOT}`、路径改写、调用改写和元数据生成见[宿主文档改写](host-docs.md#flow)；两份名单的筛选顺序与文件写出见[构建入口](gen-skill-docs.md#flow)。可选字段：`runtimeRoot.globalFiles` 按目录列出需要单独复制到运行时目录的文件。
 
 运行时资源声明要覆盖已安装公共命令的本地依赖，以及生成说明要求读取的资源。安装流程按 `runtimeRoot.globalSymlinks`／`globalFiles` 复制这些资源，是否完整以全新安装目标中的实际文件为准。
 

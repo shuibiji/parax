@@ -9,7 +9,7 @@
 谁在用：
 
 - [构建入口](gen-skill-docs.md#flow)：接收改写后的 Skill、分段和元数据内容，负责写入文件。
-- [技能索引](gen-llms-txt.md#flow)：读原模板头部的名字和说明。
+- [技能索引](gen-llms-txt.md#flow)：读原模板头部的名字和说明，并按索引的严格或非严格模式处理解析错误。
 - `setup.ts`、`bin/parax-doctor.ts`、`bin/parax-platform-detect.ts`：只用取 Skill 名字的两个函数。
 
 ## Flow
@@ -45,11 +45,11 @@ Skill 调用改写（按已知名字从长到短匹配）
 
 rewriteSkillFrontmatterName：以独占一行（允许行尾水平空白）的 --- 结束头部，只改 frontmatter 里的 name 行；没有 frontmatter 或没有 name 行就原样返回
 
-extractNameAndDescription：从 frontmatter 按标准 YAML 读取 name（去首尾空白）和 description（去末尾空白，纯空白返回空串）。支持单行标量、引号字符串以及 |、|-、>、>- 多行块（字面块 |、|- 保留换行，折叠块 >、>- 将单换行折叠为空格）；空块的说明为空，没有开头的 frontmatter 或头部未闭合就返回两个空字符串
+extractNameAndDescription：从 frontmatter 按标准 YAML 读取 name（去首尾空白）和 description（去末尾空白，纯空白返回空串）。支持单行标量、引号字符串以及 |、|-、>、>- 多行块（字面块 |、|- 保留换行，折叠块 >、>- 将单换行折叠为空格）；空块的说明为空，没有开头的 frontmatter 或头部未闭合就返回两个空字符串。头部已闭合但 YAML 语法有误时，直接抛出 Bun.YAML.parse 的解析错误
 
 transformFrontmatter：以独占一行（允许行尾水平空白）的 --- 结束头部。没有开头的 frontmatter 或头部未闭合时原样返回；两种模式都保留正文
- ├─ denylist（Claude）：只在 frontmatter 内删掉 stripFields 指定的字段行（Claude 删 preamble-tier），其余原样保留
- └─ allowlist（Codex）：重新写 frontmatter
+ ├─ denylist（Claude）：不解析 YAML，按行用正则删除 stripFields 指定的字段行（Claude 删 preamble-tier），返回剩余头部和原正文
+ └─ allowlist（Codex）：调用 extractNameAndDescription 解析头部，解析错误直接抛出；成功后重写 frontmatter
       先写 name 和多行块形式的 description
       再加 keepFields 里除 name、description 以外的字段（值可以跨多行）
       description 超过 descriptionLimit（Codex 为 1024 个字符）：
@@ -85,9 +85,10 @@ applyPathRewrites：按宿主配置的顺序逐条做字面替换
 | Codex 调用改写，两种写法都有 | 都改成 `$parax-<名字>` | `rewriteCodexSkillInvocations` | `test/host-docs.test.ts`：Codex 两种写法都改成美元符号写法 |
 | 名字出现在目录路径中，或调用后紧跟小写字母、数字或 `. _ / -` | 不改 | 两个改写函数 | `test/host-docs.test.ts`：安装目录、文件名和更长的名字保持不变 |
 | 改 frontmatter 的 name | 只改 frontmatter 的 name 行；没有 frontmatter 或没有 name 就原样返回 | `rewriteSkillFrontmatterName` | `test/host-docs.test.ts`：只改 frontmatter 的 name 行 |
-| description 是同一行、字面块（`|`、`|-`）、折叠块（`>`、`>-`）、空块，或没有 frontmatter | 按标准 YAML 读取实际说明（字面块保留换行，折叠块单换行折叠为空格）；空块返回空说明，没有 frontmatter 返回两个空字符串 | `extractNameAndDescription` | `test/host-docs.test.ts`：读单行和四种多行块说明；`test/llms-txt-shape.test.ts`：空块按缺说明处理 |
+| description 是同一行、字面块（`\|`、`\|-`）、折叠块（`>`、`>-`）、空块，或没有 frontmatter | 按标准 YAML 读取实际说明（字面块保留换行，折叠块单换行折叠为空格）；空块返回空说明，没有 frontmatter 返回两个空字符串 | `extractNameAndDescription` | `test/host-docs.test.ts`：读单行和四种多行块说明；`test/llms-txt-shape.test.ts`：空块按缺说明处理 |
 | 整理 frontmatter 时没有开头的头部，或头部未闭合 | 两种模式都原样返回全文 | `transformFrontmatter` 在选择模式前返回 | 比对返回全文；空头部后有分隔线时正文保持不变 |
-| denylist | 只删头部列出的字段，保留同名的正文示例 | `transformFrontmatter` | `test/host-docs.test.ts`：denylist 删掉列出的字段 |
+| 头部已闭合但 YAML 语法有误 | 提取名字和说明时直接抛错；Codex allowlist 调用同一提取函数，错误传给调用方 | `extractNameAndDescription`、`transformFrontmatter` | 用未闭合的引号触发解析错误；索引如何处理见[技能索引](gen-llms-txt.md#flow) |
+| denylist | 跳过 YAML 解析，即使头部语法有误也只删指定字段行，保留剩余头部和正文 | `transformFrontmatter` | `test/host-docs.test.ts`：denylist 删掉列出的字段 |
 | allowlist | 输出 name、description 及 keepFields（值可跨多行）；当前 Codex 只留前两项 | 同上 | `test/host-docs.test.ts`：allowlist 按保留字段重写 |
 | description 超长，error 或未设置 | 报错 | 同上 | `test/host-docs.test.ts`、`test/host-machinery.test.ts`：正式 Codex 超过 1024 字符报错；未设置 `descriptionLimitBehavior` 时默认报错 |
 | description 超长，warn | 警告一次，照常输出 | 同上 | `test/host-docs.test.ts`：超长警告 |
