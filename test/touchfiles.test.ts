@@ -82,13 +82,13 @@ describe("paid test selection by changed files", () => {
             [["todos"], ["scripts/resolvers/gen-test-failure-triage.ts"]],
             [["pipeline-gates"], ["scripts/resolvers/gen-review-scope-drift.ts"]],
             [["dynamic-generators"], ["scripts/resolvers/gen-browser-capability-probe.ts", "scripts/resolvers/gen-design-review-lite.ts", "bin/parax-context-recovery.ts"]],
-            [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite", "autoplan-dual-voice", "plan-case-outside-review", "planning-voice-phases", "plan-common-mechanisms"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],
+            [["plan-design-review", "design-consultation", "design-review-source", "design-review-lite", "autoplan-dual-voice", "plan-case-outside-review", "planning-voice-phases", "plan-common-mechanisms", "plan-review-interruption-recovery", "plan-case-review-combinations"], ["scripts/resolvers/gen-planning-voice-protocol.ts"]],
             [["dynamic-generators", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-plan-review-requirement-clarification.ts"]],
             [["plan-review-interruption-recovery"], ["skills/plan/SKILL.md.tmpl", "skills/plan/sections/plan-writing.md.tmpl"]],
             [["plan-common-mechanisms"], ["scripts/resolvers/gen-plan-independent-review.ts", "scripts/resolvers/gen-prior-decisions.ts", "bin/parax-codex.ts"]],
             [["plan-common-mechanisms", "plan-confirmation-effects", "context-checkpoint"], ["bin/parax-decision.ts", "lib/decision-log.ts"]],
-            [["dynamic-generators", "planning-voice-phases"], ["scripts/resolvers/gen-outside-voice.ts"]],
-            [["plan-case-outside-review"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
+            [["dynamic-generators", "planning-voice-phases", "plan-review-interruption-recovery"], ["scripts/resolvers/gen-outside-voice.ts"]],
+            [["plan-case-outside-review", "plan-case-review-combinations"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
             [["qa"], ["lib/case-artifact.ts"]],
             [["autoplan-chain"], ["skills/plan-design-review/SKILL.md", "skills/plan-case-review/SKILL.md", "skills/bdd/SKILL.md", "bin/parax-phase-tasks.ts"]],
             [["autoplan-chain"], ["skills/plan-design-review/SKILL.md.tmpl"]],
@@ -240,6 +240,7 @@ describe("paid test selection by changed files", () => {
         expect(selectTests(["test/helpers/artifact-handoff.ts"]).selected.sort()).toEqual(suites);
         const selected = selectTests(["lib/case-artifact.ts"]).selected;
         expect(selected).toContain("test/skill-e2e-autoplan-chain.test.ts");
+        expect(selected).toContain("test/skill-e2e-plan-case-outside-review.test.ts");
         for (const suite of suites) {
             expect(selected).toContain(suite);
         }

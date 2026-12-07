@@ -650,7 +650,7 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/gen-planning-voice-protocol.ts", "scripts/resolvers/gen-plan-case-adversarial-review.ts",
         "scripts/resolvers/gen-parax-review-log.ts", "bin/parax-config.ts",
         "bin/parax-codex.ts", "scripts/resolvers/gen-plan-selection-policy.ts", "bin/parax-plan.ts", "bin/parax-review-log.ts",
-        "bin/parax-slug.ts", "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts",
+        "bin/parax-slug.ts", "bin/parax-case-validate.ts", "lib/bdd-case-shape.ts", "lib/case-artifact.ts",
         "test/helpers/autoplan-dual-voice.ts",
     ],
     "test/skill-e2e-plan-common-mechanisms.test.ts": [
@@ -703,11 +703,13 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-plan-case-review-combinations.test.ts": [
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
+        "scripts/resolvers/gen-plan-case-adversarial-review.ts", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "test/helpers/plan-case-fixture.ts",
         "skills/plan-case-review/**", "skills/bdd/**", "bin/**", "lib/**",
         "test/helpers/checkout-state.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-plan-review-interruption-recovery.test.ts": [
+        "scripts/resolvers/gen-outside-voice.ts", "scripts/resolvers/gen-planning-voice-protocol.ts",
         "scripts/resolvers/gen-plan-direction.ts",
         "scripts/resolvers/gen-plan-review-requirement-clarification.ts", "skills/plan/**",
         "scripts/resolvers/gen-plan-sections.ts",

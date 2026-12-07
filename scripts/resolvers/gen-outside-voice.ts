@@ -73,7 +73,7 @@ echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>",
 
 \`plan\` is the exact durable \`PLAN_FILE\` basename. \`status\` is \`clean\` when
 \`findings\` is zero and \`issues_found\` otherwise, including findings accepted and fixed in this run.
-If the write succeeds, use its receipt. If it fails, report the actual diagnostic, state that this Outside Voice run was not recorded, and continue with the primary review's outputs.`;
+If the write succeeds, use its receipt. If it fails, report the actual diagnostic, explain that the ledger entry could not be confirmed, and continue with the primary review's outputs.`;
 
     return `## Outside Voice — Independent Challenge
 

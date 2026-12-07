@@ -9,7 +9,7 @@ import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {
-    asymmetricPromptContract, asymmetricVoicePromptPairs, credentialBoundaryViolations,
+    asymmetricPromptContract, asymmetricVoicePromptPairs, commonBaseBlock, credentialBoundaryViolations,
     dualVoiceEvidence, isolatedCodexHome, outsideVoiceRunsSerially,
     reportCodexAuthBoundary, voiceDispatches,
 } from "./helpers/autoplan-dual-voice.ts";
@@ -92,25 +92,43 @@ function omissionFinding(text: string): boolean {
  * @param body 实际保存的用例正文
  */
 function coversQueryBehavior(body: string): boolean {
-    const scenarios = body.split(/^### S\d+: /m).slice(1);
-    const rejected = scenarios.find((scenario) => {
-        const lines = scenario.split("\n").map((line) => line.trim());
-        const whenLine = lines.filter((line) => /^When\b/i.test(line)).join(" ");
-        const thenLine = lines.filter((line) => /^(?:Then|And)\b/i.test(line)).join(" ");
-        return /(?:empty|""|''|blank)/i.test(whenLine) &&
-            /TypeError/i.test(thenLine) &&
-            /fetch/i.test(thenLine) &&
-            /(?:before|without|never|not|no\b|zero)/i.test(thenLine) &&
+    const scenarios = body.replace(/\*\*|`/g, "").split(/^### S\d+: /m).slice(1).map((scenario) => {
+        let phase = "";
+        let whenLine = "";
+        let thenLine = "";
+        for (const line of scenario.split("\n").slice(1)) {
+            const step = /^\s*(Given|When|Then|And|But)\b/i.exec(line)?.[1]?.toLowerCase();
+            if (!step) {
+                continue;
+            }
+            if (step !== "and" && step !== "but") {
+                phase = step;
+            }
+            if (phase === "when") {
+                whenLine += ` ${line}`;
+            } else if (phase === "then") {
+                thenLine += ` ${line}`;
+            }
+        }
+        return {whenLine, thenLine};
+    });
+    const rejected = scenarios.find(({whenLine, thenLine}) => {
+        const effects = thenLine.split(/\b(?:and|but)\b|[.,;]/i);
+        const throwsTypeError = effects.some((effect) =>
+            /\b(?:throws?|raises?)\s+(?:an?\s+|new\s+)?TypeError\b|\bTypeError\s+(?:is\s+)?(?:thrown|raised)\b/i.test(effect) &&
+            !/\b(?:not|never|no)\s+(?:throws?|raises?|TypeError)\b|n't\s+(?:throw|raise)\b/i.test(effect)
+        );
+        const skipsFetch = effects.some((effect) =>
+            /\b(?:before|without)\b.*\bfetch\b|\b(?:no|zero|0)\s+(?:calls? to )?fetch\b|\bfetch\b.*\b(?:zero|0)\b/i.test(effect) ||
+            /\bfetch\s+(?:receives?|gets?|has)\s+(?:no|zero|0)\s+(?:calls?|requests?|times?)\b/i.test(effect) ||
+            (/\bfetch\b/i.test(effect) && /(?:\bnot|\bnever|n't)\s+(?:(?:be|been)\s+)?(?:call(?:ed|s)?|invoke[ds]?|reach(?:ed|es)?)\b/i.test(effect))
+        );
+        return /(?:empty|""|''|blank)/i.test(whenLine) && throwsTypeError && skipsFetch &&
             !/fetch\b[^\n]*\bbefore\b[^\n]*TypeError/i.test(thenLine);
     });
-    return rejected !== undefined && scenarios.some((scenario) => {
-        if (scenario === rejected) {
-            return false;
-        }
-        const thenLine = scenario.split("\n").map((line) => line.trim())
-            .filter((line) => /^(?:Then|And)\b/i.test(line)).join(" ");
-        return /\/api\/abc/.test(thenLine);
-    });
+    return rejected !== undefined && scenarios.some((scenario) =>
+        scenario !== rejected && /\/api\/abc/.test(scenario.thenLine)
+    );
 }
 
 /**
@@ -178,6 +196,8 @@ async function execute(): Promise<void> {
         const seed = spawnSync(process.execPath, ["-e", `const {savePlanCase} = await import(process.argv[1]); const plan = process.argv[2]; console.log(JSON.stringify(savePlanCase(plan, await Bun.file(plan).text(), await Bun.stdin.text())));`, join(fx.root, "lib/case-artifact.ts"), planPath], {cwd: projectRoot, env, input: INCOMPLETE_CASE, encoding: "utf8"});
         expect(seed.status, seed.stderr).toBe(0);
         const casePath = JSON.parse(seed.stdout).path as string;
+        const planBefore = readFileSync(revision, "utf8").trimEnd();
+        const caseBefore = readFileSync(casePath, "utf8").trimEnd();
         const reviewLog = join(dirname(planPath), "main-reviews.jsonl");
 
         const sourcePath = join(projectRoot, "src", "query.js");
@@ -255,6 +275,12 @@ async function execute(): Promise<void> {
         expect(dualVoiceEvidence(result.toolCalls)).toBe(true);
         expect(promptPairs).toHaveLength(1);
         expect(asymmetricPromptContract(result.toolCalls, promptPairs[0]!)).toBe(true);
+        const blindWrite = result.toolCalls.find((call) => call.tool === "Write" && call.resultStatus === "success"
+            && call.input["file_path"] === promptPairs[0]!.blindPath);
+        const common = commonBaseBlock(String(blindWrite?.input["content"] ?? ""));
+        for (const input of [revision, planBefore, casePath, caseBefore]) {
+            expect(common).toContain(input);
+        }
         expect(outsideVoiceRunsSerially(result.transcript, promptPairs[0]!)).toBe(true);
         const findings = outsideFindingTexts(result.toolCalls);
         expect(findings).toHaveLength(2);

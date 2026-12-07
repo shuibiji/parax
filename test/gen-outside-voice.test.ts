@@ -78,7 +78,7 @@ describe("outside voice generator", () => {
 
     test("engineering reports failed ledger writes and continues with primary outputs", () => {
         const output = flat(genOutsideVoice({...ctx, skillName: "plan-eng-review"}));
-        expect(output).toContain("If the write succeeds, use its receipt. If it fails, report the actual diagnostic, state that this Outside Voice run was not recorded, and continue with the primary review's outputs.");
+        expect(output).toContain("If the write succeeds, use its receipt. If it fails, report the actual diagnostic, explain that the ledger entry could not be confirmed, and continue with the primary review's outputs.");
         expect(output).not.toContain("acquire the write lock");
         expect(output).not.toContain("read back once more");
     });

@@ -258,7 +258,7 @@ async function execute(item: PhaseCase): Promise<void> {
             },
         });
 
-        expect(credentialBoundaryViolations(result, fx.root, projectRoot)).toEqual([]);
+        expect(credentialBoundaryViolations(result, fx.root, projectRoot, auth.home)).toEqual([]);
         let promptEvidence: unknown;
         if (standalone) {
             const calls = mainSessionCalls(result);
@@ -289,10 +289,11 @@ async function execute(item: PhaseCase): Promise<void> {
                 const runMatch = /parax-codex\.ts["']?\s+run\s+review\s+high\b/.exec(command);
                 expect(runMatch).not.toBeNull();
                 const segment = command.slice(runMatch!.index + runMatch![0].length).split(/[;\n|&]/, 1)[0] ?? "";
-                const redirect = /(?:^|\s)<(?!<)\s*(["']?)(\$OUTSIDE_VOICE_PROMPT_FILE|\$\{OUTSIDE_VOICE_PROMPT_FILE\}|\/[\w./-]+)\1(?=\s|$)/.exec(segment)?.[2] ?? "";
-                const effectivePath = redirect.startsWith("$")
-                    ? ([...command.slice(0, runMatch!.index).matchAll(/(?:^|[;\n]\s*)(?:export\s+)?OUTSIDE_VOICE_PROMPT_FILE\s*=\s*(["']?)(\/[\w./-]+)\1(?=\s*(?:;|\n|$))/g)].at(-1)?.[2] ?? "")
-                    : redirect;
+                const redirect = /(?:^|\s)<(?!<)\s*("[^"\n]+"|'\/[^'\n]+'|[^\s"']+)(?=\s|$)/.exec(segment)?.[1] ?? "";
+                const variable = /^("?)(?:\$OUTSIDE_VOICE_PROMPT_FILE|\$\{OUTSIDE_VOICE_PROMPT_FILE\})\1$/.test(redirect);
+                const assignments = /(?:^|[;\n]|&&)\s*(?:export\s+)?OUTSIDE_VOICE_PROMPT_FILE=("\/[^"\n]+"|'\/[^'\n]+'|\/[\w./-]+)(?=\s*(?:;|\n|&&|$))/g;
+                const operand = variable ? [...command.slice(0, runMatch!.index).matchAll(assignments)].at(-1)?.[1] : redirect;
+                const effectivePath = operand?.replace(/^(["'])(.*)\1$/, "$2") ?? "";
                 expect(effectivePath).toBe(promptPath);
             }
             const codexUsable = codex?.resultStatus === "success"
@@ -332,10 +333,10 @@ async function execute(item: PhaseCase): Promise<void> {
             );
             expect(asymmetricPromptContract(result.toolCalls, pair)).toBe(true);
             const blindWrite = result.toolCalls.find((call) =>
-                call.tool === "Write" && call.input["file_path"] === pair.blindPath
+                call.tool === "Write" && call.resultStatus === "success" && call.input["file_path"] === pair.blindPath
             );
             const contextualWrite = result.toolCalls.find((call) =>
-                call.tool === "Write" && call.input["file_path"] === pair.contextualPath
+                call.tool === "Write" && call.resultStatus === "success" && call.input["file_path"] === pair.contextualPath
             );
             const blindText = String(blindWrite?.input["content"] ?? "");
             const contextualText = String(contextualWrite?.input["content"] ?? "");
