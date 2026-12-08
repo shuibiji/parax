@@ -19,10 +19,10 @@ const roots: string[] = [];
 /**
  * 提取包含指定命令的完整 Bash 块
  * @param text 入口正文
- * @param needle 命令中的唯一文本
+ * @param needle 命令的末尾文本
  */
 function block(text: string, needle: string): string {
-    const matches = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)].filter((match) => match[1]!.includes(needle));
+    const matches = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)].filter((match) => match[1]!.endsWith(needle));
     expect(matches).toHaveLength(1);
     return matches[0]![1]!;
 }
@@ -48,7 +48,7 @@ process.exit(${exitCode});
     }
     const env = lifecycleEnvironment(root);
     const result = Bun.spawnSync(["bash", "-c", script], {
-        cwd: root, env: {...process.env, ...env, PARAX_ROOT: runtime, NEW_VERSION: "2.0.0"},
+        cwd: root, env: {...process.env, ...env, PARAX_ROOT: runtime, NEW_VERSION: "2.0.0", REQUESTED_VERSION: "1.0.0"},
         stdout: "pipe", stderr: "pipe",
     });
     const events = readFileSync(calls, "utf8").trim().split("\n").map((line) => JSON.parse(line));
@@ -82,6 +82,21 @@ describe("Upgrade entry contract", () => {
         expect(text).toContain("Do not write the state file yourself");
         expect(text).toContain("claim upgrade success or show **Show what's new**");
         expect(text).toContain("Notification failures warn and continue");
+    });
+
+    test.each([SOURCE, PRODUCT])("distinguishes pinned release switches from forward-only notifications and Git updates", (text) => {
+        const prose = text.replace(/\s+/g, " ");
+        expect(prose).toContain("Upgrades ParaX while preserving its recorded release or Git installation mode.");
+        expect(prose).toContain("If the user requests a specific version, skip the latest-release check and go straight to **Run the upgrade**.");
+        expect(prose).toContain("UPGRADE_AVAILABLE reports the latest version from the configured ParaX release source (GitHub Releases by default). For a Git installation, verify the recorded checkout's upstream separately.");
+        expect(prose).toContain("**Upgrade now:** run `parax upgrade` without arguments");
+        expect(prose).toContain("Never pass the notification version to `--version`.");
+        expect(prose).toContain("`release`: `parax upgrade` moves forward only");
+        expect(prose).toContain("`parax upgrade --version <X.Y.Z>`. It can upgrade or downgrade, reusing a cached copy of the requested version offline.");
+        expect(prose).toContain("`git`: `--version` is for release installs only. Git requires a clean source, its actual upstream, a fetch, and a verified fast-forward target.");
+        expect(prose).toContain("idle, non-stopping process whose version differs from the target gets an ordinary stop");
+        expect(prose).toContain("On downgrade, it clears old notices without writing just-upgraded-from.");
+        expect(prose).toContain("Source is `release` or `git`.");
     });
 
     test.each([SOURCE, PRODUCT])("limits browser and rollback promises and reads the installed changelog", (text) => {
@@ -139,6 +154,7 @@ describe("Upgrade entry contract", () => {
         ["set update_check false", "parax-config", ["set", "update_check", "false"]],
         ['--snooze "$NEW_VERSION"', "parax-upgrade-check", ["--snooze", "2.0.0"]],
         ['"${PARAX_ROOT}/bin/parax-upgrade.ts"', "parax-upgrade", []],
+        ['--version "$REQUESTED_VERSION"', "parax-upgrade", ["--version", "1.0.0"]],
     ] as const)("executes the selected fixed command %s without masking failure", (needle, name, args) => {
         const result = execute(block(PRODUCT, needle), 3);
         expect(result.exitCode).toBe(3);

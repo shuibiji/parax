@@ -166,56 +166,45 @@ Codex 现在可以使用 `$parax-careful`、`$parax-freeze` 和 `$parax-unfreeze
 
 ### 环境要求
 
-`Git` · `Bun 1.3.8+` · `Node.js 与 npm/npx` · `Claude Code 和/或 Codex`
+`Git` · `Bun 1.3.8+` · `Claude Code` 和 `Codex` 至少安装一个
 
-> 下载软件包不会自动写入宿主目录。ParaX 没有 `postinstall`；只有明确运行 `parax setup` 才会开始安装，而且只安装你选择的宿主。
+发布版安装脚本会在 Bun 缺失或版本过低时自动安装所需版本。
 
-### 全局 npm
-
-```bash
-npm install --global parax-skills
-parax setup
-```
-
-需要固定版本时：
+### macOS / Linux / WSL2
 
 ```bash
-npm install --global parax-skills@1.0.0
+curl -fsSL https://github.com/shuibiji/parax/releases/latest/download/install.sh | sh
 ```
 
-<details>
-<summary><strong>改用一次性 npx</strong></summary>
+指定宿主和版本：
 
 ```bash
-npx --yes parax-skills@latest setup
+curl -fsSL https://github.com/shuibiji/parax/releases/latest/download/install.sh | sh -s -- --host claude --version 1.0.0
 ```
 
-Setup 会把 Runtime 和 Skills 复制到长期使用的宿主目录，所以以后清理 npx 缓存不会破坏已经完成的安装。
-
-</details>
-
-<details>
-<summary><strong>从 Git 源码安装</strong></summary>
-
-macOS 和 Linux：
-
-```bash
-git clone <repository-url> parax
-cd parax
-./setup
-```
-
-Windows PowerShell：
+### Windows PowerShell
 
 ```powershell
-git clone <repository-url> parax
-cd parax
-.\setup.ps1
+irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
 ```
 
-Git 安装会从 Setup 记录的源码目录升级。升级前要求工作树干净，并确认远端更新可以通过快进（fast-forward）安全合入。ParaX 不会 reset 或 clean 本地改动。
+如需传参，先下载安装脚本，再运行：
 
-</details>
+```powershell
+$f = Join-Path $env:TEMP "parax-install.ps1"
+irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 -OutFile $f
+& $f -TargetHost claude -Version 1.0.0
+```
+
+### 从 Git 源码安装（开发用）
+
+```bash
+git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts
+```
+
+从源码安装后，在源码目录中用 `bun bin/parax.ts` 代替下文命令中的 `parax`。例如，用 `bun setup.ts --host claude` 选择 Claude Code，用 `bun bin/parax.ts upgrade` 从 Git 上游升级。
+
+默认的 `--host auto` 只为本机已安装的宿主配置 ParaX。如果两个宿主都没找到，安装会报错退出，不会默认选择 Claude Code。也可以用 `--host claude`、`--host codex` 或 `--host both` 指定宿主。
 
 <details>
 <summary><strong>跳过交互界面选择宿主</strong></summary>
@@ -226,8 +215,6 @@ parax setup --host codex --default --quiet
 parax setup --host both --default --quiet
 parax setup --host auto --default --quiet
 ```
-
-`claude` 和 `codex` 分别只安装一个宿主，`both` 安装两边，`auto` 只安装当前 `PATH` 中已经检测到的受支持宿主。
 
 </details>
 
@@ -312,7 +299,9 @@ parax upgrade
 
 在 Claude Code 中使用 `/parax:upgrade`；在 Codex 中使用 `$parax-upgrade`。
 
-升级会沿用 Setup 记录的安装方式：global npm 继续使用 global npm，npx 用新软件包刷新已经安装的 Runtime，Git 继续使用原源码目录，并且只接受可以安全快进的远端更新。修复所选宿主前，ParaX 会先备份已安装的 Runtime；Repair 失败时恢复旧 Runtime，并以错误状态退出。升级 Codex 时会重新生成并安装 `$parax-*` Skill，更新它们的顶层链接，只清理能够证明归 ParaX 所有的旧版注册。
+对于发布版安装，有更新时，`parax upgrade` 会升级到最新发布版；无参升级不会降级。用 `parax upgrade --version <X.Y.Z>` 可切换到指定版本，包括回退到旧版。Git 源码安装要求工作树干净，且只接受上游分支的快进更新。
+
+修复所选宿主前，ParaX 会先备份已安装的 Runtime；Repair 失败时恢复旧 Runtime，并以错误状态退出。升级 Codex 时会重新生成并安装 `$parax-*` Skill，更新它们的顶层链接，只清理能够证明归 ParaX 所有的旧版注册。
 
 ## 卸载
 
@@ -327,13 +316,7 @@ parax uninstall
 
 Uninstall 只删除能够证明归 ParaX 所有的目录、Skill 链接和 Hook 条目；不属于 ParaX 的 Hook、同名 Skill、marketplace 或 plugin 都会保留。
 
-使用全局 npm 安装时，最后再删除软件包：
-
-```bash
-npm uninstall --global parax-skills
-```
-
-npx 模式没有长期安装的软件包需要删除。Git 源码目录会保留，是否删除由你自己决定。
+卸载会删除 `~/.parax/install` 和 ParaX 自己的启动器，即使指定 `--keep-state` 也会清理这两处。共享的 Bun 和 Git 源码目录都会保留。
 
 ## 检查与修复
 
@@ -351,12 +334,12 @@ parax config
 
 ## 平台支持
 
-| 平台 | 状态 |
+| 平台 | 发布版安装方式 |
 |---|---|
-| Linux | 已支持并测试 |
-| macOS | 可以使用，但尚未完整验证安装、升级和卸载流程 |
-| WSL2 | 尚未测试 |
-| 原生 Windows | 实验性支持，目前优先使用 WSL2 |
+| Windows | PowerShell (`install.ps1`) |
+| Linux | `curl` + `sh` (`install.sh`) |
+| macOS | `curl` + `sh` (`install.sh`) |
+| WSL2 | `curl` + `sh` (`install.sh`) |
 
 ## 项目
 

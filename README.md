@@ -166,56 +166,45 @@ Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup i
 
 ### Requirements
 
-`Git` · `Bun 1.3.8+` · `Node.js with npm/npx` · `Claude Code and/or Codex`
+`Git` · `Bun 1.3.8+` · `Claude Code and/or Codex`
 
-> Installing the package is inert. ParaX has no `postinstall`; host files are written only after an explicit `parax setup`, and Setup installs only the hosts you select.
+The release installers set up Bun automatically if it is missing or too old.
 
-### Global npm
-
-```bash
-npm install --global parax-skills
-parax setup
-```
-
-Pin a specific release when reproducibility matters:
+### macOS / Linux / WSL2
 
 ```bash
-npm install --global parax-skills@1.0.0
+curl -fsSL https://github.com/shuibiji/parax/releases/latest/download/install.sh | sh
 ```
 
-<details>
-<summary><strong>Use one-shot npx instead</strong></summary>
+To select a host and version:
 
 ```bash
-npx --yes parax-skills@latest setup
+curl -fsSL https://github.com/shuibiji/parax/releases/latest/download/install.sh | sh -s -- --host claude --version 1.0.0
 ```
 
-Setup copies the Runtime and Skills into the installed host directories, so clearing the npx cache does not break an existing installation.
-
-</details>
-
-<details>
-<summary><strong>Install from a Git checkout</strong></summary>
-
-macOS and Linux:
-
-```bash
-git clone <repository-url> parax
-cd parax
-./setup
-```
-
-Windows PowerShell:
+### Windows PowerShell
 
 ```powershell
-git clone <repository-url> parax
-cd parax
-.\setup.ps1
+irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
 ```
 
-Git installations upgrade from the recorded checkout and accept only a clean, verified fast-forward. ParaX does not reset or clean local work.
+To pass arguments, download the script and then run it:
 
-</details>
+```powershell
+$f = Join-Path $env:TEMP "parax-install.ps1"
+irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 -OutFile $f
+& $f -TargetHost claude -Version 1.0.0
+```
+
+### Install from Git for development
+
+```bash
+git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts
+```
+
+In the checkout, use `bun bin/parax.ts` in place of `parax` in the commands below. For example, use `bun setup.ts --host claude` to select Claude Code or `bun bin/parax.ts upgrade` to update from Git.
+
+The default, `--host auto`, configures ParaX only for locally installed hosts. If neither host is found, installation exits with an error instead of defaulting to Claude Code. To choose explicitly, use `--host claude`, `--host codex`, or `--host both`.
 
 <details>
 <summary><strong>Select hosts without the interactive setup</strong></summary>
@@ -226,8 +215,6 @@ parax setup --host codex --default --quiet
 parax setup --host both --default --quiet
 parax setup --host auto --default --quiet
 ```
-
-`claude` and `codex` install one host. `both` installs both integrations. `auto` installs only supported host CLIs already found on `PATH`.
 
 </details>
 
@@ -312,7 +299,9 @@ parax upgrade
 
 Inside Claude Code, use `/parax:upgrade`. Inside Codex, use `$parax-upgrade`.
 
-Upgrade keeps the installation method recorded by Setup: global npm remains global, npx refreshes the installed Runtime from a new package, and Git continues from the recorded checkout only when it can fast-forward cleanly. Before repairing the selected hosts, ParaX backs up their installed Runtimes. If Repair fails, it restores the previous Runtime and exits with an error. Codex upgrades regenerate the installed `$parax-*` Skills and their top-level links, then remove only legacy registrations that ParaX can prove it owns.
+For a release install, `parax upgrade` moves forward to the latest release. Use `parax upgrade --version <X.Y.Z>` to switch to a specific release, including an older one. A Git install requires a clean checkout and accepts only fast-forward updates from its upstream branch.
+
+Before repairing the selected hosts, ParaX backs up their installed Runtimes. If Repair fails, it restores the previous Runtime and exits with an error. Codex upgrades regenerate the installed `$parax-*` Skills and their top-level links, then remove only legacy registrations that ParaX can prove it owns.
 
 ## Uninstall
 
@@ -327,13 +316,7 @@ parax uninstall
 
 Uninstall removes only locations, Skill links, and Hook entries that ParaX can prove it owns. Foreign Hooks, same-name Skills, marketplaces, and plugins are left alone.
 
-Remove the global package afterwards when applicable:
-
-```bash
-npm uninstall --global parax-skills
-```
-
-An npx installation has no persistent package to remove. A Git checkout remains until you delete that directory yourself.
+Uninstall removes `~/.parax/install` and the ParaX-managed launcher, even with `--keep-state`. It leaves the shared Bun installation and any Git checkout in place.
 
 ## Diagnose and repair
 
@@ -351,12 +334,12 @@ parax config
 
 ## Platform support
 
-| Platform | Status |
+| Platform | Release installer |
 |---|---|
-| Linux | Supported and tested |
-| macOS | Available, but installation, upgrade, and uninstall have not been fully tested |
-| WSL2 | Not yet tested |
-| Native Windows | Experimental; prefer WSL2 for now |
+| Windows | PowerShell (`install.ps1`) |
+| Linux | `curl` + `sh` (`install.sh`) |
+| macOS | `curl` + `sh` (`install.sh`) |
+| WSL2 | `curl` + `sh` (`install.sh`) |
 
 ## Project
 

@@ -1,7 +1,7 @@
 ---
 name: upgrade
 description: |
-  Upgrades ParaX while preserving its recorded global npm, npx, or Git installation mode.
+  Upgrades ParaX while preserving its recorded release or Git installation mode.
 allowed-tools:
   - Bash
   - Read
@@ -22,7 +22,7 @@ project is itself the recorded ParaX Git source.
 
 Use the host-provided PARAX_ROOT for commands. Keep the calling project's working
 directory, state directory, and project slug; do not change into an installation
-just to run this entry. Ordinary package and Git commands may use the user's
+just to run this entry. Git commands may use the user's
 configured authentication, but do not read credentials, log in, change keys, or
 change repository trust.
 
@@ -35,8 +35,9 @@ notice.
 
 ## Standalone invocation
 
-For an explicit request to upgrade ParaX, run one forced check, even if a previous
-preamble already printed an upgrade line:
+If the user requests a specific version, skip the latest-release check and go
+straight to **Run the upgrade**. For an unpinned request, run one forced check,
+even if a previous preamble already printed an upgrade line:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-upgrade-check.ts" --force
@@ -47,8 +48,10 @@ does not change the saved update_check preference. It reports cleanup failures a
 does not reuse residual cache or snooze data as a fresh check.
 
 Handle every output line separately. JUST_UPGRADED reports a completed change;
-UPGRADE_AVAILABLE reports an npm release, not the version available from a Git
-installation's upstream. Both lines may appear together. No output or a failed
+UPGRADE_AVAILABLE reports the latest version from the configured ParaX release source
+(GitHub Releases by default). For a Git installation, verify the recorded checkout's
+upstream separately. Both lines may appear together.
+No output or a failed
 check means the latest release was not confirmed; neither means the recorded
 installation is current.
 
@@ -84,7 +87,8 @@ If the tool is unavailable but conversation is possible, present the same choice
 and wait for an explicit reply. No reply, cancellation, or inability to interact
 means no installation and no saved preference. Do not repeatedly ask.
 
-**Upgrade now:** go to **Run the upgrade** once. Do not save a future preference.
+**Upgrade now:** run `parax upgrade` without arguments as shown below. Never pass
+the notification version to `--version`. Do not save a future preference.
 
 **Not now:** run:
 
@@ -112,8 +116,8 @@ saved. Return to the original task without installing.
 
 ## Run the upgrade
 
-After a direct upgrade request or the user's explicit **Upgrade now** choice for
-this notification, run the production upgrader once:
+For an unpinned direct upgrade request or the user's explicit **Upgrade now** choice for
+this notification, run the production upgrader once (`parax upgrade`):
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-upgrade.ts"
@@ -130,13 +134,21 @@ Missing/invalid ownership or conflicting sources stop the operation.
 
 The production command preserves the recorded source:
 
-- npm global installs the verified exact version, then runs that package's
-  `setup.ts --repair --quiet` for the previously owned hosts.
-- npx uses the verified exact package version only to repair persistent Runtimes,
-  retaining npx mode.
-- Git requires a clean source, its actual upstream, a fetch, and a verified
-  fast-forward target. It does not stash, reset, discard work, or change upstream.
+- `release`: `parax upgrade` moves forward only, using the latest release from the
+  recorded release source. For an explicit version, the CLI is `parax upgrade --version <X.Y.Z>`.
+  It can upgrade or downgrade, reusing a cached copy of the requested version offline.
+  The active version changes only after Setup Repair succeeds.
+- `git`: `--version` is for release installs only. Git requires a clean source,
+  its actual upstream, a fetch, and a verified fast-forward target. It does not
+  stash, reset, discard work, or change upstream.
   An already-current source still repairs older Runtimes. No host is downgraded.
+
+For a version explicitly requested by the user, set REQUESTED_VERSION to that version
+and use the calling host's Runtime instead of the unpinned command:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-upgrade.ts" --version "$REQUESTED_VERSION"
+```
 
 Before mutation it backs up every owned Runtime directory and records any absent
 current destination. Setup Repair moves an owned legacy Codex installation to the
@@ -144,21 +156,23 @@ current directory. Verify each host's current identity/version/source and remova
 of the owned legacy directory. Installation, Repair, or final verification failure
 restores each original Runtime location and removes a current Runtime created by
 this attempt at an originally absent location. Report whether restoration actually
-succeeded; its promise covers only those Runtime directories, not the global npm
-package, npx cache, Git source commit, or host registrations.
+succeeded; its promise covers only those Runtime directories, not cached releases,
+the Git source commit, or host registrations.
 Keep the original error and any retained backup paths. Do not retry automatically.
 
 After installation verification, the command checks the current project's browser
 through the new Runtime's status/stop CLI. None or same-version needs no stop;
-only an identified, idle, non-stopping old process gets an ordinary stop. Busy,
+only an identified, idle, non-stopping process whose version differs from the target
+gets an ordinary stop, whether switching up or down. Busy,
 stopping, unresponsive, unknown, or failed-stop cases warn without force/restart.
 A staleRecovered result means registration was cleared, not proof of process exit;
 status/stop cannot identify the old process and the next command is not proof of a
 version switch. Only a still-registered busy process warrants suggesting ordinary
 stop after its work finishes. This does not inspect or kill other projects' processes.
 
-The command then writes just-upgraded-from and clears last-update-check and
-update-snoozed under the state lock. Do not write these files again. Notification
+On upgrade, the command writes just-upgraded-from and clears last-update-check and
+update-snoozed under the state lock. On downgrade, it clears old notices without
+writing just-upgraded-from. Do not write these files again. Notification
 maintenance follows the verified installation. Notification failures warn and continue
 through backup cleanup, the actual installation result, and available release notes.
 Report the incomplete notification state without retrying or undoing the installation.
@@ -171,12 +185,12 @@ Consume the real exit code and exact result, not an incidental word like "succes
   claim upgrade success or show **Show what's new**. Inline failure returns to the
   original task only if its required Runtime is actually usable; otherwise name
   that limitation. The user can retry later with an explicit `/parax-upgrade` request.
-- `PARAX_ALREADY_CURRENT <local> <remote>`: the recorded source has no higher
-  installable version. Distinguish this from any npm-release notification. Do not
+- `PARAX_ALREADY_CURRENT <local> <remote>`: no switch is needed for the requested
+  target or forward-only update. Distinguish this from the release notification. Do not
   reinstall or claim every possible source is latest; finish below.
 - `PARAX_UPGRADE_OK <source> <old> <new>`: installation passed verification. Keep
-  any notification or backup-cleanup warnings in the report. Source is npm:global,
-  npm:npx, or git. Use these actual versions for the summary, then finish below.
+  any notification or backup-cleanup warnings in the report. Source is `release` or `git`.
+  Use these actual versions for the summary, then finish below.
 
 ## Show what's new
 
@@ -185,7 +199,8 @@ Runtime, not an old package or Git checkout. Read from a host that was actually
 updated (Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`). Prefer the
 calling host if it was updated; otherwise use the other updated host.
 
-Summarize only real entries in `(old, new]`. Prefer 5–7 user-visible changes grouped
+On downgrade, report the version change without listing new features. On upgrade,
+summarize only real entries in `(old, new]`. Prefer 5–7 user-visible changes grouped
 by theme, but do not invent extra bullets when there is less material or dress up
 internal refactoring as a user benefit. If the file is absent, report only the
 actual version change. If reading fails or the version interval is missing, say

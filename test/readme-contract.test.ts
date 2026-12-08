@@ -119,34 +119,59 @@ describe("split bilingual README contract", () => {
 
     test("both documents retain the supported installation and lifecycle commands", () => {
         for (const text of DOCUMENTS) {
+            const base = "https://github.com/shuibiji/parax/releases/latest/download";
+            const lines = text.split("\n");
             for (const command of [
-                "npm install --global parax-skills",
-                "npx --yes parax-skills@latest setup",
-                "./setup",
-                ".\\setup.ps1",
-                "parax setup --host claude --default --quiet",
-                "parax setup --host codex --default --quiet",
+                `curl -fsSL ${base}/install.sh | sh`,
+                `curl -fsSL ${base}/install.sh | sh -s -- --host claude --version 1.0.0`,
+                `irm ${base}/install.ps1 | iex`,
+                '$f = Join-Path $env:TEMP "parax-install.ps1"',
+                `irm ${base}/install.ps1 -OutFile $f`,
+                "& $f -TargetHost claude -Version 1.0.0",
+                "git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts",
+                ...["claude", "codex", "both", "auto"].map((host) => `parax setup --host ${host} --default --quiet`),
                 "parax config set routing_declined false",
                 "parax upgrade",
                 "parax uninstall",
                 "parax doctor",
                 "parax setup --repair",
             ]) {
-                expect(text, command).toContain(command);
+                expect(lines, command).toContain(command);
             }
+            for (const fact of ["`Git`", "`Bun 1.3.8+`", "`bun setup.ts --host claude`", "`bun bin/parax.ts upgrade`", "`--host auto`", "`parax upgrade --version <X.Y.Z>`", "`~/.parax/install`", "| `--keep-state` |", "| `--force` | "]) {
+                expect(text).toContain(fact);
+            }
+            expect(text).not.toMatch(/npm (?:install|uninstall) --global parax-skills|npx --yes parax-skills|npm\/npx|^\.\/setup$|^\.\\setup\.ps1$/im);
             expect(text).not.toContain("E404");
             expect(text).not.toMatch(/20\d{2}-\d{2}-\d{2}/);
         }
     });
 
-    test("platform claims do not overstate unverified systems", () => {
-        expect(ENGLISH).toMatch(/Linux[^\n]*Supported and tested/);
-        expect(ENGLISH).toMatch(/macOS[^\n]*not been fully tested/);
-        expect(ENGLISH).toMatch(/WSL2[^\n]*Not yet tested/);
-        expect(ENGLISH).toMatch(/Native Windows[^\n]*Experimental/);
-        expect(CHINESE).toMatch(/Linux[^\n]*已支持并测试/);
-        expect(CHINESE).toMatch(/macOS[^\n]*尚未完整验证/);
-        expect(CHINESE).toMatch(/WSL2[^\n]*尚未测试/);
-        expect(CHINESE).toMatch(/原生 Windows[^\n]*实验性/);
+    test("automatic host detection fails explicitly when neither host is installed", () => {
+        const en = ENGLISH.split("\n").find((line) => line.includes("`--host auto`"));
+        const zh = CHINESE.split("\n").find((line) => line.includes("`--host auto`"));
+        expect(en).toMatch(/default,? `--host auto`/i);
+        expect(en).toMatch(/only for (?:locally installed hosts|hosts installed locally)/);
+        expect(en).toMatch(/neither host is found, installation exits with an error instead of defaulting to Claude Code/);
+        expect(zh).toContain("默认的 `--host auto`");
+        expect(zh).toContain("只为本机已安装的宿主");
+        expect(zh).toContain("两个宿主都没找到，安装会报错退出，不会默认选择 Claude Code");
+    });
+
+    test("both documents identify the release installer for each supported platform", () => {
+        for (const section of [
+            bounded(ENGLISH, "## Platform support", "## Project"),
+            bounded(CHINESE, "## 平台支持", "## 项目"),
+        ]) {
+            const rows = section.trim().split("\n").slice(2).map((line) =>
+                line.split("|").slice(1, -1).map((cell) => cell.trim()),
+            );
+            expect(rows.sort()).toEqual([
+                ["Linux", "`curl` + `sh` (`install.sh`)"],
+                ["WSL2", "`curl` + `sh` (`install.sh`)"],
+                ["Windows", "PowerShell (`install.ps1`)"],
+                ["macOS", "`curl` + `sh` (`install.sh`)"],
+            ]);
+        }
     });
 });

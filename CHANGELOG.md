@@ -6,8 +6,8 @@ All notable changes to ParaX are documented in this file.
 
 ### Added
 
-- Initial ParaX package prepared for its first public npm release, with explicit, inert package installation and host setup for Claude Code and Codex.
-- Durable Runtime and Skill installation for global npm, one-shot npx, and local Git source checkouts.
+- Prepared a single cross-platform archive for the first ParaX release on GitHub Releases.
+- Install the Runtime and Skills for Claude Code and Codex using curl, PowerShell, or a local Git checkout.
 - Planning, implementation, review, QA, Browser, Design, learning, checklist, and Ship workflows with generated host-specific products.
 - Read-only Doctor diagnostics, owned-only Uninstall with verified daemon shutdown, and installation-mode-preserving Upgrade.
 - Browser automation with project state isolation, persistent profiles, execution evidence, and Playwright Chromium verification.
@@ -18,6 +18,6 @@ All notable changes to ParaX are documented in this file.
 
 ### Safety
 
-- Setup installs only explicitly selected hosts and refuses to overwrite foreign runtimes, Skills, or hooks.
-- Uninstall preserves foreign processes and shared Playwright caches and never removes the npm package or Git checkout automatically.
-- Upgrade verifies npm or Git identity, requires fast-forward-only Git updates, and restores durable Runtime backups after repair failure.
+- Setup installs detected hosts by default or the hosts you select and refuses to overwrite foreign runtimes, Skills, or hooks.
+- Uninstall removes the ParaX installation and its managed launchers, leaving Bun, Git checkouts, foreign processes, and shared Playwright caches in place.
+- Upgrade verifies the recorded release or Git source, requires fast-forward-only Git updates, and restores durable Runtime backups after repair failure.

@@ -27,7 +27,7 @@ metadata:
 
 # Ship: Fully Automated Ship Workflow
 
-A repository Ship authorizes ordinary named commits, branch push and PR/MR delivery, subject to project and user restrictions. A plan-only request produces a plan only. If this host temporarily restricts authorized writes, retain the exact pending step and continue independent checks. Store submission and third-party errands are outside Ship; do only the authorized repository portion. Actual npm publication requires separate final approval.
+A repository Ship authorizes ordinary named commits, branch push and PR/MR delivery, subject to project and user restrictions. A plan-only request produces a plan only. If this host temporarily restricts authorized writes, retain the exact pending step and continue independent checks. Store submission and third-party errands are outside Ship; do only the authorized repository portion. Publishing ParaX to GitHub Releases requires separate final approval; its first release is `1.0.0`. Publishing an npm package in another project still requires separate final approval.
 
 **Two modes, determined once before Step 1:**
 - **Pipeline** (a plan is selected): the plan-completion audit checks the full primary plan;
@@ -208,7 +208,7 @@ show them.
 
 ## Step 12: Version bump (auto-decide)
 
-Before ParaX's first successful formal npm release, ordinary Ship keeps the actual current version as `NEW_VERSION` and goes straight to CHANGELOG. Do not classify, allocate a slot, bump, repair or log a version decision. First release preparation uses `1.0.0`; the manifest value does not establish release success and actual `npm publish` needs final approval. Use the project's release decision or actual release result, not a registry lookup. The rest of Step 12 applies to the ordinary version flow in other projects and after that release.
+Until ParaX first publishes successfully to GitHub Releases, ordinary Ship keeps the actual current version as `NEW_VERSION` and goes straight to CHANGELOG. Do not classify, allocate a slot, bump, repair or log a version decision. First release preparation uses `1.0.0`; publishing it to GitHub Releases requires separate final approval. Use the project's release decision or actual release result, not the manifest version, to establish release status. The rest of Step 12 applies to the ordinary version flow in other projects and after that release.
 
 The deterministic version-state logic is the tested **`parax-version-bump`** CLI
 (classify / write / repair). The bump-LEVEL decision and queue-collision handling
