@@ -353,8 +353,8 @@ Main status is `clean` only when both `unresolved` and
 An exact retry with the same Plan, commit, and semantic values reuses only the latest valid record within the last seven days for each review type and phase
 in that Plan's history, and only when it belongs to the current branch. Otherwise publish a new record,
 even when older history matches. Any invalid main or Outside Voice value
-rejects the whole batch before publication. If saving is uncertain, check every requested row in the batch.
-When relying on an older row for reuse, use the project-wide `read` to select the latest row for that Plan, type, and phase within seven days. Compare that exact row, including its timestamp, with the original branch's `read --branch` result. If ownership or any requested row is unclear, report saving as unconfirmed.
+rejects the whole batch before publication. Readback covers every requested row in the batch;
+an older matching row on the branch alone does not confirm reuse.
 
 If a write fails, report the actual error and retain the input. If the diagnostic establishes that
 nothing was saved, say that this write did not save a record and skip the readback. Do not resend input the writer rejected as invalid.
