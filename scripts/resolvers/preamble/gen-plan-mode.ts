@@ -12,12 +12,15 @@ export function genPlanMode(tier: number, hostName = "claude"): string {
     const questions = tier === 1
         ? "In an interactive session, ask in chat and wait for the user's reply. In a spawned session, do not send a chat question. Take the recommended option only within the authority the user gave you. Leave any decision that needs the user's own approval pending."
         : "For questions, follow AskUserQuestion Format.";
+    const commands = hostName === "codex"
+        ? "`parax-browser.ts` or `parax-design.ts`"
+        : "`parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`";
     const exit = hostName === "codex" ? "End plan mode according to this host's rules" : "Call ExitPlanMode";
     return `## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run \`parax-browser.ts\`, \`parax-design.ts\`, \`parax-codex.ts\` or \`codex review\`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run ${commands}, and view or open generated artifacts as the skill directs.
 
-Write only to the ParaX state directory (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`) or the host's own plan file. The formal ParaX Plan belongs in \`projects/<slug>/\` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in \`projects/<slug>/\` under the state directory. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 

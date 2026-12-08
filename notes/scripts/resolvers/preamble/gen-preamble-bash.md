@@ -13,7 +13,7 @@
 
 运行期：
 缺少 <binDir>parax-preamble-start.ts → 只打印 PARAX_RUNTIME: unavailable (<binDir>parax-preamble-start.ts not found)，退出 0
-  └─ 模型按交互会话继续：跳过本级对应提示段，告知用户修复或重装运行时，继续不依赖运行时的已授权工作
+  └─ PARAX_SESSION_KIND=spawned 时按子会话继续，其余按交互会话继续。跳过本级对应提示段，告知用户修复或重装运行时，继续不依赖运行时的已授权工作
 文件存在 → 检查 --host → 判会话 → 检查状态根 → 取项目标识
   ├─ 参数错误 → 用法写到 stderr，退出 1
   ├─ 状态根或项目标识出错 → stdout 打印 ERROR，stderr 保留原因，退出 1
@@ -25,14 +25,14 @@
             后台升级出错 → 静默略过
 ```
 
-运行时缺失时，告知用户如何修复或重装。取得项目标识失败时，原样报告两路输出。两种情况下，余下步骤都按交互会话处理，继续已授权且不依赖缺失状态的工作。一级只跳过升级和路由提问；二级还跳过恢复和历史决定。
+运行时缺失时，根据 `PARAX_SESSION_KIND` 保留子会话身份，未设或取其他值时按交互会话继续，并告知用户如何修复或重装。取得项目标识失败时，原样报告两路输出，按交互会话继续。两种情况下都继续已授权且不依赖缺失状态的工作。一级只跳过升级和路由提问；二级还跳过恢复和历史决定。
 
 ## Branches
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | 生成期宿主与等级分支 | `hostName === "codex"` 传 `--host codex`，其他值回退 `--host claude`；`tier === 1` 只跳过升级和路由提示，其余跳过升级、路由、恢复与历史决定 | `genPreambleBash(binDir, hostName, tier)` | `test/gen-preamble-bash.test.ts`：核对宿主参数回退与两级失败说明差异 |
-| 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/preamble-bash-execution.test.ts` 核对缺入口时的退出码 0 和两路输出；`test/upgrade-check.test.ts` 核对宿主参数错误时的退出码 1 和两路输出 |
+| 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；模型按 `PARAX_SESSION_KIND=spawned` 保留子会话身份，其余按交互会话处理。参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/gen-preamble-bash.test.ts` 核对缺入口时的会话指引；`test/preamble-bash-execution.test.ts` 核对缺入口时的退出码 0 和两路输出；`test/upgrade-check.test.ts` 核对宿主参数错误时的退出码 1 和两路输出 |
 | 状态根覆盖值为相对路径，或取项目标识失败 | 打印 `ERROR: unable to derive the ParaX project slug.` 和实际错误并退出 1；余项跳过，模型报告两路输出后继续独立授权工作 | `assertAbsoluteStateRoot()` 后才调用 `deriveSlug()` | 相对目录无缓存，默认目录也无写入 |
 | 身份 | `PARAX_SESSION_KIND=spawned` 表示子会话，其他值及未设均为 `interactive`。`BRANCH` 取 `git branch --show-current`，查不到或结果为空时显示 `unknown` | 该分支名供提问简报展示 | 核对三行顺序、具名分支和游离分支 |
 | 子会话 | 打印身份后返回，宿主说明文件、偏好、升级标记和暂缓文件保持原样 | `parax-preamble-start.ts` | 子会话只输出三行；下一次交互启动才消费升级标记 |

@@ -33,10 +33,10 @@ describe("genPreambleBash", () => {
         expect(output).not.toContain("${PARAX_ROOT}");
     });
 
-    test("continues with safe defaults when the runtime is missing", () => {
+    test("preserves spawned sessions and defaults to interactive when the runtime is missing", () => {
         const note = genPreambleBash(BIN).split("\n\n")
             .find((paragraph) => paragraph.includes("`PARAX_RUNTIME: unavailable`"));
-        expect(note).toContain("use interactive mode");
+        expect(note).toContain("use spawned mode when `PARAX_SESSION_KIND=spawned`; otherwise use interactive mode.");
         expect(note).toContain("Skip upgrade and routing prompts, Context Recovery, and Prior Decisions");
         expect(note).toContain("how to repair or reinstall the runtime");
         expect(note).toContain("continue with authorized work that does not need it");

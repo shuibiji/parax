@@ -28,7 +28,7 @@ bun "${binDir}parax-preamble-start.ts" --host ${host}
 
 In any new shell that uses \`$SLUG\`, set it to the value printed on the \`SLUG:\` line.
 
-If startup reports \`PARAX_RUNTIME: unavailable\`, use interactive mode. Skip ${skipped}. Tell the user how to repair or reinstall the runtime, then continue with authorized work that does not need it.
+If startup reports \`PARAX_RUNTIME: unavailable\`, use spawned mode when \`PARAX_SESSION_KIND=spawned\`; otherwise use interactive mode. Skip ${skipped}. Tell the user how to repair or reinstall the runtime, then continue with authorized work that does not need it.
 
 If startup exits with \`ERROR:\`, report its stdout and stderr. Use interactive mode for the remaining instructions. Skip ${skipped} for this run. Continue with authorized work that does not need the missing state.`;
 }

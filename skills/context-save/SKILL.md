@@ -28,7 +28,7 @@ bun "${PARAX_ROOT}/bin/parax-preamble-start.ts" --host claude
 
 In any new shell that uses `$SLUG`, set it to the value printed on the `SLUG:` line.
 
-If startup reports `PARAX_RUNTIME: unavailable`, use interactive mode. Skip upgrade and routing prompts, Context Recovery, and Prior Decisions. Tell the user how to repair or reinstall the runtime, then continue with authorized work that does not need it.
+If startup reports `PARAX_RUNTIME: unavailable`, use spawned mode when `PARAX_SESSION_KIND=spawned`; otherwise use interactive mode. Skip upgrade and routing prompts, Context Recovery, and Prior Decisions. Tell the user how to repair or reinstall the runtime, then continue with authorized work that does not need it.
 
 If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mode for the remaining instructions. Skip upgrade and routing prompts, Context Recovery, and Prior Decisions for this run. Continue with authorized work that does not need the missing state.
 
@@ -36,7 +36,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
-Write only to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`) or the host's own plan file. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
+You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
 ## Skill Invocation During Plan Mode
 
