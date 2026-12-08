@@ -1,15 +1,34 @@
 /**
  * @fileoverview 验证浏览器能力探测和 Chromium 安装流程
  */
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {describe, expect, test} from "bun:test";
 
 import {
     ensureBrowserChromium,
+    installBrowserChromium,
+    installBrowserChromiumDetailed,
     probeBrowserCapability,
     resolveBrowserExecutablePath,
 } from "../lib/browser-setup.ts";
 
 describe("Browser setup prerequisite", () => {
+    test("both installers execute the Playwright CLI from the runtime", async () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
+        try {
+            const pkg = join(root, "node_modules", "playwright");
+            mkdirSync(pkg, {recursive: true});
+            writeFileSync(join(pkg, "cli.js"), 'require("node:fs").appendFileSync("calls", JSON.stringify(process.argv.slice(2)) + "\\n");');
+            expect(installBrowserChromium(root, true)).toBe(true);
+            expect(await installBrowserChromiumDetailed(root)).toEqual({ok: true, error: ""});
+            expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(Array(2).fill('["install","chromium"]'));
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     test("resolves explicit managed and system Chromium paths in order", () => {
         /**
          * 返回测试指定的系统浏览器路径

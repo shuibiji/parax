@@ -231,7 +231,7 @@ await Bun.write(ready, JSON.stringify({pid: process.pid, port: server.port, mark
             expect(isAlive(foreign.pid)).toBe(true);
             expect(existsSync(env.PARAX_STATE_ROOT)).toBe(false);
             expect(readFileSync(cacheSentinel, "utf8")).toBe("shared\n");
-            expect(result.stdout).toContain("npm package or Git source checkout was not removed");
+            expect(result.stdout).toContain("Git source checkout and shared Bun installation were not removed");
         } finally {
             cleanupProcesses(pids);
             rmSync(sandbox, {recursive: true, force: true});

@@ -44,7 +44,7 @@ function headings(content: string): string[] {
 
 /**
  * 返回理念文档的包和宿主分发缺口
- * @param packageFiles npm 包文件清单
+ * @param packageFiles 发布归档文件清单
  * @param hosts 待检查宿主
  * @returns 分发缺口列表
  */
@@ -54,10 +54,10 @@ function distributionProblems(
 ): string[] {
     const problems: string[] = [];
     if (!packageFiles.includes("PARAX.md")) {
-        problems.push("npm package omits PARAX.md");
+        problems.push("release archive omits PARAX.md");
     }
     if (!packageFiles.includes("PARAX.zh-CN.md")) {
-        problems.push("npm package omits PARAX.zh-CN.md");
+        problems.push("release archive omits PARAX.zh-CN.md");
     }
     for (const host of hosts) {
         if (!host.runtimeRoot.globalSymlinks.includes("PARAX.md")) {
@@ -68,7 +68,7 @@ function distributionProblems(
 }
 
 /**
- * 读取 npm 包公开文件清单
+ * 读取 发布归档公开文件清单
  * @returns package.json 中的 files 字段
  */
 function packageFiles(): string[] {
@@ -161,7 +161,7 @@ describe("ParaX philosophy contract", () => {
         expect(preamble).not.toContain("Ask AI to design an image");
     });
 
-    test("ships the complete document through npm and both host runtimes", () => {
+    test("ships the complete document through release archives and both host runtimes", () => {
         const hosts = [getHostConfig("claude"), getHostConfig("codex")];
         expect(distributionProblems(packageFiles(), hosts)).toEqual([]);
     });

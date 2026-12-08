@@ -304,7 +304,7 @@ describe("legacy Codex local plugin lifecycle", () => {
                 package: "parax-skills",
                 version: PACKAGE_VERSION,
                 host: "codex",
-                installation: {method: "npm", mode: "global"},
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
             }, null, 2) + "\n");
 
             expect(() => syncCodexPlugin(runtime, IDENTITY, ROOT, pluginEnvironment(value.env)))

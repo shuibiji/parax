@@ -3,6 +3,7 @@
  */
 
 import {spawnSync} from "node:child_process";
+import {join} from "node:path";
 import {existsSync} from "node:fs";
 
 import {chromium} from "playwright";
@@ -173,7 +174,7 @@ export function probeBrowserChromium(runtimeRoot: string): boolean {
  * @returns 安装命令是否成功
  */
 export function installBrowserChromium(runtimeRoot: string, quiet = false): boolean {
-    const result = spawnSync(process.execPath, ["x", "playwright", "install", "chromium"], {
+    const result = spawnSync(process.execPath, [join(runtimeRoot, "node_modules", "playwright", "cli.js"), "install", "chromium"], {
         cwd: runtimeRoot,
         stdio: quiet ? "ignore" : "inherit",
         timeout: 300_000,
@@ -191,7 +192,7 @@ export async function installBrowserChromiumDetailed(
 ): Promise<BrowserChromiumInstallResult> {
     const result = await runSetupCommand(
         process.execPath,
-        ["x", "playwright", "install", "chromium"],
+        [join(runtimeRoot, "node_modules", "playwright", "cli.js"), "install", "chromium"],
         {cwd: runtimeRoot, timeoutMs: 300_000},
     );
     return {

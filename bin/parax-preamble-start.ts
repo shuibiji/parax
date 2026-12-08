@@ -20,7 +20,7 @@ function git(...args: string[]): string {
 /**
  * 按宿主和会话类型输出启动结果
  */
-function main(): number {
+async function main(): Promise<number> {
     const [option, host, ...rest] = process.argv.slice(2);
     if (option !== "--host" || (host !== "claude" && host !== "codex") || rest.length) {
         console.error("Usage: parax-preamble-start.ts --host claude|codex");
@@ -56,7 +56,7 @@ function main(): number {
         console.log("ROUTING_DECLINED:");
     }
     try {
-        runUpgradeCheck(false, () => {});
+        await runUpgradeCheck(false, () => {});
     } catch {
         // 后台检查失败时继续当前工作
     }
@@ -64,5 +64,5 @@ function main(): number {
 }
 
 if (import.meta.main) {
-    process.exitCode = main();
+    process.exitCode = await main();
 }

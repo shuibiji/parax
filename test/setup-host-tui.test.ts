@@ -3,7 +3,7 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, mkdtempSync, rmSync,
+    existsSync, readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -126,11 +126,11 @@ beforeAll(() => {
         mkdirSync(home, {recursive: true});
     }
 
-    nonInteractiveResult = run([process.execPath, SETUP, "--quiet"], nonInteractiveHome);
+    nonInteractiveResult = run([process.execPath, SETUP, "--quiet"], nonInteractiveHome, {PATH: nonInteractiveHome});
     inheritedHostResult = run(
         [process.execPath, SETUP, "--quiet"],
         inheritedHostHome,
-        {PARAX_HOST: "claude"},
+        {PARAX_HOST: "claude", PATH: inheritedHostHome},
     );
     removedSkillsFlagResult = run([
         process.execPath, SETUP, "--host", "claude", "--skills", "plan", "--quiet",
@@ -143,81 +143,59 @@ afterAll(() => {
     }
 });
 
-describe("host-only setup prompt", () => {
-    test("returns exactly the selected hosts from a registry-driven multiselect", async () => {
-        const {promptForHosts} = await import("../lib/interactive-prompts.ts");
-        const seen: MultiselectOptions[] = [];
-        const api: FakePromptApi = {
-            ...BASE_PROMPT_API,
-            /**
-             * 返回两个宿主选择
-             * @param input 多选配置
-             */
-            async multiselect(input) {
-                seen.push(input);
-                return ["claude", "codex"];
-            },
-        };
-        const hosts = [
-            {name: "claude", label: "Claude Code", available: true},
-            {name: "codex", label: "Codex", available: false},
-        ];
-
-        expect(await promptForHosts(hosts, ["claude"], api)).toEqual(["claude", "codex"]);
-        expect(seen[0]?.options.map((option) => option.value)).toEqual(["claude", "codex"]);
-        expect(seen[0]?.initialValues).toEqual(["claude"]);
-        expect(seen[0]?.required).toBe(true);
-        expect(seen[0]?.options.find((option) => option.value === "claude")?.hint).toBe("detected on PATH · default");
-        expect(seen[0]?.options.find((option) => option.value === "codex")?.hint).toBe("not detected on PATH");
-    });
-
-    test("cancellation returns without selecting or installing a host", async () => {
-        const {promptForHosts} = await import("../lib/interactive-prompts.ts");
-        const cancelled = Symbol("cancelled");
-        let message = "";
-        const api: FakePromptApi = {
-            ...BASE_PROMPT_API,
-            /**
-             * 返回取消标记
-             */
-            async multiselect() {
-                return cancelled;
-            },
-            /**
-             * 识别取消标记
-             * @param value 提示结果
-             * @returns 是否为取消标记
-             */
-            isCancel: (value) => value === cancelled,
-            /**
-             * 记录取消消息
-             * @param value 取消消息
-             */
-            cancel(value) {
-                message = value;
-            },
-        };
-
-        expect(await promptForHosts(
-            [{name: "claude", label: "Claude Code", available: true}],
-            ["claude"],
-            api,
-        )).toBeNull();
-        expect(message).toBe("Setup cancelled");
-    });
-});
-
 describe("production setup host behavior", () => {
-    test("non-interactive setup without a host fails instead of silently choosing Claude", () => {
+    test("default auto fails when neither native host is available", () => {
         expect(nonInteractiveResult.exitCode).not.toBe(0);
-        expect(nonInteractiveResult.stderr).toContain("--host");
+        expect(nonInteractiveResult.stderr).toContain("--host auto found no supported host CLI");
     });
 
     test("an inherited PARAX_HOST does not count as an explicit setup choice", () => {
         expect(inheritedHostResult.exitCode).not.toBe(0);
-        expect(inheritedHostResult.stderr).toContain("--host");
+        expect(inheritedHostResult.stderr).toContain("--host auto found no supported host CLI");
         expect(existsSync(join(inheritedHostHome, ".parax", "runtime"))).toBe(false);
     });
+
+    test("a cancelled interactive profile returns failure before installing", () => {
+        const home = join(sandbox, "cancelled");
+        const preload = join(sandbox, "cancel.ts");
+        writeFileSync(preload, `import {mock} from "bun:test";
+Object.defineProperty(process.stdin, "isTTY", {value: true});
+Object.defineProperty(process.stdout, "isTTY", {value: true});
+const path = ${JSON.stringify(join(ROOT, "lib", "interactive-prompts.ts"))};
+const api = await import(path);
+mock.module(path, () => ({...api, promptForSetupProfile: async () => null}));`);
+        const result = run([process.execPath, "--preload", preload, SETUP, "--host", "claude"], home);
+        expect(result.stdout).toContain("Guided setup");
+        expect(result.stderr).toBe("");
+        expect(result.exitCode).toBe(1);
+        expect(existsSync(join(home, ".parax", "runtime"))).toBe(false);
+    });
+
+    if (process.platform === "linux") {
+        test("auto ignores a Windows shim and finds a later Linux Claude CLI", () => {
+            const windows = join(sandbox, "windows");
+            const linux = join(sandbox, "linux");
+            for (const dir of [windows, linux]) {
+                mkdirSync(dir);
+                writeFileSync(join(dir, "claude"), "#!/bin/sh\nexit 0\n", {mode: 0o755});
+            }
+            // 可用的辅助工具和被跳过的 shim 位于同一目录
+            const helper = join(sandbox, "helper-invoked");
+            writeFileSync(join(windows, "node"), `#!/bin/sh\nprintf invoked > "${helper}"\nprintf 'v24.0.0\\n'\n`, {mode: 0o755});
+            writeFileSync(join(linux, "claude"), `#!/bin/sh\nprintf '%s\\n' '[{"id":"context-mode@context-mode","enabled":true,"version":"1.0.0"}]'\n`, {mode: 0o755});
+            const invoked = join(sandbox, "windows-codex-invoked");
+            writeFileSync(join(windows, "codex"), `#!/bin/sh\nprintf invoked > "${invoked}"\nexit 0\n`, {mode: 0o755});
+            writeFileSync(join(linux, "wslpath"), `#!/bin/sh\ncase "$2" in */windows|*/windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2" ;; esac\n`, {mode: 0o755});
+            const home = join(sandbox, "linux\\home");
+            const result = run([process.execPath, SETUP, "--custom", "--with", "context-mode", "--quiet"], home, {PATH: `${windows}:${linux}`, CODEX_API_KEY: "test-only"});
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(existsSync(join(home, ".codex", "parax"))).toBe(false);
+            expect(existsSync(invoked)).toBe(false);
+            expect(readFileSync(helper, "utf8")).toBe("invoked");
+            const hooks = JSON.parse(readFileSync(join(home, ".claude/skills/parax/hooks/hooks.json"), "utf8"));
+            expect(hooks.hooks.Stop[0].hooks[0].command).toContain(join(home, ".parax/runtime"));
+        });
+    }
 
     test("the discarded per-skill flag is rejected before creating a runtime", () => {
         expect(removedSkillsFlagResult.exitCode).not.toBe(0);

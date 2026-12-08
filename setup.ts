@@ -18,7 +18,7 @@ import {
 } from "node:fs";
 import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
-import {dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {delimiter, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-transaction.ts";
 import {
     ensureBrowserChromiumAsync,
@@ -27,6 +27,9 @@ import {
     type BrowserChromiumProbeResult,
 } from "./lib/browser-setup.ts";
 import {
+    DEFAULT_RELEASE_BASE_URL,
+    readRuntimeOwnership,
+    releaseBaseUrl,
     isOwnedRuntime,
     isOwnedRuntimeRoot,
     pathEntryExists,
@@ -57,7 +60,6 @@ import {
     confirmSetupPlan,
     formatConfigChanges,
     promptForConfigChanges,
-    promptForHosts,
     promptForSetupCapabilities,
     promptForSetupProfile,
     type InteractiveConfigChange,
@@ -132,8 +134,6 @@ const CLAUDE_SETTINGS = join(
     process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"),
     "settings.json",
 );
-// 旧版 Hook 所有权标记
-const HOOK_SOURCE = "parax-npm-setup";
 // Setup 安装事务的锁定目标
 const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
 // 完整 Setup 安装事务的等待上限
@@ -149,6 +149,7 @@ const SETUP_USAGE = [
     "  --with <list>  custom capabilities: browser,codex,context-mode or none",
     "  --model <name> model rules for the Codex skills in this setup only",
     "  --repair       repair every existing parax-owned host installation",
+    "  --allow-downgrade  allow installing an older version",
     "  --quiet        suppress setup progress",
     "  -h, --help     show this help and exit",
 ].join("\n");
@@ -157,44 +158,50 @@ const SETUP_USAGE = [
  * 读取并核验当前安装来源
  * @returns 经过校验的安装来源
  */
-function runtimeInstallation(): RuntimeInstallation {
+function runtimeInstallation(): RuntimeInstallation | null {
     const method = process.env["PARAX_INSTALL_METHOD"];
-    if (method === undefined || method === "package" || method === "npm") {
-        const declaredMode = process.env["PARAX_INSTALL_MODE"];
-        if (method === "npm" && declaredMode !== "global" && declaredMode !== "npx") {
-            throw new Error("PARAX_INSTALL_MODE must be 'global' or 'npx' for an npm installation");
-        }
-        const cache = process.env["npm_config_cache"];
-        let relativeToNpx = "..";
-        if (cache) {
-            relativeToNpx = relative(join(resolve(cache), "_npx"), resolve(REPO_ROOT));
-        }
-        const fromNpxCache = relativeToNpx !== ""
-            && relativeToNpx !== ".."
-            && !relativeToNpx.startsWith(`..${sep}`);
-        let mode: "global" | "npx" = "global";
-        if (
-            declaredMode === "npx"
-            || (
-                declaredMode === undefined
-                && (fromNpxCache || process.env["npm_command"] === "exec")
-            )
-        ) {
-            mode = "npx";
-        }
-        return {method: "npm", mode};
+    const source = process.env["PARAX_INSTALL_SOURCE"];
+    if (method === "release") {
+        return {method, baseUrl: releaseBaseUrl(source ?? DEFAULT_RELEASE_BASE_URL)};
     }
-    if (method !== "git") {
+    const checkout = existsSync(join(REPO_ROOT, ".git"));
+    if (method === "git" || (method === undefined && checkout)) {
+        if (!checkout || (method === "git" && resolve(source ?? REPO_ROOT) !== resolve(REPO_ROOT))) {
+            throw new Error("Git installation source does not match the parax checkout");
+        }
+        return {method: "git", source: resolve(REPO_ROOT)};
+    }
+    if (method !== undefined) {
         throw new Error(`unsupported PARAX_INSTALL_METHOD '${method}'`);
     }
-    const declared = process.env["PARAX_INSTALL_SOURCE"];
-    if (!declared || resolve(declared) !== resolve(REPO_ROOT) || !existsSync(join(REPO_ROOT, ".git"))) {
-        throw new Error("Git installation source does not match the parax checkout");
-    }
-    return {method: "git", source: resolve(REPO_ROOT)};
+    return null;
 }
 
-const INSTALLATION = runtimeInstallation();
+/**
+ * 在归档中重跑 Setup 时，优先沿用目的宿主的发布基址
+ * @param target 本次写入的宿主
+ */
+function installationForHost(target: HostConfig): RuntimeInstallation {
+    if (INSTALLATION) {
+        return INSTALLATION;
+    }
+    for (const host of [target, ...ALL_HOST_CONFIGS.filter(host => host !== target)]) {
+        const roots = host.name === "codex" ? [runtimeRoot(host), LEGACY_CODEX_RUNTIME_ROOT] : [runtimeRoot(host)];
+        for (const root of roots) {
+            const installation = readRuntimeOwnership(root)?.installation;
+            if (installation?.method === "release") {
+                return installation;
+            }
+        }
+    }
+    return {method: "release", baseUrl: DEFAULT_RELEASE_BASE_URL};
+}
+
+// 本次 Setup 的安装来源和降级授权
+let INSTALLATION: RuntimeInstallation | null;
+let allowDowngrade = false;
+// auto 模式用于识别 Windows 盘命令的工具
+let wslpath: string | null = null;
 
 /**
  * 返回 Codex 全局 Skill 发现目录
@@ -206,7 +213,7 @@ function codexSkillsRoot(host: HostConfig): string {
     if (host.install.linkingStrategy !== "symlink-generated" || !root) {
         throw new Error("Codex host is missing a global Skill root");
     }
-    return join(homedir(), root);
+    return join(CODEX_HOME, "skills");
 }
 
 // Claude Hook 命令
@@ -217,7 +224,6 @@ interface HookCommand {
 }
 // Claude Hook 事件条目
 interface HookEntry {
-    _parax_source?: string;
     matcher?: string;
     hooks?: HookCommand[];
     [key: string]: unknown;
@@ -535,7 +541,7 @@ function assertRuntimeAvailable(host: HostConfig): void {
     if (!parseReleaseVersion(PACKAGE_VERSION)) {
         throw new Error(`invalid ParaX source version: ${PACKAGE_VERSION}`);
     }
-    if (hasOwnedHostInstallation(host)) {
+    if (!allowDowngrade && hasOwnedHostInstallation(host)) {
         const newer = installedRuntimeVersions(host)
             .find((version) => compareReleaseVersions(version, PACKAGE_VERSION) > 0);
         if (newer) {
@@ -584,12 +590,37 @@ function installableCodexSkills(host: HostConfig): Array<{name: string; external
 }
 
 /**
- * 检查命令是否位于 PATH
- * @param command 命令名称
- * @returns 命令是否可用
+ * 为指定宿主优先选用原生命令，保留子进程需要的其他搜索目录
+ * @param command 宿主命令
+ * @param env 子进程环境
+ */
+function hostEnvironment(command: string, env = process.env): NodeJS.ProcessEnv | null {
+    if (!wslpath) {
+        return env;
+    }
+    for (const dir of (env.PATH ?? "").split(delimiter)) {
+        const candidate = Bun.which(command, {PATH: dir});
+        if (candidate && !/^[A-Za-z]:\\/.test(spawnSync(wslpath, ["-w", candidate], {encoding: "utf8"}).stdout ?? "")) {
+            return {...env, PATH: `${dirname(candidate)}${delimiter}${env.PATH}`};
+        }
+    }
+    return null;
+}
+
+/**
+ * 检查宿主命令是否可用
+ * @param command 宿主命令
  */
 function cliOnPath(command: string): boolean {
-    return Bun.which(command) !== null;
+    return wslpath ? hostEnvironment(command) !== null : Bun.which(command) !== null;
+}
+
+/**
+ * 用选中的原生 Codex 检查双声状态
+ */
+function probeSetupCodex(): CodexSecondVoiceStatus {
+    const env = hostEnvironment("codex", codexRuntimeEnvironment());
+    return env ? probeCodexSecondVoice(REPO_ROOT, env) : {state: "missing", reason: "native Codex CLI not found", version: ""};
 }
 
 /**
@@ -640,7 +671,7 @@ function isCurrentFlatClaudeSkill(skillDir: string): boolean {
         }
         const source = resolve(dirname(skillDir), readlinkSync(skillDir));
         const canonical = join(CLAUDE_RUNTIME_ROOT, "claude-skills");
-        return isOwnedRuntime(CLAUDE_HOST) && source.startsWith(`${canonical}/`);
+        return isOwnedRuntime(CLAUDE_HOST) && source.startsWith(`${canonical}${sep}`);
     } catch {
         return false;
     }
@@ -692,7 +723,7 @@ function isCurrentCodexSkill(skillDir: string, host: HostConfig): boolean {
         const source = resolve(dirname(skillDir), readlinkSync(skillDir));
         const canonical = join(runtimeRoot(host), "codex-skills");
         return isOwnedRuntime(host)
-            && (source === canonical || source.startsWith(`${canonical}/`));
+            && (source === canonical || source.startsWith(`${canonical}${sep}`));
     } catch {
         return false;
     }
@@ -770,7 +801,7 @@ function assertSkillsAvailable(host: HostConfig): void {
             LEGACY_CODEX_RUNTIME_ROOT,
             LEGACY_CODEX_PLUGIN_IDENTITY,
         );
-        const marketplace = listCodexMarketplaces(REPO_ROOT)
+        const marketplace = listCodexMarketplaces(REPO_ROOT, hostEnvironment("codex")!)
             .find((row) => row.name === LEGACY_CODEX_PLUGIN_IDENTITY.marketplace);
         if (
             marketplace
@@ -781,7 +812,7 @@ function assertSkillsAvailable(host: HostConfig): void {
             );
         }
         const pluginId = codexPluginId(LEGACY_CODEX_PLUGIN_IDENTITY);
-        const plugin = listInstalledCodexPlugins(REPO_ROOT)
+        const plugin = listInstalledCodexPlugins(REPO_ROOT, hostEnvironment("codex")!)
             .find((row) => row.pluginId === pluginId);
         if (plugin && !pluginMatches(plugin, legacyPaths, LEGACY_CODEX_PLUGIN_IDENTITY)) {
             throw new Error(`refusing to replace foreign Codex plugin ${pluginId}`);
@@ -825,7 +856,7 @@ function writeClaudePluginManifest(pluginRoot: string): void {
         version?: unknown;
     };
     if (typeof metadata.version !== "string" || !/^\d+\.\d+\.\d+$/.test(metadata.version)) {
-        throw new Error("package.json must contain an npm-compatible version");
+        throw new Error("package.json must contain a valid version");
     }
     const manifestDir = join(pluginRoot, ".claude-plugin");
     mkdirSync(manifestDir, {recursive: true});
@@ -922,9 +953,8 @@ function writeClaudePluginHooks(pluginRoot: string): void {
     mkdirSync(dirname(target), {recursive: true});
     writeFileSync(
         target,
-        readFileSync(join(REPO_ROOT, "hooks", "hooks.json"), "utf8")
-            .split("${PARAX_ROOT}")
-            .join(CLAUDE_RUNTIME_ROOT),
+        JSON.stringify(JSON.parse(readFileSync(join(REPO_ROOT, "hooks", "hooks.json"), "utf8"),
+            (_key, value) => typeof value === "string" ? value.replaceAll("${PARAX_ROOT}", () => CLAUDE_RUNTIME_ROOT) : value), null, 2) + "\n",
         "utf8",
     );
 }
@@ -940,14 +970,12 @@ function removeLegacyClaudeHooks(): void {
         for (const event of Object.keys(hooks)) {
             const entries = hooks[event] ?? [];
             hooks[event] = entries.filter((entry) => {
-                const ownedByMarker = entry._parax_source === HOOK_SOURCE;
-                const ownedByCommand = (entry.hooks ?? []).some(
+                const owned = (entry.hooks ?? []).some(
                     (hook) => (
                         hook.command.includes(CLAUDE_RUNTIME_ROOT)
                         && hook.command.includes("/hosts/claude/hooks/")
                     ),
                 );
-                const owned = ownedByMarker || ownedByCommand;
                 changed ||= owned;
                 return !owned;
             });
@@ -967,6 +995,7 @@ function removeLegacyClaudeHooks(): void {
  * @param host Claude 宿主配置
  */
 function installClaude(host: HostConfig): void {
+    const installation = installationForHost(host);
     const recovery = stopAllClaudeRecoveryWorkers();
     if (recovery.refused > 0 || recovery.stale > 0) {
         throw new Error(
@@ -976,14 +1005,14 @@ function installClaude(host: HostConfig): void {
     }
     if (isOwnedRuntime(host)) {
         // 先写 ownership marker，再覆盖可能作为所有权证据的 bin 链，避免复制中途失去证明
-        writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
+        writeRuntimeOwnership(host, REPO_ROOT, installation);
     }
     mkdirSync(CLAUDE_RUNTIME_ROOT, {recursive: true});
     copyHostRuntimeAssets(host, CLAUDE_RUNTIME_ROOT);
     copyRuntimeDependencies(CLAUDE_RUNTIME_ROOT);
     const installed = installClaudeSkills();
     removeLegacyClaudeHooks();
-    writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
+    writeRuntimeOwnership(host, REPO_ROOT, installation);
     log(`parax: installed ${installed} Claude skills at ${CLAUDE_PLUGIN_ROOT}`);
     log(`  runtime root: ${CLAUDE_RUNTIME_ROOT}`);
 }
@@ -1033,10 +1062,11 @@ function removeOwnedCodexBuildOutput(host: HostConfig): void {
  * @param host Codex 宿主配置
  */
 function installCodex(host: HostConfig): void {
+    const installation = installationForHost(host);
     const buildRoot = mkdtempSync(join(tmpdir(), "parax-codex-build-"));
     try {
         log(`parax: building ${host.name} skills...`);
-        const build = spawnSync("bun", [join(REPO_ROOT, "scripts", "gen-skill-docs.ts"), "--model", CODEX_MODEL.model], {
+        const build = spawnSync(process.execPath, [join(REPO_ROOT, "scripts", "gen-skill-docs.ts"), "--model", CODEX_MODEL.model], {
             cwd: REPO_ROOT,
             env: {
                 ...process.env,
@@ -1058,14 +1088,14 @@ function installCodex(host: HostConfig): void {
         }
         if (isOwnedRuntime(host)) {
             // 复制运行时前先保留所有权证据
-            writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
+            writeRuntimeOwnership(host, REPO_ROOT, installation);
         }
 
         const root = runtimeRoot(host);
         mkdirSync(root, {recursive: true});
         copyHostRuntimeAssets(host, root);
         copyRuntimeDependencies(root);
-        writeRuntimeOwnership(host, REPO_ROOT, INSTALLATION);
+        writeRuntimeOwnership(host, REPO_ROOT, installation);
 
         const generatedDir = join(buildRoot, host.hostSubdir, "skills");
         const canonicalRoot = join(root, "codex-skills");
@@ -1101,6 +1131,7 @@ function installCodex(host: HostConfig): void {
                 LEGACY_CODEX_RUNTIME_ROOT,
                 LEGACY_CODEX_PLUGIN_IDENTITY,
                 REPO_ROOT,
+                hostEnvironment("codex")!,
             );
             if (removed.foreignRegistration) {
                 throw new Error("refusing to remove a foreign Codex plugin registration");
@@ -1231,7 +1262,7 @@ async function ensureCodexAvailable(
             }
         },
     );
-    const status = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
+    const status = probeSetupCodex();
     if (
         status.state === "missing"
         || status.state === "version-bad"
@@ -1333,6 +1364,7 @@ async function enableContextMode(
                     const result = await enableContextModeHost(
                         setupContextModeHost(host),
                         process.cwd(),
+                        hostEnvironment(host.cliCommand)!,
                     );
                     if (!result.ok) {
                         throw new Error(result.error);
@@ -1446,12 +1478,11 @@ async function installTargetsUnlocked(
         ? new Map<string, ContextModeHostStatus>(
             targets.map((host) => [
                 host.name,
-                probeContextModeHost(setupContextModeHost(host), process.cwd()),
+                probeContextModeHost(setupContextModeHost(host), process.cwd(), hostEnvironment(host.cliCommand)!),
             ]),
         )
         : new Map<string, ContextModeHostStatus>();
-    const codexEnvironment = codexRuntimeEnvironment();
-    const initialCodex = probeCodexSecondVoice(REPO_ROOT, codexEnvironment);
+    const initialCodex = probeSetupCodex();
     let codexState: "ready" | "optional" = "optional";
     if (initialCodex.state === "ready") {
         codexState = "ready";
@@ -1601,7 +1632,7 @@ async function installTargetsUnlocked(
         }
     }
 
-    const finalCodex = probeCodexSecondVoice(REPO_ROOT, codexEnvironment);
+    const finalCodex = probeSetupCodex();
     const hostRemediation: string[] = [];
     const hostLines = targets.map((host) => {
         let value = "failed";
@@ -1739,9 +1770,9 @@ function setupCapabilityPromptState(targets: readonly HostConfig[]): {
     contextModeVersion?: string;
 } {
     const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
-    const codex = probeCodexSecondVoice(REPO_ROOT, codexRuntimeEnvironment());
+    const codex = probeSetupCodex();
     const contextModeStatuses = targets.map((host) =>
-        probeContextModeHost(setupContextModeHost(host), process.cwd()));
+        probeContextModeHost(setupContextModeHost(host), process.cwd(), hostEnvironment(host.cliCommand)!));
     const contextModeAvailable = contextModeStatuses.some((status) =>
         status.installed && status.enabled);
     const contextModeVersions = [...new Set(contextModeStatuses
@@ -1878,8 +1909,9 @@ async function main(): Promise<void> {
         process.stdout.write(`${SETUP_USAGE}\n`);
         return;
     }
+    INSTALLATION = runtimeInstallation();
     if (!existsSync(SKILLS_DIR)) {
-        console.error(`skills/ not found at ${SKILLS_DIR} — reinstall the parax npm package`);
+        console.error(`skills/ not found at ${SKILLS_DIR} — reinstall ParaX`);
         process.exit(1);
     }
 
@@ -1891,7 +1923,7 @@ async function main(): Promise<void> {
         process.exit(1);
     }
 
-    let hostArg: string | null = null;
+    let hostArg = "auto";
     let hostWasExplicit = false;
     let repair = false;
     let profileArg: SetupProfile | null = null;
@@ -1923,6 +1955,8 @@ async function main(): Promise<void> {
             if (!modelArg) {
                 throw new Error("--model requires a value");
             }
+        } else if (arg === "--allow-downgrade") {
+            allowDowngrade = true;
         } else if (arg === "--repair") {
             repair = true;
         } else if (arg === "-q" || arg === "--quiet") {
@@ -1955,23 +1989,8 @@ async function main(): Promise<void> {
     }
 
     let targets: HostConfig[];
-    if (hostArg === null) {
-        if (!process.stdin.isTTY || !process.stdout.isTTY) {
-            throw new Error(
-                "interactive setup needs a terminal; pass --host claude|codex|both|auto",
-            );
-        }
-        const options = ALL_HOST_CONFIGS.map((config) => ({
-            name: config.name,
-            label: config.displayName,
-            available: hostCliAvailable(config),
-        }));
-        const selected = await promptForHosts(options, ["claude"]);
-        if (selected === null) {
-            return;
-        }
-        targets = selected.map(getHostConfig);
-    } else if (hostArg === "auto") {
+    if (hostArg === "auto") {
+        wslpath = process.platform === "linux" ? Bun.which("wslpath") : null;
         targets = ALL_HOST_CONFIGS.filter(hostCliAvailable);
         if (targets.length === 0) {
             throw new Error("--host auto found no supported host CLI; choose --host claude, codex, or both");
@@ -1985,6 +2004,7 @@ async function main(): Promise<void> {
     chooseCodexModel(targets, modelArg);
     const selection = await resolveSetupSelection(targets, tui, profileArg, capabilityArg);
     if (selection === null) {
+        process.exitCode = 1;
         return;
     }
     await installTargets(targets, tui, {selection});

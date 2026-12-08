@@ -350,7 +350,7 @@ describe("non-interactive Setup profiles", () => {
             package: "parax-skills",
             version: "999.0.0",
             host: "claude",
-            installation: {method: "npm",mode: "global"},
+            installation: {method: "release", baseUrl: "https://example.test/releases"},
         }));
         const before = readFileSync(join(runtime,"package.json"),"utf8");
         const child = Bun.spawnSync([
@@ -382,6 +382,9 @@ describe("non-interactive Setup profiles", () => {
         expect(child.stderr.toString()).toContain("refusing to downgrade claude runtime from 999.0.0");
         expect(readFileSync(join(runtime,"package.json"),"utf8")).toBe(before);
         expect(existsSync(join(fx.home,".claude","skills","parax"))).toBe(false);
+        const approved = runSetup(["--repair", "--allow-downgrade", "--quiet"], BROWSER_EXECUTABLE, {}, fx);
+        expect(approved.exitCode, approved.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(join(runtime, "package.json"), "utf8")).version).toBe(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
     });
 
     test("stops an owned recovery worker before replacing the Claude runtime", async () => {
@@ -415,6 +418,7 @@ describe("non-interactive Setup profiles", () => {
             worker.once("exit", () => resolveStopped(true));
         });
         try {
+            const startedAt = new Date().toISOString();
             writeClaudeRecoverySession({
                 version: 1,
                 sessionId,
@@ -425,11 +429,11 @@ describe("non-interactive Setup profiles", () => {
                 status: "waiting",
                 failures: 1,
                 lastError: "server_error",
-                updatedAt: new Date().toISOString(),
+                updatedAt: startedAt,
                 worker: {
                     pid: worker.pid!,
                     token,
-                    startedAt: new Date().toISOString(),
+                    startedAt,
                 },
             }, childEnv);
             const setup = Bun.spawnSync([
@@ -569,14 +573,13 @@ describe("Codex model selection", () => {
     test("quiet setup forwards successful build stderr once and installs the generated skills", () => {
         const fx = fixture();
         const bun = join(fx.sandbox, "bin", "bun");
-        writeFileSync(bun, `#!/bin/sh
-if [ "$1" = "${join(ROOT, "scripts", "gen-skill-docs.ts")}" ]; then
-    echo 'test build diagnostic' >&2
-fi
-exec "${process.execPath}" "$@"
-`);
+        writeFileSync(bun, "#!/bin/sh\nexit 91\n");
         chmodSync(bun, 0o755);
-        const result = runCodexSetup(CODEX_ONLY, codexHome(), fx);
+        const preload = join(fx.sandbox, "build-diagnostic.ts");
+        writeFileSync(preload, `if (process.argv[1] === ${JSON.stringify(join(ROOT, "scripts", "gen-skill-docs.ts"))}) { console.error("test build diagnostic"); }`);
+        const home = codexHome();
+        const result = runSetup(CODEX_ONLY, BROWSER_EXECUTABLE, {CODEX_HOME: home, BUN_OPTIONS: `--preload=${preload}`}, fx);
+        expect(existsSync(join(home, "skills", "parax-review", "SKILL.md"))).toBe(true);
         expect(result.exitCode, result.stderr).toBe(0);
         expect(result.stderr.split("\n").filter((line) => line === "test build diagnostic")).toHaveLength(1);
         expect(result.stdout).not.toContain("test build diagnostic");

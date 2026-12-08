@@ -90,7 +90,7 @@ describe("Skill discovery descriptions", () => {
         expect(DESCRIPTION["qa-only"]).toContain("reports the evidence");
         expect(DESCRIPTION["qa-only"]).toContain("Git state stay unchanged");
         expect(DESCRIPTION.ship).toContain("does not deploy the application");
-        expect(DESCRIPTION.upgrade).toContain("global npm, npx, or Git");
+        expect(DESCRIPTION.upgrade).toContain("recorded release or Git installation mode");
         expect(DESCRIPTION.upgrade).toContain("Upgrades ParaX while preserving its recorded");
     });
 

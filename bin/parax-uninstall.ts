@@ -59,8 +59,6 @@ const PACKAGE_VERSION = (JSON.parse(
 ) as {version: string}).version;
 // 卸载命令接受的参数闭集
 const UNINSTALL_FLAGS = ["--force", "--keep-state", "--help", "-h"] as const;
-// ParaX 设置钩子的来源标记
-const HOOK_SOURCE = "parax-npm-setup";
 // 当前命令行参数
 const ARGS = process.argv.slice(2);
 // 不在参数闭集中的命令行参数
@@ -81,7 +79,7 @@ if (ARGS.includes("--help") || ARGS.includes("-h")) {
         "  --force       delete without the confirmation preview",
         "  --keep-state  preserve parax plans, ledgers, learnings, and preferences",
         "",
-        "This command leaves the global npm package or Git source checkout in place.",
+        "This command leaves the shared Bun installation and Git source checkout in place.",
         "",
     ].join("\n"));
     process.exit(0);
@@ -129,14 +127,13 @@ function codexSkillsDirectory(): string {
     if (!root) {
         throw new Error("Codex host does not declare a global Skill root");
     }
-    return join(HOME, root);
+    return join(CODEX_HOME, "skills");
 }
 
 /**
  * 描述 Claude 设置中的钩子条目
  */
 interface HookEntry {
-    _parax_source?: string;
     hooks?: Array<{command?: unknown}>;
     [key: string]: unknown;
 }
@@ -195,7 +192,7 @@ function isCurrentClaudeSkill(path: string): boolean {
         && (
             source === plugin
             || source === legacySkills
-            || source.startsWith(`${legacySkills}/`)
+            || source.startsWith(`${legacySkills}${sep}`)
         );
 }
 
@@ -229,7 +226,7 @@ function isOwnedCodexSkill(path: string): boolean {
     const canonical = join(CODEX_RUNTIME, "codex-skills");
     if (
         isOwnedRuntime(CODEX_HOST)
-        && (source === canonical || source.startsWith(`${canonical}/`))
+        && (source === canonical || source.startsWith(`${canonical}${sep}`))
     ) {
         return true;
     }
@@ -282,9 +279,6 @@ function ownedHookCount(): number {
         return Object.values(settings.hooks ?? {})
             .flat()
             .filter((entry) => {
-                if (entry?._parax_source === HOOK_SOURCE) {
-                    return true;
-                }
                 return (entry?.hooks ?? []).some((hook) => (
                     typeof hook.command === "string"
                     && hook.command.includes(CLAUDE_RUNTIME)
@@ -320,13 +314,12 @@ function removeOwnedHooks(): number {
         for (const event of Object.keys(hooks)) {
             const entries = Array.isArray(hooks[event]) ? hooks[event]! : [];
             const kept = entries.filter((entry) => {
-                const ownedBySource = entry?._parax_source === HOOK_SOURCE;
                 const ownedByCommand = (entry?.hooks ?? []).some((hook) => (
                     typeof hook.command === "string"
                     && hook.command.includes(CLAUDE_RUNTIME)
                     && hook.command.includes("/hosts/claude/hooks/")
                 ));
-                return !(ownedBySource || ownedByCommand);
+                return !ownedByCommand;
             });
             removed += entries.length - kept.length;
             if (kept.length > 0) {
@@ -529,6 +522,16 @@ function collectTargets(): string[] {
     if (isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME)) {
         targets.push(LEGACY_CODEX_RUNTIME);
     }
+    const installRoot = join(HOME, ".parax", "install");
+    if (existsSync(installRoot)) {
+        targets.push(installRoot);
+    }
+    const windows = process.platform === "win32";
+    const launcher = windows ? join(process.env.LOCALAPPDATA ?? join(HOME, "AppData", "Local"), "parax", "bin", "parax.cmd")
+        : join(HOME, ".local", "bin", "parax");
+    if (regularFile(launcher) && readFileSync(launcher, "utf8").split(/\r?\n/).includes(windows ? "@rem parax-managed-launcher" : "# parax-managed-launcher")) {
+        targets.push(launcher);
+    }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
         assertSafeStateRoot();
         targets.push(STATE_DIR);
@@ -699,7 +702,7 @@ async function main(): Promise<void> {
         return;
     }
     const complete = `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX runtime integration uninstalled.`;
-    const sourceKept = "The npm package or Git source checkout was not removed.";
+    const sourceKept = "The Git source checkout and shared Bun installation were not removed.";
     if (interactive) {
         outro(`${complete}\n${sourceKept}`);
     } else {

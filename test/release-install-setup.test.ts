@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 npm 安装创建完整且可修复的 Claude 运行时
+ * @fileoverview 验证 归档安装创建完整且可修复的 Claude 运行时
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -20,11 +20,10 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {chromium} from "playwright";
-import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {PACK_INSTALL_TIMEOUT_MS, packFixture, releaseServer} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const OWNED_HOOK_SOURCE = "parax-npm-setup";
 const RETIRED_ASSETS = [
     "lib/retired-capability.ts",
     "skills/retired/SKILL.md",
@@ -38,7 +37,6 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
 
 type RunResult = {exitCode: number; stdout: string; stderr: string};
 type HookEntry = {
-    _parax_source?: string;
     matcher?: string;
     hooks?: Array<{type?: string; command?: string; timeout?: number}>;
 };
@@ -125,29 +123,12 @@ function readSettings(): ClaudeSettings {
     return JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as ClaudeSettings;
 }
 
-/**
- * 收集 ParaX 管理的设置 Hook
- * @param settings Claude 设置
- * @returns 已管理 Hook
- */
-function ownedHooks(settings: ClaudeSettings): Array<{event: string; entry: HookEntry}> {
-    const rows: Array<{event: string; entry: HookEntry}> = [];
-    for (const [event, entries] of Object.entries(settings.hooks ?? {})) {
-        for (const entry of entries) {
-            if (entry._parax_source === OWNED_HOOK_SOURCE) {
-                rows.push({event, entry});
-            }
-        }
-    }
-    return rows;
-}
-
 beforeAll(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-npm-install-"));
+    sandbox = mkdtempSync(join(tmpdir(), "parax-release-install-"));
     home = join(sandbox, "home");
     configDir = join(home, ".claude");
     stateRoot = join(sandbox, "state");
-    installRoot = join(sandbox, "npm-prefix");
+    installRoot = join(sandbox, "release");
     runtimeRoot = join(home, ".parax", "runtime");
     claudeInvocationMarker = join(sandbox, "claude-was-invoked");
     const packDir = join(sandbox, "pack");
@@ -157,7 +138,6 @@ beforeAll(() => {
         HOME: home,
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: stateRoot,
-        npm_config_prefix: installRoot,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });
     for (const dir of [home, configDir, stateRoot, installRoot, packDir, installCwd, fakeBin]) {
@@ -199,7 +179,7 @@ beforeAll(() => {
         package: "parax-skills",
         version: "0.9.0",
         host: "claude",
-        installation: {method: "npm", mode: "global"},
+        installation: {method: "release", baseUrl: "https://example.test/releases"},
     }, null, 2) + "\n");
     symlinkSync(currentFlat, join(personalSkills, "parax-review"));
 
@@ -236,23 +216,12 @@ beforeAll(() => {
     beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     beforeStatus = git("status", "--porcelain=v1");
 
-    packResult = run(["npm", "pack", "--json", "--pack-destination", packDir], ROOT, isolatedEnv());
-    if (packResult.exitCode !== 0) {
-        afterHead = git("rev-parse", "HEAD");
-        afterRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
-        afterStatus = git("status", "--porcelain=v1");
-        return;
-    }
-
-    const packed = JSON.parse(packResult.stdout) as Array<{filename: string; files?: Array<{path: string}>}>;
-    packedFiles = (packed[0]?.files ?? []).map((file) => file.path);
-    const tarball = join(packDir, packed[0]!.filename);
-    installResult = run([
-        "npm", "install", "--prefix", installRoot, "--no-audit", "--no-fund",
-        "--ignore-scripts", tarball,
-    ], installCwd, isolatedEnv());
-    installedPackage = join(installRoot, "node_modules", "parax-skills");
-    const installedCli = join(installRoot, "node_modules", ".bin", "parax");
+    const tarball = packFixture(packDir, isolatedEnv());
+    packResult = run(["tar", "-tzf", tarball], installCwd, isolatedEnv());
+    packedFiles = packResult.stdout.trim().split("\n");
+    installResult = run(["tar", "-xzf", tarball, "-C", installRoot], installCwd, isolatedEnv());
+    installedPackage = installRoot;
+    const installedCli = join(installRoot, "bin", "parax.ts");
 
     if (installResult.exitCode === 0 && existsSync(installedCli)) {
         const expectedCollision = join(personalSkills, "parax");
@@ -308,7 +277,47 @@ afterAll(() => {
     }
 });
 
-describe("npm packaged installation configures Claude as a local skills-dir plugin", () => {
+describe("release archive installation configures Claude as a local skills-dir plugin", () => {
+    test("install.sh activates the actual package and a fresh launcher retains its release source", () => {
+        const box = mkdtempSync(join(sandbox, "launcher-"));
+        const environment = lifecycleEnvironment(box, {PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE});
+        const assets = join(sandbox, "pack");
+        const site = releaseServer(assets);
+        try {
+            const result = run(["sh", join(ROOT, "install.sh"), "--base-url", site.baseUrl + "/", "--host", "claude", "--custom", "--with", "none", "--quiet"], box, environment);
+            expect(result.exitCode, result.stderr).toBe(0);
+            const version = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
+            expect(readFileSync(join(assets, "requests"), "utf8").trim().split("\n")).toEqual(["/latest/download/VERSION", `/download/v${version}/parax-${version}.tar.gz`]);
+            const launcher = join(environment.HOME, ".local/bin/parax");
+            expect(run([launcher, "--version"], box, environment).stdout.trim()).toBe(version);
+            const repair = run([launcher, "setup", "--repair", "--quiet"], box, environment);
+            expect(repair.exitCode, repair.stderr).toBe(0);
+            const marker = JSON.parse(readFileSync(join(environment.HOME, ".parax/runtime/.parax-owned.json"), "utf8"));
+            expect(marker.installation).toEqual({method: "release", baseUrl: site.baseUrl});
+        } finally {
+            site.stop();
+        }
+    }, PACK_INSTALL_TIMEOUT_MS);
+
+    test("fresh setup preserves a selected host's own release base when the mirrors differ", () => {
+        const box = mkdtempSync(join(sandbox, "mirrors-"));
+        const env = lifecycleEnvironment(box, {PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE});
+        const cli = join(installedPackage, "bin", "parax.ts");
+        for (const host of ["claude", "codex"]) {
+            const first = run([process.execPath, cli, "setup", "--host", host, "--custom", "--with", "none", "--quiet"], box,
+                {...env, PARAX_INSTALL_METHOD: "release", PARAX_INSTALL_SOURCE: `https://${host}.example.test`});
+            expect(first.exitCode, first.stderr).toBe(0);
+        }
+        const select = run([process.execPath, cli, "setup", "--host", "codex", "--custom", "--with", "none", "--quiet"], box, env);
+        expect(select.exitCode, select.stderr).toBe(0);
+        const repaired = run([process.execPath, cli, "setup", "--repair", "--quiet"], box, env);
+        expect(repaired.exitCode, repaired.stderr).toBe(0);
+        for (const [host, runtime] of [["claude", ".parax/runtime"], ["codex", ".codex/parax"]] as const) {
+            const marker = JSON.parse(readFileSync(join(env.HOME, runtime, ".parax-owned.json"), "utf8"));
+            expect(marker.installation).toEqual({method: "release", baseUrl: `https://${host}.example.test`});
+        }
+    }, PACK_INSTALL_TIMEOUT_MS);
+
     test("the real tarball installs inertly, then the installed production CLI succeeds without invoking Claude", () => {
         expect(packResult.exitCode, packResult.stderr).toBe(0);
         expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
@@ -321,7 +330,7 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(realpathSync(installedPackage).startsWith(realpathSync(ROOT))).toBe(false);
     });
 
-    test("the npm package contains browser runtime sources and no Claude plugin manifest", () => {
+    test("the release archive contains browser runtime sources and no Claude plugin manifest", () => {
         for (const path of [
             "assets/pretext/pretext.js",
             "assets/pretext/LICENSE",
@@ -479,7 +488,6 @@ describe("npm packaged installation configures Claude as a local skills-dir plug
         expect(settings.theme).toBe("dark");
         expect(settings.hooks?.Stop?.[0]?.hooks?.[0]?.command).toBe("/opt/company/stop");
         expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
-        expect(ownedHooks(settings)).toHaveLength(0);
         expect(Object.values(settings.hooks ?? {}).flat()
             .flatMap((entry) => entry.hooks ?? [])
             .some((hook) => hook.command?.includes("/hosts/claude/hooks/"))).toBe(false);

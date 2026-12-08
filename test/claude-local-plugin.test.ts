@@ -184,7 +184,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         const settings = JSON.parse(readFileSync(
             join(configDir, "settings.json"),
             "utf8",
-        )) as {hooks?: Record<string, Array<{_parax_source?: string}>>};
+        )) as {hooks?: Record<string, Array<{hooks?: Array<{command?: string}>}>>};
 
         expect(manifest).toEqual({
             name: "parax",
@@ -193,7 +193,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         });
         expect(Object.values(pluginHooks.hooks ?? {}).flat()).toHaveLength(7);
         const owned = Object.values(settings.hooks ?? {}).flat()
-            .filter((entry) => entry._parax_source === "parax-npm-setup");
+            .filter((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/")));
         expect(owned).toHaveLength(0);
     });
 });

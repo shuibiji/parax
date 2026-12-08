@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 npm 安装产物可安全卸载并保留外部内容
+ * @fileoverview 验证 归档安装产物可安全卸载并保留外部内容
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -16,14 +16,13 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
-import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PACKAGE_VERSION = (JSON.parse(
     readFileSync(join(ROOT, "package.json"), "utf8"),
 ) as {version: string}).version;
-const HOOK_SOURCE = "parax-npm-setup";
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
@@ -184,10 +183,10 @@ function ownedHookCount(settingsPath: string): number {
         return 0;
     }
     const settings = JSON.parse(readFileSync(settingsPath, "utf8")) as {
-        hooks?: Record<string, Array<{_parax_source?: string}>>;
+        hooks?: Record<string, Array<{hooks?: Array<{command?: string}>}>>;
     };
     return Object.values(settings.hooks ?? {}).flat()
-        .filter((entry) => entry._parax_source === HOOK_SOURCE).length;
+        .filter((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/"))).length;
 }
 
 /**
@@ -266,7 +265,7 @@ function readInstallState(
 }
 
 beforeAll(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-npm-uninstall-"));
+    sandbox = mkdtempSync(join(tmpdir(), "parax-release-uninstall-"));
     home = join(sandbox, "home");
     foreignHome = join(sandbox, "foreign-home");
     foreignClaudeSkillHome = join(sandbox, "foreign-claude-skill-home");
@@ -280,7 +279,7 @@ beforeAll(() => {
     roundTripState = join(sandbox, "parax-round-trip-state");
     configDir = join(home, ".claude");
     stateRoot = join(sandbox, "state");
-    const installRoot = join(sandbox, "npm-prefix");
+    const installRoot = join(sandbox, "release");
     const packDir = join(sandbox, "pack");
     const cwd = join(sandbox, "cwd");
     for (const dir of [
@@ -330,148 +329,139 @@ beforeAll(() => {
     beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     beforeStatus = git("status", "--porcelain=v1");
 
-    const pack = run(["npm", "pack", "--json", "--pack-destination", packDir], ROOT, isolatedEnv());
-    if (pack.exitCode === 0) {
-        const packed = JSON.parse(pack.stdout) as Array<{filename: string}>;
-        const tarball = join(packDir, packed[0]!.filename);
-        installResult = run([
-            "npm", "install", "--prefix", installRoot, "--no-audit", "--no-fund",
-            "--ignore-scripts", tarball,
-        ], cwd, isolatedEnv());
-        installedPackage = join(installRoot, "node_modules", "parax-skills");
-        const cli = join(installRoot, "node_modules", ".bin", "parax");
-        if (installResult.exitCode === 0) {
-            foreignSetupResult = run(
-                [cli, "setup", "--host", "codex", "--quiet"],
-                cwd,
-                isolatedEnv(foreignHome),
+    const tarball = packFixture(packDir, isolatedEnv());
+    installResult = run(["tar", "-xzf", tarball, "-C", installRoot], cwd, isolatedEnv());
+    installedPackage = installRoot;
+    const cli = join(installRoot, "bin", "parax.ts");
+    if (installResult.exitCode === 0) {
+        foreignSetupResult = run(
+            [cli, "setup", "--host", "codex", "--quiet"],
+            cwd,
+            isolatedEnv(foreignHome),
+        );
+        foreignClaudeSkillResult = run(
+            [cli, "setup", "--host", "claude", "--quiet"],
+            cwd,
+            isolatedEnv(foreignClaudeSkillHome),
+        );
+        foreignPluginSetup = run(
+            [cli, "setup", "--host", "claude", "--quiet"],
+            cwd,
+            isolatedEnv(foreignPluginHome),
+        );
+        if (foreignPluginSetup.exitCode === 0) {
+            const pluginRoot = join(foreignPluginHome, ".claude", "skills", "parax");
+            rmSync(pluginRoot, {recursive: true, force: true});
+            mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
+            writeFileSync(join(pluginRoot, "foreign-sentinel"), "foreign\n");
+            writeFileSync(
+                join(pluginRoot, ".claude-plugin", "plugin.json"),
+                '{"name":"foreign"}\n',
             );
-            foreignClaudeSkillResult = run(
-                [cli, "setup", "--host", "claude", "--quiet"],
-                cwd,
-                isolatedEnv(foreignClaudeSkillHome),
-            );
-            foreignPluginSetup = run(
-                [cli, "setup", "--host", "claude", "--quiet"],
+            foreignPluginUninstall = run(
+                [cli, "uninstall", "--force", "--keep-state"],
                 cwd,
                 isolatedEnv(foreignPluginHome),
             );
-            if (foreignPluginSetup.exitCode === 0) {
-                const pluginRoot = join(foreignPluginHome, ".claude", "skills", "parax");
-                rmSync(pluginRoot, {recursive: true, force: true});
-                mkdirSync(join(pluginRoot, ".claude-plugin"), {recursive: true});
-                writeFileSync(join(pluginRoot, "foreign-sentinel"), "foreign\n");
-                writeFileSync(
-                    join(pluginRoot, ".claude-plugin", "plugin.json"),
-                    '{"name":"foreign"}\n',
-                );
-                foreignPluginUninstall = run(
-                    [cli, "uninstall", "--force", "--keep-state"],
-                    cwd,
-                    isolatedEnv(foreignPluginHome),
-                );
-            } else {
-                foreignPluginUninstall = foreignPluginSetup;
-            }
-            foreignCodexSkillResult = run(
-                [cli, "setup", "--host", "codex", "--quiet"],
-                cwd,
-                isolatedEnv(foreignCodexSkillHome),
-            );
+        } else {
+            foreignPluginUninstall = foreignPluginSetup;
+        }
+        foreignCodexSkillResult = run(
+            [cli, "setup", "--host", "codex", "--quiet"],
+            cwd,
+            isolatedEnv(foreignCodexSkillHome),
+        );
 
-            const failedSettingsSetup = run(
-                [cli, "setup", "--host", "claude", "--quiet"],
+        const failedSettingsSetup = run(
+            [cli, "setup", "--host", "claude", "--quiet"],
+            cwd,
+            isolatedEnv(failedSettingsHome),
+        );
+        if (failedSettingsSetup.exitCode === 0) {
+            writeFileSync(
+                join(failedSettingsHome, ".claude", "settings.json"),
+                "{ invalid json\n",
+            );
+            failedSettingsUninstall = run(
+                [cli, "uninstall", "--force", "--keep-state"],
                 cwd,
                 isolatedEnv(failedSettingsHome),
             );
-            if (failedSettingsSetup.exitCode === 0) {
-                writeFileSync(
-                    join(failedSettingsHome, ".claude", "settings.json"),
-                    "{ invalid json\n",
-                );
-                failedSettingsUninstall = run(
+        } else {
+            failedSettingsUninstall = failedSettingsSetup;
+        }
+
+        const failedRemovalSetup = run(
+            [cli, "setup", "--host", "claude", "--quiet"],
+            cwd,
+            isolatedEnv(failedRemovalHome),
+        );
+        if (failedRemovalSetup.exitCode === 0) {
+            const skillsDir = join(failedRemovalHome, ".claude", "skills");
+            chmodSync(skillsDir, 0o555);
+            try {
+                failedRemovalUninstall = run(
                     [cli, "uninstall", "--force", "--keep-state"],
                     cwd,
-                    isolatedEnv(failedSettingsHome),
+                    isolatedEnv(failedRemovalHome),
                 );
-            } else {
-                failedSettingsUninstall = failedSettingsSetup;
+            } finally {
+                chmodSync(skillsDir, 0o755);
             }
+        } else {
+            failedRemovalUninstall = failedRemovalSetup;
+        }
 
-            const failedRemovalSetup = run(
-                [cli, "setup", "--host", "claude", "--quiet"],
-                cwd,
-                isolatedEnv(failedRemovalHome),
-            );
-            if (failedRemovalSetup.exitCode === 0) {
-                const skillsDir = join(failedRemovalHome, ".claude", "skills");
-                chmodSync(skillsDir, 0o555);
-                try {
-                    failedRemovalUninstall = run(
-                        [cli, "uninstall", "--force", "--keep-state"],
-                        cwd,
-                        isolatedEnv(failedRemovalHome),
-                    );
-                } finally {
-                    chmodSync(skillsDir, 0o755);
-                }
-            } else {
-                failedRemovalUninstall = failedRemovalSetup;
-            }
-
-            bothSetupResult = run(
-                [cli, "setup", "--host", "both", "--quiet"],
+        bothSetupResult = run(
+            [cli, "setup", "--host", "both", "--quiet"],
+            cwd,
+            isolatedEnv(bothHome),
+        );
+        if (bothSetupResult.exitCode === 0) {
+            bothUninstallResult = run(
+                [cli, "uninstall", "--force", "--keep-state"],
                 cwd,
                 isolatedEnv(bothHome),
             );
-            if (bothSetupResult.exitCode === 0) {
-                bothUninstallResult = run(
-                    [cli, "uninstall", "--force", "--keep-state"],
-                    cwd,
-                    isolatedEnv(bothHome),
-                );
-            }
+        }
 
-            const roundTripEnv = isolatedEnv(roundTripHome, roundTripState);
-            roundTripFirstSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, roundTripEnv);
-            if (roundTripFirstSetup.exitCode === 0) {
-                afterFirstSetup = readInstallState(roundTripHome, roundTripState, roundTripEnv);
-                roundTripUninstall = run([cli, "uninstall", "--force"], cwd, roundTripEnv);
-            }
-            if (roundTripUninstall.exitCode === 0) {
-                afterFullUninstall = readInstallState(roundTripHome, roundTripState, roundTripEnv);
-                roundTripReinstall = run([cli, "setup", "--host", "both", "--quiet"], cwd, roundTripEnv);
-            }
-            if (roundTripReinstall.exitCode === 0) {
-                afterReinstall = readInstallState(roundTripHome, roundTripState, roundTripEnv);
-            }
+        const roundTripEnv = isolatedEnv(roundTripHome, roundTripState);
+        roundTripFirstSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, roundTripEnv);
+        if (roundTripFirstSetup.exitCode === 0) {
+            afterFirstSetup = readInstallState(roundTripHome, roundTripState, roundTripEnv);
+            roundTripUninstall = run([cli, "uninstall", "--force"], cwd, roundTripEnv);
+        }
+        if (roundTripUninstall.exitCode === 0) {
+            afterFullUninstall = readInstallState(roundTripHome, roundTripState, roundTripEnv);
+            roundTripReinstall = run([cli, "setup", "--host", "both", "--quiet"], cwd, roundTripEnv);
+        }
+        if (roundTripReinstall.exitCode === 0) {
+            afterReinstall = readInstallState(roundTripHome, roundTripState, roundTripEnv);
+        }
 
-            setupResult = run([cli, "setup", "--host", "claude", "--quiet"], cwd, isolatedEnv());
-        }
-        if (setupResult.exitCode === 0) {
-            repeatSetupResult = run(
-                [cli, "setup", "--host", "claude", "--quiet"],
-                cwd,
-                isolatedEnv(),
-            );
-        }
-        if (repeatSetupResult.exitCode === 0) {
-            const settings = JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as {
-                hooks?: Record<string, Array<{_parax_source?: string}>>;
-            };
-            ownedHooksAfterRepeat = Object.values(settings.hooks ?? {}).flat()
-                .filter((entry) => entry._parax_source === HOOK_SOURCE).length;
-            const pluginHooks = JSON.parse(readFileSync(
-                join(configDir, "skills", "parax", "hooks", "hooks.json"),
-                "utf8",
-            )) as {hooks?: Record<string, unknown[]>};
-            pluginHooksAfterRepeat = Object.values(pluginHooks.hooks ?? {}).flat().length;
-            previewResult = run([cli, "uninstall", "--keep-state"], cwd, isolatedEnv(), "n\n");
-            previewPreservedRuntime = existsSync(join(home, ".parax", "runtime"));
-            uninstallResult = run([cli, "uninstall", "--force", "--keep-state"], cwd, isolatedEnv());
-        }
-    } else {
-        installResult = pack;
+        setupResult = run([cli, "setup", "--host", "claude", "--quiet"], cwd, isolatedEnv());
+    }
+    if (setupResult.exitCode === 0) {
+        repeatSetupResult = run(
+            [cli, "setup", "--host", "claude", "--quiet"],
+            cwd,
+            isolatedEnv(),
+        );
+    }
+    if (repeatSetupResult.exitCode === 0) {
+        const settings = JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as {
+            hooks?: Record<string, Array<{hooks?: Array<{command?: string}>}>>;
+        };
+        ownedHooksAfterRepeat = Object.values(settings.hooks ?? {}).flat()
+            .filter((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/"))).length;
+        const pluginHooks = JSON.parse(readFileSync(
+            join(configDir, "skills", "parax", "hooks", "hooks.json"),
+            "utf8",
+        )) as {hooks?: Record<string, unknown[]>};
+        pluginHooksAfterRepeat = Object.values(pluginHooks.hooks ?? {}).flat().length;
+        previewResult = run([cli, "uninstall", "--keep-state"], cwd, isolatedEnv(), "n\n");
+        previewPreservedRuntime = existsSync(join(home, ".parax", "runtime"));
+        uninstallResult = run([cli, "uninstall", "--force", "--keep-state"], cwd, isolatedEnv());
     }
 
     afterHead = git("rev-parse", "HEAD");
@@ -485,7 +475,7 @@ afterAll(() => {
     }
 });
 
-describe("npm packaged uninstall reverses self-managed Claude setup", () => {
+describe("release archive uninstall reverses self-managed Claude setup", () => {
     test("the installed production CLI completes setup, preview, and uninstall", () => {
         expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
         expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
@@ -512,11 +502,11 @@ describe("npm packaged uninstall reverses self-managed Claude setup", () => {
         expect(existsSync(join(configDir, "skills", "parax"))).toBe(false);
         const settings = JSON.parse(readFileSync(join(configDir, "settings.json"), "utf8")) as {
             theme?: string;
-            hooks?: Record<string, Array<{_parax_source?: string}>>;
+            hooks?: Record<string, Array<{hooks?: Array<{command?: string}>}>>;
         };
         expect(settings.theme).toBe("dark");
         expect(settings.hooks?.Stop).toHaveLength(1);
-        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry._parax_source === HOOK_SOURCE))
+        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry.hooks?.some(hook => hook.command?.includes("/hosts/claude/hooks/"))))
             .toBe(false);
     });
 

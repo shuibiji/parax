@@ -3,14 +3,12 @@
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
-    existsSync,
     lstatSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
     readlinkSync,
     rmSync,
-    statSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -21,7 +19,6 @@ import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecyc
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax.ts");
 const SETUP_TS = join(ROOT, "setup.ts");
-const SOURCE_SETUP = join(ROOT, "setup");
 
 type Result = {exitCode: number; stdout: string; stderr: string};
 let sandbox = UNINITIALIZED_DIR;
@@ -114,12 +111,16 @@ describe("public lifecycle help", () => {
         expect(config.stdout).toContain("parax config reset <key>");
     });
 
-    test("the source installer wrapper is executable and delegates help to setup.ts", () => {
-        expect(existsSync(SOURCE_SETUP)).toBe(true);
-        expect(statSync(SOURCE_SETUP).mode & 0o111).not.toBe(0);
-        const result = run([SOURCE_SETUP, "--help"]);
-        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-        expect(result.stdout).toContain("Usage: parax setup");
+    test.each(["--version", "-v"])("prints the running package version for %s", (flag) => {
+        const result = run([process.execPath, CLI, flag]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.trim()).toBe(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
+    });
+
+    test("source help precedes source resolution", () => {
+        const result = Bun.spawnSync([process.execPath, SETUP_TS, "--help"], {env: {...env, PARAX_INSTALL_METHOD: "invalid"}});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(result.stdout.toString()).toContain("Usage: parax setup");
     });
 
     test("unknown top-level commands and setup flags still fail", () => {

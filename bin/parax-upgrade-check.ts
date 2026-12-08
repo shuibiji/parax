@@ -1,7 +1,7 @@
 /**
- * @fileoverview 检测并缓存 ParaX 的 npm 更新状态
+ * @fileoverview 检测并缓存 ParaX 的 发布版本
  */
-import {execFileSync} from "node:child_process";
+import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership} from "../lib/runtime-ownership.ts";
 import {existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
@@ -26,8 +26,6 @@ const CACHE_FILE = join(STATE_DIR, "last-update-check");
 const MARKER_FILE = join(STATE_DIR, "just-upgraded-from");
 // 更新提醒暂缓文件
 const SNOOZE_FILE = join(STATE_DIR, "update-snoozed");
-// npm 远端查询超时毫秒数
-const REMOTE_CMD_TIMEOUT = 10000;
 
 /**
  * 描述一次更新检查的缓存条目
@@ -37,6 +35,7 @@ interface CacheEntry {
     token: "UP_TO_DATE" | "UPGRADE_AVAILABLE" | "CHECK_FAILED";
     // 检查时的本地版本
     local: string;
+    baseUrl: string;
     // 检查到的远端版本
     remote?: string;
     // 写入时的毫秒时间戳
@@ -105,20 +104,27 @@ function localPackageName(): string {
 }
 
 /**
- * 限时查询正式 npm 包的最新版本
+ * 限时查询发布源的最新版本
+ * @param baseUrl 发布基址
+ * @param warn 主动检查的错误提示
  * @returns 远端版本，查询失败时返回空串
  */
-function remoteVersion(): string {
+async function remoteVersion(baseUrl: string, warn: (message: string) => void): Promise<string> {
     if (localPackageName() !== "parax-skills") {
         return "";
     }
     try {
-        return execFileSync("npm", ["view", "parax-skills", "version"], {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            timeout: REMOTE_CMD_TIMEOUT,
-        }).trim();
-    } catch {
+        const response = await fetch(`${baseUrl}/latest/download/VERSION`, {signal: AbortSignal.timeout(10_000)});
+        if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+        }
+        const version = (await response.text()).trim();
+        if (!looksLikeVersion(version)) {
+            throw new Error("invalid release version");
+        }
+        return version;
+    } catch (error) {
+        warn(`parax-upgrade-check: ${(error as Error).message}`);
         return "";
     }
 }
@@ -277,10 +283,11 @@ function parseCache(content: string): CacheEntry | null {
     }
     const token = value.token as CacheEntry["token"];
     const fields = token === "UPGRADE_AVAILABLE"
-        ? ["token", "local", "remote", "ts"]
-        : ["token", "local", "ts"];
+        ? ["token", "baseUrl", "local", "remote", "ts"]
+        : ["token", "baseUrl", "local", "ts"];
     if (
         !exactFields(value, fields)
+        || typeof value.baseUrl !== "string"
         || typeof value.local !== "string"
         || !looksLikeVersion(value.local)
         || typeof value.ts !== "number"
@@ -298,9 +305,9 @@ function parseCache(content: string): CacheEntry | null {
         ) {
             return null;
         }
-        entry = {token, local: value.local, remote: value.remote, ts: value.ts};
+        entry = {token, baseUrl: value.baseUrl, local: value.local, remote: value.remote, ts: value.ts};
     } else {
-        entry = {token, local: value.local, ts: value.ts};
+        entry = {token, baseUrl: value.baseUrl, local: value.local, ts: value.ts};
     }
     return serializeCache(entry) === content ? entry : null;
 }
@@ -414,7 +421,7 @@ const UPGRADE_CHECK_USAGE = "Usage: parax-upgrade-check [--force | --snooze <ver
 /**
  * 执行更新检查并输出状态
  */
-function main(): void {
+async function main(): Promise<void> {
     const args = process.argv.slice(2);
     if (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) {
         process.stdout.write(UPGRADE_CHECK_USAGE);
@@ -439,7 +446,7 @@ function main(): void {
         process.exit(2);
     }
 
-    runUpgradeCheck(args[0] === "--force", console.warn);
+    await runUpgradeCheck(args[0] === "--force", args[0] === "--force" ? console.warn : () => {});
 }
 
 /**
@@ -447,7 +454,7 @@ function main(): void {
  * @param force 是否立即查询远端版本
  * @param warn 接收状态文件读写警告
  */
-export function runUpgradeCheck(force: boolean, warn: (message: string) => void): void {
+export async function runUpgradeCheck(force: boolean, warn: (message: string) => void): Promise<void> {
     if (force) {
         clearCheckState(warn);
     }
@@ -466,8 +473,10 @@ export function runUpgradeCheck(force: boolean, warn: (message: string) => void)
     consumeUpgradeMarker(local, warn);
 
     // 优先使用仍在有效期内的缓存
+    const source = readRuntimeOwnership(join(SCRIPT_DIR, ".."))?.installation;
+    const baseUrl = (process.env.PARAX_RELEASE_BASE_URL ?? (source?.method === "release" ? source.baseUrl : DEFAULT_RELEASE_BASE_URL)).replace(/\/+$/, "");
     const cached = force ? null : readCache();
-    if (cached && cached.local === local && cacheMinutesOld(cached) >= 0) {
+    if (cached && cached.baseUrl === baseUrl && cached.local === local && cacheMinutesOld(cached) >= 0) {
         const ageMin = cacheMinutesOld(cached);
         if (cached.token === "UP_TO_DATE" && ageMin < CACHE_TTL_UP_TO_DATE) {
             return;
@@ -486,19 +495,19 @@ export function runUpgradeCheck(force: boolean, warn: (message: string) => void)
     }
 
     // 缓存未命中时查询远端
-    const remote = remoteVersion();
-    if (!looksLikeVersion(remote)) {
-        writeCache({token: "CHECK_FAILED", local, ts: Date.now()}, warn);
+    const remote = await remoteVersion(baseUrl, warn);
+    if (!remote) {
+        writeCache({token: "CHECK_FAILED", baseUrl, local, ts: Date.now()}, warn);
         return;
     }
 
     if (!remoteIsNewer(local, remote)) {
         // 远端版本相同或更低时不提示升级
-        writeCache({token: "UP_TO_DATE", local, ts: Date.now()}, warn);
+        writeCache({token: "UP_TO_DATE", baseUrl, local, ts: Date.now()}, warn);
         return;
     }
 
-    writeCache({token: "UPGRADE_AVAILABLE", local, remote, ts: Date.now()}, warn);
+    writeCache({token: "UPGRADE_AVAILABLE", baseUrl, local, remote, ts: Date.now()}, warn);
 
     if (!force && !snoozeExpired(remote)) {
         return;
@@ -508,5 +517,5 @@ export function runUpgradeCheck(force: boolean, warn: (message: string) => void)
 }
 
 if (import.meta.main) {
-    main();
+    await main();
 }

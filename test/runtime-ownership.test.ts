@@ -52,12 +52,12 @@ afterEach(() => {
 });
 
 describe("runtime ownership marker", () => {
-    test("accepts exact npm and git installation identities", () => {
+    test("accepts exact release and git installation identities", () => {
         expect(isOwnedRuntimeRoot(runtime({
             package: "parax-skills",
             version: "1.0.0",
             host: "claude",
-            installation: {method: "npm", mode: "global"},
+            installation: {method: "release", baseUrl: "https://example.test/releases"},
         }))).toBe(true);
         expect(isOwnedRuntimeRoot(runtime({
             package: "parax",
@@ -73,7 +73,7 @@ describe("runtime ownership marker", () => {
                 package: "parax",
                 version: "1.0.0",
                 host: "claude",
-                installation: {method: "npm", mode: "global"},
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
                 unexpected: true,
             },
             {package: "parax"},
@@ -81,13 +81,13 @@ describe("runtime ownership marker", () => {
                 package: "parax",
                 version: "1.0.0",
                 host: "other",
-                installation: {method: "npm", mode: "global"},
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
             },
             {
                 package: "parax",
                 version: "1.0.0",
                 host: "claude",
-                installation: {method: "npm", mode: "global", unexpected: true},
+                installation: {method: "release", baseUrl: "https://example.test/releases", unexpected: true},
             },
             {
                 package: "parax",
@@ -99,25 +99,25 @@ describe("runtime ownership marker", () => {
                 package: "other",
                 version: "1.0.0",
                 host: "claude",
-                installation: {method: "npm", mode: "global"},
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
             },
             {
                 package: "parax",
                 version: "",
                 host: "claude",
-                installation: {method: "npm", mode: "global"},
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
             },
             {
                 package: "parax",
                 version: `1${"a".repeat(128)}`,
                 host: "claude",
-                installation: {method: "npm", mode: "global"},
+                installation: {method: "release", baseUrl: "https://example.test/releases"},
             },
             {
                 package: "parax",
                 version: "1.0.0",
                 host: "claude",
-                installation: {method: "npm", mode: "local"},
+                installation: {method: "release", baseUrl: "file:///local"},
             },
             {
                 package: "parax",

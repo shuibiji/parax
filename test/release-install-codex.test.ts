@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 npm 包显式安装 Codex 后只暴露一组带前缀的全局 Skills
+ * @fileoverview 验证 发布归档显式安装 Codex 后只暴露一组带前缀的全局 Skills
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -18,7 +18,7 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 import {chromium} from "playwright";
-import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -179,17 +179,17 @@ function legacyRegistrations(cwd: string): {plugin: boolean; marketplace: boolea
 }
 
 beforeAll(() => {
-    sandbox = mkdtempSync(join(tmpdir(), "parax-npm-codex-"));
+    sandbox = mkdtempSync(join(tmpdir(), "parax-release-codex-"));
     home = join(sandbox, "home");
     configDir = join(home, ".claude");
-    installRoot = join(sandbox, "npm-prefix");
+    installRoot = join(sandbox, "release");
     const packDir = join(sandbox, "pack");
     const cwd = join(sandbox, "cwd");
     env = lifecycleEnvironment(sandbox, {
         HOME: home,
+        CODEX_HOME: join(home, "custom codex"),
         CLAUDE_CONFIG_DIR: configDir,
         PARAX_STATE_ROOT: join(sandbox, "parax-state"),
-        npm_config_prefix: installRoot,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });
     for (const dir of [home, configDir, installRoot, packDir, cwd]) {
@@ -200,79 +200,60 @@ beforeAll(() => {
     beforeRefs = git("for-each-ref", "--format=%(refname):%(objectname)", "refs/heads");
     beforeStatus = git("status", "--porcelain=v1");
 
-    const pack = run(
-        ["npm", "pack", "--json", "--pack-destination", packDir],
-        ROOT,
-        isolatedEnv(),
-    );
-    if (pack.exitCode !== 0) {
-        installResult = pack;
-    } else {
-        const packed = JSON.parse(pack.stdout) as Array<{filename: string}>;
-        const tarball = join(packDir, packed[0]!.filename);
-        installResult = run([
-            "npm",
-            "install",
-            "--prefix",
-            installRoot,
-            "--no-audit",
-            "--no-fund",
-            "--ignore-scripts",
-            tarball,
-        ], cwd, isolatedEnv());
-        installedPackage = join(installRoot, "node_modules", "parax-skills");
-        if (installResult.exitCode === 0) {
-            const cli = join(installRoot, "node_modules", ".bin", "parax");
-            for (let attempt = 0; attempt < 4; attempt++) {
-                setupResults.push(run(
-                    [cli, "setup", "--host", "codex", "--quiet"],
-                    cwd,
-                    isolatedEnv(),
-                ));
+    const tarball = packFixture(packDir, isolatedEnv());
+    installResult = run(["tar", "-xzf", tarball, "-C", installRoot], cwd, isolatedEnv());
+    installedPackage = installRoot;
+    if (installResult.exitCode === 0) {
+        const cli = join(installRoot, "bin", "parax.ts");
+        for (let attempt = 0; attempt < 4; attempt++) {
+            setupResults.push(run(
+                [cli, "setup", "--host", "codex", "--quiet"],
+                cwd,
+                isolatedEnv(),
+            ));
+        }
+        if (setupResults.every(({exitCode}) => exitCode === 0)) {
+            const runtime = join(home, ".codex", "parax");
+            const canonicalRoot = join(runtime, "codex-skills");
+            const exposedRoot = join(env.CODEX_HOME, "skills");
+            const canonicalPlan = join(canonicalRoot, "parax-plan", "SKILL.md");
+            const originalPlan = readFileSync(canonicalPlan, "utf8");
+            namesBeforeRepair = exposedSkillNames();
+            appendFileSync(canonicalPlan, "stale\n");
+            rmSync(join(exposedRoot, "parax-review"), {recursive: true, force: true});
+            const hooksFile = join(env.CODEX_HOME, "hooks.json");
+            const damagedHooks = JSON.parse(readFileSync(hooksFile, "utf8")) as {
+                hooks?: Record<string, unknown[]>;
+            };
+            const preToolUse = damagedHooks.hooks?.PreToolUse;
+            if (!preToolUse || preToolUse.length !== 1) {
+                throw new Error("Codex Hook repair fixture did not find one PreToolUse entry");
             }
-            if (setupResults.every(({exitCode}) => exitCode === 0)) {
-                const runtime = join(home, ".codex", "parax");
-                const canonicalRoot = join(runtime, "codex-skills");
-                const exposedRoot = join(env.CODEX_HOME, "skills");
-                const canonicalPlan = join(canonicalRoot, "parax-plan", "SKILL.md");
-                const originalPlan = readFileSync(canonicalPlan, "utf8");
-                namesBeforeRepair = exposedSkillNames();
-                appendFileSync(canonicalPlan, "stale\n");
-                rmSync(join(exposedRoot, "parax-review"), {recursive: true, force: true});
-                const hooksFile = join(env.CODEX_HOME, "hooks.json");
-                const damagedHooks = JSON.parse(readFileSync(hooksFile, "utf8")) as {
-                    hooks?: Record<string, unknown[]>;
-                };
-                const preToolUse = damagedHooks.hooks?.PreToolUse;
-                if (!preToolUse || preToolUse.length !== 1) {
-                    throw new Error("Codex Hook repair fixture did not find one PreToolUse entry");
-                }
-                preToolUse.pop();
-                writeFileSync(hooksFile, JSON.stringify(damagedHooks, null, 2) + "\n");
-                if ((readFileSync(hooksFile, "utf8").match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length !== 1) {
-                    throw new Error("Codex Hook repair mutation did not remove one entry");
-                }
+            preToolUse.pop();
+            writeFileSync(hooksFile, JSON.stringify(damagedHooks, null, 2) + "\n");
+            if ((readFileSync(hooksFile, "utf8").match(/hosts\/codex\/hooks\/safety-hook/g) ?? []).length !== 1) {
+                throw new Error("Codex Hook repair mutation did not remove one entry");
+            }
 
-                for (const relative of RETIRED_ASSETS) {
-                    const target = join(runtime, relative);
-                    mkdirSync(dirname(target), {recursive: true});
-                    writeFileSync(target, "retired fixture\n");
-                }
-                symlinkSync(join(canonicalRoot, "parax-retired"), join(exposedRoot, "parax-retired"));
-                repairResult = run([cli, "setup", "--repair", "--quiet"], cwd, isolatedEnv());
-                if (repairResult.exitCode === 0) {
-                    canonicalPlanRestored = readFileSync(canonicalPlan, "utf8") === originalPlan;
-                    reviewLinkRestored = lstatSync(join(exposedRoot, "parax-review"))
-                        .isSymbolicLink()
-                        && realpathSync(join(exposedRoot, "parax-review"))
-                            === realpathSync(join(canonicalRoot, "parax-review"));
-                    codexHooksRestored = (
-                        readFileSync(hooksFile, "utf8")
-                            .match(/hosts\/codex\/hooks\/safety-hook/g) ?? []
-                    ).length === 2;
-                    namesAfterRepair = exposedSkillNames();
-                    repairDoctorResult = run([cli, "doctor"], cwd, isolatedEnv());
-                }
+            for (const relative of RETIRED_ASSETS) {
+                const target = join(runtime, relative);
+                mkdirSync(dirname(target), {recursive: true});
+                writeFileSync(target, "retired fixture\n");
+            }
+            symlinkSync(join(canonicalRoot, "parax-retired"), join(exposedRoot, "parax-retired"));
+            repairResult = run([cli, "setup", "--repair", "--quiet"], cwd, isolatedEnv());
+            if (repairResult.exitCode === 0) {
+                canonicalPlanRestored = readFileSync(canonicalPlan, "utf8") === originalPlan;
+                reviewLinkRestored = lstatSync(join(exposedRoot, "parax-review"))
+                    .isSymbolicLink()
+                    && realpathSync(join(exposedRoot, "parax-review"))
+                        === realpathSync(join(canonicalRoot, "parax-review"));
+                codexHooksRestored = (
+                    readFileSync(hooksFile, "utf8")
+                        .match(/hosts\/codex\/hooks\/safety-hook/g) ?? []
+                ).length === 2;
+                namesAfterRepair = exposedSkillNames();
+                repairDoctorResult = run([cli, "doctor"], cwd, isolatedEnv());
             }
         }
     }
@@ -288,7 +269,7 @@ afterAll(() => {
     }
 });
 
-describe("npm packaged installation selects Codex", () => {
+describe("release archive installation selects Codex", () => {
     test("the inert tarball installation and four explicit setup runs succeed", () => {
         expect(installResult.exitCode, `${installResult.stdout}\n${installResult.stderr}`).toBe(0);
         expect(setupResults).toHaveLength(4);
@@ -423,7 +404,7 @@ describe("npm packaged installation selects Codex", () => {
     test("setup removes every legacy discovery source and leaves package sources clean", () => {
         const registrations = legacyRegistrations(sandbox);
         expect(registrations).toEqual({plugin: false, marketplace: false});
-        expect(existsSync(join(home, ".codex", "skills", "parax"))).toBe(false);
+        expect(existsSync(join(env.CODEX_HOME, "skills", "parax"))).toBe(false);
         expect(existsSync(join(home, ".codex", "plugins", "cache", "parax-local"))).toBe(false);
         expect(existsSync(join(home, ".codex", "parax", "codex-marketplace"))).toBe(false);
         expect(existsSync(join(installedPackage, ".agents"))).toBe(false);

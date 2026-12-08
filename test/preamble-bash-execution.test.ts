@@ -2,8 +2,7 @@
  * @fileoverview 执行生成 Skill 的前言脚本并验证状态输出和升级隔离
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {npmStub, type NpmStub} from "./helpers/npm-stub.ts";
-import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
+import {releaseServer, UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -39,7 +38,6 @@ let home = "";
 let repo = UNINITIALIZED_DIR;
 let output = "";
 let status = 0;
-let npm: NpmStub;
 
 /**
  * 在临时 HOME 中准备 Git 仓库，失败时显示对应命令的错误
@@ -64,8 +62,9 @@ function prepareGit(directory: string, ...args: string[]): void {
 }
 
 beforeAll(() => {
-    npm = npmStub(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
     home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
+    mkdirSync(join(home, ".parax"));
+    writeFileSync(join(home, ".parax", "config.json"), JSON.stringify({update_check: "false"}));
     repo = join(home, "repo ");
     mkdirSync(repo);
     prepareGit(repo, "init", "-q");
@@ -74,14 +73,14 @@ beforeAll(() => {
     mkdirSync(cwd);
     const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
         cwd,
-        env: npm.env({
+        env: {
             ...process.env,
             HOME: home,
             TMPDIR: home,
             PARAX_SESSION_KIND: "interactive",
             PARAX_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax"),
-        }),
+        },
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -90,7 +89,6 @@ beforeAll(() => {
 });
 
 afterAll(() => {
-    npm.dispose();
     for (const directory of [home, repo]) {
         rmSync(directory, {recursive: true, force: true});
     }
@@ -205,7 +203,7 @@ describe("preamble output value domains", () => {
             symlinkSync(join(ROOT, "bin"), join(runtime, "bin"));
             const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
                 cwd: repo,
-                env: npm.env({...process.env, HOME: home, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(home, ".parax")}),
+                env: {...process.env, HOME: home, PARAX_ROOT: runtime, PARAX_STATE_ROOT: join(home, ".parax")},
                 stdout: "pipe",
                 stderr: "pipe",
             });
@@ -224,7 +222,7 @@ describe("preamble output value domains", () => {
             prepareGit(detached, "checkout", "-q", "--detach", "HEAD");
             const child = Bun.spawnSync(["bash", "-c", generatedPreambleBash()], {
                 cwd: detached,
-                env: npm.env({...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")}),
+                env: {...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: ROOT, PARAX_STATE_ROOT: join(home, ".parax")},
                 stdout: "pipe",
                 stderr: "pipe",
             });
@@ -238,7 +236,21 @@ describe("preamble output value domains", () => {
 
 describe("upgrade check delegation", () => {
     test("does not offer an upgrade when the published version equals the local version", () => {
-        expect(output).not.toContain("UPGRADE_AVAILABLE");
+        withTemp(stateHome => {
+            const site = releaseServer(stateHome);
+            try {
+                const local = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
+                writeFileSync(join(stateHome, "VERSION"), local + "\n");
+                const result = runPreamble(ROOT, stateHome, {PARAX_SESSION_KIND: "interactive", PARAX_RELEASE_BASE_URL: site.baseUrl});
+                expect(result.status, result.stderr).toBe(0);
+                expect(result.stdout).not.toContain("UPGRADE_AVAILABLE");
+                expect(readFileSync(join(stateHome, "requests"), "utf8")).toBe("/latest/download/VERSION\n");
+                const cache = JSON.parse(readFileSync(join(stateHome, ".parax", "last-update-check"), "utf8"));
+                expect(cache).toMatchObject({token: "UP_TO_DATE", baseUrl: site.baseUrl, local});
+            } finally {
+                site.stop();
+            }
+        });
     });
 });
 
@@ -253,14 +265,15 @@ function runPreamble(runtime: string, stateHome: string, extra: Record<string, s
     const script = bashBlock(genPreambleBash("${PARAX_ROOT}/bin/"), "genPreambleBash");
     const child = Bun.spawnSync(["bash", "-c", script], {
         cwd: repo,
-        env: npm.env({
+        env: {
             ...process.env,
+            PARAX_RELEASE_BASE_URL: "http://127.0.0.1:1",
             HOME: stateHome,
             PARAX_ROOT: runtime,
             CLAUDE_CONFIG_DIR: join(stateHome, ".claude"),
             PARAX_STATE_ROOT: join(stateHome, ".parax"),
             ...extra,
-        }),
+        },
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -306,7 +319,7 @@ describe("startup session boundaries", () => {
             const marker = join(state, "just-upgraded-from");
             writeFileSync(marker, "0.1.0\n");
             const local = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
-            writeFileSync(join(state, "last-update-check"), JSON.stringify({token: "UPGRADE_AVAILABLE", local, remote: "9.9.9", ts: Date.now()}) + "\n");
+            writeFileSync(join(state, "last-update-check"), JSON.stringify({token: "UPGRADE_AVAILABLE", baseUrl: "http://127.0.0.1:1", local, remote: "9.9.9", ts: Date.now()}) + "\n");
             mkdirSync(join(stateHome, ".claude"));
             const instructions = join(stateHome, ".claude", "CLAUDE.md");
             writeFileSync(instructions, Buffer.from([0xff]));

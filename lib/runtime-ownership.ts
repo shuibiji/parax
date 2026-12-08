@@ -8,18 +8,20 @@ import {isAbsolute, join, resolve} from "node:path";
 import type {HostConfig} from "../scripts/host-config.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
+// 默认发布地址
+export const DEFAULT_RELEASE_BASE_URL = "https://github.com/shuibiji/parax/releases";
+
 // ParaX 运行时的安装来源
 export type RuntimeInstallation =
     | {method: "git"; source: string}
-    | {method: "npm"; mode: "global" | "npx"}
-    | {method: "package"};
+    | {method: "release"; baseUrl: string};
 
 // 持久化所有权标记
 interface RuntimeOwnershipMarker {
     package: string;
     version: string;
     host: "claude" | "codex";
-    installation: Exclude<RuntimeInstallation, {method: "package"}>;
+    installation: RuntimeInstallation;
 }
 
 // 包版本采用单行安全标识
@@ -55,6 +57,17 @@ function exactFields(
 }
 
 /**
+ * 核对发布地址并去掉末尾斜杠
+ * @param value 发布地址
+ */
+export function releaseBaseUrl(value: string): string {
+    if (!/^https?:\/\//i.test(value) || !URL.canParse(value)) {
+        throw new Error(`invalid release base URL: ${value}`);
+    }
+    return value.replace(/\/+$/, "");
+}
+
+/**
  * 解析完整运行时所有权标记
  * @param value 待解析值
  * @returns 有效标记或空值
@@ -75,13 +88,14 @@ function parseRuntimeOwnership(value: unknown): RuntimeOwnershipMarker | null {
     if (!installation || typeof installation.method !== "string") {
         return null;
     }
-    if (installation.method === "npm") {
+    if (installation.method === "release") {
         if (
-            !exactFields(installation, ["method", "mode"])
-            || (installation.mode !== "global" && installation.mode !== "npx")
+            !exactFields(installation, ["method", "baseUrl"])
+            || typeof installation.baseUrl !== "string"
         ) {
             return null;
         }
+        installation.baseUrl = releaseBaseUrl(installation.baseUrl);
     } else if (installation.method === "git") {
         if (
             !exactFields(installation, ["method", "source"])
@@ -144,19 +158,27 @@ export function pathEntryExists(path: string): boolean {
 }
 
 /**
- * 检查指定运行时目录是否归 ParaX 所有
+ * 读取并核验运行时目录中的归属标记
  * @param root 运行时目录
- * @returns 运行时是否归 ParaX 所有
+ * @returns 受管标记，缺失或无效时返回空值
  */
-export function isOwnedRuntimeRoot(root: string): boolean {
+export function readRuntimeOwnership(root: string): RuntimeOwnershipMarker | null {
     try {
         const marker = JSON.parse(
             readFileSync(join(root, ".parax-owned.json"), "utf8"),
         ) as unknown;
-        return parseRuntimeOwnership(marker) !== null;
+        return parseRuntimeOwnership(marker);
     } catch {
-        return false;
+        return null;
     }
+}
+
+/**
+ * 判断运行时目录是否包含受管标记
+ * @param root 运行时目录
+ */
+export function isOwnedRuntimeRoot(root: string): boolean {
+    return readRuntimeOwnership(root) !== null;
 }
 
 /**
@@ -177,7 +199,7 @@ export function isOwnedRuntime(host: HostConfig): boolean {
 export function writeRuntimeOwnership(
     host: HostConfig,
     sourceRoot: string,
-    installation: RuntimeInstallation = {method: "npm", mode: "global"},
+    installation: RuntimeInstallation,
 ): void {
     const root = runtimeRoot(host);
     const markerPath = join(root, ".parax-owned.json");
@@ -185,21 +207,11 @@ export function writeRuntimeOwnership(
         readFileSync(join(sourceRoot, "package.json"), "utf8"),
     ) as unknown;
     const packageRecord = record(sourcePackage);
-    let normalizedInstallation: Exclude<RuntimeInstallation, {method: "package"}>;
-    if (installation.method === "git") {
-        normalizedInstallation = {method: "git", source: resolve(installation.source)};
-    } else if (installation.method === "npm") {
-        normalizedInstallation = {method: "npm", mode: installation.mode};
-    } else if (installation.method === "package") {
-        normalizedInstallation = {method: "npm", mode: "global"};
-    } else {
-        throw new Error("invalid runtime installation method");
-    }
     const marker = parseRuntimeOwnership({
         package: packageRecord?.name,
         version: packageRecord?.version,
         host: host.name,
-        installation: normalizedInstallation,
+        installation,
     });
     if (!marker) {
         throw new Error("invalid ParaX runtime ownership marker");

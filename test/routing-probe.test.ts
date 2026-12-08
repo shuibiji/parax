@@ -8,12 +8,10 @@ import {dirname, join} from "node:path";
 
 import {routingBlockForHost, type RoutingHost} from "../lib/routing-rules.ts";
 import {genPreambleBash} from "../scripts/resolvers/preamble/gen-preamble-bash.ts";
-import {npmStub, type NpmStub} from "./helpers/npm-stub.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const BIN = `${join(ROOT, "bin")}/`;
-let npm: NpmStub;
 let sandbox = UNINITIALIZED_DIR;
 let home = UNINITIALIZED_DIR;
 
@@ -41,14 +39,15 @@ function runProbe(host: "claude" | "codex") {
         routingProbe(host),
     ], {
         cwd: sandbox,
-        env: npm.env({
+        env: {
             ...process.env,
             PARAX_SESSION_KIND: "interactive",
+            PARAX_RELEASE_BASE_URL: "http://127.0.0.1:1",
             HOME: home,
             CLAUDE_CONFIG_DIR: join(home, ".claude"),
             CODEX_HOME: join(home, ".codex"),
             PARAX_STATE_ROOT: join(home, ".parax"),
-        }),
+        },
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -92,13 +91,13 @@ function setRoutingDeclined(value: "true" | "false"): void {
 }
 
 beforeEach(() => {
-    npm = npmStub("1.0.0");
     sandbox = mkdtempSync(join(tmpdir(), "parax-routing-probe-"));
     home = join(sandbox, "home with spaces");
+    mkdirSync(join(home, ".parax"), {recursive: true});
+    writeFileSync(join(home, ".parax", "config.json"), JSON.stringify({update_check: "false"}));
 });
 
 afterEach(() => {
-    npm.dispose();
     rmSync(sandbox, {recursive: true, force: true});
 });
 

@@ -257,7 +257,7 @@ describe("Claude settings", () => {
       theme: "dark",
       hooks: {
         Stop: [{matcher: "company", hooks: [{type: "command", command: "/opt/company/stop"}]}],
-        PreToolUse: [{_parax_source: "parax-npm-setup", matcher: "Bash", hooks: []}],
+        PreToolUse: [{matcher: "Bash", hooks: [{command: `"${runtime}"/hosts/claude/hooks/recovery-hook`}]}],
       },
     };
     writeFileSync(settingsFile, `${JSON.stringify(original, null, 2)}\n`);

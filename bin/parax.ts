@@ -4,6 +4,7 @@
  */
 
 import {spawnSync} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
 // ParaX 运行时根目录
@@ -33,7 +34,7 @@ function usage(exitCode: number): never {
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>]\n" +
         "  branch <status|suggest|validate|configure> [options]\n" +
         "  doctor\n" +
-        "  upgrade\n" +
+        "  upgrade [--version <X.Y.Z>] [--base-url <url>]\n  --version, -v\n" +
         "  uninstall [--force] [--keep-state]\n" +
         "  recovery status\n" +
         "  recovery cancel <session-id>\n",
@@ -44,10 +45,14 @@ function usage(exitCode: number): never {
 if (command === undefined || command === "--help" || command === "-h") {
     usage(0);
 }
+if (command === "--version" || command === "-v") {
+    console.log(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version);
+    process.exit(0);
+}
 const entry = COMMAND_ENTRIES[command];
 if (!entry) {
     usage(2);
 }
 
-const result = spawnSync("bun", [entry, ...args], {stdio: "inherit"});
+const result = spawnSync(process.execPath, [entry, ...args], {stdio: "inherit"});
 process.exit(result.status ?? 1);

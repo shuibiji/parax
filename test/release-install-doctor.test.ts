@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Doctor 只读诊断 npm 管理的已安装运行时
+ * @fileoverview 验证 Doctor 只读诊断 发布归档管理的已安装运行时
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -17,11 +17,10 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
-import {PACK_INSTALL_TIMEOUT_MS} from "./helpers/fixture-dirs.ts";
+import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const OWNED_HOOK_SOURCE = "parax-npm-setup";
 const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("google-chrome")
     ?? Bun.which("chromium")
@@ -35,7 +34,7 @@ type Fixture = {
     cwd: string;
     env: LifecycleEnvironment;
 };
-type HookEntry = {_parax_source?: string; [key: string]: unknown};
+type HookEntry = {[key: string]: unknown};
 type Settings = {hooks?: Record<string, HookEntry[]>; [key: string]: unknown};
 
 let sandbox = "";
@@ -43,7 +42,6 @@ let installRoot = "";
 let installedCli = "";
 let packageVersion = "";
 let baseEnv: LifecycleEnvironment;
-let packResult: Result = {exitCode: -1, stdout: "", stderr: "pack did not run"};
 let installResult: Result = {exitCode: -1, stdout: "", stderr: "install did not run"};
 let inertInstallArtifacts: string[] = [];
 let installedPackageScripts: Record<string, unknown> = {};
@@ -200,13 +198,12 @@ function output(result: Result): string {
 
 beforeAll(() => {
     sandbox = mkdtempSync(join(tmpdir(), "d-"));
-    installRoot = join(sandbox, "npm-prefix");
+    installRoot = join(sandbox, "release");
     const packDir = join(sandbox, "pack");
     const installCwd = join(sandbox, "install-cwd");
     baseEnv = lifecycleEnvironment(sandbox, {
         HOME: join(sandbox, "pack-home"),
         PARAX_STATE_ROOT: join(sandbox, "pack-state"),
-        npm_config_prefix: installRoot,
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
     });
     for (const dir of [installRoot, packDir, installCwd]) {
@@ -221,19 +218,8 @@ beforeAll(() => {
     beforeStatus = git("status", "--porcelain=v1");
 
     const env = baseEnv;
-    packResult = run(
-        ["npm", "pack", "--json", "--pack-destination", packDir],
-        ROOT,
-        env,
-    );
-    if (packResult.exitCode !== 0) {
-        return;
-    }
-    const filename = (JSON.parse(packResult.stdout) as Array<{filename: string}>)[0]!.filename;
-    installResult = run([
-        "npm", "install", "--prefix", installRoot, "--no-audit", "--no-fund",
-        "--ignore-scripts", join(packDir, filename),
-    ], installCwd, env);
+    const tarball = packFixture(packDir, env);
+    installResult = run(["tar", "-xzf", tarball, "-C", installRoot], installCwd, env);
     inertInstallArtifacts = [
         ".parax",
         ".claude/settings.json",
@@ -242,12 +228,12 @@ beforeAll(() => {
     ].filter((entry) => existsSync(join(env.HOME, entry)));
     if (installResult.exitCode === 0) {
         const installedMetadata = JSON.parse(readFileSync(
-            join(installRoot, "node_modules", "parax-skills", "package.json"),
+            join(installRoot, "package.json"),
             "utf8",
         )) as {scripts?: Record<string, unknown>};
         installedPackageScripts = installedMetadata.scripts ?? {};
     }
-    installedCli = join(installRoot, "node_modules", ".bin", "parax");
+    installedCli = join(installRoot, "bin", "parax.ts");
 }, PACK_INSTALL_TIMEOUT_MS);
 
 afterAll(() => {
@@ -263,9 +249,8 @@ afterAll(() => {
     }
 });
 
-describe("npm packaged parax doctor", () => {
+describe("release archive parax doctor", () => {
     test("the real package installs inertly and doctor reports a clean not-installed state", () => {
-        expect(packResult.exitCode, packResult.stderr).toBe(0);
         expect(installResult.exitCode, output(installResult)).toBe(0);
         expect(installedPackageScripts).not.toHaveProperty("postinstall");
         expect(inertInstallArtifacts).toEqual([]);
@@ -403,7 +388,7 @@ describe("npm packaged parax doctor", () => {
         settings.hooks = settings.hooks ?? {};
         settings.hooks.PreToolUse = [
             ...(settings.hooks.PreToolUse ?? []),
-            {_parax_source: OWNED_HOOK_SOURCE},
+            {hooks: [{command: `"${claudeRuntime}"/hosts/claude/hooks/recovery-hook`}]},
         ];
         writeFileSync(settingsPath, JSON.stringify(settings, null, 2) + "\n");
 

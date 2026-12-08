@@ -87,7 +87,7 @@ beforeAll(() => {
         setupResult = cloned;
         return;
     }
-    for (const relative of ["PARAX.md", "setup", "setup.ps1", "setup.ts"]) {
+    for (const relative of ["PARAX.md", "setup.ts"]) {
         copyFileSync(join(ROOT, relative), join(source, relative));
     }
     for (const directory of ["bin", "hooks", "hosts", "lib", "scripts", "skills"]) {
@@ -95,21 +95,20 @@ beforeAll(() => {
         rmSync(target, {recursive: true, force: true});
         cpSync(join(ROOT, directory), target, {recursive: true});
     }
-    chmodSync(join(source, "setup"), 0o755);
     chmodSync(join(source, "hosts", "claude", "hooks", "recovery-hook"), 0o755);
     chmodSync(join(source, "hosts", "codex", "hooks", "safety-hook"), 0o755);
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
 
-    setupResult = run([join(source, "setup"), "--host", "both", "--default", "--quiet"], source);
+    setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--default", "--quiet"], source);
     if (setupResult.exitCode === 0) {
         const configPath = join(env.HOME,".parax","config.json");
         mkdirSync(dirname(configPath),{recursive: true});
         writeFileSync(configPath,'{"branch_naming_default":"ask","routing_declined":"true"}\n',"utf8");
-        rerunResult = run([join(source, "setup"), "--host", "both", "--default", "--quiet"], source);
+        rerunResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--default", "--quiet"], source);
         configAfterRerun = readFileSync(configPath,"utf8");
     }
     if (rerunResult.exitCode === 0) {
-        repairResult = run([join(source, "setup"), "--repair", "--quiet"], source);
+        repairResult = run([process.execPath, join(source, "setup.ts"), "--repair", "--quiet"], source);
     }
 }, 120_000);
 
@@ -125,7 +124,7 @@ afterAll(() => {
 });
 
 describe("Git source installation", () => {
-    test("the production source wrapper installs, reruns, and repairs both selected hosts", () => {
+    test("the production source entry installs, reruns, and repairs both selected hosts", () => {
         expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);

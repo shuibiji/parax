@@ -24,10 +24,9 @@ import {
 } from "./helpers/lifecycle-isolation.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
-// 卸载入口和 Hook 所有权标记
+// 卸载命令入口
 const ROOT = join(import.meta.dir, "..");
 const BIN = join(ROOT, "bin", "parax-uninstall.ts");
-const HOOK_SOURCE = "parax-npm-setup";
 
 let guardRoot = "";
 let sandbox = UNINITIALIZED_DIR;
@@ -143,7 +142,7 @@ function createLayout() {
             package: "parax-skills",
             version: "1.0.0",
             host: "claude",
-            installation: {method: "npm", mode: "global"},
+            installation: {method: "release", baseUrl: "https://example.test/releases"},
         })}\n`,
     );
 
@@ -160,7 +159,7 @@ function createLayout() {
             package: "parax-skills",
             version: "1.0.0",
             host: "codex",
-            installation: {method: "npm", mode: "global"},
+            installation: {method: "release", baseUrl: "https://example.test/releases"},
         })}\n`,
     );
     const codexHooks = join(env.CODEX_HOME, "hooks.json");
@@ -191,7 +190,7 @@ function createLayout() {
         theme: "dark",
         hooks: {
             PreToolUse: [
-                {_parax_source: HOOK_SOURCE, matcher: "Write|Edit", hooks: []},
+                {matcher: "Write|Edit", hooks: [{command: `"${runtime}"/hosts/claude/hooks/freeze-hook`}]},
                 {matcher: "Bash", hooks: [{type: "command", command: "/company/hook"}]},
             ],
             Stop: [{hooks: [{type: "command", command: "/company/stop"}]}],
@@ -213,6 +212,23 @@ function createLayout() {
 }
 
 describe("parax-uninstall", () => {
+    test.each([[false, true], [true, true], [true, false], [false, false]])("release cleanup with keep-state %s and owned launcher %s", (keep, owned) => {
+        const install = join(home, ".parax", "install");
+        const bin = process.platform === "win32" ? join(home, "Local", "parax", "bin") : join(home, ".local", "bin");
+        const launcher = join(bin, process.platform === "win32" ? "parax.cmd" : "parax");
+        mkdirSync(install, {recursive: true});
+        mkdirSync(bin, {recursive: true});
+        mkdirSync(stateRoot, {recursive: true});
+        writeFileSync(join(stateRoot, "plan"), "keep");
+        writeFileSync(launcher, owned ? (process.platform === "win32" ? "@rem parax-managed-launcher\r\n" : "#!/bin/sh\n# parax-managed-launcher\n") : "third party\n");
+        const result = run(["--force", ...(keep ? ["--keep-state"] : [])], undefined, stateRoot, {LOCALAPPDATA: join(home, "Local")});
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain(install);
+        expect(existsSync(install)).toBe(false);
+        expect(existsSync(launcher)).toBe(!owned);
+        expect(existsSync(join(stateRoot, "plan"))).toBe(keep);
+    });
+
     test("clean isolated HOME and state root report nothing to remove", () => {
         const result = run(["--force"]);
         expect(result.exitCode).toBe(0);
@@ -255,12 +271,12 @@ describe("parax-uninstall", () => {
         }
         const settings = JSON.parse(readFileSync(paths.settings, "utf8")) as {
             theme?: string;
-            hooks?: Record<string, Array<{_parax_source?: string; matcher?: string}>>;
+            hooks?: Record<string, Array<{matcher?: string}>>;
         };
         expect(settings.theme).toBe("dark");
         expect(settings.hooks?.PreToolUse?.some((entry) => entry.matcher === "Bash")).toBe(true);
         expect(settings.hooks?.Stop).toHaveLength(1);
-        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry._parax_source === HOOK_SOURCE))
+        expect(Object.values(settings.hooks ?? {}).flat().some((entry) => entry.matcher === "Write|Edit"))
             .toBe(false);
 
         const codexConfig = JSON.parse(readFileSync(paths.codexHooks, "utf8")) as {
@@ -368,7 +384,7 @@ describe("parax-uninstall", () => {
         expect(existsSync(paths.claudeOwned)).toBe(true);
     });
 
-    test("--help prints the explicit npm CLI form and deletes nothing", () => {
+    test("--help prints the explicit uninstall CLI form and deletes nothing", () => {
         const paths = createLayout();
         const result = run(["--help"]);
         expect(result.exitCode).toBe(0);
