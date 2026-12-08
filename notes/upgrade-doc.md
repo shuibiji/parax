@@ -2,248 +2,141 @@
 
 ## Purpose
 
-`upgrade` 更新已安装的 ParaX，保留 Setup 记录的 npm global、npx 或 Git 来源，并说明实际升级结果。它可独立运行，也可被其他 Skill 的升级提示调用；不依赖 Plan、CASE、设计、工程评审或 QA 已完成。
-
-本入口操作 ParaX 自身的受管安装和升级状态。当前业务项目不是升级对象；只有它本身就是已记录的 ParaX Git 来源时，才按该来源的规则处理。业务产物保持原状。
+`upgrade` 只更新已安装的 ParaX。无参 `parax upgrade` 沿记录的 release 或 Git 来源向前升级；只有用户显式指定 release 版本时才允许降级。当前业务项目与业务产物保持原状，除非当前工作树本身就是记录的 ParaX Git 来源。升级可独立运行，无需先完成 Plan、CASE、评审或 QA。
 
 ## Contract Relations
 
 | Contract | Responsibility |
 |---|---|
-| [Skill Build](scripts/gen-skill-docs.md#purpose) | 无前言等级、模板展开、两宿主生成和外部宿主的工具名替换 |
-| [Host Configuration](scripts/host-config.md#purpose) | 宿主运行时目录与资源交付声明 |
-| [Host Documents](scripts/host-docs.md#purpose) | 生成文本中的 Skill 名称、调用写法和路径改写 |
-| [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) | 其他 Skill 的前言调用升级检查器，原样打印升级行；项目标识算法 |
-| [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) | 其他 Skill 的前言里：刚升级通知、有新版本时转入 Inline upgrade flow，以及返回原任务 |
-
-安装边界：Git 来源只接受干净工作树和已核实的快进，npm global 与 npx 保持原模式；`setup --repair --quiet` 更新已受管宿主，不重新询问安装方案。
+| [Installation](install-doc.md#release-assets) | 发布基址、VERSION 与归档布局；[版本目录和指针](install-doc.md#install-and-activate)、[安装来源](install-doc.md#ownership-and-commands) |
+| [Skill Build](scripts/gen-skill-docs.md#purpose) | 无前言等级、模板展开与两宿主生成 |
+| [Host Configuration](scripts/host-config.md#purpose) / [Host Documents](scripts/host-docs.md#purpose) | Runtime 位置和资源交付；各宿主文本中的名称、调用写法与路径 |
+| [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) | 公共启动命令、项目标识与升级通知行 |
+| [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) | 公共前言消费刚升级通知；有新版本时转入 Inline upgrade flow，处理后返回原任务 |
 
 ## Entry and State
 
-| Entry | Handling |
-|---|---|
-| 用户直接调用升级 Skill（`/parax:upgrade` 或 `$parax-upgrade`） | 强制检查一次，然后由生产升级器核实记录来源并完成本次升级；不重复询问“是否升级” |
-| `parax upgrade` | 直接运行生产升级器，不询问内联选项 |
-| 其他 Skill 的 UPGRADE_AVAILABLE | 进入 Inline upgrade flow，按用户对本次通知的明确选择处理；尚未回答时给出三个选项 |
-| JUST_UPGRADED | 独立调用说明该次变化；内联沿用公共 Upgrade Check 已处理的通知 |
-| spawned 的自动提示 | 由 [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) 处理 |
-| 用户仅要求查看、或环境禁止安装写入 | 说明可读到的状态和限制，不把查看请求升级成安装授权 |
+用户直接调用 `/parax:upgrade` 或 `$parax-upgrade` 时，先 `--force` 检查一次，再按记录来源运行生产升级器，不重复问是否升级。只要求查看或禁止安装写入时，说明可读状态和限制。`parax upgrade [--version X.Y.Z]` 直接运行升级器，不经过 Skill 提问。其他 Skill 的前言只在收到 `UPGRADE_AVAILABLE` 时进入生成后的 `skills/upgrade/SKILL.md` 的 Inline upgrade flow；spawned 通知沿用公共 Upgrade Check。
 
-独立运行升级 Skill 时先强制检查一次。其他 Skill 的前言读取生成后的 `skills/upgrade/SKILL.md`，直接进入其中的 Inline upgrade flow 章节；通知与会话处理按 [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) 承接，内联入口只处理本次通知的新版本。
-
-全局升级状态位于 `$STATE=${PARAX_STATE_ROOT:-$HOME/.parax}`。它是 ParaX 安装状态。升级器通过合法 `.parax-owned.json` 找到受管 Runtime，范围包括当前目录和 Setup Repair 支持的旧 Codex 目录；各目录的来源和包身份须相互一致，版本可以不同。集合中没有受管安装、当前目录标记无效、受管对象的来源或包身份冲突、必需读写失败时，报告实际原因，不猜另一个安装目录。
+通知状态位于 `${PARAX_STATE_ROOT:-$HOME/.parax}`。安装来源取自受管 Runtime 的 `.parax-owned.json`，本地版本取自实际安装包。通知中的版本只供提示，升级器自行核实目标。
 
 ## Flow
 
 ```text
-进入 Upgrade → 区分调用入口
-  ├─ 仅查看或禁止安装写入 → 说明状态与限制，结束
-  ├─ parax upgrade → 直接运行生产升级器
-  ├─ 直接调用升级 Skill → --force 检查一次，跳过内联提问
-  │    ├─ JUST_UPGRADED → 通知；仍按本次明确请求核实来源
-  │    ├─ UPGRADE_AVAILABLE → 作为发布提示，不代替来源核验
-  │    └─ 静默或检查失败 → 最新状态未确认；不据此宣布已最新
-  │    → 生产升级器核实记录来源
-  └─ 其他 Skill 内联提示 → 承接公共 Upgrade Check / Flow 的结果
-       ├─ 没有 UPGRADE_AVAILABLE → 返回，不发起安装
-       └─ 有 UPGRADE_AVAILABLE → 沿用用户对本次通知的明确选择；尚未选择时给出三项，不标推荐项
-            ├─ 未答、取消或无法交互 → 不安装、不保存
-            ├─ 现在升级 → 生产升级器执行一次
-            ├─ 暂不 → --snooze 精确新版本 → 说明真实暂缓时长并返回
-            │    └─ 保存失败 → 报告实际错误，返回
-            └─ 不再询问 → 保存 update_check=false → 说明重新开启方法并返回
-                 └─ 保存失败 → 报告实际错误，返回
-
-生产升级器 → 收集当前目录与 Setup 支持的旧 Codex 目录
-  ├─ 旧目录缺席或归属不符 → 略过旧目录
-  └─ 旧目录归 ParaX 所有 → 纳入本次对象，当前与旧目录并存时都保留
-  → 来源与包身份一致性 → 读取实际版本，最低的记为旧版本
-  ├─ 安装、身份、来源或版本无效 → 失败收尾
-  └─ 按记录来源核实目标
-       ├─ npm global / npx → 查询 parax-skills 的版本
-       └─ Git → 检查源目录、干净工作树、upstream，fetch 并读取目标包
-            ├─ 不干净、无 upstream、身份不符或不能快进 → 失败收尾
-            └─ 源码已到目标但 Runtime 较旧 → 仍需 Repair
-       ├─ 目标读取失败或版本无效 → 失败收尾
-       ├─ 目标不高于所有 Runtime → 不重装，报告记录来源当前状态并返回
-       ├─ 有 Runtime 低于目标、另有 Runtime 高于目标 → 不降级，失败收尾
-       └─ 有 Runtime 低于目标 → 备份所有受管 Runtime，记录原先缺席的当前目的目录
-            ├─ 备份失败 → 不开始更新，失败收尾
-            └─ 固定已核实目标 → 按原模式更新 → setup --repair --quiet
-                 → 核实每个当前 Runtime 的身份、版本和来源，及受管旧 Codex 目录已移除
-                 ├─ 更新、Repair 或核实失败 → 恢复旧目录原状，清理本次新建的当前 Runtime
-                 │    ├─ 恢复成功 → 说明仅 Runtime 已恢复，失败收尾
-                 │    └─ 恢复失败 → 列出失败与保留备份，失败收尾
-                 └─ 安装核实成功 → 检查当前项目旧浏览器进程
-                      ├─ 无已登记进程（不含 staleRecovered）或已是新版本 → 无停止操作
-                      ├─ 旧版本且空闲、未在停止、身份可确认 → 普通 stop → 确认停止
-                      ├─ staleRecovered → 登记已失效，警告；不承诺普通 stop 或下次切换
-                      └─ 忙碌、正在停止、无响应、状态不明或 stop 失败 → 警告，不强杀
-                           └─ 仍有有效登记的忙碌进程 → 提示工作结束后普通 stop
-                      → 写升级通知标记，清检查缓存与暂缓
-                           ├─ 状态更新失败 → 警告通知状态未完成，继续收尾
-                           └─ 状态更新成功 → 继续收尾
-                           → 清理本次备份 → PARAX_UPGRADE_OK
-                                └─ 备份清理失败 → 保留残留并警告，不回滚已验证的新 Runtime
-                           → 从新 Runtime 读取 CHANGELOG
-                                ├─ 有版本区间内容 → 概括真实用户可见变化
-                                ├─ 文件缺席 → 只报版本
-                                └─ 读取失败或区间缺失 → 说明无法提供该区间摘要
-                           → 内联返回原任务；独立调用结束
-
-失败收尾 → 保留真实错误与必要备份，不输出升级成功，不展示成功摘要
-  ├─ 内联 → 说明本次升级未完成；原任务按实际可用 Runtime 继续
-  └─ 独立 → 说明失败与下一步，结束
-原任务所需 Runtime 不可用 → 明确该限制，不假装可以继续
-
-检查器（两种入口共用）
-  ├─ 默认且 update_check=false → 静默返回
-  ├─ --force → 绕过关闭、缓存与暂缓；清理失败说明但不复用残留状态
-  └─ 允许检查 → 消费合法通知标记，再核实发布
-       ├─ 默认且缓存有效、匹配本地版本、未过期 → 使用缓存状态
-       └─ 强制或缓存坏、过期、版本不符、时间无效 → 重新查询
-            ├─ 失败或版本非法 → 无新版本提示，不记成 UP_TO_DATE
-            ├─ 远端不更高 → 无新版本提示，不降级
-            └─ 远端更高 → 记录真实发布结果
-                 └─ 缓存写失败 → 说明未缓存，保留本次真实查询结果
-       有新版本结果 → 默认检查再判断该版本的暂缓
-         ├─ 仍在暂缓 → 静默返回
-         └─ 无暂缓、已过期、新版本或强制检查 → UPGRADE_AVAILABLE
+A 入口 ┬ 仅查看或禁写 → 说明状态，结束
+       ├ CLI → E；独立 Skill → B（强制）→ E
+       └ 公共前言 → spawned 跳过；交互会话进入 B（后台），先告知刚升级通知，有新版本才进入 D
+B 检查 ┬ 默认已关闭 → 静默返回；强制 → 绕过关闭、缓存与暂缓，清理失败报原错后仍继续
+       └ 所有获准检查先消费合法的刚升级通知 → C 查发布源（可同时得到两条通知）
+C 缓存匹配 → 用其结果；缺失、失效、换源或强制 → 异步查 VERSION
+  失败 → 无新版本提示；不更高 → 不提示；更高 → 仅强制或未在暂缓时提示；缓存写失败保留查询结果，后台静默、主动检查报错
+D 内联 ┬ 已选则沿用；未选则给三项；未答或取消 → 不安装、不保存；不可交互则返回
+       ├ Upgrade now → 无参 parax upgrade → E
+       └ 暂不 / 不再询问 → 保存本版本暂缓 / 关闭自动检查；报告保存结果并返回
+E 收集当前和受管旧目录，略过外来旧目录 → 核对归属、包、来源与版本，冲突或必需读取失败则停
+F 目标 ┬ release 无参 → 读最新 VERSION → 只前进
+       ├ release 指定版本 → 记下切换前的 current-version，使用指定目标，不查最新 VERSION
+       ├ git 指定版本 → 报手动 checkout 与 Setup 命令，退出
+       └ git 无参 → 干净树、upstream、fetch、核实快进目标；失败则停
+  无参无需换版 → 报当前状态；无参目标高于一个受管 Runtime 且低于另一个 → 停；无参须更新或显式指定 release 版本 → G
+G 备份 Runtime → release 复用缓存或下载固定归档 / git 快进到准确提交 → 目标版 Setup Repair
+  → 复核各 Runtime 及旧目录迁移 → release 原子提交 current-version
+  备份失败 → 不更新；更新或核验失败 → 恢复 Runtime，报告实际恢复结果
+H 浏览器 ┬ staleRecovered:true → 警告后进入 I；其余无登记或同版 → 略过；异版、身份确认、运行中、空闲且未在停止 → 普通 stop 并确认
+         └ 忙碌、正在停止、无响应或停止失败 → 警告，不强杀
+I 通知（显式 release 比切换前的 current-version，无参比最低 Runtime 版本）→ 向前写旧版本，降级清旧通知；换版后清缓存和暂缓
+  同版 Repair 保留通知、缓存与暂缓；以上各路均清本次备份，清理失败保留警告
+J 结果 → 报来源、版本、警告和适用的 CHANGELOG 摘要；失败报原错
+  内联 → 按实际可用 Runtime 返回原任务；独立调用 → 结束
 ```
 
 ## Checks and Preferences
 
 ### Version Notifications
 
-`bin/parax-upgrade-check.ts` 的默认调用查询 npm 上 parax-skills 的最新版本；版本合法且更高时，才打印 `UPGRADE_AVAILABLE <old> <new>`。此行说明 npm 发布有新版本，不证明记录的 Git upstream 已有同一版本。实际升级始终按安装来源重新核验；Git 来源没有更高可用版本时，明确区分发布提示和该来源的实际状态。
+`bin/parax-upgrade-check.ts` 用异步 `fetch` 读取 `<BASE>/latest/download/VERSION`，超时 10 秒。release 使用安装记录的 `baseUrl`；Git 的发布提示查询配置的发布基址或公开默认值，实际升级目标仍取 Git upstream。`bin/parax-preamble-start.ts` 在现有 `try` 内 `await runUpgradeCheck(false, () => {})`，两个 CLI 入口都等待异步检查完成。后台失败按决定 19 静默略过，继续原任务，不透传诊断；主动操作报告真实错误。
 
-默认调用受 `update_check=false`、缓存和暂缓约束。`--force` 是用户明确升级时的检查：绕过这三者，清理缓存和暂缓；清理失败须说明，仍不能读取残留状态当成这次的新鲜检查。强制检查不修改持久 `update_check` 偏好。
+默认调用服从 `update_check=false`、缓存和暂缓。`--force` 绕过三者，清理缓存和暂缓；清理失败时说明错误，继续查发布基址的 VERSION，不回用残留状态，也不改持久偏好。合法通知先输出 `JUST_UPGRADED <old> <current>`，消费后清标记与暂缓，再检查发布。远端版本合法且数值更高才输出 `UPGRADE_AVAILABLE <old> <new>`。两行可以共存，各自处理；静默时内联不安装，独立调用仍核实来源。
 
-`JUST_UPGRADED <old> <current>` 来自消费合法通知标记。消费后清除该标记与暂缓，再继续检查发布；所以同一次输出可含两行，须分别处理。没有输出可能是无新版本、关闭、暂缓或网络失败，不能单凭静默断言已最新。独立调用仍由升级器核实记录来源；内联无新版本行则不安装。
-
-状态文件由 TS 严格读写：
-
-| File | Shape and Use |
+| File | Shape and use |
 |---|---|
-| last-update-check | 规范单行 JSON 加 LF；token、local、ts，只有 UPGRADE_AVAILABLE 含 remote；ts 为毫秒 |
-| just-upgraded-from | 合法旧版本加 LF；一次性通知，由成功升级生产，由检查器消费 |
-| update-snoozed | `<version> <level> <epoch-seconds>` 加 LF；level 为 1、2、3 |
+| `last-update-check` | 一行 JSON 加 LF。读写两端都带 `token`、`local`、`baseUrl`、毫秒 `ts`，仅 `UPGRADE_AVAILABLE` 带 `remote` |
+| `just-upgraded-from` | 一行合法旧版本加 LF，由成功升级写入，消费一次；降级清除 |
+| `update-snoozed` | 原格式 `<version> <level> <epoch-seconds>` 加 LF，level 为 1、2、3 |
 
-缓存 token 为 `UP_TO_DATE`、`UPGRADE_AVAILABLE`、`CHECK_FAILED`；有效期依次为 60、720、10 分钟。只复用本地版本匹配、时间有效且未过期的合法缓存；坏缓存重新检查，缓存写失败只说明未缓存，仍按已取得的真实查询结果处理；写入成功本身不代表远端核验成功。网络查询有超时上限，失败状态不能转换成 `UP_TO_DATE`。版本使用包的规范三段数字格式，比较数值而非字符串，不发出降级提示。
+`UP_TO_DATE`、`UPGRADE_AVAILABLE`、`CHECK_FAILED` 分别缓存 60、720、10 分钟。只有规范缓存、本地版本与基址都相符、时间有效且未过期时才复用；换基址或缓存无效就重新查询。网络错误、超时或非法版本按 `CHECK_FAILED` 处理，不写成 `UP_TO_DATE`。缓存写失败保留本次真实查询结果，后台继续静默，主动检查说明未缓存。比较规范三段版本号的数值，不发降级提示。
 
 ### Inline Choice
 
-用户已明确回答本次通知时，直接按该选择处理一次。尚未回答时，用宿主提问工具给出“现在升级、暂不、不再询问”三项，不标推荐项。工具不可用但可以对话时，在对话中给出同样的选项并等待明确回答。无回答、取消或无法交互时不安装、不保存，返回原任务或报告等待选择。会话按宿主的 spawned 标识判断，无 TTY 本身不影响本次提问。
+沿用用户对本次通知的明确回答；尚未选择时请宿主提问工具给出“现在升级、暂不、不再询问”，不标推荐项。工具不可用但能对话时，给出同样三项并等待；未答、取消或无法交互时不安装、不保存。会话取宿主的 spawned 标识，无 TTY 本身不改变选项。
 
-“现在升级”只运行一次生产升级器，不保存未来偏好。“不再询问”保存 `update_check false`，只关闭自动检查；用户主动升级仍可用，重新开启使用 `set update_check true`。写入失败报告实际错误，不声称已保存。
-
-“暂不”使用 `parax-upgrade-check.ts --snooze <new>`，新版本来自本次有效提示，不由模型编造。消费 `SNOOZED <version> <level> <duration-seconds>`：同一版本依次暂缓 24 小时、48 小时、一周，后续保持一周；新版本从第一级开始。保存须成功，才告知确切时长。状态修改由检查器加锁并原子写入，模板不另写同一文件。
+“现在升级”（Upgrade now）只运行一次无参 `parax upgrade`，永不传 `--version`，不保存未来偏好。“不再询问”保存 `update_check false`，用 `set update_check true` 重新开启；主动升级始终可用。“暂不”调用 `parax-upgrade-check.ts --snooze <new>`，使用本次提示的准确新版本。同版本依次暂缓 24 小时、48 小时、一周，此后保持一周；换版本从第一级开始。检查器在状态锁内原子保存，按真实 `SNOOZED <version> <level> <duration-seconds>` 告知时长。偏好或暂缓保存失败报告原错，不声称已保存。
 
 ## Installation and Repair
 
 ### Resolve the Owned Installation
 
-调用 `bun "${PARAX_ROOT}/bin/parax-upgrade.ts"`。生产入口读取当前宿主目录，以及 Setup Repair 会处理的 `$HOME/.codex/skills/parax` 中的受管标记与实际包信息。旧 Codex 目录归 ParaX 所有时纳入同一次来源核对、版本比较和备份；当前与旧目录并存时两份都纳入。旧目录缺席或归属不符时沿用 Repair 的略过处理。各 Runtime 实际版本中最低的作为旧版本；提示行里的旧版本不代替实际安装版本。
-
-正式来源为 `{method:"git", source:<absolute-path>}` 或 `{method:"npm", mode:"global"|"npx"}`。包身份只看包名，必须是 parax-skills；所有受管宿主必须同来源、同包身份，版本可以不同；不擅自把冲突宿主迁移到第一份来源，也不覆盖没有所有权依据的目录。
-
-普通 npm/Git 命令可使用用户已配置的认证环境；认证失败就报告，不读取或复制凭证，不代为登录、换密钥或调整仓库信任。
+`bin/parax-upgrade.ts` 收集当前宿主目录及 Setup Repair 支持的 `$HOME/.codex/skills/parax`。旧目录缺席或归属不符时略过；归 ParaX 所有时纳入核验和备份，当前与旧目录并存时两份都纳入。所有受管 Runtime 的包名须为 `parax-skills`，来源须相同（release 比对 `baseUrl`，Git 比对绝对 `source`），版本可以不同；无参升级以最低实际版本为旧版本。显式 release 换版的旧版本取切换前的 `current-version`，用于通知和结果。无安装、无效标记、来源或包身份冲突、必需读写失败都报告实际原因，不猜目录或覆盖外来文件。
 
 ### Update the Verified Target
 
-| Source | Execution | Verification |
+| Source and request | Resolve | Apply |
 |---|---|---|
-| npm global | 查询 parax-skills 的最新版本；安装已核实的具体版本；从 `npm root --global` 的该包执行 `setup.ts --repair --quiet` | 包身份相同，安装及 Repair 均成功，每个受管 Runtime 等于目标版本，来源仍是 npm global |
-| npx | 同样核实包身份和版本；使用 `npx --yes --package=<name>@<verified-version> parax setup --repair --quiet` | 新包只更新持久 Runtime，来源仍是 npx；不改成全局安装 |
-| Git | 从记录的绝对 source 读取包身份与真实 upstream；`fetch --no-tags` 后核实目标提交和包；可快进时推进到该提交，再执行该源的 `setup --repair --quiet` | 工作树干净，来源身份相同，目标版本更高，快进关系成立，全部 Runtime 等于目标版本且保留 source |
+| release，`parax upgrade` | 从记录基址读 `<BASE>/latest/download/VERSION`，核实三段版本，固定该目标 | 只前进。使用[安装合同的版本目录](install-doc.md#install-and-activate)，复用匹配缓存或下载精确版本；运行目标目录的 `setup.ts --repair --quiet` |
+| release，`parax upgrade --version X.Y.Z` | 使用指定的规范版本，不查最新 VERSION；缓存命中时离线复用 `releases/<ver>`，缺包才取该版本归档 | 支持显式升级和降级；即使已是同版，也用目标版 `setup.ts --repair --allow-downgrade --quiet` 修复到该版本 |
+| git，无参 | 检查记录的源码、包、干净树与 upstream；`git fetch --no-tags` 后核实目标提交、包身份、版本及快进关系 | 只向前，`git merge --ff-only` 到已核实的提交。源码已到目标但 Runtime 仍旧时仍运行 Repair |
+| git，指定版本 | 立即报错退出，不 fetch、不改工作树 | 提示用户手动运行 `git checkout <tag> && bun setup.ts --allow-downgrade` |
 
-npm 两条路径通过 `PARAX_INSTALL_METHOD=npm` 与准确 `PARAX_INSTALL_MODE` 向 Repair 传递来源。升级命令固定已检查的版本，避免查询后又用浮动 latest 安装另一版。Git 以 fetch 得到的准确提交作为目标，不擅自改 upstream、stash、reset 或丢弃本地工作。
+无参时，目标不高于所有 Runtime 就报告来源当前状态，不重装；目标高于最低版本却低于另一 Runtime 时，停止并说明会降级。指定 release 版本单独按显式目标处理。Git 无 upstream、工作树不干净或提交无法快进时保留现场；不 stash、reset 或改分支配置。Git 命令沿用已配置的认证环境；失败照实报，不读取凭证或代为登录。
 
-目标不高于所有已安装 Runtime 时不重装；有 Runtime 低于目标时更新，Repair 后全部受管 Runtime 都等于目标版本，但若另有 Runtime 高于目标，不降级，报告后停止。Git 源码已经到目标提交但 Runtime 仍旧时，依然执行所需 Repair；源码 HEAD 相同不等于 Runtime 已升级。所有已受管宿主在当前目录通过身份、版本、来源复核，且本次纳入的旧 Codex 目录已移除后，确认安装完成。当前与旧目录属于同一宿主时，结果核验读取该宿主的当前目录。
+Repair 对已受管宿主运行，不重新询问安装方案。release 传 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`；Git 传 `PARAX_INSTALL_METHOD=git`、`PARAX_INSTALL_SOURCE=<source>`。所有平台（含 Windows）对 Git 使用 `[process.execPath, join(source, "setup.ts"), "--repair", "--quiet"]`，直接调用当前 Bun。Setup 退出 0 后核对每个当前 Runtime 的包身份、目标版本和来源，确认本次纳入的旧 Codex 目录已移除。release 到此才原子提交 `current-version`；失败或取消保留原指针。
 
 ### Backup and Failure
 
-修改前在各受管 Runtime 的同一父目录为它们建立本次唯一备份，并记住迁移前缺席的当前目的目录。任一备份失败都不开始更新。更新、Repair 或最终安装核验失败时，恢复备份到各自原位置，并移除本次 Repair 在原先缺席位置创建的当前 Runtime；恢复结果按实际操作报告。恢复失败列明受影响位置并保留仍可用的备份。
-
-回滚范围为上述 Runtime 目录，不保证已变更的 npm 全局包、npx 缓存、Git 源提交或宿主注册也被还原。错误报告区分这些状态；不会以“已恢复 Runtime”代替整台机器恢复。后续操作根据实际可用状态决定，不自动重新安装。
-
-安装已验证完成后的通知状态写入和备份清理，与安装失败的回滚分开。不能因为清理某份备份失败，再从已经删掉的备份回滚其他 Runtime。通知标记写入或缓存清理失败时，警告实际新版本和通知状态未完成，继续清理本次备份、报告安装结果及可用发布说明，不自动重试。备份清理失败则保留残留、说明路径；两种警告都保留已核实的新安装。
+沿用 `withRuntimeRollback`：修改前在每个受管 Runtime 的同一父目录做本次备份，并记住原先缺席的当前目的目录。备份失败不开始更新。更新、Repair 或最终核验失败时恢复各原位置，移除本次新建的当前 Runtime；恢复失败列出实际错误、受影响路径与保留的备份。恢复范围限于 Runtime；Git 提交、版本缓存和宿主注册的状态按实际结果说明。安装已核实后的通知或备份清理错误单独警告，不重试、不回滚成功安装。
 
 ## Completion
 
 ### Retire the Old Browser Process
 
-在安装核验成功后、升级通知状态写入前，检查当前项目已有浏览器进程。内联调用沿用调用方的项目目录和 slug；直接调用使用本次工作目录，项目标识按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) 的项目标识算法取得。从已验证的新 Runtime 调用 `parax-browser.ts status`，消费公开的 running、runtimeVersion、active、stopping、staleRecovered 字段；不直接读取或输出控制令牌。
+安装成功后、写通知前，只检查当前项目的 daemon。内联沿用调用项目与 slug，独立调用按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#project-slug) 取得项目标识。从已验证的 Runtime 调 `parax-browser.ts status`，使用公开字段 `running`、`runtimeVersion`、`active`、`stopping`、`staleRecovered`，不读控制令牌。
 
-`running:false` 且没有 `staleRecovered` 时，表示没有可用的已登记进程；版本已相同也无需停止。`staleRecovered:true` 表示旧状态已被客户端清理，可能来自已退出进程、身份不符或健康检查失败，不能只据它断言进程已退出；此时按状态不明警告，不再发停止命令。以上分支都不新建浏览器。旧版本进程身份可确认，且 `running:true`、`active:false`、`stopping:false` 时调用普通 `parax-browser.ts stop`，只有成功返回且确认停止才报告已停。忙碌、正在停止、无响应、状态错误或停止失败均保留进程并警告；不得在升级中使用 force 或 restart 强杀。只有仍有有效登记的忙碌进程，才提示工作结束后使用普通 stop；确认旧进程停止后，下次浏览器命令才启动新版本。`staleRecovered` 分支明确说明登记已失效，status 和 stop 接口无法确认或停止原进程，不承诺普通 stop 或下次浏览器命令能完成切换。
-
-此项只处理当前项目，不遍历其他项目杀进程。浏览器检查或停止的警告不否定已经验证的 Runtime 安装，也不承诺忙碌的旧进程已经切换到新代码。读取状态和停止都经过浏览器命令的身份检查。
+先处理 `staleRecovered:true`：登记已清理，原进程状态未知，警告后结束浏览器处置，继续维护通知和清理备份。其余情况中，无登记进程或已登记版本等于目标时，不停止也不启动浏览器。任何 `runtimeVersion !== target` 的已登记进程（含回滚后比目标更新的进程），身份可确认且 `running:true`、`active:false`、`stopping:false` 时，执行普通 `parax-browser.ts stop`，确认停止才报告成功。忙碌、正在停止、无响应、状态未知、stop 失败都警告，不强杀；仅对仍有效登记的忙碌进程提示工作结束后普通 stop。警告保留已核实的安装结果。
 
 ### Publish the Outcome
 
-安装通过且浏览器处理已得到结果后，生产升级器在状态锁内写 `just-upgraded-from`，清除 `last-update-check` 与 `update-snoozed`。Skill 不重复写入。通知维护失败时保留警告并继续收尾。完成备份清理尝试后返回 `PARAX_UPGRADE_OK <source> <old> <new>`，表示安装已通过核验；source 为 `npm:global`、`npm:npx`、`git`。无需更新则返回 `PARAX_ALREADY_CURRENT <local> <remote>`，仅表示记录来源当前没有更高可安装版本。
+升级器在现有状态锁内维护通知，比较目标版本与本次旧版本（显式 release 取切换前的 `current-version`，无参取最低 Runtime 版本）。目标较高写 `just-upgraded-from`，目标较低删除旧通知、不写新标记；相等时 Repair 保留通知、缓存与暂缓。换版后清 `last-update-check` 和 `update-snoozed`。Skill 不重复写。状态维护失败保留警告，继续清本次备份；清理失败保留残留并说明路径。
 
-非交互工具调用消费退出码与这些正式结果，不能把输出中偶然出现的 success 字样当成功。标准输入和标准输出都连接终端时，升级器用英文报告同一结果。输出缺失、冲突或执行失败都说明实际状态，不编造新版本。
+非交互调用消费退出码及正式结果 `PARAX_UPGRADE_OK <source> <old> <new>`（source 为 `release` 或 `git`）；无需更新时返回 `PARAX_ALREADY_CURRENT <local> <remote>`。输入和输出均为终端时，用英文报告相同结果。失败不输出成功摘要；结果缺失或冲突时说明实际状态。
 
-成功后读取新 Runtime 的 `CHANGELOG.md`，只概括 `(old, new]` 中真实存在的版本变化，优先给出按主题归类的 5–7 项用户可见变化；材料不足不凑数，不把内部重构硬写成用户收益。文件缺席只报版本，读取失败或区间缺失就说明无法提供该区间摘要。版本和升级来源取本次真实结果，不沿用过期提示或旧包的 CHANGELOG。
-
-内联处理完成后返回原任务；暂缓、关闭提示和检查失败也不能把原任务当成已完成。升级失败时报告错误，只有原任务所需 Runtime 仍可用才继续。独立调用到结果说明为止，不顺带执行其他业务 Skill。
+向前升级从新 Runtime 的 `CHANGELOG.md` 概括 `(old, new]` 内真实的用户可见变化，优先归为 5 至 7 项，材料少时不凑数。文件缺席只报版本，读取失败或区间缺失说明原因；显式降级直接报告从切换前的 `current-version` 回到哪个目标版本。内联结束后继续原任务，所需 Runtime 不可用时指出阻塞。独立调用到此结束。
 
 ## Branches
 
-| Scenario | Action | Execution | Verification |
-|---|---|---|---|
-| 无 Plan 或上游仅部分完成 | 独立升级安装 | 本入口运行链 | 照常完成升级 |
-| 仅查看或安装写入不允许 | 报告限制 | 只使用可读状态 | 不把查看当授权 |
-| spawned 自动提示 | 按公共入口规则处理 | [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) | 本入口消费公共处理结果 |
-| 用户直接调用升级 Skill | 强制检查后核实来源并执行 | --force，再生产升级器 | 不重复提问，不被持久关闭或暂缓压住 |
-| 用户执行 `parax upgrade` | 直接核实来源并执行 | 生产升级器 | 不经过 Skill 的强制检查和内联提问 |
-| JUST_UPGRADED 单独出现 | 独立处理通知；内联沿用前言处理结果 | 检查器消费一次性标记 | 内联返回；独立仍按明确请求核实来源 |
-| 两种升级行同时出现 | 独立逐行消费；内联承接公共通知后处理新版本 | Standalone invocation / Inline upgrade flow | 同一已完成升级只通知一次，新版本提示继续处理 |
-| 检查无输出或远端失败 | 最新状态未确认 | 内联返回；独立走来源核实 | 不把静默或失败当最新 |
-| 缓存坏、过期、本地版本不符或时间无效 | 重新检查 | 严格缓存解析 | 不使用不适用缓存 |
-| 缓存写入失败 | 说明未缓存，按真实查询结果处理 | 缓存 writer | 不将缓存写入结果当远端核验结论 |
-| --force 清理失败 | 说明清理失败，仍绕过缓存与暂缓 | 强制检查分支 | 不回用残留缓存，不修改持久偏好 |
-| 远端版本非法或不更高 | 不发新版本提示 | 数值版本比较 | 错误不缓存成 UP_TO_DATE，不降级 |
-| 用户已明确回答本次通知 | 按本次选择处理 | 对应选项的原命令 | 不重复发问或执行 |
-| 三选一未答、取消或无法交互 | 不安装、不保存 | 宿主工具不可用但可以对话时，给出同样三项并等答复 | 不代选、不重复发问 |
-| 选择现在升级 | 执行一次 | 生产升级器 | 不保存未来偏好，无自动重试 |
-| 选择暂不 | 保存本版本暂缓 | --snooze，读取 SNOOZED | 同版本 24h/48h/7d，新版本重置；失败不宣称已保存 |
-| 选择不再询问 | 关闭自动检查并返回 | config set update_check false | 失败照实报；直接调用仍可用 |
-| 安装缺失、标记无效、多宿主来源或包身份冲突 | 停止升级 | ownership 与实际包核验 | 不猜来源、不覆盖非受管目录 |
-| 旧 Codex 受管目录存在，含与当前目录并存 | 同时核对来源、版本并备份 | 沿用 Setup Repair 迁入当前目录 | 当前 Runtime 符合目标，旧目录已移除；失败恢复各原位置，清理本次新建目录 |
-| 旧 Codex 目录缺席或归属不符 | 略过该目录 | 沿用 Repair 的对象范围 | 当前受管宿主照常处理，略过的目录保持原状 |
-| 各宿主版本不同 | 落后的升到目标版本 | 以最低版本判断是否需要更新，再 Repair 全部受管宿主 | 不降级；同时有 Runtime 高于目标就停止 |
-| npm global / npx | 保留原模式更新 | 固定已核实包版本，再 Repair | 全部 Runtime 版本、身份和来源符合目标 |
-| Git 源干净且目标可快进 | 按真实 upstream 更新 | fetch、精确目标提交、Repair | 不改分支配置或丢弃工作 |
-| Git 源不干净、无 upstream 或无法快进 | 报告并停止 | 非破坏性安装边界 | 不自动 stash/reset/clean |
-| Git 源已最新但 Runtime 较旧 | 继续 Repair | 相同目标源码更新 Runtime | 不以 HEAD 相同误报 Runtime 当前 |
-| 来源目标不高于所有 Runtime | 不重装 | PARAX_ALREADY_CURRENT | 区分该来源状态与 npm 发布提示 |
-| 认证、目标读取或备份失败 | 停止 | 实际错误与必要材料 | 不改认证，不在备份不完整时更新 |
-| 更新、Repair 或安装复核失败 | 恢复 Runtime 原位置并报告 | 备份恢复，清理本次新建的当前目录 | 恢复成功与失败分开，不承诺其他位置已回滚 |
-| 新安装通过，无已登记浏览器（不含 staleRecovered）或同版 | 无停止动作 | status | 不启动浏览器 |
-| status 返回 staleRecovered | 说明登记已失效，不再停止 | status 公开字段 | 不断言进程已退出，不承诺普通 stop 或下次命令完成切换 |
-| 旧浏览器空闲、未在停止且身份可确认 | 普通停止 | status → stop | 真正停止才报告成功 |
-| 浏览器忙碌、正在停止、无响应或操作失败 | 警告并保留 | 状态和普通停止结果 | 不强杀；只有有效登记的忙碌进程才建议稍后普通 stop |
-| 通知标记或缓存清理失败 | 警告状态未完成，继续备份清理、结果和可用摘要 | 状态 writer → 收尾 | 安装成功结果保留，无自动重试或安装回滚 |
-| 安装核验成功、备份清理失败 | 保留残留并警告 | 只清本次备份 | 不从缺失备份启动回滚 |
-| 安装核验成功并完成收尾尝试 | 报告实际来源和版本及实际警告 | PARAX_UPGRADE_OK | 成功来自全部安装核验，通知或清理警告照实保留 |
-| CHANGELOG 有、缺席、读取失败或区间缺失 | 真实摘要或仅版本及说明 | 新 Runtime 的对应版本区间 | 不凑条目、不拿旧包文本当新变化 |
-| 内联结束或升级失败 | 返回原任务或指出其运行阻塞 | 检查实际 Runtime 可用性 | 不把失败包装成恢复，也不把原任务当完成 |
-| 独立结束 | 报告结果后结束 | 本次真实结果 | 不顺带运行项目业务或发布 |
+| Step | Condition | Handling and observable result |
+|---|---|---|
+| A | 仅查看、禁写 / 直接 CLI / 独立 Skill / spawned 或交互前言 | 只读说明 / 直接核实来源 / 强制检查再执行 / spawned 跳过，交互会话沿公共通知决定是否进入内联；均无需 Plan |
+| B | 默认关闭 / 强制 / 有合法升级标记 | 静默返回 / 绕过关闭、缓存和暂缓，清理失败报原错，仍查发布 VERSION，不复用残留状态 / 通知一次再查发布，可与新版本行共存 |
+| C | 缓存有效 / 过期、换源、坏缓存或强制 | 复用真实结果 / 异步请求 VERSION；超时、失败、非法版本不报最新，后台静默，主动检查报错；缓存写失败仍按本次查询结果处理 |
+| C | 远端不更高 / 更高但仍在暂缓 / 更高且未暂缓或强制 | 不提示 / 默认静默 / 输出 `UPGRADE_AVAILABLE`，内联才进入选择 |
+| D | 已明确选择 / 提问工具不可用但能对话 / 提问结束仍未答、取消或无法交互 | 执行一次 / 给出原三项并等待 / 直接返回原任务，不安装、不保存 |
+| D | 现在升级 / 暂不 / 不再询问 | 无参只前进 / 按具体版本保存暂缓并报告时长 / 保存关闭偏好并说明恢复方法；保存失败报原错 |
+| E | 旧 Codex 目录受管 / 缺席或外来；无安装、标记无效、包或来源冲突 | 受管就连同当前目录核对，缺席或外来就略过；身份或来源核验失败则停 |
+| F | release 无参 / 显式版本 | 查询最新 / 跳过 VERSION，只接受合法目标。前者只向前，后者可回滚 |
+| F | git 无参 / 显式版本 | 核实干净树与快进关系，认证、读取或快进失败就停 / 直接报错并给出手动 checkout 与 Setup 命令 |
+| F | 无参目标不高于最低版本 / 无参目标高于一个受管 Runtime 且低于另一个 / 显式 release 版本 | 不重装 / 停止 / 同版也按显式目标执行 Repair |
+| G | 备份失败 / 已备份 | 不开始更新 / release 复用或拉取目标，Git 只做 FF-only（HEAD 已到目标仍修旧 Runtime） |
+| G | 更新、Repair 或核验失败 / 成功 | 恢复 Runtime 并清本次新建目录，恢复失败保留备份 / 所有当前 Runtime 达到目标、受管旧目录已移除，release 才提交指针 |
+| H | 无失效登记且无进程或同版 / 异版、身份确认、运行中、空闲且未在停止 / `staleRecovered:true` 或状态异常 | 不启动 / 普通 stop 并确认 / 按实际状态警告，不强杀；仅对仍有效的忙碌登记提示稍后 stop |
+| I | 向前升级 / 显式降级 / 同版 Repair；状态写入或备份清理失败 | 显式换版以切换前指针为旧版本。向前写一次性通知 / 降级清旧通知且不写新标记 / 同版，保留通知、缓存和暂缓；换版后清缓存和暂缓，清理失败保留警告和实际安装结果 |
+| J | 成功 / 无需更新 / 失败；内联 / 独立 | 报实际版本、来源、适用的发布说明与警告 / 报当前状态 / 报原错；内联返回原任务或指出阻塞，独立结束 |
 
 ## Build and Runtime Wiring
 
-源模板为 `skills/upgrade/SKILL.md.tmpl`，按 [Skill Build](scripts/gen-skill-docs.md#purpose) 的等级表不带前言；生成按 [Skill Build](scripts/gen-skill-docs.md#purpose)，安装目录与资源交付按 [Host Configuration](scripts/host-config.md#purpose)，生成文本的名称和路径改写按 [Host Documents](scripts/host-docs.md#purpose)。frontmatter 写 `name: upgrade`、`metadata.version`，工具声明为 Bash、Read、AskUserQuestion，英文 description 和 when_to_use 说明升级 ParaX 自身、保留记录的安装方式；固定状态由 TS 写入。
-
-内联调用的生产链为“其他 Skill 的公共启动脚本 → upgrade-check → 公共 Upgrade Check → 精确读取生成后的 `skills/upgrade/SKILL.md` 的 Inline upgrade flow → 已授权选择 → upgrade → 来源更新与 Setup Repair → Runtime 核验 → 当前项目旧浏览器处理 → 状态发布 → 摘要 → 原任务”。直接调用升级 Skill 从强制检查进入同一生产链，`parax upgrade` 直接运行生产升级器。
-
-两宿主使用相同状态文件、ownership 与升级器；Runtime 位置和 CHANGELOG 交付使用 [Host Configuration](scripts/host-config.md#purpose)，文本中的路径和调用名使用 [Host Documents](scripts/host-docs.md#purpose)。固定读写、版本比较、备份和结果由 TS 保证；模型只解释真实结果、取得需要的选择和概括实际发布说明。
+`skills/upgrade/SKILL.md.tmpl` 不带公共前言；frontmatter 保留 `name: upgrade`、`metadata.version`、Bash、Read、AskUserQuestion，以及说明升级对象和来源的英文 description、when_to_use。两宿主共用状态文件、ownership 与生产升级器。TS 负责固定读写、版本比较、备份和结果，模型负责取得用户选择并解释实际结果。
 
 ## Verification
 
-用模板和受控片段静态核对顺序：授权、来源核验、安装、Repair、旧进程处理、通知与摘要；检查器的失败和静默分开核对；生成入口的消费用受控 Shell 片段核对。
+静态核对独立入口与内联三选一，确认 Upgrade now 始终无参。使用隔离 HOME、TMPDIR、状态目录和本地 HTTP 发布源核对默认只前进、显式升降、命中缓存时离线复用、包身份、Setup 失败保留原指针及降级清旧通知。用本地 Git upstream 核对脏树、非快进、源码已新而 Runtime 较旧、Windows 的 Bun 调用与来源环境、Git 拒绝指定版本。
 
-生产升级命令用 `test/upgrade-modes.test.ts`、`test/upgrade-identity-run.test.ts`、`test/upgrade-install-repair.test.ts` 的受控来源与子进程方式验证；缓存、暂缓、强制检查和通知用 `test/upgrade-check.test.ts`。覆盖 Branches 的真实分支，尤其独立不重复问、两行共存、npm 提示不冒充 Git 来源、源已新但 Runtime 仍旧、当前与旧 Codex 目录的核验和失败恢复、CHANGELOG 实际交付，以及已验证升级后的通知失败继续收尾。
-
-浏览器阶段用 daemon/CLI 测试的受控状态与 HTTP 响应，核对无进程、同版、旧版空闲、忙碌、状态失败和 stop 失败，不用真实用户的浏览器会话做测试。测试隔离 HOME、TMPDIR 和对应状态目录，不更新真实安装或远端仓库。
+`test/upgrade-modes.test.ts`、`test/upgrade-identity-run.test.ts`、`test/upgrade-install-repair.test.ts` 验证受管新旧目录、失败恢复、结果与 CHANGELOG 交付。`test/upgrade-check.test.ts` 核对异步失败静默、缓存换源、强制检查、两条通知共存和原格式暂缓。浏览器用受控 status/stop 响应覆盖同版、两个方向的异版空闲、忙碌、失效登记及停止失败，不使用真实用户会话。

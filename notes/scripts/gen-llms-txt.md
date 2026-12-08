@@ -4,7 +4,7 @@
 
 ## Purpose
 
-生成仓库最上层目录的 `llms.txt`：一份给 AI 看的技能目录，列出每个技能的名字、文档路径和单行摘要，让 AI 不用把每个技能都读一遍就知道有哪些流程。`package.json` 的 `files` 包含 `llms.txt`，随 npm 包发布。
+生成仓库最上层目录的 `llms.txt`：一份给 AI 看的技能目录，列出每个技能的名字、文档路径和单行摘要，让 AI 不用把每个技能都读一遍就知道有哪些流程。`package.json` 的 `files` 包含 `llms.txt`，随[发布归档](../install-doc.md#release-assets)交付。
 
 模板目录名不支持空格。技能目录的发现规则（跳过以 `.` 开头的目录和 `node_modules`、`.git`、`dist`）和有主模板的技能名单（按名字排序）也由这个文件导出（`skillDirectories`、`templateDirectories`），构建入口和 skill-check 共用同一份。
 
@@ -24,7 +24,7 @@ Conventions:
 ## Skills
 - [<显示名>](skills/<模板目录>/SKILL.md): <单行摘要>   ← 每个技能一行，按显示名排序
 ## More
-（PARAX.md 链接、npm 包名、本文件由 bun run build 生成）
+（PARAX.md 链接、发布归档说明、本文件由 bun run build 生成）
 ```
 
 ## Flow
@@ -68,7 +68,7 @@ Conventions:
 | 命令行 `--dry-run` 且内容一致 | 打印 up to date，退出 0 | 命令行入口的 `--dry-run` 分支 | `test/llms-txt-shape.test.ts`：命令行只检查时报告为最新 |
 | 命令行 `--dry-run` 且内容不同或文件缺失 | 打印 OUT OF DATE，退出 1 | 同上 | `test/llms-txt-shape.test.ts`：在隔离目录里运行命令行，文件缺失和内容过期都报错，且不写文件 |
 | 仓库里的 `llms.txt` | 和当前模板生成的内容一致 | `bun run build` | `test/llms-txt-shape.test.ts`：已提交的文件和模板一致 |
-| npm 包 | 包含 `llms.txt` | `package.json` 的 `files` | `test/llms-txt-shape.test.ts`：读取 `package.json`，确认 `files` 列有 `llms.txt` |
+| 发布归档 | 包含 `llms.txt` | `package.json` 的 `files` | `test/llms-txt-shape.test.ts`：读取 `package.json`，确认 `files` 列有 `llms.txt` |
 
 ## Dependencies
 

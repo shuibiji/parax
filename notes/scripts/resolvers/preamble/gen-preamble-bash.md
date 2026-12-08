@@ -40,7 +40,7 @@
 | 路由存在或干净缺席 | `HAS_ROUTING: yes` 或 `no`；`ROUTING_STATUS:` 后是返回对象的单行 JSON。全局读错但项目有效时仍报告原错 | 启动命令 | 分开核对 stdout 的 JSON 与 stderr 的诊断 |
 | 路由检查抛错 | `HAS_ROUTING: error`，不输出 `ROUTING_STATUS:`，继续读取偏好 | 同上 | 损坏的说明文件且无有效来源 |
 | 读取偏好 | `getConfigValue("routing_declined")` 成功时输出 `ROUTING_DECLINED: true` 或 `false`，失败时留空。提议条件见[路由设置](gen-routing-injection.md#flow) | 同上 | 损坏的配置保留原错，其余步骤继续 |
-| 后台升级 | `runUpgradeCheck(false, () => {})` 静默忽略升级诊断；有通知时依次保留 `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 原行，无通知时不加文字 | 启动命令直接调用升级模块 | 检查标记、缓存和模拟 npm 的调用次数，额外 Bun 调用为零 |
+| 后台升级 | 在 `try` 内 `await runUpgradeCheck(false, () => {})`，按[升级检查合同](../../../upgrade-doc.md#version-notifications)静默略过后台诊断；有通知时依次保留 `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 原行，无通知时不加文字 | 启动命令直接调用升级模块 | 检查标记、缓存和本地发布源收到的查询次数，额外 Bun 调用为零 |
 
 ## Project Slug
 

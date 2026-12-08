@@ -20,7 +20,7 @@
 
 ### 给 Codex 安装 ParaX 技能时，怎么选模型类别
 
-只要这次安装包括 Codex，就先选好模型类别，再按它生成 Codex 技能。npm 全局安装、npx、Git 三种安装方式，首次安装和修复（Repair）都这样做。
+只要这次安装包括 Codex，就先选好模型类别，再按它生成 Codex 技能。[release 与 Git 两种安装方式](../install-doc.md#ownership-and-commands)，首次安装和修复（Repair）都这样做。
 
 - 安装命令写了 `--model`：这次不装 Codex、参数缺值或模型名不认识时，安装命令报错并以非零状态退出。安装包括 Codex 且模型名认识时，使用对应类别，来源记为 `--model`。
 - 没写 `--model`：`CODEX_HOME` 未设置时，从 `$HOME/.codex/config.toml` 读取；已设置时，只从它指定的绝对目录读取 `config.toml`。只看最外层的 `model` 设置；能归类时使用对应类别，来源记为 Codex 配置。

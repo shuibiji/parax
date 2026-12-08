@@ -77,5 +77,5 @@ Skill 有搜索步骤 ─▶ 按它规定的流程和权限执行；用户拒绝
 
 - `test/gen-search-before-building.test.ts`：核对小节标题、证据要求、复用顺序、修复根因和提问时机，以及自定义目录和双宿主的理念文档路径。
 - `test/preamble-assembly.test.ts`：核对两种宿主的一级、二级前言各有哪些小节，以及小节的顺序。
-- `test/parax-ethos-contract.test.ts`：核对二级前言对理念文档的引用，以及 npm 包和两种宿主的运行时资源清单。
+- `test/parax-ethos-contract.test.ts`：核对二级前言对理念文档的引用，以及[发布归档](../../../install-doc.md#release-assets)与两种宿主的运行时资源清单。
 - `test/resolver-render-matrix.test.ts`：检查两种宿主渲染模板后有无未展开的占位符，并检查 Codex 改写后有无残留的 `${PARAX_ROOT}` 原式。

@@ -1,0 +1,98 @@
+# Installation Contract
+
+## Purpose
+
+ParaX 从 GitHub Releases 分发一份可在 Linux、macOS、WSL2 和原生 Windows 使用的归档。安装器准备 Bun 和指定版本，`setup.ts` 安装宿主集成；用户也可以从自己的 Git 工作树直接运行 `bun setup.ts`。
+
+## Contract Relations
+
+| Contract | Responsibility |
+|---|---|
+| [Upgrade](upgrade-doc.md#installation-and-repair) | 已安装宿主的只前进升级、显式换版、Repair 与失败恢复 |
+| [Ship](ship-doc.md#version-changelog-and-commits) | ParaX 首次正式发布的版本和最终批准 |
+| [Host Configuration](scripts/host-config.md#purpose) | 两种宿主的 Runtime 位置和运行文件清单 |
+| [Models](scripts/models.md#purpose) | 安装或修复 Codex 时选择模型类别 |
+
+## Release Assets
+
+`BASE` 的唯一公开默认值为 `https://github.com/shuibiji/parax/releases`。`PARAX_RELEASE_BASE_URL` 可更换基址，显式 `--base-url`（PowerShell：`-BaseUrl`）优先。`bun run pack:release` 调用 `scripts/pack-release.ts` 准备四个静态文件，获准发布时挂到同一 `v<X.Y.Z>` Release：
+
+| URL | Content |
+|---|---|
+| `<BASE>/latest/download/install.sh` | Linux、macOS、WSL2 的 POSIX 安装器 |
+| `<BASE>/latest/download/install.ps1` | Windows PowerShell 安装器 |
+| `<BASE>/latest/download/VERSION` | 一行纯文本 `X.Y.Z\n`，与包版本一致 |
+| `<BASE>/download/v<X.Y.Z>/parax-<X.Y.Z>.tar.gz` | 四个平台共用的版本归档，保留可执行权限 |
+
+`package.json` 设 `private: true`，只保留 release 的打包和分发验证入口 `pack:release`、`verify:release`，移除 `publishConfig`、`verify:published` 及其脚本 `scripts/verify-published-package.ts`。打包时显式收入 `package.json` 和 `package.json.files` 列出的运行文件。在隔离目录用 `bun install --production --frozen-lockfile` 准备生产依赖，只随包交付纯 JS/WASM 的 `node_modules`，排除 `fsevents`、`*.node` 和 `node_modules/.bin` shim。删除旧壳 `setup`、`setup.ps1`，两者均不进归档。归档内的安装入口是 `setup.ts`；根目录的两个分发脚本为 `install.sh`、`install.ps1`。
+
+## Install and Activate
+
+Linux、macOS、WSL2：
+
+```sh
+curl -fsSL https://github.com/shuibiji/parax/releases/latest/download/install.sh | sh
+```
+
+带参时将管道右侧换成 `sh -s -- --host claude --version 1.0.0 --base-url "$BASE"`。Windows PowerShell：
+
+```powershell
+irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
+```
+
+带参时先将脚本下载到本地 `.ps1` 文件 `$f`，再执行 `& $f -TargetHost claude -Version 1.0.0 -BaseUrl $Base`。`-TargetHost` 避开 PowerShell 的自动变量 `$Host`。
+
+1. **宿主预检。** 裸装（未指定宿主，也未请求 Repair）先查本机的 `claude` 和 `codex`。零命中直接报错退出 1，不安装 Bun、不创建目录。WSL2 查宿主或 Bun 时沿 `PATH` 逐个候选运行 `wslpath -w`，跳过结果以 `[A-Za-z]:\\` 开头的 Windows 盘命令，继续找 Linux 命令。安装器只透传用户的 Setup 选项，不补 `--host`。
+2. **准备 Bun。** 本机原生 Bun 达到 `>=1.3.8` 就复用；缺失或过旧时，POSIX 运行官方 `https://bun.sh/install`，Windows 运行 `https://bun.sh/install.ps1`，让当前进程能找到合格的 Bun 后继续。
+3. **准备版本目录。** 显式版本直接作为目标，否则从 `latest/download/VERSION` 读取。两者都要求规范的三段数字。安装根默认是 `~/.parax/install`（Windows：`%USERPROFILE%\.parax\install`）。已有匹配的 `releases/<ver>` 直接复用；缺包才下载该版本的归档，解入 `releases/.staging.<ver>.<pid>`。Windows 用 `"$env:SystemRoot\System32\tar.exe"` 解包。确认 `package.json` 的 `name` 为 `parax-skills`、`version` 等于目标，再原子改名为 `releases/<ver>`；准备失败报错，不切换当前版本。
+4. **安装宿主。** 安装器设 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`，用已定位的 Bun 运行 `releases/<ver>/setup.ts`。显式指定版本时附 `--allow-downgrade`，只放行降级，保留所有权检查。普通 Setup 自己默认 `--host auto`，只装探测到的本机宿主，零命中报错且零写入；显式 `claude`、`codex`、`both` 仍按用户点名选择。`--repair` 单独按现有受管宿主修复，不走 auto。用户取消或 Setup 失败都返回非零。
+5. **激活入口。** 仅当 `setup.ts` 退出 0，安装器才原子替换一行版本号的 `current-version`，写入带标记的启动器；Windows 在 Bun 返回后立即检查 `$LASTEXITCODE`。首装失败不产生入口，换版失败保留原指针。已有同名第三方启动器不覆盖。
+
+| Platform | Launcher |
+|---|---|
+| POSIX | `~/.local/bin/parax` 共 4 行：`#!/bin/sh`、`# parax-managed-launcher`、将 `${BUN_INSTALL:-$HOME/.bun}/bin` 放在 `PATH` 开头、`exec bun` 读取 `current-version` 对应的 `releases/<ver>/bin/parax.ts` 并透传 `"$@"`。若启动器目录不在 `PATH`，提示用户加入 |
+| Windows | `current-version` 以无 BOM ASCII 写入。`%LOCALAPPDATA%\parax\bin\parax.cmd` 共 3 行：`@rem parax-managed-launcher`、`@set /p "v="<"%USERPROFILE%\.parax\install\current-version"`、用已定位的 Bun 执行 `"%USERPROFILE%\.parax\install\releases\%v%\bin\parax.ts" %*`（Bun 路径也加引号）。将启动器目录加入当前进程与用户的 `PATH` |
+
+## Ownership and Commands
+
+`lib/runtime-ownership.ts` 只记录 `{method:"release", baseUrl}` 或 `{method:"git", source}`。`setup.ts --help` 先于来源解析返回。Git 源码直接运行 `bun setup.ts`：未设 `PARAX_INSTALL_METHOD` 且源码根目录有 `.git` 时，`source` 取源码根的绝对路径。新终端从 release 归档运行 `parax setup` 且没有来源环境时，沿用宿主记录的 `baseUrl`，无记录用默认基址。Git 安装无需写 release 的版本指针。
+
+Setup 和 CLI 启动 Bun 子进程时使用 `process.execPath`。浏览器安装从包内运行 `node_modules/playwright/cli.js install chromium`；Windows 浏览器探针缺 Node 时照实报错。Setup、Doctor、Uninstall 判断受管路径时采用本机路径分隔符；Codex 的 Skills 和 Hooks 共用 `$CODEX_HOME`。写 Claude `hooks.json` 时先解析再序列化，保留 Windows 路径的含义。
+
+`parax --version` 和 `parax -v` 打印当前运行的包版本。`parax doctor` 检查宿主归属、Runtime、技能、钩子和运行能力，区分未安装、健康和实际故障，可修复的故障提示 `parax setup --repair`。`parax uninstall` 沿用预览与确认，`--force` 跳过确认。清理受管 Runtime、技能和钩子时，另行移除安装目录与带所有权标记的启动器；普通卸载清理业务状态，`--keep-state` 留下业务状态，两者都移除 `~/.parax/install`，都保留无标记的启动器、Git 源码和共享 Bun。Windows 文件被占用时报告原路径和错误，退出非零。
+
+## Flow
+
+```text
+A 打包 → 四个静态文件 → 批准后发布
+B 入口 ┬ 帮助 → 显示帮助并返回
+       ├ Git 源码 → bun setup.ts → F（不写 release 指针）
+       └ 发布安装器 → C
+C 裸装预检：零宿主 → 零写入退出；命中、显式宿主或 Repair → D
+D 原生 Bun：合格 → E；缺失或过旧 → 官方安装并接入 PATH → E
+E 显式版本或最新 VERSION → 三段版本 → 命中目录则复用，缺包则解包并核实身份；失败即停
+F Setup：显式版本附 --allow-downgrade；auto 取探测结果，显式宿主按选项，Repair 取受管宿主；取消或失败 → 非零退出
+G release Setup 成功 → 提交指针 → 写本平台启动器，保留第三方同名文件
+H 使用 → --version/-v 查版本；doctor 读宿主集成并报告状态
+I 卸载 → 确认或 --force → 移除受管安装；--keep-state 留业务状态；占用报原错
+```
+
+## Branches
+
+| Step | Condition | Result |
+|---|---|---|
+| A | 打包与发布 | 四平台同一归档；准备资产与获准对外发布分开 |
+| B | 帮助 / Git / release | 帮助直接返回；源码记录绝对路径；安装器传基址，新终端沿用记录或默认值 |
+| C | 裸装 / 显式宿主或 Repair | 裸装先查原生 CLI；零命中时连 Bun 和目录都不写；显式选项原样交给 Setup |
+| D | 已有合格 Bun / 缺失或过旧 | 复用或运行本平台官方安装脚本；WSL2 跳过 Windows 盘候选 |
+| E | 指定版本 / 未指定；已缓存 / 缺包 | 显式版本传 `--allow-downgrade`，只在未指定版本时查询 VERSION；复用匹配目录或由 staging 改名，版本或包身份错误不激活 |
+| F | 默认或显式 auto / 点名宿主 / Repair | 只装命中的本机宿主，或安装指定宿主，或修复受管宿主。auto 无宿主、取消及失败都返回非零 |
+| G | release Setup 退出 0 / 非零 | 成功才提交指针、写受管启动器（POSIX 四行、Windows 三行），保留无标记的同名入口；非零保留原入口 |
+| H | 查看版本 / 体检 | 输出运行版本；Doctor 只报告实际状态和适用的修复命令 |
+| I | 普通卸载 / 保留状态 / Windows 文件占用 | 按所有权移除安装文件，按选项处理业务状态；占用报错，保留源码、共享 Bun 和第三方文件 |
+
+## Verification
+
+`bun run verify:release` 调用 `scripts/verify-release.ts`，从本地 HTTP 发布源读取 VERSION、下载并解开真实归档，核对包身份和版本，离线运行包内 CLI 帮助和 Playwright CLI。检查四项资产、运行文件、生产依赖的排除项及执行位。
+
+安装验收隔离 HOME、TMPDIR 和宿主目录，清除继承的 `PARAX_STATE_ROOT`。用可控宿主和 Bun 核对 C 至 G：裸装零命中时零写入、WSL2 跳过 Windows shim 后命中 Linux CLI、缓存命中时零归档请求、取消时原指针不变、成功后启动器可传参并回传退出码。Windows 单独核对系统 tar、指针编码及含空格的路径。用两种来源验证新终端的 Setup、版本输出、Doctor 和两种卸载结果，确认保留项仍在原处。

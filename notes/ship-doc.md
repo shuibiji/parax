@@ -162,7 +162,7 @@
       ├─ 合法命中 → 核对适用性，仅采用适用且未被反证的教训；没有适用项则说明并继续
       ├─ 无命中 → 如实继续
       └─ 查询非零或结果非法 → 报实际错误，跳过失败材料，继续版本及CHANGELOG处理
-    → ParaX 首次正式 npm 发布成功前的普通 Ship → 沿用当前版本，不排号、不自动改版，直接按实际版本进入 CHANGELOG；首次正式发布准备使用 1.0.0，实际 publish 另需最终批准
+    → ParaX 在 GitHub Releases 首次正式发布成功前的普通 Ship → 沿用当前版本，不排号、不自动改版，直接按实际版本进入 CHANGELOG；首次正式发布准备使用 1.0.0，实际对外发布另需最终批准
     → 其余适用版本流程：version classify
       ├─ FRESH → 破坏性变更或里程碑询问 major；否则有新增功能信号或差异达到 500 行时询问 patch 或 minor，其余兼容修复、文档或配置用 patch；从 base 排号
       ├─ ALREADY_BUMPED → 从base核队列；变化则明确重排或保留
@@ -233,7 +233,7 @@ Ship 从 `suggest` 读取 smart 建议，从 `validate` 读取手输名称的校
 
 新独立 CLI、库或工具按实际发行要求检查流水线。缺失时选择在授权内补充、延期登记根 TODO 或不需要。延期按已批准的决定使用[根 TODO writer](scripts/resolvers/gen-todos-policy.md#flow)，只在 PR 说明实际保存结果；不借此写回 Plan 或执行发行。在测试前 fetch 实际 base 并 merge；只在已有授权内处理无歧义的简单冲突；fetch 失败、复杂或有歧义的冲突保留现场，不改写历史。
 
-Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办不在本入口范围；仅请求这些目标时说明范围，不自行改为仓库交付。混合请求只办理已授权的仓库部分，实际 npm publish 另需最终批准。
+Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办不在本入口范围；仅请求这些目标时说明范围，不自行改为仓库交付。混合请求只办理已授权的仓库部分。ParaX 实际发布到 GitHub Releases 须最终批准；其他项目执行 `npm publish` 仍需另获最终批准。
 
 ### Plan and Partial Upstream Work
 
@@ -379,7 +379,7 @@ adversarial Section 展开 [Independent Review](scripts/resolvers/gen-review-adv
 
 ## Version, Changelog and Commits
 
-ParaX 首次正式 npm 发布成功前，普通开发、提交、推送和 Ship 均沿用当前真实版本；不自动排号、升版、repair 或记录未发生的版本决定。首次正式 npm 版本为 `1.0.0`；显式准备首发时按该版本准备，普通 Ship、版本准备、push 和 PR 均不授权 `npm publish`，实际发布须取得最终批准。项目已有的发行决定或正式发布结果作为依据，不用 VERSION 或 package.json 已写 1.0.0 推定发布成功。
+ParaX 在 GitHub Releases 首次正式发布成功前，普通开发、提交、推送和 Ship 均沿用当前真实版本；不自动排号、升版、repair 或记录未发生的版本决定。首次正式发布版本为 `1.0.0`；显式准备首发时按该版本准备，普通 Ship、版本准备、push 和 PR 均不授权对外发布，实际发布须取得最终批准。项目已有的发行决定或正式发布结果作为依据，不用 VERSION 或 package.json 已写 1.0.0 推定发布成功。
 
 其余适用常规版本流程时，`parax-version-bump.ts classify --base <base>` 的合法 JSON 是状态来源。版本路径由 `.parax/version-path` 或默认 VERSION 确定，npm manifest 以本轮明确指定或项目固定的单个路径为准，未指定使用根 package.json；只同步该 manifest 及其已有的 package-lock.json、npm-shrinkwrap.json，不创建缺席锁文件或遍历多包。
 
@@ -390,7 +390,7 @@ ParaX 首次正式 npm 发布成功前，普通开发、提交、推送和 Ship 
 | DRIFT_STALE_PKG | repair 同步实际 manifest 及相应已有 npm 锁文件，不 bump、不排号 |
 | DRIFT_UNEXPECTED | 停止并报告VERSION/base/package.json的实际矛盾 |
 
-首次正式 npm 发布成功后的常规 `FRESH` 流程只用 `major/minor/patch`，沿用本轮已有的级别决定。需要选级时，破坏性变更或里程碑先询问是否选 `major`；其余变更有新增功能信号或差异达到 500 行，就请用户选 `patch` 或 `minor`，不按行数自动升 `minor`。未触发这些条件的兼容修复、文档或配置改动用 `patch`。next-version以baseVersion为基础并排除本分支PR，usage exit2不当offline；真离线才本地计算并警告。用 `git worktree list --porcelain -z` 发现同仓登记的其他工作树，排除当前工作树。枚举为空或失败时静默沿用 PR/MR 队列候选号；单个工作树的版本文件缺失或不可读时仅略过该项。展示真实队列，其他活跃工作区冲突明确前移或停止同步，不改对方工作区。
+常规 `FRESH` 流程只用 `major/minor/patch`，沿用本轮已有的级别决定。需要选级时，破坏性变更或里程碑先询问是否选 `major`；其余变更有新增功能信号或差异达到 500 行，就请用户选 `patch` 或 `minor`，不按行数自动升 `minor`。未触发这些条件的兼容修复、文档或配置改动用 `patch`。next-version以baseVersion为基础并排除本分支PR，usage exit2不当offline；真离线才本地计算并警告。用 `git worktree list --porcelain -z` 发现同仓登记的其他工作树，排除当前工作树。枚举为空或失败时静默沿用 PR/MR 队列候选号；单个工作树的版本文件缺失或不可读时仅略过该项。展示真实队列，其他活跃工作区冲突明确前移或停止同步，不改对方工作区。
 
 版本写入使用版本 writer；失败或半写报告实际状态，从 classify 返回的状态处理。现有 writer 未支持项目明确的目标或对应已有锁文件时，说明准确路径和能力缺口，只停依赖这次版本写入的动作，不声称已同步。
 
@@ -505,7 +505,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | 回复或历史部分失败 | 保留成功、补失败 | 实际API和文件结果 | 不重发或假原子回滚 |
 | 外审不可用／展示项／需处置项 | 保留限制不落成功行／展示／按公共分流处理 | REVIEW_ADVERSARIAL_STEP | 结构化 P1 处置和复查归公共步骤，更新受影响的清单和证据 |
 | 主功能经验命中／无命中／查询失败 | 核实后采用／如实继续／报错并跳过失败材料后继续 | 外审及处置后，以一个合法关键词调用现有search --query、limit 5 | 只采用真实适用且未被反证的记录，无适用项说明后继续；未产生实际影响不称已应用，失败不当作无命中 |
-| ParaX 首次正式 npm 发布成功前／其余适用常规版本流程 | 普通 Ship 沿用真实版本，不自动升；首次正式发布准备为 1.0.0／按版本四状态处理 | 常规交付、首发准备和实际 publish 权限分开 | 实际 publish 须最终批准；日常不排号、不写升版决定 |
+| ParaX 在 GitHub Releases 首次正式发布成功前／其余适用常规版本流程 | 普通 Ship 沿用真实版本，不自动升；首次正式发布准备为 1.0.0／按版本四状态处理 | 常规交付、首发准备和对外发布权限分开 | 实际对外发布须最终批准；日常不排号、不写升版决定 |
 | 常规 FRESH 选级／队列变化或冲突 | 破坏性变更或里程碑询问 major；否则有新增功能信号或差异达到 500 行时询问 patch 或 minor，其余兼容修复、文档或配置用 patch／明确重排、保留或停止 | 沿用本轮已有决定，从 baseVersion 排号 | 不因行数自动升 minor，不重复加号 |
 | queue usage错误／真offline／版本半写 | 停止／本地并警告／重新classify | 既有工具退出和实际状态 | 不藏错、不承诺跨文件回滚 |
 | 项目使用明确或固定的 npm manifest／writer 未覆盖所需目标 | 仅同步选定包和对应已有 npm 锁，不新建缺席锁文件／停相关写入 | 既有版本 writer，报告实际路径 | 不假称完成，不遍历多包 |
@@ -577,7 +577,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | Coverage detail | 逐路径证据、三档质量及汇总、同口径前后计数、立即回归证明、单测失败只修一次、错误试建与真实产品失败分开；已有上限及超出说明；E2E/EVAL、无框架人工退路及未授权不执行；完整diagram经原JSON进入PR |
 | Review sequence | 不重复bootstrap；设计在统一处置前；同轮修复重测重审；三轮未收敛停止；可选页面报告与明确视觉要求分开；外审及处置后、版本前执行主功能关键词经验检索，合法命中须核实采用，无命中继续，查询失败报告后跳过材料并继续 |
 | Ship QA | 只读 CASE 映射；同一八节报告；准确封存回执、三项字段与当前性；FAIL 依原决定、UNVERIFIED 如实披露，正常回执和封存结果不重读或重放 |
-| Release | 首次正式 npm 1.0.0、成功前日常不自动升版、实际 publish 最终批准；其余常规流程按四状态、队列、半写、决定回执及版本文件归属；具名提交及真实远端和 PR 回执 |
+| Release | ParaX 在 GitHub Releases 首次正式发布 1.0.0、成功前日常不自动升版、实际对外发布须最终批准；其余常规流程按四状态、队列、半写、决定回执及版本文件归属；具名提交及真实远端和 PR 回执 |
 | Records and recovery | 真实闭集字段与计数；严格回读；部分成功只补失败保存；新调用重审但外部动作幂等 |
 | Public integration | 公共生成内容与运行时 reader 按各自合同接入 Ship；生产及测试各查孤儿，不以只有测试调用认作生产使用 |
 
