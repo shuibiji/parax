@@ -296,9 +296,14 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
             }
             rmSync(join(repo, file));
         }
-        symlinkSync("missing-target", join(repo, "link"));
-        expect(run(["bash", "-c", script]).split("\n")).toContain("baseState: worktree-only | diffLines: 1");
-        rmSync(join(repo, "link"));
+        for (const target of ["missing-target", home]) {
+            symlinkSync(target, join(repo, "link"));
+            const result = spawnSync("bash", ["-c", script], {cwd: repo, env, encoding: "utf8"});
+            expect(result.status).toBe(0);
+            expect(result.stderr).toBe("");
+            expect(result.stdout.split("\n")).toContain("baseState: worktree-only | diffLines: 1");
+            rmSync(join(repo, "link"));
+        }
         writeFileSync(join(repo, "empty.ts"), "");
         const missingBase = spawnSync("bash", ["-c", block!.replaceAll("<base>", "missing-base")], {cwd: repo, env, encoding: "utf8"});
         expect(missingBase.status).toBe(0);
@@ -397,7 +402,9 @@ test("preserves generated command paths and input with a spaced runtime director
     }
 });
 
-test.each(["partial", "unreadable"])("reports unknown size after an untracked read failure: %s", (mode) => {
+test.each([
+    ["bash", "partial"], ["bash", "unreadable"], ["zsh", "complete"], ["zsh", "partial"],
+] as const)("checks untracked inventory in %s when the listing is %s", (shell, mode) => {
     const root = mkdtempSync(join(tmpdir(), "parax-adversarial-inventory-"));
     try {
         const bin = join(root, "bin");
@@ -412,21 +419,20 @@ test.each(["partial", "unreadable"])("reports unknown size after an untracked re
             '  diff:--no-index) exec "$REAL_GIT" "$@" ;;',
             '  ls-files:*)',
             '    if [ "$INVENTORY_MODE" = unreadable ]; then',
-            "      printf '%s\\0' missing.ts untracked.ts",
-            '      exit 0',
+            "      printf '%s\\0' missing.ts",
             '    fi',
+            "    printf '%s\\0' untracked.ts",
             '    if [ "$INVENTORY_MODE" = partial ]; then',
-            "      printf '%s\\0' untracked.ts",
-            '    fi',
-            '    echo "fixture inventory failure" >&2',
-            '    exit 7 ;;',
+            '      echo "fixture inventory failure" >&2',
+            '      exit 7',
+            '    fi ;;',
             '  *) exit 2 ;;',
             'esac',
             '',
         ].join("\n"), {mode: 0o755});
         const block = genReviewAdversarialStep().match(/```bash\n([\s\S]*?)```/)?.[1];
         expect(block).toBeDefined();
-        const result = spawnSync("bash", ["-c", block!.replaceAll("<base>", "main")], {
+        const result = spawnSync(shell, ["-c", block!.replaceAll("<base>", "main")], {
             cwd: root,
             env: {...process.env, HOME: root, PATH: `${bin}:${process.env["PATH"] ?? ""}`, INVENTORY_MODE: mode,
                 REAL_GIT: spawnSync("bash", ["-c", "command -v git"], {encoding: "utf8"}).stdout.trim()},
@@ -435,9 +441,14 @@ test.each(["partial", "unreadable"])("reports unknown size after an untracked re
             timeout: 10000,
         });
         expect(result.status, result.stderr).toBe(0);
-        expect(result.stderr).toContain(mode === "unreadable" ? "missing.ts" : "fixture inventory failure");
         const lines = result.stdout.split("\n");
-        expect(lines).toContain("baseState: unresolvable | diffLines: 0");
+        if (mode === "complete") {
+            expect(result.stderr).toBe("");
+            expect(lines).toContain("baseState: worktree-only | diffLines: 6");
+        } else {
+            expect(result.stderr).toContain(mode === "unreadable" ? "missing.ts" : "fixture inventory failure");
+            expect(lines).toContain("baseState: unresolvable | diffLines: 0");
+        }
     } finally {
         rmSync(root, {recursive: true, force: true});
     }

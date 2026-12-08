@@ -27,15 +27,22 @@ if [ -n "$_REPO_ROOT" ] && cd -- "$_REPO_ROOT" && [ -n "$DIFF_BASE" ] &&
   _tracked=$(set -o pipefail; git diff --numstat "$DIFF_BASE" | awk '{ c += $1 + $2 } END { print (NR ? "yes" : "no"), c + 0 }'); then
   read -r _changed _lines <<< "$_tracked"
   _readable=yes
+  _complete=no
   while IFS= read -r -d '' _file; do
+    if [ -z "$_file" ]; then
+      _complete=yes
+      break
+    fi
     _changed=yes
-    if _added=$(set +o pipefail; git diff --no-index --numstat -- /dev/null "./$_file" | awk 'END { if (NR) print $1 + 0; else exit 1 }'); then
+    if [ -L "$_file" ]; then
+      _lines=$((_lines + 1))
+    elif _added=$(set +o pipefail; git diff --no-index --numstat -- /dev/null "./$_file" | awk 'END { if (NR) print $1 + 0; else exit 1 }'); then
       _lines=$((_lines + _added))
     else
       _readable=no
     fi
-  done < <(git ls-files --others --exclude-standard -z)
-  if wait "$!" && [ "$_readable" = yes ]; then
+  done < <(git ls-files --others --exclude-standard -z && printf '\0')
+  if [ "$_complete" = yes ] && [ "$_readable" = yes ]; then
     diffLines=$_lines
     if [ "$_changed" = no ]; then
       baseState=no-diff
