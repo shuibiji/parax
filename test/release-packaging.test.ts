@@ -1,0 +1,121 @@
+/**
+ * @fileoverview 用离线依赖实测发布归档、包内命令和本地下载核验
+ */
+import {expect, test} from "bun:test";
+import {execFileSync} from "node:child_process";
+import {copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join, resolve} from "node:path";
+import manifest from "../package.json";
+import {packRelease} from "../scripts/pack-release";
+
+const repo = join(import.meta.dir, "..");
+
+/**
+ * 用工作树中已安装的生产依赖填充隔离的 Bun 缓存
+ * @param name 依赖包名
+ * @param cache 测试缓存目录
+ */
+function seedCache(name: string, cache: string): void {
+    const src = join(repo, "node_modules", name);
+    const pkg = JSON.parse(readFileSync(join(src, "package.json"), "utf8")) as {
+        version: string; dependencies?: Record<string, string>; optionalDependencies?: Record<string, string>;
+    };
+    const dest = join(cache, `${name}@${pkg.version}@@@1`);
+    if (existsSync(dest)) {
+        return;
+    }
+    cpSync(src, dest, {recursive: true, dereference: true});
+    for (const dep of Object.keys(pkg.dependencies ?? {})) {
+        seedCache(dep, cache);
+    }
+    for (const dep of Object.keys(pkg.optionalDependencies ?? {})) {
+        if (existsSync(join(repo, "node_modules", dep))) {
+            seedCache(dep, cache);
+        }
+    }
+}
+
+test("packs one offline runtime and verifies its GitHub release download locally", () => {
+    const root = mkdtempSync(join(tmpdir(), "parax-release-test-"));
+    const fixture = join(root, "repo");
+    const dist = join(root, "dist");
+    const unpacked = join(root, "unpacked");
+    const generated = join(root, "generated");
+    const home = join(root, "home");
+    const tmp = join(root, "tmp");
+    const env = {HOME: home, USERPROFILE: home, TMPDIR: tmp, TEMP: tmp, TMP: tmp,
+        PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, BUN_INSTALL_CACHE_DIR: join(root, "cache"),
+        HTTP_PROXY: "http://127.0.0.1:1", HTTPS_PROXY: "http://127.0.0.1:1", NO_PROXY: "127.0.0.1"};
+    const opts = {cwd: root, env, encoding: "utf8" as const};
+    try {
+        for (const dir of [fixture, unpacked, home, tmp]) {
+            mkdirSync(dir);
+        }
+        for (const file of ["package.json", "bun.lock", ...manifest.files]) {
+            const src = join(repo, file);
+            if (statSync(src).isDirectory()) {
+                symlinkSync(src, resolve(fixture, file), "junction");
+            } else {
+                copyFileSync(src, join(fixture, file));
+            }
+        }
+        for (const file of ["install.sh", "install.ps1"]) {
+            writeFileSync(join(fixture, file), `# ${file}\n`);
+        }
+        for (const name of Object.keys(manifest.dependencies)) {
+            seedCache(name, env.BUN_INSTALL_CACHE_DIR);
+        }
+        packRelease(dist, fixture, env);
+        const archive = `parax-${manifest.version}.tar.gz`;
+        expect(readdirSync(dist).sort()).toEqual(["VERSION", "install.ps1", "install.sh", archive].sort());
+        expect(readFileSync(join(dist, "VERSION"), "utf8")).toBe(`${manifest.version}\n`);
+        for (const file of ["install.sh", "install.ps1"]) {
+            expect(readFileSync(join(dist, file), "utf8")).toBe(`# ${file}\n`);
+        }
+        const tarball = join(dist, archive);
+        const entries = execFileSync("tar", ["-tzf", tarball], opts).trimEnd().split(/\r?\n/);
+        for (const path of ["package.json", "skills/", "bin/", "lib/", "hosts/", "assets/pretext/pretext.js",
+            "node_modules/playwright/cli.js", "node_modules/@clack/prompts/package.json"]) {
+            expect(entries).toContain(path);
+        }
+        for (const path of ["setup", "setup.ps1", ".git", "test", "dist", "node_modules/.bin", "node_modules/fsevents",
+            ...Object.keys(manifest.devDependencies).map(name => `node_modules/${name}`)]) {
+            expect(entries.filter(entry => entry === path || entry.startsWith(`${path}/`))).toEqual([]);
+        }
+        expect(entries.filter(entry => entry.endsWith(".node"))).toEqual([]);
+        execFileSync("tar", ["-xzf", tarball, "-C", unpacked], opts);
+        expect(JSON.parse(readFileSync(join(unpacked, "package.json"), "utf8"))).not.toHaveProperty("devDependencies");
+        expect(lstatSync(join(unpacked, "skills")).isDirectory()).toBe(true);
+        for (const file of ["bin/parax.ts", "hosts/codex/hooks/safety-hook",
+            ...readdirSync(join(repo, "hosts/claude/hooks")).filter(name => name.endsWith("-hook")).map(name => `hosts/claude/hooks/${name}`)]) {
+            expect(statSync(join(unpacked, file)).mode & 0o111).not.toBe(0);
+        }
+        expect(execFileSync(process.execPath, ["--no-install", join(unpacked, "node_modules/playwright/cli.js"), "--version"], opts)).toContain("Version");
+        expect(execFileSync(process.execPath, ["--no-install", join(unpacked, "bin/parax.ts"), "--help"], opts)).toContain("Usage: parax");
+        execFileSync(process.execPath, ["--no-install", join(unpacked, "scripts/gen-skill-docs.ts"), "--model", "gpt"], {
+            ...opts, env: {...env, PARAX_GENERATED_ROOT: generated, PARAX_HOST: "codex"},
+        });
+        expect(existsSync(join(generated, ".agents/skills/parax-plan/SKILL.md"))).toBe(true);
+        expect(execFileSync(process.execPath, [join(repo, "scripts/verify-release.ts"), "--dist", dist], opts).trim())
+            .toBe(`RELEASE_PACKAGE_OK ${manifest.name} ${manifest.version}`);
+        expect(readdirSync(tmp)).toEqual([]);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+}, 30_000);
+
+test("rejects a foreign package, malformed version or mismatched VERSION before installing", () => {
+    const root = mkdtempSync(join(tmpdir(), "parax-release-identity-"));
+    try {
+        for (const change of [{name: "other"}, {version: "1.0"}]) {
+            writeFileSync(join(root, "package.json"), JSON.stringify({...manifest, ...change}));
+            expect(() => packRelease(root, root)).toThrow("Invalid release package identity");
+        }
+        copyFileSync(join(repo, "package.json"), join(root, "package.json"));
+        writeFileSync(join(root, "VERSION"), manifest.version);
+        expect(() => packRelease(root, root)).toThrow("VERSION does not match package.json");
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});

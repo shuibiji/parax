@@ -1,0 +1,76 @@
+#!/usr/bin/env bun
+/**
+ * @fileoverview 将运行文件和生产依赖打成一个跨平台发布包
+ */
+import {execFileSync} from "node:child_process";
+import {chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join, resolve} from "node:path";
+import {parseArgs} from "node:util";
+
+interface ReleaseManifest {
+    name: string;
+    version: string;
+    files: string[];
+    devDependencies?: Record<string, string>;
+}
+
+/**
+ * 读取发布清单并核对包名与三段版本号
+ * @param root 仓库根目录
+ */
+export function readReleaseManifest(root: string): ReleaseManifest {
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as ReleaseManifest;
+    if (manifest.name !== "parax-skills" || typeof manifest.version !== "string" || !/^\d+\.\d+\.\d+$/.test(manifest.version)) {
+        throw new Error("Invalid release package identity");
+    }
+    return manifest;
+}
+
+/**
+ * 按仓库清单打包并写出发布附件
+ * @param outDir 发布附件目录
+ * @param root 仓库根目录
+ * @param env 生产依赖安装环境
+ */
+export function packRelease(outDir = "dist", root = join(import.meta.dir, ".."), env = process.env): void {
+    const manifest = readReleaseManifest(root);
+    const version = `${manifest.version}\n`;
+    if (readFileSync(join(root, "VERSION"), "utf8") !== version) {
+        throw new Error("VERSION does not match package.json");
+    }
+    const stage = mkdtempSync(join(env.TMPDIR ?? tmpdir(), "parax-pack-"));
+    try {
+        for (const file of ["package.json", "bun.lock"]) {
+            copyFileSync(join(root, file), join(stage, file));
+        }
+        execFileSync(process.execPath, ["install", "--production", "--frozen-lockfile"], {cwd: stage, env});
+
+        // 安装时使用完整清单，归档里只留运行时字段
+        delete manifest.devDependencies;
+        writeFileSync(join(stage, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
+        const files = manifest.files.filter(file => file !== "setup" && file !== "setup.ps1");
+        for (const file of files) {
+            cpSync(join(root, file), join(stage, file), {recursive: true, dereference: true});
+        }
+        const cli = join(stage, "bin", "parax.ts");
+        chmodSync(cli, statSync(cli).mode | 0o111);
+
+        mkdirSync(outDir, {recursive: true});
+        execFileSync("tar", ["-h", "--exclude=*/fsevents", "--exclude=*.node", "--exclude=*/.bin",
+            "-czf", resolve(outDir, `parax-${manifest.version}.tar.gz`), "package.json", ...files, "node_modules"], {cwd: stage, env});
+        writeFileSync(join(outDir, "VERSION"), version);
+        for (const file of ["install.sh", "install.ps1"]) {
+            if (existsSync(join(root, file))) {
+                copyFileSync(join(root, file), join(outDir, file));
+            }
+        }
+    } finally {
+        rmSync(stage, {recursive: true, force: true});
+    }
+}
+
+if (import.meta.main) {
+    const {values} = parseArgs({options: {"out-dir": {type: "string"}}});
+    packRelease(values["out-dir"]);
+}
