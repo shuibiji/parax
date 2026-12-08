@@ -117,12 +117,12 @@ describe("generated base commands", () => {
                 const tracked = spawnSync("bash", ["-c", patch!], {cwd: repo, env: {...env, DIFF_BASE: diffBase}, encoding: "utf8"});
                 expect(tracked.status, tracked.stderr).toBe(0);
                 expect(tracked.stdout).toContain("+working tree line");
-                writeFileSync(join(repo, "new-file.txt"), "untracked\n");
-                const list = OUTPUT.match(/`(git ls-files [^`]+)`/)![1]!;
-                expect(list).toBe("git ls-files --others --exclude-standard");
+                writeFileSync(join(repo, "说明.md"), "untracked\n");
+                const list = OUTPUT.match(/For untracked files, use `([^`]+)`/)![1]!;
+                expect(list).toBe("git -c core.quotePath=false ls-files --others --exclude-standard");
                 const result = spawnSync("bash", ["-c", list], {cwd: repo, env, encoding: "utf8"});
                 expect(result.status, result.stderr).toBe(0);
-                expect(result.stdout.trim()).toBe("new-file.txt");
+                expect(result.stdout).toBe("说明.md\n");
             }
         } finally {
             rmSync(repo, {recursive: true, force: true});

@@ -21,7 +21,7 @@ Review 和 Ship 通过 `{{REVIEW_SCOPE_DRIFT}}` 对照本次需求与实际改�
 2 对照同一目标的改动，只在调用方授权路径内取证
   沿用 Review 目标预检或调用方已有的文件清单、补丁及未跟踪文件正文。出现 REVIEW_DIFF_UNRESOLVABLE 时保留父级 BLOCKED。逐项保留成功结果；失败项报告诊断，舍弃该项残缺输出，不重试
   仓库级目标只在证据仍有需要且尚未尝试读取时，从仓库根目录补读。只需跟踪文件清单时，有基点用 git diff "$DIFF_BASE" --name-status，基点为空则输出 BASE_UNRESOLVED。提交统计缺少工作树的改动
-  判断行为、测试或部分交付时需要补丁。有基点就直接读 git diff "$DIFF_BASE" -p，无需先列清单。需要未跟踪清单时用 git ls-files --others --exclude-standard，再读尚未尝试读取的相关文件正文
+  判断行为、测试或部分交付时需要补丁。有基点就直接读 git diff "$DIFF_BASE" -p，无需先列清单。需要未跟踪清单时用 git -c core.quotePath=false ls-files --others --exclude-standard，让中文文件名直接按原文输出，再读尚未尝试读取的相关文件正文
   遇到 BASE_UNRESOLVED、差异读取不完整，或需要补丁却缺少补丁和基点：写 diff unresolvable 并指出缺少的证据，不用 git diff HEAD 顶替。只跳过依赖缺失证据的比较，保留已有意图、已确认的完成度结果及独立证据
 3 对照完整已知意图判断越界。前 50 项 Plan 清单或推断清单漏列某项时，仍按完整意图核对。将证据已核实的 NOT DONE 项列入 MISSING REQUIREMENTS
   越界包括与目标无关的文件、超出需求的功能或重构。缺项包括未满足的成功标准、缺少的测试和部分实现
@@ -50,6 +50,6 @@ Review 和 Ship 通过 `{{REVIEW_SCOPE_DRIFT}}` 对照本次需求与实际改�
 
 ## Tests
 
-`test/gen-review-scope-drift.test.ts` 核对主来源、后备与逐项保留规则。在临时 Git 仓库中按报告值跨 shell 运行生成的基线、日志、清单与补丁命令，核对空基点、分支提交、工作树内容和未跟踪文件；用参数记录器核对普通及含空格安装路径的待办命令，用返回固定错误的 gh 函数核对 PR 读取的退出码及诊断。`test/scope-drift-contract.test.ts` 核对预检、完整意图、完成度映射、固定输出及两处生成物。
+`test/gen-review-scope-drift.test.ts` 核对主来源、后备与逐项保留规则。在临时 Git 仓库中按报告值跨 shell 运行生成的基线、日志、清单与补丁命令，核对空基点、分支提交、工作树内容和未跟踪的中文文件名；用参数记录器核对普通及含空格安装路径的待办命令，用返回固定错误的 gh 函数核对 PR 读取的退出码及诊断。`test/scope-drift-contract.test.ts` 核对预检、完整意图、完成度映射、固定输出及两处生成物。
 
 `test/touchfiles.test.ts` 验证生成器改动会选中 `test/skill-e2e-pipeline-gates.test.ts`。该付费套件用超出 Plan 范围的 README 改动检查评审报告。免费测试覆盖生成文字、命令与选测登记，未运行模型、真实待办后端或 PR 服务。
