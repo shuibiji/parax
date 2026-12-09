@@ -7,15 +7,15 @@ Review the branch diff for the issues listed below. Be specific — cite `file:l
 **Two-pass review:**
 - **Pass 1 (CRITICAL):** Run SQL & Data Safety, Race Conditions, LLM Output Trust Boundary, Shell Injection, and Enum Completeness first. Highest severity.
 - **Pass 2 (INFORMATIONAL):** Run remaining categories below. Lower severity but still actioned.
-- **Dimension categories (covered by the dimension checklists, NOT this checklist):** Test Gaps, Dead Code, Magic Numbers, Correctness, Engineering Judgment, Performance, Data Migration, API Contract, Crypto & Entropy. See `${PARAX_ROOT}/skills/checklists/references/` for these.
+- **Dimension categories (covered by the dimension checklists, NOT this checklist):** Test Gaps, Dead Code, Magic Numbers, Correctness, Engineering Judgment, Performance, Data Migration, API Contract. See `${PARAX_ROOT}/skills/checklists/references/` for these.
 
 All findings get action via Fix-First Review: obvious mechanical fixes are applied automatically,
 genuinely ambiguous issues are batched into a single user question.
 
-**Output format:**
+**Output format:** Use the title specified by the calling workflow.
 
 ```
-Pre-Landing Review: N issues (X critical, Y informational)
+<workflow title>: N issues (X critical, Y informational)
 
 **AUTO-FIXED:**
 - [file:line] Problem → fix applied
@@ -25,7 +25,7 @@ Pre-Landing Review: N issues (X critical, Y informational)
   Recommended fix: suggested fix
 ```
 
-If no issues found: `Pre-Landing Review: No issues found.`
+If no issues found: `<workflow title>: No issues found.`
 
 Be terse. For each issue: one line describing the problem, one line with the fix. No preamble, no summaries, no "looks good overall."
 
@@ -87,8 +87,8 @@ To do this: use Grep to find all references to the sibling values (e.g., grep fo
 - Word/token limits stated in multiple places that could drift
 
 #### Completeness Gaps
-- Shortcut implementations where the complete version would cost <30 minutes CC time (e.g., partial enum handling, incomplete error paths, missing edge cases that are straightforward to add)
-- Test coverage gaps where adding the missing tests is a "lake" not an "ocean" (e.g., missing negative-path tests, missing edge case tests that mirror happy-path structure)
+- Required behavior left incomplete, such as unhandled enum members or missing error paths
+- Missing negative-path or boundary tests for required behavior
 - Features implemented at 80-90% when 100% is achievable with modest additional code
 
 #### Time Window Safety
@@ -96,8 +96,8 @@ To do this: use Grep to find all references to the sibling values (e.g., grep fo
 - Mismatched time windows between related features — one uses hourly buckets, another uses daily keys for the same data
 
 #### Type Coercion at Boundaries
-- Values crossing Ruby→JSON→JS boundaries where type could change (numeric vs string) — hash/digest inputs must normalize types
-- Hash/digest inputs that don't call `.to_s` or equivalent before serialization — `{ cores: 8 }` vs `{ cores: "8" }` produce different hashes
+- Values crossing Ruby, JSON and JavaScript boundaries with a different type than the consumer expects
+- For example, sending `{ "cores": "8" }` to a consumer expecting a number makes `cores + 1` produce `"81"`
 
 #### View/Frontend
 - Inline `<style>` blocks in partials (re-parsed every render)
@@ -142,7 +142,7 @@ lean toward AUTO-FIX (they're more mechanical).
 
 ## Fix-First Heuristic
 
-This heuristic is referenced by both `/review` and `/ship`. It determines whether
+This heuristic is referenced by both `/parax-review` and `/parax-ship`. It determines whether
 the agent auto-fixes a finding or asks the user.
 
 ```

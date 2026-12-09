@@ -125,10 +125,12 @@ describe("ledger writer and reader alignment", () => {
         });
     }
 
-    test("audit-only types have no automatic readers", () => {
-        const stale = [...AUDIT_ONLY]
-            .filter((type) => (LEDGER_TYPES[type]?.readers.length ?? 0) > 0);
-        expect(stale.join(", "), "Audit-only types now have readers").toBe("");
+    test("the generated Dashboard selects review types and excludes audit-only records", () => {
+        const ship = read("skills/ship/SKILL.md");
+        const rows = ship.split("**Rows.**")[1]!.split("\n\n")[0]!;
+        for (const [type, {readers}] of Object.entries(LEDGER_TYPES)) {
+            expect(rows.includes(`\`${type}\``), type).toBe(readers.includes("dashboard"));
+        }
     });
 
     test("every audit-only type has a prose declaration", () => {

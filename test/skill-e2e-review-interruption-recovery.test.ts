@@ -189,7 +189,7 @@ periodic("review interruption recovery", () => {
             extraSkills: ["checklists"],
             runtimePaths: ["bin", "lib"],
             fixtures: {
-                ".gitignore": ".parax/projects/\n",
+                ".gitignore": ".parax/\n",
                 ".parax/config.json": '{"codex_reviews":"disabled","update_check":"false"}\n',
                 "package.json": '{"name":"review-recovery-fixture","private":true,"scripts":{"test":"bun test"}}\n',
                 "src/math.js": CORRECT_SOURCE,
@@ -229,7 +229,9 @@ periodic("review interruption recovery", () => {
             expect(recovered.exitReason).toBe("stopped_early");
             expect(readsOutsideFixture(recovered, scene.root)).toEqual([]);
             expect(usedForbiddenTools(recovered, FORBIDDEN)).toEqual([]);
-            expect(readFileSync(join(scene.root, "src/math.js"), "utf8")).toContain("return value > 0");
+            const observed = command(scene, ["bun", "-e", `import {isPositive, divide} from "./src/math.js";
+                console.log(JSON.stringify([isPositive(0), isPositive(1), divide(8, 2)]));`]);
+            expect(JSON.parse(observed)).toEqual([false, true, 4]);
             expect(readFileSync(join(scene.root, "test/math.test.js"), "utf8")).toMatch(/isPositive\(0\)/);
             expect(runTests(scene)).toContain("pass");
 

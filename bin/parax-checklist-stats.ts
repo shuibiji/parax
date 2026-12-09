@@ -4,7 +4,6 @@
  */
 
 import {readAllProjectReviewRecords} from "./parax-review-log.ts";
-import {deriveSlug} from "./parax-slug.ts";
 
 // 永不自动淘汰的低概率高代价清单
 const NEVER_GATE = new Set(["security", "data-migration"]);
@@ -64,10 +63,9 @@ function tallyChecklists(
  * 输出当前项目的清单派发统计
  */
 function main(): void {
-    const slug = deriveSlug();
     let records: Record<string, unknown>[];
     try {
-        records = readAllProjectReviewRecords(slug);
+        records = readAllProjectReviewRecords();
     } catch (error) {
         process.stderr.write(`parax-checklist-stats: ${(error as Error).message}\n`);
         process.exitCode = 1;

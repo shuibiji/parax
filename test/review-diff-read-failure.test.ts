@@ -33,18 +33,24 @@ function fixture() {
     writeFileSync(join(repo, "tracked"), "base\n");
     git("add", "tracked");
     git("commit", "-qm", "baseline");
-    return {repo, dir, git};
+    return {repo, git};
 }
 
 /**
  * 执行入口使用的完整范围判定
  * @param fx 夹具仓库
  * @param base 基线分支
- * @param env 附加环境
+ * @param failStage 要模拟失败的 Git 子命令
  */
-function target(fx: ReturnType<typeof fixture>, base = "main", env: NodeJS.ProcessEnv = {}) {
+function target(fx: ReturnType<typeof fixture>, base = "main", failStage = "") {
     const block = caseReviewBlock(file, "inventory=partial").replaceAll("<base>", base);
-    return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", block], {cwd: fx.repo, env: {...process.env, ...env}, encoding: "utf8"});
+    const inject = failStage ? `git() {
+        if [[ "$1" == "$FAIL_STAGE" ]]; then printf 'fixture read failure: %s\\n' "$1" >&2; return 42; fi
+        command git "$@"
+    }\n` : "";
+    return spawnSync("bash", ["-eu", "-o", "pipefail", "-c", inject + block], {
+        cwd: fx.repo, env: {...process.env, FAIL_STAGE: failStage}, encoding: "utf8",
+    });
 }
 
 afterEach(() => {
@@ -93,11 +99,7 @@ test("unknown base retains the real diagnostic and independent untracked invento
 
 test.each(["diff", "ls-files"])("a failed %s command does not produce an empty review", (stage) => {
     const fx = fixture();
-    const bin = join(fx.dir, "bin");
-    mkdirSync(bin);
-    const real = spawnSync("sh", ["-c", "command -v git"], {encoding: "utf8"}).stdout.trim();
-    writeFileSync(join(bin, "git"), `#!/bin/sh\nif [ "$1" = "$FAIL_STAGE" ]; then\n  printf 'fixture read failure: %s\\n' "$1" >&2\n  exit 42\nfi\nexec "$REAL_GIT" "$@"\n`, {mode: 0o755});
-    const result = target(fx, "main", {PATH: `${bin}:${process.env.PATH}`, REAL_GIT: real, FAIL_STAGE: stage});
+    const result = target(fx, "main", stage);
     expect(result.stderr).toContain(`fixture read failure: ${stage}`);
     expect(result.stdout).toContain(stage === "diff" ? "TRACKED: unknown" : "INVENTORY: partial");
     expect(result.stdout).toContain("REVIEW_DIFF_UNRESOLVABLE");

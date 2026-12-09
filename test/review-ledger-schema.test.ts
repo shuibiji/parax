@@ -385,7 +385,7 @@ describe("generated Review Ledger records", () => {
         expect(reviews).toHaveLength(1);
         const review = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
         expect(review).toContain('"$REVIEW_RECORD" | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write');
-        const input = review.split("Set `REVIEW_RECORD`")[1]!.split("```bash")[0]!;
+        const input = review.split(/^## Step 4\b/m)[1]!.split("```bash")[0]!;
         for (const field of ["plan", "status", "issues_found", "critical", "informational", "quality_score", "findings", "checklists"]) {
             expect(input).toContain(field);
         }
@@ -420,27 +420,40 @@ describe("generated Review Ledger records", () => {
             expect(text, `${rel} does not define the optional-absence state`)
                 .toMatch(/empty array|absent|no prior review/);
         }
-        const implement = readFileSync(join(ROOT, "skills/implement/SKILL.md"), "utf8");
-        expect(implement).toContain("including an empty Ledger");
-        expect(implement).toContain("stop work dependent on engineering evidence; never use partial stdout");
-        const review = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
-        expect(review).toContain("Missing optional records: skip");
-        expect(review).toContain("On a read error keep the original diagnostic and continue checks independent of that record");
+        for (const skill of ["implement", "review"]) {
+            const text = readFileSync(join(ROOT, "skills", skill, "SKILL.md"), "utf8");
+            expect(text).toContain('parax-review-log.ts" read');
+            expect(text).toContain("---HEAD---");
+            const guidance = text.split('parax-review-log.ts" read')[1]!.split(/\n(?:#{2,}|3\. \*\*)/)[0]!;
+            if (skill === "review") {
+                expect(guidance).toMatch(/missing optional records:\s*skip/i);
+                expect(guidance).toMatch(/read error[^.]*original diagnostic[^.]*continue[^.]*independent/i);
+            } else {
+                expect(guidance).toMatch(/no applicable record[^.]*empty Ledger[^.]*explain the specific limit/i);
+                expect(guidance).toMatch(/on failure[^.]*original error[^.]*stop work dependent on engineering evidence[^.]*never use partial stdout/i);
+            }
+        }
     });
 
     test("Review and Ship distinguish skipped findings from other dispositions", () => {
         const review = readFileSync(join(ROOT, "skills/review/SKILL.md"), "utf8");
-        expect(review).toContain("integer `confidence` 1–10, `action` (`auto-fixed`, `fixed`, `skipped`), and actual `file` for skipped");
-        const ship = readFileSync(join(ROOT, "skills/ship/sections/pre-merge-review.md"), "utf8");
-        expect(ship).toContain("Each entry records `action` and `confidence`; a skipped entry also requires `file`");
-        expect(ship).toContain('{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}');
+        const finding = review.split(/^## Step 4\b/m)[1]!.split("```bash")[0]!;
+        for (const key of ["`findings`", "`action`", "`confidence`", "`auto-fixed`", "`fixed`", "`skipped`", "`file`"]) {
+            expect(finding).toContain(key);
+        }
+        expect(finding).toMatch(/actual `file` for skipped\b/);
+        const ship = forType("review").find((site) => site.file.includes("ship/sections/"))!;
+        expect(ship.payload).toContain('"findings":FINDINGS_JSON');
+        const instructions = readFileSync(join(ROOT, ship.file), "utf8");
+        expect(instructions).toMatch(/skipped entry[^.\n]*requires `file`/);
+        expect(instructions).toContain('{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}');
     });
 
     test("Codex writes the branch-scoped review inputs through the strict writer", () => {
         const text = readFileSync(join(ROOT, "skills/codex/SKILL.md"), "utf8");
-        expect(text).toContain("one codex-review record for the actual attempt");
-        expect(text).toContain('parax-review-log.ts" write <<\'PARAX_CODEX_RECORD\'');
-        expect(text).toContain("one JSON object containing type, status, gate, findings, findings_fixed");
-        expect(text).toContain("no plan or mode field belongs in this branch-scoped record");
+        const input = text.match(/parax-review-log\.ts" write <<'PARAX_CODEX_RECORD'\n([^\n]+)\nPARAX_CODEX_RECORD/);
+        expect(input).not.toBeNull();
+        expect(input![1]!.match(/\b(?:type|status|gate|findings|findings_fixed|plan|mode|ts|commit)\b/g)?.sort())
+            .toEqual(["findings", "findings_fixed", "gate", "status", "type"]);
     });
 });

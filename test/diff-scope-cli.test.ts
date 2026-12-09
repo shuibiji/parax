@@ -215,12 +215,19 @@ describe("parax-diff-scope", () => {
         );
     });
 
-    test("prints all false when an invalid base makes diff fail", () => {
-        const result = run(createRepo(["app.ts"]), "missing-base");
-        expect(result.exitCode).toBe(0);
-        expect(result.stderr).toBe("");
-        expect(result.scope).toEqual(
-            Object.fromEntries(KEYS.map((key) => [`SCOPE_${key}`, "false"])),
-        );
+    test.each(["missing-base", "--independent"])("reports the Git diagnostic for invalid base %s", (base) => {
+        const result = run(createRepo([]), base);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stderr).toContain(base);
+        expect(result.scope).toEqual({});
+    });
+
+    test("includes root-level untracked files when called from a subdirectory", () => {
+        const dir = createRepo([]);
+        mkdirSync(join(dir, "nested"));
+        writeFileSync(join(dir, "server.ts"), "export {};\n");
+        const result = run(join(dir, "nested"));
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.scope.SCOPE_BACKEND).toBe("true");
     });
 });

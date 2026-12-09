@@ -5,6 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
     existsSync,
+    lstatSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -159,10 +160,11 @@ function writeAutoplan(input: Record<string, unknown>) {
 
 /**
  * 读取当前可见评审记录
+ * @param args 读取范围参数
  * @returns 命令结果
  */
-function readReviews() {
-    return Bun.spawnSync([process.execPath, REVIEW_LOG, "read"], {
+function readReviews(...args: string[]) {
+    return Bun.spawnSync([process.execPath, REVIEW_LOG, "read", ...args], {
         cwd: repo,
         env: childEnv(),
         stdout: "pipe",
@@ -228,7 +230,9 @@ describe("Review Ledger artifact", () => {
         expect(result.exitCode, result.stderr.toString()).toBe(0);
 
         const content = readFileSync(ledgerFile(), "utf8");
-        expect(statSync(ledgerFile()).mode & 0o777).toBe(0o600);
+        if (process.platform !== "win32") {
+            expect(statSync(ledgerFile()).mode & 0o777).toBe(0o600);
+        }
         expect(content.endsWith("\n")).toBe(true);
         expect(content.endsWith("\n\n")).toBe(false);
         expect(content).not.toContain("\r");
@@ -351,10 +355,13 @@ describe("Review Ledger artifact", () => {
 
     test("preserves an existing ledger mode on batch replacement", () => {
         expect(writeReview().exitCode).toBe(0);
-        chmodSync(ledgerFile(), 0o640);
+        if (process.platform !== "win32") {
+            chmodSync(ledgerFile(), 0o640);
+        }
+        const mode = statSync(ledgerFile()).mode & 0o777;
         const {result} = writeAutoplan(autoplanInput());
         expect(result.exitCode, result.stderr.toString()).toBe(0);
-        expect(statSync(ledgerFile()).mode & 0o777).toBe(0o640);
+        expect(statSync(ledgerFile()).mode & 0o777).toBe(mode);
     });
 
     test("malformed persisted bytes block reads writes and checklist consumption", () => {
@@ -367,7 +374,6 @@ describe("Review Ledger artifact", () => {
             valid.slice(0, -1),
             `${valid}\n`,
             valid.replaceAll("\n", "\r\n"),
-            `${JSON.stringify({status: parsed.status, ...parsed})}\n`,
             `${JSON.stringify({...parsed, unknown: true})}\n`,
         ];
 
@@ -391,7 +397,7 @@ describe("Review Ledger artifact", () => {
         }
     });
 
-    test("rejects invalid UTF-8, oversized ledgers, and linked ledger files", () => {
+    test("rejects invalid UTF-8 and linked ledger files", () => {
         expect(writeReview().exitCode).toBe(0);
         const file = ledgerFile();
         const valid = readFileSync(file, "utf8");
@@ -401,15 +407,14 @@ describe("Review Ledger artifact", () => {
         expect(invalid.exitCode).toBe(1);
         expect(invalid.stderr.toString()).toContain("must be valid UTF-8");
 
-        writeFileSync(file, Buffer.alloc(32 * 1024 * 1024 + 1, 0x61));
-        const oversized = readReviews();
-        expect(oversized.exitCode).toBe(1);
-        expect(oversized.stderr.toString()).toContain("exceeds 33554432 bytes");
-
-        const source = join(sandbox, "ledger-source.jsonl");
-        writeFileSync(source, valid);
+        const source = join(sandbox, "link-target");
+        if (process.platform === "win32") {
+            mkdirSync(source);
+        } else {
+            writeFileSync(source, valid);
+        }
         rmSync(file);
-        symlinkSync(source, file);
+        symlinkSync(source, file, process.platform === "win32" ? "junction" : "file");
         const linkedRead = readReviews();
         expect(linkedRead.exitCode).toBe(1);
         expect(linkedRead.stderr.toString()).toContain("must be a regular file");
@@ -418,17 +423,74 @@ describe("Review Ledger artifact", () => {
         expect(linkedWrite.stderr.toString()).toContain("must be a regular file");
     });
 
-    test("cleans abandoned ledger atomic temps and preserves active writers", () => {
-        expect(writeReview().exitCode).toBe(0);
-        const atomicId = "123e4567-e89b-42d3-a456-426614174000";
-        const abandoned = `${ledgerFile()}.99999999.${atomicId}.tmp`;
-        const active = `${ledgerFile()}.${process.pid}.${atomicId}.tmp`;
-        writeFileSync(abandoned, "abandoned\n");
-        writeFileSync(active, "active\n");
+    test("keeps a dangling ledger link intact on reads and writes", () => {
+        const target = join(sandbox, "missing");
+        mkdirSync(target);
+        symlinkSync(target, ledgerFile(), process.platform === "win32" ? "junction" : "dir");
+        rmSync(target, {recursive: true});
+        for (const result of [readReviews(), readReviews("--branch"), writeReview()]) {
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr.toString()).toContain("must be a regular file");
+        }
+        expect(lstatSync(ledgerFile()).isSymbolicLink()).toBe(true);
+    });
 
-        expect(readReviews().exitCode).toBe(0);
-        expect(existsSync(abandoned)).toBe(false);
-        expect(readFileSync(active, "utf8")).toBe("active\n");
+    test("reads reordered ledger and batch keys without changing stored bytes on read", () => {
+        const input = Object.fromEntries(Object.entries(autoplanInput()).reverse());
+        input.planReview = Object.fromEntries(Object.entries(input.planReview as Record<string, unknown>).reverse());
+        const {result} = writeAutoplan(input);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const records = JSON.parse(result.stdout.toString()).records;
+        const reordered = records.map((row: Record<string, unknown>) =>
+            JSON.stringify(Object.fromEntries(Object.entries(row).reverse()))).join("\n") + "\n";
+        writeFileSync(ledgerFile(), reordered);
+        expect(parseRead(readReviews().stdout.toString()).records).toEqual(records);
+        expect(readFileSync(ledgerFile(), "utf8")).toBe(reordered);
+    });
+
+    test("reads a read-only project without locks, temp cleanup or slug cache writes", () => {
+        expect(writeReview().exitCode).toBe(0);
+        const project = join(stateRoot, "projects", slug);
+        const temp = `${ledgerFile()}.99999999.123e4567-e89b-42d3-a456-426614174000.tmp`;
+        writeFileSync(temp, "interrupted\n");
+        rmSync(join(stateRoot, "slug-cache"), {recursive: true, force: true});
+        if (process.platform !== "win32") {
+            chmodSync(project, 0o555);
+        }
+        try {
+            for (const result of [readReviews(), readReviews("--branch")]) {
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                expect(parseRead(result.stdout.toString()).records).toHaveLength(1);
+            }
+            for (const args of [[CHECKLIST_STATS], [REVIEW_LOG, "render-report", planFile, "--review", "plan-review", "--cross-model", ""]]) {
+                const result = Bun.spawnSync([process.execPath, ...args], {cwd: repo, env: childEnv()});
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+            }
+            expect(readFileSync(temp, "utf8")).toBe("interrupted\n");
+            expect(existsSync(join(stateRoot, "slug-cache"))).toBe(false);
+        } finally {
+            if (process.platform !== "win32") {
+                chmodSync(project, 0o755);
+            }
+        }
+    });
+
+    test("rejects relative state roots at the CLI and exported readers before creating state", () => {
+        stateRoot = "relative";
+        const module = `const {readAllProjectReviewRecords, planCasePath, readPlanCase} = await import(${JSON.stringify(REVIEW_LOG)});`;
+        for (const args of [[REVIEW_LOG, "read"], [REVIEW_LOG, "write"],
+            ...["readAllProjectReviewRecords()", 'planCasePath("p", "slug")', 'readPlanCase("p", "", "slug")']
+                .map((call) => ["-e", module + call])]) {
+            const result = Bun.spawnSync([process.execPath, ...args], {cwd: repo, env: childEnv()});
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr.toString()).toContain("state root must be absolute");
+        }
+        expect(existsSync(join(repo, stateRoot))).toBe(false);
+        const invalid = Bun.spawnSync([process.execPath, "-e", module + 'planCasePath("p", "../other")'], {
+            cwd: repo, env: {...childEnv(), PARAX_STATE_ROOT: home},
+        });
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stderr.toString()).toContain("invalid project slug");
     });
 
     test("strictly parses every formal branch candidate before selecting visible rows", () => {

@@ -298,7 +298,7 @@ describe("review-log write and read round trip", () => {
             {
                 ...ledgerBase("outside-voice"),
                 source: "subagent-only",
-                phase: "plan-case",
+                phase: "plan-case-review",
                 findings: 1,
                 consensus_confirmed: 0,
                 consensus_disagree: 0,
@@ -342,11 +342,13 @@ describe("review-log write and read round trip", () => {
             qa_result: "NOT_APPLICABLE",
             qa_unverified: 0,
         };
-        for (const version of ["1.0", "1.0.0.0", "v1.0.0", "latest", ""]) {
+        for (const version of ["1.0", "1.0.0.0", "v1.0.0", "latest", "", "01.2.3", "1.02.3", "1.2.03"]) {
             const result = write(JSON.stringify({...base, version}));
             expect(result.exitCode, version).toBe(1);
         }
-        expect(write(JSON.stringify({...base, version: "none"})).exitCode).toBe(0);
+        for (const version of ["none", "0.10.0"]) {
+            expect(write(JSON.stringify({...base, version})).exitCode).toBe(0);
+        }
     });
 
     test("rejects a planning review without a plan basename", () => {
@@ -601,8 +603,8 @@ describe("review-log write and read round trip", () => {
                 mode: "FULL_REVIEW",
             },
             {
-                ...ledgerBase("plan-case"),
-                plan,
+                ...ledgerBase("plan-case-review"),
+                plan, unresolved: 0, issues_found: 0,
             },
             {
                 ...ledgerBase("autoplan-voices"),
@@ -704,7 +706,7 @@ describe("review-log write and read round trip", () => {
                 "critical_gaps", "mode",
             ],
             [
-                "type", "ts", "status", "commit", "plan",
+                "type", "ts", "status", "commit", "plan", "unresolved", "issues_found",
             ],
             [
                 "type", "ts", "status", "commit", "source", "phase", "via",
@@ -780,7 +782,7 @@ describe("review-log write and read round trip", () => {
                 design_review_run_id: "none",
                 approved_mockup_run_ids: "none",
             },
-            {...ledgerBase("plan-case", "issues_found"), plan},
+            {...ledgerBase("plan-case-review", "issues_found"), plan},
             {
                 ...ledgerBase("outside-voice"),
                 source: "subagent-only",
@@ -946,6 +948,14 @@ describe("finding disposition records", () => {
                 }])).exitCode,
                 `file=${JSON.stringify(invalid)} was accepted as a string`,
             ).not.toBe(0);
+        }
+    });
+
+    test.each(["fixed", "auto-fixed"])("rejects invalid file values for %s findings", (action) => {
+        for (const file of [null, 0, "   "]) {
+            const result = write(record([{action, file, confidence: 7}]));
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("findings[0].file");
         }
     });
 

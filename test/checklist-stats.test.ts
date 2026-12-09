@@ -70,17 +70,19 @@ function writeLedger(branch: string, records: Record<string, unknown>[]): void {
 
 /**
  * 运行清单统计命令
+ * @param cwd 调用目录
+ * @param stateRoot 状态目录
  * @returns 命令结果
  */
-function runFull(): {exitCode: number; stdout: string; stderr: string} {
+function runFull(cwd = ROOT, stateRoot = join(FAKE_HOME, ".parax")): {exitCode: number; stdout: string; stderr: string} {
     const processResult = Bun.spawnSync(["bun", BIN], {
-        cwd: ROOT,
+        cwd,
         stdout: "pipe",
         stderr: "pipe",
         env: {
             ...process.env,
             HOME: FAKE_HOME,
-            PARAX_STATE_ROOT: join(FAKE_HOME, ".parax"),
+            PARAX_STATE_ROOT: stateRoot,
             PARAX_PROJECT_SLUG: SLUG,
         },
     });
@@ -117,6 +119,20 @@ describe("checklist hit-rate statistics", () => {
         const output = run();
         expect(output).toContain("CHECKLIST_STATS: 2 reviews analyzed");
         expect(output).toContain("security: 2/2 dispatched, 3 findings");
+    });
+
+    test("reads existing ledgers outside a Git repository", () => {
+        writeLedger("main", [review({testing: dispatched(2)})]);
+        const result = runFull(FAKE_HOME);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("testing: 1/1 dispatched, 2 findings");
+    });
+
+    test("rejects a relative state root before reading records", () => {
+        const result = runFull(FAKE_HOME, "relative");
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("state root must be absolute");
+        expect(result.stdout).toBe("");
     });
 
     test("counts skipped checklists in analyzed reviews but not dispatches", () => {

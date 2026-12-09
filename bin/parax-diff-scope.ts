@@ -2,7 +2,7 @@
  * @fileoverview 根据 Git 改动路径输出评审范围信号
  */
 
-import {execFileSync} from "node:child_process";
+import {execFileSync, type ExecFileSyncOptionsWithStringEncoding} from "node:child_process";
 
 // 评审范围信号及对应的文件路径模式
 const SCOPE_RULES: [string, RegExp[]][] = [
@@ -77,16 +77,13 @@ function main(): void {
 
     let files: string[];
     try {
-        const options = {
-            encoding: "utf8" as const,
-            stdio: ["ignore", "pipe", "ignore"] as ["ignore", "pipe", "ignore"],
-            timeout: 5000,
-        };
+        const options: ExecFileSyncOptionsWithStringEncoding = {encoding: "utf8", stdio: "pipe", timeout: 5000};
+        options.cwd = execFileSync("git", ["rev-parse", "--show-toplevel"], options).replace(/\r?\n$/, "");
         let mergeBase: string;
         try {
             mergeBase = execFileSync("git", ["merge-base", `origin/${base}`, "HEAD"], options).trim();
         } catch {
-            mergeBase = execFileSync("git", ["merge-base", base, "HEAD"], options).trim();
+            mergeBase = execFileSync("git", ["merge-base", "--", base, "HEAD"], options).trim();
         }
         const tracked = execFileSync(
             "git", ["diff", mergeBase, "--name-only", "-z"], options,
@@ -95,19 +92,10 @@ function main(): void {
             "git", ["ls-files", "--others", "--exclude-standard", "-z"], options,
         ).split("\0").filter(Boolean);
         files = [...new Set([...tracked, ...untracked])];
-    } catch {
-        // Git 比较失败时输出全否结果
-        for (const [name] of SCOPE_RULES) {
-            process.stdout.write(`SCOPE_${name}=false\n`);
-        }
-        process.exit(0);
-    }
-
-    if (files.length === 0) {
-        for (const [name] of SCOPE_RULES) {
-            process.stdout.write(`SCOPE_${name}=false\n`);
-        }
-        process.exit(0);
+    } catch (error) {
+        process.stderr.write(`${(error as Error).message}\n`);
+        process.exitCode = 1;
+        return;
     }
 
     for (const file of files) {

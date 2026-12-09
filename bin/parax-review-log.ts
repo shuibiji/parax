@@ -5,21 +5,19 @@
 
 import {randomUUID} from "node:crypto";
 import {
-    existsSync,
     lstatSync,
     mkdirSync,
     readFileSync,
     readdirSync,
-    rmSync,
 } from "node:fs";
 import {basename, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {extractReviewReport} from "../lib/plan-artifact.ts";
-import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
+import {collaborationPaths, paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
 import {getConfigValue} from "./parax-config.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
-import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
 interface ReviewContract {
     required: readonly string[];
@@ -39,10 +37,6 @@ const ISO_TIMESTAMP = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(?:\.\d{1,9})?Z$/
 const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 // 分支评审台账固定文件名
 const REVIEW_LOG_FILENAME = /^[a-z0-9]+(?:-[a-z0-9]+)*-reviews\.jsonl$/;
-// 单个分支评审台账和批量语义输入的最大字节数
-const MAX_REVIEW_TEXT_BYTES = 32 * 1024 * 1024;
-// 台账原子写入中断后可能遗留的受管临时文件
-const REVIEW_ATOMIC_TEMP = /^[a-z0-9]+(?:-[a-z0-9]+)*-reviews\.jsonl\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 // 各类评审记录的字段和状态闭集
 const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
     "plan-review": {
@@ -73,10 +67,6 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         required: ["plan", "unresolved", "issues_found"],
         optional: ["via"],
         statuses: ["clean", "issues_found"],
-    },
-    "plan-case": {
-        required: ["plan"],
-        statuses: ["clean"],
     },
     "autoplan-voices": {
         required: [
@@ -214,10 +204,14 @@ function currentCommit(): string {
  * @returns 分支键及对应原始分支
  */
 function branchKeyCollisions(): Map<string, string[]> {
+    const root = repositoryRoot();
+    if (!root) {
+        return new Map();
+    }
     const result = Bun.spawnSync(
         ["git", "for-each-ref", "refs/heads", "--format=%(refname:short)"],
         {
-            cwd: repositoryRoot(),
+            cwd: root,
             stdout: "pipe",
             stderr: "pipe",
         },
@@ -274,16 +268,16 @@ function safeBranch(): string {
 
 /**
  * 返回当前仓库最上层目录
- * @returns 仓库最上层目录或当前目录
+ * @returns 仓库最上层目录，非仓库目录返回空值
  */
-function repositoryRoot(): string {
+function repositoryRoot(): string | undefined {
     const result = Bun.spawnSync(["git","rev-parse","--show-toplevel"],{
         stdout: "pipe",
         stderr: "pipe",
     });
     return result.exitCode === 0
         ? resolve(result.stdout.toString().trim())
-        : resolve(process.cwd());
+        : undefined;
 }
 
 /**
@@ -292,7 +286,7 @@ function repositoryRoot(): string {
  * @returns 评审记录目录
  */
 function reviewDir(slug: string): string {
-    return collaborationPaths(repositoryRoot(), slug).reviewDir;
+    return collaborationPaths(repositoryRoot() ?? process.cwd(), slug).reviewDir;
 }
 
 /**
@@ -319,9 +313,6 @@ function readReviewText(path: string, label: string): string {
     }
     if (!stats.isFile()) {
         throw new Error(`${label} must be a regular file: ${path}`);
-    }
-    if (stats.size > MAX_REVIEW_TEXT_BYTES) {
-        throw new Error(`${label} exceeds ${MAX_REVIEW_TEXT_BYTES} bytes: ${path}`);
     }
     let bytes: Buffer;
     try {
@@ -353,29 +344,6 @@ function readStrictText(path: string, label: string): string {
 }
 
 /**
- * 清理当前项目中可确认已中断的台账原子临时文件
- * @param directory 当前项目产物目录
- */
-function cleanupReviewAtomicTemps(directory: string): void {
-    for (const name of readdirSync(directory)) {
-        const match = REVIEW_ATOMIC_TEMP.exec(name);
-        if (!match) {
-            continue;
-        }
-        const ownerPid = Number(match[1]);
-        try {
-            process.kill(ownerPid, 0);
-            continue;
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-                continue;
-            }
-        }
-        rmSync(join(directory, name), {force: true});
-    }
-}
-
-/**
  * 返回当前分支的评审记录路径
  * @param slug 项目标识
  * @returns 评审记录路径
@@ -404,21 +372,15 @@ function reviewPlanError(record: Record<string, unknown>): string {
         || type === "plan-design-review"
         || type === "plan-eng-review"
         || type === "plan-case-review"
-        || type === "plan-case"
     ) {
         return validPlan
             ? ""
             : "planning review record requires a valid plan basename in canonical *-plan-YYYYMMDD-HHMMSS.md format";
     }
     if (type === "outside-voice") {
-        if (["plan-review", "plan-eng-review", "plan-case-review"].includes(String(record["phase"]))) {
-            return validPlan
-                ? ""
-                : `${record["phase"]} outside-voice record requires a valid plan basename`;
-        }
-        return hasPlan
-            ? "branch-scoped outside-voice record must not carry a plan"
-            : "";
+        return validPlan
+            ? ""
+            : `${record["phase"]} outside-voice record requires a valid plan basename`;
     }
     if (type === "review" || type === "ship") {
         return plan === "none" || validPlan
@@ -484,7 +446,6 @@ function projectReviewLedgers(slug: string): ReviewLedgerFile[] {
     if (!stats.isDirectory()) {
         throw new Error(`review ledger directory must be a directory: ${dir}`);
     }
-    cleanupReviewAtomicTemps(dir);
     const candidates: string[] = [];
     const collisions = branchKeyCollisions();
     for (const file of readdirSync(dir).sort()) {
@@ -505,27 +466,15 @@ function projectReviewLedgers(slug: string): ReviewLedgerFile[] {
 }
 
 /**
- * 在项目台账族锁内读取全部分支记录
- * @param slug 项目标识
- * @returns 同一事务快照中的分支台账
- */
-function readProjectReviewLedgers(slug: string): ReviewLedgerFile[] {
-    return withFileLock(
-        reviewFamilyLockPath(slug),
-        "review ledger family read",
-        () => projectReviewLedgers(slug),
-    );
-}
-
-/**
  * 读取项目全部分支的严格评审记录
  * @param slug 项目标识
  * @returns 全部分支评审记录
  */
 export function readAllProjectReviewRecords(
-    slug: string = deriveSlug(),
+    slug?: string,
 ): Record<string, unknown>[] {
-    return readProjectReviewLedgers(slug).flatMap((ledger) => ledger.records);
+    assertAbsoluteStateRoot();
+    return projectReviewLedgers(slug ?? deriveSlug(process.cwd(), false)).flatMap((ledger) => ledger.records);
 }
 
 /**
@@ -534,12 +483,7 @@ export function readAllProjectReviewRecords(
  * @returns 当前分支的评审记录
  */
 function branchReviewRecords(slug: string): Record<string, unknown>[] {
-    const current = reviewLogPath(slug);
-    return withFileLock(
-        reviewFamilyLockPath(slug),
-        "review ledger family read",
-        () => readReviewLedger(current),
-    );
+    return readReviewLedger(reviewLogPath(slug));
 }
 
 /**
@@ -550,7 +494,7 @@ function branchReviewRecords(slug: string): Record<string, unknown>[] {
 function projectReviewRecords(slug: string): Record<string, unknown>[] {
     const current = reviewLogPath(slug);
     const records: Record<string, unknown>[] = [];
-    for (const ledger of readProjectReviewLedgers(slug)) {
+    for (const ledger of projectReviewLedgers(slug)) {
         const includeBranchRows = ledger.path === current;
         for (const record of ledger.records) {
             if (includeBranchRows || isPlanBound(record)) {
@@ -786,23 +730,19 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         const error = enumFieldError(
             record,
             "phase",
-            ["plan-review", "plan-eng-review", "plan-case-review", "plan-case"],
+            ["plan-review", "plan-eng-review", "plan-case-review"],
         );
         if (error) {
             return error;
         }
     }
     if (type === "outside-voice") {
-        const planningReview = ["plan-review", "plan-eng-review", "plan-case-review"].includes(String(record["phase"]));
         const hasPlan = Object.hasOwn(record, "plan");
         const hasFindings = Object.hasOwn(record, "findings");
-        if (planningReview && (!hasPlan || !hasFindings)) {
+        if (!hasPlan || !hasFindings) {
             return `${record["phase"]} outside-voice record requires plan and findings`;
         }
-        if (!planningReview && (hasPlan || hasFindings)) {
-            return "branch-scoped outside-voice record must not carry plan or findings";
-        }
-        if (planningReview && record["source"] === "unavailable") {
+        if (record["source"] === "unavailable") {
             return `${record["phase"]} outside-voice record cannot persist unavailable source`;
         }
         if (["plan-review", "plan-eng-review"].includes(String(record["phase"])) && record["source"] === "codex+subagent") {
@@ -1058,7 +998,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
     if (type === "ship") {
         if (
             typeof record["version"] !== "string"
-            || !/^(?:none|\d+\.\d+\.\d+)$/.test(record["version"])
+            || !/^(?:none|(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))$/.test(record["version"])
         ) {
             return "Ship version must be none or a three-part numeric version";
         }
@@ -1095,7 +1035,7 @@ function findingsShapeError(record: Record<string, unknown>): string {
     if (
         type === "codex-review"
         || type === "design-review-lite"
-        || (type === "outside-voice" && ["plan-review", "plan-eng-review", "plan-case-review"].includes(String(record["phase"])))
+        || type === "outside-voice"
     ) {
         return Number.isInteger(findings) && (findings as number) >= 0
             ? ""
@@ -1123,12 +1063,9 @@ function findingsShapeError(record: Record<string, unknown>): string {
         if (!Number.isInteger(confidence) || (confidence as number) < 1 || (confidence as number) > 10) {
             return `findings[${index}].confidence must be an integer in [1, 10]`;
         }
-        if (action !== "skipped") {
-            continue;
-        }
         const file = item["file"];
-        if (typeof file !== "string" || file.trim() === "") {
-            return `findings[${index}] has action:"skipped" but no usable \`file\``;
+        if ((action === "skipped" || file !== undefined) && (typeof file !== "string" || file.trim() === "")) {
+            return `findings[${index}].file must be a non-empty string for action ${action}`;
         }
     }
     return "";
@@ -1244,7 +1181,7 @@ function canonicalReviewRecord(record: Record<string, unknown>): Record<string, 
         : REVIEW_CONTRACTS[type]!;
     const fields = (type === "plan-design-review" && record["via"] !== "autoplan") || type === "design-outside-voices"
         ? ["type", "ts", "status", ...contract.required, ...(contract.optional ?? []), "commit"]
-        : type === "outside-voice" && ["plan-review", "plan-eng-review", "plan-case-review"].includes(String(record["phase"]))
+        : type === "outside-voice"
         ? [
             ...COMMON_REVIEW_FIELDS,
             "plan", "phase", "source", "findings",
@@ -1322,7 +1259,7 @@ function nextReviewTimestamp(ledgers: readonly ReviewLedgerFile[]): string {
  * @returns 已校验评审记录
  */
 function readReviewLedger(path: string): Record<string, unknown>[] {
-    if (!existsSync(path)) {
+    if (!lstatSync(path, {throwIfNoEntry: false})) {
         return [];
     }
     const text = readStrictText(path, "review ledger");
@@ -1346,14 +1283,11 @@ function readReviewLedger(path: string): Record<string, unknown>[] {
         }
         return validateCompleteReviewRecord(parsed, `review ledger line ${index + 1}`);
     });
-    if (serializeReviewLedger(records) !== text) {
-        throw new Error(`review ledger bytes are not canonical: ${path}`);
-    }
     return records;
 }
 
 // 评审记录 CLI 参数解析结果
-export type ReviewLogArgvParseResult =
+type ReviewLogArgvParseResult =
     | {ok: true; value: {
         cmd: ReviewLogSubcommand;
         inputPath?: string;
@@ -1477,9 +1411,9 @@ function validateReviewInput(value: unknown, source: string): Record<string, unk
 }
 
 /**
- * 校验语义输入对象的固定字段和物理顺序
+ * 校验语义输入对象的字段集合
  * @param value 待校验值
- * @param fields 固定字段顺序
+ * @param fields 必需字段
  * @param label 错误标签
  * @returns 经过收窄的对象
  */
@@ -1488,8 +1422,8 @@ function strictInputObject(
     fields: readonly string[],
     label: string,
 ): Record<string, unknown> {
-    if (!isRecord(value) || Object.keys(value).join(",") !== fields.join(",")) {
-        throw new Error(`${label} fields must appear exactly in this order: ${fields.join(", ")}`);
+    if (!isRecord(value) || Object.keys(value).length !== fields.length || fields.some((field) => !Object.hasOwn(value, field))) {
+        throw new Error(`${label} requires exactly these fields: ${fields.join(", ")}`);
     }
     return value;
 }
@@ -1503,9 +1437,6 @@ function readPlanReviewInput(): {
     outsideVoice: Record<string, unknown> | null;
 } {
     const bytes = readFileSync(0);
-    if (bytes.length > MAX_REVIEW_TEXT_BYTES) {
-        throw new Error(`Plan Review input exceeds ${MAX_REVIEW_TEXT_BYTES} bytes`);
-    }
     let text: string;
     try {
         text = new TextDecoder("utf-8", {fatal: true}).decode(bytes).trim();
@@ -1585,9 +1516,6 @@ function readPlanReviewInput(): {
  */
 function readDesignReviewInput(type: "plan-design-review" | "design-outside-voices"): Record<string, unknown> {
     const bytes = readFileSync(0);
-    if (bytes.length > MAX_REVIEW_TEXT_BYTES) {
-        throw new Error(`${type} input exceeds ${MAX_REVIEW_TEXT_BYTES} bytes`);
-    }
     let text: string;
     try {
         text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
@@ -1874,8 +1802,9 @@ function reportRow(
  * @param slug 项目标识
  */
 export function planCasePath(planBasename: string, slug: string): string {
+    assertAbsoluteStateRoot();
     const caseName = planBasename.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
-    return join(paraxStateRoot(), "projects", slug, caseName);
+    return join(paraxStateRoot(), "projects", safeSlug(slug), caseName);
 }
 
 /**
@@ -2070,13 +1999,11 @@ function renderReviewReport(
  * @returns 临时报告路径
  */
 function writeReviewReportTemp(content: string): string {
+    assertAbsoluteStateRoot();
     const directory = join(paraxStateRoot(), "tmp");
     mkdirSync(directory, {recursive: true});
     const path = join(directory, `review-report-${process.pid}-${randomUUID()}.md`);
     writeFileAtomic(path, content, 0o600);
-    if (readStrictText(path, "Review Report") !== content) {
-        throw new Error("REVIEW_REPORT: STRICT_READBACK_MISMATCH");
-    }
     return path;
 }
 
@@ -2086,9 +2013,6 @@ function writeReviewReportTemp(content: string): string {
  */
 function readReviewStdin(): Record<string, unknown> {
     const bytes = readFileSync(0);
-    if (bytes.length > MAX_REVIEW_TEXT_BYTES) {
-        throw new Error(`review-log write: input exceeds ${MAX_REVIEW_TEXT_BYTES} bytes`);
-    }
     let text: string;
     try {
         text = new TextDecoder("utf-8", {fatal: true}).decode(bytes).trim();
@@ -2172,23 +2096,17 @@ function writeReviewRecords(
                 additions.push(canonical);
             }
         }
-        let persisted = records;
+        const persisted = [...records, ...additions];
         if (additions.length > 0) {
             let mode = 0o600;
-            if (existsSync(path)) {
-                const stats = lstatSync(path);
+            const stats = lstatSync(path, {throwIfNoEntry: false});
+            if (stats) {
                 if (!stats.isFile()) {
                     throw new Error(`review ledger must be a regular file: ${path}`);
                 }
                 mode = stats.mode & 0o777;
             }
-            const content = serializeReviewLedger([...records, ...additions]);
-            writeFileAtomic(path, content, mode);
-            persisted = readReviewLedger(path);
-            if (serializeReviewLedger(persisted) !== content) {
-                throw new Error("review ledger strict readback mismatch");
-            }
-            projectReviewLedgers(slug);
+            writeFileAtomic(path, serializeReviewLedger(persisted), mode);
         }
         const selected = requestedIdentities.map((identity) => {
             const record = [...persisted].reverse().find((candidate) => (
@@ -2215,7 +2133,14 @@ function dispatch(argv: readonly string[]): number {
         return 1;
     }
     const cmd = parsed.value.cmd;
-    const slug = deriveSlug();
+    let slug: string;
+    try {
+        assertAbsoluteStateRoot();
+        slug = deriveSlug(process.cwd(), cmd !== "read" && cmd !== "render-report");
+    } catch (error) {
+        process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);
+        return 1;
+    }
 
     if (cmd === "write-plan-design-review" || cmd === "write-design-outside-voices") {
         try {
@@ -2285,29 +2210,24 @@ function dispatch(argv: readonly string[]): number {
 
     if (cmd === "render-report") {
         try {
-            const output = withFileLock(
-                parsed.value.planPath!,
-                `Plan Review ${cmd}`,
-                () => {
-                    const plan = validateReviewPlan(parsed.value.planPath!);
-                    // 一次读取项目记录，两种展示用同一份快照
-                    const projectRecords = projectReviewRecords(slug);
-                    const records = freshReviewRecords(
-                        projectRecords.filter((record) => record["plan"] === plan.planBasename),
-                    );
-                    const skipEngReview = getConfigValue("skip_eng_review") === "true";
-                    const dashboard = renderReviewDashboard(records, skipEngReview);
-                    // Codex 评审记录不绑定计划，项目记录里只含当前分支的
-                    const codexReviews = freshReviewRecords(projectRecords)
-                        .filter((record) => record["type"] === "codex-review");
-                    const reportPath = writeReviewReportTemp(renderReviewReport(
-                        records, skipEngReview, reviewCaseLink(plan, slug), codexReviews, parsed.value.crossModel,
-                        parsed.value.review!, parsed.value.unresolvedItems!,
-                    ));
-                    return `${JSON.stringify({dashboard, reportPath})}\n`;
-                },
+            // 让计划读取器沿用本次 CLI 已解析的项目标识，避免再次写入缓存
+            process.env.PARAX_PROJECT_SLUG = slug;
+            const plan = validateReviewPlan(parsed.value.planPath!);
+            // 一次读取项目记录，两种展示用同一份快照
+            const projectRecords = projectReviewRecords(slug);
+            const records = freshReviewRecords(
+                projectRecords.filter((record) => record["plan"] === plan.planBasename),
             );
-            process.stdout.write(output);
+            const skipEngReview = getConfigValue("skip_eng_review") === "true";
+            const dashboard = renderReviewDashboard(records, skipEngReview);
+            // Codex 评审记录不绑定计划，项目记录里只含当前分支的
+            const codexReviews = freshReviewRecords(projectRecords)
+                .filter((record) => record["type"] === "codex-review");
+            const reportPath = writeReviewReportTemp(renderReviewReport(
+                records, skipEngReview, reviewCaseLink(plan, slug), codexReviews, parsed.value.crossModel,
+                parsed.value.review!, parsed.value.unresolvedItems!,
+            ));
+            process.stdout.write(`${JSON.stringify({dashboard, reportPath})}\n`);
             return 0;
         } catch (error) {
             process.stderr.write(`review-log ${cmd}: ${(error as Error).message}\n`);

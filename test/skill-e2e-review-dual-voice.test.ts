@@ -172,7 +172,7 @@ async function runReview(mode: ReviewMode): Promise<void> {
         });
 
         const prompts = result.toolCalls.filter((call) => call.tool === "Write" && !call.subagentOf && call.resultStatus === "success" &&
-            /\/adversarial-review-[^/]+\.md$/.test(String(call.input["file_path"] ?? "")));
+            /[\\/]adversarial-review-[^\\/]+\.md$/.test(String(call.input["file_path"] ?? "")));
         expect(prompts).toHaveLength(1);
         const path = String(prompts[0]!.input["file_path"]);
         const material = String(prompts[0]!.input["content"]);

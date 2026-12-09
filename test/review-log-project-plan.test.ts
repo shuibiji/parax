@@ -381,7 +381,9 @@ describe("standalone Plan Review records", () => {
         expect(rendered.dashboard).toBe(firstDashboard.stdout);
         const reportPath = rendered.reportPath;
         const body = readFileSync(reportPath, "utf8");
-        expect(statSync(reportPath).mode & 0o777).toBe(0o600);
+        if (process.platform !== "win32") {
+            expect(statSync(reportPath).mode & 0o777).toBe(0o600);
+        }
         expect(body).toContain(
             "| Review | Trigger | Why | Runs | Status | Findings |",
         );
@@ -517,8 +519,8 @@ describe("standalone Plan Review records", () => {
         writeReview(repo, home, engineeringVoice);
         writeReview(repo, home, {...engineeringVoice, plan: "other--main-plan-20261005-100000.md", findings: 99});
         writeReview(repo, home, {
-            type: "outside-voice", phase: "plan-case", status: "clean",
-            source: "unavailable", consensus_confirmed: 0, consensus_disagree: 0,
+            type: "outside-voice", phase: "plan-case-review", status: "clean",
+            plan: basename(plan), findings: 0, source: "subagent-only", consensus_confirmed: 0, consensus_disagree: 0,
         });
         writeReview(repo, home, {
             type: "autoplan-voices", phase: "plan-eng-review", status: "clean", via: "autoplan",
@@ -634,7 +636,7 @@ describe("standalone Plan Review records", () => {
         const publish = blocks.find((block) => block.includes("publish-revision"))!;
         expect(prepare).not.toContain("publish-revision");
         const runtime = join(home, "runtime with spaces");
-        symlinkSync(ROOT, runtime, "dir");
+        symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
         const env = [`PLAN_FILE=${plan}`, `REPORT_TEMP=${reportTemp}`, `PARAX_ROOT=${runtime}`];
         const prepared = run(repo, home, ["env", ...env, "bash", "-c", prepare]);
         expect(prepared.status, prepared.stderr).toBe(0);
@@ -665,7 +667,7 @@ describe("standalone Plan Review records", () => {
         const prepare = blocks.find((block) => block.includes("prepare-revision"))!;
         const publish = blocks.find((block) => block.includes("publish-revision"))!;
         const runtime = join(home, "runtime with spaces");
-        symlinkSync(ROOT, runtime, "dir");
+        symlinkSync(ROOT, runtime, process.platform === "win32" ? "junction" : "dir");
         const env = [`PLAN_FILE=${plan}`, `REVIEW_REPORT_TEMP=${output.reportPath}`, `PARAX_ROOT=${runtime}`];
         const prepared = run(repo, home, ["env", ...env, "bash", "-c", prepare]);
         expect(prepared.status, prepared.stderr).toBe(0);
@@ -807,10 +809,11 @@ describe("project-plan review evidence", () => {
         });
 
         writeReview(repo, home, {
-            type: "outside-voice", phase: "plan-case", status: "clean",
-            source: "unavailable", consensus_confirmed: 0, consensus_disagree: 0,
+            type: "outside-voice", phase: "plan-case-review", status: "clean",
+            plan: basename(plan), findings: 0, source: "subagent-only", consensus_confirmed: 0, consensus_disagree: 0,
         });
 
+        writeReview(repo, home, {type: "codex-review", status: "clean", gate: "pass", findings: 0, findings_fixed: 0});
         git(repo, home, "checkout", "-qb", "feature-auth");
         const read = run(repo, home, ["bun", REVIEW_LOG, "read"]);
         expect(read.status, read.stderr).toBe(0);
@@ -829,7 +832,8 @@ describe("project-plan review evidence", () => {
             && record.phase === "plan-eng-review"
             && record.plan === plan
         ))).toBe(true);
-        expect(records.some((record) => record.phase === "plan-case")).toBe(false);
+        expect(records.some((record) => record.phase === "plan-case-review")).toBe(true);
+        expect(records.some((record) => record.type === "codex-review")).toBe(false);
     });
 
     test("keeps full Design review Plan evidence separate from branch-only Design rows", () => {

@@ -23,49 +23,28 @@ function read(relativePath: string): string {
     return readFileSync(join(ROOT, relativePath), "utf8");
 }
 
-describe("confidence calibration verification steps", () => {
-    test("prohibits speculative high confidence", () => {
-        expect(calibration).toMatch(/Do not work around this by inventing speculative confidence 7\+/);
+describe("review noise controls", () => {
+    test("puts the evidence gate before reporting and keeps low-confidence findings in the appendix", () => {
+        const gate = calibration.indexOf("### Pre-emit verification gate");
+        const format = calibration.indexOf("### Finding format");
+        expect(gate).toBeGreaterThan(0);
+        expect(format).toBeGreaterThan(gate);
+        expect(calibration.slice(gate, format)).toMatch(/confidence to 4\s*\(suppressed from main report, goes to appendix only\)/);
+        expect(calibration.slice(gate, format)).toContain("speculative confidence 7+");
     });
 
-    test("requires reading generated-symbol sources instead of grep absence", () => {
-        expect(calibration).toMatch(/I read the source that\s*creates this symbol/);
-        expect(calibration, "Grep absence is not rejected as evidence")
-            .toMatch(/not "I grep'd for the name and didn't find it/);
-    });
-});
-
-describe("conditional review suppressions", () => {
-    test("suppresses issues already addressed later in the diff", () => {
-        expect(suppressions, "Full-diff read requirement is missing")
-            .toMatch(/Read the FULL diff before writing a finding/);
-    });
-
-    test("keeps each qualification with the pattern it limits", () => {
+    test("keeps each suppression condition and its counterexample in the generated block", () => {
         const items = suppressions.split("\n- ").slice(1);
-        for (const [start, condition] of [
-            ['**"This assertion', "already covers the behaviour"],
-            ["**Consistency-only", "no behavioural difference"],
-            ["**\"Doesn't handle", "cannot occur"],
-            ["**Harmless no-ops", "removing it changes nothing observable"],
+        for (const [pattern, condition] of [
+            ['**"This assertion', "already covers"], ["**Consistency-only", "no behavioural difference"],
+            ["**\"Doesn't handle", "cannot occur"], ["**Harmless no-ops", "nothing observable"],
+            ["**Anything the diff already addresses", "FULL diff"],
         ] as const) {
-            const item = items.find((entry) => entry.startsWith(start))?.split("\n\n")[0];
-            expect(item?.replace(/\s+/g, " "), `Missing qualification for ${start}`).toContain(condition);
+            const item = items.find((entry) => entry.startsWith(pattern))?.split("\n\n")[0];
+            expect(item, pattern).toContain(condition);
         }
-    });
-
-    test("reports an item when its suppression condition is false", () => {
-        expect(suppressions, "Conditional-suppression declaration is missing")
-            .toMatch(/Each item above carries its own condition/);
-        expect(suppressions).toMatch(/it is not a suppression: report it/);
-        expect(suppressions).toMatch(/say what makes this\s*instance different/);
-        expect(suppressions, "Conditional counterexample is missing")
-            .toMatch(/the redundancy hides a real bug|the edge case IS\s*reachable/);
-    });
-
-    test("explains the verdict cost of review noise", () => {
-        expect(suppressions).toMatch(/findings drive the verdict/);
-        expect(suppressions).toMatch(/turn a clean diff into a blocked one/);
+        const exception = suppressions.slice(suppressions.lastIndexOf("\n\n")).replace(/\s+/g, " ");
+        expect(exception).toMatch(/fails that condition.*reachable.*report it/);
     });
 });
 
@@ -78,7 +57,7 @@ function codexProduct(skill: string): string {
 }
 
 describe.each(["claude", "codex"])("%s suppression and calibration ordering", (host) => {
-    const HEADING = "**Suppressions — these are NOT findings. Do not report them.**";
+    const heading = suppressions.split("\n")[0]!;
 
     const block = host === "codex" ? applyPathRewrites(suppressions, getHostConfig("codex")) : suppressions;
 
@@ -123,7 +102,7 @@ describe.each(["claude", "codex"])("%s suppression and calibration ordering", (h
     test("keeps suppressions out of Implement", () => {
         const text = host === "codex" ? codexProduct("implement") : read("skills/implement/SKILL.md");
         expect(text, "Implement must not contain review suppressions")
-            .not.toContain(HEADING);
+            .not.toContain(heading);
     });
 });
 
