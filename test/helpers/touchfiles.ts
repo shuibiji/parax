@@ -716,7 +716,7 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/gen-plan-sections.ts",
         "test/helpers/autoplan-dual-voice.ts",
         "skills/plan-review/**", "bin/**", "lib/**",
-        "test/helpers/ship-subagent-steps.ts", "test/helpers/transcript-analysis.ts",
+        "test/helpers/checkout-state.ts", "test/helpers/e2e-finalization.ts", "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-prerequisite-inline-plan.test.ts": [
         "scripts/resolvers/gen-plan-sections.ts",

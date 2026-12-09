@@ -155,6 +155,13 @@ describe("paid test selection by changed files", () => {
         }
     });
 
+    test("selects Plan Review recovery for checkout and finalization changes but not Ship steps", () => {
+        const suite = "test/skill-e2e-plan-review-interruption-recovery.test.ts";
+        expect(selectTests(["test/helpers/checkout-state.ts"]).selected).toContain(suite);
+        expect(selectTests(["test/helpers/e2e-finalization.ts"]).selected).toContain(suite);
+        expect(selectTests(["test/helpers/ship-subagent-steps.ts"]).selected).not.toContain(suite);
+    });
+
     test("selects the direct consumers of each learning generator", () => {
         expect(selectTests(["scripts/resolvers/gen-capture-learnings.ts"]).selected).toEqual([
             "test/skill-e2e-dynamic-generators.test.ts",

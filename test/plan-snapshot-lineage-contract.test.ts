@@ -97,11 +97,11 @@ describe("Plan snapshot lineage", () => {
             ...new Bun.Glob("scripts/**/*.ts").scanSync({cwd: ROOT}),
         ];
         const forbidden = [
-            /parax-plan\.ts replace-case-report\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts replace-review-report\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts replace-mockups\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts replace-design-proposal\s+"\$PLAN_FILE"/,
-            /parax-plan\.ts replace-design-direction\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts["']? replace-case-report\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts["']? replace-review-report\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts["']? replace-mockups\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts["']? replace-design-proposal\s+"\$PLAN_FILE"/,
+            /parax-plan\.ts["']? replace-design-direction\s+"\$PLAN_FILE"/,
         ];
         const offenders: string[] = [];
         for (const relative of files) {

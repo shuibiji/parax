@@ -66,7 +66,7 @@ describe("next-step recommendation chain", () => {
     test("handoffs contain no unregistered Skill shortcuts", () => {
         for (const [body, allowed] of [
             [plan, ["autoplan", "plan-eng-review", "plan-review"]],
-            [direction, ["design-review", "plan-case-review", "plan-eng-review"]],
+            [direction, ["design-review", "plan-case-review", "plan-design-review", "plan-eng-review"]],
             [design, ["design-html", "design-shotgun", "plan-case-review", "plan-eng-review", "plan-review"]],
             [cases, ["case-review", "plan-eng-review"]],
             [engineering, ["implement", "plan-case-review", "plan-design-review", "plan-review"]],

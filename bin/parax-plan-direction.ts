@@ -450,11 +450,9 @@ function sectionBody(content: string, heading: string, nextHeading: string | nul
  * 解析并严格校验 Plan Direction 文件
  * @param path 产物路径
  * @param identity 查询时要匹配的分支和仓库
- * @returns 匹配的产物元数据和正文
+ * @returns 产物元数据和正文，分支或仓库不匹配时返回 null
  */
-function readArtifact(path: string): PlanDirectionArtifact;
-function readArtifact(path: string, identity: {branch: string; repo: string}): PlanDirectionArtifact | null;
-function readArtifact(path: string, identity?: {branch: string; repo: string}): PlanDirectionArtifact | null {
+function readMatchingArtifact(path: string, identity?: {branch: string; repo: string}): PlanDirectionArtifact | null {
     const absolute = resolve(path);
     const directory = directionDirectory();
     if (dirname(absolute) !== directory && dirname(absolute) !== join(directory, "archive")) {
@@ -562,6 +560,15 @@ function readArtifact(path: string, identity?: {branch: string; repo: string}): 
 }
 
 /**
+ * 读取指定路径的完整 Plan Direction
+ * @param path 产物路径
+ * @returns 产物元数据和正文
+ */
+function readArtifact(path: string): PlanDirectionArtifact {
+    return readMatchingArtifact(path)!;
+}
+
+/**
  * 列出活动目录中的规范 Plan Direction 路径
  * @returns 按文件名排序的绝对路径
  */
@@ -640,7 +647,7 @@ function latestDirection(): string {
     const branch = currentBranch();
     const repo = repositoryIdentity();
     const matching = paths
-        .map((path) => readArtifact(path, {branch, repo}))
+        .map((path) => readMatchingArtifact(path, {branch, repo}))
         .filter((artifact) => artifact !== null)
         .sort((left, right) => {
             const byDate = left.date.localeCompare(right.date);

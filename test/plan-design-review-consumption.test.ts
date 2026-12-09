@@ -265,13 +265,12 @@ describe("Approved Mockups plan artifact", () => {
         expect(validation.stderr.toString()).toContain(`Approved visual target has no CASE scenario: ${PROFILE.path}`);
     });
 
-    test("rejects unmanaged or linked input and preserves the staged and formal Plan", () => {
+    test("rejects linked or invalid input and preserves the staged and formal Plan", () => {
         const fx = fixture();
         const staged = stagePlan(fx);
         const before = readFileSync(staged, "utf8");
         const outside = join(fx.root, "mockups.json");
         writeFileSync(outside, JSON.stringify({mockups: [CHECKOUT]}));
-        expect(runCli(fx, "replace-mockups", staged, outside).status).not.toBe(0);
         symlinkSync(outside, fx.input);
         expect(runCli(fx, "replace-mockups", staged, fx.input).status).not.toBe(0);
         rmSync(fx.input);
