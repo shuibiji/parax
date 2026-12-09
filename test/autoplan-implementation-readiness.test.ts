@@ -16,11 +16,25 @@ for (const [host, path] of [
         const positions = steps.map(step => doc.indexOf(step));
         expect(positions).not.toContain(-1);
         expect(positions).toEqual([...positions].sort((a, b) => a - b));
+        const preflight = doc.slice(doc.indexOf("## Phase 0.5"), positions[0]);
+        if (host === "Codex") {
+            expect(preflight).toContain("Design Runtime provides no external design review on this host");
+            expect(preflight).not.toContain("through that design entry");
+        } else {
+            expect(preflight).toContain("through that design entry");
+        }
         const design = doc.slice(positions[1], positions[2]);
         expect(design).toContain("complete-list writer and strict readback on this same `PLAN_TEMP`");
         expect(design).toContain("do not require or manufacture a design-run marker");
         expect(design).toContain("DESIGN_REVIEW_TASKS_INPUT=none");
-        expect(doc.slice(positions[2], positions[3])).toContain("actual same-path file through Case's writer");
+        expect(design).toContain("For a cancelled target, read `review-sections.md` in full");
+        expect(design).toContain("Execute only the Phase 1 route, **Merge Approved Mockups**");
+        expect(design).toContain("Skip Phases 4 through 6 of the Section. With no reference change, skip the entire Section");
+        expect(design).toContain(host === "Claude" ? "Claude runs the Design Runtime Autoplan outside review once"
+            : "Codex proceeds directly to the seven checks without a separate design outside review");
+        const casePhase = doc.slice(positions[2], positions[3]);
+        expect(casePhase).toContain("including unchanged text with the original CASE path as input");
+        expect(casePhase).toContain("Reread and recheck the actual same-path file against the returned body");
         expect(doc.slice(positions[3], positions[4])).toContain("complete exact CASE delivered above");
         expect(doc.slice(positions[10])).toContain("Recommend implementation using the published artifacts");
     });

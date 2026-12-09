@@ -4,11 +4,14 @@
 
 import {afterEach, describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
     readdirSync,
     rmSync,
+    statSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -158,6 +161,50 @@ describe("autoplan restore publication", () => {
         expect(parsed.commit).toMatch(/^[a-f0-9]{40}$/);
     });
 
+    test("round-trips a Plan containing a restore example on a pipe-named branch", () => {
+        const fx = fixture();
+        git(fx.repo, "checkout", "-qb", "topic|docs");
+        const before = readFileSync(fx.plan, "utf8") + [
+            "", "```text", "# /autoplan Restore Point", "Captured: example", "",
+            "## Re-run Instructions", '1. Copy "Original Plan State" below back to your plan file',
+            "2. Invoke /autoplan", "", "## Original Plan State", "# Plan: Example", "```", "",
+        ].join("\n");
+        writeFileSync(fx.plan, before);
+        const capture = run(fx, "capture", fx.plan);
+        expect(capture.status, capture.stderr).toBe(0);
+        const path = capture.stdout.trim().slice("RESTORE_FILE=".length);
+        const read = run(fx, "read", path);
+        expect(read.status, read.stderr).toBe(0);
+        expect(JSON.parse(read.stdout)).toMatchObject({branch: "topic|docs", originalPlan: before});
+    });
+
+    test("rejects a relative state root before capture or read", () => {
+        const fx = fixture();
+        fx.env.PARAX_STATE_ROOT = "relative";
+        for (const action of ["capture", "read"]) {
+            const result = run(fx, action, fx.plan);
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain("ParaX state root must be absolute");
+        }
+    });
+
+    test("reads a restore point without changing its read-only directory", () => {
+        const fx = fixture();
+        const capture = run(fx, "capture", fx.plan);
+        expect(capture.status, capture.stderr).toBe(0);
+        const path = capture.stdout.trim().slice("RESTORE_FILE=".length);
+        chmodSync(fx.directory, 0o555);
+        try {
+            utimesSync(fx.directory, 1, 1);
+            const read = run(fx, "read", path);
+            expect(read.status, read.stderr).toBe(0);
+            expect(JSON.parse(read.stdout).restorePath).toBe(path);
+            expect(statSync(fx.directory).mtimeMs).toBe(1000);
+        } finally {
+            chmodSync(fx.directory, 0o755);
+        }
+    });
+
     test("concurrent captures allocate distinct immutable restore files", async () => {
         const fx = fixture();
         const children = Array.from({length: 3}, () => Bun.spawn([
@@ -195,7 +242,7 @@ describe("autoplan restore publication", () => {
         const result = run(fx, "read", path);
 
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain("fixed nodes are missing or duplicated");
+        expect(result.stderr).toContain("fixed nodes are invalid");
     });
 
     test("rejects a Plan outside the current SLUG directory", () => {

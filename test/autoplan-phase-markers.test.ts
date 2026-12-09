@@ -46,7 +46,7 @@ function markerProblems(skill: string): string[] {
         const nextPhase = PHASES[index + 1]?.heading;
         const nextHeading = nextPhase
             ? skill.indexOf(`\n${nextPhase}`, start + 1)
-            : skill.indexOf("\n## Important Rules", start + 1);
+            : skill.indexOf("\n## Next Steps", start + 1);
         const body = skill.slice(start, nextHeading < 0 ? skill.length : nextHeading);
         const at = body.indexOf(marker);
         if (at < 0) {

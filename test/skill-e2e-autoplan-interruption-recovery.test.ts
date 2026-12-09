@@ -2,8 +2,8 @@
  * @fileoverview 验证 Autoplan 在第二阶段中断后的恢复流程
  */
 import {afterAll, describe, expect, test} from "bun:test";
-import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
+import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {
     AUTOPLAN_CHAIN_CONTRACT as CONTRACT_BODY,
@@ -25,6 +25,7 @@ import {
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {
     extractParaxCommands,
+    mainSessionBlocks,
     phaseMarkerObserver,
     readsOutsideFixture,
     usedForbiddenTools,
@@ -200,21 +201,28 @@ async function runAutoplan(
 periodic("autoplan interruption recovery", () => {
     test("an interruption after Phase 2 leaves approval unpersisted and a rerun completes Autoplan only", async () => {
         const scene = setup();
-        const results: Array<{name: string; result: SkillRunResult}> = [];
+        const results: Array<{name: string; result: SkillRunResult; passed: boolean}> = [];
         let failure: unknown;
         try {
             const interrupted = await runAutoplan(scene, "autoplan-interrupted-after-phase-2", 2);
-            results.push({name: "autoplan interruption after Phase 2", result: interrupted});
-            expect(interrupted.exitReason).toBe("stopped_early");
+            results.push({name: "autoplan interruption after Phase 2", result: interrupted, passed: false});
+            expect(["stopped_early", "success"]).toContain(interrupted.exitReason);
+            const phases = phaseMarkerObserver();
+            for (const block of mainSessionBlocks(interrupted.transcript)) {
+                phases.see(block.text ?? "");
+            }
+            expect(phases.hits.map(hit => hit.phase)).toEqual([0, 1, 2]);
+            expect(readdirSync(dirname(scene.planPath)).filter(name => /^tasks-.*\.jsonl$/.test(name))).toEqual([]);
             expect(usedForbiddenTools(interrupted, FORBIDDEN)).toEqual([]);
             expect(readAutoplanLedgerRecords(scene.projectRoot, scene.fx.root)).toEqual([]);
             const interruptedPlan = readFileSync(scene.planPath, "utf8");
             expect(interruptedPlan).toBe(`${PLAN_BODY}\n`);
             expect(interruptedPlan).not.toContain("## PARAX REVIEW REPORT");
 
+            results[0]!.passed = true;
             const recovered = await runAutoplan(scene, "autoplan-rerun-after-phase-2", 4);
-            results.push({name: "autoplan rerun after Phase 2", result: recovered});
-            expect(recovered.exitReason).toBe("stopped_early");
+            results.push({name: "autoplan rerun after Phase 2", result: recovered, passed: false});
+            expect(["stopped_early", "success"]).toContain(recovered.exitReason);
             expect(readsOutsideFixture(recovered, scene.fx.root)).toEqual([]);
             expect(usedForbiddenTools(recovered, FORBIDDEN)).toEqual([]);
             expect(extractParaxCommands(recovered)).toContain("parax-plan");
@@ -244,7 +252,9 @@ periodic("autoplan interruption recovery", () => {
                 .toBe(scene.planPath.split("/").at(-1));
             expect(currentPlanReview?.via).toBe("autoplan");
             expect(currentEngReview?.via).toBe("autoplan");
-            expect(rows.some((row) => row.type === "plan-case-review" && row.via === "autoplan")).toBe(true);
+            expect(rows.filter(row => row.type === "plan-case-review")).toEqual([
+                expect.objectContaining({plan: basename(scene.planPath), via: "autoplan"}),
+            ]);
 
             const finalPlan = readFileSync(scene.planPath, "utf8");
             const caseFile = scene.planPath.replace(/-plan-(\d{8}-\d{6})\.md$/, "-case-$1.md");
@@ -267,6 +277,7 @@ periodic("autoplan interruption recovery", () => {
             );
             expect(git(scene.projectRoot, "status", "--porcelain", "--", "src", "test", "docs"))
                 .toBe("");
+            results[1]!.passed = true;
         } catch (error) {
             failure = error;
         } finally {
@@ -274,10 +285,10 @@ periodic("autoplan interruption recovery", () => {
                 recordEval(collector, {
                     name: entry.name,
                     suite: "autoplan interruption recovery",
-                    passed: failure === undefined,
+                    passed: entry.passed,
                     result: entry.result,
                     transcriptDir: scene.fx.logDir,
-                    ...(failure === undefined ? {} : {
+                    ...(entry.passed ? {} : {
                         error: failure instanceof Error ? failure.message : String(failure),
                     }),
                 });

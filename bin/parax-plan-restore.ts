@@ -14,7 +14,7 @@ import {
     renderPlanRestoreArtifact,
 } from "../lib/plan-restore-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
-import {deriveSlug, sanitizeBranch} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch} from "./parax-slug.ts";
 
 // 同一秒发生文件名冲突时的最大分配次数
 const ALLOCATION_ATTEMPTS = 60;
@@ -55,19 +55,20 @@ function repositoryRoot(): string {
  * @returns SLUG 项目目录
  */
 function projectDirectory(root: string): string {
+    assertAbsoluteStateRoot();
     return resolve(collaborationPaths(root, deriveSlug()).planDir);
 }
 
 /**
  * 校验计划路径属于当前项目
  * @param rawPath 待检查路径
- * @param root 仓库根目录
+ * @param directory 当前项目目录
  * @returns 规范计划路径
  */
-function validatePlanPath(rawPath: string, root: string): string {
+function validatePlanPath(rawPath: string, directory: string): string {
     const planPath = resolve(rawPath);
     if (
-        dirname(planPath) !== projectDirectory(root)
+        dirname(planPath) !== directory
         || !PLAN_FILE_PATTERN.test(basename(planPath))
         || !existsSync(planPath)
     ) {
@@ -144,35 +145,27 @@ function allocateRestore(directory: string, branchSafe: string, now: Date): stri
  * 捕获一个不可变恢复点
  * @param planPath 规范计划路径
  * @param root 仓库根目录
+ * @param directory 当前项目目录
  * @returns 已发布恢复点路径
  */
-function captureRestore(planPath: string, root: string): string {
+function captureRestore(planPath: string, root: string, directory: string): string {
     const branch = gitOutput(["branch", "--show-current"], root);
     if (!branch) {
         throw new Error("AUTOPLAN_RESTORE: DETACHED_HEAD");
     }
     const commitValue = gitOutput(["rev-parse", "HEAD"], root) || "";
     const commit = /^[a-f0-9]{40}$/.test(commitValue) ? commitValue : "unknown";
-    const directory = projectDirectory(root);
-    return withFileLock(planPath, "parax autoplan restore plan read", () => {
-        const originalPlan = readFileSync(planPath, "utf8");
-        const now = new Date();
-        const content = renderPlanRestoreArtifact({
-            captured: capturedTimestamp(now),
-            branch,
-            commit,
-            originalPlan,
-        });
-        return withFileLock(
-            join(directory, ".autoplan-restore"),
-            "parax autoplan restore capture",
-            () => {
-                const path = allocateRestore(directory, sanitizeBranch(branch), now);
-                writeFileAtomic(path, content);
-                readRestore(path, directory);
-                return path;
-            },
-        );
+    const now = new Date();
+    const content = renderPlanRestoreArtifact({
+        captured: capturedTimestamp(now),
+        branch,
+        commit,
+        originalPlan: readFileSync(planPath, "utf8"),
+    });
+    return withFileLock(join(directory, ".autoplan-restore"), "parax autoplan restore capture", () => {
+        const path = allocateRestore(directory, sanitizeBranch(branch), now);
+        writeFileAtomic(path, content);
+        return path;
     });
 }
 
@@ -186,17 +179,13 @@ function dispatch(argv: readonly string[]): number {
         const root = repositoryRoot();
         const directory = projectDirectory(root);
         if (argv[0] === "capture" && argv.length === 2) {
-            const planPath = validatePlanPath(argv[1]!, root);
-            const restorePath = captureRestore(planPath, root);
+            const planPath = validatePlanPath(argv[1]!, directory);
+            const restorePath = captureRestore(planPath, root, directory);
             process.stdout.write(`RESTORE_FILE=${restorePath}\n`);
             return 0;
         }
         if (argv[0] === "read" && argv.length === 2) {
-            const restored = withFileLock(
-                join(directory, ".autoplan-restore"),
-                "parax autoplan restore read",
-                () => readRestore(argv[1]!, directory),
-            );
+            const restored = readRestore(argv[1]!, directory);
             process.stdout.write(`${JSON.stringify({
                 restorePath: restored.path,
                 captured: restored.captured,

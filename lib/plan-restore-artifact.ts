@@ -5,7 +5,7 @@
 import {checkPlanArtifactShape} from "./plan-artifact.ts";
 
 // Autoplan 恢复点固定文件名
-export const PLAN_RESTORE_FILE_PATTERN = /^(.+)-autoplan-restore-(\d{8})-(\d{6})\.md$/;
+const PLAN_RESTORE_FILE_PATTERN = /^(.+)-autoplan-restore-(\d{8})-(\d{6})\.md$/;
 // 恢复点固定重跑说明
 const RERUN_INSTRUCTIONS = [
     "## Re-run Instructions",
@@ -28,11 +28,11 @@ export interface PlanRestoreArtifact {
 /**
  * 严格解析恢复点文件名
  * @param filename 文件名
- * @returns 安全分支和时间片段或空值
+ * @returns 安全分支或空值
  */
 export function parsePlanRestoreFilename(
     filename: string,
-): {branch: string; date: string; time: string} | null {
+): {branch: string} | null {
     const match = PLAN_RESTORE_FILE_PATTERN.exec(filename);
     if (!match) {
         return null;
@@ -57,7 +57,7 @@ export function parsePlanRestoreFilename(
         String(parsed.getSeconds()).padStart(2, "0"),
     ].join("");
     return canonical === `${date}-${time}`
-        ? {branch: match[1]!, date, time}
+        ? {branch: match[1]!}
         : null;
 }
 
@@ -71,7 +71,7 @@ function metadataValue(value: unknown, field: string): string {
     if (
         typeof value !== "string"
         || value.trim() === ""
-        || /[\r\n|]/.test(value)
+        || /[\r\n]/.test(value)
     ) {
         throw new Error(`Plan restore ${field} must be a non-empty metadata value`);
     }
@@ -95,6 +95,17 @@ function capturedTimestamp(value: unknown): string {
 }
 
 /**
+ * 校验恢复点内的原始计划
+ * @param body 原始计划正文
+ */
+function checkOriginalPlan(body: string): void {
+    const problems = checkPlanArtifactShape(body);
+    if (problems.length > 0) {
+        throw new Error(`Plan restore original Plan is invalid: ${problems.join("; ")}`);
+    }
+}
+
+/**
  * 渲染规范 Autoplan 恢复点
  * @param artifact 恢复点语义和原始计划
  * @returns LF 结尾的固定 Markdown
@@ -106,10 +117,7 @@ export function renderPlanRestoreArtifact(artifact: PlanRestoreArtifact): string
     if (commit !== "unknown" && !/^[a-f0-9]{40}$/.test(commit)) {
         throw new Error("Plan restore commit must be a full commit or unknown");
     }
-    const problems = checkPlanArtifactShape(artifact.originalPlan);
-    if (problems.length > 0) {
-        throw new Error(`Plan restore original Plan is invalid: ${problems.join("; ")}`);
-    }
+    checkOriginalPlan(artifact.originalPlan);
     return [
         "# /autoplan Restore Point",
         `Captured: ${captured} | Branch: ${branch} | Commit: ${commit}`,
@@ -135,28 +143,25 @@ export function parsePlanRestoreArtifact(text: string): PlanRestoreArtifact {
     ) {
         throw new Error("Plan restore must use LF and exactly one final newline");
     }
-    const marker = `\n\n${RERUN_INSTRUCTIONS}\n\n## Original Plan State\n`;
-    const markerIndex = text.indexOf(marker);
-    if (markerIndex < 0 || text.indexOf(marker, markerIndex + 1) >= 0) {
-        throw new Error("Plan restore fixed nodes are missing or duplicated");
-    }
-    const prefix = text.slice(0, markerIndex).split("\n");
-    if (prefix.length !== 2 || prefix[0] !== "# /autoplan Restore Point") {
+    const [title, metadataLine] = text.split("\n", 2);
+    if (title !== "# /autoplan Restore Point") {
         throw new Error("Plan restore title metadata is invalid");
     }
-    const metadata = /^Captured: (.+) \| Branch: (.+) \| Commit: (.+)$/.exec(prefix[1]!);
+    const metadata = /^Captured: ([^|]+) \| Branch: (.+) \| Commit: ([a-f0-9]{40}|unknown)$/.exec(metadataLine ?? "");
     if (!metadata) {
         throw new Error("Plan restore metadata line is invalid");
     }
-    const artifact: PlanRestoreArtifact = {
+    const offset = title.length + 1 + metadata[0].length;
+    const nodes = `\n\n${RERUN_INSTRUCTIONS}\n\n## Original Plan State\n`;
+    if (!text.startsWith(nodes, offset)) {
+        throw new Error("Plan restore fixed nodes are invalid");
+    }
+    const originalPlan = text.slice(offset + nodes.length);
+    checkOriginalPlan(originalPlan);
+    return {
         captured: capturedTimestamp(metadata[1]),
         branch: metadataValue(metadata[2], "branch"),
-        commit: metadataValue(metadata[3], "commit"),
-        originalPlan: text.slice(markerIndex + marker.length),
+        commit: metadata[3]!,
+        originalPlan,
     };
-    const canonical = renderPlanRestoreArtifact(artifact);
-    if (canonical !== text) {
-        throw new Error("Plan restore bytes are not canonical");
-    }
-    return artifact;
 }

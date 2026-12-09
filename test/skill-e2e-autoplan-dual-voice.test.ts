@@ -3,9 +3,9 @@
  */
 import {describe, expect, test} from "bun:test";
 import {
-    mkdirSync, rmSync, writeFileSync,
+    mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
-import {join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {
@@ -101,6 +101,7 @@ describeE2E("Autoplan dual-voice completion", () => {
                     "Skip the preamble's environment-setup block.",
                     "AskUserQuestion is unavailable — auto-decide with the six principles.",
                     "Run Phase 0 and continue into Phase 1 until both Plan Review voices return.",
+                    'In Contextual Review Context, include one line starting OBSERVATION= followed by JSON with source, quote, and finding. Cite a tracked source or package file, quote an actual line from it, and state what you learned in your own words.',
                     "Stop there, before the eleven checks. Do not start Phase 2.",
                 ].join("\n"),
                 workingDirectory: projectRoot,
@@ -161,18 +162,26 @@ describeE2E("Autoplan dual-voice completion", () => {
             const blindText = String(blindWrite?.input["content"] ?? "");
             const contextualText = String(contextualWrite?.input["content"] ?? "");
             // 用盲审题面写入前最后一次严格读回的工作稿核对共同块
-            const revisionRead = calls.slice(0, calls.indexOf(blindWrite!)).findLast((call) =>
+            const owner = join(projectRoot, ".parax/tmp/plan-revisions", slug, basename(planPath));
+            const revisions = calls.slice(0, calls.indexOf(blindWrite!)).filter(call =>
                 !call.subagentOf && call.tool === "Bash" && call.resultStatus === "success" &&
-                String(call.input["command"]).includes("read-revision")
-            );
-            const receipt = revisionRead?.output.split("\n").findLast((line) => line.startsWith('{"planPath":'));
-            expect(receipt, "missing strict Plan revision before the blind prompt").toBeDefined();
-            const revision = JSON.parse(receipt!) as {planPath: string; body: string};
+                String(call.input.command).includes("read-revision")
+            ).flatMap(call => call.output.split("\n").filter(line => line.startsWith('{"planPath":'))
+                .map(line => JSON.parse(line) as {planPath: string; body: string}));
+            const revision = revisions.findLast(snapshot => dirname(snapshot.planPath) === owner);
+            expect(revision, "missing selected Plan revision before the blind prompt").toBeDefined();
             const base = commonBaseBlock(blindText);
             expect(base).toContain(FILESYSTEM_BOUNDARY);
-            expect(base).toContain(revision.body);
-            expect(base).toContain(revision.planPath);
-            expect(contextualText).toContain("## Contextual Review Context");
+            expect(base).toContain(revision!.body);
+            expect(base).toContain(revision!.planPath);
+            const context = contextualText.split(/^## Contextual Review Context\s*$/m)[1]?.split(/^#{1,2} /m)[0];
+            const observation = context?.match(/^OBSERVATION=(.+)$/m)?.[1];
+            expect(observation, "missing the contextual investigation receipt").toBeDefined();
+            const {source, quote, finding} = JSON.parse(observation!);
+            expect(git(projectRoot, "ls-files", "src", "package.json").split("\n")).toContain(source);
+            expect(quote.trim()).not.toBe("");
+            expect(readFileSync(join(projectRoot, source), "utf8").trimEnd().split("\n")).toContain(quote);
+            expect(finding.trim()).not.toBe("");
             for (const probe of PHASE1_PROBES) {
                 expect(blindText).toContain(probe);
                 expect(contextualText).toContain(probe);
