@@ -124,14 +124,12 @@ function planInput(
  * @param fx 隔离夹具
  * @param args CLI 参数
  * @param input 标准输入字节
- * @param extraEnv 附加环境变量
  * @returns 子进程结果
  */
 function runPlanCli(
     fx: Fixture,
     args: string[],
     input?: string | Uint8Array,
-    extraEnv: Record<string, string> = {},
 ): CommandResult {
     const result = spawnSync("bun", [PLAN_CLI, ...args], {
         cwd: fx.repo,
@@ -142,7 +140,7 @@ function runPlanCli(
             ...process.env,
             HOME: fx.home,
             PARAX_STATE_ROOT: fx.stateRoot,
-            ...extraEnv,
+            TZ: "UTC",
         },
     });
     return {
@@ -157,15 +155,13 @@ function runPlanCli(
  * 通过标准输入发布计划语义
  * @param fx 隔离夹具
  * @param value 计划语义输入
- * @param extraEnv 附加环境变量
  * @returns 子进程结果
  */
 function publishPlan(
     fx: Fixture,
     value: unknown = planInput(),
-    extraEnv: Record<string, string> = {},
 ): CommandResult {
-    return runPlanCli(fx, ["publish"], `${JSON.stringify(value)}\n`, extraEnv);
+    return runPlanCli(fx, ["publish"], `${JSON.stringify(value)}\n`);
 }
 
 /**
@@ -282,7 +278,7 @@ describe("Plan confirmation and publication contract", () => {
         expect(formalPlans(fx)).toEqual([]);
     });
 
-    test("publishes and strictly reads back accepted semantics from standard input", () => {
+    test("publishes and returns validated accepted semantics from standard input", () => {
         const fx = fixture();
         const accepted = {
             ...planInput("Document this example:\n\n```md\n# Example\n## Motivation\n```"),
@@ -327,10 +323,6 @@ describe("Plan confirmation and publication contract", () => {
                 input: "{}\r\n",
                 error: "INVALID_PLAN_INPUT: expected LF text without NUL",
             },
-            {
-                input: new Uint8Array(16 * 1024 * 1024 + 1).fill(0x20),
-                error: "INVALID_PLAN_INPUT: exceeds 16777216 bytes",
-            },
         ];
         for (const entry of cases) {
             const fx = fixture();
@@ -342,17 +334,6 @@ describe("Plan confirmation and publication contract", () => {
         }
     });
 
-    test("leaves a complete formal Plan when strict readback is interrupted", () => {
-        const fx = fixture();
-        const result = publishPlan(fx, planInput(), {
-            NODE_ENV: "test",
-            PARAX_TEST_PLAN_PUBLISH_FAIL_AT: "before-readback",
-        });
-
-        expect(result.status).toBeNull();
-        expect(result.signal).toBe("SIGKILL");
-        expect(formalPlans(fx)).toHaveLength(1);
-    });
 });
 
 describe("formal Plan publication", () => {
@@ -382,6 +363,37 @@ describe("formal Plan publication", () => {
         expect(published.snapshot.planBase.reviewerConcerns).toBeNull();
         expect(published.snapshot.body).not.toContain("## Open Questions");
         expect(published.snapshot.body).not.toContain("## Reviewer Concerns");
+    });
+
+    test("reports publication outside Git and an invalid selected prior Plan", () => {
+        const fx = fixture();
+        const outside = publishPlan({...fx, repo: fx.home});
+        expect(outside.status).toBe(2);
+        expect(outside.stderr).toContain("PLAN: NOT_GIT_REPOSITORY");
+        const prior = join(fx.planDir, "tester--main-plan-20260101-120000.md");
+        mkdirSync(prior, {recursive: true});
+        const invalid = publishPlan(fx);
+        expect(invalid.status).toBe(2);
+        expect(invalid.stderr).toContain("PLAN: INVALID_PRIOR_PLAN");
+        writeFileSync(join(fx.planDir, "tester--main-plan-20260101-120001.md"), "# Plan: Latest\n");
+        expect(publishedResult(publishPlan(fx)).snapshot.planBase.supersedes).toBe("tester--main-plan-20260101-120001.md");
+    });
+
+    test("reports exhausted allocation without overwriting existing Plans", () => {
+        const fx = fixture();
+        mkdirSync(fx.planDir, {recursive: true});
+        const now = Date.now();
+        for (let i = -1; i < 90; i++) {
+            const date = new Date(now + i * 1000);
+            const stamp = date.toISOString().slice(0, 19).replaceAll("-", "").replaceAll(":", "").replace("T", "-");
+            writeFileSync(join(fx.planDir, `${LOGIN}--main-plan-${stamp}.md`), "# Plan: Existing\n");
+        }
+        const result = publishPlan(fx);
+        expect(result.status, `${formalPlans(fx)[0]}: ${result.stdout.split("\n")[0]}`).toBe(2);
+        expect(result.stderr).toContain("PLAN: NAME_ALLOCATION_EXHAUSTED");
+        for (const name of formalPlans(fx)) {
+            expect(readFileSync(join(fx.planDir, name), "utf8")).toBe("# Plan: Existing\n");
+        }
     });
 
     test("selects the current branch latest canonical filename for Supersedes", () => {
@@ -465,66 +477,6 @@ describe("formal Plan publication", () => {
         expect(basename(published.planPath).startsWith(`${LOGIN}--head-plan-`)).toBe(true);
         expect(formalPlans(fx)).toEqual([basename(published.planPath)]);
         expect(managedTemps(fx)).toEqual([]);
-    });
-
-    for (const point of ["before-write", "during-temp-write", "before-rename"] as const) {
-        test(`keeps the formal path absent after interruption at ${point}`, () => {
-            const fx = fixture();
-            const interrupted = publishPlan(fx, planInput(), {
-                NODE_ENV: "test",
-                PARAX_TEST_PLAN_PUBLISH_FAIL_AT: point,
-            });
-            expect(interrupted.status).toBeNull();
-            expect(interrupted.signal).toBe("SIGKILL");
-            expect(formalPlans(fx)).toEqual([]);
-            if (point === "before-write") {
-                expect(managedTemps(fx)).toEqual([]);
-            } else {
-                expect(managedTemps(fx)).toHaveLength(1);
-            }
-
-            const recovered = publishedPath(publishPlan(fx));
-            expect(existsSync(recovered)).toBe(true);
-            expect(managedTemps(fx)).toEqual([]);
-            expect(snapshot(fx, recovered).planBase.sections.problemStatement)
-                .toBe("Publish one complete Plan.");
-        });
-    }
-
-    for (const point of ["after-rename", "before-readback"] as const) {
-        test(`recovers the complete formal Plan after interruption at ${point}`, () => {
-            const fx = fixture();
-            const interrupted = publishPlan(fx, planInput(), {
-                NODE_ENV: "test",
-                PARAX_TEST_PLAN_PUBLISH_FAIL_AT: point,
-            });
-            expect(interrupted.status).toBeNull();
-            expect(interrupted.signal).toBe("SIGKILL");
-            const plans = formalPlans(fx);
-            expect(plans).toHaveLength(1);
-            const plan = join(fx.planDir, plans[0]!);
-            expect(snapshot(fx, plan).planBase.sections.recommendedApproach)
-                .toBe("Render and publish through the TypeScript writer.");
-            expect(managedTemps(fx)).toEqual([]);
-        });
-    }
-
-    test("preserves a live writer temporary file during cleanup", () => {
-        const fx = fixture();
-        mkdirSync(fx.planDir, {recursive: true});
-        const atomicId = "123e4567-e89b-42d3-a456-426614174000";
-        const active = join(
-            fx.planDir,
-            `planfixture--main-plan-20260820-000000.md.${process.pid}.${atomicId}.tmp`,
-        );
-        writeFileSync(active, "active writer\n");
-
-        const plan = publishedPath(publishPlan(fx));
-
-        expect(readFileSync(active, "utf8")).toBe("active writer\n");
-        expect(managedTemps(fx)).toEqual([basename(active)]);
-        expect(snapshot(fx, plan).planBase.sections.problemStatement)
-            .toBe("Publish one complete Plan.");
     });
 
     test("serializes concurrent publications into distinct complete Plans", async () => {

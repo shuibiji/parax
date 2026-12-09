@@ -157,6 +157,7 @@ describe("related published Plan discovery", () => {
             const fx = fixture();
             const result = run(fx, args);
             expect(result.status).toBe(2);
+            expect(result.stderr).toContain("INVALID_RELATED_PLAN_KEYWORDS");
             expect(result.stdout).toBe("");
         }
     });

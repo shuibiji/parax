@@ -26,7 +26,7 @@ import {
     replaceImplementationTasks,
 } from "../lib/plan-artifact.ts";
 import {collaborationPaths} from "../lib/project-settings.ts";
-import {readImplementationTaskDrafts} from "./parax-plan.ts";
+import {isPlanRevisionFor, readImplementationTaskDrafts} from "./parax-plan.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
 // 允许发布阶段任务产物的规划评审阶段
@@ -42,8 +42,6 @@ const TASK_FIELDS = [
 ] as const;
 // 阶段任务产物的固定文件名
 const ARTIFACT_BASENAME = /^tasks-(plan-review|plan-design-review|plan-case-review|plan-eng-review)-(\d{8})-(\d{6})\.jsonl$/;
-// 计划修订工作副本的固定文件名
-const STAGED_PLAN_BASENAME = /^plan-revision-[1-9]\d*-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.md$/i;
 // 阶段任务和计划输入的最大字节数
 const MAX_PHASE_TASK_BYTES = 16 * 1024 * 1024;
 // 原子写入中断后可能遗留的受管临时文件
@@ -237,11 +235,7 @@ function validateTaskSourcePath(
     if (sourcePath === planPath) {
         return sourcePath;
     }
-    if (
-        dirname(sourcePath) !== join(stateRoot(), "tmp")
-        || !STAGED_PLAN_BASENAME.test(basename(sourcePath))
-        || !existsSync(sourcePath)
-    ) {
+    if (!isPlanRevisionFor(sourcePath, planPath)) {
         throw new Error("PHASE_TASKS: INVALID_TASK_SOURCE_PATH");
     }
     return sourcePath;

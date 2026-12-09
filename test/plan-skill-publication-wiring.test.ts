@@ -66,9 +66,12 @@ describe("Plan Skill publication wiring", () => {
             const body = text.replace(/\s+/g, " ");
             expect(body, name).toContain("**Spec Review.** Before showing the first draft");
             expect(body, name).toContain("each unresolved issue in `reviewerConcerns`");
-            expect(body, name).toContain("If the exact target path is known to belong to this attempt");
-            expect(body, name).toContain('parax-plan.ts" read-published "<exact-plan-path>"');
-            expect(body, name).toContain("resume only unfinished steps");
+            expect(body, name).toContain("report the actual error and keep the accepted content");
+            expect(body, name).toContain("use `read-published` to match its title and fields against the accepted Plan");
+            expect(body, name).toContain("use its `planPath` as `PLAN_FILE` and its full result as `PLAN_SNAPSHOT`");
+            expect(body, name).toContain("Retry only after confirming nothing was written and resolving the cause");
+            expect(body, name).toContain("stop without guessing the newest Plan or repeating the write");
+            expect(body, name).toContain("If staging fails, report the actual error, skip the statistic and continue with the published Plan");
             expect(body, name).toContain("For a standalone `spawned` session, recommend");
             for (const [option, skill] of [["A", "autoplan"], ["B", "plan-eng-review"], ["C", "plan-review"]]) {
                 expect(body, name).toContain(`${option}) Run \`${invocation}${skill}\` now`);

@@ -199,27 +199,17 @@ describe("Spec Review analytics", () => {
         expect(existsSync(value.analytics)).toBe(false);
     });
 
-    test("preserves analytics when the next record exceeds the size limit", () => {
+    test("accepts unordered fields and rejects a relative state root", () => {
         const value = fixture();
-        mkdirSync(join(value.state, "analytics"), {recursive: true});
-        const row = `${JSON.stringify({
-            skill: "plan-review",
-            ts: "2026-09-05T10:00:00.000Z",
-            plan: basename(value.plan),
-            iterations: 2,
-            issues_found: 4,
-            issues_fixed: 3,
-            remaining: 1,
-            quality_score: 8,
-        })}\n`;
-        const maxBytes = 16 * 1024 * 1024;
-        const before = row.repeat(Math.floor(maxBytes / Buffer.byteLength(row, "utf8")));
-        writeFileSync(value.analytics, before);
-
-        const result = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
-        expect(result.exitCode).toBe(1);
-        expect(result.stderr.toString()).toContain("Spec Review analytics exceeds");
-        expect(readFileSync(value.analytics, "utf8")).toBe(before);
+        const path = input(value);
+        writeFileSync(path, JSON.stringify({remaining: 1, quality_score: 8, iterations: 2, issues_fixed: 3, issues_found: 4}));
+        const args = ["bun", CLI, "write", "plan", value.plan, path];
+        const relative = run({...value, state: "relative"}, args);
+        expect(relative.exitCode).toBe(1);
+        expect(relative.stderr.toString()).toContain("ParaX state root must be absolute");
+        const valid = run(value, args);
+        expect(valid.exitCode, valid.stderr.toString()).toBe(0);
+        expect(JSON.parse(valid.stdout.toString()).record).toMatchObject({iterations: 2, issues_found: 4});
     });
 
     test("rejects invalid caller fields before creating analytics", () => {
@@ -242,14 +232,14 @@ describe("Spec Review analytics", () => {
         expect(existsSync(value.analytics)).toBe(false);
     });
 
-    test("preserves malformed analytics and rejects plans outside the project state directory", () => {
+    test("appends without rewriting history and rejects plans outside the project state directory", () => {
         const value = fixture();
         mkdirSync(join(value.state, "analytics"), {recursive: true});
         writeFileSync(value.analytics, "not-json\n");
         const before = readFileSync(value.analytics, "utf8");
         const malformed = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
-        expect(malformed.exitCode).toBe(1);
-        expect(readFileSync(value.analytics, "utf8")).toBe(before);
+        expect(malformed.exitCode).toBe(0);
+        expect(readFileSync(value.analytics, "utf8")).toBe(`${before}${JSON.stringify(JSON.parse(malformed.stdout.toString()).record)}\n`);
 
         rmSync(value.analytics);
         const outside = join(value.tmp, basename(value.plan));

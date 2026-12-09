@@ -14,7 +14,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
 import {PLAN_BASE_SECTION_FIELDS} from "../lib/plan-artifact.ts";
 import type {DesignSystemInput} from "../lib/design-system-artifact.ts";
@@ -267,32 +267,65 @@ describe("plan artifact CLI", () => {
         expect(readFileSync(plan, "utf8")).toBe(revised);
     });
 
-    test("cleans only abandoned managed atomic temporary files", () => {
-        const {home, plan} = fixture();
-        const atomicId = "123e4567-e89b-42d3-a456-426614174000";
-        const durableTemp = `${plan}.99999999.${atomicId}.tmp`;
-        const unrelatedDurableTemp = `${plan}.manual.tmp`;
-        writeFileSync(durableTemp, "abandoned\n");
-        writeFileSync(unrelatedDurableTemp, "preserve\n");
+    test("rejects a revision paired with another Plan and preserves both copies", () => {
+        const {dir, plan} = fixture();
+        const other = join(dir, "other--main-plan-20260101-120000.md");
+        const original = "# Plan: Another requirement\n";
+        writeFileSync(other, original);
+        const staged = stageRevision(plan);
+        const before = readFileSync(staged.body, "utf8");
+        const result = run("publish-revision", other, staged.body);
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
+        expect(readFileSync(other, "utf8")).toBe(original);
+        expect(readFileSync(staged.body, "utf8")).toBe(before);
+        expect(run("publish-revision", plan, staged.body).status).toBe(0);
+    });
 
-        expect(run("read-published", plan).status).toBe(0);
-        expect(existsSync(durableTemp)).toBe(false);
-        expect(readFileSync(unrelatedDurableTemp, "utf8")).toBe("preserve\n");
+    test("rejects a draft from another project with the same Plan basename", () => {
+        const {dir, plan, repo, home} = fixture();
+        const {body} = stageRevision(plan);
+        const otherDir = join(dirname(dir), "other-project");
+        mkdirSync(otherDir);
+        const other = join(otherDir, basename(plan));
+        const original = "# Plan: Other project\n";
+        writeFileSync(other, original);
+        const before = readFileSync(body, "utf8");
+        const result = Bun.spawnSync([process.execPath, CLI, "publish-revision", other, body], {
+            cwd: repo,
+            env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax"), PARAX_PROJECT_SLUG: "other-project"},
+        });
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr.toString()).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
+        expect(readFileSync(other, "utf8")).toBe(original);
+        expect(readFileSync(body, "utf8")).toBe(before);
+    });
 
-        const tempDir = join(home, ".parax", "tmp");
-        mkdirSync(tempDir, {recursive: true});
-        const stagedPrefix = `plan-revision-1-${atomicId}.md`;
-        const abandonedBody = join(tempDir, `${stagedPrefix}.99999999.${atomicId}.tmp`);
-        const activeWriter = join(tempDir, `${stagedPrefix}.${process.pid}.${atomicId}.tmp`);
-        const unrelatedStagedTemp = join(tempDir, `${stagedPrefix}.manual.tmp`);
-        for (const path of [abandonedBody, activeWriter, unrelatedStagedTemp]) {
-            writeFileSync(path, "temporary\n");
+    test("phase publication accepts the source draft and rejects a cross-Plan pair", () => {
+        const {dir, plan, home, repo} = fixture();
+        const other = join(dir, "other--main-plan-20260101-120000.md");
+        writeFileSync(other, "# Plan: Other\n");
+        const {body} = stageRevision(plan, "# Plan: Build it\n\n## Implementation Tasks\n\n_No tasks._\n");
+        const cli = join(ROOT, "bin", "parax-phase-tasks.ts");
+        const options = {cwd: repo, env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")}};
+        const wrong = Bun.spawnSync([process.execPath, cli, "publish", "plan-review", other, body], options);
+        expect(wrong.exitCode).toBe(1);
+        expect(wrong.stderr.toString()).toContain("PHASE_TASKS: INVALID_TASK_SOURCE_PATH");
+        const right = Bun.spawnSync([process.execPath, cli, "publish", "plan-review", plan, body], options);
+        expect(right.exitCode, right.stderr.toString()).toBe(0);
+        expect(right.stdout.toString()).toStartWith("PHASE_TASKS_PUBLISHED=");
+    });
+
+    test("reports permission errors from reading a regular Plan", () => {
+        const {plan} = fixture();
+        chmodSync(plan, 0);
+        try {
+            const result = run("read-published", plan);
+            expect(result.status).toBe(2);
+            expect(result.stderr).toMatch(/EACCES|permission denied/i);
+        } finally {
+            chmodSync(plan, 0o600);
         }
-
-        expect(run("prepare-revision", plan).status).toBe(0);
-        expect(existsSync(abandonedBody)).toBe(false);
-        expect(readFileSync(activeWriter, "utf8")).toBe("temporary\n");
-        expect(readFileSync(unrelatedStagedTemp, "utf8")).toBe("temporary\n");
     });
 
     test("serializes staged writers with final publication without losing successful edits", async () => {
@@ -439,9 +472,9 @@ describe("plan artifact CLI", () => {
     });
 
     test("replaces approved mockups in a revision", () => {
-        const {home, dir, plan} = fixture();
+        const {root, dir, plan} = fixture();
         const staged = stageRevision(plan);
-        const input = join(home, ".parax", "tmp", "approved-mockups.json");
+        const input = join(root, "approved-mockups.input");
         const mockups = [{
             screen: "Settings",
             path: join(dir, "designs/settings-20260910/variant-A.png"),
@@ -529,6 +562,15 @@ describe("plan artifact CLI", () => {
             stdout: "PLAN_RESTORE_POINT_SET\n",
             stderr: "",
         });
+        const before = readFileSync(staged.body, "utf8");
+        for (const change of [{supersedes: "other--main-plan-20260101-120000.md"}, {restorePoint: null}]) {
+            writeFileSync(input, JSON.stringify({...replacement, ...change}));
+            const invalid = run("replace-base", staged.body, input);
+            expect(invalid.status).toBe(2);
+            expect(invalid.stderr).toContain("PLAN: BASE_METADATA_MISMATCH");
+            expect(readFileSync(staged.body, "utf8")).toBe(before);
+        }
+        writeFileSync(input, JSON.stringify(replacement));
         expect(run("replace-base", staged.body, input)).toEqual({
             status: 0,
             stdout: "PLAN_BASE_REPLACED\n",
@@ -898,18 +940,6 @@ describe("plan artifact CLI", () => {
         const removed = JSON.parse(run("read-revision", staged.body).stdout);
         expect(removed.failureModes).toBeNull();
         expect(removed.body).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
-    });
-
-    test("keeps the readable revision when the resulting Plan exceeds the size limit", () => {
-        const {plan} = fixture();
-        const {body} = stageRevision(plan);
-        const before = readFileSync(body, "utf8");
-        const result = runWithInput(JSON.stringify({motivation: "a".repeat(16 * 1024 * 1024 - 24)}), "update-base", body);
-        expect(result.status).toBe(2);
-        expect(result.stderr).toContain("exceeds 16777216 bytes");
-        const readback = run("read-revision", body);
-        expect(readback.status, readback.stderr).toBe(0);
-        expect(JSON.parse(readback.stdout).body).toBe(before);
     });
 
     test("rejects malformed semantic JSON without changing staged or durable Plan bytes", () => {

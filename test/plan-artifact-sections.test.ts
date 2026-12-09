@@ -54,6 +54,19 @@ NO UNRESOLVED DECISIONS
 `;
 
 describe("formal Plan structure", () => {
+    test("rejects invalid optional base updates and malformed restore markers", () => {
+        for (const field of ["independentReviewEvidence", "reviewerConcerns"]) {
+            for (const value of [null, 3, undefined]) {
+                expect(() => updatePlanBase(PLAN, {[field]: value})).toThrow(`Plan ${field} must be a non-empty string`);
+            }
+            expect(() => updatePlanBase(PLAN, {[field]: " "})).toThrow(`Plan ${field} cannot be empty`);
+        }
+        for (const value of [" ", "path-->tail"]) {
+            expect(checkPlanArtifactShape(`# Plan: Test\n\n<!-- /autoplan restore point: ${value} -->\n`))
+                .toContain("Plan restorePoint must be one non-empty line");
+        }
+    });
+
     test("rejects noncanonical Plan bytes", () => {
         const valid = "# Plan: Reliable flow\n\n## Problem Statement\nBuild the behavior.\n";
         const mutations = [
@@ -88,9 +101,6 @@ describe("formal Plan structure", () => {
         }
     });
 
-    /**
-     * 验证基础计划章节拒绝重复和乱序
-     */
     test("reports duplicate and reordered Plan template sections", () => {
         const malformed = [
             "# Plan: Reliable flow",
@@ -112,9 +122,6 @@ describe("formal Plan structure", () => {
         ]);
     });
 
-    /**
-     * 验证独立复核章节保持唯一
-     */
     test("reports duplicate independent evidence", () => {
         const malformed = [
             "# Plan: Reliable flow",
@@ -138,9 +145,6 @@ describe("formal Plan structure", () => {
         ]);
     });
 
-    /**
-     * 验证工程章节和决策尾部保持规范顺序
-     */
     test("reports duplicate and reordered engineering tail sections", () => {
         const malformed = [
             "# Plan: Reliable flow",
@@ -174,9 +178,6 @@ describe("formal Plan structure", () => {
         ]);
     });
 
-    /**
-     * 验证设计章节顺序和四列表格边界
-     */
     test("reports reordered design evidence and malformed mockup columns", () => {
         const malformed = [
             "# Plan: Reliable flow",
@@ -748,9 +749,10 @@ describe("TypeScript-owned Plan node rendering", () => {
                 effortHuman: "~1h",
                 effortCc: "~10min",
                 files: ["src/ui.ts"],
-                verify: "bun test test/ui.test.ts",
+                verify: "bun test test/ui.test.ts | tee results.log",
             },
         ], null);
+        expect(extractImplementationTasks(replacedTasks)?.tasks[1]?.verify).toBe("bun test test/ui.test.ts | tee results.log");
         expect(replacedTasks.match(/^## Implementation Tasks$/gm)).toHaveLength(1);
         expect(replacedTasks).not.toContain("Old task");
         expect(extractImplementationTasks(replacedTasks)?.tasks.map((task) => task.id))

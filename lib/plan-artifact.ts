@@ -14,9 +14,9 @@ const REVIEWER_CONCERNS_HEADING = "## Reviewer Concerns";
 // 已批准设计稿的固定二级标题
 export const APPROVED_MOCKUPS_HEADING = "## Approved Mockups";
 // 拟议设计系统的固定二级标题
-export const PROPOSED_DESIGN_HEADING = "## Proposed DESIGN.md";
+const PROPOSED_DESIGN_HEADING = "## Proposed DESIGN.md";
 // 已批准设计方向的固定二级标题
-export const APPROVED_DESIGN_DIRECTION_HEADING = "## Approved Design Direction";
+const APPROVED_DESIGN_DIRECTION_HEADING = "## Approved Design Direction";
 // 失败模式的固定二级标题
 export const FAILURE_MODES_HEADING = "## Failure Modes";
 // 工程评审失败模式的固定二级标题
@@ -62,7 +62,7 @@ const ENG_FAILURE_MODES_TABLE_HEADER = [
     "|-----------|-------------------|-------|-----------------|-----------|",
 ] as const;
 // 计划中记录的一行已批准设计稿
-export interface ApprovedMockup {
+interface ApprovedMockup {
     screen: string;
     path: string;
     direction: string;
@@ -102,7 +102,7 @@ export function isImplementationEffort(value: unknown): value is ImplementationE
 }
 
 // 实施任务节点中的一条任务
-export interface ImplementationTask {
+interface ImplementationTask {
     id: string;
     checked: boolean;
     priority: "P1" | "P2" | "P3";
@@ -119,7 +119,7 @@ export interface ImplementationTask {
 export type ImplementationTaskDraft = Omit<ImplementationTask, "id">;
 
 // 实施任务节点的解析结果
-export interface ImplementationTasks {
+interface ImplementationTasks {
     tasks: ImplementationTask[];
     placeholder: string | null;
 }
@@ -205,25 +205,14 @@ function secondLevelSections(text: string): MarkdownSection[] {
 }
 
 /**
- * 查找计划中具有指定标题的全部二级段落
- *
- * @param text 完整的计划 Markdown
- * @param heading 要匹配的完整二级标题
- * @returns 所有匹配段落的位置范围
- */
-function namedSections(text: string, heading: string): MarkdownSection[] {
-    return secondLevelSections(text).filter((section) => section.heading === heading);
-}
-
-/**
  * 获取指定标题的唯一段落并拒绝重复项
  *
- * @param text 完整的计划 Markdown
+ * @param nodes 计划中的二级段落
  * @param heading 要匹配的完整二级标题
  * @returns 唯一匹配段落，不存在时返回空值
  */
-function onlySection(text: string, heading: string): MarkdownSection | null {
-    const sections = namedSections(text, heading);
+function onlySection(nodes: readonly MarkdownSection[], heading: string): MarkdownSection | null {
+    const sections = nodes.filter((node) => node.heading === heading);
     if (sections.length > 1) {
         throw new Error(`${heading.slice(3)} appears ${sections.length} times`);
     }
@@ -245,10 +234,11 @@ function sectionContent(text: string, section: MarkdownSection): string {
  *
  * @param text 完整的计划 Markdown
  * @param heading 要读取的完整二级标题
+ * @param nodes 已定位的二级段落
  * @returns 保留末尾换行的正文，不存在时返回空值
  */
-function sectionBody(text: string, heading: string): string | null {
-    const section = onlySection(text, heading);
+function sectionBody(text: string, heading: string, nodes = secondLevelSections(text)): string | null {
+    const section = onlySection(nodes, heading);
     if (section === null) {
         return null;
     }
@@ -297,6 +287,9 @@ function planPrefixMetadata(
         }
         const restore = /^<!-- \/autoplan restore point: ([^\r\n]+) -->$/.exec(block);
         if (restore !== null && restorePoint === null) {
+            if (restore[1] !== restore[1]!.trim() || restore[1]!.includes("-->")) {
+                throw new Error("Plan restorePoint must be one non-empty line");
+            }
             restorePoint = restore[1]!;
             continue;
         }
@@ -308,9 +301,9 @@ function planPrefixMetadata(
 /**
  * 读取计划标题、元数据和各基础字段
  * @param text 完整计划正文
+ * @param sections 已定位的二级段落
  */
-export function extractPlanBase(text: string): PlanBaseDraft {
-    const sections = secondLevelSections(text);
+export function extractPlanBase(text: string, sections = secondLevelSections(text)): PlanBaseDraft {
     const metadata = planPrefixMetadata(text, sections);
     const fields = new Map(sections.map((section) => [section.heading, sectionContent(text, section).replace(/\n+$/, "")]));
     return {
@@ -447,12 +440,16 @@ export function updatePlanBase(text: string, update: PlanBaseUpdate): string {
             sections[field] = value;
         }
     }
-    return replacePlanBase(text, {
-        ...current,
-        sections,
-        independentReviewEvidence: update.independentReviewEvidence ?? current.independentReviewEvidence,
-        reviewerConcerns: update.reviewerConcerns ?? current.reviewerConcerns,
-    });
+    for (const field of ["independentReviewEvidence", "reviewerConcerns"] as const) {
+        if (Object.hasOwn(update, field)) {
+            const value = update[field];
+            if (typeof value !== "string") {
+                throw new Error(`Plan ${field} must be a non-empty string`);
+            }
+            current[field] = value;
+        }
+    }
+    return replacePlanBase(text, {...current, sections});
 }
 
 /**
@@ -489,10 +486,11 @@ function tableCells(line: string, columns: number, label: string): string[] {
 /**
  * 解析失败模式节点的固定七列表格
  * @param text 完整计划正文
+ * @param sections 已定位的二级段落
  * @returns 失败模式记录，不存在节点时返回空值
  */
-export function extractFailureModes(text: string): FailureMode[] | null {
-    const body = sectionBody(text, FAILURE_MODES_HEADING);
+export function extractFailureModes(text: string, sections = secondLevelSections(text)): FailureMode[] | null {
+    const body = sectionBody(text, FAILURE_MODES_HEADING, sections);
     if (body === null) {
         return null;
     }
@@ -530,10 +528,11 @@ export function extractFailureModes(text: string): FailureMode[] | null {
 /**
  * 解析工程评审失败模式节点的固定五列表格
  * @param text 完整计划正文
+ * @param sections 已定位的二级段落
  * @returns 工程评审失败模式记录，不存在节点时返回空值
  */
-export function extractEngFailureModes(text: string): EngFailureMode[] | null {
-    const body = sectionBody(text, ENG_FAILURE_MODES_HEADING);
+export function extractEngFailureModes(text: string, sections = secondLevelSections(text)): EngFailureMode[] | null {
+    const body = sectionBody(text, ENG_FAILURE_MODES_HEADING, sections);
     if (body === null) {
         return null;
     }
@@ -572,10 +571,11 @@ export function extractEngFailureModes(text: string): EngFailureMode[] | null {
 /**
  * 解析实施任务节点的固定任务语法
  * @param text 完整计划正文
+ * @param sections 已定位的二级段落
  * @returns 实施任务和可选空任务说明，不存在节点时返回空值
  */
-export function extractImplementationTasks(text: string): ImplementationTasks | null {
-    const body = sectionBody(text, IMPLEMENTATION_TASKS_HEADING);
+export function extractImplementationTasks(text: string, sections = secondLevelSections(text)): ImplementationTasks | null {
+    const body = sectionBody(text, IMPLEMENTATION_TASKS_HEADING, sections);
     if (body === null) {
         return null;
     }
@@ -789,7 +789,10 @@ export function replaceImplementationTasks(
             if (!isImplementationEffort(task.effortCc)) {
                 throw new Error(`Implementation Tasks row ${index + 1} has invalid Claude Code effort`);
             }
-            const verify = markdownCell(task.verify, `Implementation Tasks row ${index + 1} verify`);
+            const verify = task.verify.trim();
+            if (!verify || /[\r\n\0]/.test(task.verify)) {
+                throw new Error(`Implementation Tasks row ${index + 1} verify must be one non-empty line`);
+            }
             if (!Array.isArray(task.files) || task.files.length === 0) {
                 throw new Error(`Implementation Tasks row ${index + 1} requires files`);
             }
@@ -825,7 +828,7 @@ export function replaceImplementationTasks(
  * @param heading 要移除的二级标题
  */
 function removeSection(text: string, heading: string): string {
-    const section = onlySection(text, heading);
+    const section = onlySection(secondLevelSections(text), heading);
     if (section === null) {
         return text;
     }
@@ -874,10 +877,11 @@ function insertSectionBefore(
  * 读取计划中的拟议 DESIGN.md 正文并解开专用围栏
  *
  * @param text 完整的计划 Markdown
+ * @param sections 已定位的二级段落
  * @returns 拟议设计正文，不存在时返回空值
  */
-export function extractProposedDesign(text: string): string | null {
-    const body = sectionBody(text, PROPOSED_DESIGN_HEADING);
+export function extractProposedDesign(text: string, sections = secondLevelSections(text)): string | null {
+    const body = sectionBody(text, PROPOSED_DESIGN_HEADING, sections);
     if (body === null) {
         return null;
     }
@@ -907,7 +911,7 @@ export function replaceProposedDesign(text: string, body: string): string {
         APPROVED_MOCKUPS_HEADING,
         FAILURE_MODES_HEADING,
         ENG_FAILURE_MODES_HEADING,
-        "## Implementation Tasks",
+        IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
     ]);
 }
@@ -916,10 +920,11 @@ export function replaceProposedDesign(text: string, body: string): string {
  * 读取计划中的已批准设计方向正文
  *
  * @param text 完整的计划 Markdown
+ * @param sections 已定位的二级段落
  * @returns 已批准设计方向，不存在时返回空值
  */
-export function extractApprovedDesignDirection(text: string): string | null {
-    return sectionBody(text, APPROVED_DESIGN_DIRECTION_HEADING);
+export function extractApprovedDesignDirection(text: string, sections = secondLevelSections(text)): string | null {
+    return sectionBody(text, APPROVED_DESIGN_DIRECTION_HEADING, sections);
 }
 
 /**
@@ -936,7 +941,7 @@ export function replaceApprovedDesignDirection(text: string, body: string): stri
         APPROVED_MOCKUPS_HEADING,
         FAILURE_MODES_HEADING,
         ENG_FAILURE_MODES_HEADING,
-        "## Implementation Tasks",
+        IMPLEMENTATION_TASKS_HEADING,
         REVIEW_REPORT_HEADING,
     ]);
 }
@@ -1003,10 +1008,11 @@ function approvedMockupTable(rows: readonly ApprovedMockup[]): string {
 /**
  * 从计划的四列表格严格读取批准设计稿
  * @param text 完整计划正文
+ * @param sections 已定位的二级段落
  * @returns 批准设计稿列表，没有节点时返回空列表
  */
-export function extractApprovedMockups(text: string): ApprovedMockup[] {
-    const body = sectionBody(text, APPROVED_MOCKUPS_HEADING);
+export function extractApprovedMockups(text: string, sections = secondLevelSections(text)): ApprovedMockup[] {
+    const body = sectionBody(text, APPROVED_MOCKUPS_HEADING, sections);
     if (body === null) {
         return [];
     }
@@ -1105,14 +1111,12 @@ function orderedSectionProblems(
 }
 
 /**
- * 检查计划生成段落的顺序、唯一性与内容结构
- *
- * @param text 完整的计划 Markdown
- * @returns 发现的结构问题列表
+ * 校验完整计划并提取快照字段
+ * @param text 完整计划正文
  */
-export function checkPlanArtifactShape(text: string): string[] {
+export function parsePlanArtifact(text: string) {
     if (!text.trim()) {
-        return ["Plan artifact cannot be empty"];
+        throw new Error("Plan artifact cannot be empty");
     }
     if (
         text.includes("\0")
@@ -1120,16 +1124,11 @@ export function checkPlanArtifactShape(text: string): string[] {
         || !text.endsWith("\n")
         || text.endsWith("\n\n")
     ) {
-        return ["Plan artifact must use LF and exactly one final newline"];
+        throw new Error("Plan artifact must use LF and exactly one final newline");
     }
     const problems: string[] = [];
-    let sections: MarkdownSection[];
-    try {
-        sections = secondLevelSections(text);
-        planPrefixMetadata(text, sections);
-    } catch (error) {
-        return [(error as Error).message];
-    }
+    const sections = secondLevelSections(text);
+    const planBase = extractPlanBase(text, sections);
     if (hasUnexpectedHeadings(text, sections.length + 1)) {
         problems.push("Plan body cannot contain a first- or second-level heading");
     }
@@ -1144,13 +1143,20 @@ export function checkPlanArtifactShape(text: string): string[] {
     }
     problems.push(...orderedSectionProblems(sections, PLAN_BODY_HEADINGS));
     try {
-        extractFailureModes(text);
-        extractEngFailureModes(text);
-        extractImplementationTasks(text);
-        extractApprovedMockups(text);
-        const proposal = extractProposedDesign(text);
-        if (proposal !== null) {
-            parseDesignSystem(proposal);
+        const fields = {
+            planBase,
+            failureModes: extractFailureModes(text, sections),
+            engFailureModes: extractEngFailureModes(text, sections),
+            implementationTasks: extractImplementationTasks(text, sections),
+            approvedMockups: extractApprovedMockups(text, sections),
+            proposedDesign: extractProposedDesign(text, sections),
+            approvedDesignDirection: extractApprovedDesignDirection(text, sections),
+        };
+        if (fields.proposedDesign !== null) {
+            parseDesignSystem(fields.proposedDesign);
+        }
+        if (problems.length === 0) {
+            return fields;
         }
     } catch (error) {
         const message = (error as Error).message;
@@ -1158,5 +1164,18 @@ export function checkPlanArtifactShape(text: string): string[] {
             problems.push(message);
         }
     }
-    return problems;
+    throw new Error(problems.join("\n"));
+}
+
+/**
+ * 列出计划正文的结构问题
+ * @param text 完整计划正文
+ */
+export function checkPlanArtifactShape(text: string): string[] {
+    try {
+        parsePlanArtifact(text);
+        return [];
+    } catch (error) {
+        return (error as Error).message.split("\n");
+    }
 }

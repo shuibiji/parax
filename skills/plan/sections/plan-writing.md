@@ -55,34 +55,23 @@ printf '%s' "$PLAN_JSON" | bun "${PARAX_ROOT}/bin/parax-plan.ts" publish
 ```
 
 Do not write an intermediate semantic file. Normal publication succeeds only when the same successful
-call returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT` after strict readback. Retain that exact path as
+call returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT` for the validated content. Retain that exact path as
 `PLAN_FILE` and use the returned snapshot; do not select another Plan or reconstruct it from Markdown.
 
-**Publication recovery.** On failure, interruption, failed readback or incomplete output, keep the accepted
-content, actual output, error and any known path. An atomic write can finish before its receipt arrives.
-If the exact target path is known to belong to this attempt, run:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-plan-path>"
-```
-
-Compare the strict `planBase.title` and every semantic field with the accepted values. On a match use the
-reader's `planPath` as `PLAN_FILE` and its full result as `PLAN_SNAPSHOT`. Report that recovery confirmed
-publication; resume only unfinished steps. Do not replay confirmed records or blindly append statistics
-with an unknown outcome. If path, ownership, content or strict readback is unconfirmed, report what is
-known and stop. Do not claim success or absence, scan for the newest file, overwrite or delete a Plan.
-Retry the same accepted input only with evidence that nothing was written and the cause has been resolved.
+**Publication recovery.** On failure or an incomplete receipt, report the actual error and keep the accepted content and any known path.
+If this attempt's exact path is known, use `read-published` to match its title and fields against the accepted Plan; on a match, use its `planPath` as `PLAN_FILE` and its full result as `PLAN_SNAPSHOT` to resume unfinished steps.
+If publication remains unconfirmed, stop without guessing the newest Plan or repeating the write. Retry only after confirming nothing was written and resolving the cause.
 
 **Spec Review statistic.** When at least one review round returned a usable result, write one statistic after
 publication is confirmed. Use Write to stage the closed metrics object as `SPEC_REVIEW_INPUT` under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`, supplying the actual values in this order:
+`${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`, using the actual values for all five fields:
 
 ```json
 {"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}
 ```
 
 `iterations` is 1-3; `issues_found`, `issues_fixed`, and `remaining` are non-negative integers;
-`quality_score` is an integer from 1 to 10. Then run:
+`quality_score` is an integer from 1 to 10. If staging fails, report the actual error, skip the statistic and continue with the published Plan. After staging succeeds, run:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-spec-review.ts" write plan "$PLAN_FILE" "$SPEC_REVIEW_INPUT" &&
@@ -165,12 +154,4 @@ fi
 Recommend Engineering only for a fresh or retained `false`. On a read error, report the original stderr and omit only
 this recommendation. Keep the published `PLAN_FILE`, full `PLAN_SNAPSHOT`, other applicable choices
 and the option to request Engineering directly. Reuse this outcome for the rest of this handoff.
-This order is advice, not a prerequisite for standalone reviews. Each review uses the current Plan and
-its own required inputs. Engineering reads and validates any existing CASE and its full mockup links
-before deciding what applies. A read or validation error stops the dependent analysis; if both file and
-reference are absent, it proceeds without CASE.
-
-After a material change, reflect the confirmed scope in the Plan first. Recommend the owning reviews
-for affected mockup references and the same CASE; reassess earlier engineering conclusions and the QA
-checklist against the current Plan. Respect a deferral and the engineering recommendation already determined for this run. Do not restore cancelled
-scope from old artifacts, delete history, or automatically rerun a review.
+This order is advice, not a prerequisite for standalone reviews.
