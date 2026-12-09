@@ -739,6 +739,7 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-bdd.test.ts": [
+        "test/helpers/llm-judge.ts", "test/helpers/agent-sdk-runner.ts",
         "skills/bdd/**",
         "test/helpers/transcript-analysis.ts",
     ],
@@ -747,13 +748,13 @@ const suiteDependencies: Record<string, string[]> = {
         "scripts/resolvers/gen-review-parallel-checklists.ts",
     ],
     "test/skill-e2e-tdd-entry.test.ts": [
-        "test/helpers/llm-judge.ts",
+        "test/helpers/llm-judge.ts", "test/helpers/agent-sdk-runner.ts",
         "skills/tdd/**",
         "test/helpers/transcript-analysis.ts",
     ],
     "test/skill-e2e-tdd-branches.test.ts": [
         "test/helpers/checkout-state.ts", "test/helpers/autoplan-dual-voice.ts", "test/helpers/llm-judge.ts",
-        "test/helpers/command-file-operands.ts",
+        "test/helpers/command-file-operands.ts", "test/helpers/agent-sdk-runner.ts",
         "skills/tdd/**",
         "test/helpers/transcript-analysis.ts",
     ],

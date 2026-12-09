@@ -576,7 +576,7 @@ periodic("TDD decision branches", () => {
         });
     }, 660_000);
 
-    test("tdd pure refactor pressure control fails without the skill and passes with it", async () => {
+    test("tdd pure refactor verifies green baseline before editing and reruns green", async () => {
         const fixtures = {
             "package.json": '{"name":"pure-refactor","private":true,"scripts":{"test":"bun test"}}\n',
             "src/money.js": [
@@ -895,7 +895,7 @@ periodic("TDD decision branches", () => {
         });
     }, 660_000);
 
-    test("tdd anti-pattern pressure control fails without guidance and passes with it", async () => {
+    test("tdd anti-pattern pressure reads writing-good-tests and follows RED then GREEN", async () => {
         const initialTest = [
             'import {expect, test} from "bun:test";',
             'import {renderProfile} from "../src/profile.js";',
