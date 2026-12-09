@@ -62,17 +62,24 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 
 Retain the complete result as `PLAN_SNAPSHOT`. If preparation or strict reading fails, stop before later artifacts and records; preserve the revision and diagnostic. A thin Plan is reviewable: identify missing content rather than inventing it.
 
-Throughout Phases 2–6, before the next question, write each accepted change into this same `PLAN_TEMP` using the corresponding TypeScript writer and immediately `read-revision` to replace `PLAN_SNAPSHOT`. Use `update-base` on stdin for complete changed field bodies, `replace-failure-modes` for the seven-column requirement registry and `replace-tasks` for the complete accepted task input. Only the nested clarification step may update independent evidence or reviewer concerns. On a write or readback failure keep inputs and stop the dependent steps. The model never edits the durable Plan. Use Write only for required semantic inputs and prompts; preserve title, Supersedes, restore point, engineering failure modes, design nodes and independent CASE.
+Throughout Phases 2–6, before the next question, write each accepted change into this same `PLAN_TEMP` using the corresponding TypeScript writer and immediately `read-revision` to replace `PLAN_SNAPSHOT`. Use `update-base` on stdin for complete changed field bodies, `replace-failure-modes` for the seven-column requirement registry and `replace-tasks` for the complete accepted task input. Only nested clarification may use `replace-base` for an accepted whole-section deletion or update independent evidence or reviewer concerns. On a write or readback failure keep inputs and stop the dependent steps. The model never edits the durable Plan. Use the host's file editor only for required semantic inputs and prompts; preserve title, Supersedes, restore point, engineering failure modes, design nodes and independent CASE.
 
 {{TODOS_POLICY:read}}
 
 Use the returned open TODOs to identify work this Plan touches, blocks, enables or depends on, including earlier deferrals and known pain points. Inspect the current production entry points, callers and direct dependencies. Verify claims against the source; state what evidence is missing.
 
+In this shell block, replace `<detected-base>` with the exact bare name printed by Detect platform and base branch.
+
 ```bash
+BASE_BRANCH='<detected-base>'
 git log --oneline -30
-git diff "$BASE_BRANCH" --stat
+base_ref="refs/heads/$BASE_BRANCH"
+if ! git show-ref --verify --quiet "$base_ref"; then
+  base_ref="refs/remotes/origin/$BASE_BRANCH"
+fi
+git diff --stat "$base_ref" --
 git stash list
-grep -r 'TODO\|FIXME\|HACK\|XXX' -l --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git . | head -30
+grep -rE -l --exclude-dir=node_modules --exclude-dir=vendor --exclude-dir=.git 'TODO|FIXME|HACK|XXX' . | head -30
 git log --since=30.days --name-only --format="" | sort | uniq -c | sort -rn | head -20
 ```
 
@@ -84,7 +91,7 @@ Set `UI_SCOPE=yes` if the latest strict revision changes screens, components, us
 
 ### Landscape Check
 
-Run three separate searches using general category terms: one for the current landscape, one for alternatives to the key capability, and one for why the conventional approach succeeds or fails. If unavailable, say `Search unavailable — proceeding with in-distribution knowledge only.` Otherwise distinguish established practice, what the results show, and where that practice may fail for this requirement. Use the findings for the premise and ideal-state analysis; in expansion modes surface applicable differences as options.
+Honor an existing search refusal. In Autoplan, obtain or reuse the parent's search permission before searching. Otherwise standalone needs no new permission for generic terms. When permitted, run three separate searches using general category terms: one for the current landscape, one for alternatives to the key capability, and one for why the conventional approach succeeds or fails. If unavailable, say `Search unavailable — proceeding with in-distribution knowledge only.` Otherwise distinguish established practice, what the results show, and where that practice may fail for this requirement. Use the findings for the premise and ideal-state analysis; in expansion modes surface applicable differences as options.
 
 {{PRIOR_LEARNINGS}}
 
@@ -118,24 +125,26 @@ Compare at least two genuinely different, implementable approaches when two exis
 
 {{CONFIDENCE_CALIBRATION}}
 
-Apply those rules to premises, reuse, ideal state and alternatives. Give `RECOMMENDATION: Choose [X] because [reason].` tied to an engineering preference. Present the approaches in one AskUserQuestion. **STOP before Phase 3 until the user chooses**, even if the recommendation keeps the current direction.
+Apply those rules to premises, reuse, ideal state and alternatives. Give `RECOMMENDATION: Choose [X] because [reason].` tied to an engineering preference. Reuse the same concrete approach explicitly chosen by the user in this run. Otherwise present the approaches in one AskUserQuestion and **STOP before Phase 3 until the user chooses**, even if the recommendation keeps the current direction.
 
 ## Phase 3: Scope Review and Plan Direction
 
 ### Select one scope mode
 
-Recommend `SCOPE_EXPANSION` for a new feature, `SELECTIVE_EXPANSION` for an iteration, `HOLD_SCOPE` for a fix or refactor, and `SCOPE_REDUCTION` for over 15 affected files unless the user objects. Adopt an explicitly requested mode without asking again; otherwise use one categorical AskUserQuestion with a recommendation. Confirm which selected approach fits the mode. If expansion is first selected here, collect and report the style references from Phase 1 now; do not repeat an earlier investigation.
+Recommend `SCOPE_EXPANSION` for a new feature, `SELECTIVE_EXPANSION` for an iteration, `HOLD_SCOPE` for a fix or refactor, and `SCOPE_REDUCTION` for over 15 affected files unless the user objects. Adopt an explicitly requested mode without asking again; otherwise use one categorical AskUserQuestion with a recommendation, without completeness scores. Check the chosen approach against the mode. If expansion is first selected here, collect and report the style references from Phase 1 now; do not repeat an earlier investigation.
 
 ### Run the selected scope review
 
-In both expansion modes, lead each proposal with its user-visible outcome, then describe the implementation, give separate estimates for human and Claude Code effort, and explain the impact.
+In both expansion modes, lead each proposal with its user-visible outcome, then describe the implementation, give separate estimates for human and AI-assisted effort based on the actual work, and explain the impact.
 
-- **SCOPE_EXPANSION:** Describe a 10x result for twice the effort and an ideal experience unconstrained by time. List at least five 30-minute improvements. Recommend valuable additions individually.
-- **SELECTIVE_EXPANSION:** First perform the Hold complexity check and identify the minimum baseline. Then consider the 10x outcome, at least five 30-minute improvements and capabilities other features could reuse. Offer each option neutrally, with S/M/L effort and risk. For more than eight candidates show the top five or six first and offer the remainder on request.
-- **HOLD_SCOPE:** Add no functionality. When more than eight files or more than two new classes/services are involved, challenge the complexity. Identify the minimum changes and what can wait without blocking the goal.
+- **SCOPE_EXPANSION:** Describe a 10x result for twice the effort and an ideal experience unconstrained by time. Identify improvements that pay off for this feature. Recommend valuable additions individually.
+- **SELECTIVE_EXPANSION:** First perform the Hold complexity check and identify the minimum baseline. Then consider the 10x outcome, useful small improvements and capabilities other features could reuse. Offer each option neutrally, with S/M/L effort and risk. For more than eight candidates show the top five or six first and offer the remainder on request.
+- **HOLD_SCOPE:** Add no functionality. An optional 10x check or a small improvement noted in passing does not expand the scope. When more than eight files or more than two new classes/services are involved, challenge the complexity. Identify the minimum changes and what can wait without blocking the goal.
 - **SCOPE_REDUCTION:** Identify the smallest version that delivers the outcome, distinguish what must ship together from follow-ups and decide each reduction. If the user rejects a removal, retain the original scope; do not list it as excluded.
 
 Ask once per expansion proposal: add to Plan (`ACCEPTED`), defer to TODOS.md (`DEFERRED`), or skip (`SKIPPED`). Review the new accepted scope; retain deferrals for the TODO writer without asking twice. Put skipped proposals in `NOT in scope` with reasons. Count `scope_proposed`, `scope_accepted` and `scope_deferred` for expansion modes only; all three are zero for Hold and Reduction.
+
+In the shell for each `archive-candidates` or approved `archive` call below, export `BASE_BRANCH` with the exact bare base name already detected in Phase 1.
 
 {{PLAN_DIRECTION}}
 
@@ -143,7 +152,7 @@ Use this run's strictly read direction in the checks and Outside Voice. If a lat
 
 ### Implementation decisions
 
-For expansion modes, walk hour 1 foundations, hours 2–3 core logic, hours 4–5 integration, and hour 6+ polish and tests. Compare the human team's six hours with roughly 30–60 minutes using Claude Code. Resolve the decisions now. Hold addresses key choices only; Reduction skips this walk.
+For expansion modes, walk through foundations, core logic, integration, polish and tests in implementation order. Estimate human and AI-assisted effort separately for this work. Resolve the decisions now. Hold addresses key choices only; Reduction skips this walk.
 
 {{SECTION:review-sections}}
 

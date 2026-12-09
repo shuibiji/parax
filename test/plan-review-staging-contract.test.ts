@@ -76,9 +76,10 @@ describe("standalone Plan review staging", () => {
             section.indexOf("### Final staging check and durable publication"),
             section.indexOf("### Publish phase tasks"),
         );
+        expect(publication).not.toContain('read-revision \"$PLAN_TEMP\"');
         expectOrder(
             publication,
-            'read-revision \"$PLAN_TEMP\"',
+            "reuse it if the revision has not changed",
             'publish-revision \"$PLAN_FILE\" \"$PLAN_TEMP\"',
             'read-published \"$PLAN_FILE\"',
         );

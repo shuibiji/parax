@@ -19,16 +19,14 @@ import {deriveSlug} from "./parax-slug.ts";
 
 const ARTIFACT_BASENAME = /^(\d{4}-\d{2}-\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 const FEATURE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const INTERNAL_TEMP = /^\d{4}-\d{2}-\d{2}-[a-z0-9]+(?:-[a-z0-9]+)*\.md\.[1-9]\d*\.[0-9a-f-]{36}\.tmp$/i;
-const MAX_INPUT_BYTES = 1024 * 1024;
-const MAX_ARTIFACT_BYTES = 4 * 1024 * 1024;
+const REPO_ID = /^[^/\r\n\0]+(?:\/[^/\r\n\0]+)+$/;
 const ARCHIVE_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 
-export type PlanDirectionMode = "SCOPE_EXPANSION" | "SELECTIVE_EXPANSION";
-export type ScopeDecision = "ACCEPTED" | "DEFERRED" | "SKIPPED";
-export type ScopeEffort = "S" | "M" | "L";
+type PlanDirectionMode = "SCOPE_EXPANSION" | "SELECTIVE_EXPANSION";
+type ScopeDecision = "ACCEPTED" | "DEFERRED" | "SKIPPED";
+type ScopeEffort = "S" | "M" | "L";
 
-export interface PlanDirectionInput {
+interface PlanDirectionInput {
     featureName: string;
     featureSlug: string;
     mode: PlanDirectionMode;
@@ -49,10 +47,8 @@ interface PlanDirectionArtifact {
     path: string;
     content: string;
     date: string;
-    featureSlug: string;
     branch: string;
     repo: string;
-    mode: "EXPANSION" | "SELECTIVE EXPANSION";
 }
 
 interface ArchiveCandidate {
@@ -126,13 +122,12 @@ function semanticBody(value: unknown, label: string): string {
 }
 
 /**
- * 严格读取受限文本文件
+ * 读取普通文件的原始内容
  * @param path 文件路径
  * @param label 错误标签
- * @param maxBytes 最大字节数
- * @returns 规范 UTF-8 文本
+ * @returns 文件字节
  */
-function readStrictText(path: string, label: string, maxBytes: number): string {
+function readBytes(path: string, label: string): Buffer {
     let stats;
     try {
         stats = lstatSync(path);
@@ -142,20 +137,20 @@ function readStrictText(path: string, label: string, maxBytes: number): string {
     if (!stats.isFile()) {
         throw new Error(`${label} must be a regular file: ${path}`);
     }
-    if (stats.size > maxBytes) {
-        throw new Error(`${label} exceeds ${maxBytes} bytes: ${path}`);
-    }
-    const bytes = readFileSync(path);
-    let text: string;
+    return readFileSync(path);
+}
+
+/**
+ * 解码输入或产物的 UTF-8 正文
+ * @param bytes 文件字节
+ * @param path 文件路径
+ */
+function decodeText(bytes: Buffer, path: string): string {
     try {
-        text = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
+        return new TextDecoder("utf-8", {fatal: true}).decode(bytes);
     } catch {
-        throw new Error(`${label} must be valid UTF-8: ${path}`);
+        throw new Error(`Plan Direction must be valid UTF-8: ${path}`);
     }
-    if (text.includes("\0") || text.includes("\r")) {
-        throw new Error(`${label} must use LF text without NUL: ${path}`);
-    }
-    return text;
 }
 
 /**
@@ -336,10 +331,10 @@ function git(args: readonly string[]): {exitCode: number; output: string} {
  */
 function currentBranch(): string {
     const result = git(["branch", "--show-current"]);
-    if (result.exitCode !== 0 || result.output.length === 0) {
+    if (result.exitCode !== 0) {
         throw new Error("cannot resolve current Git branch");
     }
-    return semanticLine(result.output, "Git branch");
+    return result.output || "HEAD";
 }
 
 /**
@@ -349,7 +344,7 @@ function currentBranch(): string {
 function repositoryIdentity(): string {
     const result = git(["remote", "get-url", "origin"]);
     if (result.exitCode !== 0 || result.output.length === 0) {
-        throw new Error("cannot resolve origin repository identity");
+        return `local/${deriveSlug(process.cwd(), false)}`;
     }
     const remote = result.output.replace(/\.git$/, "");
     let path = "";
@@ -361,7 +356,7 @@ function repositoryIdentity(): string {
         path = scp?.[1] ?? "";
     }
     const repo = path.replace(/^\/+|\/+$/g, "");
-    if (repo.split("/").filter(Boolean).length < 2 || /[\r\n\0]/.test(repo)) {
+    if (!REPO_ID.test(repo)) {
         throw new Error("origin repository identity must include owner and repo");
     }
     return repo;
@@ -372,7 +367,7 @@ function repositoryIdentity(): string {
  * @returns 规范绝对路径
  */
 function directionDirectory(): string {
-    return join(paraxStateRoot(), "projects", deriveSlug(), "plan-directions");
+    return join(paraxStateRoot(), "projects", deriveSlug(process.cwd(), false), "plan-directions");
 }
 
 /**
@@ -389,7 +384,7 @@ function directionLockTarget(): string {
  * @returns 规范语义输入
  */
 function readInput(path: string): PlanDirectionInput {
-    const text = readStrictText(resolve(path), "Plan Direction input", MAX_INPUT_BYTES);
+    const text = decodeText(readBytes(resolve(path), "Plan Direction input"), path);
     let value: unknown;
     try {
         value = JSON.parse(text) as unknown;
@@ -419,20 +414,15 @@ function decodeTableCell(value: string): string {
 }
 
 /**
- * 解析固定 Markdown 列表
+ * 检查顾虑列表的条目格式
  * @param body 列表正文
  * @param label 错误标签
- * @returns 列表语义
  */
-function parseListBody(body: string, label: string): string[] {
+function checkListBody(body: string, label: string): void {
     const lines = body.trim().split("\n");
-    if (lines.length === 1 && lines[0] === "- None") {
-        return [];
-    }
     if (lines.some((line) => !line.startsWith("- ") || line.length === 2)) {
         throw new Error(`${label} must contain one canonical Markdown list`);
     }
-    return lines.map((line) => line.slice(2));
 }
 
 /**
@@ -443,7 +433,7 @@ function parseListBody(body: string, label: string): string[] {
  * @returns 去除首尾空白的正文
  */
 function sectionBody(content: string, heading: string, nextHeading: string | null): string {
-    const marker = `${heading}\n`;
+    const marker = `\n${heading}\n`;
     const start = content.indexOf(marker);
     if (start < 0) {
         throw new Error(`Plan Direction is missing ${heading}`);
@@ -459,9 +449,12 @@ function sectionBody(content: string, heading: string, nextHeading: string | nul
 /**
  * 解析并严格校验 Plan Direction 文件
  * @param path 产物路径
- * @returns 产物元数据和正文
+ * @param identity 查询时要匹配的分支和仓库
+ * @returns 匹配的产物元数据和正文
  */
-function readArtifact(path: string): PlanDirectionArtifact {
+function readArtifact(path: string): PlanDirectionArtifact;
+function readArtifact(path: string, identity: {branch: string; repo: string}): PlanDirectionArtifact | null;
+function readArtifact(path: string, identity?: {branch: string; repo: string}): PlanDirectionArtifact | null {
     const absolute = resolve(path);
     const directory = directionDirectory();
     if (dirname(absolute) !== directory && dirname(absolute) !== join(directory, "archive")) {
@@ -472,12 +465,11 @@ function readArtifact(path: string): PlanDirectionArtifact {
     if (!nameMatch) {
         throw new Error(`invalid Plan Direction filename: ${name}`);
     }
-    const content = readStrictText(absolute, "Plan Direction", MAX_ARTIFACT_BYTES);
-    if (!content.endsWith("\n") || content.endsWith("\n\n")) {
-        throw new Error(`Plan Direction must end with one LF: ${absolute}`);
-    }
-    const header = /^---\nstatus: ACTIVE\n---\n# Plan Direction: ([^\n]+)\nGenerated by \/plan-review on (\d{4}-\d{2}-\d{2})\nBranch: ([^\n]+) \| Mode: (EXPANSION|SELECTIVE EXPANSION)\nRepo: ([^\n]+)\n\n/.exec(content);
-    if (!header) {
+    const bytes = readBytes(absolute, "Plan Direction");
+    const headerEnd = bytes.indexOf("\n\n");
+    const headerText = decodeText(bytes.subarray(0, headerEnd + 2), absolute);
+    const header = /^---\nstatus: ACTIVE\n---\n# Plan Direction: ([^\r\n\0]+)\nGenerated by \/plan-review on (\d{4}-\d{2}-\d{2})\nBranch: ([^\x00-\x20]+) \| Mode: (EXPANSION|SELECTIVE EXPANSION)\nRepo: ([^\r\n\0]+)\n\n/.exec(headerText);
+    if (!header || !REPO_ID.test(header[5]!)) {
         throw new Error(`Plan Direction has an invalid fixed header: ${absolute}`);
     }
     const date = header[2]!;
@@ -487,7 +479,14 @@ function readArtifact(path: string): PlanDirectionArtifact {
     ) {
         throw new Error(`Plan Direction date does not match its filename: ${absolute}`);
     }
-    const mode = header[4] as PlanDirectionArtifact["mode"];
+    if (identity && (header[3] !== identity.branch || header[5] !== identity.repo)) {
+        return null;
+    }
+    const content = decodeText(bytes, absolute);
+    if (content.includes("\0") || content.includes("\r") || !content.endsWith("\n") || content.endsWith("\n\n")) {
+        throw new Error(`Plan Direction must use LF text without NUL and end with one LF: ${absolute}`);
+    }
+    const mode = header[4];
     const headings = [...content.matchAll(/^## .+$/gm)].map((match) => match[0]);
     const expectedHeadings = [
         "## Vision",
@@ -538,18 +537,6 @@ function readArtifact(path: string): PlanDirectionArtifact {
             reasoning: decodeTableCell(match[5]!),
         };
     });
-    const accepted = parseListBody(
-        sectionBody(content, "## Accepted Scope (added to this plan)", "## Deferred to TODOS.md"),
-        "Accepted Scope",
-    );
-    const deferred = parseListBody(
-        sectionBody(
-            content,
-            "## Deferred to TODOS.md",
-            headings.at(-1) === "## Reviewer Concerns" ? "## Reviewer Concerns" : null,
-        ),
-        "Deferred Scope",
-    );
     const expectedAccepted = decisions
         .filter(({decision}) => decision === "ACCEPTED")
         .map(({proposal}) => proposal);
@@ -557,25 +544,20 @@ function readArtifact(path: string): PlanDirectionArtifact {
         .filter(({decision}) => decision === "DEFERRED")
         .map(({proposal, reasoning}) => `${proposal}: ${reasoning}`);
     if (
-        JSON.stringify(accepted) !== JSON.stringify(expectedAccepted)
-        || JSON.stringify(deferred) !== JSON.stringify(expectedDeferred)
+        sectionBody(content, "## Accepted Scope (added to this plan)", "## Deferred to TODOS.md") !== listBody(expectedAccepted)
+        || sectionBody(content, "## Deferred to TODOS.md", headings.at(-1) === "## Reviewer Concerns" ? "## Reviewer Concerns" : null) !== listBody(expectedDeferred)
     ) {
         throw new Error(`Plan Direction scope lists do not match decisions: ${absolute}`);
     }
-    if (
-        headings.at(-1) === "## Reviewer Concerns"
-        && parseListBody(sectionBody(content, "## Reviewer Concerns", null), "Reviewer Concerns").length === 0
-    ) {
-        throw new Error(`Plan Direction Reviewer Concerns is empty: ${absolute}`);
+    if (headings.at(-1) === "## Reviewer Concerns") {
+        checkListBody(sectionBody(content, "## Reviewer Concerns", null), "Reviewer Concerns");
     }
     return {
         path: absolute,
         content,
         date,
-        featureSlug: nameMatch[2]!,
         branch: header[3]!,
         repo: header[5]!,
-        mode,
     };
 }
 
@@ -593,9 +575,6 @@ function artifactPaths(): string[] {
     }
     const paths: string[] = [];
     for (const entry of readdirSync(directory).sort()) {
-        if (entry === "archive" || entry === ".plan-directions.lock" || INTERNAL_TEMP.test(entry)) {
-            continue;
-        }
         if (!entry.endsWith(".md")) {
             continue;
         }
@@ -638,8 +617,7 @@ function writeDirection(inputPath: string): string {
     const path = join(directionDirectory(), `${date}-${input.featureSlug}.md`);
     return withFileLock(directionLockTarget(), "Plan Direction write", () => {
         mkdirSync(dirname(path), {recursive: true});
-        if (existsSync(path) && readStrictText(path, "Plan Direction", MAX_ARTIFACT_BYTES) === content) {
-            readArtifact(path);
+        if (existsSync(path) && readBytes(path, "Plan Direction").equals(Buffer.from(content))) {
             return path;
         }
         writeFileAtomic(path, content, 0o600);
@@ -662,8 +640,8 @@ function latestDirection(): string {
     const branch = currentBranch();
     const repo = repositoryIdentity();
     const matching = paths
-        .map((path) => readArtifact(path))
-        .filter((artifact) => artifact.branch === branch && artifact.repo === repo)
+        .map((path) => readArtifact(path, {branch, repo}))
+        .filter((artifact) => artifact !== null)
         .sort((left, right) => {
             const byDate = left.date.localeCompare(right.date);
             if (byDate !== 0) {
@@ -705,15 +683,19 @@ function archiveReasons(
     activeBranch: string,
 ): ArchiveCandidate["reasons"] {
     const reasons: ArchiveCandidate["reasons"] = [];
-    const generated = Date.parse(`${artifact.date}T00:00:00.000Z`);
-    if (now.getTime() - generated > ARCHIVE_AGE_MS) {
+    if (Date.parse(planDirectionDate(now)) - Date.parse(artifact.date) > ARCHIVE_AGE_MS) {
         reasons.push("older_than_30_days");
+    }
+    if (artifact.branch === "HEAD" || artifact.branch === activeBranch) {
+        return reasons;
     }
     const ref = branchReference(artifact.branch);
     if (ref === null) {
         reasons.push("branch_deleted");
     } else if (
-        artifact.branch !== activeBranch
+        artifact.branch !== process.env.BASE_BRANCH
+        && artifact.branch !== "main" && artifact.branch !== "master"
+        && `refs/remotes/origin/${artifact.branch}` !== git(["symbolic-ref", "refs/remotes/origin/HEAD"]).output
         && git(["merge-base", "--is-ancestor", ref, "HEAD"]).exitCode === 0
     ) {
         reasons.push("branch_merged");
@@ -726,18 +708,17 @@ function archiveReasons(
  * @returns 带明确理由的候选项
  */
 function archiveCandidates(): ArchiveCandidate[] {
+    const paths = artifactPaths();
+    if (paths.length === 0) {
+        return [];
+    }
     const repo = repositoryIdentity();
     const branch = currentBranch();
-    return withFileLock(directionLockTarget(), "Plan Direction archive scan", () =>
-        artifactPaths()
-            .map((path) => readArtifact(path))
-            .filter((artifact) => artifact.repo === repo)
-            .map((artifact) => ({
-                path: artifact.path,
-                reasons: archiveReasons(artifact, new Date(), branch),
-            }))
-            .filter(({reasons}) => reasons.length > 0)
-    );
+    const now = new Date();
+    return paths.map((path) => readArtifact(path))
+        .filter((artifact) => artifact.repo === repo)
+        .map((artifact) => ({path: artifact.path, reasons: archiveReasons(artifact, now, branch)}))
+        .filter(({reasons}) => reasons.length > 0);
 }
 
 /**
@@ -752,9 +733,8 @@ function archiveDirection(rawPath: string): string {
         if (dirname(path) !== directory) {
             throw new Error("archive target must be an active Plan Direction");
         }
-        readArtifact(path);
-        const candidate = archiveCandidates().find((item) => item.path === path);
-        if (!candidate) {
+        const artifact = readArtifact(path);
+        if (artifact.repo !== repositoryIdentity() || archiveReasons(artifact, new Date(), currentBranch()).length === 0) {
             throw new Error("Plan Direction is not an archive candidate");
         }
         const archiveDir = join(directory, "archive");
@@ -764,10 +744,6 @@ function archiveDirection(rawPath: string): string {
         }
         mkdirSync(archiveDir, {recursive: true});
         renameSync(path, target);
-        readArtifact(target);
-        if (existsSync(path)) {
-            throw new Error("Plan Direction archive source still exists");
-        }
         return target;
     });
 }

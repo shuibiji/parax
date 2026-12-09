@@ -10,9 +10,9 @@ before the verdict: use AskUserQuestion or its existing unavailable-tool and fai
 a pending answer is not approval. Reuse an existing applicable decision instead of asking again.
 If there are no findings, skip finding-related questions.
 
-Use the latest strict `PLAN_SNAPSHOT` and this run's Plan Direction when available. Sections 1–10 always run at the depth in the mode table below. Evaluate Section 11 only for current UI scope outside Reduction; explain a skip. Recompute `UI_SCOPE` after any accepted scope change: check newly applicable sections in full and revisit affected checks.
+Use the latest strict `PLAN_SNAPSHOT` and this run's Plan Direction when available. Sections 1–10 always run at the depth in the mode table below. Within each check, cover the technical surfaces this Plan actually touches; explain what is inapplicable rather than proposing unrelated work. Evaluate Section 11 only for current UI scope outside Reduction; explain a skip. Recompute `UI_SCOPE` after any accepted scope change: check newly applicable sections in full and revisit affected checks.
 
-For each substantive primary finding, including ones later fixed, count one `issues_found`; exclude outside findings. State the severity, Plan field and quoted evidence (or `MISSING`), code `file:line` (or `N/A`), impact, specific correction and the engineering preference behind it. Use the preamble's question format. Number issues, letter options, include doing nothing when reasonable. Reuse applicable decisions; ask one AskUserQuestion for each unsettled substantive finding and wait for the answer. When there are no issues, say `No issues, moving on` and continue. Apply each accepted change with the writers below and strictly read the same revision before the next question. Do not implement code.
+For each substantive primary finding, including ones later fixed, count one `issues_found`; exclude outside findings. State the severity (`CRITICAL GAP | WARNING | OK`), Plan field and quoted evidence (or `MISSING`), code `file:line` (or `N/A`), impact, specific correction and the engineering preference behind it. Use the preamble's question format. Number issues, letter options, include doing nothing when reasonable. Reuse applicable decisions; ask one AskUserQuestion for each unsettled substantive finding and wait for the answer. When there are no issues, say `No issues, moving on` and continue. Apply each accepted change with the writers below and strictly read the same revision before the next question. Do not implement code.
 
 ### 1. Architecture
 
@@ -20,7 +20,7 @@ Draw the entire system with new and existing component boundaries, dependencies 
 
 ### 2. Error & Rescue
 
-Build a table per fallible method, service or path: failure and exception class, whether rescued, response, user-visible result and test. Flag catch-alls, swallowed errors and generic logs without operation, argument and request context. Identify appropriate backoff, visible degradation or rethrow with context; specify the missing response for each gap. Distinguish malformed output, empty response, invalid JSON and refusal for model calls.
+Build a table per fallible method, service or path: failure and exception class, whether rescued, response, user-visible result and test. Flag catch-alls, swallowed errors and generic logs without operation, argument and request context. Identify appropriate backoff, visible degradation or rethrow with context; specify the missing response for each gap. For Expansion include chaos scenarios; for Selective include them for accepted additions; for Hold map all applicable paths; for Reduction focus on critical paths. Distinguish malformed output, empty response, invalid JSON and refusal for model calls.
 
 ### 3. Security
 
@@ -52,7 +52,7 @@ Check backwards-compatible migrations and locks, feature flags, rollout order, m
 
 ### 10. Long-Term Trajectory
 
-Identify code, operational, test and documentation debt, harder future changes, onboarding needs, ecosystem direction and readability in twelve months. Rate reversibility from 1 (one-way) to 5 (easy to reverse). For expansion modes check future stages and reusable capabilities; in Selective check whether a rejected proposal was a prerequisite of an accepted one.
+Identify code, operational, test and documentation debt, harder future changes, onboarding needs, ecosystem direction and readability in twelve months. Rate reversibility from 1 (one-way) to 5 (easy to reverse). For expansion modes check future stages and reusable capabilities; in Selective check whether a rejected proposal was a prerequisite of an accepted one. Hold notes possible follow-ups; Reduction skips future-stage planning.
 
 ### 11. Design & UX
 
@@ -86,7 +86,7 @@ directions within the user's constraints and those of any selected Plan.
 For a frontend design check, judge changes against the root system. Do not flag a pattern it endorses
 as a design deviation. If the root system is missing, review the changes against general design principles.
 
-Use the returned project design system together with `proposedDesign` and `approvedDesignDirection` from that same snapshot. These are read-only. Check information order, loading/empty/error/success/partial states, coherent journeys, generic UI choices, design consistency, responsive behavior, keyboard and screen-reader use, contrast and touch targets. Draw screen and state transitions. In expansion modes consider the natural flow and small thoughtful improvements. This is Plan intent; rendered pages are reviewed after implementation.
+Use the returned project design system together with `proposedDesign` and `approvedDesignDirection` from that same snapshot. These are read-only. Check information order, loading/empty/error/success/partial states, coherent journeys, generic UI choices, design consistency, responsive behavior, keyboard and screen-reader use, contrast and touch targets. Draw screen and state transitions. In Expansion also check the natural flow and small thoughtful improvements. For visible UI scope recommend `/parax:plan-design-review` before implementation; review rendered pages after implementation.
 
 ### Stage every accepted primary change
 
@@ -256,18 +256,17 @@ Persist accepted decisions in existing Plan fields: `nonGoals` for exclusions; `
 
 ### TODO proposals
 
-Keep already approved Phase 3 deferrals for the TODO writer. For every undecided candidate present What, Why, Pros, Cons, Context (motivation, current state and starting point), human/Claude Code effort (S→S, M→S, L→M, XL→L), P1/P2/P3 and dependencies or blockers. Ask separately: **A)** Add to TODOS.md; **B)** Skip; **C)** Build in this Plan. Build changes the Plan and task input, not implementation code. Write and strictly read each change, revisit affected sections including previously skipped ones that now apply, and update this run's Plan Direction only if it exists and vision or scope changed. Redisplay affected final outputs, diagrams and tasks.
+Keep already approved Phase 3 deferrals for the TODO writer. For every undecided candidate present What, Why, Pros, Cons, Context (motivation, current state and starting point), separate estimates of human and AI-assisted effort based on the actual work, P1/P2/P3 and dependencies or blockers. Ask separately: **A)** Add to TODOS.md; **B)** Skip; **C)** Build in this Plan. Build changes the Plan and task input, not implementation code. Write and strictly read each change, revisit affected sections including previously skipped ones that now apply, and update this run's Plan Direction only if it exists and vision or scope changed. Redisplay affected final outputs, diagrams and tasks.
 
 ### Completion Summary
 
-Before publication, display the mode, audit, approach and scope decisions; for each of the eleven sections, its counts, severity, checks or skip reason (include reversibility for Section 10). Summarize exclusions, reuse and ideal-state delta; error and failure registry counts and critical gaps; TODO proposals; scope counts and direction status; actual Outside Voice source or unavailability; diagrams and stale diagrams; all unanswered decisions without defaulting them. Display `Lake Score: X/Y recommendations chose complete option` for explicit complete-vs-shortcut recommendations only; exclude mode and TODO choices. Keep the summary and score in the session. Freeze these main-review counts for the Ledger.
+Before publication, display the mode, audit, approach and scope decisions; for each of the eleven sections, its counts, severity, checks or skip reason (include reversibility for Section 10). Summarize exclusions, reuse and ideal-state delta; error and failure registry counts and critical gaps; TODO proposals; scope counts and direction status; actual Outside Voice source or unavailability; diagrams and stale diagrams; all unanswered decisions without defaulting them. Keep the summary in the session. Freeze these main-review counts for the Ledger.
 
 ### Final staging check and durable publication
 
-Include all Phase 5–6 accepted implementable work in the final task input. If it changed, emit and strictly read it again. Retain that same input for phase publication. Check all accepted changes, the requirement registry (absent when empty), tasks, unchanged identity and preserved nodes in the latest revision.
+Include all Phase 5–6 accepted implementable work in the final task input. If it changed, emit and strictly read it again. Retain that same input for phase publication. Check all accepted changes, the requirement registry (absent when empty), tasks, unchanged identity and preserved nodes in the latest strictly read `PLAN_SNAPSHOT`; reuse it if the revision has not changed.
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 ```
@@ -452,7 +451,7 @@ may you finish the unfinished steps, at most once. If that attempt fails, apply 
 
 ### Next review choice
 
-Use the Dashboard for this exact Plan. When UI is in scope, recommend Design first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer Plan Design Review to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
+Use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:plan-design-review` first; for Reduction do not recommend a full design review. If confirmed cuts affect Approved Mockups, offer `/parax:plan-design-review` to update those existing references only; pass the confirmed cancellations and leave design nodes intact here. For UI work remind the user to run `/parax:design-review` on the actual pages after implementation.
 
 Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Unless `skip_eng_review=true`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case; allow a direct engineering choice. When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
 

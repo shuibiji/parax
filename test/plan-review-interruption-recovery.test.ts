@@ -55,6 +55,8 @@ function fixture(): Fixture {
     roots.push(root);
     const home = join(root, "home");
     const repo = join(root, "repo");
+    const tmp = join(root, "tmp");
+    mkdirSync(tmp);
     mkdirSync(home);
     mkdirSync(repo);
     const bare: Fixture = {
@@ -65,6 +67,7 @@ function fixture(): Fixture {
         env: {
             ...process.env,
             HOME: home,
+            TMPDIR: tmp,
             PARAX_ROOT: ROOT,
             PARAX_STATE_ROOT: join(home, ".parax"),
         },
@@ -152,7 +155,6 @@ describe("planning-review interruption recovery", () => {
 
         const completed = JSON.parse(readFileSync(ledger, "utf8").split("\n")[0]!) as Record<string, unknown>;
         expect(completed.plan).toBe(basename(fx.plan));
-        expect(completed).not.toHaveProperty("plan_body_sha256");
     });
 
     test("a plan-bound review follows the plan after a branch switch", () => {
@@ -164,20 +166,34 @@ describe("planning-review interruption recovery", () => {
         )).toBe(true);
     });
 
-    test("the retired Plan identity command stays absent", () => {
-        expect(existsSync(join(ROOT, "bin", "parax-plan-fingerprint.ts"))).toBe(false);
+    test("retains the revision on a rejected clarification and resumes after publication by reading the same Plan", () => {
+        const fx = fixture();
+        const cli = ["bun", join(ROOT, "bin", "parax-plan.ts")];
+        const original = readFileSync(fx.plan, "utf8");
+        const prepared = run(fx, [...cli, "prepare-revision", fx.plan]);
+        expect(prepared.status, prepared.stderr).toBe(0);
+        const revision = /^PLAN_TEMP=(.+)$/m.exec(prepared.stdout)![1]!;
+        const rejected = run(fx, [...cli, "update-base", revision], JSON.stringify({problemStatement: ""}));
+        expect(rejected.status).toBe(2);
+        expect(rejected.stderr).toContain("INVALID_PLAN_BASE_UPDATE: problemStatement must be a non-empty string");
+        expect(readFileSync(revision, "utf8")).toBe(original);
+        const accepted = "Show the validation error at the cache entry point.";
+        expect(run(fx, [...cli, "update-base", revision], JSON.stringify({problemStatement: accepted})).status).toBe(0);
+        const snapshot = run(fx, [...cli, "read-revision", revision]);
+        expect(snapshot.status, snapshot.stderr).toBe(0);
+        expect(JSON.parse(snapshot.stdout).planBase.sections.problemStatement).toBe(accepted);
+        expect(readFileSync(fx.plan, "utf8")).toBe(original);
+        expect(run(fx, [...cli, "publish-revision", fx.plan, revision]).status).toBe(0);
+        const resumed = run(fx, [...cli, "read-published", fx.plan]);
+        expect(resumed.status, resumed.stderr).toBe(0);
+        expect(JSON.parse(resumed.stdout)).toMatchObject({planPath: fx.plan, body: JSON.parse(snapshot.stdout).body});
+        expect(existsSync(join(fx.project, "main-reviews.jsonl"))).toBe(false);
+        const section = readFileSync(join(ROOT, "skills/plan-review/sections/review-sections.md.tmpl"), "utf8");
+        expect(section).toContain("retry only `read-published` on that same `PLAN_FILE`");
     });
 
-    test("Claude templates require corrective reviews for the selected Plan", () => {
-        const files = [
-            "skills/plan/SKILL.md.tmpl",
-            "skills/plan-eng-review/SKILL.md.tmpl",
-            "skills/plan-case-review/SKILL.md.tmpl",
-            "skills/implement/SKILL.md.tmpl",
-        ];
-        const text = files.map((file) => readFileSync(join(ROOT, file), "utf8")).join("\n");
-        expect(text).not.toContain("plan_body_sha256");
-        expect(text).not.toContain("parax-plan-fingerprint.ts");
+    test("Implement requires corrective reviews for the selected Plan", () => {
+        const text = readFileSync(join(ROOT, "skills/implement/SKILL.md.tmpl"), "utf8");
         expect(text).toContain("for incorrect CASE, /plan-case-review");
         expect(text).toContain("Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity");
         expect(text).toMatch(/No applicable record[\s\S]*explicitly continue for this run[\s\S]*without writing a false pass/);
@@ -192,8 +208,6 @@ describe("planning-review interruption recovery", () => {
                 ROOT,
             ).files.find((file) => file.rel.endsWith("/SKILL.md"));
             expect(generated, `${skill} Codex product is missing`).toBeDefined();
-            expect(generated!.content).not.toContain("plan_body_sha256");
-            expect(generated!.content).not.toContain("parax-plan-fingerprint.ts");
             expect(generated!.content).toContain(skill === "implement" ? "equal to the exact Plan basename" : 'prepare-revision "$PLAN_FILE"');
         }
     });

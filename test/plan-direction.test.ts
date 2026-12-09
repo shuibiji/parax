@@ -203,6 +203,125 @@ describe("Plan Direction artifact", () => {
         expect(existsSync(value.directionDir)).toBe(false);
     });
 
+    test("round-trips a literal None proposal and concern", () => {
+        const value = fixture();
+        const result = run(value, ["bun", CLI, "write", input(value, {
+            scopeDecisions: [{proposal: "None", effort: "S", decision: "ACCEPTED", reasoning: "Keep label"}],
+            reviewerConcerns: ["None"],
+        })]);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const read = run(value, ["bun", CLI, "read", outputPath(result.stdout.toString(), "PLAN_DIRECTION")]);
+        expect(read.exitCode, read.stderr.toString()).toBe(0);
+        expect(read.stdout.toString()).toContain("## Accepted Scope (added to this plan)\n- None\n");
+        expect(read.stdout.toString()).toContain("## Reviewer Concerns\n- None\n");
+    });
+
+    test("round-trips CRLF input, heading text in the title and escaped table cells", () => {
+        const value = fixture();
+        const path = input(value, {featureName: "Export ## Scope Decisions", scopeDecisions: [
+            {proposal: "A | B", effort: "M", decision: "DEFERRED", reasoning: "C\\D | E"},
+        ]});
+        writeFileSync(path, readFileSync(path, "utf8").replaceAll("\n", "\r\n"));
+        const result = run(value, ["bun", CLI, "write", path]);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const saved = outputPath(result.stdout.toString(), "PLAN_DIRECTION");
+        const body = readFileSync(saved, "utf8");
+        expect(body).toContain("| 1 | A \\| B | M | DEFERRED | C\\\\D \\| E |");
+        expect(body).toContain("## Deferred to TODOS.md\n- A | B: C\\D | E");
+        const outside = join(value.tmp, basename(saved));
+        const eligible = body.replace("Branch: main |", "Branch: retired |");
+        writeFileSync(outside, eligible);
+        const read = run(value, ["bun", CLI, "read", outside]);
+        expect(read.exitCode).toBe(1);
+        expect(read.stderr.toString()).toContain("outside the project state directory");
+        const archive = run(value, ["bun", CLI, "archive", outside]);
+        expect(archive.exitCode).toBe(1);
+        expect(archive.stderr.toString()).toContain("archive target must be an active Plan Direction");
+        expect(readFileSync(outside, "utf8")).toBe(eligible);
+    });
+
+    test("uses the local project and HEAD for a detached local checkout", () => {
+        const value = fixture();
+        git(value, "remote", "remove", "origin");
+        git(value, "checkout", "--detach");
+        const slug = run(value, ["bun", join(ROOT, "bin/parax-slug.ts")]).stdout.toString().trim();
+        const result = run(value, ["bun", CLI, "write", input(value)]);
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const path = outputPath(result.stdout.toString(), "PLAN_DIRECTION");
+        expect(readFileSync(path, "utf8")).toContain(`Branch: HEAD | Mode: EXPANSION\nRepo: local/${slug}\n`);
+        expect(run(value, ["bun", CLI, "latest"]).stdout.toString()).toBe(`PLAN_DIRECTION=${path}\n`);
+        git(value, "checkout", "main");
+        const candidates = run(value, ["bun", CLI, "archive-candidates"]);
+        expect(candidates.exitCode, candidates.stderr.toString()).toBe(0);
+        expect(candidates.stdout.toString().trim()).toBe("[]");
+    });
+
+    test("does not create the direction directory during an empty archive scan", () => {
+        const value = fixture();
+        const scan = run(value, ["bun", CLI, "archive-candidates"]);
+        expect(scan.exitCode, scan.stderr.toString()).toBe(0);
+        expect(scan.stdout.toString().trim()).toBe("[]");
+        expect(existsSync(value.directionDir)).toBe(false);
+        expect(existsSync(join(value.state, "slug-cache"))).toBe(false);
+    });
+
+    test("ignores a broken body only when its header identifies another branch", () => {
+        const value = fixture();
+        const saved = run(value, ["bun", CLI, "write", input(value)]);
+        expect(saved.exitCode, saved.stderr.toString()).toBe(0);
+        const path = outputPath(saved.stdout.toString(), "PLAN_DIRECTION");
+        const other = path.replace(/cache-reliability\.md$/, "other.md");
+        const header = readFileSync(path, "utf8").split("\n\n")[0]!.replace("Branch: main", "Branch: other");
+        writeFileSync(other, `${header}\n\nbroken`);
+        expect(run(value, ["bun", CLI, "latest"]).stdout.toString()).toBe(`PLAN_DIRECTION=${path}\n`);
+        writeFileSync(other, `${header.replace("Repo: acme/widget", "Repo: unknown")}\n\nbroken`);
+        expect(run(value, ["bun", CLI, "latest"]).exitCode).toBe(1);
+        writeFileSync(other, `${header.replace("Branch: other", "Branch:   ")}\n\nbroken`);
+        expect(run(value, ["bun", CLI, "latest"]).exitCode).toBe(1);
+        writeFileSync(other, `${header.replace("Branch: other", "Branch: main | Mode: EXPANSION")}\n\nbroken`);
+        expect(run(value, ["bun", CLI, "latest"]).exitCode).toBe(1);
+        writeFileSync(other, "broken\n");
+        expect(run(value, ["bun", CLI, "latest"]).exitCode).toBe(1);
+    });
+
+    test("protects the selected release base in both archive commands", () => {
+        const value = fixture();
+        git(value, "checkout", "-qb", "release/1.2");
+        const written = run(value, ["bun", CLI, "write", input(value)]);
+        expect(written.exitCode, written.stderr.toString()).toBe(0);
+        const path = outputPath(written.stdout.toString(), "PLAN_DIRECTION");
+        git(value, "checkout", "-qb", "feature");
+        const cli = ["env", "BASE_BRANCH=release/1.2", "bun", CLI];
+        const scan = run(value, [...cli, "archive-candidates"]);
+        expect(scan.exitCode, scan.stderr.toString()).toBe(0);
+        expect(scan.stdout.toString().trim()).toBe("[]");
+        const archive = run(value, [...cli, "archive", path]);
+        expect(archive.exitCode).toBe(1);
+        expect(archive.stderr.toString()).toContain("not an archive candidate");
+        expect(existsSync(path)).toBe(true);
+    });
+
+    test("keeps the base branch active on a feature checkout at the 30-day boundary", () => {
+        const value = fixture();
+        const tz = "America/Los_Angeles";
+        const written = run(value, ["env", `TZ=${tz}`, "bun", CLI, "write", input(value)]);
+        expect(written.exitCode, written.stderr.toString()).toBe(0);
+        const path = outputPath(written.stdout.toString(), "PLAN_DIRECTION");
+        const today = basename(path).slice(0, 10);
+        const body = readFileSync(path, "utf8");
+        for (const days of [30, 31]) {
+            const date = new Date(Date.parse(today) - days * 86_400_000).toISOString().slice(0, 10);
+            writeFileSync(join(value.directionDir, `${date}-old.md`), body.replace(`on ${today}`, `on ${date}`));
+        }
+        git(value, "checkout", "-qb", "feature");
+        const scan = run(value, ["env", `TZ=${tz}`, "bun", CLI, "archive-candidates"]);
+        expect(scan.exitCode, scan.stderr.toString()).toBe(0);
+        const expired = new Date(Date.parse(today) - 31 * 86_400_000).toISOString().slice(0, 10);
+        expect(JSON.parse(scan.stdout.toString())).toEqual([
+            {path: join(value.directionDir, `${expired}-old.md`), reasons: ["older_than_30_days"]},
+        ]);
+    });
+
     test("omits Platonic Ideal for selective expansion and reads the latest matching branch", () => {
         const value = fixture();
         const written = run(value, ["bun", CLI, "write", input(value, {
