@@ -2,10 +2,9 @@
 name: tdd
 description: Provides the RED → GREEN → REFACTOR rules used by implement.
 allowed-tools:
-  - Bash
   - Read
 when_to_use: |
-  Read these rules during implementation before writing tests or refactoring.
+  Read these rules before the first implementation change.
   For a coding task, use `/parax:implement`.
 metadata:
   version: "1.0.0"
@@ -17,8 +16,6 @@ metadata:
 
 Use `/parax:implement` for test-first coding; opening TDD directly explains its purpose.
 
-
-
 # Test-Driven Development (TDD)
 
 ## Entry and Ownership
@@ -26,8 +23,9 @@ Use `/parax:implement` for test-first coding; opening TDD directly explains its 
 If the user opens `/parax:tdd` directly, explain that these are the test-first rules used by
 `/parax:implement`, recommend that skill for implementation, and end the response.
 
-When Implement reads this file as a reference, read it in full before writing tests or doing
-any refactoring. Apply it throughout each coding cycle. Implement supplies the confirmed
+When Implement reads this file as a reference, read it in full before the first implementation change,
+including tests, pure refactors, approved configuration exceptions, and non-TDD work.
+Apply it throughout each coding cycle. Implement supplies the confirmed
 behavior, project, scope, and permissions; it owns overall coverage, failure handling, commits,
 and the next handoff. Return the actual results to Implement after each implementation unit.
 
@@ -43,15 +41,15 @@ Make targets, and actual tests, including colocated tests and inline tests withi
 Read real tests to learn naming, assertions, setup, and teardown conventions.
 
 `package.json`, `pyproject.toml`, `Cargo.toml`, `go.mod`, `pom.xml`, and `build.gradle` are evidence
-about the project, not permission to guess a command. Examples using `npm test` do not select
-that runner for this project. If the command is unclear, investigate or ask before running it.
+about the project, not permission to guess a command. If the command is unclear, investigate or ask before running it.
 
 Any existing test evidence means reuse the existing infrastructure. A missing test script,
 `tests/`, or `__tests__/` does not prove that infrastructure is absent. Unknown means investigate
 or ask, not bootstrap another test system.
 
 <!-- parax-decision:tdd:no-infrastructure -->
-When infrastructure is confirmed absent:
+Use the agreed checks for an approved exception or non-TDD path. Decide on infrastructure
+only for work that still requires behavior tests. When infrastructure is confirmed absent:
 - If the confirmed Plan or an explicit direct request includes setup, establish it within that scope.
 - Otherwise obtain a decision to set it up or use explicitly labeled non-TDD verification.
 - Without a decision, stop the related implementation and wait.
@@ -80,16 +78,16 @@ non-TDD checks by what actually ran, not as a completed red-green cycle.
 ## Test First Cycle
 
 <!-- parax-decision:tdd:standard -->
-Write the test first. Watch it fail for the intended reason. Write minimal code to pass.
+Start with a test of the confirmed behavior. Watch it fail for the intended reason, then write
+minimal code to pass.
 
 Before writing or changing any test, mock, or test helper, read
 `${PARAX_ROOT}/skills/tdd/writing-good-tests.md` in full and apply it to the work.
-Name the production change that should make the test fail, and check that it would be a bug
-rather than an intentional decision. If you cannot name one, redesign around observable behavior.
 
-### RED - Write Failing Test
+### RED - Reuse or Write a Failing Test
 
-Write one minimal automated test for one confirmed behavior. Use a clear scenario name and
+If an existing test reproduces the target defect, run it directly. Add a minimal automated
+test only for a confirmed gap. Use a clear scenario name and
 assert the real return value, exception, state change, or other observable result. For a bug
 fix, reproduce the bug with the test first. Prefer real code and derive expectations independently.
 Several related assertions may describe one behavior; separate unrelated behaviors.
@@ -136,7 +134,7 @@ cleanup and rerun before moving on. The next confirmed behavior starts with RED 
 
 ## Implementation Written Before Tests
 
-Tests added after implementation are not test-first. Handle only this round's trial code
+Tests added after implementation are not test-first. Remove only this round's trial code
 whose ownership and removal permission are clear, then start from the failing test. Keeping
 that trial implementation as a reference or adapting it while writing tests does not change
 the order of work into TDD.
@@ -149,27 +147,9 @@ for their actual purpose, but cannot substitute for an observed RED or hide unve
 ## Test Quality and Doubles
 
 <!-- parax-decision:tdd:anti-pattern -->
-Use the complete `writing-good-tests.md` reference loaded before writing or changing tests,
-mocks, or test helpers. Every test must identify the defect it catches and exercise real code.
-Test observable behavior with independent expected values, not constants, wording, private
-structure, or the presence of a mock. Run scripts and check their effects; test model instructions
-through their actual consumer. Human-facing prose does not need tests.
-
-Before replacing a dependency, list its real side effects. Keep the behavior the test relies
-on real, replace only the slow or external layer, and mirror the complete documented data shape.
-Arguments, call counts, or order may be asserted when they are themselves the contract.
-Test-only methods belong in test helpers, not production classes. Observing a real external
-dependency still requires permission. Complex mock setups often call for real-component
-integration tests, not more mocks.
-
-| Problem | Handling |
-|---|---|
-| Expected interface unclear | Write the intended interface and assertion first; clarify what is still unknown |
-| Test too complicated | Check whether the interface can be simplified within the confirmed scope |
-| Everything needs mocking | Examine coupling and keep required dependency behavior real |
-| Setup overwhelms the test | Use appropriate test helpers or a real-component integration test |
-
-Quality work remains within the current requirement; it does not authorize unrelated redesign.
+Use the quality reference to name the defect a test would catch, exercise real behavior, and
+derive expectations independently. Apply its dependency and fixture guidance when relevant.
+Keep changes within the confirmed requirement.
 
 ## Verification and Handoff
 

@@ -12,19 +12,23 @@ const ROOT = join(import.meta.dir, "..");
 const TEMPLATE_PATH = join(ROOT, "skills/tdd/SKILL.md.tmpl");
 const template = readFileSync(TEMPLATE_PATH, "utf8");
 const codex = buildExternalSkill(getHostConfig("codex"), "tdd", TEMPLATE_PATH, ROOT);
+const claudeBody = readFileSync(join(ROOT, "skills/tdd/SKILL.md"), "utf8");
+const codexBody = codex.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
 const outputs = [
     {
         host: "claude",
-        body: readFileSync(join(ROOT, "skills/tdd/SKILL.md"), "utf8"),
+        body: claudeBody,
         name: "tdd",
+        entry: "/parax:tdd",
         invocation: "/parax:implement",
         guidance: "${PARAX_ROOT}/skills/tdd/writing-good-tests.md",
         projectInstructions: "CLAUDE.md",
     },
     {
         host: "codex",
-        body: codex.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content,
+        body: codexBody,
         name: "parax-tdd",
+        entry: "$parax-tdd",
         invocation: "$parax-implement",
         guidance: "${PARAX_ROOT:-$HOME/.codex/parax}/skills/tdd/writing-good-tests.md",
         projectInstructions: "AGENTS.md",
@@ -32,14 +36,20 @@ const outputs = [
 ];
 
 describe("TDD generated wiring", () => {
-    test("uses no placeholders and declares Bash and Read", () => {
-        expect(template.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
-        expect(template.match(/^  - \w+$/gm)).toEqual(["  - Bash", "  - Read"]);
+    test("uses no placeholders and declares only Read in the template and Claude output", () => {
+        expect(template).not.toContain("{{");
+        for (const document of [template, claudeBody]) {
+            const metadata = Bun.YAML.parse(document.split(/^---$/m)[1]!) as Record<string, unknown>;
+            expect(metadata["allowed-tools"]).toEqual(["Read"]);
+        }
     });
 
     for (const output of outputs) {
         test(`${output.host} rewrites the entry and implementation recommendation`, () => {
             expect(output.body).toContain(`name: ${output.name}\n`);
+            const entries = output.body.split(/^---$/m).slice(2).join("\n").match(/(?:\/parax[-:]|\$parax-)tdd\b/g);
+            expect(entries).toContain(output.entry);
+            expect(entries!.every((entry) => entry === output.entry)).toBe(true);
             const calls = output.body.match(/(?:\/parax[-:]|\$parax-)implement\b/g);
             expect(calls).not.toBeNull();
             expect(calls!.every((call) => call === output.invocation)).toBe(true);
@@ -55,7 +65,9 @@ describe("TDD generated wiring", () => {
         });
     }
 
-    test("Codex metadata invokes the generated TDD skill", () => {
+    test("Codex uses its own instruction paths and invokes the generated TDD skill", () => {
+        expect(codexBody).not.toContain("CLAUDE.md");
+        expect(codexBody).not.toContain("${PARAX_ROOT}/skills/tdd/");
         const metadata = codex.files.find((file) => file.rel.endsWith("/agents/openai.yaml"));
         expect(metadata?.content).toContain("Use $parax-tdd for this task.");
     });

@@ -5,7 +5,8 @@ Apply it to the actual tests: every test names a defect it catches and exercises
 
 ## Name the Defect
 
-Before writing a test body, state which production change should make it fail. Would that change
+If an existing test reproduces the target defect, run it directly. Write a new test only for
+a confirmed gap. Before writing its body, state which production change should make it fail. Would that change
 be a bug or an intentional decision? A useful test catches a wrong branch, argument, missing
 state change, boundary failure, or broken contract. If no such change comes to mind, redesign
 the test around an observable behavior.
@@ -56,7 +57,7 @@ fixtures or spies for success, error, and malformed responses rather than one pe
 
 ## Understand Dependencies Before Replacing Them
 
-List the real dependency's side effects before adding a mock or test helper. Keep the effects
+When replacing a real dependency, list its side effects first. Keep the effects
 the test depends on real, and replace only the slow or external operation underneath them.
 If duplicate detection reads a configuration write, mocking away that write defeats the test;
 isolating slow server startup while preserving the write keeps the relevant behavior real.
