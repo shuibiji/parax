@@ -2,7 +2,7 @@
  * @fileoverview 验证 QA CLI 在隔离仓库中的运行、恢复和证据合同
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 
@@ -145,6 +145,7 @@ describe("QA run CLI", () => {
             commands: {
                 init: {stdin: Record<string, unknown>};
                 record: {executeCommand: {spec: Record<string, unknown>}};
+                "check-current": {optionalEnv: string[]};
                 finalize: {env: string[]};
             };
             notes: string[];
@@ -162,6 +163,8 @@ describe("QA run CLI", () => {
             effect: "read | write",
             expected: {exitCode: 0},
         });
+        expect(help.commands.record).toMatchObject({executeHttp: {spec: {mutationApproved: false}}});
+        expect(help.commands["check-current"].optionalEnv).toContain("QA_TARGET_REVISION");
         expect(help.commands.finalize.env).toEqual(["QA_RUN_DIR", "QA_REPORT"]);
         expect(help.notes).toContain("Use init.runDir as QA_RUN_DIR.");
         expect(readFileSync(join(fx.root, "tracked.txt"), "utf8")).toBe("initial\n");
@@ -189,7 +192,7 @@ describe("QA run CLI", () => {
                 kind: "command",
                 scope: "cli",
                 required: true,
-                argv: ["/bin/cat", "tracked.txt"],
+                argv: [process.execPath, "-e", "process.stdout.write(await Bun.file(process.argv[1]).text())", "tracked.txt"],
                 cwd: fx.root,
                 effect: "read",
                 expected: {exitCode: 0, stdoutIncludes: ["initial"]},
@@ -219,13 +222,56 @@ describe("QA run CLI", () => {
         expect(JSON.parse(dirty.stdout?.toString() ?? "")).toMatchObject({current: false, overall: "PASS", reasons: [expect.stringContaining("Worktree")]});
     });
 
+    test("rejects a relative state root and checks the execution ID before repeating a write from a subdirectory", () => {
+        const fx = fixture();
+        const sub = {...fx, root: join(fx.root, "nested")};
+        mkdirSync(sub.root);
+        const init = {owner: "qa", requestedTarget: "counter", scopeLabels: ["cli"], planPath: null};
+        const invalid = cli(sub, ["init"], init, {PARAX_STATE_ROOT: "relative-state"});
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stderr!.toString()).toMatch(/absolute/i);
+        const created = cli(sub, ["init"], init);
+        expect(created.exitCode, created.stderr!.toString()).toBe(0);
+        const {runDir} = JSON.parse(created.stdout!.toString());
+        const spec = {id: "once", kind: "command", scope: "cli", required: true, effect: "write", mutationApproved: true,
+            argv: [process.execPath, "-e", "require('fs').appendFileSync('count', 'x'); console.log('token=fixture-secret ready')"],
+            cwd: fx.root, expected: {stdoutIncludes: ["ready"]}};
+        const env = {QA_RUN_DIR: runDir};
+        const first = cli(sub, ["record"], {type: "execute", spec}, env);
+        expect(first.exitCode, first.stderr!.toString()).toBe(0);
+        expect(JSON.parse(first.stdout!.toString()).status).toBe("PASS");
+        expect(first.stdout!.toString()).not.toContain("fixture-secret");
+        const stored = readFileSync(join(runDir, "run.json"), "utf8");
+        expect(stored).not.toContain("fixture-secret");
+        expect(JSON.parse(stored).source.dirty).toBe(true);
+        const retry = cli(sub, ["record"], {type: "execute", spec}, env);
+        expect(retry.exitCode).toBe(1);
+        expect(retry.stderr!.toString()).toContain("identity conflict");
+        expect(readFileSync(join(fx.root, "count"), "utf8")).toBe("x");
+    });
+
+    test("detects a read-only command that changes an initially dirty checkout to clean", () => {
+        const fx = fixture();
+        writeFileSync(join(fx.root, "tracked.txt"), "pending\n");
+        const created = cli(fx, ["init"], {owner: "qa-only", requestedTarget: "tracked file", scopeLabels: ["cli"]});
+        expect(created.exitCode).toBe(0);
+        const {runDir} = JSON.parse(created.stdout!.toString());
+        const result = cli(fx, ["record"], {type: "execute", spec: {
+            id: "unexpected-write", kind: "command", scope: "cli", required: true, effect: "read", cwd: fx.root,
+            argv: [process.execPath, "-e", "await Bun.write('tracked.txt', 'initial\\n')"], expected: {exitCode: 0},
+        }}, {QA_RUN_DIR: runDir});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr!.toString()).toContain("checkout mutation detected");
+        expect(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).executions).toEqual([]);
+    });
+
     test("records an advisory failure without granting repair or sealing an optional-only run", () => {
         const fx = fixture();
         const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "local exports", scopeLabels: ["cli"]});
         const {runDir} = JSON.parse(init.stdout?.toString() ?? "");
         const env = {QA_RUN_DIR: runDir, QA_REPORT: join(runDir, "report.md")};
         const spec = {id: "advisory", kind: "command", scope: "cli", required: false, effect: "read", cwd: fx.root,
-            argv: ["/bin/cat", "tracked.txt"], expected: {stdoutIncludes: ["extra"]}};
+            argv: [process.execPath, "-e", "process.stdout.write(await Bun.file(process.argv[1]).text())", "tracked.txt"], expected: {stdoutIncludes: ["extra"]}};
         const advisory = cli(fx, ["record"], {type: "execute", spec}, env);
         expect(advisory.exitCode, advisory.stderr?.toString()).toBe(0);
         const failed = JSON.parse(advisory.stdout?.toString() ?? "");
@@ -249,7 +295,7 @@ describe("QA run CLI", () => {
         const {runDir} = JSON.parse(start.stdout?.toString() ?? "");
         const env = {QA_RUN_DIR: runDir, QA_REPORT: join(runDir, "report.md")};
         const spec = {id: "first-read", kind: "command", required: true, scope: "read", effect: "read", cwd: fx.root,
-            argv: ["/bin/cat", "tracked.txt"], expected: {exitCode: 0}};
+            argv: [process.execPath, "-e", "process.stdout.write(await Bun.file(process.argv[1]).text())", "tracked.txt"], expected: {exitCode: 0}};
         expect(cli(fx, ["record"], {type: "execute", spec}, env).exitCode).toBe(0);
         writeFileSync(env.QA_REPORT, qaReport("PASS"));
         writeFileSync(join(fx.root, "tracked.txt"), "changed\n");
@@ -277,7 +323,7 @@ describe("QA run CLI", () => {
         const env = {QA_RUN_DIR: runDir, QA_REPORT: join(runDir, "report.md")};
         const executed = cli(fx, ["record"], {type: "execute", spec: {
             id: "export-read", kind: "command", required: true, scope: "export", effect: "read", cwd: fx.root,
-            argv: ["/bin/cat", path], expected: {stdoutIncludes: [tracked ? "initial" : "generation one"]},
+            argv: [process.execPath, "-e", "process.stdout.write(await Bun.file(process.argv[1]).text())", path], expected: {stdoutIncludes: [tracked ? "initial" : "generation one"]},
         }}, env);
         expect(JSON.parse(executed.stdout?.toString() ?? "").status).toBe("PASS");
         writeFileSync(env.QA_REPORT, qaReport("PASS"));
@@ -650,9 +696,10 @@ Then the approved dashboard is visible
 
     test("fails closed for incomplete or malformed QA run candidates", () => {
         const fx = fixture();
-        const empty = cli(fx, ["list"]);
+        const empty = cli(fx, ["list"], undefined, {SLUG: "", PARAX_PROJECT_SLUG: ""});
         expect(empty.exitCode, empty.stderr?.toString() ?? "").toBe(0);
         expect(JSON.parse(empty.stdout?.toString() ?? "")).toEqual({runs: []});
+        expect(existsSync(fx.stateRoot)).toBe(false);
 
         const runDir = join(
             fx.stateRoot,

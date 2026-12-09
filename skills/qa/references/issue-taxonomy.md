@@ -15,3 +15,10 @@ Use the narrowest label that describes the executed failure:
 
 Every issue names its execution record, assertion, expected result, actual result, impact, and evidence path.
 Source inspection may explain a failure but never creates one without executable proof.
+
+## Severity
+
+- `critical`: blocks a core flow, loses data, or crashes the application.
+- `high`: breaks a major function with no workaround.
+- `medium`: affects use but has a workaround.
+- `low`: a minor or cosmetic detail with little impact on use.

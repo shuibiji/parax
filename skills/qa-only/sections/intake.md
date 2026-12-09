@@ -3,7 +3,7 @@
 
 Confirm the requested behavior, expected result, target, environment, scope and permissions; ask only for missing decisions. Record the actual branch, commit and existing working changes. Leave staged, tracked and untracked work in place. Use the detected base, actual merge base, diff and commit intent to locate affected entries; report Git errors rather than treating them as an empty diff. A change to this checkout during inspection stops dependent work. Preserve the original run and differences for the user. Never reset, clean, stash, stage or commit.
 
-Discover only local/test targets for this project. External targets must be explicitly named. Use documented start commands and actual readiness. Production or uncertain targets default to non-mutating reads; target permission never authorizes checkout writes. If a command or its effects are unclear, confirm before execution. Where the read-only runtime or target permission precludes a required action, record UNVERIFIED and continue independent checks. If the request changes to repair or initialize tests, preserve the results, seal if eligible or give the exact open stopping point, and hand off to QA on the user's decision.
+Discover only local/test targets for this project. External targets must be explicitly named. Use documented start commands and actual readiness. Keep both the target and the checkout read-only throughout. Hand checks requiring target writes to `/qa` or record UNVERIFIED. If a command or its effects are unclear, confirm before execution. Where the read-only runtime or target permission precludes a required action, record UNVERIFIED and continue independent checks. If the request changes to repair or initialize tests, preserve the results, seal if eligible or give the exact open stopping point, and hand off to QA on the user's decision.
 
 ### Choose the inspection mode
 
@@ -241,7 +241,8 @@ For this exact Plan, reuse the full independent CASE if already read and checked
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
 const [root, plan] = process.argv.slice(1);
 const {basename, dirname} = await import("node:path");
-const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
+const {pathToFileURL} = await import("node:url");
+const {readPlanCase} = await import(pathToFileURL(`${root}/bin/parax-review-log.ts`).href);
 const snapshot = await Bun.stdin.json();
 const found = readPlanCase(basename(plan), snapshot.body, basename(dirname(plan)));
 console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?

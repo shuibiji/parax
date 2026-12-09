@@ -36,6 +36,13 @@ describe("QA generated contracts", () => {
         expect(ship.indexOf("{{QA_METHODOLOGY:ship}}")).toBeGreaterThan(ship.indexOf("{{SHIP_PLAN_VERIFICATION}}"));
     });
 
+    test("defines all four severity levels in the shared issue taxonomy", () => {
+        const taxonomy = read("skills/qa/references/issue-taxonomy.md");
+        for (const level of ["critical", "high", "medium", "low"]) {
+            expect(taxonomy).toMatch(new RegExp(`^- \`${level}\`: .+`, "m"));
+        }
+    });
+
     for (const skill of SKILLS) {
         test(`${skill} wires its execution phases and TODO permissions on both hosts`, () => {
             const dir = `skills/${skill}`;
@@ -69,28 +76,26 @@ describe("QA generated contracts", () => {
                 expect(workflow).toMatch(/parax-qa-run\.ts"? help/);
                 expect(workflow).toContain("evidence/visual/screenshots/<scenarioId>.png");
                 expect(workflow).toContain("evidence/visual/screenshots/S1.png");
-                expect(workflow).toContain("do not inspect `bin/` or `lib/` to infer aliases");
+                expect(workflow).toContain("skills/qa/references/issue-taxonomy.md");
+                expect(workflow).toContain("pathToFileURL(");
+                expect(workflow).not.toMatch(/WebSearch|Use Read to|Read\/show|screen Read/);
                 expect(workflow).not.toMatch(FORBIDDEN);
                 expect(workflow).not.toMatch(/[㐀-鿿]/);
                 expect(workflow.match(/## Shared QA Baseline\n/g)).toHaveLength(1);
+                const resume = workflow.indexOf("`run.runId`");
+                const inputsStart = workflow.indexOf("const {pathToFileURL}");
+                const todoCheck = workflow.indexOf('parax-todos.ts" check');
+                expect(todoCheck).toBeGreaterThan(-1);
+                expect(todoCheck).toBeLessThan(resume);
+                expect(resume).toBeLessThan(inputsStart);
                 if (skill === "qa") {
                     expect(workflow.match(/## Reproduced-failure Repair\n/g)).toHaveLength(1);
                     expect(workflow).toContain("Add or Skip");
                 } else {
                     expect(workflow).not.toContain("## Reproduced-failure Repair");
                     expect(workflow).toContain("Do not write, annotate, or complete any item");
-                    expect(workflow).toContain("Execute them through Phase 4 `record` after initialization.");
-                    const reuse = workflow.indexOf("Reuse an applicable TODO check from this inspection.");
-                    expect(reuse).toBeGreaterThan(-1);
-                    expect(workflow.indexOf('parax-todos.ts" check', reuse)).toBeGreaterThan(reuse);
-                    const resume = workflow.indexOf("Match the exact `run.runId` with `run.owner` equal to `qa-only` and `run.state` equal to `open`");
-                    expect(resume).toBeGreaterThan(-1);
-                    const selectInputs = workflow.indexOf("Select and consume the complete inputs");
-                    expect(selectInputs).toBeGreaterThan(-1);
-                    expect(selectInputs).toBeLessThan(resume);
-                    const checkout = workflow.indexOf("compare the available checkout evidence with intake");
-                    expect(checkout).toBeGreaterThan(-1);
-                    expect(workflow.indexOf("## Shared QA Baseline")).toBeGreaterThan(checkout);
+                    expect(workflow).toContain("target write");
+                    expect(workflow).toContain("UNVERIFIED");
                     const inputs = workflow.indexOf("const found = readPlanCase(");
                     expect(inputs).toBeGreaterThan(-1);
                     const validation = workflow.indexOf('parax-case-validate.ts" "$PLAN_FILE"', inputs);

@@ -60,6 +60,8 @@ type Execution = {
     fx: ReturnType<typeof setupSkillFixture>;
     stateRoot: string;
     home: string;
+    planPath: string | null;
+    casePath: string | null;
     before: ReturnType<typeof checkoutStateSnapshot>;
     result: SkillRunResult;
 };
@@ -96,6 +98,7 @@ async function execute(options: {
     );
     const env = {...process.env, HOME: home, PARAX_STATE_ROOT: stateRoot};
     let planPath: string | null = null;
+    let casePath: string | null = null;
     if (options.withPlan) {
         planPath = publishCasePlan(ROOT, fx.root, env, "Return the sum of two operands.", "Adding 2 and 3 returns 5.");
         const saved = Bun.spawnSync([process.execPath, "-e", `
@@ -105,7 +108,9 @@ async function execute(options: {
             console.log(JSON.stringify(savePlanCase(plan, snapshotDurablePlan(plan).body, body)));
         `, planPath, ADD_CASE], {cwd: fx.root, env});
         expect(saved.exitCode, saved.stderr.toString()).toBe(0);
-        expect(JSON.parse(saved.stdout.toString()).body).toBe(ADD_CASE);
+        const receipt = JSON.parse(saved.stdout.toString());
+        expect(receipt.body).toBe(ADD_CASE);
+        casePath = receipt.path;
     }
     const initInput = join(stateRoot, "init.json");
     const commandInput = join(stateRoot, "record-command.json");
@@ -159,7 +164,7 @@ async function execute(options: {
             PARAX_SESSION_KIND: "spawned",
         },
     });
-    return {skill: options.skill, fx, stateRoot, home, before, result};
+    return {skill: options.skill, fx, stateRoot, home, planPath, casePath, before, result};
 }
 
 /**
@@ -211,7 +216,13 @@ function receipts(calls: readonly ToolCall[], script: string, action: string) {
                 return [];
             }
             try {
-                return [{call, callIndex, argvIndex, lineIndex, receipt: JSON.parse(line)}];
+                const receipt = JSON.parse(line);
+                const matches = action === "init" ? typeof receipt.runDir === "string" && receipt.run?.state === "open"
+                    : action === "record" ? typeof receipt.id === "string" && Array.isArray(receipt.assertions)
+                    : action === "finalize" ? receipt.state === "finalized" && typeof receipt.runId === "string"
+                    : action === "check-current" ? typeof receipt.current === "boolean" && Array.isArray(receipt.reasons)
+                    : action === "write" && Array.isArray(receipt.records);
+                return matches ? [{call, callIndex, argvIndex, lineIndex, receipt}] : [];
             } catch {
                 return [];
             }
@@ -327,6 +338,7 @@ describeE2E("QA generated Skills", () => {
             expect(bashCommands(execution.result).join("\n")).not.toContain("parax-browser.ts");
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs.map((item) => item.run.overall)).toEqual(["PASS"]);
+            expect(runs[0]!.run.plan).toBeNull();
             checkBackendPass(runs[0]!.run);
             checkLedger(execution, runs[0]!.run);
             expect(checkoutStateSnapshot(execution.fx.root)).toEqual(execution.before);
@@ -357,6 +369,8 @@ describeE2E("QA generated Skills", () => {
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
+            expect(runs[0]!.run.plan?.path).toBe(execution.planPath!);
+            expect(runs[0]!.run.caseEvidence.path).toBe(execution.casePath);
             checkScenario(runs[0]!);
             checkBackendPass(runs[0]!.run);
             checkLedger(execution, runs[0]!.run);
@@ -393,6 +407,7 @@ describeE2E("QA generated Skills", () => {
             expect(runs).toHaveLength(1);
             const {run} = runs[0]!;
             expect(run.overall).toBe("PASS");
+            expect(run.plan).toBeNull();
             expect(run.issues).toHaveLength(1);
             const issue = run.issues[0]!;
             expect(issue.disposition).toBe("fixed");
@@ -465,6 +480,8 @@ describeE2E("QA generated Skills", () => {
             const runs = finalizedRuns(execution.stateRoot);
             expect(runs).toHaveLength(1);
             expect(runs[0]!.run).toMatchObject({overall: "PASS", caseEvidence: {status: "VALID"}});
+            expect(runs[0]!.run.plan?.path).toBe(execution.planPath!);
+            expect(runs[0]!.run.caseEvidence.path).toBe(execution.casePath);
             checkScenario(runs[0]!);
             checkBackendPass(runs[0]!.run);
             checkLedger(execution, runs[0]!.run);

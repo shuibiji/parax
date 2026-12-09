@@ -3,8 +3,8 @@
  * @fileoverview 管理 QA 运行的初始化执行记录和最终确认
  */
 
-import {readFileSync, realpathSync} from "node:fs";
-import {homedir} from "node:os";
+import {execFileSync} from "node:child_process";
+import {readFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 
 import {checkPlanCaseBody} from "../lib/case-artifact.ts";
@@ -18,6 +18,7 @@ import {
     finalizeQaRun,
     listQaRuns,
     readQaRun,
+    redactText,
     recordQaExecution,
     type QaOwner,
     type QaRun,
@@ -30,14 +31,15 @@ import {
 } from "../lib/qa-execution.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
 import {readPlanCase} from "./parax-review-log.ts";
-import {deriveSlug} from "./parax-slug.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // QA 运行 CLI 支持的命令
-export const QA_RUN_COMMANDS = [
+const QA_RUN_COMMANDS = [
     "help", "init", "record", "annotate", "finalize", "read", "list", "check-current", "discard",
 ] as const;
 // QA 运行 CLI 的机器可读调用合同
-export const QA_RUN_HELP = {
+const QA_RUN_HELP = {
     usage: "parax-qa-run <command>",
     commands: {
         help: {stdin: null, env: []},
@@ -90,6 +92,7 @@ export const QA_RUN_HELP = {
                     required: true,
                     url: "<http-or-https-url>",
                     method: "GET",
+                    mutationApproved: false,
                     expected: {httpStatus: 200, bodyIncludes: ["<text>"]},
                 },
             },
@@ -147,7 +150,7 @@ export const QA_RUN_HELP = {
         finalize: {stdin: null, env: ["QA_RUN_DIR", "QA_REPORT"]},
         read: {stdin: null, env: ["QA_RUN_DIR"]},
         list: {stdin: null, env: []},
-        "check-current": {stdin: null, env: ["QA_RUN_DIR"]},
+        "check-current": {stdin: null, env: ["QA_RUN_DIR"], optionalEnv: ["QA_TARGET_REVISION"]},
         discard: {stdin: null, env: ["QA_RUN_DIR"]},
     },
     notes: [
@@ -161,7 +164,7 @@ export const QA_RUN_HELP = {
 // QA 运行命令
 type QaRunCommand = (typeof QA_RUN_COMMANDS)[number];
 // QA 运行参数解析结果
-export type QaRunArgvResult = {ok: true; command: QaRunCommand} | {ok: false; error: string};
+type QaRunArgvResult = {ok: true; command: QaRunCommand} | {ok: false; error: string};
 
 /**
  * 解析 QA 运行 CLI 参数
@@ -179,19 +182,19 @@ export function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
 }
 
 /**
- * 返回 ParaX 状态根目录
- * @returns 状态根目录
+ * 读取当前 Git 工作树的根目录
  */
-function stateRoot(): string {
-    return process.env["PARAX_STATE_ROOT"]?.trim() || join(homedir(), ".parax");
+function repositoryRoot(): string {
+    return execFileSync("git", ["rev-parse", "--show-toplevel"], {encoding: "utf8"}).trim();
 }
 
 /**
  * 返回当前项目标识
+ * @param persistCache 是否保存推导出的项目标识
  * @returns 项目标识
  */
-function slug(): string {
-    return process.env["SLUG"]?.trim() || deriveSlug();
+function slug(persistCache: boolean): string {
+    return process.env["SLUG"]?.trim() || deriveSlug(process.cwd(), persistCache);
 }
 
 /**
@@ -298,11 +301,11 @@ function initRun(input: unknown) {
     if (typeof input.requestedTarget !== "string" || !input.requestedTarget.trim()) {
         throw new Error("requestedTarget is required");
     }
-    const repoRoot = realpathSync(process.cwd());
+    const repoRoot = repositoryRoot();
     const identity = planEvidence(nullableString(input.planPath, "planPath"));
     return createQaRun({
-        stateRoot: stateRoot(),
-        slug: slug(),
+        stateRoot: paraxStateRoot(),
+        slug: slug(true),
         owner: input.owner as QaOwner,
         ...identity,
         source: {
@@ -348,8 +351,9 @@ async function record(input: unknown) {
     }
     const runDir = requiredEnv("QA_RUN_DIR");
     const run = assertOpenRunIdentity(runDir);
-    const dirty = qaSourceDirty(process.cwd());
-    if (run.owner !== "qa" && (dirty !== run.source.dirty || qaSourceCommit(process.cwd()) !== run.source.commit)) {
+    const repoRoot = repositoryRoot();
+    const dirty = qaSourceDirty(repoRoot);
+    if (run.owner !== "qa" && (dirty !== run.source.dirty || qaSourceCommit(repoRoot) !== run.source.commit)) {
         throw new Error(`${run.owner} open run checkout identity is not current`);
     }
     let execution;
@@ -357,8 +361,12 @@ async function record(input: unknown) {
         if (!isRecord(input.spec)) {
             throw new Error("QA execute record requires spec");
         }
+        const {id} = input.spec;
+        if (run.executions.some((entry) => entry.id === id)) {
+            throw new Error(`QA execution identity conflict: ${input.spec.id}; read the recorded result`);
+        }
         execution = await executeQaRecord(input.spec as unknown as QaExecutionSpec, {
-            repoRoot: realpathSync(process.cwd()),
+            repoRoot,
             runtimeRoot: join(import.meta.dir, ".."),
             runDir,
         });
@@ -378,7 +386,11 @@ async function record(input: unknown) {
     } else {
         throw new Error("QA record type must be execute, not_applicable, or unverified");
     }
-    recordQaExecution(runDir, execution, dirty);
+    const endDirty = qaSourceDirty(repoRoot);
+    if (run.owner !== "qa" && endDirty !== run.source.dirty) {
+        throw new Error(`${run.owner} checkout mutation detected`);
+    }
+    recordQaExecution(runDir, execution, dirty || endDirty);
     return execution;
 }
 
@@ -397,15 +409,16 @@ function current(runDir: string) {
             runId: run.runId,
             current: false,
             overall: run.overall,
-            reasons: [`Plan/CASE/Design identity cannot be read: ${(error as Error).message}`],
+            reasons: [`Plan/CASE/Design identity cannot be read: ${redactText((error as Error).message)}`],
         };
     }
+    const repoRoot = repositoryRoot();
     return checkQaRunCurrent(runDir, {
-        repoRoot: process.cwd(),
+        repoRoot,
         casePath: identities.caseEvidence.path,
         designPaths: identities.designEvidence.paths,
-        commit: qaSourceCommit(process.cwd()),
-        dirty: qaSourceDirty(process.cwd()),
+        commit: qaSourceCommit(repoRoot),
+        dirty: qaSourceDirty(repoRoot),
         targetRevision: process.env["QA_TARGET_REVISION"]?.trim() || null,
     });
 }
@@ -420,6 +433,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     if (!parsed.ok) {
         process.stderr.write(`parax-qa-run: ${parsed.error}\n`);
         return 2;
+    }
+    if (parsed.command !== "help") {
+        assertAbsoluteStateRoot();
     }
     switch (parsed.command) {
         case "help":
@@ -446,10 +462,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         case "finalize": {
             const runDir = requiredEnv("QA_RUN_DIR");
             assertOpenRunIdentity(runDir);
+            const repoRoot = repositoryRoot();
             const finalized = finalizeQaRun(runDir, {
                 stagedReportPath: requiredEnv("QA_REPORT"),
-                endCommit: qaSourceCommit(process.cwd()),
-                endDirty: qaSourceDirty(process.cwd()),
+                endCommit: qaSourceCommit(repoRoot),
+                endDirty: qaSourceDirty(repoRoot),
             });
             process.stdout.write(`${JSON.stringify(finalized)}\n`);
             return finalized.overall === "PASS" ? 0 : finalized.overall === "FAIL" ? 2 : 3;
@@ -458,7 +475,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             process.stdout.write(`${JSON.stringify(readQaRun(requiredEnv("QA_RUN_DIR")))}\n`);
             return 0;
         case "list":
-            process.stdout.write(`${JSON.stringify({runs: listQaRuns(stateRoot(), slug())})}\n`);
+            process.stdout.write(`${JSON.stringify({runs: listQaRuns(paraxStateRoot(), slug(false))})}\n`);
             return 0;
         case "check-current": {
             const result = current(requiredEnv("QA_RUN_DIR"));
@@ -476,7 +493,7 @@ if (import.meta.main) {
     try {
         process.exitCode = await dispatch(process.argv.slice(2));
     } catch (error) {
-        process.stderr.write(`parax-qa-run: ${(error as Error).message}\n`);
+        process.stderr.write(`parax-qa-run: ${redactText((error as Error).message)}\n`);
         process.exitCode = 1;
     }
 }

@@ -3,11 +3,12 @@
  */
 import {spawnSync} from "node:child_process";
 import {existsSync, realpathSync} from "node:fs";
-import {basename, dirname, isAbsolute, join, relative, sep} from "node:path";
+import path, {basename, dirname, isAbsolute, join} from "node:path";
 
 import {validateBrowserNavigationUrl} from "./browser-commands.ts";
 import {
     readQaRun,
+    redactText,
     referenceQaVisualEvidence,
     writeQaEvidence,
     type QaAssertionResult,
@@ -22,7 +23,7 @@ import {
 } from "./design-visual-comparison.ts";
 
 // 单次执行可声明的预期结果
-export interface QaExpectedResult {
+interface QaExpectedResult {
     exitCode?: number;
     stdoutIncludes?: string[];
     stderrIncludes?: string[];
@@ -79,7 +80,7 @@ export type QaExecutionSpec =
     });
 
 // 执行记录所需的仓库与运行目录
-export interface QaExecutionContext {
+interface QaExecutionContext {
     repoRoot: string;
     runtimeRoot: string;
     runDir: string;
@@ -108,7 +109,7 @@ type ProcessRunner = (
 ) => Promise<QaProcessResult>;
 
 // 执行器可替换的外部依赖
-export interface QaExecutionDependencies {
+interface QaExecutionDependencies {
     runProcess?: ProcessRunner;
     fetch?: typeof fetch;
     now?: () => Date;
@@ -126,9 +127,10 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 const BROWSER_ENV = [
     "PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", "PARAX_CHROMIUM_PROFILE",
     "PARAX_BROWSER_EXECUTABLE_PATH", "PARAX_BROWSER_CDP_ENDPOINT", "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
+    "PARAX_BROWSER_HEADLESS", "PARAX_BROWSER_REPO_ROOT", "PARAX_BROWSER_CONTENT_FILTER", "XDG_RUNTIME_DIR",
 ] as const;
-// 视为写操作的请求方法
-const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+// 可在只读目标上执行的请求方法
+const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 // 执行记录标识格式
 const EXECUTION_ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -164,11 +166,16 @@ function assertExpected(value: unknown, kind: "process" | "http"): void {
     if (!expected) {
         throw new Error("QA execution expected assertions must be an object");
     }
+    const fields = kind === "process" ? ["exitCode", "stdoutIncludes", "stderrIncludes"] : ["httpStatus", "bodyIncludes", "headers"];
+    if (Object.keys(expected).some((key) => !fields.includes(key))) {
+        throw new Error(`invalid QA expected field for ${kind}`);
+    }
     if (expected.exitCode !== undefined && !Number.isInteger(expected.exitCode)) {
         throw new Error("QA expected exitCode must be an integer");
     }
     for (const key of ["stdoutIncludes", "stderrIncludes", "bodyIncludes"] as const) {
-        if (expected[key] !== undefined && !stringList(expected[key])) {
+        const values = expected[key];
+        if (values !== undefined && (!stringList(values) || values.includes(""))) {
             throw new Error(`QA expected ${key} must be a string array`);
         }
     }
@@ -221,7 +228,7 @@ function assertExecutionSpec(spec: unknown, run: QaRun): asserts spec is QaExecu
         || typeof value.required !== "boolean"
         || !(
             value.terminal === undefined
-            || typeof value.terminal === "boolean"
+            || value.terminal === true
         )
     ) {
         throw new Error("invalid QA execution spec identity");
@@ -330,11 +337,12 @@ function timeout(value: number | undefined): number {
  * @returns 子路径是否位于父目录内
  */
 function inside(parent: string, child: string): boolean {
-    const relativePath = relative(parent, child);
+    const relativePath = path.relative(parent, child);
     return relativePath === ""
         || (
             relativePath !== ".."
-            && !relativePath.startsWith(`..${sep}`)
+            && !relativePath.startsWith(`..${path.sep}`)
+            && !path.isAbsolute(relativePath)
         );
 }
 
@@ -422,10 +430,12 @@ async function defaultRunProcess(argv: string[], options: ProcessOptions): Promi
  * @param expected 预期文字
  */
 function textAssertion(name: string, actual: string, expected: string): QaAssertionResult {
-    const index = actual.indexOf(expected);
-    const excerpt = index >= 0 && actual.length > MAX_OUTPUT_CHARS
-        ? actual.slice(index, index + expected.length) : actual;
-    return {name, passed: index >= 0, expected, actual: bounded(excerpt)};
+    const passed = actual.includes(expected);
+    const output = redactText(actual);
+    const text = redactText(expected);
+    const visible = output.includes(text);
+    const excerpt = passed && output.length > MAX_OUTPUT_CHARS && visible ? text : output;
+    return {name, passed, expected: passed && !visible ? "[REDACTED]" : text, actual: bounded(excerpt)};
 }
 
 /**
@@ -449,9 +459,6 @@ function assertProcess(expected: QaExpectedResult, result: QaProcessResult): QaA
     }
     for (const value of expected.stderrIncludes ?? []) {
         assertions.push(textAssertion("stderr includes", result.stderr, value));
-    }
-    if (assertions.length === 0) {
-        throw new Error("QA process execution requires at least one explicit assertion");
     }
     return assertions;
 }
@@ -532,8 +539,8 @@ async function processRecord(
         cwd: options.cwd,
         started: result.started,
         exitCode: result.exitCode,
-        stdout: bounded(result.stdout),
-        stderr: bounded(result.stderr),
+        stdout: bounded(redactText(result.stdout)),
+        stderr: bounded(redactText(result.stderr)),
         timedOut: result.timedOut,
         error: result.error,
     });
@@ -544,14 +551,14 @@ async function processRecord(
             kind: spec.kind,
             scope: spec.scope,
             required: spec.required,
-            terminal: spec.terminal ?? true,
+            terminal: true,
             status: "UNVERIFIED",
             startedAt,
             finishedAt,
             exitCode: result.exitCode,
             assertions: [],
             evidence: [evidence],
-            unverifiedReason: unavailable,
+            unverifiedReason: redactText(unavailable),
         };
     }
     const assertions = assertProcess(spec.expected, result);
@@ -560,7 +567,7 @@ async function processRecord(
         kind: spec.kind,
         scope: spec.scope,
         required: spec.required,
-        terminal: spec.terminal ?? true,
+        terminal: true,
         status: statusFromAssertions(assertions),
         startedAt,
         finishedAt,
@@ -587,16 +594,13 @@ async function visualRecord(
     if (!run.plan || run.caseEvidence.status !== "VALID" || run.designEvidence.paths.length === 0) {
         throw new Error("QA visual execution requires exact Plan, CASE, and Design evidence");
     }
-    if (!Array.isArray(spec.comparisons) || spec.comparisons.length === 0) {
-        throw new Error("QA visual execution requires at least one comparison");
-    }
-    const identity = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
+    const resolvedRunDir = realpathSync(context.runDir);
     const pairs = new Set<string>();
-    const visualDir = join(context.runDir, "evidence", "visual");
+    const visualDir = join(resolvedRunDir, "evidence", "visual");
     const screenshotRoot = join(visualDir, "screenshots");
-    for (const comparison of spec.comparisons) {
+    const comparisons = spec.comparisons.map((comparison) => {
         const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
-        if (!identity.test(comparison.scenarioId) || !isAbsolute(comparison.sourcePath)
+        if (!EXECUTION_ID.test(comparison.scenarioId) || !isAbsolute(comparison.sourcePath)
             || pairs.has(pair) || !existsSync(comparison.screenshotPath)) {
             throw new Error(`invalid QA visual comparison: ${pair}`);
         }
@@ -604,11 +608,10 @@ async function visualRecord(
         if (!inside(screenshotRoot, screenshot)) {
             throw new Error("QA visual screenshot must stay inside the run visual screenshots directory");
         }
-        comparison.screenshotPath = screenshot;
         pairs.add(pair);
-    }
+        return {...comparison, screenshotPath: screenshot};
+    });
 
-    const resolvedRunDir = realpathSync(context.runDir);
     const qaRunsDir = dirname(resolvedRunDir);
     const projectDir = dirname(qaRunsDir);
     const projectsDir = dirname(projectDir);
@@ -616,7 +619,7 @@ async function visualRecord(
         throw new Error("QA run directory has an invalid project layout");
     }
     const baseEnv = explicitEnv({
-        PARAX_STATE_ROOT: dirname(projectsDir),
+        PARAX_STATE_ROOT: dirname(dirname(dirname(run.plan.path))),
         SLUG: basename(projectDir),
         VISUAL_COMPARISON_RUN_DIR: visualDir,
         VISUAL_COMPARISON_PLAN_FILE: run.plan.path,
@@ -646,10 +649,10 @@ async function visualRecord(
             env: {...baseEnv, ...extraEnv},
         });
         const result = {
-        ...rawResult,
-        stdout: bounded(rawResult.stdout),
-        stderr: bounded(rawResult.stderr),
-    };
+            ...rawResult,
+            stdout: bounded(redactText(rawResult.stdout)),
+            stderr: bounded(redactText(rawResult.stderr)),
+        };
         steps.push({command, result});
         return result;
     };
@@ -670,18 +673,14 @@ async function visualRecord(
                 kind: "visual",
                 scope: spec.scope,
                 required: spec.required,
-                terminal: spec.terminal ?? true,
+                terminal: true,
                 status: "UNVERIFIED",
                 startedAt,
                 finishedAt,
                 exitCode: initialized.exitCode,
                 assertions: [],
                 evidence: [evidence],
-                unverifiedReason: unavailable
-                    ?? (
-                        initialized.stderr.trim()
-                        || "visual comparison initialization failed"
-                    ),
+                unverifiedReason: redactText(unavailable ?? (initialized.stderr.trim() || "visual comparison initialization failed")),
             };
         }
         artifact = readVisualComparisonArtifact(visualDir);
@@ -695,29 +694,9 @@ async function visualRecord(
     if (requiredPairs.size !== pairs.size || [...requiredPairs].some((pair) => !pairs.has(pair))) {
         throw new Error("QA visual comparisons do not cover the exact CASE visual targets");
     }
-    if (artifact.requirements.some((item) => item.width > 2000 || item.height > 2000)) {
-        const finishedAt = timestamp(deps.now ?? (() => new Date()));
-        const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {steps});
-        const visual = referenceQaVisualEvidence(context.runDir, artifactPath);
-        return {
-            id: spec.id,
-            kind: "visual",
-            scope: spec.scope,
-            required: spec.required,
-            terminal: spec.terminal ?? true,
-            status: "UNVERIFIED",
-            startedAt,
-            finishedAt,
-            exitCode: null,
-            assertions: [],
-            evidence: [evidence, visual],
-            unverifiedReason: "approved visual target exceeds the 2000px executable boundary",
-        };
-    }
-
     if (artifact.status === "open") {
         const completed = new Map(artifact.results.map((item) => [`${item.scenarioId}:${item.sourcePath}`, item]));
-        for (const comparison of spec.comparisons) {
+        for (const comparison of comparisons) {
             const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
             const existing = completed.get(pair);
             if (existing) {
@@ -740,18 +719,14 @@ async function visualRecord(
                     kind: "visual",
                     scope: spec.scope,
                     required: spec.required,
-                    terminal: spec.terminal ?? true,
+                    terminal: true,
                     status: "UNVERIFIED",
                     startedAt,
                     finishedAt,
                     exitCode: compared.exitCode,
                     assertions: [],
                     evidence: [evidence],
-                    unverifiedReason: unavailable
-                        ?? (
-                            compared.stderr.trim()
-                            || `visual comparison failed for ${pair}`
-                        ),
+                    unverifiedReason: redactText(unavailable ?? (compared.stderr.trim() || `visual comparison failed for ${pair}`)),
                 };
             }
         }
@@ -765,18 +740,14 @@ async function visualRecord(
                 kind: "visual",
                 scope: spec.scope,
                 required: spec.required,
-                terminal: spec.terminal ?? true,
+                terminal: true,
                 status: "UNVERIFIED",
                 startedAt,
                 finishedAt,
                 exitCode: finalized.exitCode,
                 assertions: [],
                 evidence: [evidence],
-                unverifiedReason: unavailable
-                    ?? (
-                        finalized.stderr.trim()
-                        || "visual comparison finalization failed"
-                    ),
+                unverifiedReason: redactText(unavailable ?? (finalized.stderr.trim() || "visual comparison finalization failed")),
             };
         }
         artifact = readVisualComparisonArtifact(visualDir);
@@ -796,16 +767,16 @@ async function visualRecord(
             kind: "visual",
             scope: spec.scope,
             required: spec.required,
-            terminal: spec.terminal ?? true,
+            terminal: true,
             status: "UNVERIFIED",
             startedAt,
             finishedAt,
             exitCode: 3,
             assertions: [],
             evidence: [evidence, visual],
-            unverifiedReason: artifact.results.find(
+            unverifiedReason: redactText(artifact.results.find(
                 (item) => item.status === "UNVERIFIED",
-            )?.unverifiedReason ?? "visual comparison could not be verified",
+            )?.unverifiedReason ?? "visual comparison could not be verified"),
         };
     }
     const assertion = {
@@ -819,7 +790,7 @@ async function visualRecord(
         kind: "visual",
         scope: spec.scope,
         required: spec.required,
-        terminal: spec.terminal ?? true,
+        terminal: true,
         status: artifact.overall,
         startedAt,
         finishedAt,
@@ -866,20 +837,20 @@ async function httpRecord(
             kind: "http",
             scope: spec.scope,
             required: spec.required,
-            terminal: spec.terminal ?? true,
+            terminal: true,
             status: "UNVERIFIED",
             startedAt,
             finishedAt,
             exitCode: null,
             assertions: [],
             evidence: [evidence],
-            unverifiedReason: `QA HTTP request failed: ${(error as Error).message}`,
+            unverifiedReason: `QA HTTP request failed: ${redactText((error as Error).message)}`,
         };
     }
     const finishedAt = timestamp(deps.now ?? (() => new Date()));
     const headers = Object.fromEntries(response.headers.entries());
     const evidence = writeQaEvidence(context.runDir, spec.id, "result.json", {
-        url, method, status: response.status, headers, body: bounded(body),
+        url, method, status: response.status, headers, body: bounded(redactText(body)),
     });
     const assertions: QaAssertionResult[] = [];
     if (spec.expected.httpStatus !== undefined) {
@@ -895,19 +866,16 @@ async function httpRecord(
         assertions.push({
             name: `HTTP header ${name.toLowerCase()}`,
             passed: response.headers.get(name) === value,
-            expected: value,
-            actual: response.headers.get(name) ?? "<missing>",
+            expected: redactText(value, name),
+            actual: redactText(response.headers.get(name) ?? "<missing>", name),
         });
-    }
-    if (assertions.length === 0) {
-        throw new Error("QA HTTP execution requires at least one explicit assertion");
     }
     return {
         id: spec.id,
         kind: "http",
         scope: spec.scope,
         required: spec.required,
-        terminal: spec.terminal ?? true,
+        terminal: true,
         status: statusFromAssertions(assertions),
         startedAt,
         finishedAt,
@@ -936,7 +904,7 @@ export async function executeQaRecord(
         throw new Error("finalized QA run cannot execute a check");
     }
     if (spec.kind !== "visual") {
-        const writes = spec.kind === "http" ? WRITE_METHODS.has((spec.method ?? "GET").toUpperCase()) : spec.effect === "write";
+        const writes = spec.kind === "http" ? !READ_METHODS.has((spec.method ?? "GET").toUpperCase()) : spec.effect === "write";
         if (writes && (run.owner !== "qa" || !spec.mutationApproved)) {
             const reason = run.owner === "qa" ? "Target-specific write approval is missing" : `${run.owner} is read-only`;
             return {...qaUnverifiedRecord(spec.id, spec.kind, spec.scope, reason), required: spec.required};
@@ -1014,6 +982,6 @@ export function qaUnverifiedRecord(
         exitCode: null,
         assertions: [],
         evidence: [],
-        unverifiedReason: reason,
+        unverifiedReason: redactText(reason),
     };
 }

@@ -26,7 +26,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | Autoplan | [Publication and Handoff](autoplan-doc.md#publication-and-handoff) | 消费正式交付，区分候选、恢复点和中间保存 |
 | Consultation / Shotgun | [Consultation](design-consultation-doc.md)、[Shotgun](design-shotgun-doc.md) | 适用根设计系统、Plan 设计内容及明确选定的批准来源 |
 | Design HTML / Design Review | [Source Readers](design-html-doc.md#source-readers)、[Selected Reference Readers](design-review-doc.md#selected-reference-readers) | 严格读取选定成品或报告，源码和历史截图只是输入或线索 |
-| Implement | [Workflow Handoffs](implement-doc.md#workflow-handoffs) | 实际需求、代码及验证限制，实施完成不等于当前检查通过 |
+| Implement | [Workflow Handoffs](implement-doc.md#workflow-handoffs) | 实际需求、代码及验证限制，本轮检查另取执行证据 |
 | Review | [QA Input](review-doc.md#qa) | 交准确 owner、run 和报告，消费者自行核对当前性 |
 | Ship | [Ship Test Plan Artifact](ship-doc.md#ship-test-plan-artifact)、[Shared QA Methodology](scripts/resolvers/gen-qa-methodology.md) | 消费 Ship 交付的四节清单；历史只报告结果只作辅助，Ship 自行执行有界验证 |
 
@@ -38,7 +38,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | 正式 Plan | 生产者的规范项目路径与文件名 | 可选；`parax-plan.ts read-published` 返回完整九字段 |
 | 独立 CASE | `projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md` | 从准确 Plan 文件名取得身份，核对普通链接及完整 approvedMockups |
 | 工程 QA 清单 | `projects/<slug>/<user>-<branch>-eng-review-test-plan-<datetime>.md` | 经生产者 `parax-test-plan.ts read <file.md>` 读取四节内容 |
-| Ship QA 清单 | `projects/<slug>/<user>-<branch>-ship-test-plan-<datetime>.md` | 同一 read 校验来源、规范文件名及完整四节；不是执行结果 |
+| Ship QA 清单 | `projects/<slug>/<user>-<branch>-ship-test-plan-<datetime>.md` | 同一 read 校验来源、规范文件名及完整四节；实际结果取自本轮执行 |
 | 设计与选定历史材料 | 根 DESIGN.md、Plan 图片、成品、报告、旧 QA run | 各用所属 reader，按实际相关性消费 |
 | 当前 checkout | 实际仓库、HEAD、工作树和 Git 状态 | 读取现有工作作为本轮起点，并保持该状态 |
 | 本轮运行与报告 | `projects/<slug>/qa-runs/<uuid>/run.json`、同目录 `report.md` | owner=qa-only；初始化创建报告、持续更新、最后封存同一路径 |
@@ -62,8 +62,8 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
   → Browser 与已有测试准备
        ├─ 非页面 → 使用 command/http，不造页面证据或评分
        ├─ 需要 Browser → status；不可用停 Browser 路径，提示既有 setup
-       ├─ 已有测试和明确命令 → 只运行符合 checkout 只读边界的检查
-       ├─ 命令或副作用不明 → 确认；不能安全执行的边界为 UNVERIFIED
+       ├─ 已有测试和明确命令 → 只运行符合目标与 checkout 只读边界的检查
+       ├─ 命令或副作用不明 → 确认；执行受阻的边界为 UNVERIFIED
        └─ 没有测试框架 → 报告限制，推荐 QA 初始化，继续仍可执行的检查
   → 经验检索 → TODO check → 完整输入
        ├─ 经验读取失败 → 报原错，保留此前成功结果，继续独立检查
@@ -96,7 +96,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
        ├─ 已识别适用框架 → 按 QA Framework Checks 完整逐项检查，受阻项说明未验证原因
        ├─ 框架未识别／不适用 → 继续通用页面检查，说明专项覆盖范围
        ├─ 实际断言成立／不成立 → PASS／FAIL
-       ├─ 不能安全执行／真实不适用 → UNVERIFIED／NOT_APPLICABLE
+       ├─ 执行受阻／真实不适用 → UNVERIFIED／NOT_APPLICABLE
        ├─ 正式 CASE 有必需视觉映射 → 对应状态和 viewport 的本轮截图整组比较，缺必需映射整组 UNVERIFIED；无正式 CASE／无必需映射则略过比较，普通检查继续
        ├─ 工具启动／传输失败 → 沿公共重试规则，先分清是否已执行；确定性错误先处理原因
        └─ record 结果未明且后续依赖 → 按执行 ID 核实；已执行不重发，保留证据，只停依赖该记录的封存和交付
@@ -104,7 +104,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
        ├─ 初次证据已保存，产品异常且安全获准重复 → 同样条件再确认一次
        │    ├─ 再次出现 → 保存两次结果和复现步骤，同一问题只计一次
        │    └─ 未再现 → 保留两次结果及原 FAIL，说明尚未稳定复现
-       ├─ 不能安全重复／许可不足／确认受阻 → 说明未完成确认
+       ├─ 重复操作有副作用／许可不足／确认受阻 → 说明未完成确认
        └─ 保存失败或未明 → 保留证据，先停该问题的复现及依赖步骤，继续独立检查；只补确认未保存的内容
   → Phase 6 Wrap Up：完整报告、严重程度数量、主要问题、console 及适用页面评分
        ├─ 页面分项 → 沿 QA 现行分档直接计分，实际可算分项写现有 Findings；观察不足说明限制，不另问口径
@@ -125,7 +125,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 各阶段实际页面交互 → 每次之后读取 console
   ├─ 成功 → 保存新增错误和对应动作，页面未显示的 JS 错误也作为发现
   └─ 失败 → 保存诊断，按证据失败规则处理，不称没有错误
-实际截图产出 → Read 逐张查看并展示，响应式多图全部处理；读取或展示受阻说明限制
+实际截图产出 → 逐张查看并展示，响应式多图全部处理；读取或展示受阻说明限制
 运行中 checkout 改变 → 停依赖并保留原运行及差异，由用户处理；后续新检查用新运行
 上游要求需要修订 → 交准确输入、问题和停点；明确转交后由所属 Skill 处理
   └─ 返回 → 重读准确正式输入，变化则新建，保留旧记录
@@ -138,9 +138,9 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 
 先确认只报告需求、预期、目标、环境、范围和许可。已有未提交文件属于本轮初始状态，明确实际检查的是哪个 checkout；可以读取项目材料定位入口和启动命令、了解已有测试，也可读取用户选定的 HTML 作为预期材料。纯页面故障以实际观察、影响、复现和证据报告，不作源码诊断或提出修法。QA-only 保持业务 checkout 和 Git 状态不变，不提交、暂存、撤回或覆盖已有工作。
 
-通过 `BASE_BRANCH_DETECT` 消费真实基线，再使用实际 Git 差异和提交意图定位范围。Git 或 merge-base 失败必须报告，不能当空差异。需要改变源码、测试、配置、文档或待办时，保存现有结果并交由有相应权限的入口；QA-only 的运行 owner 始终保持 qa-only。
+通过 `BASE_BRANCH_DETECT` 消费真实基线，再使用实际 Git 差异和提交意图定位范围。Git 或 merge-base 失败必须报告，保留原诊断。需要改变源码、测试、配置、文档或待办时，保存现有结果并交由有相应权限的入口；QA-only 的运行 owner 始终保持 qa-only。
 
-目标发现只检查当前项目的 local/test 环境；外部目标由用户明确指定。生产或不确定目标默认非变更读取。表单提交、写 API、消息、付款、迁移、删除和其他真实副作用需要目标特定的明确许可；这项许可不放宽 checkout 只读边界。不能安全执行的必需检查为 UNVERIFIED。
+目标发现只检查当前项目的 local/test 环境；外部目标由用户明确指定。所有环境的目标与 checkout 全程只读。需写入目标的表单、API 或其他检查交 `/qa`，或记 UNVERIFIED。HTTP 只读方法为 GET、HEAD、OPTIONS。
 
 使用文档、配置和真实就绪信号确定启动与检查命令。命令未知先确认；可能写业务 checkout 且无法沿已有选项保持只读的命令不执行，将受影响检查记为未验证。模型不改项目配置或重写命令来掩盖副作用。
 
@@ -152,7 +152,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 
 先读业务项目 CLAUDE.md、TESTING.md、真实配置、声明脚本、Make target 和现有测试，包括源码内测试。有测试基础时沿用适用且明确的命令；命令不明先确认。没有框架时，在报告摘要说明缺少测试基础，推荐由 QA 初始化，继续可执行的 Browser、HTTP 或既有命令检查。QA-only 不安装依赖、生成测试或改动 CI、测试说明和拒绝标记。
 
-认证复用真实可达的现有会话。受阻时沿既有 handoff/resume，用户完成后再验证实际恢复；不能以登录页可见当业务页面可达。凭证不进入 Plan、CASE、命令参数、报告、截图或证据；认证文件不由本入口读取、复制或修改。获准 Cookie 导入仍服从既有目标和认证边界。
+认证复用真实可达的现有会话。受阻时沿既有 handoff/resume，用户完成后再验证实际恢复；以实际业务页面核对可达性。凭证不进入 Plan、CASE、命令参数、报告、截图或证据；认证文件不由本入口读取、复制或修改。获准 Cookie 导入仍服从既有目标和认证边界。
 
 准备后使用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md#flow)，正常无记录就继续；读取失败报原错，保留已成功的结果，继续当前检查。通过 `TODOS_POLICY:read` 使用已有的有效 check 结果，缺少时才查。相关 open 项进入实际检查，completed 仅作历史；missing 略过，坏文件或读取失败只停待办依赖并报告。全程不写 TODO。
 
@@ -164,7 +164,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 |---|---|
 | 公共选择结果允许独立继续 | 使用既有 planPath=null，从明确需求设计真实断言，保留真实缺席或错误说明 |
 | 需要选择 Plan | 沿用已选准确路径和仍适用的完整快照，缺所需快照时严格读取；其余选择、相关性和失败出口沿 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) |
-| 准确 Plan／只有部分评审 | 使用本次完整九字段正式快照，缺少时才读；核对适用需求、验收、工程约束及两类失败模式；任务列表不是全部需求 |
+| 准确 Plan／只有部分评审 | 使用本次完整九字段正式快照，缺少时才读；核对适用需求、验收、工程约束及两类失败模式；任务列表仅供定位 |
 | 可选上游没有做／真正缺少产物 | 从已有 Plan 或直接需求继续，说明本次证据和覆盖限制 |
 | 必需预期未定／选定材料损坏或冲突／正式结果未发布 | 停止依赖该输入的检查，报告准确问题，不自行换源或当作缺席 |
 | 独立 CASE 文件与引用都无 | NOT_PROVIDED，继续验证已有要求，不声称正式 CASE 覆盖 |
@@ -198,9 +198,9 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 
 ### Phase 4 Explore
 
-完整承接 [Initialize and Execute](qa-doc.md#initialize-and-execute) 的四类执行器、页面探索、console、截图与证据规则。Full 完整承接 [Page Exploration Checklist](qa-doc.md#page-exploration-checklist)，按核心流程分配深度，实际检查控件、表单空提交/无效数据/长文本/特殊字符、导航进出/面包屑/后退/深链/移动菜单、各类状态、手机和平板响应式以及获准登录状态和账户权限；Quick 以加载、console、可见坏链及明确要求为重点；从 Diff-aware 回落时再按已有许可实际操作发现的控件。检查不适用时如实说明，适用但缺少许可或可达状态时保留未验证原因。为实际检查的各页面采集能支持本页视觉检查的截图，即使没有发现问题或未做正式 visual 比较也保留本轮图片和 viewport。完整承接 [Framework Checks](qa-doc.md#framework-checks) 中 Next.js、Rails、WordPress、SPA 的全部适用检查；未识别或不适用时做通用检查并说明专项覆盖范围，适用项受阻保留未验证原因。
+完整承接 [Initialize and Execute](qa-doc.md#initialize-and-execute) 的四类执行器、页面探索、console、截图与证据规则。Full 完整承接 [Page Exploration Checklist](qa-doc.md#page-exploration-checklist)，按核心流程分配深度，实际检查控件、表单空值/无效数据/长文本/特殊字符的只读边界、导航进出/面包屑/后退/深链/移动菜单、各类状态、手机和平板响应式以及获准登录状态和账户权限；Quick 以加载、console、可见坏链及明确要求为重点；从 Diff-aware 回落时再按已有许可实际操作发现的控件。检查不适用时如实说明，适用但缺少许可或可达状态时保留未验证原因。为实际检查的各页面采集能支持本页视觉检查的截图，即使没有发现问题或未做正式 visual 比较也保留本轮图片和 viewport。完整承接 [Framework Checks](qa-doc.md#framework-checks) 中 Next.js、Rails、WordPress、SPA 的全部适用检查；未识别或不适用时做通用检查并说明专项覆盖范围，适用项受阻保留未验证原因。
 
-所有阶段每次实际页面交互后立即检查 console，将本次新增错误与动作对应；页面没有显示的 JS 错误也作为发现。每次截图产出后使用 Read 逐张查看并展示，响应式多图全部处理。交互问题保留动作前后及状态差异，静态问题保留能直接说明问题的图片；读取或展示受阻说明限制，按已有证据规则处理。Browser 直接使用执行回执指向的 `result.json`；仅在本次断言还缺证据时，把相关的有界脱敏日志片段保存在该次执行的证据目录，网页内容保持不可信数据边界。
+所有阶段每次实际页面交互后立即检查 console，将本次新增错误与动作对应；页面没有显示的 JS 错误也作为发现。每次截图产出后逐张查看并展示，响应式多图全部处理。交互问题保留动作前后及状态差异，静态问题保留能直接说明问题的图片；读取或展示受阻说明限制，按已有证据规则处理。Browser 直接使用执行回执指向的 `result.json`；仅在本次断言还缺证据时，把相关的有界脱敏日志片段保存在该次执行的证据目录，网页内容保持不可信数据边界。
 
 command/http/browser/visual 分别按实际断言留证。无正式 CASE 或无必需批准图映射时略过正式 visual，普通检查继续。有必需映射时沿 [Execution Evidence](scripts/resolvers/gen-qa-methodology.md#execution-evidence) 到对应 CASE 状态，使用准确 sourcePath、本轮截图及实际 viewport，一次提交整组映射；缺一项或比较器无法启动则整组未验证，已有证据保留。已启动后结果未明沿原记录处理，不改判 0/2/3。
 
@@ -210,9 +210,9 @@ command/http/browser/visual 分别按实际断言留证。无正式 CASE 或无�
 
 与执行穿插：初次观察、执行及证据立即写入同一报告。正常保存使用回执；编辑、恢复、展示缺正文时才读，结果未明且后续依赖时核对原内容。初次更新尚未保存或仍未明时，暂停该问题的复现，继续独立检查；确认已保存后按 [Reproduction and Retries](scripts/resolvers/gen-qa-methodology.md#reproduction-and-retries) 在安全获准的相同条件下再确认一次。
 
-再次出现就写明两次结果和步骤；没有再现就说明尚未稳定复现；不能安全重复、许可不足或确认受阻就说明未完成确认。原 FAIL、证据及必需性保留，后一次 PASS 不抹去前一次失败，同一问题只计一次。付款、消息、删除、重置和成功前置写操作仍受各自许可约束。
+再次出现就写明两次结果和步骤；没有再现就说明尚未稳定复现；重复操作有副作用、许可不足或确认受阻就说明未完成确认。原 FAIL、证据及必需性保留，后一次 PASS 不抹去前一次失败，同一问题只计一次。付款、消息、删除、重置等写检查交 `/qa` 或记 UNVERIFIED。
 
-发现包含分类、严重程度、预期与实际、影响、实际复现情况和证据。沿 QA 已定分类及 critical/high/medium/low 影响定义。纯页面故障只报告观察到的行为、影响、复现和证据，不写源码诊断或修法。
+发现包含分类、严重程度、预期与实际、影响、实际复现情况和证据。分类和四级严重度见 [Issue Taxonomy](../skills/qa/references/issue-taxonomy.md#severity)。纯页面故障只报告观察到的行为、影响、复现和证据，不写源码诊断或修法。
 
 ### Phase 6 Wrap Up
 
@@ -220,7 +220,7 @@ command/http/browser/visual 分别按实际断言留证。无正式 CASE 或无�
 
 Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未验证及评分变化。通过内容和证据识别同一问题，不只比编号；旧问题已不出现不表示本轮实施了修复，当前运行也不重演旧修复历史来凑执行记录。不可比或现有接口无法表达真实比较时停止比较依赖并说明限制。
 
-使用同一八节报告：Fixes and Regression 如实说明本轮未修复及适用的旧基线比较，Deferred Work 记录未解决问题和原因，TODO 保持只读；open 阶段说明停点，封存时 Final Status 的首个正文值与机器终态一致。报告完整内容向用户展示，路径不能替代结果正文。
+报告采用 [Fixed Report](qa-doc.md#fixed-report) 的格式与字节校验，read/list 无写锁。仅记录普通发现；修复类注记归 `/qa`。使用同一八节报告：Fixes and Regression 如实说明本轮未修复及适用的旧基线比较，Deferred Work 记录未解决问题和原因，TODO 保持只读；open 阶段说明停点，封存时 Final Status 的首个正文值与机器终态一致。报告完整内容向用户展示，同时给出报告路径。
 
 ## Finalization and Handoff
 
@@ -246,7 +246,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | Full／Quick／Diff-aware | 沿共同模式检查 | Quick 查首页及主要导航可见坏链、加载和 console；差异无法定位页面时回落 Quick，并按已有许可操作发现的控件 | 明确要求及 CASE 不漏，纯非页面走真实边界 |
 | Regression | 准确旧 finalized run 作比较 | 当前 Full 后对照真实问题和评分 | 不可比停依赖，不重演旧错误，不冒称本轮修复 |
 | Browser 不可用／非页面 | 停 Browser 路径／使用真实边界 | status、setup 指引或 command/http | 未启动不当产品 FAIL |
-| 测试基础存在／命令不明／没有框架 | 沿用只读检查／确认／报告并推荐 QA | 读实际配置和测试，检查命令副作用 | 不安装或改配置，不能安全执行为 UNVERIFIED |
+| 测试基础存在／命令不明／没有框架 | 沿用只读检查／确认／报告并推荐 QA | 读实际配置和测试，检查命令副作用 | 不安装或改配置，执行受阻为 UNVERIFIED |
 | 经验查询失败／TODO missing 或错误 | 保留成功经验并继续／略过／报错只停待办依赖 | 相关 open 项进入检查，使用有效 check 返回 | 不当空历史，TODO 只读 |
 | 无 Plan／部分上游／真缺席 | 从直接需求或已有正式材料检查 | null 分支或完整 strict read | 不强制补跑上游，不伪造覆盖 |
 | Plan 待选／清单多候选 | 按所属规则准确选择 | 显式或携带路径优先，清单核对内容 | 未决定停选择，不以 mtime 代选 |
@@ -259,14 +259,14 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | 已封存仅余收尾／要检查新输入、变化的 checkout 或其他 owner | 直接续未完成消费／新建本 owner 运行 | 不混用旧身份或证据 | 旧记录保留 |
 | init 结果未明／初次报告尚未写或未保存／恢复需用的原报告坏或丢失 | 依赖身份时先按原输入核实／确认已建且未执行才原处补建／停依赖 | 使用 init.runDir、init.run.runId；确认未创建才重试 init | 不覆盖旧报告或另建运行掩盖错误 |
 | 认证可达／受阻 | 真实会话／用户接管 | handoff/resume 及实际落点 | 无凭证泄露或假可达 |
-| 断言成立／失败／不能执行／不适用 | 保留四种实际状态 | 对应 executor、record 与断言 | CLI 成功不等于业务通过，依赖失败不制造产品 FAIL |
+| 断言成立／失败／执行受阻／不适用 | 保留四种实际状态 | 对应 executor、record 与断言 | 业务结果取自实际断言，依赖失败不制造产品 FAIL |
 | Full 逐页检查／Quick／不适用或受阻 | 完整实际操作／核心冒烟／说明范围和限制 | 承接 QA Page Exploration Checklist 的全部适用项及表单、导航边界 | 不扩大目标许可，受阻不冒充边界覆盖 |
-| 页面实际交互／console 读取失败 | 每次之后检查／保留诊断 | 保存新增错误与动作 | 无可见错误不等于无 JS 错误，读失败不当空 |
+| 页面实际交互／console 读取失败 | 每次之后检查／保留诊断 | 保存新增错误与动作 | 另查 console 中的 JS 错误，读失败不当空 |
 | 初始页面／逐页检查／截图展示受阻 | Orient 和 Explore 实际采集，逐张展示／说明限制 | 初始图及各检查页面图片保存为本轮证据，真实 viewport，Read 全部响应式输出 | 无发现也采集，采集或读取失败按证据规则处理，不漏图、不只列路径 |
 | 适用框架／未识别或不适用／受阻 | 完整专项检查／通用检查并说明范围／保留未验证原因 | 按 QA Framework Checks 承接四类框架全部适用项 | 保持实际目标、权限和性能预算，无凭空专项通过 |
 | 正式 visual／无正式 CASE 或无必需映射／缺必需映射 | 按整组比对／略过正式比较／整组未验证 | 准确 CASE 状态、映射、本轮截图和 viewport；保留实际 0/2/3 | 不另交子集，普通观察照常，展示失败不改已得结果 |
 | 工具启动或传输失败／初次出现产品异常 | 工具按公共重试规则，已执行不重发；初次证据先保存再在已有许可内确认 | 结果未明先核实；只对确认未执行且仍获准的工具动作重试 | 业务 FAIL 不改成工具失败 |
-| 再次出现／未再现／不能确认 | 保存两次结果／说明不稳定／说明限制 | 各次执行对应同一发现，报告即时更新 | 原 FAIL、证据和必需性保留，问题只计一次 |
+| 再次出现／未再现／确认受阻 | 保存两次结果／说明不稳定／说明限制 | 各次执行对应同一发现，报告即时更新 | 原 FAIL、证据和必需性保留，问题只计一次 |
 | 命令、记录或报告保存未明／实际出错 | 保留诊断和成功部分；后续需用才按执行 ID 或准确报告核实 | 已执行动作不重发，确认能单独补存才补；初次更新未保存只停该问题复现，必需更新未保存不封存 | 继续独立检查 |
 | 页面有观察／观察不足／无发现 | 按现行 QA 分档在 Findings 存实际分项／说明限制／如实记零 | 可比基线分数下降时于 Fixes and Regression 提示并列前后值 | 不问评分口径，不改机器状态 |
 | 运行中 checkout 改变 | 停依赖，保留原运行、报告和差异，由用户处理 | 既有只读校验及诊断；后续新检查使用新运行 | 不 reset、clean、stash 或覆盖现场 |
@@ -274,7 +274,7 @@ Regression 比较准确旧 run 与本轮的真实已修、新增、仍在、未�
 | current true/false／非法或失败 | 如实消费状态和原因／停 Ledger 依赖 | 现有目标版本依据传 QA_TARGET_REVISION；新依据未纳入时重查，沿用仍适用结果 | 未知版本披露实际范围 |
 | Ledger 回执可用／写入失败或结果未明／经验保存失败 | 沿用回执／沿用 [Review Log Flow](scripts/resolvers/gen-parax-review-log.md#flow) 核实和补写／报错跳过 | 补写沿原 Plan、分支、提交、有效输入及已有次数，独立交接继续 | 不删正式 run，不重跑检查 |
 | 中断／取消／删除请求 | 保留／保留／仅明确指定的 open | 原报告与执行证据、既有 discard | finalized 保留，恢复不重放成功副作用 |
-| 公共接口与合同冲突 | 报缺口并停依赖 | 生产者严格 reader 和既有运行接口 | 停止不是接通成功 |
+| 公共接口与合同冲突 | 报缺口并停依赖 | 生产者严格 reader 和既有运行接口 | 保留未接通的依赖 |
 | 下游交接 | 准确结果及权限分别交接 | QA、Review、Ship 按各自合同消费 | 不自动修复或取得发布准入 |
 
 ## Shared Building Blocks
@@ -303,7 +303,7 @@ Frontmatter 保留 qa-only、tier 2 和现有版本归属，描述只报告的�
 |---|---|
 | 两入口共同业务 | 两份合同、参考全文、全部占位、绑定生成器、调用命令和前言等级逐项配对；相同检查在两份执行分段均可达 |
 | 正文、图、表 | 每个分支的处理、执行和失败出口一致；方案引用落实为完整业务正文 |
-| 只报告与目标副作用 | 已有 dirty checkout 保留，源码/配置/测试/文档/TODO/Git 不变；目标授权不能放宽 checkout 只读 |
+| 只报告与目标副作用 | 已有 dirty checkout 保留，源码/配置/测试/文档/TODO/Git 不变；目标和 checkout 全程只读，需写目标的检查交 `/qa` 或记 UNVERIFIED |
 | 上游组合 | 无 Plan、只有 Plan、部分评审、CASE 存在但未收尾、真缺席、错链、坏 reader、缺图、测试清单歧义、所需产物未发布 |
 | 实际执行 | 四种边界及混合范围，准确断言、状态、认证与依赖失败；Orient 采集初始图、Explore 各检查页面无发现也取图，完整逐页实际操作、表单/导航边界、响应式/认证及框架专项，不适用或受阻说明限制；所有阶段逐次 console、全部截图 Read 展示 |
 | 复现与报告 | 初次更新已保存再按许可确认一次；未再现或受阻时保留原 FAIL 和证据，同一问题只计一次；写入沿用回执，恢复或展示缺正文才读 |
@@ -311,4 +311,4 @@ Frontmatter 保留 qa-only、tier 2 和现有版本归属，描述只报告的�
 | 只报告收尾 | 按实际可算分项和严重程度汇总，在同一报告保留评分变化；实际封存并取得 currentness 后沿用 Ledger 回执。封存后续做不重启检查、不改项目文件 |
 | 下游与措辞 | 准确结果交 QA/Review/Ship，权限不继承；实现正文说明实际动作与边界，清理无关排除说明及因此失去生产消费者的遗留内容 |
 
-静态审查不是产品运行验收。实施阶段先做本合同定向免费验证；Browser、全量和付费 E2E 另按明确授权执行。完成按同一版代码的免费及获准付费各两轮完整通过确认，未执行、失败、跳过和超时如实记录。
+产品运行单独验收。实施阶段先做本合同定向免费验证；Browser、全量和付费 E2E 另按明确授权执行。完成按同一版代码的免费及获准付费各两轮完整通过确认，未执行、失败、跳过和超时如实记录。
