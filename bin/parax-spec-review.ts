@@ -15,7 +15,6 @@ import {basename, dirname, join, resolve} from "node:path";
 import {paraxStateRoot} from "../lib/project-settings.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
 
-const MAX_INPUT_BYTES = 64 * 1024;
 // 可以写入 Spec Review 统计的 Skill
 const SPEC_REVIEW_SKILLS = ["plan", "plan-review"] as const;
 const INPUT_FIELDS = [
@@ -58,13 +57,12 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * 严格读取受限文本文件
+ * 读取使用 LF 换行的 UTF-8 文本
  * @param path 文件路径
  * @param label 错误标签
- * @param maxBytes 最大字节数
  * @returns 规范 UTF-8 文本
  */
-function readStrictText(path: string, label: string, maxBytes: number): string {
+function readStrictText(path: string, label: string): string {
     let stats;
     try {
         stats = lstatSync(path);
@@ -73,9 +71,6 @@ function readStrictText(path: string, label: string, maxBytes: number): string {
     }
     if (!stats.isFile()) {
         throw new Error(`${label} must be a regular file: ${path}`);
-    }
-    if (stats.size > maxBytes) {
-        throw new Error(`${label} exceeds ${maxBytes} bytes: ${path}`);
     }
     const bytes = readFileSync(path);
     let text: string;
@@ -137,7 +132,7 @@ export function parseSpecReviewInput(value: unknown): SpecReviewInput {
  * @returns 规范统计输入
  */
 function readInput(path: string): SpecReviewInput {
-    const text = readStrictText(resolve(path), "Spec Review input", MAX_INPUT_BYTES);
+    const text = readStrictText(resolve(path), "Spec Review input");
     let value: unknown;
     try {
         value = JSON.parse(text) as unknown;

@@ -194,7 +194,7 @@ describe("planning-review interruption recovery", () => {
 
     test("Implement requires corrective reviews for the selected Plan", () => {
         const text = readFileSync(join(ROOT, "skills/implement/SKILL.md.tmpl"), "utf8");
-        expect(text).toContain("for incorrect CASE, /plan-case-review");
+        expect(text).toContain("for incorrect CASE, `/parax-plan-case-review`");
         expect(text).toContain("Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity");
         expect(text).toMatch(/No applicable record[\s\S]*explicitly continue for this run[\s\S]*without writing a false pass/);
     });

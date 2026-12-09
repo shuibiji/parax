@@ -194,6 +194,14 @@ describe("Plan Direction artifact", () => {
         expect(readFileSync(path, "utf8")).toContain("Recover without operator intervention.");
     });
 
+    test("rejects a relative state root before writing in the repository", () => {
+        const value = fixture();
+        const result = run({...value, state: "relative"}, ["bun", CLI, "write", input(value)]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("ParaX state root must be absolute");
+        expect(existsSync(join(value.repo, "relative"))).toBe(false);
+    });
+
     test("returns none for empty history in a local repository without an origin", () => {
         const value = fixture();
         git(value, "remote", "remove", "origin");

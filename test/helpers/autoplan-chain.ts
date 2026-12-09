@@ -1,9 +1,8 @@
 /**
- * @fileoverview 提供 Autoplan 串联测试的转录和台账断言助手
+ * @fileoverview 提供 Autoplan 串联测试的台账读取和断言助手
  */
 import {spawnSync} from "node:child_process";
 import {join} from "node:path";
-import type {ToolCall} from "./session-runner.ts";
 
 /**
  * Autoplan 台账记录的测试读取形状
@@ -13,65 +12,6 @@ export interface AutoplanLedgerRecord {
     phase?: string;
     ts?: string;
     via?: string;
-}
-
-/**
- * 收集同一助手消息中的并行工具调用
- * @param transcript 会话转录事件
- * @returns 每条消息中的工具名称
- */
-export function sameMessageToolGroups(
-    transcript: readonly Record<string, unknown>[],
-): string[][] {
-    const groups: string[][] = [];
-    for (const event of transcript) {
-        if (event["type"] !== "assistant") {
-            continue;
-        }
-        const content = (event["message"] as {content?: unknown[]} | undefined)
-            ?.content ?? [];
-        const names = content.flatMap((item) => {
-            const block = item as {type?: string; name?: string};
-            return block.type === "tool_use" && block.name ? [block.name] : [];
-        });
-        if (names.length > 1) {
-            groups.push(names);
-        }
-    }
-    return groups;
-}
-
-/**
- * 统计成功的评审台账写入调用
- * @param calls 工具调用记录
- * @returns 写入次数
- */
-export function ledgerWriteInvocations(calls: readonly ToolCall[]): number {
-    return calls.reduce((count, call) => {
-        if (call.tool !== "Bash" || call.resultStatus !== "success") {
-            return count;
-        }
-        const command = String(call.input["command"] ?? "");
-        return count + [
-            ...command.matchAll(/parax-review-log\.ts["']?\s+write\b/g),
-        ].length;
-    }, 0);
-}
-
-/**
- * 判断 Autoplan 的退出状态是否允许继续
- * @param exitReason 会话退出原因
- * @param finalPhaseSeen 是否已观察到最终阶段
- * @returns 是否可以继续
- */
-export function chainExitCanProceed(
-    exitReason: string,
-    finalPhaseSeen: boolean,
-): boolean {
-    if (exitReason === "timeout") {
-        return finalPhaseSeen;
-    }
-    return exitReason === "stopped_early" || exitReason === "success";
 }
 
 /**
@@ -103,7 +43,7 @@ export function readAutoplanLedgerRecords(
     projectRoot: string,
     runtimeRoot: string,
 ): AutoplanLedgerRecord[] {
-    const output = spawnSync(
+    const result = spawnSync(
         "bun",
         [join(runtimeRoot, "bin", "parax-review-log.ts"), "read"],
         {
@@ -116,8 +56,11 @@ export function readAutoplanLedgerRecords(
                 PARAX_STATE_ROOT: join(projectRoot, ".parax"),
             },
         },
-    ).stdout ?? "";
-    const body = output.split("---HEAD---")[0]?.trim() ?? "";
+    );
+    if (result.error || result.status !== 0) {
+        throw new Error(`review log read failed (${result.error?.message ?? result.status}): ${result.stderr?.trim() ?? ""}`);
+    }
+    const body = result.stdout.split("---HEAD---")[0]?.trim() ?? "";
     if (!body) {
         return [];
     }

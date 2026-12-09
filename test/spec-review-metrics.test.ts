@@ -180,9 +180,11 @@ describe("Spec Review analytics", () => {
         expect(records[1]).toMatchObject({iterations: 1, quality_score: 10});
     });
 
-    test("records the plan skill when /plan writes the statistic", () => {
+    test("records the plan skill with valid metrics input larger than 64 KiB", () => {
         const value = fixture();
-        const result = run(value, ["bun", CLI, "write", "plan", value.plan, input(value)]);
+        const path = input(value);
+        writeFileSync(path, " ".repeat(64 * 1024) + readFileSync(path, "utf8"));
+        const result = run(value, ["bun", CLI, "write", "plan", value.plan, path]);
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const output = JSON.parse(result.stdout.toString()) as {record: Record<string, unknown>};
         expect(output.record).toMatchObject({

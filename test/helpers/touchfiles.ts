@@ -340,6 +340,7 @@ const suiteDependencies: Record<string, string[]> = {
     ],
 
     "test/skill-e2e-qa.test.ts": [
+        "bin/parax-test-plan.ts", "lib/test-plan.ts",
         "test/helpers/command-file-operands.ts",
         "test/helpers/plan-case-fixture.ts", "test/helpers/skill-coverage-registry.ts",
         "skills/qa/**", "skills/qa-only/**", "scripts/resolvers/gen-qa-methodology.ts",
@@ -351,6 +352,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // Autoplan 无界面链覆盖固定阶段和适用评审
     "test/skill-e2e-autoplan-chain.test.ts": [
+        "bin/parax-test-plan.ts", "lib/test-plan.ts",
         "test/fixtures/autoplan-chain.ts", "test/helpers/autoplan-chain.ts",
         "test/helpers/transcript-analysis.ts",
         "skills/plan-design-review/SKILL.md", "skills/plan-design-review/SKILL.md.tmpl",
@@ -461,6 +463,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 流水线主干
     "test/skill-e2e-main-workflows.test.ts": [
+        "bin/parax-test-plan.ts", "lib/test-plan.ts",
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "test/helpers/skill-coverage-registry.ts", "test/helpers/autoplan-chain.ts",
         "test/helpers/transcript-analysis.ts",
@@ -526,6 +529,7 @@ const suiteDependencies: Record<string, string[]> = {
 
     // 三条短链接力、五阶段连续流程和 implement 的三种 case 状态共用真实仓库与 HOME。
     "test/skill-e2e-pipeline-handoffs.test.ts": [
+        "bin/parax-test-plan.ts", "lib/test-plan.ts",
         "scripts/resolvers/preamble/gen-preamble-bash.ts",
         "scripts/resolvers/gen-plan-sections.ts",
         "scripts/resolvers/preamble/gen-plan-mode.ts",

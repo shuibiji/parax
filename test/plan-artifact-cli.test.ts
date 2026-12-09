@@ -746,7 +746,7 @@ describe("plan artifact CLI", () => {
             malformedRestore,
         );
         expect(malformed.status).toBe(2);
-        expect(malformed.stderr).toContain("fixed nodes are missing or duplicated");
+        expect(malformed.stderr).toContain("Plan restore fixed nodes are invalid");
         expect(readFileSync(malformedStage.body, "utf8")).toBe(malformedBefore);
 
         const staleFixture = fixture();

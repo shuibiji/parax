@@ -139,7 +139,11 @@ describe("engineering scope challenge", () => {
     });
 
     test("accepted reductions update the existing fields and read back the staged Plan", () => {
-        expect(PLAN_ENG).toContain("`narrowestWedge`, `nonGoals` or `recommendedApproach`; mode is `SCOPE_REDUCED`");
+        const step = PLAN_ENG.split("## Step 0: Scope Challenge")[1]!.split("## Section self-check")[0]!;
+        expect(orderProblems(step, [
+            "`narrowestWedge`, `nonGoals` or `recommendedApproach`",
+            'update-base "$PLAN_TEMP"', 'read-revision "$PLAN_TEMP"', "mode is `SCOPE_REDUCED`",
+        ])).toEqual([]);
         expect(PLAN_ENG_REVIEW).toContain('update-base "$PLAN_TEMP"');
         expect(PLAN_ENG_REVIEW).toContain('read-revision "$PLAN_TEMP"');
     });

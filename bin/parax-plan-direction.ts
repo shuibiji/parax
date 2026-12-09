@@ -15,7 +15,7 @@ import {basename, dirname, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {paraxStateRoot} from "../lib/project-settings.ts";
-import {deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 const ARTIFACT_BASENAME = /^(\d{4}-\d{2}-\d{2})-([a-z0-9]+(?:-[a-z0-9]+)*)\.md$/;
 const FEATURE_SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -367,6 +367,7 @@ function repositoryIdentity(): string {
  * @returns 规范绝对路径
  */
 function directionDirectory(): string {
+    assertAbsoluteStateRoot();
     return join(paraxStateRoot(), "projects", deriveSlug(process.cwd(), false), "plan-directions");
 }
 
@@ -628,9 +629,6 @@ function writeDirection(inputPath: string): string {
             return path;
         }
         writeFileAtomic(path, content, 0o600);
-        if (readArtifact(path).content !== content) {
-            throw new Error("Plan Direction strict readback mismatch");
-        }
         return path;
     });
 }

@@ -44,7 +44,7 @@ describe("sectioned Skill A/B control", () => {
             plan: "If missing, obtain it before doing any dependent work.",
             "plan-case-review": "behavior coverage and individual decisions checked",
             "plan-design-review": "Verify Phase 4–6 ran in",
-            "plan-eng-review": "Check the four sections, Tests checklist write/readback",
+            "plan-eng-review": "Check the four sections, Tests checklist write and returned snapshot",
             "plan-review": "and the eleven checks, Required Outputs and Review Report followed it",
             "qa-only": "If one was missed, read it and complete only the missing work",
             ship: "For each applicable step,",

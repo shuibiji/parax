@@ -92,6 +92,7 @@ describe("paid test selection by changed files", () => {
             [["plan-case-outside-review", "plan-case-review-combinations"], ["scripts/resolvers/gen-plan-case-adversarial-review.ts"]],
             [["qa"], ["lib/case-artifact.ts"]],
             [["autoplan-chain"], ["skills/plan-design-review/SKILL.md", "skills/plan-case-review/SKILL.md", "skills/bdd/SKILL.md", "bin/parax-phase-tasks.ts"]],
+            [["qa", "autoplan-chain", "main-workflows", "pipeline-handoffs"], ["bin/parax-test-plan.ts", "lib/test-plan.ts"]],
             [["autoplan-chain"], ["skills/plan-design-review/SKILL.md.tmpl"]],
             [["routing"], ["skills/browse/SKILL.md.tmpl"]],
             [["design-review-lite"], ["lib/design-system-artifact.ts"]],

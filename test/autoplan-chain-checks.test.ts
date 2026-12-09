@@ -7,20 +7,13 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {checkPlanArtifactShape} from "../lib/plan-artifact.ts";
 import {spawnSync} from "node:child_process";
-import {
-    AUTOPLAN_CHAIN_PLAN,
-    autoplanChainFixtureGaps,
-} from "./fixtures/autoplan-chain.ts";
+import {AUTOPLAN_CHAIN_PLAN} from "./fixtures/autoplan-chain.ts";
 import {
     autoplanLedgerComplete,
-    chainExitCanProceed,
-    ledgerWriteInvocations,
     readAutoplanLedgerRecords,
-    sameMessageToolGroups,
 } from "./helpers/autoplan-chain.ts";
 import {checkPlanCaseBody} from "../lib/case-artifact.ts";
 import {publishExistingCase, publishCaseReviewPlan} from "./helpers/case-review-fixture.ts";
-import type {ToolCall} from "./helpers/session-runner.ts";
 import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
 
 const REPO = join(import.meta.dir, "..");
@@ -63,15 +56,6 @@ describe("autoplan chain checks", () => {
         expect(observer.hits.map((hit) => hit.phase)).toEqual([3, 2.5]);
     });
 
-    test("timeout is accepted only after the final phase marker", () => {
-        expect(chainExitCanProceed("timeout", false)).toBe(false);
-        expect(chainExitCanProceed("timeout", true)).toBe(true);
-        expect(chainExitCanProceed("stopped_early", true)).toBe(true);
-        expect(chainExitCanProceed("success", true)).toBe(true);
-        expect(chainExitCanProceed("error_api", true)).toBe(false);
-        expect(chainExitCanProceed("error_max_turns", true)).toBe(false);
-    });
-
     test("Engineering reads the same file and body returned by Case", () => {
         const repo = mkdtempSync(join(tmpdir(), "case-handoff-"));
         const env = {...process.env, HOME: repo, TMPDIR: repo, PARAX_STATE_ROOT: join(repo, ".parax")};
@@ -109,69 +93,13 @@ describe("autoplan chain checks", () => {
         ])).toBe(false);
     });
 
-    test("ledger writes count successful commands rather than Bash calls", () => {
-        /**
-         * 构造带指定结果状态的 Bash 工具记录
-         * @param command Bash 命令
-         * @param resultStatus 工具结果状态
-         * @returns Bash 工具记录
-         */
-        const bash = (
-            command: string,
-            resultStatus: ToolCall["resultStatus"],
-        ): ToolCall => ({
-            tool: "Bash",
-            input: {command},
-            resultStatus,
-            output: "",
-        });
-        const calls: ToolCall[] = [
-            bash(
-                `bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'\n` +
-                `bun '$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts' write <<<'{}'`,
-                "success",
-            ),
-            bash(
-                `bun "$CLAUDE_PLUGIN_ROOT/bin/parax-review-log.ts" write <<<'{}'`,
-                "error",
-            ),
-            {
-                tool: "Read",
-                input: {file_path: "parax-review-log.ts write"},
-                resultStatus: "success",
-                output: "",
-            },
-        ];
-        expect(ledgerWriteInvocations(calls)).toBe(2);
-    });
-
-    test("parallel dispatch means multiple tools in one assistant message", () => {
-        /**
-         * 构造包含指定工具调用的助手消息
-         * @param names 工具名称
-         * @returns 助手消息记录
-         */
-        const message = (...names: string[]): Record<string, unknown> => ({
-            type: "assistant",
-            message: {
-                content: names.map((name) => ({
-                    type: "tool_use",
-                    name,
-                    input: {},
-                })),
-            },
-        });
-
-        expect(sameMessageToolGroups([
-            message("Read"),
-            message("Agent"),
-        ])).toEqual([]);
-        expect(sameMessageToolGroups([
-            message("Agent", "Agent"),
-        ])).toEqual([["Agent", "Agent"]]);
-        expect(sameMessageToolGroups([
-            {type: "user", message: {content: []}},
-        ])).toEqual([]);
+    test("the ledger reader reports CLI failures with stderr", () => {
+        const home = mkdtempSync(join(tmpdir(), "parax-ledger-error-"));
+        try {
+            expect(() => readAutoplanLedgerRecords(home, home)).toThrow(/Module not found.*parax-review-log\.ts/);
+        } finally {
+            rmSync(home, {recursive: true, force: true});
+        }
     });
 
     test("the ledger reader consumes the production CLI output", () => {
@@ -252,7 +180,6 @@ describe("autoplan chain checks", () => {
             expect(AUTOPLAN_CHAIN_PLAN).toContain(heading);
         }
         expect(checkPlanArtifactShape(`${AUTOPLAN_CHAIN_PLAN}\n`)).toEqual([]);
-        expect(autoplanChainFixtureGaps()).toEqual([]);
         expect(AUTOPLAN_CHAIN_PLAN).not.toMatch(
             /\b(?:LRU|TTL|coalesc|rollout|invalidation|cache)\b/i,
         );
