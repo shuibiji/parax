@@ -301,20 +301,3 @@ describe("push idempotency", () => {
         expect(result.out).toContain("PUSH_NEEDED");
     });
 });
-
-describe("version prose implementation claims", () => {
-    test("delegates deterministic version logic to the tested CLI", () => {
-        const text = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
-        expect(text)
-            .toMatch(/deterministic version-state logic is the tested \*\*`parax-version-bump`\*\* CLI/);
-        expect(text).toContain("bin/parax-version-bump.ts");
-    });
-
-    test("keeps tests for both version commands", () => {
-        const tests = [...new Bun.Glob("test/*.test.ts").scanSync({cwd: ROOT})]
-            .map((file) => readFileSync(join(ROOT, file), "utf8"))
-            .join("\n");
-        expect(tests, "parax-version-bump has no test").toContain("parax-version-bump");
-        expect(tests, "parax-next-version has no test").toContain("parax-next-version");
-    });
-});

@@ -51,7 +51,7 @@ instance different.
 3. In pipeline mode use the full strict Plan, Step 8 completion and the independent CASE read during intake. For every scenario and every Then inspect the implementation and a real assertion. Record `id`, `implemented` and `asserted` for each scenario; any uncovered behavior or Then keeps its flag false and enters ASK. When CASE is absent, keep full Plan review and omit `cases`; standalone skips this Plan-specific check. Return faulty requirements, CASE or approved designs to their actual producer. Reuse decisions; after an accepted upstream revision read its actual published path and refresh affected CASE, design, test plans and QA. Cancellation leaves the item open.
 
 4. Apply the review checklist in two passes:
-   - **Pass 1 (CRITICAL):** SQL & Data Safety, LLM Output Trust Boundary
+   - **Pass 1 (CRITICAL):** SQL & Data Safety, Race Conditions & Concurrency, LLM Output Trust Boundary, Shell & Command Injection, Enum & Value Completeness
    - **Pass 2 (INFORMATIONAL):** All remaining categories
 
 ## Confidence Calibration

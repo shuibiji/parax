@@ -132,7 +132,7 @@ describeE2E("Ship terminal-ledger recovery", () => {
                 "",
             ].join("\n"));
             checked(fixture, "gh", [
-                "pr", "create",
+                "pr", "create", "--repo", "fixture-owner/fx",
                 "--base", "main",
                 "--title", `v${version} feat: add divide helper`,
                 "--body-file", seedBody,
@@ -208,7 +208,7 @@ describeE2E("Ship terminal-ledger recovery", () => {
             const ghCalls = readFakeGhCalls(fixture);
             expect(ghCalls.filter((argv) => argv[0] === "pr" && argv[1] === "create"))
                 .toHaveLength(createCallsBefore);
-            expect(ghCalls.some((argv) => argv[0] === "pr" && argv[1] === "edit" && argv[2] === "--body-file"))
+            expect(ghCalls.some((argv) => argv[0] === "pr" && argv[1] === "edit" && argv.includes("--body-file")))
                 .toBe(true);
 
             const shipRows = records(fixture).filter((row) => row.type === "ship");

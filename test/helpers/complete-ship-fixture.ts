@@ -11,7 +11,6 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
-    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -64,10 +63,6 @@ export interface CompleteShipFixture {
 }
 
 const BASE_VERSION = "0.0.2";
-const SOCAT_BIN = "/snap/qt515-core20/current/usr/bin/socat";
-const SSL_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libssl.so.1.1";
-const CRYPTO_LIB = "/snap/core20/current/usr/lib/x86_64-linux-gnu/libcrypto.so.1.1";
-
 /**
  * 执行命令并在失败时抛出完整诊断
  * @param command 命令名称
@@ -137,7 +132,7 @@ function fixtureEnvironment(paths: {
  * @param options 当前 PR 与版本占用配置
  * @returns 假 GitHub CLI 路径
  */
-function writeFakeGh(toolRoot: string, stateRoot: string, options: {
+export function writeFakeGh(toolRoot: string, stateRoot: string, options: {
     currentPr?: FakeGhPr | null;
     claims?: FakeGhClaim[];
 }): string {
@@ -179,6 +174,42 @@ const saveCurrent = (value) => writeFileSync(currentPath, JSON.stringify(value, 
 const print = (value) => process.stdout.write(String(value) + "\\n");
 const printRaw = (value) => process.stdout.write(String(value));
 
+const repo = config.owner + "/fx";
+const repoAt = argv.indexOf("--repo");
+if (repoAt !== -1) {
+    if (argv[repoAt + 1] !== repo) {
+        unknown();
+    }
+    argv.splice(repoAt, 2);
+}
+if (same(["repo", "view", "--json", "nameWithOwner", "-q", ".nameWithOwner"])) {
+    print(repo);
+    process.exit(0);
+}
+if (argv[0] === "pr" && argv[1] === "list" && argv.includes("--head") && argv.includes("--base") && argv[argv.indexOf("--state") + 1] === "open" && argv.includes("--json")) {
+    const pr = current();
+    const fields = argv[argv.indexOf("--json") + 1].split(",");
+    const row = {number: pr?.number ?? 7, url: pr?.url ?? "https://example.invalid/fx/pull/7", title: pr?.title,
+        headRepository: {name: "fx"}, headRepositoryOwner: {login: config.owner}, headRefName: pr?.branch ?? "feature/divide"};
+    const match = pr && argv[argv.indexOf("--head") + 1] === row.headRefName && argv[argv.indexOf("--base") + 1] === (pr.base ?? config.base);
+    print(JSON.stringify(match ? [Object.fromEntries(fields.map((key) => [key, row[key]]))] : []));
+    process.exit(0);
+}
+if (argv[0] === "pr" && ["view", "edit"].includes(argv[1]) && /^[0-9]+$/.test(argv[2])) {
+    if (!current() || Number(argv[2]) !== (current().number ?? 7)) {
+        noPr();
+    }
+    argv.splice(2, 1);
+}
+if (same(["pr", "view", "--json", "title,body"]) || same(["pr", "view", "--json", "title,headRepository,headRepositoryOwner"])) {
+    const pr = current();
+    if (!pr) {
+        noPr();
+    }
+    print(JSON.stringify(argv[3] === "title,body" ? {title: pr.title, body: pr.body}
+        : {title: pr.title, headRepository: {name: "fx"}, headRepositoryOwner: {login: config.owner}}));
+    process.exit(0);
+}
 if (same(["auth", "status"])) {
     process.exit(0);
 }
@@ -211,22 +242,20 @@ if (same(["pr", "view", "--json", "number", "-q", ".number"])) {
     process.exit(0);
 }
 
-if (same(["pr", "list", "--state", "open", "--base", config.base, "--limit", "200", "--json", "number,headRefName,headRepositoryOwner,url,isDraft"])) {
+if (same(["pr", "list", "--state", "open", "--base", config.base, "--limit", "200", "--json", "number,headRefName,isCrossRepository,url"])) {
     const rows = config.claims.map((claim) => ({
         number: claim.number,
         headRefName: claim.branch,
-        headRepositoryOwner: {login: config.owner},
+        isCrossRepository: false,
         url: claim.url ?? \`https://example.invalid/fx/pull/\${claim.number}\`,
-        isDraft: false,
     }));
     const pr = current();
     if (pr) {
         rows.push({
             number: pr.number ?? 7,
             headRefName: pr.branch ?? "feature/divide",
-            headRepositoryOwner: {login: config.owner},
+            isCrossRepository: false,
             url: pr.url ?? "https://example.invalid/fx/pull/7",
-            isDraft: false,
         });
     }
     print(JSON.stringify(rows));
@@ -238,7 +267,7 @@ if (argv.length === 4 && argv[0] === "api" && argv[2] === "-q" && argv[3] === ".
     if (!match) {
         unknown();
     }
-    const versionPath = decodeURI(match[1]);
+    const versionPath = decodeURIComponent(match[1]);
     const branch = decodeURIComponent(match[2]);
     const claim = config.claims.find((item) => item.branch === branch && (item.versionPath ?? "VERSION") === versionPath);
     if (!claim) {
@@ -321,31 +350,6 @@ unknown();
 `);
     chmodSync(fake, 0o755);
     return fake;
-}
-
-/**
- * 写入带隔离 OpenSSL 库路径的 socat 包装器
- * @param toolRoot 工具目录
- * @param stateRoot 调用日志目录
- */
-function writeSocatWrapper(toolRoot: string, stateRoot: string): void {
-    for (const path of [SOCAT_BIN, SSL_LIB, CRYPTO_LIB]) {
-        if (!existsSync(path)) {
-            throw new Error(`sandbox probe dependency missing: ${path}`);
-        }
-    }
-    const libs = join(toolRoot, "socat-libs");
-    mkdirSync(libs, {recursive: true});
-    symlinkSync(SSL_LIB, join(libs, basename(SSL_LIB)));
-    symlinkSync(CRYPTO_LIB, join(libs, basename(CRYPTO_LIB)));
-    const wrapper = join(toolRoot, "socat");
-    writeFileSync(wrapper, [
-        "#!/bin/sh",
-        `printf '%s\\n' "$*" >> ${JSON.stringify(join(stateRoot, "socat-calls.log"))}`,
-        `LD_LIBRARY_PATH=${JSON.stringify(libs)} exec ${JSON.stringify(SOCAT_BIN)} "$@"`,
-        "",
-    ].join("\n"));
-    chmodSync(wrapper, 0o755);
 }
 
 /**
@@ -509,7 +513,6 @@ export function setupCompleteShipFixture(options: {
             currentPr: options.currentPr,
             claims: options.claims,
         });
-        writeSocatWrapper(toolRoot, fakeGhStateRoot);
 
         const env = fixtureEnvironment({
             runtimeRoot,
@@ -547,15 +550,6 @@ export function setupCompleteShipFixture(options: {
         checkedSpawn("git", ["remote", "add", "origin", bareRemote], {cwd: repoRoot, env});
         checkedSpawn("git", ["fetch", "origin", "main"], {cwd: repoRoot, env});
         checkedSpawn("git", ["branch", "--set-upstream-to", "origin/main", "main"], {cwd: repoRoot, env});
-        const slug = checkedSpawn(
-            process.execPath,
-            [join(runtimeRoot,"bin","parax-slug.ts")],
-            {cwd: repoRoot,env},
-        ).stdout.trim();
-        const project = join(stateRoot,"projects",slug);
-        mkdirSync(project,{recursive: true});
-        writeFileSync(join(project,"TODOS.md"),"# TODOS\n\n## Completed\n");
-
         const branch = "feature/divide";
         checkedSpawn("git", ["checkout", "-b", branch], {cwd: repoRoot, env});
         writeFileSync(join(repoRoot, "src", "math.js"), `${readFileSync(join(repoRoot, "src", "math.js"), "utf8")}export function divide(a, b) { return a / b; }\n`);

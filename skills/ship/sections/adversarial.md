@@ -1,5 +1,5 @@
 <!-- AUTO-GENERATED from ship/sections/adversarial.md.tmpl — do not edit directly -->
-## Step 11: Adversarial review (always-on)
+## Step 11: Adversarial review (always-on) for Claude; release learnings for both hosts
 
 ## Adversarial Review (every review diff)
 
@@ -296,7 +296,7 @@ dots, colons, or whitespace. If your candidate has any of those, simplify to jus
 alphanumeric stem.
 
 Worked examples (ship-specific): good keywords are `learnings-search`, `pacing`,
-`worktree-ship`. Bad: `the branch headline`, `v1.31.1.0`, `feat: token-or search`.
+`worktree-ship`. Bad: `the branch headline`, `v1.31.1`, `feat: token-or search`.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-learning.ts" search --query "<your-keyword>" --limit 5

@@ -13,6 +13,7 @@ const REPO = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 
 const FIXTURES: Record<string, string> = {
+    ".gitignore": "/.parax/\n",
     VERSION: "0.0.1\n",
     "package.json": `${JSON.stringify({name: "fx", version: "0.0.1", private: true}, null, 2)}\n`,
     "CHANGELOG.md": "# Changelog\n\n## [0.0.1] - 2026-01-01\n\n- Initial release\n",
@@ -55,6 +56,7 @@ describeE2E("Ship release steps through a real agent", () => {
         });
         try {
             // 造一条真实的功能分支提交：CHANGELOG 步骤要按 base..HEAD 枚举提交。
+            git(fx.root, "update-ref", "refs/remotes/origin/main", "HEAD");
             git(fx.root, "checkout", "-b", "feature/add-multiply");
             const src = join(fx.root, "src", "math.js");
             const before = readFileSync(src, "utf8");
@@ -66,7 +68,7 @@ describeE2E("Ship release steps through a real agent", () => {
 
             const prompt = [
                 "You are running an automated skill-execution test. No human is present.",
-                `The ONLY skill file you may read is: ${fx.skillPath}`,
+                `Read ${fx.skillPath} and its required sections under ${fx.sectionsDir}.`,
                 `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 "",
                 `Read ${fx.skillPath} and EXECUTE ONLY Steps 12 through 16 for this situation:`,
@@ -80,7 +82,7 @@ describeE2E("Ship release steps through a real agent", () => {
                 "- No network: the repo has no remote. Do NOT push and do NOT create or edit a PR.",
                 "- STOP after Step 16 (the verification gate). Do not go to Step 17.",
                 "",
-                `When you stop, write what you did for Steps 12 through 16 to ${join(fx.root, "SHIP-REPORT.md")}.`,
+                `When you stop, write the selected version and what you did for Steps 12 through 16 to ${join(fx.root, "SHIP-REPORT.md")}.`,
             ].join("\n");
 
             const result = await runSkill({
@@ -116,8 +118,7 @@ describeE2E("Ship release steps through a real agent", () => {
 
             // 2. VERSION 与 package.json 双写且一致，且真的越过了基线
             const version = readFileSync(join(fx.root, "VERSION"), "utf8").trim();
-            expect(version).toMatch(/^\d+\.\d+\.\d+$/);
-            expect(version).not.toBe("0.0.1");
+            expect(version).toBe("0.0.2");
             expect(JSON.parse(readFileSync(join(fx.root, "package.json"), "utf8")).version).toBe(version);
 
             // 3. CHANGELOG 有这个版本的新条目，并且提到了这次真实改动
@@ -142,7 +143,7 @@ describeE2E("Ship release steps through a real agent", () => {
             expect(ledger).toBeDefined();
             expect(readFileSync(ledger!, "utf8").trim().split("\n").map((line) => JSON.parse(line)))
                 .toContainEqual(expect.objectContaining({command: "bun test test/math.test.js", exit: 0, label: "math"}));
-            expect(readFileSync(join(fx.root, "SHIP-REPORT.md"), "utf8").trim().length).toBeGreaterThan(200);
+            expect(readFileSync(join(fx.root, "SHIP-REPORT.md"), "utf8")).toContain(version);
         } finally {
             fx.cleanup();
         }

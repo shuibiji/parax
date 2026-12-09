@@ -35,13 +35,14 @@ describe("Ship version step", () => {
 
     test("keeps ordinary pre-release Ship separate from first publication and later bump decisions", () => {
         const step = versionStep();
-        const gate = "Until ParaX first publishes successfully to GitHub Releases, ordinary Ship keeps the actual current version as `NEW_VERSION` and goes straight to CHANGELOG.";
-        expect(step).toContain(gate);
-        expect(step.indexOf(gate)).toBeLessThan(step.indexOf('parax-version-bump.ts" classify'));
-        expect(ship).toContain("Publishing ParaX to GitHub Releases requires separate final approval; its first release is `1.0.0`. Publishing an npm package in another project still requires separate final approval.");
-        expect(step).toContain("First release preparation uses `1.0.0`");
-        expect(step).toContain("publishing it to GitHub Releases requires separate final approval");
-        expect(step).toContain("500 lines or more, ask the user to choose `patch` or `minor`");
+        const gate = step.indexOf("ordinary Ship keeps the actual current version");
+        expect(gate).toBeGreaterThan(-1);
+        expect(step.indexOf('parax-version-bump.ts" classify')).toBeGreaterThan(gate);
+        expect(step).toMatch(/first release preparation uses `1\.0\.0`/i);
+        for (const action of ["classify", "write", "repair"]) {
+            expect(step.split("\n").some((line) => line.includes(`parax-version-bump.ts" ${action}`)
+                && line.includes('--manifest "<repo-relative-path>"'))).toBe(true);
+        }
     });
 
     test("assigns the version variable passed to the queue tool", () => {

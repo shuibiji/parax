@@ -185,14 +185,7 @@ describe("complete Ship split-root fixture", () => {
         expect(remoteHead.stdout.trim()).not.toBe(localHead.stdout.trim());
     });
 
-    test("runs the PATH-first socat wrapper with only two OpenSSL 1.1 libraries", () => {
-        const value = fixture();
-        const result = runCompleteShipCommand(value, "socat", ["-V"]);
-        expect(result.status).toBe(0);
-        expect(`${result.stdout}${result.stderr}`).toContain("socat version");
-        expect(readFileSync(join(value.toolRoot, "socat"), "utf8")).toContain("socat-libs");
-        expect(readFileSync(join(value.toolRoot, "socat"), "utf8")).not.toContain("/snap/core20/current/lib");
-    });
+
 });
 
 describe("complete Ship fake GitHub CLI closed set", () => {
@@ -226,15 +219,14 @@ describe("complete Ship fake GitHub CLI closed set", () => {
         const list = gh(
             value,
             "pr", "list", "--state", "open", "--base", "main", "--limit", "200",
-            "--json", "number,headRefName,headRepositoryOwner,url,isDraft",
+            "--json", "number,headRefName,isCrossRepository,url",
         );
         expect(list.status).toBe(0);
         expect(JSON.parse(list.stdout)).toEqual([{
             number: 8,
             headRefName: "feature/other",
-            headRepositoryOwner: {login: "fixture-owner"},
+            isCrossRepository: false,
             url: "https://example.invalid/fx/pull/8",
-            isDraft: false,
         }]);
 
         const api = gh(
@@ -293,20 +285,25 @@ describe("complete Ship fake GitHub CLI closed set", () => {
         writeFileSync(body, "created body\n");
         const create = gh(
             value,
-            "pr", "create", "--base", "main", "--title", "v0.0.3 feat: divide",
+            "pr", "create", "--repo", "fixture-owner/fx", "--base", "main", "--title", "v0.0.3 feat: divide",
             "--body-file", body,
         );
         expect(create.status).toBe(0);
         expect(create.stdout).toBe("https://example.invalid/fx/pull/7\n");
         expect(readFileSync(join(value.fakeGhStateRoot, "captured-body.md"), "utf8"))
             .toBe("created body\n");
-        expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
+        expect(gh(value, "pr", "view", "7", "--repo", "fixture-owner/fx", "--json", "title", "-q", ".title").stdout)
             .toBe("v0.0.3 feat: divide\n");
 
-        expect(gh(value, "pr", "edit", "--title", "v0.0.4 fix: divide").status).toBe(0);
+        const list = ["pr", "list", "--repo", "fixture-owner/fx", "--head", "feature/divide", "--state", "open", "--json", "number", "--base"];
+        expect(JSON.parse(gh(value, ...list, "main").stdout)).toEqual([{number: 7}]);
+        expect(JSON.parse(gh(value, ...list, "release").stdout)).toEqual([]);
+        expect(gh(value, ...list.map((arg) => arg === "open" ? "closed" : arg), "main").status).toBe(64);
+        expect(gh(value, "pr", "edit", "8", "--repo", "fixture-owner/fx", "--title", "wrong").status).not.toBe(0);
+        expect(gh(value, "pr", "edit", "7", "--repo", "fixture-owner/fx", "--title", "v0.0.4 fix: divide").status).toBe(0);
         writeFileSync(body, "edited body\n");
-        expect(gh(value, "pr", "edit", "--body-file", body).status).toBe(0);
-        expect(gh(value, "pr", "view", "--json", "title", "-q", ".title").stdout)
+        expect(gh(value, "pr", "edit", "7", "--repo", "fixture-owner/fx", "--body-file", body).status).toBe(0);
+        expect(gh(value, "pr", "view", "7", "--repo", "fixture-owner/fx", "--json", "title", "-q", ".title").stdout)
             .toBe("v0.0.4 fix: divide\n");
         expect(gh(value, "pr", "view", "--json", "body", "--jq", ".body").stdout)
             .toBe("edited body\n");

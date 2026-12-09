@@ -3,10 +3,12 @@
  * @fileoverview 将拉取请求标题改写为当前版本前缀
  */
 
+import {parseVersionValue, VERSION_PATTERN} from "../lib/version-artifact.ts";
+
 // 匹配已有的多段数字版本前缀
 const OLD_PREFIX_RE = /^v[0-9]+(\.[0-9]+)+ /;
 // 校验三段数字版本
-export const NEW_VERSION_RE = /^[0-9]+\.[0-9]+\.[0-9]+$/;
+export const NEW_VERSION_RE = VERSION_PATTERN;
 
 /**
  * 将标题改写为指定版本前缀
@@ -33,7 +35,7 @@ function main(): void {
     }
     const newVersion = args[0] as string;
     const title = (args[1] as string).replace(/\n+$/, "");
-    if (!NEW_VERSION_RE.test(newVersion)) {
+    if (!parseVersionValue(newVersion)) {
         process.stderr.write(`error: NEW_VERSION must be MAJOR.MINOR.PATCH, got: ${newVersion}\n`);
         process.exit(2);
     }

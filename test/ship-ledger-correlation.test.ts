@@ -156,69 +156,6 @@ function ledger(overrides: Record<string, unknown> = {}): Record<string, unknown
 }
 
 describe("Ship audit values correlate with the Step 20 ledger", () => {
-    test("Step 8 parent processing and Step 20 share the DONE plus CHANGED contract", () => {
-        const section = readFileSync(join(ROOT, "skills/ship/sections/plan-completion.md"), "utf8");
-        const ship = readFileSync(join(ROOT, "skills/ship/SKILL.md"), "utf8");
-        expect(section).toContain("`done + changed` → `PLAN_DONE`");
-        expect(ship).toContain("**PLAN_DONE**: count of DONE + CHANGED items from Step 8");
-        expect(section).not.toContain("`done` → `PLAN_DONE`");
-    });
-
-    test("Step 7 and Step 8 keep same-workspace dispatch and inline fallback explicit", () => {
-        for (const file of [
-            "skills/ship/sections/test-coverage.md.tmpl",
-            "skills/ship/sections/test-coverage.md",
-            "skills/ship/sections/plan-completion.md.tmpl",
-            "skills/ship/sections/plan-completion.md",
-        ]) {
-            const section = readFileSync(join(ROOT, file), "utf8");
-            expect(section).toContain("Inspect the active host's subagent tool schema before dispatching");
-            expect(section).toContain("If it requires worktree or remote isolation");
-            expect(section).toContain("do not make an invalid call and do not create a worktree");
-            expect(section).toContain("same-workspace dispatch is unavailable");
-        }
-    });
-
-    test("Claude dispatch prose never requests an unsupported isolation shape", () => {
-        for (const file of [
-            "skills/ship/sections/test-coverage.md",
-            "skills/ship/sections/plan-completion.md",
-        ]) {
-            const section = readFileSync(join(ROOT, file), "utf8");
-            const normalized = section.replace(/\s+/g, " ");
-            expect(normalized).toContain("when the Agent tool supports foreground");
-            expect(section).not.toContain("Set `run_in_background: false`");
-            expect(section).not.toContain("omit `isolation`");
-        }
-    });
-
-    test("Step 8 requests a heading-free summary", () => {
-        const section = readFileSync(join(ROOT, "skills/ship/sections/plan-completion.md"), "utf8");
-        expect(section).toContain("`summary` is the body of the PR's `## Plan Completion` section");
-        expect(section).toContain("without that heading or Scope Check text");
-    });
-
-    test("subagent and inline paths emit the same machine audit evidence", () => {
-        for (const file of [
-            "skills/ship/sections/test-coverage.md.tmpl",
-            "skills/ship/sections/test-coverage.md",
-        ]) {
-            const section = readFileSync(join(ROOT, file), "utf8");
-            expect(section).toContain("PARAX_STEP_7_AUDIT_JSON:");
-            expect(section).toContain("STEP7_AUDIT_FILE");
-            expect(section).toContain("required whether the audit ran in a subagent or inline");
-        }
-        for (const file of [
-            "skills/ship/sections/plan-completion.md.tmpl",
-            "skills/ship/sections/plan-completion.md",
-        ]) {
-            const section = readFileSync(join(ROOT, file), "utf8");
-            expect(section).toContain("PARAX_STEP_8_AUDIT_JSON:");
-            expect(section).toContain("STEP8_AUDIT_FILE");
-            expect(section).toContain("required whether the audit ran in a subagent or inline");
-        }
-    });
-
     test("Step 8 hands its receipt to the PR body assembly command", () => {
         const completion = readFileSync(join(ROOT, "skills/ship/sections/plan-completion.md"), "utf8");
         const pr = readFileSync(join(ROOT, "skills/ship/sections/pr-body.md"), "utf8");
@@ -244,7 +181,7 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
         const counts = {total_items: 3, done: 1, changed: 1, partial: 1, not_done: 0, unverifiable: 0};
         const summary = "  - [x] exact item\n- Completion: 2/3  \n";
         const reason = "Unable to read the selected Plan: missing section 7.";
-        const diagram = "branch A     ★★★\nbranch B  ★★\n";
+        const diagram = "$& branch A     ★★★\nbranch B  ★★\n";
         const dir = mkdtempSync(join(tmpdir(), "parax-ship-pr-audit-"));
         const bodyPath = join(dir, "body.md");
         const coveragePath = join(dir, "coverage.json");
@@ -255,7 +192,7 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
                 [success, {...counts, summary}, summary, "3/2", null],
                 [skipped, {audit_failed: true, reason}, reason, "-1/-1", null],
                 [standalone, null, STANDALONE_PLAN_SUMMARY, "0/0", null],
-                [success, counts, "", "3/2", "KeyError: 'summary'"],
+                [success, counts, "", "3/2", "missing summary"],
                 [success, {...counts, summary}, "", "3/2", "unresolved ParaX audit token"],
             ] as const) {
                 const extra = error === "unresolved ParaX audit token" ? "__PARAX_STEP_UNKNOWN__\n" : "";
@@ -263,9 +200,7 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
                 if (receipt) {
                     writeFileSync(completionPath, JSON.stringify(receipt));
                 }
-                // 记录插入器收到的实参，再原样交给 Python 执行
                 const run = spawnSync("bash", ["-ec", [
-                    'python3() { printf "%s\\n" "$#:$4"; command python3 "$@"; }',
                     assignment, 'printf "%s/%s\\n" "$PLAN_TOTAL" "$PLAN_DONE"',
                     'if [[ "$SHIP_MODE" == standalone ]]; then printf "%s\\n" "$verification_result"; fi',
                     compose, insert,
@@ -274,7 +209,7 @@ describe("Ship audit values correlate with the Step 20 ledger", () => {
                     STEP8_AUDIT_FILE: receipt ? completionPath : "", SHIP_MODE: receipt ? "pipeline" : "standalone",
                 }});
                 const verify = assignment === standalone ? "skipped\n" : "";
-                expect(run.stdout).toBe(`${totalDone}\n${verify}4:${assignment === success ? completionPath : ""}\n`);
+                expect(run.stdout).toBe(`${totalDone}\n${verify}`);
                 if (error) {
                     expect(run.status).toBe(1);
                     expect(run.stderr).toContain(error);

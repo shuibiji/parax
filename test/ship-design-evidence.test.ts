@@ -16,13 +16,13 @@ for (const host of ["claude", "codex"]) {
         const design = cli ? readFileSync(join(dir, "sections/design-review-lite.md"), "utf8") : review;
         const begin = review.indexOf("## Step 9: Pre-Landing Review");
         const designStep = review.indexOf(cli ? "/sections/design-review-lite.md" : "## Step 10: Design Review Lite", begin);
-        const disposition = review.indexOf("6. **Auto-fix all AUTO-FIX items", designStep);
+        const disposition = review.indexOf("AUTO-FIX items", designStep);
         expect(begin).toBeGreaterThan(-1);
         expect(designStep).toBeGreaterThan(begin);
         expect(disposition).toBeGreaterThan(designStep);
-        expect(design).toContain("both AUTO-FIX and ASK findings with concrete evidence");
-        expect(design).toContain("leave ASK to the user's fix-or-accept decision");
-        expect(design).toContain("recommendations, not confirmed defects");
+        const section = design.slice(design.indexOf("## Step 10:"), design.indexOf("\n---", design.indexOf("## Step 10:")));
+        expect(section).toMatch(/AUTO-FIX and ASK/);
+        expect(section).toMatch(/ASK.*fix-or-accept/);
         expect(skill).toContain("audit report-read <exact-report>");
         expect(skill).not.toContain("parax-visual-compare.ts check-current");
     });

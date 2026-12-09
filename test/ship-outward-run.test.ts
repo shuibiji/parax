@@ -3,7 +3,6 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
-    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -16,7 +15,7 @@ import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
-import {publishDivisionPlan} from "./helpers/complete-ship-fixture.ts";
+import {publishDivisionPlan, writeFakeGh} from "./helpers/complete-ship-fixture.ts";
 
 const REPO = join(import.meta.dir, "..");
 const fakeRoots: string[] = [];
@@ -80,74 +79,6 @@ function isolateGitHooks(cwd: string): void {
 }
 
 /**
- * 创建有状态的本地 gh 替身
- * @param dir 可执行文件目录
- * @param log 调用日志路径
- * @param existingTitle 可选已有 PR 标题
- */
-function fakeGh(dir: string, log: string, existingTitle: string | null): void {
-    mkdirSync(dir, {recursive: true});
-    const root = dirname(dir);
-    const existsFile = join(root, "pr-exists");
-    const titleFile = join(root, "pr-title");
-    const capturedBody = join(root, "captured-body.md");
-    if (existingTitle !== null) {
-        writeFileSync(existsFile, "open\n");
-        writeFileSync(titleFile, `${existingTitle}\n`);
-    }
-    const file = join(dir, "gh");
-    writeFileSync(file, [
-        "#!/bin/sh",
-        `LOG=${JSON.stringify(log)}`,
-        `EXISTS=${JSON.stringify(existsFile)}`,
-        `TITLE=${JSON.stringify(titleFile)}`,
-        `BODY=${JSON.stringify(capturedBody)}`,
-        `printf '%s\\n' "$*" >> "$LOG"`,
-        "fail() { printf '%s\\n' \"fake gh: unsupported invocation: $*\" >&2; exit 64; }",
-        'case "$1 $2" in',
-        '  "auth status") [ "$#" -eq 2 ] || fail "$@"; exit 0 ;;',
-        '  "pr list")',
-        '    [ "$*" = "pr list --state open --base main --limit 200 --json number,headRefName,headRepositoryOwner,url,isDraft" ] || fail "$@"',
-        "    printf '[]\\n' ;;",
-        '  "repo view")',
-        '    [ "$*" = "repo view --json owner -q .owner.login" ] || fail "$@"',
-        "    printf 'fixture-owner\\n' ;;",
-        '  "pr view")',
-        '    [ -f "$EXISTS" ] || { printf \'NO_PR\\n\'; exit 1; }',
-        '    case "$*" in',
-        '      *"--json title -q .title"*) cat "$TITLE" ;;',
-        '      *"--json url,number,state -q "*) printf \'PR #7: https://example.invalid/fx/pull/7\\n\' ;;',
-        '      *) fail "$@" ;;',
-        '    esac ;;',
-        '  "pr create")',
-        '    shift 2; base=""; title=""; body=""',
-        '    while [ "$#" -gt 0 ]; do',
-        '      case "$1" in',
-        '        --base) [ "$#" -ge 2 ] || fail; base=$2; shift 2 ;;',
-        '        --title) [ "$#" -ge 2 ] || fail; title=$2; shift 2 ;;',
-        '        --body-file) [ "$#" -ge 2 ] || fail; body=$2; shift 2 ;;',
-        '        *) fail "$@" ;;',
-        '      esac',
-        '    done',
-        '    [ -n "$base" ] && [ -n "$title" ] && [ -f "$body" ] || fail "pr create"',
-        '    printf \'open\\n\' > "$EXISTS"; printf \'%s\\n\' "$title" > "$TITLE"; cat "$body" > "$BODY"',
-        '    printf \'https://example.invalid/fx/pull/7\\n\' ;;',
-        '  "pr edit")',
-        '    [ -f "$EXISTS" ] || fail "pr edit without open PR"',
-        '    shift 2; [ "$#" -eq 2 ] || fail "$@"',
-        '    case "$1" in',
-        '      --title) printf \'%s\\n\' "$2" > "$TITLE" ;;',
-        '      --body-file) [ -f "$2" ] || fail "$@"; cat "$2" > "$BODY" ;;',
-        '      *) fail "$@" ;;',
-        '    esac',
-        '    printf \'edited\\n\' ;;',
-        '  *) fail "$@" ;;',
-        "esac",
-    ].join("\n"));
-    chmodSync(file, 0o755);
-}
-
-/**
  * 执行本地 gh 替身
  * @param bin 可执行文件目录
  * @param args gh 参数
@@ -163,13 +94,12 @@ describe("local gh replacement", () => {
      * @param existingTitle 可选已有 PR 标题
      * @returns 夹具路径
      */
-    function fixture(existingTitle: string | null = null): {root: string; bin: string; log: string} {
+    function fixture(existingTitle: string | null = null): {root: string; bin: string} {
         const root = mkdtempSync(join(tmpdir(), "parax-fake-gh-"));
         fakeRoots.push(root);
         const bin = join(root, "bin");
-        const log = join(root, "calls.log");
-        fakeGh(bin, log, existingTitle);
-        return {root, bin, log};
+        writeFakeGh(bin, root, {currentPr: existingTitle ? {title: existingTitle} : null});
+        return {root, bin};
     }
 
     test("create persists an open PR and its title", () => {
@@ -182,6 +112,7 @@ describe("local gh replacement", () => {
             bin,
             "pr",
             "create",
+            "--repo", "fixture-owner/fx",
             "--base",
             "main",
             "--title",
@@ -189,10 +120,10 @@ describe("local gh replacement", () => {
             "--body-file",
             body,
         ).status).toBe(0);
-        const opened = runFakeGh(bin, "pr", "view", "--json", "url,number,state", "-q", "query");
+        const opened = runFakeGh(bin, "pr", "list", "--repo", "fixture-owner/fx", "--base", "main", "--head", "feature/divide", "--state", "open", "--json", "number,title,headRepository,headRepositoryOwner");
         expect(opened.status).toBe(0);
-        expect(opened.stdout).toContain("PR #7: https://example.invalid/fx/pull/7");
-        expect(runFakeGh(bin, "pr", "view", "--json", "title", "-q", ".title").stdout)
+        expect(JSON.parse(String(opened.stdout))).toEqual([{number: 7, title: "v0.0.3 feat: divide", headRepository: {name: "fx"}, headRepositoryOwner: {login: "fixture-owner"}}]);
+        expect(runFakeGh(bin, "pr", "view", "7", "--repo", "fixture-owner/fx", "--json", "title", "-q", ".title").stdout)
             .toBe("v0.0.3 feat: divide\n");
     });
 
@@ -200,9 +131,9 @@ describe("local gh replacement", () => {
         const {root, bin} = fixture("chore: stale title");
         const body = join(root, "pr-body.md");
         writeFileSync(body, "fresh body\n");
-        expect(runFakeGh(bin, "pr", "edit", "--title", "v0.0.3 feat: divide").status).toBe(0);
-        expect(runFakeGh(bin, "pr", "edit", "--body-file", body).status).toBe(0);
-        expect(runFakeGh(bin, "pr", "view", "--json", "title", "-q", ".title").stdout)
+        expect(runFakeGh(bin, "pr", "edit", "7", "--repo", "fixture-owner/fx", "--title", "v0.0.3 feat: divide").status).toBe(0);
+        expect(runFakeGh(bin, "pr", "edit", "7", "--repo", "fixture-owner/fx", "--body-file", body).status).toBe(0);
+        expect(runFakeGh(bin, "pr", "view", "7", "--repo", "fixture-owner/fx", "--json", "title", "-q", ".title").stdout)
             .toBe("v0.0.3 feat: divide\n");
         expect(readFileSync(join(root, "captured-body.md"), "utf8")).toBe("fresh body\n");
     });
@@ -229,7 +160,6 @@ function scene(
     fx: ReturnType<typeof setupSkillFixture>;
     bare: string;
     harnessRoot: string;
-    ghLog: string;
     fakeBin: string;
     stateRoot: string;
     branch: string;
@@ -265,10 +195,9 @@ function scene(
 
     const harnessRoot = `${fx.root}-harness`;
     const fakeBin = join(harnessRoot, "bin");
-    const ghLog = join(harnessRoot, "GH-CALLS.log");
     const stateRoot = prepareStateRoot(harnessRoot);
-    fakeGh(fakeBin, ghLog, existingTitle);
-    return {fx, bare, harnessRoot, ghLog, fakeBin, stateRoot, branch};
+    writeFakeGh(fakeBin, harnessRoot, {currentPr: existingTitle ? {title: existingTitle} : null});
+    return {fx, bare, harnessRoot, fakeBin, stateRoot, branch};
 }
 
 /**
@@ -335,10 +264,9 @@ function fullScene(prefix: string): ReturnType<typeof scene> & {planPath: string
 
     const harnessRoot = `${fx.root}-harness`;
     const fakeBin = join(harnessRoot, "bin");
-    const ghLog = join(harnessRoot, "GH-CALLS.log");
     const stateRoot = prepareStateRoot(harnessRoot);
-    fakeGh(fakeBin, ghLog, null);
-    const value = {fx, bare, harnessRoot, ghLog, fakeBin, stateRoot, branch};
+    writeFakeGh(fakeBin, harnessRoot, {});
+    const value = {fx, bare, harnessRoot, fakeBin, stateRoot, branch};
 
     const planFile = publishDivisionPlan(fx.root, fx.root, fixtureEnv(value), harnessRoot);
     const review = fixtureBun(value, "bin/parax-review-log.ts", ["write"], JSON.stringify({

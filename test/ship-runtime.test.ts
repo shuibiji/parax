@@ -2,7 +2,7 @@
  * @fileoverview 用隔离仓库检验发布测试的真实退出码、记录和版本同步
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
@@ -97,7 +97,7 @@ test("runs the exact shell command and keeps separate results for a failing suit
 
 test("grades real staged, unstaged, untracked and release-only changes", () => {
     expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
-    const args = ["check", "--label", "unit", "--expect-cmd", "true", "--allow-paths", "CHANGELOG.md,package.json"];
+    const args = ["check", "--label", "unit", "--expect-cmd", "true", "--allow-paths", "CHANGELOG.md, package.json , "];
     expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.test", "commit", "--allow-empty", "-qm", "same content"]).rc).toBe(0);
     expect(cli("evidence", ...args).rc).toBe(0);
     writeFileSync(join(repo, "CHANGELOG.md"), "fixture release\n");
@@ -148,6 +148,7 @@ test("separates missing, stale, malformed, launch and usage results", () => {
 test("retains command exit when storage fails and limits only saved test logs", () => {
     const logs = join(dirname(ledger), "logs");
     mkdirSync(logs, {recursive: true});
+    symlinkSync(join(logs, "missing"), join(logs, "test-broken.log"));
     const old = join(logs, "test-old.log");
     const other = join(logs, "other.log");
     for (const path of [old, other]) {
@@ -210,4 +211,89 @@ test("writes and repairs only the selected manifest and its existing npm locks",
     expect(JSON.parse(readFileSync(locked, "utf8")).packages[""].version).toBe("0.2.0");
     expect(existsSync(other)).toBe(false);
     expect(JSON.parse(cli("version-bump", "classify", "--base", "main", ...args).out).state).toBe("ALREADY_BUMPED");
+});
+
+test("rejects relative state roots before starting a suite or reading its ledger", () => {
+    for (const args of [["run", "--label", "unit", "--", "touch started"], ["check", "--all"]]) {
+        const result = exec(["env", "PARAX_STATE_ROOT=relative", process.execPath, join(bin, "parax-evidence.ts"), ...args]);
+        expect(result.rc).toBe(1);
+        expect(result.err).toContain("state root must be absolute");
+    }
+    expect(existsSync(join(repo, "started"))).toBe(false);
+    expect(existsSync(join(repo, "relative"))).toBe(false);
+});
+
+test("checks content without resolving a version pin when no path is exempt", () => {
+    mkdirSync(join(repo, ".parax"));
+    writeFileSync(join(repo, ".parax/version-path"), "../outside\n");
+    expect(exec(["git", "add", ".parax/version-path"]).rc).toBe(0);
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "pin"]).rc).toBe(0);
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    expect(JSON.parse(cli("evidence", "check", "--all").out).status).toBe("FRESH");
+});
+
+test("returns stale JSON for deleted, malformed and newly staged manifests", () => {
+    const path = join(repo, "package.json");
+    const check = ["check", "--all", "--allow-paths", "package.json"];
+    writeFileSync(path, '{"version":"1.0.0"}');
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "version only", "--", "package.json"]).rc).toBe(0);
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    writeFileSync(path, "[]");
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("STALE");
+    writeFileSync(path, "{");
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("STALE");
+    expect(exec(["git", "rm", "-f", "package.json"]).rc).toBe(0);
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("STALE");
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "remove manifest"]).rc).toBe(0);
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    writeFileSync(path, '{"version":"1.0.0"}');
+    expect(exec(["git", "add", "package.json"]).rc).toBe(0);
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("STALE");
+});
+
+test("ignores top-level manifest order but preserves conditional export priority", () => {
+    const path = join(repo, "package.json");
+    const conditions = {import: "./esm.js", default: "./default.js"};
+    writeFileSync(path, JSON.stringify({name: "fx", exports: conditions, private: true}));
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "exports", "--", "package.json"]).rc).toBe(0);
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    const check = ["check", "--all", "--allow-paths", "package.json"];
+    writeFileSync(path, JSON.stringify({private: true, name: "fx", exports: conditions, version: "1.0.1"}));
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("FRESH");
+    writeFileSync(path, JSON.stringify({name: "fx", private: true, exports: {default: conditions.default, import: conditions.import}}));
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("STALE");
+});
+
+test("classifies from a subdirectory without creating version directories or locks", () => {
+    renameSync(repo, `${repo} `);
+    repo += " ";
+    writeFileSync(join(repo, "VERSION"), "0.1.0\n");
+    expect(exec(["git", "add", "VERSION"]).rc).toBe(0);
+    expect(exec(["git", "-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "base version"]).rc).toBe(0);
+    expect(exec(["git", "update-ref", "refs/remotes/origin/main", "HEAD"]).rc).toBe(0);
+    const top = repo;
+    repo = join(top, "sub");
+    mkdirSync(repo);
+    chmodSync(top, 0o555);
+    try {
+        const args = ["classify", "--base", "main"];
+        expect(JSON.parse(cli("version-bump", ...args).out)).toMatchObject({state: "FRESH", currentVersion: "0.1.0", pkgExists: true});
+        expect(cli("version-bump", ...args, "--version-path", "absent/VERSION").rc).toBe(0);
+        expect(existsSync(join(top, "absent"))).toBe(false);
+    } finally {
+        chmodSync(top, 0o755);
+    }
+});
+
+test("reports the selected path flag and rejects invalid locks before writing", () => {
+    const args = ["write", "--version", "0.1.1"];
+    expect(cli("version-bump", ...args, "--manifest", "../package.json").err).toContain("--manifest");
+    for (const name of ["npm-shrinkwrap.json", "package-lock.json"]) {
+        writeFileSync(join(repo, name), "null");
+        const result = cli("version-bump", ...args);
+        expect(result.rc).toBe(3);
+        expect(result.err).toContain(`${name} must contain a nonempty JSON object`);
+        expect(existsSync(join(repo, "VERSION"))).toBe(false);
+        rmSync(join(repo, name));
+    }
 });

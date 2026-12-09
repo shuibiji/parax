@@ -10,7 +10,6 @@ import {
 import {
     dirname,
     isAbsolute,
-    join,
     relative,
     resolve,
     sep,
@@ -60,7 +59,7 @@ export function parseVersionContent(content: string): string | null {
  * @param source 路径来源说明
  * @returns 规范绝对路径和相对路径
  */
-function containedPath(
+export function containedPath(
     repoRoot: string,
     relativePath: string,
     source: string,
@@ -118,7 +117,7 @@ export function resolveVersionArtifactPath(
     if (explicit !== undefined) {
         return containedPath(repoRoot, explicit, "--version-path");
     }
-    const pinRelative = join(".parax", "version-path");
+    const pinRelative = ".parax/version-path";
     const pinPath = containedPath(repoRoot, pinRelative, pinRelative).absolutePath;
     if (!existsSync(pinPath)) {
         return containedPath(repoRoot, "VERSION", "default VERSION path");

@@ -46,11 +46,11 @@ If the user picks I, run `parax-design.ts audit bootstrap-decline` and continue 
 
 ### B2. Research best practices
 
-Use WebSearch to find current best practices for the detected runtime:
+Use the host’s search tool to find current best practices for the detected runtime:
 - `"[runtime] best test framework 2025 2026"`
 - `"[framework A] vs [framework B] comparison"`
 
-If WebSearch is unavailable, use this built-in knowledge table:
+If search is unavailable, use this built-in knowledge table:
 
 | Runtime | Primary recommendation | Alternative |
 |---------|----------------------|-------------|
@@ -143,9 +143,7 @@ First check: If TESTING.md already exists → read it and update/append rather t
 overwriting. Never destroy existing content.
 
 Write TESTING.md with:
-- Philosophy: "100% test coverage is the key to great vibe coding. Tests let you move
-  fast, trust your instincts, and ship with confidence — without them, vibe coding is
-  just yolo coding. With tests, it's a superpower."
+- Explain how the suite checks the project’s expected behavior.
 - Framework name and version
 - How to run tests (the verified command from B5)
 - Test layers: Unit tests (what, where, when), Integration tests, Smoke tests, E2E tests
@@ -159,7 +157,7 @@ Append a `## Testing` section:
 - Run command and test directory
 - Reference to TESTING.md
 - Test expectations:
-  - 100% test coverage is the goal — tests make vibe coding safe
+  - Aim for full coverage of changed behavior
   - When writing new functions, write a corresponding test
   - When fixing a bug, write a regression test
   - When adding error handling, write a test that triggers the error

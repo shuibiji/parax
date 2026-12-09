@@ -3,17 +3,17 @@
  * @fileoverview 分类并写入 Ship 使用的确定性版本状态
  */
 
-import {execFileSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {existsSync, readFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
+    containedPath,
     parseVersionContent,
     parseVersionValue,
     resolveVersionArtifactPath,
     VERSION_PATTERN,
-    type VersionArtifactPath,
 } from "../lib/version-artifact.ts";
 
 // 三段式版本格式
@@ -32,20 +32,6 @@ export type State = "FRESH" | "ALREADY_BUMPED" | "DRIFT_STALE_PKG" | "DRIFT_UNEX
 function fail(message: string, code = 2): never {
     process.stderr.write(`parax-version-bump: ${message}\n`);
     process.exit(code);
-}
-
-/**
- * 解析 VERSION 文件路径
- * @param cwd 仓库目录
- * @param explicit 显式相对路径
- * @returns VERSION 文件路径
- */
-function resolveVersionPath(cwd: string, explicit?: string): VersionArtifactPath {
-    try {
-        return resolveVersionArtifactPath(cwd, explicit);
-    } catch (error) {
-        fail((error as Error).message, 2);
-    }
 }
 
 /**
@@ -113,6 +99,9 @@ function npmLocks(manifest: string) {
     return ["package-lock.json", "npm-shrinkwrap.json"].map((name) => join(dirname(manifest), name))
         .filter((path) => existsSync(path)).map((path) => {
             const lock = JSON.parse(readFileSync(path, "utf8"));
+            if (!lock || typeof lock !== "object" || Array.isArray(lock) || !Object.keys(lock).length) {
+                throw new Error(`${path} must contain a nonempty JSON object`);
+            }
             return {path, lock};
         });
 }
@@ -186,7 +175,7 @@ export function classifyState(
         }
         return "FRESH";
     }
-    if (pkgExists && pkgVersion && pkgVersion !== current) {
+    if (pkgExists && pkgVersion !== current) {
         return "DRIFT_STALE_PKG";
     }
     return "ALREADY_BUMPED";
@@ -267,7 +256,7 @@ export function parseVersionBumpArgv(
         if (version === undefined) {
             return {ok: false, error: "write requires --version <X.Y.Z>"};
         }
-        if (!(options.allowPlaceholders && isPlaceholder(version)) && !VERSION_RE.test(version)) {
+        if (!(options.allowPlaceholders && isPlaceholder(version)) && !parseVersionValue(version)) {
             return {
                 ok: false,
                 error: `NEW_VERSION (${version}) does not match MAJOR.MINOR.PATCH. Aborting.`,
@@ -292,8 +281,8 @@ function cmdClassify(
     args: Extract<VersionBumpArgs, {subcommand: "classify"}>,
     cwd: string,
 ): void {
-    const artifact = resolveVersionPath(cwd, args.versionPath);
-    const manifest = resolveVersionPath(cwd, args.manifest ?? "package.json").absolutePath;
+    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
+    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
     if (args.manifest && !existsSync(manifest)) {
         fail(`selected npm manifest not found: ${manifest}`);
     }
@@ -302,10 +291,8 @@ function cmdClassify(
     let pkg: {exists: boolean; version: string};
     let lockDrift = false;
     try {
-        ({current, pkg} = withFileLock(artifact.absolutePath, "parax version state", () => ({
-            current: readVersionFile(artifact.absolutePath, true),
-            pkg: readPkgVersion(manifest),
-        })));
+        current = readVersionFile(artifact.absolutePath, true);
+        pkg = readPkgVersion(manifest);
         /**
          * 判断锁文件中的版本是否偏离当前版本
          * @param value 锁文件中的版本值
@@ -340,8 +327,8 @@ function cmdWrite(
     cwd: string,
 ): void {
     const version = args.version;
-    const artifact = resolveVersionPath(cwd, args.versionPath);
-    const manifest = resolveVersionPath(cwd, args.manifest ?? "package.json").absolutePath;
+    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
+    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
     if (args.manifest && !existsSync(manifest)) {
         fail(`selected npm manifest not found: ${manifest}`);
     }
@@ -378,8 +365,8 @@ function cmdRepair(
     args: Extract<VersionBumpArgs, {subcommand: "repair"}>,
     cwd: string,
 ): void {
-    const artifact = resolveVersionPath(cwd, args.versionPath);
-    const manifest = resolveVersionPath(cwd, args.manifest ?? "package.json").absolutePath;
+    const artifact = resolveVersionArtifactPath(cwd, args.versionPath);
+    const manifest = containedPath(cwd, args.manifest ?? "package.json", "--manifest").absolutePath;
     if (args.manifest && !existsSync(manifest)) {
         fail(`selected npm manifest not found: ${manifest}`);
     }
@@ -408,24 +395,27 @@ function cmdRepair(
 
 // CLI 接受的版本子命令
 export const VERSION_BUMP_SUBCOMMANDS = ["classify", "write", "repair"] as const;
-// 版本子命令
-type VersionBumpSubcommand = (typeof VERSION_BUMP_SUBCOMMANDS)[number];
 
 if (import.meta.main) {
-    const cwd = process.cwd();
     const parsed = parseVersionBumpArgv(process.argv.slice(2));
     if (!parsed.ok) {
         fail(parsed.error, 2);
     }
-    switch (parsed.value.subcommand) {
-        case "classify":
-            cmdClassify(parsed.value, cwd);
-            break;
-        case "write":
-            cmdWrite(parsed.value, cwd);
-            break;
-        case "repair":
-            cmdRepair(parsed.value, cwd);
-            break;
+    const top = spawnSync("git", ["rev-parse", "--show-toplevel"], {encoding: "utf8"});
+    const cwd = top.status === 0 ? top.stdout.replace(/\n$/, "") : process.cwd();
+    try {
+        switch (parsed.value.subcommand) {
+            case "classify":
+                cmdClassify(parsed.value, cwd);
+                break;
+            case "write":
+                cmdWrite(parsed.value, cwd);
+                break;
+            case "repair":
+                cmdRepair(parsed.value, cwd);
+                break;
+        }
+    } catch (error) {
+        fail((error as Error).message);
     }
 }

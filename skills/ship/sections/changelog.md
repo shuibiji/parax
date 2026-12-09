@@ -4,15 +4,15 @@
 1. Read `CHANGELOG.md` header to know the format. If the repo has no CHANGELOG.md,
    create one with a plain `# Changelog` header.
 
-2. **First, enumerate every commit on the branch:**
+2. **First, enumerate every commit using the comparison ref from Step 1:**
    ```bash
-   git log <base>..HEAD --oneline
+   git log <comparison-ref>..HEAD --oneline
    ```
    Copy the full list. Count the commits. You will use this as a checklist.
 
 3. **Read the full diff** to understand what each commit actually changed:
    ```bash
-   git diff <base>...HEAD
+   git diff <comparison-ref>...HEAD
    ```
 
 Include authorized pending changes and verified repairs from the scoped staged, unstaged, and untracked files that Step 15 will commit. Exclude unrelated work.

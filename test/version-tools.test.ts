@@ -3,6 +3,7 @@
  */
 import {describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -13,12 +14,13 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join, win32} from "node:path";
 import {VERSION_RE, classifyState} from "../bin/parax-version-bump.ts";
 import {
     bumpVersion,
     cmpVersion,
     markActiveSiblings,
+    parseNextVersionArgv,
     parseVersion,
     pickNextSlot,
     resolveVersionPath,
@@ -30,6 +32,7 @@ const ROOT = join(import.meta.dir, "..");
 describe("version-bump state classification", () => {
     test("returns FRESH when VERSION equals the base without package drift", () => {
         expect(classifyState("1.2.3", "1.2.3", true, "1.2.3")).toBe("FRESH");
+        expect(classifyState("1.2.3", "1.2.3", true, "")).toBe("FRESH");
         expect(classifyState("1.2.3", "1.2.3", false, "")).toBe("FRESH");
     });
 
@@ -44,6 +47,7 @@ describe("version-bump state classification", () => {
     });
 
     test("returns DRIFT_STALE_PKG when package.json trails VERSION", () => {
+        expect(classifyState("1.2.4", "1.2.3", true, "")).toBe("DRIFT_STALE_PKG");
         expect(classifyState("1.2.4", "1.2.3", true, "1.2.3"))
             .toBe("DRIFT_STALE_PKG");
     });
@@ -422,6 +426,17 @@ describe("next-version component calculations", () => {
             mkdirSync(join(dir, ".parax"), {recursive: true});
             writeFileSync(join(dir, ".parax", "version-path"), "packages/core/VERSION\n");
             expect(resolveVersionPath(undefined, dir)).toBe("packages/core/VERSION");
+            const windowsJoin = Bun.spawnSync([process.execPath, "-e", `
+                import {mock} from "bun:test";
+                import path from "node:path";
+                const native = {...path};
+                mock.module("node:path", () => ({...native, join: native.win32.join}));
+                const {resolveVersionArtifactPath} = await import(process.argv[1]);
+                console.log(resolveVersionArtifactPath(process.cwd()).relativePath);
+            `, join(ROOT, "lib/version-artifact.ts")], {cwd: dir});
+            expect(windowsJoin.exitCode, windowsJoin.stderr.toString()).toBe(0);
+            expect(windowsJoin.stdout.toString().trim()).toBe("packages/core/VERSION");
+            expect(() => resolveVersionPath(win32.join("packages", "core", "VERSION"), dir)).toThrow("canonical");
             expect(() => resolveVersionPath("../VERSION", dir)).toThrow("outside");
             expect(() => resolveVersionPath("./VERSION", dir)).toThrow("alias");
             writeFileSync(join(dir, ".parax", "version-path"), "packages/core/VERSION");
@@ -473,6 +488,7 @@ describe("pr-title-rewrite CLI contract", () => {
     });
 
     test("rejects malformed NEW_VERSION values with exit two", () => {
+        expect(run("01.02.03", "feat: x").code).toBe(2);
         expect(run("1.2;rm", "feat: x").code).toBe(2);
         expect(run("1\nabc", "feat: x").code).toBe(2);
         expect(run("1.2.3.4", "feat: x").code).toBe(2);
@@ -491,4 +507,88 @@ describe("pr-title-rewrite CLI contract", () => {
         ], {stdout: "pipe"});
         expect(result.stdout.toString()).toBe("v1.2.3 feat: x\n");
     });
+});
+
+test("rejects fractional request IDs while preserving automatic exclusion", () => {
+    const parsed = parseNextVersionArgv(["--bump", "patch", "--exclude-pr", "1.5"]);
+    expect(parsed.ok && parsed.value.excludePR).toBeNull();
+});
+
+test("uses host-specific source branches and keeps malformed queue responses distinct from offline", () => {
+    const dir = mkdtempSync(join(tmpdir(), "ship-queue-"));
+    try {
+        const env = {...process.env, PATH: `${dir}${delimiter}${process.env.PATH}`, GIT_ALLOW_PROTOCOL: "file"};
+        const gh = join(dir, "gh");
+        const glab = join(dir, "glab");
+        writeFileSync(gh, `#!/bin/sh
+case "$1 $2" in
+  'pr list') cat "$PWD/list" ;;
+  'api repos/{owner}/{repo}/contents/pkg/ver%23%3F?ref=topic%2Fa') printf 'MS4yLjQK' ;;
+  *) exit 1 ;;
+esac\n`);
+        writeFileSync(glab, `#!/bin/sh
+case "$1 $2" in
+  'mr view') printf '{"iid":10}' ;;
+  'mr list') cat "$PWD/list" ;;
+  'api projects/77/repository/files/pkg%2Fver%23%3F?ref=topic%2Fa') printf '{"content":"MS4yLjQK"}' ;;
+  *) exit 1 ;;
+esac\n`);
+        chmodSync(gh, 0o755);
+        chmodSync(glab, 0o755);
+        /**
+         * 在临时仓库执行版本队列命令
+         * @param args 工具参数
+         */
+        const queue = (...args: string[]) => Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-next-version.ts"), "--bump", "patch", ...args], {cwd: dir, env});
+        /**
+         * 在本地夹具中设置基线与宿主
+         * @param args Git 参数
+         */
+        const git = (...args: string[]) => expect(Bun.spawnSync(["git", ...args], {cwd: dir, env}).exitCode).toBe(0);
+        git("init", "-qb", "main");
+        git("remote", "add", "origin", "https://gitlab.invalid/example/fx");
+        const args = ["--current-version", "1.2.3", "--version-path", "pkg/ver#?"];
+        const list = join(dir, "list");
+        writeFileSync(list, JSON.stringify([{iid: 10, source_branch: "self", source_project_id: 1, target_project_id: 1}, {iid: 12, source_branch: "topic/a", source_project_id: 77, target_project_id: 1}]));
+        const mr = JSON.parse(queue(...args).stdout.toString());
+        expect(mr).toMatchObject({version: "1.2.5", offline: false, claimed: [{pr: 12, branch: "topic/a"}]});
+        expect(mr.warnings).toHaveLength(1);
+        git("-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "--allow-empty", "-qm", "base");
+        const sibling = join(dir, "sibling");
+        git("worktree", "add", "-qb", "topic/a", sibling);
+        mkdirSync(join(sibling, "pkg"));
+        writeFileSync(join(sibling, "pkg/ver#?"), "1.2.5\n");
+        const fork = JSON.parse(queue(...args).stdout.toString());
+        expect(fork).toMatchObject({version: "1.2.6", active_siblings: [{branch: "topic/a", has_open_pr: false}]});
+        git("worktree", "remove", "--force", sibling);
+        writeFileSync(list, "[");
+        expect(queue(...args).stderr.toString()).toContain("invalid JSON");
+        writeFileSync(list, '""');
+        expect(queue(...args).stderr.toString()).toContain("glab mr list must return a JSON array");
+        git("remote", "set-url", "origin", "https://github.com/example/fx");
+        const wrongType = queue(...args);
+        expect(wrongType.exitCode).not.toBe(0);
+        expect(wrongType.stderr.toString()).toContain("gh pr list must return a JSON array");
+        writeFileSync(list, JSON.stringify([{number: 3, headRefName: "topic/a", isCrossRepository: false}]));
+        expect(JSON.parse(queue(...args).stdout.toString())).toMatchObject({version: "1.2.5", claimed: [{pr: 3}]});
+        writeFileSync(list, "[");
+        const broken = queue(...args);
+        expect(broken.exitCode).not.toBe(0);
+        expect(broken.stderr.toString()).toContain("invalid JSON");
+        writeFileSync(list, JSON.stringify(Array(200).fill({number: 3, isCrossRepository: true})));
+        expect(JSON.parse(queue(...args).stdout.toString())).toMatchObject({version: "1.2.4", offline: false});
+        writeFileSync(list, "[".repeat(2 * 1024 * 1024));
+        const limited = queue(...args);
+        expect(limited.exitCode).not.toBe(0);
+        expect(limited.stderr.toString()).toContain("response was truncated");
+        writeFileSync(join(dir, "VERSION"), "invalid\n");
+        git("add", "VERSION");
+        git("-c", "user.name=Fixture", "-c", "user.email=t@t", "commit", "-qm", "base");
+        git("update-ref", "refs/remotes/origin/main", "HEAD");
+        const invalid = queue();
+        expect(invalid.exitCode).toBe(2);
+        expect(invalid.stderr.toString()).toContain("VERSION at origin/main is not a canonical VERSION artifact");
+    } finally {
+        rmSync(dir, {recursive: true, force: true});
+    }
 });

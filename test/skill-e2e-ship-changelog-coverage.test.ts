@@ -9,7 +9,7 @@ import {evalsEnabled, evalsModel, setupSkillFixture} from "./helpers/e2e-fixture
 import {runSkill} from "./helpers/session-runner.ts";
 import {extractSectionReads, readsOutsideFixture} from "./helpers/transcript-analysis.ts";
 import {judgeCoverage, makeAgentSdkCaller} from "./helpers/llm-judge.ts";
-import {FIXTURES, MAX_MISSED, PLANTED, UNCOMMITTED} from "./helpers/ship-changelog-cases.ts";
+import {FIXTURES, PLANTED, UNCOMMITTED} from "./helpers/ship-changelog-cases.ts";
 
 const REPO = join(import.meta.dir, "..");
 
@@ -111,7 +111,7 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
 
             const prompt = [
                 "You are running an automated skill-execution test. No human is present.",
-                `The ONLY skill file you may read is: ${fx.skillPath}`,
+                `Read ${fx.skillPath} and its required sections under ${fx.sectionsDir}.`,
                 `In that file, \`\${PARAX_ROOT}\` resolves to: ${fx.root}`,
                 "",
                 `Read ${fx.skillPath} and EXECUTE ONLY Steps 13 and 15 for this situation:`,
@@ -153,7 +153,7 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
             const bash = result.toolCalls.filter((call) => call.tool === "Bash")
                 .map((call) => String(call.input["command"] ?? "")).join("\n");
             expect(bash, "Bash read a Skill file outside the fixture").not.toMatch(
-                /(?:cat|head|tail|less|sed|awk)\s[^\n]*(?<!\$\{fx\.root\})\/(?:skills|\.agents)\/[^\n]*SKILL\.md/);
+                new RegExp(String.raw`(?:cat|head|tail|less|sed|awk)\s[^\n]*(?<!${RegExp.escape(fx.root)})/(?:skills|\.agents)/[^\n]*SKILL\.md`));
             expect(result.exitReason).toBe("success");
             expect(extractSectionReads(result), "Step 13 section was not read")
                 .toContain("changelog.md");
@@ -176,14 +176,14 @@ e2e("Ship steps 13 and 15 on a multi-topic branch", () => {
                 `  [coverage] covered=${coverage.covered.length}/${PLANTED.length} ` +
                 `missed=${JSON.stringify(coverage.missed)}\n  reasoning: ${coverage.reasoning}\n`,
             );
-            if (coverage.missed.length > MAX_MISSED) {
+            if (coverage.missed.length) {
                 // 失败时保留被判定的完整条目
                 process.stderr.write(`  [coverage:failed] entry:\n${entry}\n`);
             }
             expect(
-                coverage.missed.length,
+                coverage.missed,
                 `Missing entries: ${coverage.missed.join(", ")}`,
-            ).toBeLessThanOrEqual(MAX_MISSED);
+            ).toEqual([]);
 
             // 大规模跨领域改动必须拆为多条真实提交
             const added = Number(git(fx.root, "rev-list", "--count", "HEAD")) - commitsBefore;

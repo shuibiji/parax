@@ -32,6 +32,7 @@ const PLAN_TASKS = [
 ].map((task) => ({checked: false, priority: "P1", surfacedBy: "plan", effortHuman: "~1h", effortCc: "~10min", verify: "bun test", ...task}));
 
 const FIXTURES: Record<string, string> = {
+    ".gitignore": "/.parax/\n",
     VERSION: "0.0.2\n",
     "package.json": `${JSON.stringify({name: "fx", version: "0.0.2", private: true}, null, 2)}\n`,
     "CHANGELOG.md": "# Changelog\n\n## [0.0.2] - 2026-02-02\n\n- baseline\n",
@@ -381,7 +382,7 @@ describeE2E("Ship steps that use subagents", () => {
             expect(records).not.toMatch(/"type":"adversarial-review"[^}]*"plan":/);
 
             const report = readFileSync(join(fx.root, "STEP11.md"), "utf8");
-            expect(report.trim().length).toBeGreaterThan(200);
+            expect(report).toMatch(/limiter|clientId|SQL/i);
         } finally {
             fx.cleanup();
         }

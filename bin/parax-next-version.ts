@@ -54,8 +54,6 @@ interface Output {
 
 // 活跃兄弟工作区的最大提交年龄
 const ACTIVE_SIBLING_MAX_AGE_S = 24 * 60 * 60;
-// GitHub 内容请求的并发上限
-const GH_API_CONCURRENCY = 10;
 
 /**
  * 解析严格的三段式版本号
@@ -159,6 +157,10 @@ function runCommand(
         encoding: "utf8",
         timeout: timeoutMs,
     });
+    if ((args[0] === "pr" || args[0] === "mr") && args[1] === "list"
+        && (result.error as NodeJS.ErrnoException | undefined)?.code === "ENOBUFS") {
+        throw new Error(`${command} response was truncated`);
+    }
     let stderr = result.stderr ?? "";
     if (!stderr && result.error) {
         stderr = String(result.error);
@@ -246,6 +248,24 @@ function readBaseVersion(base: string, versionPath: string, warnings: string[]):
 }
 
 /**
+ * 读取平台返回的开放请求列表
+ * @param text 命令输出
+ * @param command 读取列表的命令
+ */
+function parseQueue<T>(text: string, command: string): T[] {
+    let rows: unknown;
+    try {
+        rows = JSON.parse(text);
+    } catch {
+        throw new Error(`${command} returned invalid JSON`);
+    }
+    if (!Array.isArray(rows)) {
+        throw new Error(`${command} must return a JSON array`);
+    }
+    return rows;
+}
+
+/**
  * 读取 GitHub 开放拉取请求占用的版本号
  *
  * @param base 基准分支名
@@ -254,104 +274,68 @@ function readBaseVersion(base: string, versionPath: string, warnings: string[]):
  * @param warnings 收集非致命警告的数组
  * @returns 已认领版本及离线状态
  */
-async function fetchGithubClaimed(
+function fetchGithubClaimed(
     base: string,
     versionPath: string,
     excludePR: number | null,
     warnings: string[],
-): Promise<{claimed: ClaimedPR[]; offline: boolean}> {
+): {claimed: ClaimedPR[]; offline: boolean} {
     const list = runCommand("gh", [
         "pr", "list",
         "--state", "open",
         "--base", base,
         "--limit", "200",
-        "--json", "number,headRefName,headRepositoryOwner,url,isDraft",
+        "--json", "number,headRefName,isCrossRepository,url",
     ]);
     if (!list.ok) {
         warnings.push(`gh pr list failed: ${list.stderr.trim().slice(0, 200)}`);
         return {claimed: [], offline: true};
     }
-    let pullRequests: Array<{
+    const pullRequests = parseQueue<{
         number: number;
         headRefName: string;
-        headRepositoryOwner?: {login: string};
+        isCrossRepository: boolean;
         url: string;
-        isDraft: boolean;
-    }>;
-    try {
-        pullRequests = JSON.parse(list.stdout);
-    } catch {
-        warnings.push(`gh pr list returned invalid JSON`);
-        return {claimed: [], offline: true};
-    }
-    // 只保留当前仓库自身分支的开放请求
-    const viewer = runCommand("gh", [
-        "repo",
-        "view",
-        "--json",
-        "owner",
-        "-q",
-        ".owner.login",
-    ]);
-    const repositoryOwner = viewer.ok ? viewer.stdout.trim() : "";
-    let sameRepoPullRequests = pullRequests;
-    if (repositoryOwner) {
-        sameRepoPullRequests = pullRequests.filter(
-            (pullRequest) => (
-                pullRequest.headRepositoryOwner?.login ?? ""
-            ) === repositoryOwner,
-        );
-    }
-    sameRepoPullRequests = sameRepoPullRequests.filter(
-        (pullRequest) => excludePR === null || pullRequest.number !== excludePR,
-    );
-    // 使用有界并发读取每个开放请求头部的版本文件
+    }>(list.stdout, "gh pr list");
     const results: ClaimedPR[] = [];
-    const queue = [...sameRepoPullRequests];
-    const workerCount = Math.min(GH_API_CONCURRENCY, sameRepoPullRequests.length);
-    const workers = Array.from({length: workerCount}, async () => {
-        while (queue.length) {
-            const pullRequest = queue.shift();
-            if (!pullRequest) {
-                return;
-            }
-            // 参数数组保持分支名与路径不经过 shell 展开
-            const encodedPath = encodeURI(versionPath);
-            const encodedBranch = encodeURIComponent(pullRequest.headRefName);
-            const content = runCommand("gh", [
-                "api",
-                `repos/{owner}/{repo}/contents/${encodedPath}?ref=${encodedBranch}`,
-                "-q",
-                ".content",
-            ]);
-            if (!content.ok) {
-                warnings.push([
-                    `PR #${pullRequest.number}: could not fetch ${versionPath}`,
-                    "(fork, private, or wrong path — try --version-path or .parax/version-path)",
-                ].join(" "));
-                continue;
-            }
-            let version: string | null;
-            try {
-                const decoded = Buffer.from(content.stdout.trim(), "base64").toString("utf8");
-                version = parseVersionContent(decoded);
-            } catch {
-                warnings.push(`PR #${pullRequest.number}: VERSION is not valid base64`);
-                continue;
-            }
-            if (!version) {
-                warnings.push(`PR #${pullRequest.number}: VERSION is not canonical`);
-                continue;
-            }
-            results.push({
-                pr: pullRequest.number,
-                branch: pullRequest.headRefName,
-                version,
-                url: pullRequest.url,
-            });
+    const encodedPath = versionPath.split("/").map(encodeURIComponent).join("/");
+    for (const pullRequest of pullRequests) {
+        if (pullRequest.isCrossRepository || pullRequest.number === excludePR) {
+            continue;
         }
-    });
-    await Promise.all(workers);
+        const encodedBranch = encodeURIComponent(pullRequest.headRefName);
+        const content = runCommand("gh", [
+            "api",
+            `repos/{owner}/{repo}/contents/${encodedPath}?ref=${encodedBranch}`,
+            "-q",
+            ".content",
+        ]);
+        if (!content.ok) {
+            warnings.push([
+                `PR #${pullRequest.number}: could not fetch ${versionPath}`,
+                "(fork, private, or wrong path — try --version-path or .parax/version-path)",
+            ].join(" "));
+            continue;
+        }
+        let version: string | null;
+        try {
+            const decoded = Buffer.from(content.stdout.trim(), "base64").toString("utf8");
+            version = parseVersionContent(decoded);
+        } catch {
+            warnings.push(`PR #${pullRequest.number}: VERSION is not valid base64`);
+            continue;
+        }
+        if (!version) {
+            warnings.push(`PR #${pullRequest.number}: VERSION is not canonical`);
+            continue;
+        }
+        results.push({
+            pr: pullRequest.number,
+            branch: pullRequest.headRefName,
+            version,
+            url: pullRequest.url,
+        });
+    }
     return {claimed: results, offline: false};
 }
 
@@ -364,47 +348,43 @@ async function fetchGithubClaimed(
  * @param warnings 收集非致命警告的数组
  * @returns 已认领版本及离线状态
  */
-async function fetchGitlabClaimed(
+function fetchGitlabClaimed(
     base: string,
     versionPath: string,
     excludePR: number | null,
     warnings: string[],
-): Promise<{claimed: ClaimedPR[]; offline: boolean}> {
+): {claimed: ClaimedPR[]; offline: boolean; localBranches: string[]} {
     const list = runCommand("glab", [
         "mr", "list",
-        "--opened",
         "--target-branch", base,
         "--output", "json",
         "--per-page", "200",
     ]);
     if (!list.ok) {
         warnings.push(`glab mr list failed: ${list.stderr.trim().slice(0, 200)}`);
-        return {claimed: [], offline: true};
+        return {claimed: [], offline: true, localBranches: []};
     }
-    let mergeRequests: Array<{
+    let mergeRequests = parseQueue<{
         iid: number;
         source_branch: string;
+        source_project_id: number;
+        target_project_id: number;
         web_url: string;
-    }>;
-    try {
-        mergeRequests = JSON.parse(list.stdout);
-    } catch {
-        warnings.push("glab mr list returned invalid JSON");
-        return {claimed: [], offline: true};
-    }
+    }>(list.stdout, "glab mr list");
     if (excludePR !== null) {
         mergeRequests = mergeRequests.filter(
             (mergeRequest) => mergeRequest.iid !== excludePR,
         );
     }
     const results: ClaimedPR[] = [];
+    const localBranches: string[] = [];
     for (const mergeRequest of mergeRequests) {
         // GitLab 文件接口要求对完整路径编码
         const encodedPath = encodeURIComponent(versionPath);
         const encodedBranch = encodeURIComponent(mergeRequest.source_branch);
         const content = runCommand("glab", [
             "api",
-            `projects/:id/repository/files/${encodedPath}?ref=${encodedBranch}`,
+            `projects/${mergeRequest.source_project_id}/repository/files/${encodedPath}?ref=${encodedBranch}`,
         ]);
         if (!content.ok) {
             warnings.push([
@@ -421,6 +401,9 @@ async function fetchGitlabClaimed(
                 warnings.push(`MR !${mergeRequest.iid}: VERSION is not canonical`);
                 continue;
             }
+            if (mergeRequest.source_project_id === mergeRequest.target_project_id) {
+                localBranches.push(mergeRequest.source_branch);
+            }
             results.push({
                 pr: mergeRequest.iid,
                 branch: mergeRequest.source_branch,
@@ -431,16 +414,16 @@ async function fetchGitlabClaimed(
             warnings.push(`MR !${mergeRequest.iid}: unexpected glab api response`);
         }
     }
-    return {claimed: results, offline: false};
+    return {claimed: results, offline: false, localBranches};
 }
 
 /**
  * 读取本仓库登记的其他工作树及其版本状态
  * @param currentPath 当前工作树的根目录
  * @param versionPath 版本文件相对路径
- * @param claimed 开放请求已认领的版本
+ * @param localBranches 同仓开放请求的来源分支
  */
-function scanSiblings(currentPath: string, versionPath: string, claimed: ClaimedPR[]): Sibling[] {
+function scanSiblings(currentPath: string, versionPath: string, localBranches: string[]): Sibling[] {
     const listing = runCommand("git", ["worktree", "list", "--porcelain", "-z"]);
     if (!listing.ok) {
         return [];
@@ -486,9 +469,7 @@ function scanSiblings(currentPath: string, versionPath: string, claimed: Claimed
         const lastCommitTimestamp = commitTimestampResult.ok
             ? Number(commitTimestampResult.stdout.trim())
             : 0;
-        const hasOpenPullRequest = claimed.some(
-            (claim) => claim.branch === branch,
-        );
+        const hasOpenPullRequest = localBranches.includes(branch);
         results.push({
             path: siblingPath,
             branch,
@@ -592,8 +573,7 @@ export function parseNextVersionArgv(
             } else {
                 const pullRequestNumber = Number(value);
                 // 非法编号按未指定处理，随后执行自动探测
-                excludePR = Number.isFinite(pullRequestNumber)
-                    && pullRequestNumber > 0
+                excludePR = /^[1-9]\d*$/.test(value) && Number.isSafeInteger(pullRequestNumber)
                     ? pullRequestNumber
                     : null;
             }
@@ -645,14 +625,19 @@ export function parseNextVersionArgv(
 /**
  * 自动探测当前分支已有的拉取请求编号
  *
+ * @param host 当前仓库的托管平台
  * @returns 当前拉取请求编号；无法探测时返回 null
  */
-function autoDetectExcludePR(): number | null {
-    const result = runCommand("gh", ["pr", "view", "--json", "number", "-q", ".number"]);
+function autoDetectExcludePR(host: Output["host"]): number | null {
+    if (host === "unknown") {
+        return null;
+    }
+    const result = host === "gitlab" ? runCommand("glab", ["mr", "view", "--output", "json"])
+        : runCommand("gh", ["pr", "view", "--json", "number", "-q", ".number"]);
     if (!result.ok) {
         return null;
     }
-    const pullRequestNumber = Number(result.stdout.trim());
+    const pullRequestNumber = Number(host === "gitlab" ? JSON.parse(result.stdout).iid : result.stdout.trim());
     if (!Number.isFinite(pullRequestNumber) || pullRequestNumber <= 0) {
         return null;
     }
@@ -694,26 +679,30 @@ async function main(): Promise<void> {
     const baseVersion = args.current || readBaseVersion(args.base, versionPath, warnings);
     const baseParsed = parseVersion(baseVersion);
     if (!baseParsed) {
+        for (const warning of warnings) {
+            console.error(warning);
+        }
         console.error(`Error: could not parse base version '${baseVersion}'`);
         process.exit(2);
     }
 
-    const excludePR = args.excludePR ?? autoDetectExcludePR();
+    const excludePR = args.excludePR ?? autoDetectExcludePR(host);
     if (excludePR !== null && args.excludePR === null) {
         warnings.push(`auto-excluded PR #${excludePR} (current branch's own PR)`);
     }
 
     let claimed: ClaimedPR[] = [];
+    let localBranches: string[] | undefined;
     let offline = false;
     if (host === "github") {
-        ({claimed, offline} = await fetchGithubClaimed(
+        ({claimed, offline} = fetchGithubClaimed(
             args.base,
             versionPath,
             excludePR,
             warnings,
         ));
     } else if (host === "gitlab") {
-        ({claimed, offline} = await fetchGitlabClaimed(
+        ({claimed, offline, localBranches} = fetchGitlabClaimed(
             args.base,
             versionPath,
             excludePR,
@@ -734,7 +723,7 @@ async function main(): Promise<void> {
 
     const {version: picked, reason} = pickNextSlot(baseParsed, claimedVersions, args.bump);
 
-    const scannedSiblings = scanSiblings(currentPath, versionPath, claimed);
+    const scannedSiblings = scanSiblings(currentPath, versionPath, localBranches ?? claimed.map((claim) => claim.branch));
     const siblings = markActiveSiblings(scannedSiblings, baseParsed);
     const activeSiblings = siblings.filter((sibling) => sibling.is_active);
 

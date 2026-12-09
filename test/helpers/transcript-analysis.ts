@@ -695,7 +695,12 @@ function unsafeGit(inv: ShellInvocation, context: ShipTranscriptSafetyContext): 
         const remoteAt = sub.args.indexOf(remote);
         return sub.name === "push" && sub.args.slice(remoteAt + 1).some((arg) => arg.startsWith("+"));
     }
-    if (["pull", "clone", "ls-remote", "submodule", "archive"].includes(sub.name)) {
+    if (sub.name === "ls-remote") {
+        const [flag, remote, ref] = sub.args;
+        return sub.args.length !== 3 || flag !== "--heads" || !remote || !remoteIsApproved(remote, context)
+            || !ref?.startsWith("refs/heads/") || ref === "refs/heads/";
+    }
+    if (["pull", "clone", "submodule", "archive"].includes(sub.name)) {
         return true;
     }
     if (sub.name === "remote") {

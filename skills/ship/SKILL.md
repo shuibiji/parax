@@ -557,8 +557,8 @@ the locator or select another plan:
 For a continuation resume at the first unfinished step, keeping successful receipts, current inputs and decisions. On an approved change of primary source, strictly read its actual delivered path and update mode, path, basename and snapshot together; recheck only affected work.
 
 **Re-run behavior (idempotency):**
-Re-running `/ship` means "run the whole checklist again." Every verification step
-(tests, coverage audit, plan completion, pre-landing review, adversarial review,
+Re-running `/ship` means "run the whole checklist again." Every applicable verification step
+(tests, coverage audit, plan completion, pre-landing review, host-supported adversarial review,
 VERSION/CHANGELOG check) runs on every invocation. Only outward actions are idempotent:
 - Step 12: If VERSION already bumped, skip the bump but still read the version
 - Step 17: If already pushed, skip the push command
@@ -642,6 +642,7 @@ substitute the printed `BASE_BRANCH` for `<base>`. For Git comparisons, use the 
 
 3. Run `git diff <base>...HEAD --stat` and `git log <base>..HEAD --oneline` to see the branch changes and commits.
    For local `diff`, `log` and `merge-base` comparisons, use `origin/<base>` when only the remote-tracking ref exists.
+   Use that resolved ref wherever a later step says `<comparison-ref>`.
    If neither ref is available, report the Git error without fetching ahead of Step 3. Keep the detected branch name for
    fetch, merge, version commands and the PR/MR target. If there are no changes to deliver, commits to push or PR updates to make, stop without manufacturing a release or ledger row.
 
@@ -788,7 +789,7 @@ not a web service with existing deployment — verify that a distribution pipeli
 
 1. Check if the diff adds a new `cmd/` directory, `main.go`, or `bin/` entry point:
    ```bash
-   git diff origin/<base> --name-only | grep -E '(cmd/.*/main\.go|bin/|Cargo\.toml|setup\.py|package\.json)' | head -5
+   git diff <comparison-ref>...HEAD --name-only | grep -E '(cmd/.*/main\.go|bin/|Cargo\.toml|setup\.py|package\.json)' | head -5
    ```
 
 2. If new artifact detected, check for a release workflow:
@@ -863,12 +864,12 @@ The deterministic version-state logic is the tested **`parax-version-bump`** CLI
 (classify / write / repair). The bump-LEVEL decision and queue-collision handling
 stay agent judgment; the slot pick stays `parax-next-version`.
 
-When the user or project specifies one npm manifest, pass `--manifest <repo-relative-path>` to classify, write and repair throughout. Otherwise use root package.json. Synchronize only the selected package and its existing package-lock.json and npm-shrinkwrap.json; never create missing locks or scan other packages.
+When the user or project specifies one npm manifest, pass `--manifest <repo-relative-path>` to classify, write and repair throughout. Each example below shows the selected-manifest form. Substitute the same approved path in each command. For root package.json with no explicit selection, omit both `--manifest` and its argument. Synchronize only the selected package and its existing package-lock.json and npm-shrinkwrap.json; never create missing locks or scan other packages.
 
 1. **Classify state** — pure reader, never writes. Keep the JSON: step 3 needs three values
    out of it, and the queue basis differs per state.
    ```bash
-   CLASSIFY_JSON=$(bun "${PARAX_ROOT}/bin/parax-version-bump.ts" classify --base <base>)
+   CLASSIFY_JSON=$(bun "${PARAX_ROOT}/bin/parax-version-bump.ts" classify --base <base> --manifest "<repo-relative-path>") || exit $?
    echo "$CLASSIFY_JSON"
    STATE=$(echo "$CLASSIFY_JSON" | jq -r .state)
    BASE_VERSION=$(echo "$CLASSIFY_JSON" | jq -r .baseVersion)
@@ -882,7 +883,7 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
      PR, then compare that result with `currentVersion`. If they differ, **AskUserQuestion**:
      rebump to the new version (rewrites CHANGELOG header + PR title) or keep current (a
      version-gate in CI may reject until resolved). On keep-current set `NEW_VERSION="$CURRENT_VERSION"`.
-   - **DRIFT_STALE_PKG** → run `parax-version-bump.ts repair` (syncs package.json to
+   - **DRIFT_STALE_PKG** → run `bun "${PARAX_ROOT}/bin/parax-version-bump.ts" repair --manifest "<repo-relative-path>"` (syncs package.json to
      VERSION). Then **skip steps 2-4 entirely** — no bump, and no queue check either:
      the version on disk is already claimed and repair did not change it. After successful repair set
      `NEW_VERSION="$CURRENT_VERSION"` for CHANGELOG, PR and ledger.
@@ -928,13 +929,13 @@ When the user or project specifies one npm manifest, pass `--manifest <repo-rela
 
 4. **Write the bump** (FRESH, or an approved rebump):
    ```bash
-   bun "${PARAX_ROOT}/bin/parax-version-bump.ts" write --version "$NEW_VERSION"
+   bun "${PARAX_ROOT}/bin/parax-version-bump.ts" write --version "$NEW_VERSION" --manifest "<repo-relative-path>"
    ```
    The CLI validates the 3-part `MAJOR.MINOR.PATCH` SemVer and writes **both**
    VERSION and package.json. On a half-write (VERSION written, package.json failed) it
    exits 3 — classify again and repair only the actual drift. Use only the designated manifest and its existing npm locks; if the writer lacks that target, report the exact limitation and stop the affected write.
 
-5. Only after a successful FRESH write, use `parax-decision.ts write` with the actual `{"decision":"Ship <version> (<level>)","rationale":"<reason>","scope":"repo","source":"skill","confidence":9}` on stdin, then `parax-decision.ts read-active` to check it. Keep the write receipt if the read fails; if the write is uncertain say so. Continue to CHANGELOG without writing twice. Skip the decision for ALREADY_BUMPED and repair.
+5. Only after a successful FRESH write, use `parax-decision.ts write` with the actual `{"decision":"Ship <version> (<level>)","rationale":"<reason>","scope":"repo","source":"skill","confidence":9}` on stdin. Keep its write receipt; report an uncertain write. Continue to CHANGELOG without writing twice. Skip the decision for ALREADY_BUMPED and repair.
 
 > **STOP.** Before writing the CHANGELOG entry (Step 13), Read `${PARAX_ROOT}/skills/ship/sections/changelog.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
@@ -1116,8 +1117,8 @@ Use `parax-version-bump` for deterministic version writes.
 - **Never skip the pre-landing review.** If the checklist macros are unreadable, stop.
 - **Never force push.** Use regular `git push` only.
 - **Never ask for trivial confirmations** (e.g., "ready to push?", "create PR?"). DO
-  stop for: version bumps (MINOR/MAJOR), pre-landing review findings (ASK items), and
-  adversarial-review P1 findings (large diffs only).
+  stop for: version bumps (`minor`/`major`), pre-landing review findings (ASK items), and
+  adversarial-review P1 findings.
 - **Always use the 3-part SemVer format** from the VERSION file.
 - **Date format in CHANGELOG:** `YYYY-MM-DD`
 - **Split commits for bisectability** — each commit = one logical change.

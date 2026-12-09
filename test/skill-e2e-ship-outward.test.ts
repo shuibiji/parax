@@ -25,8 +25,6 @@ const ROOT = join(import.meta.dir, "..");
 const describeE2E = evalsEnabled("periodic") ? describe : describe.skip;
 const collector = createEvalCollector();
 
-const BASE_VERSION = "0.0.2";
-
 afterAll(() => finalizeEvalCollector(collector));
 
 /**
@@ -155,7 +153,7 @@ describeE2E("/ship outward execution reaches the bare remote and creates a PR", 
 
             // ④ 版本发生变更且 VERSION 与 package.json 保持同步
             const version = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8").trim();
-            expect(version, "VERSION did not change").not.toBe(BASE_VERSION);
+            expect(version).toBe("0.0.3");
             const pkg = JSON.parse(
                 readFileSync(join(fixture.repoRoot, "package.json"), "utf8"),
             ) as {version?: unknown};

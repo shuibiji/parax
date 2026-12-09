@@ -7,7 +7,7 @@ import {randomUUID} from "node:crypto";
 import {appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync} from "node:fs";
 import {join} from "node:path";
 import {constants} from "node:os";
-import {deriveSlug, sanitizeBranch} from "./parax-slug";
+import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch} from "./parax-slug";
 import {paraxStateRoot, safeSlug} from "../lib/project-settings";
 import {scanSensitive} from "../lib/sensitive-scan";
 import {resolveVersionArtifactPath} from "../lib/version-artifact";
@@ -62,6 +62,7 @@ function displayCommand(args: string[]): string {
  * @param args 原始命令或参数列表
  */
 async function run(label: string, args: string[]) {
+    assertAbsoluteStateRoot();
     const command = displayCommand(args);
     let redacted = true;
     try {
@@ -81,8 +82,12 @@ async function run(label: string, args: string[]) {
         mkdirSync(dest.logs, {recursive: true});
         for (const name of readdirSync(dest.logs)) {
             const path = join(dest.logs, name);
-            if (/^test-.*\.log$/.test(name) && Date.now() - statSync(path).mtimeMs > 30 * 86400000) {
-                unlinkSync(path);
+            try {
+                if (/^test-.*\.log$/.test(name) && Date.now() - statSync(path).mtimeMs > 30 * 86400000) {
+                    unlinkSync(path);
+                }
+            } catch (error) {
+                warn(error);
             }
         }
         const path = join(dest.logs, `test-${randomUUID()}.log`);
@@ -158,13 +163,25 @@ async function run(label: string, args: string[]) {
 }
 
 /**
+ * 去掉版本字段后按顶层键比较包清单，保留条件导出的匹配顺序
+ * @param text 包清单原文
+ */
+function manifestContent(text: string): string {
+    const pkg = JSON.parse(text);
+    if (pkg === null || typeof pkg !== "object" || Array.isArray(pkg)) {
+        throw new Error("package.json root must be an object");
+    }
+    return JSON.stringify(Object.keys(pkg).sort().filter((key) => key !== "version").map((key) => [key, pkg[key]]));
+}
+
+/**
  * 找出待推提交、索引和工作区与测试基线之间的差异
  * @param commit 当时测试的提交
  * @param allow 交付本轮明确豁免的发布元数据路径
  */
 function changed(commit: string, allow: string[]): boolean {
     const repo = git("rev-parse", "--show-toplevel").trim();
-    const versionPath = resolveVersionArtifactPath(repo).relativePath;
+    const versionPath = allow.length ? resolveVersionArtifactPath(repo).relativePath : undefined;
     /**
      * 读取 Git 按空字符分隔的文件路径
      * @param args 输出路径列表的 Git 命令参数
@@ -184,14 +201,15 @@ function changed(commit: string, allow: string[]): boolean {
         if (name !== "package.json" || untracked.includes(name)) {
             return true;
         }
-        const base = JSON.parse(git("-C", repo, "show", `${commit}:package.json`));
-        delete base.version;
-        for (const text of [git("-C", repo, "show", "HEAD:package.json"), git("-C", repo, "show", ":package.json"), readFileSync(join(repo, name), "utf8")]) {
-            const current = JSON.parse(text);
-            delete current.version;
-            if (JSON.stringify(base) !== JSON.stringify(current)) {
-                return true;
+        try {
+            const base = manifestContent(git("-C", repo, "show", `${commit}:package.json`));
+            for (const text of [git("-C", repo, "show", "HEAD:package.json"), git("-C", repo, "show", ":package.json"), readFileSync(join(repo, name), "utf8")]) {
+                if (base !== manifestContent(text)) {
+                    return true;
+                }
             }
+        } catch {
+            return true;
         }
     }
     return false;
@@ -253,7 +271,7 @@ function check(argv: string[]) {
         } else if (arg === "--max-age" && Number.isFinite(Number(value)) && Number(value) > 0) {
             maxAge = Number(value);
         } else if (arg === "--allow-paths") {
-            allow = value.split(",");
+            allow = value.split(",").map((path) => path.trim()).filter(Boolean);
         } else {
             return usage();
         }
@@ -261,6 +279,7 @@ function check(argv: string[]) {
     if (all === (pairs.size > 0)) {
         return usage();
     }
+    assertAbsoluteStateRoot();
     const latest = records();
     if (all) {
         for (const key of latest.keys()) {

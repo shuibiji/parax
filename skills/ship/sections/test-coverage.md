@@ -16,9 +16,9 @@ the parent. If it requires worktree or remote isolation, same-workspace dispatch
 do not make an invalid call and do not create a worktree. Run the inline fallback instead so any
 generated tests land on the current business branch.
 
-**Subagent prompt:** Pass the following instructions, with `<base>` substituted:
+**Subagent prompt:** Pass the following instructions, with the comparison ref from Step 1 substituted:
 
-> You are running a ship-workflow test coverage audit. Run `git diff <base>...HEAD`
+> You are running a ship-workflow test coverage audit. Run `git diff <comparison-ref>...HEAD`
 > and include staged, unstaged and untracked in-scope changes. Write authorized tests only; never commit, edit production, push or create a PR. The parent owns named commits.
 > Evaluate what was ACTUALLY coded (from the diff), not what was planned.
 >
@@ -94,6 +94,6 @@ TEST_PLAN_FILE=$(printf '%s' "$TEST_PLAN_SNAPSHOT" | jq -er .path) || exit $?
 printf '%s' "$TEST_PLAN_SNAPSHOT" | jq -er .body
 ```
 
-Hand off this strictly read path and all four sections to QA/QA-only. A collision, failed write or read pauses only checklist-dependent work; keep the audit. Reuse a successful snapshot, checking an uncertain save at its exact path only when needed. Refresh only if subsequent changes affect the checklist.
+The writer validates the rendered checklist before saving it atomically. Hand off the returned path and all four sections to QA/QA-only. A collision, validation or write failure pauses only checklist-dependent work; keep the audit. Reuse a successful snapshot, checking an uncertain save at its exact path only when needed. Refresh only if subsequent changes affect the checklist.
 
 ---

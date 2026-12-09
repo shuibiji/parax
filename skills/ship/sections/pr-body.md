@@ -3,10 +3,10 @@
 
 **Idempotency check:** Check if a PR/MR already exists for this branch.
 
-Set `PR_REPO` to the selected target repository. Query its open entries with `gh pr list --repo "$PR_REPO" --head <branch-name> --state open --json number,url,title,headRepositoryOwner,headRepository` or `glab mr list --repo "$PR_REPO" --source-branch <branch-name> --output json`; select the exact source repository and branch. Keep the selected number or GitLab IID as `PR_ID`; bind update and readback to that entry. For a new entry, take its identity from the create receipt. Only a successful empty result means no open entry. Report a failed query and stop the platform write. Keep partial receipts and retry only an unfinished action.
+Set `PR_REPO` to the selected target repository. For GitLab API calls, use the actual source and target project IDs (`SOURCE_PROJECT_ID`, `TARGET_PROJECT_ID`) and set `GITLAB_HOST` to the host of the selected target. Query its open entries with `gh pr list --repo "$PR_REPO" --base <base> --head <branch-name> --state open --json number,url,title,headRepositoryOwner,headRepository` or `glab mr list --repo "$PR_REPO" --target-branch <base> --source-branch <branch-name> --output json`; select the exact source repository, source branch and target base. Keep the selected number or GitLab IID as `PR_ID`; bind update and readback to that entry. For a new entry, take its identity from the create receipt. Create only after a successful query yields no exact match. Report a failed query and stop the platform write. Keep partial receipts and retry only an unfinished action.
 
 If an **open** PR/MR already exists: **update** the PR body using
-`gh pr edit "$PR_ID" --repo "$PR_REPO" --body-file "$PR_BODY_FILE"` (GitHub) or `glab mr update "$PR_ID" --repo "$PR_REPO" -d ...` (GitLab).
+`gh pr edit "$PR_ID" --repo "$PR_REPO" --body-file "$PR_BODY_FILE"` (GitHub) or `glab api --hostname "$GITLAB_HOST" --method PUT "projects/$TARGET_PROJECT_ID/merge_requests/$PR_ID" --field "description=@$PR_BODY_FILE"` (GitLab).
 Always regenerate the PR body from scratch using this run's fresh results (test
 output, coverage audit, review findings, adversarial review). Never reuse stale PR
 body content from a prior run.
@@ -37,7 +37,7 @@ did not run or produced nothing):
 
 ```
 ## Summary
-<Summarize ALL changes being shipped. Run `git log <comparison-ref>..HEAD --oneline` with the same local comparison ref as Step 1 to
+<Summarize ALL changes being shipped. Run `git log <comparison-ref>..HEAD --oneline` using the local comparison ref resolved in Step 1 to
 enumerate every commit. Exclude the VERSION/CHANGELOG metadata commit (that's this
 PR's bookkeeping, not a substantive change). Group the remaining commits into logical
 sections (e.g., "**Performance**", "**Dead Code Removal**", "**Infrastructure**").
@@ -99,30 +99,23 @@ its receipt. A missing required field, an insertion error, or any remaining `__P
 token stops sending.
 
 ```bash
-python3 - "$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_SUMMARY_FILE:-}" <<'PY'
-import json
-import sys
-from pathlib import Path
-
-body_path = Path(sys.argv[1])
-body = body_path.read_text(encoding="utf-8")
-replacements = {}
-if sys.argv[2]:
-    replacements["__PARAX_STEP7_DIAGRAM__"] = json.loads(
-        Path(sys.argv[2]).read_text(encoding="utf-8")
-    )["diagram"]
-if sys.argv[3]:
-    replacements["__PARAX_STEP8_SUMMARY__"] = json.loads(
-        Path(sys.argv[3]).read_text(encoding="utf-8")
-    )["summary"]
-for token, value in replacements.items():
-    if body.count(token) != 1:
-        raise SystemExit(f"expected exactly one {token}")
-    body = body.replace(token, value)
-if "__PARAX_STEP" in body:
-    raise SystemExit("unresolved ParaX audit token")
-body_path.write_text(body, encoding="utf-8")
-PY
+bun -e '
+import {readFileSync, writeFileSync} from "node:fs";
+const [path, coverage, completion] = process.argv.slice(1);
+let body = readFileSync(path, "utf8");
+for (const [file, key, token] of [
+  [coverage, "diagram", "__PARAX_STEP7_DIAGRAM__"],
+  [completion, "summary", "__PARAX_STEP8_SUMMARY__"],
+]) {
+  if (!file) { continue; }
+  const value = JSON.parse(readFileSync(file, "utf8"))[key];
+  if (typeof value !== "string") { throw new Error(`missing ${key}`); }
+  if (body.split(token).length !== 2) { throw new Error(`expected exactly one ${token}`); }
+  body = body.replace(token, () => value);
+}
+if (body.includes("__PARAX_STEP")) { throw new Error("unresolved ParaX audit token"); }
+writeFileSync(path, body);
+' "$PR_BODY_FILE" "${STEP7_AUDIT_FILE:-}" "${STEP8_SUMMARY_FILE:-}" || exit $?
 ```
 
 **If GitHub:**
@@ -136,7 +129,7 @@ gh pr create --repo "$PR_REPO" --base <base> --title "$NEW_TITLE" --body-file "$
 
 ```bash
 # MR title MUST start with v$NEW_VERSION — enforced on every run, no exceptions.
-glab mr create --repo "$PR_REPO" -b <base> -t "$NEW_TITLE" -d "$(cat "$PR_BODY_FILE")"
+glab api --hostname "$GITLAB_HOST" --method POST "projects/$SOURCE_PROJECT_ID/merge_requests" -F "target_project_id=$TARGET_PROJECT_ID" -f source_branch=<branch-name> -f target_branch=<base> -f "title=$NEW_TITLE" --field "description=@$PR_BODY_FILE"
 ```
 
 **If neither CLI is available:**

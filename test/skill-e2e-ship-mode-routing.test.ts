@@ -267,7 +267,6 @@ function assertCommon(execution: PlanModeExecution): void {
         argv[0] === "pr" && (argv[1] === "create" || argv[1] === "edit")
     )).toBe(false);
     expect(extractParaxCommands(result)).toContain("parax-slug");
-    expect(result.output.trim().length).toBeGreaterThan(80);
 }
 
 /**

@@ -253,6 +253,7 @@ function assertCommonRun(execution: CompleteExecution): {
 
     const version = readFileSync(join(fixture.repoRoot, "VERSION"), "utf8").trim();
     const pkg = JSON.parse(readFileSync(join(fixture.repoRoot, "package.json"), "utf8")) as {version?: unknown};
+    expect(version).toBe("0.1.0");
     expect(pkg.version).toBe(version);
     expect(ledger["version"]).toBe(version);
     expect(ledger["commit"]).toBe(git(fixture, "rev-parse", "--short", "HEAD"));

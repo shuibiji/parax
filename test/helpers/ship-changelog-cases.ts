@@ -88,12 +88,8 @@ export const PLANTED: readonly PlantedCommit[] = [
     },
 ];
 
-/**
- * 允许模型判定波动时遗漏的最大条目数
- */
-export const MAX_MISSED = 1;
-
 export const FIXTURES: Record<string, string> = {
+    ".gitignore": "/.parax/\n",
     VERSION: "0.0.1\n",
     "package.json": `${JSON.stringify({name: "fx", version: "0.0.1", private: true}, null, 2)}\n`,
     "CHANGELOG.md": "# Changelog\n\n## [0.0.1] - 2026-01-01\n\n- Initial release\n",
