@@ -129,7 +129,7 @@ describe("split bilingual README contract", () => {
                 `irm ${base}/install.ps1 -OutFile $f`,
                 "& $f -TargetHost claude -Version 1.0.0",
                 "git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts",
-                ...["claude", "codex", "both", "auto"].map((host) => `parax setup --host ${host} --default --quiet`),
+                "parax setup --host both",
                 "parax config set routing_declined false",
                 "parax upgrade",
                 "parax uninstall",
@@ -138,10 +138,11 @@ describe("split bilingual README contract", () => {
             ]) {
                 expect(lines, command).toContain(command);
             }
-            for (const fact of ["`Git`", "`Bun 1.3.8+`", "`bun setup.ts --host claude`", "`bun bin/parax.ts upgrade`", "`--host auto`", "`parax upgrade --version <X.Y.Z>`", "`~/.parax/install`", "| `--keep-state` |", "| `--force` | "]) {
+            for (const fact of ["`Git`", "`Bun 1.3.8+`", "`bun setup.ts --host claude`", "`bun bin/parax.ts upgrade`", "`--host auto`", "`--host claude`", "`--host codex`", "`--host both`", "`--quiet`", "`parax upgrade --version <X.Y.Z>`", "`~/.parax/install`", "| `--keep-state` |", "| `--force` | "]) {
                 expect(text).toContain(fact);
             }
             expect(text).not.toMatch(/npm (?:install|uninstall) --global parax-skills|npx --yes parax-skills|npm\/npx|^\.\/setup$|^\.\\setup\.ps1$/im);
+            expect(text).not.toMatch(/--(?:default|custom|with)|Context\s+Mode|Custom\s+Setup|自定义安装/i);
             expect(text).not.toContain("E404");
             expect(text).not.toMatch(/20\d{2}-\d{2}-\d{2}/);
         }

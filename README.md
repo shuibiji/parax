@@ -166,7 +166,7 @@ Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup i
 
 ### Requirements
 
-`Git` · `Bun 1.3.8+` · `Claude Code and/or Codex`
+`Git` · `Bun 1.3.8+` · at least one host CLI (Claude Code or Codex) for automatic host detection
 
 The release installers set up Bun automatically if it is missing or too old.
 
@@ -204,21 +204,15 @@ git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.t
 
 In the checkout, use `bun bin/parax.ts` in place of `parax` in the commands below. For example, use `bun setup.ts --host claude` to select Claude Code or `bun bin/parax.ts upgrade` to update from Git.
 
-The default, `--host auto`, configures ParaX only for locally installed hosts. If neither host is found, installation exits with an error instead of defaulting to Claude Code. To choose explicitly, use `--host claude`, `--host codex`, or `--host both`.
-
-<details>
-<summary><strong>Select hosts without the interactive setup</strong></summary>
+Setup runs without a menu. The default, `--host auto`, configures ParaX only for locally installed hosts. If neither host is found, installation exits with an error instead of defaulting to Claude Code. Use `--host claude`, `--host codex`, or `--host both` to install the selected integrations even if a host CLI is missing. For example:
 
 ```bash
-parax setup --host claude --default --quiet
-parax setup --host codex --default --quiet
-parax setup --host both --default --quiet
-parax setup --host auto --default --quiet
+parax setup --host both
 ```
 
-</details>
+Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed. Setup does not download the Codex CLI; install it separately if you want Codex to review work from another host.
 
-Default Setup shows the four current settings below before and after installation without writing them. The table lists the defaults for a fresh install. Setup reports separately whether Codex is ready to run reviews.
+The five public settings have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, or `$parax-config` in Codex.
 
 | Setting | Default |
 |---|---|
@@ -226,8 +220,7 @@ Default Setup shows the four current settings below before and after installatio
 | Automatic update checks | On |
 | Codex second-opinion reviews | Enabled |
 | Claude API recovery | On |
-
-Custom Setup and the interactive `parax config` menu offer the same five settings. Both hide the internal `routing_declined` key. Custom Setup also lets you choose optional capabilities.
+| Skip manual engineering review recommendations (`skip_eng_review`) | Off |
 
 Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. This creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
 
@@ -239,7 +232,7 @@ ParaX terminal messages and menus are always in English. This applies only to th
 
 The default `ask` mode does not invent a name. When Implement or Ship needs to leave a protected branch, ParaX asks for the complete branch name and validates it before creating anything.
 
-Choose `smart` in Custom Setup or with `parax config set branch_naming_default smart` when you want suggestions. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. A project can still define an explicit `branch_naming.pattern` in `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/config.json`.
+For branch name suggestions, choose `smart` in `parax config` or run `parax config set branch_naming_default smart`. Smart mode reads the project's local branches and the current branches reported by `origin`. It follows a clear repeated convention when one exists; otherwise it falls back to `feat`, `fix`, `refactor`, `docs`, `test`, or `chore` plus a short slug. A project can still define an explicit `branch_naming.pattern` in `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/config.json`.
 
 `main`, `master`, `develop`, `developer`, `uat`, and `test` are protected by exact name. The detected base branch and project-configured protection entries are added to that set. For example, protecting `test` does not also protect `test/login`. Before reporting a candidate as available, ParaX queries the real remote. A failed remote query is reported as unknown and blocks automatic branch creation or shipping.
 
@@ -280,7 +273,7 @@ parax config set routing_declined false
 
 ### Claude API recovery
 
-Claude API recovery is available only in Claude Code and is enabled by default for new installations. Custom Setup shows the setting with the other public preferences, and an existing explicit choice is preserved on reruns. Change it at any time without changing a `/parax:*` command:
+Claude API recovery is available only in Claude Code and is enabled by default for new installations. Rerunning Setup preserves your choice. Use `parax config` to change it at any time without changing any `/parax:*` commands:
 
 ```bash
 parax config set claude_api_recovery true
@@ -328,7 +321,7 @@ parax config
 
 - **A Skill is missing:** run Doctor, then Repair after ownership is confirmed.
 - **Codex needs authentication:** run `codex login`; Setup never reads or copies credential contents.
-- **Browser checks cannot start:** provide Chrome/Chromium or let Setup install Playwright Chromium. Use `PARAX_BROWSER_EXECUTABLE_PATH` for an explicit executable.
+- **Browser checks cannot start:** run `parax setup` to install Playwright Chromium if needed. Repair skips this download. To use an existing Chrome or Chromium executable, set `PARAX_BROWSER_EXECUTABLE_PATH`.
 - **Git upgrade is refused:** commit or stash changes in the recorded ParaX checkout and verify that the branch has an upstream.
 - **A same-name foreign installation exists:** move or remove that registration yourself. ParaX will not overwrite it.
 

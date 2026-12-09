@@ -166,7 +166,7 @@ Codex 现在可以使用 `$parax-careful`、`$parax-freeze` 和 `$parax-unfreeze
 
 ### 环境要求
 
-`Git` · `Bun 1.3.8+` · `Claude Code` 和 `Codex` 至少安装一个
+`Git` · `Bun 1.3.8+` · 使用自动检测时，需已安装 Claude Code 或 Codex CLI
 
 发布版安装脚本会在 Bun 缺失或版本过低时自动安装所需版本。
 
@@ -204,21 +204,15 @@ git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.t
 
 从源码安装后，在源码目录中用 `bun bin/parax.ts` 代替下文命令中的 `parax`。例如，用 `bun setup.ts --host claude` 选择 Claude Code，用 `bun bin/parax.ts upgrade` 从 Git 上游升级。
 
-默认的 `--host auto` 只为本机已安装的宿主配置 ParaX。如果两个宿主都没找到，安装会报错退出，不会默认选择 Claude Code。也可以用 `--host claude`、`--host codex` 或 `--host both` 指定宿主。
-
-<details>
-<summary><strong>跳过交互界面选择宿主</strong></summary>
+Setup 直接安装，不弹出菜单。默认的 `--host auto` 只为本机已安装的宿主配置 ParaX。如果两个宿主都没找到，安装会报错退出，不会默认选择 Claude Code。用 `--host claude`、`--host codex` 或 `--host both` 指定宿主后，即使本机缺少对应的 CLI，也会安装所选的集成。例如，要安装两个宿主的集成：
 
 ```bash
-parax setup --host claude --default --quiet
-parax setup --host codex --default --quiet
-parax setup --host both --default --quiet
-parax setup --host auto --default --quiet
+parax setup --host both
 ```
 
-</details>
+加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。Setup 不会下载 Codex CLI；如果要在其他宿主里请 Codex 复核，可以单独安装 Codex CLI。
 
-默认安装会在安装前后显示以下四项设置的当前生效值，不写入配置。下表列出首次安装、尚未配置时的默认值。安装界面会单独显示 Codex 是否已就绪，可供评审调用。
+五项公开设置都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config` 查看或修改这些设置。
 
 | 设置 | 默认值 |
 |---|---|
@@ -226,8 +220,7 @@ parax setup --host auto --default --quiet
 | 自动检查更新 | 开启 |
 | Codex 自动外部复核 | 启用 |
 | Claude API 中断恢复 | 开启 |
-
-自定义安装和 `parax config` 的交互菜单都列出相同的五项公开设置，隐藏内部路由记录 `routing_declined`。自定义安装还可以选择要安装的可选能力。
+| 跳过手动工程评审建议（`skip_eng_review`） | 关闭 |
 
 将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
 
@@ -239,13 +232,13 @@ ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端�
 
 默认使用 `ask`。当 Implement 或 Ship 需要离开受保护分支时，ParaX 不会猜名字，而是让你给出完整分支名，验证通过后才会创建。
 
-如果希望 ParaX 提供建议，可以在自定义安装中选择 `smart`，也可以运行 `parax config set branch_naming_default smart`。Smart 会读取项目现有的本地分支和 `origin` 当前真实存在的分支；同一种格式反复出现时沿用该格式，无法看出明确习惯时才回退到 `feat`、`fix`、`refactor`、`docs`、`test` 或 `chore` 加任务短名。项目仍可在 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/config.json` 中通过 `branch_naming.pattern` 明确指定格式。
+如果希望 ParaX 提供建议，可以在 `parax config` 里选择 `smart`，也可以运行 `parax config set branch_naming_default smart`。Smart 会读取项目现有的本地分支和 `origin` 当前真实存在的分支；同一种格式反复出现时沿用该格式，无法看出明确习惯时才回退到 `feat`、`fix`、`refactor`、`docs`、`test` 或 `chore` 加任务短名。项目仍可在 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/config.json` 中通过 `branch_naming.pattern` 明确指定格式。
 
 `main`、`master`、`develop`、`developer`、`uat` 和 `test` 按完整名称保护；检测出的基础分支和项目配置的保护项会加入这份列表。保护 `test` 不会连带保护 `test/login`。ParaX 在报告名称可用前会直接查询真实远端；网络、权限或远端异常只会得到“无法确认”，并阻止自动创建分支或继续 Ship，不会被当成“远端不存在”。
 
 Claude Code 使用本地插件 `parax@skills-dir`，并保持本 README 使用的 `/parax:*` 调用方式。Codex 的已安装 Runtime 位于 `~/.codex/parax`，生成后的 Skill 保存在 `~/.codex/parax/codex-skills/parax-*`。每个 Skill 再通过 `$CODEX_HOME/skills/parax-*` 中的顶层链接提供给 Codex（默认路径是 `~/.codex/skills/parax-*`），调用名称为 `$parax-plan`、`$parax-review`、`$parax-ship` 等 `$parax-*`。Setup 只创建已选择的宿主集成；Codex 不使用 ParaX marketplace 或 plugin 注册。
 
-安装 Codex 时，Setup 会把 Careful 和 Freeze 需要的条目合并进 `$CODEX_HOME/hooks.json`，不会覆盖其他 Hook。重复运行 Setup 只更新 ParaX 自己的那一组，不会越装越多；Uninstall 也只移除这一组。Codex 会要求用户审核并信任新增或变更的非托管 Hook，因此 Setup 完成后需要打开 `/hooks`，确认并信任 ParaX 的定义，再依赖这些安全 Skill。
+安装 Codex 集成时，Setup 会把 Careful 和 Freeze 需要的条目合并进 `$CODEX_HOME/hooks.json`，不会覆盖其他 Hook。重复运行 Setup 只更新 ParaX 自己的那一组，不会越装越多；Uninstall 也只移除这一组。Codex 会要求用户审核并信任新增或变更的非托管 Hook，因此 Setup 完成后需要打开 `/hooks`，确认并信任 ParaX 的定义，再依赖这些安全 Skill。
 
 ### Skill 路由
 
@@ -280,7 +273,7 @@ parax config set routing_declined false
 
 ### Claude API 中断恢复
 
-这个功能只支持 Claude Code，新安装默认开启。自定义安装会和其他公开设置一起显示这个选项；以后重复运行 Setup，也会保留用户已经明确选择的值。`/parax:*` 的使用方式不变，可以随时切换：
+这个功能只支持 Claude Code，新安装默认开启。重复运行 Setup 会保留你已有的选择。可随时用 `parax config` 切换这个选项，`/parax:*` 的用法保持不变：
 
 ```bash
 parax config set claude_api_recovery true
@@ -328,7 +321,7 @@ parax config
 
 - **找不到 Skill：** 先运行 Doctor，确认所有权后再运行 Repair。
 - **Codex 需要登录：** 运行 `codex login`；Setup 不读取也不复制凭据内容。
-- **Browser 无法启动：** 提供 Chrome/Chromium，或让 Setup 安装 Playwright Chromium。需要指定程序时使用 `PARAX_BROWSER_EXECUTABLE_PATH`。
+- **Browser 无法启动：** 运行 `parax setup` 按需补装 Playwright Chromium，修复模式会跳过下载。要使用已有的 Chrome 或 Chromium，可用 `PARAX_BROWSER_EXECUTABLE_PATH` 指定可执行文件。
 - **Git 升级被拒绝：** 提交或 stash ParaX 源码目录中的改动，并确认当前分支已经关联上游分支。
 - **已经存在不属于 ParaX 的同名安装：** 请自行移动或删除那项注册。ParaX 不会覆盖它。
 
