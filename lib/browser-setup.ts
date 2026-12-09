@@ -8,8 +8,6 @@ import {existsSync} from "node:fs";
 
 import {chromium} from "playwright";
 
-import {runSetupCommand, setupCommandError} from "./setup-command.ts";
-
 /**
  * 浏览器能力状态
  */
@@ -24,34 +22,6 @@ export interface BrowserCapabilityStatus {
 export interface BrowserChromiumProbeResult {
     ok: boolean;
     error: string;
-}
-
-/**
- * Chromium 安装结果
- */
-export interface BrowserChromiumInstallResult {
-    ok: boolean;
-    error: string;
-}
-
-/**
- * 浏览器检查与安装操作
- */
-export interface BrowserChromiumSetupOptions {
-    // 检查 Chromium 是否能够启动
-    probe(): boolean | BrowserChromiumProbeResult;
-    // 安装 Chromium
-    install(): boolean;
-}
-
-/**
- * 异步浏览器检查与安装操作
- */
-export interface BrowserChromiumAsyncSetupOptions {
-    // 检查 Chromium 是否能够启动
-    probe(): BrowserChromiumProbeResult;
-    // 安装 Chromium
-    install(): Promise<BrowserChromiumInstallResult>;
 }
 
 /**
@@ -159,103 +129,34 @@ export function probeBrowserCapability(
 }
 
 /**
- * 检查运行时中的 Chromium 是否能够启动
- * @param runtimeRoot ParaX 运行时目录
- * @returns Chromium 是否能够启动
- */
-export function probeBrowserChromium(runtimeRoot: string): boolean {
-    return probeBrowserChromiumDetailed(runtimeRoot).ok;
-}
-
-/**
  * 安装运行时使用的 Playwright Chromium
  * @param runtimeRoot ParaX 运行时目录
- * @param quiet 是否隐藏安装过程输出
- * @returns 安装命令是否成功
  */
-export function installBrowserChromium(runtimeRoot: string, quiet = false): boolean {
+function installBrowserChromium(runtimeRoot: string): void {
     const result = spawnSync(process.execPath, [join(runtimeRoot, "node_modules", "playwright", "cli.js"), "install", "chromium"], {
         cwd: runtimeRoot,
-        stdio: quiet ? "ignore" : "inherit",
+        encoding: "utf8",
+        stdio: ["ignore", "ignore", "pipe"],
         timeout: 300_000,
     });
-    return result.status === 0;
+    if (result.status !== 0) {
+        const reason = result.stderr?.trim() || result.error?.message || result.signal || `exit ${result.status}`;
+        throw new Error(`Playwright Chromium install failed: ${reason}`);
+    }
 }
 
 /**
- * 异步安装 Chromium 并隐藏下载过程中的冗长输出
+ * 探测 Chromium，缺失时安装并验证启动结果
  * @param runtimeRoot ParaX 运行时目录
- * @returns Chromium 安装结果
  */
-export async function installBrowserChromiumDetailed(
-    runtimeRoot: string,
-): Promise<BrowserChromiumInstallResult> {
-    const result = await runSetupCommand(
-        process.execPath,
-        [join(runtimeRoot, "node_modules", "playwright", "cli.js"), "install", "chromium"],
-        {cwd: runtimeRoot, timeoutMs: 300_000},
-    );
-    return {
-        ok: result.ok,
-        error: result.ok ? "" : setupCommandError(result),
-    };
-}
-
-/**
- * 规范浏览器启动检查结果
- * @param result 启动检查返回值
- * @returns 带错误详情的启动结果
- */
-function normalizeProbeResult(
-    result: boolean | BrowserChromiumProbeResult,
-): BrowserChromiumProbeResult {
-    return typeof result === "boolean" ? {ok: result, error: ""} : result;
-}
-
-/**
- * 确保 Chromium 已安装并能够启动
- * @param options 浏览器检查与安装操作
- * @returns 本次调用是否执行了安装
- */
-export function ensureBrowserChromium(
-    options: BrowserChromiumSetupOptions,
-): {installed: boolean} {
-    const initial = normalizeProbeResult(options.probe());
-    if (initial.ok) {
-        return {installed: false};
+export function ensureBrowserChromium(runtimeRoot: string): string {
+    if (probeBrowserChromiumDetailed(runtimeRoot).ok) {
+        return "ready";
     }
-    if (!options.install()) {
-        throw new Error("Playwright Chromium install failed");
+    installBrowserChromium(runtimeRoot);
+    const probe = probeBrowserChromiumDetailed(runtimeRoot);
+    if (!probe.ok) {
+        throw new Error(`Playwright Chromium was installed but could not be launched: ${probe.error}`);
     }
-    const installed = normalizeProbeResult(options.probe());
-    if (!installed.ok) {
-        const details = installed.error ? `\n${installed.error}` : "";
-        throw new Error(`Playwright Chromium was installed but could not be launched${details}`);
-    }
-    return {installed: true};
-}
-
-/**
- * 异步确保 Chromium 已安装并能够启动
- * @param options 浏览器检查与异步安装操作
- * @returns 本次调用是否执行了安装
- */
-export async function ensureBrowserChromiumAsync(
-    options: BrowserChromiumAsyncSetupOptions,
-): Promise<{installed: boolean}> {
-    const initial = options.probe();
-    if (initial.ok) {
-        return {installed: false};
-    }
-    const installation = await options.install();
-    if (!installation.ok) {
-        const details = installation.error ? `\n${installation.error}` : "";
-        throw new Error(`Playwright Chromium install failed${details}`);
-    }
-    const installed = options.probe();
-    if (!installed.ok) {
-        const details = installed.error ? `\n${installed.error}` : "";
-        throw new Error(`Playwright Chromium was installed but could not be launched${details}`);
-    }
-    return {installed: true};
+    return "installed and verified";
 }

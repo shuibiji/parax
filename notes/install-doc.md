@@ -40,12 +40,12 @@ curl -fsSL https://github.com/shuibiji/parax/releases/latest/download/install.sh
 irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
 ```
 
-带参时先将脚本下载到本地 `.ps1` 文件 `$f`，再执行 `& $f -TargetHost claude -Version 1.0.0 -BaseUrl $Base`。`-TargetHost` 避开 PowerShell 的自动变量 `$Host`。
+带参时先将脚本下载到本地 `.ps1` 文件 `$f`，再执行 `& $f -TargetHost claude -Version 1.0.0 -BaseUrl $Base`。`-TargetHost` 避开 PowerShell 的自动变量 `$Host`。安装器使用 `[CmdletBinding()]`，由 PowerShell 在执行前拒绝已退役的命名参数。
 
 1. **宿主预检。** 裸装（未指定宿主，也未请求 Repair）先查本机的 `claude` 和 `codex`。零命中直接报错退出 1，不安装 Bun、不创建目录。WSL2 查宿主或 Bun 时沿 `PATH` 逐个候选运行 `wslpath -w`，跳过结果以 `[A-Za-z]:\\` 开头的 Windows 盘命令，继续找 Linux 命令。安装器只透传用户的 Setup 选项，不补 `--host`。
 2. **准备 Bun。** 本机原生 Bun 达到 `>=1.3.8` 就复用；缺失或过旧时，POSIX 运行官方 `https://bun.sh/install`，Windows 运行 `https://bun.sh/install.ps1`，让当前进程能找到合格的 Bun 后继续。
 3. **准备版本目录。** 显式版本直接作为目标，否则从 `latest/download/VERSION` 读取。两者都要求规范的三段数字。安装根默认是 `~/.parax/install`（Windows：`%USERPROFILE%\.parax\install`）。已有匹配的 `releases/<ver>` 直接复用；缺包才下载该版本的归档，解入 `releases/.staging.<ver>.<pid>`。Windows 用 `"$env:SystemRoot\System32\tar.exe"` 解包。确认 `package.json` 的 `name` 为 `parax-skills`、`version` 等于目标，再原子改名为 `releases/<ver>`；准备失败报错，不切换当前版本。
-4. **安装宿主。** 安装器设 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`，用已定位的 Bun 运行 `releases/<ver>/setup.ts`。显式指定版本时附 `--allow-downgrade`，只放行降级，保留所有权检查。普通 Setup 自己默认 `--host auto`，只装探测到的本机宿主，零命中报错且零写入；显式 `claude`、`codex`、`both` 仍按用户点名选择。`--repair` 单独按现有受管宿主修复，不走 auto。用户取消或 Setup 失败都返回非零。
+4. **安装宿主。** 安装器设 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`，用已定位的 Bun 运行 `releases/<ver>/setup.ts`。显式指定版本时附 `--allow-downgrade`，只放行降级，保留所有权检查。普通 Setup 自己默认 `--host auto`，只装探测到的本机宿主，零命中退出 1 且零写入。普通安装先探测 Chromium，按需用包内 Playwright 安装并复测；安装或复测失败报出诊断并退出 1。显式 `--host claude|codex|both` 直接铺设所选集成，缺 CLI 时提示手动安装，集成成功仍退出 0。Codex CLI 只探测，不代装。`--repair` 与 `--host` 互斥，只修复受管宿主，跳过 Chromium 下载。归属冲突、降级拒绝或构建失败均退出 1。设置由 `parax config` 编辑。
 5. **激活入口。** 仅当 `setup.ts` 退出 0，安装器才原子替换一行版本号的 `current-version`，写入带标记的启动器；Windows 在 Bun 返回后立即检查 `$LASTEXITCODE`。首装失败不产生入口，换版失败保留原指针。已有同名第三方启动器不覆盖。
 
 | Platform | Launcher |
@@ -71,7 +71,7 @@ B 入口 ┬ 帮助 → 显示帮助并返回
 C 裸装预检：零宿主 → 零写入退出；命中、显式宿主或 Repair → D
 D 原生 Bun：合格 → E；缺失或过旧 → 官方安装并接入 PATH → E
 E 显式版本或最新 VERSION → 三段版本 → 命中目录则复用，缺包则解包并核实身份；失败即停
-F Setup：显式版本附 --allow-downgrade；auto 取探测结果，显式宿主按选项，Repair 取受管宿主；取消或失败 → 非零退出
+F Setup：显式版本附 --allow-downgrade；auto 零命中 → 零写入退出 1；普通安装准备 Chromium 后铺设宿主，显式宿主缺 CLI → 提示后退出 0；Repair 只修复受管宿主，跳过下载；安装失败 → 退出 1
 G release Setup 成功 → 提交指针 → 写本平台启动器，保留第三方同名文件
 H 使用 → --version/-v 查版本；doctor 读宿主集成并报告状态
 I 卸载 → 确认或 --force → 移除受管安装；--keep-state 留业务状态；占用报原错
@@ -86,7 +86,7 @@ I 卸载 → 确认或 --force → 移除受管安装；--keep-state 留业务�
 | C | 裸装 / 显式宿主或 Repair | 裸装先查原生 CLI；零命中时连 Bun 和目录都不写；显式选项原样交给 Setup |
 | D | 已有合格 Bun / 缺失或过旧 | 复用或运行本平台官方安装脚本；WSL2 跳过 Windows 盘候选 |
 | E | 指定版本 / 未指定；已缓存 / 缺包 | 显式版本传 `--allow-downgrade`，只在未指定版本时查询 VERSION；复用匹配目录或由 staging 改名，版本或包身份错误不激活 |
-| F | 默认或显式 auto / 点名宿主 / Repair | 只装命中的本机宿主，或安装指定宿主，或修复受管宿主。auto 无宿主、取消及失败都返回非零 |
+| F | 默认或显式 auto / 点名宿主 / Repair | auto 零命中退出 1 且零写入；普通安装准备 Chromium，失败报原错并退出 1；点名宿主缺 CLI 照常安装并提示，成功退出 0；Repair 跳过下载 |
 | G | release Setup 退出 0 / 非零 | 成功才提交指针、写受管启动器（POSIX 四行、Windows 三行），保留无标记的同名入口；非零保留原入口 |
 | H | 查看版本 / 体检 | 输出运行版本；Doctor 只报告实际状态和适用的修复命令 |
 | I | 普通卸载 / 保留状态 / Windows 文件占用 | 按所有权移除安装文件，按选项处理业务状态；占用报错，保留源码、共享 Bun 和第三方文件 |
@@ -95,4 +95,4 @@ I 卸载 → 确认或 --force → 移除受管安装；--keep-state 留业务�
 
 `bun run verify:release` 调用 `scripts/verify-release.ts`，从本地 HTTP 发布源读取 VERSION、下载并解开真实归档，核对包身份和版本，离线运行包内 CLI 帮助和 Playwright CLI。检查四项资产、运行文件、生产依赖的排除项及执行位。
 
-安装验收隔离 HOME、TMPDIR 和宿主目录，清除继承的 `PARAX_STATE_ROOT`。用可控宿主和 Bun 核对 C 至 G：裸装零命中时零写入、WSL2 跳过 Windows shim 后命中 Linux CLI、缓存命中时零归档请求、取消时原指针不变、成功后启动器可传参并回传退出码。Windows 单独核对系统 tar、指针编码及含空格的路径。用两种来源验证新终端的 Setup、版本输出、Doctor 和两种卸载结果，确认保留项仍在原处。
+安装验收隔离 HOME、TMPDIR 和宿主目录，清除继承的 `PARAX_STATE_ROOT`。用可控宿主和 Bun 核对 C 至 G：裸装零命中时零写入、WSL2 跳过 Windows shim 后命中 Linux CLI、缓存命中时零归档请求、安装失败时原指针不变、成功后启动器可传参并回传退出码。Windows 单独核对系统 tar、指针编码及含空格的路径。用两种来源验证新终端的 Setup、版本输出、Doctor 和两种卸载结果，确认保留项仍在原处。

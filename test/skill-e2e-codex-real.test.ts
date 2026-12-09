@@ -465,7 +465,7 @@ describeCodex("real Codex paid E2E", () => {
             for (let attempt = 0; attempt < 4; attempt++) {
                 const setup = spawnSync(
                     process.execPath,
-                    [join(REPO, "setup.ts"), "--host", "codex", "--default", "--quiet"],
+                    [join(REPO, "setup.ts"), "--host", "codex", "--quiet"],
                     {
                         cwd: repo,
                         env: isolatedEnv,
@@ -653,7 +653,7 @@ describeCodex("real Codex paid E2E", () => {
             });
             const setup = spawnSync(
                 process.execPath,
-                [join(REPO, "setup.ts"), "--host", "codex", "--default", "--quiet"],
+                [join(REPO, "setup.ts"), "--host", "codex", "--quiet"],
                 {
                     cwd: repo,
                     env: isolatedEnv,

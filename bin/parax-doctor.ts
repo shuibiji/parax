@@ -986,7 +986,7 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
         } else if (secondVoice.state === "auth-required") {
             warn("Codex second voice requires sign-in — run `codex login`");
         } else if (secondVoice.state === "missing") {
-            warn("Codex second voice is not installed — rerun `parax setup` in a terminal");
+            warn("Codex second voice is not installed; install the Codex CLI manually");
         } else {
             let reason = "";
             if (secondVoice.reason) {

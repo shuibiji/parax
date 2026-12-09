@@ -15,7 +15,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {delimiter, join} from "node:path";
 import {chromium} from "playwright";
 import {PACK_INSTALL_TIMEOUT_MS, packFixture} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -270,9 +270,12 @@ describe("release archive parax doctor", () => {
         const installed = setup(value, "claude");
         expect(installed.exitCode, output(installed)).toBe(0);
 
+        value.env.PATH = (process.env.PATH ?? "").split(delimiter)
+            .filter(dir => dir && !Bun.which("codex", {PATH: dir})).join(delimiter);
         const result = doctorWithoutWrites(value);
 
         expect(result.exitCode, output(result)).toBe(0);
+        expect(output(result)).toContain("Codex second voice is not installed; install the Codex CLI manually");
         expect(result.stdout).toContain("Installed hosts: claude");
         expect(result.stdout).toContain(`Claude Code runtime ${packageVersion}`);
         expect(result.stdout).toContain("runtime assets 15/15");

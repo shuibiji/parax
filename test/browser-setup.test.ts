@@ -8,27 +8,11 @@ import {describe, expect, test} from "bun:test";
 
 import {
     ensureBrowserChromium,
-    installBrowserChromium,
-    installBrowserChromiumDetailed,
     probeBrowserCapability,
     resolveBrowserExecutablePath,
 } from "../lib/browser-setup.ts";
 
 describe("Browser setup prerequisite", () => {
-    test("both installers execute the Playwright CLI from the runtime", async () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
-        try {
-            const pkg = join(root, "node_modules", "playwright");
-            mkdirSync(pkg, {recursive: true});
-            writeFileSync(join(pkg, "cli.js"), 'require("node:fs").appendFileSync("calls", JSON.stringify(process.argv.slice(2)) + "\\n");');
-            expect(installBrowserChromium(root, true)).toBe(true);
-            expect(await installBrowserChromiumDetailed(root)).toEqual({ok: true, error: ""});
-            expect(readFileSync(join(root, "calls"), "utf8").trim().split("\n")).toEqual(Array(2).fill('["install","chromium"]'));
-        } finally {
-            rmSync(root, {recursive: true, force: true});
-        }
-    });
-
     test("resolves explicit managed and system Chromium paths in order", () => {
         /**
          * 返回测试指定的系统浏览器路径
@@ -84,81 +68,29 @@ describe("Browser setup prerequisite", () => {
         })).toBeUndefined();
     });
 
-    test("keeps an already launchable Chromium without installing", () => {
-        const calls: string[] = [];
-        expect(ensureBrowserChromium({
-            /**
-             * 记录并返回成功的浏览器探测
-             * @returns 探测结果
-             */
-            probe: () => {calls.push("probe"); return true;},
-            /**
-             * 记录安装调用
-             * @returns 安装结果
-             */
-            install: () => {calls.push("install"); return true;},
-        })).toEqual({installed: false});
-        expect(calls).toEqual(["probe"]);
-    });
+    test("probes once, installs bundled Chromium when missing, and verifies the launch", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-browser-cli-"));
+        const pkg = join(root, "node_modules", "playwright");
+        try {
+            mkdirSync(pkg, {recursive: true});
+            writeFileSync(join(pkg, "index.js"), `const fs = require("node:fs");
+exports.chromium = {launch() {
+    fs.appendFileSync("calls", "probe\\n");
+    if (!fs.existsSync("installed")) { throw new Error("fixture Chromium launch failed"); }
+    return {close() {}};
+}};`);
+            const cli = join(pkg, "cli.js");
+            writeFileSync(cli, `require("node:fs").appendFileSync("calls", process.argv.slice(2).join(" ") + "\\n");`);
+            expect(() => ensureBrowserChromium(root)).toThrow("fixture Chromium launch failed");
+            expect(readFileSync(join(root, "calls"), "utf8")).toBe("probe\ninstall chromium\nprobe\n");
 
-    test("installs after a failed probe and requires the re-probe to pass", () => {
-        const calls: string[] = [];
-        let probes = 0;
-        expect(ensureBrowserChromium({
-            /**
-             * 记录探测并让第二次探测成功
-             * @returns 当前探测结果
-             */
-            probe: () => {calls.push("probe"); probes += 1; return probes === 2;},
-            /**
-             * 记录成功的安装调用
-             * @returns 安装结果
-             */
-            install: () => {calls.push("install"); return true;},
-        })).toEqual({installed: true});
-        expect(calls).toEqual(["probe", "install", "probe"]);
-
-        expect(() => ensureBrowserChromium({
-            /**
-             * 返回失败的浏览器探测
-             * @returns 探测结果
-             */
-            probe: () => false,
-            /**
-             * 返回成功的安装结果
-             * @returns 安装结果
-             */
-            install: () => true
-        }))
-            .toThrow(/could not be launched/i);
-        expect(() => ensureBrowserChromium({
-            /**
-             * 返回带错误详情的浏览器探测
-             * @returns 探测结果
-             */
-            probe: () => ({
-                ok: false,
-                error: "error while loading shared libraries: libnss3.so",
-            }),
-            /**
-             * 返回成功的安装结果
-             * @returns 安装结果
-             */
-            install: () => true,
-        })).toThrow(/libnss3\.so/);
-        expect(() => ensureBrowserChromium({
-            /**
-             * 返回失败的浏览器探测
-             * @returns 探测结果
-             */
-            probe: () => false,
-            /**
-             * 返回失败的安装结果
-             * @returns 安装结果
-             */
-            install: () => false
-        }))
-            .toThrow(/install/i);
+            writeFileSync(cli, 'require("node:fs").writeFileSync("installed", "ready");');
+            expect(ensureBrowserChromium(root)).toBe("installed and verified");
+            writeFileSync(cli, 'throw new Error("unexpected install");');
+            expect(ensureBrowserChromium(root)).toBe("ready");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
     });
 
     test("accepts a configured CDP endpoint without local Chromium", () => {

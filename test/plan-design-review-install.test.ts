@@ -8,6 +8,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
+import {resolveBrowserExecutablePath} from "../lib/browser-setup.ts";
+import {chromium} from "playwright";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -18,14 +20,16 @@ let installed: ReturnType<typeof spawnSync>;
 
 beforeAll(() => {
     root = mkdtempSync(join(tmpdir(), "pd-install-"));
-    env = lifecycleEnvironment(root);
+    env = lifecycleEnvironment(root, {
+        PARAX_BROWSER_EXECUTABLE_PATH: resolveBrowserExecutablePath() ?? chromium.executablePath(),
+    });
     source = join(root, "source");
     mkdirSync(source);
     for (const path of ["setup.ts", "package.json", "PARAX.md", "llms.txt", "docs", "assets", "bin", "lib", "hosts", "hooks", "scripts", "skills"]) {
         cpSync(join(ROOT, path), join(source, path), {recursive: true});
     }
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
-    installed = spawnSync(process.execPath, [join(source, "setup.ts"), "--host", "both", "--custom", "--with", "none", "--quiet"], {
+    installed = spawnSync(process.execPath, [join(source, "setup.ts"), "--host", "both", "--quiet"], {
         cwd: source, env: {...process.env, ...env}, encoding: "utf8", timeout: 60_000,
     });
     expect(installed.status, `${installed.stdout}\n${installed.stderr}`).toBe(0);

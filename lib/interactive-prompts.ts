@@ -1,5 +1,5 @@
 /**
- * @fileoverview 提供安装和公共配置编辑器共用的终端交互提示
+ * @fileoverview 提供公共配置编辑器使用的终端交互提示
  */
 
 import {
@@ -11,27 +11,21 @@ import {
     select,
 } from "@clack/prompts";
 
-import {
-    setupCapabilityChoices,
-    type SetupCapability,
-    type SetupProfile,
-} from "./setup-plan.ts";
-
 /**
  * 选择提示选项
  */
-export interface SelectOptions {
+interface SelectOptions {
     message: string;
-    options: Array<{value: string; label: string; hint?: string; disabled?: boolean}>;
+    options: Array<{value: string; label: string; hint?: string}>;
     initialValue?: string;
 }
 
 /**
  * 多选提示选项
  */
-export interface MultiselectOptions {
+interface MultiselectOptions {
     message: string;
-    options: Array<{value: string; label: string; hint?: string; disabled?: boolean}>;
+    options: Array<{value: string; label: string; hint?: string}>;
     initialValues?: string[];
     required?: boolean;
 }
@@ -39,7 +33,7 @@ export interface MultiselectOptions {
 /**
  * 确认提示选项
  */
-export interface ConfirmOptions {
+interface ConfirmOptions {
     message: string;
     initialValue?: boolean;
 }
@@ -108,211 +102,6 @@ const DEFAULT_PROMPT_API: PromptApi = {
 };
 
 /**
- * 询问 Default 或 Custom 安装方案
- * @param api 终端提示接口
- * @returns 安装方案或取消标记
- */
-export async function promptForSetupProfile(
-    api: PromptApi = DEFAULT_PROMPT_API,
-): Promise<SetupProfile | null> {
-    const selected = await api.select({
-        message: "How should ParaX install?",
-        options: [
-            {
-                value: "default",
-                label: "Default installation",
-                hint: "installs selected hosts and Browser automation with safe Config defaults",
-            },
-            {
-                value: "custom",
-                label: "Custom installation",
-                hint: "choose capabilities and review every user-facing setting",
-            },
-            {value: "cancel", label: "Cancel"},
-        ],
-        initialValue: "default",
-    });
-    if (api.isCancel(selected) || selected === "cancel") {
-        api.cancel("Setup cancelled");
-        return null;
-    }
-    if (selected === "default" || selected === "custom") {
-        return selected;
-    }
-    throw new Error(`invalid setup profile result: ${String(selected)}`);
-}
-
-/**
- * 可选能力当前状态
- */
-export interface SetupCapabilityPromptState {
-    browserAvailable: boolean;
-    browserVersion?: string;
-    codexAvailable: boolean;
-    codexVersion?: string;
-    contextModeAvailable: boolean;
-    contextModeVersion?: string;
-}
-
-/**
- * 读取能力当前是否可用
- * @param name 能力名称
- * @param state 能力探测状态
- * @returns 能力是否可用
- */
-function capabilityAvailable(
-    name: SetupCapability,
-    state: SetupCapabilityPromptState,
-): boolean {
-    switch (name) {
-        case "browser":
-            return state.browserAvailable;
-        case "codex":
-            return state.codexAvailable;
-        case "context-mode":
-            return state.contextModeAvailable;
-    }
-}
-
-/**
- * 读取能力当前安装版本
- * @param name 能力名称
- * @param state 能力探测状态
- * @returns 已检测版本或空值
- */
-function capabilityVersion(
-    name: SetupCapability,
-    state: SetupCapabilityPromptState,
-): string | undefined {
-    switch (name) {
-        case "browser":
-            return state.browserVersion;
-        case "codex":
-            return state.codexVersion;
-        case "context-mode":
-            return state.contextModeVersion;
-    }
-}
-
-/**
- * 生成能力安装状态和选择含义提示
- * @param name 能力名称
- * @param required 是否为宿主必需能力
- * @param profile 当前安装方案
- * @param state 能力探测状态
- * @returns 能力状态提示
- */
-function capabilityHint(
-    name: SetupCapability,
-    required: boolean,
-    profile: SetupProfile,
-    state: SetupCapabilityPromptState,
-): string {
-    const available = capabilityAvailable(name, state);
-    const version = capabilityVersion(name, state);
-    const parts: string[] = [];
-    if (available) {
-        parts.push(version ? `installed (${version})` : "installed");
-    } else if (name === "browser") {
-        parts.push("installs Playwright Chromium for browser-dependent Skills");
-    } else if (name === "codex") {
-        parts.push("installs the official Codex CLI for second-voice reviews");
-    } else {
-        parts.push("installs the official Context Mode plugin for the selected hosts");
-    }
-    if (name === "context-mode") {
-        parts.push(
-            "third-party add-on",
-            "recommended for long tasks",
-        );
-    }
-    if (profile === "default" && name === "codex") {
-        parts.push("recommended");
-    }
-    if (required) {
-        parts.push("required by the selected Codex host");
-    } else if (available) {
-        parts.push("unselect to leave installed and unchanged");
-    }
-    return parts.join(" · ");
-}
-
-/**
- * 选择当前方案需要启用的能力
- * @param hostNames 已选择的宿主名称
- * @param profile 安装方案
- * @param state 能力探测状态
- * @param api 终端提示接口
- * @returns 用户选择的能力或取消标记
- */
-export async function promptForSetupCapabilities(
-    hostNames: readonly string[],
-    profile: SetupProfile,
-    state: SetupCapabilityPromptState,
-    api: PromptApi = DEFAULT_PROMPT_API,
-): Promise<SetupCapability[] | null> {
-    const choices = setupCapabilityChoices(hostNames, profile);
-    if (choices.length === 0) {
-        return [];
-    }
-    const optional = choices.filter(({required}) => !required);
-    const selected = await api.multiselect({
-        message: profile === "default"
-            ? "Which optional add-ons should ParaX enable?"
-            : "Which capabilities should ParaX enable?",
-        options: choices.map((choice) => ({
-            value: choice.name,
-            label: choice.name === "browser"
-                ? "Browser automation"
-                : choice.name === "codex" ? "Codex second voice" : "Context Mode",
-            hint: capabilityHint(choice.name, choice.required, profile, state),
-            disabled: choice.required || undefined,
-        })),
-        initialValues: choices
-            .filter(({name, required}) => required || capabilityAvailable(name, state))
-            .map(({name}) => name),
-        required: false,
-    });
-    if (api.isCancel(selected)) {
-        api.cancel("Setup cancelled");
-        return null;
-    }
-    if (
-        !Array.isArray(selected)
-        || !selected.every((value) =>
-            typeof value === "string" && choices.some(({name}) => name === value),
-        )
-    ) {
-        throw new Error(`invalid capability prompt result: ${String(selected)}`);
-    }
-    return selected.filter((value): value is SetupCapability =>
-        optional.some(({name}) => name === value),
-    );
-}
-
-/**
- * 展示并确认 Custom 安装计划
- * @param lines 预览内容行
- * @param api 终端提示接口
- * @returns 是否确认或取消标记
- */
-export async function confirmSetupPlan(
-    lines: readonly string[],
-    api: PromptApi = DEFAULT_PROMPT_API,
-): Promise<boolean> {
-    api.note(lines.join("\n"), "Installation preview");
-    const confirmed = await api.confirm({
-        message: "Apply this installation plan?",
-        initialValue: true,
-    });
-    if (api.isCancel(confirmed) || confirmed !== true) {
-        api.cancel("Setup cancelled");
-        return false;
-    }
-    return true;
-}
-
-/**
  * 单个可交互配置项
  */
 export interface InteractiveConfigSpec {
@@ -329,7 +118,7 @@ export interface InteractiveConfigSpec {
  * @param value 配置值
  * @returns 展示名称
  */
-export function configValueLabel(value: string): string {
+function configValueLabel(value: string): string {
     switch (value) {
         case "true":
             return "On";
@@ -441,36 +230,14 @@ function configChangeLine(
 }
 
 /**
- * 格式化一批配置变更
- * @param changes 配置变更
- * @param specs 配置项
- * @returns 可合并到预览中的变更行
- */
-export function formatConfigChanges(
-    changes: readonly InteractiveConfigChange[],
-    specs: readonly InteractiveConfigSpec[],
-): string[] {
-    return changes.map((change) => configChangeLine(change, specs));
-}
-
-/**
- * 配置变更提示选项
- */
-export interface PromptForConfigChangesOptions {
-    confirm?: boolean;
-}
-
-/**
  * 多选并确认一批配置变更
  * @param specs 可修改的配置项
  * @param api 终端提示接口
- * @param options 是否在函数内展示预览并确认
  * @returns 已确认的配置变更或取消标记
  */
 export async function promptForConfigChanges(
     specs: readonly InteractiveConfigSpec[],
     api: PromptApi = DEFAULT_PROMPT_API,
-    options: PromptForConfigChangesOptions = {},
 ): Promise<InteractiveConfigChange[] | null> {
     const selectedKeys = await api.multiselect({
         message: "Which settings do you want to change?",
@@ -504,12 +271,9 @@ export async function promptForConfigChanges(
     if (changes.length === 0) {
         return [];
     }
-    if (options.confirm === false) {
-        return changes;
-    }
 
     api.note(
-        formatConfigChanges(changes, specs).join("\n"),
+        changes.map((change) => configChangeLine(change, specs)).join("\n"),
         "Changes",
     );
     const apply = await api.confirm({

@@ -37,7 +37,7 @@ Only when the initial check returns \`false\`, report its \`reason\` and ask: "R
 integration and prepare the browser dependencies now (recommended)?"${caller === "browse" ? " While approval is pending, stop without running setup or a page action." : ""} If the user agrees, run:
 
 \`\`\`bash
-parax setup --host ${host} --custom --with browser --quiet
+parax setup --host ${host} --quiet
 \`\`\`
 
 If setup fails, report its exit code and diagnostic. After setup returns, even on failure,

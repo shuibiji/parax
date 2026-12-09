@@ -144,13 +144,13 @@ test("bare install fetches latest and launches the version selected by Setup", a
 });
 
 test("pinned installs preserve Setup arguments and reuse a matching release offline", async () => {
-    const args = ["--host", "codex", "--version", "1.0.0", "--custom", "--with", "none", "--model", "model * name", "--quiet"];
+    const args = ["--host", "codex", "--version", "1.0.0", "--model", "model * name", "--quiet"];
     for (const expected of [[asset], []]) {
         requests.length = 0;
         const result = await install(...args);
         expect(result.status, result.err).toBe(0);
         expect(requests).toEqual(expected);
-        expect(setupCall().args).toEqual(["--host", "codex", "--custom", "--with", "none", "--model", "model * name", "--quiet", "--allow-downgrade"]);
+        expect(setupCall().args).toEqual(["--host", "codex", "--model", "model * name", "--quiet", "--allow-downgrade"]);
     }
 });
 
@@ -161,8 +161,8 @@ test("Setup failure preserves the previous pointer and launcher", async () => {
     const previous = "#!/bin/sh\n# parax-managed-launcher\necho old\n";
     writeFileSync(launcher, previous);
     env.SETUP_STATUS = "23";
-    expect((await install("--host=claude", "--default")).status).toBe(23);
-    expect(setupCall().args).toEqual(["--host=claude", "--default"]);
+    expect((await install("--host=claude", "--quiet")).status).toBe(23);
+    expect(setupCall().args).toEqual(["--host=claude", "--quiet"]);
     expect(readFileSync(pointer, "utf8")).toBe("0.9.0\n");
     expect(readFileSync(launcher, "utf8")).toBe(previous);
 });
@@ -238,10 +238,10 @@ test("rejects the wrong package identity and cleans staging and temporary files"
 
 test("PowerShell binds named switches, gates activation and emits the Windows launcher", () => {
     const ps = readFileSync(join(root, "install.ps1"), "utf8");
-    const params = ps.match(/^param\(([\s\S]*?)\n\)/m)?.[1];
+    const params = ps.match(/^\[CmdletBinding\(\)\]\r?\nparam\(([\s\S]*?)\n\)/m)?.[1];
     expect(params?.match(/\[\w+\]\$\w+/g)).toEqual([
-        "[string]$TargetHost", "[string]$Version", "[string]$BaseUrl", "[switch]$Default", "[switch]$Custom",
-        "[string]$With", "[string]$Model", "[switch]$Quiet", "[switch]$Repair", "[switch]$Help",
+        "[string]$TargetHost", "[string]$Version", "[string]$BaseUrl",
+        "[string]$Model", "[switch]$Quiet", "[switch]$Repair", "[switch]$Help",
     ]);
     expect(ps).not.toMatch(/\$Host\b|Add-Type|SHA-?256/i);
     expect(ps).toContain('& "$env:SystemRoot\\System32\\tar.exe" -xzf');

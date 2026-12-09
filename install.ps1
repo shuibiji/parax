@@ -1,12 +1,13 @@
 # @fileoverview 从发布归档安装 Windows 版 ParaX，Setup 成功后切换当前版本
+[CmdletBinding()]
 param(
     [string]$TargetHost, [string]$Version, [string]$BaseUrl = $env:PARAX_RELEASE_BASE_URL,
-    [switch]$Default, [switch]$Custom, [string]$With, [string]$Model,
+    [string]$Model,
     [switch]$Quiet, [switch]$Repair, [switch]$Help
 )
 $ErrorActionPreference = 'Stop'
 if ($Help) {
-    Write-Output 'Usage: install.ps1 [-Version X.Y.Z] [-BaseUrl URL] [-TargetHost HOST] [-Default | -Custom] [-With LIST] [-Model NAME] [-Quiet] [-Repair]'
+    Write-Output 'Usage: install.ps1 [-Version X.Y.Z] [-BaseUrl URL] [-TargetHost HOST] [-Model NAME] [-Quiet] [-Repair]'
     return
 }
 if (-not $TargetHost -and -not $Repair -and
@@ -48,15 +49,6 @@ if (-not (Test-Bun $BunExe)) {
 $SetupArgs = @()
 if ($TargetHost) {
     $SetupArgs += '--host', $TargetHost
-}
-if ($Default) {
-    $SetupArgs += '--default'
-}
-if ($Custom) {
-    $SetupArgs += '--custom'
-}
-if ($With) {
-    $SetupArgs += '--with', $With
 }
 if ($Model) {
     $SetupArgs += '--model', $Model

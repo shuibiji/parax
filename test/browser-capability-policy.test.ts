@@ -30,7 +30,7 @@ describe("Browser capability policy", () => {
 
         expect(policy).toContain(STATUS_COMMAND);
         expect(policy).toContain("Read the JSON field `available`");
-        expect(policy).toContain("parax setup --host claude --custom --with browser --quiet");
+        expect(policy).toContain("parax setup --host claude --quiet");
         expect(policy).not.toContain("playwright install");
     });
 

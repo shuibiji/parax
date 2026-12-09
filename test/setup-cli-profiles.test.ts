@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证非交互安装方案参数和 Config 保留行为
+ * @fileoverview 验证宿主安装参数和 Config 保留行为
  */
 
 import {afterEach, describe, expect, test} from "bun:test";
@@ -47,37 +47,7 @@ function fixture(): {sandbox: string; home: string; path: string} {
     mkdirSync(home, {recursive: true});
     mkdirSync(bin, {recursive: true});
     const claude = join(bin, "claude");
-    const contextModePlugin = join(home, ".fake-context-mode-plugin");
-    const contextModeMarketplace = join(home, ".fake-context-mode-marketplace");
-    writeFileSync(claude, `#!/bin/sh
-set -eu
-args="$*"
-if [ -n "\${CM_FAIL_MATCH:-}" ]; then
-  case "$args" in *"$CM_FAIL_MATCH"*) printf '%s\\n' 'forced plugin failure' >&2; exit 7 ;; esac
-fi
-case "$args" in
-  "plugin list --json")
-    if [ -f "${contextModePlugin}" ]; then
-      printf '%s\\n' '[{"id":"context-mode@context-mode","version":"1.0.169","enabled":true}]'
-    else
-      printf '%s\\n' '[]'
-    fi
-    ;;
-  "plugin marketplace list --json")
-    if [ -f "${contextModeMarketplace}" ]; then
-      printf '%s\\n' '[{"name":"context-mode","repo":"mksglu/context-mode"}]'
-    else
-      printf '%s\\n' '[]'
-    fi
-    ;;
-  "plugin marketplace add --scope user mksglu/context-mode")
-    touch "${contextModeMarketplace}"
-    ;;
-  "plugin install --scope user --yes context-mode@context-mode")
-    touch "${contextModePlugin}"
-    ;;
-esac
-`);
+    writeFileSync(claude, "#!/bin/sh\nexit 0\n");
     chmodSync(claude, 0o755);
     return {sandbox, home, path: `${bin}${delimiter}${process.env.PATH ?? ""}`};
 }
@@ -164,8 +134,8 @@ esac
     return runSetup(args, BROWSER_EXECUTABLE, {CODEX_HOME: home}, fx);
 }
 
-// 只装 Codex、不装可选能力
-const CODEX_ONLY = ["--host", "codex", "--custom", "--with", "none", "--quiet"];
+// 只安装 Codex 集成
+const CODEX_ONLY = ["--host", "codex", "--quiet"];
 
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -173,33 +143,24 @@ afterEach(() => {
     }
 });
 
-describe("non-interactive Setup profiles", () => {
-    test("requires explicit Custom capabilities", () => {
-        const result = runSetup(["--host", "claude", "--custom", "--quiet"]);
-        expect(result.exitCode).not.toBe(0);
-        expect(result.stderr).toContain("requires --with");
+describe("non-interactive Setup", () => {
+    test("rejects an explicit host in repair mode before installing", () => {
+        const result = runSetup(["--host", "claude", "--repair"]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("--repair cannot be combined with --host");
         expect(existsSync(join(result.home, ".claude", "skills"))).toBe(false);
     });
 
-    test("rejects profile and repair argument conflicts before writes", () => {
-        for (const args of [
-            ["--host", "claude", "--default", "--with", "context-mode", "--quiet"],
-            ["--repair", "--default", "--quiet"],
-        ]) {
-            const result = runSetup(args);
-            expect(result.exitCode).not.toBe(0);
-            expect(existsSync(join(result.home, ".claude", "skills"))).toBe(false);
-        }
-    });
-
-    test("lets Custom skip Browser without trying to install Chromium", () => {
-        const result = runSetup(
-            ["--host", "claude", "--custom", "--with", "none", "--quiet"],
-            "/missing/parax-custom-browser",
-        );
-        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-        expect(result.stdout).toContain("Playwright Chromium: skipped");
-        expect(result.stderr).not.toContain("Playwright Chromium install failed");
+    test("reports the bundled Chromium installer's stderr and exits before host installation", () => {
+        const fx = fixture();
+        const preload = join(fx.sandbox, "installer-error.ts");
+        writeFileSync(preload, `if (process.argv[1]?.endsWith("cli.js") && process.argv[2] === "install") {
+            console.error("fixture Chromium download failed"); process.exit(23);
+        }`);
+        const result = runSetup(["--host", "claude", "--quiet"], "/missing/parax-chromium", {BUN_OPTIONS: `--preload=${preload}`}, fx);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toContain("Playwright Chromium install failed: fixture Chromium download failed");
+        expect(existsSync(join(fx.home, ".claude", "skills"))).toBe(false);
     });
 
     test("waits for the setup transaction before changing host files", async () => {
@@ -217,9 +178,6 @@ describe("non-interactive Setup profiles", () => {
             SETUP,
             "--host",
             "claude",
-            "--custom",
-            "--with",
-            "none",
             "--quiet",
         ], {
             cwd: ROOT,
@@ -229,7 +187,7 @@ describe("non-interactive Setup profiles", () => {
                     HOME: fx.home,
                     CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
                     PARAX_STATE_ROOT: stateRoot,
-                    PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-custom-browser",
+                    PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
                     PATH: fx.path,
                 }),
             },
@@ -258,84 +216,25 @@ describe("non-interactive Setup profiles", () => {
         expect(existsSync(runtimeFile)).toBe(true);
     });
 
-    test("installs an explicitly selected Context Mode add-on without Browser", () => {
-        const result = runSetup(
-            ["--host", "claude", "--custom", "--with", "context-mode", "--quiet"],
-            "/missing/parax-custom-browser",
-        );
-        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-        expect(result.stdout).toContain("Context Mode: ready");
-        expect(result.stdout).toContain("Context Mode for Claude Code: installed and verified");
-        expect(existsSync(join(result.home, ".fake-context-mode-plugin"))).toBe(true);
-        expect(JSON.parse(readFileSync(
-            join(result.home, ".parax", "context-mode-setup.json"),
-            "utf8",
-        ))).toMatchObject({managedHosts: ["claude"]});
-        expect(result.stdout).toContain("Playwright Chromium: skipped");
-    });
-
-    test("keeps the host installation when optional Context Mode fails", () => {
-        const result = runSetup(
-            ["--host", "claude", "--custom", "--with", "context-mode", "--quiet"],
-            "/missing/parax-custom-browser",
-            {CM_FAIL_MATCH: "plugin install"},
-        );
-        expect(result.exitCode).toBe(1);
-        expect(result.stdout).toContain("Claude Code: ready");
-        expect(result.stdout).toContain("Context Mode: failed");
-        expect(result.stderr).toContain("forced plugin failure");
-        expect(existsSync(
-            join(result.home, ".claude", "skills", "parax", "skills", "plan", "SKILL.md"),
-        )).toBe(true);
-        expect(existsSync(join(result.home, ".parax", "context-mode-setup.json"))).toBe(false);
-    });
-
-    test("shows ask as the fresh Default branch creation method", () => {
-        const result = runSetup([
-            "--host",
-            "claude",
-            "--default",
-            "--quiet",
-        ]);
-        expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
-        expect(result.stdout).toContain("Branch creation: Ask each time");
-    });
-
-    test("installs an explicitly selected missing host integration and reports it unavailable", () => {
+    test.each(["claude", "codex", "both"])("installs explicit %s without host CLIs and keeps repair offline", (host) => {
         const fx = fixture();
-        const emptyBin = join(fx.sandbox, "empty-bin");
-        mkdirSync(emptyBin, {recursive: true});
-        const child = Bun.spawnSync([
-            process.execPath,
-            SETUP,
-            "--host",
-            "claude",
-            "--custom",
-            "--with",
-            "none",
-            "--quiet",
-        ], {
-            cwd: ROOT,
-            env: {
-                ...process.env,
-                ...lifecycleEnvironment(fx.sandbox, {
-                    HOME: fx.home,
-                    CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
-                    PARAX_STATE_ROOT: join(fx.home, ".parax"),
-                    PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-custom-browser",
-                    PATH: emptyBin,
-                }),
-            },
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-        expect(child.exitCode).toBe(1);
-        expect(child.stdout.toString(), child.stderr.toString())
-            .toContain("integration installed; host CLI not detected");
-        expect(existsSync(
-            join(fx.home, ".claude", "skills", "parax", "skills", "plan", "SKILL.md"),
-        )).toBe(true);
+        const PATH = (process.env.PATH ?? "").split(delimiter)
+            .filter(dir => dir && !Bun.which("claude", {PATH: dir}) && !Bun.which("codex", {PATH: dir})).join(delimiter);
+        const result = runSetup(["--host", host, "--quiet"], BROWSER_EXECUTABLE, {PATH}, fx);
+        expect(result.exitCode, result.stderr).toBe(0);
+        expect(result.stdout).toContain("Playwright Chromium: ready");
+        const targets = host === "both" ? ["claude", "codex"] : [host];
+        for (const target of targets) {
+            const claude = target === "claude";
+            const label = claude ? "Claude Code" : "OpenAI Codex CLI";
+            expect(result.stdout).toContain(`${label}: integration installed; host CLI not detected`);
+            expect(result.stdout).toContain(`install ${target} manually`);
+            const skill = claude ? ".claude/skills/parax/skills/plan" : ".codex/skills/parax-plan";
+            expect(existsSync(join(fx.home, skill, "SKILL.md"))).toBe(true);
+        }
+        const repair = runSetup(["--repair", "--quiet"], "/missing/parax-chromium", {PATH}, fx);
+        expect(repair.exitCode, repair.stderr).toBe(0);
+        expect(repair.stdout).toContain("Playwright Chromium: skipped");
     });
 
     test("refuses to downgrade a newer owned runtime before changing files",() => {
@@ -358,9 +257,6 @@ describe("non-interactive Setup profiles", () => {
             SETUP,
             "--host",
             "claude",
-            "--custom",
-            "--with",
-            "none",
             "--quiet",
         ],{
             cwd: ROOT,
@@ -398,7 +294,7 @@ describe("non-interactive Setup profiles", () => {
                 HOME: fx.home,
                 CLAUDE_CONFIG_DIR: join(fx.home, ".claude"),
                 PARAX_STATE_ROOT: stateRoot,
-                PARAX_BROWSER_EXECUTABLE_PATH: "/missing/parax-custom-browser",
+                PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
                 PATH: fx.path,
             }),
         };
@@ -441,9 +337,6 @@ describe("non-interactive Setup profiles", () => {
                 SETUP,
                 "--host",
                 "claude",
-                "--custom",
-                "--with",
-                "none",
                 "--quiet",
             ], {
                 cwd: ROOT,
@@ -474,7 +367,7 @@ describe("non-interactive Setup profiles", () => {
         }
     });
 
-    test("preserves explicit Config values during Default installation", () => {
+    test("preserves explicit Config values during installation", () => {
         const fx = fixture();
         const configDir = join(fx.home, ".parax");
         const configPath = join(configDir, "config.json");
@@ -491,7 +384,6 @@ describe("non-interactive Setup profiles", () => {
             SETUP,
             "--host",
             "claude",
-            "--default",
             "--quiet",
         ], {
             cwd: ROOT,
@@ -511,9 +403,9 @@ describe("non-interactive Setup profiles", () => {
         });
         expect(child.exitCode, `${child.stdout}\n${child.stderr}`).toBe(0);
         expect(readFileSync(configPath, "utf8")).toBe(initial);
-        expect(child.stdout.toString()).toContain("Branch creation: Smart suggestions");
-        expect(child.stdout.toString()).toContain("Codex second-opinion reviews: Disabled");
-        expect(child.stdout.toString()).toContain("Claude API failure recovery: Off");
+        expect(child.stdout.toString()).not.toContain("Branch creation:");
+        expect(child.stdout.toString()).not.toContain("Codex second-opinion reviews:");
+        expect(child.stdout.toString()).not.toContain("Claude API failure recovery:");
         expect(child.stdout.toString()).not.toContain("Question tuning:");
     });
 });
@@ -623,7 +515,7 @@ describe("Codex model selection", () => {
 
     test("rejects --model when this setup does not install Codex", () => {
         const result = runSetup(
-            ["--host", "claude", "--custom", "--with", "none", "--model", "gpt", "--quiet"],
+            ["--host", "claude", "--model", "gpt", "--quiet"],
             BROWSER_EXECUTABLE,
             {CODEX_HOME: codexHome()},
         );

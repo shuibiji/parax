@@ -158,14 +158,14 @@ beforeAll(() => {
     }));
     legacyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin, legacyHome));
 
-    bothSetup = run([cli, "setup", "--host", "both", "--custom", "--with", "none", "--quiet"], cwd, env(fakeBin, bothHome));
+    bothSetup = run([cli, "setup", "--host", "both", "--quiet"], cwd, env(fakeBin, bothHome));
     if (bothSetup.exitCode !== 0) {
         chain = bothSetup;
         return;
     }
     noInstallRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin));
 
-    const claudeSetup = run([cli, "setup", "--host", "claude", "--custom", "--with", "none", "--quiet"], cwd, env(fakeBin));
+    const claudeSetup = run([cli, "setup", "--host", "claude", "--quiet"], cwd, env(fakeBin));
     if (claudeSetup.exitCode !== 0) {
         chain = claudeSetup;
         return;
@@ -173,7 +173,7 @@ beforeAll(() => {
     claudeOnlyRepair = run([cli, "setup", "--repair", "--quiet"], cwd, env(fakeBin));
     claudeOnlyRepairCreatedCodex = existsSync(join(home, ".codex", "parax"));
 
-    const codexSetup = run([cli, "setup", "--host", "codex", "--custom", "--with", "none", "--quiet"], cwd, env(fakeBin));
+    const codexSetup = run([cli, "setup", "--host", "codex", "--quiet"], cwd, env(fakeBin));
     if (codexSetup.exitCode !== 0) {
         chain = codexSetup;
         return;

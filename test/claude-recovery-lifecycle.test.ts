@@ -31,7 +31,7 @@ function source(path: string): string {
 }
 
 describe("Claude recovery public configuration", () => {
-    test("defaults to on and remains visible in Custom Setup", () => {
+    test("defaults to on and remains visible in parax config", () => {
         expect(resolveGet({}, "claude_api_recovery")).toBe("true");
         expect(validateSet("claude_api_recovery", "true")).toBeNull();
         expect(validateSet("claude_api_recovery", "false")).toBeNull();
@@ -46,12 +46,6 @@ describe("Claude recovery public configuration", () => {
             source: "default",
             values: ["true", "false"],
         });
-    });
-
-    test("Default Setup shows the resolved recovery setting without forcing it", () => {
-        const setup = source("setup.ts");
-        const start = setup.indexOf("const DEFAULT_SETUP_CONFIG_ROWS");
-        expect(setup.slice(start, setup.indexOf("] as const;", start))).toContain('"claude_api_recovery"');
     });
 
     test("the interactive recovery setting has a display label and respects the stored value", () => {

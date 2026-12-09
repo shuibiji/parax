@@ -278,7 +278,7 @@ describe("browser CLI subprocess", () => {
         expect(result.status).toBe(1);
         expect(result.stderr).toContain(
             "Playwright Chromium is not installed or could not be launched. "
-            + "Run parax setup and enable Browser automation.",
+            + "Run parax setup to install Playwright Chromium.",
         );
         expect(result.stderr).not.toContain("browserType.launch");
         expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);

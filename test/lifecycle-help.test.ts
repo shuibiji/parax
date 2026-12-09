@@ -123,6 +123,12 @@ describe("public lifecycle help", () => {
         expect(result.stdout.toString()).toContain("Usage: parax setup");
     });
 
+    test.each(["--default", "--custom", "--with", "--with=browser"])("rejects retired setup flag %s before writing", (flag) => {
+        const result = run([process.execPath, CLI, "setup", flag]);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr).toContain(`unknown argument '${flag}'`);
+    });
+
     test("unknown top-level commands and setup flags still fail", () => {
         expect(run([process.execPath, CLI, "unknown"]).exitCode).toBe(2);
         expect(run([process.execPath, SETUP_TS, "--unknown"]).exitCode).toBe(2);

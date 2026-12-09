@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 Setup 宿主选择、可选能力和公共配置交互
+ * @fileoverview 验证 Setup 宿主选择和公共配置交互
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {
@@ -145,30 +145,14 @@ afterAll(() => {
 
 describe("production setup host behavior", () => {
     test("default auto fails when neither native host is available", () => {
-        expect(nonInteractiveResult.exitCode).not.toBe(0);
+        expect(nonInteractiveResult.exitCode).toBe(1);
         expect(nonInteractiveResult.stderr).toContain("--host auto found no supported host CLI");
     });
 
     test("an inherited PARAX_HOST does not count as an explicit setup choice", () => {
-        expect(inheritedHostResult.exitCode).not.toBe(0);
+        expect(inheritedHostResult.exitCode).toBe(1);
         expect(inheritedHostResult.stderr).toContain("--host auto found no supported host CLI");
         expect(existsSync(join(inheritedHostHome, ".parax", "runtime"))).toBe(false);
-    });
-
-    test("a cancelled interactive profile returns failure before installing", () => {
-        const home = join(sandbox, "cancelled");
-        const preload = join(sandbox, "cancel.ts");
-        writeFileSync(preload, `import {mock} from "bun:test";
-Object.defineProperty(process.stdin, "isTTY", {value: true});
-Object.defineProperty(process.stdout, "isTTY", {value: true});
-const path = ${JSON.stringify(join(ROOT, "lib", "interactive-prompts.ts"))};
-const api = await import(path);
-mock.module(path, () => ({...api, promptForSetupProfile: async () => null}));`);
-        const result = run([process.execPath, "--preload", preload, SETUP, "--host", "claude"], home);
-        expect(result.stdout).toContain("Guided setup");
-        expect(result.stderr).toBe("");
-        expect(result.exitCode).toBe(1);
-        expect(existsSync(join(home, ".parax", "runtime"))).toBe(false);
     });
 
     if (process.platform === "linux") {
@@ -179,19 +163,23 @@ mock.module(path, () => ({...api, promptForSetupProfile: async () => null}));`);
                 mkdirSync(dir);
                 writeFileSync(join(dir, "claude"), "#!/bin/sh\nexit 0\n", {mode: 0o755});
             }
-            // 可用的辅助工具和被跳过的 shim 位于同一目录
-            const helper = join(sandbox, "helper-invoked");
-            writeFileSync(join(windows, "node"), `#!/bin/sh\nprintf invoked > "${helper}"\nprintf 'v24.0.0\\n'\n`, {mode: 0o755});
-            writeFileSync(join(linux, "claude"), `#!/bin/sh\nprintf '%s\\n' '[{"id":"context-mode@context-mode","enabled":true,"version":"1.0.0"}]'\n`, {mode: 0o755});
             const invoked = join(sandbox, "windows-codex-invoked");
             writeFileSync(join(windows, "codex"), `#!/bin/sh\nprintf invoked > "${invoked}"\nexit 0\n`, {mode: 0o755});
             writeFileSync(join(linux, "wslpath"), `#!/bin/sh\ncase "$2" in */windows|*/windows/*) printf '%s\\n' 'C:\\commands' ;; *) printf '%s\\n' "$2" ;; esac\n`, {mode: 0o755});
             const home = join(sandbox, "linux\\home");
-            const result = run([process.execPath, SETUP, "--custom", "--with", "context-mode", "--quiet"], home, {PATH: `${windows}:${linux}`, CODEX_API_KEY: "test-only"});
+            // 系统工具只对浏览器可见，宿主探测只看夹具目录
+            const browser = join(sandbox, "launch-browser");
+            writeFileSync(browser, '#!/bin/sh\nPATH="$TEST_BROWSER_PATH" exec "$TEST_BROWSER" "$@"\n', {mode: 0o755});
+            const result = run([process.execPath, SETUP, "--quiet"], home, {
+                PATH: `${windows}:${linux}`,
+                PARAX_BROWSER_EXECUTABLE_PATH: browser,
+                TEST_BROWSER_PATH: process.env.PATH ?? "",
+                TEST_BROWSER: BROWSER_EXECUTABLE,
+            });
             expect(result.exitCode, result.stderr).toBe(0);
             expect(existsSync(join(home, ".codex", "parax"))).toBe(false);
             expect(existsSync(invoked)).toBe(false);
-            expect(readFileSync(helper, "utf8")).toBe("invoked");
+            expect(result.stdout).toContain("Claude Code: ready");
             const hooks = JSON.parse(readFileSync(join(home, ".claude/skills/parax/hooks/hooks.json"), "utf8"));
             expect(hooks.hooks.Stop[0].hooks[0].command).toContain(join(home, ".parax/runtime"));
         });
@@ -220,7 +208,7 @@ describe("public config prompt", () => {
         );
     });
 
-    test("includes every public setting in Custom Setup overrides", async () => {
+    test("exposes the complete current menu to the config Skill", async () => {
         const {currentInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
         const keys = currentInteractiveConfigSpecs().map(({key}) => key);
         expect(keys).toEqual([

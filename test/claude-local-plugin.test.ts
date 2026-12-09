@@ -15,6 +15,8 @@ import {
 import {tmpdir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 
+import {resolveBrowserExecutablePath} from "../lib/browser-setup.ts";
+import {chromium} from "playwright";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -75,6 +77,7 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
         mkdirSync(home, {recursive: true});
         env = lifecycleEnvironment(sandbox, {
             HOME: home,
+            PARAX_BROWSER_EXECUTABLE_PATH: resolveBrowserExecutablePath() ?? chromium.executablePath(),
             CLAUDE_CONFIG_DIR: configDir,
             PARAX_STATE_ROOT: join(sandbox, "state"),
             CODEX_HOME: join(sandbox, "codex"),
@@ -85,9 +88,6 @@ describe.skipIf(!CLAUDE)("Claude local skills-dir plugin", () => {
             join(ROOT, "setup.ts"),
             "--host",
             "claude",
-            "--custom",
-            "--with",
-            "none",
             "--quiet",
         ]);
         if (setupResult.exitCode !== 0) {

@@ -17,7 +17,7 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" status
  ├─ 查询失败或未取得布尔值 → 报告退出码和原诊断，说明可用性尚未核实，走调用方出口
  └─ 成功，available 为 false → 报告 reason，在同一次询问中说明会重装当前宿主集成并准备浏览器依赖，问是否现在准备（推荐）
     ├─ 拒绝 → 走调用方出口
-    └─ 同意 → 单独执行 parax setup --host <当前宿主> --custom --with browser --quiet
+    └─ 同意 → 单独执行 parax setup --host <当前宿主> --quiet
        准备失败先报告该命令的退出码和诊断；无论准备成功或失败，另行执行一次 status
         ├─ true → 继续，本次运行不再检查
         ├─ false → 报告本次 reason，走调用方出口
@@ -39,7 +39,7 @@ bun "${PARAX_ROOT}/bin/parax-browser.ts" status
 
 ## Dependencies
 
-`bin/parax-browser.ts status`（成功返回 `available` 和 `reason`；守护进程在运行时直接为可用）；`parax setup --host <claude|codex> --custom --with browser --quiet`（重装当前宿主集成并准备浏览器依赖）。
+`bin/parax-browser.ts status`（成功返回 `available` 和 `reason`；守护进程在运行时直接为可用）；`parax setup --host <claude|codex> --quiet`（重装当前宿主集成并准备浏览器依赖）。
 
 ## Tests
 

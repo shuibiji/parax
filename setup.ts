@@ -20,12 +20,7 @@ import {createRequire} from "node:module";
 import {homedir, tmpdir} from "node:os";
 import {delimiter, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-transaction.ts";
-import {
-    ensureBrowserChromiumAsync,
-    installBrowserChromiumDetailed,
-    probeBrowserChromiumDetailed,
-    type BrowserChromiumProbeResult,
-} from "./lib/browser-setup.ts";
+import {ensureBrowserChromium} from "./lib/browser-setup.ts";
 import {
     DEFAULT_RELEASE_BASE_URL,
     readRuntimeOwnership,
@@ -55,57 +50,16 @@ import {
     removeCodexPlugin,
     type CodexPluginIdentity,
 } from "./lib/codex-plugin.ts";
-import {
-    configValueLabel,
-    confirmSetupPlan,
-    formatConfigChanges,
-    promptForConfigChanges,
-    promptForSetupCapabilities,
-    promptForSetupProfile,
-    type InteractiveConfigChange,
-    type InteractiveConfigSpec,
-} from "./lib/interactive-prompts.ts";
-import {
-    enableContextModeHost,
-    probeContextModeHost,
-    type ContextModeHost,
-    type ContextModeHostStatus,
-} from "./lib/context-mode-setup.ts";
-import {
-    codexRuntimeEnvironment,
-    installCodexCli,
-    probeCodexSecondVoice,
-    type CodexSecondVoiceStatus,
-} from "./lib/codex-setup.ts";
-import {setupCommandError} from "./lib/setup-command.ts";
 import {stopAllClaudeRecoveryWorkers} from "./lib/claude-recovery.ts";
-import {createSetupTui, type SetupTui} from "./lib/setup-tui.ts";
-import {
-    applyConfigChanges,
-    currentInteractiveConfigSpecs,
-    getConfigValue,
-} from "./bin/parax-config.ts";
-import {
-    createSetupCapabilityPlan,
-    isSetupCapability,
-    isSetupProfile,
-    type SetupCapability,
-    type SetupCapabilityPlan,
-    type SetupProfile,
-} from "./lib/setup-plan.ts";
 
 // ParaX 包根目录
 const REPO_ROOT = import.meta.dirname!;
 // 生成技能目录
 const SKILLS_DIR = join(REPO_ROOT, "skills");
-// ParaX 包清单
-const PACKAGE_MANIFEST = JSON.parse(
-    readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
-) as {version: string; dependencies?: Record<string, string>};
 // 当前 ParaX 包版本
-const PACKAGE_VERSION = PACKAGE_MANIFEST.version;
-// 当前 Playwright 自动化版本
-const PLAYWRIGHT_VERSION = PACKAGE_MANIFEST.dependencies?.playwright ?? "unknown";
+const PACKAGE_VERSION = JSON.parse(
+    readFileSync(join(REPO_ROOT, "package.json"), "utf8"),
+).version as string;
 // Claude 宿主配置
 const CLAUDE_HOST = getHostConfig("claude");
 // Claude 持久运行时根目录
@@ -140,13 +94,10 @@ const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
 const SETUP_TRANSACTION_TIMEOUT_MS = 30 * 60_000;
 // Setup 命令帮助文本
 const SETUP_USAGE = [
-    "Usage: parax setup [--host claude|codex|both|auto] [--default|--custom] [--with <capabilities>] [--model <model>] [--quiet]",
+    "Usage: parax setup [--host claude|codex|both|auto] [--model <model>] [--quiet]",
     "       parax setup --repair [--model <model>] [--quiet]",
     "",
     "  --host <host>  install Claude Code, Codex, both, or every detected host",
-    "  --default      install selected hosts and Browser automation",
-    "  --custom       install only explicitly selected capabilities",
-    "  --with <list>  custom capabilities: browser,codex,context-mode or none",
     "  --model <name> model rules for the Codex skills in this setup only",
     "  --repair       repair every existing parax-owned host installation",
     "  --allow-downgrade  allow installing an older version",
@@ -236,8 +187,6 @@ interface ClaudeSettings {
 
 // 是否隐藏非交互进度
 let QUIET = false;
-// 是否由交互界面接管进度输出
-let TUI_ACTIVE = false;
 // 这次 Codex 技能按哪个模型类别生成，以及类别从哪来
 let CODEX_MODEL: CodexModelChoice = {model: "gpt", source: "default"};
 
@@ -324,7 +273,7 @@ function selectCodexModel(modelArg: string | null): CodexModelChoice {
  * @param msg 进度文字
  */
 function log(msg: string): void {
-    if (!QUIET && !TUI_ACTIVE) {
+    if (!QUIET) {
         console.log(msg);
     }
 }
@@ -613,14 +562,6 @@ function hostEnvironment(command: string, env = process.env): NodeJS.ProcessEnv 
  */
 function cliOnPath(command: string): boolean {
     return wslpath ? hostEnvironment(command) !== null : Bun.which(command) !== null;
-}
-
-/**
- * 用选中的原生 Codex 检查双声状态
- */
-function probeSetupCodex(): CodexSecondVoiceStatus {
-    const env = hostEnvironment("codex", codexRuntimeEnvironment());
-    return env ? probeCodexSecondVoice(REPO_ROOT, env) : {state: "missing", reason: "native Codex CLI not found", version: ""};
 }
 
 /**
@@ -1074,7 +1015,7 @@ function installCodex(host: HostConfig): void {
                 PARAX_HOST: host.name,
             },
             encoding: "utf8",
-            stdio: QUIET || TUI_ACTIVE ? ["ignore", "pipe", "pipe"] : "inherit",
+            stdio: QUIET ? ["ignore", "pipe", "pipe"] : "inherit",
         });
         if (build.status !== 0) {
             let details = "";
@@ -1174,247 +1115,6 @@ function installFor(host: HostConfig): void {
 }
 
 /**
- * 确保 Playwright Chromium 已安装并能启动
- * @param tui 安装向导界面
- * @param initial 首次启动检查结果
- * @returns Chromium 最终状态说明
- */
-async function ensureChromiumAvailable(
-    tui: SetupTui,
-    initial: BrowserChromiumProbeResult,
-): Promise<string> {
-    if (initial.ok) {
-        return "ready";
-    }
-    await tui.step(
-        "Installing Playwright Chromium",
-        "Chromium installed and launch verified",
-        async () => {
-            await ensureBrowserChromiumAsync({
-                /**
-                 * 探测 Chromium 当前状态
-                 * @returns Chromium 探测结果
-                 */
-                probe: () => probeBrowserChromiumDetailed(REPO_ROOT),
-                /**
-                 * 安装 Playwright Chromium
-                 * @returns 安装结果
-                 */
-                install: () => installBrowserChromiumDetailed(REPO_ROOT),
-            });
-        },
-    );
-    return "installed and verified";
-}
-
-/**
- * 返回 Codex 双声的展示状态
- * @param status Codex 双声当前状态
- * @returns 双声状态说明
- */
-function codexSecondVoiceLabel(status: CodexSecondVoiceStatus): string {
-    switch (status.state) {
-        case "ready":
-            return status.version || "ready";
-        case "missing":
-            return "not installed";
-        case "auth-required":
-            return "sign-in required";
-        case "version-bad":
-            return `${status.version || "installed version"} needs an update`;
-        case "unknown":
-            return "status unavailable";
-    }
-}
-
-/**
- * 确保 Codex CLI 已安装并返回认证状态
- * @param tui 安装向导界面
- * @param initial Codex 初始状态
- * @returns Codex 最终状态说明
- */
-async function ensureCodexAvailable(
-    tui: SetupTui,
-    initial: CodexSecondVoiceStatus,
-): Promise<string> {
-    if (initial.state === "ready" || initial.state === "auth-required") {
-        return codexSecondVoiceLabel(initial);
-    }
-    if (initial.state === "unknown") {
-        let details = "";
-        if (initial.reason) {
-            details = `\n${initial.reason}`;
-        }
-        throw new Error(`Codex readiness could not be determined${details}`);
-    }
-
-    let progressLabel = "Installing Codex CLI";
-    if (initial.state === "version-bad") {
-        progressLabel = "Updating Codex CLI";
-    }
-    await tui.step(
-        progressLabel,
-        "Codex CLI installed",
-        async () => {
-            const result = await installCodexCli(process.cwd());
-            if (!result.ok) {
-                throw new Error(`Codex installation failed\n${setupCommandError(result)}`);
-            }
-        },
-    );
-    const status = probeSetupCodex();
-    if (
-        status.state === "missing"
-        || status.state === "version-bad"
-        || status.state === "unknown"
-    ) {
-        let details = "";
-        if (status.reason) {
-            details = `\n${status.reason}`;
-        }
-        throw new Error(`Codex was installed but is not ready${details}`);
-    }
-    if (status.state === "auth-required") {
-        return "installed — run codex login";
-    }
-    return codexSecondVoiceLabel(status);
-}
-
-// 已确认的 Setup 方案
-interface SetupSelection {
-    profile: SetupProfile;
-    capabilities: SetupCapabilityPlan;
-    configChanges: InteractiveConfigChange[];
-    configSpecs: InteractiveConfigSpec[];
-}
-
-// Default Setup 中需要明确展示的高影响配置
-const DEFAULT_SETUP_CONFIG_ROWS = [
-    ["branch_naming_default", "Branch creation"],
-    ["update_check", "Automatic update checks"],
-    ["codex_reviews", "Codex second-opinion reviews"],
-    ["claude_api_recovery", "Claude API failure recovery"],
-] as const;
-
-/**
- * 生成 Default Setup 的配置状态行
- * @returns 高影响配置的状态行
- */
-function defaultSetupStatusRows(): Array<{
-    label: string;
-    value: string;
-    state: "ready";
-}> {
-    return DEFAULT_SETUP_CONFIG_ROWS.map(([configKey, label]) => {
-        const value = getConfigValue(configKey);
-        if (value === null) {
-            throw new Error(`unknown Setup config key: ${configKey}`);
-        }
-        return {
-            label,
-            value: configValueLabel(value),
-            state: "ready",
-        };
-    });
-}
-
-/**
- * 将宿主配置缩窄为 Context Mode 支持的宿主名称
- * @param host 宿主配置
- * @returns Context Mode 宿主名称
- */
-function setupContextModeHost(host: HostConfig): ContextModeHost {
-    if (host.name === "claude" || host.name === "codex") {
-        return host.name;
-    }
-    throw new Error(`unsupported Context Mode host: ${host.name}`);
-}
-
-/**
- * Context Mode 安装和宿主配置结果
- */
-interface ContextModeEnableResult {
-    status: string;
-    hostLines: string[];
-    restartLines: string[];
-    failures: string[];
-}
-
-/**
- * 为每个目标宿主启用 Context Mode
- * @param tui 安装向导界面
- * @param targets 选中的宿主
- * @returns 总状态宿主状态和失败说明
- */
-async function enableContextMode(
-    tui: SetupTui,
-    targets: readonly HostConfig[],
-): Promise<ContextModeEnableResult> {
-    const hostLines: string[] = [];
-    const restartLines: string[] = [];
-    const failures: string[] = [];
-    for (const host of targets) {
-        try {
-            let alreadyInstalled = false;
-            let version = "";
-            await tui.step(
-                `Enabling Context Mode for ${host.displayName}`,
-                `Context Mode enabled for ${host.displayName}`,
-                async () => {
-                    const result = await enableContextModeHost(
-                        setupContextModeHost(host),
-                        process.cwd(),
-                        hostEnvironment(host.cliCommand)!,
-                    );
-                    if (!result.ok) {
-                        throw new Error(result.error);
-                    }
-                    alreadyInstalled = result.alreadyInstalled;
-                    version = result.version;
-                },
-            );
-            const value = alreadyInstalled && version
-                ? `unchanged (${version})`
-                : "installed and verified";
-            hostLines.push(`Context Mode for ${host.displayName}: ${value}`);
-            if (!alreadyInstalled) {
-                restartLines.push(`Restart ${host.displayName} to load Context Mode`);
-            }
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            failures.push(`Context Mode ${host.displayName}: ${message}`);
-            hostLines.push(`Context Mode for ${host.displayName}: failed`);
-        }
-    }
-    return {
-        status: failures.length === 0
-            ? "ready"
-            : "failed",
-        hostLines,
-        restartLines,
-        failures,
-    };
-}
-
-// 安装宿主时使用的模式和交互方案
-interface InstallTargetsOptions {
-    repair?: boolean;
-    selection?: SetupSelection;
-}
-
-/**
- * 将未知错误转为可展示文字
- * @param error 捕获到的错误
- * @returns 错误说明
- */
-function setupErrorMessage(error: unknown): string {
-    if (error instanceof Error) {
-        return error.message;
-    }
-    return String(error);
-}
-
-/**
  * 检查宿主命令或别名是否可用
  * @param host 宿主配置
  * @returns 宿主命令是否位于 PATH
@@ -1424,464 +1124,43 @@ function hostCliAvailable(host: HostConfig): boolean {
 }
 
 /**
- * 计算当前安装计划的真实执行步骤数
- * @param targets 已选择的宿主
- * @param selection 安装计划
- * @param chromium Chromium 初始状态
- * @param codex Codex 初始状态
- * @returns 会进入进度界面的步骤数
+ * 在同一安装事务中准备浏览器并写入所选宿主
+ * @param targets 待安装的宿主
+ * @param repair 是否离线修复已有安装
  */
-function setupStepCount(
-    targets: readonly HostConfig[],
-    selection: SetupSelection | undefined,
-    chromium: BrowserChromiumProbeResult,
-    codex: CodexSecondVoiceStatus,
-): number {
-    if (!selection) {
-        return targets.length;
-    }
-    let total = targets.length;
-    if (selection.capabilities.browser && !chromium.ok) {
-        total++;
-    }
-    if (
-        selection.capabilities.codex
-        && (codex.state === "missing" || codex.state === "version-bad")
-    ) {
-        total++;
-    }
-    if (selection.capabilities.contextMode) {
-        total += targets.length;
-    }
-    if (selection.configChanges.length > 0) {
-        total++;
-    }
-    return total;
-}
-
-/**
- * 安装 ParaX 到选中的宿主并配置运行依赖
- * @param targets 选中的宿主
- * @param tui 安装向导界面
- * @param options 安装模式和计划
- */
-async function installTargetsUnlocked(
-    targets: readonly HostConfig[],
-    tui: SetupTui,
-    options: InstallTargetsOptions = {},
-): Promise<void> {
-    const repair = options.repair ?? false;
-    const selection = options.selection;
-
-    const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
-    const contextMode = selection?.capabilities.contextMode
-        ? new Map<string, ContextModeHostStatus>(
-            targets.map((host) => [
-                host.name,
-                probeContextModeHost(setupContextModeHost(host), process.cwd(), hostEnvironment(host.cliCommand)!),
-            ]),
-        )
-        : new Map<string, ContextModeHostStatus>();
-    const initialCodex = probeSetupCodex();
-    let codexState: "ready" | "optional" = "optional";
-    if (initialCodex.state === "ready") {
-        codexState = "ready";
-    }
-    let chromiumValue = "not installed";
-    let chromiumState: "ready" | "optional" = "optional";
-    if (chromium.ok) {
-        chromiumValue = "ready";
-        chromiumState = "ready";
-    }
-    const contextModeHosts = targets.filter((host) => {
-        const status = contextMode.get(host.name);
-        return status?.installed === true && status.enabled;
-    });
-    let contextModeValue = "not installed";
-    let contextModeState: "ready" | "optional" = "optional";
-    if (contextModeHosts.length === targets.length) {
-        const versions = [...new Set(contextModeHosts
-            .map((host) => contextMode.get(host.name)?.version)
-            .filter((version): version is string => Boolean(version)))];
-        contextModeValue = versions.length > 0
-            ? versions.join(", ")
-            : "ready";
-        contextModeState = "ready";
-    } else if (contextModeHosts.length > 0) {
-        contextModeValue = contextModeHosts.map(({displayName}) => displayName).join(", ");
-    }
-    const defaultStatusRows = selection?.profile === "default"
-        ? defaultSetupStatusRows()
-        : [];
-    tui.status([
-        {
-            label: "Host target",
-            value: targets.map(({displayName}) => displayName).join(", "),
-            state: "action",
-        },
-        {
-            label: "Codex second voice",
-            value: codexSecondVoiceLabel(initialCodex),
-            state: codexState,
-        },
-        {
-            label: "Playwright Chromium",
-            value: chromiumValue,
-            state: chromiumState,
-        },
-        {
-            label: "Context Mode",
-            value: contextModeValue,
-            state: contextModeState,
-        },
-        ...defaultStatusRows,
-    ]);
-    tui.setStepTotal(setupStepCount(targets, selection, chromium, initialCodex));
-
-    const failures: string[] = [];
-    const hostIntegration = new Map<string, boolean>();
-    let codexStatus = "skipped";
-    if (initialCodex.state === "ready" || initialCodex.state === "auth-required") {
-        codexStatus = codexSecondVoiceLabel(initialCodex);
-    }
-    let codexDependencyReady = selection?.capabilities.codex !== true
-        || initialCodex.state === "ready"
-        || initialCodex.state === "auth-required";
-    if (selection?.capabilities.codex) {
-        try {
-            codexStatus = await ensureCodexAvailable(tui, initialCodex);
-            codexDependencyReady = true;
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            failures.push(`Codex CLI: ${message}`);
-            codexStatus = "failed";
-            codexDependencyReady = false;
-            process.stderr.write(`Codex CLI: ${message}\n`);
-        }
-    }
-
-    for (const host of targets) {
-        const label = `Installing ParaX for ${host.displayName}`;
-        if (host.name === "codex" && !codexDependencyReady) {
-            hostIntegration.set(host.name, false);
-            continue;
-        }
-        try {
-            assertRuntimeAvailable(host);
-            assertSkillsAvailable(host);
-            await tui.step(
-                label,
-                `${host.displayName} ready`,
-                () => installFor(host),
-            );
-            hostIntegration.set(host.name, true);
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            failures.push(`${host.displayName}: ${message}`);
-            hostIntegration.set(host.name, false);
-            process.stderr.write(`${label}: ${message}\n`);
-        }
-    }
-
-    let chromiumStatus = "skipped";
-    if (chromium.ok) {
-        chromiumStatus = "ready";
-    }
-    if (selection?.capabilities.browser && !chromium.ok) {
-        try {
-            chromiumStatus = await ensureChromiumAvailable(tui, chromium);
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            failures.push(`Browser automation: ${message}`);
-            chromiumStatus = "failed";
-            process.stderr.write(`Browser automation: ${message}\n`);
-        }
-    }
-
-    let contextModeStatus = "skipped";
-    if (contextModeHosts.length === targets.length) {
-        contextModeStatus = contextModeValue;
-    }
-    let contextModeHostLines: string[] = [];
-    let contextModeRestartLines: string[] = [];
-    if (selection?.capabilities.contextMode) {
-        const result = await enableContextMode(tui, targets);
-        contextModeStatus = result.status;
-        contextModeHostLines = result.hostLines;
-        contextModeRestartLines = result.restartLines;
-        for (const failure of result.failures) {
-            failures.push(failure);
-            process.stderr.write(`${failure}\n`);
-        }
-    }
-
-    let configStatus = "unchanged";
-    if (selection && selection.configChanges.length > 0) {
-        try {
-            await tui.step(
-                "Applying Config overrides",
-                "Config overrides applied",
-                () => applyConfigChanges(selection.configChanges),
-            );
-            configStatus = `${selection.configChanges.length} setting(s) changed`;
-        } catch (error) {
-            const message = setupErrorMessage(error);
-            failures.push(`Config: ${message}`);
-            configStatus = "failed";
-            process.stderr.write(`Config: ${message}\n`);
-        }
-    }
-
-    const finalCodex = probeSetupCodex();
-    const hostRemediation: string[] = [];
-    const hostLines = targets.map((host) => {
-        let value = "failed";
-        if (hostIntegration.get(host.name)) {
-            if (host.name === "codex") {
-                if (finalCodex.state === "ready") {
-                    value = "ready";
-                } else if (finalCodex.state === "auth-required") {
-                    value = "sign-in required";
-                } else {
-                    value = "status unavailable";
-                }
-            } else if (hostCliAvailable(host)) {
-                value = "ready";
+async function installTargets(targets: readonly HostConfig[], repair: boolean): Promise<void> {
+    await withFileLockAsync(SETUP_TRANSACTION_TARGET, "parax setup", async () => {
+        const chromium = repair ? "skipped" : ensureBrowserChromium(REPO_ROOT);
+        console.log(`Playwright Chromium: ${chromium}`);
+        for (const host of targets) {
+            try {
+                assertRuntimeAvailable(host);
+                assertSkillsAvailable(host);
+                installFor(host);
+            } catch (error) {
+                console.error(`${host.displayName}: ${(error as Error).message}`);
+                process.exitCode = 1;
+                continue;
+            }
+            if (hostCliAvailable(host)) {
+                console.log(`${host.displayName}: ready`);
             } else {
-                value = "integration installed; host CLI not detected";
+                console.log(`${host.displayName}: integration installed; host CLI not detected`);
+                console.log(`Next step: install ${host.cliCommand} manually.`);
+            }
+            if (host.name === "codex") {
+                console.log("Codex safety Hooks: open /hooks to review and trust the ParaX definitions");
+                const config = printable(join(CODEX_HOME, "config.toml"));
+                const source = CODEX_MODEL.source === "config" ? `from ${config}`
+                    : CODEX_MODEL.source === "flag" ? "from --model" : "default";
+                console.log(`Codex skill model: ${CODEX_MODEL.model} (${source}); after changing the Codex model, run parax setup --repair`);
+                if (CODEX_MODEL.source === "flag") {
+                    console.log(`--model applies to this setup only; to keep it, set model in ${config}`);
+                }
             }
         }
-        if (!repair && hostIntegration.get(host.name) && value === "integration installed; host CLI not detected") {
-            failures.push(`${host.displayName}: CLI not detected`);
-            hostRemediation.push(`Next step for ${host.displayName}: install its CLI and rerun Setup`);
-        }
-        if (
-            !repair
-            && host.name === "codex"
-            && hostIntegration.get(host.name)
-            && finalCodex.state !== "ready"
-            && finalCodex.state !== "auth-required"
-            && !failures.some((failure) => failure.startsWith("Codex CLI:"))
-        ) {
-            failures.push(`${host.displayName}: CLI unavailable`);
-        }
-        return `${host.displayName}: ${value}`;
-    });
-
-    const summary: string[] = [];
-    if (selection) {
-        summary.push(`Profile: ${selection.profile === "default" ? "Default installation" : "Custom installation"}`);
-    }
-    if (selection?.profile === "default") {
-        for (const row of defaultStatusRows) {
-            summary.push(`${row.label}: ${row.value}`);
-        }
-    }
-    summary.push(
-        ...hostLines,
-        ...hostRemediation,
-        `Codex second voice: ${codexStatus}`,
-        `Playwright Chromium: ${chromiumStatus}`,
-        `Context Mode: ${contextModeStatus}`,
-        ...contextModeHostLines,
-        ...contextModeRestartLines,
-        `Config: ${configStatus}`,
-        "Settings: parax config",
-    );
-    if (
-        targets.some((host) => host.name === "codex")
-        && hostIntegration.get("codex")
-    ) {
-        summary.push("Codex safety Hooks: open /hooks to review and trust the ParaX definitions");
-    }
-    if (targets.some((host) => host.name === "codex")) {
-        const config = printable(join(CODEX_HOME, "config.toml"));
-        const source = CODEX_MODEL.source === "config" ? `from ${config}`
-            : CODEX_MODEL.source === "flag" ? "from --model" : "default";
-        summary.push(`Codex skill model: ${CODEX_MODEL.model} (${source}); after changing the Codex model, run parax setup --repair`);
-        if (CODEX_MODEL.source === "flag") {
-            summary.push(`--model applies to this setup only; to keep it, set model in ${config}`);
-        }
-    }
-    if (finalCodex.state === "auth-required" && selection?.capabilities.codex) {
-        summary.push("Next step: run codex login");
-    }
-    if (tui.active) {
-        tui.summary(summary);
-    } else {
-        process.stdout.write(`${summary.join("\n")}\n`);
-    }
-    let finishMessage = "ParaX is ready";
-    if (failures.length > 0) {
-        finishMessage = "ParaX setup completed with issues";
-    }
-    tui.finish(finishMessage);
-    if (failures.length > 0) {
-        process.exitCode = 1;
-    }
-}
-
-/**
- * 串行安装 ParaX 到选中的宿主并配置运行依赖
- * @param targets 选中的宿主
- * @param tui 安装向导界面
- * @param options 安装模式和计划
- */
-async function installTargets(
-    targets: readonly HostConfig[],
-    tui: SetupTui,
-    options: InstallTargetsOptions = {},
-): Promise<void> {
-    await withFileLockAsync(
-        SETUP_TRANSACTION_TARGET,
-        "parax setup",
-        () => installTargetsUnlocked(targets, tui, options),
-        SETUP_TRANSACTION_TIMEOUT_MS,
-    );
-}
-
-/**
- * 解析逗号分隔的能力参数
- * @param value 参数原文
- * @returns 去重后的能力名称
- */
-function parseSetupCapabilities(value: string): SetupCapability[] {
-    if (value === "none") {
-        return [];
-    }
-    const values = value.split(",").filter(Boolean);
-    if (values.length === 0 || values.some((item) => !isSetupCapability(item))) {
-        throw new Error("--with expects browser,codex,context-mode or none");
-    }
-    return [...new Set(values)] as SetupCapability[];
-}
-
-/**
- * 生成交互能力选择所需的探测状态
- * @param targets 已选择的宿主
- * @returns Browser Codex 和 Context Mode 当前可用性
- */
-function setupCapabilityPromptState(targets: readonly HostConfig[]): {
-    browserAvailable: boolean;
-    browserVersion?: string;
-    codexAvailable: boolean;
-    codexVersion?: string;
-    contextModeAvailable: boolean;
-    contextModeVersion?: string;
-} {
-    const chromium = probeBrowserChromiumDetailed(REPO_ROOT);
-    const codex = probeSetupCodex();
-    const contextModeStatuses = targets.map((host) =>
-        probeContextModeHost(setupContextModeHost(host), process.cwd(), hostEnvironment(host.cliCommand)!));
-    const contextModeAvailable = contextModeStatuses.some((status) =>
-        status.installed && status.enabled);
-    const contextModeVersions = [...new Set(contextModeStatuses
-        .map(({version}) => version)
-        .filter(Boolean))];
-    const codexAvailable = codex.state === "ready" || codex.state === "auth-required";
-    return {
-        browserAvailable: chromium.ok,
-        browserVersion: chromium.ok ? `Playwright ${PLAYWRIGHT_VERSION}` : undefined,
-        codexAvailable,
-        codexVersion: codexAvailable ? codex.version : undefined,
-        contextModeAvailable,
-        contextModeVersion: contextModeAvailable
-            ? contextModeVersions.join(", ") || "ready"
-            : undefined,
-    };
-}
-
-/**
- * 取得最终安装方案和 Custom 配置变更
- * @param targets 已选择的宿主
- * @param tui 安装向导界面
- * @param explicitProfile 命令行指定的方案
- * @param explicitCapabilities 命令行指定的能力
- * @returns 已确认的安装计划或取消标记
- */
-async function resolveSetupSelection(
-    targets: readonly HostConfig[],
-    tui: SetupTui,
-    explicitProfile: SetupProfile | null,
-    explicitCapabilities: SetupCapability[] | null,
-): Promise<SetupSelection | null> {
-    let profile = explicitProfile;
-    if (profile === null) {
-        if (tui.active) {
-            profile = await promptForSetupProfile();
-        } else {
-            profile = "default";
-        }
-    }
-    if (profile === null) {
-        return null;
-    }
-    const hostNames = targets.map(({name}) => name);
-    let selected = explicitCapabilities;
-    if (selected === null) {
-        if (profile === "custom" && !tui.active) {
-            throw new Error("non-interactive Custom setup requires --with <capabilities|none>");
-        }
-        if (tui.active) {
-            selected = await promptForSetupCapabilities(
-                hostNames,
-                profile,
-                setupCapabilityPromptState(targets),
-            );
-        } else {
-            selected = [];
-        }
-    }
-    if (selected === null) {
-        return null;
-    }
-
-    const capabilities = createSetupCapabilityPlan(hostNames, profile, selected);
-    if (profile === "default") {
-        return {profile, capabilities, configChanges: [], configSpecs: []};
-    }
-
-    let configSpecs: InteractiveConfigSpec[] = [];
-    let configChanges: InteractiveConfigChange[] | null = [];
-    if (tui.active) {
-        configSpecs = currentInteractiveConfigSpecs();
-        configChanges = await promptForConfigChanges(
-            configSpecs,
-            undefined,
-            {confirm: false},
-        );
-    }
-    if (configChanges === null) {
-        return null;
-    }
-    const enabled = [
-        capabilities.browser && "Browser automation",
-        capabilities.codex && "Codex second voice",
-        capabilities.contextMode && "Context Mode",
-    ].filter(Boolean);
-    let enabledValue = "none";
-    if (enabled.length > 0) {
-        enabledValue = enabled.join(", ");
-    }
-    let configPreview = ["Config overrides: none"];
-    if (configChanges.length > 0) {
-        configPreview = formatConfigChanges(configChanges, configSpecs);
-    }
-    const preview = [
-        "Profile: Custom installation",
-        `Hosts: ${targets.map(({displayName}) => displayName).join(", ")}`,
-        `Capabilities: ${enabledValue}`,
-        ...configPreview,
-    ];
-    const resolved = {profile, capabilities, configChanges, configSpecs};
-    if (!tui.active) {
-        return resolved;
-    }
-    const confirmed = await confirmSetupPlan(preview);
-    if (confirmed) {
-        return resolved;
-    }
-    return null;
+        console.log("Settings: parax config");
+    }, SETUP_TRANSACTION_TIMEOUT_MS);
 }
 
 /**
@@ -1926,8 +1205,6 @@ async function main(): Promise<void> {
     let hostArg = "auto";
     let hostWasExplicit = false;
     let repair = false;
-    let profileArg: SetupProfile | null = null;
-    let capabilityArg: SetupCapability[] | null = null;
     let modelArg: string | null = null;
     for (let index = 0; index < argv.length; index++) {
         const arg = argv[index];
@@ -1937,19 +1214,6 @@ async function main(): Promise<void> {
         } else if (arg?.startsWith("--host=")) {
             hostArg = arg.slice("--host=".length);
             hostWasExplicit = true;
-        } else if (arg === "--default" || arg === "--custom") {
-            const profile = arg.slice(2);
-            if (!isSetupProfile(profile)) {
-                throw new Error(`invalid setup profile ${profile}`);
-            }
-            if (profileArg && profileArg !== profile) {
-                throw new Error("--default and --custom cannot be combined");
-            }
-            profileArg = profile;
-        } else if (arg === "--with") {
-            capabilityArg = parseSetupCapabilities(argv[++index] ?? "");
-        } else if (arg?.startsWith("--with=")) {
-            capabilityArg = parseSetupCapabilities(arg.slice("--with=".length));
         } else if (arg === "--model" || arg?.startsWith("--model=")) {
             modelArg = arg === "--model" ? argv[++index] ?? "" : arg.slice("--model=".length);
             if (!modelArg) {
@@ -1967,16 +1231,9 @@ async function main(): Promise<void> {
         }
     }
 
-    if (capabilityArg !== null && profileArg !== "custom") {
-        throw new Error("--with requires --custom");
+    if (repair && hostWasExplicit) {
+        throw new Error("--repair cannot be combined with --host");
     }
-    if (repair && (hostWasExplicit || profileArg !== null || capabilityArg !== null)) {
-        throw new Error("--repair cannot be combined with --host, --default, --custom, or --with");
-    }
-
-    const tui = createSetupTui(QUIET);
-    TUI_ACTIVE = tui.active;
-    tui.start();
 
     if (repair) {
         const targets = ALL_HOST_CONFIGS.filter(hasOwnedHostInstallation);
@@ -1984,7 +1241,7 @@ async function main(): Promise<void> {
             throw new Error("no parax-owned host installation found; run `parax setup --host <host>` first");
         }
         chooseCodexModel(targets, modelArg);
-        await installTargets(targets, tui, {repair: true});
+        await installTargets(targets, true);
         return;
     }
 
@@ -2002,12 +1259,7 @@ async function main(): Promise<void> {
     }
 
     chooseCodexModel(targets, modelArg);
-    const selection = await resolveSetupSelection(targets, tui, profileArg, capabilityArg);
-    if (selection === null) {
-        process.exitCode = 1;
-        return;
-    }
-    await installTargets(targets, tui, {selection});
+    await installTargets(targets, false);
 }
 
 if (import.meta.main) {

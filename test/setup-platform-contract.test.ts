@@ -62,18 +62,11 @@ describe("Setup platform contract", () => {
         expect(setup).not.toContain("shouldOfferSetupLanguage");
     });
 
-    test("installs a required Codex CLI before integrating the Codex host", () => {
+    test("checks ownership before installing either host and gates legacy Codex cleanup on its CLI", () => {
         const setup = source("setup.ts");
-        const start = setup.indexOf("async function installTargetsUnlocked(");
-        const end = setup.indexOf("async function installTargets(", start);
-        const installTargets = setup.slice(start, end);
-        const dependency = installTargets.indexOf("codexStatus = await ensureCodexAvailable");
-        const ownership = installTargets.indexOf("assertSkillsAvailable(host)");
-        const integration = installTargets.indexOf("() => installFor(host)");
-        expect(dependency).toBeGreaterThan(-1);
-        expect(ownership).toBeGreaterThan(dependency);
-        expect(integration).toBeGreaterThan(ownership);
-        expect(setup).toContain('if (cliOnPath("codex"))');
+        const targets = setup.slice(setup.indexOf("async function installTargets("));
+        expect(targets).toMatch(/assertRuntimeAvailable\(host\);\s+assertSkillsAvailable\(host\);\s+installFor\(host\);/);
+        expect(setup).toMatch(/if \(cliOnPath\("codex"\)\) \{\s+const removed = removeCodexPlugin/);
     });
 
     test("uses Windows junctions and avoids Unix device paths in Codex", () => {

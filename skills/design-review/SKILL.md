@@ -496,7 +496,7 @@ Only when the initial check returns `false`, report its `reason` and ask: "Reins
 integration and prepare the browser dependencies now (recommended)?" If the user agrees, run:
 
 ```bash
-parax setup --host claude --custom --with browser --quiet
+parax setup --host claude --quiet
 ```
 
 If setup fails, report its exit code and diagnostic. After setup returns, even on failure,

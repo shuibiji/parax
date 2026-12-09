@@ -33,7 +33,7 @@ describe("genBrowserCapabilityProbe", () => {
                     expect(result.exitCode).toBe(preparing ? 17 : 0);
                     expect(result.stderr.toString()).toBe(preparing ? "preparation failed\n" : "");
                     expect(result.stdout.toString().split("\0").slice(0, -1)).toEqual(preparing
-                        ? ["parax", "setup", "--host", host, "--custom", "--with", "browser", "--quiet"]
+                        ? ["parax", "setup", "--host", host, "--quiet"]
                         : ["bun", join(runtime, "bin", "parax-browser.ts"), "status"]);
                 }
                 expect(blocks).toHaveLength(3);

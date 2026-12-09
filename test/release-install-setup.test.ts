@@ -284,7 +284,7 @@ describe("release archive installation configures Claude as a local skills-dir p
         const assets = join(sandbox, "pack");
         const site = releaseServer(assets);
         try {
-            const result = run(["sh", join(ROOT, "install.sh"), "--base-url", site.baseUrl + "/", "--host", "claude", "--custom", "--with", "none", "--quiet"], box, environment);
+            const result = run(["sh", join(ROOT, "install.sh"), "--base-url", site.baseUrl + "/", "--host", "claude", "--quiet"], box, environment);
             expect(result.exitCode, result.stderr).toBe(0);
             const version = readFileSync(join(ROOT, "VERSION"), "utf8").trim();
             expect(readFileSync(join(assets, "requests"), "utf8").trim().split("\n")).toEqual(["/latest/download/VERSION", `/download/v${version}/parax-${version}.tar.gz`]);
@@ -304,11 +304,11 @@ describe("release archive installation configures Claude as a local skills-dir p
         const env = lifecycleEnvironment(box, {PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE});
         const cli = join(installedPackage, "bin", "parax.ts");
         for (const host of ["claude", "codex"]) {
-            const first = run([process.execPath, cli, "setup", "--host", host, "--custom", "--with", "none", "--quiet"], box,
+            const first = run([process.execPath, cli, "setup", "--host", host, "--quiet"], box,
                 {...env, PARAX_INSTALL_METHOD: "release", PARAX_INSTALL_SOURCE: `https://${host}.example.test`});
             expect(first.exitCode, first.stderr).toBe(0);
         }
-        const select = run([process.execPath, cli, "setup", "--host", "codex", "--custom", "--with", "none", "--quiet"], box, env);
+        const select = run([process.execPath, cli, "setup", "--host", "codex", "--quiet"], box, env);
         expect(select.exitCode, select.stderr).toBe(0);
         const repaired = run([process.execPath, cli, "setup", "--repair", "--quiet"], box, env);
         expect(repaired.exitCode, repaired.stderr).toBe(0);
@@ -420,10 +420,10 @@ describe("release archive installation configures Claude as a local skills-dir p
         expect(existsSync(join(sandbox, "install-cwd", "AGENTS.md"))).toBe(false);
         expect(setupResult.stdout).not.toContain("Automatic routing");
         expect(setupResult.stdout).not.toContain("Collaboration artifacts");
-        expect(setupResult.stdout).toContain("Branch creation: Ask each time");
-        expect(setupResult.stdout).toContain("Automatic update checks: On");
-        expect(setupResult.stdout).toContain("Codex second-opinion reviews: Enabled");
-        expect(setupResult.stdout).toContain("Claude API failure recovery: On");
+        expect(setupResult.stdout).not.toContain("Branch creation:");
+        expect(setupResult.stdout).not.toContain("Automatic update checks:");
+        expect(setupResult.stdout).not.toContain("Codex second-opinion reviews:");
+        expect(setupResult.stdout).not.toContain("Claude API failure recovery:");
         expect(setupResult.stdout).not.toContain("Cross-project learnings");
     });
 

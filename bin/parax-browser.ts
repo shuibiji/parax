@@ -565,7 +565,7 @@ function requireBrowserCapability(
     const capability = browserCapability(context, launch);
     if (!capability.available) {
         throw new Error(
-            `${capability.reason}. Run parax setup and enable Browser automation.`,
+            `${capability.reason}. Run parax setup to install Playwright Chromium.`,
         );
     }
 }

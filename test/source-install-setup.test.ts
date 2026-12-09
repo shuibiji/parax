@@ -99,12 +99,12 @@ beforeAll(() => {
     chmodSync(join(source, "hosts", "codex", "hooks", "safety-hook"), 0o755);
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
 
-    setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--default", "--quiet"], source);
+    setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--quiet"], source);
     if (setupResult.exitCode === 0) {
         const configPath = join(env.HOME,".parax","config.json");
         mkdirSync(dirname(configPath),{recursive: true});
         writeFileSync(configPath,'{"branch_naming_default":"ask","routing_declined":"true"}\n',"utf8");
-        rerunResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--default", "--quiet"], source);
+        rerunResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--quiet"], source);
         configAfterRerun = readFileSync(configPath,"utf8");
     }
     if (rerunResult.exitCode === 0) {

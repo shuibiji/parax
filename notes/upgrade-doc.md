@@ -89,7 +89,7 @@ J 结果 → 报来源、版本、警告和适用的 CHANGELOG 摘要；失败�
 
 无参时，目标不高于所有 Runtime 就报告来源当前状态，不重装；目标高于最低版本却低于另一 Runtime 时，停止并说明会降级。指定 release 版本单独按显式目标处理。Git 无 upstream、工作树不干净或提交无法快进时保留现场；不 stash、reset 或改分支配置。Git 命令沿用已配置的认证环境；失败照实报，不读取凭证或代为登录。
 
-Repair 对已受管宿主运行，不重新询问安装方案。release 传 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`；Git 传 `PARAX_INSTALL_METHOD=git`、`PARAX_INSTALL_SOURCE=<source>`。所有平台（含 Windows）对 Git 使用 `[process.execPath, join(source, "setup.ts"), "--repair", "--quiet"]`，直接调用当前 Bun。Setup 退出 0 后核对每个当前 Runtime 的包身份、目标版本和来源，确认本次纳入的旧 Codex 目录已移除。release 到此才原子提交 `current-version`；失败或取消保留原指针。
+Repair 只修复已受管宿主，跳过 Chromium 下载，可离线执行。release 传 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`；Git 传 `PARAX_INSTALL_METHOD=git`、`PARAX_INSTALL_SOURCE=<source>`。所有平台（含 Windows）对 Git 使用 `[process.execPath, join(source, "setup.ts"), "--repair", "--quiet"]`，直接调用当前 Bun。Setup 退出 0 后核对每个当前 Runtime 的包身份、目标版本和来源，确认本次纳入的旧 Codex 目录已移除。release 到此才原子提交 `current-version`；失败保留原指针。
 
 ### Backup and Failure
 
