@@ -3,11 +3,11 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
-import {extractApprovedMockups, extractImplementationTasks} from "../lib/plan-artifact.ts";
+import {extractApprovedMockups, extractImplementationTasks, replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -189,13 +189,88 @@ describe("plan-design-review executable production prose", () => {
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
     });
 
+    test.each([false, true])("no-UI reference removal publishes only the Plan and preserves the PNG (broken history: %s)", (brokenHistory) => {
+        const fx = fixture();
+        const original = approve(fx, "A", "Original");
+        const backend = BASE_PLAN.replace("Complete checkout states.", "Remove the checkout screen and its Plan reference; only internal logging remains.")
+            .replace("Preserve keyboard navigation.", "Keep log fields stable.");
+        writeFileSync(fx.plan, replaceApprovedMockups(backend, {mockups: [original]}));
+        const project = dirname(fx.plan);
+        const ledger = join(project, "other-reviews.jsonl");
+        if (brokenHistory) {
+            writeFileSync(ledger, "invalid ledger\n");
+        }
+        prepare(fx);
+        const history = run(fx, block(MAIN, "parax-review-log.ts read"));
+        if (brokenHistory) {
+            expect(history.status).not.toBe(0);
+            expect(history.stderr).toContain("invalid JSON");
+            const audit = MAIN.split("Read prior review evidence:")[1]!.split("### UI Scope Gate")[0]!;
+            expect(audit).toMatch(/strict read error[^.]*diagnostic[^.]*history unavailable/i);
+            expect(audit).toMatch(/Stop unless[^.]*standalone no-UI exit[^.]*formal snapshot[^.]*repository evidence[^.]*confirmed decisions/);
+        } else {
+            expect(history.status).toBe(0);
+            expect(JSON.parse(history.stdout.split("---HEAD---")[0]!)).toEqual([]);
+        }
+        const before = readdirSync(project).sort();
+        const approval = readFileSync(join(fx.design, "approved.json"), "utf8");
+        merge(fx, []);
+        publish(fx);
+        const snapshot = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" read-published "$PLAN_FILE"'));
+        expect(snapshot.approvedMockups).toEqual([]);
+        expect(snapshot.body).toBe(backend);
+        expect(readFileSync(original.path)).toEqual(PNG);
+        expect(readFileSync(join(fx.design, "approved.json"), "utf8")).toBe(approval);
+        expect(readdirSync(project).sort()).toEqual(before);
+        if (brokenHistory) {
+            expect(readFileSync(ledger, "utf8")).toBe("invalid ledger\n");
+        }
+        expect(existsSync(join(fx.repo, "TODOS.md"))).toBe(false);
+        const publication = SECTION.split("### Publish the Business Plan")[1]!.split("### Publish Independent Phase Tasks")[0]!;
+        expect(publication).toMatch(/no-UI.*UI Scope Gate.*stop before phase tasks/s);
+    });
+
+    test("allocates separate directories for a suffixed screen and another screen's extra group", () => {
+        const fx = fixture();
+        const command = block(MAIN, "DESIGN_DIR: %s");
+        const date = ok(fx, "date +%Y%m%d").trim();
+        const previous = join(dirname(fx.design), `checkout-3-${date}`);
+        mkdirSync(previous);
+        writeFileSync(join(previous, "variant-A.png"), PNG);
+        for (const [screen, number, reserved, known, expected] of [
+            ["checkout", "1", "checkout-2", "", "checkout"],
+            ["checkout", "2", "checkout checkout-2", "", "checkout-4"],
+            ["checkout-2", "1", "checkout checkout-4", "", "checkout-2"],
+            ["checkout", "2", "checkout-2", "checkout-4", "checkout-4"],
+        ] as const) {
+            const script = command.replace("<screen-name>", screen).replace("<group-number>", number)
+                .replace("<space-separated reserved group names>", reserved).replace("<known-same-day-group-or-empty>", known);
+            const directory = join(dirname(fx.design), `${expected}-${date}`);
+            expect(ok(fx, script).trim()).toBe(`DESIGN_DIR: ${directory}`);
+            expect(existsSync(directory)).toBe(true);
+        }
+        expect(readFileSync(join(previous, "variant-A.png"))).toEqual(PNG);
+    });
+
+    test("allocation errors return nonzero without printing an output path", () => {
+        const fx = fixture();
+        const group = block(MAIN, "DESIGN_DIR: %s").replace("<screen-name>", "checkout")
+            .replace("<group-number>", "1").replace("<space-separated reserved group names>", "").replace("<known-same-day-group-or-empty>", "");
+        const input = block(SECTION, "approved-mockups.XXXXXXXX.json");
+        for (const result of [run(fx, group, {SLUG: ""}), run(fx, group, {PARAX_STATE_ROOT: fx.plan}),
+            run(fx, input, {PARAX_STATE_ROOT: fx.plan}), run(fx, `mktemp() { return 23; }\n${input}`)]) {
+            expect(result.status).not.toBe(0);
+            expect(result.stdout).toBe("");
+        }
+    });
+
     test("accepted fields update the same revision while preserving unrelated Plan content", () => {
         const findingFlow = SECTION.slice(SECTION.indexOf("### Finding Decisions"), SECTION.indexOf("### Pass 1:"));
         const examples = [...findingFlow.matchAll(/```json\n([\s\S]*?)```/g)];
         expect(examples).toHaveLength(1);
         const input = JSON.parse(examples[0]![1]!);
         expect(Object.keys(input)).toEqual(["recommendedApproach", "successCriteria"]);
-        input.recommendedApproach = "Show loading, empty, error, success, and partial states.";
+        input.recommendedApproach = "Don't hide loading, empty, error, success, or partial states.";
         input.successCriteria = "Verify visible feedback for all five interaction states.";
         const fx = fixture();
         const staged = prepare(fx);
@@ -208,7 +283,7 @@ describe("plan-design-review executable production prose", () => {
         expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
         expect(readFileSync(staged, "utf8")).toContain("Preserve keyboard navigation.");
         publish(fx);
-        expect(readFileSync(fx.plan, "utf8")).toContain("Show loading, empty, error, success, and partial states.");
+        expect(readFileSync(fx.plan, "utf8")).toContain("Don't hide loading, empty, error, success, or partial states.");
         expect(extractImplementationTasks(readFileSync(fx.plan, "utf8"))).toEqual(extractImplementationTasks(BASE_PLAN));
     });
 

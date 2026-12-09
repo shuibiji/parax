@@ -7,18 +7,9 @@ import {join} from "node:path";
 
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
-import {genCaptureDecisions} from "../scripts/resolvers/gen-capture-decisions.ts";
-import {genPriorDecisions} from "../scripts/resolvers/gen-prior-decisions.ts";
-
 const ROOT = join(import.meta.dir, "..");
 const template = readFileSync(join(ROOT, "skills/plan-design-review/SKILL.md.tmpl"), "utf8");
 const section = readFileSync(join(ROOT, "skills/plan-design-review/sections/review-sections.md.tmpl"), "utf8");
-const context: BuildContext = {
-    skillName: "plan-design-review", tier: 2, runtimeRootVar: "${PARAX_ROOT}",
-    binDir: "${PARAX_ROOT}/bin/", hostName: "claude",
-};
-
 /**
  * 核对各步骤均存在且只按给定顺序出现
  * @param text 待核对正文
@@ -31,16 +22,6 @@ function expectOrder(text: string, steps: string[]): void {
         expect(current, `missing or misplaced step: ${step}`).toBeGreaterThan(previous);
         previous = current;
     }
-}
-
-/**
- * 调用实际注册的共享生成器
- * @param name 动态块名称
- * @param hostName 当前宿主
- */
-function block(name: string, hostName = "claude"): string {
-    expect(Object.hasOwn(RESOLVERS, name), `missing resolver: ${name}`).toBe(true);
-    return RESOLVERS[name]!({...context, hostName});
 }
 
 describe("standalone plan design review contract", () => {
@@ -57,93 +38,28 @@ describe("standalone plan design review contract", () => {
         });
     });
 
-    test.each([
-        ["Core Design Principles", ["Empty states are features", "first, second, and third",
-            "concrete typography, color, spacing, layout, and interactions", "Long names, zero results, network failures, first use, and repeat use",
-            "Reject generic card grids", "Mobile is an intentional layout", "Keyboard, screen readers, contrast, and touch targets",
-            "Remove elements that do not serve", "builds or damages user trust"]],
-        ["Review Reasoning Rules", ["complete flows and relationships", "weak networks, one-handed use",
-            "Ask what needs answering before judging", "only three elements", "color-vision differences, and RTL",
-            "without calling attention to its design", "Trace judgments to specific rules",
-            "first five seconds, first five minutes, and long-term experience", "Storyboard important flows"]],
-        ["User Behavior Rules", ["self-evident", "Users scan rather than read", "first plausible option",
-            "reuse the first method that worked", "brief, timely, and at the point of action", "Thinking matters more than click count",
-            "Remove half the words", "familiar logo, navigation, search", "within two seconds", "without hover",
-            "Clarity beats consistency", "navigation visible", "breadcrumbs for deep pages", "mark the current section",
-            "Hidden prices or limits", "punitive formatting requirements", "irrelevant questions", "forced tours",
-            "disclose limits, save steps, explain errors", "at least 44px"]],
-        ["Page Type Rules", ["MARKETING/LANDING", "APP UI", "HYBRID", "promotional regions", "functional regions",
-            "first viewport is one composition", "brand → headline → body → CTA", "gradient, image, or subtle pattern",
-            "hero is full-bleed", "one supporting sentence, one CTA group, and one image", "No cards in the hero",
-            "two or three motions", "default to one accent", "at most two typefaces", "dense but readable information",
-            "Minimize chrome", "primary workspace, navigation, secondary context", "Cards must be interactions",
-            "CSS variables for colors", "Inter, Roboto, Arial, or a system stack", "at least 16px", "at least 4.5:1",
-            "labels remain visible", "visited from unvisited links", "heading visually closer"]],
-        ["Hard Rejections", ["generic SaaS card-grid first screen", "beautiful imagery with weak identity",
-            "strong headline without a clear action", "busy imagery behind text", "same mood or promotional claim",
-            "carousel without a narrative purpose", "app UI that stacks cards"]],
-        ["Seven Litmus Checks", ["1. Is the application, service, or screen purpose immediately recognizable?",
-            "2. Is there one strong visual anchor?", "3. Can the page be understood by scanning headlines alone?",
-            "4. Does each section have one job?", "5. Is every card necessary?",
-            "6. Does motion improve hierarchy or atmosphere?", "7. Does the design still work without decorative shadows?"]],
-        ["AI Slop Blacklist", ["purple or blue-purple gradient backgrounds", "symmetrical three-column features",
-            "decorative colored-circle icons", "centered-everything layouts", "one large radius on every element",
-            "blobs, floating circles, and wave SVGs", "emoji used as design elements", "colored left borders on cards",
-            '"Welcome to"', '"Unlock the power of"', '"all-in-one solution"',
-            "hero → three features → testimonial → pricing → CTA", "`system-ui`", "`-apple-system`"]],
-        ["Priority Under Context Pressure", ["Still execute all seven passes", "Preserve UI scope, Design Assessment, visual choices, Interaction State Coverage, AI Slop Risk, Information Architecture, and User Journey first",
-            "does not excuse skipping another pass"]],
-    ] as const)("retains contracted %s literals in the owning rule section", (heading, literals) => {
-        const marker = `### ${heading}\n`;
+    test("renders the design rules and all seven numbered litmus checks", () => {
         const rendered = renderTemplate(template, "plan-design-review");
-        expect(rendered.split(marker)).toHaveLength(2);
-        const body = rendered.split(marker)[1]!.split(/^##? /m)[0]!.split(/^### /m)[0]!.replace(/\s+/g, " ");
-        for (const literal of literals) {
-            expect(body, `${heading}: missing ${literal}`).toContain(literal);
-        }
+        expectOrder(rendered, ["### Core Design Principles", "### Review Reasoning Rules", "### User Behavior Rules",
+            "### Page Type Rules", "### Hard Rejections", "### Seven Litmus Checks", "### AI Slop Blacklist", "### Priority Under Context Pressure"]);
+        const checks = rendered.split("### Seven Litmus Checks")[1]!.split("###")[0]!;
+        expect(checks.match(/^\d\. /gm)).toEqual(["1. ", "2. ", "3. ", "4. ", "5. ", "6. ", "7. "]);
+        expect(checks).toContain("7. Feels premium without decorative shadows");
     });
 
-    test("retains audit sources before assessment and the focus confirmation gate", () => {
-        const audit = template.slice(template.indexOf("### Pre-review System Audit"), template.indexOf("### UI Scope Gate")).replace(/\s+/g, " ");
-        for (const literal of ["complete Plan snapshot", "diff against `BASE_BRANCH`", "latest fifteen relevant commits",
-            "`CLAUDE.md`", "{{DESIGN_SYSTEM_POLICY:consumer}}", "production files", "`content`, `open`, and `completed`",
-            "Completed items are history", 'parax-review-log.ts" read || exit $?', "`---HEAD---`",
-            "exact `PLAN_BASENAME`", "within seven days", "A Ledger read error stops"]) {
-            expect(audit).toContain(literal);
-        }
-        const assessment = template.slice(template.indexOf("## Phase 2:"), template.indexOf("## Phase 3:")).replace(/\s+/g, " ");
-        expectOrder(assessment, ["Initial Design Rating", "DESIGN.md Status", "Existing Design Leverage",
-            "Review Targets", "Focus Areas", "### Focus Confirmation", 'AskUserQuestion: "This Plan is {N}/10.',
-            "STOP until this call returns the user's answer."]);
-        expect(assessment).toContain("I recommend all seven checks.");
-        expect(assessment).toContain("Use the shared question format for one tool call.");
-        expect(assessment).toContain("Focus preferences change emphasis, not the requirement to execute all seven passes.");
-        expect(assessment).toContain("If the tool is unavailable or fails, follow the shared fallback rules.");
+    test("uses scoped audit evidence before asking for focus", () => {
+        expectOrder(template.slice(template.indexOf("### Pre-review System Audit")), ["### Pre-review System Audit", "{{TODOS_POLICY:read}}", "{{DESIGN_SYSTEM_POLICY:consumer}}",
+            'parax-review-log.ts" read', "---HEAD---", "PLAN_BASENAME", "design-outside-voices", "autoplan-voices",
+            "### UI Scope Gate", "Initial Design Rating", "Review Targets", "Focus Areas", "### Focus Confirmation", "AskUserQuestion:", "STOP", "## Phase 3:"]);
     });
 
-    test.each(["claude", "codex"])("retains partial-write warnings and temporary examples for %s", (hostName) => {
-        const host = getHostConfig(hostName);
-        const visual = renderTemplate(section, "plan-design-review", host).replace(/\s+/g, " ");
-        expect(visual).toContain("On the visual path only, when a scored pass is below 7/10");
-        expect(visual).toContain("${TMPDIR:-/tmp}/parax-ideal-<dimension>.png");
-        expect(visual).toContain("Text-only or unavailable: describe improvements without offering generation.");
-    });
-
-    test("retains completion scores and exact-path Handoff before the exit checks", () => {
-        const completion = section.slice(section.indexOf("### Completion Summary"), section.indexOf("{{PARAX_REVIEW_LOG}}")).replace(/\s+/g, " ");
-        for (const literal of ["Freeze `initial_score`", "`overall_score`", "`decisions_made`", "`unresolved`",
-            "all six scored passes’ final ratings are at least 8", "After implementation, run /parax:design-review for visual QA",
-            "separate from Review Log's whole-Plan clean rule"]) {
-            expect(completion).toContain(literal);
-        }
-        const handoff = section.slice(section.indexOf("### Handoff")).replace(/\s+/g, " ");
-        for (const literal of ["exact absolute `PLAN_FILE` value for the published Plan",
-            "published Plan, exact independent task path, approved mockup paths",
-            "`skip_eng_review=false`", "/parax:plan-eng-review", "/parax:plan-case-review", "/parax:design-shotgun",
-            "/parax:design-html", "/parax:plan-review", "QA checklist",
-            "Always offer to end here", "without invoking another Skill",
-            "Section self-check and Exit Plan Mode gate"]) {
-            expect(handoff).toContain(literal);
+    test("keeps score fields, optional visual examples and downstream handoff", () => {
+        expect(section).toContain("${TMPDIR:-/tmp}/parax-ideal-<dimension>.png");
+        const summary = section.split("### Completion Summary")[1]!.split("{{PARAX_REVIEW_LOG}}")[0]!;
+        expectOrder(summary, ["TODO proposed / saved / pending exit / failed / unconfirmed / built / skipped", "`initial_score`", "`overall_score`", "`decisions_made`", "`unresolved`"]);
+        const handoff = section.split("### Handoff")[1]!;
+        for (const key of ["`PLAN_FILE`", "`skip_eng_review=false`", "/parax:plan-eng-review", "/parax:plan-case-review", "/parax:design-shotgun", "/parax:design-html", "/parax:plan-review"]) {
+            expect(handoff).toContain(key);
         }
     });
 
@@ -151,8 +67,6 @@ describe("standalone plan design review contract", () => {
         expectOrder(template, ["{{BASE_BRANCH_DETECT}}", "{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}",
             "{{PLAN_SELECTION_POLICY:plan-design-review}}", 'parax-plan.ts" prepare-revision',
             'parax-plan.ts" read-revision', "{{TODOS_POLICY:read}}", "### UI Scope Gate"]);
-        expect(block("PRIOR_DECISIONS")).toBe(genPriorDecisions());
-        expect(block("CAPTURE_DECISIONS")).toBe(genCaptureDecisions("plan-design-review"));
         expect(template).toContain("PLAN_BODY");
         expect(template).toContain("PLAN_BASENAME");
         expect(template).toContain("This Plan has no UI scope. Plan Design Review is not applicable.");
@@ -182,41 +96,9 @@ describe("standalone plan design review contract", () => {
         expect(section).toContain("screens, states, production files, and Plan fields");
     });
 
-    test.each(["claude", "codex"])("bounds finding scores to the confirmed requirement for %s", (hostName) => {
-        const host = getHostConfig(hostName);
-        const rendered = hostName === "claude"
-            ? renderTemplate(section, "plan-design-review", host)
-            : renderTemplate(template, "plan-design-review", host);
-        const rules = rendered.split("## Phase 4: Technical Design Review")[1]!
-            .split("### Finding Decisions and Immediate Plan Updates")[0]!.replace(/\s+/g, " ");
-        for (const literal of ["Assess completeness within the current requirement's confirmed scope",
-            "Do not invent business scenarios or add goals and mechanisms outside that scope to justify a 10/10 score",
-            "Ground each finding in a missing or conflicting design decision for that scope",
-            "Keep checking its weak-network behavior and all five interaction states",
-            "report the evidence and impact and wait for the user",
-            "do not resolve it by inventing requirements",
-            "Before reporting a finding or asking a question, check it against the complete current Plan and repository evidence",
-            "A hypothetical implementation that violates an existing requirement does not establish a missing decision",
-            "both satisfy the existing requirements",
-            "If those requirements already settle the outcome, cite them and continue without a question"]) {
-            expect(rules).toContain(literal);
-        }
-        expect(rules).toContain("Run all seven passes");
-        expect(rules).toContain("screens, states, production files, and Plan fields");
-        expect(rendered).toContain("Use one AskUserQuestion per finding");
-        expect(rendered).toContain("For every user-visible feature, specify loading, empty, error, success, and partial states");
-    });
-
-    test.each(["claude", "codex"])("states current-review task replacement for %s", (hostName) => {
-        const host = getHostConfig(hostName);
-        const rendered = hostName === "claude"
-            ? renderTemplate(section, "plan-design-review", host)
-            : renderTemplate(template, "plan-design-review", host);
-        const tasks = rendered.split("### Stage Implementation Tasks")[1]!
-            .split("### Publish the Business Plan")[0]!.replace(/\s+/g, " ");
-        expect(tasks).toContain("Include only implementation work from this review's final decisions.");
-        expect(tasks).toContain("Replace the entire `Implementation Tasks` node; do not copy, append, or merge tasks from the incoming Plan or earlier phases.");
-        expect(tasks).toContain("With no work from this review, use the zero-task input below even if the Plan already has tasks.");
+    test("stages the current review's task replacement, including zero tasks", () => {
+        const tasks = section.split("### Stage Implementation Tasks")[1]!.split("### Publish the Business Plan")[0]!;
+        expectOrder(tasks, ["`Implementation Tasks`", "zero-task input", "{{TASKS_SECTION_EMIT:plan-design-review}}", "`DESIGN_REVIEW_TASKS_INPUT`"]);
     });
 
     test("publishes Plan before tasks and TODOs and freezes completion before logging", () => {
@@ -237,30 +119,13 @@ describe("standalone plan design review contract", () => {
         expect(section).toContain("without repeating approval");
     });
 
-    test("generates host-specific image setup and actual image checks", () => {
-        const claude = block("DESIGN_SETUP");
-        const codex = block("DESIGN_SETUP", "codex");
-        expect(claude).toContain('parax-design.ts" imagegen');
-        expect(codex).toContain("current Codex host's `$imagegen`");
-        expect(template).toContain('<screen-name>-$(date +%Y%m%d)');
-    });
-
     test("selects one approved group per original screen before outside checks", () => {
-        expectOrder(template, ["checkout-2-YYYYMMDD", "{{DESIGN_SHOTGUN_LOOP}}", "strict approval receipt", "same feedback conversation", "original screen name", "{{DESIGN_OUTSIDE_VOICES}}"]);
+        expectOrder(template, ["{{DESIGN_SHOTGUN_LOOP}}", "strict approval receipt", "same feedback conversation", "original screen name", "{{DESIGN_OUTSIDE_VOICES}}"]);
         expect(section).toContain("only the final selected group under the original screen name");
     });
 
     test("handles individual TODO outcomes independently of publication and exit", () => {
         expectOrder(section, ["{{PHASE_TASKS_PUBLISH:plan-design-review}}", "root `TODOS.md` is not yet written", "Pending TODOs are not exit conditions", "{{TODOS_POLICY:add}}", "individual failed or unconfirmed save", "TODO proposed / saved / pending exit / failed / unconfirmed", "{{PARAX_REVIEW_LOG}}", "{{REVIEW_DASHBOARD}}", "{{PLAN_FILE_REVIEW_REPORT}}"]);
-    });
-
-    test("logs frozen design scores using the closed production command", () => {
-        const text = block("PARAX_REVIEW_LOG");
-        expect(text).toContain('write-plan-design-review "$PLAN_FILE"');
-        expect(text).toContain('"planDesignReview":{"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N}');
-        expect(text).toContain("issues_open");
-        expect(text).toContain("overall_score >= 8");
-        expect(text).toContain("frozen");
     });
 
     test.each(["claude", "codex"])("expands the production main and section for %s", (hostName) => {

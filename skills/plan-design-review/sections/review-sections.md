@@ -1,4 +1,9 @@
 <!-- AUTO-GENERATED from plan-design-review/sections/review-sections.md.tmpl — do not edit directly -->
+Choose the route for the phase that opened this Section:
+
+- **Phase 1:** run only **Merge Approved Mockups**, then return to the UI Scope Gate. Only a standalone no-UI reference change also runs **Publish the Business Plan** before returning. Skip all other steps in this Section on this visit.
+- **Phase 4:** start below and follow the review through its applicable handoff.
+
 ## Phase 4: Technical Design Review
 
 Run all seven passes after the visual choices and optional checks finish. For Passes 1–6, rate the
@@ -89,9 +94,9 @@ Use the actual complete merged bodies for this decision, not the example placeho
 the closed update in the same Bash call:
 
 ```bash
-PLAN_BASE_UPDATE='<exact closed JSON object with changed fields and their complete bodies>'
-printf '%s' "$PLAN_BASE_UPDATE" |
-  bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" <<'PLAN_BASE_UPDATE' || exit $?
+<exact closed JSON object with changed fields and their complete bodies>
+PLAN_BASE_UPDATE
 PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
@@ -220,8 +225,8 @@ reserve its managed input:
 
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
-mkdir -p "$PLAN_TMP_DIR"
-APPROVED_MOCKUPS_INPUT=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.json")
+mkdir -p "$PLAN_TMP_DIR" || exit $?
+APPROVED_MOCKUPS_INPUT=$(mktemp "$PLAN_TMP_DIR/approved-mockups.XXXXXXXX.json") || exit $?
 printf 'APPROVED_MOCKUPS_INPUT=%s\n' "$APPROVED_MOCKUPS_INPUT"
 ```
 
@@ -317,7 +322,7 @@ after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate. If a finding produced no actionable task, do not invent one.
 
-In Autoplan, retain the exact staged input as `DESIGN_REVIEW_TASKS_INPUT`; return `status`, `unresolved`, `issuesFound`, `visualStatus`, the selected image evidence and outside-check comparison/source to the parent for its final gate. Do not perform the standalone publication or closing steps below.
+In Autoplan, retain the exact staged input as `DESIGN_REVIEW_TASKS_INPUT`; return `status`, `unresolved`, `issuesFound`, `visualStatus` and the selected image evidence to the parent for its final gate. `status`: `clean` or `issues_found`; `visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`, from actual visual evidence. Report actual counts with `unresolved <= issuesFound`. `clean` requires zero unresolved decisions; `fail` requires `issues_found`. Include the outside-check comparison/source only when that host ran the check. Do not perform the standalone publication or closing steps below.
 
 ### Publish the Business Plan
 
@@ -332,7 +337,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
 A failed or unconfirmed publication stops before phase task publication, TODOs, or logs. Preserve the exact paths,
-accepted decisions, and actual command outcomes for Same-run Continuation.
+accepted decisions, and actual command outcomes for Same-run Continuation. For a standalone Phase 1 no-UI reference update, return to the UI Scope Gate after readback: compare the list, explain the downstream impact and stop before phase tasks.
 
 ### Publish Independent Phase Tasks
 

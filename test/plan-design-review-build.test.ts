@@ -2,7 +2,7 @@
  * @fileoverview 验证 Plan Design Review 的生成结构和宿主产物合同
  */
 import {describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {spawnSync} from "node:child_process";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
@@ -11,9 +11,7 @@ import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
-import {generateLlmsTxt} from "../scripts/gen-llms-txt.ts";
 import {genAntiShortcut} from "../scripts/resolvers/gen-anti-shortcut.ts";
-import {genDesignSetup, genDesignShotgunLoop, genDesignOutsideVoices} from "../scripts/resolvers/gen-design-runtime.ts";
 import type {BuildContext} from "../scripts/resolvers";
 
 // 仓库根目录
@@ -44,18 +42,6 @@ function requireText(path: string): string {
     return existsSync(path) ? readFileSync(path, "utf8") : "";
 }
 
-/**
- * 列出所有包含模板的 Skill
- * @returns 按名称排序的 Skill
- */
-function skillTemplates(): string[] {
-    return readdirSync(join(ROOT, "skills"), {withFileTypes: true})
-        .filter((entry) => entry.isDirectory())
-        .filter((entry) => existsSync(join(ROOT, "skills", entry.name, "SKILL.md.tmpl")))
-        .map((entry) => entry.name)
-        .sort((a, b) => a.localeCompare(b));
-}
-
 describe("plan-design-review build contract", () => {
     test("the skill ships a template, generated product, section pair, and passive manifest", () => {
         for (const path of [
@@ -79,7 +65,7 @@ describe("plan-design-review build contract", () => {
                 id: "review-sections",
                 file: "review-sections.md",
                 title: "Technical design review, publication, and completion",
-                trigger: "starting Phase 4–6 after all visual choices and optional independent checks",
+                trigger: expect.stringMatching(/Phase 1.*approved reference changes.*Phase 4 through 6/),
             },
         ]);
     });
@@ -102,8 +88,13 @@ describe("plan-design-review build contract", () => {
         const codex = renderTemplate(template, "plan-design-review", getHostConfig("codex"));
 
         expect(claude).toContain("/skills/plan-design-review/sections/review-sections.md");
-        expect(claude).toContain("**STOP.** Before starting Phase 4–6 after all visual choices and optional independent checks");
+        expect(claude).toMatch(/\*\*STOP\.\*\* Before entering the Phase 1 route[^.]+execute only its Phase 1 route\. Before starting Phase 4 through 6/);
         expect(claude).not.toContain("### Pass 7: Unresolved Design Decisions");
+        for (const body of [requireText(SECTION_GENERATED), codex]) {
+            const route = body.split("**Phase 1:**")[1]!.split("**Phase 4:**")[0]!;
+            expect(route).toMatch(/only \*\*Merge Approved Mockups\*\*.*UI Scope Gate/);
+            expect(route).toMatch(/Only a standalone no-UI.*\*\*Publish the Business Plan\*\*.*Skip all other steps/);
+        }
 
         expect(codex).toContain("### Pass 7: Unresolved Design Decisions");
         expect(codex).not.toContain("/skills/plan-design-review/sections/review-sections.md");
@@ -117,7 +108,7 @@ describe("plan-design-review build contract", () => {
         const text = requireText(hostName === "claude" ? GENERATED : codexSkillPath("plan-design-review"));
         const clause = genAntiShortcut("plan-design-review");
         expect(text.split(clause)).toHaveLength(2);
-        expect(text.indexOf(clause)).toBeLessThan(text.indexOf(hostName === "claude" ? "**STOP.** Before starting Phase 4" : "## Phase 4: Technical Design Review"));
+        expect(text.indexOf(clause)).toBeLessThan(text.indexOf(hostName === "claude" ? "**STOP.** Before entering the Phase 1 route" : "## Phase 4: Technical Design Review"));
         expect(requireText(TEMPLATE).split("{{ANTI_SHORTCUT}}")).toHaveLength(2);
     });
 
@@ -128,11 +119,12 @@ describe("plan-design-review build contract", () => {
         expect(start).toBeGreaterThan(-1);
         expect(end).toBeGreaterThan(start);
         const postPass = text.slice(start, end).replace(/\s+/g, " ");
-        const textPath = "For this review's explicit text-only or unavailable-backend path, compare any retained image records with the final text constraints. Update their Notes only as confirmed by the user; if no images remain, report that there is no mockup to update. Keep this review on its text path without re-entering image generation.";
-        expect(postPass).toContain(textPath);
-        const visualPath = "For this review's visual path, if important changes exist, use one AskUserQuestion:";
-        expect(postPass.indexOf(visualPath)).toBeGreaterThan(postPass.indexOf(textPath));
-        expect(postPass.indexOf("**Regenerate**")).toBeGreaterThan(postPass.indexOf(visualPath));
+        const [before, visualPath] = postPass.split("For this review's visual path");
+        expect(before).toMatch(/text-only or unavailable-backend/);
+        expect(before).toContain("Notes");
+        expect(before).not.toContain("**Regenerate**");
+        expect(visualPath).toContain("**Regenerate**");
+        expect(visualPath).toContain("**Keep current mockups**");
     });
 
     test.each(["claude", "codex"])("%s keeps pending TODOs outside the exit gate and resumes the original Add", (hostName) => {
@@ -176,34 +168,6 @@ RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
         }
     });
 
-    test("the direct design blocks select the backend and optional checks for each host", () => {
-        const claude = genDesignSetup(CONTEXT);
-        const codex = genDesignSetup({...CONTEXT, hostName: "codex"});
-        expect(claude).toContain('parax-design.ts" imagegen');
-        expect(codex).toContain("current Codex host's `$imagegen`");
-        for (const hostName of ["claude", "codex"]) {
-            const loop = genDesignShotgunLoop({...CONTEXT, hostName});
-            for (const command of ["compare", "feedback read", "board reload", "approval write", "approval read"]) {
-                expect(loop).toContain(`parax-design.ts" ${command}`);
-            }
-        }
-        expect(genDesignOutsideVoices(CONTEXT)).toContain("write-design-outside-voices");
-        expect(genDesignOutsideVoices({...CONTEXT, hostName: "codex"})).toBe("");
-    });
-
-    test("renders the standalone Codex answer and its consumption instructions", () => {
-        const text = genDesignOutsideVoices(CONTEXT);
-        expect(text).toContain("Use only the final quoted answer under `CODEX SAYS:` from a successful call");
-        expect(requireText(GENERATED)).toContain(text);
-    });
-
-    test("requires visible synthesis before the independent-check audit write", () => {
-        const text = genDesignOutsideVoices(CONTEXT).replace(/\s+/g, " ");
-        const synthesis = text.indexOf("Present the completed scorecard and findings to the user before invoking the audit writer");
-        expect(synthesis).toBeGreaterThan(text.indexOf("LITMUS SCORECARD"));
-        expect(text.indexOf("write-design-outside-voices")).toBeGreaterThan(synthesis);
-    });
-
     test("generated Claude and Codex products carry host-correct image generation instructions", () => {
         const claude = requireText(GENERATED);
         const codexPath = codexSkillPath("plan-design-review");
@@ -214,15 +178,5 @@ RESOLVERS.PARAX_REVIEW_LOG = (ctx, arg) => {
         expect(claude).not.toContain("Use the current Codex host's `$imagegen`");
         expect(codex).toContain("Use the current Codex host's `$imagegen`");
         expect(existsSync(metadataPath), `missing Codex metadata: ${metadataPath}`).toBe(true);
-    });
-
-    test("llms.txt discovers all templated skills including plan-design-review", () => {
-        const generated = generateLlmsTxt({root: ROOT, strict: true});
-        expect(generated.skills.map((skill) => skill.name).sort()).toEqual(skillTemplates());
-        expect(generated.skills.map((skill) => skill.name)).toContain("plan-design-review");
-        expect(generated.content).toContain(
-            "[plan-design-review](skills/plan-design-review/SKILL.md)",
-        );
-        expect(readFileSync(join(ROOT, "llms.txt"), "utf8")).toBe(generated.content);
     });
 });

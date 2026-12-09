@@ -56,7 +56,7 @@ an action, visible feedback, and emotional change at each step.
 ### Page Type Rules
 
 Classify each screen as `MARKETING/LANDING`, `APP UI`, or `HYBRID` before evaluating it. For hybrid
-screens, use landing rules in promotional regions and app rules in functional regions.
+screens, use landing rules in promotional regions and app rules in functional regions. Confirmed Plan and design-system choices take priority over defaults for decoration, typography and motion; keep readability and accessibility requirements.
 
 **MARKETING/LANDING:** the first viewport is one composition, not a dashboard. Use the hierarchy
 brand → headline → body → CTA and deliberate typography. Use a gradient, image, or subtle pattern
@@ -95,7 +95,7 @@ instead of providing a layout.
 4. Does each section have one job?
 5. Is every card necessary?
 6. Does motion improve hierarchy or atmosphere?
-7. Does the design still work without decorative shadows?
+7. Feels premium without decorative shadows.
 
 ### AI Slop Blacklist
 
@@ -104,7 +104,7 @@ icons, bold titles, and two-line descriptions; decorative colored-circle icons; 
 layouts; one large radius on every element; blobs, floating circles, and wave SVGs filling space;
 emoji used as design elements in headings or lists; colored left borders on cards; generic hero copy
 such as "Welcome to", "Unlock the power of", and "all-in-one solution"; repeated hero → three features
-→ testimonial → pricing → CTA structure; and primary display/body fonts using `system-ui` or
+→ testimonial → pricing → CTA structure; and primary display/body fonts defaulting to `system-ui` or
 `-apple-system`.
 
 ### Priority Under Context Pressure
@@ -117,7 +117,7 @@ does not excuse skipping another pass.
 
 On a same-run return, go directly to **Same-run Continuation** below. Resume an inline run in its original Autoplan invocation.
 
-In Autoplan, use the parent’s exact `PLAN_FILE`, shared `PLAN_TEMP`, and latest strict snapshot. Start at the system audit; skip standalone context, selection, and preparation. For all intermediate business decisions, including Focus, findings, TODO choices, pass-end feedback and image selection/approval, follow the parent’s decision rules. A pending User Challenge does not change scope. Preserve actual image checks and approval write/read results. Stage changes only in the shared revision. Publication, durable phase tasks, main ledger, report, handoff, and exit belong to the parent.
+In Autoplan, use the parent’s exact `PLAN_FILE`, shared `PLAN_TEMP`, and latest strict snapshot. Start at the system audit; skip standalone context, selection, and preparation. Keep the Capture Decisions rules active for durable decisions throughout the inline review. For all intermediate business decisions, including Focus, findings, TODO choices, pass-end feedback and image selection/approval, follow the parent’s decision rules. A pending User Challenge does not change scope. Preserve actual image checks and approval write/read results. Stage changes only in the shared revision. Publication, durable phase tasks, main ledger, report, handoff, and exit belong to the parent.
 
 ## Phase 1: Context and Scope
 
@@ -177,9 +177,7 @@ bun "${PARAX_ROOT}/bin/parax-review-log.ts" read || exit $?
 
 The command emits a strict JSON array, followed by `---HEAD---` and the current commit. Consume that
 boundary, not the whole output as one JSON object. Use only records whose `plan` equals the exact
-`PLAN_BASENAME` and whose timestamp is within seven days. Compare repeated findings with current
-files and explain whether they are resolved. History informs the review; it does not change the Plan.
-A Ledger read error stops this review.
+`PLAN_BASENAME` and whose timestamp is within seven days. Exclude audit rows such as `design-outside-voices` and `autoplan-voices`. Trace a repeated finding to its location only with item-level evidence; otherwise report the recorded status and counts. On a strict read error, report the diagnostic and mark history unavailable. Stop unless this is a standalone no-UI exit supported by the formal snapshot, repository evidence and confirmed decisions.
 
 Output:
 
@@ -260,11 +258,28 @@ For each ordered target, assemble the complete brief from the latest `PLAN_SNAPS
 scope and constraints, validated system content, repository components/tokens/interactions, and
 confirmed user decisions. Pending findings and deferred scope do not enter that brief.
 
-Use one group per target by default. If the user explicitly requests multiple sets for the same screen, finish them one by one. Use the original kebab-case screen name for the first group and append `-2`, `-3`, etc. before the local date for later groups (`checkout-2-YYYYMMDD`). Substitute that group name below; retain each exact directory throughout generation and redraws:
+Use one group per target unless the user requests more. Before allocating a new group, reserve the first-group names of all other targets, groups already allocated this round, and group names used by retained references for other groups on this date. Supply those kebab-case names separated by spaces (empty if none). Start with the screen name; for extra groups start at suffix 2 and skip occupied names. Redraw in the exact retained directory without allocating again. On a new review of the same target and group on the same date, reuse its known group name from the retained path or confirmed Plan reference. Supply an empty known name for a new group; directory existence alone does not identify its owner.
 
 ```bash
-_DESIGN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/<screen-name>-$(date +%Y%m%d)"
-mkdir -p "$_DESIGN_DIR"
+: "${SLUG:?set SLUG to the current project slug}"
+screen='<screen-name>'
+reserved='<space-separated reserved group names>'
+number='<group-number>'
+designs="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs"
+day=$(date +%Y%m%d)
+group='<known-same-day-group-or-empty>'
+if [[ -z "$group" ]]; then
+  group="$screen"
+  if (( number > 1 )); then
+    group="$screen-$number"
+  fi
+  while [[ " $reserved " == *" $group "* || -e "$designs/$group-$day" ]]; do
+    number=$((number + 1))
+    group="$screen-$number"
+  done
+fi
+_DESIGN_DIR="$designs/$group-$day"
+mkdir -p "$_DESIGN_DIR" || exit $?
 printf 'DESIGN_DIR: %s\n' "$_DESIGN_DIR"
 ```
 
@@ -280,7 +295,7 @@ Provide these three complete briefs and their original-label/path list to the co
 
 Run the shared flow separately for every group, with its own A/B/C list, Board or shared fallback, feedback and strict approval receipt. Match its actual `approved_variant` to the retained successful PNG in that group. For one group use its approved choice directly. For multiple groups of the same screen, finish every group first. Reuse the final group named in this round’s feedback; if undecided, settle only that choice in the same feedback conversation (inline: parent Taste). Do not generate again, open another Board, or repeat approval. Retain the selected group’s actual PNG, direction, and constraints under the original screen name.
 
-After every group and final screen choice is settled, or this round took its text exit, supply the current complete Plan to the shared outside-check branch. Inline: also supply the parent’s preflight and actual requirement-stage findings. Use the returned comparison and sources for the individual passes and parent summary.
+After the visual choices or text exit, Codex proceeds directly to the seven passes without outside checks. On Claude, offer the standalone check; if declined, continue without a call, result or audit. For an accepted standalone check or the automatic inline check, supply the current complete Plan. Inline also supplies the parent's preflight and actual requirement-stage findings. Use the actual comparison and sources in the passes and, when inline, the parent summary.
 
 {{DESIGN_OUTSIDE_VOICES}}
 
@@ -289,6 +304,8 @@ After every group and final screen choice is settled, or this round took its tex
 {{PRIOR_LEARNINGS}}
 
 {{SECTION_INDEX:plan-design-review}}
+
+At Phase 1, read the entire Section but execute only its Phase 1 route. Full execution of Phases 4 through 6 applies only after Phase 3.
 
 {{SECTION:review-sections}}
 
@@ -309,49 +326,9 @@ After the gate and actual exit from restricted Plan Mode, save each permission-d
 
 ## Same-run Continuation
 
-First confirm the same project, branch, and `PLAN_FILE`. Use retained exact paths, user answers,
-actual command outcomes, and strict snapshots to locate the first unfinished step. File existence,
-directory dates, and progress messages alone are not completion evidence.
+Resume the first unfinished step for the same project, branch and Plan; inline resumes in the original Autoplan run. Follow the shared blocks for their own receipts and recovery. Report `NEEDS_CONTEXT` with the missing path, decision or evidence.
 
-| Stopping point | Evidence and next action |
-|---|---|
-| Plan selected | Retained successful `read-published`; prepare the revision only if not already created |
-| Business revision staged | `read-revision "$PLAN_TEMP"` plus retained findings and decisions; resume the current pass |
-| Plan writer succeeded, reader unfinished | Read the same revision and compare accepted fields or the complete mockup list with the original input; then continue |
-| Some images generated | Retained per-direction results, exact paths, and brief; finish missing directions and checks without regenerating completed ones merely because of interruption |
-| Board published | Retained directory, `BOARD_ID`, and `BOARD_URL`; run `feedback read` and follow submitted, pending, direct-reply, or waiting behavior |
-| Pending consumed and deleted | Retained complete feedback and merged brief; finish the same generation/check/reload using the same Board; after successful reload, an unfinished browser open needs only the exact URL for manual opening |
-| Group approval written | Use its retained decision, strict receipt and exact PNG; resume the first unfinished group. If only the final group choice is missing, settle it in the same feedback conversation (inline: parent Taste); reuse an existing choice without reopening a Board or approving again |
-| Optional checks dispatched | Retained acceptance, calls, and outcomes; wait for both terminal results, then synthesize once |
-| Business Plan published | Finish `read-published` without republishing. For a no-UI reference update, compare the final mockup list, give the Plan path and explain CASE and engineering/QA impacts, then stop. For a UI review, continue to phase tasks |
-| Phase tasks published | Retained exact `PHASE_TASKS_FILE` and task input; finish the strict task read and compare metadata and contents before clearing the input |
-| Some TODOs saved or pending | Keep receipts, decisions and inputs. Leave an unconfirmed result marked as such; use `parax-todos.ts check` only when its disposition or retry depends on the result. Resume the first actionable unfinished item. Restricted items wait for actual exit; an individual failure leaves unrelated work available |
-| Completion or Review Log done | Retained frozen numbers and successful Ledger result; continue with the first unfinished log, decision, or report step |
-| Report generated | Retained complete `REVIEW_OUTPUT`; display its Dashboard if needed and publish its exact report file |
-| Report revision staged | Retained `REPORT_PLAN_TEMP`, `REVIEW_REPORT_TEMP`, and `read-revision`; finish the missing report write, read, or publication |
-| Next step already chosen or Plan Mode exited | Continue only unfinished self-check, exit, or post-exit TODO saves. Do not re-ask the choice or replay independent completion |
-| Report published | Retained success and `read-published`; clear the report input only after strict readback, then finish Learning, Handoff, self-check, and Exit gate |
-
-When a writer succeeded and only its reader is missing, finish the reader rather than replaying the
-writer. Readback must match retained inputs and decisions. Notes-only changes reuse existing approval;
-if a same-day generation has since overwritten the image, finish that generation's selection,
-confirmation, and approval. An exact phase-task retry with retained input can recover the same
-artifact; a TODO retry uses the same input and `sourceKey`. Do not append an already successful
-Review Log, optional-check log, Decision, or Learning again. Without a successful response, report
-the result as unconfirmed rather than assuming nothing was written and replaying it.
-
-Missing exact paths, user decisions, frozen numbers, or evidence of the last successful step means
-`NEEDS_CONTEXT`. Report actual read or Board errors and follow the affected interface’s recovery path; leave independent work available. A successful `REVIEW_OUTPUT` remains the source for both Dashboard and Report. If the report
-was published and its input cleared, verify the published Plan; if unpublished required input was
-lost, state exactly what is missing. Business and report revisions keep their own exact paths.
-
-A user-requested new review starts again with Plan selection and a new business revision. Reuse the
-same target/date directory on the same day; use the new date on another day. Each file takes effect
-at its own successful write. Report the last successful step, changed artifacts, and unfinished work
-on failure. Published Plan, tasks, TODOs, and logs remain valid. Only report overall completion after
-all remaining gates; allowed Decision Log failures are explicit concerns.
-
-Questions use the shared tool resolution and session rules.
-A recommendation chosen after a tool failure does not supply user
-confirmation required for a design change or final image approval: stop and name the missing answer.
-Keep answered choices on continuation instead of asking them again.
+1. **Business revision:** use the original `PLAN_TEMP` and strict snapshot. After a successful writer, finish its readback before continuing the current pass. Keep answered decisions; required design changes and final approvals need explicit confirmation in standalone mode.
+2. **Final group choice:** use each group's retained approval and PNG. If only the final group is undecided, settle it in the original feedback conversation (inline: parent Taste), without regenerating or approving again.
+3. **No-UI reference publication:** finish `read-published`, compare the complete mockup list, show the Plan path and explain CASE and engineering/QA impacts. Stop without design completion artifacts.
+4. **Permission-deferred TODO:** after actual exit, resume the original Add with its `sourceKey`; keep successful receipts and report the outcome of each remaining item.

@@ -32,7 +32,11 @@ describe.each(["claude", "codex"])("inline design handoff on %s", (hostName) => 
         expect(staged).toContain("replace-tasks");
         expect(staged).toContain("DESIGN_REVIEW_TASKS_INPUT");
         expect(staged).toContain("`status`, `unresolved`, `issuesFound`, `visualStatus`");
-        expect(staged).toContain("outside-check comparison/source");
+        expect(staged).toMatch(/`status`: `clean` or `issues_found`;/);
+        expect(staged).toMatch(/`visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`/);
+        expect(staged).toContain("`unresolved <= issuesFound`");
+        expect(staged).toMatch(/`clean` requires zero unresolved decisions; `fail` requires `issues_found`/);
+        expect(staged).toContain("outside-check comparison/source only when that host ran the check");
         expect(staged).not.toContain("publish-revision");
         expect(main).toContain("if undecided, settle only that choice in the same feedback conversation (inline: parent Taste)");
     });
