@@ -1,4 +1,4 @@
-/*
+/**
  * @fileoverview 管理项目决定日志的事件、有效快照和压缩
  */
 
@@ -9,9 +9,9 @@ import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 import {appendJsonl, hasInjection, readJsonl} from "./jsonl-store.ts";
 import {scanSensitive} from "./sensitive-scan.ts";
 
-export type DecisionKind = "decide" | "supersede" | "redact";
-export type DecisionScope = "repo" | "branch" | "issue";
-export type DecisionSource = "user" | "skill" | "agent";
+type DecisionKind = "decide" | "supersede" | "redact";
+type DecisionScope = "repo" | "branch" | "issue";
+type DecisionSource = "user" | "skill" | "agent";
 
 export interface DecisionEvent {
     id: string;
@@ -72,7 +72,7 @@ function isObject(value: unknown): value is Record<string, unknown> {
  * @returns 已打断指令边界的文本
  */
 export function datamark(text: string): string {
-    const zeroWidthSpace = "​";
+    const zeroWidthSpace = "\u200b";
     return text
         .replace(/[\x00-\x1f\x7f\x85]|\p{Zl}|\p{Zp}/gu, " ")
         .replace(/`{3,}/g, "'''")
@@ -227,6 +227,7 @@ export function rebuildSnapshot(paths: DecisionPaths): ActiveDecision[] {
  * @returns 有效决定
  */
 export function readActive(paths: DecisionPaths): ActiveDecision[] {
+    let emptySnapshot = false;
     let snapshotError: Error | undefined;
     try {
         const value = JSON.parse(readFileSync(paths.snapshot, "utf8"));
@@ -234,6 +235,8 @@ export function readActive(paths: DecisionPaths): ActiveDecision[] {
             snapshotError = new Error("snapshot must be an array");
         } else if (value.length > 0) {
             return value as ActiveDecision[];
+        } else {
+            emptySnapshot = true;
         }
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
@@ -245,7 +248,7 @@ export function readActive(paths: DecisionPaths): ActiveDecision[] {
     if (snapshotError) {
         console.error(`Decision snapshot read failed at ${paths.snapshot}: ${snapshotError.message}`);
     }
-    if (events.length > 0) {
+    if (events.length > 0 && (!emptySnapshot || active.length > 0)) {
         try {
             writeSnapshot(paths, active);
         } catch (error) {
@@ -299,14 +302,15 @@ export function supersedeDecision(
     replacement: DecisionEvent,
     targetId: string,
 ): void {
+    const reference = createReference("supersede", targetId);
     withFileLock(paths.log, "decision log supersede", () => {
         appendJsonl(paths.log, replacement);
-        appendJsonl(paths.log, createReference("supersede", targetId));
+        appendJsonl(paths.log, reference);
         rebuildSnapshot(paths);
     });
 }
 
-export interface CompactResult {
+interface CompactResult {
     activeCount: number;
     archivedCount: number;
     expungedCount: number;
@@ -349,7 +353,7 @@ export function compactDecisions(paths: DecisionPaths): CompactResult {
         return {
             activeCount: active.length,
             archivedCount: archived.length,
-            expungedCount: redactedIds.size,
+            expungedCount: events.filter((event) => event.kind === "decide" && redactedIds.has(event.id)).length,
         };
     });
 }

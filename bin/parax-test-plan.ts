@@ -8,15 +8,19 @@ import {userInfo} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
-import {parseTestPlan, parseTestPlanInput, renderTestPlan, type TestPlanSource} from "../lib/test-plan.ts";
-import {deriveSlug, sanitizeBranch, slugify} from "./parax-slug.ts";
+import {parseTestPlan, parseTestPlanInput, renderTestPlan, TEST_PLAN_REPO, type TestPlanSource} from "../lib/test-plan.ts";
+import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch, slugify} from "./parax-slug.ts";
 
 /**
  * 从远端地址取不含主机和认证信息的仓库路径
  */
 function repositoryLabel(): string {
-    const origin = Bun.spawnSync(["git", "remote", "get-url", "origin"], {stdout: "pipe", stderr: "pipe"});
-    const remote = origin.stdout.toString().trim();
+    let remote: string;
+    try {
+        remote = execFileSync("git", ["remote", "get-url", "origin"], {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}).trim();
+    } catch {
+        return "N/A";
+    }
     let path: string;
     if (remote.includes("://")) {
         try {
@@ -28,7 +32,7 @@ function repositoryLabel(): string {
         path = /^(?:[^/@:]+@)?[^/:]+:(.+)$/.exec(remote)?.[1] ?? "";
     }
     const name = path.replace(/^\/+|\/+$/g, "").replace(/\.git$/, "");
-    return name.includes("/") ? name : "N/A";
+    return TEST_PLAN_REPO.test(name) ? name : "N/A";
 }
 
 /**
@@ -46,7 +50,7 @@ function readTestPlan(directory: string, file: string) {
 }
 
 /**
- * 在当前项目目录写入新清单并返回实际读回的快照
+ * 校验清单后在当前项目目录原子写入并返回快照
  * @param directory 当前项目的产物目录
  * @param source 清单来源
  * @param input 四节清单的语义输入
@@ -58,15 +62,12 @@ function writeTestPlan(directory: string, source: TestPlanSource, input: unknown
     const stamp = `${date!.replaceAll("-", "")}-${time!.replaceAll(":", "")}`;
     const path = join(directory, `${slugify(userInfo().username)}-${sanitizeBranch(branch)}-${source}-test-plan-${stamp}.md`);
     const body = renderTestPlan(source, date!, branch, repositoryLabel(), parseTestPlanInput(input));
+    const snapshot = parseTestPlan(path, body);
     return withFileLock(path, "test plan", () => {
         if (existsSync(path)) {
             throw new Error(`Test plan already exists: ${path}`);
         }
         writeFileAtomic(path, body);
-        const snapshot = readTestPlan(directory, path);
-        if (snapshot.body !== body) {
-            throw new Error(`Test plan readback differs from the written content: ${path}`);
-        }
         return snapshot;
     });
 }
@@ -76,6 +77,7 @@ function writeTestPlan(directory: string, source: TestPlanSource, input: unknown
  * @param args 命令行参数
  */
 function main(args: string[]): void {
+    assertAbsoluteStateRoot();
     const directory = join(paraxStateRoot(), "projects", safeSlug(deriveSlug()));
     let snapshot;
     if (args.length === 2 && args[0] === "read" && args[1]) {

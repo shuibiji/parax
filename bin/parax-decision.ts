@@ -4,8 +4,6 @@
  */
 
 import {readFileSync} from "node:fs";
-import {homedir} from "node:os";
-import {join} from "node:path";
 
 import {
     appendEvent,
@@ -18,11 +16,10 @@ import {
     readActive,
     supersedeDecision,
     type ActiveDecision,
-    type DecisionPaths,
 } from "../lib/decision-log.ts";
-import {deriveSlug} from "./parax-slug.ts";
+import {paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
-const INPUT_MAX_BYTES = 1024 * 1024;
 // 读出决定时需要限制为普通数据的字段
 const DATAMARK_FIELDS = [
     "decision",
@@ -31,15 +28,6 @@ const DATAMARK_FIELDS = [
     "branch",
     "issue",
 ] as const;
-
-/**
- * 返回 ParaX 状态根目录
- * @returns 状态根目录
- */
-function stateRoot(): string {
-    return process.env.PARAX_STATE_ROOT
-        ?? join(process.env.HOME ?? homedir(), ".parax");
-}
 
 /**
  * 执行 Git 命令并读取文本输出
@@ -72,9 +60,6 @@ function readInput(): unknown {
     const text = readFileSync(0, "utf8");
     if (text.length === 0) {
         throw new Error("input JSON is required");
-    }
-    if (Buffer.byteLength(text, "utf8") > INPUT_MAX_BYTES) {
-        throw new Error(`input exceeds ${INPUT_MAX_BYTES} bytes`);
     }
     try {
         return JSON.parse(text);
@@ -134,10 +119,11 @@ function readContext(args: readonly string[]): {branch?: string; issue?: string}
  * @param args 命令行参数
  * @returns 进程退出码
  */
-export function dispatchDecision(args: readonly string[]): number {
+function dispatchDecision(args: readonly string[]): number {
     const command = args[0] ?? "";
-    const paths: DecisionPaths = decisionPaths(stateRoot(), deriveSlug());
     try {
+        assertAbsoluteStateRoot();
+        const paths = decisionPaths(paraxStateRoot(), safeSlug(deriveSlug()));
         switch (command) {
             case "write": {
                 const event = eventFromInput();

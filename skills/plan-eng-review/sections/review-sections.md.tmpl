@@ -10,7 +10,7 @@ Evaluate all four sections in order for every Plan, even a specification or stra
 
 Show the findings, quoting the Plan or citing `file:line`. Explain applicable decisions and reuse them. For each remaining decision call AskUserQuestion separately; wait before changing anything or moving to another issue. Limit each section to its eight most important issues. Number issues and letter options. For ordinary issues offer 2–3 options including doing nothing where reasonable. State human and assisted effort, risk, maintenance cost and a one-sentence recommendation tied to an engineering preference. Use the preamble question format. A section-end pause does not replace a decision.
 
-For an accepted change, merge only affected fields into their **complete** section bodies from the latest snapshot; retain still-valid content. Do not change title, Supersedes, recovery points, or independent review evidence. Send the closed object with only changed fields to the writer, then refresh the snapshot before the next question:
+For an accepted change, merge only affected fields into their **complete** section bodies from the latest snapshot; retain still-valid content. Do not change title, Supersedes, recovery points, `independentReviewEvidence` or `reviewerConcerns`. Send the closed object with only changed fields to the writer, then refresh the snapshot before the next question:
 
 ```bash
 printf '%s' "$PLAN_BASE_UPDATE" | bun "${PARAX_ROOT}/bin/parax-plan.ts" update-base "$PLAN_TEMP" || exit $?
@@ -51,7 +51,7 @@ TEST_PLAN_SNAPSHOT=$(printf '%s' "$TEST_PLAN_INPUT" | bun "${PARAX_ROOT}/bin/par
 printf '%s\n' "$TEST_PLAN_SNAPSHOT"
 ```
 
-Retain the returned `path` as `TEST_PLAN_FILE` and show the actual contents. The writer strictly reads back the saved file. On failure report the diagnostic and stop; preserve any file actually written and do not rename or retry to bypass a conflict. If later decisions change test scope, revisit only affected Tests work, regenerate, and hand off the last successful path. Do not embed this checklist in Plan or CASE.
+Retain the returned `path` as `TEST_PLAN_FILE` and show the actual contents. The writer parses the rendered checklist before the atomic write and returns that snapshot on success. On failure report the diagnostic and stop; preserve any file actually written and do not rename or retry to bypass a conflict. If later decisions change test scope, revisit only affected Tests work, regenerate, and hand off the last successful path. Do not embed this checklist in Plan or CASE.
 
 Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify required suites, cases and baselines and call AskUserQuestion to confirm eval scope. Refresh the checklist if that choice changes it. Pause for section feedback.
 
@@ -59,11 +59,9 @@ Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify requi
 
 Check N+1 queries and database access patterns, memory use, caching opportunities, slow paths and high computational complexity. Use the same decision and feedback rules, rechecking affected Tests as necessary.
 
-Only for the standalone Claude host, supply the latest strictly read revision and repository boundary to the outside opinion. Seek overlooked assumptions, logic gaps, excess complexity, unverified feasibility, missing dependencies, ordering and whether the work is justified. Stage accepted changes and reread before the next issue; recheck affected sections. When handling D in the following step, if host Plan Mode prohibits root TODOS.md writes, retain the approval for the post-exit add; otherwise save it now. Use the real TODO result once. Codex proceeds to Required Outputs without a single outside opinion or record; Autoplan already used its dual review after Step 0.
+Autoplan uses its parent’s review after Step 0. Codex proceeds to Required Outputs without a single outside opinion or record. For standalone Claude, stage accepted outside changes and recheck the affected sections.
 
 {{OUTSIDE_VOICE}}
-
-Carry only actual outside decisions and applicable records into Required Outputs; no usable result means no fabricated record.
 
 ## Required Outputs
 
@@ -71,22 +69,23 @@ Display the following even for a clean review. Use the same typed writer and rea
 
 - **NOT in scope:** one reason per explicitly deferred item in `nonGoals`.
 - **What already exists:** existing code or flows for each subproblem. Record alternatives affecting the choice in `approachesConsidered`, implementation reuse in `recommendedApproach`. Record these facts and prior decisions without a new question.
-- **TODO proposals:** after the outside opinion, ask separately about each remaining deferred item/new TODO identified at Step 0. Give What, Why, Pros, Cons, Context, Effort, Priority and dependencies. Offer Add to TODOS.md, Skip, or Build in the current Plan. For Add retain the approval until after Plan and task publication. For Build stage the change, reread and recheck affected sections; include real implementation work in the tasks. Skip writes nothing. Summarize previously handled outside TODOs once.
+- **TODO proposals:** ask separately about each remaining deferred item/new TODO identified at Step 0. Give What, Why, Pros, Cons, Context, Effort, Priority and dependencies. Offer Add to TODOS.md, Skip, or Build in the current Plan. For Add retain the approval until after Plan and task publication. For Build stage the change, reread and recheck affected sections; include real implementation work in the tasks. Skip writes nothing. Count previously handled TODOs once.
 - **Diagrams and decisions:** put nontrivial flow/state/pipeline diagrams, future code-comment locations and accepted engineering changes in `recommendedApproach`; put ordering in `dependencies`, accepted release changes in `distributionPlan`, and accepted remaining risks in `risksAndDrawbacks`.
 - **Failure modes:** for every new path in the test diagram give a realistic production failure, whether it has a test and handling, and what the user sees. Count a current critical gap when all three are `no`, `no`, `silent`. Leave the requirements `## Failure Modes` table untouched.
 
 ```bash
 PLAN_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
 mkdir -p "$PLAN_TMP_DIR" || exit $?
-ENG_FAILURE_MODES_INPUT=$(mktemp "$PLAN_TMP_DIR/eng-failure-modes.XXXXXXXX.json") || exit $?
+ENG_FAILURE_MODES_INPUT=$(mktemp "$PLAN_TMP_DIR/eng-failure-modes.XXXXXXXX") || exit $?
 printf 'ENG_FAILURE_MODES_INPUT=%s\n' "$ENG_FAILURE_MODES_INPUT"
 ```
 
-Write this run's full JSON array to that exact input with Write. Each record has five nonempty single-line cells without pipes: `codePath`, `failure`, `test` (`yes|no`), `errorHandling` (`yes|no`), `userSees` (`clear|silent`). Use `[]` when no new paths exist; this removes any previous engineering table.
+Use the host's file editor to save this run's full JSON array at that exact path. Each record has five nonempty single-line cells without pipes: `codePath`, `failure`, `test` (`yes|no`), `errorHandling` (`yes|no`), `userSees` (`clear|silent`). Use `[]` when no new paths exist; this removes any previous engineering table.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-eng-failure-modes "$PLAN_TEMP" "$ENG_FAILURE_MODES_INPUT" || exit $?
 PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
 rm -f -- "$ENG_FAILURE_MODES_INPUT"
 ```
 
@@ -104,12 +103,16 @@ Use only this review's final accepted work, including test paths in `files` and 
 
 {{TASKS_SECTION_EMIT:plan-eng-review}}
 
-Under Autoplan return the actual `IMPLEMENTATION_TASKS_INPUT` path as `PLAN_ENG_REVIEW_TASKS_INPUT`, together with the checklist and phase results. The parent owns publication and closeout. Only standalone continues below.
+```bash
+PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP") || exit $?
+printf '%s\n' "$PLAN_SNAPSHOT"
+```
+
+Under Autoplan return the refreshed `PLAN_SNAPSHOT` and the actual `IMPLEMENTATION_TASKS_INPUT` path as `PLAN_ENG_REVIEW_TASKS_INPUT`, together with the checklist and phase results. The parent owns publication and closeout. Only standalone continues below.
 
 ### Publish the reviewed Plan
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP" || exit $?
 bun "${PARAX_ROOT}/bin/parax-plan.ts" publish-revision "$PLAN_FILE" "$PLAN_TEMP" || exit $?
 PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE") || exit $?
 printf '%s\n' "$PLAN_SNAPSHOT"
@@ -125,10 +128,10 @@ After phase tasks, use the following add policy only for approved items still aw
 
 ## Completion Summary
 
-Display and freeze these figures; count each proposed TODO once. Use only actual choices between complete and shortcut options for Lake Score.
+Display and freeze these figures; count each proposed TODO once. Only in standalone Claude, append the `Outside voice` result to this summary: name the reviewer used or report the skip or unavailability.
 
 ```text
-- Step 0: Scope Challenge — ___ (scope accepted as-is / scope reduced per recommendation)
+- Step 0: Scope Challenge: ___ (scope accepted as-is / scope reduced per recommendation)
 - Architecture Review: ___ issues found
 - Code Quality Review: ___ issues found
 - Test Review: diagram produced, ___ gaps identified
@@ -137,12 +140,10 @@ Display and freeze these figures; count each proposed TODO once. Use only actual
 - What already exists: written
 - TODOS.md updates: ___ items proposed to user
 - Failure modes: ___ critical gaps flagged
-- Outside voice: ran (codex/claude) / skipped
 - Parallelization: ___ lanes, ___ parallel / ___ sequential
-- Lake Score: X/Y recommendations chose complete option
 ```
 
-List `Unresolved decisions that may bite you later`. Hand off the published Plan, actual phase tasks and last strictly read `TEST_PLAN_FILE`, with limitations. QA consumers can run `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$TEST_PLAN_FILE"`. Do not run QA or claim coverage passed from a checklist.
+List `Unresolved decisions that may bite you later`. Hand off the published Plan, actual phase tasks and last successfully written `TEST_PLAN_FILE`, with limitations. QA consumers can run `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$TEST_PLAN_FILE"`. Do not run QA or claim coverage passed from a checklist.
 
 Now read this branch's `git log`, identify prior review-driven changes or reversions in the same areas and explain how they bear on this Plan.
 

@@ -1,4 +1,4 @@
-/*
+/**
  * @fileoverview 验证决定日志库的事件、作用域、读写和数据边界
  */
 
@@ -10,6 +10,8 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -369,6 +371,21 @@ describe("event log snapshots and compaction", () => {
         expect(readFileSync(paths.archive, "utf8")).toContain("superseded");
         expect(readFileSync(paths.archive, "utf8")).not.toContain("redacted");
         expect(readFileSync(paths.log, "utf8")).not.toContain("remove this text");
+    });
+
+    test("redacting a missing decision expunges no event", () => {
+        const {paths} = freshPaths();
+        appendEvent(paths, createReference("redact", "missing"));
+        expect(compactDecisions(paths).expungedCount).toBe(0);
+    });
+
+    test("reading a fully redacted log leaves its valid empty snapshot untouched", () => {
+        const {paths} = freshPaths();
+        appendEvent(paths, decide("1"));
+        appendEvent(paths, createReference("redact", "1"));
+        utimesSync(paths.snapshot, 1, 1);
+        expect(readActive(paths)).toEqual([]);
+        expect(statSync(paths.snapshot).mtimeMs).toBe(1000);
     });
 
     test("compacts a fully redacted log to empty files", () => {

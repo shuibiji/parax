@@ -372,6 +372,29 @@ describe("Decision Log reads and scope", () => {
 });
 
 describe("Decision Log validation and sensitive data", () => {
+    test("empty supersede targets leave the event log and active snapshot unchanged", () => {
+        const fx = fixture();
+        const saved = run(fx, "write", decisionJson(decision()));
+        expect(saved.status, saved.stderr).toBe(0);
+        const original = JSON.parse(saved.stdout);
+        for (const target of ["", "   "]) {
+            const result = run(fx, "supersede", target, decisionJson(decision({decision: "Replacement"})));
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain("target decision id is required");
+            expect(events(fx)).toEqual([original]);
+            expect(active(fx)).toEqual([original]);
+        }
+    });
+
+    test.each(["", "relative"])("rejects state root %j before writing into the repository", (root) => {
+        const fx = fixture();
+        fx.env.PARAX_STATE_ROOT = root;
+        const result = run(fx, "write", decisionJson(decision()));
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("state root must be absolute");
+        expect(existsSync(join(fx.repo, root || "projects"))).toBe(false);
+    });
+
     test("rejects invalid scope without partial files", () => {
         const fx = fixture();
         const invalidScope = run(fx, "write", decisionJson(decision({scope: "global"})));

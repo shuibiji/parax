@@ -32,8 +32,12 @@ test("scope choice precedes the four sections and accepted reductions are staged
 });
 
 test("standalone CASE validation uses the staged snapshot and inline tasks exist before handoff", () => {
+    const inline = entry.slice(entry.indexOf("**Autoplan inline:**"), entry.indexOf("**Standalone:**"));
+    expect(inline.match(/checkPlanCaseBody\(/g)).toHaveLength(1);
+    expect(inline).toContain("checkPlanCaseBody(caseBody, PLAN_SNAPSHOT.approvedMockups.map(m => m.path))");
+    expect(inline).not.toMatch(/parax-case-validate|checkCaseVisualTargets/);
     expectOrder(entry, ["const {readPlanCase}", "const {checkPlanCaseBody}", "checkPlanCaseBody(found.body, snapshot.approvedMockups.map"]);
-    expectOrder(section, ['replace-tasks', 'PLAN_ENG_REVIEW_TASKS_INPUT', 'publish-revision "$PLAN_FILE" "$PLAN_TEMP"']);
+    expectOrder(section, ['replace-tasks', 'read-revision "$PLAN_TEMP"', `printf '%s\\n' "$PLAN_SNAPSHOT"`, 'PLAN_ENG_REVIEW_TASKS_INPUT', 'publish-revision "$PLAN_FILE" "$PLAN_TEMP"']);
 });
 
 test("the checklist follows the coverage diagram before performance and the outside opinion", () => {
@@ -46,11 +50,17 @@ test("Codex inlines Tests without dispatching the standalone outside opinion", (
     expectOrder(body, ["## Step 0: Scope Challenge", "more than 2 new classes or services",
         "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Required Outputs"]);
     expect(body).not.toContain("## Outside Voice — Independent Challenge");
+    expect(body).not.toMatch(/(?:with|use) `?Write`?\b/i);
+    expect(body).not.toContain("- Outside voice:");
     expect(section).toContain("## Outside Voice — Independent Challenge");
+    expect(section.slice(section.indexOf("## Completion Summary"))).toContain("Only in standalone Claude, append the `Outside voice` result to this summary");
 });
 
 test("publishes engineering findings separately from requirements and hands off the exact artifacts", () => {
     expectOrder(section, ['replace-eng-failure-modes', "Step | Modules touched | Depends on", "replace-tasks", 'publish-revision "$PLAN_FILE" "$PLAN_TEMP"', 'read-published "$PLAN_FILE"', 'PHASE_TASKS_PUBLISHED', "## Completion Summary", "git log", '"type":"plan-eng-review"', "Eng review (<MODE>):", "render-report", "## Next Steps"]);
+    expect(section).toContain('mktemp "$PLAN_TMP_DIR/eng-failure-modes.XXXXXXXX"');
+    expectOrder(section, ["replace-eng-failure-modes", 'read-revision "$PLAN_TEMP"', `printf '%s\\n' "$PLAN_SNAPSHOT"`, 'rm -f -- "$ENG_FAILURE_MODES_INPUT"']);
+    expect(section).not.toContain("Lake Score");
     expect(section).not.toContain("replace-failure-modes");
     expect(section).toContain('parax-test-plan.ts" read "$TEST_PLAN_FILE"');
 });

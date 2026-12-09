@@ -3,10 +3,11 @@
  */
 import {afterEach, beforeEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir, userInfo} from "node:os";
 import {basename, dirname, join} from "node:path";
 import {slugify} from "../bin/parax-slug.ts";
+import {parseTestPlanInput} from "../lib/test-plan.ts";
 
 const cli = join(import.meta.dir, "../bin/parax-test-plan.ts");
 const input = {
@@ -84,6 +85,28 @@ test("a detached checkout without an origin reports the actual metadata", () => 
     expect(run(["git", "checkout", "--detach", "-q"]).status).toBe(0);
     expect(run(["git", "remote", "remove", "origin"]).status).toBe(0);
     expect(snapshot("write", "--source", "ship")).toMatchObject({branch: "HEAD", repo: "N/A"});
+});
+
+test("an invalid origin path falls back to N/A in the saved checklist", () => {
+    expect(run(["git", "remote", "set-url", "origin", "https://example.test/org//lookup.git"]).status).toBe(0);
+    const value = snapshot("write", "--source", "eng-review");
+    expect(value.repo).toBe("N/A");
+    expect(snapshot("read", value.path)).toEqual(value);
+});
+
+test("a relative state root is rejected before creating a checklist directory", () => {
+    env.PARAX_STATE_ROOT = "relative";
+    const result = run([process.execPath, cli, "write", "--source", "ship"], JSON.stringify(input));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("state root must be absolute");
+    expect(existsSync(join(repo, "relative"))).toBe(false);
+});
+
+test("four own fields are required on an object rather than an array", () => {
+    expect(() => parseTestPlanInput(Object.assign([], input))).toThrow("expected the four Test Plan fields");
+    const {edgeCases, ...rest} = input;
+    const inherited = Object.assign(Object.create({edgeCases}), rest, {extra: []});
+    expect(() => parseTestPlanInput(inherited)).toThrow("edgeCases");
 });
 
 test("source and semantic input must match the closed write interface", () => {
