@@ -12,7 +12,6 @@ import {
     readdirSync,
     rmSync,
 } from "node:fs";
-import {homedir} from "node:os";
 import {basename, dirname, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
@@ -20,14 +19,14 @@ import {
     type ImplementationEffort,
     type ImplementationTaskDraft,
     PLAN_FILE_PATTERN,
-    checkPlanArtifactShape,
     extractImplementationTasks,
     isImplementationEffort,
+    parsePlanArtifact,
     replaceImplementationTasks,
 } from "../lib/plan-artifact.ts";
-import {collaborationPaths} from "../lib/project-settings.ts";
+import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
 import {isPlanRevisionFor, readImplementationTaskDrafts} from "./parax-plan.ts";
-import {deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // 允许发布阶段任务产物的规划评审阶段
 const PHASES = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
@@ -42,15 +41,11 @@ const TASK_FIELDS = [
 ] as const;
 // 阶段任务产物的固定文件名
 const ARTIFACT_BASENAME = /^tasks-(plan-review|plan-design-review|plan-case-review|plan-eng-review)-(\d{8})-(\d{6})\.jsonl$/;
-// 阶段任务和计划输入的最大字节数
-const MAX_PHASE_TASK_BYTES = 16 * 1024 * 1024;
-// 原子写入中断后可能遗留的受管临时文件
-const ATOMIC_TEMP_BASENAME = /^tasks-(?:plan-review|plan-design-review|plan-case-review|plan-eng-review)-\d{8}-\d{6}\.jsonl\.([1-9]\d*)\.[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\.tmp$/i;
 // 同一秒发生文件名冲突时的最大分配次数
 const ALLOCATION_ATTEMPTS = 60;
 
 // 规划评审阶段
-export type PhaseTaskPhase = (typeof PHASES)[number];
+type PhaseTaskPhase = (typeof PHASES)[number];
 
 /**
  * 阶段完成记录
@@ -127,14 +122,6 @@ function repositoryRoot(): string {
 }
 
 /**
- * 返回 ParaX 状态根目录
- * @returns 规范状态根目录
- */
-function stateRoot(): string {
-    return resolve(process.env["PARAX_STATE_ROOT"] ?? join(process.env.HOME ?? homedir(), ".parax"));
-}
-
-/**
  * 严格读取阶段任务机制使用的文本文件
  * @param path 文件路径
  * @param label 错误标签
@@ -149,9 +136,6 @@ function readText(path: string, label: string): string {
     }
     if (!stats.isFile()) {
         throw new Error(`${label} must be a regular file: ${path}`);
-    }
-    if (stats.size > MAX_PHASE_TASK_BYTES) {
-        throw new Error(`${label} exceeds ${MAX_PHASE_TASK_BYTES} bytes: ${path}`);
     }
     let bytes: Buffer;
     try {
@@ -172,34 +156,12 @@ function readText(path: string, label: string): string {
 }
 
 /**
- * 清理当前项目目录中可确认已中断的原子临时文件
- * @param directory 当前项目产物目录
- */
-function cleanupAtomicTemps(directory: string): void {
-    for (const name of readdirSync(directory)) {
-        const match = ATOMIC_TEMP_BASENAME.exec(name);
-        if (!match) {
-            continue;
-        }
-        const ownerPid = Number(match[1]);
-        try {
-            process.kill(ownerPid, 0);
-            continue;
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-                continue;
-            }
-        }
-        rmSync(join(directory, name), {force: true});
-    }
-}
-
-/**
  * 返回当前项目的规范产物目录
  * @param root 仓库最上层目录
  * @returns SLUG 项目目录
  */
 function projectDirectory(root: string): string {
+    assertAbsoluteStateRoot();
     return resolve(collaborationPaths(root, deriveSlug()).planDir);
 }
 
@@ -244,7 +206,7 @@ function validateTaskSourcePath(
 /**
  * 返回当前完整提交编号
  * @param root 仓库最上层目录
- * @returns 完整提交编号或 unknown
+ * @returns 当前 HEAD 的完整提交编号
  */
 function currentCommit(root: string): string {
     const commit = gitOutput(["rev-parse", "HEAD"], root) || "";
@@ -501,13 +463,9 @@ function readArtifactFamily(directory: string): PhaseTaskArtifact[] {
     if (!stats.isDirectory()) {
         throw new Error(`phase task directory must be a directory: ${directory}`);
     }
-    cleanupAtomicTemps(directory);
     const files: string[] = [];
     for (const entry of readdirSync(directory, {withFileTypes: true})) {
-        if (!entry.name.startsWith("tasks-")) {
-            continue;
-        }
-        if (ATOMIC_TEMP_BASENAME.test(entry.name)) {
+        if (!entry.name.startsWith("tasks-") || !entry.name.endsWith(".jsonl")) {
             continue;
         }
         if (!entry.isFile() || !ARTIFACT_BASENAME.test(entry.name)) {
@@ -538,11 +496,12 @@ function tasksFromSource(
     verify: string;
 }> {
     const body = readText(sourcePath, "Plan");
-    const problems = checkPlanArtifactShape(body);
-    if (problems.length > 0) {
-        throw new Error(problems.map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
+    let node;
+    try {
+        node = parsePlanArtifact(body).implementationTasks;
+    } catch (error) {
+        throw new Error((error as Error).message.split("\n").map((problem) => `INVALID_PLAN_ARTIFACT: ${problem}`).join("\n"));
     }
-    const node = extractImplementationTasks(body);
     if (node === null) {
         throw new Error("Plan has no Implementation Tasks node for phase publication");
     }
@@ -652,50 +611,45 @@ function publishArtifact(
     root: string,
 ): string {
     const directory = projectDirectory(root);
-    return withFileLock(planPath, "parax phase tasks plan identity", () => (
-        withFileLock(sourcePath, "parax phase tasks source read", () => {
-            const tasks = tasksFromSource(sourcePath, phase);
-            const plan = basename(planPath);
-            const commit = currentCommit(root);
-            const branch = currentBranch(root);
-            return withFileLock(join(directory, ".phase-tasks"), "parax phase tasks publish", () => {
-                const latest = readArtifactFamily(directory).filter((artifact) => (
-                    artifact.metadata.phase === phase
-                    && artifact.metadata.plan === plan
-                )).at(-1);
-                if (latest && artifactMatches(latest, phase, plan, commit, branch, tasks)) {
-                    return latest.path;
-                }
-                const path = allocateArtifact(directory, phase, new Date());
-                const metadata: PhaseCompleteRecord = {
-                    kind: "phase-complete",
-                    phase,
-                    plan,
-                    commit,
-                    branch,
-                    task_count: tasks.length,
-                };
-                const records: Array<PhaseCompleteRecord | PhaseTaskRecord> = [metadata];
-                for (const task of tasks) {
-                    records.push({
-                        kind: "task",
-                        priority: task.priority,
-                        component: task.component,
-                        files: task.files,
-                        effort_human: task.effortHuman,
-                        effort_cc: task.effortCc,
-                        title: task.title,
-                        source_finding: task.sourceFinding,
-                        verify: task.verify,
-                    });
-                }
-                const content = `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
-                writeFileAtomic(path, content, 0o600);
-                readArtifact(path, directory);
-                return path;
+    const tasks = tasksFromSource(sourcePath, phase);
+    const plan = basename(planPath);
+    const commit = currentCommit(root);
+    const branch = currentBranch(root);
+    return withFileLock(join(directory, ".phase-tasks"), "parax phase tasks publish", () => {
+        const latest = readArtifactFamily(directory).filter((artifact) => (
+            artifact.metadata.phase === phase
+            && artifact.metadata.plan === plan
+        )).at(-1);
+        if (latest && artifactMatches(latest, phase, plan, commit, branch, tasks)) {
+            return latest.path;
+        }
+        const path = allocateArtifact(directory, phase, new Date());
+        const metadata: PhaseCompleteRecord = {
+            kind: "phase-complete",
+            phase,
+            plan,
+            commit,
+            branch,
+            task_count: tasks.length,
+        };
+        const records: Array<PhaseCompleteRecord | PhaseTaskRecord> = [metadata];
+        for (const task of tasks) {
+            records.push({
+                kind: "task",
+                priority: task.priority,
+                component: task.component,
+                files: task.files,
+                effort_human: task.effortHuman,
+                effort_cc: task.effortCc,
+                title: task.title,
+                source_finding: task.sourceFinding,
+                verify: task.verify,
             });
-        })
-    ));
+        }
+        const content = `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
+        writeFileAtomic(path, content, 0o600);
+        return path;
+    });
 }
 
 /**
@@ -806,14 +760,12 @@ function aggregateArtifacts(
         tasks = mergeTasks(groups);
     } else {
         const phases = operands.length === 0 ? PHASES : operands.map(parsePhase);
-        tasks = withFileLock(join(directory, ".phase-tasks"), "parax phase tasks aggregate", () => (
-            selectTasks(readArtifactFamily(directory), basename(planPath), currentBranch(root), recentCommits(root), phases)
-        ));
+        tasks = selectTasks(readArtifactFamily(directory), basename(planPath), currentBranch(root), recentCommits(root), phases);
     }
     const input = tasks.length > 0
         ? {tasks, placeholder: null}
         : {tasks: [], placeholder: "No tasks emitted from any review phase for this Plan."};
-    const tempDirectory = join(stateRoot(), "tmp");
+    const tempDirectory = join(paraxStateRoot(), "tmp");
     mkdirSync(tempDirectory, {recursive: true});
     const inputPath = join(
         tempDirectory,
@@ -821,9 +773,6 @@ function aggregateArtifacts(
     );
     const content = `${JSON.stringify(input, null, 2)}\n`;
     writeFileAtomic(inputPath, content, 0o600);
-    if (readText(inputPath, "phase task aggregate input") !== content) {
-        throw new Error("PHASE_TASKS: AGGREGATE_INPUT_VERIFICATION_FAILED");
-    }
     return {status: tasks.length > 0 ? "tasks" : "empty", inputPath};
 }
 
@@ -841,25 +790,31 @@ function aggregateIntoPlan(
     root: string,
     operands: readonly string[],
 ): AggregateResult["status"] {
-    const result = aggregateArtifacts(planPath, root, operands);
-    const merged = Bun.spawnSync([
-        process.execPath,
-        join(import.meta.dir, "parax-plan.ts"),
-        "replace-tasks",
-        stagedPath,
-        result.inputPath,
-    ], {
-        cwd: root,
-        env: process.env,
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    if (merged.exitCode !== 0) {
-        const detail = merged.stderr.toString().trim() || "unknown Plan merge failure";
-        throw new Error(`phase task aggregate could not update staged Plan: ${detail}; input=${result.inputPath}`);
+    if (!isPlanRevisionFor(resolve(stagedPath), planPath)) {
+        throw new Error("PHASE_TASKS: INVALID_PLAN_REVISION");
     }
-    rmSync(result.inputPath, {force: true});
-    return result.status;
+    const result = aggregateArtifacts(planPath, root, operands);
+    try {
+        const merged = Bun.spawnSync([
+            process.execPath,
+            join(import.meta.dir, "parax-plan.ts"),
+            "replace-tasks",
+            resolve(stagedPath),
+            result.inputPath,
+        ], {
+            cwd: root,
+            env: process.env,
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        if (merged.exitCode !== 0) {
+            const detail = merged.stderr.toString().trim() || "unknown Plan merge failure";
+            throw new Error(`phase task aggregate could not update staged Plan: ${detail}`);
+        }
+        return result.status;
+    } finally {
+        rmSync(result.inputPath, {force: true});
+    }
 }
 
 /**
@@ -899,11 +854,7 @@ function dispatch(argv: readonly string[]): number {
         }
         if (command === "read" && argv.length === 2) {
             const directory = projectDirectory(root);
-            const artifact = withFileLock(
-                join(directory, ".phase-tasks"),
-                "parax phase tasks read",
-                () => readArtifact(argv[1]!, directory),
-            );
+            const artifact = readArtifact(argv[1]!, directory);
             process.stdout.write(`${JSON.stringify(artifact)}\n`);
             return 0;
         }

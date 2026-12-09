@@ -2,31 +2,60 @@
  * @fileoverview 验证阶段任务从计划节点到严格聚合写回的生产链路
  */
 
-import {describe, expect, test} from "bun:test";
-import {readFileSync} from "node:fs";
+import {expect, test} from "bun:test";
+import {mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {spawnSync} from "node:child_process";
+import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
-/**
- * 读取仓库文件
- * @param relative 仓库相对路径
- * @returns 文件正文
- */
-function text(relative: string): string {
-    return readFileSync(join(ROOT, relative), "utf8");
-}
+test("Autoplan consumes the strict phase family through the supported Plan writer", () => {
+    const autoplan = readFileSync(join(ROOT, "skills/autoplan/SKILL.md"), "utf8");
+    expect(autoplan).toContain('parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
+    expect(autoplan).toContain('parax-phase-tasks.ts" read "$PHASE_TASKS_FILE"');
+    expect(autoplan).toContain("After all reads succeed, use the same applicable phase names for the published-source merge");
+    expect(autoplan).not.toContain('find "$TASKS_DIR"');
+    expect(autoplan).not.toContain("jq -Rc 'fromjson?");
 
-describe("phase task producer to consumer lineage", () => {
-    test("Autoplan consumes the strict phase family through the supported Plan writer", () => {
-        const source = text("bin/parax-phase-tasks.ts");
-        expect(source).toContain('"replace-tasks"');
-        expect(source).toContain("phase task aggregate could not update staged Plan");
-        const autoplan = text("skills/autoplan/SKILL.md");
-        expect(autoplan).toContain('parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$PLAN_TEMP" "${AUTOPLAN_PHASES[@]}"');
-        expect(autoplan).toContain('parax-phase-tasks.ts" read "$PHASE_TASKS_FILE"');
-        expect(autoplan).toContain("After all reads succeed, use the same applicable phase names for the published-source merge");
-        expect(autoplan).not.toContain('find "$TASKS_DIR"');
-        expect(autoplan).not.toContain("jq -Rc 'fromjson?");
-    });
+    const root = mkdtempSync(join(tmpdir(), "parax-lineage-"));
+    const cwd = join(root, "repo");
+    const env = {...process.env, HOME: root, PARAX_STATE_ROOT: join(root, "state")};
+    /**
+     * 执行夹具命令并核对退出码
+     * @param command 命令及参数
+     * @param status 预期退出码
+     */
+    function run(command: string[], status = 0): string {
+        const result = spawnSync(command[0]!, command.slice(1), {cwd, env, encoding: "utf8"});
+        expect(result.status, result.stderr).toBe(status);
+        return result.stdout;
+    }
+    const plan = [process.execPath, join(ROOT, "bin/parax-plan.ts")];
+    const phase = [process.execPath, join(ROOT, "bin/parax-phase-tasks.ts")];
+    try {
+        mkdirSync(cwd);
+        run(["git", "init", "-qb", "main"]);
+        run(["git", "-c", "user.name=fixture", "-c", "user.email=t@fixture.test", "commit", "--allow-empty", "-qm", "fixture"]);
+        const first = publishCasePlan(ROOT, cwd, env, "Retain work", "Restore progress");
+        const second = publishCasePlan(ROOT, cwd, env, "Other work", "Keep it separate");
+        const staged = run([...plan, "prepare-revision", first]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+        const other = run([...plan, "prepare-revision", second]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+        const input = join(root, "tasks.json");
+        const task = {checked: false, priority: "P1", component: "progress", title: "Restore progress",
+            surfacedBy: "plan-review — Existing work", files: ["src/progress.ts"], verify: "bun test", effortHuman: "~1h", effortCc: "~15min"};
+        writeFileSync(input, JSON.stringify({tasks: [task], placeholder: null}));
+        run([...plan, "replace-tasks", staged, input]);
+        const path = run([...phase, "publish", "plan-review", first, staged]).match(/^PHASE_TASKS_PUBLISHED=(.+)$/m)![1]!;
+        expect(JSON.parse(run([...phase, "read", path])).tasks[0].title).toBe(task.title);
+        const target = run([...plan, "prepare-revision", first]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
+        run([...phase, "aggregate-staged", first, target, "plan-review"]);
+        expect(JSON.parse(run([...plan, "read-revision", target])).implementationTasks.tasks).toEqual([{id: "T1", ...task}]);
+        const before = readFileSync(other, "utf8");
+        run([...phase, "aggregate-staged", first, other, "plan-review"], 1);
+        expect(readFileSync(other, "utf8")).toBe(before);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
 });

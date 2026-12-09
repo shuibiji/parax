@@ -5,6 +5,7 @@
 
 import {afterEach, describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -955,7 +956,7 @@ describe("phase task artifact strict reads", () => {
         );
     });
 
-    test("rejects invalid UTF-8, oversized files, and linked formal inputs", () => {
+    test("rejects invalid UTF-8 and linked formal inputs", () => {
         const invalid = fixture();
         expect(run(invalid, "publish", "plan-eng-review", invalid.plan, invalid.plan).status).toBe(0);
         const invalidArtifact = join(invalid.directory, taskFiles(invalid)[0]!);
@@ -963,11 +964,6 @@ describe("phase task artifact strict reads", () => {
         const invalidRead = run(invalid, "read", invalidArtifact);
         expect(invalidRead.status).toBe(1);
         expect(invalidRead.stderr).toContain("must be valid UTF-8");
-
-        writeFileSync(invalidArtifact, Buffer.alloc(16 * 1024 * 1024 + 1, 0x61));
-        const oversized = run(invalid, "read", invalidArtifact);
-        expect(oversized.status).toBe(1);
-        expect(oversized.stderr).toContain("exceeds 16777216 bytes");
 
         const linked = fixture();
         const source = join(linked.root, "linked-plan.md");
@@ -979,24 +975,43 @@ describe("phase task artifact strict reads", () => {
         expect(linkedPublish.stderr).toContain("Plan must be a regular file");
     });
 
-    test("cleans abandoned atomic temps, preserves active writers, and rejects other candidates", () => {
+    test("rejects a different Plan's revision without changing either revision", () => {
+        const fx = fixture();
+        const other = {...fx, plan: join(fx.directory, "tester--main-plan-20260829-010204.md")};
+        writePlan(other, "plan-review", []);
+        const first = stagePlan(fx);
+        const second = stagePlan(other);
+        const before = [first, second].map((path) => readFileSync(path, "utf8"));
+        expect(run(fx, "aggregate-staged", fx.plan, second).status).toBe(1);
+        expect([first, second].map((path) => readFileSync(path, "utf8"))).toEqual(before);
+    });
+
+    test("rejects a relative state root without creating it in the repository", () => {
+        const fx = fixture();
+        fx.env.PARAX_STATE_ROOT = "rel-state";
+        const result = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("state root must be absolute");
+        expect(existsSync(join(fx.repo, "rel-state"))).toBe(false);
+    });
+
+    test("reads a published artifact in a read-only directory", () => {
+        const fx = fixture();
+        expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
+        const path = join(fx.directory, taskFiles(fx)[0]!);
+        chmodSync(fx.directory, 0o555);
+        try {
+            const read = run(fx, "read", path);
+            expect(read.status, read.stderr).toBe(0);
+            expect(JSON.parse(read.stdout).tasks[0].title).toBe("Handle failed writes");
+        } finally {
+            chmodSync(fx.directory, 0o755);
+        }
+    });
+
+    test("rejects malformed JSONL candidate names", () => {
         const fx = fixture();
         const staged = stagePlan(fx);
-        const atomicId = "123e4567-e89b-42d3-a456-426614174000";
-        const abandoned = join(
-            fx.directory,
-            `tasks-plan-review-20260829-010203.jsonl.99999999.${atomicId}.tmp`,
-        );
-        const active = join(
-            fx.directory,
-            `tasks-plan-review-20260829-010204.jsonl.${process.pid}.${atomicId}.tmp`,
-        );
-        writeFileSync(abandoned, "partial");
-        writeFileSync(active, "active");
-        expect(run(fx, "aggregate-staged", fx.plan, staged).status).toBe(0);
-        expect(existsSync(abandoned)).toBe(false);
-        expect(readFileSync(active, "utf8")).toBe("active");
-
         writeFileSync(join(fx.directory, "tasks-broken.jsonl"), "broken\n");
         const rejected = run(fx, "aggregate-staged", fx.plan, staged);
         expect(rejected.status).toBe(1);

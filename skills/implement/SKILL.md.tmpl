@@ -46,7 +46,7 @@ Apply only learnings verified against this task. If the optional learning lookup
 **Pipeline:** keep the exact `PLAN_FILE` and complete `PLAN_SNAPSHOT`; the Plan is read-only and remains the primary requirement. A branch switch never selects a different Plan. A failed required read stops Plan-dependent work; retain the target and use only independent inputs already authorized.
 
 <!-- parax-decision:route:standalone -->
-**Standalone:** with no selected Plan, use the user's existing choice. If none, ask whether to run /plan first (end this invocation) or implement the direct request now. Without a decision, wait or report BLOCKED under the shared question rules. Standalone skips the Plan, engineering and CASE checks, and uses classic TDD without creating any of those inputs.
+**Standalone:** with no selected Plan, use the user's existing choice. If none, ask whether to run `/parax-plan` first (end this invocation) or implement the direct request now. Without a decision, wait or report BLOCKED under the shared question rules. Standalone skips the Plan, engineering and CASE checks, and uses classic TDD without creating any of those inputs.
 
 **Check the branch before the first business-code mutation.** Run:
 
@@ -63,7 +63,7 @@ Use the closed JSON only on exit 0 or 3. Otherwise report the actual settings/re
   C) Stay on the current branch without committing or pushing
   D) Stop
 
-Validate user-supplied names. Exit 2 means invalid. Exit 3 or `remote: "unknown"` means availability is unknown. Do not create or reuse in either case. On a collision, reuse that exact branch only with explicit confirmation; never reset it. For an available name offer creation, staying without commit/push, or stopping. Only after approval create it once with `git switch -c <name>`. For C, do not run `git commit`, `git push`, or create a PR/MR. For D, stop and apply the exit stash rule. Refresh the actual branch and permissions, retaining the chosen Plan, then establish the comparison base:
+Validate user-supplied names. On exit 2, a JSON result with `valid: false` means the name is invalid. If validate instead writes a parameter or configuration error to stderr, report the original error and stop. Exit 3 or `remote: "unknown"` means availability is unknown. Do not create or reuse in either case. On a collision, reuse that exact branch only with explicit confirmation; never reset it. For an available name offer creation, staying without commit/push, or stopping. Only after approval create it once with `git switch -c <name>`. For C, do not run `git commit`, `git push`, or create a PR/MR. For D, stop and apply the exit stash rule. Refresh the actual branch and permissions, retaining the chosen Plan, then establish the comparison base:
 
 {{BASE_BRANCH_DETECT}}
 
@@ -88,7 +88,7 @@ bun "${PARAX_ROOT}/bin/parax-review-log.ts" read
 ```
 
    Use the strict array and the current commit after `---HEAD---` from this same call. On failure report the original error and stop work dependent on engineering evidence; never use partial stdout. Consider the latest record per type in the last seven days with `plan` equal to the exact Plan basename, including rows stored on another branch. Unbound records do not apply. Use `type: "plan-eng-review"`:
-   - `issues_open`: stop production writes and return to /plan-eng-review for the unresolved decisions or critical gaps.
+   - `issues_open`: stop production writes and return to `/parax-plan-eng-review` for the unresolved decisions or critical gaps.
    - `clean`: check `git rev-list --count <record-commit>..HEAD` and the actual substance against the current requirement. Positive distance signals possible staleness; zero removes only that signal. A command error is not zero. Explain material changes or actual gaps; neither an absent heading nor a newer direction-review timestamp establishes when the Plan changed.
    - No applicable record (including an empty Ledger), possibly stale evidence, or an actual engineering gap: explain the specific limit. Honor the user's previous choice or ask whether to run engineering review first or explicitly continue for this run. Re-review stops production writes; current-run continuation retains the limitation in the handoff without writing a false pass. With no decision, wait or report BLOCKED. A Plan Review verdict does not supply engineering evidence.
 
@@ -105,7 +105,7 @@ console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
    - On a reader error (wrong link, missing linked file, unreadable file), report the original diagnostic and stop dependent implementation. Do not substitute another file or treat the error as absence.
-   - `null` means both file and link are absent. If the user already chose Case first, hand back to /plan-case-review. Otherwise, with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking, including the first independent invocation with a selected Plan and no previous Case/TDD choice.
+   - `null` means both file and link are absent. If the user already chose Case first, hand back to `/parax-plan-case-review`. Otherwise, with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking, including the first independent invocation with a selected Plan and no previous Case/TDD choice.
    - For a found CASE, run this single-argument validator on the **formal Plan**, so it checks the full CASE against every approved image in that Plan, including unavailable images:
 
 ```bash
@@ -136,7 +136,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" finalized read "<exact-design-dir>"
 
 Use actual source and assertions, including work already committed. Reuse current evidence on continuation. Compute the comparison point using the base from the final branch:
 
-`DIFF_BASE=$(git merge-base origin/<base> HEAD 2>/dev/null || git merge-base <base> HEAD 2>/dev/null || echo "")`
+`DIFF_BASE=$(git merge-base refs/remotes/origin/<base> HEAD 2>/dev/null || git merge-base refs/heads/<base> HEAD 2>/dev/null || echo "")`
 
 - Empty: report “diff base unresolvable”; branch diff is unknown. Read the actual code and tests on disk. Never restart work because the comparison is unavailable.
 - Equal to HEAD: read `git diff HEAD`, the current source and tests; absence of ahead commits leaves existing implementation intact.
@@ -160,7 +160,7 @@ Then build:
 - Integrate only the remaining authorized parts of a selected prototype, at the implementation step of the applicable cycle. Skip package installation for standalone HTML or any selected source that needs no package dependency. If the component requires Pretext, reuse it when `@chenglou/pretext@0.0.8` is pinned in the owning package and lockfile and the component can import it. Otherwise explain the owning package and lockfile changes, reuse authorization or obtain approval, and only when writable run:
 
 ```bash
-bun "${PARAX_ROOT}"/bin/parax-pretext-install.ts install "<existing-target-file-or-owning-package-dir>"
+bun "${PARAX_ROOT}/bin/parax-pretext-install.ts" install "<existing-target-file-or-owning-package-dir>"
 ```
 
    Verify the result and owning lockfile. Failure stops dependent integration only. Do not install into the runtime or change design originals.
@@ -169,9 +169,9 @@ bun "${PARAX_ROOT}"/bin/parax-pretext-install.ts install "<existing-target-file-
 
 **Planning gaps apply at every step.** If the requirement remains correct, fix the code and tests. If the requirement, engineering constraint, CASE or chosen design needs a decision, stop affected production changes. Name the evidence, impact and original stopping point. Keep existing work. A public interface gap goes to its owner; do not invent a field, parser or command.
 
-For a direct requirement needing planning, use /plan; for incorrect Plan scope or direction, /plan-review or /plan; for engineering, /plan-eng-review; for incorrect CASE, /plan-case-review; for a changed design, its owning design workflow. If upstream work is needed, honor an existing decision, otherwise offer to run the selected Skill now and return, or stop for later. On deferral, cancellation or no decision, retain the work and stop or wait. Do not repeatedly offer or run the whole chain. For “now”, load the selected Skill and its required sections in full in this session with the exact inputs and evidence; skip only the shared preamble already run and /plan's Phase 6: Handoff. The producer owns its required approvals, changes, publication, readbacks and records. If unreadable, failed, missing required delivery or the gap persists, report the real partial result and stop affected work. Optional upstream omissions follow that producer's rules.
+For a direct requirement needing planning, use `/parax-plan`; for incorrect Plan scope or direction, `/parax-plan-review` or `/parax-plan`; for engineering, `/parax-plan-eng-review`; for incorrect CASE, `/parax-plan-case-review`; for a changed design, its owning design workflow. If upstream work is needed, honor an existing decision, otherwise offer to run the selected Skill now and return, or stop for later. On deferral, cancellation or no decision, retain the work and stop or wait. Do not repeatedly offer or run the whole chain. For “now”, load the selected Skill and its required sections in full in this session with the exact inputs and evidence; skip only the shared preamble already run and `/parax-plan`'s Phase 6: Handoff. The producer owns its required approvals, changes, publication, readbacks and records. If unreadable, failed, missing required delivery or the gap persists, report the real partial result and stop affected work. Optional upstream omissions follow that producer's rules.
 
-If the change is already delivered, return directly to input verification. After an in-place review revision, strictly `read-published` the original `PLAN_FILE`; after /plan publishes a user-confirmed replacement, strictly read the returned new path. Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity; do not rescan or transfer previous clearances. If no Plan was selected and no new Plan was delivered, recheck the direct requirement and selected sources. If the primary source changes, follow the new confirmed scope; keep valid code/tests, drop canceled scope and resume only after the gap is resolved and inputs apply.
+If the change is already delivered, return directly to input verification. After an in-place review revision, strictly `read-published` the original `PLAN_FILE`; after `/parax-plan` publishes a user-confirmed replacement, strictly read the returned new path. Recheck the requirements and affected engineering, CASE, design, phase evidence and progress for that exact identity; do not rescan or transfer previous clearances. If no Plan was selected and no new Plan was delivered, recheck the direct requirement and selected sources. If the primary source changes, follow the new confirmed scope; keep valid code/tests, drop canceled scope and resume only after the gap is resolved and inputs apply.
 
 **Before the implementation is complete:** re-read each loaded checklist. First, for every loaded checklist identify the items implicated by the requirement and changed files. Give the item and file:line or actual reason; a checklist-level `PASS` without named-item evidence is invalid, and no loaded checklist may be omitted. Inspect complete touched files for repeated literals, configuration or multiline patterns. Do not add speculative behavior or unsupported infrastructure. Second, fix applicable issues, rerun affected tests and requirement checks, and send actual final edits through the same commit-permission rule. A GREEN test suite does not replace this two-pass audit.
 

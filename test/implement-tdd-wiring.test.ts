@@ -92,6 +92,17 @@ describe("implement to tdd wiring", () => {
         }
     });
 
+    test("planning handoffs use each host's actual entries", () => {
+        for (const [body, prefix] of [[claude(), "/parax:"], [codex(), "$parax-"]] as const) {
+            const steps = body.slice(body.indexOf("**Standalone:**"));
+            for (const name of ["plan", "plan-review", "plan-eng-review", "plan-case-review"]) {
+                expect(steps).toContain(`\`${prefix}${name}\``);
+            }
+            expect(steps).not.toMatch(/(?:^|[\s`])\/plan(?:-[a-z-]+)?\b/);
+            expect(steps).not.toMatch(/(?:^|[\s`])\/parax-plan(?:-[a-z-]+)?(?=[\s`,;'’]|$)/);
+        }
+    });
+
     test("both hosts hand off to their Review entry", () => {
         expect(claude()).toContain("Hand off to `/parax:review`");
         expect(codex()).toContain("Hand off to `$parax-review`");
