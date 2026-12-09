@@ -18,7 +18,6 @@ metadata:
 Use plan-case-review to write or check behavior scenarios. If you open bdd directly, it explains its role and points you to plan-case-review.
 
 
-
 ## Use of these rules
 
 Plan Case Review reads this entire document before preparing scenarios and continues applying
@@ -29,13 +28,15 @@ If the user opens `/parax:bdd` directly, explain that these are the rules used b
 Plan Case Review, recommend `/parax:plan-case-review`, then stop. Reply only with that
 explanation and recommendation.
 
-Plan selection, requirement decisions, complete coverage, CASE storage, image associations,
-readback, review records, and publication belong to Plan Case Review. Clear scenarios and
-valid structure do not prove implementation or passing tests.
+Plan Case Review owns Plan selection, requirement decisions, complete coverage, CASE storage,
+image associations, readback, review records, and publication. Case Review also reads these
+rules for an optional review of an existing CASE. It reports findings by default and edits
+that CASE only with permission. Clear scenarios and valid structure do not prove implementation
+or passing tests.
 
-If expected behavior is undecided, report the missing decision to Plan Case Review for its
-finding decision step. Do not guess a `Then`. Express already-confirmed requirements without
-reopening their decisions.
+Before drafting or checking each behavior, distinguish confirmed requirements from open decisions.
+Report any missing decision to the calling review for handling under its own contract. Do not
+guess a `Then`. Continue with confirmed requirements without reopening their decisions.
 
 ## Two levels — apply abstraction rules to the requirement's level
 
@@ -65,13 +66,16 @@ translation or rewriting was requested. Numbering describes the current sequence
 permanent identity across runs. Example headings and steps inside Markdown fences and doc
 strings do not count as real scenarios or coverage.
 
-Plan Case Review checks structure with
-`bun "${PARAX_ROOT}/bin/parax-case-validate.ts" <plan-or-case-body.md>`; Plan input handling,
-independent CASE location, and image associations follow its own workflow. Semantic quality
-remains LLM-judged: verify the title, abstraction level, observable Then, and actual requirements.
-Cover happy-path, boundary, failure, and invalid-input behavior across the sequence. These are
-complete-coverage goals checked by Plan Case Review against the latest complete Plan, not
-mandatory group headings.
+When Plan Case Review saves a revision, `savePlanCase` calls `checkPlanCaseBody` to check the
+structure and associations for all images approved in that revision. Case Review and downstream
+readers use `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" <plan-or-case-body.md>`. A formal
+Plan input checks its CASE against all approved images; a body input checks structure and the
+markers themselves. Semantic quality remains LLM-judged: verify the title, abstraction level,
+observable Then, and actual requirements.
+
+Plan Case Review checks happy-path, boundary, failure, and invalid-input behavior where applicable
+to confirmed requirements in the latest complete Plan. These are coverage goals, not mandatory
+group headings.
 
 ## Guiding principles (universal)
 
@@ -144,8 +148,6 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
   requirements separate scenarios when they describe independent behaviors.
 - Bloated `Given` setting up context the scenario never uses.
 - Vague assertions with no observable signal.
-- Placeholder data (`foo`/`bar`) that does not read like a real example, except when those values
-  are the actual input under test.
 - Synonym swapping for the same concept.
 - **(acceptance)** Unnecessary UI/automation mechanics (selectors, "click #foo", "scroll to") in steps.
 - Overusing Scenario Outline to generate rows with no distinct behavioral value.
@@ -156,10 +158,10 @@ concept unless the product meaningfully distinguishes them (e.g. "order" vs "car
 - [ ] Abstraction matches the covered requirement's level (contract vs acceptance)
 - [ ] Stable vocabulary (no synonym swapping)
 - [ ] Minimal but sufficient `Given`
-- [ ] Concrete, realistic data; deliberately generic or invalid values only when they are the tested input
+- [ ] Data follows the **Concrete, realistic data** rule above
 - [ ] Third-person present tense; no conjunction-stuffed steps
 - [ ] Strict Given → When → Then; `Then` is an observable terminal state
-- [ ] Error path asserted by level: agreed error return or exception details (contract) or observable result (acceptance)
+- [ ] Error outcomes follow **Error paths** for the chosen level
 - [ ] Short (ideally < 10 steps); any table fits one screen
 
 ---
