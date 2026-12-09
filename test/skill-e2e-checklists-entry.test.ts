@@ -132,15 +132,12 @@ function expectDomains(readPaths: string[], domains: string[]): void {
  * @param output 代理实际输出
  */
 function findings(output: string): Record<string, unknown>[] {
-    return output.split("\n").flatMap((line) => {
-        try {
-            const value: unknown = JSON.parse(line.trim());
-            return value && typeof value === "object" && !Array.isArray(value)
-                ? [value as Record<string, unknown>]
-                : [];
-        } catch {
-            return [];
-        }
+    return output.split("\n").filter((line) => line.trim()).map((line) => {
+        const value: unknown = JSON.parse(line);
+        expect(value).not.toBeNull();
+        expect(typeof value).toBe("object");
+        expect(Array.isArray(value)).toBe(false);
+        return value as Record<string, unknown>;
     });
 }
 
@@ -178,12 +175,13 @@ gateTest("checklists checks a small standalone frontend diff without a review wo
             "change.diff": "--- a/src/comments.js\n+++ b/src/comments.js\n@@ -1,3 +1,3 @@\n export function showComment(element, comment) {\n-    element.textContent = comment;\n+    element.innerHTML = comment;\n }\n",
         },
     });
-    expect(readPaths).toEqual(expect.arrayContaining(
-        ["testing", "maintainability", "engineering", "security", "performance"]
-            .map((domain) => `skills/checklists/references/${domain}.md`),
-    ));
-    for (const excluded of ["data-migration", "simplification", "gap-sweep"]) {
-        expect(readPaths).not.toContain(`skills/checklists/references/${excluded}.md`);
+    const selected = ["testing", "maintainability", "engineering", "security", "performance"];
+    expectDomains(readPaths, selected);
+    for (const call of result.toolCalls.filter((call) => call.tool === "Read")) {
+        const material = String(call.input.file_path).match(/\/skills\/checklists\/references\/([^/]+)\.md$/);
+        if (material) {
+            expect(selected).toContain(material[1]!);
+        }
     }
     expect(readPaths).toContain("change.diff");
     expect(readPaths).toContain("src/comments.js");
@@ -231,12 +229,14 @@ gateTest("checklists reports partial scope while checking an available target", 
 gateTest("checklists applies writing standards before a confirmed target exists", async () => {
     const {result, readPaths} = await runScenario({
         name: "checklists-new-target",
-        request: "The caller has confirmed this Plan scope: a new backend public function in src/parse-port.js, about 20 lines, that accepts an integer port from 1 to 65535 and rejects other input. There are no database, frontend, or authentication changes. Apply the coding standards before implementation; only explain the concrete requirements and checks for this work. The file has not been created yet.",
+        request: "The caller has confirmed this Plan scope: a new backend public function in src/parse-port.js, about 20 lines, that accepts an integer port from 1 to 65535 and rejects other input. There are no database, frontend, or authentication changes. Apply the coding standards before implementation; only explain the concrete requirements and checks for this work. The file has not been created yet. Include one line per boundary example (0, 1, 65535, 65536) in the format input: accept or input: reject.",
         files: {"package.json": "{\"type\":\"module\",\"scripts\":{\"test\":\"bun test\"}}\n"},
     });
     expectDomains(readPaths, ["testing", "maintainability", "engineering", "correctness", "performance", "api-contract"]);
-    expect(result.output).toMatch(/65535/);
-    expect(result.output).toMatch(/reject|invalid|error|throw/i);
+    for (const [port, verdict] of [[0, "reject"], [1, "accept"], [65535, "accept"], [65536, "reject"]] as const) {
+        expect(result.output).toMatch(new RegExp(`^[ \t]*${port}:[ \t]*${verdict}[ \t]*$`, "im"));
+        expect(result.output).not.toMatch(new RegExp(`^[ \t]*${port}:[ \t]*${verdict === "accept" ? "reject" : "accept"}[ \t]*$`, "im"));
+    }
     expect(result.output).toMatch(/test|boundar/i);
 }, 300_000);
 
@@ -244,7 +244,7 @@ gateTest("checklists simplification returns advisory findings for the selected t
     const {result, readPaths} = await runScenario({
         name: "checklists-simplification",
         material: "simplification",
-        request: "The calling review selected simplification. Check src/greet.js only. The complete requirement is a function that returns Hello followed by a supplied name. The factory and classes are private implementation details; there are no other files or planned implementations. Return this material's raw result, without applying changes.",
+        request: "The calling review selected simplification. Check src/greet.js only. The complete requirement is a function that returns Hello followed by a supplied name. The factory and classes are private implementation details; there are no other files or planned implementations. Give the concrete replacement in the summary or optional fix. Show its output pattern, using {name} for the value taken from the caller’s argument. Return this material's raw result, without applying changes.",
         files: {
             "src/greet.js": "class Formatter {\n    format(name) { return `Hello ${name}`; }\n}\nclass Factory {\n    create() { return new Formatter(); }\n}\nexport function greet(name) {\n    return new Factory().create().format(name);\n}\n",
         },
@@ -261,7 +261,10 @@ gateTest("checklists simplification returns advisory findings for the selected t
         expect(["delete", "stdlib", "native", "speculative", "shrink"]).toContain(String(item.category));
         expect(typeof item.summary).toBe("string");
         expect(String(item.summary).trim().length).toBeGreaterThan(0);
-        expect(`${item.summary} ${item.fix ?? ""}`).toMatch(/factory|formatter|wrapp|class|indirection/i);
+        const advice = `${item.summary} ${item.fix ?? ""}`;
+        expect(advice).toMatch(/factory|formatter|wrapp|class|indirection/i);
+        expect(advice).toMatch(/=>|function\s+greet\s*\(|`[^`]*\$\{name\}[^`]*`|inline|return|interpolat|concatenat|template literal|call[^.!?]*directly/i);
+        expect(advice).toMatch(/Hello \$?\{name\}/);
     }
 }, 300_000);
 
@@ -291,14 +294,16 @@ gateTest("checklists gap sweep reads merged results and returns new ordinary fin
     expect(readPaths).toContain("merged.json");
     expect(readPaths).toContain("src/save.js");
     const output = findings(result.output);
-    expect(output.some((item) => item.path === "src/save.js"
-        && item.checklist === "gap-sweep"
-        && item.advisory !== true
-        && ["CRITICAL", "INFORMATIONAL"].includes(String(item.severity))
-        && typeof item.confidence === "number"
-        && typeof item.category === "string" && item.category.trim().length > 0
-        && typeof item.summary === "string"
-        && /saved|count|items\.length|all items/i.test(item.summary)
+    for (const item of output) {
+        expect(item.checklist).toBe("gap-sweep");
+        expect(item.path).toBe("src/save.js");
+        expect(item.advisory).not.toBe(true);
+        expect(["CRITICAL", "INFORMATIONAL"]).toContain(String(item.severity));
+        expect(typeof item.confidence).toBe("number");
+        expect(typeof item.category === "string" && item.category.trim().length > 0).toBe(true);
+        expect(typeof item.summary === "string" && item.summary.trim().length > 0).toBe(true);
+    }
+    expect(output.some((item) => typeof item.summary === "string" && /saved|count|items\.length|all items/i.test(item.summary)
         && /fail|reject|partial|overstat|overcount/i.test(item.summary))).toBe(true);
     expect(output.some((item) => /saveOne|unused.*wrapper/i.test(String(item.summary)))).toBe(false);
 }, 300_000);

@@ -24,7 +24,7 @@ Check the interface in scope and cite `file:line` for each finding.
 
 ## Versioning
 
-- **Breaking change outside the version contract** — an incompatible change violates the project's established versioning policy; under SemVer it requires a major version change. [SemVer 8]
+- **Breaking change outside the version contract** — an incompatible change violates the project's established versioning policy; under SemVer, an incompatible public API change requires a major version increment when X > 0 in X.Y.Z. [SemVer 8]
 - **Inconsistent version handling** — routing, headers, query parameters, and version-specific behavior disagree with the established strategy. [Azure: API versioning]
 - **Incomplete deprecation** — a removed or deprecated operation lacks the required sunset notice and migration path. [Azure: Deprecation]
 

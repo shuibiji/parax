@@ -58,6 +58,7 @@ describe("Checklists generated wiring", () => {
             for (const material of ["simplification.md", "gap-sweep.md"]) {
                 expect(output.body).toContain(`\`${output.root}/skills/checklists/references/${material}\``);
             }
+            expect(output.body).toContain("Read each selected material in full before applying it.");
             expect(output.body).not.toContain("{{");
             expect(getHostConfig(output.host).runtimeRoot.globalSymlinks).toContain("skills");
         });

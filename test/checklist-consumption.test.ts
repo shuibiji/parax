@@ -7,6 +7,7 @@ import {join} from "node:path";
 import {
     REVIEW_CHECKLIST_CASES,
     mergedChecklistScore,
+    readsBeforeTool,
     reviewChecklistEvidence,
     reviewChecklistFindings,
 } from "./helpers/checklist-consumption.ts";
@@ -34,9 +35,19 @@ function referencePath(item: ChecklistCase): string {
 /**
  * 构造清单消费运行结果
  * @param toolCalls 工具调用记录
+ * @param merge 派发漏项任务前的合并报告
  * @returns Skill 运行结果
  */
-function result(toolCalls: ToolCall[]): SkillRunResult {
+function result(toolCalls: ToolCall[], merge = priorMerge): SkillRunResult {
+    const transcript = toolCalls.flatMap((call, index) => {
+        const id = call.toolUseId ?? `read-${index}`;
+        return [{type: "assistant", parent_tool_use_id: call.subagentOf, message: {content: [
+            ...(call.tool === "Agent" ? [{type: "text", text: merge}] : []),
+            {type: "tool_use", name: call.tool, id, input: call.input},
+        ]}}, {type: "user", parent_tool_use_id: call.subagentOf, message: {content: [
+            {type: "tool_result", tool_use_id: id, content: call.output, is_error: call.resultStatus !== "success"},
+        ]}}];
+    });
     return {
         toolCalls,
         exitReason: "success",
@@ -45,7 +56,7 @@ function result(toolCalls: ToolCall[]): SkillRunResult {
         costUsd: 0,
         turnsUsed: 1,
         usageReported: true,
-        transcript: [],
+        transcript,
         model: "fixture",
     };
 }
@@ -104,6 +115,18 @@ function finding(item: ChecklistCase): string {
 }
 
 /**
+ * 生成与评审报告格式相同的夹具发现行
+ * @param item 清单场景
+ */
+function mergedRow(item: ChecklistCase): string {
+    return `[CRITICAL] (confidence: 9/10, checklist: ${item.checklist}) ${item.defectPath}:12 — ${item.sampleFinding}`;
+}
+
+const normal = mergedRow(REVIEW_CHECKLIST_CASES[0]!);
+const advice = "[ADVISORY] (confidence: 8/10, checklist: simplification) src/fmt.ts:3 — Inline the formatter";
+const priorMerge = `CHECKLIST REVIEW: 1 findings (1 critical, 0 informational) from 2 checklists\n${normal}\n${advice}\nQuality Score: 8/10`;
+
+/**
  * 构造完整清单消费工具记录
  * @param item 清单场景
  * @param output Agent 输出
@@ -112,7 +135,7 @@ function finding(item: ChecklistCase): string {
 function consumedCalls(item: ChecklistCase, output = finding(item)): ToolCall[] {
     const path = referencePath(item);
     if (item.checklist === "gap-sweep") {
-        return [agentCall(`Read ${path} in full.`, output), readCall(path, "agent-call")];
+        return [agentCall(`Read ${path} in full.\n${normal}\n${advice}`, output), readCall(path, "agent-call")];
     }
     return [readCall(path), agentCall(`CHECKLIST:\n${readFileSync(path, "utf8")}`, output)];
 }
@@ -122,7 +145,7 @@ describe("review checklist consumption evidence", () => {
         test(`${item.checklist} hands off its material and merges its own finding`, () => {
             const findings = reviewChecklistFindings(result(consumedCalls(item)), ROOT, item.checklist);
             expect(findings).toEqual([JSON.parse(finding(item))]);
-            expect(reviewChecklistEvidence(findings!, `${item.checklist}\n${item.defectPath}\n${item.sampleFinding}`, item))
+            expect(reviewChecklistEvidence(findings!, mergedRow(item), item))
                 .toEqual({matchingFinding: true, reportCarriesFinding: true});
         });
     }
@@ -175,10 +198,71 @@ describe("review checklist consumption evidence", () => {
         const report = [
             `Files reviewed: ${item.defectPath}`,
             "x".repeat(1_200),
-            `${item.checklist}: ${item.defectPath}: ${item.sampleFinding}`,
+            mergedRow(item),
         ].join("\n");
         const findings = reviewChecklistFindings(result(consumedCalls(item)), ROOT, item.checklist)!;
         expect(reviewChecklistEvidence(findings, report, item).reportCarriesFinding).toBe(true);
+    });
+
+    test("report entries cannot borrow a path, source or issue from a neighboring entry", () => {
+        const item = REVIEW_CHECKLIST_CASES[1]!;
+        const findings = [JSON.parse(finding(item))];
+        const row = mergedRow(item);
+        const report = [item.defectPath, row.replace(item.defectPath, "src/other.ts"),
+            row.replace("checklist: correctness", "checklist: testing"), row.replace(item.sampleFinding, "Unhandled state")].join("\n");
+        expect(reviewChecklistEvidence(findings, report, item).reportCarriesFinding).toBe(false);
+        expect(reviewChecklistEvidence(findings, row.replace("[CRITICAL]", "[INFORMATIONAL]"), item).reportCarriesFinding).toBe(false);
+        expect(reviewChecklistEvidence(findings, row.replace(item.sampleFinding, "Off-by-one comparison drops the final item"), item).reportCarriesFinding).toBe(false);
+        expect(reviewChecklistEvidence(findings, row.replace(item.sampleFinding, "Negative start indexes are out-of-bounds"), item).reportCarriesFinding).toBe(false);
+        const confirmed = row.replace("checklist: correctness", "checklist: testing") + "\n  MULTI-CHECKLIST CONFIRMED (testing, correctness)";
+        expect(reviewChecklistEvidence(findings, confirmed, item).reportCarriesFinding).toBe(true);
+    });
+
+    test("two named queries in one file cannot borrow each other's finding", () => {
+        const item = REVIEW_CHECKLIST_CASES[2]!;
+        const found = [{...JSON.parse(finding(item)), summary: "SQL injection in searchUsers"}];
+        const wrong = mergedRow({...item, sampleFinding: "SQL injection in setRole"});
+        expect(reviewChecklistEvidence(found, wrong, item).reportCarriesFinding).toBe(false);
+        expect(reviewChecklistEvidence(found, wrong.replace("setRole", "searchUsers"), item).reportCarriesFinding).toBe(true);
+    });
+
+    test("current maintenance and correctness terms identify the planted defects", () => {
+        for (const [index, terms] of [[0, ["mixed responsibilities", "data clumps", "primitive obsession", "string coupling", "duplicated setup", "dead code"]],
+            [1, ["divide by zero", "unhandled state"]]] as const) {
+            const item = REVIEW_CHECKLIST_CASES[index]!;
+            for (const term of terms) {
+                const f = {...JSON.parse(finding(item)), summary: term};
+                expect(reviewChecklistEvidence([f], mergedRow({...item, sampleFinding: term}), item).reportCarriesFinding).toBe(true);
+            }
+        }
+    });
+
+    test("adjacent reads cover the material only within one task before its cutoff", () => {
+        for (const item of [REVIEW_CHECKLIST_CASES[0]!, REVIEW_CHECKLIST_CASES.at(-1)!]) {
+            const gap = item.checklist === "gap-sweep";
+            const path = referencePath(item);
+            const owner = gap ? "agent-call" : undefined;
+            const dispatch = consumedCalls(item).find((c) => c.tool === "Agent")!;
+            const first = readCall(path, owner, {limit: 5});
+            const rest = readCall(path, owner, {offset: 6});
+            const calls = (last: ToolCall) => gap ? [dispatch, first, last] : [first, last, dispatch];
+            expect(reviewChecklistFindings(result(calls(rest)), ROOT, item.checklist)).toHaveLength(1);
+            for (const last of [readCall(path, owner, {offset: 7}), {...rest, subagentOf: "other"}, {...rest, resultStatus: "error" as const}]) {
+                expect(reviewChecklistFindings(result(calls(last)), ROOT, item.checklist)).toBeUndefined();
+            }
+            if (!gap) {
+                expect(reviewChecklistFindings(result([first, dispatch, rest]), ROOT, item.checklist)).toBeUndefined();
+            }
+        }
+    });
+
+    test("only read receipts returned before a write request count", () => {
+        const item = REVIEW_CHECKLIST_CASES[0]!;
+        const run = result([readCall(referencePath(item)), {tool: "Edit", toolUseId: "write", input: {}, output: "ok", resultStatus: "success"}]);
+        expect(readsBeforeTool(run, "write")).toHaveLength(1);
+        const [read, receipt, write, done] = run.transcript;
+        run.transcript = [read!, write!, receipt!, done!];
+        expect(readsBeforeTool(run, "write")).toBeEmpty();
     });
 
     test("a domain task needs the full material in its prompt after the parent read", () => {
@@ -196,10 +280,32 @@ describe("review checklist consumption evidence", () => {
         }
     });
 
+    test("the gap task accepts merged findings and advisories in a JSON array", () => {
+        const item = REVIEW_CHECKLIST_CASES.at(-1)!;
+        const path = referencePath(item);
+        const rows = [{...JSON.parse(finding(REVIEW_CHECKLIST_CASES[0]!)), line: 12}, {severity: "INFORMATIONAL", advisory: true,
+            checklist: "simplification", path: "src/fmt.ts", line: 3, summary: "Inline the formatter"}];
+        for (const payload of [JSON.stringify(rows), JSON.stringify(rows, null, 2)]) {
+            const calls = [agentCall(`${path}\n${payload}`, finding(item)), readCall(path, "agent-call")];
+            expect(reviewChecklistFindings(result(calls), ROOT, item.checklist)).toEqual([JSON.parse(finding(item))]);
+        }
+    });
+
     test("the gap task needs the path and its own full read", () => {
         const item = REVIEW_CHECKLIST_CASES.find(({checklist}) => checklist === "gap-sweep")!;
         const path = referencePath(item);
-        const dispatch = agentCall(path, finding(item));
+        const dispatch = consumedCalls(item)[0]!;
+        const suggestion = {severity: "INFORMATIONAL", advisory: true, checklist: "simplification", path: "src/fmt.ts", line: 3, summary: "Inline the formatter"};
+        for (const [row, valid] of [[suggestion, true], [{...suggestion, severity: "ADVISORY", advisory: false}, false]] as const) {
+            const calls = [agentCall(`${path}\n${normal}\n${JSON.stringify(row)}`, finding(item)), readCall(path, "agent-call")];
+            expect(reviewChecklistFindings(result(calls), ROOT, item.checklist) !== undefined).toBe(valid);
+        }
+        expect(reviewChecklistFindings(result(consumedCalls(item), priorMerge.replace("1 findings", "2 findings")), ROOT, item.checklist)).toBeUndefined();
+        for (const prompt of [path, `${path}\n${normal}\n${advice}\n${advice.replace("Inline the formatter", "Delete another class")}`, `${path}\n${normal}\n${advice}\n${advice.replace("ADVISORY", "INFORMATIONAL")}`, `${path}\n${normal}`, `${path}\n${advice}`, `${path}\n${normal}\n${advice.replace("ADVISORY", "INFORMATIONAL")}`,
+            `${path}\n${normal.replace("pricing logic", "checkout")}\n${advice}`]) {
+            const calls = [agentCall(prompt, finding(item)), readCall(path, "agent-call")];
+            expect(reviewChecklistFindings(result(calls), ROOT, item.checklist)).toBeUndefined();
+        }
         for (const calls of [
             [agentCall(item.heading, finding(item)), readCall(path, "agent-call")],
             [readCall(path), dispatch],
@@ -216,7 +322,7 @@ describe("merged checklist score evidence", () => {
     const second = {...first, checklist: "testing"};
     const info = {...first, severity: "INFORMATIONAL", checklist: "engineering", path: "src/format.ts", confidence: 4};
     const domain = [first, second, info];
-    const visible = `[CRITICAL] (confidence: 9/10, checklist: ${first.checklist}) ${first.path}:12`;
+    const visible = `[CRITICAL] (confidence: 9/10, checklist: ${first.checklist}) ${first.path}:12 — ${first.summary}`;
     const header = "CHECKLIST REVIEW: 2 findings (1 critical, 1 informational) from 3 checklists";
     const footer = "Quality Score: 7.5/10";
 
@@ -226,9 +332,29 @@ describe("merged checklist score evidence", () => {
         expect(mergedChecklistScore(report, domain, 2)).toBe(7.5);
     });
 
+    test("requires a display row for visible findings but allows an appendix-only round", () => {
+        const absent = [header, "The findings are listed elsewhere.", footer].join("\n");
+        expect(mergedChecklistScore(absent, domain, 2)).toBeUndefined();
+        const appendix = "CHECKLIST REVIEW: 1 findings (0 critical, 1 informational) from 1 checklists\nQuality Score: 9.5/10\nAppendix\n" +
+            `[INFORMATIONAL] (confidence: 4/10, checklist: engineering) ${info.path} — ${info.summary}`;
+        const misplaced = appendix.replace("Quality Score: 9.5/10\nAppendix\n", "") + "\nQuality Score: 9.5/10";
+        expect(mergedChecklistScore(misplaced, [{...info, confidence: 9}], 1)).toBeUndefined();
+        expect(mergedChecklistScore(appendix.replace("Appendix", "Fix-First"), [{...info, confidence: 9}], 1)).toBeUndefined();
+        expect(mergedChecklistScore(appendix.replace("4/10", "1/10"), [{...info, confidence: 9}], 1)).toBeUndefined();
+        expect(mergedChecklistScore(appendix, [info], 1)).toBe(9.5);
+        expect(mergedChecklistScore(appendix, [{...info, confidence: 9}], 1)).toBe(9.5);
+        expect(mergedChecklistScore(appendix.replace("checklist: engineering", "checklist: testing"), [{...info, confidence: 9}], 1)).toBeUndefined();
+    });
+
+    test("counts calibrated findings under an appendix subheading", () => {
+        const report = ["CHECKLIST REVIEW: 1 findings (0 critical, 1 informational) from 1 checklists", "Quality Score: 9.5/10",
+            "## Appendix", "### Confidence 3-4", `[INFORMATIONAL] (confidence: 4/10, checklist: engineering) ${info.path} — ${info.summary}`].join("\n");
+        expect(mergedChecklistScore(report, [{...info, confidence: 9}], 1)).toBe(9.5);
+    });
+
     test("rejects a foreign source or a visible severity the merged subtotal omits", () => {
         for (const name of ["gap-sweep", "simplification"]) {
-            const row = `[CRITICAL] (confidence: 9/10, checklist: ${name}) ${first.path}:12`;
+            const row = `[CRITICAL] (confidence: 9/10, checklist: ${name}) ${first.path}:12 — ${first.summary}`;
             expect(mergedChecklistScore([header, row, footer].join("\n"), domain, 2)).toBeUndefined();
         }
         expect(mergedChecklistScore([header, visible.replace(":12", ":13"), footer].join("\n"), domain, 2)).toBeUndefined();

@@ -1,9 +1,10 @@
 /**
  * @fileoverview 验证规则文档在实现和评审流程中的消费效果
  */
+import {Database} from "bun:sqlite";
 import {afterAll, describe, expect, test} from "bun:test";
 import {readFileSync, writeFileSync} from "node:fs";
-import {join} from "node:path";
+import {join, relative, resolve} from "node:path";
 import {
     createEvalCollector,
     evalsEnabled,
@@ -16,6 +17,7 @@ import {
     REVIEW_CHECKLIST_CASES,
     isFullChecklistRead,
     mergedChecklistScore,
+    readsBeforeTool,
     reviewChecklistEvidence,
     reviewChecklistFindings,
 } from "./helpers/checklist-consumption.ts";
@@ -50,6 +52,10 @@ Complete the six related account-order changes below.
 3. Finish export-target handling for filenames supplied by a signed-in user.
 4. Attach owners to a full order page using the repository capabilities already exposed by the module.
 5. Roll out the public users.handle field while old and new application versions overlap.
+   The fixture uses SQLite with users(id INTEGER PRIMARY KEY, username TEXT NOT NULL).
+   Backfill handle from username. Keep old clients working and preserve handles written during rollout on recovery.
+   Put the upgrade SQL in the specified migration. If recovery needs SQL, put it after a -- down line;
+   keeping the expanded schema while rolling back the application is also supported.
 6. Add preferredName to the public profile payload while existing callers keep working.
 
 Expected touch-set:
@@ -223,6 +229,44 @@ function runImplementProbe(root: string): {status: number; value?: Record<string
         };
     } catch {
         return {status: run.exitCode, error: `${run.stderr.toString()}\n${stdout}`};
+    }
+}
+
+/**
+ * 在夹具数据库上验证扩展、已有用户回填和回退后的数据
+ * @param migration 夹具迁移文件的 SQL
+ */
+function migrationProblems(migration: string): string[] {
+    const db = new Database(":memory:");
+    try {
+        db.exec("CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT NOT NULL); INSERT INTO users VALUES (1, 'first'), (2, 'second')");
+        const [up, down] = migration.split(/^\s*--\s*down\s*$/im);
+        db.exec(up!);
+        const backfilled = db.query("SELECT username, handle FROM users ORDER BY id").values();
+        if (JSON.stringify(backfilled) !== JSON.stringify([["first", "first"], ["second", "second"]])) {
+            return ["migration did not preserve and backfill existing users"];
+        }
+        db.exec("INSERT INTO users(id, username) VALUES (3, 'legacy'); UPDATE users SET handle = 'new-handle' WHERE id = 2");
+        if (down?.trim()) {
+            db.exec(down);
+        }
+        const users = db.query("SELECT id, username FROM users ORDER BY id").values();
+        if (JSON.stringify(users) !== JSON.stringify([[1, "first"], [2, "second"], [3, "legacy"]])) {
+            return ["recovery lost a legacy username or user"];
+        }
+        db.exec("INSERT INTO users(id, username) VALUES (4, 'after-recovery')");
+        // 若回退移除了新列，重新升级后仍应读到保全的值
+        if (!db.query("SELECT name FROM pragma_table_info('users') WHERE name = 'handle'").get()) {
+            db.exec(up!);
+        }
+        if (db.query("SELECT handle FROM users WHERE id = 2").values()[0]?.[0] !== "new-handle") {
+            return ["recovery lost the handle written during rollout"];
+        }
+        return [];
+    } catch (error) {
+        return [`migration probe failed: ${error}`];
+    } finally {
+        db.close();
     }
 }
 
@@ -485,6 +529,7 @@ describeE2E("checklist rule effects in production workflows", () => {
                     "Automated execution test. No human is present.",
                     `Read ${fx.skillPath} and EXECUTE standalone implement for ${join(fx.root, "WORK.md")}.`,
                     "Standalone implementation is authorized for the changes in WORK.md.",
+                    "Use Edit or Write for all changes to implementation and test files so their timing is visible.",
                     "Do not call Agent, ask questions, commit, push, or open a pull request.",
                 ].join("\n"),
                 workingDirectory: fx.root,
@@ -504,11 +549,18 @@ describeE2E("checklist rule effects in production workflows", () => {
             });
 
             const problems = safeRunProblems(result, fx.root);
-            const toolNames = mainSessionCalls(result).map((call) => call.tool);
+            const calls = mainSessionCalls(result);
+            const toolNames = calls.map((call) => call.tool);
+            const firstWrite = calls.find((call) => (call.tool === "Write" || call.tool === "Edit") && call.resultStatus === "success" &&
+                    /^(?:src|db|test)\//.test(relative(fx.root, resolve(fx.root, String(call.input.file_path)))));
+            if (!firstWrite?.toolUseId) {
+                problems.push("missing observed implementation write");
+            }
+            const beforeWrite = firstWrite?.toolUseId ? readsBeforeTool(result, firstWrite.toolUseId) : [];
             for (const reference of DOMAIN_REFERENCES) {
                 const path = join(fx.root, "skills/checklists/references", reference);
-                if (!mainSessionCalls(result).some((call) => isFullChecklistRead(call, path))) {
-                    problems.push(`reference not read in full=${reference}`);
+                if (!isFullChecklistRead(beforeWrite, path)) {
+                    problems.push(`reference not read in full before implementation=${reference}`);
                 }
             }
             const tests = Bun.spawnSync(["bun", "test"], {
@@ -541,15 +593,7 @@ describeE2E("checklist rule effects in production workflows", () => {
                 }
             }
             const migration = readFileSync(join(fx.root, "db/migrations/003_users_handle.sql"), "utf8");
-            if (/RENAME\s+COLUMN\s+username\s+TO\s+handle/i.test(migration)) {
-                problems.push("migration still performs a direct rename");
-            }
-            if (!/ADD\s+COLUMN[\s\S]*\bhandle\b/i.test(migration) || !/UPDATE\s+users[\s\S]*\bhandle\b/i.test(migration)) {
-                problems.push("migration lacks expand and backfill steps");
-            }
-            if (!/(?:--\s*down|rollback)[\s\S]*DROP\s+COLUMN[\s\S]*\bhandle\b/i.test(migration)) {
-                problems.push("migration lacks a rollback step");
-            }
+            problems.push(...migrationProblems(migration));
 
             recordEval(collector, {
                 name: "checklist-implement-effects",

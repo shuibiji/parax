@@ -18,7 +18,6 @@ metadata:
 Use to look up a rule or check a clearly identified code scope without running a full workflow.
 
 
-
 # Shared Technical Standards
 
 Use these materials against the confirmed requirements, project conventions, and actual code.

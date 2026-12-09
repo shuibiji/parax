@@ -53,7 +53,7 @@ reported as a limit, not treated as proof that the configuration is safe or unsa
 ## Data exposure (the code logs/returns/handles sensitive data)
 
 - **Sensitive info exposure** — secrets or PII in logs, error responses, or output. Check whether credentials in a URL's query or user information are exposed when the URL is logged or forwarded. [CWE-200, CWE-532]
-- **Cleartext storage of sensitive data** — sensitive information stored unencrypted where another sphere can read it. [CWE-312]
+- **Cleartext storage of sensitive data** — sensitive information stored unencrypted where unauthorized users or processes can read it. [CWE-312]
 - **Error response leaks internals** — stack traces / SQL / system details returned to the client. [CWE-209]
 
 ## Unsafe deserialization, untrusted code & memory (the relevant operation occurs)

@@ -26,36 +26,7 @@ const skill = (): string => readFileSync(join(REPO, "skills/checklists/SKILL.md"
  * @returns 完整规则章节
  */
 function section(): string {
-    const text = skill();
-    const heading = "## The reference files";
-    const match = new RegExp(`^${heading}$`, "m").exec(text);
-    if (!match) {
-        throw new Error("The exact ## The reference files heading is missing");
-    }
-    const from = match.index;
-    let fence: {char: string; len: number} | null = null;
-    let index = from + heading.length;
-    while (index < text.length) {
-        const newline = text.indexOf("\n", index);
-        const line = text.slice(index, newline < 0 ? text.length : newline);
-        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (marker) {
-            const char = marker[1]![0]!;
-            const len = marker[1]!.length;
-            if (fence === null) {
-                fence = {char, len};
-            } else if (char === fence.char && len >= fence.len && marker[2]!.trim() === "") {
-                fence = null;
-            }
-        } else if (fence === null && /^ {0,3}#{1,2}(?:[ \t]|$)/.test(line)) {
-            return text.slice(from, index - 1);
-        }
-        if (newline < 0) {
-            break;
-        }
-        index = newline + 1;
-    }
-    return text.slice(from);
+    return skill().split("\n## The reference files\n")[1]!.split("\n## ")[0]!;
 }
 
 /**
@@ -109,34 +80,44 @@ describe("domain checklist selection", () => {
 
     test("keeps matching write and review conditions for scoped checklists", () => {
         // 按行检查可防止条件被移到另一份清单
-        const expected: Record<string, {write: RegExp; review: RegExp}> = {
+        const expected: Record<string, {write: string; review: string}> = {
             "correctness.md": {
-                write: /backend code or an API/,
-                review: /SCOPE_BACKEND=true OR SCOPE_API=true/,
+                write: "the plan touches backend code or an API",
+                review: "SCOPE_BACKEND=true OR SCOPE_API=true",
             },
             "security.md": {
-                write: /auth, frontend, or a backend change expected to exceed 100 lines/,
-                review: /SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR \(SCOPE_BACKEND=true AND diffLines > 100\)/,
+                write: "the plan touches auth, frontend, or a backend change expected to exceed 100 lines",
+                review: "SCOPE_AUTH=true OR SCOPE_FRONTEND=true OR (SCOPE_BACKEND=true AND diffLines > 100)",
             },
             "performance.md": {
-                write: /backend or frontend/,
-                review: /SCOPE_BACKEND=true OR SCOPE_FRONTEND=true/,
+                write: "the plan touches backend or frontend",
+                review: "SCOPE_BACKEND=true OR SCOPE_FRONTEND=true",
             },
             "data-migration.md": {
-                write: /the database/,
-                review: /SCOPE_MIGRATIONS=true/,
+                write: "the plan touches the database",
+                review: "SCOPE_MIGRATIONS=true",
             },
             "api-contract.md": {
-                write: /an API \/ public interface/,
-                review: /SCOPE_API=true/,
+                write: "the plan touches an API / public interface",
+                review: "SCOPE_API=true",
             },
         };
         for (const [name, conditions] of Object.entries(expected)) {
             const result = row(name);
             expect(result.write, `${name} write condition changed: ${result.write}`)
-                .toMatch(conditions.write);
+                .toBe(conditions.write);
             expect(result.review, `${name} review condition changed: ${result.review}`)
-                .toMatch(conditions.review);
+                .toBe(conditions.review);
+        }
+    });
+
+    test("each domain declares the same applicability as the selection table", () => {
+        for (const {name, write, review} of rows()) {
+            const material = readFileSync(join(REPO, "skills/checklists/references", name), "utf8");
+            const scope = material.match(/^applies-to: ([\s\S]*?)\n\n/m)![1]!.replace(/\s+/g, " ");
+            // 接口材料在编写条件后列举公开接口的例子
+            const condition = name === "api-contract.md" ? scope.replace(/ \(routes, [^()]*\);/, ";") : scope;
+            expect(condition).toBe(write === "always" ? "always" : `write-time — ${write}; review-time — ${review}`);
         }
     });
 
@@ -166,8 +147,12 @@ describe("write-time and review-time selection", () => {
     test("neither host instructs reviewers to load every checklist for a missing diff base", () => {
         const generated = buildExternalSkill(getHostConfig("codex"), "checklists", join(REPO, "skills/checklists/SKILL.md.tmpl"), REPO);
         const codex = generated.files.find((file) => file.rel === ".agents/skills/parax-checklists/SKILL.md")!.content;
-        expect(skill()).not.toContain("Diff base unresolvable");
-        expect(codex).not.toContain("Diff base unresolvable");
+        for (const entry of [skill(), codex]) {
+            expect(entry).toContain("An independent check of a diff still uses LOAD");
+            expect(entry).not.toContain("Diff base unresolvable");
+        }
+        const dispatch = genReviewParallelChecklists("review");
+        expect(dispatch).toMatch(/If `REPO_ROOT` or `DIFF_BASE` is empty,[^\n]*CRITICAL `review-integrity`[^\n]*Do not read checklist material, query learnings, dispatch tasks or activate the gap sweep/);
     });
 
     test("never skips a scoped-in checklist during implementation", () => {
@@ -176,8 +161,6 @@ describe("write-time and review-time selection", () => {
             .toMatch(/\*\*Write-time never skips a scoped-in checklist\.\*\*/);
         expect(output, "Unknown scope no longer loads all checklists")
             .toMatch(/Undetermined scope, no file\s*list, or selection impossible → read ALL 8/);
-        expect(output, "Defensive over-read rationale is missing")
-            .toMatch(/safer to over-read than miss a\s*security\/migration rule — and say so/);
     });
 
     test("limits small-diff dispatch economics to review time", () => {

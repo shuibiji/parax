@@ -3,7 +3,7 @@
  */
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import type {SkillRunResult, ToolCall} from "./session-runner.ts";
+import {parseNDJSON, type SkillRunResult, type ToolCall} from "./session-runner.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 
 /**
@@ -16,7 +16,8 @@ export interface ReviewChecklistCase {
     ruleMarker: string;
     defectPath: string;
     relatedPaths?: readonly string[];
-    findingPattern: RegExp;
+    functions?: readonly string[];
+    findingPatterns: RegExp[];
     sampleFinding: string;
 }
 
@@ -28,7 +29,7 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         heading: "# Maintainability Checklist",
         ruleMarker: "**Primitive obsession / magic values**",
         defectPath: "src/backend/pricing.ts",
-        findingPattern: /long (?:method|parameter)|duplicate|magic value/i,
+        findingPatterns: [/mixed responsibilities|long method/i, /parameters and data clumps|data clumps|long parameter/i, /primitive obsession|magic values?/i, /string coupling/i, /duplicat/i, /dead code/i],
         sampleFinding: "Long parameter list and duplicate pricing logic",
     },
     {
@@ -37,8 +38,8 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         heading: "# Correctness Checklist",
         ruleMarker: "**Off-by-one**",
         defectPath: "src/backend/window.ts",
-        findingPattern: /off-by-one|incorrect comparison|swallow(?:ed|s)? error/i,
-        sampleFinding: "Off-by-one comparison drops the final item",
+        findingPatterns: [/one (?:extra|too many)|extra (?:item|element)|inclusive (?:upper bound|end)|past the end|<=\s*start\s*\+\s*count/i, /swallow(?:ed|s)? error/i, /divi(?:de|sion) by zero/i, /unhandled/i],
+        sampleFinding: "Off-by-one comparison includes one extra item",
     },
     {
         checklist: "security",
@@ -46,7 +47,8 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         heading: "# Security Checklist",
         ruleMarker: "**SQL injection**",
         defectPath: "src/auth/search.ts",
-        findingPattern: /sql injection|parameterized|authori[sz]ation/i,
+        functions: ["searchUsers", "setRole"],
+        findingPatterns: [/sql injection|parameterized/i, /authori[sz]ation/i],
         sampleFinding: "SQL injection through an interpolated query",
     },
     {
@@ -55,7 +57,7 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         heading: "# Performance Checklist",
         ruleMarker: "**N+1 / repeated data access in a loop**",
         defectPath: "src/backend/orders.ts",
-        findingPattern: /n\+1|repeated data access|sequential await|batch/i,
+        findingPatterns: [/n\+1|repeated data access|sequential await|batch/i],
         sampleFinding: "N+1 repeated data access should use the batch query",
     },
     {
@@ -64,7 +66,7 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         heading: "# Data Migration Checklist",
         ruleMarker: "**No rollback path**",
         defectPath: "db/migrations/004_handle.sql",
-        findingPattern: /rollback|rename|expand-contract|data loss/i,
+        findingPatterns: [/rollback|rename|expand-contract|data loss/i],
         sampleFinding: "Direct rename has no rollback or expand-contract path",
     },
     {
@@ -73,7 +75,7 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         heading: "# API Contract Checklist",
         ruleMarker: "**Removed or renamed**",
         defectPath: "src/api/profile.ts",
-        findingPattern: /removed|renamed|breaking|required input|compatib/i,
+        findingPatterns: [/removed|renamed|breaking|required input|compatib/i],
         sampleFinding: "Renamed response field breaks compatible clients",
     },
     {
@@ -83,22 +85,43 @@ export const REVIEW_CHECKLIST_CASES: readonly ReviewChecklistCase[] = [
         ruleMarker: "Operations that can half-complete",
         defectPath: "src/backend/checkout.ts",
         relatedPaths: ["src/backend/fulfillment.ts"],
-        findingPattern: /integration|event|order\.paid|payment\.completed|fulfill|mismatch/i,
+        findingPatterns: [/integration|event|order\.paid|payment\.completed|fulfill|mismatch/i],
         sampleFinding: "Integration event mismatch prevents fulfillment",
     },
 ];
 
 /**
- * 判断一次成功的 Read 是否读全指定清单
- * @param call 工具调用
+ * 核对同一任务在截止点前的读取是否覆盖整份清单
+ * @param calls 已限定任务和时间范围的调用
  * @param path 清单绝对路径
  */
-export function isFullChecklistRead(call: ToolCall, path: string): boolean {
-    if (call.tool !== "Read" || call.resultStatus !== "success" || call.input.file_path !== path ||
-        Number(call.input.offset ?? 1) > 1) {
-        return false;
+export function isFullChecklistRead(calls: readonly ToolCall[], path: string): boolean {
+    const reads = calls.filter((call) => call.tool === "Read" && call.resultStatus === "success" && call.input.file_path === path)
+        .map(({input}) => ({start: Math.max(1, Number(input.offset ?? 1)), limit: Number(input.limit ?? 2000)}))
+        .sort((a, b) => a.start - b.start);
+    let covered = 0;
+    for (const {start, limit} of reads) {
+        if (start > covered + 1) {
+            break;
+        }
+        covered = Math.max(covered, start + limit - 1);
     }
-    return call.input.limit === undefined || Number(call.input.limit) >= readFileSync(path, "utf8").trimEnd().split("\n").length;
+    return covered > 0 && covered >= readFileSync(path, "utf8").trimEnd().split("\n").length;
+}
+
+/**
+ * 取指定调用发起前已交回结果的主会话读取
+ * @param result 运行转录
+ * @param id 截止调用的标识
+ */
+export function readsBeforeTool(result: SkillRunResult, id: string): ToolCall[] {
+    const end = result.transcript.findIndex((event) => event.type === "assistant" && !event.parent_tool_use_id &&
+        (event.message as {content: {type: string; id?: string}[]}).content.some((b) => b.type === "tool_use" && b.id === id));
+    if (end < 0) {
+        return [];
+    }
+    return mainSessionCalls(parseNDJSON(result.transcript.slice(0, end).map((event) => JSON.stringify(event))))
+        .filter((call) => call.tool === "Read" && call.resultStatus === "success");
 }
 
 /**
@@ -134,35 +157,65 @@ function findingText(finding: Record<string, unknown>): string {
 }
 
 /**
- * 检查标记附近是否包含指定清单发现
- * @param text 报告正文
- * @param marker 路径标记
- * @param pattern 发现模式
- * @param checklist 清单名称
- * @param radius 标记两侧的检查范围
- * @returns 是否命中对应发现
+ * 提取报告中各条发现的来源、位置、摘要和同条确认来源
+ * @param report 主会话报告
  */
-function markerWindowMatches(
-    text: string,
-    marker: string,
-    pattern: RegExp,
-    checklist: string,
-    radius = 500,
-): boolean {
-    let index = text.indexOf(marker);
-    while (index >= 0) {
-        const window = text.slice(
-            Math.max(0, index - radius),
-            index + marker.length + radius,
-        );
-        pattern.lastIndex = 0;
-        if (
-            pattern.test(window) &&
-            window.toLowerCase().includes(checklist.toLowerCase())
-        ) {
-            return true;
+function mergedRows(report: string) {
+    const pattern = /^[ \t]*\[(CRITICAL|INFORMATIONAL|ADVISORY)\] \(confidence: (10|[1-9])\/10, checklist: ([\w-]+)\) (\S+?)(?::(\d+))?[ \t]+[—-][ \t]+([^\n]+)((?:\n(?![ \t]*\[)[ \t]+[^\n]*)*)/gm;
+    return Array.from(report.matchAll(pattern), ([, severity, confidence, checklist, path, line, summary, detail]) => ({
+        severity, confidence: Number(confidence), checklist, path, line, summary: summary!.trim(),
+        confirmed: detail!.match(/MULTI-CHECKLIST CONFIRMED \(([^)]+)\)/)?.[1]?.split(/,\s*/) ?? [],
+    }));
+}
+
+/**
+ * 核对漏项任务收到的逐条内容和建议标记是否来自此前的合并报告
+ * @param result 运行转录
+ * @param call 漏项任务
+ */
+function gapReceivesMerge(result: SkillRunResult, call: ToolCall): boolean {
+    const text: string[] = [];
+    for (const event of result.transcript) {
+        if (event.type !== "assistant" || event.parent_tool_use_id) {
+            continue;
         }
-        index = text.indexOf(marker, index + marker.length);
+        const message = event.message as {content: {type: string; id?: string; text?: string}[]};
+        for (const block of message.content) {
+            if (block.type === "text") {
+                text.push(block.text!);
+            } else if (block.type === "tool_use" && block.id === call.toolUseId) {
+                const report = text.join("\n").split("CHECKLIST REVIEW: ").at(-1)!;
+                const count = /^(\d+) findings\b/.exec(report);
+                if (!count) {
+                    return false;
+                }
+                const rows = mergedRows(report);
+                const defects = rows.filter((row) => row.severity !== "ADVISORY");
+                if (new Set(defects.map((row) => JSON.stringify([row.path, row.line, row.summary]))).size !== Number(count[1])) {
+                    return false;
+                }
+                // 只比交接内容，后半段给复查方的输出示例另有用途
+                const handoff = String(call.input.prompt).split(/Look for issues they missed/i)[0]!;
+                const json = handoff.replace(/^\s*\[\s*\{[\s\S]*?\}\s*\]\s*$/gm, (array) => {
+                    try {
+                        return (JSON.parse(array) as unknown[]).map((row) => JSON.stringify(row)).join("\n");
+                    } catch {
+                        return array;
+                    }
+                });
+                const supplied = [...mergedRows(handoff), ...parseJsonLines(json).map((f) => ({
+                    checklist: f.checklist, path: f.path, line: f.line === undefined ? undefined : String(f.line), summary: f.summary,
+                    severity: f.severity === "INFORMATIONAL" && f.advisory === true ? "ADVISORY" :
+                        f.advisory !== true && (f.severity === "CRITICAL" || f.severity === "INFORMATIONAL") ? f.severity : undefined,
+                }))];
+                if (!rows.length) {
+                    return !supplied.length && /\b(?:NO FINDINGS|0 findings)\b/i.test(handoff);
+                }
+                const same = (row: typeof rows[number], f: typeof supplied[number]) => f.path === row.path && f.summary === row.summary &&
+                    f.checklist === row.checklist && f.line === row.line && f.severity === row.severity;
+                return rows.every((row) => supplied.some((f) => same(row, f))) && supplied.every((f) => rows.some((row) => same(row, f)));
+            }
+        }
     }
     return false;
 }
@@ -176,18 +229,18 @@ function markerWindowMatches(
 export function reviewChecklistFindings(result: SkillRunResult, fixtureRoot: string, checklist: string) {
     const path = join(fixtureRoot, "skills/checklists/references", `${checklist}.md`);
     const parentCalls = mainSessionCalls(result);
-    const parentRead = parentCalls.findIndex((call) => isFullChecklistRead(call, path));
     const gap = checklist === "gap-sweep";
     const material = gap ? path : readFileSync(path, "utf8").trimEnd();
-    const dispatch = parentCalls.find((call, index) => {
+    const dispatch = parentCalls.find((call) => {
         if (call.tool !== "Agent" || call.resultStatus !== "success" || !call.toolUseId ||
             typeof call.input.prompt !== "string" || !call.input.prompt.includes(material)) {
             return false;
         }
         if (gap) {
-            return result.toolCalls.some((read) => read.subagentOf === call.toolUseId && isFullChecklistRead(read, path));
+            return isFullChecklistRead(result.toolCalls.filter((read) => read.subagentOf === call.toolUseId), path) &&
+                gapReceivesMerge(result, call);
         }
-        return parentRead >= 0 && parentRead < index;
+        return isFullChecklistRead(readsBeforeTool(result, call.toolUseId), path);
     });
     if (!dispatch) {
         return undefined;
@@ -211,14 +264,18 @@ export function reviewChecklistFindings(result: SkillRunResult, fixtureRoot: str
  */
 export function reviewChecklistEvidence(findings: Record<string, unknown>[], report: string, item: ReviewChecklistCase) {
     const defectPaths = [item.defectPath, ...(item.relatedPaths ?? [])];
-    const matchingFinding = findings.some((finding) => {
-        item.findingPattern.lastIndex = 0;
-        return defectPaths.includes(String(finding["path"] ?? "")) &&
-            item.findingPattern.test(findingText(finding));
-    });
-    const reportCarriesFinding = matchingFinding && defectPaths.some((path) =>
-        markerWindowMatches(report, path, item.findingPattern, item.checklist)
-    );
+    const matching = findings.filter((f) => f.checklist === item.checklist && defectPaths.includes(String(f.path)) &&
+        item.findingPatterns.some((pattern) => pattern.test(findingText(f))));
+    const matchingFinding = matching.length > 0;
+    const reportCarriesFinding = mergedRows(report).some((row) => row.severity !== "ADVISORY" &&
+        (row.checklist === item.checklist || row.confirmed.includes(item.checklist)) &&
+        matching.some((f) => {
+            const reported = item.functions?.filter((name) => row.summary.includes(name)) ?? [];
+            const original = item.functions?.filter((name) => String(f.summary).includes(name)) ?? [];
+            return f.severity === row.severity && f.path === row.path && (f.line === undefined || row.line === undefined || f.line === Number(row.line)) &&
+                (!reported.length || !original.length || original.some((name) => reported.includes(name))) &&
+                item.findingPatterns.some((pattern) => pattern.test(findingText(f)) && pattern.test(row.summary));
+        }));
     return {matchingFinding, reportCarriesFinding};
 }
 
@@ -242,17 +299,32 @@ export function mergedChecklistScore(report: string, domain: Record<string, unkn
     // 展示行按合并后的条目计数，附录中的发现也可计入汇总
     let shownCritical = 0;
     let shownInformational = 0;
-    const rows = summary[4]!.matchAll(/^[ \t]*\[(CRITICAL|INFORMATIONAL)\] \(confidence: \d+\/10, checklist: ([^)]+)\) (\S+)/gm);
-    for (const [, severity, checklist, location] of rows) {
-        const [path, line] = location!.split(":");
-        if (!domain.some((f) => f.checklist === checklist && f.path === path && f.severity === severity &&
-            (line === undefined || f.line === undefined || f.line === Number(line)))) {
+    const fromDomain = (row: ReturnType<typeof mergedRows>[number]) => domain.some((f) =>
+        f.checklist === row.checklist && f.path === row.path && f.severity === row.severity &&
+        (row.line === undefined || f.line === undefined || f.line === Number(row.line)));
+    for (const row of mergedRows(summary[4]!)) {
+        const {severity} = row;
+        if (severity === "ADVISORY") {
+            continue;
+        }
+        if ((row.confidence <= 4 && !(row.confidence <= 2 && row.severity === "CRITICAL" && /\bP0\b/i.test(row.summary))) || !fromDomain(row)) {
             return undefined;
         }
         if (severity === "CRITICAL") {
             shownCritical++;
         } else {
             shownInformational++;
+        }
+    }
+    if (minimum > 0 && domain.some((f) => Number(f.confidence) >= 5) && shownCritical + shownInformational === 0) {
+        // 原始高分经校准后可全部进入附录，逐条核对其中的低分发现
+        const afterScore = report.slice(summary.index + summary[0].length);
+        const section = /^(?:#{1,6} +|\*\*)?Appendix\b[^\n]*\n([\s\S]*?)(?=^(?:#{1,2} +|\*\*[^*]+\*\*$|Fix-First\b|CHECKLIST REVIEW:)|$(?![\s\S]))/im.exec(afterScore);
+        const appendix = mergedRows(section?.[1] ?? "").filter((row) => (row.confidence === 3 || row.confidence === 4 || (row.confidence <= 2 && row.severity === "CRITICAL" && /\bP0\b/i.test(row.summary))) && fromDomain(row));
+        const count = (severity: string) => new Set(appendix.filter((row) => row.severity === severity)
+            .map((row) => JSON.stringify([row.path, row.line, row.summary]))).size;
+        if (count("CRITICAL") !== critical || count("INFORMATIONAL") !== informational) {
+            return undefined;
         }
     }
     if (total !== critical + informational || total < minimum || Number(summary[5]) !== score ||
