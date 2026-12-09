@@ -1,7 +1,7 @@
 /**
  * @fileoverview 按完整 Bash 命令判定 Careful 风险和具体原因
  */
-import {readFileSync} from "node:fs";
+import {readFileSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
@@ -23,10 +23,9 @@ const SAFE_CLEANUP = new RegExp(`^\\s*rm\\s+(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursi
 
 // 按顺序检查普通危险命令
 const MEDIUM_RULES: readonly [RegExp, string][] = [
-    [/\brm\s+(?:(?:-[a-zA-Z]+|--[a-z-]+)\s+)*(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(?=\s|$)/, "Destructive: recursive delete permanently removes files."],
     [/\bdrop\s+(?:table|database)\b/i, "Destructive: SQL DROP permanently deletes database objects."],
     [/\btruncate\b/i, "Destructive: SQL TRUNCATE deletes all rows from a table."],
-    [/\bgit\s+push(?=\s)[\s\S]*(?:\s-f\b|--force|\s\+\S)/, "Destructive: git force-push rewrites remote history."],
+    [/\bgit\s+push(?=\s)[\s\S]*(?:\s-f\b|--force|\s["']?\+\S)/, "Destructive: git force-push rewrites remote history."],
     [/\bgit\s+reset\s+--hard\b/, "Destructive: git reset --hard discards uncommitted changes."],
     [/\bgit\s+(?:checkout|restore)\s+\.(?=\s|[;&|]|$)/, "Destructive: discards uncommitted changes in the working tree."],
     [/\bkubectl\s+delete\b/, "Destructive: kubectl delete removes cluster resources."],
@@ -44,6 +43,29 @@ function gitOutput(cwd: string, args: readonly string[]): string {
 }
 
 /**
+ * 提取递归删除的目标，选项结束符之后的参数都按目标处理
+ * @param args 删除命令的参数
+ */
+function recursiveTargets(args: string[]): string[] | null {
+    const targets: string[] = [];
+    let recursive = false;
+    let optionsEnded = false;
+    for (let index = 0; index < args.length; index += 1) {
+        const token = args[index]!;
+        if (!optionsEnded && token === "--") {
+            optionsEnded = true;
+        } else if (!optionsEnded && token.startsWith("-")) {
+            recursive ||= /^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$/.test(token);
+        } else if (/^(?:\d*>>?|<)$/.test(token)) {
+            index += 1;
+        } else if (!/^(?:\d*>|<)/.test(token) && token !== "&") {
+            targets.push(token);
+        }
+    }
+    return recursive ? targets : null;
+}
+
+/**
  * 识别固定简单命令中的灾难性操作
  * @param command 完整 Bash 命令
  * @param cwd 命令工作目录
@@ -54,21 +76,10 @@ function highRisk(command: string, cwd: string): string | null {
     }
     const tokens = command.trim().split(/\s+/).map((token) => token.replace(/^(["'])(.*)\1$/, "$2"));
     const rmStart = tokens[0] === "rm" ? 1 : tokens[0] === "sudo" && tokens[1] === "rm" ? 2 : 0;
-    if (rmStart && tokens.some((token) => /^(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)$/.test(token))) {
-        const targets: string[] = [];
-        let optionsEnded = false;
-        for (let index = rmStart; index < tokens.length; index += 1) {
-            const token = tokens[index]!;
-            if (token === "--" && !optionsEnded) {
-                optionsEnded = true;
-            } else if (/^(?:\d*>>?|<)$/.test(token)) {
-                index += 1;
-            } else if ((optionsEnded || !token.startsWith("-")) && !/^(?:\d*>|<)/.test(token) && token !== "&") {
-                targets.push(token);
-            }
-        }
+    if (rmStart) {
+        const targets = recursiveTargets(tokens.slice(rmStart));
         const roots = ["/", "//", "/*", "~", "~/", "$HOME", "$HOME/", "${HOME}", "${HOME}/"];
-        if (targets.length > 0 && targets.every((target) => roots.includes(target))) {
+        if (targets?.length && targets.every((target) => roots.includes(target))) {
             return "HIGH: recursive delete of / or the whole home directory is blocked.";
         }
     }
@@ -142,14 +153,22 @@ function patternReason(command: string, file: string): string | null {
  * @param cwd 命令工作目录
  */
 function additiveReason(command: string, cwd: string): string | null {
-    const stateRoot = process.env.PARAX_STATE_ROOT ?? join(process.env.HOME ?? homedir(), ".parax");
+    const stateRoot = process.env.PARAX_STATE_ROOT || join(process.env.HOME ?? homedir(), ".parax");
     const global = patternReason(command, join(stateRoot, "careful-patterns.txt"));
     if (global) {
         return global;
     }
+    try {
+        statSync(join(stateRoot, "projects"));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return null;
+        }
+        throw error;
+    }
     let slug: string;
     try {
-        slug = deriveSlug(cwd);
+        slug = deriveSlug(cwd, false);
     } catch {
         return null;
     }
@@ -164,12 +183,12 @@ function additiveReason(command: string, cwd: string): string | null {
  * @param command Bash 命令或空值
  * @param cwd 命令工作目录
  */
-export function checkCareful(command: string | null, cwd = process.cwd()): {verdict: CarefulVerdict; reason: string} {
+export function checkCareful(command: string | null, cwd = process.cwd()): {verdict: CarefulVerdict; reason: string; checkFailed?: true} {
     if (!command?.trim()) {
         return {verdict: CAREFUL_VERDICT.PASS, reason: ""};
     }
     try {
-        if (/\$\{IFS\}|\$IFS|\$\([^)]*base64\s+(?:-d|--decode)[^)]*\)|base64\s+(?:-d|--decode)[^|]*\|\s*(?:sh|bash)\b/.test(command)) {
+        if (/\$\{IFS\}|\$IFS\b|\$\([^)]*base64\s+(?:-d|--decode)[^)]*\)|base64\s+(?:-d|--decode)[^|]*\|\s*(?:sh|bash)\b/.test(command)) {
             return {verdict: CAREFUL_VERDICT.MEDIUM, reason: "Shell obfuscation detected: IFS expansion or base64-to-shell."};
         }
         const high = highRisk(command, cwd);
@@ -178,6 +197,16 @@ export function checkCareful(command: string | null, cwd = process.cwd()): {verd
         }
         if (!command.includes("\n") && SAFE_CLEANUP.test(command)) {
             return {verdict: CAREFUL_VERDICT.PASS, reason: ""};
+        }
+        // 跳过行尾注释，保留引号和转义字符里的井号
+        const rmText = command.replace(/\\.|"(?:[^"\\]|\\.)*"|'[^']*'|(^|[ \t;&|])#[^\n]*/gm,
+            (part, separator) => separator ?? part);
+        for (const match of rmText.matchAll(/\brm["']?\s+/g)) {
+            const args = rmText.slice(match.index + match[0].length).split(/[;&|\n]/, 1)[0]!;
+            const tokens = args.match(/"(?:[^"\\]|\\.)*"|'[^']*'|\S+/g) ?? [];
+            if (recursiveTargets(tokens.map((token) => token.replace(/^(["'])(.*)\1$/, "$2")))) {
+                return {verdict: CAREFUL_VERDICT.MEDIUM, reason: "Destructive: recursive delete permanently removes files."};
+            }
         }
         for (const [pattern, reason] of MEDIUM_RULES) {
             if (pattern.test(command)) {
@@ -189,6 +218,7 @@ export function checkCareful(command: string | null, cwd = process.cwd()): {verd
     } catch (error) {
         return {
             verdict: CAREFUL_VERDICT.MEDIUM,
+            checkFailed: true,
             reason: `Safety checks could not complete: ${(error as Error).message}`,
         };
     }

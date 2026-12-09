@@ -4,7 +4,7 @@
 
 `careful` 为当前宿主会话的 Bash 命令增加破坏性操作检查。普通危险命令进入 `MEDIUM`，等待用户决定；少量可明确识别的灾难性简单命令进入 `HIGH`，在本次保护会话中拒绝；没有命中规则时返回 `PASS`。
 
-检查发生在命令执行前。它处理宿主交给 Hook 的命令文本，不能替代宿主权限、操作系统隔离或调用方自己的授权。`PASS` 只表示 Careful 没有追加限制；用户同意一条 `MEDIUM` 命令，也只授权那条命令。
+检查发生在命令执行前。Hook 检查宿主传入的命令文本。宿主权限、操作系统隔离和调用方授权仍各自生效。`PASS` 只表示 Careful 没有追加限制；用户同意一条 `MEDIUM` 命令，也只授权那条命令。
 
 本入口可独立使用。用户正在执行哪个 Skill、是否有 Plan、上游是否完成或交付部分产物，都不改变这里的命令判定。`freeze` 管理编辑目录边界；Careful 的启用、单次批准和会话清理保持该边界的原有状态。
 
@@ -28,11 +28,11 @@
 | 权限结果 | 共享命令规则和宿主适配 | Claude 或 Codex | `PASS`、`MEDIUM`、`HIGH` 按下文转换成宿主真正识别的输出 |
 | 会话范围 | Claude 由宿主管理本 Skill 挂载的会话作用域；Codex 由会话 Hook 记录 | 同一宿主、同一会话的后续事件 | 启用后持续生效；会话结束时 Claude 由宿主结束挂载，Codex 在 `SessionEnd` 清理当前会话状态 |
 
-可明确识别的非 Bash 检查事件、未激活会话，以及合法 Bash 事件中缺少命令、命令为空或不是字符串的输入，均不追加 Careful 命令限制；其他 Hook 仍按各自职责处理。
+可明确识别的非 Bash 检查事件、未激活会话，以及合法 Bash 事件中缺少命令、命令为空或类型有误的输入，均不追加 Careful 命令限制；其他 Hook 仍按各自职责处理。
 
-Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex 的共享 Hook 先校验原生事件：空原始输入、损坏输入或无法识别的事件返回 block，说明检查未完成，不签发 token。依赖不可用或无法完成本次必要命令检查时，按 MEDIUM 处理，而不是声称检查通过。
+Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex 的共享 Hook 先校验原生事件：空原始输入、损坏输入或无法识别的事件以 `[parax]` 原因返回 block，说明检查未完成，不签发 token。依赖不可用或无法完成本次必要命令检查时，按 MEDIUM 处理并说明实际原因。
 
-不能确认激活成功、会话身份或清理结果时，报告实际限制；不声称保护已启用或已解除。其他会话的状态不能充当当前会话的激活依据。
+激活、会话身份或清理结果未确认时，报告实际限制。激活依据必须来自当前会话。
 
 ## Flow
 
@@ -41,9 +41,9 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
 
 用户原任务（有 Plan、无 Plan、部分上游均适用）→ 启用请求
  ├─ Claude：Skill(parax:careful) → 宿主挂载本 Skill frontmatter 的 Bash Hook，作用域为当前会话
- └─ Codex：careful-enable 控制命令 → 已安装的 Hook 记录当前会话，写入并读回成功后通过原生 additionalContext 返回本次启用确认
+ └─ Codex：careful-enable 控制命令 → 已安装的 Hook 记录当前会话，原子写入成功后通过原生 additionalContext 返回本次启用确认
  → 核对本宿主的激活结果
-      ├─ 激活未确认 → 报告限制，不能宣称保护生效
+      ├─ 激活未确认 → 保留原任务，报告保护尚未确认
       └─ 激活确认 → 说明保护范围，回到用户原任务
 
 后续 Hook 事件
@@ -93,7 +93,7 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
                 └─ 用户批准 → careful-approve <token>
                      ├─ token 不匹配当前 pending → block，保持未批准
                      └─ token 匹配 → 原命令只重试一次，先重新判定
-                          ├─ HIGH → 拒绝，旧批准不能越过 HIGH
+                          ├─ HIGH → 拒绝，旧批准仍受 HIGH 限制
                           ├─ MEDIUM 且准确 token 相符 → 消费一次批准，再交宿主原权限
                           ├─ MEDIUM 且批准不符 → 继续 block，等待该命令的真实批准
                           └─ PASS → 如有该命令的相符批准则一并消费，再交宿主原权限
@@ -109,7 +109,7 @@ Codex 使用已安装的用户级 `PreToolUse(Bash)` 和 `SessionEnd` Hook。入
 bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 ```
 
-控制 CLI 发出请求，实际状态由收到该事件的 Hook 写入：Hook 原子写入并读回本会话的 careful 记录，成功后通过原生 `hookSpecificOutput.additionalContext` 返回本次启用确认，返回方式与 [Freeze](freeze-doc.md) 的启用确认相同，内容为 mode=careful、active=true 和本会话 session_id；项目认不出来不影响启用。Hook 只把安装目录中该入口的完整独立调用当作控制命令，显示命令的文字、其他脚本和复合命令都按普通 Bash 检查。入口只认当前这次调用的原生确认；CLI 返回的 `activation requested`、普通输出或之前的反馈都不能代替它。缺失宿主接线或激活未确认时说明限制，保留用户原任务，不伪称已经保护后续命令。
+控制 CLI 发出请求，实际状态由收到该事件的 Hook 写入：Hook 原子写入本会话的 careful 记录，成功后通过原生 `hookSpecificOutput.additionalContext` 返回本次启用确认，返回方式与 [Freeze](freeze-doc.md) 的启用确认相同，内容为 mode=careful、active=true 和本会话 session_id；项目认不出来不影响启用。Hook 只把安装目录中该入口的完整独立调用当作控制命令，显示命令的文字、其他脚本和复合命令都按普通 Bash 检查。入口只认当前这次调用的原生确认。CLI 返回的 `activation requested` 和普通输出只表明已发出请求，之前的回执属于之前的调用。缺失宿主接线或激活未确认时说明限制，保留用户原任务，不伪称已经保护后续命令。
 
 激活不预先批准任何危险操作。重复启用不延长某条命令的批准范围。Claude 的会话作用域由宿主管理；Codex 按会话保存状态，结束当前会话时清理这个会话的状态目录（同一目录里还有 Freeze 的启用记录，一起清理）。其他会话的状态和项目边界不受影响；新会话需要自己的启用请求。
 
@@ -119,20 +119,20 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 按完整输入依次执行：JSON 解析与事件识别 → 当前会话范围 → 完整命令提取 → 混淆形态 → `HIGH` → 生成目录例外 → `MEDIUM` 内置规则 → 附加规则 → `PASS`。任何较早的明确结果结束本次判定。
 
-这里的“简单命令”仅指固定检查可直接识别的形式。含分号、`&&`、`||`、管道或换行的命令不进入 `HIGH`，而是继续按完整文本检查 `MEDIUM`；不能因此放行，也不能只检查末尾一条子命令。
+这里的“简单命令”仅指固定检查可直接识别的形式。含分号、`&&`、`||`、管道或换行的命令跳过 `HIGH`，继续检查整条命令的 `MEDIUM` 风险。
 
 ### Obfuscated Shell Text
 
-`${IFS}`、`$IFS`、含 base64 解码的命令替换，以及 `base64 -d` / `--decode` 后管道交给 `sh` 或 `bash` 的形态，进入 `MEDIUM`。检查只识别文本并说明原因，不执行命令替换、解码结果或模式文件内容。
+`${IFS}`、完整变量名 `$IFS`（如 `$IFS_FOO` 属于其他变量）、含 base64 解码的命令替换，以及 `base64 -d` / `--decode` 后管道交给 `sh` 或 `bash` 的形态，进入 `MEDIUM`。检查只识别文本并说明原因，不执行命令替换、解码结果或模式文件内容。
 
 ### High Risk
 
 `HIGH` 只有以下两类，均须满足简单命令条件：
 
-1. **递归删除整棵根目录或家目录。** 固定可识别的 `rm` 或 `sudo rm` 带 `-r`、`-R` 或 `--recursive`；去除可识别的选项和重定向装饰后，所有目标均属于 `/`、`//`、`/*`、`~`、`~/`、`$HOME`、`$HOME/`、`${HOME}`、`${HOME}/`。允许识别一层包裹引号。混入其他目标、只是家目录下的子目录或无法确定目标集合时，继续按 `MEDIUM` 规则判断。
-2. **强推默认分支。** 固定可识别的 `git push` 使用 `-f`、`--force` 或加号 refspec，且可确定目标是默认分支。默认分支先取本地 `refs/remotes/origin/HEAD`；缺席时依次检查 `refs/remotes/origin/main`、`refs/remotes/origin/master`。保留 `release/2.0` 这类完整名称，按字面目标比较；`+main`、`+HEAD:main`、`HEAD:main` 及一层包裹引号按目标分支判定。只有 force 参数的裸 `git push`，在当前分支就是已确定默认分支时进入 `HIGH`。不能确定默认分支时保留普通强推警告。
+1. **递归删除整棵根目录或家目录。** 固定可识别的 `rm` 或 `sudo rm` 带 `-r`、`-R` 或 `--recursive`；`--` 之前均可识别递归选项，`--` 之后的参数按操作数处理。去除可识别的选项和重定向装饰后，所有目标均属于 `/`、`//`、`/*`、`~`、`~/`、`$HOME`、`$HOME/`、`${HOME}`、`${HOME}/`。允许识别一层包裹引号。混入其他目标、只是家目录下的子目录或无法确定目标集合时，继续按 `MEDIUM` 规则判断。
+2. **强推默认分支。** 固定可识别的 `git push` 使用 `-f`、`--force` 或加号 refspec，且可确定目标是默认分支。默认分支先取本地 `refs/remotes/origin/HEAD`；缺席时依次检查 `refs/remotes/origin/main`、`refs/remotes/origin/master`。保留 `release/2.0` 这类完整名称，按字面目标比较；`+main`、`+HEAD:main`、`HEAD:main` 及一层包裹引号按目标分支判定。只有 force 参数的裸 `git push`，在当前分支就是已确定默认分支时进入 `HIGH`。默认分支未知时保留普通强推警告。
 
-`--force-with-lease` 本身不触发 `HIGH`；命令另带 `-f`、`--force` 或加号强推 refspec 时，仍判断那些显式强推形式。`HIGH` 不是可被同一条确认覆盖的普通警告。模型不能通过改写命令、切换宿主或自行关闭保护来绕过拒绝。
+`--force-with-lease` 本身不触发 `HIGH`；命令另带 `-f`、`--force` 或加号强推 refspec 时，仍判断那些显式强推形式。`HIGH` 直接拒绝。模型须保留原命令与当前宿主的保护设置。
 
 ### Safe Cleanup
 
@@ -140,7 +140,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 `node_modules`、`.next`、`dist`、`__pycache__`、`.cache`、`build`、`.turbo`、`coverage`。
 
-允许路径前缀、多个生成目录目标和大写 `-R`。以整条命令匹配例外；包含命令串联、管道、注释、换行、反引号或 `$()` 命令替换的文本不能借一个生成目录后缀获得例外。普通 `$VAR` 路径前缀同样可以匹配；前面的混淆检查仍有优先权。例外未命中就继续判定，不能把“不能证明安全”直接当作 `PASS`。
+允许路径前缀、多个生成目录目标和大写 `-R`。以整条命令匹配例外；包含命令串联、管道、注释、换行、反引号或 `$()` 命令替换的文本继续接受普通检查，哪怕结尾是生成目录。普通 `$VAR` 路径前缀同样可以匹配；前面的混淆检查仍有优先权。例外未命中就继续判定。
 
 ### Medium Risk
 
@@ -161,16 +161,16 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 ### Additive Patterns
 
-`STATE_ROOT` 是 ParaX 的状态目录，默认 `~/.parax`；已设置 `PARAX_STATE_ROOT` 时使用它的值。附加规则的正式位置为：
+`STATE_ROOT` 是 ParaX 的状态目录，默认 `~/.parax`；`PARAX_STATE_ROOT` 非空时使用它的值。附加规则的正式位置为：
 
 - 全局：`${STATE_ROOT}/careful-patterns.txt`。
 - 当前项目：`${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`；`SLUG` 按项目识别规则从本次工作目录定位。
 
-每行一条 POSIX ERE。先全局、后当前项目，第一条有效匹配结束检查并进入 `MEDIUM`。空行、以 `#` 开头的注释和无效正则行跳过。缺席的文件跳过；项目身份不可确定时只使用全局文件，不能选取另一个项目。
+每行一条 POSIX ERE。先全局、后当前项目，第一条有效匹配结束检查并进入 `MEDIUM`。空行、以 `#` 开头的注释和无效正则行跳过。缺席的文件跳过；项目目录缺席或身份未知时只使用全局文件。项目识别不写缓存。
 
-这些文件在内置危险规则没有命中时才参与匹配。它们只能增加警告，不能取消 `HIGH` 或覆盖内置警告；已命中的生成目录清理例外按前面的顺序结束判断。文件存在但无法正常读取或匹配过程失败时，说明检查不完整并进入 `MEDIUM`。
+这些文件在内置危险规则没有命中时才参与匹配。它们用于追加警告，原有 `HIGH` 和内置警告仍生效；已命中的生成目录清理例外按前面的顺序结束判断。文件存在但无法正常读取或匹配过程失败时，说明检查不完整并进入 `MEDIUM`。
 
-模式按 POSIX ERE（`grep -E`）语义匹配。读取模式文件不执行其中的文本，也不自动创建或修改用户规则。
+模式按 POSIX ERE（`grep -E`）语义匹配，退出码 1 或 2 时继续下一条。读取模式文件不执行其中的文本，也不自动创建或修改用户规则。
 
 ## Host Decisions
 
@@ -188,19 +188,19 @@ Claude 的 `PASS` 输出 `{}`；`MEDIUM` 与 `HIGH` 使用同一 JSON 包装，�
 
 决定必须位于 `hookSpecificOutput` 内，原因字符串正确 JSON 编码。命中规则时给具体原因；未能检查时说明未能检查，不把检查失败伪装成已匹配某种危险操作。普通警告批准、拒绝或未回答后，Careful 都继续保持会话激活状态。
 
-Codex 的 `PASS` 输出 `{}`；需要暂停或拒绝时输出：
+Codex 包装器缺少 Bun 或运行崩溃时以 stderr 说明原因并退出 2；`SessionEnd` 清理失败保留原非零退出码、stderr 原因和空 stdout。Codex 的 `PASS` 输出 `{}`；需要暂停或拒绝时输出：
 
 ```json
 {"decision":"block","reason":"[careful] <specific reason>"}
 ```
 
-`MEDIUM` 使用“准确命令、一次批准、原样重试一次”的宿主适配。检查失败且无法取得准确命令时，只返回说明限制的 block，不签发 token；取得准确输入后重新走正常检查。先由 Hook 保存待批准命令，再向用户展示准确命令和风险。用户明确同意后，原样执行 Hook 本次返回的独立批准命令，其中已填入安装路径和本次 token。命令格式如下：
+`MEDIUM` 使用“准确命令、一次批准、原样重试一次”的宿主适配。检查失败且无法取得准确命令时，只返回说明限制的 block，不签发 token；取得准确输入后重新走正常检查。先由 Hook 保存待批准命令，再向用户展示准确命令和原因。检查失败时说明未完成的检查，命中危险规则时说明具体风险。用户明确同意后，原样执行 Hook 本次返回的独立批准命令，其中已填入安装路径和本次 token。命令格式如下：
 
 ```bash
 bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 ```
 
-`careful-approve` 同样只认安装目录中该入口的完整独立调用。批准必须对应当前会话中正在等待的准确 token。错 token、拒绝或未回答都不构成批准。重试时重新判定原命令：`HIGH` 始终拒绝；仍为 `MEDIUM` 时，完整命令和 token 均匹配才使用这次批准并清除两条记录，随后交给宿主处理。若重试变为 `PASS`，清除与该命令相符的批准和待批准记录后，交给宿主处理。其他命令按各自的判定结果处理，不使用这次批准。批准控制 CLI 的成功输出只代表控制请求，实际放行由 Hook 判定。重试后的其他命令仍按正常规则检查。
+`careful-approve` 同样只认安装目录中该入口的完整独立调用。批准必须对应当前会话中正在等待的准确 token。token 有误、用户拒绝或未回答时保留未批准状态。重试时重新判定原命令：`HIGH` 始终拒绝；仍为 `MEDIUM` 时，完整命令和 token 均匹配才使用这次批准并清除两条记录，随后交给宿主处理。若重试变为 `PASS`，清除与该命令相符的批准和待批准记录后，交给宿主处理。其他命令按各自的判定结果处理，不使用这次批准。批准控制 CLI 的成功输出只代表控制请求，实际放行由 Hook 判定。重试后的其他命令仍按正常规则检查。
 
 `HIGH` 使用相同的 Codex `block` 输出表达拒绝，不签发可用于这次 HIGH 重试的批准。两宿主权限输出不同，三种业务结果及先检查后执行的顺序相同。
 
@@ -213,7 +213,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | 同一 Codex 会话目录的 `approved` | 准确 token 和末尾换行 | 已获用户批准的控制事件 | 相符的获批命令通过本次 Careful 检查时消费一次；SessionEnd 清理 |
 | 两处 `careful-patterns.txt` | 一行一条模式 | 用户维护 | 检查时按全局、当前项目顺序只读消费 |
 
-`session-key` 由当前会话编号转换为可安全用作目录名的字符串。每条待批准记录保存准确命令和本次请求的 token；批准时匹配当前 pending 的 token，重试时逐字比较命令原文。
+`session-key` 由当前会话编号转换为可安全用作目录名的字符串。每条待批准记录保存准确命令和本次请求的 token；批准时匹配当前 pending 的 token，命令未变且尚未批准时沿用原记录。重试时逐字比较命令原文，相符时才读取批准。
 
 TS 负责以原子方式写入会话文件。模型不拼造另一个会话的目录或 token。读取、写入或清理失败时保留真实错误和未确认状态，不把失败返回视为成功启用、成功批准或成功解除。
 
@@ -222,10 +222,10 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
 | Claude 准确启用请求 | 挂载本会话的 Bash 检查 | 本 Skill frontmatter 的 Hook，会话作用域由宿主管理 | 后续另一轮 Bash 仍接受检查 |
-| Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求；Hook 写入并读回后返回原生启用确认 | 只认本次原生确认，不只看 CLI exit 0 |
+| Codex 启用请求 | 通过已安装的 Hook 激活 | `careful-enable` 只发控制请求；Hook 原子写入成功后返回原生启用确认 | 只认本次原生确认，不只看 CLI exit 0 |
 | 重复启用 | 保持激活 | Claude 沿用同一会话的挂载，Codex 使用同一会话标记 | 不产生另一会话或通用批准 |
 | 显示文字、其他脚本或复合命令里出现控制命令 | 不当作启用或批准 | 只识别完整的规范入口调用，其余按普通 Bash 检查 | 不借控制分支放行同一条命令里的其他内容 |
-| 宿主接线、身份或激活未确认 | 说明保护限制 | 不宣称生效；必要检查不能完成时进入 MEDIUM | 缺失接线、错误身份不冒充成功 |
+| 宿主接线、身份或激活未确认 | 说明保护限制 | 不宣称生效；必要检查失败时进入 MEDIUM | 缺失接线、错误身份不冒充成功 |
 | 会话结束 | Claude 由宿主结束挂载；Codex 清理当前会话 | Codex 的 SessionEnd 删除本会话安全状态 | 后续新会话不继承激活，其他会话保持原状 |
 | 清理失败 | 保留未确认解除 | 报告真实失败 | 不声称已清理，不扩大删除范围 |
 | 空原始输入 | Claude PASS；Codex block | Claude 返回 `{}`；Codex 共享入口说明事件无法解析，不签发 token | 分别验证两宿主的结果 |
@@ -241,7 +241,7 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | origin/HEAD 缺席 | 依序取本地默认引用 | `origin/main`，再 `origin/master` | 不截断分支名，不做网络更新 |
 | 默认分支不可确定或强推非默认分支 | MEDIUM | 保留普通强推规则 | 无 Git 上下文不清除强推警告 |
 | 默认分支上的裸强推 | HIGH | 仅 force 参数且当前分支等于默认分支 | 非默认分支同形命令仍 MEDIUM |
-| 复合命令 | 不进入 HIGH，继续完整文本判断 | 分号、串联、管道、换行排除 HIGH | 保留 MEDIUM，不能借安全后缀通过 |
+| 复合命令 | 不进入 HIGH，继续完整文本判断 | 分号、串联、管道、换行排除 HIGH | 按整条命令检查 MEDIUM |
 | 单独 --force-with-lease 形式 | 不进入 HIGH，普通 force 告警 | 与额外显式 force 或加号形式分开 | 只排除 HIGH，不写成永远 PASS |
 | 单条生成目录清理完整匹配 | PASS | 固定八类目录及完整命令形态 | 多目标、大写 R、路径前缀；混入危险目标不适用 |
 | 未命中清理例外 | 继续 MEDIUM | 按完整文本匹配八类内置规则 | 第一条匹配返回具体风险 |
@@ -254,7 +254,7 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | MEDIUM 被拒或未回答 | 保持未批准和会话保护 | 不执行命令、不自动重试 | 不伪记批准或解除 |
 | Codex token 不匹配当前 pending | block | 不写成功批准 | 准确待批准命令不被错 token 放行 |
 | Codex MEDIUM 获批且原命令重试 | 先重判，再消费相符批准 | `careful-approve`，原样重试一次 | 改变命令不复用批准；相符重试只消费一次 |
-| 重试变为 HIGH | 拒绝 | 先判 HIGH，再考虑普通批准 | 任何旧批准不能越过 HIGH |
+| 重试变为 HIGH | 拒绝 | 先判 HIGH，再考虑普通批准 | 任何旧批准仍受 HIGH 限制 |
 | 重试变为 PASS | 交宿主原权限 | 消费该命令相符的批准及 pending；不动不相符的批准 | 一次批准不残留到后续调用 |
 | Codex 检查失败且没有准确命令 | block 并说明限制 | 不签发 token；取得准确输入后重新检查 | 不猜造命令、token 或批准 |
 | HIGH | 本次保护中拒绝 | Claude deny；Codex block 且不签发可批准重试 | 与 MEDIUM 的“先暂停再批准”分开 |
@@ -272,7 +272,7 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | Codex 注册 | `lib/codex-hooks.ts` 的安装接线 | Bash 与 SessionEnd 指向已安装运行时；共享文件里其他 Hook 各管各的职责 |
 | Codex 正文改写 | 公共 `rewriteCodexSafetySkill`，见 [Host Documents](scripts/host-docs.md) | 在宿主改写阶段输出与三种结果一致的实际执行说明 |
 
-宿主转换不能把 HIGH 改成可批准的普通警告，也不能把检查失败写成已检查通过。
+宿主转换保留 HIGH 拒绝，并如实报告检查失败。
 
 ## Verification
 

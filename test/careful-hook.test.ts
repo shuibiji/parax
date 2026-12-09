@@ -2,9 +2,9 @@
  * @fileoverview 用隔离输入验证 Careful 的命令规则和 Claude 权限输出
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {rewriteClaudeSkill} from "../setup.ts";
@@ -60,7 +60,7 @@ function runHook(input: unknown): HookOutput {
  * @param command Bash 命令或其他输入值
  * @param cwd 本次命令工作目录
  */
-function commandResult(command: unknown, cwd = sandbox): HookOutput {
+function commandResult(command: unknown, cwd: unknown = sandbox): HookOutput {
     return runHook({
         hook_event_name: "PreToolUse",
         tool_name: "Bash",
@@ -189,7 +189,7 @@ describe("Careful command policy", () => {
     });
 
     test.each([
-        "rm -rf /", "sudo rm -R /", "rm --recursive ~", "rm -rf ~/", "rm -rf $HOME",
+        "rm -rf /", "sudo rm -R /", "rm / -rf", "rm -r -- /", "rm --recursive ~", "rm -rf ~/", "rm -rf $HOME",
         "rm -rf $HOME/", "rm -rf ${HOME}", "rm -rf ${HOME}/", "rm -rf //", "rm -rf /*",
         'rm -rf "/"', "rm -rf '~'", "rm -rf --no-preserve-root /", "rm -rf / --no-preserve-root",
         "rm -rf / 2>/dev/null", "rm -rf / $HOME",
@@ -205,7 +205,7 @@ describe("Careful command policy", () => {
         "rm -rf node_modules || rm -rf /", "rm -rf / # rm -rf node_modules",
         "rm -rf node_modules\nrm -rf /", "cd app && rm -rf node_modules",
         "rm -rf $(./wipe-all)/node_modules", "rm -rf `./wipe-all`/node_modules",
-        'bash -c "rm -rf /"', "rm -rf dist | cat", "rm -fR /var/data", "rm -rf distcoverage", "rm -rf data>tmp/dist", "rm -f -r /var/data",
+        'bash -c "rm -rf /"', "rm -rf dist | cat", "rm /foo -rf", "cd app && rm /foo -rf", "rm -fR /var/data", "rm -rf distcoverage", "rm -rf data>tmp/dist", "rm -f -r /var/data",
     ])("keeps uncertain or compound deletion at MEDIUM: %s", (command) => {
         const result = commandResult(command).hookSpecificOutput!;
         expect(result.permissionDecision).toBe("ask");
@@ -221,9 +221,34 @@ describe("Careful command policy", () => {
         expect(result.permissionDecisionReason).toContain("obfuscation");
     });
 
+    test("ends rm arguments at a background separator", () => {
+        expect(commandResult("rm old.txt & date -r README.md")).toEqual({});
+    });
+
+    test("asks for a plus refspec with either quote placement", () => {
+        for (const command of ['git push origin +"feature"', 'git push origin "+feature"']) {
+            const result = commandResult(command).hookSpecificOutput;
+            expect(result?.permissionDecision, command).toBe("ask");
+            expect(result?.permissionDecisionReason).toContain("force-push");
+        }
+    });
+
+    test("treats a quoted file name containing -r as one operand", () => {
+        expect(commandResult('rm "report -r draft"')).toEqual({});
+    });
+
+    test("ignores recursive flags in comments but keeps quoted file names and later commands", () => {
+        expect(commandResult("rm file # -r")).toEqual({});
+        expect(commandResult("rm file # rm -r other")).toEqual({});
+        for (const command of ['rm "file # tag" -r', "rm file # note\nrm other -r"]) {
+            expect(commandResult(command).hookSpecificOutput?.permissionDecision).toBe("ask");
+        }
+    });
+
     test("leaves commands outside the built-in families to additive rules", () => {
         for (const command of ["rm --force file", "DROP SCHEMA public", "docker container rm box",
-            "docker rmi -f image", "docker volume rm volume", "docker network rm network", "rm -- / -r"]) {
+            "docker rmi -f image", "docker volume rm volume", "docker network rm network", "rm -- / -r",
+            "rm > -r /", "rm /foo -- -r", "echo $IFS_FOO"]) {
             expect(commandResult(command), command).toEqual({});
         }
     });
@@ -286,7 +311,8 @@ describe("Careful default-branch force pushes", () => {
         repository();
         for (const command of [
             "git push --force-with-lease origin main", "git push -f origin feature",
-            "git push origin +feature", "cd elsewhere && git push --force origin main",
+            "git push origin +feature", 'git push origin "+HEAD:feature"', "git push origin '+feature'",
+            "cd elsewhere && git push --force origin main",
             "git push --force main feature", "git push origin +feature main",
         ]) {
             expect(commandResult(command).hookSpecificOutput?.permissionDecision, command).toBe("ask");
@@ -306,6 +332,22 @@ describe("Careful additive patterns", () => {
         expect(result.permissionDecision).toBe("ask");
         expect(result.permissionDecisionReason).toContain("terraform[[:space:]]+destroy");
         expect(commandResult("ls -la")).toEqual({});
+    });
+
+    test("reads project rules without creating a slug cache and uses HOME for an empty state root", () => {
+        env.PARAX_PROJECT_SLUG = "";
+        env.PARAX_STATE_ROOT = "";
+        expect(commandResult("git status")).toEqual({});
+        const state = join(sandbox, ".parax");
+        expect(existsSync(state)).toBe(false);
+        const project = join(state, "projects", basename(sandbox));
+        mkdirSync(project, {recursive: true});
+        writeFileSync(join(project, "careful-patterns.txt"), "custom command\n");
+        for (const cwd of [sandbox, "", 42]) {
+            expect(commandResult("custom command", cwd).hookSpecificOutput?.permissionDecisionReason)
+                .toContain("Project rule matched: custom command");
+        }
+        expect(existsSync(join(state, "slug-cache"))).toBe(false);
     });
 
     test("checks global rules before the current project's rules", () => {
@@ -331,6 +373,16 @@ describe("Careful additive patterns", () => {
         expect(commandResult("rm -rf data").hookSpecificOutput?.permissionDecisionReason)
             .toContain("recursive delete");
         expect(commandResult("rm -rf dist")).toEqual({});
+    });
+
+    test("reports a project directory lookup error other than ENOENT", () => {
+        const state = env.PARAX_STATE_ROOT!;
+        mkdirSync(state);
+        writeFileSync(join(state, "file"), "");
+        symlinkSync(join(state, "file", "child"), join(state, "projects"));
+        const result = commandResult("git status").hookSpecificOutput;
+        expect(result?.permissionDecision).toBe("ask");
+        expect(result?.permissionDecisionReason).toContain("ENOTDIR");
     });
 
     test("asks if a present rules file cannot be read", () => {

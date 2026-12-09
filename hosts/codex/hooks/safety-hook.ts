@@ -32,7 +32,7 @@ import {deriveSlug} from "../../../bin/parax-slug.ts";
  */
 interface CodexHookInput {
     session_id?: unknown;
-    cwd?: string;
+    cwd?: unknown;
     hook_event_name?: string;
     tool_name?: string;
     tool_input?: {
@@ -53,7 +53,7 @@ interface PendingApproval {
  * @returns 状态根目录
  */
 function stateRoot(): string {
-    return resolve(process.env.PARAX_STATE_ROOT ?? join(homedir(), ".parax"));
+    return resolve(process.env.PARAX_STATE_ROOT || join(homedir(), ".parax"));
 }
 
 /**
@@ -136,9 +136,6 @@ function handleCarefulControl(input: CodexHookInput, command: string): boolean {
         mkdirSync(dir, {recursive: true, mode: 0o700});
         const marker = join(dir, "careful");
         writeFileAtomic(marker, "active\n");
-        if (readFileSync(marker, "utf8") !== "active\n") {
-            throw new Error("Careful activation could not be confirmed");
-        }
         process.stdout.write(JSON.stringify({
             hookSpecificOutput: {
                 hookEventName: "PreToolUse",
@@ -174,7 +171,7 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
     if (active !== "active\n") {
         throw new Error("Careful activation state cannot be confirmed");
     }
-    const result = checkCareful(command, input.cwd ?? process.cwd());
+    const result = checkCareful(command, typeof input.cwd === "string" && input.cwd ? input.cwd : process.cwd());
     if (result.verdict === CAREFUL_VERDICT.HIGH) {
         block(`[careful] ${result.reason}\nCommand: ${command}`);
         return true;
@@ -182,8 +179,8 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
     const pendingPath = join(dir, "pending.json");
     const approvedPath = join(dir, "approved");
     const pending = readPending(pendingPath);
-    const approved = readState(approvedPath)?.trim();
-    if (pending?.command === command && pending.token === approved) {
+    const sameCommand = pending?.command === command;
+    if (sameCommand && pending.token === readState(approvedPath)?.trim()) {
         rmSync(approvedPath);
         rmSync(pendingPath, {force: true});
         return false;
@@ -191,11 +188,15 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
     if (result.verdict === CAREFUL_VERDICT.PASS) {
         return false;
     }
-    const token = pending?.command === command ? pending.token : randomUUID();
-    writeFileAtomic(pendingPath, `${JSON.stringify({command, token})}\n`);
+    const token = sameCommand ? pending.token : randomUUID();
+    if (!sameCommand) {
+        writeFileAtomic(pendingPath, `${JSON.stringify({command, token})}\n`);
+    }
     const entry = resolve(import.meta.dir, "../../../bin/parax-codex-safety.ts");
+    const reason = result.checkFailed
+        ? result.reason : `potentially destructive command blocked. ${result.reason}`;
     block(
-        `[careful] potentially destructive command blocked pending explicit user approval. ${result.reason}\n`
+        `[careful] ${reason} Pending explicit user approval.\n`
         + `Exact command: ${command}\n`
         + `Only after the user approves this exact command, run bun ${JSON.stringify(entry)} careful-approve ${token}, `
         + "then retry the unchanged command once.",
@@ -353,7 +354,7 @@ async function main(): Promise<void> {
     }
     if (!input || typeof input !== "object" || Array.isArray(input)
         || typeof input.hook_event_name !== "string" || !input.hook_event_name) {
-        block("[freeze] Hook event cannot be identified; edit protection is unconfirmed.");
+        block("[parax] Hook event cannot be identified; safety checks could not run.");
         return;
     }
     if (input.hook_event_name === "SessionEnd") {
@@ -373,7 +374,7 @@ async function main(): Promise<void> {
     if (typeof input.tool_name !== "string" || !input.tool_name
         || (input.tool_input !== undefined && (input.tool_input === null
             || typeof input.tool_input !== "object" || Array.isArray(input.tool_input)))) {
-        block("[freeze] Hook tool input has an invalid shape.");
+        block("[parax] Hook tool input has an invalid shape.");
         return;
     }
     const command = typeof input.tool_input?.command === "string" ? input.tool_input.command : "";

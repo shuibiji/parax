@@ -241,7 +241,7 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
             "bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable\n" +
             "```\n" +
             "\n" +
-            "The Hook writes and reads back this session's activation and returns the current\n" +
+            "The Hook writes this session's activation and returns the current\n" +
             "receipt through native `hookSpecificOutput.additionalContext`: `mode=careful`,\n" +
             "`active=true`, and the current `session_id`. Only that receipt confirms activation.\n" +
             "CLI exit 0, `activation requested`, ordinary stdout or an earlier receipt does not.\n" +
@@ -258,30 +258,20 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         );
         content = replaceRequired(
             content,
-            "Claude receives `{}` for PASS. MEDIUM and HIGH return `hookSpecificOutput` with\n" +
-            "`hookEventName: \"PreToolUse\"`, `permissionDecision: \"ask\"` or `\"deny\"`, and a correctly\n" +
-            "JSON-encoded `permissionDecisionReason` containing the specific reason. A MEDIUM\n" +
-            "approval concerns only this command; rejection or no answer leaves it unexecuted.\n" +
-            "Protection stays active after any of these decisions.",
-            "Codex receives `{}` for PASS and `{\"decision\":\"block\",\"reason\":\"[careful] ...\"}`\n" +
-            "for MEDIUM or HIGH. HIGH is refused and does not issue an approval token.\n" +
+            "Claude adds no restriction for PASS, asks for MEDIUM and denies HIGH. Empty input\n" +
+            "passes; malformed nonempty input prompts for approval. If a check fails, report\n" +
+            "what failed. Approval applies only to the current command; rejection or silence\n" +
+            "leaves it unexecuted. Protection stays active.",
+            "Codex lets PASS proceed and blocks HIGH without an approval token. Empty,\n" +
+            "malformed or unidentifiable native events block without a token. Report the\n" +
+            "failed check and obtain accurate input before trying again.\n" +
             "\n" +
-            "For MEDIUM with an exact command available, the Hook stores that command and a\n" +
-            "one-time approval token. Show the exact command and reason, then wait for the user's\n" +
-            "explicit approval. Rejection or no answer means no approval command and no retry.\n" +
-            "Only after approval, run the exact standalone `careful-approve <token>` invocation\n" +
-            "returned by the Hook from the installed `bin/parax-codex-safety.ts` entry. Its success\n" +
-            "output is only a control request. A token must match this session's current pending\n" +
-            "record. Retry the original command unchanged once; the Hook classifies it again.\n" +
-            "\n" +
-            "HIGH still blocks any approved retry. MEDIUM consumes approval only when the pending\n" +
-            "token, approved token and full command match. If that same command becomes PASS,\n" +
-            "consume its matching approval and pending record as well. Other ordinary commands\n" +
-            "do not consume an unrelated approval. Later commands receive normal checks.\n" +
-            "\n" +
-            "If a failed check cannot recover the exact command, block with the limitation and\n" +
-            "issue no token; obtain accurate input and check again. Never invent a command,\n" +
-            "receipt, session path or token. Protection remains active after refusal or approval.",
+            "For MEDIUM, show the exact command and the Hook's reason. Wait for explicit user\n" +
+            "approval; rejection or silence means no approval call and no retry. After approval,\n" +
+            "run the standalone `careful-approve <token>` command returned by the Hook, then\n" +
+            "retry the original command unchanged once. The Hook checks it again: HIGH still\n" +
+            "blocks, and a matching approval is consumed once for MEDIUM or PASS. Other commands\n" +
+            "do not consume that approval. Protection stays active.",
             skillName,
         );
         return content;

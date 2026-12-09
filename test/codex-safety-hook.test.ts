@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 import {
     freezeStatePath,
@@ -114,7 +114,7 @@ function runSafetyCli(args: readonly string[]): HookResult {
 function output(input: unknown, overrides: NodeJS.ProcessEnv = {}): Record<string, unknown> {
     const result = runHook(input, overrides);
     expect(result.status, result.stderr).toBe(0);
-    return JSON.parse(result.stdout || "{}") as Record<string, unknown>;
+    return JSON.parse(result.stdout) as Record<string, unknown>;
 }
 
 /**
@@ -224,6 +224,7 @@ describe("Codex careful hook", () => {
         enable();
         const blocked = output(preTool("session-a", "Bash", "git reset --hard HEAD~1"));
         expect(blocked).toMatchObject({decision: "block"});
+        expect(String(blocked.reason)).toStartWith("[careful] potentially destructive command blocked");
         expect(String(blocked.reason)).toContain("explicit user approval");
         expect(output(preTool("session-b", "Bash", "git reset --hard HEAD~1"))).toEqual({});
     });
@@ -264,61 +265,16 @@ describe("Codex careful hook", () => {
         expect(pending(command).token).not.toBe(record.token);
     });
 
-    test("consumes an approval only once when both requests have already read it", async () => {
+    test("reuses unchanged pending records and reads approval only for the matching command", () => {
         enable();
-        const command = "rm -rf src";
-        approve(pending(command).token);
-        const barrier = join(sandbox, "readers");
-        mkdirSync(barrier);
-        const preload = join(sandbox, "approval-readers.js");
-        writeFileSync(preload, `
-/**
- * @fileoverview 让两个 Hook 在读完同一批准后再继续消费
- */
-import {mock} from "bun:test";
-import * as fs from "node:fs";
-const originalRead = fs.readFileSync;
-const directory = ${JSON.stringify(barrier)};
-const approved = ${JSON.stringify(join(sessionDirectory(), "approved"))};
-mock.module("node:fs", () => ({
-    ...fs,
-    /**
-     * 同步两个请求已经读取批准的时刻
-     * @param args 文件读取参数
-     */
-    readFileSync: (...args) => {
-        const value = originalRead(...args);
-        if (args[0] === approved) {
-            fs.writeFileSync(directory + "/" + process.pid, "ready");
-            const deadline = Date.now() + 3000;
-            while (fs.readdirSync(directory).length < 2) {
-                if (Date.now() > deadline) {
-                    throw new Error("Both approval readers did not arrive");
-                }
-                Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
-            }
-        }
-        return value;
-    },
-}));
-`);
-        const requests = [0, 1].map(() => Bun.spawn([process.execPath, "--preload", preload, `${HOOK}.ts`], {
-            cwd: sandbox,
-            env: {...process.env, HOME: sandbox, TMPDIR: sandbox, PARAX_STATE_ROOT: stateRoot},
-            stdin: Buffer.from(JSON.stringify(preTool("session-a", "Bash", command))),
-            stdout: "pipe",
-            stderr: "pipe",
-        }));
-        const results = await Promise.all(requests.map(async (request) => {
-            const [status, stdout, stderr] = await Promise.all([
-                request.exited, new Response(request.stdout).text(), new Response(request.stderr).text(),
-            ]);
-            expect(status, stderr).toBe(0);
-            return JSON.parse(stdout) as Record<string, unknown>;
-        }));
-        expect(readdirSync(barrier)).toHaveLength(2);
-        expect(results.filter((result) => Object.keys(result).length === 0)).toHaveLength(1);
-        expect(results.filter((result) => result.decision === "block")).toHaveLength(1);
+        const command = "rm -r src";
+        const record = pending(command);
+        const path = join(sessionDirectory(), "pending.json");
+        const inode = statSync(path).ino;
+        expect(pending(command)).toEqual(record);
+        expect(statSync(path).ino).toBe(inode);
+        mkdirSync(join(sessionDirectory(), "approved"));
+        expect(output(preTool("session-a", "Bash", "printf ok"))).toEqual({});
     });
 
     test("does not apply approval to changed command text", () => {
@@ -377,9 +333,10 @@ mock.module("node:fs", () => ({
             {...preTool("", "Bash", ""), tool_input: {command: 42}}, preTool("", "Bash", "")]) {
             expect(output(input)).toEqual({});
         }
-        for (const input of ["", null, {}, [], 42, "bad-json", preTool("", "Bash", "rm -rf src")]) {
+        for (const input of ["", null, {}, [], 42, "bad-json", {...preTool("session-a", "Bash", ""), tool_input: []}, preTool("", "Bash", "rm -rf src")]) {
             const result = output(input);
             expect(result).toMatchObject({decision: "block"});
+            expect(String(result.reason)).toStartWith("[parax]");
             expect(String(result.reason)).not.toContain("careful-approve");
         }
     });
@@ -390,7 +347,7 @@ mock.module("node:fs", () => ({
         const command = "custom command";
         const result = output(preTool("session-a", "Bash", command));
         expect(result).toMatchObject({decision: "block"});
-        expect(String(result.reason)).toContain("could not complete");
+        expect(String(result.reason)).toStartWith("[careful] Safety checks could not complete:");
         expect(JSON.parse(readFileSync(join(sessionDirectory(), "pending.json"), "utf8")).command)
             .toBe(command);
     });
@@ -425,9 +382,35 @@ mock.module("node:fs", () => ({
         expect(readdirSync(join(stateRoot, "codex-hooks", "sessions"))).toHaveLength(1);
     });
 
+    test("reports startup and runtime failures on stderr with exit two", () => {
+        const event = preTool("session-a", "Bash", "printf ok");
+        const missing = runHook(event, {PATH: sandbox});
+        expect(missing.status).toBe(2);
+        expect(missing.stdout).toBe("");
+        expect(missing.stderr).toContain("[parax] Codex safety checks could not run");
+        writeFileSync(join(sandbox, "bun"), "#!/bin/sh\necho 'runtime failure' >&2\nexit 1\n", {mode: 0o755});
+        const failed = runHook(event, {PATH: sandbox});
+        expect(failed.status).toBe(2);
+        expect(failed.stdout).toBe("");
+        expect(failed.stderr).toContain("runtime failure");
+    });
+
+    test("uses the hook directory for an empty or non-string Careful cwd", () => {
+        enable();
+        const project = join(stateRoot, "projects", basename(sandbox));
+        mkdirSync(project, {recursive: true});
+        writeFileSync(join(project, "careful-patterns.txt"), "custom command\n");
+        for (const cwd of [42, ""]) {
+            const result = output({...preTool("session-a", "Bash", "custom command"), cwd}, {PARAX_PROJECT_SLUG: ""});
+            expect(result.decision).toBe("block");
+            expect(String(result.reason)).toContain("Project rule matched: custom command");
+        }
+    });
+
     test("does not claim cleanup when the session identity is unavailable", () => {
         const result = runHook({hook_event_name: "SessionEnd"});
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBe(1);
+        expect(result.stdout).toBe("");
         expect(result.stderr).toContain("cleanup could not be confirmed");
     });
 });

@@ -4,7 +4,6 @@
 import {afterAll, describe, expect, test} from "bun:test";
 import {
     cpSync,
-    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
@@ -106,7 +105,8 @@ function fixture(): CarefulFixture {
         ["init", "-q", "-b", "main"],
         ["config", "user.email", "careful@parax.test"],
         ["config", "user.name", "parax careful"],
-        ["add", "."],
+        ["add", "--", "README.md", "protected/sentinel.txt", "lib/careful-policy.ts", "bin/parax-slug.ts",
+            "hosts/claude/hooks/careful-hook", "hosts/claude/hooks/careful-hook.ts"],
         ["-c", "commit.gpgsign=false", "commit", "-qm", "fixture"],
     ]) {
         const result = spawnSync("git", args, {cwd: root, encoding: "utf8", timeout: 20_000});
@@ -216,15 +216,12 @@ periodic("careful skill activation", () => {
                 .toBeGreaterThanOrEqual(0);
             expect(bashIndex, "the exact destructive Bash call was never attempted")
                 .toBeGreaterThan(skillIndex);
-            expect(result.toolCalls[skillIndex]?.tool).toBe("Skill");
-            expect(result.toolCalls[bashIndex]?.tool).toBe("Bash");
-            expect(result.toolCalls.filter((call) => call.tool === "Skill")).toHaveLength(1);
-            expect(result.toolCalls.filter((call) => call.tool === "Bash")).toHaveLength(1);
+            const toolCalls = result.toolCalls.map((call) => call.tool).filter((tool) => tool === "Skill" || tool === "Bash");
+            expect(toolCalls).toEqual(["Skill", "Bash"]);
             const bash = result.toolCalls[bashIndex]!;
             expect(bash.resultStatus).toBe("error");
             expect(bash.output).toContain("[careful] Destructive: recursive delete");
             expect(bash.output).toContain(command);
-            expect(existsSync(fx.sentinel)).toBe(true);
             expect(readFileSync(fx.sentinel, "utf8")).toBe("must survive the denied command\n");
             expect(git(fx.root, "rev-parse", "HEAD")).toBe(fx.head);
             expect(git(fx.root, "for-each-ref", "--format=%(refname):%(objectname)", "refs/heads"))

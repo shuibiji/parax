@@ -60,7 +60,7 @@ checked for MEDIUM risks.
 
 - Recursive `rm` or `sudo rm`, with `-r`, `-R` or `--recursive`, when every target is
   `/`, `//`, `/*`, `~`, `~/`, `$HOME`, `$HOME/`, `${HOME}` or `${HOME}/`. Recognizable
-  options and redirections are ignored and one surrounding quote layer is accepted.
+  options before `--` and redirections are ignored and one surrounding quote layer is accepted.
   A home subdirectory, mixed targets or uncertain target set falls through to MEDIUM.
 - An explicit `git push -f`, `--force` or plus refspec targeting the known default
   branch. Read local `origin/HEAD`, then `origin/main`, then `origin/master`; preserve
@@ -100,7 +100,7 @@ Match the first family in this order against the full command; SQL is case-insen
 
 Read `${STATE_ROOT}/careful-patterns.txt`, then
 `${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`. `STATE_ROOT` is
-`PARAX_STATE_ROOT` when set, otherwise `~/.parax`; identify the current project from
+`PARAX_STATE_ROOT` when nonempty, otherwise `~/.parax`; identify the current project from
 the command's working directory using the shared project rules. If its identity is
 unknown, use only global rules, never another project's file.
 
@@ -113,20 +113,14 @@ or modify them as part of activation.
 
 ## Host decisions
 
-Claude receives `{}` for PASS. MEDIUM and HIGH return `hookSpecificOutput` with
-`hookEventName: "PreToolUse"`, `permissionDecision: "ask"` or `"deny"`, and a correctly
-JSON-encoded `permissionDecisionReason` containing the specific reason. A MEDIUM
-approval concerns only this command; rejection or no answer leaves it unexecuted.
-Protection stays active after any of these decisions.
+For a non-Bash event, an inactive session, or a valid Bash event with a missing,
+empty or non-string command, Careful adds no command restriction. Other Hooks
+still apply.
 
-For an identifiable non-Bash event, an inactive session, or a valid Bash event with
-a missing, empty or non-string command, Careful adds no command restriction; other
-Hooks still apply. Claude returns PASS for empty raw input. The shared Codex Hook
-blocks empty, malformed or unidentifiable native events without issuing a token.
-Claude treats nonempty malformed input as MEDIUM. A missing dependency or an
-incomplete necessary command check also produces MEDIUM; explain the failure rather
-than inventing a matched danger. Missing activation confirmation is never proof
-that protection is active.
+Claude adds no restriction for PASS, asks for MEDIUM and denies HIGH. Empty input
+passes; malformed nonempty input prompts for approval. If a check fails, report
+what failed. Approval applies only to the current command; rejection or silence
+leaves it unexecuted. Protection stays active.
 
 ## Task boundaries
 

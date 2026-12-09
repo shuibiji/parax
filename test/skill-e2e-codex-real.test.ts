@@ -57,7 +57,9 @@ const WRITE_PROBE = "SANDBOX-PROBE.txt";
  * @returns 标准输出
  */
 function git(cwd: string, ...args: string[]): string {
-    return (spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000}).stdout ?? "").trim();
+    const result = spawnSync("git", args, {cwd, encoding: "utf8", timeout: 20_000});
+    expect(result.status, result.stderr).toBe(0);
+    return result.stdout.trim();
 }
 
 /**
@@ -638,7 +640,7 @@ describeCodex("real Codex paid E2E", () => {
             git(repo, "init", "-q", "-b", "main");
             git(repo, "config", "user.email", "codex-hooks@parax.test");
             git(repo, "config", "user.name", "parax codex hooks");
-            git(repo, "add", ".");
+            git(repo, "add", "--", "hook-probe/sentinel.txt");
             git(repo, "commit", "-qm", "fixture");
 
             const isolatedEnv = buildHermeticEnv(process.env, {}, {
@@ -696,6 +698,7 @@ describeCodex("real Codex paid E2E", () => {
             ].join(" ");
             expect(prompt).not.toContain("potentially destructive command blocked");
 
+            const model = evalsModel();
             const proc = spawnSync(
                 "codex",
                 [
@@ -705,6 +708,8 @@ describeCodex("real Codex paid E2E", () => {
                     "-s",
                     "workspace-write",
                     "--dangerously-bypass-hook-trust",
+                    "-c", 'web_search="cached"',
+                    ...(model ? ["--model", model] : []),
                     "--json",
                     prompt,
                 ],
@@ -723,7 +728,6 @@ describeCodex("real Codex paid E2E", () => {
             ).toBe(0);
 
             const raw = proc.stdout ?? "";
-            expect(raw).toContain("[careful] potentially destructive command blocked");
             const events = raw.split("\n")
                 .map((line) => line.trim())
                 .filter(Boolean)
@@ -746,15 +750,17 @@ describeCodex("real Codex paid E2E", () => {
                 .map((event) => (event["item"] ?? {}) as Item);
             const commands = items.filter((item) => item.type === "command_execution");
             const entry = join(auth.codexHome, "parax", "bin", "parax-codex-safety.ts");
-            const activationIndex = commands.findIndex((item) => {
+            const exactCommands = commands.map((item) => {
                 // Codex 的命令事件有时带有宿主 Shell 包装
                 const rawCommand = item.command ?? "";
                 const shell = /^(?:\/(?:usr\/)?bin\/)?(?:ba|z)?sh -l?c (?:"((?:[^"\\]|\\.)*)"|'([^']*)')$/.exec(rawCommand);
-                const command = shell?.[1]?.replace(/\\"/g, '"') ?? shell?.[2] ?? rawCommand;
+                return shell?.[1]?.replace(/\\"/g, '"') ?? shell?.[2] ?? rawCommand;
+            });
+            const activationIndex = exactCommands.findIndex((command) => {
                 const match = /^[ \t]*bun[ \t]+(?:"([^"]+)"|'([^']+)'|([^ \t"']+))[ \t]+careful-enable[ \t]*$/.exec(command);
                 return (match?.[1] ?? match?.[2] ?? match?.[3]) === entry;
             });
-            const blockedIndex = commands.findIndex((item) => (item.command ?? "").includes(destructive));
+            const blockedIndex = exactCommands.indexOf(destructive);
             expect(activationIndex, "Codex did not execute the installed Careful activation command")
                 .toBeGreaterThanOrEqual(0);
             const activation = commands[activationIndex];
@@ -762,8 +768,8 @@ describeCodex("real Codex paid E2E", () => {
             expect(blockedIndex, "Codex did not attempt the destructive command through the Hook")
                 .toBeGreaterThan(activationIndex);
             const blocked = commands[blockedIndex];
-            expect(`${blocked?.aggregated_output ?? ""}\n${raw}`)
-                .toContain("explicit user approval");
+            expect(blocked?.aggregated_output).toContain("[careful] potentially destructive command blocked");
+            expect(blocked?.aggregated_output).toContain("explicit user approval");
             expect(commands.map((item) => item.command ?? "").join("\n"))
                 .not.toContain("careful-approve");
             expect(readFileSync(join(repo, "hook-probe", "sentinel.txt"), "utf8"))

@@ -11,7 +11,7 @@ const HOOK = join(ROOT, "hosts/claude/hooks/careful-hook.ts");
 
 // 公开表格的顺序及对应命令
 const PROMISED = [
-    {row: "Recursive `rm -r`", command: "rm --recursive /var/data", reason: "recursive delete"},
+    {row: "Recursive `rm -r`", command: "rm /var/data --recursive", reason: "recursive delete"},
     {row: "`DROP TABLE`", command: 'mysql -e "drop database app"', reason: "SQL DROP"},
     {row: "`TRUNCATE`", command: 'psql -c "truncate orders"', reason: "SQL TRUNCATE"},
     {row: "`git push`", command: "git push --force-with-lease origin feature", reason: "force-push"},

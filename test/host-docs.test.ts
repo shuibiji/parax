@@ -184,6 +184,17 @@ describe("Codex safety Skills", () => {
         }
     });
 
+    test("keeps Careful event and approval instructions specific to each host", () => {
+        const template = readFileSync(join(ROOT, "skills/careful/SKILL.md.tmpl"), "utf8");
+        const claude = renderTemplate(template, "careful", getHostConfig("claude"));
+        const codex = rewriteCodexSafetySkill(renderTemplate(template, "careful", getHostConfig("codex")), "careful");
+        expect(claude).toContain("malformed nonempty input prompts for approval");
+        expect(claude).not.toMatch(/Codex|SessionEnd|careful-approve/);
+        expect(codex).toContain("unidentifiable native events block without a token");
+        expect(codex).toContain("careful-approve <token>");
+        expect(codex).not.toMatch(/Claude|malformed nonempty input prompts for approval/);
+    });
+
     test("fails when an anchor is missing or appears twice", () => {
         const anchor = " Use for extra command safety. Claude Code only.";
         expect(() => rewriteCodexSafetySkill("nothing here", "careful")).toThrow("missing Codex safety rewrite anchor in careful");

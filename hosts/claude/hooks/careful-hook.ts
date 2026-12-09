@@ -47,7 +47,7 @@ async function main(): Promise<void> {
         return;
     }
     const command = typeof input?.tool_input?.command === "string" ? input.tool_input.command : null;
-    const cwd = typeof input?.cwd === "string" ? input.cwd : process.cwd();
+    const cwd = typeof input?.cwd === "string" && input.cwd ? input.cwd : process.cwd();
     const result = checkCareful(command, cwd);
     if (result.verdict === CAREFUL_VERDICT.PASS) {
         process.stdout.write("{}");
