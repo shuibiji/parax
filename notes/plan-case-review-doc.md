@@ -8,11 +8,11 @@
 
 本 Skill 使用规划评审已有的确认、修订、任务发布和公共收尾机制，调用顺序由本合同的 Flow 和 Shared Building Blocks 明确规定。阶段名称、消费者名单和统一报告行按本 Skill 接入已有机制，具体接口和规则由对应公共合同定义。
 
-本 Skill 不实现应用、不执行应用测试、不生成或批准图片，不改变后续开发、评审或发布的业务门槛。CASE 保存基于已确认需求、采用 BDD 方法表达的产品／业务行为用例，用于明确业务规则、正常与异常行为及预期结果，作为后续实现和验收的依据。这些用例可以进一步转为自动化验收测试；产出或评审通过用例，不代表已经完成测试实现，也不代表测试执行通过。手动推荐顺序见 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow)：用户选做 Case 时放在工程评审前，工程评审不是本 Skill 的前置。
+本 Skill 不实现应用、不执行应用测试、不生成或批准图片，不改变后续开发、评审或发布的业务门槛。CASE 保存基于已确认需求、采用 BDD 方法表达的产品／业务行为用例，用于明确业务规则、正常与异常行为及预期结果，作为后续实现和验收的依据。这些用例可以进一步转为自动化验收测试；测试实现与执行结果分别以测试代码和运行记录为准。手动推荐顺序见 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow)：用户选做 Case 时放在工程评审前，无需先做工程评审。
 
 ## Invocation Modes
 
-独立调用时执行本文的选择、唯一业务修订、用例准备、反证与独立复核、完整主审、逐项决定、最终一致性核对及正式发布。作为 Autoplan 的固定 Case 阶段时，按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 消费共用最新工作稿、前序实际结果和保留任务输入，依次执行本文用例准备、反证及同一独立复核，再完成完整行为主审；中间业务决定由编排分类。Case 阶段按同一保存步骤直接更新准确正式 CASE，读回复查后交本轮实际文件路径、阶段结果和任务输入给工程及编排；阶段末不独立发布 Plan／任务、写最终主审记录、推荐下一个 Skill 或执行退出。Plan 发布、任务编排、最终关口和同轮续做归 Autoplan；没有本轮合法且完成应做复核的 CASE，不能拿旧文件继续依赖它的工程。
+独立调用时执行本文的选择、唯一业务修订、用例准备、反证与独立复核、完整主审、逐项决定、最终一致性核对及正式发布。作为 Autoplan 的固定 Case 阶段时，按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary) 消费共用最新工作稿、前序实际结果和保留任务输入，依次执行本文用例准备、反证及同一独立复核，再完成完整行为主审；中间业务决定由编排分类。Case 阶段按同一保存步骤直接更新准确正式 CASE，读回复查后交本轮实际文件路径、阶段结果和任务输入给工程及编排；阶段末不独立发布 Plan／任务、写最终主审记录、推荐下一个 Skill 或执行退出。Plan 发布、任务编排、最终关口和同轮续做归 Autoplan；没有本轮合法且完成应做复核的 CASE，就暂停依赖该 CASE 的工程步骤。
 
 ## Contract Relations
 
@@ -66,7 +66,7 @@
 
 ## Entry and Tools
 
-主模板的 `name` 为 `plan-case-review`，`preamble-tier` 为 `2`，只展开一次 `{{PREAMBLE}}`。`description` 和 `when_to_use` 用英文说明：评审正式 Plan 的行为要求、维护独立 CASE、写回确认后的需求与任务；不是应用实现、应用测试或可选复审入口。frontmatter 和元数据格式由公共构建合同拥有。
+主模板的 `name` 为 `plan-case-review`，`preamble-tier` 为 `2`，只展开一次 `{{PREAMBLE}}`。`description` 和 `when_to_use` 用英文说明：评审正式 Plan 的行为要求、维护独立 CASE、写回确认后的需求与任务；应用实现、应用测试和可选复审各走自己的入口。frontmatter 和元数据格式由公共构建合同拥有。
 
 沿用 PDR 的 Bash、Read、Glob、Grep、Write、Agent、AskUserQuestion 工具集合，并为 Case 的既有反证职责声明 WebSearch。Write 用于已有语义输入和外审材料；正式 Plan 通过约定的 writer 保存，CASE 按 [Case Artifact](#case-artifact-and-publication) 的同路径保存步骤写入。Agent 只用于公共 Case 复核协议约定的只读独立意见。用户选择先运行 `/plan` 时，由当前会话按 [Benefits From](scripts/resolvers/gen-benefits-from.md#flow) 加载并执行，再用返回的正式 Plan 继续。宿主工具改写和不可用分支由公共合同处理。
 
@@ -173,7 +173,7 @@ Source-owner handoff ended the run → new entry after source publication; never
 Section or exit check incomplete → finish the missing work; no false completion
 ```
 
-本图与下表定义本 Skill 的业务分支与构建消费边界；构建分支不是每次运行 Skill 都执行的步骤。公共节点展开到 Shared Building Blocks 所列合同；公共提问、宿主、取证和保存失败分支不在本 Skill 重定义。
+本图与下表定义本 Skill 的业务分支与构建消费边界；构建分支只在构建时执行。公共节点展开到 Shared Building Blocks 所列合同；公共提问、宿主、取证和保存失败分支不在本 Skill 重定义。
 
 ## Branches
 
@@ -183,8 +183,8 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Entry and shared context | 前言、基线、已有决定依次取得，再载入即时记录规则 | tier 2；通用基线分支；Prior Decisions 与 Capture Decisions | 不提前读取 Learning 或 TODO，不重写公共失败处理 |
 | No Plan | 交既有前置 Skill 提议 | 仅 NO_PLAN 时引用 Benefits From；用实际返回的准确正式 Plan 和完整严格快照继续修订准备 | 停止、等待或没有正式 Plan 时不开始 Case；选择或读取错误不进入提议 |
 | Automatic target mismatch | 自动选中的 Plan 与当前目标不符 | 按公共选择规则取得 NO_PLAN，进入对应分支 | 不自行列候选或猜目标 |
-| User requests candidate selection | 用户要求列出 Plan、表示不是这份或要求旧一份，且未指定新准确路径 | 按公共候选选择规则等待 | 用实际选择继续，不自行换文件 |
-| Invalid source | 错误不是缺席 | 严格 reader 失败即报告并停止 | 错项目、坏 Plan、坏任务文件不变成空历史 |
+| User requests candidate selection | 用户要求列出 Plan、指出所选 Plan 有误或要求旧一份，且未指定新准确路径 | 按公共候选选择规则等待 | 用实际选择继续，不自行换文件 |
+| Invalid source | 区分来源错误与来源缺席 | 严格 reader 失败即报告并停止 | 错项目、坏 Plan、坏任务文件不变成空历史 |
 | Revision preparation | 新一轮选定并严格读取正式 Plan 后准备唯一业务临时稿；同轮已有稿不重建 | prepare-revision 返回准确 PLAN_TEMP，随后 read-revision | 完整工作快照；正式 Plan 尚未修改 |
 | Revision preparation failure | 不进入后续评审或准备用例 | 报告准备或读回的实际错误，按既有工具规则处理 | 不声称准备成功，不改正式 Plan |
 | System audit | 修订成功后读 TODO，再取仓库证据和评审历史 | TODO read；基线差异、提交、项目约束及相关生产调用 | 只把相关 open 项和实际证据用于本轮，不以当前实现替代目标需求 |
@@ -205,7 +205,7 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Counter-evidence and independent review | 用例准备及保存读回后、完整主审前调用 | 保留公共双路、隐私与降级规则；真实意见交给相应主审检查 | 保留既有次数；不伪造已完成主审结论，不拿旧 Plan 复核 |
 | Final consistency or stop | 主审结束核对实际用例、Plan、决定和任务；新变化回受影响检查 | 一致且合法才进入发布；用户停止则停后续写入 | 已存 CASE 保留，不假称回滚或完成 |
 | Deferred or retained finding | 只保存合法且有明确来源或决定的内容 | 逐项 Defer／Keep 的未决及理由进入 Plan 和实际结果 | 必需问题未答仍等待；不把保存当 clean |
-| CASE publication | 首次及后续每次获准修改均先检查完整正文，再保存同一准确文件 | Case Artifact 的校验、锁、原子写、实际读回与复查 | 保存不等于全轮主审完成；外审和工程读同一实际文件 |
+| CASE publication | 首次及后续每次获准修改均先检查完整正文，再保存同一准确文件 | Case Artifact 的校验、锁、原子写、实际读回与复查 | 保存后仍须完成主审；外审和工程读同一实际文件 |
 | Invalid or unauthorized save | 不写目标文件 | 先处理结构、完整关联、来源或授权问题 | 不写非法正文等待末尾修补，不扩大局部权限 |
 | Phase tasks, including zero | 只输出本轮发现和确认决定产生的任务 | Plan 暂存与发布在先，阶段文件在后，严格读回 | 不继承旧任务；本轮无工作时使用零任务输入 |
 | Accepted TODOs | 仅写已选 Add 的项目 | Plan 与阶段任务成功后使用公共 add；[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，保留 Add 决定并说明尚未保存，继续完成摘要、日志、看板、报告和 Exit Check，实际退出 Plan Mode 后再按原决定写入 | Skip、Build 不重复写；不阻塞退出检查，写入前和失败均不冒称成功 |
@@ -216,9 +216,9 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Same-run continuation | 确认同项目、分支和调用者；已取得 Plan 时核对其准确路径 | 按 Same-run Continuation 的原路径、决定、输入、结果及实际内容逐项定位停点 | 不重选目标、重建已有稿、重问已答决定或重复已完成检查 |
 | Writer succeeded, reader pending | 只补原 reader 和比较 | CASE、业务 Plan、阶段任务、报告分别沿自己的准确路径与严格检查 | 已成功发布 Plan 后读正式文件，不复活已清理业务稿 |
 | Invocation active or terminated | 等原终态，消费原有效结果或所属降级 | 仅确知未派发才派发；已完成日志不重复追加 | 不因中断多跑外审，不把无返回当未启动 |
-| Missing evidence or unconfirmed write | 缺必要证据用 NEEDS_CONTEXT，未知写入按真实失败说明 | 列明缺失路径、决定、输入、计数或结果；只用所属工具原本支持的重试 | 文件存在和进度文字不证明完成；成功清理的已消费输入不重造 |
+| Missing evidence or unconfirmed write | 缺必要证据用 NEEDS_CONTEXT，未知写入按真实失败说明 | 列明缺失路径、决定、输入、计数或结果；只用所属工具原本支持的重试 | 完成状态按实际执行结果判断；成功清理的已消费输入不重造 |
 | Changed content or invalid claimed result | 不用旧结论覆盖实际内容 | 差异沿既有授权和受影响复查；所需文件不可读或完成结果非法则报错停依赖 | 尚待审查的可读坏 CASE 仍能进入错误审查，不被误作缺席 |
-| New review | 用户明确重新发起才开始新轮 | 新选正式 Plan、准备修订，重读同归属 CASE 并完整检查 | 不沿用旧轮通过结论；来源交接已退出发布的旧稿不能按续做复活 |
+| New review | 用户明确重新发起才开始新轮 | 新选正式 Plan、准备修订，重读同归属 CASE 并完整检查 | 不沿用旧轮通过结论；来源交接已退出发布的旧稿不再用于续做 |
 | Learning and handoff | 报告成功后按门槛处理经验，再交准确路径并给适用工程建议 | Capture Learnings；Completion and Verification | CASE 供 Implement 使用，工程对已有文件先全文读取并校验，再参考适用内容 |
 | Next-step choice | 未关闭工程建议时给工程与结束选择；关闭时不列工程 | 按公共提问规则等待；已有明确选择不重问，没有适用下一步则说明结束 | 选择后才自查和退出；交付所选入口的准确命令 |
 | Earlier Engineering | 本轮确认的需求或行为变化未被旧工程结论和清单覆盖时提醒 | 未关闭工程建议时推荐重评，不代写其产物 | 仅格式或措辞变化不一律要求重跑 |
@@ -229,7 +229,7 @@ Section or exit check incomplete → finish the missing work; no false completio
 
 入口依次展开公共前言、基线检测和项目决定读取，载入 `{{CAPTURE_DECISIONS}}` 的即时规则，然后使用 `{{PLAN_SELECTION_POLICY:required}}`，构建上下文中的 Skill 名为 `plan-case-review`。选择优先级、候选展示、相关性检查和宿主分支归公共选择合同。
 
-只有选择实际返回 `NO_PLAN` 时才引用 `{{BENEFITS_FROM}}`，按 [Benefits From](scripts/resolvers/gen-benefits-from.md) 消费用户选择和实际返回。使用公共流程严格读回的准确 `PLAN_FILE` 及完整 `PLAN_SNAPSHOT` 继续本节修订准备，不重新默认选择；停止、等待或没有正式 Plan 时不开始 Case 评审。选择或读取错误按真实错误处理，不进入前置提议；自动选中的 Plan 与当前目标不符时，按公共选择规则进入 `NO_PLAN`；用户要求列出 Plan、表示不是这份或要求旧一份，且未指定新准确路径时，按公共候选选择规则等待。
+只有选择实际返回 `NO_PLAN` 时才引用 `{{BENEFITS_FROM}}`，按 [Benefits From](scripts/resolvers/gen-benefits-from.md) 消费用户选择和实际返回。使用公共流程严格读回的准确 `PLAN_FILE` 及完整 `PLAN_SNAPSHOT` 继续本节修订准备，不重新默认选择；停止、等待或没有正式 Plan 时不开始 Case 评审。选择或读取错误按真实错误处理，不进入前置提议；自动选中的 Plan 与当前目标不符时，按公共选择规则进入 `NO_PLAN`；用户要求列出 Plan、指出所选 Plan 有误或要求旧一份，且未指定新准确路径时，按公共候选选择规则等待。
 
 新一轮选定准确的 `PLAN_FILE` 并完成 `read-published` 后，在系统审查和准备用例之前，使用既有命令准备本轮唯一的业务临时稿；继续原轮次时先按 [Same-run Continuation](#same-run-continuation) 定位停点，已有业务稿不重复创建：
 
@@ -252,7 +252,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 审查当前完整 Plan 快照、`CLAUDE.md`、当前分支相对 `BASE_BRANCH` 的差异、最近十五个相关提交及与本需求有关的现有实现和测试约束。基线必须来自本轮公共检测。代码是核对实现现状与约束的证据，不因现有实现如此就把它写成目标要求；新需求尚无实现时如实说明。无法取得当前代码证据时如实说明，不编造已经检查过的结果。
 
-历史评审使用既有 `parax-review-log.ts read` 的严格读取结果，按 [Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 Plan 归属和时间窗口消费，只把当前准确 Plan 的相关记录作为本轮审查证据。缺席、未决、顺序、时效和提交变化如实说明；其中具体的需求问题进入本轮检查与 finding 处理，历史结果不能代替本轮检查。读取错误仍报告并停止，不当作没有历史；此处只读取证据，不提前调用 `render-report`。
+历史评审使用既有 `parax-review-log.ts read` 的严格读取结果，按 [Dashboard](scripts/resolvers/gen-review-dashboard.md) 的 Plan 归属和时间窗口消费，只把当前准确 Plan 的相关记录作为本轮审查证据。缺席、未决、顺序、时效和提交变化如实说明；其中具体的需求问题进入本轮检查与 finding 处理，本轮仍须逐项检查。读取错误仍报告并停止，不当作没有历史；此处只读取证据，不提前调用 `render-report`。
 
 向用户说明本轮准确 Plan、比较基线、相关 open TODO、已有行为及来源限制和已有评审状态。系统审查围绕当前需求行为及相关仓库证据展开。
 
@@ -260,9 +260,9 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 取得准确 `PLAN_FILE` 后，使用 `read-published` 返回的完整 `PLAN_SNAPSHOT`。需求正文、两类失败模式、当前任务、设计文字及批准图片记录均来自完整严格快照。主审完成修订准备后，以 `read-revision` 的完整结果继续评审，不用正式文件的旧内容覆盖工作稿中已经确认的修改。CASE 按 [Case Artifact](#case-artifact-and-publication) 从准确 Plan 身份定位，再单独读取全文。
 
-来源中没有的可选内容不补造。需求评审结果、设计节点、批准图和工程失败模式都只有存在且适用时才消费；推荐顺序中工程尚未运行属于正常情况，不要求先生成工程产物，也不读取 QA 清单来反向定义 BDD。必要来源不可读、归属不符或严格解析失败时停止，不把错误当作缺席或改换文件。失败模式中的现状和风险不是目标行为，`TEST?=no` 不代表系统应当失败。任务的 Verify 只有描述可观察且符合当前确认范围的行为时才进入用例；构建命令、文件边界和提交要求不转成 BDD。旧任务、旧用例、图片或已有实现不自动覆盖 Plan 已确认的目标，也不能恢复已取消的功能。
+来源中没有的可选内容不补造。需求评审结果、设计节点、批准图和工程失败模式都只有存在且适用时才消费；推荐顺序中工程尚未运行属于正常情况，不要求先生成工程产物，也不读取 QA 清单来反向定义 BDD。必要来源不可读、归属不符或严格解析失败时停止，不把错误当作缺席或改换文件。失败模式描述现状和风险，预期行为以确认的需求为准；`TEST?=no` 也遵守这条规则。任务的 Verify 只有描述可观察且符合当前确认范围的行为时才进入用例；构建命令、文件边界和提交要求不转成 BDD。旧任务、旧用例、图片或已有实现不自动覆盖 Plan 已确认的目标，也不恢复已取消的功能。
 
-Approved Mockups 表达当前 Plan 仍采用的完整图片目标，不是历史图集。范围决定已写入所用 Plan、已有图片记录仍与之冲突时，交 [PDR UI Scope](plan-deisgn-review-doc.md#pdr-05) 按原决定和原 writer 处理；范围尚未正式写回时，独立入口按 [Plan Handoff](#plan-handoff) 先交需求所属流程。没有 UI 也不能略过必要的原引用同步。独立入口按 [Plan Handoff](#plan-handoff) 结束本轮后续评审与发布，旧业务稿退出发布用途；Autoplan 由父级在共享稿中回所属阶段处理。图片尚在不代表功能仍在范围内；来源未统一时不保存依赖它的 CASE。
+Approved Mockups 表达当前 Plan 仍采用的完整图片目标，不收录纯历史图片。范围决定已写入所用 Plan、已有图片记录仍与之冲突时，交 [PDR UI Scope](plan-deisgn-review-doc.md#pdr-05) 按原决定和原 writer 处理；范围尚未正式写回时，独立入口按 [Plan Handoff](#plan-handoff) 先交需求所属流程。即使没有 UI 也须同步原引用。独立入口按 [Plan Handoff](#plan-handoff) 结束本轮后续评审与发布，旧业务稿退出发布用途；Autoplan 由父级在共享稿中回所属阶段处理。功能范围以已确认的决定为准；来源未统一时不保存依赖它的 CASE。
 
 上游交付准确阶段任务路径时，用现有 `parax-phase-tasks.ts read <tasks.jsonl>`，消费完整 metadata 和 tasks，核对准确 Plan 归属。不把 Plan 路径传给单文件 reader。
 
@@ -273,9 +273,9 @@ bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$SOU
 bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$SOURCE_PLAN_TEMP" || exit $?
 ```
 
-从返回的修订快照消费聚合任务。准确 Plan、最近提交、各阶段最新结果、排序和去重由原聚合器处理。保留当前完整 Plan 快照；这个来源视图不发布，也不成为主审输出任务，不能代替用于本轮需求和任务修改的 `PLAN_TEMP`。消费成功后只清理本轮 `SOURCE_PLAN_TEMP`，不清理主审的 `PLAN_TEMP`；失败保留诊断并停止。
+从返回的修订快照消费聚合任务。准确 Plan、最近提交、各阶段最新结果、排序和去重由原聚合器处理。保留当前完整 Plan 快照；这个来源视图不发布，也不成为主审输出任务；本轮需求和任务仍在 `PLAN_TEMP` 中修改。消费成功后只清理本轮 `SOURCE_PLAN_TEMP`，不清理主审的 `PLAN_TEMP`；失败保留诊断并停止。
 
-Autoplan 中前序阶段任务尚未正式发布时，直接读取编排保留的本轮需求、适用设计任务语义输入，以及它们的真实发现与决定；字段沿同一任务输入合同。它们是当前阶段来源，历史阶段文件和基于正式 Plan 的 `SOURCE_PLAN_TEMP` 不能冒充本轮输入。最新完整业务正文始终来自共用 `PLAN_TEMP`，不是另建来源视图中的旧正文；阶段交接只读取前序保留输入，不覆盖、清理或当成本阶段任务输出。
+Autoplan 中前序阶段任务尚未正式发布时，直接读取编排保留的本轮需求、适用设计任务语义输入，以及它们的真实发现与决定；字段沿同一任务输入合同。它们是当前阶段来源，不采用历史阶段文件和基于正式 Plan 的 `SOURCE_PLAN_TEMP` 作为本轮输入。最新完整业务正文始终来自共用 `PLAN_TEMP`；阶段交接只读取前序保留输入，不覆盖、清理或当成本阶段任务输出。
 
 批准图片可取得时实际读图；不可取得时以 Plan 已明确的语义为准，说明未完成的视觉检查，不猜像素、不把限制写成通过。
 
@@ -283,7 +283,7 @@ Autoplan 中前序阶段任务尚未正式发布时，直接读取编排保留�
 
 ## Plan Handoff
 
-独立入口需要 PDR 或其他生产者更新正式来源时，结束当前 Case 的后续评审与发布，交准确正式 Plan、受影响原文、真实决定和未发布状态。旧 `PLAN_TEMP` 不再用于发布，不交成其他 Skill 的正式输入，也不自动合并。所属流程完成正式写回后，下一次 Case 从同一准确正式 Plan 重新进入并准备新业务稿；这是来源归属交接，不是普通中断，不能按同轮续做恢复旧稿的发布用途。
+独立入口需要 PDR 或其他生产者更新正式来源时，结束当前 Case 的后续评审与发布，交准确正式 Plan、受影响原文、真实决定和未发布状态。旧 `PLAN_TEMP` 不再用于发布，不交成其他 Skill 的正式输入，也不自动合并。所属流程完成正式写回后，下一次 Case 从同一准确正式 Plan 重新进入并准备新业务稿；来源归属交接后，旧稿的发布流程到此结束。
 
 涉及批准图的范围变化尚只在本轮讨论或未发布稿中时，交接明确说明，由需求所属流程先把已确认的范围写入正式 Plan；PDR 再同步受影响的批准图引用。旧 Case 稿不为交接强行发布。已保存 CASE 保留，其与当前正式 Plan 的差异如实说明，后续读取实际内容重新检查。必要诊断、同轮续做及临时输入清理沿所属既有规则处理。
 
@@ -291,17 +291,17 @@ Autoplan 内由原父级按最早受影响阶段在同一共享稿中处理。�
 
 ## Case Preparation and Independent Review
 
-来源、归属及已有 CASE 全文读取就绪后，在主模板准备本轮实际用例，位置对应 PDR 在 Review Section 前准备自身产物的阶段。准备正文前完整读取 `${PARAX_ROOT}/skills/bdd/SKILL.md`，共用的行为写法、抽象层级、场景质量与正文格式引用 [BDD Contract](bdd-doc.md)；本 Skill 的完整需求覆盖、保存位置、Plan 关联和发布顺序按本合同执行。已有正文保留仍有效内容和用户修改，按最新已确认需求表达本次完整用例；首次没有文件时从这些已确认需求起草。可读坏格式或过时内容按原文检查，必要修正遵守既有 finding 决定和授权，不以重建文件掩盖问题。尚不能形成合法且来源明确的正文时，处理必要决定或报告阻塞，不伪造 Then 或占位场景。
+来源、归属及已有 CASE 全文读取就绪后，在主模板准备本轮实际用例，位置对应 PDR 在 Review Section 前准备自身产物的阶段。准备正文前完整读取 `${PARAX_ROOT}/skills/bdd/SKILL.md`，共用的行为写法、抽象层级、场景质量与正文格式引用 [BDD Contract](bdd-doc.md)；本 Skill 的完整需求覆盖、保存位置、Plan 关联和发布顺序按本合同执行。已有正文保留仍有效内容和用户修改，按最新已确认需求表达本次完整用例；首次没有文件时从这些已确认需求起草。可读坏格式或过时内容按原文检查，必要修正遵守既有 finding 决定和授权，不以重建文件掩盖问题。正文仍有格式或来源问题时，处理必要决定或报告阻塞，不伪造 Then 或占位场景。
 
 准备阶段按 [Case Artifact](#case-artifact-and-publication) 检查本次完整正文、准确来源、完整批准图关联和权限；有合法获准变化就保存到同一准确文件并实际读回复查。已有正文未变且仍适用时沿用实际文件与本轮已完成检查，不为留痕重复写入。此时只说明本轮产物已经准备，完整行为覆盖与主审尚未完成。
 
 场景结构、语言、编号及示例边界引用 [BDD Case Body Format](bdd-doc.md#case-body-format)。视觉标记沿用 `parax-visual-target`；Markdown 围栏和 doc-string 中的示例视觉标记不参与图片关联，也不因示例标记误报未知图片。
 
-`parax-case-validate.ts <plan-or-case-body.md>` 保留已有单文件输入和校验职责：本次完整正文直接检查；正式 Plan 输入先严格读取准确 Plan，再按 [Case Artifact](#case-artifact-and-publication) 的命名规则取得独立用例并检查。命令只负责校验。图片关联使用现有 `checkCaseVisualTargets(caseBody, approvedPaths)`；图片列表来自所用最新严格 Plan 快照的完整 `approvedMockups`，不能过滤路径来放过遗漏。主审准备及保存使用最新业务修订，正式 Plan 输入的校验使用正式快照。空列表不要求视觉关联，也不能残留旧标记；没有图片不免除已确认文字行为。结构与关联合法不证明整份覆盖或应用测试通过。
+`parax-case-validate.ts <plan-or-case-body.md>` 保留已有单文件输入和校验职责：本次完整正文直接检查；正式 Plan 输入先严格读取准确 Plan，再按 [Case Artifact](#case-artifact-and-publication) 的命名规则取得独立用例并检查。命令只负责校验。图片关联使用现有 `checkCaseVisualTargets(caseBody, approvedPaths)`；图片列表来自所用最新严格 Plan 快照的完整 `approvedMockups`，保留全部路径以发现遗漏。主审准备及保存使用最新业务修订，正式 Plan 输入的校验使用正式快照。空列表不要求视觉关联，须清除旧标记；没有图片不免除已确认文字行为。整份覆盖须做行为评审，应用测试须有实际执行结果。
 
 实际用例准备就绪后，先引用 `{{COUNTER_EVIDENCE}}` 检查当前遗漏疑点，再引用 `{{PLAN_CASE_ADVERSARIAL_REVIEW}}`。位置对应 [PDR Outside Voices](plan-deisgn-review-doc.md#design-outside-voices)：在自身产物准备后、完整主审前取得独立意见。输入是最新完整 Plan 修订、同一实际保存 CASE 的完整正文和准确路径；不使用旧正式 Plan 或其他 Plan 的用例。两路共同材料、盲审与带上下文的顺序、预检、等待、降级和结果字段仍由 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md) 定义。带上下文的一路只补入当时已经取得的准备观察、真实决定和待核问题，不伪造尚未完成的主审结论；盲审不带这些分析或另一份外审结果。
 
-保留真实外部结果及限制后再进入完整主审。意见是检查输入，不是批准、自动修改或主审通过；不可用仍沿公共协议保留主审，按实际结果说明外部意见及共识。
+保留真实外部结果及限制后再进入完整主审。意见供主审核实，不授予修改权限或直接判定通过；不可用仍沿公共协议保留主审，按实际结果说明外部意见及共识。
 
 ## Behavior Review
 
@@ -309,7 +309,7 @@ Autoplan 内由原父级按最早受影响阶段在同一共享稿中处理。�
 
 主审读取最新完整 Plan 修订和同一实际 CASE，检查所有已确认行为的覆盖，以及适用的正常、边界、错误、状态转换、场景独立性、重复和矛盾。逐场景按 [BDD Scenario Rules](bdd-doc.md#scenario-rules) 核对表达质量和需求抽象层级。每条场景有实际来源；每条适用要求有覆盖或明确未决原因。无发现时说明实际检查范围和来源证据，不省略检查或凑问题。
 
-把准备阶段留下的待核问题和外部意见放进相应检查，逐条依据当前来源判断，不把模型意见直接写成需求。真实 finding 按下一节取得决定，涉及变化时沿同一路径保存、读回并重查受影响内容。仅表达已确认要求不重复询问；用例准备、单次保存、外部意见或机器结构合法，都不能替代本节的整份覆盖与语义判断。
+把准备阶段留下的待核问题和外部意见放进相应检查，逐条依据当前来源判断，不把模型意见直接写成需求。真实 finding 按下一节取得决定，涉及变化时沿同一路径保存、读回并重查受影响内容。仅表达已确认要求不重复询问；完成用例准备、单次保存、外部意见收集或机器结构检查后，仍须执行本节的整份覆盖与语义判断。
 
 ## Finding Decisions and Plan Writeback
 
@@ -341,27 +341,27 @@ CASE 正文由现有 BDD 场景组成。首次正文可合法保存时就保存�
 
 1. 读取当前完整 CASE（首次不存在除外），保留有效内容和用户修改，依据最新完整严格 Plan 整理本次完整正文；需要修改允许的 Plan 字段时先完成该 writer 和严格读回。
 2. 保存前检查完整 BDD 结构、完整 `approvedMockups` 的图片关联，以及本次修改的授权、来源和语义；不过滤图片路径来放过错误。尚未合法或超出授权时先处理阻塞，不写入非法正文等待末尾修补。
-3. 复用 `lib/file-transaction.ts` 的锁和原子写入，把完整正文保存到唯一准确 CASE。
-4. 读取实际文件，与本次输入比较，复查完整结构、图片关联及受影响语义；成功后才报告本次修改已保存并复查。保留本次真实输入、决定及执行结果供同轮续做。
+3. writer 在 `lib/file-transaction.ts` 的锁内校验完整正文及图片关联；正文有变化时原子写入同一 CASE，返回路径和正文。接受合法的 CRLF 正文，保留原换行，拒绝 NUL。
+4. 主审或复审按返回路径读取实际文件，与本次保存回执保留的 `body` 全文比对，复查结构、全部图片关联及受影响语义。通过后只清理本次保存新建的临时 `CASE_INPUT`，保留正式 CASE、待核输入和失败诊断。续做沿用原决定及执行结果。
 5. 后续主审、反证、独立复核、展示和工程均读取实际同一文件。一次保存及复查不代替整份覆盖、语义主审或独立复核，也不自动产生 clean 结论。
 
 完整主审及逐项决定完成后，读取实际完整 CASE 和最新完整 Plan，核对最终行为、图片关联、任务来源与真实未决，再进入 Tasks and Review Results。用户提出新的变化或发现不一致时，回到受影响检查，按原授权同路径保存并重新核对。必需决定尚未回答时仍等待；已明确 Defer／Keep 的事项如实保留，只有合法且有来源或确认依据的行为可以保存，不称完整覆盖或强判 clean。用户中途停止时停止后续业务 Plan 和最终结果发布，已保存 CASE 保留，不删除或恢复旧内容。写入或读回失败停止后续依赖，按 Same-run Continuation 区分成功、未确认与待读回，不承诺跨文件回滚。
 
 Plan 与 CASE 的关联使用现有评审报告中的 `Plan Case Review` 行：Findings 单元格除实际结果外包含普通 Markdown 的用例文件链接，显示实际文件名，目标为上述准确绝对路径。报告列、状态和末尾标记由公共报告拥有。机器消费者按准确 Plan 和本节的固定位置取得 CASE，并核对已有报告链接一致，不搜索“最新 CASE”，不根据报告表格猜文件归属。其他评审重写统一报告时保留或重新生成同一链接。
 
-首次主审可在报告尚无链接时保存对应 CASE；已有正式文件先读全文再修订，链接存在但错指其他文件时报告错误，不自动换目标。只有对应文件和引用都不存在才是没有 CASE；文件已经存在时即使报告收尾尚未成功，也不得忽略它。非首次生成的消费者不得把链接断裂、文件不可读或结构错误当作没有 CASE。文件存在不能证明主审完成；报告发布读回及剩余收尾完成后才交接整轮结果，失败按真实停点说明。
+首次主审可在报告尚无链接时保存对应 CASE；已有正式文件先读全文再修订，链接存在但错指其他文件时报告错误，不自动换目标。只有对应文件和引用都不存在才是没有 CASE；文件已经存在时即使报告收尾尚未成功，也不得忽略它。非首次生成的消费者不得把链接断裂、文件不可读或结构错误当作没有 CASE。报告发布读回及剩余收尾完成后才交接整轮结果，失败按真实停点说明。
 
 ## Tasks and Review Results
 
-像 PDR 一样，最终 `Implementation Tasks` 整节只暂存本轮发现和用户确认的最终决定产生的实施任务，不复制、追加或合并传入 Plan 或以前评审的任务，不按每个场景造任务。拒绝、延期、生成用例、评审和报告本身不是应用实施任务；本轮确实无工作时使用原有零任务输入，即使传入 Plan 已经有任务也不继承。
+像 PDR 一样，最终 `Implementation Tasks` 整节只暂存本轮发现和用户确认的最终决定产生的实施任务，不复制、追加或合并传入 Plan 或以前评审的任务，不按每个场景造任务。拒绝、延期、生成用例、评审和报告本身不列作应用实施任务；本轮确实无工作时使用原有零任务输入，即使传入 Plan 已经有任务也不继承。
 
 沿用 [Tasks Section 的 Case 分支](scripts/resolvers/gen-tasks-section.md#branches)：暂存任务，严格读取完整修订，发布同一正式 Plan 并读回，再以 `plan-case-review` 发布阶段任务。用回执中的准确路径读回，与本轮输入及正式 Plan 核对。提交只与发布时点已有的独立依据比对；缺此依据时说明提交待核，保留路径、读回结果和输入，只暂停依赖它的完整交接。所需核对成功后将路径和任务交给完成摘要；清理输入失败单独报错，已确认的结果仍可交付。
 
 Plan 与任务成功后，普通会话先写获准 TODO，再在会话中显示完成摘要：准确的已保存产物、实际检查范围、需求变化、本轮任务、发现、未决及复核限制。仅当[宿主 Plan Mode 禁止写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)时，保留已批准的 Add 提案并明确说明尚未保存，继续完成摘要、评审记录、看板、报告、经验和 Exit Check；实际退出 Plan Mode 后再沿原决定调用既有 `add` 写入并按实际回执报告。摘要在会话中展示；已有 `unresolved` 和 `issues_found` 使用本轮真实结果，后续日志、看板和报告不另估一套数字。
 
-完成摘要之后写实际评审记录。主审使用公共 `write` 和已有 `unresolved`、`issues_found`、`clean` / `issues_found` 规则；不是所有场景都通过才允许记录本轮真实问题，也不因 CASE 保存成功就判 clean。外部意见使用既有 `outside-voice` 字段、准确 Plan 和当前阶段归属，只有有效意见才写，单路共识为零。
+完成摘要之后写实际评审记录。主审使用公共 `write` 和已有 `unresolved`、`issues_found`、`clean` / `issues_found` 规则；即使有场景未通过也须记录本轮真实问题，clean 按主审结果判定。外部意见使用既有 `outside-voice` 字段、准确 Plan 和当前阶段归属，只有有效意见才写，单路共识为零。
 
-之后依次执行 Review Dashboard、Plan File Review Report、Capture Learnings。长期决定使用入口载入的即时规则，在形成时按公共合同处理。Dashboard 与报告使用同一次 `render-report`；Case 主审是统一报告的一行，不是另一个报告体系。按 [Plan Report](scripts/resolvers/gen-plan-file-review-report.md#flow) 发布同次报告并严格读回，保留其他评审结果，最后一节为唯一的 `## PARAX REVIEW REPORT`。
+之后依次执行 Review Dashboard、Plan File Review Report、Capture Learnings。长期决定使用入口载入的即时规则，在形成时按公共合同处理。Dashboard 与报告使用同一次 `render-report`；Case 主审是统一报告的一行，不另出报告。按 [Plan Report](scripts/resolvers/gen-plan-file-review-report.md#flow) 发布同次报告并严格读回，保留其他评审结果，最后一节为唯一的 `## PARAX REVIEW REPORT`。
 
 CASE、业务 Plan、任务、TODO、账本和报告是有先后关系的保存步骤，不承诺跨文件原子事务。按各公共机制已有失败规则处理；保留真实成功结果，不重放已确认成功的写入，不在失败后继续声称完整交接。长期决定记录的失败沿公共即时规则回到发生决定的当前步骤，不跳过尚未完成的评审。
 
@@ -369,7 +369,7 @@ CASE、业务 Plan、任务、TODO、账本和报告是有先后关系的保存�
 
 同一轮续做采用 PDR 已有的准确停点、成功不重放及证据不足停止规则。继续前确认同一项目、分支和独立／Autoplan 调用关系；已取得正式 Plan 时核对准确 `PLAN_FILE`。尚在前置提议或借用 Plan 时，沿原决定和原调用继续公共流程，取得正式 Plan 前不开始 Case 评审。再用保留路径、真实答案、原输入、命令结果及严格快照定位第一个未完成步骤。不自动切分支或重选目标；Autoplan 内联由原父级按其 [Same-run Continuation](autoplan-doc.md#same-run-continuation) 处理，不转成独立 Case 收尾。
 
-`PLAN_TEMP`、只读 `SOURCE_PLAN_TEMP`、报告修订和正式 Plan 各用准确路径。业务 Plan 已发布后读取正式文件，不要求已经由发布命令清理的业务稿继续存在。文件存在、目录日期和进度文字都不是操作成功或用户批准的证明。
+`PLAN_TEMP`、只读 `SOURCE_PLAN_TEMP`、报告修订和正式 Plan 各用准确路径。业务 Plan 已发布后读取正式文件，不要求已经由发布命令清理的业务稿继续存在。操作成功看实际回执，用户批准看原决定，不按文件存在、目录日期或进度文字推断。
 
 | Stopping point | Retained evidence | Handling and execution | Verification |
 |---|---|---|---|
@@ -390,7 +390,7 @@ CASE、业务 Plan、任务、TODO、账本和报告是有先后关系的保存�
 | Report revision staged, publication unfinished | 原报告稿、报告输入及严格快照 | 仅补未完成的报告 writer、reader 或 publication | 不混用业务稿和报告稿 |
 | Report published, cleanup or completion unfinished | 成功发布结果及正式 Plan 读回 | 先补未完成读回，成功后按原规则清理，再接经验、交接、自查和退出 | 不重造已经成功消费并清理的输入 |
 
-writer 已确认成功而 reader 未完成时只补读回；没有成功结果时说明未确认，不能推断未写入而盲目重放。仅沿所属工具明确支持的重试：阶段任务沿原调用使用保留输入，按 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 消费发布器返回的准确路径并读回核对；TODO 使用原输入及 sourceKey；成功日志不再次追加。
+writer 已确认成功而 reader 未完成时只补读回；没有成功结果时说明未确认，不擅自重写。仅沿所属工具明确支持的重试：阶段任务沿原调用使用保留输入，按 [Tasks Section](scripts/resolvers/gen-tasks-section.md) 消费发布器返回的准确路径并读回核对；TODO 使用原输入及 sourceKey；成功日志不再次追加。
 
 缺继续当前步骤所必需的准确路径、决定、原输入、计数或最后成功证据时，用既有 `NEEDS_CONTEXT` 说明缺项。按原规则成功消费并清理的输入不重造，也不只因已清理就判缺上下文。必要文件不可读或拟交付的完成结果不合法时报告真实错误并停依赖；尚待审查的可读坏格式 CASE 仍走原错误审查分支。实际内容与保留材料不符时展示差异，沿原授权和受影响复查处理，不用旧结论覆盖当前内容；无法确认归属或决定则停止。
 
@@ -400,7 +400,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 
 ## Completion and Verification
 
-报告发布并严格读回后处理适用经验，再交接准确的 Plan、CASE、独立阶段任务路径，说明实际需求变化、检查范围、未决问题、外部复核来源和限制。没有长期经验时按公共规则说明，不凑记录；经验保存失败按 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) 报实际错误，略过该条记录，继续交接。用公共完成状态区分真实完成、顾虑、受阻和缺上下文，主审记录不是应用实现或测试证据。`/case-review` 是交接后的可选复审，主审按本合同完成。按 [PDR Handoff](plan-deisgn-review-doc.md#pdr-24) 和手动推荐链给适用下一步：`skip_eng_review=false` 时，用公共提问格式提供运行 `/parax:plan-eng-review` 或在此结束的选择，并给准确 Plan 和用例路径，等待用户回答；开关为 true 时不列工程。已有明确选择不重复询问；没有适用下一步时说明本轮结束。用户选择后才执行 Section self-check 和 Exit Check，再给所选入口的准确命令。
+报告发布并严格读回后处理适用经验，再交接准确的 Plan、CASE、独立阶段任务路径，说明实际需求变化、检查范围、未决问题、外部复核来源和限制。没有长期经验时按公共规则说明，不凑记录；经验保存失败按 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) 报实际错误，略过该条记录，继续交接。用公共完成状态区分真实完成、顾虑、受阻和缺上下文，应用实现和测试各自保留凭证。`/case-review` 是交接后的可选复审，主审按本合同完成。按 [PDR Handoff](plan-deisgn-review-doc.md#pdr-24) 和手动推荐链给适用下一步：`skip_eng_review=false` 时，用公共提问格式提供运行 `/parax:plan-eng-review` 或在此结束的选择，并给准确 Plan 和用例路径，等待用户回答；开关为 true 时不列工程。已有明确选择不重复询问；没有适用下一步时说明本轮结束。用户选择后才执行 Section self-check 和 Exit Check，再给所选入口的准确命令。
 
 用户曾先做工程评审，而本轮确认了需求、行为边界或验收要求的实质变化（包括取消 UI、删减功能）时，说明旧工程结论和已生成的 QA 清单可能未覆盖当前范围，未关闭工程建议时推荐重新工程评审，由用户决定。仅 BDD 格式或措辞整理不一律要求重跑。Case 不更新工程失败模式、工程记录或 QA 清单。
 
@@ -469,6 +469,6 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 | Reporting and completion | 实际计数、即时决定规则及失败后继续原步骤、同次 Dashboard／Report、准确 CASE 链接、报告后经验；按开关推荐工程，实质变化提醒旧工程及清单可能过期；交接后分段与退出自查，部分保存失败不冒充回滚或完成 |
 | Template and host wiring | 与上表逐占位核对参数、调用者及位置；manifest 与触发；Claude 完整读取、Codex 同一正文内联；生成新鲜度及公开入口统一为 plan-case-review；公共分支按所属合同执行 |
 
-正文、流程图、分支表、公共调用表和模板接线必须逐项对应；不能用它们彼此一致代替与 Shared Alignment 所列相关流程及公共工具合同的对照。目录、命名、固定节点和字段同时核对生产与消费；孤儿审计覆盖因本次重构断开的入口、模板、代码、脚本及测试，不用测试调用保活生产代码。
+正文、流程图、分支表、公共调用表和模板接线必须逐项对应；同时须与 Shared Alignment 所列相关流程及公共工具合同对照。目录、命名、固定节点和字段同时核对生产与消费；孤儿审计覆盖因本次重构断开的入口、模板、代码、脚本及测试，不用测试调用保活生产代码。
 
 结构、命令行为与模型语义分别验证，先查同类测试，只运行本 Skill 及直接交接的定向场景。付费须另行批准；同一版免费与获准付费各完整通过两轮才算实现完成。失败、跳过、未执行、缺失事件或只有文档检查都不算运行通过，不拼凑不同版本的结果。测试隔离与真实认证边界按项目约定执行；不把公共工具的独立验证当作本 Skill 已经完成。

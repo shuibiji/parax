@@ -76,6 +76,28 @@ describe("plan-case-review production shape validator", () => {
         }
     });
 
+    test.each(['"""json', '""" json', '"""text/plain; charset="utf-8"'])("ignores doc strings opened by %s until a bare delimiter", (open) => {
+        const example = [open, '"""text', "### S9: Example", "Then example", '"""'].join("\n");
+        const result = validate(VALID.replace("When the value", `${example}\n"""inline"""\nWhen the value`));
+        expect(result.status, result.stderr).toBe(0);
+        expect(validate(VALID.replace(/^Then .+$/m, example)).stderr).toContain("Missing Then");
+    });
+
+    test.each(["###\tS2: Next", "###"])("keeps steps after %s out of the preceding scenario", (heading) => {
+        const result = validate(VALID.replace("Then the saved value", `${heading}\nThen the saved value`));
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain("INVALID_CASE ### S1: Returns the saved value: Missing Then");
+        expect(result.stderr).toContain("Scenario heading must use");
+    });
+
+    test("reports usage for an invalid argument count", () => {
+        for (const args of [[], ["a", "b"]]) {
+            const result = Bun.spawnSync(["bun", CLI, ...args]);
+            expect(result.exitCode).toBe(2);
+            expect(result.stderr.toString().trim()).toBe("usage: parax-case-validate.ts <plan-or-case-body.md>");
+        }
+    });
+
     test("rejects an unreadable path instead of treating it as no case", () => {
         const missing = Bun.spawnSync(["bun", CLI, join(tmpdir(), "no-such-case-body.md")], {
             stdout: "pipe", stderr: "pipe",

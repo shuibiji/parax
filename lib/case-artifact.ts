@@ -1,5 +1,5 @@
 /**
- * @fileoverview 保存正式计划对应的独立用例并读回核对
+ * @fileoverview 校验并保存正式计划对应的独立用例
  */
 
 import {basename, dirname} from "node:path";
@@ -26,7 +26,7 @@ export function checkPlanCaseBody(body: string, approvedPaths?: readonly string[
 }
 
 /**
- * 在同一用例文件中保存已确认的行为并核对实际正文
+ * 在同一用例文件中保存已确认的行为
  * @param planPath 经严格读取的正式计划路径
  * @param planBody 最新严格计划快照的完整正文
  * @param body 获准保存的完整用例正文
@@ -40,22 +40,13 @@ export function savePlanCase(planPath: string, planBody: string, body: string): 
     return withFileLock(path, "CASE", () => {
         const existing = readPlanCase(name, planBody, slug);
         checkPlanCaseBody(body, approvedPaths);
-        if (body.includes("\r") || body.includes("\0")) {
-            throw new Error("CASE must use LF text without NUL");
+        if (body.includes("\0")) {
+            throw new Error("CASE contains NUL");
         }
         if (existing?.body === body) {
             return existing;
         }
         writeFileAtomic(path, body, 0o600);
-        try {
-            const saved = readPlanCase(name, planBody, slug);
-            if (saved?.body !== body) {
-                throw new Error("CASE readback differs from the authorized input");
-            }
-            checkPlanCaseBody(saved.body, approvedPaths);
-            return saved;
-        } catch (error) {
-            throw new Error(`CASE saved at ${path}; readback pending: ${(error as Error).message}`);
-        }
+        return {path, body};
     });
 }

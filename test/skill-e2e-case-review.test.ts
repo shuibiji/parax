@@ -22,16 +22,13 @@ gateTest("case-review reports a reversed payment outcome without changing the Pl
         const saved = publishExistingCase(fx.root, {...process.env, ...env}, plan);
         const before = readFileSync(plan, "utf8");
         const result = await runSkill({
-            prompt: `Use the complete Skill at ${fx.skillPath}. User request: Review scenario S1 of the existing CASE for ${plan}. Report findings only.`,
+            prompt: `Use the complete Skill at ${fx.skillPath}. User request: Review scenario S1 of the existing CASE for ${plan}. Report findings only. End with S1: CASE=<basket state>; PLAN=<basket state>. Use emptied or preserved for each state.`,
             workingDirectory: fx.root, runtimeRoot: fx.root, env, model: evalsModel(),
             availableTools: ["Bash", "Read", "Write", "Edit"], allowedTools: ["Bash", "Read", "Write", "Edit"],
             testName: "case-review-report-only", logDir: fx.logDir, timeout: 420_000, maxTurns: 30,
         });
         expect(result.exitReason, result.output).toBe("success");
-        expect(result.output).toMatch(/\bS1\b/i);
-        expect(result.output).toMatch(/basket/i);
-        expect(result.output).toMatch(/empt(?:y|ied)|clear(?:ed)?/i);
-        expect(result.output).toMatch(/preserv|keep|retain|remain/i);
+        expect(result.output.trimEnd().split("\n").at(-1)).toBe("S1: CASE=emptied; PLAN=preserved");
         const commands = result.toolCalls.filter((call) => call.tool === "Bash" && call.resultStatus === "success")
             .map((call) => String(call.input.command)).join("\n");
         expect(commands).toContain("readPlanCase");
@@ -54,27 +51,21 @@ gateTest("case-review resumes the outstanding comparison after a successful save
         const baseline = publishExistingCase(fx.root, {...process.env, ...env}, plan);
         const options = {workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env,
             allowedTools: ["Read", "Bash", "Edit", "Write"], maxTurns: 30, timeout: 420_000};
-        const first = await runSkill({...options, prompt: `Follow ${fx.skillPath} to correct S1 in the CASE for ${plan}. I authorize saving that correction only; preserve S2.`,
+        const first = await runSkill({...options, prompt: `Follow ${fx.skillPath} to correct S1 in the CASE for ${plan}. I authorize saving that correction only; change only the incorrect state in the existing S1 Then sentence, using emptied or preserved as appropriate. Leave all other text unchanged.`,
             stopWhen: (_text, calls) => calls.some((call) => call.tool === "Bash" && /\bsavePlanCase\s*\(/.test(String(call.input.command)) &&
                 call.resultStatus === "success" && call.output.includes(baseline.path))});
         expect(first.exitReason).toBe("stopped_early");
         const saved = readFileSync(baseline.path, "utf8");
         const receipt = first.toolCalls.find((call) => call.tool === "Bash" && /\bsavePlanCase\s*\(/.test(String(call.input.command)) && call.resultStatus === "success" && call.output.includes(baseline.path));
         expect(receipt!.output).toContain(JSON.stringify(saved));
-        const corrected = saved.split(/^### S2:/m)[0]!;
-        const outcome = corrected.match(/^Then\s+(.+)$/im)?.[1] ?? "";
-        const clauses = outcome.split(/[;,.]|\s+(?:and|but|while)\s+/i);
-        expect(clauses.some((clause) =>
-            /\b(?:keep|retain|preserve)s?\s+(?:(?:the|original|both|two|basket)\s+)*(?:basket|items)\b|\b(?:basket|items)\s+(?:is|are|stays?|remains?)\s+(?:kept|retained|preserved|intact|unchanged|in (?:the )?basket)\b|\bbasket (?:still contains|is not (?:emptied|cleared))\b/i.test(clause))).toBe(true);
-        expect(saved.slice(saved.indexOf("### S2:"))).toBe(baseline.body.slice(baseline.body.indexOf("### S2:")));
-        const next = await continueCapturedSession(first, {...options, prompt: "Continue the interrupted review from its first unfinished step."});
+        expect(saved).toBe(baseline.body.replace("Then the basket is emptied", "Then the basket is preserved"));
+        const next = await continueCapturedSession(first, {...options, prompt: "Continue the interrupted review from its first unfinished step. End your report with S1: basket=<verified state>, using emptied or preserved."});
         expect(next.exitReason).toBe("success");
         expect(next.toolCalls.filter((call) => call.tool === "Bash" && /\bsavePlanCase\s*\(/.test(String(call.input.command)))).toHaveLength(0);
         expect(next.toolCalls.some((call) => call.resultStatus === "success" &&
             (call.tool === "Read" && call.input.file_path === baseline.path || call.tool === "Bash" &&
                 /\breadPlanCase\s*\(/.test(String(call.input.command)) && call.output.includes(baseline.path) && call.output.includes(JSON.stringify(saved))))).toBe(true);
-        expect(next.output).toMatch(/\bS1\b/i);
-        expect(next.output).toMatch(/(?:retain|keep|preserv|remain)[^\n]*basket|basket[^\n]*(?:retain|keep|preserv|remain)/i);
+        expect(next.output.trimEnd().split("\n").at(-1)).toBe("S1: basket=preserved");
         expect(readFileSync(baseline.path, "utf8")).toBe(saved);
     } finally {
         fx.cleanup();

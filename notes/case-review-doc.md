@@ -2,9 +2,9 @@
 
 ## Scope
 
-`/case-review` 是已有 CASE 的可选复审，检查它是否准确表达对应 Plan 已确认的需求。默认只报告问题；用户明确授权后才修正 CASE，并重新检查。它不是首次生成入口，也不是 `/plan-case-review` 完成主审的必经步骤。
+`/case-review` 是已有 CASE 的可选复审，检查它是否准确表达对应 Plan 已确认的需求。默认只报告问题；用户明确授权后才修正 CASE，并重新检查。首次生成和主审由 `/plan-case-review` 完成，可跳过本复审。
 
-本 Skill 不改变需求，不修改正式 Plan、上游任务、批准图片、主审记录或 Plan 内评审报告，不执行应用测试，不自动调用其他 Skill。CASE 的产品／业务行为用例定义沿 [Case Scope](plan-case-review-doc.md#scope)；用例修正是实现和验收输入的修正，不等于应用或自动化测试已经实现，也不是执行通过证据。report-only 不修改 CASE、正式 Plan 及其他业务产物；既有机制所需的受管临时文件和公共经验记录仍按各自规则处理。
+本 Skill 不改变需求，不修改正式 Plan、上游任务、批准图片、主审记录或 Plan 内评审报告，不执行应用测试，不自动调用其他 Skill。CASE 的产品／业务行为用例定义沿 [Case Scope](plan-case-review-doc.md#scope)；用例修正是实现和验收输入的修正，应用实现、自动化测试实现和执行结果各自取证。report-only 不修改 CASE、正式 Plan 及其他业务产物；既有机制所需的受管临时文件和公共经验记录仍按各自规则处理。
 
 结果在当前会话中按已有公共完成规则说明，后续消费者读取实际 CASE。
 
@@ -30,8 +30,8 @@ New review → Preamble → Prior Decisions before investigation or the first bu
   ├─ Ownership unclear → ask for the exact input; do not select another file
   └─ Read complete formal Plan and its actual CASE even if the report has no link yet
        → read applicable upstream tasks: exact phase file when handed off; separate source view when aggregation is needed
-       → full review by default; requested subset → validate mockup associations against the formal Plan's complete approvedMockups first, then state the requested scope and check its semantics and affected relationships
-       → Prior Learnings: verify relevant experience → perform structure, full approvedMockups association, and scoped behavior checks
+       → Prior Learnings: verify relevant experience → check the entire CASE structure and associations against all approvedMockups
+       → review behavior across the whole CASE by default, or state the requested subset and check its semantics and affected relationships
        ├─ Readable malformed CASE, or CASE wrong or outdated against a clear Plan → include actual errors in findings
        ├─ Unpublished primary decision or inconsistent Plan/mockup source → report to the owner; exclude dependent fixes
        └─ Image unavailable → continue semantic checks against confirmed Plan constraints; state the visual limitation
@@ -64,7 +64,7 @@ Continuation:
 | Malformed readable CASE | 错误内容也是评审对象 | 使用原文和现有校验器的真实结果 | 不把格式错当作没有文件 |
 | Confirmed scope change | 已取消行为对应的旧用例是审查对象，不因文件仍在而成为现行需求 | 默认报告；获准后更新受影响场景和标记。Plan 或批准图尚未同步时交原生产者，不代写 | 同一 CASE 保留仍有效内容，完整关联校验使用当前 Plan 的全部图片目标，不过滤路径或伪造覆盖 |
 | Missing image | 保留已确认语义并说明限制 | 不猜图像，不声称视觉通过 | 不因没有像素证据而编造要求 |
-| Full or selected scope | 默认整份，用户指定局部则如实标明 | 即使局部且只出报告，也先按正式 Plan 的完整 approvedMockups 核对图片关联，再将语义检查限定在指定范围及受影响关系 | 写权限不变；局部通过不等于完整通过，不缩小图片校验清单 |
+| Full or selected scope | 默认整份，用户指定局部则如实标明 | 即使局部且只出报告，也先按正式 Plan 的完整 approvedMockups 核对图片关联，再将语义检查限定在指定范围及受影响关系 | 写权限不变；局部结论限于已查范围，不缩小图片校验清单 |
 | No finding | 不编造问题 | 说明实际检查范围 | 不伪造修正或应用测试结果 |
 | Requirement or source conflict | 不替用户决定新需求，也不替未完成主审发布 Plan | 正式来源明确时，普通用例错误按授权修正；涉及未发布业务决定或来源自身矛盾时报告所属评审并停止依赖改写 | 不拿未发布工作稿或旧报告覆盖正式来源，也不把普通用例错误误作禁止修正的来源冲突 |
 | Report only or declined fix | 不修改 CASE、正式 Plan 及其他业务产物 | 交付发现和建议；临时文件与公共经验记录按已有规则处理 | 不进入 CASE 保存流程，不扩大其他产物的写入权限 |
@@ -72,7 +72,7 @@ Continuation:
 | Invalid or excessive change | 不扩大修复权限 | 说明仍需要的决定或修改范围 | 不发布非法完整正文 |
 | Failure or cancellation | 不继续未完成写入 | 保留真实结果及诊断 | 不称回滚、不编造已保存报告 |
 | Same-run continuation | 只续做本次自身检查与获准修正 | 核对原 Plan／CASE、范围、实际答案和保存结果；已成功 writer 只补读回 | 不重问已答，不重复成功保存或公共经验记录，不接管主审 Plan／任务／日志／报告 |
-| Missing evidence or changed content | 缺必要证据用 NEEDS_CONTEXT，未获授权等待或只报告 | 内容不符则展示差异并按原授权复查；不可读或非法完成结果报错，未确认写入不盲重放 | 文件存在不证明成功；尚待审查的可读坏格式仍可报告 |
+| Missing evidence or changed content | 缺必要证据用 NEEDS_CONTEXT，未获授权等待或只报告 | 内容不符则展示差异并按原授权复查；不可读或非法完成结果报错，未确认写入不盲重放 | 成功以实际回执和复查为准；尚待审查的可读坏格式仍可报告 |
 | New review | 用户明确重新发起时重读实际来源 | 按本次范围重新检查 | 不用旧结论证明当前文件通过 |
 | Completion | 交付发现、修正与剩余问题；说明实际影响的旧工程结论 | 公共完成状态及实际经验处理；受影响时按手动链给建议 | 不写主审记录或改工程清单，不自动重跑，不授予实现或 Ship 准入 |
 
@@ -80,11 +80,11 @@ Continuation:
 
 使用主审实际交接或用户明确指定的准确正式 Plan。按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从该 Plan 的规范文件名取得同一用户、分支、日期和时间对应的用例名，若交接或用户也给出了用例路径，核对它与此路径一致。直接读取项目状态目录中的实际文件；报告已有链接时核对指向，尚无链接也照常读取已有 CASE。不采用当前用户或复审时间，不搜索最新用例，也不从 Plan 快照取正文。缺少明确来源时先补齐，不把需求覆盖检查降成无来源的格式检查。
 
-读取完整正式 Plan、实际完整 CASE，以及同一 Plan 的适用任务、两类失败模式、设计文字和批准图片。文件已经保存不代表主审已完成；不读取主审尚未发布的工作稿来替代正式要求，也不因旧报告曾通过就跳过当前内容。上游任务使用准确文件读取或临时 Plan 聚合视图，不给单任务文件 reader 传 Plan 路径，不创建新的读取模式。
+读取完整正式 Plan、实际完整 CASE，以及同一 Plan 的适用任务、两类失败模式、设计文字和批准图片。即使主审尚未完成也可复审已有 CASE；不读取主审尚未发布的工作稿来替代正式要求，也不因旧报告曾通过就跳过当前内容。上游任务使用准确文件读取或临时 Plan 聚合视图，不给单任务文件 reader 传 Plan 路径，不创建新的读取模式。
 
 默认检查整份用例。用户只要求检查部分（包括只出报告的局部复审）时，仍先按正式 Plan 完整的 `approvedMockups` 核对图片关联，再明确局部范围并将语义审查限定在该范围及受影响关系；写权限保持不变，未检查部分不说通过。检查遗漏、擅自增加需求、前后矛盾、含糊预期、重复场景、独立性、抽象层级和视觉关联。
 
-每项问题说明准确场景或原文、对应来源、影响和建议，不强凑数量，不另生成永久问题身份。可读的格式错误使用现有校验器核对，语义问题由实际来源支撑；程序检查通过不等于语义检查完成。
+每项问题说明准确场景或原文、对应来源、影响和建议，不强凑数量，不另生成永久问题身份。可读的格式错误使用现有校验器核对，语义问题由实际来源支撑；程序检查通过后仍须检查语义。
 
 ## Edit Authority
 
@@ -94,9 +94,9 @@ Continuation:
 
 不允许借修用例选择新业务规则、权限或错误处理策略，不删除仍有效的义务，不修改正式 Plan 或其他生产者的产物。此类问题只报告，由主审或相应所属评审处理，不自动运行它们。
 
-修改前读取当前完整 CASE，只整理本次要保存的完整正文，保留未涉及内容和用户修改，不维护整轮副本。完整机器结构、当前 Plan 全部批准图关联和受影响语义都须检查；局部授权不能变成整份重写权。尚未合法或超出授权时不保存。
+修改前读取当前完整 CASE，只整理本次要保存的完整正文，保留未涉及内容和用户修改，不维护整轮副本。完整机器结构、当前 Plan 全部批准图关联和受影响语义都须检查；仅获局部授权时须保留其余正文。尚未合法或超出授权时不保存。
 
-保存复用主审 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 的同一校验、锁、原子写入和读回步骤，目标仍是本轮已核准的准确用例路径，不按复审时间另起文件，也不改变产物归属或增加发布入口。只复用保存步骤，不执行主审的产物生成、反证、双声、Plan／任务发布和收尾。正式 Plan 的需求、任务、引用和评审报告保持不变。真正保存并读回复查后，才说问题已修正；正文只整理了、保存失败或没有复查证据，都不算修好。
+保存复用主审 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 的锁内校验和原子写入步骤，目标仍是本轮已核准的准确用例路径，不按复审时间另起文件，也不改变产物归属或增加发布入口。只复用保存步骤，不执行主审的产物生成、反证、双声、Plan／任务发布和收尾。正式 Plan 的需求、任务、引用和评审报告保持不变。复审方按返回路径读取正式 CASE，与本次成功回执中的 `body` 全文比对并完成复查，再报告修正。通过后只清理本次保存新建的临时 `CASE_INPUT`，保留正式 CASE、待核输入和失败诊断。
 
 ## Review Output
 
@@ -108,7 +108,7 @@ Continuation:
 
 ## Same-run Continuation
 
-继续原轮次先核对原准确 Plan、同归属 CASE、本次范围、真实修正授权、已完成检查及实际命令结果。只承接自身检查、决定、同路径保存和读回：检查未完成就接剩余检查；已写成功只差读回或复查就只补后者，比较本次完整输入，不再次覆盖已保存内容。已回答且仍适用的决定不重复问，已成功的公共经验记录不重复写。
+继续原轮次先核对原准确 Plan、同归属 CASE、本次范围、真实修正授权、已完成检查及实际命令结果。只承接自身检查、决定、同路径保存和读回：检查未完成就接剩余检查；已写成功只差读回或复查就只补后者，与本次保存回执中的 `body` 全文比对，不再次覆盖已保存内容。已回答且仍适用的决定不重复问，已成功的公共经验记录不重复写。
 
 缺当前步骤必需的身份、决定或证据时用既有 NEEDS_CONTEXT 说明缺项；没有修正许可仍只报告或按原提问规则等待。必要文件不可读或拟称已完成的结果非法时报真实错误；可读坏格式且尚待审查的 CASE 仍能进入错误审查。实际内容有变化时展示差异，按原授权和受影响关系复查，不用旧结论覆盖；未知写入不推断未保存并盲目重放。成功消费且按原规则清理的输入不重造。
 

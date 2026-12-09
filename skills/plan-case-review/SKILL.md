@@ -708,11 +708,13 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 Compare the returned fields before changing the CASE. For a scenario-only change skip the Plan write. For an unchanged, still applicable CASE, use its actual `path` as `CASE_INPUT` for the check below; the writer checks the complete body and all image associations and returns it without writing. For a new or changed body, use the host's Write tool for the complete authorized semantic input, never for the formal CASE:
 
 ```bash
-CASE_INPUT=$(mktemp "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/case-input.XXXXXXXX.md") || exit $?
+CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
+mkdir -p -- "$CASE_TMP_DIR" || exit $?
+CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
-Use the retained exact paths and latest complete strict snapshot. The writer checks shape and all approved paths before its locked atomic write, then reads the actual file, compares the full text and checks both again:
+Use the retained exact paths and latest complete strict snapshot. Under the same-path lock, the writer checks shape and all approved paths before saving atomically. It returns the CASE path and body:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
@@ -721,7 +723,7 @@ const {savePlanCase} = await import(`${root}/lib/case-artifact.ts`);
 console.log(JSON.stringify(savePlanCase(plan, (await Bun.stdin.json()).body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
 ```
 
-Use the returned actual `path` as `CASE_FILE` and recheck the affected semantics against the confirmed decisions. Preserve the input and result for continuation. The canonical CASE lives alongside the formal Plan; only the final `-plan-YYYYMMDD-HHMMSS.md` changes to `-case-YYYYMMDD-HHMMSS.md`. The external reviews and Engineering read that actual file. On any save or readback failure, report the actual error and stop dependent work. Preparation alone does not establish full behavior coverage.
+Read the returned `path` as `CASE_FILE`, compare the full file with the retained `body` from the save receipt (including when `CASE_INPUT` was the formal CASE), and recheck its structure, all image associations and the affected semantics against the confirmed decisions. After these checks pass, remove only the temporary `CASE_INPUT` created for this save. Keep the formal CASE, pending inputs and failure diagnostics. The canonical CASE lives alongside the formal Plan; only the final `-plan-YYYYMMDD-HHMMSS.md` changes to `-case-YYYYMMDD-HHMMSS.md`. The external reviews and Engineering read that actual file. On any save or readback failure, report the actual error and stop dependent work. Preparation alone does not establish full behavior coverage.
 
 ## Independent review
 
@@ -862,11 +864,11 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 | When | Read this section |
 |------|-------------------|
-| after CASE preparation, counter-evidence and independent review, before the full behavior review | `sections/review-sections.md` |
+| starting the full behavior review after CASE preparation, counter-evidence and independent review | `sections/review-sections.md` |
 
 Once preparation, counter-evidence and independent review have reached their actual outcomes, read and execute the complete section now.
 
-> **STOP.** Before after CASE preparation, counter-evidence and independent review, before the full behavior review, Read `${PARAX_ROOT}/skills/plan-case-review/sections/review-sections.md` and execute it
+> **STOP.** Before starting the full behavior review after CASE preparation, counter-evidence and independent review, Read `${PARAX_ROOT}/skills/plan-case-review/sections/review-sections.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 ## Section self-check (standalone)

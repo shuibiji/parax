@@ -7,10 +7,11 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
+import {caseReviewBlock} from "./helpers/case-review-fixture.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const skill = join(ROOT, "skills/plan-case-review/SKILL.md.tmpl");
+const skill = join(ROOT, "skills/plan-case-review/SKILL.md");
 const body = "### S1: A saved value is returned\nGiven the value is 42\nWhen a caller reads it\nThen the caller receives 42\n";
 let repo: string;
 let env: NodeJS.ProcessEnv;
@@ -44,27 +45,30 @@ function cli(bin: string, args: string[], stdin?: string): string {
  * @param method 生成命令调用的函数
  */
 function step(method: string) {
-    const block = [...readFileSync(skill, "utf8").matchAll(/```bash\n([\s\S]*?)```/g)]
-        .find((match) => match[1]!.includes(`const {${method}}`));
-    expect(block, method).toBeDefined();
+    const block = caseReviewBlock(skill, `const {${method}}`);
     env.PLAN_SNAPSHOT = cli("plan", ["read-revision", revision]);
-    return run(["bash", "-eu", "-o", "pipefail", "-c", block![1]!]);
+    return run(["bash", "-eu", "-o", "pipefail", "-c", block]);
 }
 
 beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), "parax-case-artifact-"));
     const home = join(repo, "home");
     mkdirSync(home);
-    env = {...process.env, HOME: home, PARAX_ROOT: ROOT};
+    const tmp = join(repo, "tmp");
+    mkdirSync(tmp);
+    env = {...process.env, HOME: home, TMPDIR: tmp, PARAX_ROOT: ROOT};
     delete env.PARAX_STATE_ROOT;
     for (const args of [["init", "-qb", "plan-branch"], ["config", "user.name", "plan user"],
         ["config", "user.email", "plan@example.test"], ["commit", "--allow-empty", "-qm", "fixture"]]) {
         const result = run(["git", ...args]);
         expect(result.status, result.stderr).toBe(0);
     }
+    const allocation = run(["bash", "-eu", "-c", caseReviewBlock(skill, "CASE_INPUT=$(mktemp")]);
+    expect(allocation.status, allocation.stderr).toBe(0);
+    input = allocation.stdout.trim().slice("CASE_INPUT=".length);
+    expect(existsSync(input)).toBe(true);
     plan = publishCasePlan(ROOT, repo, env, "Return the saved value to its caller.", "Reading a saved value of 42 returns 42.");
     revision = cli("plan", ["prepare-revision", plan]).match(/^PLAN_TEMP=(.+)$/m)![1]!;
-    input = join(repo, "input.md");
     writeFileSync(input, body);
     Object.assign(env, {PLAN_FILE: plan, CASE_INPUT: input});
 });
@@ -137,14 +141,26 @@ test("rejects invalid structure or incomplete image coverage before changing a s
     expect(cli("case-validate", [plan])).toBe("VALID_CASE");
 });
 
-test("validates a CRLF body but preserves the strict formal file on a rejected save", () => {
-    const {path} = JSON.parse(step("savePlanCase").stdout);
-    writeFileSync(input, body.replaceAll("\n", "\r\n"));
+test("preserves a legal CRLF body and rejects NUL without changing the CASE", () => {
+    const crlf = body.replaceAll("\n", "\r\n");
+    writeFileSync(input, crlf);
     expect(cli("case-validate", [input])).toBe("VALID_CASE");
+    const saved = step("savePlanCase");
+    expect(saved.status, saved.stderr).toBe(0);
+    const {path} = JSON.parse(saved.stdout);
+    expect(readFileSync(path, "utf8")).toBe(crlf);
+    expect(JSON.parse(step("readPlanCase").stdout)).toEqual({path, body: crlf});
+    writeFileSync(input, crlf + "\0");
     const rejected = step("savePlanCase");
     expect(rejected.status).not.toBe(0);
-    expect(rejected.stderr).toContain("CASE must use LF text without NUL");
-    expect(readFileSync(path, "utf8")).toBe(body);
+    expect(rejected.stderr).toContain("NUL");
+    expect(readFileSync(path, "utf8")).toBe(crlf);
+});
+
+test("reports a missing CASE for a published Plan", () => {
+    const result = run([process.execPath, join(ROOT, "bin/parax-case-validate.ts"), plan]);
+    expect(result.status).toBe(2);
+    expect(result.stderr.trim()).toBe(`MISSING_CASE: ${plan}`);
 });
 
 test("rejects a working revision as the formal CASE identity", () => {

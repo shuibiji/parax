@@ -127,14 +127,16 @@ describeE2E("Plan Case ledger recovery", () => {
 
             const raw = command(fx.root, env, [process.execPath, join(fx.root, "bin/parax-review-log.ts"), "read"]);
             const rows = JSON.parse(raw.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
-            expect(rows.filter((row) => row.type === "plan-case-review")).toEqual([
+            expect(rows).toEqual([
                 expect.objectContaining({
                     type: "plan-case-review",
                     plan: basename(planPath),
                     status: "clean",
+                    issues_found: 0,
                     commit: head,
                 }),
             ]);
+            expect(rows[0]).not.toHaveProperty("via");
         } catch (error) {
             failure = error;
         } finally {

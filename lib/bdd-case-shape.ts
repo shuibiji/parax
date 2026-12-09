@@ -20,6 +20,9 @@ interface Block {
     body: string;
 }
 
+// 用于划分场景块的三级标题
+const SCENARIO_HEADING = /^ {0,3}###(?:[ \t]|$)/;
+
 // 场景外的分组标题和独立评审记录标题
 const GROUP_HEADING = /^ {0,3}(?:##(?:[ \t]|$)|#{4,6}[ \t]+Independent Review Evidence(?:[ \t]+#+)?[ \t]*$)/;
 
@@ -34,7 +37,7 @@ export function inertLines(lines: readonly string[]): boolean[] {
     let inDocString = false;
     for (const line of lines) {
         const fenceMatch = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        const isDocDelimiter = /^\s*"""\s*$/.test(line);
+        const isDocDelimiter = inDocString ? /^\s*"""\s*$/.test(line) : /^\s*"""(?!.*""")/.test(line);
         if (fenceMatch && !inDocString) {
             const char = fenceMatch[1]![0]!;
             const len = fenceMatch[1]!.length;
@@ -72,7 +75,7 @@ function blocks(lines: readonly string[], inert: readonly boolean[]): Block[] {
         if (inert[index]) {
             continue;
         }
-        if (/^ {0,3}### /.test(line)) {
+        if (SCENARIO_HEADING.test(line)) {
             if (current) {
                 parsedBlocks.push(current);
             }
@@ -114,7 +117,7 @@ export function checkCaseShape(text: string): CaseShapeProblem[] {
         if (GROUP_HEADING.test(line)) {
             groups.push(line.trim());
         }
-        if (/^ {0,3}###(?:[ \t]|$)/.test(line)) {
+        if (SCENARIO_HEADING.test(line)) {
             const canonical = /^ {0,3}### S([1-9]\d*):\s+\S.*$/.exec(line);
             scenarioHeadings.push({
                 line: index,

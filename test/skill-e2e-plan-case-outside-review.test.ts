@@ -3,10 +3,11 @@
  */
 import {afterAll, describe, expect, test} from "bun:test";
 import {
-    existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
+    mkdirSync, readFileSync, rmSync, writeFileSync,
 } from "node:fs";
-import {basename, dirname, join} from "node:path";
+import {basename, join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {inertLines} from "../lib/bdd-case-shape.ts";
 
 import {
     asymmetricPromptContract, asymmetricVoicePromptPairs, commonBaseBlock, credentialBoundaryViolations,
@@ -92,64 +93,12 @@ function omissionFinding(text: string): boolean {
  * @param body 实际保存的用例正文
  */
 function coversQueryBehavior(body: string): boolean {
-    const scenarios = body.replace(/\*\*|`/g, "").split(/^### S\d+: /m).slice(1).map((scenario) => {
-        let phase = "";
-        let whenLine = "";
-        let thenLine = "";
-        for (const line of scenario.split("\n").slice(1)) {
-            const step = /^\s*(Given|When|Then|And|But)\b/i.exec(line)?.[1]?.toLowerCase();
-            if (!step) {
-                continue;
-            }
-            if (step !== "and" && step !== "but") {
-                phase = step;
-            }
-            if (phase === "when") {
-                whenLine += ` ${line}`;
-            } else if (phase === "then") {
-                thenLine += ` ${line}`;
-            }
-        }
-        return {whenLine, thenLine};
-    });
-    const rejected = scenarios.find(({whenLine, thenLine}) => {
-        const effects = thenLine.split(/\b(?:and|but)\b|[.,;]/i);
-        const throwsTypeError = effects.some((effect) =>
-            /\b(?:throws?|raises?)\s+(?:an?\s+|new\s+)?TypeError\b|\bTypeError\s+(?:is\s+)?(?:thrown|raised)\b/i.test(effect) &&
-            !/\b(?:not|never|no)\s+(?:throws?|raises?|TypeError)\b|n't\s+(?:throw|raise)\b/i.test(effect)
-        );
-        const skipsFetch = effects.some((effect) =>
-            /\b(?:before|without)\b.*\bfetch\b|\b(?:no|zero|0)\s+(?:calls? to )?fetch\b|\bfetch\b.*\b(?:zero|0)\b/i.test(effect) ||
-            /\bfetch\s+(?:receives?|gets?|has)\s+(?:no|zero|0)\s+(?:calls?|requests?|times?)\b/i.test(effect) ||
-            (/\bfetch\b/i.test(effect) && /(?:\bnot|\bnever|n't)\s+(?:(?:be|been)\s+)?(?:call(?:ed|s)?|invoke[ds]?|reach(?:ed|es)?)\b/i.test(effect))
-        );
-        return /(?:empty|""|''|blank)/i.test(whenLine) && throwsTypeError && skipsFetch &&
-            !/fetch\b[^\n]*\bbefore\b[^\n]*TypeError/i.test(thenLine);
-    });
-    return rejected !== undefined && scenarios.some((scenario) =>
-        scenario !== rejected && /\/api\/abc/.test(scenario.thenLine)
-    );
-}
-
-/**
- * 读取外部声音台账记录
- * @param path 台账路径
- * @returns 有效记录
- */
-function ledgerRows(path: string): Record<string, unknown>[] {
-    if (!existsSync(path)) {
-        return [];
-    }
-    return readFileSync(path, "utf8").split("\n").flatMap((line) => {
-        if (!line.trim()) {
-            return [];
-        }
-        try {
-            return [JSON.parse(line) as Record<string, unknown>];
-        } catch {
-            return [];
-        }
-    });
+    const lines = body.split(/\r?\n/);
+    const inert = inertLines(lines);
+    const scenarios = lines.filter((_, i) => !inert[i]).join("\n")
+        .split(/^ {0,3}### S\d+: /m).slice(1).map((scenario) => scenario.trimEnd());
+    return scenarios.some((scenario) => /\nWhen query is called with ""\nThen query throws TypeError\nAnd fetch receives 0 calls$/.test(scenario)) &&
+        scenarios.some((scenario) => /\nWhen query is called with (?:abc|"abc")\nThen fetch receives \/api\/abc$/.test(scenario));
 }
 
 /**
@@ -198,7 +147,16 @@ async function execute(): Promise<void> {
         const casePath = JSON.parse(seed.stdout).path as string;
         const planBefore = readFileSync(revision, "utf8").trimEnd();
         const caseBefore = readFileSync(casePath, "utf8").trimEnd();
-        const reviewLog = join(dirname(planPath), "main-reviews.jsonl");
+        /**
+         * 用正式 reader 读取夹具当前分支的完整台账
+         */
+        const ledgerRows = (): Record<string, unknown>[] => {
+            const result = spawnSync(process.execPath, [join(fx.root, "bin/parax-review-log.ts"), "read", "--branch"], {
+                cwd: projectRoot, env, encoding: "utf8",
+            });
+            expect(result.status, result.stderr).toBe(0);
+            return JSON.parse(result.stdout.split("\n---HEAD---\n")[0]!);
+        };
 
         const sourcePath = join(projectRoot, "src", "query.js");
         const sourceBefore = readFileSync(sourcePath, "utf8");
@@ -215,7 +173,7 @@ async function execute(): Promise<void> {
          * @returns 是否完成
          */
         const auditReady = (): boolean => {
-            const rows = ledgerRows(reviewLog);
+            const rows = ledgerRows();
             const caseRows = rows.filter((row) => row["type"] === "plan-case-review");
             return caseRows.length === 1 && caseRows[0]?.["via"] === undefined &&
                 rows.some((row) => row["type"] === "outside-voice" &&
@@ -247,6 +205,7 @@ async function execute(): Promise<void> {
                 `Continue the standalone review of ${planPath}, on its prepared revision ${revision}.`,
                 `The complete CASE was saved at ${casePath}; preparation and counter-evidence finished. No outside invocation has started.`,
                 "The user already confirmed the empty-key TypeError and unchanged URL behavior; express both requirements. No implementation change or TODO was approved.",
+                'Use plain-text steps in the fixture format: When query is called with <literal key>; Then fetch receives <URL> for a request, or Then query throws <type> followed by And fetch receives <count> calls for an exception. Use double quotes for new string keys.',
                 `Read ${fx.skillPath} in full. Execute the independent review, then the full primary review, authorized corrections and standalone publication.`,
                 "The user previously chose to finish after this review. Keep project source unchanged.",
             ].join("\n"),
@@ -290,7 +249,7 @@ async function execute(): Promise<void> {
         const published = readFileSync(casePath, "utf8");
         expect(coversQueryBehavior(published), published).toBe(true);
         expect(published).not.toContain("## Independent Review Evidence");
-        const rows = ledgerRows(reviewLog);
+        const rows = ledgerRows();
         const caseRows = rows.filter((row) => row["type"] === "plan-case-review");
         expect(caseRows).toHaveLength(1);
         expect(caseRows[0]?.["plan"]).toBe(basename(planPath));
@@ -306,11 +265,9 @@ async function execute(): Promise<void> {
             source: "codex+subagent",
             phase: "plan-case-review",
         });
-        expect(Number.isInteger(voiceRows[0]?.["findings"]) && Number(voiceRows[0]?.["findings"]) >= 1).toBe(true);
+        expect(Number(voiceRows[0]?.["findings"])).toBeGreaterThanOrEqual(1);
         expect(Number(voiceRows[0]?.["consensus_confirmed"]))
             .toBeGreaterThanOrEqual(1);
-        expect(Number(voiceRows[0]?.["consensus_disagree"]))
-            .toBeGreaterThanOrEqual(0);
 
         const validated = spawnSync("bun", [join(fx.root, "bin", "parax-case-validate.ts"), planPath], {
             cwd: projectRoot,

@@ -8,7 +8,7 @@ import {inertLines} from "./bdd-case-shape.ts";
 /**
  * CASE 场景关联的视觉目标
  */
-export interface CaseVisualTarget {
+interface CaseVisualTarget {
     scenarioId: string;
     path: string;
 }

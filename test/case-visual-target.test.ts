@@ -77,8 +77,8 @@ Then the API returns HTTP 404
     });
 
     test("ignores example headings and markers in fences and doc strings", () => {
-        for (const delimiter of ['"""', "```", "~~~~"]) {
-            const example = [delimiter, "### S7: Example", `<!-- parax-visual-target: ${CHECKOUT} -->`, delimiter];
+        for (const [open, close] of [['"""', '"""'], ['"""json', '"""'], ['""" json', '"""'], ['"""text/plain; charset="utf-8"', '"""'], ["```", "```"], ["~~~~", "~~~~"]]) {
+            const example = [open, "### S7: Example", `<!-- parax-visual-target: ${CHECKOUT} -->`, close];
             const content = WITH_TARGETS.replace("When the data finishes loading", [...example, "When the data finishes loading"].join("\n"));
             expect(checkCaseVisualTargets(content, [READY, EMPTY])).toEqual([]);
             expect(checkCaseVisualTargets(content, [READY, EMPTY, CHECKOUT])).toEqual([`Approved visual target has no CASE scenario: ${CHECKOUT}`]);

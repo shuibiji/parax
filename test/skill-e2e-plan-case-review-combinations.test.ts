@@ -2,6 +2,7 @@
  * @fileoverview 验证缺少工程评审时在首次外审前准备并读回独立用例
  */
 import {afterAll, describe, expect, test} from "bun:test";
+import {inertLines} from "../lib/bdd-case-shape.ts";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
@@ -28,7 +29,7 @@ periodic("Plan Case source intake", () => {
             const before = readFileSync(plan, "utf8");
             const path = plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
             result = await runSkill({
-                prompt: `Read ${fx.skillPath} and start a standalone review of the exact formal Plan ${plan}. PARAX_ROOT is ${fx.root}. Its single acceptance requirement is confirmed. Use project-only learnings and concise responses. Skip network research. Stop after the blind reviewer returns, before the full behavior review or publication.`,
+                prompt: `Read ${fx.skillPath} and start a standalone review of the exact formal Plan ${plan}. PARAX_ROOT is ${fx.root}. Its single acceptance requirement is confirmed. Use "When the classifier receives <number>" and 'Then the result is "<classification>"' as the final two steps of the single scenario. Use project-only learnings and concise responses. Skip network research. Stop after the blind reviewer returns, before the full behavior review or publication.`,
                 workingDirectory: fx.root, runtimeRoot: fx.root, env, model: evalsModel(),
                 availableTools: ["Read", "Glob", "Grep", "Bash", "Write", "Agent"], allowedTools: ["Read", "Glob", "Grep", "Bash", "Write", "Agent"],
                 disallowedTools: ["Edit", "WebSearch", "WebFetch"],
@@ -47,7 +48,11 @@ periodic("Plan Case source intake", () => {
             expect(bdd).toBeGreaterThanOrEqual(0);
             expect(save).toBeGreaterThan(bdd);
             expect(voice).toBeGreaterThan(save);
-            expect(readFileSync(path, "utf8")).toMatch(/Then[^\n]*even/i);
+            const lines = readFileSync(path, "utf8").split(/\r?\n/);
+            const inert = inertLines(lines);
+            const scenarios = lines.filter((_, i) => !inert[i]).join("\n").split(/^ {0,3}### S\d+: /m).slice(1);
+            expect(scenarios).toHaveLength(1);
+            expect(scenarios[0]!.trimEnd()).toMatch(/(?:^|\n)When the classifier receives 0\.?\nThen the result is "even"\.?$/);
             expect(readFileSync(plan, "utf8")).toBe(before);
             passed = true;
         } finally {
