@@ -168,7 +168,7 @@ mkdir -p "$_review_tmp" && CODEX_REVIEW_OUT=$(mktemp "$_review_tmp/codex-review-
   exit "$_setup_exit"
 }
 CODEX_REVIEW_ERR="$CODEX_REVIEW_OUT.err"
-_CODEX_REVIEW=(codex review --base "$DIFF_BASE_REF" -c 'model_reasoning_effort="high"' -c 'web_search="cached"')
+_CODEX_REVIEW=(codex review --base "$DIFF_BASE_REF" -c 'model_reasoning_effort="high"' -c 'web_search="cached"' -c 'sandbox_mode="read-only"')
 _review_limit=540
 _TIMEOUT_BIN=$(command -v gtimeout || command -v timeout)
 if [ -n "$_TIMEOUT_BIN" ]; then
@@ -189,7 +189,7 @@ echo
 if [ "$_codex_exit" -ne 0 ] || ! grep -q '[^[:space:]]' "$CODEX_REVIEW_OUT"; then
   echo "STRUCTURED_REVIEW: failed | exit: $_codex_exit"
   tail -n 20 "$CODEX_REVIEW_ERR"
-elif grep -qF '[P1]' "$CODEX_REVIEW_OUT"; then
+elif grep -qE '\[P[01]\]|(^|[^[:alnum:]_])P[01]:' "$CODEX_REVIEW_OUT"; then
   echo "STRUCTURED_REVIEW: ok | has_p1: true"
 else
   echo "STRUCTURED_REVIEW: ok | has_p1: false"
@@ -213,6 +213,7 @@ Read the `STRUCTURED_REVIEW:` status line:
 - `STRUCTURED_REVIEW: ok | has_p1: true` → `GATE: FAIL`
 - `STRUCTURED_REVIEW: ok | has_p1: false` → `GATE: PASS`
 
+Apply the P1 gate rules below to both P0 and P1 findings, keeping each finding's reported priority.
 On GATE FAIL, report the P1 findings as open until an authorized fix is verified. Reuse an applicable decision about the same finding.
 In a read-only review or for a file outside the authorized scope, report the P1 as unfixed.
 For an in-scope finding that still needs a decision, use AskUserQuestion:
@@ -277,7 +278,7 @@ keep the completed review results and diagnostics; do not claim that the record 
 STATUS = "clean" if no findings across ALL usable passes, "issues_found" if any usable
 pass found findings. SOURCE records only the model sources that returned a usable result;
 failed attempts are reported but are not sources. GATE: "pass" or "fail" when Pass 3 completed,
-by whether it found a P1; "informational" when Pass 3 was required but Codex was disabled or
+using `has_p1` (true: fail for P0 or P1; false: pass); "informational" when Pass 3 was required but Codex was disabled or
 unavailable, or Pass 3 failed; "skipped" when `baseState` is `resolved` or `worktree-only`,
 `diffLines < 200`, and the user did not request it.
 Write the two consensus counts exactly as synthesized above. If no pass produced usable review evidence, do NOT persist;

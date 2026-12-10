@@ -58,6 +58,7 @@ describe("gen-review-adversarial-step", () => {
 
     test("rechecks a P1 fix after authorized Ship tests", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("Apply the P1 gate rules below to both P0 and P1 findings, keeping each finding's reported priority.");
         expect(output).toContain("A) Investigate and fix now (recommended) B) Continue — the review still completes");
         expect(output).toContain("Select A: fix the authorized findings. In Ship, run the authorized tests needed to verify the repair. Then re-run the structured check and use its result for the gate.");
     });
@@ -75,10 +76,26 @@ describe("gen-review-adversarial-step", () => {
 
     test("records the gate from the structured check, availability and diff size", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
-        expect(output).toContain("GATE: \"pass\" or \"fail\" when Pass 3 completed, by whether it found a P1; \"informational\" when Pass 3 was required but Codex was disabled or unavailable, or Pass 3 failed; \"skipped\" when `baseState` is `resolved` or `worktree-only`, `diffLines < 200`, and the user did not request it.");
+        expect(output).toContain("GATE: \"pass\" or \"fail\" when Pass 3 completed, using `has_p1` (true: fail for P0 or P1; false: pass); \"informational\" when Pass 3 was required but Codex was disabled or unavailable, or Pass 3 failed; \"skipped\" when `baseState` is `resolved` or `worktree-only`, `diffLines < 200`, and the user did not request it.");
         expect(output).toContain("SOURCE records only the model sources that returned a usable result; failed attempts are reported but are not sources.");
     });
 });
+
+// 假 Codex 的输出或运行场景，以及对应的状态行
+const structuredReviewCases = [
+    ["- [P1] Unchecked input in parser.ts:12", "STRUCTURED_REVIEW: ok | has_p1: true"],
+    ["P1: Unchecked input", "STRUCTURED_REVIEW: ok | has_p1: true"],
+    ["- [P0] Missing validation", "STRUCTURED_REVIEW: ok | has_p1: true"],
+    ["- P0: Missing validation", "STRUCTURED_REVIEW: ok | has_p1: true"],
+    ["[P2] Minor issue", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["P2: Minor issue", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["fooP1: Identifier", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["APP0: Identifier", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["clean", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["known-root", "STRUCTURED_REVIEW: ok | has_p1: false"],
+    ["empty", "STRUCTURED_REVIEW: failed | exit: 0"],
+    ["fail", "STRUCTURED_REVIEW: failed | exit: 1"],
+] as const;
 
 /**
  * 用假 codex 执行生成的结构化检查命令
@@ -87,7 +104,7 @@ describe("gen-review-adversarial-step", () => {
  * @param baseRef 探测交给结构化检查的引用
  */
 function runStructuredReview(
-    mode: "p1" | "clean" | "empty" | "fail" | "hang" | "not-a-repo" | "known-root",
+    mode: (typeof structuredReviewCases)[number][0] | "hang" | "not-a-repo",
     timeoutTools: "system" | "none" = "system",
     baseRef = "main",
 ): {stdout: string; args: string[]} {
@@ -107,16 +124,16 @@ function runStructuredReview(
     }
     writeFileSync(join(fakeBin, "codex"), [
         "#!/usr/bin/env bash",
-        `printf '%s\\n' "$@" > "${argsFile}"`,
+        `printf '%s\\0' "$@" > "${argsFile}"`,
         // 等计时进程登记 PID 后再让假 Codex 退出
         watchSleep ? `while [[ ! -s "${sleepPid}" ]]; do "${root}/tools/sleep" 0.01; done` : "",
         'case "$FAKE_CODEX_MODE" in',
-        "  p1) echo '- [P1] Unchecked input in parser.ts:12' ;;",
         "  known-root) test \"$PWD\" = \"$EXPECTED_REPO\" || exit 9; echo 'No blocking findings.' ;;",
         "  clean) printf '%s' 'No blocking findings.' ;;",
         "  empty) ;;",
         '  fail) for i in {1..23}; do echo "error $i" >&2; done; exit 1 ;;',
         "  hang) trap 'exit 1' TERM; while sleep 0.1; do :; done ;;",
+        '  *) printf "%s\\n" "$FAKE_CODEX_MODE" ;;',
         "esac",
         "",
     ].join("\n"), {mode: 0o755});
@@ -154,7 +171,7 @@ function runStructuredReview(
         if (mode === "fail") {
             expect(readdirSync(join(home, ".parax", "tmp"))).toEqual([]);
         }
-        return {stdout: result.stdout, args: existsSync(argsFile) ? readFileSync(argsFile, "utf8").trimEnd().split("\n") : []};
+        return {stdout: result.stdout, args: existsSync(argsFile) ? readFileSync(argsFile, "utf8").split("\0").slice(0, -1) : []};
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
@@ -183,22 +200,16 @@ test("reports failed startup without invoking Codex outside a repository", () =>
 test.each(["none", "system"] as const)("stops a hung review at the deadline with %s timeout tools", (timeoutTools) => {
     const {stdout, args} = runStructuredReview("hang", timeoutTools);
     expect(stdout.split("\n")).toContain("STRUCTURED_REVIEW: failed | exit: 124");
-    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"']);
+    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"']);
 });
 
-test.each([
-    ["p1", "STRUCTURED_REVIEW: ok | has_p1: true"],
-    ["clean", "STRUCTURED_REVIEW: ok | has_p1: false"],
-    ["known-root", "STRUCTURED_REVIEW: ok | has_p1: false"],
-    ["empty", "STRUCTURED_REVIEW: failed | exit: 0"],
-    ["fail", "STRUCTURED_REVIEW: failed | exit: 1"],
-] as const)("runs the generated structured review against the base branch with fake codex output %s", (mode, status) => {
+test.each(structuredReviewCases)("runs the generated structured review against the base branch with fake codex output %s", (mode, status) => {
     const {stdout, args} = runStructuredReview(mode, mode === "clean" ? "none" : "system");
     expect(stdout.split("\n")).toContain(status);
     if (mode === "fail") {
         expect(stdout.trim().split("\n")).toEqual([status, ...Array.from({length: 20}, (_, i) => `error ${i + 4}`)]);
     }
-    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"']);
+    expect(args).toEqual(["review", "--base", "main", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"']);
 });
 
 test.each([50, 200])("counts %i added and removed increment lines in generated Bash", (count) => {
@@ -335,7 +346,7 @@ test("reports no-diff on a clean branch and counts branch, staged and untracked 
             const ref = probe.find((line) => line.startsWith("DIFF_BASE_REF: "))?.slice("DIFF_BASE_REF: ".length);
             expect(ref).toBe(`origin/${base}`);
             expect(runStructuredReview("clean", "system", ref).args).toEqual([
-                "review", "--base", `origin/${base}`, "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"',
+                "review", "--base", `origin/${base}`, "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "-c", 'sandbox_mode="read-only"',
             ]);
         }
         mkdirSync(join(repo, "test"));
