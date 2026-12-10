@@ -35,7 +35,7 @@ original writer when permitted. If only its readback is missing, finish just tha
 
 {{SECTION_INDEX:design-shotgun}}
 
-## Step 0 — Select the input and form concepts
+## Step 0: Check design capabilities
 
 Run only the image capability check from Design Setup now. Keep the actual result; defer generation
 and inspection until the briefs, count, cost, exact directory and original labels are confirmed.
@@ -67,7 +67,8 @@ Keep `available` and `reason` for a running-page input.
 
 {{CAPTURE_LEARNINGS}}
 
-Return the strict approval, exact directory and approved PNG, confirmed feedback, selected direction
-and still-valid constraints. Include the writeback status and exact published Plan path when applicable.
+For a text-only result, return the confirmed briefs and constraints to the user or calling skill,
+then finish without an image or approval. For an approved image, return the strict approval, exact
+directory and approved PNG, confirmed feedback, selected direction and still-valid constraints. Include the writeback status and exact published Plan path when applicable.
 An unavailable image backend leaves new generation unfinished; a skipped Taste update leaves the
 confirmed image choice intact.

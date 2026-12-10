@@ -191,7 +191,7 @@ export async function ensureDesignDaemon(options: {
             removeDesignDaemonState(paths.stateFile);
         }
         mkdirSync(paths.projectDir, {recursive: true});
-        const startupLog = join(options.stateRoot, "design-daemon-startup.log");
+        const startupLog = join(paths.projectDir, "design-daemon-startup.log");
         writeFileSync(startupLog, "", {encoding: "utf8", mode: 0o600});
         const logFd = openSync(startupLog, "a");
         const child = spawn("bun", [
@@ -252,8 +252,7 @@ export async function publishDesignBoard(options: {
         body: JSON.stringify({html: options.html}),
     });
     const body = await checkedJson(response, "publish design board");
-    if (Object.keys(body).sort().join(",") !== "id,sourceDir,url"
-        || typeof body.id !== "string" || !/^b-\d{8}-\d{6}-[a-z0-9]+$/.test(body.id)
+    if (typeof body.id !== "string" || !body.id
         || body.url !== `http://127.0.0.1:${options.daemon.port}/boards/${body.id}/`
         || typeof body.sourceDir !== "string" || !isAbsolute(body.sourceDir)) {
         throw new Error("publish design board returned an invalid response");
@@ -267,21 +266,17 @@ export async function publishDesignBoard(options: {
  */
 export async function listDesignBoards(daemon: EnsuredDesignDaemon): Promise<ListedDesignBoard[]> {
     const body = await checkedJson(await fetch(`http://127.0.0.1:${daemon.port}/api/boards`), "list design boards");
-    if (Object.keys(body).join(",") !== "boards" || !Array.isArray(body.boards)) {
+    if (!Array.isArray(body.boards)) {
         throw new Error("list design boards returned an invalid response");
     }
-    const ids = new Set<string>();
     for (const board of body.boards) {
-        if (!board || typeof board !== "object" || Array.isArray(board)
-            || Object.keys(board).some((field) => !["id", "sourceDir", "state", "title", "publishedAt"].includes(field))
-            || typeof board.id !== "string" || !/^b-\d{8}-\d{6}-[a-z0-9]+$/.test(board.id) || ids.has(board.id)
+        if (!board || typeof board.id !== "string" || !board.id
             || typeof board.sourceDir !== "string" || !isAbsolute(board.sourceDir)
             || !["serving", "regenerating", "done"].includes(board.state)
             || (board.title !== undefined && typeof board.title !== "string")
-            || typeof board.publishedAt !== "string" || !Number.isFinite(Date.parse(board.publishedAt))) {
+            || typeof board.publishedAt !== "string") {
             throw new Error("list design boards returned an invalid board");
         }
-        ids.add(board.id);
     }
     return body.boards as ListedDesignBoard[];
 }
@@ -304,7 +299,7 @@ export async function reloadDesignBoard(options: {
         body: JSON.stringify({html: options.html}),
     });
     const body = await checkedJson(response, "reload design board");
-    if (Object.keys(body).join(",") !== "reloaded" || body.reloaded !== true) {
+    if (body.reloaded !== true) {
         throw new Error("reload design board returned an invalid response");
     }
     return {reloaded: true};

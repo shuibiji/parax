@@ -237,10 +237,10 @@ describe("design board browser feedback", () => {
                 await route.fulfill({json: {status: "regenerating"}});
             }
         });
-        await page.clock.install();
+        await page.clock.install({time: "2024-01-01T00:00:00Z"});
+        await page.clock.pauseAt("2024-01-02T00:00:00Z");
         await page.locator("#regenerate").click();
         await waitForStatus(page, "Generating new designs");
-        await page.clock.pauseAt(new Date());
         if (failure === "timeout") {
             for (let tick = 1; tick < 150; tick++) {
                 const response = page.waitForResponse("**/api/progress");

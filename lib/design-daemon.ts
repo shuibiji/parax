@@ -138,7 +138,7 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
      * @param origin 本地服务地址
      */
     function publish(body: Record<string, unknown>, origin: string): Response {
-        if (Object.keys(body).some((key) => !["html", "title", "publisherPid"].includes(key))) {
+        if (Object.keys(body).some((key) => !["html", "title"].includes(key))) {
             return jsonError(400, "Unexpected board publication field");
         }
         const loaded = readBoardHtml(body.html);
@@ -205,6 +205,9 @@ export function createDesignDaemonRuntime(options: DesignDaemonRuntimeOptions): 
      * @param body 重新加载请求
      */
     function reload(board: HostedBoard, body: Record<string, unknown>): Response {
+        if (board.state === "done") {
+            return jsonError(409, "This Board has a final choice. Publish a new Board to continue.");
+        }
         if (Object.keys(body).join(",") !== "html") {
             return jsonError(400, "Reload requires html");
         }

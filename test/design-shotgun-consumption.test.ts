@@ -46,12 +46,15 @@ describe("Design Shotgun entry consumption", () => {
             "same question", "taste show", "at most ten prior approvals", "two concept revision rounds",
             "## Source-image Improvement", 'parax-browser.ts" goto', 'parax-browser.ts" snapshot', 'parax-browser.ts" screenshot',
             'cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png"', "Read `$_DESIGN_DIR/current.png`",
-            "every confirmed brief", "Reconfirm changed", "explicitly switch to text exploration");
-        ordered(finish, "show each actual retained image", "### Generate and Inspect", "### Comparison Board",
+            "every confirmed brief", "Reconfirm changed", "switch to new exploration", "generate images from the confirmed text briefs", "skip image generation", "skips the Board");
+        ordered(finish, "switched to new exploration", "generate from the confirmed text briefs without source analysis",
+            "A text-only choice skips this section", "show each actual retained image", "### Generate and Inspect", "### Comparison Board",
             "### Confirm and Save Approval", "## Approved Result", "skip the standalone question", "- A:", "- B:", "- C:", "- D:",
             "Only for C", "candidate-listing branch", "PARAX_PLAN_CANDIDATE_LIST_BEGIN", "prepare-revision", 'parax-plan.ts" read-revision',
             'parax-plan.ts" replace-mockups', 'parax-plan.ts" read-revision', 'parax-plan.ts" publish-revision', 'parax-plan.ts" read-published',
             "full list matches", "CASE", "Learning and handoff");
+        ordered(main, "## Step 3", "For a text-only result, return the confirmed briefs and constraints",
+            "finish without an image or approval", "For an approved image, return the strict approval");
         expect(main).toContain("first unfinished step");
         expect(main).toContain("as\nunsaved");
     });
@@ -80,11 +83,11 @@ describe("Design Shotgun entry consumption", () => {
              * 执行生成文档里的历史发现命令
              * @param limit 本步骤需要的候选上限
              */
-            const discover = (limit: number) => Bun.spawnSync(["bash", "-c", block], {
-                env: {...process.env, HOME: root, PARAX_STATE_ROOT: undefined, SLUG: "sample", LIMIT: String(limit)},
+            const discover = (limit?: string) => Bun.spawnSync(["bash", "-c", block], {
+                env: {...process.env, HOME: root, PARAX_STATE_ROOT: undefined, SLUG: "sample", LIMIT: limit},
                 stdout: "pipe", stderr: "pipe",
             });
-            const empty = discover(5);
+            const empty = discover("5");
             expect(empty.exitCode, empty.stderr.toString()).toBe(0);
             expect(empty.stdout.toString()).toBe("");
             const paths = Array.from({length: 12}, (_, n) => join(designRoot, `queue-202609${String(n + 1).padStart(2, "0")}`));
@@ -92,14 +95,20 @@ describe("Design Shotgun entry consumption", () => {
                 mkdirSync(dir, {recursive: true});
                 writeFileSync(join(dir, "approved.json"), "{}");
             }
-            for (const limit of [5, 10]) {
+            for (const limit of [undefined, "", "5", "10"]) {
                 const result = discover(limit);
                 expect(result.exitCode, result.stderr.toString()).toBe(0);
-                expect(result.stdout.toString().trim().split("\n")).toEqual(paths.slice(-limit).reverse().map(dir => join(dir, "approved.json")));
+                expect(result.stdout.toString().trim().split("\n")).toEqual(paths.slice(-Number(limit || 5)).reverse());
+            }
+            for (const invalid of ["0", "-1", "1.5", "invalid"]) {
+                const result = discover(invalid);
+                expect(result.exitCode).not.toBe(0);
+                expect(result.stderr.toString()).toContain("LIMIT must be a positive integer");
+                expect(result.stdout.toString()).toBe("");
             }
             rmSync(designRoot, {recursive: true});
             writeFileSync(designRoot, "not a directory");
-            const failed = discover(5);
+            const failed = discover("5");
             expect(failed.exitCode).not.toBe(0);
             expect(failed.stderr.toString()).toContain("ENOTDIR");
             expect(failed.stdout.toString()).toBe("");

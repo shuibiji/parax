@@ -129,7 +129,7 @@ describe("design daemon feedback round-trip", () => {
             await expect(ensureDesignDaemon(options)).rejects.toThrow("invalid design daemon health response");
             expect(readFileSync(paths.stateFile)).toEqual(before);
             expect(requests).toEqual(path === "attach" ? ["/health"] : ["/health", "/health"]);
-            expect(existsSync(join(options.stateRoot, "design-daemon-startup.log"))).toBe(false);
+            expect(existsSync(join(paths.projectDir, "design-daemon-startup.log"))).toBe(false);
             const child = Bun.spawn([process.execPath, join(ROOT, "bin", "parax-design.ts"), "daemon", "status"], {
                 cwd: options.daemonEnv.HOME,
                 env: {...process.env, ...options.daemonEnv, SLUG: options.slug},
@@ -163,7 +163,7 @@ describe("design daemon feedback round-trip", () => {
              */
             fetch(request) {
                 const origin = new URL(request.url).origin;
-                return Response.json({id: "b-20260908-120000-abcdef", url: `${origin}/boards/b-20260908-120000-abcdef/`, sourceDir}, {status});
+                return Response.json({extra: true, id: "b-20260908-120000-abcdef", url: `${origin}/boards/b-20260908-120000-abcdef/`, sourceDir}, {status});
             },
         });
         try {
@@ -187,6 +187,8 @@ describe("design daemon feedback round-trip", () => {
         expect(first.pid).toBe(second.pid);
         expect(first.port).toBe(second.port);
         expect([first.spawned, second.spawned].filter(Boolean)).toHaveLength(1);
+        expect(existsSync(join(designDaemonPaths(options.stateRoot, options.slug).projectDir, "design-daemon-startup.log"))).toBe(true);
+        expect(existsSync(join(options.stateRoot, "design-daemon-startup.log"))).toBe(false);
         const discovery = readDesignDaemonState(first.stateFile)!;
         expect(Object.keys(discovery)).toEqual(["pid", "port", "startedAt", "version", "serverPath", "cmdlineMarker"]);
         expect(discovery.serverPath).toBe(join(ROOT, "bin", "parax-design.ts"));

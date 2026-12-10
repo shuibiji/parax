@@ -1,8 +1,9 @@
 <!-- AUTO-GENERATED from design-shotgun/sections/feedback-and-approval.md.tmpl — do not edit directly -->
 ## Visual Selection and Approval
 
-For new generation, use the confirmed complete briefs (including source analysis for improvement),
-count/spend, exact directory and original labels. Reuse the successful entry capability check. After
+For new generation, use the confirmed complete briefs, count/spend, exact directory and original labels.
+Include source analysis when improving an image. If the user switched to new exploration after a source
+failure, generate from the confirmed text briefs without source analysis. A text-only choice skips this section. Reuse the successful entry capability check. After
 inspection and before opening the Board, show each actual retained image inline and report successes
 and failures; selection happens on the Board. For initial Revisit, use the confirmed existing images
 directly at Comparison Board. Revisit regeneration first needs the agreed reference use and briefs.
@@ -232,7 +233,8 @@ Standalone: ask one next-step question unless the user already decided. Offer:
 
 - A: refine the exact approved PNG and its confirmed direction using the current constraints and
   requested changes. Retain the original source analysis when applicable. Confirm amended briefs and
-  spend, then return to generation, Board feedback and approval.
+  spend, then return to generation, Board feedback and approval. After a final submission, publish
+  a new Board and use its returned ID and URL. Reload the same URL only for an unfinished Board.
 - B: recommend `/parax:design-html` without invoking it; continue to Step 3.
 - C: write the approval to the formal Plan the user selects below.
 - D: finish with Learning and handoff at Step 3.
@@ -432,7 +434,7 @@ second node parser, rescan after selection, or use `Supersedes` to choose a Plan
 `PLAN_FILE` through every remaining stage and downstream handoff.
 
 Use the selected `PLAN_SNAPSHOT` and its exact `planPath` as `PLAN_FILE`. Without an applicable target,
-keep the approved images, report no writeback, recommend `/plan` and proceed to Step 3. Otherwise
+keep the approved images, report no writeback, recommend `/parax:plan` and proceed to Step 3. Otherwise
 prepare one revision:
 
 ```bash

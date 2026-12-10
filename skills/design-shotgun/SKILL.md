@@ -351,7 +351,7 @@ sections. Read a section in full before doing its step; do not work from memory.
 | selecting the exact source and drafting distinct direction briefs | `sections/exploration.md` |
 | generating or reusing confirmed images, comparing them, and publishing the approved direction | `sections/feedback-and-approval.md` |
 
-## Step 0 — Select the input and form concepts
+## Step 0: Check design capabilities
 
 Run only the image capability check from Design Setup now. Keep the actual result; defer generation
 and inspection until the briefs, count, cost, exact directory and original labels are confirmed.
@@ -517,7 +517,8 @@ skip this optional record, and continue independent work with the results alread
 **The bar:** log only real discoveries, not obvious facts or things the user already knows; the test is
 whether a future session would save time by knowing it. One real insight beats ten generic notes.
 
-Return the strict approval, exact directory and approved PNG, confirmed feedback, selected direction
-and still-valid constraints. Include the writeback status and exact published Plan path when applicable.
+For a text-only result, return the confirmed briefs and constraints to the user or calling skill,
+then finish without an image or approval. For an approved image, return the strict approval, exact
+directory and approved PNG, confirmed feedback, selected direction and still-valid constraints. Include the writeback status and exact published Plan path when applicable.
 An unavailable image backend leaves new generation unfinished; a skipped Taste update leaves the
 confirmed image choice intact.

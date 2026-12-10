@@ -1,8 +1,8 @@
 /**
  * @fileoverview 验证设计对比板的自包含页面和固定反馈结构
  */
-import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
+import fs, {mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -62,6 +62,21 @@ describe("design comparison board", () => {
         expect(html).not.toMatch(/<script[^>]+src=|<link[^>]+href=/i);
     });
 
+    test("reads each PNG once and embeds exactly those bytes", () => {
+        const images = fixture(["A", "C"]);
+        const bytes = images.map((image) => Buffer.concat([TINY_PNG, Buffer.from(image)]));
+        images.forEach((image, index) => writeFileSync(image, bytes[index]!));
+        const read = spyOn(fs, "readFileSync");
+        try {
+            const html = generateDesignBoardHtml(images);
+            expect(read.mock.calls.map(([file]) => file)).toEqual(images);
+            expect([...html.matchAll(/src="data:image\/png;base64,([^"]+)"/g)].map(match => match[1]))
+                .toEqual(bytes.map(image => image.toString("base64")));
+        } finally {
+            read.mockRestore();
+        }
+    });
+
     test.each(Array.from({length: 8}, (_, index) => index + 1))("embeds %i original labels and preserves their feedback keys", (count) => {
         const labels = (["A", "B", "C", "D", "E", "F", "G", "H"] as const).slice(0, count);
         const html = generateDesignBoardHtml(fixture(labels));
@@ -87,6 +102,12 @@ describe("design comparison board", () => {
         const [a, b, c] = fixture();
         for (const images of [[], [a!, a!, c!], Array(9).fill(a), fixture(["I"]), fixture(["a"]), fixture(["current"])]) {
             expect(() => generateDesignBoardHtml(images)).toThrow();
+        }
+        const zeroWidth = Buffer.from(TINY_PNG);
+        zeroWidth.writeUInt32BE(0, 16);
+        for (const bytes of [TINY_PNG.subarray(0, 23), zeroWidth]) {
+            writeFileSync(b!, bytes);
+            expect(() => generateDesignBoardHtml([b!])).toThrow("valid PNG");
         }
         writeFileSync(b!, Buffer.from("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7", "base64"));
         expect(() => generateDesignBoardHtml([a!, b!, c!])).toThrow();

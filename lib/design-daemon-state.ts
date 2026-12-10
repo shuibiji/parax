@@ -2,21 +2,13 @@
  * @fileoverview 管理设计守护进程的状态文件锁和进程身份
  */
 
-import {execFileSync} from "node:child_process";
+import childProcess from "node:child_process";
 import {randomUUID} from "node:crypto";
-import {
-    closeSync,
-    existsSync,
-    mkdirSync,
-    openSync,
-    readFileSync,
-    renameSync,
-    rmSync,
-    unlinkSync,
-    writeFileSync,
-    writeSync,
-} from "node:fs";
-import {dirname, join} from "node:path";
+import {existsSync, readFileSync, unlinkSync} from "node:fs";
+import {join} from "node:path";
+
+import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import {safeSlug} from "./project-settings.ts";
 
 // 设计守护进程的命令标记
 export const DESIGN_DAEMON_MARKER = "parax-design-daemon";
@@ -31,19 +23,6 @@ export interface DesignDaemonState {
     version: string;
     serverPath: string;
     cmdlineMarker: string;
-}
-
-/**
- * 将项目代号清理为安全目录名
- * @param value 原始项目代号
- * @returns 安全项目代号或 unknown
- */
-function safeSlug(value: string): string {
-    const cleaned = value
-        .trim()
-        .replace(/[^a-zA-Z0-9._-]/g, "")
-        .replace(/^-+|-+$/g, "");
-    return cleaned && !/^\.+$/.test(cleaned) ? cleaned : "unknown";
 }
 
 /**
@@ -113,15 +92,7 @@ export function writeDesignDaemonState(stateFile: string, state: DesignDaemonSta
     if (!isState(state)) {
         throw new Error("invalid design daemon state");
     }
-    const temp = `${stateFile}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-        mkdirSync(dirname(stateFile), {recursive: true});
-        writeFileSync(temp, `${JSON.stringify(state, null, 2)}\n`, {encoding: "utf8", mode: 0o600});
-        renameSync(temp, stateFile);
-    } catch (error) {
-        rmSync(temp, {force: true});
-        throw error;
-    }
+    writeFileAtomic(stateFile, `${JSON.stringify(state, null, 2)}\n`, 0o600);
 }
 
 /**
@@ -177,10 +148,21 @@ function processCommand(pid: number): string {
             return readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
         }
         if (process.platform === "darwin") {
-            return execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+            return childProcess.execFileSync("ps", ["-p", String(pid), "-o", "command="], {
                 encoding: "utf8",
                 stdio: ["ignore", "pipe", "ignore"],
             }).trim();
+        }
+        if (process.platform === "win32") {
+            const options = {encoding: "utf8" as const, stdio: "pipe" as const};
+            try {
+                return childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+                    `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
+                ], options).trim();
+            } catch {
+                return childProcess.execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
+                    options).trim().replace(/^CommandLine=/i, "");
+            }
         }
     } catch {
         // 无法读取命令行时返回空字符串
@@ -206,76 +188,28 @@ export interface DesignDaemonLock {
 }
 
 /**
- * 读取锁文件中的进程编号
- * @param lockFile 锁文件路径
- * @returns 进程编号或空值
- */
-function lockOwner(lockFile: string): number | null {
-    try {
-        const pid = Number.parseInt(readFileSync(lockFile, "utf8").trim(), 10);
-        return Number.isInteger(pid) && pid > 0 ? pid : null;
-    } catch {
-        return null;
-    }
-}
-
-/**
  * 获取设计守护进程独占锁
  * @param lockFile 锁文件路径
  * @returns 可释放的锁或空值
  */
 export function acquireDesignDaemonLock(lockFile: string): DesignDaemonLock | null {
-    try {
-        mkdirSync(dirname(lockFile), {recursive: true});
-        const fd = openSync(lockFile, "wx", 0o600);
-        try {
-            writeSync(fd, `${process.pid}\n`);
-        } finally {
-            closeSync(fd);
+    return withFileLock(lockFile, "design daemon lock acquisition", () => {
+        if (existsSync(lockFile) && isProcessAlive(Number.parseInt(readFileSync(lockFile, "utf8"), 10))) {
+            return null;
         }
-        let released = false;
+        const owner = `${process.pid} ${randomUUID()}\n`;
+        writeFileAtomic(lockFile, owner, 0o600);
         return {
             /**
-             * 释放设计守护进程独占锁
+             * 仅释放当前句柄取得的锁
              */
             release(): void {
-                if (released) {
-                    return;
-                }
-                released = true;
-                try {
-                    unlinkSync(lockFile);
-                } catch {
-                    // 已释放的锁保持幂等
-                }
+                withFileLock(lockFile, "design daemon lock release", () => {
+                    if (existsSync(lockFile) && readFileSync(lockFile, "utf8") === owner) {
+                        unlinkSync(lockFile);
+                    }
+                });
             },
         };
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-            throw error;
-        }
-        const owner = lockOwner(lockFile);
-        if (owner !== null && isProcessAlive(owner)) {
-            return null;
-        }
-        try {
-            unlinkSync(lockFile);
-        } catch {
-            return null;
-        }
-        return acquireDesignDaemonLock(lockFile);
-    }
-}
-
-/**
- * 检查状态文件是否指向失效进程
- * @param stateFile 状态文件路径
- * @returns 状态是否失效
- */
-export function staleDesignDaemonState(stateFile: string): boolean {
-    if (!existsSync(stateFile)) {
-        return false;
-    }
-    const state = readDesignDaemonState(stateFile);
-    return state === null || !isProcessAlive(state.pid);
+    });
 }

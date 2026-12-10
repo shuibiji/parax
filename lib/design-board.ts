@@ -1,10 +1,11 @@
 /**
  * @fileoverview 生成自包含的设计对比与反馈页面
  */
-import {readFileSync} from "node:fs";
+import fs from "node:fs";
 import {basename} from "node:path";
 
-import {readImageMetadata} from "./image-metadata.ts";
+// PNG 文件签名
+const PNG_SIGNATURE = Buffer.from("89504e470d0a1a0a", "hex");
 
 /**
  * 生成包含真实图片和反馈控件的对比板
@@ -26,14 +27,17 @@ export function generateDesignBoardHtml(images: readonly string[]): string {
     }
     const cards = images.map((image, index) => {
         const label = labels[index]!;
-        const {mimeType} = readImageMetadata(image);
-        if (mimeType !== "image/png") {
+        if (!fs.statSync(image).isFile()) {
+            throw new Error(`image path is not a file: ${image}`);
+        }
+        const bytes = fs.readFileSync(image);
+        if (bytes.length < 24 || !bytes.subarray(0, 8).equals(PNG_SIGNATURE)
+            || bytes.toString("latin1", 12, 16) !== "IHDR" || !bytes.readUInt32BE(16) || !bytes.readUInt32BE(20)) {
             throw new Error(`design board image must be a valid PNG: ${image}`);
         }
-        const data = readFileSync(image).toString("base64");
         return `<article class="variant" data-variant="${label}">
   <h2>Option ${label}</h2>
-  <img src="data:${mimeType};base64,${data}" alt="Option ${label}">
+  <img src="data:image/png;base64,${bytes.toString("base64")}" alt="Option ${label}">
   <div class="controls">
     <label><input type="radio" name="preferred" value="${label}"> Pick ${label}</label>
     <span class="stars" aria-label="Rate option ${label}">${[1, 2, 3, 4, 5].map((rating) =>

@@ -237,19 +237,24 @@ describe("design daemon endpoints", () => {
         },
     );
 
-    test("keeps reload available after a final submission", async () => {
+    test("requires a new board after final submission and ignores the old final feedback", async () => {
         const html = boardHtml("dashboard");
         const board = await publish(html);
         const endpoint = `/boards/${board.id}/api/feedback`;
         expect((await runtime.fetch(request("POST", endpoint, feedback()))).status).toBe(200);
         boardHtml("dashboard", "updated after submission");
         const reloaded = await runtime.fetch(request("POST", `/boards/${board.id}/api/reload`, {html}));
-        expect(await reloaded.json()).toEqual({reloaded: true});
+        expect(reloaded.status).toBe(409);
         const page = await runtime.fetch(request("GET", `/boards/${board.id}/`));
-        expect(await page.text()).toContain("updated after submission");
-        const submitted = await runtime.fetch(request("POST", endpoint, {...feedback(), preferred: "B"}));
-        expect(await submitted.json()).toEqual({received: true, action: "submitted"});
-        expect(JSON.parse(readFileSync(join(board.sourceDir, "feedback.json"), "utf8")).preferred).toBe("B");
+        expect(await page.text()).toContain("round one");
+        expect(runtime.counts().activeBoards).toBe(0);
+        const current = await publish(html);
+        expect(current.id).not.toBe(board.id);
+        expect(readDesignFeedback(current.sourceDir, current.id)).toBeNull();
+        const pending = await runtime.fetch(request("POST", `/boards/${current.id}/api/feedback`, feedback(true)));
+        expect(pending.status).toBe(200);
+        expect(readDesignFeedback(current.sourceDir, current.id)).toMatchObject({boardId: current.id, regenerated: true});
+        expect(readDesignFeedback(board.sourceDir, board.id)?.preferred).toBe("A");
     });
 
     test.each(["feedback", "reload"])("rejects an expired %s request after waiting for its body", async (action) => {

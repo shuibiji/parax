@@ -10,6 +10,9 @@ DESIGNS="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs"
 bun -e '
   const fs = require("node:fs"), path = require("node:path");
   const [root, limit] = process.argv.slice(1);
+  if (!/^[1-9][0-9]*$/.test(limit)) {
+    throw new Error("LIMIT must be a positive integer");
+  }
   let dirs;
   try {
     dirs = fs.readdirSync(root, {withFileTypes:true});
@@ -26,16 +29,16 @@ bun -e '
     }
     const folder = path.join(root, dir.name);
     if (fs.readdirSync(folder).includes("approved.json")) {
-      paths.push(path.join(folder, "approved.json"));
+      paths.push(folder);
     }
   }
-  for (const file of paths.sort().reverse().slice(0, Number(limit))) {
-    console.log(file);
+  for (const folder of paths.sort().reverse().slice(0, Number(limit))) {
+    console.log(folder);
   }
-' "$DESIGNS" "$LIMIT" || exit $?
+' "$DESIGNS" "${LIMIT:-5}" || exit $?
 ```
 
-Before displaying each candidate, strictly read it:
+Pass each printed directory to the approval reader before displaying the candidate:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "<exact-design-dir>" || exit $?
@@ -177,5 +180,6 @@ only an explicit source change triggers fresh reading, analysis and brief confir
 
 On unavailable browser, unreachable/login-blocked page, failed screenshot/copy/read or incomplete
 analysis, report the actual error and keep the confirmed context and briefs. Stop at the source input:
-let the user supply a readable image, explicitly switch to text exploration using the confirmed briefs,
-or stop. `current.png` and the browser screenshot stay outside the Board, ratings, approval and Plan.
+let the user supply a readable image, switch to new exploration and generate images from the confirmed text briefs
+without source analysis, or skip image generation and keep the text briefs. The text-only choice skips the Board
+and image approval. The user may also stop. `current.png` and the browser screenshot stay outside the Board, ratings, approval and Plan.
