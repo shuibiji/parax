@@ -417,53 +417,61 @@ function collectDaemons(): DaemonShutdown[] {
         const project = join(projects, entry.name);
         const browserStateFile = join(project, "browser", "daemon.json");
         if (regularFile(browserStateFile)) {
-            const state = readBrowserState(browserStateFile);
-            if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
-                daemons.push({
-                    label: `Browser daemon for ${entry.name}`,
-                    stateFile: browserStateFile,
-                    /**
-                     * 停止浏览器后台服务并移除状态文件
-                     *
-                     * @returns 停止操作完成后的 Promise
-                     */
-                    async stop(): Promise<void> {
-                        await stopBrowserDaemon(state, true);
-                        removeBrowserState(browserStateFile, state);
-                    },
-                });
-            } else if (state && isBrowserProcessAlive(state.pid)) {
-                console.error(`  warning: skipped unverified Browser daemon state ${browserStateFile}`);
+            try {
+                const state = readBrowserState(browserStateFile);
+                if (state && verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+                    daemons.push({
+                        label: `Browser daemon for ${entry.name}`,
+                        stateFile: browserStateFile,
+                        /**
+                         * 停止浏览器后台服务并移除状态文件
+                         *
+                         * @returns 停止操作完成后的 Promise
+                         */
+                        async stop(): Promise<void> {
+                            await stopBrowserDaemon(state, true);
+                            removeBrowserState(browserStateFile, state);
+                        },
+                    });
+                } else if (state && isBrowserProcessAlive(state.pid)) {
+                    console.error(`  warning: skipped unverified Browser daemon state ${browserStateFile}`);
+                }
+            } catch (error) {
+                console.error(`  warning: skipped Browser daemon state ${browserStateFile}: ${(error as Error).message}`);
             }
         }
 
         const designStateFile = join(project, "design.json");
         if (regularFile(designStateFile)) {
-            const state = readDesignDaemonState(designStateFile);
-            if (state && verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
-                daemons.push({
-                    label: `Design daemon for ${entry.name}`,
-                    stateFile: designStateFile,
-                    /**
-                     * 停止设计后台服务
-                     *
-                     * @returns 停止操作完成后的 Promise
-                     */
-                    async stop(): Promise<void> {
-                        await stopDesignDaemon({
-                            daemon: {
-                                pid: state.pid,
-                                port: state.port,
-                                version: state.version,
-                                stateFile: designStateFile,
-                                spawned: false,
-                            },
-                            force: true,
-                        });
-                    },
-                });
-            } else if (state && isDesignProcessAlive(state.pid)) {
-                console.error(`  warning: skipped unverified Design daemon state ${designStateFile}`);
+            try {
+                const state = readDesignDaemonState(designStateFile);
+                if (state && verifyDesignDaemonIdentity(state.pid, state.cmdlineMarker)) {
+                    daemons.push({
+                        label: `Design daemon for ${entry.name}`,
+                        stateFile: designStateFile,
+                        /**
+                         * 停止设计后台服务
+                         *
+                         * @returns 停止操作完成后的 Promise
+                         */
+                        async stop(): Promise<void> {
+                            await stopDesignDaemon({
+                                daemon: {
+                                    pid: state.pid,
+                                    port: state.port,
+                                    version: state.version,
+                                    stateFile: designStateFile,
+                                    spawned: false,
+                                },
+                                force: true,
+                            });
+                        },
+                    });
+                } else if (state && isDesignProcessAlive(state.pid)) {
+                    console.error(`  warning: skipped unverified Design daemon state ${designStateFile}`);
+                }
+            } catch (error) {
+                console.error(`  warning: skipped Design daemon state ${designStateFile}: ${(error as Error).message}`);
             }
         }
     }

@@ -167,18 +167,13 @@ function cleanupProcesses(pids: readonly number[]): void {
     }
 }
 
-describe("uninstall daemon shutdown", () => {
-    test("stops verified daemons, preserves a foreign process, and leaves the shared browser cache", async () => {
-        const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-daemons-"));
-        const script = join(sandbox, "controlled-daemon.ts");
-        const env = lifecycleEnvironment(sandbox);
-        const browserState = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "browser", "daemon.json");
-        const designState = join(env.PARAX_STATE_ROOT, "projects", "design-project", "design.json");
-        const foreignState = join(env.PARAX_STATE_ROOT, "projects", "foreign-project", "design.json");
-        const cacheSentinel = join(env.PLAYWRIGHT_BROWSERS_PATH, "shared-cache-sentinel");
-        const pids: number[] = [];
-
-        writeFileSync(script, `
+/**
+ * 写入支持 Browser 和 Design 停机协议的测试脚本
+ * @param sandbox 生命周期临时根目录
+ */
+function writeControlledDaemonScript(sandbox: string): string {
+    const script = join(sandbox, "controlled-daemon.ts");
+    writeFileSync(script, `
 const [kind, ready, marker] = process.argv.slice(2);
 const server = Bun.serve({
     port: 0,
@@ -203,6 +198,19 @@ const server = Bun.serve({
 });
 await Bun.write(ready, JSON.stringify({pid: process.pid, port: server.port, marker}));
 `);
+    return script;
+}
+
+describe("uninstall daemon shutdown", () => {
+    test("stops verified daemons, preserves a foreign process, and leaves the shared browser cache", async () => {
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-daemons-"));
+        const script = writeControlledDaemonScript(sandbox);
+        const env = lifecycleEnvironment(sandbox);
+        const browserState = join(env.PARAX_STATE_ROOT, "projects", "browser-project", "browser", "daemon.json");
+        const designState = join(env.PARAX_STATE_ROOT, "projects", "design-project", "design.json");
+        const foreignState = join(env.PARAX_STATE_ROOT, "projects", "foreign-project", "design.json");
+        const cacheSentinel = join(env.PLAYWRIGHT_BROWSERS_PATH, "shared-cache-sentinel");
+        const pids: number[] = [];
 
         try {
             const browser = await startControlledProcess(
@@ -232,6 +240,44 @@ await Bun.write(ready, JSON.stringify({pid: process.pid, port: server.port, mark
             expect(existsSync(env.PARAX_STATE_ROOT)).toBe(false);
             expect(readFileSync(cacheSentinel, "utf8")).toBe("shared\n");
             expect(result.stdout).toContain("Git source checkout and shared Bun installation were not removed");
+        } finally {
+            cleanupProcesses(pids);
+            rmSync(sandbox, {recursive: true, force: true});
+        }
+    }, 30_000);
+
+    test.each(["default", "--keep-state"])("skips corrupt records and stops both verified peers: %s", async (mode) => {
+        const keepState = mode === "--keep-state";
+        const sandbox = mkdtempSync(join(tmpdir(), "parax-uninstall-corrupt-"));
+        const script = writeControlledDaemonScript(sandbox);
+        const {PARAX_STATE_ROOT: root} = lifecycleEnvironment(sandbox);
+        const browserProject = join(root, "projects", "browser-project");
+        const designProject = join(root, "projects", "design-project");
+        const badBrowser = join(designProject, "browser", "daemon.json");
+        const badDesign = join(browserProject, "design.json");
+        const pids: number[] = [];
+        try {
+            const browser = await startControlledProcess(sandbox, script, "browser", "parax-browser-daemon");
+            pids.push(browser.pid);
+            const design = await startControlledProcess(sandbox, script, "design", "parax-design-daemon");
+            pids.push(design.pid);
+            writeBrowserState(join(browserProject, "browser", "daemon.json"), browser);
+            writeDesignState(join(designProject, "design.json"), design);
+            mkdirSync(dirname(badBrowser), {recursive: true});
+            writeFileSync(badBrowser, "{}\n");
+            writeFileSync(badDesign, "{\n");
+
+            const result = uninstall(sandbox, keepState ? ["--keep-state"] : []);
+            expect(result.exitCode, `${result.stdout}\n${result.stderr}`).toBe(0);
+            expect(result.stderr).toContain(`  warning: skipped Browser daemon state ${badBrowser}: Invalid browser daemon state schema`);
+            expect(result.stderr).toContain(`  warning: skipped Design daemon state ${badDesign}: JSON Parse error: Expected '}'`);
+            await waitFor(() => !isAlive(browser.pid), "browser daemon shutdown");
+            await waitFor(() => !isAlive(design.pid), "design daemon shutdown");
+            expect(existsSync(root)).toBe(keepState);
+            if (keepState) {
+                expect(readFileSync(badBrowser, "utf8")).toBe("{}\n");
+                expect(readFileSync(badDesign, "utf8")).toBe("{\n");
+            }
         } finally {
             cleanupProcesses(pids);
             rmSync(sandbox, {recursive: true, force: true});
