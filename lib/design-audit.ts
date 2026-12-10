@@ -2,8 +2,8 @@
  * @fileoverview 管理设计审查主报告与回归基线
  */
 
-import {existsSync, lstatSync, mkdirSync, readFileSync} from "node:fs";
-import {basename, dirname, isAbsolute, join, resolve} from "node:path";
+import {existsSync, lstatSync, mkdirSync, readFileSync, realpathSync} from "node:fs";
+import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 
 import {validateBrowserUrl} from "./browser-commands.ts";
@@ -221,12 +221,15 @@ function reportUnescape(value: string): string {
 /**
  * 保留正文而不让正文标题接管固定节点
  * @param value 模型提供的正文
+ * @param level 所在固定节点的标题级别
  */
-function reportBody(value: unknown): string {
+function reportBody(value: unknown, level: number): string {
     const text = reportText(value);
     const lines = text.split("\n");
     for (const heading of reportHeadings(text)) {
-        lines[heading.start] = lines[heading.start]!.replace(/^( {0,3})#/, "$1\\#");
+        if (heading.level <= level) {
+            lines[heading.start] = lines[heading.start]!.replace(/^( {0,3})#/, "$1\\#");
+        }
     }
     return lines.join("\n");
 }
@@ -245,14 +248,20 @@ function reportFile(path: string): string {
 /**
  * 校验真实截图路径和图片内容
  * @param value 截图路径列表
+ * @param reportPath 本次主报告的路径
  */
-function reportImages(value: unknown): string[] {
+function reportImages(value: unknown, reportPath: string): string[] {
     if (!Array.isArray(value) || value.length === 0) {
         throw new Error("design report requires at least one actual screenshot");
     }
     return value.map((path) => {
         if (typeof path !== "string" || !isAbsolute(path) || path !== resolve(path) || !lstatSync(path).isFile()) {
             throw new Error("design report screenshot must be an exact regular file");
+        }
+        const directory = dirname(reportPath);
+        if (!path.startsWith(join(directory, "screenshots") + sep)
+            || !realpathSync(path).startsWith(join(realpathSync(directory), "screenshots") + sep)) {
+            throw new Error("design report screenshot must be inside this report's screenshots directory");
         }
         const image = readImageMetadata(path);
         if (image.mimeType !== "image/png") {
@@ -280,8 +289,9 @@ function reportGrades(value: unknown): ReportGrades {
 /**
  * 校验一个问题及其实际引用
  * @param value 完整问题语义
+ * @param reportPath 本次主报告的路径
  */
-function reportFinding(value: unknown): ReportFinding {
+function reportFinding(value: unknown, reportPath: string): ReportFinding {
     const required = ["id", "title", "impact", "category", "page", "evidence", "observation", "recommendation"];
     const data = reportObject(value, required, ["fixStatus", "commitSha", "filesChanged", "before", "after", "fixResult"]);
     if (typeof data.id !== "string" || !/^FINDING-\d{3}$/.test(data.id)
@@ -295,10 +305,10 @@ function reportFinding(value: unknown): ReportFinding {
         }
     }
     data.page = redactUrl(reportText(data.page));
-    reportImages(data.evidence);
+    reportImages(data.evidence, reportPath);
     for (const key of ["before", "after"]) {
         if (Object.hasOwn(data, key)) {
-            reportImages(data[key]);
+            reportImages(data[key], reportPath);
         }
     }
     if (Object.hasOwn(data, "filesChanged") && (!Array.isArray(data.filesChanged)
@@ -370,10 +380,11 @@ function renderReportFields(data: Record<string, unknown>, labels: Record<string
  * 从问题节点读取字段与三个正文节点
  * @param id 当前报告内的问题编号
  * @param content 此问题的完整正文
+ * @param reportPath 本次主报告的路径
  */
-function parseReportFinding(id: string, content: string): ReportFinding {
+function parseReportFinding(id: string, content: string, reportPath: string): ReportFinding {
     const lines = content.split("\n");
-    const headings = reportHeadings(content);
+    const headings = reportHeadings(content).filter((heading) => heading.level <= 4);
     const data = reportFields(lines.slice(0, headings[0]?.start ?? lines.length).join("\n"), FINDING_LABELS, FINDING_LISTS);
     for (const heading of headings) {
         const key = Object.keys(FINDING_BODIES).find((key) => FINDING_BODIES[key as keyof typeof FINDING_BODIES] === heading.title);
@@ -382,7 +393,7 @@ function parseReportFinding(id: string, content: string): ReportFinding {
         }
         data[key] = lines.slice(heading.body, heading.end).join("\n").trim();
     }
-    return reportFinding({id, ...data});
+    return reportFinding({id, ...data}, reportPath);
 }
 
 /**
@@ -393,7 +404,7 @@ function renderReportFinding(finding: ReportFinding): string {
     const data = finding as unknown as Record<string, unknown>;
     return `### ${finding.id}\n\n${renderReportFields(data, FINDING_LABELS, FINDING_LISTS)}\n\n`
         + Object.entries(FINDING_BODIES).filter(([key]) => Object.hasOwn(data, key))
-            .map(([key, title]) => `#### ${title}\n\n${reportBody(data[key])}`).join("\n\n") + "\n";
+            .map(([key, title]) => `#### ${title}\n\n${reportBody(data[key], 4)}`).join("\n\n") + "\n";
 }
 
 /**
@@ -402,7 +413,7 @@ function renderReportFinding(finding: ReportFinding): string {
  */
 function parseReportScores(content: string): NonNullable<ReportSnapshot["scores"]> {
     const lines = content.split("\n");
-    const headings = reportHeadings(content);
+    const headings = reportHeadings(content).filter((heading) => heading.level <= 3);
     if (headings.length !== 2 || headings[0]?.title !== "Headline Scores" || headings[1]?.title !== "Category Grades"
         || headings.some((heading) => heading.level !== 3)) {
         throw new Error("invalid design report score headings");
@@ -552,7 +563,7 @@ function parseDesignReport(reportPath: string, content: string): ReportSnapshot 
         if (entry.level !== 3 || findings.some((finding) => finding.id === entry.title)) {
             throw new Error("invalid or duplicate design report finding ID");
         }
-        findings.push(parseReportFinding(entry.title, findingLines.slice(entry.body, entry.end).join("\n")));
+        findings.push(parseReportFinding(entry.title, findingLines.slice(entry.body, entry.end).join("\n"), reportPath));
     }
     const scores = sections.Scores === undefined ? null : parseReportScores(sections.Scores);
     return {reportPath, content, sections, findings, scores};
@@ -587,7 +598,7 @@ function replaceReportSection(content: string, title: string, body: string): str
 }
 
 /**
- * 原子更新目标报告并严格回读
+ * 校验更新后的完整报告再原子写入
  * @param reportPath 主报告路径
  * @param update 只修改目标节点的转换
  */
@@ -596,13 +607,9 @@ function updateDesignReport(reportPath: string, update: (report: ReportSnapshot)
     return withFileLock(reportPath, "design report write", () => {
         const current = parseDesignReport(reportPath, reportFile(reportPath));
         const content = update(current).trimEnd() + "\n";
-        parseDesignReport(reportPath, content);
+        const report = parseDesignReport(reportPath, content);
         writeFileAtomic(reportPath, content);
-        const actual = reportFile(reportPath);
-        if (actual !== content) {
-            throw new Error("design report readback does not match the written content");
-        }
-        return parseDesignReport(reportPath, actual);
+        return report;
     });
 }
 
@@ -624,9 +631,9 @@ export function createDesignReport(stateRoot: string, slug: string, input: unkno
             parseDesignReport(reportPath, reportFile(reportPath));
         }
         const content = `# Design Audit\n\n## Scope\n\n${renderReportFields(scope, SCOPE_LABELS, ["pages", "references"])}\n`;
-        parseDesignReport(reportPath, content);
+        const report = parseDesignReport(reportPath, content);
         writeFileAtomic(reportPath, content);
-        return parseDesignReport(reportPath, reportFile(reportPath));
+        return report;
     });
 }
 
@@ -641,7 +648,7 @@ export function writeDesignReportSection(reportPath: string, section: string, in
     if (section === "Scope") {
         body = renderReportFields(reportScope(input), SCOPE_LABELS, ["pages", "references"]);
     } else if (["First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins"].includes(section)) {
-        body = reportBody(reportObject(input, ["body"]).body);
+        body = reportBody(reportObject(input, ["body"]).body, 2);
     } else if (section === "Regression") {
         const data = reportObject(input, ["categories", "newFindings", "resolvedFindings"]);
         const categories = reportObject(data.categories, Object.keys(REPORT_CATEGORIES));
@@ -650,7 +657,7 @@ export function writeDesignReportSection(reportPath: string, section: string, in
                 const row = reportObject(categories[key], ["previous", "current", "change"]);
                 return `| ${label} | ${reportInline(row.previous)} | ${reportInline(row.current)} | ${reportInline(row.change)} |`;
             }).join("\n")
-            + `\n\n### New Findings\n\n${reportBody(data.newFindings)}\n\n### Resolved Findings\n\n${reportBody(data.resolvedFindings)}`;
+            + `\n\n### New Findings\n\n${reportBody(data.newFindings, 3)}\n\n### Resolved Findings\n\n${reportBody(data.resolvedFindings, 3)}`;
     } else {
         throw new Error("use the finding, scores, or finalize operation for this design report section");
     }
@@ -667,7 +674,7 @@ export function writeDesignReportFinding(reportPath: string, id: string, input: 
     const patch = reportObject(input, [], [...Object.keys(FINDING_LABELS), ...Object.keys(FINDING_BODIES)]);
     return updateDesignReport(reportPath, (report) => {
         const existing = report.findings.find((finding) => finding.id === id);
-        const finding = reportFinding({...existing, ...patch, id});
+        const finding = reportFinding({...existing, ...patch, id}, reportPath);
         const body = report.sections.Findings ?? "";
         const lines = body.split("\n");
         const heading = reportHeadings(body).find((item) => item.level === 3 && item.title === id);
@@ -687,18 +694,33 @@ export function writeDesignReportFinding(reportPath: string, id: string, input: 
 export function writeDesignReportScores(reportPath: string, phase: string, input: unknown): ReportSnapshot {
     const data = reportObject(input, ["designScore", "aiSlopScore", "categoryGrades", "rationale"]);
     const grades = reportGrades({designScore: data.designScore, aiSlopScore: data.aiSlopScore, categoryGrades: data.categoryGrades});
-    const rationale = reportBody(data.rationale);
+    const rationale = reportBody(data.rationale, 3);
     if (phase !== "baseline" && phase !== "final") {
         throw new Error("design report score phase must be baseline or final");
     }
     return updateDesignReport(reportPath, (report) => {
-        if (phase === "final" && report.scores === null) {
+        const previous = report.scores;
+        if (phase === "baseline") {
+            if (previous?.final) {
+                throw new Error("design report baseline must be written before final scores");
+            }
+            return replaceReportSection(report.content, "Scores", renderReportScores({baseline: grades, final: null, rationale}));
+        }
+        if (!previous) {
             throw new Error("design report final scores require the actual baseline scores");
         }
-        const scores = phase === "baseline"
-            ? {baseline: grades, final: report.scores?.final ?? null, rationale}
-            : {baseline: report.scores!.baseline, final: grades, rationale: `${report.scores!.rationale}\n\n${rationale}`};
-        return replaceReportSection(report.content, "Scores", renderReportScores(scores));
+        let baselineRationale = previous.rationale;
+        if (previous.final) {
+            const boundary = /^<!-- baseline-length: (\d+) -->/.exec(report.sections.Scores!);
+            const end = boundary ? Number(boundary[1]) : baselineRationale.indexOf("\n\n");
+            if (end < 0 || (!boundary && end !== baselineRationale.lastIndexOf("\n\n"))) {
+                throw new Error("design report has no distinct baseline rationale boundary");
+            }
+            baselineRationale = baselineRationale.slice(0, end);
+        }
+        const body = renderReportScores({baseline: previous.baseline, final: grades, rationale: `${baselineRationale}\n\n${rationale}`});
+        // 在评分表前记录分界，保留两段理由各自的 Markdown 段落
+        return replaceReportSection(report.content, "Scores", `<!-- baseline-length: ${baselineRationale.length} -->\n${body}`);
     });
 }
 
@@ -751,11 +773,7 @@ export function writeDesignBaseline(reportPath: string): {path: string; baseline
             readDesignBaseline(path);
         }
         writeFileAtomic(path, `${JSON.stringify(baseline, null, 2)}\n`);
-        const actual = readDesignBaseline(path);
-        if (JSON.stringify(actual) !== JSON.stringify(baseline)) {
-            throw new Error("design baseline readback does not match Phase 6");
-        }
-        return {path, baseline: actual};
+        return {path, baseline};
     });
 }
 
@@ -783,7 +801,7 @@ function designReportSummary(report: ReportSnapshot): {body: string; line: strin
 }
 
 /**
- * 完成主报告回读后写同一结果的项目索引
+ * 完成主报告后用同一摘要写项目索引
  * @param reportPath 准确主报告路径
  * @param user 系统登录名
  * @param branch 当前 Git 分支
@@ -813,17 +831,10 @@ export function finalizeDesignReport(reportPath: string, user: string, branch: s
         const summary = designReportSummary(current);
         return replaceReportSection(replaceReportSection(current.content, "Summary", summary.body), "PR Summary", summary.line);
     });
-    const summary = designReportSummary(report);
-    if (report.sections.Summary !== summary.body || report.sections["PR Summary"] !== summary.line) {
-        throw new Error("design report summary readback does not match its findings");
-    }
     const date = new Date().toLocaleString("sv-SE", {hour12: false}).replaceAll("-", "").replaceAll(":", "").replace(" ", "-");
     const indexPath = join(dirname(dirname(dirname(reportPath))), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
-    const content = `${summary.line}\n\nReport: ${reportPath}\n`;
+    const content = `${report.sections["PR Summary"]}\n\nReport: ${reportPath}\n`;
     writeFileAtomic(indexPath, content);
-    if (reportFile(indexPath) !== content) {
-        throw new Error("design report index readback does not match its report");
-    }
     return {...report, indexPath};
 }
 

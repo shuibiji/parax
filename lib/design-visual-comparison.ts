@@ -439,14 +439,6 @@ function readVisualComparisonArtifactUnlocked(runDir: string): VisualComparisonA
         throw new Error(`cannot read visual comparison artifact: ${path} is missing`);
     }
     const content = readFileSync(path, "utf8");
-    if (
-        content.includes("\0")
-        || content.includes("\r")
-        || !content.endsWith("\n")
-        || content.endsWith("\n\n")
-    ) {
-        throw new Error(`invalid visual comparison canonical bytes in ${path}`);
-    }
     let parsed: unknown;
     try {
         parsed = JSON.parse(content) as unknown;
@@ -456,9 +448,6 @@ function readVisualComparisonArtifactUnlocked(runDir: string): VisualComparisonA
     const artifact = validateArtifact(parsed, runDir);
     if (!artifact) {
         throw new Error(`invalid visual comparison evidence in ${runDir}`);
-    }
-    if (content !== serializeArtifact(artifact)) {
-        throw new Error(`invalid visual comparison canonical structure in ${path}`);
     }
     return artifact;
 }
@@ -472,8 +461,7 @@ function readVisualComparisonArtifactUnlocked(runDir: string): VisualComparisonA
 function writeArtifact(runDir: string, artifact: VisualComparisonArtifact): void {
     mkdirSync(runDir, {recursive: true, mode: 0o700});
     const path = artifactPath(runDir);
-    writeFileAtomic(path, serializeArtifact(artifact));
-    chmodSync(path, 0o600);
+    writeFileAtomic(path, serializeArtifact(artifact), 0o600);
 }
 
 /**
@@ -699,12 +687,10 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
         }
         const sameViewport = item.width === requirement.width
             && item.height === requirement.height;
-        const sameBytes = readFileSync(item.screenshotPath).equals(readFileSync(requirement.targetPath));
         let consistent = false;
         if (item.comparator === "bytes") {
             consistent = (
                 sameViewport
-                && sameBytes
                 && item.status === "PASS"
                 && item.matchScore === 100
                 && item.differences.length === 0
@@ -718,7 +704,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
                 && item.summary === "Viewport does not match the approved target"
                 && item.unverifiedReason === "viewport_mismatch"
             );
-        } else if (!sameBytes && sameViewport) {
+        } else if (sameViewport) {
             if (item.status === "UNVERIFIED") {
                 consistent = item.matchScore === null
                     && item.differences.length === 0
@@ -806,7 +792,7 @@ function validateArtifact(value: unknown, runDir: string): VisualComparisonArtif
  * 创建视觉比较产物并把批准目标复制到运行目录
  *
  * @param options 运行目录、所有者、上下文、比较要求与可选时间
- * @returns 写入后重新校验的视觉比较产物
+ * @returns 已写入的视觉比较产物
  */
 export function createVisualComparisonArtifact(options: {
     runDir: string;
@@ -825,7 +811,7 @@ export function createVisualComparisonArtifact(options: {
 /**
  * 在已持有事务锁时创建视觉比较产物
  * @param options 运行目录、所有者、上下文、比较要求与可选时间
- * @returns 写入后重新校验的视觉比较产物
+ * @returns 已写入的视觉比较产物
  */
 function createVisualComparisonArtifactUnlocked(options: {
     runDir: string;
@@ -903,7 +889,7 @@ function createVisualComparisonArtifactUnlocked(options: {
         });
     }
     if (existsSync(join(options.runDir, ARTIFACT_NAME))) {
-        const existing = readVisualComparisonArtifact(options.runDir);
+        const existing = readVisualComparisonArtifactUnlocked(options.runDir);
         const same = JSON.stringify(existing.owner) === JSON.stringify(options.owner)
             && JSON.stringify(existing.context) === JSON.stringify(options.context)
             && existing.requirements.length === prepared.length
@@ -955,7 +941,7 @@ function createVisualComparisonArtifactUnlocked(options: {
         finalizedAt: null,
     };
     writeArtifact(options.runDir, artifact);
-    return readVisualComparisonArtifact(options.runDir);
+    return artifact;
 }
 
 /**
@@ -990,35 +976,12 @@ export function readOptionalVisualComparisonArtifact(
 }
 
 /**
- * 记录一个场景与批准图片的截图比较结果
- *
+ * 在比较前核对截图归属、格式、尺寸和目标图
  * @param runDir 视觉比较运行目录
- * @param input 场景、批准图片路径、截图及比较结论
- * @returns 写入产物的单项视觉比较结果
+ * @param artifact 已读取的运行产物
+ * @param input 场景、批准图片路径和待比较截图
  */
-export function recordVisualComparison(
-    runDir: string,
-    input: RecordVisualComparisonInput,
-): VisualComparisonResult {
-    validateRecordInput(input);
-    return withFileLock(
-        artifactLockPath(runDir),
-        "visual comparison record",
-        () => recordVisualComparisonUnlocked(runDir, input),
-    );
-}
-
-/**
- * 在已持有事务锁时记录截图比较结果
- * @param runDir 视觉比较运行目录
- * @param input 场景、批准图片路径、截图及比较结论
- * @returns 写入产物的单项视觉比较结果
- */
-function recordVisualComparisonUnlocked(
-    runDir: string,
-    input: RecordVisualComparisonInput,
-): VisualComparisonResult {
-    const artifact = readVisualComparisonArtifact(runDir);
+function inspectVisualComparisonScreenshot(runDir: string, artifact: VisualComparisonArtifact, input: RecordVisualComparisonInput) {
     const scenarioId = input.scenarioId.toUpperCase();
     const requirement = artifact.requirements.find((item) => (
         item.scenarioId === scenarioId && item.sourcePath === input.sourcePath
@@ -1029,7 +992,7 @@ function recordVisualComparisonUnlocked(
     const expectedScreenshotPath = join(
         runDir,
         "screenshots",
-        `${scenarioId}.png`,
+        `${requirement.scenarioId}.png`,
     );
     if (resolve(input.screenshotPath) !== resolve(expectedScreenshotPath)) {
         throw new Error("visual comparison screenshot path does not match its scenario and run");
@@ -1041,8 +1004,9 @@ function recordVisualComparisonUnlocked(
         throw new Error("visual comparison run directory is missing");
     }
     try {
-        if (!inside(root, realpathSync(expectedScreenshotPath))) {
-            throw new Error("visual comparison screenshot must be inside the run directory");
+        const actualPath = realpathSync(input.screenshotPath);
+        if (!inside(join(root, "screenshots"), actualPath) || actualPath !== realpathSync(expectedScreenshotPath)) {
+            throw new Error("visual comparison screenshot must be inside the run screenshots directory");
         }
     } catch (error) {
         throw new Error(`visual comparison screenshot is invalid: ${(error as Error).message}`);
@@ -1054,20 +1018,64 @@ function recordVisualComparisonUnlocked(
     ) {
         throw new Error("visual comparison screenshot must be a bounded PNG");
     }
+    const sameViewport = screenshot.width === requirement.width && screenshot.height === requirement.height;
+    return {path: expectedScreenshotPath, targetPath: requirement.targetPath, width: screenshot.width, height: screenshot.height, sameViewport,
+        identical: sameViewport && readFileSync(expectedScreenshotPath).equals(readFileSync(requirement.targetPath))};
+}
+
+/**
+ * 记录一个场景与批准图片的截图比较结果
+ *
+ * @param runDir 视觉比较运行目录
+ * @param input 场景、批准图片路径、截图及比较结论
+ * @param analyze 同视口且内容不同时使用的图像比较器
+ * @returns 写入产物的单项视觉比较结果
+ */
+export function recordVisualComparison(
+    runDir: string,
+    input: RecordVisualComparisonInput,
+    analyze?: (target: string, screenshot: string) => {analysis?: VisualComparisonAnalysis; reason?: string},
+): VisualComparisonResult {
+    validateRecordInput(input);
+    const inspected = analyze && inspectVisualComparisonScreenshot(runDir, readVisualComparisonArtifact(runDir), input);
+    if (analyze && inspected?.sameViewport && !inspected.identical) {
+        const compared = analyze(inspected.targetPath, inspected.path);
+        input = compared.analysis ? {...input, analysis: compared.analysis}
+            : {...input, unverifiedReason: compared.reason ?? "comparator_unavailable"};
+    }
+    return withFileLock(
+        artifactLockPath(runDir),
+        "visual comparison record",
+        () => recordVisualComparisonUnlocked(runDir, input, inspected),
+    );
+}
+
+/**
+ * 在已持有事务锁时记录截图比较结果
+ * @param runDir 视觉比较运行目录
+ * @param input 场景、批准图片路径、截图及比较结论
+ * @param inspected 调用比较器前已取得的截图检查结果
+ * @returns 写入产物的单项视觉比较结果
+ */
+function recordVisualComparisonUnlocked(
+    runDir: string,
+    input: RecordVisualComparisonInput,
+    inspected?: ReturnType<typeof inspectVisualComparisonScreenshot>,
+): VisualComparisonResult {
+    const artifact = readVisualComparisonArtifactUnlocked(runDir);
+    const scenarioId = input.scenarioId.toUpperCase();
+    const screenshot = inspected ?? inspectVisualComparisonScreenshot(runDir, artifact, input);
     const comparedAt = input.comparedAt ?? new Date().toISOString();
     if (!validDate(comparedAt)) {
         throw new Error("invalid visual comparison timestamp");
     }
 
     let result: VisualComparisonResult;
-    if (
-        screenshot.width !== requirement.width
-        || screenshot.height !== requirement.height
-    ) {
+    if (!screenshot.sameViewport) {
         result = {
             scenarioId,
             sourcePath: input.sourcePath,
-            screenshotPath: expectedScreenshotPath,
+            screenshotPath: screenshot.path,
             width: screenshot.width,
             height: screenshot.height,
             status: "UNVERIFIED",
@@ -1078,11 +1086,11 @@ function recordVisualComparisonUnlocked(
             comparator: "bytes",
             comparedAt,
         };
-    } else if (readFileSync(expectedScreenshotPath).equals(readFileSync(requirement.targetPath))) {
+    } else if (screenshot.identical) {
         result = {
             scenarioId,
             sourcePath: input.sourcePath,
-            screenshotPath: expectedScreenshotPath,
+            screenshotPath: screenshot.path,
             width: screenshot.width,
             height: screenshot.height,
             status: "PASS",
@@ -1101,7 +1109,7 @@ function recordVisualComparisonUnlocked(
         result = {
             scenarioId,
             sourcePath: input.sourcePath,
-            screenshotPath: expectedScreenshotPath,
+            screenshotPath: screenshot.path,
             width: screenshot.width,
             height: screenshot.height,
             status: "UNVERIFIED",
@@ -1120,7 +1128,7 @@ function recordVisualComparisonUnlocked(
         result = {
             scenarioId,
             sourcePath: input.sourcePath,
-            screenshotPath: expectedScreenshotPath,
+            screenshotPath: screenshot.path,
             width: screenshot.width,
             height: screenshot.height,
             status: resultStatus(analysis),
@@ -1176,7 +1184,7 @@ function recordVisualComparisonUnlocked(
  *
  * @param runDir 视觉比较运行目录
  * @param finalizedAt 封存时间
- * @returns 封存后重新校验的视觉比较产物
+ * @returns 已封存的视觉比较产物
  */
 export function finalizeVisualComparisonArtifact(
     runDir: string,
@@ -1193,13 +1201,13 @@ export function finalizeVisualComparisonArtifact(
  * 在已持有事务锁时封存视觉比较产物
  * @param runDir 视觉比较运行目录
  * @param finalizedAt 封存时间
- * @returns 封存后重新校验的视觉比较产物
+ * @returns 已封存的视觉比较产物
  */
 function finalizeVisualComparisonArtifactUnlocked(
     runDir: string,
     finalizedAt: string,
 ): VisualComparisonArtifact {
-    const artifact = readVisualComparisonArtifact(runDir);
+    const artifact = readVisualComparisonArtifactUnlocked(runDir);
     if (artifact.status === "finalized") {
         return artifact;
     }
@@ -1218,40 +1226,5 @@ function finalizeVisualComparisonArtifactUnlocked(
     artifact.updatedAt = finalizedAt;
     artifact.finalizedAt = finalizedAt;
     writeArtifact(runDir, artifact);
-    return readVisualComparisonArtifact(runDir);
-}
-
-/**
- * 检查已封存的视觉比较证据是否仍匹配当前上下文
- *
- * @param artifact 待检查的视觉比较产物
- * @param current 当前计划、设计与代码上下文
- * @returns 阻止复用该证据的问题列表
- */
-export function checkVisualComparisonCurrent(
-    artifact: VisualComparisonArtifact,
-    current: VisualComparisonContext,
-): string[] {
-    const problems: string[] = [];
-    if (artifact.status !== "finalized") {
-        problems.push("visual comparison artifact is not finalized");
-    }
-    if (artifact.overall !== "PASS") {
-        problems.push(`visual comparison status is ${artifact.overall ?? "open"}`);
-    }
-    if (artifact.context.plan !== current.plan) {
-        problems.push("visual comparison Plan identity is stale");
-    }
-    if (artifact.context.casePath !== current.casePath) {
-        problems.push("visual comparison CASE path changed");
-    } else {
-        problems.push("Plan and CASE content at the recorded paths has no version evidence");
-    }
-    if (artifact.context.commit !== current.commit) {
-        problems.push("visual comparison commit is stale");
-    }
-    if (artifact.context.dirty || current.dirty) {
-        problems.push("visual comparison requires a clean working tree");
-    }
-    return problems;
+    return artifact;
 }

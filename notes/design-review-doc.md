@@ -12,7 +12,7 @@
 
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
-| 运行中的应用 | /design-review | 真实 URL、页面截图和交互 | 审查主体；源码或参考图不能替代运行页面观察 |
+| 运行中的应用 | /design-review | 真实 URL、页面截图和交互 | 审查主体；页面观察须来自真实浏览器，源码和参考图仅供对照 |
 | [/plan](plan-doc.md#formal-plan)、[PDR](plan-deisgn-review-doc.md#pdr-15)、经批准写回的 [Shotgun](design-shotgun-doc.md#shotgun-publication) | /design-review | 用户明确选定的 Plan 完整快照及适用准确 PNG | 仅作为可选参考；不创建 Plan 修订 |
 | [Consultation](design-consultation-doc.md#consultation-visuals)、[Shotgun](design-shotgun-doc.md#shotgun-visuals) 或 [PDR](plan-deisgn-review-doc.md#pdr-15) 设计目录 | /design-review | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准结果及准确 PNG | reader 后另读图；不覆盖 Plan 来源，不创建批准或 Taste |
 | [/design-html](design-html-doc.md#html-4-1) | /design-review | 用户明确选作参考的 finalized metadata 和实际源码 | 仅作为可选参考，不视作批准目标图 |
@@ -70,7 +70,7 @@ New audit / Prior Decisions / immediate decision rule → URL / scope / mode →
   → entry checks the single-image backend
   → report setup → Prior Learnings / UX → first navigation; blocked → handoff / resume → confirm URL and snapshot, skip evidence for pages still blocked
   → first impression → inferred system / optional export using Setup result → ten-dimension page audit with per-page performance; save, read and show each page's annotated screenshot; cite it in the relevant findings
-      each Phase 3–5 finding: unapproved deviation from DESIGN.md → higher severity when recorded
+      each Phase 3 to 5 finding: unapproved deviation from DESIGN.md → higher severity when recorded
   → mode-appropriate interaction and cross-page checks → save pre-fix scores
       given old baseline path first; explicit Regression with URL alone → previous same-URL baseline in this project's dated audit directories
       → read the exact selected file and compare for the same URL; same output path → save Regression before replacement
@@ -99,14 +99,14 @@ New audit / Prior Decisions / immediate decision rule → URL / scope / mode →
 | 工作树 | 非 report-only 且发现未提交改动时，在 Setup 问 commit/stash/abort；只要报告不要求 clean | abort 就结束；其余只执行明确选择且获准、可写的动作 | 在 Setup 处理，不自动 stash/提交 |
 | 浏览器准备 | Setup 先确认浏览器能力，不提前导航 | 引用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 内嵌的 Browser Capability | 实际可用才继续；建报前结束走本轮 stash 恢复出口；继续时先建报告再导航 |
 | 导航与登录 | 报告创建后首次导航；受阻用公共 handoff/resume | 以落地 URL 和快照确认目标页 | 仍受阻就略过该页取证，保留已完成的审查 |
-| 已有测试 | 先读文档、配置和实际测试证据 | 沿用已知命令；不明时确认，当轮使用确认的命令；非 report-only 且已获准、项目可写时才记入 CLAUDE.md 的 Testing 节；读 2–3 个样例 | 不靠猜命令探测、不覆盖既有框架 |
+| 已有测试 | 先读文档、配置和实际测试证据 | 沿用已知命令；不明时确认，当轮使用确认的命令；非 report-only 且已获准、项目可写时才记入 CLAUDE.md 的 Testing 节；读 2 至 3 个样例 | 不靠猜命令探测、不覆盖既有框架 |
 | 无测试基础 | 仅有报告授权就跳过初始化；另获初始化授权且项目可写时，按[测试准备](#review-5-7)执行获准范围；允许 Skip | 研究时搜索不可用则用内置推荐表；最小测试/文档/CI 提案按正文执行；依赖安装调试一次仍失败则撤回依赖改动、告知并继续无测试审查；完整测试集通过后才进入 CI、文档和提交，仍失败撤回全部初始化改动；未检测到 CI 时默认 GitHub Actions | 只处理本次文件；仍失败的新测试修正一次后删除 |
 | 多个运行时 | 没有测试基础并进入初始化选择时，询问先处理哪个，也可选择依次初始化 | 按用户选定的运行时和顺序执行获准的初始化 | 核对实际处理范围和顺序与用户选择一致 |
 | 拒绝标记 | 不需要测试和 Skip 记同一既有标记 | 引用 audit bootstrap-status/bootstrap-decline | 只跳初始化，不跳既有测试或页面审查；删除标记可恢复 |
 | 图片后端 | 测试准备后由本入口检查单图后端 | 按 Browser and Test Preparation 保留实际可用结果 | 不可用跳过可选目标图 |
 | 六阶段 | 实际第一印象、系统、十维度、交互、跨页和评分 | 逐页测性能，保存、读取并展示标注图，相关 finding 引用该图定位元素；评分用公共口径；Full/Deep 实走流程；Quick 遵守公共缩减范围 | 未执行不写通过；启发式不当真实满意度 |
 | 系统导出 | Phase 2 沿用 Setup 的根规范检查结果 | 按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md#branches) 提议或略过，获准且可写才发布 | 成功用规范读回核对目标和全文；失败只影响导出 |
-| 系统偏离 | Phase 3–5 的问题偏离项目最上层的 DESIGN.md 且没有适用批准 | 记录该问题时提高严重度，Phase 6 评分、baseline 和随后的分类都使用提高后的等级 | 该问题等级高于未偏离时的判断，评分与 baseline 反映这一等级 |
+| 系统偏离 | Phase 3 至 5 的问题偏离项目最上层的 DESIGN.md 且没有适用批准 | 记录该问题时提高严重度，Phase 6 评分、baseline 和随后的分类都使用提高后的等级 | 该问题等级高于未偏离时的判断，评分与 baseline 反映这一等级 |
 | 回归及同日新审查 | 优先读明确给出的旧基线路径；显式 Regression 只给 URL 时，从本项目已有日期目录确定上次同 URL 基线再读；按[基线规则](#review-4-3)处理同路径、不同路径和显式 Regression | 同路径旧基线须等比较节保存后才覆盖；新审查可替换同日同域报告 | 只列复查确认的已解决项；本轮基线未保存则暂缓修复、终评分和发布 |
 | 源码核对 | Phase 6 后、分类前引用公共分支 | 实际页面、baseline 观察、适用约束和准确源码路径交 [Design Runtime](scripts/resolvers/gen-design-runtime.md) | 真结果进入分类，不替代页面观察或最终报告 |
 | 不可修或未授权 | 明确 deferred 和原因 | 记录实际结果；仅有报告授权时不改应用、测试或 CI | 仍正式交付报告，不伪造 final |
@@ -137,7 +137,7 @@ URL 与模式 → 主分支缺 URL 提问；特性分支定位真实服务
 图片后端 → 测试准备后由本入口检查单图后端
 六阶段 → 第一印象、系统、逐页十维度与性能审查（保存标注图、读图展示、相关 finding 引图定位）、交互、跨页与公共口径评分
 系统导出 → 沿用 Setup 结果；真错跳过导出，获准发布后取规范读回
-系统偏离 → Phase 3–5 的问题偏离项目最上层的 DESIGN.md 且没有适用批准时，记录即提高严重度，评分、baseline 和分类使用提高后的等级
+系统偏离 → Phase 3 至 5 的问题偏离项目最上层的 DESIGN.md 且没有适用批准时，记录即提高严重度，评分、baseline 和分类使用提高后的等级
 回归及同日新审查 → 优先读指定旧文件；显式 Regression 只有 URL 时从本项目日期目录确定上次同 URL 文件再读 → 按公共分支比较和保存比较节，同路径旧文件此后才覆盖；本轮基线未存暂缓修复、终评分、发布
 源码核对 → Phase 6 后、分类前引用公共分支
 不可修或未授权 → 明确 deferred 和原因
@@ -162,7 +162,7 @@ PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Hando
 
 本轮选定正式 Plan 时，复用 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#branches) 的准确 `PLAN_FILE` 和完整 `PLAN_SNAPSHOT`；尚未取得快照才对选定路径调用 `parax-plan.ts read-published`。从同一快照取需求和流程；把适用的 `## Eng Review Failure Modes` 用于检查对应页面状态，和需求分开。`proposedDesign` 与 `approvedDesignDirection` 提供设计约束。本入口只读正式 Plan，不创建修订。
 
-批准图片目录通过 `parax-design.ts approval read <design-dir>` 读取。Plan 指向的准确图片不能被目录当前批准的另一张图替换。两者不一致时说明事实和影响。同一 screen/day 的图片可能被后续写入覆盖；准确路径不能证明旧像素保留。读不到图或发现实际内容冲突时停止使用该视觉参考，不伪称读过原图。
+批准图片目录通过 `parax-design.ts approval read <design-dir>` 读取。保留 Plan 指定的图片，目录当前批准的另一张图单独对照。两者不一致时说明事实和影响。同一 screen/day 的图片可能被后续写入覆盖；复用路径时须按本次实际读到的像素判断。读不到图或发现实际内容冲突时停止使用该视觉参考，不伪称读过原图。
 
 项目最上层的 DESIGN.md、TODOS.md 与其他 slug 状态目录产物分别按各自生产者合同读写。本入口的日期报告、baseline、截图和索引使用下文规定的固定位置。
 
@@ -182,26 +182,26 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 
 - **来源：** 正式 Plan 和 `/plan-design-review`／`/design-shotgun` 写入的 Approved Mockups，**仅当明确选定 Plan**
 - **正式读取的结果：** 从[同一正式快照](plan-doc.md#formal-plan)的 `approvedMockups` 按 `screen` 匹配当前页面，另读该行 `path` 的准确 PNG，以 `direction` 和 `notes` 对照目标方向与实施约束。四列归 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 定义；没有适用行时继续使用有效的 Plan 文字。
-- **审查时怎样使用：** Setup 阶段、`audit report-create` 之前取快照并判断图片是否适用；页面审查及最终核验时，将图中可观察约束与**真实浏览器截图**比较。图片不是截图，不靠文件名推断适用性。
+- **审查时怎样使用：** Setup 阶段、`audit report-create` 之前取快照并判断图片是否适用；页面审查及最终核验时，将图中可观察约束与**真实浏览器截图**比较。参考图与实测截图分开记录，按图中内容判断适用性。
   报告 `Scope/References` 只记实际读过的 Plan/图片，观察正文对应截图并写明比较限制
 
 **目录批准图**
 
 - **来源：** 明确选定且适用于被审页面的 PDR、`/design-shotgun` 或 `/design-consultation` 目录当前批准
-- **正式读取的结果：** 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 `approval read`，消费所选目录的严格结果并**另读**准确 PNG；不能用它静默替换 Plan 所选图片。
+- **正式读取的结果：** 引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 `approval read`，消费所选目录的严格结果并**另读**准确 PNG；保留 Plan 所选图片，差异单列。
 - **审查时怎样使用：** 实际页面视觉审查时，以已选图片和反馈作为对照；报告写真实图片路径、相关截图及具体观察，不宣称图片自动获批或已完成可执行比较
 
 **项目最上层的 DESIGN.md**
 
 - **来源：** 已发布的项目最上层的 `DESIGN.md` 与已选 Plan 的设计文字
 - **正式读取的结果：** 引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md) 的 review 分支，消费系统全文或公共缺失结果；若选 Plan，其设计节点来自同一次完整严格快照。
-- **审查时怎样使用：** Setup 时读取，在 Phase 2 页面系统提取及 Phase 3–5 一致性判断中作为任务约束，对照对象仍是**运行页面**；Phase 3–5 的问题偏离项目设计规范且没有适用批准时，记录时即提高严重度，Phase 6 评分、baseline 和随后的分类都使用提高后的等级。Phase 2 仍从页面提取系统，不用项目设计规范或 Plan 文字替代观察；Phase 2 是否提议导出取决于入口检查结果，按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md#branches) 处理（[Section 5.5](#review-5-5)）
+- **审查时怎样使用：** Setup 时读取，在 Phase 2 页面系统提取及 Phase 3 至 5 一致性判断中作为任务约束，对照对象仍是**运行页面**；Phase 3 至 5 的问题偏离项目设计规范且没有适用批准时，记录时即提高严重度，Phase 6 评分、baseline 和随后的分类都使用提高后的等级。Phase 2 仍从页面提取系统，不用项目设计规范或 Plan 文字替代观察；Phase 2 是否提议导出取决于入口检查结果，按 [Design System Policy](scripts/resolvers/gen-design-system-policy.md#branches) 处理（[Section 5.5](#review-5-5)）
 
 **HTML 成品**
 
 - **来源：** 明确选定的 `/design-html` 成品
 - **正式读取的结果：** 按 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md#branches) 对选定的准确目录调用一次 `parax-design.ts finalized read "<exact-design-dir>"`，消费同一返回的完整 `metadata` 与 `content`，包括保存后用户已改过的源码。
-- **审查时怎样使用：** 仅在用户要求使用原型参考时于审查准备阶段读取源码，用于理解运行页面；**不能**把源码当浏览器截图或新批准的目标图。
+- **审查时怎样使用：** 仅在用户要求使用原型参考时于审查准备阶段读取源码，用于理解运行页面；截图须由浏览器取得，目标图另走批准流程。
   报告 References 只列实际读过的文件
 
 **旧审查基线**
@@ -229,13 +229,13 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/design-audit-YYYYMMDD/
 ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>-<branch>-design-audit-<datetime>.md
 ```
 
-索引是一行审查摘要加完整报告路径。主报告使用本地日期目录，同日同 domain 开始一轮新审查时，由 `report-create` 先严格读旧文件，再用本轮 Scope 整份覆盖；旧 finding 和评分不进入本轮报告。不同 domain 的主报告文件名不同，但同日共用截图目录和 `design-baseline.json`：截图靠唯一路径区分，`design-baseline.json` 被同日后一次写入覆盖。索引使用系统登录名经 slugify 清理的用户段、sanitizeBranch 的分支段及本地 `YYYYMMDD-HHMMSS`；detached HEAD 使用 `HEAD`。同秒再次 finalize 会覆盖同名索引。 同轮中断后沿用已建的报告，不再执行 `report-create`。
+索引是一行审查摘要加完整报告路径。主报告使用本地日期目录，同日同 domain 开始一轮新审查时，由 `report-create` 先严格读旧文件，再用本轮 Scope 整份覆盖；旧 finding 和评分不进入本轮报告。不同 domain 的主报告文件名不同，但同日共用截图目录和 `design-baseline.json`：截图靠唯一路径区分，`design-baseline.json` 被同日后一次写入覆盖。索引使用系统登录名经 slugify 清理的用户段、sanitizeBranch 的分支段及本地 `YYYYMMDD-HHMMSS`；detached HEAD 的分支段写作 `head`。同秒再次 finalize 会覆盖同名索引。 同轮中断后沿用已建的报告，不再执行 `report-create`。
 
-主报告和截图目录使用上述项目状态目录中的 designs 位置。报告中的 domain 从实际目标 URL 取得，不能把查询参数、认证信息或整段 URL 拼进文件名。
+主报告和截图目录使用上述项目状态目录中的 designs 位置。报告中的 domain 从实际目标 URL 取得，文件名的 domain 段仅取主机名。
 
 报告逐问题补充 Fix Status（verified / best-effort / reverted / deferred）、Commit SHA（实际有时）、Files Changed、Before/After screenshots；汇总总 findings、verified/best-effort/reverted 数量、deferred、Design/AI Slop baseline→final，以及 PR summary 一行。
 
-每个 finding 至少有一张能定位问题的真实截图，随发现逐项写入报告。`Quick Wins` 节列出 3–5 个高影响且预计少于 30 分钟的修复建议；实际不足时按真实数量列出。
+每个 finding 至少有一张能定位问题的真实截图，随发现逐项写入报告。`Quick Wins` 节列出 3 至 5 个高影响且预计少于 30 分钟的修复建议；实际不足时按真实数量列出。
 
 <a id="review-4-3"></a>
 
@@ -260,7 +260,7 @@ categoryGrades 示例只列出两个维度，实际记录全部十个技术维�
 
 Phase 6 记录本轮修复前评分和发现；修复后的成绩只写主报告。按[旧审查基线的来源](#review-3-1)选定准确文件后读取，核对返回的 URL。与本轮 URL 相同时，按 [Review Policy 的评分与历史比较](scripts/resolvers/gen-design-review-policy.md#branches) 比对旧数据与本轮页面证据并写 `Regression` 节。只有复查了对应页面和状态才列为已解决。旧基线与本轮写入同路时，须等旧数据已读、已比较且比较节保存成功才覆盖；不同路径的历史比较失败，报告原错，仍可保存本轮基线。没有匹配旧基线就跳过比较。
 
-各模式都用 `audit baseline-write` 保存本轮修复前基线，消费返回的准确路径和六字段读回；`date` 用本地 YYYY-MM-DD。基线未保存就保留审查，暂缓修复、终评分和发布；显式 Regression 缺比较节时也暂缓发布。
+各模式都用 `audit baseline-write` 保存本轮修复前基线，消费返回的准确路径和六字段基线；`date` 用本地 YYYY-MM-DD。基线未保存就保留审查，暂缓修复、终评分和发布；显式 Regression 缺比较节时也暂缓发布。
 
 <a id="review-4-4"></a>
 
@@ -296,10 +296,10 @@ Phase 6 记录本轮修复前评分和发现；修复后的成绩只写主报告
 | ## Inferred Design System | Phase 2 明列的提取系统 | Phase 2；系统导出提案与后续一致性审查读取 |
 | ## Interaction Flows | Phase 4 的真实流程、反馈、恢复及阻力判断 | Phase 4；问题分类/修复读取对应流程证据 |
 | ## Cross-Page Consistency | Phase 5 的导航、页脚、同类组件、语气和间距 | Phase 5；问题分类/最终复查读取 |
-| ## Findings | Phase 3–5 的问题及 FINDING-NNN；独立源码核对合并的实际问题 | 发现时逐项写；问题分类、fix、final audit 按 ID 更新同一项 |
+| ## Findings | Phase 3 至 5 的问题及 FINDING-NNN；独立源码核对合并的实际问题 | 发现时逐项写；问题分类、fix、final audit 按 ID 更新同一项 |
 | ## Scores | Phase 6 十类等级/权重、Design Score 和 AI Slop Score 及理由 | Phase 6 写 baseline；Phase 9 写 final，不改修复前值 |
 | ## Regression | 分类差异、新增和解决问题 | 有已选可比较旧 baseline 时写；按[基线顺序](#review-4-3)，比较节保存后才覆盖同路径的旧基线 |
-| ## Quick Wins | 本轮实际的快速改进建议 | Phase 6 写实际高影响、预计少于 30 分钟的建议；不能为凑 3–5 条造问题 |
+| ## Quick Wins | 本轮实际的快速改进建议 | Phase 6 写实际高影响、预计少于 30 分钟的建议；不足 3 条时按实际数量列出 |
 | ## Summary | Phase 10 明列的总数、各修复结果、deferred、两类分数变化 | Phase 10；索引消费同一份真实结果 |
 | ## PR Summary | Phase 10 的一行 PR 摘要 | Phase 10；从同一份问题结果与分数生成 |
 
@@ -311,18 +311,18 @@ Phase 6 记录本轮修复前评分和发现；修复后的成绩只写主报告
 | Field or node | Content and source | Condition |
 |---|---|---|
 | Title / Impact / Category | 与 baseline finding 的 title/impact/category 对应；影响为 high、medium、polish | 新问题写入时必需 |
-| Page / Evidence | 实际页面 URL、至少一张真实相关截图链接；引用逐页标注图时指出对应元素 | 新问题写入时必需；源码意见不能伪装成浏览器观察 |
+| Page / Evidence | 实际页面 URL、至少一张真实相关截图链接；引用逐页标注图时指出对应元素 | 新问题写入时必需；源码意见单列来源 |
 | #### Observation / #### Recommendation | 观察、疑问或有理由的判断，以及具体改进；对应 Design Critique Format | 新问题写入时必需 |
 | Fix Status | verified、best-effort、reverted、deferred | 按[逐项复测](#review-5-2)将真实处置写回原编号；尚未处理不预填成功 |
 | Files Changed | 本问题实际改过的源码文件 | 有源码改动就记录，即使尚未提交 |
 | Commit SHA | 本问题的真实提交号；适用时另记实际的 JS 回归测试提交 | 已有真实提交才填写 |
-| Before / After | 本问题真实修复前后截图；不是目标图充当 after | 实际实施修复时写；复测失败保留真实失败证据 |
+| Before / After | 本问题真实修复前后截图；after 取自修复后的页面 | 实际实施修复时写；复测失败保留真实失败证据 |
 | #### Fix Result | 验证结论、限制、回退/延期原因；适用时记录准确目标图/after 路径、真实核验通过或失败及具体差异，有目标却缺同状态 after 或核验无效时说明原因 | 有处置结果时写；reverted 保留回退事实并作为 deferred 工作跟进 |
 
-字段标签使用 `- Label: value`；Evidence、Files Changed、Before/After 等多项值用该标签下的列表。标题、标签、边界由 writer 生成，模型提交字段内容。未纳入页面证据的独立源码意见保留其真实 source/status、file:line 和核验限制，不伪造截图；合并为报告 finding 时补对应页面证据并说明证据能证明什么。
+字段标签使用 `- Label: value`；Evidence、Files Changed、Before/After 等多项值用该标签下的列表。标题、标签、边界由 writer 生成，模型提交字段内容。正文保留低于当前节点的子标题；同级和更高级的标题作文本转义。Evidence、Before、After 只接受本报告 `screenshots/` 内的 PNG。未纳入页面证据的独立源码意见保留其真实 source/status、file:line 和核验限制，不伪造截图；合并为报告 finding 时补对应页面证据并说明证据能证明什么。
 
 `Scores` 下固定 `### Headline Scores` 和 `### Category Grades`。前者表列为 `Score | Baseline | Final`，两行为 `Design Score`、`AI Slop Score`；后者表列为 `Category | Weight | Baseline | Final`，十类及权重使用[公共评分口径](scripts/resolvers/gen-design-review-policy.md#branches)。Final 在最终审查前留空，不复制 Baseline 冒充复查；
-评分理由和 AI slop 简短结论在该节正文保留。TS 只渲染、定位和校验数据形状，等级由模型按同一公共口径结合本轮实际发现判断。
+评分理由和 AI slop 简短结论在该节正文保留。首次写 Final 时用空行分隔两阶段理由；此后保留完整 Baseline 评分和理由，只替换 Final 评分和理由。旧终评若有多个空段且未记录两阶段的分界，保留原文并报错。TS 只渲染、定位和校验数据形状，等级由模型按同一公共口径结合本轮实际发现判断。
 
 baseline 的 categoryGrades 与 finding.category 共用如下十个本地键：`hierarchy`、`typography`、`spacing`、`color`、`interaction`、`responsive`、`content`、`aiSlop`、`motion`、`performance`。
 
@@ -330,7 +330,7 @@ baseline 的 categoryGrades 与 finding.category 共用如下十个本地键：`
 
 报告表使用对应英文显示名称，reader 返回同一组键，baseline 从 Phase 6 实际评分及当时问题中取六字段，不从修复后 Summary 倒填。
 
-`Regression` 的分类表固定为 `Category | Previous | Current | Change`，保留 `### New Findings` 与 `### Resolved Findings`；问题增减依据实际问题内容和页面核对，不能假定不同报告的 FINDING-001 指同一问题。是否可覆盖基线、发布显式 Regression 按[基线规则](#review-4-3)；旧数据缺失或无法比较时说明限制，不填“无退化”。
+`Regression` 的分类表固定为 `Category | Previous | Current | Change`，保留 `### New Findings` 与 `### Resolved Findings`；问题增减依据实际问题内容和页面核对，各报告独立编号，跨报告须按问题内容匹配。是否可覆盖基线、发布显式 Regression 按[基线规则](#review-4-3)；旧数据缺失或无法比较时说明限制，不填“无退化”。
 
 `Summary` 使用固定标签 `Total findings`、`Fixes applied`、`Deferred findings`、`Design score delta`、`AI slop score delta`；Fixes applied 分列 verified/best-effort/reverted。reverted 不计为已修好，需继续处理的条目按 deferred 跟进，统计总问题时每个 ID 只算一次。TS 从本轮已确认 finding 结果形成数字并用于一行 PR Summary 和索引；
 独立源码核对另见[Section 6.3](#review-6-3)；best-effort 不冒称 verified，是否验证成功仍取实际证据，不由格式推断。
@@ -357,7 +357,7 @@ baseline 的 categoryGrades 与 finding.category 共用如下十个本地键：`
 
 真实 URL 和选定参考进入审查；正文与像素是约束，运行页面截图和交互形成 finding。Phase 6 修复前基线之后才进行源码核对和问题分类；获授权修复后按同页同状态终审。只要报告时跳过修复，如实记录未修问题，在满足相同发布条件时交付报告。`report-finalize` 成功后直接使用已核对的主报告、摘要和索引路径，再处理获准的已有 TODO。发布结果未明时才按[公共发布规则](scripts/resolvers/gen-design-review-policy.md#branches)核实准确报告及已知索引；只确认主报告时索引仍未完成。
 
-审查使用 Full/Quick/Deep/Diff-aware/Regression 的实际范围；不能把“抽查几页”写成“全站全部通过”。十维度是 hierarchy、typography、color/contrast、spacing/layout、interaction、responsive、motion、content、AI slop、performance。
+审查使用 Full/Quick/Deep/Diff-aware/Regression 的实际范围；抽查须写清已覆盖页面。十维度是 hierarchy、typography、color/contrast、spacing/layout、interaction、responsive、motion、content、AI slop、performance。
 
 独立源码核对在 Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 分支；实际结果进入本 Skill 分类，不用源码意见伪造浏览器观察。
 
@@ -368,7 +368,7 @@ baseline 的 categoryGrades 与 finding.category 共用如下十个本地键：`
 提交、stash、revert、付费工具和认证各按原授权执行。先保存本问题 before，再最小修复并提交本问题文件。在同页同状态复测适用的操作，检查快照变化、控制台结果与实拍 after。修好且无新增错误记 `verified`；已改但验证受限记 `best-effort`；发现回归，获准回退本项提交后记 `reverted` 并按延期跟进。把处置与证据写回原 finding，再处理下一项。
 没有提交或回退授权时，在对应动作前说明并等待，不替用户执行。
 
-Phase 8e.5 处理 JS 回归：只对已 verified 的 JS 行为修复补测试；修复尚未 verified、CSS-only 或没有测试框架且用户拒绝初始化时跳过。先读与修复最接近的 2–3 个测试，沿命名、导入、断言和 setup 惯例；追踪实际触发条件、路径与错误点，测试准确前置状态、操作和正确结果，覆盖追踪中实际发现的相邻边界。按问题选择 unit/integration/component 测试，隔离外部依赖；新增文件沿已有 regression 编号避免覆盖，只运行该新测试文件。通过后才在获授权时提交；测试失败可依据真实原因修正一次，仍失败则说明原因、删除这个新测试并延期；探索超过两分钟则跳过并延期。test commit 不计入修复风险。修复提交使用 `style(design): FINDING-NNN — <short description>`，回归提交沿 `test(design): regression test for FINDING-NNN`；只暂存本问题实际变更文件，不使用全量暂存。
+Phase 8e.5 处理 JS 回归：只对已 verified 的 JS 行为修复补测试；修复尚未 verified、CSS-only 或没有测试框架且用户拒绝初始化时跳过。先读与修复最接近的 2 至 3 个测试，沿命名、导入、断言和 setup 惯例；追踪实际触发条件、路径与错误点，测试准确前置状态、操作和正确结果，覆盖追踪中实际发现的相邻边界。按问题选择 unit/integration/component 测试，隔离外部依赖；新增文件沿已有 regression 编号避免覆盖，只运行该新测试文件。通过后才在获授权时提交；测试失败可依据真实原因修正一次，仍失败则说明原因、删除这个新测试并延期；探索超过两分钟则跳过并延期。test commit 不计入修复风险。修复提交以 `style(design): FINDING-NNN` 开头，随后简述改动，回归提交沿 `test(design): regression test for FINDING-NNN`；只暂存本问题实际变更文件，不使用全量暂存。
 
 <a id="review-5-4"></a>
 
@@ -384,15 +384,15 @@ Setup 就检查工作树：用户没有要求 report-only 时，发现未提交�
 
 Phase 1 保留真实首页观察、页面用途和最先注意的内容。Phase 2 从实际页面提取字体及使用次数、颜色及冷暖属性、标题层级、间距、触控与性能，形成 Inferred Design System；系统导出直接引用 [Design System Policy](scripts/resolvers/gen-design-system-policy.md)。Phase 3 对每个已确认的范围内页面采集实际性能，执行导航六问和十维度审查，按[截图产物规则](#review-4-2)保存每页标注图，读图向用户展示，相关 finding 引用该图指出具体元素及位置，浏览器取证依 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md)，使用真实返回而非源码推断。
 
-Full 的 Phase 4 实走 2–3 条关键流程，Deep 覆盖范围内每个流程；检查反馈、状态、焦点、表单错误与恢复。Phase 5 比较跨页导航、页脚、同类组件、语气和间距节奏。Quick 只执行公共模式的精简范围，明确未执行内容，不把缩减审查说成 Full。
+Full 的 Phase 4 实走 2 至 3 条关键流程，Deep 覆盖范围内每个流程；检查反馈、状态、焦点、表单错误与恢复。Phase 5 比较跨页导航、页脚、同类组件、语气和间距节奏。Quick 只执行公共模式的精简范围，明确未执行内容，不把缩减审查说成 Full。
 
-Phase 4 的交互阻力启发式：起点 70；隐藏信息 −15、格式惩罚 −10、多余索取 −10、阻断内容 −15、粗糙表现 −10、选择不清 −5；任务清楚 +10、提前说明限制 +5、减少步骤 +5、错误恢复 +10、适当道歉提示 +5。每个实际步骤展示起点、增减原因和剩余值，再汇总最终值；低于 30 为 critical，30–60 为 needs work，高于 60 为 healthy。这是启发式判断而非实测满意度，价值在于找出具体的扣分和加分项；最大的几项扣分和加分作为具体 finding 记录。
+Phase 4 的交互阻力启发式：起点 70；隐藏信息 −15、格式惩罚 −10、多余索取 −10、阻断内容 −15、粗糙表现 −10、选择不清 −5；任务清楚 +10、提前说明限制 +5、减少步骤 +5、错误恢复 +10、适当道歉提示 +5。每个实际步骤展示起点、增减原因和剩余值，再汇总最终值；低于 30 为 critical，30 至 60 为 needs work，高于 60 为 healthy。这是启发式判断而非实测满意度，价值在于找出具体的扣分和加分项；最大的几项扣分和加分作为具体 finding 记录。
 
-finding 在发现时带真实截图、具体问题和改进建议交给公共报告接口，偏离项目最上层的 DESIGN.md 且没有适用批准的问题按提高后的严重度记录，不在末尾编造。Phase 6 汇总十类等级、两项总评分、Quick Wins 和修复前 baseline。随后引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 源码核对分支，将真实意见带入分类；不可在源码修、未获授权或本次不处理的明确 deferred。源码记录不是浏览器证据，也不是最终报告。
+finding 在发现时带真实截图、具体问题和改进建议交给公共报告接口，偏离项目最上层的 DESIGN.md 且没有适用批准的问题按提高后的严重度记录，不在末尾编造。Phase 6 汇总十类等级、两项总评分、Quick Wins 和修复前 baseline。随后引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 源码核对分支，将真实意见带入分类；不可在源码修、未获授权或本次不处理的明确 deferred。源码记录只用于问题分类；浏览器证据来自页面，最终报告另行发布。
 
 修复遵守 [Execution Stages and Scoring](#review-5-2) 的提交→复测、结果分类与风险规则。优先 CSS/样式，只改本问题文件；修复阶段只为 JS 回归新建测试，不改既有测试或 CI。每项保留真实 before/after、提交和复测证据；JS 回归遵守上文 verified/测试基础条件，CSS-only 不强制，少而具体的 finding 优先于大量含糊观察。
 
-目标图仅用于获授权修复中的布局、层级或间距等非平凡问题，且 Setup 已确认图片后端可用；微小改色或能力不可用时跳过。完整 brief 说明本问题修好后的页面/组件，并纳入实际适用的 DESIGN.md 约束。Claude 宿主使用已有 `bun ${PARAX_ROOT}/bin/parax-design.ts imagegen --brief "<complete brief>" --output "<exact target PNG>"`；Codex 宿主使用自身 `$imagegen`，把本次选定结果保存到同一准确路径。每项只生成一张目标图，文件名使用 `screenshots/finding-NNN-target.png` 形式；实际路径遵守 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 不覆盖仍被引用证据的规则，冲突时使用其既有未占用截图路径规则。保留实际成功结果，读取图像并与真实 before 一起展示，然后按它修复。生成失败如实说明，不把旧文件当本次成功。目标图不是 before 或 after。
+目标图仅用于获授权修复中的布局、层级或间距等非平凡问题，且 Setup 已确认图片后端可用；微小改色或能力不可用时跳过。完整 brief 说明本问题修好后的页面/组件，并纳入实际适用的 DESIGN.md 约束。Claude 宿主使用已有 `bun ${PARAX_ROOT}/bin/parax-design.ts imagegen --brief '<complete brief>' --output "<exact target PNG>"`；Codex 宿主使用自身 `$imagegen`，把本次选定结果保存到同一准确路径。每项只生成一张目标图，文件名使用 `screenshots/finding-NNN-target.png` 形式；实际路径遵守 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 不覆盖仍被引用证据的规则，冲突时使用其既有未占用截图路径规则。保留实际成功结果，读取图像并与真实 before 一起展示，然后按它修复。生成失败如实说明，不把旧文件当本次成功。before 和 after 均取自实际页面。
 
 最终复查重走范围内所有受影响页面，注明未覆盖处并保存真实 after。同一问题已有目标且取得同页同状态的实拍 after，才按 [Target Verification](scripts/resolvers/gen-design-review-policy.md#target-verification) 比较；把实际判断及具体差异写回原 finding 的 Fix Result。有效 `pass:false` 记不符合；无目标跳过，有目标但缺匹配 after、能力不可用或调用无效则说明未核验原因。核验不替代浏览器复测和最终评分；评分下降时标明该项修复前后的等级，保留原基线。
 
@@ -400,7 +400,7 @@ report-only 仍执行适用页面审查和 Phase 6 baseline，满足[发布条�
 
 报告与索引确认后，Phase 11 仅处理已获准的根 TODO 后续；report-only 本身不授权改待办。按 [TODO Policy](scripts/resolvers/gen-todos-policy.md#flow) 用 `parax-todos.ts check` 取初始规范快照，缺席就跳过，不创建。用返回的开放项核对本轮问题，已完成项只作历史；其他读取结果沿公共出口处理。不逐项询问 Add／Skip。
 
-只把本轮实际新增的延期问题交给 `parax-todos.ts add`，保留影响、类别、描述及真实页面背景，并使用公共正式格式已有字段和 sourceKey。sourceKey 沿已有来源规则，同一语义输入重试保留原值；不能只凭同日可覆盖的报告路径、索引或会重复的 FINDING-NNN 认定不同轮次是同一问题。既有 open 条目依据实际标题、描述和证据判断，不把已经存在的同一待办重新当作新增项。
+只把本轮实际新增的延期问题交给 `parax-todos.ts add`，保留影响、类别、描述及真实页面背景，并使用公共正式格式已有字段和 sourceKey。sourceKey 沿已有来源规则，同一语义输入重试保留原值；同日的报告路径和索引可能覆盖，FINDING-NNN 也会重用，跨轮须按问题内容核对。既有 open 条目依据实际标题、描述和证据判断，不把已经存在的同一待办重新当作新增项。
 
 确实修好的已有条目使用严格 reader 返回的准确 id，将当前 Skill、分支和日期交给 `parax-todos.ts annotate-fixed`；证据不充分或只修一部分时不标注。这里只标记已修复、待发布，不调用 complete 或移动到 Completed。沿用每项成功的 `id/state/changed` 回执，区分本次新增或标注、已在的开放记录、历史完成项；不重写或例行再读。结果未明且确需判明才按公共规则核实准确目标。Context 保留页面和问题描述，不把可覆盖的报告或截图说成永久旧证据。单项失败说明实际停点，保留已发布的审查报告和其他回执，继续独立项。
 
@@ -428,9 +428,9 @@ Phase 2 从页面实际提取系统后，沿用 Setup 的 `system check`。仅 `
 
 六阶段开始前直接引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 UX 输出，把规则用于运行页面的任务、操作、信息层级和用户流。以下是本 Skill 的十维度审查。
 
-Phase 1 保留真实桌面全页截图、用途、具体第一印象、前三个注意点和一个词的总体描述；Page Area Test 检查每个区域能否在两秒内看懂用途。Phase 2 从实际 computed styles 提取系统：字体/颜色采样前 500 个元素，触控问题展示前 20 项，超过 3 种字体或 12 种非灰色提示一致性问题；采样不是全站穷举。记录采样中各字体的使用次数、调色板的暖色/冷色/混合属性、真实 h1–h6 层级、间距和触控/性能，不用项目最上层的 DESIGN.md 代替运行页面提取。
+Phase 1 保留真实桌面全页截图、用途、具体第一印象、前三个注意点和一个词的总体描述；Page Area Test 检查每个区域能否在两秒内看懂用途。Phase 2 从实际 computed styles 提取系统：字体/颜色采样前 500 个元素，触控问题展示前 20 项，超过 3 种字体或 12 种非灰色提示一致性问题；注明采样范围。记录采样中各字体的使用次数、调色板的暖色/冷色/混合属性、真实 h1 至 h6 层级、间距和触控/性能，不用项目最上层的 DESIGN.md 代替运行页面提取。
 
-Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、本层选项、当前位置和搜索入口；6 项清楚为 PASS，4–5 项为 PARTIAL，至多 3 项为 FAIL，FAIL 记 high finding。对可点击 div 等非常规控件使用浏览器实际可点击元素能力，不只凭 HTML 标签认定没有交互。十维度如下，Quick 仍受其明确缩减范围约束：
+Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、本层选项、当前位置和搜索入口；6 项清楚为 PASS，4 至 5 项为 PARTIAL，至多 3 项为 FAIL，FAIL 记 high finding。对可点击 div 等非常规控件使用浏览器实际可点击元素能力，不只凭 HTML 标签认定没有交互。十维度如下，Quick 仍受其明确缩减范围约束：
 
 **视觉层级（Visual Hierarchy）**
 
@@ -438,16 +438,16 @@ Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、
 
 **字体排版（Typography）**
 
-- **要检查什么：** 字体不超过 3 种；字阶比率 1.25/1.333；正文行高约 1.5、标题 1.15–1.25；每行 45–75 字符、66 为参考；标题不跳级、至少两种字重；
+- **要检查什么：** 字体不超过 3 种；字阶比率 1.25/1.333；正文行高约 1.5、标题 1.15 至 1.25；每行 45 至 75 字符、66 为参考；标题不跳级、至少两种字重；
   检查 Papyrus/Comic Sans/Lobster/Impact/Jokerman，Inter/Roboto/Open Sans/Poppins 作为主字体时提示可能过于通用；标题平衡换行、弯引号、真正省略号、数字列 tabular-nums；正文至少 16px、辅助小字至少 12px，小写正文不乱加字距
 
 **颜色与对比度（Color & Contrast）**
 
-- **要检查什么：** 非灰色不超过 12 种、语义色一致；正文对比度至少 4.5:1，大字及适用界面元素至少 3:1；状态不只靠颜色、不只用红绿区别；暗色表面表达层次而非简单反色、文字用近白、主强调色适当降低 10–20% 饱和度、正确 color-scheme；中性色冷暖统一
+- **要检查什么：** 非灰色不超过 12 种、语义色一致；正文对比度至少 4.5:1，大字及适用界面元素至少 3:1；状态不只靠颜色、不只用红绿区别；暗色表面表达层次而非简单反色、文字用近白、主强调色适当降低 10% 至 20% 饱和度、正确 color-scheme；中性色冷暖统一
 
 **间距与布局（Spacing & Layout）**
 
-- **要检查什么：** 各断点网格和对齐一致，4px/8px 间距基准，同类相近异类分开；圆角有层级、内圆角与外圆角/间隙对应；无横向溢出、有最大内容宽和 safe-area；筛选/标签/分页状态反映在 URL；布局用 flex/grid，Pretext 只负责文本测量/排版；断点按 375/768/1024/1440 设置（检查页面的断点设计，不是截图宽度）
+- **要检查什么：** 各断点网格和对齐一致，4px/8px 间距基准，同类相近异类分开；圆角有层级、内圆角与外圆角/间隙对应；无横向溢出、有最大内容宽和 safe-area；筛选/标签/分页状态反映在 URL；布局用 flex/grid，Pretext 只负责文本测量/排版；断点按 375/768/1024/1440 设置（这是页面设计断点，截图视口另见公共规则）
 
 **交互状态（Interaction States）**
 
@@ -456,11 +456,11 @@ Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、
 
 **响应式（Responsive）**
 
-- **要检查什么：** 按 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 实测其规定的视口；移动端不是机械堆叠桌面列，触控至少 44px、正文至少 16px、任意视口无横向溢出；响应图片的 srcset/sizes/容器，导航适当折叠，表单输入类型适当且不自动夺取移动端焦点；viewport 不禁缩放，不以 CSS 字串作证
+- **要检查什么：** 按 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 实测其规定的视口；移动端按内容与任务重新组织布局，触控至少 44px、正文至少 16px、任意视口无横向溢出；响应图片的 srcset/sizes/容器，导航适当折叠，表单输入类型适当且不自动夺取移动端焦点；viewport 不禁缩放，不以 CSS 字串作证
 
 **动效（Motion）**
 
-- **要检查什么：** 进入 ease-out、退出 ease-in、移动 ease-in-out；一般时长 50–700ms、页面切换例外；每段动效有状态/注意/空间用途，尊重 reduced motion；明确列 transition 属性而非 all，只对 transform/opacity 做动画、不对布局尺寸/位置做动画
+- **要检查什么：** 进入 ease-out、退出 ease-in、移动 ease-in-out；一般时长 50 至 700ms、页面切换例外；每段动效有状态/注意/空间用途，尊重 reduced motion；明确列 transition 属性而非 all，只对 transform/opacity 做动画、不对布局尺寸/位置做动画
 
 **内容质量（Content Quality）**
 
@@ -472,7 +472,7 @@ Phase 3 的导航六问分别检查应用身份、页面身份、主要分区、
 
 **加载与响应体验（Performance Feel）**
 
-- **要检查什么：** 记录每个已确认页面的真实加载/反馈和取得的性能指标；应用页 LCP <2.0s、信息页 <1.5s、CLS <0.1；骨架形状/加载动效，图片 lazy loading/尺寸/WebP或AVIF，字体 swap/preconnect/关键字体预加载和可见 FOUT；缺观测不能填达标
+- **要检查什么：** 记录每个已确认页面的真实加载/反馈和取得的性能指标；应用页 LCP <2.0s、信息页 <1.5s、CLS <0.1；骨架形状/加载动效，图片 lazy loading/尺寸/WebP或AVIF，字体 swap/preconnect/关键字体预加载和可见 FOUT；缺少观测时标为未测
 
 本 Skill 在真实页面上应用 [PDR Page Type Rules](plan-deisgn-review-doc.md#page-type-rules)、[Hard Rejections](plan-deisgn-review-doc.md#hard-rejections)、[Seven Litmus Checks](plan-deisgn-review-doc.md#seven-litmus-checks) 和 [AI Slop Blacklist](plan-deisgn-review-doc.md#ai-slop-blacklist)。分类和清单只在 PDR 合同定义；这里按实际页面选取适用项、记录浏览器证据，并按本 Skill 的十维度审查、记录观察与评分。
 
@@ -488,9 +488,9 @@ Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resol
 
 测试准备和单图后端检查完成后，按 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 创建带本轮 Scope 的主报告，随后读取 Prior Learnings 并使用 UX 输出，再首次导航。遇到登录、2FA 等受阻时，沿同一公共规则执行 handoff → 用户确认 → resume；用 resume 返回的落地 URL 与快照确认目标页，再取证；仍受阻就略过该页证据，保留其余审查。URL 与输出脱敏，不用源码推断或伪造截图替代浏览器证据。
 
-测试准备先完整读业务项目 CLAUDE.md 和现有 TESTING.md。已有明确测试命令时直接沿用；否则检查运行时、配置、声明脚本/Make target 和真实测试文件，包括源码内测试，不能只看有没有 tests 目录。有任意现有测试证据就不 bootstrap：说明证据，命令不明确时向用户确认候选；确认的命令当轮可用；非 report-only 且取得写入授权并可写时，再把它记入 CLAUDE.md 的 `## Testing` 节，避免以后再次询问。再读取 2–3 个现有测试学习命名、断言和 setup 方式。检测结果只是候选依据，不能猜一个命令执行来探测，更不能安装第二套框架盖过已有测试。
+测试准备先完整读业务项目 CLAUDE.md 和现有 TESTING.md。已有明确测试命令时直接沿用；否则检查运行时、配置、声明脚本/Make target 和真实测试文件，包括源码内测试。有任意现有测试证据就不 bootstrap：说明证据，命令不明确时向用户确认候选；确认的命令当轮可用；非 report-only 且取得写入授权并可写时，再把它记入 CLAUDE.md 的 `## Testing` 节，避免以后再次询问。再读取 2 至 3 个现有测试学习命名、断言和 setup 方式。检测结果只是候选依据，候选命令先确认，已有框架直接沿用。
 
-确实没有测试基础时才进入初始化分支：确认不明运行时；用搜索研究当前生态的测试方案并比较，搜索不可用时使用下文的内置推荐表，然后提供选择或 Skip。进入初始化选择时，若检测到多个运行时，询问先为哪一个初始化测试，并提供依次初始化的选项；按用户选定的范围和顺序安装依赖、最小配置、测试目录和一个 setup 示例；依赖安装失败时调试一次，仍失败则撤回依赖文件改动、告知用户，并在没有测试的情况下继续审查。再从最近 30 天改动较多的文件中按风险（错误处理、含条件的业务逻辑、接口、纯函数）补 1–5 个有意义的测试，测试中不放密钥、API key 或凭证，改用环境变量或测试夹具；逐个运行：通过保留，失败修正一次，仍失败删除该测试。随后运行完整测试集：通过后才进入 CI 准备、TESTING.md、CLAUDE.md 的 Testing 节和 bootstrap commit；失败调试一次，仍失败则撤回本次全部初始化改动并告知用户。这些实际文件改动必须在初始化提案中说明，获准后才做；
+确实没有测试基础时才进入初始化分支：确认不明运行时；用搜索研究当前生态的测试方案并比较，搜索不可用时使用下文的内置推荐表，然后提供选择或 Skip。进入初始化选择时，若检测到多个运行时，询问先为哪一个初始化测试，并提供依次初始化的选项；按用户选定的范围和顺序安装依赖、最小配置、测试目录和一个 setup 示例；依赖安装失败时调试一次，仍失败则撤回依赖文件改动、告知用户，并在没有测试的情况下继续审查。再从最近 30 天改动较多的文件中按风险（错误处理、含条件的业务逻辑、接口、纯函数）补 1 至 5 个有意义的测试，测试中不放密钥、API key 或凭证，改用环境变量或测试夹具；逐个运行：通过保留，失败修正一次，仍失败删除该测试。随后运行完整测试集：通过后才进入 CI 准备、TESTING.md、CLAUDE.md 的 Testing 节和 bootstrap commit；失败调试一次，仍失败则撤回本次全部初始化改动并告知用户。这些实际文件改动必须在初始化提案中说明，获准后才做；
 已有 `.github/` 或未检测到任何 CI 时，默认创建 GitHub Actions 测试 workflow，使用上一步通过的同一测试命令，在 push 和 pull_request 时触发；检测到非 GitHub CI 时不生成 workflow，并说明需要用户在现有流水线中手动加入测试步骤。已有 CI 配置不被覆盖。TESTING.md 已存在时先读再更新或追加，写明以 100% 测试覆盖为目标、框架与版本、已验证的运行命令、测试分层和命名/断言/setup 约定；CLAUDE.md 已有 `## Testing` 节时跳过，否则追加运行命令与测试目录、TESTING.md 引用，以及以 100% 测试覆盖为目标、新函数配测试、修 bug 写回归测试、错误处理和条件分支都有测试、不提交让既有测试失败的代码这些要求。有改动时才提交本次实际初始化文件，使用 `chore: bootstrap test framework (<framework>)` 格式。
 
 搜索不可用时的内置推荐：
@@ -504,13 +504,13 @@ Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resol
 | Django | pytest + pytest-django | Django 自带 `manage.py test`（unittest） |
 | Go | stdlib testing + testify | stdlib only |
 | JVM (Maven/Gradle) | JUnit 5 + AssertJ | JUnit 5 only |
-| Rust | cargo test + mockall | — |
+| Rust | cargo test + mockall | 无 |
 | PHP | phpunit + mockery | pest |
-| Elixir | ExUnit + ex_machina | — |
+| Elixir | ExUnit + ex_machina | 无 |
 
 初始化拒绝标记位于 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/no-test-bootstrap`，仅以文件是否存在表示。通过现有 `audit bootstrap-status` 查询；“不需要测试”和 Skip 两个拒绝分支都通过 `audit bootstrap-decline` 写入同一标记。已有文档测试命令和实际测试证据先消费，标记只跳过初始化，不跳过已有测试或本轮页面审查。用户改变决定后删除该标记并重跑。状态目录与 slug 使用现有项目设置规则；初始化失败只撤回本次改动并如实报告。
 
-确实没有测试基础时，按本 Skill 的研究与用户选择准备测试；测试准备后由本入口检查已有单图后端：Claude 宿主检查 `command -v codex`，Codex 宿主确认自身 `$imagegen` 是否可用，保留实际结果供修复阶段选择可选目标图。后端可用不等于已获付费授权，也不证明生成已成功；实际调用仍服从当前授权。不可用时跳过目标图，不冒充已生成。这个准备步骤只确认单图能力。Setup 完成后、六阶段开始前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，再使用 UX 输出；不提前到 URL、测试准备或报告目录确定之前。
+确实没有测试基础时，按本 Skill 的研究与用户选择准备测试；测试准备后由本入口检查已有单图后端：Claude 宿主检查 `command -v codex`，Codex 宿主确认自身 `$imagegen` 是否可用，保留实际结果供修复阶段选择可选目标图。付费调用另需当前授权；仅在实际生成成功后登记图片。不可用时跳过目标图，不冒充已生成。这个准备步骤只确认单图能力。Setup 完成后、六阶段开始前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，再使用 UX 输出；不提前到 URL、测试准备或报告目录确定之前。
 
 只要报告时仅检查现有测试状况，不启动测试框架初始化，也不写测试、配置、CI 或文档、更不提交。这是已有“只要报告”授权边界；没有测试基础就记录该限制，继续已获准的页面审查及报告。另行明确授权初始化且项目可写时，才走上文测试准备分支，只执行获准范围，报告实际写入。
 
@@ -520,7 +520,7 @@ Setup 前半段确认浏览器能力，引用 [Browser Capability](scripts/resol
 
 ## Independent Source Audit Record
 
-Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 独立源码核对分支，当前入口提供实际页面、baseline 观察、适用设计约束和准确前端源码路径。已选 Plan 的有效约束可以进入输入，但不是源码核对对象；没有 Plan 也照常核对源码。调用参数、并发、宿主、省略、展示、source/status 和审计字段由动态合同定义。
+Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Review 独立源码核对分支，当前入口提供实际页面、baseline 观察、适用设计约束和准确前端源码路径。已选 Plan 的有效约束可以作为输入，核对对象仍为前端源码；没有 Plan 也照常核对源码。调用参数、并发、宿主、省略、展示、source/status 和审计字段由动态合同定义。
 
 本 Skill 将实际核对结果带入问题分类，区分源码证据与浏览器观察；该记录不替代最终报告。
 
@@ -542,9 +542,9 @@ Phase 6 后、问题分类前引用 [Design Runtime](scripts/resolvers/gen-desig
 
 ### Semantic Boundary
 
-TypeScript 可以保证结构、字段和更新位置，不能保证模型的设计判断一定正确、用户一定批准或截图与需求一定一致。语义需要实际输入、用户决定、浏览器证据和独立核对；模型说“已读、已检查、已批准”本身不算证据。
+TypeScript 校验结构、字段和更新位置。设计判断与截图适用性须结合实际页面核实，批准取自用户决定。语义需要实际输入、用户决定、浏览器证据和独立核对；模型说“已读、已检查、已批准”本身不算证据。
 
-因此最终验收必须分开报告结构正确、流程正确、页面证据和模型语义。不能用一类通过覆盖另一类未验证。
+因此最终验收必须分开报告结构正确、流程正确、页面证据和模型语义。未验证的类别逐项标明。
 
 <a id="review-7-3"></a>
 
@@ -552,7 +552,7 @@ TypeScript 可以保证结构、字段和更新位置，不能保证模型的设
 
 报告、finding、scores、baseline 和索引的公共接口引用 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 及其正式依赖。
 
-本 Skill 每次提供本轮准确目标、已执行阶段的语义与真实页面证据，消费 writer 已严格读回的准确路径和内容，核对本轮目标与无关内容；同轮续做按[原步骤及回执](#permissions-and-resume)处理。Baseline 来自修复前观察，Final 来自真实最终复查；不能用一种分数倒填另一种。模板字面或路径检查不替代截图、交互或实际授权。
+本 Skill 每次提供本轮准确目标、已执行阶段的语义与真实页面证据，使用 writer 写前完整解析、原子写成功后返回的报告和准确路径，核对本轮目标与无关内容；同轮续做按[原步骤及回执](#permissions-and-resume)处理。Baseline 来自修复前观察，Final 来自真实最终复查；两个阶段分别记录。模板字面或路径检查不替代截图、交互或实际授权。
 
 <a id="review-8"></a>
 
@@ -601,7 +601,7 @@ TypeScript 可以保证结构、字段和更新位置，不能保证模型的设
 | `SECTION:audit-and-fix` | 六阶段、分类与获准修复；使用本合同链接的 PDR 设计清单 |
 | `DESIGN_OUTSIDE_VOICES` | Phase 6 基线后、分类前；将公共 Review 分支的实际源码核对结果带入分类 |
 | `SECTION:report-and-followup` | 发布回执、获准的已有 TODO 及本轮 stash 恢复；Setup 建报前正常结束时也沿用该恢复步骤 |
-| `CAPTURE_LEARNINGS` | 报告回读和适用收尾之后、准确交付之前 |
+| `CAPTURE_LEARNINGS` | 确认发布回执并完成适用收尾之后、准确交付之前 |
 
 ### Command Wiring
 

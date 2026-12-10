@@ -4,6 +4,9 @@ description: Audits a running page at multiple widths, records Browser evidence,
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
+  - WebSearch
   - Write
   - Edit
   - Agent

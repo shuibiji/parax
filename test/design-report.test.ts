@@ -147,6 +147,21 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath).findings[0]).toMatchObject({evidence: [image], before: [fx.image], after: [image]});
     });
 
+    test("keeps external references but rejects findings with screenshots outside the report", () => {
+        const fx = fixture();
+        const outside = join(fx.root, "reference.png");
+        writeFileSync(outside, PNG);
+        const scope = writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, references: [outside]});
+        expect(scope.sections.Scope).toContain(outside);
+        for (const field of ["evidence", "before", "after"]) {
+            expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding, [field]: [outside]}))
+                .toThrow("screenshots");
+        }
+        const valid = writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
+        writeFileSync(fx.reportPath, valid.content.replace(Bun.pathToFileURL(fx.image).href, Bun.pathToFileURL(outside).href));
+        expect(() => readDesignReport(fx.reportPath)).toThrow("screenshots");
+    });
+
     test("preserves limitation text and lists through creation, updates, and strict readback", () => {
         const fx = fixture();
         const limitations = ["Report-only; no source changes", "Keyboard behavior and basket persistence were not exercised"];
@@ -217,6 +232,21 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath)).toEqual(changed);
     });
 
+    test("preserves headings below each report node and escapes headings at its boundary", () => {
+        const fx = fixture();
+        const section = writeDesignReportSection(fx.reportPath, "First Impression", {body: "## Scope\n### Details"});
+        expect(section.sections["First Impression"]).toBe("\\## Scope\n### Details");
+        const finding = writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding,
+            observation: "#### Fix Result\n##### Details"});
+        expect(finding.findings[0]?.observation).toBe("\\#### Fix Result\n##### Details");
+        const regression = writeDesignReportSection(fx.reportPath, "Regression", {
+            categories: Object.fromEntries(Object.entries(GRADES.categoryGrades).map(([key, grade]) =>
+                [key, {previous: grade, current: grade, change: "Unchanged"}])),
+            newFindings: "### Resolved Findings\n#### Details", resolvedFindings: "No resolutions",
+        });
+        expect(regression.sections.Regression).toContain("\\### Resolved Findings\n#### Details");
+    });
+
     test("patches one finding while preserving another and all omitted fields", () => {
         const fx = fixture();
         const first = writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding,
@@ -242,6 +272,33 @@ describe("Design report structural contract", () => {
         expect(readDesignBaseline(baseline.path)).toEqual(baseline.baseline);
         expect(() => writeDesignBaseline(fx.reportPath)).toThrow("before final scores");
         expect(readFileSync(baseline.path)).toEqual(bytes);
+    });
+
+    test("replaces only the final rationale on retries and locks baseline scores", () => {
+        const fx = fixture();
+        const baseline = "Baseline layout\n\nBaseline contrast";
+        const first = "Final layout\n\nFinal contrast";
+        const revised = "Revised finding\n\nUpdated grade";
+        writeDesignReportScores(fx.reportPath, "baseline", {...GRADES, rationale: baseline});
+        const final = writeDesignReportScores(fx.reportPath, "final", {...GRADES, rationale: first});
+        expect(final.scores?.rationale).toBe(`${baseline}\n\n${first}`);
+        const input = {...GRADES, designScore: "A", rationale: revised};
+        const updated = writeDesignReportScores(fx.reportPath, "final", input);
+        expect(updated.scores?.rationale).toBe(`${baseline}\n\n${revised}`);
+        expect(updated.content).toContain(`${baseline}\n\n${revised}`);
+        expect(writeDesignReportScores(fx.reportPath, "final", input).content).toBe(updated.content);
+        expect(() => writeDesignReportScores(fx.reportPath, "baseline", GRADES)).toThrow("before final scores");
+        expect(readDesignReport(fx.reportPath)).toEqual(updated);
+    });
+
+    test("keeps an unmarked final report intact when its rationale boundary is ambiguous", () => {
+        const fx = fixture();
+        writeDesignReportScores(fx.reportPath, "baseline", {...GRADES, rationale: "Layout\n\nContrast"});
+        const final = writeDesignReportScores(fx.reportPath, "final", {...GRADES, rationale: "Updated spacing"});
+        const unmarked = final.content.replace(/^<!-- baseline-length: \d+ -->\n/m, "");
+        writeFileSync(fx.reportPath, unmarked);
+        expect(() => writeDesignReportScores(fx.reportPath, "final", GRADES)).toThrow("baseline rationale boundary");
+        expect(readFileSync(fx.reportPath, "utf8")).toBe(unmarked);
     });
 
     test("reads an old same-path baseline before replacing it with the current report", () => {

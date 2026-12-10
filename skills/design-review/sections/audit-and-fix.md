@@ -237,7 +237,7 @@ items deferred with reasons. Report-only skips only the fix loop, not final publ
 For each authorized fix, preserve the actual before and reproduction steps. For nontrivial
 layout, hierarchy or spacing, if generation is authorized and the single-image backend is
 available, describe the corrected component and applicable DESIGN.md constraints in a complete
-brief. On Claude use `bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen --brief "<complete brief>" --output "<exact target PNG>"`;
+brief. On Claude use `bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen --brief '<complete brief>' --output "<exact target PNG>"`;
 on Codex use `$imagegen` and save the selected result at that path. Use one unused
 `screenshots/finding-NNN-target.png` path per issue (choose an unused name on collision).
 Read and show the generated target with the actual before. Skip trivial changes and unavailable

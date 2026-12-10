@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证视觉对比 CLI 的初始化、比较、定稿和过期检测
+ * @fileoverview 验证视觉对比 CLI 的初始化、比较和定稿
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -11,6 +11,7 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -154,7 +155,7 @@ describe("visual comparison CLI", () => {
         init(fx, runDir);
     });
 
-    test("initializes exact targets, passes identical bytes, finalizes, and reports the missing version evidence for same-path inputs", () => {
+    test("initializes exact targets, passes identical bytes and finalizes", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
@@ -167,19 +168,48 @@ describe("visual comparison CLI", () => {
         const compared = command(fx, "compare", runDir, {
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
             VISUAL_COMPARISON_TARGET_PATH: fx.imagePath,
-            VISUAL_COMPARISON_SCREENSHOT: screenshot,
+            VISUAL_COMPARISON_SCREENSHOT: `${runDir}/screenshots/./S1.png`,
         });
         expect(compared.exitCode).toBe(0);
         expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject({status: "PASS", comparator: "bytes"});
         expect(command(fx, "finalize", runDir).exitCode).toBe(0);
-        const current = command(fx, "check-current", runDir);
-        expect(current.exitCode).toBe(3);
-        expect(JSON.parse(current.stdout!.toString())).toEqual({status: "PASS", problems: ["Plan and CASE content at the recorded paths has no version evidence"]});
+    });
 
-        writePlan(fx.stateRoot, fx.planPath, fx.imagePath, "Then the summary cards and trend are visible");
-        const stale = command(fx, "check-current", runDir);
-        expect(stale.exitCode).toBe(3);
-        expect(JSON.parse(stale.stdout!.toString())).toEqual(JSON.parse(current.stdout!.toString()));
+    test("checks screenshot ownership, format, bounds and viewport before calling Codex", () => {
+        const fx = fixture();
+        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/dashboard-run/evidence/visual");
+        init(fx, runDir);
+        const screenshot = join(runDir, "screenshots", "S1.png");
+        mkdirSync(join(runDir, "screenshots"));
+        const fake = fakeCodex(fx.root, "", 9);
+        const env = {PATH: fake.bin, FAKE_CODEX_ARGS: fake.argsPath, VISUAL_COMPARISON_SCENARIO_ID: "S1",
+            VISUAL_COMPARISON_TARGET_PATH: fx.imagePath, VISUAL_COMPARISON_SCREENSHOT: screenshot};
+        const oversized = Buffer.from(PNG_B);
+        oversized.writeUInt32BE(2001, 16);
+        for (const [path, data] of [[join(fx.root, "outside.png"), PNG_B], [screenshot, Buffer.from("invalid image")],
+            [screenshot, oversized]] as const) {
+            writeFileSync(path, data);
+            const invalid = command(fx, "compare", runDir, {...env, VISUAL_COMPARISON_SCREENSHOT: path});
+            expect(invalid.exitCode).toBe(3);
+            expect(invalid.stdout!.toString()).toBe("");
+            expect(invalid.stderr!.toString()).not.toBe("");
+            expect(existsSync(fake.argsPath)).toBe(false);
+        }
+        rmSync(screenshot);
+        symlinkSync(join(runDir, "targets", "S1.png"), screenshot);
+        const linked = command(fx, "compare", runDir, env);
+        expect(linked.exitCode).toBe(3);
+        expect(linked.stderr!.toString()).toContain("screenshots directory");
+        expect(existsSync(fake.argsPath)).toBe(false);
+        rmSync(screenshot);
+        const mismatch = Buffer.from(PNG_B);
+        mismatch.writeUInt32BE(2, 16);
+        writeFileSync(screenshot, mismatch);
+        const compared = command(fx, "compare", runDir, env);
+        expect(compared.exitCode).toBe(3);
+        expect(JSON.parse(compared.stdout!.toString())).toMatchObject({status: "UNVERIFIED", unverifiedReason: "viewport_mismatch"});
+        expect(readVisualComparisonArtifact(runDir).results).toEqual([JSON.parse(compared.stdout!.toString())]);
+        expect(existsSync(fake.argsPath)).toBe(false);
     });
 
     test("uses two Codex image inputs and returns FAIL from the executable threshold", () => {
@@ -208,6 +238,7 @@ describe("visual comparison CLI", () => {
         expect(JSON.parse(compared.stdout?.toString() ?? "")).toMatchObject({status: "FAIL", comparator: "codex-cli"});
         const args = readFileSync(fake.argsPath, "utf8");
         expect(args).toContain("--image");
+        expect(args.split("\n")).toContain("--skip-git-repo-check");
         expect(args).toContain("--output-schema");
         expect(args).toContain(readVisualComparisonArtifact(runDir).requirements[0]!.targetPath);
         expect(args).toContain(screenshot);

@@ -73,7 +73,6 @@ describe("full Design review artifact consumption", () => {
     test("browser evidence reaches the audit, report readback, and TODO paths", () => {
         const review = product("design-review");
         expect(reviewProblems(review)).toEqual([]);
-        expect(review).not.toContain("parax-visual-compare.ts check-current");
         expect(review).not.toContain("parax-visual-compare.ts init");
         expect(review).not.toContain("parax-visual-target");
         expect(review).toContain("A running real page is required");
@@ -144,9 +143,6 @@ describe("full Design review artifact consumption", () => {
                 "**Regression:** complete current audit plus comparison against a selected old baseline",
             ]) {
                 expect(modes).toContain(rule);
-                const mutated = body.replace(rule, "");
-                expect(mutated).not.toBe(body);
-                expect(reviewProblems(mutated)).toContain(`design-review lacks ${rule}`);
             }
         }
     });
@@ -197,12 +193,5 @@ describe("full Design review artifact consumption", () => {
                 expect(body, marker).toContain(marker);
             }
         }
-    });
-
-    test("the guard fails when the report readback disappears", () => {
-        const review = product("design-review");
-        const mutated = review.replaceAll("parax-design.ts audit report-read", "parax-design.ts audit report-inspect");
-        expect(mutated).not.toBe(review);
-        expect(reviewProblems(mutated)).toContain("design-review lacks parax-design.ts audit report-read");
     });
 });

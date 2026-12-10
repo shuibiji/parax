@@ -11,12 +11,10 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import {homedir} from "node:os";
 import {basename, join, resolve} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {
-    checkVisualComparisonCurrent,
     createVisualComparisonArtifact,
     finalizeVisualComparisonArtifact,
     readVisualComparisonArtifact,
@@ -26,14 +24,10 @@ import {
     type VisualComparisonStatus,
 } from "../lib/design-visual-comparison.ts";
 import {extractCaseVisualTargets} from "../lib/case-visual-target.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
 import {extractApprovedMockups} from "../lib/plan-artifact.ts";
 import {readPlanCase} from "./parax-review-log.ts";
 import {deriveSlug} from "./parax-slug.ts";
-
-// 视觉对比 CLI 支持的子命令
-export const VISUAL_COMPARISON_SUBCOMMANDS = ["init", "compare", "finalize", "read", "check-current"] as const;
-// 视觉对比子命令
-type VisualComparisonSubcommand = (typeof VISUAL_COMPARISON_SUBCOMMANDS)[number];
 
 /**
  * 读取必填环境变量
@@ -56,14 +50,6 @@ function requiredEnv(name: string): string {
 function optionalEnv(name: string): string | null {
     const value = process.env[name]?.trim() ?? "";
     return value || null;
-}
-
-/**
- * 返回 ParaX 状态根目录
- * @returns 状态根目录
- */
-function stateRoot(): string {
-    return process.env["PARAX_STATE_ROOT"]?.trim() || join(homedir(), ".parax");
 }
 
 /**
@@ -199,7 +185,7 @@ export function codexAnalysis(
     if (!Bun.which("codex")) {
         return {reason: "codex_cli_unavailable"};
     }
-    const tempBase = join(stateRoot(), "tmp");
+    const tempBase = join(paraxStateRoot(), "tmp");
     mkdirSync(tempBase, {recursive: true, mode: 0o700});
     const temp = mkdtempSync(join(tempBase, "visual-compare-"));
     const schemaPath = join(temp, "schema.json");
@@ -215,7 +201,7 @@ export function codexAnalysis(
     try {
         const timeout = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
         const result = Bun.spawnSync([
-            "codex", "exec", "-", "-s", "read-only", "--ephemeral", "--ignore-rules",
+            "codex", "exec", "-", "-s", "read-only", "--ephemeral", "--ignore-rules", "--skip-git-repo-check",
             "-c", "web_search=\"cached\"",
             "--image", targetPath, screenshotPath,
             "--output-schema", schemaPath,
@@ -262,46 +248,9 @@ function compare(): number {
     const scenarioId = requiredEnv("VISUAL_COMPARISON_SCENARIO_ID").toUpperCase();
     const sourcePath = requiredEnv("VISUAL_COMPARISON_TARGET_PATH");
     const screenshotPath = requiredEnv("VISUAL_COMPARISON_SCREENSHOT");
-    const artifact = readVisualComparisonArtifact(runDir);
-    const requirement = artifact.requirements.find((item) => (
-        item.scenarioId === scenarioId && item.sourcePath === sourcePath
-    ));
-    if (!requirement) {
-        throw new Error(`unknown visual comparison requirement: ${scenarioId}:${sourcePath}`);
-    }
-    const targetBytes = readFileSync(requirement.targetPath);
-    const screenshotBytes = readFileSync(screenshotPath);
-    const same = targetBytes.equals(screenshotBytes);
-    const compared = same ? {} : codexAnalysis(requirement.targetPath, screenshotPath);
-    const result = recordVisualComparison(runDir, {
-        scenarioId,
-        sourcePath,
-        screenshotPath,
-        ...(compared.analysis ? {analysis: compared.analysis} : {}),
-        ...(!same && !compared.analysis
-            ? {unverifiedReason: compared.reason ?? "comparator_unavailable"}
-            : {}),
-    });
+    const result = recordVisualComparison(runDir, {scenarioId, sourcePath, screenshotPath}, codexAnalysis);
     process.stdout.write(`${JSON.stringify(result)}\n`);
     return exitFor(result.status);
-}
-
-/**
- * 检查视觉对比产物是否仍对应当前计划和仓库状态
- * @returns 进程退出码
- */
-function currentCheck(): number {
-    const artifact = readVisualComparisonArtifact(requiredEnv("VISUAL_COMPARISON_RUN_DIR"));
-    const plan = requiredEnv("VISUAL_COMPARISON_PLAN_FILE");
-    const selectedCase = selectedPlanCase(plan, readFileSync(plan, "utf8"));
-    const current = contextForPlan(plan, selectedCase.path);
-    const problems = checkVisualComparisonCurrent(artifact, current);
-    if (problems.length === 0) {
-        process.stdout.write("CURRENT_VISUAL_COMPARISON\n");
-        return 0;
-    }
-    process.stdout.write(`${JSON.stringify({status: artifact.overall, problems})}\n`);
-    return artifact.overall === "FAIL" ? 2 : 3;
 }
 
 /**
@@ -310,14 +259,7 @@ function currentCheck(): number {
  * @returns 进程退出码
  */
 function dispatch(argv: readonly string[]): number {
-    const command = argv[0] ?? "";
-    if (
-        !(VISUAL_COMPARISON_SUBCOMMANDS as readonly string[]).includes(command)
-        || argv.length !== 1
-    ) {
-        throw new Error(`usage: parax-visual-compare.ts <${VISUAL_COMPARISON_SUBCOMMANDS.join("|")}>`);
-    }
-    switch (command as VisualComparisonSubcommand) {
+    switch (argv.length === 1 ? argv[0] : "") {
         case "init":
             return initArtifact();
         case "compare":
@@ -332,8 +274,8 @@ function dispatch(argv: readonly string[]): number {
             process.stdout.write(`${JSON.stringify(artifact)}\n`);
             return 0;
         }
-        case "check-current":
-            return currentCheck();
+        default:
+            throw new Error("usage: parax-visual-compare.ts <init|compare|finalize|read>");
     }
 }
 
