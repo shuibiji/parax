@@ -4,18 +4,16 @@
 
 import {
     chmodSync,
-    existsSync,
     lstatSync,
     mkdirSync,
     readFileSync,
-    readdirSync,
     readlinkSync,
     realpathSync,
     rmSync,
     statSync,
 } from "node:fs";
 import {homedir} from "node:os";
-import {basename, dirname, isAbsolute, join, parse, relative, resolve, sep} from "node:path";
+import {dirname, isAbsolute, join, parse, relative, resolve, sep} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
@@ -23,8 +21,6 @@ import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 const MAX_FREEZE_BOUNDARY_BYTES = 4097;
 // 项目标识允许的字符
 const PROJECT_SLUG = /^[A-Za-z0-9._-]+$/;
-// 原子替换中断后可能留下的临时文件后缀
-const FREEZE_TEMP_SUFFIX = /^\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 
 /**
  * Freeze 边界写入结果
@@ -84,7 +80,6 @@ export function freezeStatePath(
 function parseFreezeBoundary(content: string): string | null {
     if (
         content.length < 3
-        || Buffer.byteLength(content, "utf8") > MAX_FREEZE_BOUNDARY_BYTES
         || !content.endsWith("\n")
         || content.endsWith("\n\n")
     ) {
@@ -179,27 +174,10 @@ function canonicalFreezeBoundary(requested: string, cwd: string): string {
         throw new Error("Freeze directory cannot be the filesystem root");
     }
     const boundary = `${physical.replace(/\/+$/, "")}/`;
-    if (parseFreezeBoundary(`${boundary}\n`) === null) {
+    if (Buffer.byteLength(`${boundary}\n`) > MAX_FREEZE_BOUNDARY_BYTES || parseFreezeBoundary(`${boundary}\n`) === null) {
         throw new Error("Freeze directory cannot be represented as canonical state");
     }
     return boundary;
-}
-
-/**
- * 清理 Freeze 原子替换留下的临时文件
- * @param path Freeze 状态文件路径
- */
-function cleanupFreezeTemps(path: string): void {
-    const parent = dirname(path);
-    if (!existsSync(parent)) {
-        return;
-    }
-    const prefix = `${basename(path)}.`;
-    for (const name of readdirSync(parent)) {
-        if (name.startsWith(prefix) && FREEZE_TEMP_SUFFIX.test(name.slice(prefix.length))) {
-            rmSync(join(parent, name), {force: true});
-        }
-    }
 }
 
 /**
@@ -257,7 +235,6 @@ export function writeFreezeBoundary(
     mkdirSync(parent, {recursive: true, mode: 0o700});
     chmodSync(parent, 0o700);
     return withFileLock(path, "Freeze state write", () => {
-        cleanupFreezeTemps(path);
         let current: string | null = null;
         try {
             current = readFreezeBoundary(path);
@@ -265,14 +242,9 @@ export function writeFreezeBoundary(
             // 用户明确设置的新边界可以替换无法读取的旧状态
         }
         if (current === boundary) {
-            chmodSync(path, 0o600);
             return {changed: false, path, boundary};
         }
         writeFileAtomic(path, `${boundary}\n`, 0o600);
-        chmodSync(path, 0o600);
-        if (readFreezeBoundary(path) !== boundary) {
-            throw new Error("Freeze state write verification failed");
-        }
         return {changed: true, path, boundary};
     });
 }
@@ -288,10 +260,15 @@ export function clearFreezeBoundary(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): FreezeClearResult {
     const path = freezeStatePath(slug, env);
-    mkdirSync(dirname(path), {recursive: true, mode: 0o700});
-    chmodSync(dirname(path), 0o700);
+    try {
+        lstatSync(dirname(path));
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return {changed: false, path, removed: "absent", boundary: null};
+        }
+        throw error;
+    }
     return withFileLock(path, "Freeze state removal", () => {
-        cleanupFreezeTemps(path);
         let boundary: string | null = null;
         let removed: FreezeClearResult["removed"] = "corrupt";
         try {
@@ -303,43 +280,35 @@ export function clearFreezeBoundary(
         if (removed !== "absent") {
             rmSync(path, {force: true});
         }
-        if (readFreezeBoundary(path) !== null) {
-            throw new Error("Freeze state removal could not be confirmed");
-        }
         return {changed: removed !== "absent", path, removed, boundary};
     });
 }
 
 /**
- * 检查写入路径是否位于 Freeze 边界内
- * @param boundary Freeze 边界
- * @param filePath 编辑目标路径
+ * 检查本次编辑的所有目标，返回第一个越界路径
+ * @param boundary 已保存的规范边界
+ * @param targets 内容写入或目录项变动涉及的路径
  * @param cwd 请求工作目录
- * @param followFinal 内容写入跟随最终链接，删除或移动原位置检查目录项
- * @returns 检查结果
  */
 export function checkFreezeBoundary(
     boundary: string,
-    filePath: string,
-    cwd = process.cwd(),
-    followFinal = true,
-): "PASS" | "DENY" {
-    const resolvedBoundary = boundary.slice(0, -1);
+    targets: readonly {path: string; followFinal: boolean}[],
+    cwd: string,
+): string | null {
+    const directory = boundary.slice(0, -1);
     try {
-        if (physicalPath(resolvedBoundary, cwd) !== resolvedBoundary || !statSync(resolvedBoundary).isDirectory()) {
+        if (realpathSync(directory) !== directory || !statSync(directory).isDirectory()) {
             throw new Error("saved physical directory has changed");
         }
     } catch (error) {
         throw new Error(`Freeze boundary cannot be confirmed: ${(error as Error).message}`);
     }
-    const resolvedFile = physicalPath(filePath, cwd, followFinal);
-    if (resolvedFile === resolvedBoundary) {
-        return "PASS";
+    for (const target of targets) {
+        const location = physicalPath(target.path, cwd, target.followFinal);
+        const path = relative(directory, location);
+        if (path === ".." || path.startsWith(`..${sep}`) || isAbsolute(path)) {
+            return target.path;
+        }
     }
-    const relativePath = relative(resolvedBoundary, resolvedFile);
-    const inside = relativePath.length > 0
-        && relativePath !== ".."
-        && !relativePath.startsWith(`..${sep}`)
-        && !isAbsolute(relativePath);
-    return inside ? "PASS" : "DENY";
+    return null;
 }

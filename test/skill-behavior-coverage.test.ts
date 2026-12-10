@@ -30,6 +30,8 @@ function runUnfreeze(home: string): ReturnType<typeof Bun.spawnSync> {
         env: {
             ...process.env,
             HOME: home,
+            TMPDIR: home,
+            PARAX_PROJECT_SLUG: "fixture",
             PARAX_STATE_ROOT: join(home, ".parax"),
             SLUG: "fixture",
         },

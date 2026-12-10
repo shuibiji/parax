@@ -2,7 +2,7 @@
  * @fileoverview 验证 Claude Freeze 的会话挂载、状态读取和实际编辑位置
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
@@ -75,7 +75,7 @@ function denial(input: unknown, overrides: NodeJS.ProcessEnv = {}): string {
     const result = output(input, overrides).hookSpecificOutput;
     expect(result?.hookEventName).toBe("PreToolUse");
     expect(result?.permissionDecision).toBe("deny");
-    expect(typeof result?.permissionDecisionReason).toBe("string");
+    expect(result?.permissionDecisionReason).toStartWith("[freeze] ");
     return result!.permissionDecisionReason!;
 }
 
@@ -116,25 +116,26 @@ describe("Claude freeze hook wrapper", () => {
         publishBoundary();
         for (const path of [join(home, "project-sibling/app.ts"), join(home, 'outside"quote.ts'), join(home, "outside\nline.ts")]) {
             const reason = denial(editInput(path, home, "Write"));
-            expect(reason).toContain("outside");
+            expect(reason).toStartWith(`[freeze] Target ${JSON.stringify(path)} is outside the frozen boundary`);
             expect(reason).toContain("use /parax:unfreeze.");
         }
     });
 
     test("checks control files by the same containment rule", () => {
         publishBoundary();
-        expect(denial(editInput(marker()))).toContain("outside");
+        expect(denial(editInput(marker()))).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
     });
 
     test("uses the request cwd for relative targets and project selection", () => {
         publishBoundary();
         expect(output(editInput("new.ts", boundary))).toEqual({});
-        expect(denial(editInput("new.ts", home))).toContain("outside");
+        expect(denial(editInput("new.ts", home))).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
         writeFileSync(join(boundary, "package.json"), "{}\n");
         const project = "project";
         writeFreezeBoundary(project, boundary, home, environment());
         expect(output(editInput("app.ts", boundary), {SLUG: project})).toEqual({});
-        expect(denial(editInput(join(home, "outside.ts"), boundary), {SLUG: undefined})).toContain("outside");
+        expect(denial(editInput(join(home, "outside.ts"), boundary), {SLUG: undefined})).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
+        expect(existsSync(join(home, ".parax", "slug-cache"))).toBe(false);
         expect(output(editInput(join(home, "outside.ts"), home), {SLUG: "another"})).toEqual({});
     });
 
@@ -142,7 +143,7 @@ describe("Claude freeze hook wrapper", () => {
         publishBoundary();
         const input = editInput(join(boundary, "file"));
         for (const cwd of [null, 42, "", "relative"]) {
-            expect(denial({...input, cwd})).toContain("cwd");
+            expect(denial({...input, cwd})).toBe("[freeze] Edit check failed: request cwd must be an absolute directory");
         }
         expect(output({...input, cwd: undefined})).toEqual({});
     });
@@ -164,10 +165,10 @@ describe("Claude freeze hook wrapper", () => {
         symlinkSync(join(outside, "nested"), join(boundary, "link"));
         symlinkSync("link/..", join(boundary, "relative-link"));
         publishBoundary();
-        expect(denial(editInput(join(boundary, "escape")))).toContain("outside");
+        expect(denial(editInput(join(boundary, "escape")))).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
         expect(output(editInput(join(outside, "entry")))).toEqual({});
-        expect(denial(editInput(`${boundary}/link/../new.ts`))).toContain("outside");
-        expect(denial(editInput(`${boundary}/relative-link/new.ts`))).toContain("outside");
+        expect(denial(editInput(`${boundary}/link/../new.ts`))).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
+        expect(denial(editInput(`${boundary}/relative-link/new.ts`))).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
         expect(readFileSync(join(outside, "secret"), "utf8")).toBe("outside");
     });
 
@@ -176,8 +177,10 @@ describe("Claude freeze hook wrapper", () => {
         symlinkSync("cycle", join(boundary, "cycle"));
         writeFileSync(join(boundary, "file"), "text");
         publishBoundary();
-        for (const path of [join(boundary, "dangling/new.ts"), join(boundary, "cycle"), join(boundary, "file/new.ts"), `${boundary}/nul\0file`]) {
-            expect(denial(editInput(path))).not.toBe("");
+        for (const [path, cause] of [[join(boundary, "dangling/new.ts"), "ENOENT"],
+            [join(boundary, "cycle"), "ELOOP"], [join(boundary, "file/new.ts"), "Freeze path parent is not a directory"],
+            [`${boundary}/nul\0file`, "Freeze target path or request directory is invalid"]] as const) {
+            expect(denial(editInput(path))).toStartWith(`[freeze] Edit check failed: ${cause}`);
         }
     });
 
@@ -185,9 +188,9 @@ describe("Claude freeze hook wrapper", () => {
         publishBoundary();
         const moved = join(home, "moved");
         renameSync(boundary, moved);
-        expect(denial(editInput(join(boundary, "file")))).toContain("boundary");
+        expect(denial(editInput(join(boundary, "file")))).toStartWith("[freeze] Edit check failed: Freeze boundary cannot be confirmed: ENOENT");
         symlinkSync(moved, boundary);
-        expect(denial(editInput(join(boundary, "file")))).toContain("boundary");
+        expect(denial(editInput(join(boundary, "file")))).toBe("[freeze] Edit check failed: Freeze boundary cannot be confirmed: saved physical directory has changed");
     });
 
     test("rejects each invalid stored format without calling it absent", () => {
@@ -196,7 +199,9 @@ describe("Claude freeze hook wrapper", () => {
             ` ${boundary}/\n`, `${boundary}//\n`, "relative/\n", "/\n", "//\n",
             `${home}/other/../project/\n`, "x".repeat(4098), `\uFEFF${boundary}/\n`, Buffer.from([0xff, 0x0a])]) {
             writeFileSync(marker(), content);
-            expect(denial(editInput(join(boundary, "file")))).not.toBe("");
+            const cause = content === "" || content.length > 4097 ? "has invalid byte length"
+                : Buffer.isBuffer(content) ? "is not valid UTF-8" : "contains a non-canonical boundary";
+            expect(denial(editInput(join(boundary, "file")))).toBe(`[freeze] Edit check failed: Freeze state ${cause}`);
         }
     });
 
@@ -205,7 +210,7 @@ describe("Claude freeze hook wrapper", () => {
         const foreign = join(home, "foreign");
         writeFileSync(foreign, `${boundary}/\n`);
         symlinkSync(foreign, marker());
-        expect(denial(editInput(join(boundary, "file")))).toContain("regular file");
+        expect(denial(editInput(join(boundary, "file")))).toBe("[freeze] Edit check failed: Freeze state must be a regular file, not a symlink");
     });
 
     test.skipIf(!canRevokeReads())("distinguishes state read errors from empty content", () => {
@@ -214,7 +219,7 @@ describe("Claude freeze hook wrapper", () => {
         try {
             expect(() => readFileSync(marker())).toThrow();
             const reason = denial(editInput(join(boundary, "file")));
-            expect(reason).toContain("EACCES");
+            expect(reason).toStartWith("[freeze] Edit check failed: EACCES");
             expect(reason).not.toContain("empty");
         } finally {
             chmodSync(marker(), 0o600);
@@ -224,29 +229,36 @@ describe("Claude freeze hook wrapper", () => {
     test("uses an absolute override and rejects a relative state root", () => {
         const custom = join(home, "custom-state");
         publishBoundary({PARAX_STATE_ROOT: custom});
-        expect(denial(editInput(join(home, "outside")), {PARAX_STATE_ROOT: custom})).toContain("outside");
-        expect(denial(editInput(join(boundary, "file")), {PARAX_STATE_ROOT: "relative"})).toContain("absolute");
+        expect(denial(editInput(join(home, "outside")), {PARAX_STATE_ROOT: custom})).toContain(` is outside the frozen boundary ${JSON.stringify(`${boundary}/`)}. Choose a new boundary or use /parax:unfreeze.`);
+        for (const root of ["", "relative"]) {
+            expect(denial(editInput(join(boundary, "file")), {PARAX_STATE_ROOT: root}))
+                .toBe("[freeze] Edit check failed: ParaX state root must be absolute");
+        }
     });
 
     test("rejects invalid JSON and unknown event shapes before reading state", () => {
         for (const input of ["", "bad-json", null, [], 42, {}, {hook_event_name: 42},
             {hook_event_name: "PreToolUse", tool_name: []},
             {...editInput("file"), tool_input: []}]) {
-            expect(denial(input)).not.toBe("");
+            const cause = typeof input === "string" ? "JSON Parse error:"
+                : "hook_event_name" in Object(input) && (input as {hook_event_name?: unknown}).hook_event_name === "PreToolUse"
+                    ? "Hook tool input has an invalid shape" : "Hook event cannot be identified";
+            expect(denial(input)).toStartWith(`[freeze] Edit check failed: ${cause}`);
         }
     });
 
     test("distinguishes nonediting events from missing editing targets", () => {
         publishBoundary();
+        expect(output({hook_event_name: "PostToolUse", tool_name: "Write"})).toEqual({});
         expect(output({hook_event_name: "PreToolUse", tool_name: "Bash", cwd: home, tool_input: {command: "pwd"}})).toEqual({});
         for (const path of [undefined, null, 42, [], ""]) {
-            expect(denial(editInput(path))).toContain("file_path");
+            expect(denial(editInput(path))).toBe("[freeze] Edit check failed: Edit or Write requires a nonempty string file_path");
         }
     });
 
     test("returns a valid deny when Bun cannot run", () => {
         const path = join(home, "empty-path");
         mkdirSync(path);
-        expect(denial(editInput(join(boundary, "file")), {PATH: path})).toContain("could not run");
+        expect(denial(editInput(join(boundary, "file")), {PATH: path})).toStartWith("[freeze] Edit checks could not run;");
     });
 });

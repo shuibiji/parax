@@ -25,7 +25,7 @@ import {
     freezeStatePath,
     readFreezeBoundary,
 } from "../../../lib/freeze-policy.ts";
-import {deriveSlug} from "../../../bin/parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "../../../bin/parax-slug.ts";
 
 /**
  * Codex Hook 输入字段
@@ -209,9 +209,7 @@ function enforceCareful(input: CodexHookInput, command: string): boolean {
  * @param sessionId 原生会话编号
  */
 function freezeSessionDir(sessionId: unknown): string {
-    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
-        throw new Error("Freeze state root must be absolute");
-    }
+    assertAbsoluteStateRoot();
     return sessionStateDir(sessionId);
 }
 
@@ -251,14 +249,11 @@ function handleFreezeControl(input: CodexHookInput, command: string): boolean {
     if (typeof input.cwd !== "string" || !isAbsolute(input.cwd) || !statSync(input.cwd).isDirectory()) {
         throw new Error("Freeze activation requires the native request cwd");
     }
-    const slug = process.env.SLUG ?? deriveSlug(input.cwd);
+    const slug = process.env.SLUG ?? deriveSlug(input.cwd, false);
     freezeStatePath(slug);
     mkdirSync(dir, {recursive: true, mode: 0o700});
     chmodSync(dir, 0o700);
     writeFileAtomic(join(dir, "freeze"), "active\n", 0o600);
-    if (!freezeActive(dir)) {
-        throw new Error("Freeze activation could not be confirmed");
-    }
     process.stdout.write(JSON.stringify({hookSpecificOutput: {
         hookEventName: "PreToolUse",
         additionalContext: JSON.stringify({
@@ -289,17 +284,21 @@ function patchPaths(patch: string): Array<{path: string; followFinal: boolean}> 
             targets.push({path: header[2]!, followFinal: action !== "Delete"});
             continue;
         }
-        const move = headerLine.match(/^\*\*\* Move to: (.+)$/);
-        if (move && canMove) {
+        const move = canMove && line.trim().match(/^\*\*\* Move to: (.+)$/);
+        if (move) {
             targets.at(-1)!.followFinal = false;
             targets.push({path: move[1]!, followFinal: true});
             canMove = false;
             continue;
         }
         canMove = false;
+        if (action === "Update" && headerLine === "*** End of File") {
+            action = "";
+            continue;
+        }
         if ((action === "Add" && line.startsWith("+"))
             || (action === "Update" && (line === "" || /^[ +\-]/.test(line)
-                || headerLine === "@@" || headerLine.startsWith("@@ ") || headerLine === "*** End of File"))) {
+                || headerLine === "@@" || headerLine.startsWith("@@ ")))) {
             continue;
         }
         throw new Error("Freeze cannot determine all apply_patch targets");
@@ -326,16 +325,15 @@ function enforceFreeze(input: CodexHookInput, command: string): boolean {
     if (typeof cwd !== "string" || !isAbsolute(cwd)) {
         throw new Error("Freeze request cwd must be absolute");
     }
-    const slug = process.env.SLUG ?? deriveSlug(cwd);
+    const slug = process.env.SLUG ?? deriveSlug(cwd, false);
     const boundary = readFreezeBoundary(freezeStatePath(slug));
     if (boundary === null) {
         return false;
     }
-    for (const target of patchPaths(command)) {
-        if (checkFreezeBoundary(boundary, target.path, cwd, target.followFinal) === "DENY") {
-            block(`[freeze] Target ${JSON.stringify(target.path)} is outside the frozen boundary ${JSON.stringify(boundary)}.`);
-            return true;
-        }
+    const outside = checkFreezeBoundary(boundary, patchPaths(command), cwd);
+    if (outside !== null) {
+        block(`[freeze] Target ${JSON.stringify(outside)} is outside the frozen boundary ${JSON.stringify(boundary)}.`);
+        return true;
     }
     return false;
 }

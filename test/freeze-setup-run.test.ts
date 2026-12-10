@@ -50,7 +50,7 @@ function stateFile(stateRoot = join(home, ".parax")): string {
  */
 function run(
     args: string[],
-    overrides: Record<string, string> = {},
+    overrides: NodeJS.ProcessEnv = {},
 ): CommandResult {
     const result = Bun.spawnSync([process.execPath, CLI, ...args], {
         cwd: workdir,
@@ -117,9 +117,9 @@ describe("invalid Freeze paths", () => {
     test("rejects a missing path without writing state", () => {
         const result = runSetup("/no/such/dir/anywhere");
         expect(existsSync(stateFile()), "Invalid path wrote a state file").toBe(false);
-        expect(result.status, "Invalid path exited successfully").not.toBe(0);
+        expect(result.status, "Invalid path exited successfully").toBe(1);
         expect(result.stderr, "Invalid path failure was not explained")
-            .toMatch(/not found|directory|freeze/i);
+            .toStartWith("parax-freeze: Freeze directory cannot be resolved: /no/such/dir/anywhere: ENOENT");
     });
 
     test("rejects missing components before parent traversal without replacing the boundary", () => {
@@ -129,8 +129,9 @@ describe("invalid Freeze paths", () => {
         const before = readFileSync(stateFile());
         for (const requested of ["missing/..", `${workdir}/missing/..`]) {
             const result = runSetup(requested);
-            expect(result.status).not.toBe(0);
+            expect(result.status).toBe(1);
             expect(result.stdout).toBe("");
+            expect(result.stderr).toStartWith(`parax-freeze: Freeze directory cannot be resolved: ${requested}: ENOENT`);
             expect(readFileSync(stateFile())).toEqual(before);
         }
     });
@@ -138,10 +139,14 @@ describe("invalid Freeze paths", () => {
     test("rejects files and directories that cannot fit the state format", () => {
         const file = join(workdir, "file");
         writeFileSync(file, "text");
-        expect(runSetup(file).status).not.toBe(0);
+        expect(runSetup(file)).toEqual({status: 1, stdout: "",
+            stderr: `parax-freeze: Freeze directory cannot be resolved: ${file}: Freeze path is not a directory: ${file}`,
+        });
         const multiline = join(workdir, "line\nbreak");
         mkdirSync(multiline);
-        expect(runSetup(multiline).status).not.toBe(0);
+        expect(runSetup(multiline)).toEqual({status: 1, stdout: "",
+            stderr: "parax-freeze: Freeze directory cannot be represented as canonical state",
+        });
         expect(existsSync(stateFile())).toBe(false);
     });
 
@@ -150,14 +155,14 @@ describe("invalid Freeze paths", () => {
         expect(initial.status).toBe(0);
         const before = readFileSync(stateFile(), "utf8");
         const result = runSetup("/");
-        expect(result.status).not.toBe(0);
+        expect(result).toEqual({status: 1, stdout: "", stderr: "parax-freeze: Freeze directory cannot be the filesystem root"});
         expect(readFileSync(stateFile(), "utf8")).toBe(before);
     });
 
     test("rejects an empty path without silently freezing the working directory", () => {
         const result = runSetup("");
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toMatch(/path|directory|freeze/i);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toBe("parax-freeze: Freeze directory path cannot be empty");
         expect(existsSync(stateFile())).toBe(false);
     });
 });
@@ -219,8 +224,7 @@ describe("valid Freeze paths", () => {
         mkdirSync(join(stateFile(), ".."), {recursive: true});
         writeFileSync(stateFile(), "corrupt\nstate\n");
         const inspected = run(["read"]);
-        expect(inspected.status).not.toBe(0);
-        expect(inspected.stdout).toBe("");
+        expect(inspected).toEqual({status: 1, stdout: "", stderr: "parax-freeze: Freeze state contains a non-canonical boundary"});
         const malformed = runSetup(workdir);
         expect(malformed.status, malformed.stderr).toBe(0);
         expect(JSON.parse(malformed.stdout).changed).toBe(true);
@@ -238,7 +242,8 @@ describe("valid Freeze paths", () => {
         rmSync(stateFile());
         mkdirSync(stateFile());
         const conflict = runSetup(workdir);
-        expect(conflict.status).not.toBe(0);
+        expect(conflict.status).toBe(1);
+        expect(conflict.stderr).toStartWith("parax-freeze: EISDIR");
         expect(statSync(stateFile()).isDirectory()).toBe(true);
     });
 
@@ -247,8 +252,7 @@ describe("valid Freeze paths", () => {
         const bytes = Buffer.from(`\uFEFF${workdir}/\n`);
         writeFileSync(stateFile(), bytes);
         const inspected = run(["read"]);
-        expect(inspected.status).not.toBe(0);
-        expect(inspected.stdout).toBe("");
+        expect(inspected).toEqual({status: 1, stdout: "", stderr: "parax-freeze: Freeze state contains a non-canonical boundary"});
         const replaced = runSetup(workdir);
         expect(replaced.status, replaced.stderr).toBe(0);
         expect(JSON.parse(replaced.stdout).changed).toBe(true);
@@ -266,25 +270,13 @@ describe("valid Freeze paths", () => {
         expect(runSetup(workdir).status).toBe(0);
         writeFileSync(stateFile(), "//\n");
         const inspected = run(["read"]);
-        expect(inspected.status).not.toBe(0);
-        expect(inspected.stdout).toBe("");
+        expect(inspected).toEqual({status: 1, stdout: "", stderr: "parax-freeze: Freeze state contains a non-canonical boundary"});
         const cleared = runUnfreeze();
         expect(cleared.status, cleared.stderr).toBe(0);
         expect(JSON.parse(cleared.stdout)).toEqual({
             changed: true, path: stateFile(), removed: "corrupt", boundary: null,
         });
         expect(existsSync(stateFile())).toBe(false);
-    });
-
-    test("cleans recognized interrupted temp files and preserves unrelated files", () => {
-        expect(runSetup(workdir).status).toBe(0);
-        const interrupted = `${stateFile()}.${process.pid}.${crypto.randomUUID()}.tmp`;
-        const unrelated = `${stateFile()}.backup`;
-        writeFileSync(interrupted, "partial\n");
-        writeFileSync(unrelated, "backup\n");
-        expect(runSetup(workdir).status).toBe(0);
-        expect(existsSync(interrupted)).toBe(false);
-        expect(readFileSync(unrelated, "utf8")).toBe("backup\n");
     });
 
     test("publishes one complete marker under concurrent writes", async () => {
@@ -327,6 +319,18 @@ describe("valid Freeze paths", () => {
 });
 
 describe("Unfreeze state removal", () => {
+    test("read and clear derive the project without creating state or a slug cache", () => {
+        const root = join(home, ".parax");
+        const path = join(root, "projects", workdir.split("/").at(-1)!, "freeze-dir.txt");
+        for (const action of ["read", "clear"]) {
+            const result = run([action], {SLUG: undefined});
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual(action === "read" ? {path, active: false, boundary: null}
+                : {path, changed: false, removed: "absent", boundary: null});
+            expect(existsSync(root)).toBe(false);
+        }
+    });
+
     test("removes a valid marker from the slug directory", () => {
         const customState = join(home, "custom-state");
         expect(runSetup(workdir, {PARAX_STATE_ROOT: customState}).status).toBe(0);
@@ -356,11 +360,13 @@ describe("Unfreeze state removal", () => {
     test("clear rejects invalid context without removing the current boundary", () => {
         expect(runSetup(workdir).status).toBe(0);
         const before = readFileSync(stateFile());
-        const contexts: Record<string, string>[] = [{SLUG: "../other"}, {SLUG: ""}, {PARAX_STATE_ROOT: "relative"}];
+        const contexts: Record<string, string>[] = [{SLUG: "../other"}, {SLUG: ""}, {PARAX_STATE_ROOT: "relative"}, {PARAX_STATE_ROOT: ""}];
         for (const overrides of contexts) {
             const cleared = runUnfreeze(overrides);
-            expect(cleared.status).not.toBe(0);
+            expect(cleared.status).toBe(1);
             expect(cleared.stdout).toBe("");
+            expect(cleared.stderr).toBe(overrides.SLUG === undefined ? "parax-freeze: ParaX state root must be absolute"
+                : `parax-freeze: invalid project slug: ${overrides.SLUG}`.trimEnd());
             expect(readFileSync(stateFile())).toEqual(before);
         }
         expect(existsSync(join(workdir, "relative"))).toBe(false);
@@ -441,8 +447,8 @@ describe("Freeze context and input", () => {
         const invalid = Bun.spawnSync(["/bin/bash", "-c", commands[0]![1]!], {
             cwd: workdir, env: {...env, PARAX_STATE_ROOT: "relative-state"}, stdout: "pipe", stderr: "pipe",
         });
-        expect(invalid.exitCode).not.toBe(0);
-        expect(invalid.stderr.toString()).toContain("absolute");
+        expect(invalid.exitCode).toBe(1);
+        expect(invalid.stderr.toString()).toBe("parax-freeze: ParaX state root must be absolute\n");
         expect(existsSync(join(workdir, "relative-state"))).toBe(false);
     });
 
@@ -451,12 +457,14 @@ describe("Freeze context and input", () => {
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toEqual({requested: true});
         expect(existsSync(join(home, ".parax"))).toBe(false);
-        expect(run(["activate", "session-id"]).status).not.toBe(0);
+        expect(run(["activate", "session-id"])).toEqual({status: 1, stdout: "",
+            stderr: "parax-freeze: invalid arguments for Freeze activate",
+        });
     });
 
     test("rejects whitespace-only directories and preserves spaces in real names", () => {
         mkdirSync(join(workdir, "   "));
-        expect(runSetup("   ").status).not.toBe(0);
+        expect(runSetup("   ")).toEqual({status: 1, stdout: "", stderr: "parax-freeze: Freeze directory path cannot be empty"});
         const named = join(workdir, " path with spaces ");
         mkdirSync(named);
         expect(JSON.parse(runSetup(named).stdout).boundary).toBe(`${named}/`);
@@ -472,10 +480,18 @@ describe("Freeze context and input", () => {
     });
 
     test("rejects relative state roots and illegal explicit project names", () => {
-        expect(runSetup(workdir, {PARAX_STATE_ROOT: "relative"}).status).not.toBe(0);
+        for (const root of ["relative", ""]) {
+            for (const action of [["set", workdir], ["read"], ["clear"]]) {
+                expect(run(action, {PARAX_STATE_ROOT: root})).toEqual({
+                    status: 1, stdout: "", stderr: "parax-freeze: ParaX state root must be absolute",
+                });
+            }
+        }
         expect(existsSync(join(workdir, "relative"))).toBe(false);
         for (const slug of ["../outside", ".", "..", "bad/name", " padded ", ""]) {
-            expect(runSetup(workdir, {SLUG: slug}).status).not.toBe(0);
+            expect(runSetup(workdir, {SLUG: slug})).toEqual({status: 1, stdout: "",
+                stderr: `parax-freeze: invalid project slug: ${slug}`.trimEnd(),
+            });
         }
     });
 
@@ -488,7 +504,7 @@ describe("Freeze context and input", () => {
         expect(JSON.parse(result.stdout).boundary).toBe(`${outside}/`);
     });
 
-    test.skipIf(!canRevokeReads())("replaces unreadable old state with a new verified boundary", () => {
+    test.skipIf(!canRevokeReads())("replaces unreadable old state with a new boundary", () => {
         expect(runSetup(workdir).status).toBe(0);
         chmodSync(stateFile(), 0);
         expect(() => readFileSync(stateFile())).toThrow();
@@ -508,7 +524,9 @@ describe("Freeze context and input", () => {
         expect(JSON.parse(result.stdout)).toMatchObject({removed: "valid", boundary: `${selected}/`});
         mkdirSync(stateFile());
         writeFileSync(join(stateFile(), "keep"), "keep");
-        expect(runUnfreeze().status).not.toBe(0);
+        const conflict = runUnfreeze();
+        expect(conflict.status).toBe(1);
+        expect(conflict.stderr).toContain("rm returned EISDIR");
         expect(readFileSync(join(stateFile(), "keep"), "utf8")).toBe("keep");
     });
 });
@@ -519,7 +537,7 @@ describe("Freeze context and input", () => {
  * @param argument 可选设置目录
  * @param stage 失败所在的文件操作阶段
  */
-function failAt(action: string, argument: string | null, stage: "before-write" | "after-write" | "before-clear" | "after-clear"): CommandResult {
+function failAt(action: string, argument: string | null, stage: "before-write" | "before-clear"): CommandResult {
     const preload = join(home, "state-failure.js");
     writeFileSync(preload, `
 /**
@@ -530,12 +548,10 @@ import * as fs from "node:fs";
 const original = {...fs};
 const target = ${JSON.stringify(stateFile())};
 const stage = ${JSON.stringify(stage)};
-let published = false;
-let removed = false;
 mock.module("node:fs", () => ({
     ...original,
     /**
-     * 在替换目标前报告失败，或记下成功发布
+     * 在替换目标前报告失败
      * @param source 临时文件
      * @param destination 正式文件
      */
@@ -543,45 +559,17 @@ mock.module("node:fs", () => ({
         if (destination === target && stage === "before-write") {
             throw new Error("Injected before publication");
         }
-        const result = original.renameSync(source, destination);
-        if (destination === target) {
-            published = true;
-        }
-        return result;
+        return original.renameSync(source, destination);
     },
     /**
-     * 在发布后的回读阶段报告失败
-     * @param args 文件读取参数
-     */
-    readFileSync: (...args) => {
-        if (args[0] === target && published && stage === "after-write") {
-            throw new Error("Injected after publication");
-        }
-        return original.readFileSync(...args);
-    },
-    /**
-     * 执行删除并记录当前状态项已移除
+     * 在删除目标前报告失败
      * @param args 文件删除参数
      */
     rmSync: (...args) => {
         if (args[0] === target && stage === "before-clear") {
             throw new Error("Injected before removal");
         }
-        const result = original.rmSync(...args);
-        if (args[0] === target) {
-            removed = true;
-        }
-        return result;
-    },
-    /**
-     * 在删除后的缺席确认阶段报告失败
-     * @param args 文件信息参数
-     */
-    lstatSync: (...args) => {
-        if (args[0] === target && removed && stage === "after-clear") {
-            throw new Error("Injected after removal");
-        }
-        return original.lstatSync(...args);
+        return original.rmSync(...args);
     },
 }));
 `);
@@ -600,28 +588,17 @@ describe("Freeze failed state operations", () => {
         const selected = join(workdir, "selected");
         mkdirSync(selected);
         const result = failAt("set", selected, "before-write");
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBe(1);
         expect(result.stderr).toContain("Injected before publication");
         expect(result.stdout).toBe("");
         expect(JSON.parse(run(["read"]).stdout).boundary).toBe(`${workdir}/`);
         expect(readdirSync(join(stateFile(), ".."))).toEqual(["freeze-dir.txt"]);
     });
 
-    test("reports failed verification even when the new boundary has been published", () => {
-        expect(runSetup(workdir).status).toBe(0);
-        const selected = join(workdir, "selected");
-        mkdirSync(selected);
-        const result = failAt("set", selected, "after-write");
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("Injected after publication");
-        expect(result.stdout).toBe("");
-        expect(JSON.parse(run(["read"]).stdout).boundary).toBe(`${selected}/`);
-    });
-
     test("reports failed removal while the original boundary remains readable", () => {
         expect(runSetup(workdir).status).toBe(0);
         const result = failAt("clear", null, "before-clear");
-        expect(result.status).not.toBe(0);
+        expect(result.status).toBe(1);
         expect(result.stderr).toContain("Injected before removal");
         expect(result.stdout).toBe("");
         const inspected = run(["read"]);
@@ -629,14 +606,5 @@ describe("Freeze failed state operations", () => {
         expect(JSON.parse(inspected.stdout)).toEqual({
             active: true, path: stateFile(), boundary: `${workdir}/`,
         });
-    });
-
-    test("reports failed removal confirmation even when the state is now absent", () => {
-        expect(runSetup(workdir).status).toBe(0);
-        const result = failAt("clear", null, "after-clear");
-        expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("Injected after removal");
-        expect(result.stdout).toBe("");
-        expect(JSON.parse(run(["read"]).stdout)).toMatchObject({active: false, boundary: null});
     });
 });

@@ -9,8 +9,7 @@ import {
     readFreezeBoundary,
     writeFreezeBoundary,
 } from "../lib/freeze-policy.ts";
-import {isAbsolute} from "node:path";
-import {deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // Freeze 命令支持的操作
 const ACTIONS = ["activate", "set", "read", "clear"] as const;
@@ -59,10 +58,8 @@ function parseArgs(argv: readonly string[]): FreezeArgs {
  * @returns 显式环境值或仓库推导值
  */
 function currentSlug(): string {
-    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
-        throw new Error("Freeze state root must be absolute");
-    }
-    return process.env.SLUG ?? deriveSlug();
+    assertAbsoluteStateRoot();
+    return process.env.SLUG ?? deriveSlug(process.cwd(), false);
 }
 
 /**

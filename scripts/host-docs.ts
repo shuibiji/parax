@@ -279,130 +279,70 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
     if (skillName === "freeze") {
         content = replaceRequired(
             content,
-            "  Restricts later Write and Edit operations to one directory until unfreeze removes\n  the boundary. Use to prevent out-of-scope file changes. Claude Code only.",
-            "  Restricts apply_patch edits to one directory for the current conversation.\n  Use to prevent out-of-scope file changes.",
+            "  Restricts later Write and Edit operations to one directory until unfreeze removes\n" +
+            "  the boundary. Use to prevent out-of-scope file changes. Claude Code only.",
+            "  Restricts apply_patch edits to one directory for the current conversation.\n" +
+            "  Use to prevent out-of-scope file changes.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "Freeze restricts Edit and Write to one user-selected directory for the current\n" +
-            "conversation. An outside edit is denied, not offered a one-time approval. This is\n" +
-            "an edit guard, not an operating-system security boundary. Bash and other writing\n" +
-            "tools are not covered; never switch tools to bypass the user's chosen boundary.",
-            "Freeze restricts apply_patch edits to one user-selected directory for the current\n" +
-            "conversation. An outside edit is denied, not offered a one-time approval. This is\n" +
-            "an edit guard, not an operating-system security boundary. Bash and other writing\n" +
-            "tools are not covered; never switch tools to bypass the user's chosen boundary.",
+            "Freeze restricts Edit and Write to the selected boundary in this conversation.",
+            "Freeze restricts apply_patch to the selected boundary in this conversation.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "The host mounts this Skill's frontmatter Edit and Write Hooks for the current\n" +
-            "conversation. Both run `${PARAX_ROOT}/hosts/claude/hooks/freeze-hook`. This is the\n" +
-            "only Claude Freeze mount: other conversations do not inherit it from a state file.\n" +
-            "Confirm that this Skill loaded and its native Hooks are available before proceeding.\n" +
-            "If mounting is unavailable, disabled, untrusted or reported as failed, STOP and\n" +
-            "explain that protection is unconfirmed. Do not infer activation from a boundary file.\n" +
+            "Confirm that the host mounted this Skill's Edit and Write Hooks before asking for a\n" +
+            "directory. If the mount is missing, untrusted or failed, stop and report it. A saved\n" +
+            "project boundary alone does not activate a conversation.\n" +
             "\n" +
-            "Use the current request's working directory throughout setup. Use an explicit legal\n" +
-            "`SLUG` when provided; otherwise run `bun \"${PARAX_ROOT}/bin/parax-slug.ts\"` in that\n" +
-            "working directory. The project identifier must be nonempty, contain only letters,\n" +
-            "numbers, dots, underscores or hyphens, and not consist entirely of dots. Use the\n" +
-            "host's startup `PARAX_STATE_ROOT` only if it is absolute; when unset use `$HOME/.parax`.\n" +
-            "Keep that absolute value as `STATE_ROOT`. If the project or the shared state location\n" +
-            "cannot be established, STOP rather than writing somewhere else.",
-            "Use the installed native Codex Hook in `hosts/codex/hooks/safety-hook`: one synchronous\n" +
-            "`PreToolUse(Bash|apply_patch)` declaration covers activation and edits, and SessionEnd\n" +
-            "uses the same handler. If registration or required host trust is unavailable, STOP.\n" +
-            "Do not change trust or configuration to work around a refusal.\n" +
-            "\n" +
-            "Before asking for a directory, setting a boundary or editing anything, resolve the\n" +
-            "installed runtime from `PARAX_ROOT` or `$HOME/.codex/parax`. Substitute that literal\n" +
-            "absolute path in this example, quote it correctly, and issue one standalone Bash call:\n" +
+            "Set `STATE_ROOT` to the absolute startup `PARAX_STATE_ROOT`, or\n" +
+            "`$HOME/.parax` when unset. Reject an explicitly empty or relative root.",
+            "Use the trusted native `PreToolUse(Bash|apply_patch)` Hook in\n" +
+            "`hosts/codex/hooks/safety-hook`. Before asking for a directory, substitute the\n" +
+            "literal absolute installation path from `PARAX_ROOT` or `$HOME/.codex/parax` and\n" +
+            "issue one standalone Bash call:\n" +
             "\n" +
             "```bash\n" +
             "bun \"${PARAX_ROOT}/bin/parax-freeze.ts\" activate\n" +
             "```\n" +
             "\n" +
-            "The native Hook identifies this exact installed entry, obtains `session_id`, `cwd`\n" +
-            "and the project from the event, and writes and reads back this session's private\n" +
-            "`freeze` record. Only the current call's native `hookSpecificOutput.additionalContext`\n" +
-            "confirms activation: a JSON string with `mode=freeze`, `active=true`, the real\n" +
-            "`session_id`, current `slug` and fixed absolute `state_root`; the outer event name\n" +
-            "is `PreToolUse`. The command itself returns only `{\"requested\":true}`.\n" +
-            "\n" +
-            "Require command success and that matching native confirmation. Ordinary stdout,\n" +
-            "old feedback, requested=true and read.active are not activation proof. If confirmation\n" +
-            "is absent, inconsistent or the host reports failure, STOP without set or a protection\n" +
-            "claim. Displayed examples, other scripts, shell-variable expressions, compound calls\n" +
-            "and set/read/clear do not activate a session.\n" +
-            "\n" +
-            "Use the confirmed `slug` as `SLUG` and absolute `state_root` as `STATE_ROOT` for subsequent\n" +
-            "state commands. Keep the native request's working directory for directory resolution.\n" +
-            "If those values cannot be kept consistent, STOP rather than choosing another context.",
+            "Require exit zero and this call's native `hookSpecificOutput.additionalContext`\n" +
+            "receipt for Freeze, active=true, the current session, project and absolute state root.\n" +
+            "Use the confirmed `slug` as `SLUG` and `state_root` as `STATE_ROOT` in the request\n" +
+            "directory. An empty or relative root is invalid. Ordinary stdout or an old receipt\n" +
+            "does not confirm activation. Stop before set if registration, trust or confirmation fails.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "Claude checks the original Edit or Write `tool_input.file_path` before execution,\n" +
-            "using the request's `cwd`. A valid nonediting event adds no Freeze restriction.\n" +
-            "Malformed input or an event that cannot be identified returns a correctly encoded\n" +
-            "nested `hookSpecificOutput` with `hookEventName: \"PreToolUse\"`,\n" +
-            "`permissionDecision: \"deny\"` and the specific `permissionDecisionReason`.",
-            "Codex checks `PreToolUse(apply_patch)` before execution. Bash and patch text are in\n" +
-            "`tool_input.command`. Before reading project state, inspect this real `session_id`'s\n" +
-            "private freeze record: true absence means this session is not enabled and project\n" +
-            "state is not read. Invalid, linked, non-regular or unreadable session records are errors.\n" +
-            "The record contains only `active` and one final LF; its directory is `0700` and file\n" +
-            "`0600`. Project identity is determined from each event, not stored in the record.\n" +
-            "\n" +
-            "For an enabled session with a valid project boundary, collect every Add, Update,\n" +
-            "Delete and Move target from the complete patch, preserving path spaces and using the\n" +
-            "request's `cwd`. Delete and the original side of Move check the changed directory\n" +
-            "entry, not only the linked content target. Move also checks the new writing location.\n" +
-            "Any missing, invalid or incompletely determined target refuses the entire patch;\n" +
-            "there is no partial execution. All targets must pass for an empty decision `{}`.\n" +
-            "\n" +
-            "Malformed input, unknown event scope and check failures return valid\n" +
-            "`{\"decision\":\"block\",\"reason\":\"[freeze] ...\"}` with the actual reason. Valid nonediting\n" +
-            "events add no Freeze edit restriction and still follow their own safety checks.",
+            "If no directory was supplied, use AskUserQuestion to obtain the user's exact path.",
+            "If no directory was supplied, use the host's available native question tool to obtain the user's exact path.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "The host keeps this Skill's Edit and Write Hooks active after the Skill body returns,\n" +
-            "a normal reply ends or this conversation is compacted. Unfreeze calls the current\n" +
-            "project's `clear` operation; the mounted Hooks remain and add no directory restriction\n" +
-            "when the project boundary is absent. A true session end removes only this native\n" +
-            "mount's scope, not the project file. A new conversation must invoke Freeze again.",
-            "The native session record remains after the Skill body returns, a normal reply ends\n" +
-            "or this conversation is compacted. Unfreeze calls only the current project's clear;\n" +
-            "it preserves Hook registration and the session's existing freeze record. With no\n" +
-            "project boundary, that record adds no directory restriction. The true SessionEnd\n" +
-            "handler deletes this session's entire safety directory, including its Freeze and\n" +
-            "Careful state, while preserving other sessions and shared project boundaries. A new\n" +
-            "conversation without its own record is not enabled by an old project boundary.",
+            "For this set, use the legal explicit `SLUG` if supplied. Otherwise, now that the user\n" +
+            "has selected a directory, run `bun \"${PARAX_ROOT}/bin/parax-slug.ts\"` in the request\n" +
+            "directory and use its output as `SLUG`. Keep that value for any failure inspection.",
+            "Keep the project and state root from the native receipt for set and any failure inspection.",
             skillName,
         );
         content = replaceRequired(
             content,
-            "Use a directory the user already explicitly provided. Otherwise use AskUserQuestion\nto obtain their exact path in the host's supported input format.",
-            "Use a directory the user already explicitly provided. Otherwise obtain their exact\npath through the host's available native question tool in its supported input format.",
+            "The mounted Hooks last through replies and compaction until the conversation ends.",
+            "PreToolUse(apply_patch) checks the entire patch, including both sides of a move.\n" +
+            "File headers outside update content and move headers accept surrounding whitespace;\n" +
+            "leading spaces within update content are significant. `[freeze]` identifies an\n" +
+            "outside target; `[parax]` identifies shared event or check failures. Report startup\n" +
+            "and cleanup errors from stderr. SessionEnd removes this session's safety records,\n" +
+            "including Careful, and preserves shared project boundaries.",
             skillName,
         );
         return content;
     }
     if (skillName === "unfreeze") {
-        content = replaceRequired(
-            content,
-            "Remove the edit restriction set by `/parax-freeze` from the current project.\n" +
-            "Normal Write/Edit checks add no Freeze directory restriction after successful removal.\n" +
-            "Only a genuinely absent project boundary is a safe no-op.",
-            "Remove the edit restriction set by `/parax-freeze` from the current project.\n" +
-            "Normal apply_patch checks add no Freeze directory restriction after successful removal.\n" +
-            "Only a genuinely absent project boundary is a safe no-op.",
-            skillName,
-        );
         content = replaceRequired(
             content,
             "  Remove the current project's Freeze edit boundary without ending the conversation. Claude Code only.",
@@ -411,14 +351,14 @@ export function rewriteCodexSafetySkill(content: string, skillName: string): str
         );
         content = replaceRequired(
             content,
-            "The current conversation keeps any Edit and Write Hooks already mounted by the Freeze\n" +
-            "Skill. Removing this project's boundary adds no directory restriction on later checks;\n" +
-            "it does not create a Hook scope in a conversation that never enabled Freeze.\n" +
-            "Run `/parax-freeze` to set a boundary again. Careful and other permissions remain in effect.",
-            "The native Codex Hook registration and this session's existing Freeze record remain.\n" +
-            "`PreToolUse(apply_patch)` still runs `hosts/codex/hooks/safety-hook`; with this project's\n" +
-            "boundary absent, normal checks add no directory restriction. Clear does not activate\n" +
-            "a session or change Careful. To freeze again, run $parax-freeze.",
+            "Normal Write/Edit checks add no directory restriction while the boundary is absent.",
+            "Normal apply_patch checks add no directory restriction while the boundary is absent.",
+            skillName,
+        );
+        content = replaceRequired(
+            content,
+            "The current conversation keeps any Edit and Write Hooks mounted by Freeze.",
+            "The native registration in `hosts/codex/hooks/safety-hook` and this session's existing Freeze record remain.",
             skillName,
         );
     }

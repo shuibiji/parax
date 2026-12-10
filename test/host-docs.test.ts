@@ -175,7 +175,7 @@ describe("Codex safety Skills", () => {
         for (const [skill, expected] of [
             ["careful", "parax-codex-safety.ts careful-enable"],
             ["freeze", "PreToolUse(apply_patch)"],
-            ["unfreeze", "To freeze again, run $parax-freeze."],
+            ["unfreeze", "hosts/codex/hooks/safety-hook"],
         ] as const) {
             const template = readFileSync(join(ROOT, "skills", skill, "SKILL.md.tmpl"), "utf8");
             const output = rewriteCodexSafetySkill(renderTemplate(template, skill, codex), skill);
@@ -205,16 +205,27 @@ describe("Codex safety Skills", () => {
         const template = readFileSync(join(ROOT, "skills/freeze/SKILL.md.tmpl"), "utf8");
         const claude = renderTemplate(template, "freeze", getHostConfig("claude"));
         const codex = rewriteCodexSafetySkill(renderTemplate(template, "freeze", getHostConfig("codex")), "freeze");
-        expect(claude.indexOf("The host mounts this Skill's")).toBeLessThan(claude.indexOf("### Choose the directory"));
-        expect(codex.indexOf('parax-freeze.ts" activate')).toBeLessThan(codex.indexOf("### Choose the directory"));
-        expect(codex.indexOf("### Choose the directory")).toBeLessThan(codex.indexOf('parax-freeze.ts" set'));
+        for (const [body, setup] of [[claude, "Confirm that the host mounted"], [codex, 'parax-freeze.ts" activate']] as const) {
+            const positions = [setup, "### Choose the directory", 'parax-freeze.ts" set'].map((anchor) => body.indexOf(anchor));
+            for (const position of positions) {
+                expect(position).toBeGreaterThanOrEqual(0);
+            }
+            expect(positions[0]!).toBeLessThan(positions[1]!);
+            expect(positions[1]!).toBeLessThan(positions[2]!);
+            expect(body).toContain("If the question tool is unavailable");
+            expect(body).toContain("New conversations must invoke Freeze again");
+            expect(body).toContain("ending this session ends its checks but leaves the shared boundary in place");
+            expect(body).not.toMatch(/4097|0700|0600|tool_input\.|permissionDecision/);
+        }
+        const slug = claude.indexOf('bun "${PARAX_ROOT}/bin/parax-slug.ts"');
+        expect(slug).toBeGreaterThan(claude.indexOf("### Choose the directory"));
+        expect(slug).toBeLessThan(claude.indexOf('parax-freeze.ts" set'));
+        expect(claude).not.toMatch(/Codex|apply_patch|SessionEnd|additionalContext/);
         expect(codex).toContain("PreToolUse(Bash|apply_patch)");
         expect(codex).toContain("hookSpecificOutput.additionalContext");
-        expect(codex).toContain("current `slug` and fixed absolute `state_root`");
         expect(codex).toContain("available native question tool");
-        expect(codex).toContain("deletes this session's entire safety directory");
-        expect(codex).not.toContain("Claude checks");
-        expect(codex).not.toContain("Otherwise use AskUserQuestion");
+        expect(codex).toContain("SessionEnd removes this session's safety records");
+        expect(codex).not.toMatch(/mounted this Skill|use AskUserQuestion|bin\/parax-slug\.ts/);
         expect(() => rewriteCodexSafetySkill(claude + claude, "freeze")).toThrow("duplicate Codex safety rewrite anchor in freeze");
         expect(() => rewriteCodexSafetySkill("no anchors", "freeze")).toThrow("missing Codex safety rewrite anchor in freeze");
     });
@@ -229,7 +240,8 @@ describe("Codex safety Skills", () => {
         expect(claude).toContain("Normal Write/Edit checks");
         expect(codex).toContain("set by `$parax-freeze`");
         expect(codex).toContain("Normal apply_patch checks");
-        expect(codex).not.toContain("Write/Edit");
+        expect(claude).not.toMatch(/apply_patch|Codex|safety-hook/);
+        expect(codex).not.toMatch(/Write\/Edit|Edit and Write Hooks|Claude Code only/);
         expect(codex).not.toContain("`/freeze`");
     });
 

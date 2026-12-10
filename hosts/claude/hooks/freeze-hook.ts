@@ -3,7 +3,7 @@
  */
 import {isAbsolute} from "node:path";
 import {checkFreezeBoundary, freezeStatePath, readFreezeBoundary} from "../../../lib/freeze-policy.ts";
-import {deriveSlug} from "../../../bin/parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "../../../bin/parax-slug.ts";
 
 /**
  * 输出宿主能识别的拒绝决定
@@ -43,17 +43,15 @@ async function main(): Promise<void> {
     if (typeof cwd !== "string" || !isAbsolute(cwd)) {
         throw new Error("request cwd must be an absolute directory");
     }
-    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
-        throw new Error("Freeze state root must be absolute");
-    }
-    const slug = process.env.SLUG ?? deriveSlug(cwd);
+    assertAbsoluteStateRoot();
+    const slug = process.env.SLUG ?? deriveSlug(cwd, false);
     const boundary = readFreezeBoundary(freezeStatePath(slug));
     if (boundary !== null) {
         const path = input.tool_input?.file_path;
         if (typeof path !== "string" || path.length === 0) {
             throw new Error("Edit or Write requires a nonempty string file_path");
         }
-        if (checkFreezeBoundary(boundary, path, cwd) === "DENY") {
+        if (checkFreezeBoundary(boundary, [{path, followFinal: true}], cwd) !== null) {
             deny(`Target ${JSON.stringify(path)} is outside the frozen boundary ${JSON.stringify(boundary)}. Choose a new boundary or use /parax:unfreeze.`);
             return;
         }
