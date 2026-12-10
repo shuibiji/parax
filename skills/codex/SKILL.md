@@ -21,6 +21,14 @@ metadata:
 Use for an explicit cross-model second opinion. Claude Code only.
 
 
+If the user explicitly forbids writes to ParaX state, this restriction applies from startup.
+Skip state-writing preamble and staging commands. Use `deriveSlug(process.cwd(), false)` from
+`bin/parax-slug.ts` to obtain the project slug without saving it. Read existing inputs from
+their original locations. Use a private system temporary directory for prompt/result files
+and as `PARAX_STATE_ROOT` for the model probe only; remove it after the invocation. Export
+`CODEX_SAVE_SESSION=0` for Consult. Skip all ledger, learning, pointer and report writes.
+Ordinary read-only repository review keeps its authorized state operations.
+
 ## Preamble (run first)
 
 ```bash
@@ -392,9 +400,11 @@ Use the business repository as the working directory throughout, not the tool
 installation. Establish the real repository and project before preparing input:
 
 ```bash
+umask 077
 REPO_ROOT=$(git rev-parse --show-toplevel) || exit $?
 cd "$REPO_ROOT" || exit $?
 SLUG=$(bun "${PARAX_ROOT}/bin/parax-slug.ts") || exit $?
+mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp" || exit $?
 printf 'REPO_ROOT: %s\nSLUG: %s\n' "$REPO_ROOT" "$SLUG"
 ```
 
@@ -428,6 +438,7 @@ only the automatic `codex_reviews` switch, not authentication, sandboxing, or us
 permission, and never changes the persisted switch. `run` and `resume` use the same
 marker but do not repeat the model request.
 
+- Internal probe error (exit 4): display the returned reason and stop before the business call.
 - Missing binary: show the install command `npm install -g @openai/codex` and stop.
 - Missing authentication source: ask the user to run `codex login` or configure
   CODEX_API_KEY / OPENAI_API_KEY and stop. Never read, copy, print, or edit auth files.
@@ -440,35 +451,23 @@ marker but do not repeat the model request.
   block; they are not findings. Other adapter consumers use only the lightweight probe.
 
 The short read-only model request lasts at most 30 seconds and may consume tokens.
-Only default-model results use `$STATE/.codex-model-probe`: MODEL_OK for 3600 seconds,
+Only the default model with file-based login uses `$STATE/.codex-model-probe`: MODEL_OK for 3600 seconds,
 MODEL_UNUSABLE for 900; config/auth modification times invalidate it. Explicit
-models neither read nor write that cache. Inconclusive results are not cached.
+models and environment API keys neither read nor write that cache. Inconclusive results are not cached.
 Cache failure does not erase a real probe result or count as a successful cache save.
 
 ## Model rejection
 
 When the probe or business execution explicitly rejects a model, first show the
 actual error. This is not a timeout, a clean review, or permission to change auth.
-Read only the model line and migration table from the configured Codex home:
+Parse config.toml from the configured Codex home and output only the selected model and replacement:
 
 ```bash
 bun -e '
   const fs = require("node:fs");
   const path = require("node:path");
-  const home = process.env.CODEX_HOME || path.join(process.env.HOME, ".codex");
-  const selected = [];
-  let section = "";
-  for (const line of fs.readFileSync(path.join(home, "config.toml"), "utf8").split("\n")) {
-    if (/^\s*\[/.test(line)) {
-      section = line.split("#", 1)[0].trim();
-      if (section === "[notice.model_migrations]") {
-        selected.push(line);
-      }
-    } else if (section === "[notice.model_migrations]" || (section === "" && /^\s*model\s*=/.test(line))) {
-      selected.push(line);
-    }
-  }
-  const config = Bun.TOML.parse(selected.join("\n"));
+  const home = process.env.CODEX_HOME?.trim() || path.join(require("node:os").homedir(), ".codex");
+  const config = Bun.TOML.parse(fs.readFileSync(path.join(home, "config.toml"), "utf8"));
   const model = process.env.CODEX_MODEL || config.model;
   const replacement = config.notice?.model_migrations?.[model];
   console.log(JSON.stringify({model, replacement: typeof replacement === "string" ? replacement : null}));
@@ -501,7 +500,7 @@ name returned by the shared base-branch step, then run the existing detector:
 BASE_BRANCH="$BASE_BRANCH" bun "${PARAX_ROOT}/bin/parax-codex.ts" detect || exit $?
 ```
 
-A nonzero result is an error, not an empty diff. With changes, ask whether to review,
+The detector checks committed changes since the merge base, staged and unstaged changes, and untracked files. A nonzero result is an error, not an empty diff. With changes, ask whether to review,
 challenge, or ask another question. Without changes, use Plan selection below to
 offer a relevant Plan; if declined or absent, ask for the actual question. A canceled,
 pending, or unavailable choice does not authorize a business call. Stop or wait;
@@ -733,7 +732,7 @@ Starting a background task is not completion. Other skills keep their own deadli
 Capture the adapter's JSON in an invocation-specific private result file and retain
 its real exit code and stderr. The result fields are status, mode, agent_text, trace,
 tokens, session_id, session_saved, stderr_tail, malformed_lines,
-recommendation_valid, has_p1, auth_failed, exit_code, and reason. Read status first;
+auth_failed, exit_code, and reason. Read status first;
 failures may omit optional fields. Only `ok` is complete success. `auth_failed`,
 `timeout`, `no_content`, `failed`, and `unavailable` are not successful reviews.
 
@@ -764,12 +763,15 @@ provided no clear recommendation, say so. With no prior judgment, do not invent 
 
 ### Actual timeout learning
 
-Only for status timeout, log one observed operational learning with the real mode
+When ParaX state writes are forbidden, display the timeout without logging it.
+Otherwise, only for status timeout, log one observed operational learning with the real mode
 and deadline. Do not blame the API, network, or authentication without evidence.
 Set CODEX_MODE and CODEX_TIMEOUT_MS to this attempt's actual values:
 
 ```bash
 set -o pipefail
+: "${CODEX_MODE:?}" "${CODEX_TIMEOUT_MS:?}"
+export CODEX_MODE CODEX_TIMEOUT_MS
 bun -e '
   console.log(JSON.stringify({type: "operational", key: "codex-hang-" + Math.floor(Date.now() / 1000),
     insight: "Codex timed out during " + process.env.CODEX_MODE + " after " + process.env.CODEX_TIMEOUT_MS + "ms",
@@ -792,6 +794,10 @@ Read the complete selected mode section before acting; do not load the other two
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 ## Ledger and Plan report
+
+If the user explicitly forbids ParaX state writes, skip the ledger, timeout learning,
+Consult pointer changes, Plan report, and dependent exit checks. Still display the answer,
+gate if applicable, and recommendation. Ordinary read-only code review retains authorized bookkeeping.
 
 After the mode's display, recommendation, and applicable comparison, Review writes
 one codex-review record for the actual attempt, including unverified FAIL. Challenge

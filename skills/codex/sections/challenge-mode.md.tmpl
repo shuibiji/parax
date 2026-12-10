@@ -16,6 +16,8 @@ the 600000 ms inner budget using the host's tracked background task when its
 foreground limit cannot accommodate 660000 ms:
 
 ```bash
+umask 077
+mkdir -p "$(dirname "$RESULT_FILE")" || exit $?
 model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")

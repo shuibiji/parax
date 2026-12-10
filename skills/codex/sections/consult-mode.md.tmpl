@@ -2,10 +2,17 @@
 
 Before preparing the consultation, read this project's continuity pointer. It is
 not a prerequisite: missing means a new conversation. Use the actual business cwd
-and state directory, not a hardcoded home or an unknown-slug fallback:
+and state directory. When ParaX state writes are forbidden, export CODEX_SAVE_SESSION=0
+for the reader and each business call. Leave corrupt or stale pointers in place.
 
 ```bash
-SLUG=$(bun "${PARAX_ROOT}/bin/parax-slug.ts") || exit $?
+if [ "${CODEX_SAVE_SESSION:-1}" != 0 ]; then
+  umask 077
+  SLUG=$(bun "${PARAX_ROOT}/bin/parax-slug.ts") || exit $?
+  mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp" || exit $?
+else
+  : "${SLUG:?set the read-only project slug}"
+fi
 SESSION_FILE="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/codex-session.json"
 export SESSION_FILE
 bun -e '
@@ -29,11 +36,14 @@ bun -e '
   }
   const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
   const valid = value && typeof value === "object" && !Array.isArray(value)
-    && Object.keys(value).length === 3 && typeof value.session_id === "string" && uuid.test(value.session_id)
+    && typeof value.session_id === "string" && uuid.test(value.session_id)
     && typeof value.branch === "string" && value.branch.trim().length > 0
-    && typeof value.saved_at === "string" && Number.isFinite(Date.parse(value.saved_at))
-    && new Date(value.saved_at).toISOString() === value.saved_at;
+    && typeof value.saved_at === "string" && Number.isFinite(Date.parse(value.saved_at));
   if (!valid) {
+    if (process.env.CODEX_SAVE_SESSION === "0") {
+      console.log("CORRUPT_SESSION_RETAINED");
+      process.exit(0);
+    }
     fs.unlinkSync(file);
     console.log("CORRUPT_SESSION");
   } else {
@@ -43,7 +53,8 @@ bun -e '
 ```
 
 NO_SESSION starts fresh. CORRUPT_SESSION means an already-read invalid record was
-removed; explain that and start fresh. A nonzero read or failed removal ends that
+removed; explain that and start fresh. CORRUPT_SESSION_RETAINED leaves the invalid pointer untouched;
+start fresh only with complete input and saving disabled. A nonzero read or failed removal ends that
 pointer operation. Report the actual error and preserve the pointer. If the user has
 explicitly requested a new consultation and the question and required materials are
 complete, continue with the existing new-conversation call and CODEX_SAVE_SESSION=0.
@@ -97,7 +108,7 @@ model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-CODEX_SAVE_SESSION=1 PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" resume "$SESSION_ID" "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" resume "$SESSION_ID" "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -106,15 +117,21 @@ exit "$rc"
 Resume uses the actual repository cwd and read-only config; the adapter does not
 pass unsupported -C or -s to resume. Explicit model and effort are passed each time.
 Only a complete successful explicit Consult with a real valid UUID and
-CODEX_SAVE_SESSION=1 saves the three-field pointer atomically and reads it back.
+CODEX_SAVE_SESSION=1 saves the three-field pointer atomically. On resume the returned session_id must match the requested ID.
+A different returned ID leaves the old pointer intact: report unverified continuity,
+show any partial answer, and do not start a new session. When no ID is returned,
+follow the stale-session rule below only if Codex explicitly identifies the requested
+session as missing or invalid. Otherwise retain the pointer and stop the resume.
 A valid answer with saving disabled, without a valid session_id, or with a save failure
 is still an answer. Explain the actual reason and that continuation was not saved. Other skills' run/resume calls
 do not set the save flag and must not overwrite this independent conversation.
 
 After preserving each returned result, clean the actual prompt file. An explicitly
 invalid or missing saved session <!-- parax-decision:codex-continuity:stale-session-restart -->
-allows clearing only the inspected pointer and starting fresh once with COMPLETE
-confirmed context. If that full context cannot be recovered, explain what is missing
+when state writes are authorized allows clearing only the inspected pointer and starting fresh once with COMPLETE
+confirmed context. If state writes are forbidden, retain the stale pointer and stop the
+failed resume. A separate new consultation needs explicit authorization and complete input.
+If that full context cannot be recovered, explain what is missing
 and stop, never send only the old delta as a replacement for a full conversation.
 
 Authentication, timeout, interrupted streams, format errors, other failures, and

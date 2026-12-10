@@ -19,6 +19,8 @@ or the explicit xhigh, and CODEX_MODEL to the explicit model or empty. Set RESUL
 to this invocation's private capture path. Use the 360000 ms outer wait:
 
 ```bash
+umask 077
+mkdir -p "$(dirname "$RESULT_FILE")" || exit $?
 scope=()
 case "$CODEX_SCOPE" in
   base) scope=(--base "$CODEX_REF") ;;
@@ -51,15 +53,18 @@ writing the prompt. If any command fails or the range cannot be represented in f
 stop and do not send an empty shell of a prompt:
 
 ```bash
+umask 077
+mkdir -p "$(dirname "$PROMPT_FILE")" || exit $?
 bun -e '
   const fs = require("node:fs");
   const cp = require("node:child_process");
+  const options = {encoding: "utf8", maxBuffer: 64 * 1024 * 1024, stdio: ["ignore", "pipe", "pipe"]};
   /**
    * 读取选定范围的完整 Git 输出
    * @param args Git 参数
    */
   function git(args) {
-    return cp.execFileSync("git", args, {encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]});
+    return cp.execFileSync("git", args, options);
   }
   const scope = process.env.CODEX_SCOPE;
   const ref = process.env.CODEX_REF;
@@ -72,7 +77,7 @@ bun -e '
     diff = "Staged:\n" + git(["diff", "--cached", "--binary", "--"])
       + "\nUnstaged:\n" + git(["diff", "--binary", "--"]) + "\nUntracked:\n";
     for (const file of git(["ls-files", "--others", "--exclude-standard", "-z"]).split("\0").filter(Boolean)) {
-      const result = cp.spawnSync("git", ["diff", "--no-index", "--binary", "--", "/dev/null", file], {encoding: "utf8"});
+      const result = cp.spawnSync("git", ["diff", "--no-index", "--binary", "--", require("node:os").devNull, file], options);
       if (result.error || ![0, 1].includes(result.status)) {
         throw result.error || new Error(result.stderr);
       }
@@ -95,6 +100,8 @@ bun -e '
 Then run with the same outer wait and explicit overrides, but no native scope flag:
 
 ```bash
+umask 077
+mkdir -p "$(dirname "$RESULT_FILE")" || exit $?
 model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
@@ -127,7 +134,7 @@ bun -e '
 Nonzero, terminal failure, missing completion, blank output, or missing severity
 markers is an unverified FAIL, not proof of a serious defect. P0/P1 in bracket or
 native colon form is FAIL. Only complete successful output with P2 and no P0/P1
-can PASS. `has_p1` alone is insufficient. Do not invent findings to justify a FAIL.
+can PASS. Do not invent findings to justify a FAIL.
 
 Follow the entry's full display rules, then print GATE and a specific main-session
 Recommendation. If this conversation already completed /parax:review on the same

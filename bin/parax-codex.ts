@@ -2,14 +2,14 @@
  * @fileoverview 探测、调用并解析本地 Codex 命令行工具
  */
 
-import {execFileSync} from "node:child_process";
+import {execFileSync, spawnSync} from "node:child_process";
 import {readFileSync, realpathSync, statSync} from "node:fs";
 import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {getConfigValue} from "./parax-config.ts";
-import {deriveSlug, projectDir} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, projectDir} from "./parax-slug.ts";
 import {expandTilde, writeJson} from "../lib/jsonl-store.ts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 
@@ -27,13 +27,14 @@ const CHECK_RESULT = {
     AVAILABLE: 0,
     NOT_INSTALLED: 1,
     AUTH_FAILED: 2,
+    PROBE_ERROR: 4,
 } as const;
 
 // 已知会在标准输入模式下卡死的 Codex 版本
 const KNOWN_BAD_VERSIONS: string[] = ["0.120.0", "0.120.1", "0.120.2"];
 
 // Codex 接受的推理深度档位，也是技能散文校验的运行时契约
-export const REASONING_EFFORTS: readonly string[] = [
+const REASONING_EFFORTS: readonly string[] = [
     "none",
     "minimal",
     "low",
@@ -54,7 +55,7 @@ export const CODEX_RUN_STATUS = {
     UNAVAILABLE: "unavailable",
 } as const;
 // Codex 调用状态的联合类型
-export type CodexRunStatus = (typeof CODEX_RUN_STATUS)[keyof typeof CODEX_RUN_STATUS];
+type CodexRunStatus = (typeof CODEX_RUN_STATUS)[keyof typeof CODEX_RUN_STATUS];
 
 // Codex 单次运行的令牌用量
 interface CodexTokenUsage {
@@ -78,9 +79,7 @@ interface CodexOutputAnalysis {
     session_id: string | null;
     // 优先取事件流错误，缺失时再由调用方查看错误输出尾部
     error_reason: string | null;
-    has_p1: boolean;
-    recommendation_valid: boolean;
-    auth_failed: boolean;
+    auth_reason: string | null;
 }
 
 // 过程记录的总字符上限
@@ -90,7 +89,6 @@ const STDERR_TAIL_CAP = 500;
 
 // 明确认定认证失败的文本标记
 const AUTH_STRONG_MARKERS = [
-    "401 unauthorized",
     "failed to refresh token",
     "invalid_grant",
     "invalid_api_key",
@@ -103,18 +101,21 @@ const AUTH_WEAK_MARKERS = ["refresh_token", "exceeded retry limit"];
 const AUTH_CONTEXT = ["401", "unauthorized", "auth"];
 
 /**
- * 从错误文本中识别认证失败
- * @param stderr 错误文本
- * @returns 是否存在可信的认证失败信号
+ * 提取可公开的认证失败标记，省略服务端消息中的凭据值
+ * @param text 错误文本
  */
-function detectAuthFailure(stderr: string): boolean {
-    const clean = stderr.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").toLowerCase();
-    if (AUTH_STRONG_MARKERS.some((marker) => clean.includes(marker))) {
-        return true;
+function authFailureReason(text: string): string | null {
+    const clean = text.replace(/\x1b\[[0-9;]*[A-Za-z]/g, "").toLowerCase();
+    const markers = AUTH_STRONG_MARKERS.filter((marker) => clean.includes(marker));
+    const weak = AUTH_WEAK_MARKERS.find((marker) => clean.includes(marker));
+    if (weak && AUTH_CONTEXT.some((marker) => clean.includes(marker))) {
+        markers.push(weak);
     }
-    const hasWeak = AUTH_WEAK_MARKERS.some((marker) => clean.includes(marker));
-    const hasContext = AUTH_CONTEXT.some((marker) => clean.includes(marker));
-    return hasWeak && hasContext;
+    const http401 = /\b(?:http(?:\/[\d.]+)?|status(?:[ _-]?code)?)\W*(?:is\s+)?401\b|\b401\W+unauthorized\b|^\s*401\b/.test(clean);
+    if (http401 || (markers.length && /\b401\b/.test(clean))) {
+        markers.unshift(/\bunauthorized\b/.test(clean) ? "401 Unauthorized" : "401");
+    }
+    return markers.join(": ") || null;
 }
 
 /**
@@ -179,8 +180,7 @@ function probeCodexAuth(): CheckResult {
         };
     }
     // Codex 默认从 CODEX_HOME 读取登录信息，未配置时退回用户主目录
-    const codexHome = process.env["CODEX_HOME"]?.trim()
-        || `${process.env.HOME ?? "/root"}/.codex`;
+    const codexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
     try {
         if (statSync(join(codexHome, "auth.json")).isFile()) {
             return {
@@ -274,16 +274,26 @@ function modelFileTime(file: string): number {
 }
 
 /**
+ * 判断错误是否明确指出模型不可用或无权访问
+ * @param text Codex 返回的错误文本
+ */
+function modelRejected(text: string): boolean {
+    return /\bunsupported model\b(?!\s+(?:provider|metadata|configuration)\b)|\bmodel(?:\s+(?:["'`][^"'`\r\n]+["'`]|(?!(?:metadata|provider|configuration)\b)[\w./:-]+))?\s+(?:(?:is|was)\s+)?(?:not supported|not found|does not exist|access denied)\b|\bmodel_not_found\b/i.test(text)
+        || /\b(?:no access to|do not have access to|not permitted to use|permission denied for)\s+(?:the\s+)?model\s+(?:["'`][^"'`\r\n]+["'`]|[\w./:-]+)/i.test(text);
+}
+
+/**
  * 对显式入口的模型做限时请求并维护默认模型缓存
  * @param model 本次明确指定的模型
  */
 function probeCodexModel(model?: string): CheckResult {
-    const codexHome = process.env.CODEX_HOME?.trim() || join(process.env.HOME ?? homedir(), ".codex");
-    const cache = join(process.env.PARAX_STATE_ROOT || join(process.env.HOME ?? homedir(), ".parax"), ".codex-model-probe");
+    assertAbsoluteStateRoot();
+    const codexHome = process.env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+    const cache = join(process.env.PARAX_STATE_ROOT || join(homedir(), ".parax"), ".codex-model-probe");
     const now = Math.floor(Date.now() / 1000);
     let times: string | undefined;
     let warning = "";
-    if (!model) {
+    if (!model && !preferredCodexApiKey()) {
         try {
             times = `${modelFileTime(join(codexHome, "config.toml"))}-${modelFileTime(join(codexHome, "auth.json"))}`;
             const match = /^(MODEL_OK|MODEL_UNUSABLE) (\d+) (\d+-\d+)\n$/.exec(readFileSync(cache, "utf8"));
@@ -303,6 +313,7 @@ function probeCodexModel(model?: string): CheckResult {
         }
     }
     let result: ReturnType<typeof Bun.spawnSync>;
+    const startedAt = performance.now();
     try {
         result = Bun.spawnSync([
             "codex", "exec", "-", "--skip-git-repo-check", "-s", "read-only",
@@ -313,11 +324,11 @@ function probeCodexModel(model?: string): CheckResult {
         return {available: true, exitCode: 0, model_status: "MODEL_PROBE_INCONCLUSIVE",
             reason: `model probe failed: ${(error as Error).message}${warning}`};
     }
+    const timedOut = result.signalCode === "SIGKILL" && performance.now() - startedAt >= 30_000;
     const output = `${result.stdout?.toString() ?? ""}\n${result.stderr?.toString() ?? ""}`.trim();
-    const rejected = /\bmodel(?:\s+["'`][^"'`\r\n]+["'`])?\s+(?:(?:is|was)\s+)?(?:not supported|not found|does not exist|access denied)\b|\bmodel_not_found\b/i.test(output)
-        || /\b(?:no access to|do not have access to|not permitted to use|permission denied for)\s+(?:the\s+)?model\s+["'`][^"'`\r\n]+["'`]/i.test(output);
-    const model_status = result.exitCode === 0 ? "MODEL_OK" : rejected ? "MODEL_UNUSABLE" : "MODEL_PROBE_INCONCLUSIVE";
-    if (!model && times && model_status !== "MODEL_PROBE_INCONCLUSIVE") {
+    const rejected = modelRejected(output);
+    const model_status = result.exitCode === 0 ? "MODEL_OK" : rejected && !result.signalCode ? "MODEL_UNUSABLE" : "MODEL_PROBE_INCONCLUSIVE";
+    if (times && model_status !== "MODEL_PROBE_INCONCLUSIVE") {
         try {
             writeFileAtomic(cache, `${model_status} ${now} ${times}\n`);
         } catch (error) {
@@ -325,25 +336,27 @@ function probeCodexModel(model?: string): CheckResult {
         }
     }
     return {available: model_status !== "MODEL_UNUSABLE", exitCode: model_status === "MODEL_UNUSABLE" ? 1 : 0,
-        model_status, reason: `${model_status}${result.exitCode === 0 ? "" : ` (exit ${result.exitCode}): ${capText(output, STDERR_TAIL_CAP)}`}${warning}`};
+        model_status, reason: `${model_status}${result.exitCode === 0 ? "" : ` (${timedOut ? "timeout after 30000ms" : result.signalCode || `exit ${result.exitCode}`}): ${capText(output, STDERR_TAIL_CAP)}`}${warning}`};
 }
 
 /**
  * 解析 Codex 的逐行事件输出和错误输出
  * @param stdout 标准输出内容
  * @param stderrContent 错误输出内容
+ * @param exitCode 实际退出码，仅解析图片标记时省略
  * @returns 标准化的输出分析
  */
-function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutputAnalysis {
+function analyzeCodexStreams(stdout: string, stderrContent: string, exitCode?: number | null): CodexOutputAnalysis {
     const lines = stdout.split("\n").filter((line) => line.trim() !== "");
     let completed = false;
     let terminal_failed = false;
+    let errorIndex: number | undefined;
     let malformed_lines = 0;
     const contents: string[] = [];
     const traceParts: string[] = [];
     let tokens: CodexTokenUsage | null = null;
     let session_id: string | null = null;
-    let error_reason: string | null = null;
+    const errors: string[] = [];
 
     for (const line of lines) {
         let event: Record<string, unknown>;
@@ -366,11 +379,17 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
         }
         if (event["type"] === "turn.completed") {
             completed = true;
+            if (exitCode === 0 && !terminal_failed && errorIndex !== undefined && contents.slice(errorIndex).some((text) => text.trim())) {
+                errorIndex = undefined;
+                errors.length = 0;
+            }
             tokens = parseUsage(event["usage"]);
             continue;
         }
         if (event["type"] === "error" || event["type"] === "turn.failed") {
-            terminal_failed = true;
+            terminal_failed ||= event["type"] === "turn.failed";
+            errorIndex = contents.length;
+            completed = false;
             // 错误消息可能位于事件顶层或嵌套的错误记录中
             const nested = (event["error"] as Record<string, unknown> | undefined)?.["message"];
             let message: string | null = null;
@@ -379,8 +398,8 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
             } else if (typeof nested === "string") {
                 message = nested;
             }
-            if (message && !error_reason) {
-                error_reason = message;
+            if (message) {
+                errors.push(message);
             }
             continue;
         }
@@ -421,39 +440,22 @@ function analyzeCodexStreams(stdout: string, stderrContent: string): CodexOutput
     const agent_text = contents.join("\n");
     const has_content = agent_text.trim().length > 0;
     const trace = capText(traceParts.join("\n\n"), TRACE_TOTAL_CAP);
-    const has_p1 = /\[P[01]\]|\bP[01]:/.test(agent_text);
-
-    let has_recommendation = false;
-    let has_because = false;
-    for (const content of contents) {
-        for (const line of content.split("\n")) {
-            if (/^Recommendation:/.test(line)) {
-                has_recommendation = true;
-                if (/because/.test(line)) {
-                    has_because = true;
-                }
-            }
-        }
-    }
-    const recommendation_valid = has_recommendation && has_because;
     /*
      * 认证失败既可能出现在错误通道中，也可能以 401 等内容夹在正常输出里，因此同时检查两处
      */
-    const auth_failed = detectAuthFailure(stderrContent) || detectAuthFailure(error_reason ?? "");
+    const auth_reason = [...new Set([...errors, stderrContent].map(authFailureReason).filter(Boolean))].join("; ") || null;
 
     return {
         has_content,
         completed,
-        terminal_failed,
+        terminal_failed: terminal_failed || errorIndex !== undefined,
         malformed_lines,
         agent_text,
         trace,
         tokens,
         session_id,
-        error_reason,
-        has_p1,
-        recommendation_valid,
-        auth_failed,
+        error_reason: auth_reason ?? errors.find(modelRejected) ?? errors[0] ?? null,
+        auth_reason,
     };
 }
 
@@ -467,33 +469,17 @@ export function parseCodexImagegenOutput(
     stdout: string,
     outputDir: string,
 ): {imagePath: string; malformedLines: number} {
-    const markers: string[] = [];
-    let malformedLines = 0;
-    for (const line of stdout.split("\n")) {
-        if (line.trim() === "") {
-            continue;
-        }
-        let event: Record<string, unknown>;
-        try {
-            event = JSON.parse(line) as Record<string, unknown>;
-        } catch {
-            malformedLines += 1;
-            continue;
-        }
-        if (event["type"] !== "item.completed") {
-            continue;
-        }
-        const item = event["item"] as Record<string, unknown> | undefined;
-        if (item?.["type"] !== "agent_message" || typeof item["text"] !== "string") {
-            continue;
-        }
-        for (const messageLine of item["text"].split("\n")) {
-            const match = /^PARAX_IMAGE_SAVED=(.+)$/.exec(messageLine.trim());
-            if (match?.[1]) {
-                markers.push(match[1]);
-            }
-        }
-    }
+    const analysis = analyzeCodexStreams(stdout, "");
+    return {imagePath: imageFromAnswer(analysis.agent_text, realpathSync(outputDir)), malformedLines: analysis.malformed_lines};
+}
+
+/**
+ * 核对答复中的图片标记和真实文件位置
+ * @param answer 完整答复
+ * @param root 已解析的输出目录
+ */
+function imageFromAnswer(answer: string, root: string): string {
+    const markers = [...answer.matchAll(/^\s*PARAX_IMAGE_SAVED=(.+)$/gm)].map((match) => match[1]!.trim());
     if (markers.length !== 1) {
         if (markers.length === 0) {
             throw new Error("Codex imagegen did not return the PARAX_IMAGE_SAVED marker");
@@ -504,10 +490,8 @@ export function parseCodexImagegenOutput(
     if (!isAbsolute(candidate)) {
         throw new Error("Codex imagegen marker must contain an absolute path");
     }
-    let root: string;
     let imagePath: string;
     try {
-        root = realpathSync(resolve(outputDir));
         imagePath = realpathSync(candidate);
     } catch {
         throw new Error("Codex imagegen marker points to a missing output file");
@@ -518,7 +502,7 @@ export function parseCodexImagegenOutput(
     if (!statSync(imagePath).isFile()) {
         throw new Error("Codex imagegen marker must point to a file");
     }
-    return {imagePath, malformedLines};
+    return imagePath;
 }
 
 /**
@@ -554,21 +538,14 @@ function parseUsage(raw: unknown): CodexTokenUsage | null {
 }
 
 /**
- * 执行只读 Git 命令并返回修剪后的输出
- * @param args Git 参数
- * @param cwd 可选工作目录
- * @returns 标准输出，命令失败时返回空串
+ * 读取本次业务调用的有效时限
  */
-function git(args: string[], cwd?: string): string {
-    try {
-        return execFileSync("git", args, {
-            encoding: "utf8",
-            stdio: ["ignore", "pipe", "ignore"],
-            ...(cwd ? {cwd} : {}),
-        }).trim();
-    } catch {
-        return "";
+function timeoutBudget(): number {
+    const ms = Number(process.env.CODEX_TIMEOUT_MS ?? 300_000);
+    if (!Number.isFinite(ms) || ms <= 0) {
+        throw new Error("CODEX_TIMEOUT_MS must be a positive finite number");
     }
+    return ms;
 }
 
 /**
@@ -577,6 +554,7 @@ function git(args: string[], cwd?: string): string {
  * @param mode 本次调用的用途标签（review、challenge 或 consult），原样写回结果，供调用处区分
  * @param prompt 要问 codex 的内容，从标准输入传给它
  * @param repoRoot 运行 Codex 和定位会话存档的仓库根目录
+ * @param requestedId 续接请求指定的会话编号
  * @returns 退出码：成功为 0，其余为 1
  */
 function execCodexToStdout(
@@ -584,6 +562,7 @@ function execCodexToStdout(
     mode: string,
     prompt: string,
     repoRoot: string,
+    requestedId?: string,
 ): number {
     // 认证方式决定失败后的恢复提示
     const hasApiKey = preferredCodexApiKey() !== null;
@@ -591,7 +570,7 @@ function execCodexToStdout(
     const probe = probeCodex();
     if (!probe.available) {
         const status = probe.exitCode === CHECK_RESULT.AUTH_FAILED ? CODEX_RUN_STATUS.AUTH_FAILED : CODEX_RUN_STATUS.UNAVAILABLE;
-        process.stdout.write(JSON.stringify({status, mode, agent_text: "", recommendation_valid: false,
+        process.stdout.write(JSON.stringify({status, mode, agent_text: "",
             auth_failed: status === CODEX_RUN_STATUS.AUTH_FAILED, reason: probe.reason}));
         return 1;
     }
@@ -599,12 +578,13 @@ function execCodexToStdout(
         process.stderr.write(`${probe.reason}\n`);
     }
 
-    const TIMEOUT_MS = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
+    const TIMEOUT_MS = timeoutBudget();
     let stdout = "";
     let stderrOut = "";
     let exitCode = -1;
     let signalCode: string | null = null;
-    const startedAt = Date.now();
+    let timedOut: boolean;
+    const startedAt = performance.now();
 
     try {
         /*
@@ -619,6 +599,7 @@ function execCodexToStdout(
             env: codexChildEnv(),
             cwd: repoRoot,
         });
+        timedOut = result.signalCode === "SIGKILL" && performance.now() - startedAt >= TIMEOUT_MS;
         stdout = result.stdout ? result.stdout.toString() : "";
         stderrOut = result.stderr ? result.stderr.toString() : "";
         exitCode = result.exitCode ?? -1;
@@ -639,14 +620,15 @@ function execCodexToStdout(
     const stderr_tail = stderrOut.trim() ? stderrOut.trim().slice(-STDERR_TAIL_CAP) : null;
 
 
-    const analysis = analyzeCodexStreams(stdout, stderrOut);
+    const analysis = analyzeCodexStreams(stdout, stderrOut, exitCode);
+    const wrongSession = requestedId !== undefined && analysis.session_id !== requestedId;
     let status: CodexRunStatus;
     // 认证失败只在本轮没有成功时定性
-    if (exitCode < 0 && signalCode && Date.now() - startedAt >= TIMEOUT_MS) {
+    if (timedOut) {
         status = CODEX_RUN_STATUS.TIMEOUT;
-    } else if (analysis.auth_failed && (exitCode !== 0 || analysis.terminal_failed || !analysis.completed)) {
+    } else if (analysis.auth_reason && (exitCode !== 0 || analysis.terminal_failed || !analysis.completed)) {
         status = CODEX_RUN_STATUS.AUTH_FAILED;
-    } else if (exitCode !== 0 || analysis.terminal_failed) {
+    } else if (exitCode !== 0 || analysis.terminal_failed || (analysis.completed && wrongSession)) {
         status = CODEX_RUN_STATUS.FAILED;
     } else if (!analysis.has_content) {
         status = CODEX_RUN_STATUS.NO_CONTENT;
@@ -675,24 +657,27 @@ function execCodexToStdout(
                 "run `codex login`, or set OPENAI_API_KEY / CODEX_API_KEY to avoid re-login",
             ].join(" ");
         }
+        reason = `${analysis.auth_reason}: ${reason}`;
     } else if (status === CODEX_RUN_STATUS.FAILED) {
         reason = signalCode
             ? `codex killed by ${signalCode} before the ${TIMEOUT_MS}ms budget; not a timeout`
             : analysis.error_reason ?? (!analysis.completed ? "missing turn.completed event; see stderr_tail" : "failed; see stderr_tail");
     } else if (status === CODEX_RUN_STATUS.NO_CONTENT) {
-        if (analysis.error_reason) {
-            reason = analysis.error_reason;
-        } else if (analysis.malformed_lines > 0) {
+        if (analysis.malformed_lines > 0) {
             reason = [
                 `no_content (${analysis.malformed_lines} unparseable output lines —`,
-                "codex JSON output format may have drifted;",
-                "recapture per test/fixtures/README.md)",
+                "codex JSON output format may have drifted)",
             ].join(" ");
         } else {
             reason = CODEX_RUN_STATUS.NO_CONTENT;
         }
     } else {
         reason = status;
+    }
+
+    if (wrongSession) {
+        reason = exitCode === 0 && analysis.completed && !analysis.terminal_failed
+            ? "resume session ID not verified" : `${reason}; resume session ID not verified`;
     }
 
     /*
@@ -721,8 +706,6 @@ function execCodexToStdout(
             session_saved,
             stderr_tail,
             malformed_lines: analysis.malformed_lines,
-            recommendation_valid: analysis.recommendation_valid,
-            has_p1: analysis.has_p1,
             // 只按最终判定取值，成功时报错输出里偶然出现认证字样也不会标成认证失败
             auth_failed: status === CODEX_RUN_STATUS.AUTH_FAILED,
             exit_code: exitCode,
@@ -753,7 +736,9 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
     }
     let resolvedOutput: string;
     let exactOutput: string;
+    let timeoutMs: number;
     try {
+        timeoutMs = timeoutBudget();
         if (!isAbsolute(outputPath) || outputPath !== resolve(outputPath) || !outputPath.endsWith(".png")) {
             throw new Error("imagegen requires an absolute PNG output path");
         }
@@ -780,7 +765,7 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
         "Image brief:",
         prompt,
     ].join("\n");
-    const timeoutMs = Number(process.env["CODEX_TIMEOUT_MS"]) || 300_000;
+    const startedAt = performance.now();
     let result: ReturnType<typeof Bun.spawnSync>;
     try {
         result = Bun.spawnSync([
@@ -803,49 +788,33 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
         }));
         return 1;
     }
-    const stdout = result.stdout?.toString() ?? "";
-    const stderr = result.stderr?.toString().trim().slice(-STDERR_TAIL_CAP) || null;
-    if ((result.exitCode ?? -1) !== 0) {
-        process.stdout.write(JSON.stringify({
-            status: CODEX_RUN_STATUS.FAILED,
-            image_path: null,
-            reason: "Codex imagegen process failed",
-            stderr_tail: stderr,
-            exit_code: result.exitCode ?? -1,
-        }));
+    const timedOut = result.signalCode === "SIGKILL" && performance.now() - startedAt >= timeoutMs;
+    const stderr = result.stderr?.toString().trim() || "";
+    const analysis = analyzeCodexStreams(result.stdout?.toString() ?? "", stderr, result.exitCode);
+    if (result.exitCode !== 0 || analysis.terminal_failed || !analysis.completed) {
+        const status = timedOut ? CODEX_RUN_STATUS.TIMEOUT : analysis.auth_reason ? CODEX_RUN_STATUS.AUTH_FAILED : CODEX_RUN_STATUS.FAILED;
+        process.stdout.write(JSON.stringify({status, image_path: null,
+            reason: timedOut ? `Codex imagegen exceeded ${timeoutMs}ms` : analysis.error_reason || stderr.slice(-STDERR_TAIL_CAP) || "Codex imagegen did not complete",
+            stderr_tail: stderr.slice(-STDERR_TAIL_CAP) || null, malformed_lines: analysis.malformed_lines, exit_code: result.exitCode ?? -1}));
         return 1;
     }
     try {
-        const parsed = parseCodexImagegenOutput(stdout, resolvedOutput);
-        if (parsed.imagePath !== exactOutput) {
+        const imagePath = imageFromAnswer(analysis.agent_text, resolvedOutput);
+        if (imagePath !== exactOutput) {
             throw new Error("Codex imagegen did not save the exact requested output path");
         }
-        if (readImageMetadata(parsed.imagePath).mimeType !== "image/png") {
+        if (readImageMetadata(imagePath).mimeType !== "image/png") {
             throw new Error("Codex imagegen output is not a PNG image");
         }
-        process.stdout.write(JSON.stringify({
-            status: CODEX_RUN_STATUS.OK,
-            image_path: parsed.imagePath,
-            malformed_lines: parsed.malformedLines,
-            exit_code: result.exitCode ?? 0,
-        }));
+        process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.OK, image_path: imagePath,
+            malformed_lines: analysis.malformed_lines, exit_code: result.exitCode}));
         return 0;
     } catch (error) {
         process.stdout.write(JSON.stringify({
             status: CODEX_RUN_STATUS.FAILED,
             image_path: null,
             reason: (error as Error).message,
-            malformed_lines: stdout.split("\n").filter((line) => {
-                if (!line.trim()) {
-                    return false;
-                }
-                try {
-                    JSON.parse(line);
-                    return false;
-                } catch {
-                    return true;
-                }
-            }).length,
+            malformed_lines: analysis.malformed_lines,
             exit_code: result.exitCode ?? 0,
         }));
         return 1;
@@ -860,13 +829,12 @@ export function execCodexImagegenToStdout(prompt: string, outputPath: string, re
  */
 function saveSession(repoRoot: string, sessionId: string): boolean {
     try {
-        const branch = execFileSync("git", ["rev-parse", "--abbrev-ref", "HEAD"], {cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}).trim();
+        assertAbsoluteStateRoot();
+        const branch = execFileSync("git", ["branch", "--show-current"], {cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]}).trim() || "HEAD";
         const file = expandTilde(`${projectDir(deriveSlug(repoRoot))}/codex-session.json`);
         const record = {session_id: sessionId, branch, saved_at: new Date().toISOString()};
         writeJson(file, record);
-        const saved = JSON.parse(readFileSync(file, "utf8"));
-        return Object.keys(saved).length === 3 && saved.session_id === record.session_id
-            && saved.branch === record.branch && saved.saved_at === record.saved_at;
+        return true;
     } catch (error) {
         process.stderr.write(`consult session not saved: ${(error as Error).message}\n`);
         return false;
@@ -878,7 +846,7 @@ function saveSession(repoRoot: string, sessionId: string): boolean {
  * @returns 是否应阻止评审调用
  */
 function codexReviewsBlocked(): boolean {
-    return getConfigValue("codex_reviews") === "disabled" && process.env["PARAX_CODEX_EXPLICIT"] !== "1";
+    return process.env.PARAX_CODEX_EXPLICIT !== "1" && getConfigValue("codex_reviews") === "disabled";
 }
 
 // CLI 接受的子命令，也是技能散文校验的运行时契约
@@ -901,9 +869,9 @@ type CodexArgs =
     | {cmd: "resume"; sessionId: string; effort?: string; model?: string; ignoredArgs: string[]};
 
 // Codex 参数解析的成功或失败结果
-export type CodexArgvParseResult =
+type CodexArgvParseResult =
     | {ok: true; value: CodexArgs}
-    | {ok: false; error: string};
+    | {ok: false; error: string; mode?: string};
 
 /**
  * 判断参数是否为文档占位符
@@ -928,27 +896,35 @@ export function parseCodexArgv(
     const args: string[] = [];
     let model: string | undefined;
     let scope: string[] | undefined;
+    /**
+     * 给参数错误附上已经识别的调用模式
+     * @param error 参数诊断
+     */
+    const invalid = (error: string): CodexArgvParseResult => ({ok: false, error,
+        ...(rawCommand === "run" && args[0] ? {mode: args[0]} : {})});
     for (let index = 0; index < rawArgs.length; index++) {
         const flag = rawArgs[index]!;
         if (["--model", "-m", "--base", "--commit", "--uncommitted"].includes(flag)) {
             const value = flag === "--uncommitted" ? undefined : rawArgs[++index];
             if (flag !== "--uncommitted" && (!value || value.startsWith("-"))) {
-                return {ok: false, error: `${flag} requires a value`};
+                return invalid(`${flag} requires a value`);
             }
             if (flag === "--model" || flag === "-m") {
                 model = value;
             } else {
                 if (scope) {
-                    return {ok: false, error: "Review scopes are mutually exclusive"};
+                    return invalid("Review scopes are mutually exclusive");
                 }
                 scope = value ? [flag, value] : [flag];
             }
+        } else if (flag.startsWith("-") && !(options.allowPlaceholders && isPlaceholder(flag))) {
+            return invalid(`unknown option "${flag}"`);
         } else {
             args.push(flag);
         }
     }
     if (scope && (rawCommand !== "run" || args[0] !== "review")) {
-        return {ok: false, error: "scope flags require run review"};
+        return invalid("scope flags require run review");
     }
     if (!(CODEX_SUBCOMMANDS as readonly string[]).includes(rawCommand)) {
         return {
@@ -965,10 +941,7 @@ export function parseCodexArgv(
         const effort = args[1] ?? DEFAULT_REASONING_EFFORT;
         const placeholderAllowed = options.allowPlaceholders && isPlaceholder(effort);
         if (!placeholderAllowed && !REASONING_EFFORTS.includes(effort)) {
-            return {
-                ok: false,
-                error: `invalid reasoning effort "${effort}"; valid: ${REASONING_EFFORTS.join(" / ")}`,
-            };
+            return invalid(`invalid reasoning effort "${effort}"; valid: ${REASONING_EFFORTS.join(" / ")}`);
         }
         return {
             ok: true,
@@ -1006,34 +979,15 @@ function dispatch(argv: readonly string[]): number {
         process.stderr.write(`codex: unknown subcommand (${CODEX_SUBCOMMANDS.join(" | ")})\n`);
         return 1;
     }
-    // 总开关先于付费子命令的其余参数校验
+    const parsed = parseCodexArgv(argv);
+    const mode = !parsed.ok ? parsed.mode ?? "consult" : parsed.value.cmd === "run" ? parsed.value.mode : "consult";
     if ((rawCommand === "run" || rawCommand === "resume") && codexReviewsBlocked()) {
-        let mode = "consult";
-        if (rawCommand === "run") {
-            mode = argv[1] ?? "consult";
-        }
-        process.stdout.write(
-            JSON.stringify({
-                status: CODEX_RUN_STATUS.UNAVAILABLE,
-                mode,
-                reason: "codex_reviews disabled — re-enable: parax-config set codex_reviews enabled (explicit /codex bypasses)",
-            }),
-        );
+        process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.UNAVAILABLE, mode,
+            reason: 'codex_reviews disabled; re-enable: bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled (explicit /codex bypasses)'}));
         return 1;
     }
-    const parsed = parseCodexArgv(argv);
     if (!parsed.ok) {
-        let mode = "consult";
-        if (rawCommand === "run") {
-            mode = argv[1] ?? "consult";
-        }
-        process.stdout.write(
-            JSON.stringify({
-                status: CODEX_RUN_STATUS.UNAVAILABLE,
-                mode,
-                reason: parsed.error,
-            }),
-        );
+        process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.UNAVAILABLE, mode, reason: parsed.error}));
         return 1;
     }
     const args = parsed.value;
@@ -1060,27 +1014,39 @@ function dispatch(argv: readonly string[]): number {
                 process.stdout.write(
                     JSON.stringify({
                         available: false,
-                        exitCode: CHECK_RESULT.NOT_INSTALLED,
+                        exitCode: CHECK_RESULT.PROBE_ERROR,
                         reason: `probe error: ${message}`,
                     }),
                 );
-                return CHECK_RESULT.NOT_INSTALLED;
+                return CHECK_RESULT.PROBE_ERROR;
             }
         }
         case "detect": {
             const cwd = process.env.REPO_ROOT || process.cwd();
-            const resolvedBase = process.env.BASE_BRANCH?.trim();
-            const originHead = resolvedBase ? "" : git(["symbolic-ref", "refs/remotes/origin/HEAD"], cwd);
-            const name = originHead.replace(/^refs\/remotes\/origin\//, "");
-            const candidates = resolvedBase ? [`origin/${resolvedBase}`, resolvedBase]
-                : [...(name ? [`origin/${name}`, name] : []), "origin/main", "origin/master", "main", "master"];
-            const base = candidates.find((ref) => git(["rev-parse", "--verify", `${ref}^{commit}`], cwd));
-            try {
-                if (!base) {
-                    throw new Error("cannot resolve a base branch");
+            /**
+             * 在当前仓库执行查询，可选引用缺席时继续选择基线
+             * @param args Git 参数
+             * @param optional 是否允许退出码一表示未找到引用
+             */
+            function git(args: string[], optional = false): string {
+                const result = spawnSync("git", args, {cwd, encoding: "utf8"});
+                if (optional && result.status === 1) {
+                    return "";
                 }
-                const diff = execFileSync("git", ["diff", base, "--stat"], {cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"]});
-                const diffExists = diff.trim().length > 0;
+                if (result.status !== 0) {
+                    throw result.error ?? new Error(result.stderr.trim() || `git ${args.join(" ")} exited ${result.status}`);
+                }
+                return result.stdout.trim();
+            }
+            try {
+                const requested = process.env.BASE_BRANCH?.trim();
+                const origin = requested ? "" : git(["symbolic-ref", "--quiet", "refs/remotes/origin/HEAD"], true).replace(/^refs\/remotes\/origin\//, "");
+                const candidates = requested ? [`origin/${requested}`, requested] : [...(origin ? [`origin/${origin}`, origin] : []), "origin/main", "origin/master", "main", "master"];
+                const base = candidates.find((ref) => ref && git(["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], true));
+                const ancestor = git(["merge-base", base ?? requested ?? "main", "HEAD"]);
+                const committed = git(["diff", "--name-only", ancestor, "HEAD", "--"]);
+                const working = git(["--no-optional-locks", "status", "--porcelain", "--untracked-files=normal"]);
+                const diffExists = Boolean(committed || working);
                 process.stdout.write(JSON.stringify({diff_exists: diffExists, suggested_mode: diffExists ? "review" : "ask"}));
                 return 0;
             } catch (error) {
@@ -1089,7 +1055,7 @@ function dispatch(argv: readonly string[]): number {
             }
         }
         case "run": {
-            const prompt = readFileSync(0, "utf8");
+            const prompt = args.scope && process.stdin.isTTY ? "" : readFileSync(0, "utf8");
             const repoRoot = execFileSync("git", ["rev-parse", "--show-toplevel"], {
                 cwd: process.env.REPO_ROOT || process.cwd(), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"],
             }).trim();
@@ -1151,6 +1117,7 @@ function dispatch(argv: readonly string[]): number {
                 "consult",
                 prompt,
                 repoRoot,
+                args.sessionId,
             );
         }
     }
@@ -1162,6 +1129,9 @@ function dispatch(argv: readonly string[]): number {
  */
 function main(): void {
     try {
+        if (process.env.HOME === "") {
+            process.env.HOME = homedir();
+        }
         process.exitCode = dispatch(process.argv.slice(2));
     } catch (error) {
         process.stdout.write(JSON.stringify({status: CODEX_RUN_STATUS.UNAVAILABLE,

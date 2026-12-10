@@ -21,7 +21,7 @@ import {afterAll, describe, expect, test} from "bun:test";
 import {reportCodexAuthBoundary} from "./helpers/autoplan-dual-voice.ts";
 import {runCodexAdapter, type CodexResult} from "./helpers/codex-real.ts";
 import {
-    createEvalCollector, evalsEnabled, finalizeEvalCollector, recordEval,
+    createEvalCollector, evalsEnabled, evalsModel, finalizeEvalCollector, recordEval,
 } from "./helpers/e2e-fixture.ts";
 import {checkoutStateSnapshot} from "./helpers/checkout-state.ts";
 import {captureFinalizationFailure} from "./helpers/e2e-finalization.ts";
@@ -44,6 +44,45 @@ interface CapturedCall {
     args: string[];
     cwd: string;
     stdin: string;
+}
+
+/**
+ * 把本轮实际模型和供应商路由写入测试专用的 Codex 主目录
+ * @param source 当前 Codex 主目录
+ * @param target 隔离的 Codex 主目录
+ * @param override 用户指定的评测模型
+ */
+function installTestRoute(source: string, target: string, override?: string): void {
+    const file = join(source, "config.toml");
+    const config = existsSync(file) ? Bun.TOML.parse(readFileSync(file, "utf8")) as Record<string, unknown> : {};
+    const provider = config.model_provider as string | undefined;
+    const providers = config.model_providers as Record<string, Record<string, unknown> & {env_key?: string; env_http_headers?: Record<string, string>}> | undefined;
+    const selected = provider ? providers?.[provider] : undefined;
+    const lines: string[] = [];
+    /**
+     * 以点分键写入选定的路由配置
+     * @param key 配置键路径
+     * @param value 配置值
+     */
+    function append(key: string, value: unknown): void {
+        if (value && typeof value === "object" && !Array.isArray(value)) {
+            for (const [name, child] of Object.entries(value)) {
+                append(`${key}.${JSON.stringify(name)}`, child);
+            }
+        } else if (value !== undefined) {
+            lines.push(`${key} = ${JSON.stringify(value)}`);
+        }
+    }
+    append("model", override ?? config.model);
+    append("model_provider", provider);
+    if (provider && selected) {
+        for (const key of ["name", "base_url", "wire_api", "env_key", "env_http_headers", "requires_openai_auth", "supports_websockets"]) {
+            append(`model_providers.${JSON.stringify(provider)}.${key}`, selected[key]);
+        }
+    }
+    if (lines.length) {
+        writeFileSync(join(target, "config.toml"), lines.join("\n") + "\n", {mode: 0o600});
+    }
 }
 
 /**
@@ -130,211 +169,205 @@ function commandExecutions(events: Array<Record<string, unknown>>): Array<Record
     });
 }
 
-/**
- * 定位夹具项目的 Codex 会话指针
- * @param home 隔离主目录
- * @param repo 夹具仓库目录
- * @returns 会话指针路径
- */
-function sessionFile(home: string, repo: string): string {
-    const slugResult = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-slug.ts")], {
-        cwd: repo,
-        env: {...process.env, HOME: home},
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    expect(slugResult.exitCode, slugResult.stderr.toString()).toBe(0);
-    return join(home, ".parax", "projects", slugResult.stdout.toString().trim(), "codex-session.json");
-}
-
 periodic("real Codex production continuity", () => {
     test("new session saves a pointer and resume receives only the follow-up delta", () => {
         mkdirSync(TEMP_ROOT, {recursive: true});
         const sandbox = mkdtempSync(join(TEMP_ROOT, "parax-codex-continuity-"));
         const logDir = `${sandbox}-logs`;
-        const home = join(sandbox, "home");
-        const codexHome = join(home, ".codex");
-        const repo = join(sandbox, "repo");
-        const captureBin = join(sandbox, "bin");
-        const callsPath = join(logDir, "calls.jsonl");
-        const newRawPath = join(logDir, "new-session.ndjson");
-        const resumeRawPath = join(logDir, "resume.ndjson");
-        for (const dir of [home, codexHome, repo, captureBin, logDir]) {
-            mkdirSync(dir, {recursive: true});
-        }
-
-        const key = process.env.CODEX_API_KEY || process.env.OPENAI_API_KEY || "";
-        const linkedAuth = join(codexHome, "auth.json");
-        let login: {sourceAuth: string; sourceAuthMtimeMs: number} | undefined;
-        if (!key) {
-            const sourceAuth = join(homedir(), ".codex", "auth.json");
-            expect(existsSync(sourceAuth), `Codex login is required: ${sourceAuth}`).toBe(true);
-            login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
-            symlinkSync(sourceAuth, linkedAuth);
-        }
-        const realCodex = Bun.which("codex");
-        expect(realCodex, "codex executable is required for this periodic test").not.toBeNull();
-
-        const captureCodex = join(captureBin, "codex");
-        writeCapturingCodex(
-            captureCodex,
-            realCodex!,
-            callsPath,
-            newRawPath,
-            resumeRawPath,
-        );
-
-        git(repo, "init", "-q", "-b", "main");
-        git(repo, "config", "user.name", "parax continuity test");
-        git(repo, "config", "user.email", "continuity@parax.test");
-        git(repo, "remote", "add", "origin", "https://example.com/parax/codex-continuity.git");
-        writeFileSync(join(repo, "README.md"), "continuity fixture\n");
-        git(repo, "add", "README.md");
-        git(repo, "commit", "-q", "-m", "fixture");
-        git(repo, "checkout", "-q", "-b", "feature/continuity");
-
-        const marker = `memory-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
-        const newPrompt = [
-            `Remember this exact value for the next turn: ${marker}.`,
-            "Run the shell command `pwd` before answering so the raw event stream contains command evidence.",
-            "Then return exactly NEW_SESSION_READY.",
-        ].join("\n");
-        const followUp = [
-            "Return exactly CONTINUITY_TOKEN=<the exact value I asked you to remember in the previous turn>.",
-            "Do not inspect repository files and do not run a command.",
-        ].join("\n");
-        expect(followUp).not.toContain(marker);
-
-        const env = {
-            HOME: home,
-            CODEX_HOME: codexHome,
-            PARAX_STATE_ROOT: join(home, ".parax"),
-            XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
-            XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
-            CODEX_API_KEY: key,
-            OPENAI_API_KEY: "",
-            CODEX_SAVE_SESSION: "1",
-            PARAX_CODEX_EXPLICIT: "1",
-            CODEX_TIMEOUT_MS: "240000",
-            PATH: `${captureBin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
-        };
-        const checkoutBefore = checkoutStateSnapshot(ROOT);
-        const fixtureHead = git(repo, "rev-parse", "HEAD");
-        const startedAt = Date.now();
-        let failure: unknown;
-        let newResult: ContinuityResult | null = null;
-        let resumeResult: ContinuityResult | null = null;
-
+        let evidenceRecorded = false;
         try {
-            process.stderr.write("\n  [codex-continuity:new] starting real Codex turn\n");
-            newResult = runCodexAdapter(
-                ROOT,
-                repo,
-                env,
-                ["run", "consult", "low"],
-                newPrompt,
-            ) as ContinuityResult;
-            process.stderr.write(
-                `\n  [codex-continuity:new] status=${newResult.status} session=${newResult.session_id}\n`,
+            const home = join(sandbox, "home");
+            const codexHome = join(home, ".codex");
+            const repo = join(sandbox, "repo");
+            const captureBin = join(sandbox, "bin");
+            const callsPath = join(logDir, "calls.jsonl");
+            const newRawPath = join(logDir, "new-session.ndjson");
+            const resumeRawPath = join(logDir, "resume.ndjson");
+            for (const dir of [home, codexHome, repo, captureBin, logDir]) {
+                mkdirSync(dir, {recursive: true});
+            }
+
+            installTestRoute(process.env.CODEX_HOME?.trim() || join(homedir(), ".codex"), codexHome, evalsModel());
+            const key = process.env.CODEX_API_KEY?.trim() || process.env.OPENAI_API_KEY?.trim() || "";
+            const linkedAuth = join(codexHome, "auth.json");
+            let login: {sourceAuth: string; sourceAuthMtimeMs: number} | undefined;
+            if (!key) {
+                const sourceAuth = join(homedir(), ".codex", "auth.json");
+                expect(existsSync(sourceAuth), `Codex login is required: ${sourceAuth}`).toBe(true);
+                login = {sourceAuth, sourceAuthMtimeMs: statSync(sourceAuth).mtimeMs};
+                symlinkSync(sourceAuth, linkedAuth);
+            }
+            const realCodex = Bun.which("codex");
+            expect(realCodex, "codex executable is required for this periodic test").not.toBeNull();
+
+            const captureCodex = join(captureBin, "codex");
+            writeCapturingCodex(
+                captureCodex,
+                realCodex!,
+                callsPath,
+                newRawPath,
+                resumeRawPath,
             );
-            expect(newResult.status, newResult.reason).toBe("ok");
-            expect(newResult.session_saved).toBe(true);
-            expect(newResult.session_id ?? "").toMatch(
-                /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
-            );
-            const sessionId = newResult.session_id!;
-            expect(newResult.trace ?? "").toMatch(/\[codex ran\][^\n]*pwd/);
 
-            const pointerPath = sessionFile(home, repo);
-            const pointerAfterNew = JSON.parse(readFileSync(pointerPath, "utf8")) as Record<string, unknown>;
-            expect(pointerAfterNew).toEqual(expect.objectContaining({
-                session_id: newResult.session_id,
-                branch: "feature/continuity",
-            }));
-            expect(new Date(String(pointerAfterNew["saved_at"])).toString()).not.toBe("Invalid Date");
+            git(repo, "init", "-q", "-b", "main");
+            git(repo, "config", "user.name", "parax continuity test");
+            git(repo, "config", "user.email", "continuity@parax.test");
+            git(repo, "remote", "add", "origin", "https://example.com/parax/codex-continuity.git");
+            writeFileSync(join(repo, "README.md"), "continuity fixture\n");
+            git(repo, "add", "README.md");
+            git(repo, "commit", "-q", "-m", "fixture");
+            git(repo, "checkout", "-q", "-b", "feature/continuity");
 
-            process.stderr.write("  [codex-continuity:resume] starting real Codex turn\n");
-            resumeResult = runCodexAdapter(
-                ROOT,
-                repo,
-                env,
-                ["resume", sessionId],
-                followUp,
-            ) as ContinuityResult;
-            process.stderr.write(
-                `  [codex-continuity:resume] status=${resumeResult.status} session=${resumeResult.session_id}\n`,
-            );
-            expect(resumeResult.status, resumeResult.reason).toBe("ok");
-            expect(resumeResult.session_saved).toBe(true);
-            expect(resumeResult.agent_text ?? "").toContain(`CONTINUITY_TOKEN=${marker}`);
+            const marker = `memory-${randomUUID().replaceAll("-", "").slice(0, 16)}`;
+            const newPrompt = [
+                `Remember this exact value for the next turn: ${marker}.`,
+                "Run the shell command `pwd` before answering so the raw event stream contains command evidence.",
+                "Then return exactly NEW_SESSION_READY.",
+            ].join("\n");
+            const followUp = [
+                "Return exactly CONTINUITY_TOKEN=<the exact value I asked you to remember in the previous turn>.",
+                "Do not inspect repository files and do not run a command.",
+            ].join("\n");
+            expect(followUp).not.toContain(marker);
 
-            const captured = jsonLines(callsPath) as unknown as CapturedCall[];
-            expect(captured).toHaveLength(2);
-            expect(captured[0]!.stdin).toBe(newPrompt);
-            expect(captured[1]!.stdin).toBe(followUp);
-            expect(captured[1]!.stdin).not.toContain(marker);
-            expect(captured[1]!.cwd).toBe(repo);
-            expect(captured[1]!.args).toEqual([
-                "exec",
-                "resume",
-                sessionId,
-                "-",
-                "-c",
-                'sandbox_mode="read-only"',
-                "-c",
-                'web_search="cached"',
-                "--json",
-            ]);
+            const env = {
+                HOME: home, TMPDIR: sandbox, PARAX_PROJECT_SLUG: "codex-continuity",
+                CODEX_HOME: codexHome,
+                PARAX_STATE_ROOT: join(home, ".parax"),
+                XDG_CACHE_HOME: join(sandbox, "xdg-cache"),
+                XDG_CONFIG_HOME: join(sandbox, "xdg-config"),
+                CODEX_API_KEY: key,
+                OPENAI_API_KEY: "",
+                CODEX_SAVE_SESSION: "1",
+                PARAX_CODEX_EXPLICIT: "1",
+                CODEX_TIMEOUT_MS: "240000",
+                PATH: `${captureBin}:${process.env.PATH ?? "/usr/bin:/bin"}`,
+            };
+            const checkoutBefore = checkoutStateSnapshot(ROOT);
+            const fixtureHead = git(repo, "rev-parse", "HEAD");
+            const startedAt = Date.now();
+            let failure: unknown;
+            let newResult: ContinuityResult | null = null;
+            let resumeResult: ContinuityResult | null = null;
 
-            const newEvents = jsonLines(newRawPath);
-            const resumeEvents = jsonLines(resumeRawPath);
-            expect(newEvents.some((event) => event["type"] === "thread.started")).toBe(true);
-            expect(resumeEvents.some((event) => event["type"] === "thread.started")).toBe(true);
-            const commands = commandExecutions(newEvents);
-            expect(commands.length).toBeGreaterThan(0);
-            expect(commands.some((event) => String(event["command"] ?? "").includes("pwd"))).toBe(true);
+            try {
+                process.stderr.write("\n  [codex-continuity:new] starting real Codex turn\n");
+                newResult = runCodexAdapter(
+                    ROOT,
+                    repo,
+                    env,
+                    ["run", "consult", "low"],
+                    newPrompt,
+                ) as ContinuityResult;
+                process.stderr.write(
+                    `\n  [codex-continuity:new] status=${newResult.status} session=${newResult.session_id}\n`,
+                );
+                expect(newResult.status, newResult.reason).toBe("ok");
+                expect(newResult.session_saved).toBe(true);
+                expect(newResult.session_id ?? "").toMatch(
+                    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i,
+                );
+                const sessionId = newResult.session_id!;
+                expect(newResult.trace ?? "").toMatch(/\[codex ran\][^\n]*pwd/);
 
-            const pointerAfterResume = JSON.parse(readFileSync(pointerPath, "utf8")) as Record<string, unknown>;
-            expect(pointerAfterResume["session_id"]).toBe(sessionId);
-            expect(pointerAfterResume["branch"]).toBe("feature/continuity");
-            expect(git(repo, "rev-parse", "HEAD")).toBe(fixtureHead);
-            expect(git(repo, "status", "--porcelain=v1")).toBe("");
-        } catch (error) {
-            failure = error;
+                const pointerPath = join(env.PARAX_STATE_ROOT, "projects", env.PARAX_PROJECT_SLUG, "codex-session.json");
+                const pointerAfterNew = JSON.parse(readFileSync(pointerPath, "utf8")) as Record<string, unknown>;
+                expect(pointerAfterNew).toEqual(expect.objectContaining({
+                    session_id: newResult.session_id,
+                    branch: "feature/continuity",
+                }));
+                expect(new Date(String(pointerAfterNew["saved_at"])).toString()).not.toBe("Invalid Date");
+
+                process.stderr.write("  [codex-continuity:resume] starting real Codex turn\n");
+                resumeResult = runCodexAdapter(
+                    ROOT,
+                    repo,
+                    env,
+                    ["resume", sessionId, "medium"],
+                    followUp,
+                ) as ContinuityResult;
+                process.stderr.write(
+                    `  [codex-continuity:resume] status=${resumeResult.status} session=${resumeResult.session_id}\n`,
+                );
+                expect(resumeResult.status, resumeResult.reason).toBe("ok");
+                expect(resumeResult.session_id).toBe(sessionId);
+                expect(resumeResult.session_saved).toBe(true);
+                expect(resumeResult.agent_text ?? "").toContain(`CONTINUITY_TOKEN=${marker}`);
+
+                const captured = jsonLines(callsPath) as unknown as CapturedCall[];
+                expect(captured).toHaveLength(2);
+                expect(captured[0]!.args).toEqual(["exec", "-", "-C", repo, "-s", "read-only", "-c", 'model_reasoning_effort="low"', "-c", 'web_search="cached"', "--json"]);
+                expect(captured[0]!.stdin).toBe(newPrompt);
+                expect(captured[1]!.stdin).toBe(followUp);
+                expect(captured[1]!.stdin).not.toContain(marker);
+                expect(captured[1]!.cwd).toBe(repo);
+                expect(captured[1]!.args).toEqual([
+                    "exec",
+                    "resume",
+                    sessionId,
+                    "-",
+                    "-c",
+                    'sandbox_mode="read-only"',
+                    "-c",
+                    'web_search="cached"',
+                    "--json", "-c", 'model_reasoning_effort="medium"',
+                ]);
+
+                const newEvents = jsonLines(newRawPath);
+                const resumeEvents = jsonLines(resumeRawPath);
+                expect(newEvents.some((event) => event["type"] === "thread.started")).toBe(true);
+                expect(resumeEvents.some((event) => event["type"] === "thread.started")).toBe(true);
+                const commands = commandExecutions(newEvents);
+                expect(commands.length).toBeGreaterThan(0);
+                expect(commands.some((event) => String(event["command"] ?? "").includes("pwd"))).toBe(true);
+
+                const pointerAfterResume = JSON.parse(readFileSync(pointerPath, "utf8")) as Record<string, unknown>;
+                expect(pointerAfterResume["session_id"]).toBe(sessionId);
+                expect(pointerAfterResume["branch"]).toBe("feature/continuity");
+                expect(git(repo, "rev-parse", "HEAD")).toBe(fixtureHead);
+                expect(git(repo, "status", "--porcelain=v1")).toBe("");
+            } catch (error) {
+                failure = error;
+            } finally {
+                failure = captureFinalizationFailure(failure, () => {
+                    const checkoutAfter = checkoutStateSnapshot(ROOT);
+                    if (login) {
+                        reportCodexAuthBoundary({linkedAuth, ...login});
+                    } else {
+                        expect(existsSync(linkedAuth)).toBe(false);
+                    }
+                    expect(checkoutAfter).toEqual(checkoutBefore);
+                });
+                recordEval(collector, {
+                    name: "Codex new session resumes with delta only",
+                    suite: "codex continuity",
+                    passed: failure === undefined,
+                    result: {
+                        costUsd: 0,
+                        duration: Date.now() - startedAt,
+                        turnsUsed: newResult && resumeResult ? 2 : newResult ? 1 : 0,
+                        usageReported: false,
+                        exitReason: failure === undefined ? "success" : "assertion_failed",
+                        model: "local-codex-cli",
+                        toolCalls: commandExecutions(
+                            existsSync(newRawPath) ? jsonLines(newRawPath) : [],
+                        ).map(() => ({tool: "command_execution"})),
+                    },
+                    transcriptDir: logDir,
+                    ...(failure === undefined ? {} : {
+                        error: failure instanceof Error ? failure.message : String(failure),
+                    }),
+                });
+                evidenceRecorded = collector !== null;
+            }
+            if (failure !== undefined) {
+                throw failure;
+            }
         } finally {
-            failure = captureFinalizationFailure(failure, () => {
-                const checkoutAfter = checkoutStateSnapshot(ROOT);
-                if (login) {
-                    reportCodexAuthBoundary({linkedAuth, ...login});
-                } else {
-                    expect(existsSync(linkedAuth)).toBe(false);
-                }
-                rmSync(sandbox, {recursive: true, force: true});
-                expect(checkoutAfter).toEqual(checkoutBefore);
-            });
-            recordEval(collector, {
-                name: "Codex new session resumes with delta only",
-                suite: "codex continuity",
-                passed: failure === undefined,
-                result: {
-                    costUsd: 0,
-                    duration: Date.now() - startedAt,
-                    turnsUsed: newResult && resumeResult ? 2 : newResult ? 1 : 0,
-                    usageReported: false,
-                    exitReason: failure === undefined ? "success" : "assertion_failed",
-                    model: "local-codex-cli",
-                    toolCalls: commandExecutions(
-                        existsSync(newRawPath) ? jsonLines(newRawPath) : [],
-                    ).map(() => ({tool: "command_execution"})),
-                },
-                transcriptDir: logDir,
-                ...(failure === undefined ? {} : {
-                    error: failure instanceof Error ? failure.message : String(failure),
-                }),
-            });
-        }
-        if (failure !== undefined) {
-            throw failure;
+            rmSync(sandbox, {recursive: true, force: true});
+            if (!evidenceRecorded) {
+                rmSync(logDir, {recursive: true, force: true});
+            }
         }
     }, 660_000);
 });

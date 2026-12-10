@@ -66,7 +66,7 @@ function runAdapter(sessionId: string, save: boolean): Record<string, unknown> {
         encoding: "utf8",
         env: {
             ...process.env,
-            HOME: home,
+            HOME: home, TMPDIR: home,
             PARAX_STATE_ROOT: join(home, ".parax"),
             CODEX_HOME: codexHome,
             PATH: `${fakeBin}${delimiter}${process.env["PATH"] ?? ""}`,
@@ -105,13 +105,14 @@ function sessionReaderBash(): string {
 
 /**
  * 通过生成 Skill 读取会话指针
+ * @param extra 读取指针时使用的环境变量
  * @returns 子进程结果
  */
-function readThroughSkill(): {status: number | null; stdout: string; stderr: string} {
+function readThroughSkill(extra: NodeJS.ProcessEnv = {}): {status: number | null; stdout: string; stderr: string} {
     const result = spawnSync("bash", ["-c", sessionReaderBash()], {
         cwd: repo,
         encoding: "utf8",
-        env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")},
+        env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"), CODEX_SAVE_SESSION: "1", ...extra},
     });
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
@@ -220,7 +221,7 @@ describe("Codex pointer read failures", () => {
             writeFileSync(prompt, "An explicitly authorized new consultation with complete input.");
             const result = spawnSync("bash", ["-c", command!], {
                 cwd: repo, encoding: "utf8",
-                env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax"),
+                env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"),
                     CODEX_HOME: codexHome, PARAX_ROOT: ROOT, REPO_ROOT: repo,
                     PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`,
                     CODEX_API_KEY: "", OPENAI_API_KEY: "", CODEX_EFFORT: "medium",
@@ -246,15 +247,26 @@ describe("Codex pointer read failures", () => {
         expect(existsSync(sessionFile())).toBe(false);
     });
 
-    test("extra fields and non-UTC timestamps are rejected as corrupt", () => {
+    test("extra fields and RFC 3339 offsets preserve a usable pointer", () => {
         mkdirSync(join(sessionFile(), ".."), {recursive: true});
         const record = {session_id: "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c", branch: "main", saved_at: "2026-08-15T00:00:00.000Z"};
         for (const value of [{...record, extra: true}, {...record, saved_at: "2026-08-15T00:00:00+00:00"}]) {
             writeFileSync(sessionFile(), JSON.stringify(value));
             const read = readThroughSkill();
             expect(read.status, read.stderr).toBe(0);
-            expect(read.stdout.trim()).toBe("CORRUPT_SESSION");
-            expect(existsSync(sessionFile())).toBe(false);
+            expect(JSON.parse(read.stdout)).toEqual(value);
+            expect(JSON.parse(readFileSync(sessionFile(), "utf8"))).toEqual(value);
         }
     });
+});
+
+
+test("read-only consultation retains a corrupt pointer", () => {
+    mkdirSync(join(sessionFile(), ".."), {recursive: true});
+    writeFileSync(sessionFile(), "{");
+    const result = readThroughSkill({CODEX_SAVE_SESSION: "0", SLUG: "acme-widget"});
+    expect(result.status, result.stderr).toBe(0);
+    expect(result.stdout.trim()).toBe("CORRUPT_SESSION_RETAINED");
+    expect(readFileSync(sessionFile(), "utf8")).toBe("{");
+    expect(existsSync(join(home, ".parax/tmp"))).toBe(false);
 });

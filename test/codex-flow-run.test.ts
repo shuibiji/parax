@@ -144,6 +144,22 @@ describe("Codex generated Review commands", () => {
         }
     });
 
+    test("custom commit Review creates its staging directory and sends the complete selected commit", () => {
+        const prompt = join(state, "tmp", "commit.txt");
+        const content = "x".repeat(1_100_000) + "COMMIT_END";
+        writeFileSync(join(repo, "tracked.txt"), content);
+        git("add", "tracked.txt");
+        git("commit", "-qm", "change");
+        const commit = git("rev-parse", "HEAD");
+        writeFileSync(join(repo, "tracked.txt"), "later change");
+        const result = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "commit", CODEX_REF: commit,
+            CODEX_BOUNDARY: "BOUNDARY", CODEX_FOCUS: "scope", PROMPT_FILE: prompt});
+        expect(result.code, result.stderr).toBe(0);
+        const text = readFileSync(prompt, "utf8");
+        expect(text).toContain(content);
+        expect(text).not.toContain("later change");
+    });
+
     test("an unreadable diff stops without publishing a prompt", () => {
         const prompt = join(home, "prompt.txt");
         const result = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "base", CODEX_REF: "missing-ref",
@@ -170,7 +186,7 @@ describe("Codex generated state commands", () => {
     test("model recovery returns only the selected model and migration", () => {
         mkdirSync(env.CODEX_HOME!);
         const file = join(env.CODEX_HOME!, "config.toml");
-        const content = 'model = "old-model"\nother = "not-output"\n[notice.model_migrations] # model replacements\n"old-model" = "new-model"\n[other]\nvalue = "not-output"\n';
+        const content = 'model = "old-model"\nunrelated = "not-output"\n[notice.model_migrations] # model replacements\n"old-model" = "new-model"\n[other]\nvalue = "not-output"\n';
         writeFileSync(file, content);
         const result = execute(ENTRY, "## Model rejection");
         expect(result.code, result.stderr).toBe(0);
@@ -178,6 +194,20 @@ describe("Codex generated state commands", () => {
         expect(result.stdout).not.toContain("not-output");
         expect(readFileSync(file, "utf8")).toBe(content);
         expect(existsSync(join(env.CODEX_HOME!, "auth.json"))).toBe(false);
+    });
+
+    test.each(['notice.model_migrations = { old = "new" }', 'notice.model_migrations.old = "new"'])("reads valid TOML migration: %s", (table) => {
+        mkdirSync(env.CODEX_HOME!);
+        writeFileSync(join(env.CODEX_HOME!, "config.toml"), `model = "old"\n${table}\n`);
+        const result = execute(ENTRY, "## Model rejection", {HOME: undefined, CODEX_HOME: ` ${env.CODEX_HOME} `});
+        expect(result.code, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({model: "old", replacement: "new"});
+    });
+
+    test.each(["CODEX_MODE", "CODEX_TIMEOUT_MS"])("missing %s leaves the learning ledger untouched", (missing) => {
+        const result = execute(ENTRY, "### Actual timeout learning", {CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000", [missing]: ""});
+        expect(result.code).not.toBe(0);
+        expect(existsSync(join(state, "projects", "codex-flow", "learnings.jsonl"))).toBe(false);
     });
 
     test("a timeout appends a writer-owned observed learning", () => {
@@ -319,4 +349,57 @@ test("the generated mode detector passes the resolved baseline to the adapter", 
     const result = run(["bash", "-c", command]);
     expect(result.code, result.stderr).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({diff_exists: true, suggested_mode: "review"});
+});
+
+
+test("each generated invocation sends its selected prompt, scope and depth to the adapter", () => {
+    const runtime = join(home, "capture");
+    mkdirSync(join(runtime, "bin"), {recursive: true});
+    writeFileSync(join(runtime, "bin/parax-codex.ts"), `console.log(JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.text()}));`);
+    const boundary = readFileSync(ENTRY, "utf8").split("## The boundary (prepend to EVERY prompt)")[1]!
+        .split("\n## ")[0]!.split("\n").filter((line) => line.startsWith("> ")).map((line) => line.slice(2)).join(" ");
+    expect(boundary).toContain("agents/openai.yaml");
+    const consult = join(ROOT, "skills/codex/sections/consult-mode.md");
+    const challenge = join(ROOT, "skills/codex/sections/challenge-mode.md");
+    const id = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
+    for (const [file, heading, index, args, depth, tag] of [
+        [REVIEW, "### Native scoped Review", 0, ["run", "review", "high", "--base", "main"], "high", "native"],
+        [REVIEW, "### Custom Review", 1, ["run", "review", "high"], "high", "custom"],
+        [challenge, "## Step 3 — Challenge mode", 0, ["run", "challenge", "high"], "high", "challenge"],
+        [consult, "### Session continuity (consult only)", 0, ["run", "consult", "medium"], "medium", "new"],
+        [consult, "### Session continuity (consult only)", 1, ["resume", id, "medium"], "medium", "delta"],
+    ] as const) {
+        const prompt = join(home, tag + ".txt");
+        const result = join(home, tag + ".json");
+        let input = tag === "native" ? "" : `${boundary}\n\n${tag}`;
+        if (tag === "custom") {
+            const build = execute(REVIEW, "### Custom Review", {CODEX_SCOPE: "commit", CODEX_REF: "HEAD",
+                CODEX_FOCUS: tag, CODEX_BOUNDARY: boundary, PROMPT_FILE: prompt});
+            expect(build.code, build.stderr).toBe(0);
+            input = readFileSync(prompt, "utf8");
+            expect(input).toStartWith(boundary + "\n\nCustom focus: custom");
+            expect(input).toContain("+first");
+        } else {
+            writeFileSync(prompt, input);
+        }
+        const call = execute(file, heading, {PARAX_ROOT: runtime, CODEX_SCOPE: "base", CODEX_REF: "main",
+            CODEX_EFFORT: depth, CODEX_MODEL: "selected", SESSION_ID: id, PROMPT_FILE: prompt, RESULT_FILE: result}, index);
+        expect(call.code, call.stderr).toBe(0);
+        expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({args: [...args, "--model", "selected"], input});
+        expect(existsSync(state)).toBe(false);
+    }
+});
+
+
+test("entry and Consult reject a relative state root before creating staging files", () => {
+    const setup = [...readFileSync(ENTRY, "utf8").matchAll(/```bash\n([\s\S]*?)```/g)]
+        .map((match) => match[1]!).find((body) => body.includes("printf 'REPO_ROOT:"));
+    expect(setup).toBeDefined();
+    const reader = block(join(ROOT, "skills/codex/sections/consult-mode.md"), "## Step 4 — Consult mode");
+    for (const command of [setup!, reader]) {
+        const result = run(["bash", "-c", command], {PARAX_STATE_ROOT: "relative", CODEX_SAVE_SESSION: "1"});
+        expect(result.code).toBe(1);
+        expect(result.stderr).toContain("state root must be absolute");
+        expect(existsSync(join(repo, "relative"))).toBe(false);
+    }
 });
