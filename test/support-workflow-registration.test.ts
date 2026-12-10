@@ -10,6 +10,7 @@ import type {SkillRunResult} from "./helpers/session-runner.ts";
 import {
     SUPPORT_E2E_CASES,
     SUPPORT_E2E_FILE,
+    successfulLearningCalls,
     outwardCommands,
     successfulParaxCalls,
 } from "./helpers/support-e2e-cases.ts";
@@ -170,6 +171,20 @@ describe("support workflow runtime execution", () => {
             "parax-learning",
             [1],
         )).toEqual([]);
+    });
+
+    test("Learn command evidence distinguishes the query and limit from other CLI calls", () => {
+        const args = ["search", "--query", "isolated HOME", "--limit", "20"];
+        for (const [command, matches] of [
+            ['QUERY="isolated HOME"; bun "bin/parax-learning.ts" search --limit 20 --query "$QUERY"', true],
+            ['bun bin/parax-learning.ts search --query "isolated HOME" --limit 10', false],
+            ["bun bin/parax-learning.ts search --limit 20", false],
+            ["bun bin/parax-learning.ts stats", false],
+        ] as const) {
+            expect(successfulLearningCalls(wrappedParaxCall(0, command), args)).toHaveLength(matches ? 1 : 0);
+        }
+        const failed = wrappedParaxCall(1, 'bun bin/parax-learning.ts search --query "isolated HOME" --limit 20');
+        expect(successfulLearningCalls(failed, args)).toEqual([]);
     });
 
     test("Learn search rejects its write commands and accepts search", () => {

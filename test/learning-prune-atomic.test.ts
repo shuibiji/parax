@@ -132,13 +132,15 @@ describe("learning removal", () => {
         const keep = record("pattern", "keep-key", "keep", 8, "user-stated", "2026-01-02");
         const target2 = record("pitfall", "stale-key", "new", 6, "observed", "2026-01-03");
         writeFileSync(file, `${target1}\n${keep}\n${target2}\n`);
+        chmodSync(file, 0o600);
         const inode = statSync(file).ino;
 
         const result = remove({type: "pitfall", key: "stale-key"});
         expect(result.status, result.stderr).toBe(0);
-        expect(result.stdout).toContain("REMOVED: 2");
+        expect(result.stdout).toBe("REMOVED: 2\n");
         expect(readFileSync(file, "utf8")).toBe(`${keep}\n`);
         expect(statSync(file).ino).not.toBe(inode);
+        expect(statSync(file).mode & 0o777).toBe(0o600);
     });
 
     test("rejects malformed identity without changing the ledger", () => {

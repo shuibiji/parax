@@ -1,11 +1,11 @@
 /**
  * @fileoverview 管理项目经验记录的写入、删除与检索
  */
-import {appendFileSync, readFileSync, rmSync} from "node:fs";
+import {appendFileSync, closeSync, fstatSync, openSync, readFileSync, readSync, rmSync, statSync} from "node:fs";
 
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {expandTilde, hasInjection} from "../lib/jsonl-store.ts";
-import {deriveSlug, projectDir} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug, projectDir} from "./parax-slug.ts";
 
 // 支持的经验类型
 const LEARNING_TYPES = [
@@ -45,11 +45,11 @@ type LearningInput = Omit<Learning, "trusted" | "ts">;
 interface StoredLearning {
     type: string;
     key: string;
-    insight?: string;
-    confidence?: number;
+    insight?: unknown;
+    confidence?: unknown;
     source?: string;
     skill?: string;
-    files?: string[];
+    files?: unknown;
     trusted?: unknown;
     ts?: string;
     [field: string]: unknown;
@@ -67,24 +67,13 @@ const LEARNING_INPUT_FIELDS = new Set([
 ]);
 
 /**
- * 拒绝学习记录写入请求中的未知或派生字段
- * @param record 原始写入请求
- */
-function validateLearningInputFields(record: Record<string, unknown>): void {
-    const unknown = Object.keys(record).filter((field) => !LEARNING_INPUT_FIELDS.has(field));
-    if (unknown.length > 0) {
-        throw new RangeError(`learning: unknown input field ${unknown[0]}`);
-    }
-}
-
-/**
  * 返回项目经验文件路径
  *
  * @param slug 项目标识
  * @returns 经验记录文件路径
  */
 function learningsPath(slug: string): string {
-    return `${projectDir(slug)}/learnings.jsonl`;
+    return expandTilde(`${projectDir(slug)}/learnings.jsonl`);
 }
 
 /**
@@ -93,6 +82,10 @@ function learningsPath(slug: string): string {
  * @param record 不含时间戳的经验记录
  */
 function validateLearning(record: LearningInput): void {
+    const unknown = Object.keys(record).find((field) => !LEARNING_INPUT_FIELDS.has(field));
+    if (unknown !== undefined) {
+        throw new RangeError(`learning: unknown input field ${unknown}`);
+    }
     if (!LEARNING_TYPES.includes(record.type)) {
         throw new RangeError(`learning: illegal type "${record.type}"`);
     }
@@ -108,48 +101,23 @@ function validateLearning(record: LearningInput): void {
     ) {
         throw new RangeError("learning: confidence must be int 1-10");
     }
-    if (
-        typeof record.insight !== "string"
-        || record.insight.trim().length === 0
-        || record.insight.includes("\0")
-    ) {
-        throw new RangeError("learning: insight must be non-empty and contain no NUL bytes");
+    if (typeof record.insight !== "string" || !record.insight.trim()) {
+        throw new RangeError("learning: insight must be non-empty");
+    }
+    if (/[\r\n]/.test(record.insight)) {
+        throw new RangeError("learning: insight must be one line");
+    }
+    if (hasInjection(record.insight)) {
+        throw new RangeError("learning: insight contains instruction-like content, rejected");
     }
     if (record.source !== undefined && !LEARNING_SOURCES.includes(record.source)) {
         throw new RangeError("learning: illegal source");
     }
-    // 检查写入记录的文件列表
-    if (
-        record.files !== undefined
-        && (
-            !Array.isArray(record.files)
-            || record.files.some((file) =>
-                typeof file !== "string" || file.includes("\0")
-            )
-        )
-    ) {
+    if (record.files !== undefined && (!Array.isArray(record.files) || record.files.some((file) => typeof file !== "string"))) {
         throw new RangeError("learning: files must be an array of strings");
     }
-    if (
-        record.skill !== undefined
-        && (
-            typeof record.skill !== "string"
-            || record.skill.includes("\0")
-        )
-    ) {
-        throw new RangeError("learning: skill must be a string without NUL bytes");
-    }
-    // 检查所有会在检索结果中回放的自由文本字段
-    if (hasInjection(record.insight)) {
-        throw new RangeError("learning: insight contains instruction-like content, rejected");
-    }
-    for (const file of record.files ?? []) {
-        if (hasInjection(file)) {
-            throw new RangeError("learning: files entry contains instruction-like content, rejected");
-        }
-    }
-    if (record.skill && hasInjection(record.skill)) {
-        throw new RangeError("learning: skill contains instruction-like content, rejected");
+    if (record.skill !== undefined && typeof record.skill !== "string") {
+        throw new RangeError("learning: skill must be a string");
     }
 }
 
@@ -179,21 +147,21 @@ function canonicalLearning(record: Learning): Learning {
  * @param record 不含派生字段的经验记录
  */
 function logLearning(file: string, record: LearningInput): void {
-    validateLearningInputFields(record as Record<string, unknown>);
     validateLearning(record);
-    if (/[\r\n]/.test(record.insight)) {
-        throw new RangeError("learning: insight must be one line");
-    }
-    const target = expandTilde(file);
-    withFileLock(target, "parax-learning", () => {
-        const text = readLearningLedger(target);
-        const next = canonicalLearning({
-            ...record,
-            trusted: record.source === "user-stated",
-            ts: new Date().toISOString(),
-        });
-        const separator = text && !text.endsWith("\n") ? "\n" : "";
-        appendFileSync(target, `${separator}${JSON.stringify(next)}\n`, "utf8");
+    withFileLock(file, "parax-learning", () => {
+        const next = canonicalLearning({...record, trusted: record.source === "user-stated", ts: new Date().toISOString()});
+        const fd = openSync(file, "a+");
+        try {
+            const size = fstatSync(fd).size;
+            const last = Buffer.alloc(1);
+            if (size > 0) {
+                readSync(fd, last, 0, 1, size - 1);
+            }
+            const separator = size > 0 && last[0] !== 10 ? "\n" : "";
+            appendFileSync(fd, `${separator}${JSON.stringify(next)}\n`, "utf8");
+        } finally {
+            closeSync(fd);
+        }
     });
 }
 
@@ -211,9 +179,8 @@ function removeLearning(file: string, identity: {type: string; key: string}): nu
     if (typeof identity.type !== "string" || !identity.type || typeof identity.key !== "string" || !identity.key) {
         throw new RangeError("learning: remove type and key must be non-empty strings");
     }
-    const target = expandTilde(file);
-    return withFileLock(target, "parax-learning", () => {
-        const lines = readLearningLedger(target).match(/[^\n]*\n|[^\n]+$/g) ?? [];
+    return withFileLock(file, "parax-learning", () => {
+        const lines = readLearningLedger(file).match(/[^\n]*\n|[^\n]+$/g) ?? [];
         const kept = lines.filter((line) => !parseLearningLedger(line).some((record) =>
             record.type === identity.type && record.key === identity.key
         ));
@@ -222,9 +189,9 @@ function removeLearning(file: string, identity: {type: string; key: string}): nu
             return 0;
         }
         if (kept.length === 0) {
-            rmSync(target, {force: true});
+            rmSync(file, {force: true});
         } else {
-            writeFileAtomic(target, kept.join(""));
+            writeFileAtomic(file, kept.join(""), statSync(file).mode & 0o7777);
         }
         return removed;
     });
@@ -256,14 +223,13 @@ function parseLearningLedger(text: string): StoredLearning[] {
  * @returns 未改动的账本文本
  */
 function readLearningLedger(file: string): string {
-    const target = expandTilde(file);
     try {
-        return readFileSync(target, "utf8");
+        return readFileSync(file, "utf8");
     } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT") {
             return "";
         }
-        throw new Error(`learning: cannot read ledger ${target}: ${(error as Error).message}`);
+        throw new Error(`learning: cannot read ledger ${file}: ${(error as Error).message}`);
     }
 }
 
@@ -284,6 +250,15 @@ function collapseLearnings(records: readonly StoredLearning[]): StoredLearning[]
         }
     }
     return [...byKey.values()];
+}
+
+/**
+ * 读取原始分数，缺分或格式无效时按零统计
+ * @param record 可见经验记录
+ */
+function storedConfidence(record: StoredLearning): number {
+    const score = record.confidence;
+    return typeof score === "number" && Number.isFinite(score) ? score : 0;
 }
 
 /**
@@ -309,7 +284,7 @@ function learningStats(file: string): {
         byType[record.type] = (byType[record.type] ?? 0) + 1;
         const source = record.source ?? "unknown";
         bySource[source] = (bySource[source] ?? 0) + 1;
-        confidenceTotal += record.confidence ?? 0;
+        confidenceTotal += storedConfidence(record);
     }
     return {
         rawCount: text.split("\n").filter((line) => line.trim()).length,
@@ -329,7 +304,7 @@ function learningStats(file: string): {
  * @returns 用于排序和展示的有效置信度
  */
 function effectiveConfidence(record: StoredLearning, now: Date): number {
-    const confidence = record.confidence || 5;
+    const confidence = storedConfidence(record) || 5;
     const decays = record.source === "observed" || record.source === "inferred";
     if (!decays || !record.ts) {
         return confidence;
@@ -365,8 +340,8 @@ function searchLearnings(
             list = list.filter((record) => {
                 const haystacks = [
                     record.key.toLowerCase(),
-                    (record.insight ?? "").toLowerCase(),
-                    ...(record.files ?? []).map((file) => file.toLowerCase()),
+                    typeof record.insight === "string" ? record.insight.toLowerCase() : "",
+                    ...(Array.isArray(record.files) ? record.files.filter((file) => typeof file === "string").map((file) => file.toLowerCase()) : []),
                 ];
                 return tokens.some((token) => (
                     haystacks.some((haystack) => haystack.includes(token))
@@ -405,7 +380,7 @@ type LearningArgs =
     };
 
 // 经验管理参数解析结果
-export type LearningArgvParseResult =
+type LearningArgvParseResult =
     | {ok: true; value: LearningArgs}
     | {ok: false; error: string};
 
@@ -503,6 +478,27 @@ export function parseLearningArgv(
 }
 
 /**
+ * 从标准输入读取新增记录或删除身份
+ * @param cmd 当前写入命令
+ */
+function readStdinJsonObject(cmd: "log" | "remove"): Record<string, unknown> {
+    const text = readFileSync(0, "utf8").trim();
+    if (!text) {
+        throw new Error(`learning ${cmd}: empty input — JSON must come from stdin`);
+    }
+    let value: unknown;
+    try {
+        value = JSON.parse(text);
+    } catch {
+        throw new Error("learning: invalid JSON");
+    }
+    if (typeof value !== "object" || value === null || Array.isArray(value)) {
+        throw new Error(`learning: ${cmd === "log" ? "record" : "identity"} must be a JSON object`);
+    }
+    return value as Record<string, unknown>;
+}
+
+/**
  * 分派经验管理子命令
  *
  * @param argv 命令参数
@@ -515,96 +511,29 @@ function dispatch(argv: readonly string[]): number {
         return 1;
     }
     const args = parsed.value;
-    // 项目标识由工具内部推导并通过 projectDir 规范化
-    const slug = deriveSlug();
-    switch (args.cmd) {
-        case "log": {
-            // JSON 仅从标准输入读取
-            const file = learningsPath(slug);
-            let text = "";
-            try {
-                text = readFileSync("/dev/stdin", "utf8").trim();
-            } catch {
-                // 标准输入不可用
+    try {
+        assertAbsoluteStateRoot();
+        const file = learningsPath(deriveSlug());
+        switch (args.cmd) {
+            case "log":
+                logLearning(file, readStdinJsonObject("log") as LearningInput);
+                break;
+            case "remove": {
+                const identity = readStdinJsonObject("remove") as {type: string; key: string};
+                process.stdout.write(`REMOVED: ${removeLearning(file, identity)}\n`);
+                break;
             }
-            if (!text) {
-                process.stderr.write("learning log: empty input — JSON must come from stdin\n");
-                return 1;
-            }
-            let parsed: unknown;
-            try {
-                parsed = JSON.parse(text);
-            } catch {
-                process.stderr.write("learning: invalid JSON\n");
-                return 1;
-            }
-            // JSON.parse 也接受非对象值，因此需要运行时校验
-            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-                process.stderr.write("learning: record must be a JSON object\n");
-                return 1;
-            }
-            const record = parsed as Record<string, unknown>;
-            try {
-                logLearning(file, record as LearningInput);
-            } catch (error) {
-                process.stderr.write(`${(error as Error).message}\n`);
-                return 1;
-            }
-            return 0;
-        }
-        case "remove": {
-            const file = learningsPath(slug);
-            let text = "";
-            try {
-                text = readFileSync("/dev/stdin", "utf8").trim();
-            } catch {
-                // 标准输入不可用
-            }
-            if (!text) {
-                process.stderr.write("learning remove: empty input — JSON must come from stdin\n");
-                return 1;
-            }
-            let parsed: unknown;
-            try {
-                parsed = JSON.parse(text);
-            } catch {
-                process.stderr.write("learning: invalid JSON\n");
-                return 1;
-            }
-            if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-                process.stderr.write("learning: identity must be a JSON object\n");
-                return 1;
-            }
-            const identity = parsed as Record<string, unknown>;
-            try {
-                const removed = removeLearning(file, identity as {type: string; key: string});
-                process.stdout.write(`REMOVED: ${removed}\n`);
-            } catch (error) {
-                process.stderr.write(`${(error as Error).message}\n`);
-                return 1;
-            }
-            return 0;
-        }
-        case "stats": {
-            const file = learningsPath(slug);
-            try {
+            case "stats":
                 process.stdout.write(JSON.stringify(learningStats(file)));
-            } catch (error) {
-                process.stderr.write(`${(error as Error).message}\n`);
-                return 1;
-            }
-            return 0;
-        }
-        case "search": {
-            const file = learningsPath(slug);
-            try {
+                break;
+            case "search":
                 process.stdout.write(JSON.stringify(searchLearnings(file, args)));
-            } catch (error) {
-                process.stderr.write(`${(error as Error).message}\n`);
-                return 1;
-            }
-            return 0;
+                break;
         }
+        return 0;
+    } catch (error) {
+        process.stderr.write(`${(error as Error).message}\n`);
+        return 1;
     }
 }
 

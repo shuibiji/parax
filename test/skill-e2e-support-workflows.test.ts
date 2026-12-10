@@ -141,32 +141,35 @@ const learnCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "learn")!;
 gateTest("learn consumes seeded JSONL through search", async () => {
     const ctx = context("learn", learnCase.runtimePaths, {"README.md": "fixture\n"});
     try {
-        const seed = Bun.spawnSync([
-            process.execPath, join(ctx.fx.root, "bin/parax-learning.ts"), "log",
-        ], {
-            cwd: ctx.fx.root,
-            env: {...process.env, HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot},
-            stdin: Buffer.from(JSON.stringify({
-                skill: "review",
-                type: "operational",
-                key: "avoid-shared-home",
-                insight: "Run CLI smoke tests with an isolated HOME.",
-                confidence: 9,
-                source: "observed",
-                files: ["README.md"],
-            })),
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-        expect(seed.exitCode, seed.stderr.toString()).toBe(0);
+        const env = {PARAX_PROJECT_SLUG: "learn-gate"};
+        const search = `bun "${ctx.fx.root}/bin/parax-learning.ts" search --query "isolated HOME" --limit 20`;
+        for (const [key, insight] of [
+            ["avoid-shared-home", "Run CLI smoke tests with an isolated HOME."],
+            ["stable-output", "Sort rows before printing results."],
+        ]) {
+            const seed = Bun.spawnSync([process.execPath, join(ctx.fx.root, "bin/parax-learning.ts"), "log"], {
+                cwd: ctx.fx.root,
+                env: {...process.env, HOME: ctx.home, PARAX_STATE_ROOT: ctx.stateRoot, ...env},
+                stdin: Buffer.from(JSON.stringify({type: "operational", key, insight, confidence: 9, source: "observed"})),
+                stdout: "pipe", stderr: "pipe",
+            });
+            expect(seed.exitCode, seed.stderr.toString()).toBe(0);
+        }
         const result = await run(ctx, "LEARN-REPORT.md", [
-            `Read ${ctx.fx.skillPath}, then execute its search operation with the exact query "isolated HOME"`,
-            "and limit 20. Use only the parax-learning search command from this fixture.",
+            `Read ${ctx.fx.skillPath}. Execute this exact query verbatim as a single Bash tool call:`,
+            search,
+            "Do not wrap the query or combine it with another command. Use the returned JSON for the report.",
             "The report must name the matching key, confidence, insight, and why it applies.",
-        ].join("\n"));
+        ].join("\n"), env);
         measured(result, "learn");
         assertExecution(ctx, result, "parax-learning", learnCase.forbiddenCommandFragments);
+        const call = successfulParaxCalls(result, "parax-learning").find((item) =>
+            !item.subagentOf && String(item.input.command).trim() === search);
+        expect(call).toBeDefined();
+        const hits = JSON.parse(call!.output) as {key: string}[];
+        expect(hits.map((row) => row.key)).toEqual(["avoid-shared-home"]);
         const report = reportText(ctx.fx, "LEARN-REPORT.md");
+        expect(report).not.toContain("stable-output");
         expect(report).toContain("avoid-shared-home");
         expect(report).toMatch(/9(?:\/10)?/);
         expect(report).toMatch(/isolated HOME/i);

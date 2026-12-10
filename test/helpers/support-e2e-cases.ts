@@ -3,6 +3,9 @@
  */
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {join} from "node:path";
+import {isDeepStrictEqual} from "node:util";
+import {parseLearningArgv} from "../../bin/parax-learning.ts";
+import {bunScriptArgs, commandInvocations} from "./command-file-operands.ts";
 import type {EvalsTier, SkillFixture} from "./e2e-fixture.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 
@@ -120,6 +123,21 @@ export function successfulParaxCalls(
             ? accepted.has(0)
             : statuses.every((status) => accepted.has(status));
     });
+}
+
+/**
+ * 查找主会话中参数匹配且执行成功的经验命令
+ * @param result Skill 运行结果
+ * @param expected 预期子命令与参数
+ */
+export function successfulLearningCalls(result: SkillRunResult, expected: string[]): ToolCall[] {
+    const wanted = parseLearningArgv(expected);
+    return successfulParaxCalls(result, "parax-learning").filter((call) =>
+        !call.subagentOf && wanted.ok && commandInvocations(String(call.input.command)).some((argv) => {
+            const parsed = parseLearningArgv(bunScriptArgs(argv, "parax-learning.ts"));
+            return parsed.ok && isDeepStrictEqual(parsed.value, wanted.value);
+        })
+    );
 }
 
 /**

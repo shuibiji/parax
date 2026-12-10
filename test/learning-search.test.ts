@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
-let SLUG = "";
+const SLUG = "learning-search";
 let HOME = "";
 let DIR = "";
 
@@ -28,7 +28,7 @@ function daysAgo(days: number): string {
 function runSearch(...args: string[]): {status: number; stdout: string; stderr: string} {
     const child = Bun.spawnSync(["bun", "bin/parax-learning.ts", "search", ...args], {
         cwd: ROOT,
-        env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")},
+        env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: join(HOME, ".parax")},
         stdout: "pipe",
         stderr: "pipe",
     });
@@ -52,17 +52,11 @@ function search(...args: string[]): Array<Record<string, unknown>> {
 
 beforeAll(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-search-test-"));
-    SLUG = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
-        cwd: ROOT,
-        env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")},
-        stdout: "pipe",
-        stderr: "ignore",
-    }).stdout.toString().trim();
     DIR = join(HOME, ".parax", "projects", SLUG);
     mkdirSync(DIR, {recursive: true});
     const rows = [
         {type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", skill: "plan", trusted: true, ts: daysAgo(2)},
-        {type: "pattern", key: "batch-probe", insight: "inspect dependencies before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
+        {type: "pattern", key: "batch-probe", insight: "inspect watcher dependencies before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
         {type: "tool", key: "bun-flag", insight: "old wording", confidence: 5, source: "user-stated", trusted: true, ts: daysAgo(40)},
         {type: "tool", key: "bun-flag", insight: "bun test needs explicit dir", confidence: 6, source: "user-stated", trusted: true, ts: daysAgo(1)},
         {type: "operational", key: "stale-obs", insight: "ci cache misses on monday", confidence: 8, source: "observed", trusted: false, ts: daysAgo(60)},
@@ -100,14 +94,14 @@ describe("learning search flag parsing", () => {
     });
 
     test("matches any token from a multiword --query", () => {
-        const hits = search("--query", "watcher dependencies");
+        const hits = search("--query", "lags dependencies");
         expect(hits.map((row) => row.key).sort()).toEqual(["batch-probe", "race-window"]);
     });
 
     test("combines --type and --query filters", () => {
         const hits = search("--type", "pitfall", "--query", "watcher");
-        expect(hits.length).toBe(1);
-        expect(hits[0]!.key).toBe("race-window");
+        expect(search("--query", "watcher").map((row) => row.key)).toEqual(["race-window", "batch-probe"]);
+        expect(hits.map((row) => row.key)).toEqual(["race-window"]);
     });
 });
 
@@ -174,12 +168,13 @@ describe("learning visibility and score defaults", () => {
             {type: "tool", key: "floor", confidence: 1, source: "inferred", ts: daysAgo(365)},
             {type: "tool", key: "before-period", confidence: 7, source: "observed", ts: daysAgo(29)},
             {type: "tool", key: "newer-tie", confidence: 6, ts: "2026-02-01T00:00:00.000Z"},
+            {type: "tool", key: "beyond-limit", confidence: 1},
             {type: "tool", key: "older-tie", confidence: 6, ts: "2026-01-01T00:00:00.000Z"},
         ];
         try {
             writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\ninvalid\n");
             const hits = search("--limit", "100");
-            expect(hits).toHaveLength(10);
+            expect(hits).toHaveLength(11);
             expect(search("--query", "obsolete-only")).toEqual([]);
             expect(search("--query", "CURRENT-ONLY")[0]?.key).toBe("updated");
             const scores = Object.fromEntries(hits.map((row) => [row.key, row._effectiveConfidence]));
@@ -188,7 +183,7 @@ describe("learning visibility and score defaults", () => {
             const keys = hits.map((row) => row.key);
             expect(keys.indexOf("newer-tie")).toBeLessThan(keys.indexOf("older-tie"));
             expect(search("--limit", "2")).toEqual(hits.slice(0, 2));
-            expect(search()).toHaveLength(10);
+            expect(search()).toEqual(hits.slice(0, 10));
         } finally {
             writeFileSync(file, original);
         }
@@ -215,7 +210,7 @@ describe("chronological learning timestamps", () => {
             const keys = hits.map((row) => row.key);
             expect(keys.indexOf("newer-distinct")).toBeLessThan(keys.indexOf("older-distinct"));
             const stats = Bun.spawnSync(["bun", "bin/parax-learning.ts", "stats"], {
-                cwd: ROOT, env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")}, stdout: "pipe", stderr: "pipe",
+                cwd: ROOT, env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: join(HOME, ".parax")}, stdout: "pipe", stderr: "pipe",
             });
             expect(stats.exitCode, stats.stderr.toString()).toBe(0);
             expect(JSON.parse(stats.stdout.toString())).toMatchObject({rawCount: 6, visibleCount: 4, averageConfidence: 7.3});

@@ -18,10 +18,10 @@ let HOME = "";
  * @param env 环境变量覆盖值
  * @returns 子进程状态与输出
  */
-function runResult(args: string[], stdin?: string, env: Record<string, string> = {}): {status: number; stdout: string; stderr: string} {
-    const processResult = Bun.spawnSync(["bun", "bin/parax-learning.ts", ...args], {
-        cwd: ROOT,
-        env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax"), ...env},
+function runResult(args: string[], stdin?: string, env: NodeJS.ProcessEnv = {}): {status: number; stdout: string; stderr: string} {
+    const processResult = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-learning.ts"), ...args], {
+        cwd: HOME,
+        env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: "cli-contract", PARAX_STATE_ROOT: join(HOME, ".parax"), ...env},
         ...(stdin === undefined ? {} : {stdin: Buffer.from(stdin)}),
         stdout: "pipe",
         stderr: "pipe",
@@ -146,12 +146,11 @@ describe("stats summarizes visible records through the production reader", () =>
     test("returns a closed summary and rejects positional arguments", () => {
         expect(LEARNING_SUBCOMMANDS).toContain("stats");
         expect(run(["stats", "legacy-slug"])).toBe(1);
-        expect(run([
-            "log",
-        ], '{"type":"pattern","key":"stats-row","insight":"summary contract","confidence":7,"source":"observed"}'))
-            .toBe(0);
-
-        const result = runResult(["stats"]);
+        const env = {PARAX_PROJECT_SLUG: "stats-contract"};
+        const saved = runResult(["log"], JSON.stringify({type: "pattern", key: "stats-row",
+            insight: "summary contract", confidence: 7, source: "observed"}), env);
+        expect(saved.status, saved.stderr).toBe(0);
+        const result = runResult(["stats"], undefined, env);
         expect(result.status, result.stderr).toBe(0);
         const stats = JSON.parse(result.stdout) as Record<string, unknown>;
         expect(Object.keys(stats)).toEqual([
@@ -161,8 +160,8 @@ describe("stats summarizes visible records through the production reader", () =>
             "byType",
             "bySource",
         ]);
-        expect(stats.rawCount).toBeGreaterThanOrEqual(1);
-        expect(stats.visibleCount).toBeGreaterThanOrEqual(1);
+        expect(stats.rawCount).toBe(1);
+        expect(stats.visibleCount).toBe(1);
         expect(Object.keys(stats.byType as Record<string, number>)).toEqual([
             "pattern",
             "pitfall",
@@ -172,7 +171,7 @@ describe("stats summarizes visible records through the production reader", () =>
             "operational",
             "investigation",
         ]);
-        expect((stats.byType as Record<string, number>).pattern).toBeGreaterThanOrEqual(1);
+        expect((stats.byType as Record<string, number>).pattern).toBe(1);
     });
 });
 
@@ -237,15 +236,24 @@ describe("visible learning statistics", () => {
 });
 
 describe("configured Learning state root", () => {
+    test("rejects explicit empty and relative state roots before accessing a ledger", () => {
+        const input = JSON.stringify({type: "tool", key: "bad-root", insight: "sample", confidence: 8});
+        const slug = "invalid-root";
+        for (const root of ["relative-state", ""]) {
+            const env = {PARAX_STATE_ROOT: root, PARAX_PROJECT_SLUG: slug};
+            for (const cmd of LEARNING_SUBCOMMANDS) {
+                const result = runResult([cmd], cmd === "remove" ? '{"type":"tool","key":"bad-root"}' : input, env);
+                expect(result.status).toBe(1);
+                expect(result.stderr.trim()).toBe("ParaX state root must be absolute");
+            }
+            expect(existsSync(join(HOME, root || ".parax", "projects", slug))).toBe(false);
+        }
+    });
+
     test("log search stats and remove use only the current project in the configured directory", () => {
-        const slug = Bun.spawnSync(["bun", "bin/parax-slug.ts"], {
-            cwd: ROOT,
-            env: {...process.env, HOME, PARAX_STATE_ROOT: join(HOME, ".parax")},
-            stdout: "pipe",
-            stderr: "ignore",
-        }).stdout.toString().trim();
+        const slug = "cli-contract";
         const input = {type: "pattern", key: "state-local", insight: "State root contract", confidence: 8, source: "user-stated"};
-        const legacy = runResult(["log"], JSON.stringify({...input, key: "home-only"}), {PARAX_STATE_ROOT: ""});
+        const legacy = runResult(["log"], JSON.stringify({...input, key: "home-only"}), {PARAX_STATE_ROOT: undefined});
         expect(legacy.status, legacy.stderr).toBe(0);
         const homeFile = join(HOME, ".parax", "projects", slug, "learnings.jsonl");
         const before = readFileSync(homeFile, "utf8");
