@@ -204,8 +204,6 @@ describe("generated Design prose commands", () => {
     test("report creation, real Browser capture, finding, baseline, and final readback execute as generated", async () => {
         const fx = fixture();
         const text = product("skills/design-review/SKILL.md");
-        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.repo]).exitCode).toBe(0);
-        expect(Bun.spawnSync(["git", "-C", fx.repo, "config", "user.name", "Test User"]).exitCode).toBe(0);
         const portProbe = Bun.serve({
             hostname: "127.0.0.1",
             port: 0,
@@ -321,7 +319,7 @@ describe("generated Design prose commands", () => {
             const readback = json(run(fx, reader![1]!, {REPORT: reportPath}));
             expect(readback.content).toBe(finalized.content);
             expect(readback.sections).toMatchObject({"Summary": expect.stringContaining("Deferred findings: 1")});
-            expect(finalized.indexPath).toMatch(/design-audit-\d{8}-\d{6}\.md$/);
+            expect(finalized.indexPath).toMatch(/-head-design-audit-\d{8}-\d{6}\.md$/);
             expect(readFileSync(finalized.indexPath as string, "utf8")).toContain(reportPath);
             expect(existsSync(join(reportDir, "audit.json"))).toBe(false);
         } finally {

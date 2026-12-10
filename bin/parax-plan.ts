@@ -924,7 +924,7 @@ async function main(): Promise<number> {
     }
     if (bodyPath === "" || process.argv.length !== 5) {
         throw new Error(
-            "usage: parax-plan.ts <replace-review-report|replace-design-proposal|replace-design-direction> <revision.md> <body.md>",
+            `usage: parax-plan.ts ${command} <revision.md> ${command === "replace-design-proposal" ? "<input.json>" : "<body.md>"}`,
         );
     }
     // 替换计划评审报告

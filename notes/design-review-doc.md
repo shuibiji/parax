@@ -206,7 +206,7 @@ PDR 评审设计计划，HTML 把选定设计做成页面，Review 检查运行�
 
 **旧审查基线**
 
-- **来源：** 明确给出旧基线路径时直接对该文件调用 `baseline-read`。显式 Regression 只给 URL 时，从本项目已有的 `designs/design-audit-YYYYMMDD/` 日期目录确定上次同 URL 审查的 `design-baseline.json`，再读该准确文件。其他模式遇到同 URL 旧基线时也比较。
+- **来源：** 明确给出旧基线路径时，对当前项目 `designs/` 内的该文件调用 `baseline-read`，归档文件可改名。显式 Regression 只给 URL 时，从本项目已有的 `designs/design-audit-YYYYMMDD/` 日期目录确定上次同 URL 审查的 `design-baseline.json`，再读该准确文件。其他模式遇到同 URL 旧基线时也比较。
 - **正式读取的结果：** 通过 [Design Review Policy](scripts/resolvers/gen-design-review-policy.md) 的 `audit baseline-read "<selected-old-baseline.json>"` 取得旧基线全文；内容结构只在本合同 [Baseline](#review-4-3) 定义。
 - **审查时怎样使用：** 按 [Regression Baseline](#review-4-3) 在本轮 `baseline-write` 之前比较旧数据与当前页面证据。不同报告的同名 FINDING-NNN 分别判断。
 

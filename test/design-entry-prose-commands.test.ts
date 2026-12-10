@@ -169,8 +169,8 @@ function approve(fx: ReturnType<typeof fixture>, visual: string, label: string, 
     if (skill === "design-shotgun") {
         const taste = last(ok(fx, block(visual, "parax-design.ts taste approved")
             .replace("<exact approved image path>", image).replace("<confirmed reason>", "fonts: IBM Plex Sans")));
-        expect(taste.sessions.at(-1)).toMatchObject({action: "approved", variant: image, reason: "fonts: IBM Plex Sans"});
-        expect(taste.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
+        expect(taste.profile.sessions.at(-1)).toMatchObject({action: "approved", variant: image, reason: "fonts: IBM Plex Sans"});
+        expect(taste.profile.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
     } else {
         expect(existsSync(join(fx.project, "taste-profile.json"))).toBe(false);
     }
@@ -215,8 +215,8 @@ describe("generated design entry command consumption", () => {
         if (skill === "design-shotgun") {
             const rejected = last(ok(fx, block(visual, "parax-design.ts taste rejected")
                 .replace("<exact rejected image path>", images[0]!).replace("<confirmed reason>", "Needs clearer recovery")));
-            expect(rejected.sessions).toHaveLength(1);
-            expect(rejected.dimensions.fonts.rejected).toEqual([]);
+            expect(rejected.profile.sessions).toHaveLength(1);
+            expect(rejected.profile.dimensions.fonts.rejected).toEqual([]);
         }
         ok(fx, block(visual, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
         expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
@@ -248,7 +248,7 @@ describe("generated design entry command consumption", () => {
             path: join(fx.design, "variant-A.png"), direction: "Existing", notes: "Keep keyboard support"}]});
         writeFileSync(plan, original);
         const env: Record<string, string> = {PLAN_FILE: plan};
-        const explicitRead = visual.slice(visual.indexOf("# PARAX_PLAN_DEFAULT_SELECTION_END"));
+        const explicitRead = visual.slice(visual.indexOf("# PARAX_PLAN_CANDIDATE_LIST_END", visual.indexOf("## Optional Plan Writeback")));
         const before = JSON.parse(ok(fx, block(explicitRead, 'read-published "$PLAN_FILE")'), env));
         env.PLAN_TEMP = marker(ok(fx, block(visual, "parax-plan.ts prepare-revision"), env), "PLAN_TEMP");
         const initialReader = visual.slice(visual.indexOf("Retain the exact returned `PLAN_TEMP`"), visual.indexOf("Consume this latest"));

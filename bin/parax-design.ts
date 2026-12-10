@@ -1,29 +1,25 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 管理设计运行、产物、审计与设计看板守护进程
+ * @fileoverview 管理产物、审计与设计看板守护进程
  */
 import {spawn} from "node:child_process";
-import {existsSync, lstatSync, readFileSync, readdirSync, realpathSync} from "node:fs";
+import {lstatSync, readFileSync, realpathSync} from "node:fs";
 import {userInfo} from "node:os";
-import {basename, dirname, isAbsolute, join, resolve} from "node:path";
+import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
 import {collaborationPaths, paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
 
+import {PLAN_FILE_PATTERN} from "../lib/plan-artifact.ts";
 import {deriveSlug} from "./parax-slug.ts";
-import {snapshotDurablePlan} from "./parax-plan.ts";
+import {readImageMetadata} from "../lib/image-metadata.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
 import {codexAnalysis} from "./parax-visual-compare.ts";
 import {normalizeAnalysis, resultStatus} from "../lib/design-visual-comparison.ts";
 import {
-    createDesignRun,
-    listDesignRuns,
+    listDesignArtifacts,
     readDesignApproval,
     readDesignFeedback,
     writeDesignApproval,
-    DESIGN_INPUT_TYPES,
-    DESIGN_RUN_KINDS,
-    type DesignInputType,
-    type DesignRunKind,
 } from "../lib/design-artifact.ts";
 import {
     inspectDesignSystem,
@@ -59,13 +55,12 @@ import {
     stopDesignDaemon,
 } from "../lib/design-daemon-client.ts";
 import {startDesignDaemon} from "../lib/design-daemon.ts";
-import {designDaemonPaths, readDesignDaemonState} from "../lib/design-daemon-state.ts";
+import {designDaemonPaths, isProcessAlive, readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {readDesignTasteProfile, recordDesignTaste} from "../lib/design-taste.ts";
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 
 // 设计 CLI 支持的子命令
 export const DESIGN_SUBCOMMANDS = [
-    "run",
     "imagegen",
     "compare",
     "verify",
@@ -82,7 +77,6 @@ export const DESIGN_SUBCOMMANDS = [
 
 // 已解析的设计 CLI 参数
 type DesignArgs =
-    | {cmd: "run"; action: "create" | "list" | "show"}
     | {cmd: "imagegen"; brief: string; output: string}
     | {cmd: "compare"; images: string[]; output: string; serve: boolean}
     | {cmd: "verify"; mockup: string; screenshot: string}
@@ -138,17 +132,6 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     if (!(DESIGN_SUBCOMMANDS as readonly string[]).includes(cmd)) {
         return {ok: false, error: `unknown subcommand (${DESIGN_SUBCOMMANDS.join(" | ")})`};
     }
-    if (cmd === "run") {
-        const action = argv[1] ?? "";
-        if (
-            action !== "create"
-            && action !== "list"
-            && action !== "show"
-        ) {
-            return {ok: false, error: "run requires create, list, or show"};
-        }
-        return {ok: true, value: {cmd, action}};
-    }
     if (cmd === "imagegen") {
         const brief = flag(argv, "--brief");
         const output = flag(argv, "--output");
@@ -191,7 +174,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         if (argv[1] === "write" && designDir && argv[3] && argv.length === 4) {
             return {ok: true, value: {cmd, action: "write", designDir, input: argv[3]}};
         }
-        return {ok: false, error: "approval requires read <design-dir> or write <design-dir> <input.json>"};
+        return {ok: false, error: "approval requires list, read <design-dir> or write <design-dir> <input.json>"};
     }
     if (cmd === "board") {
         const action = argv[1] ?? "";
@@ -210,7 +193,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     if (cmd === "system") {
         const action = argv[1] ?? "";
-        if (action !== "check" && action !== "render" && action !== "write") {
+        if (argv.length !== 2 || (action !== "check" && action !== "render" && action !== "write")) {
             return {ok: false, error: "system requires check, render, or write"};
         }
         return {ok: true, value: {cmd, action}};
@@ -268,7 +251,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     if (cmd === "daemon") {
         const action = argv[1] ?? "status";
-        if (action !== "status" && action !== "stop") {
+        if ((action !== "status" && action !== "stop") || (argv.length > 2 && !(action === "stop" && argv.length === 3 && argv[2] === "--force"))) {
             return {ok: false, error: "daemon requires status or stop"};
         }
         return {ok: true, value: {cmd, action, force: argv.includes("--force")}};
@@ -309,7 +292,7 @@ function runtimeVersion(): string {
  * @returns 环境中指定或自动推导的项目标识
  */
 function slug(): string {
-    return process.env["SLUG"]?.trim() || deriveSlug();
+    return safeSlug(process.env.PARAX_PROJECT_SLUG?.trim() || process.env.SLUG?.trim() || deriveSlug());
 }
 
 /**
@@ -391,12 +374,23 @@ function reportInput(path: string): unknown {
 }
 
 /**
+ * 核对设计产物所在的项目和日期目录
+ * @param dir 当前操作的目录
+ */
+function checkProjectDesignDir(dir: string): void {
+    if (dirname(dir) !== join(stateRoot(), "projects", slug(), "designs") || resolve(dir) !== dir
+        || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(basename(dir))) {
+        throw new Error("expected the exact project design directory");
+    }
+}
+
+/**
  * 限制报告操作到当前项目的固定日期目录
- * @param path 主报告文件路径
+ * @param path 主报告路径
  */
 function checkProjectReport(path: string): void {
-    const designs = join(stateRoot(), "projects", safeSlug(slug()), "designs");
-    if (!isAbsolute(path) || resolve(path) !== path || dirname(dirname(path)) !== designs
+    checkProjectDesignDir(dirname(path));
+    if (resolve(path) !== path
         || !/^design-audit-\d{8}$/.test(basename(dirname(path)))
         || !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path))) {
         throw new Error("audit report requires an exact file in the current project's dated design directory");
@@ -424,22 +418,23 @@ async function daemonForProject() {
 async function openDesignBoard(url: string): Promise<void> {
     try {
         await new Promise<void>((resolve, reject) => {
-            const opener = process.platform === "darwin" ? "open" : "xdg-open";
-            const child = spawn(opener, [url], {stdio: ["ignore", "ignore", "pipe"], detached: true});
-            let stderr = "";
-            child.stderr!.setEncoding("utf8");
-            child.stderr!.on("data", (text: string) => {
-                stderr += text;
+            const opener = process.platform === "win32" ? "cmd" : process.platform === "darwin" ? "open" : "xdg-open";
+            const args = process.platform === "win32" ? ["/c", "start", '""', url] : [url];
+            const child = spawn(opener, args, {stdio: ["ignore", "ignore", "pipe"], detached: true,
+                windowsVerbatimArguments: process.platform === "win32"});
+            let diagnostic = "";
+            child.stderr.setEncoding("utf8").on("data", (chunk: string) => {
+                diagnostic += chunk;
             });
             child.once("error", reject);
-            child.once("close", (code, signal) => {
+            child.once("exit", (code, signal) => {
+                child.stderr.destroy();
                 if (code === 0) {
                     resolve();
                 } else {
-                    reject(new Error(`${opener} exited with ${signal ?? code}: ${stderr.trim()}`));
+                    reject(new Error(`${opener} exited with ${signal ?? code}: ${diagnostic.trim()}`));
                 }
             });
-            child.unref();
         });
         process.stderr.write(`BROWSER_OPENED: ${url}\n`);
     } catch (error) {
@@ -460,38 +455,16 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 2;
     }
     const args = parsed.value;
-    if (args.cmd === "run" && args.action === "list") {
-        process.stdout.write(`${JSON.stringify({runs: listDesignRuns(stateRoot(), slug())})}\n`);
-        return 0;
-    }
-    if (args.cmd === "run" && args.action === "show") {
-        const runId = requiredEnv("DESIGN_RUN_ID");
-        const matches = listDesignRuns(stateRoot(), slug()).filter((item) => item.session.runId === runId);
-        if (matches.length === 0) {
-            throw new Error(`design run not found: ${runId}`);
-        }
-        if (matches.length > 1) {
-            throw new Error(`design run ID is ambiguous: ${runId}`);
-        }
-        process.stdout.write(`${JSON.stringify(matches[0])}\n`);
-        return 0;
-    }
     if (args.cmd === "approval") {
         if (args.action === "list") {
-            const root = join(stateRoot(), "projects", safeSlug(slug()), "designs");
-            const approvals = existsSync(root) ? readdirSync(root, {withFileTypes: true})
-                .filter((entry) => entry.isDirectory() && /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(entry.name))
-                .map((entry) => join(root, entry.name))
-                .filter((designDir) => existsSync(join(designDir, "approved.json")))
-                .sort()
-                .map((designDir) => ({designDir, approval: readDesignApproval(designDir)})) : [];
+            const root = join(stateRoot(), "projects", slug(), "designs");
+            const approvals = listDesignArtifacts(root, "approved.json", (designDir) => ({
+                row: {designDir, approval: readDesignApproval(designDir)}, file: join(designDir, "approved.json"),
+            }));
             process.stdout.write(`${JSON.stringify({approvals})}\n`);
             return 0;
         }
-        if (dirname(args.designDir) !== join(stateRoot(), "projects", slug(), "designs")
-            || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(basename(args.designDir))) {
-            throw new Error("approval requires the exact project design directory");
-        }
+        checkProjectDesignDir(args.designDir);
         if (args.action === "read") {
             process.stdout.write(`${JSON.stringify(readDesignApproval(args.designDir))}\n`);
             return 0;
@@ -510,7 +483,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         if (branch.exitCode !== 0) {
             throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
         }
-        const approval = writeDesignApproval(args.designDir, value, branch.stdout.toString().trim());
+        const approval = writeDesignApproval(args.designDir, value, branch.stdout.toString().trim() || "HEAD");
         process.stdout.write(`${JSON.stringify(approval)}\n`);
         return 0;
     }
@@ -526,37 +499,13 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         }
         return 0;
     }
-    if (args.cmd === "run" && args.action === "create") {
-        const plan = optionalEnv("DESIGN_PLAN");
-        const kindValue = requiredEnv("DESIGN_KIND");
-        const inputTypeValue = requiredEnv("DESIGN_INPUT_TYPE");
-        const inputValue = requiredEnv("DESIGN_INPUT_VALUE");
-        if (!DESIGN_RUN_KINDS.includes(kindValue as DesignRunKind)) {
-            throw new Error(`DESIGN_KIND must be ${DESIGN_RUN_KINDS.join(" | ")}`);
-        }
-        if (!DESIGN_INPUT_TYPES.includes(inputTypeValue as DesignInputType)) {
-            throw new Error(`DESIGN_INPUT_TYPE must be ${DESIGN_INPUT_TYPES.join(" | ")}`);
-        }
-        const created = createDesignRun({
-            stateRoot: stateRoot(),
-            slug: slug(),
-            screen: requiredEnv("DESIGN_SCREEN"),
-            branch: requiredEnv("DESIGN_BRANCH"),
-            plan,
-            kind: kindValue as DesignRunKind,
-            input: {type: inputTypeValue as DesignInputType, value: inputValue},
-            runId: process.env["DESIGN_RUN_ID"]?.trim() || undefined,
-        });
-        process.stdout.write(`${JSON.stringify({runDir: created.runDir, session: created.session})}\n`);
-        return 0;
-    }
     if (args.cmd === "system") {
         const target = designSystemTarget();
-        const inspected = inspectDesignSystem(target);
-        if (inspected.status === "invalid") {
+        const inspected = args.action === "write" ? null : inspectDesignSystem(target);
+        if (inspected?.status === "invalid") {
             throw new Error(`invalid DESIGN.md: ${inspected.errors.join("; ")}`);
         }
-        if (args.action === "check") {
+        if (args.action === "check" && inspected) {
             if (inspected.status === "missing") {
                 process.stdout.write(`${JSON.stringify({status: "missing", target})}\n`);
                 return 0;
@@ -570,7 +519,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         }
         const staged = requiredEnv("DESIGN_SYSTEM_STAGED");
         const input = readDesignSystemInputFile(staged);
-        if (args.action === "render") {
+        if (args.action === "render" && inspected) {
             const design = renderDesignSystemInput(
                 input,
                 inspected.status === "canonical" ? inspected.design : null,
@@ -583,6 +532,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             return 0;
         }
         const approvalRunDir = optionalEnv("DESIGN_APPROVAL_RUN_DIR");
+        if (approvalRunDir) {
+            checkProjectDesignDir(approvalRunDir);
+        }
         const textApproved = optionalEnv("DESIGN_SYSTEM_TEXT_APPROVED");
         if (textApproved !== null && textApproved !== "true") {
             throw new Error("DESIGN_SYSTEM_TEXT_APPROVED must be true when provided");
@@ -605,22 +557,21 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             process.stdout.write(`${JSON.stringify({designDir: prepareFinalizedDesign(stateRoot(), slug(), args.screen)})}\n`);
             return 0;
         }
-        if (dirname(args.designDir) !== join(stateRoot(), "projects", safeSlug(slug()), "designs")) {
-            throw new Error("finalized requires the exact project design directory");
-        }
+        checkProjectDesignDir(args.designDir);
         if (args.action === "read") {
             process.stdout.write(`${JSON.stringify(readFinalizedDesign(args.designDir))}\n`);
             return 0;
         }
         const input: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(args.input))));
-        if (typeof input === "object" && input !== null && "source_plan" in input && typeof input.source_plan === "string") {
-            snapshotDurablePlan(input.source_plan);
+        if (typeof input === "object" && input !== null && "source_plan" in input && typeof input.source_plan === "string"
+            && (dirname(input.source_plan) !== dirname(dirname(args.designDir)) || !PLAN_FILE_PATTERN.test(basename(input.source_plan)))) {
+            throw new Error("finalized source_plan must name a formal Plan in the current project");
         }
         const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
         if (branch.exitCode !== 0) {
             throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
         }
-        const written = writeFinalizedDesign({designDir: args.designDir, input, stagedPath: resolve(args.stagedPath), branch: branch.stdout.toString().trim()});
+        const written = writeFinalizedDesign({designDir: args.designDir, input, stagedPath: resolve(args.stagedPath), branch: branch.stdout.toString().trim() || "HEAD"});
         process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
     }
@@ -633,6 +584,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "audit" && args.action === "baseline-read") {
+        if (!resolve(args.baselinePath).startsWith(join(stateRoot(), "projects", slug(), "designs") + sep)) {
+            throw new Error("audit baseline requires an exact file in the current project's designs directory");
+        }
         process.stdout.write(`${JSON.stringify(readDesignBaseline(args.baselinePath))}\n`);
         return 0;
     }
@@ -651,9 +605,6 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             result = writeDesignBaseline(args.reportPath);
         } else {
             const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
-            if (branch.exitCode !== 0) {
-                throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
-            }
             result = finalizeDesignReport(args.reportPath, userInfo().username, branch.stdout.toString().trim() || "HEAD");
         }
         process.stdout.write(`${JSON.stringify(result)}\n`);
@@ -669,8 +620,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     if (args.cmd === "verify") {
         const mockup = resolve(args.mockup);
         const screenshot = resolve(args.screenshot);
-        readFileSync(mockup);
-        readFileSync(screenshot);
+        for (const path of [mockup, screenshot]) {
+            if (readImageMetadata(path).mimeType !== "image/png") {
+                throw new Error(`verify requires a PNG: ${path}`);
+            }
+        }
         const compared = codexAnalysis(mockup, screenshot);
         if (!compared.analysis) {
             throw new Error(`visual verification unavailable: ${compared.reason}`);
@@ -681,10 +635,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
     }
     if (args.cmd === "compare") {
         const designDir = dirname(args.output);
+        checkProjectDesignDir(designDir);
         if (!isAbsolute(args.output) || args.output !== resolve(args.output)
             || basename(args.output) !== "design-board.html"
-            || dirname(designDir) !== join(stateRoot(), "projects", slug(), "designs")
-            || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(basename(designDir))
             || args.images.some((image) => image !== resolve(image) || dirname(image) !== designDir)) {
             throw new Error("compare requires exact image paths and design-board.html in one design directory");
         }
@@ -756,7 +709,13 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.action === "status") {
-        process.stdout.write(`${JSON.stringify({running: true, ...await designDaemonStatus(daemon)})}\n`);
+        const health = isProcessAlive(daemon.pid) ? await designDaemonStatus(daemon).catch((error) => {
+            if (error instanceof Error && error.message === "design daemon is not responding") {
+                return null;
+            }
+            throw error;
+        }) : null;
+        process.stdout.write(`${JSON.stringify(health ? {running: true, ...health} : {running: false})}\n`);
         return 0;
     }
     await stopDesignDaemon({daemon, force: args.force});

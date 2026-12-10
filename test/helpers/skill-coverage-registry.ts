@@ -360,8 +360,8 @@ export const CARVE_GUARDS: Readonly<Record<string, CarveGuard>> = Object.freeze(
         behavioral: "external",
         externalTest: "test/skill-e2e-design-shotgun.test.ts",
         staticInvariants: {
-            mustStayInSkeleton: ["## Step 0 — Select the input and form concepts"],
-            mustPrecedeStop: ["## Step 0 — Select the input and form concepts"],
+            mustStayInSkeleton: ["## Step 0: Check design capabilities", "## Step 1 — Select the input and confirm the briefs"],
+            mustPrecedeStop: ["## Step 0: Check design capabilities", "## Step 1 — Select the input and confirm the briefs"],
             mustMoveToSection: [
                 "## Exact Input and Context",
                 "## Visual Selection and Approval",

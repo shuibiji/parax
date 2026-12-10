@@ -87,14 +87,6 @@ const REVIEW_CONTRACTS: Record<string, ReviewContract> = {
         required: ["gate", "findings", "findings_fixed"],
         statuses: ["clean", "issues_found"],
     },
-    "design-review": {
-        required: [
-            "visual_status", "mode", "audit_id", "report_path",
-            "issues_found", "issues_fixed", "unresolved",
-        ],
-        optional: ["plan"],
-        statuses: ["clean", "issues_found"],
-    },
     "design-review-lite": {
         required: [
             "frontend_files", "findings", "mechanical_issues", "unresolved_visual_recommendations",
@@ -144,7 +136,6 @@ const COUNT_FIELDS = new Set([
     "consensus_confirmed",
     "consensus_disagree",
     "findings_fixed",
-    "issues_fixed",
     "frontend_files",
     "mechanical_issues",
     "unresolved_visual_recommendations",
@@ -387,7 +378,7 @@ function reviewPlanError(record: Record<string, unknown>): string {
             ? ""
             : `${type} record requires a canonical plan basename or none`;
     }
-    if (type === "design-review" || type === "qa" || type === "design-outside-voices") {
+    if (type === "qa" || type === "design-outside-voices") {
         return !hasPlan || validPlan
             ? ""
             : `plan-bound ${type} record requires a canonical plan basename`;
@@ -708,13 +699,8 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
     ) {
         return "coverage_pct must be -1 or an integer in [0, 100]";
     }
-    for (const field of [
-        "audit_id", "report_path", "version",
-    ]) {
-        const value = record[field];
-        if (value !== undefined && (typeof value !== "string" || value.trim() === "")) {
-            return `${field} must be a non-empty string`;
-        }
+    if (record["version"] !== undefined && (typeof record["version"] !== "string" || !record["version"].trim())) {
+        return "version must be a non-empty string";
     }
 
     if (record["source"] !== undefined) {
@@ -766,9 +752,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
         }
     }
     if (record["visual_status"] !== undefined) {
-        const statuses = type === "plan-design-review"
-            ? ["pass", "fail", "unchecked", "unavailable"]
-            : ["PASS", "FAIL", "UNVERIFIED", "not_applicable"];
+        const statuses = ["pass", "fail", "unchecked", "unavailable"];
         const error = enumFieldError(record, "visual_status", statuses);
         if (error) {
             return error;
@@ -782,9 +766,7 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
                 "HOLD_SCOPE",
                 "SCOPE_REDUCTION",
             ]
-            : type === "plan-eng-review"
-                ? ["FULL_REVIEW", "SCOPE_REDUCED"]
-                : ["full", "quick", "deep", "diff-aware", "regression"];
+            : ["FULL_REVIEW", "SCOPE_REDUCED"];
         const error = enumFieldError(record, "mode", modes);
         if (error) {
             return error;
@@ -977,22 +959,6 @@ function reviewRecordShapeError(record: Record<string, unknown>): string {
                 : "clean";
         if (record["status"] !== expected) {
             return `codex-review status must be ${expected} for its gate and findings`;
-        }
-    }
-    if (type === "design-review") {
-        if ((record["issues_fixed"] as number) > (record["issues_found"] as number)) {
-            return "design-review issues_fixed must not exceed issues_found";
-        }
-        if ((record["unresolved"] as number) > (record["issues_found"] as number)) {
-            return "design-review unresolved must not exceed issues_found";
-        }
-        const cleanVisual = record["visual_status"] === "PASS"
-            || record["visual_status"] === "not_applicable";
-        const expected = record["unresolved"] === 0 && cleanVisual
-            ? "clean"
-            : "issues_found";
-        if (record["status"] !== expected) {
-            return `design-review status must be ${expected} for its unresolved and visual status`;
         }
     }
     if (type === "ship") {

@@ -8,11 +8,13 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
+    statSync,
     symlinkSync,
+    utimesSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -202,7 +204,7 @@ describe("design CLI v2", () => {
         });
         expect(written.content).toBe(readFileSync(staged, "utf8"));
         expect(json(fx, ["finalized", "read", designDir])).toEqual(written);
-        expect(json(fx, ["finalized", "list"])).toEqual({finalized: [written]});
+        expect(json(fx, ["finalized", "list"])).toEqual({finalized: [{designDir, metadata: written.metadata, mtimeMs: statSync(join(designDir, "finalized.jsx")).mtimeMs}]});
         writeFileSync(join(designDir, "finalized.jsx"), "export default function Page() { return <main>User edit</main>; }");
         expect(json(fx, ["finalized", "read", designDir]).content).toContain("User edit");
         const outside = run(fx, ["finalized", "read", join(fx.root, "designs/dashboard-20260923")]);
@@ -213,52 +215,59 @@ describe("design CLI v2", () => {
         expect(run(fx, ["finalized", "list"]).exitCode).toBe(1);
     });
 
-    test("creates HTML runs with an exact input descriptor", () => {
+    test("orders approval records by file mtime and reports damaged siblings", () => {
         const fx = fixture();
-        const created = json(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Dashboard",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "html",
-            DESIGN_INPUT_TYPE: "description",
-            DESIGN_INPUT_VALUE: "Explore a compact dashboard",
-            DESIGN_RUN_ID: "html-dashboard",
-        });
-        expect(created.session).toMatchObject({
-            version: 2,
-            kind: "html",
-            input: {type: "description", value: "Explore a compact dashboard"},
-            plan: null,
-        });
-
-        const rejected = run(fx, ["run", "create"], {
-            DESIGN_SCREEN: "Missing input",
-            DESIGN_BRANCH: "main",
-            DESIGN_KIND: "html",
-            DESIGN_RUN_ID: "missing-input",
-        });
-        expect(rejected.exitCode).toBe(1);
-        expect(rejected.stderr).toMatch(/DESIGN_INPUT/i);
+        const first = approvedDirectory(fx);
+        const second = join(dirname(first), "zeta-20260824");
+        mkdirSync(second);
+        writeFileSync(join(second, "approved.json"), readFileSync(join(first, "approved.json")));
+        writeFileSync(join(second, "variant-A.png"), TINY_PNG);
+        for (const [time, expected] of [[50, [first, second]], [100, [second, first]]] as const) {
+            utimesSync(join(first, "approved.json"), 100, 100);
+            utimesSync(join(second, "approved.json"), time, time);
+            const listed = json(fx, ["approval", "list"]).approvals as {designDir: string; mtimeMs: number}[];
+            expect(listed.map(({designDir, mtimeMs}) => [designDir, mtimeMs])).toEqual(
+                expected.map((dir) => [dir, (dir === first ? 100 : time) * 1000]),
+            );
+        }
+        writeFileSync(join(second, "approved.json"), "{}");
+        const mixed = run(fx, ["approval", "list"]);
+        expect(mixed.exitCode).toBe(0);
+        expect(mixed.stderr).toContain(second);
+        expect(JSON.parse(mixed.stdout).approvals.map((row: {designDir: string}) => row.designDir)).toEqual([first]);
+        writeFileSync(join(first, "approved.json"), "{}");
+        expect(run(fx, ["approval", "list"]).exitCode).toBe(1);
     });
 
-    test("lists and shows validated identities without selecting the newest run", () => {
+    test("uses the selected project for both approval and root system publication", () => {
         const fx = fixture();
-        for (const [id, screen] of [["first-run", "First"], ["second-run", "Second"]] as const) {
-            json(fx, ["run", "create"], {
-                DESIGN_SCREEN: screen,
-                DESIGN_BRANCH: "main",
-                DESIGN_KIND: "html",
-                DESIGN_INPUT_TYPE: "description",
-                DESIGN_INPUT_VALUE: `${screen} direction`,
-                DESIGN_RUN_ID: id,
-            });
+        const dir = approvedDirectory(fx);
+        const staged = join(fx.root, "input.json");
+        writeFileSync(staged, JSON.stringify(designInput("Project")));
+        const env = {PARAX_PROJECT_SLUG: "other", DESIGN_APPROVAL_RUN_DIR: dir, DESIGN_SYSTEM_STAGED: staged};
+        for (const args of [["approval", "read", dir], ["system", "write"], ["finalized", "read", dir],
+            ["compare", "--images", join(dir, "variant-A.png"), "--output", join(dir, "design-board.html")]]) {
+            expect(run(fx, args, env).stderr).toContain("exact project design directory");
         }
-        const listed = json(fx, ["run", "list"]) as {runs: Array<{session: {runId: string}}>};
-        expect(listed.runs.map((item) => item.session.runId)).toEqual(["first-run", "second-run"]);
-        const shown = json(fx, ["run", "show"], {DESIGN_RUN_ID: "first-run"});
-        expect(shown.session).toMatchObject({runId: "first-run", screen: "First"});
-        const missing = run(fx, ["run", "show"], {DESIGN_RUN_ID: "not-present"});
-        expect(missing.exitCode).toBe(1);
-        expect(missing.stderr).toMatch(/not found/i);
+        expect(existsSync(join(fx.root, "DESIGN.md"))).toBe(false);
+        expect(run(fx, ["approval", "list"], {PARAX_PROJECT_SLUG: "../other"}).stderr).toContain("invalid project slug");
+    });
+
+    test("records HEAD for approval and finalized writes from a detached checkout", () => {
+        const fx = fixture();
+        const dir = approvedDirectory(fx);
+        const repo = join(fx.root, "detached");
+        expect(Bun.spawnSync(["git", "clone", "-q", "--shared", "--no-checkout", ROOT, repo]).exitCode).toBe(0);
+        expect(Bun.spawnSync(["git", "-C", repo, "checkout", "-q", "--detach", "HEAD"]).exitCode).toBe(0);
+        fx.root = repo;
+        expect(json(fx, ["approval", "write", dir, join(fx.stateRoot, "tmp/approval.json")]).branch).toBe("HEAD");
+        const designDir = json(fx, ["finalized", "prepare", "detached"]).designDir as string;
+        const input = join(fx.stateRoot, "tmp/input.json");
+        const staged = join(fx.stateRoot, "tmp/page.html");
+        writeFileSync(input, JSON.stringify({source_mockup: null, source_plan: null, mode: "freeform", framework: "vanilla",
+            screen: "detached", iterations: 0, pretext_tier: "Simple layout"}));
+        writeFileSync(staged, "<main>Detached</main>");
+        expect(json(fx, ["finalized", "write", designDir, input, staged]).metadata).toMatchObject({branch: "HEAD"});
     });
 
     test("checks and writes DESIGN.md through the exact five-field approval", () => {

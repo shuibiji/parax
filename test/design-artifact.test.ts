@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证设计运行、看板反馈和五字段批准产物
+ * @fileoverview 验证看板反馈和五字段批准产物
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -15,8 +15,6 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {
-    createDesignRun,
-    listDesignRuns,
     readDesignApproval,
     readDesignFeedback,
     writeDesignApproval,
@@ -138,89 +136,21 @@ describe("design run artifacts", () => {
         expect(readFileSync(image)).toEqual(TINY_PNG);
     });
 
-    test("preserves invalid approval bytes on strict read and write failure", () => {
+    test("accepts reformatted approvals and replaces a damaged record after confirmation", () => {
         const root = stateRoot();
-        const image = join(root, "variant-A.png");
-        writeFileSync(image, TINY_PNG);
+        writeFileSync(join(root, "variant-A.png"), TINY_PNG);
         const input = {approved_variant: "A", feedback: "Use A", screen: "Dashboard"};
         const approval = writeDesignApproval(root, input, "main");
-        const canonical = `${JSON.stringify(approval, null, 2)}\n`;
         const path = join(root, "approved.json");
-        const mutations = [
-            canonical.slice(0, -1),
-            `${canonical}\n`,
-            canonical.replaceAll("\n", "\r\n"),
-            `${JSON.stringify(Object.fromEntries(Object.entries(approval).reverse()), null, 2)}\n`,
-            ...[
-                {...approval, unexpected: true},
-                {...approval, approved_variant: "I"},
-                {...approval, feedback: ""},
-                {...approval, screen: ""},
-                {...approval, branch: ""},
-                {...approval, date: "not-a-date"},
-            ].map((value) => `${JSON.stringify(value, null, 2)}\n`),
-        ];
-        for (const mutation of mutations) {
-            expect(mutation).not.toBe(canonical);
-            writeFileSync(path, mutation);
-            expect(() => readDesignApproval(root)).toThrow(/approval|canonical/i);
-            expect(() => writeDesignApproval(root, input, "main")).toThrow(/approval|canonical/i);
-            expect(readFileSync(path, "utf8")).toBe(mutation);
-            expect(readFileSync(image)).toEqual(TINY_PNG);
+        writeFileSync(path, JSON.stringify(Object.fromEntries(Object.entries(approval).reverse())));
+        expect(readDesignApproval(root)).toEqual(approval);
+        for (const patch of [{unexpected: true}, {approved_variant: "I"}, {feedback: ""}, {screen: ""}, {branch: ""}, {date: "invalid"}]) {
+            writeFileSync(path, JSON.stringify({...approval, ...patch}));
+            expect(() => readDesignApproval(root)).toThrow();
+            const saved = writeDesignApproval(root, input, "main");
+            expect(readDesignApproval(root)).toEqual(saved);
         }
-    });
 
-    test("rejects non-canonical session bytes in family reads", () => {
-        const root = stateRoot();
-        const created = createDesignRun({
-            stateRoot: root,
-            slug: "owner-repo",
-            screen: "Dashboard",
-            branch: "main",
-            kind: "html",
-            input: {type: "description", value: "Dashboard prototype"},
-            runId: "canonical-session",
-            now: new Date("2026-08-22T12:34:56.000Z"),
-        });
-        const path = join(created.runDir, "session.json");
-        const canonical = readFileSync(path, "utf8");
-        const value = JSON.parse(canonical) as Record<string, unknown>;
-        const reordered = JSON.stringify({runId: value.runId, ...value}, null, 2) + "\n";
-        const mutations = [
-            canonical.slice(0, -1),
-            `${canonical}\n`,
-            canonical.replaceAll("\n", "\r\n"),
-            reordered,
-        ];
-
-        for (const mutation of mutations) {
-            expect(mutation).not.toBe(canonical);
-            writeFileSync(path, mutation);
-            expect(() => listDesignRuns(root, "owner-repo")).toThrow(/canonical|bytes|session/i);
-            expect(readFileSync(path, "utf8")).toBe(mutation);
-            writeFileSync(path, canonical);
-        }
-    });
-
-    test("strictly parses every formal run candidate", () => {
-        const root = stateRoot();
-        const malformed = join(
-            root,
-            "projects/owner-repo/designs/broken-20260822-123656-formal-run",
-        );
-        mkdirSync(malformed, {recursive: true});
-        writeFileSync(join(malformed, "session.json"), "{}\n");
-        expect(() => listDesignRuns(root, "owner-repo")).toThrow(/session/i);
-        expect(() => createDesignRun({
-            stateRoot: root,
-            slug: "owner-repo",
-            screen: "Next",
-            branch: "main",
-            kind: "html",
-            input: {type: "description", value: "Dashboard prototype"},
-            runId: "next-run",
-            now: new Date("2026-08-22T12:37:56.000Z"),
-        })).toThrow(/session/i);
     });
 
     test("rejects malformed stored feedback instead of treating it as absent", () => {
@@ -238,28 +168,10 @@ describe("design run artifacts", () => {
         };
         writeDesignFeedback(root, feedback);
         const path = join(root, "feedback-pending.json");
-        const malformed = readFileSync(path, "utf8").replaceAll("\n", "\r\n");
-        writeFileSync(path, malformed);
-        expect(() => readDesignFeedback(root, boardId)).toThrow(/feedback|canonical|bytes/i);
-        expect(() => readDesignFeedback(root, "b-20260822-150000-other")).toThrow(/feedback|canonical|bytes/i);
-        expect(readFileSync(path, "utf8")).toBe(malformed);
+        writeFileSync(path, JSON.stringify(feedback));
+        expect(readDesignFeedback(root, boardId)).toEqual(feedback);
+        writeFileSync(path, JSON.stringify({...feedback, ratings: {Z: 99}}));
+        expect(() => readDesignFeedback(root, boardId)).toThrow(/rating/i);
+        expect(readDesignFeedback(root, "b-20260822-150000-other")).toBeNull();
     });
-
-    test("rejects non-canonical project and run identities before allocation", () => {
-        const root = stateRoot();
-        const base = {
-            stateRoot: root,
-            screen: "Dashboard",
-            branch: "main",
-            kind: "html" as const,
-            input: {type: "description" as const, value: "Dashboard prototype"},
-        };
-        expect(() => createDesignRun({...base, slug: "Owner Repo", runId: "valid-run"}))
-            .toThrow(/slug|canonical/i);
-        expect(() => createDesignRun({...base, slug: "owner-repo", runId: "Run_A"}))
-            .toThrow(/run ID|canonical/i);
-        expect(() => listDesignRuns(root, "Owner Repo")).toThrow(/slug|canonical/i);
-        expect(existsSync(join(root, "projects", "unknown"))).toBe(false);
-    });
-
 });

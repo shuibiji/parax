@@ -670,12 +670,7 @@ again).
   Plan, keep only records whose `plan` matches its basename (records from a different plan and
   standalone records with `plan: "none"` are excluded — the basename is what prevents cross-plan
   misattribution). Without a current Plan, keep only this branch's records without a Plan binding.
-- `design-review` — with a current Plan, keep only rows whose `plan` matches it; without a
-  current Plan, keep only branch-scoped rows with no Plan binding. Preserve the exact audit/report
-  pointer in the displayed row.
-- `outside-voice` — a row with a `plan` field belongs only to that exact Plan. Exclude rows
-  bound to another Plan, and exclude all Plan-bound rows when no Plan is selected. Rows without
-  a `plan` field are branch-scoped; keep only those from the current branch.
+- `outside-voice` belongs to its exact Plan. Exclude it when no Plan is selected or its Plan differs.
 - `design-review-lite` / `adversarial-review` / `codex-review` — these carry NO `plan` field;
   they are branch-scoped by nature. Use records from this branch.
 
@@ -685,8 +680,7 @@ Keep all scoped records from the last seven days for run counts and clearance. S
 review) and `plan-eng-review` (plan-stage engineering review), and append "(DIFF)" or "(PLAN)" to the
 status. The Plan Review row shows `plan-review`. For the Design Review row, show whichever is more
 recent between `plan-design-review` (full Plan design review) and `design-review-lite` (code-level
-check), and append "(FULL)" or "(LITE)". The Plan Case Review row shows `plan-case-review`, and the
-Page Design Review row shows `design-review` (running-page audit). For the Adversarial row, show
+check), and append "(FULL)" or "(LITE)". The Plan Case Review row shows `plan-case-review`. For the Adversarial row, show
 whichever is more recent between `adversarial-review` and `codex-review`. The Outside Voice row
 shows `outside-voice`. Runs counts the fresh scoped records of the row's types.
 
@@ -714,7 +708,6 @@ cross-voice data). They get no table row and no consumer gates on them.
 | Plan Review        | 1    | 2026-03-16 15:00    | clean        | no       |
 | Design Review      | 1    | 2026-03-16 16:08    | clean (LITE) | no       |
 | Plan Case Review   | 0    | —                   | —            | no       |
-| Page Design Review | 1    | 2026-03-16 16:00    | issues_found | no       |
 | Adversarial        | 1    | 2026-03-16 16:05    | clean        | no       |
 | Outside Voice      | 1    | 2026-03-16 15:01    | clean        | no       |
 +===========================================================================+

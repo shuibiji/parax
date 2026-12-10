@@ -2,14 +2,13 @@
  * @fileoverview 校验并执行质量验证记录，保存可追溯证据
  */
 import {spawnSync} from "node:child_process";
-import {existsSync, realpathSync} from "node:fs";
+import {existsSync, realpathSync, statSync} from "node:fs";
 import path, {basename, dirname, isAbsolute, join} from "node:path";
 
 import {validateBrowserNavigationUrl} from "./browser-commands.ts";
 import {
     readQaRun,
     redactText,
-    referenceQaVisualEvidence,
     writeQaEvidence,
     type QaAssertionResult,
     type QaExecutionKind,
@@ -760,7 +759,11 @@ async function visualRecord(
         overall: artifact.overall,
         visualArtifact: artifactPath,
     });
-    const visual = referenceQaVisualEvidence(context.runDir, artifactPath);
+    const path = realpathSync(artifactPath);
+    if (!inside(visualDir, path)) {
+        throw new Error("QA visual evidence must stay inside the run visual directory");
+    }
+    const visual = {kind: "visual" as const, path, bytes: statSync(path).size};
     if (artifact.overall === "UNVERIFIED") {
         return {
             id: spec.id,

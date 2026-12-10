@@ -918,8 +918,7 @@ Report changed paths and the first unfinished step on failure.
 Generate the images one by one in order, finishing each output before the next. When a call is
 rate-limited, wait a few seconds and retry, at most 3 times. Inspect each image after it is generated.
 
-Preserve labels even when the input order changes. Use only exact successful output paths from this round,
-or the explicit Revisit list; a preexisting file is not proof of this call's success.
+Preserve labels even when the input order changes. Use only exact successful output paths from this round; a preexisting file is not proof of this call's success.
 Generate A, B and C before publishing the Board. If generation still fails
 after the allowed retries, report the unfinished item and offer to regenerate it. Do not publish a smaller comparison.
 
@@ -984,8 +983,7 @@ printf '%s\n' "$DESIGN_FEEDBACK"
 ```
 
 The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
-`null`. It strictly parses other-Board files before ignoring them and does not delete them. A bad
-file stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
+`null`. It reads without a lock and checks boardId first. Skip another Board’s record without checking its feedback fields. Invalid current feedback stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
 Stop if a supplied rating, choice, comment key, or `more_like_<variant>` reference names a label outside the retained set.
 
 - `regenerated:false`: consume `preferred`, all ratings (0 means unscored), actual comments,
@@ -998,7 +996,7 @@ Stop if a supplied rating, choice, comment key, or `more_like_<variant>` referen
   waiting. A direct reply needs no feedback file.
 
 For a pending regeneration, consume and delete only the current request after retaining its full
-feedback, original briefs, original labels, and any explicitly agreed removal:
+feedback, original briefs and original labels:
 
 ```bash
 rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
@@ -1049,7 +1047,7 @@ Use Write at that exact path with only these three fields:
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
 ```
 
-Save the approval and use the verified object returned by the writer:
+Save the approval and use the object returned by the writer:
 
 ```bash
 DESIGN_APPROVAL=$(bun "${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT") || exit $?

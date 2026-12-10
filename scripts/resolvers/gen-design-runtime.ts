@@ -19,6 +19,15 @@ export function genDesignRuntime(ctx: BuildContext, rawMode?: string): string {
 }
 
 /**
+ * 在探索入口检查本轮的图片生成能力
+ * @param ctx 当前宿主的构建上下文
+ */
+export function genDesignCapability(ctx: BuildContext): string {
+    return ctx.hostName === "codex" ? "Check the current host's built-in `$imagegen` skill and retain its availability."
+        : "Run `command -v codex` and retain its result for image generation.";
+}
+
+/**
  * 生成三个设计入口在视觉阶段使用的后端与检查规则
  * @param ctx 包含当前 Skill 和宿主的构建上下文
  */
@@ -68,7 +77,7 @@ variant failed, switch to generating them one by one in order and tell the user.
         : consultation
             ? `Dispatch generation for all of the images together, each with its own complete brief and exact
 target path. When a call is rate-limited, wait a few seconds and retry it, at most 3 times. Then
-inspect every image.`
+inspect every image; when inspection fails, regenerate once and inspect again.`
             : `Generate the images one by one in order, finishing each output before the next. When a call is
 rate-limited, wait a few seconds and retry, at most 3 times. Inspect each image after it is generated.`;
     return `### Design Setup
@@ -96,8 +105,7 @@ Report changed paths and the first unfinished step on failure.
 
 ${generation}
 
-Preserve labels even when the input order changes. Use only exact successful output paths from this round,
-or the explicit Revisit list; a preexisting file is not proof of this call's success.
+Preserve labels even when the input order changes. Use only exact successful output paths from this round${shotgun ? ", or the explicit Revisit list" : ""}; a preexisting file is not proof of this call's success.
 ${failure}
 
 Read every actual image and compare it with its full brief: headings, labels and body copy are legible
@@ -129,15 +137,13 @@ than asking again. This may happen before any final choice, including before reg
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" taste rejected "<exact rejected image path>" --reason '<confirmed reason>' || exit $?
-bun "\${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 \`\`\`
 
 For either Taste command, pass the confirmed reason as one single-quoted Bash argument. Write an
 apostrophe as \`'\\''\`. Omit \`--reason\` when no reason was confirmed. Only actual \`fonts: ...; colors: ...; layouts: ...;
 aesthetics: ...\` clauses supply dimensions; ordinary text or no reason records only the session.
-\`taste show\` returns the liked and explicitly disliked fonts, colors, layouts, and aesthetics, with
-confidence decayed at read time. Non-selection, low ratings, failed images, and regeneration do not by
-themselves mean rejection. If the Taste write or read fails, report the error,
+Use the returned Taste result. Non-selection, low ratings, failed images, and regeneration do not by
+themselves mean rejection. If the Taste write fails, report the error,
 keep the rejection and continue with regeneration or final confirmation.
 ` : "";
     const approved = taste ? `
@@ -151,15 +157,14 @@ bun "\${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 When the approved choice conflicts with an existing strong preference, explain the conflict and ask
 the user whether to update the long-term preference or use this choice only this time. Only this
 time: keep the saved approval and write no Taste. Update, or no conflict: record the approval with the
-exact selected PNG and read it back:
+exact selected PNG:
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" taste approved "<exact approved image path>" --reason '<confirmed reason>' || exit $?
-bun "\${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 \`\`\`
 
 The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
-not record another approval session. If the conflict check, Taste write, or readback fails, report
+not record another approval session. If the conflict check or Taste write fails, report
 its error, skip the remaining Taste operation and return the approved image. Do not update preferences
 without the conflict check.
 ` : "";
@@ -216,8 +221,7 @@ printf '%s\\n' "$DESIGN_FEEDBACK"
 \`\`\`
 
 The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
-\`null\`. It strictly parses other-Board files before ignoring them and does not delete them. A bad
-file stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
+\`null\`. It reads without a lock and checks boardId first. Skip another Board’s record without checking its feedback fields. Invalid current feedback stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
 Stop if a supplied rating, choice, comment key, or \`more_like_<variant>\` reference names a label outside the retained set.
 
 - \`regenerated:false\`: consume \`preferred\`, all ratings (0 means unscored), actual comments,
@@ -230,7 +234,7 @@ Stop if a supplied rating, choice, comment key, or \`more_like_<variant>\` refer
   waiting. A direct reply needs no feedback file.
 ${rejection}
 For a pending regeneration, consume and delete only the current request after retaining its full
-feedback, original briefs, original labels, and any explicitly agreed removal:
+feedback, original briefs and original labels${taste ? ", and any explicitly agreed removal" : ""}:
 
 \`\`\`bash
 rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
@@ -279,7 +283,7 @@ Use Write at that exact path with only these three fields:
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
 \`\`\`
 
-Save the approval and use the verified object returned by the writer:
+Save the approval and use the object returned by the writer:
 
 \`\`\`bash
 DESIGN_APPROVAL=$(bun "\${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT") || exit $?

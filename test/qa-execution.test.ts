@@ -2,7 +2,7 @@
  * @fileoverview 验证 QA 命令、HTTP、浏览器和视觉执行边界
  */
 import {afterEach, describe, expect, spyOn, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path, {basename, dirname, join, win32} from "node:path";
 
@@ -642,7 +642,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         });
 
         expect(record.status).toBe("PASS");
-        expect(record.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
+        expect(record.evidence[1]).toEqual({kind: "visual", path: realpathSync(artifactPath), bytes: statSync(artifactPath).size});
     });
 
     test("keeps an error-only visual compare receipt unverified without finalizing the open artifact", async () => {

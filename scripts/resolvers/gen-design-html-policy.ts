@@ -8,10 +8,12 @@ import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
  *
  * 由 design-html 消费
  * @param hostName 目标宿主名称
+ * @param stage 当前原型阶段
  * @returns 单页原型规则
  */
-export function genDesignHtmlPolicy(hostName: string): string {
-    return `## HTML Prototype Policy
+export function genDesignHtmlPolicy(hostName: string, stage = "source"): string {
+    if (stage === "source") {
+        return `## HTML Prototype Policy
 
 Build one page per invocation. An exact source named by the user or an exact \`PLAN_FILE\`
 carried by the current workflow takes precedence. Do not replace it with a discovered file.
@@ -36,7 +38,7 @@ find "\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/" -mindepth 2 -m
 Use the Plan selection block once for the current branch's formal Plan when applicable.
 Select the most recently modified applicable approval by its \`approved.json\`, finalized page by
 its \`metadata.html_file\`, and variant by its PNG. The variant listing is discovery, never image approval.
-Successful empty results are normal. If find returns no candidate output and its diagnostic says the
+Each list row includes the approval or finalized metadata, the exact design directory, and the selected file’s \`mtimeMs\`. The newest applicable file comes first (later full path first on ties). Read full page content only after selection. Successful empty results are normal. If find returns no candidate output and its diagnostic says the
 exact query root is missing, silently skip variant discovery. For any other lookup failure, report the
 original diagnostic and keep successful results and explicit choices. Use a default branch only when its conditions are known:
 in particular, a failed approval lookup does not establish the absence required for B or C.
@@ -55,7 +57,7 @@ report it and skip only work that needs the root system, including export. Do no
   if present. If a variant is available, read it for visual context and show the candidate PNG inline
   before asking the user to choose a source. The variant is still unapproved. Offer \`/parax-design-shotgun\`
   or a user-supplied PNG. Offer direct Plan-to-HTML only when a formal Plan is available.
-- **Case C: neither approval, Plan nor variants.** Offer preceding design work or a
+- **Case C: neither approval, Plan nor variants.** Offer preceding design work (\`/parax:design-consultation\`, \`/parax:design-shotgun\`, or \`/parax:plan-design-review\`) or a
   freeform description. A prior prototype alone does not trigger Evolve automatically.
 
 If the user chooses Shotgun in Case B or a design skill in Case C, tell them which skill to run
@@ -90,9 +92,10 @@ Retain the returned \`designDir\` as \`DESIGN_DIR\`. Analyze the exact source in
 spacing, components, hierarchy and layout. Define the primary interaction, key states, keyboard path,
 accessible names and acceptance checks before generating.
 When building a new page from an approved PNG, match its layout and dimensions rather than changing them to simplify the code.
-Honor the user's requested changes and use the applicable root design tokens for system-wide styles.
-
-### Pretext and preview
+Honor the user's requested changes and use the applicable root design tokens for system-wide styles.`;
+    }
+    if (stage === "build") {
+        return `### Pretext and preview
 
 First choose the Pretext layout tier from the page type and state why, with the API it actually needs:
 Simple layout or Card/grid uses \`prepare\` plus \`layout\`; Chat/messaging uses \`prepareWithSegments\`
@@ -128,7 +131,7 @@ and the component can import it. Otherwise, explain the package and lockfile cha
 \`@chenglou/pretext@0.0.8\` with the package manager that matches the project's lockfile.
 Use bun, pnpm, or yarn for their respective lockfiles. Otherwise use npm, including when the project
 has only a package-lock.json or has no lockfile. Use an exact dependency version and import from \`@chenglou/pretext\`. Keep the
-component in the design directory; do not attach a business route unless the user later chooses Copy.
+component in the design directory. Resolve its imports from the owning project package: configure the preview bundler to resolve dependencies from that package’s node_modules even when the importing file lives outside the project; do not attach a business route unless the user later chooses Copy.
 
 Pretext signatures:
 - \`prepare(text, font, options?)\` and \`layout(prepared, maxWidth, lineHeight)\` for measurements.
@@ -141,9 +144,10 @@ Pretext signatures:
 Do not invent x/y/state properties.
 Wait for \`document.fonts.ready\`, rerun on \`ResizeObserver\`, and observe editable text changes with
 \`MutationObserver\`. In standalone HTML, make text editable with \`contenteditable\` and have the observer
-prepare the changed text again and lay it out using the selected Pretext tier. Preserve dark-mode intent and respect \`prefers-reduced-motion\`.
-
-${genBrowserCapabilityProbe("design-html", hostName)}
+prepare the changed text again and lay it out using the selected Pretext tier. Preserve dark-mode intent and respect \`prefers-reduced-motion\`.`;
+    }
+    if (stage === "preview") {
+        return `${genBrowserCapabilityProbe("design-html", hostName)}
 
 Compile framework code before previewing it; component source is not a webpage. When the browser
 is available, load the staged page for verification
@@ -162,13 +166,14 @@ standalone HTML, temporarily lengthen the text in one editable element and check
 Restore that element's original text. Fix any issues found in the exact staged file and repeat affected checks.
 Open the actual preview for the user and give its exact address: a local HTTP server or the staged file for vanilla,
 the actual rendered preview URL for framework code.
-Before asking for feedback the first time, show any available viewport screenshots inline.
-Before each feedback question, show the actual preview and the adopted PNG inline for comparison.
-With no adopted image, skip the picture. Use the same order after local edits and on Iterate more.
+Follow the preview section for inline evidence and feedback.
 Count only actual refinements after initial generation in this invocation. When the user approves the page, proceed to Save.
-After ten refinements, ask whether to continue or finish only if the user has not already decided.
-
-### Save and handoff
+After ten refinements, ask whether to continue or finish only if the user has not already decided.`;
+    }
+    if (stage !== "save") {
+        throw new Error(`unknown HTML prototype stage: ${stage}`);
+    }
+    return `### Save and handoff
 
 Show the actual result, source paths, the four-width evidence (or the note that automatic viewport
 verification was not run) and any remaining limitations. After page approval:
@@ -194,7 +199,7 @@ The writer derives \`html_file\`, \`date\`, and current \`branch\`, and saves ex
 bun "\${PARAX_ROOT}/bin/parax-design.ts" finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"
 \`\`\`
 
-On success, the writer returns its on-disk readback. Check \`designDir\` and the ten fields in \`metadata\`
+On success, the writer returns the saved metadata and staged content. Check \`designDir\` and the ten fields in \`metadata\`
 against this page's inputs and output, and complete \`content\` against the approved file. Hand off the
 exact \`metadata.html_file\`. On failure, report the actual error, retain any successful root export,
 and do not deliver an old page as this save. If the write outcome is unclear, use finalized read on the

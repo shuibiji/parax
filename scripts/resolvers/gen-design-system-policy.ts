@@ -40,8 +40,7 @@ export function genDesignSystemPolicy(rawMode?: string): string {
     if (mode === "consultation") {
         writePolicy = `For root output, start from the validated \`system check\` result. For Plan output, start from
 the selected Plan's proposal. Keep confirmed choices and any rationale or constraints that still apply.
-For typography, color, and spacing, use values extracted from the approved image in place of earlier
-proposal values unless the user explicitly chose a different value for the final document.
+Only when the final proposal adopts the approved image, use verified or user-confirmed typography, color and spacing. Label estimates as suggested defaults; honor explicit final choices.
 Use other available design context for relevant constraints.
 ${SYSTEM_INPUT_RULE}
 Use a managed temporary input path, retained as \`DESIGN_SYSTEM_STAGED\` for root output or
@@ -57,7 +56,7 @@ DESIGN_SYSTEM_STAGED="<managed-design-system-input.json>" \\
 Require \`status:"preview"\`. Show its exact target and complete returned \`content\` verbatim,
 with the confirmed decisions and remaining constraints alongside. For Plan output, show the exact \`PLAN_FILE\`
 and the complete merged proposal, including the ordered Decisions Log from that Plan's \`proposedDesign\`
-(if present) and this round's decision. Show the new image direction when approved this round;
+(if present) and this round's decision. Show the new image direction only if the final proposal adopts that approval;
 otherwise show that the existing \`approvedDesignDirection\` stays unchanged.
 Alongside either preview, point out any defaults in the candidate that the user has not explicitly confirmed.
 Obtain one final document confirmation before creating a Plan revision or writing root DESIGN.md.
@@ -76,9 +75,9 @@ DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>" \\
 bun "\${PARAX_ROOT}/bin/parax-design.ts" system write
 \`\`\`
 
-For confirmed text-only output, replace the approval-directory variable with
+For confirmed text-only or HTML fallback output, replace the approval-directory variable with
 \`DESIGN_SYSTEM_TEXT_APPROVED=true\`. The writer returns \`changed\` and \`approvalMode\`.
-After it succeeds, read the published file:
+Use that write receipt, then independently check the delivered document against the confirmed preview:
 
 \`\`\`bash
 ${check}
@@ -98,7 +97,7 @@ Retain the returned exact \`PLAN_TEMP\`, then update its proposal:
 bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT" || exit $?
 \`\`\`
 
-Only when this round obtained a valid image approval, stage nonempty semantic text at the managed
+Only when the final proposal adopts a valid image approval, stage nonempty semantic text at the managed
 \`DESIGN_DIRECTION_INPUT\`: exact approved directory and PNG, confirmed feedback, specific
 typography/color/spacing values, and still-valid direction constraints. Omit the outer Plan heading.
 Run this step only for that image approval:
@@ -107,7 +106,7 @@ Run this step only for that image approval:
 bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT" || exit $?
 \`\`\`
 
-The text-only path preserves the existing image-direction node and creates no new visual approval.
+The text-only and HTML fallback paths preserve the existing image-direction node and create no new visual approval.
 After all applicable writes, read the draft once:
 
 \`\`\`bash

@@ -13,6 +13,8 @@ import {genBrowserCapabilityProbe} from "../scripts/resolvers/gen-browser-capabi
 
 const ROOT = join(import.meta.dir, "..");
 const roots: string[] = [];
+// 按执行顺序拼接四个阶段的指引
+const policyText = ["source", "build", "preview", "save"].map((stage) => genDesignHtmlPolicy("claude", stage)).join("\n");
 
 afterEach(() => {
     for (const root of roots.splice(0)) {
@@ -68,7 +70,7 @@ function run(fx: ReturnType<typeof fixture>, command: string) {
  * @param marker 所需命令的特征文字
  */
 function commandBlock(marker: string): string {
-    const blocks = [...genDesignHtmlPolicy("claude").matchAll(/```bash\n([\s\S]*?)```/g)];
+    const blocks = [...policyText.matchAll(/```bash\n([\s\S]*?)```/g)];
     const matches = blocks.map((match) => match[1]!).filter((block) => block.includes(marker));
     expect(matches).toHaveLength(1);
     return matches[0]!;
@@ -76,9 +78,14 @@ function commandBlock(marker: string): string {
 
 describe("gen-design-html-policy", () => {
     test("keeps explicit sources and all three discovery branches", () => {
-        const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
+        const text = policyText.replace(/\s+/g, " ");
         expect(text).toContain("Do not replace it with a discovered file");
         expect(text).toMatch(/Case A.*selected approval list (row|record).*five fields/);
+        for (const name of ["design-consultation", "design-shotgun", "plan-design-review"]) {
+            expect(text).toContain(`/parax:${name}`);
+        }
+        expect(text).toContain("Read full page content only after selection");
+        expect(text).toContain("from the owning project package");
         expect(text).toContain("approved_variant");
         expect(text).toContain("metadata.html_file");
         expect(text).not.toContain("`finalized.*`");
@@ -114,15 +121,25 @@ describe("gen-design-html-policy", () => {
         expect(images.status, images.stderr).toBe(0);
         expect(images.stdout.trim()).toBe(png);
         fx.env.SLUG = "no-designs-yet";
+        for (const [query, key] of [[approval, "approvals"], [finalized, "finalized"]] as const) {
+            const result = run(fx, query);
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout)).toEqual({[key]: []});
+        }
         const missing = run(fx, variants);
         expect(missing.status).not.toBe(0);
         expect(missing.stdout).toBe("");
         expect(missing.stderr).toContain(join(fx.state, "projects", fx.env.SLUG, "designs"));
         expect(missing.stderr).toContain("No such file or directory");
-        expect(genDesignHtmlPolicy("claude").replace(/\s+/g, " ")).toMatch(/no candidate output.*exact query root.*missing.*silently skip/i);
+        expect(policyText.replace(/\s+/g, " ")).toMatch(/no candidate output.*exact query root.*missing.*silently skip/i);
         const project = join(fx.state, "projects", fx.env.SLUG);
         mkdirSync(project, {recursive: true});
         writeFileSync(join(project, "designs"), "not a directory\n");
+        for (const query of [approval, finalized]) {
+            const result = run(fx, query);
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain("ENOTDIR");
+        }
         const invalid = run(fx, variants);
         expect(invalid.status).not.toBe(0);
         expect(invalid.stderr).toContain("Not a directory");
@@ -141,13 +158,13 @@ describe("gen-design-html-policy", () => {
     });
 
     test("previews and refines staged files before publishing the chosen format", () => {
-        const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
+        const text = policyText.replace(/\s+/g, " ");
         expect(text).toContain("a separate staged file with the chosen extension");
         expect(text).toMatch(/Iterate more.*only the writer publishes/i);
     });
 
     test("requires the local Pretext bundle and real four-width preview", () => {
-        const output = genDesignHtmlPolicy("claude");
+        const output = policyText;
         const probe = genBrowserCapabilityProbe("design-html", "claude");
         const probeStart = output.indexOf(probe);
         expect(probeStart).toBeGreaterThanOrEqual(0);
@@ -179,11 +196,11 @@ describe("gen-design-html-policy", () => {
     });
 
     test("presents the actual preview after available checks and before feedback", () => {
-        const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
+        const text = policyText.replace(/\s+/g, " ");
         const load = text.indexOf('`parax-browser.ts load-html "<staged-finalized.html>"`');
         const fixes = text.indexOf("repeat affected checks");
         const present = text.indexOf("Open the actual preview for the user");
-        const feedback = text.indexOf("Before asking for feedback the first time");
+        const feedback = text.indexOf("Follow the preview section for inline evidence");
         expect(load).toBeGreaterThanOrEqual(0);
         expect(fixes).toBeGreaterThan(load);
         expect(present).toBeGreaterThan(fixes);
@@ -194,7 +211,7 @@ describe("gen-design-html-policy", () => {
         expect(text).toContain("automatic viewport verification was not run");
     });
     test("chooses the Pretext tier before deciding standalone HTML or a framework component", () => {
-        const output = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
+        const output = policyText.replace(/\s+/g, " ");
         const tier = output.indexOf("Simple layout");
         const framework = output.indexOf("React, Svelte, or Vue");
         expect(tier).toBeGreaterThanOrEqual(0);
@@ -215,7 +232,7 @@ describe("gen-design-html-policy", () => {
     });
 
     test("offers a missing-root export without blocking the approved page", () => {
-        const output = genDesignHtmlPolicy("claude");
+        const output = policyText;
         const text = output.replace(/\s+/g, " ");
         expect(text).toMatch(/Offer root design-system export.*Create \/ Skip.*only if.*`missing`/);
         expect(text).toMatch(/later saves.*`canonical` readback.*successful export/);
@@ -234,14 +251,13 @@ describe("gen-design-html-policy", () => {
     });
 
     test("shows the adopted PNG before feedback, including after edits and Iterate", () => {
-        const text = genDesignHtmlPolicy("claude").replace(/\s+/g, " ");
-        expect(text).toMatch(/before each feedback question.*(show|display).*PNG/i);
-        expect(text).toMatch(/after (local |targeted )?edits and (on )?Iterate/i);
-        expect(text).toMatch(/(no|without an?) (adopted )?(image|PNG).*skip/i);
+        const text = readFileSync(join(ROOT, "skills/design-html/sections/preview-and-finalize.md"), "utf8").replace(/\s+/g, " ");
+        expect(text).toContain("Each round, show the actual preview and any adopted PNG");
+        expect(text).toContain("repeat affected checks before showing the next preview");
     });
 
     test("records actual sources and keeps copy separately authorized", () => {
-        const output = genDesignHtmlPolicy("claude");
+        const output = policyText;
         for (const field of ["source_mockup", "source_plan", "mode", "pretext_tier", "framework", "iterations", "screen"]) {
             expect(output).toContain("`" + field + "`");
         }
@@ -266,7 +282,7 @@ describe("gen-design-html-policy", () => {
         const saved = run(fx, commandBlock("finalized write").replace("<input.json>", fx.input).replace("<validated-staged-output>", fx.staged));
         expect(saved.status, saved.stderr).toBe(0);
         expect(JSON.parse(saved.stdout).metadata.screen).toBe(id);
-        const policy = genDesignHtmlPolicy("claude");
+        const policy = policyText;
         expect(policy).toContain("Queue details");
         expect(policy).toMatch(/ask for a screen name only if neither the user nor the selected source/i);
     });

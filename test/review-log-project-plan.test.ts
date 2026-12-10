@@ -836,87 +836,13 @@ describe("project-plan review evidence", () => {
         expect(records.some((record) => record.type === "codex-review")).toBe(false);
     });
 
-    test("keeps full Design review Plan evidence separate from branch-only Design rows", () => {
-        const {repo, home, project} = createRepoFixture();
-        const plan = "review-fixture--main-plan-20260820-100000.md";
-        writeFileSync(join(project, plan), "# Plan: Review fixture\n\n## Problem Statement\nBuild it.\n");
-
-        writeReview(repo, home, {
-            type: "design-review",
-            plan,
-            status: "clean",
-            visual_status: "PASS",
-            mode: "full",
-            audit_id: "plan-audit",
-            report_path: "/audit/plan-report.md",
-            issues_found: 0,
-            issues_fixed: 0,
-            unresolved: 0,
-        });
-        writeReview(repo, home, {
-            type: "design-review",
-            status: "issues_found",
-            visual_status: "FAIL",
-            mode: "full",
-            audit_id: "standalone-audit",
-            report_path: "/audit/standalone-report.md",
-            issues_found: 1,
-            issues_fixed: 0,
-            unresolved: 1,
-        });
-        writeReview(repo, home, {
-            type: "design-review-lite",
-            status: "issues_found",
-            frontend_files: 2,
-            findings: 1,
-            mechanical_issues: 0,
-            unresolved_visual_recommendations: 1,
-        });
-
+    test("keeps lite Design evidence on the writing branch", () => {
+        const {repo, home} = createRepoFixture();
+        writeReview(repo, home, {type: "design-review-lite", status: "issues_found", frontend_files: 2,
+            findings: 1, mechanical_issues: 0, unresolved_visual_recommendations: 1});
+        expect(readReviews(repo, home)).toHaveLength(1);
         git(repo, home, "checkout", "-qb", "feature-auth");
-        expect(readReviews(repo, home)).toEqual([
-            expect.objectContaining({
-                type: "design-review",
-                plan,
-                audit_id: "plan-audit",
-                report_path: "/audit/plan-report.md",
-            }),
-        ]);
-
-        writeReview(repo, home, {
-            type: "design-review",
-            status: "clean",
-            visual_status: "PASS",
-            mode: "full",
-            audit_id: "feature-audit",
-            report_path: "/audit/feature-report.md",
-            issues_found: 0,
-            issues_fixed: 0,
-            unresolved: 0,
-        });
-        writeReview(repo, home, {
-            type: "design-review-lite",
-            status: "issues_found",
-            frontend_files: 3,
-            findings: 1,
-            mechanical_issues: 1,
-            unresolved_visual_recommendations: 0,
-        });
-        const featureRecords = readReviews(repo, home);
-        expect(featureRecords).toHaveLength(3);
-        expect(featureRecords).toEqual(expect.arrayContaining([
-            expect.objectContaining({type: "design-review", plan, audit_id: "plan-audit"}),
-            expect.objectContaining({type: "design-review", audit_id: "feature-audit"}),
-            expect.objectContaining({type: "design-review-lite", mechanical_issues: 1}),
-        ]));
-        const branchRead = run(repo, home, ["bun", REVIEW_LOG, "read", "--branch"]);
-        expect(branchRead.status, branchRead.stderr).toBe(0);
-        const branchRecords = JSON.parse(branchRead.stdout.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
-        expect(branchRecords).toHaveLength(2);
-        expect(branchRecords).toEqual(expect.arrayContaining([
-            expect.objectContaining({type: "design-review", audit_id: "feature-audit"}),
-            expect.objectContaining({type: "design-review-lite", mechanical_issues: 1}),
-        ]));
+        expect(readReviews(repo, home)).toEqual([]);
     });
 
     test("a branch read is not blocked by another branch's invalid ledger", () => {
@@ -971,50 +897,14 @@ describe("project-plan review evidence", () => {
         expect(readFileSync(ledger, "utf8")).toContain('"type":"review"');
     });
 
-    test("rejects unsafe full Design Plan bindings and every lite Plan binding", () => {
+    test("rejects Plan bindings on lite Design reviews", () => {
         const {repo, home} = createRepoFixture();
-        for (const record of [
-            {type: "design-review", plan: "../other-plan.md"},
-            {type: "design-review", plan: "none"},
-            {type: "design-review-lite", plan: "valid-plan.md"},
-        ]) {
-            const fields = record.type === "design-review-lite"
-                ? {
-                    frontend_files: 1,
-                    findings: 0,
-                    mechanical_issues: 0,
-                    unresolved_visual_recommendations: 0,
-                }
-                : {
-                    visual_status: "PASS",
-                    mode: "full",
-                    audit_id: "invalid-plan-audit",
-                    report_path: "/audit/invalid-plan.md",
-                    issues_found: 0,
-                    issues_fixed: 0,
-                    unresolved: 0,
-                };
-            const result = run(repo, home, ["bun", REVIEW_LOG, "write"], JSON.stringify({
-                ...fields,
-                ...record,
-                    status: "clean",
-                }));
-            expect(result.status).toBe(1);
-            expect(result.stderr).toMatch(/plan/i);
-        }
-
-        writeReview(repo, home, {
-            type: "design-review",
-            status: "clean",
-            visual_status: "PASS",
-            mode: "full",
-            audit_id: "standalone-audit",
-            report_path: "/audit/report.md",
-            issues_found: 0,
-            issues_fixed: 0,
-            unresolved: 0,
-        });
-        expect(readReviews(repo, home)).toHaveLength(1);
+        const result = run(repo, home, ["bun", REVIEW_LOG, "write"], JSON.stringify({
+            type: "design-review-lite", plan: "tester--main-plan-20260820-100000.md", status: "clean",
+            frontend_files: 1, findings: 0, mechanical_issues: 0, unresolved_visual_recommendations: 0,
+        }));
+        expect(result.status).toBe(1);
+        expect(result.stderr).toMatch(/plan/i);
     });
 });
 

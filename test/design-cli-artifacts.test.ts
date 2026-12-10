@@ -2,9 +2,9 @@
  * @fileoverview 验证设计终稿和审计产物的 CLI 读写流程
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname, join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -69,7 +69,30 @@ describe("design artifact CLI", () => {
         expect(written).toMatchObject({designDir, metadata: {html_file: join(designDir, "finalized.html"), branch: "main"},
             content: "<!doctype html><title>Dashboard</title>\n"});
         expect(command(fx, ["finalized", "read", designDir])).toEqual(written);
-        expect(command(fx, ["finalized", "list"])).toEqual({finalized: [written]});
+        expect(command(fx, ["finalized", "list"])).toEqual({finalized: [{designDir, metadata: written.metadata, mtimeMs: statSync(join(designDir, "finalized.html")).mtimeMs}]});
+    });
+
+    test("checks formal Plan attribution on save without reopening the selected body", () => {
+        const fx = fixture();
+        expect(Bun.spawnSync(["git", "init", "-q", "-b", "main", fx.root]).exitCode).toBe(0);
+        const designDir = command(fx, ["finalized", "prepare", "queue"]).designDir as string;
+        const input = join(fx.root, "source.json");
+        const staged = join(fx.root, "page.html");
+        writeFileSync(staged, "<main>Queue</main>");
+        const project = dirname(dirname(designDir));
+        const name = "tester--main-plan-20260822-120000.md";
+        for (const source of [join(fx.root, name), join(project, "notes.md"), join(project, name)]) {
+            writeFileSync(input, JSON.stringify({source_plan: source, source_mockup: null, mode: "plan-driven",
+                framework: "vanilla", iterations: 0, pretext_tier: "Simple layout", screen: "queue"}));
+            const child = Bun.spawnSync([process.execPath, CLI, "finalized", "write", designDir, input, staged], {cwd: fx.root, env: fx.env});
+            if (source === join(project, name)) {
+                expect(child.exitCode, child.stderr.toString()).toBe(0);
+                expect(JSON.parse(child.stdout.toString()).metadata.source_plan).toBe(source);
+            } else {
+                expect(child.exitCode).toBe(1);
+                expect(child.stderr.toString()).toContain("formal Plan in the current project");
+            }
+        }
     });
 
     test("serializes concurrent identical finalized writes", async () => {
@@ -159,6 +182,17 @@ describe("design artifact CLI", () => {
         command(fx, ["audit", "report-scores", path, "baseline", scores]);
         const baseline = command(fx, ["audit", "baseline-write", path]);
         expect(command(fx, ["audit", "baseline-read", baseline.path as string])).toMatchObject({designScore: "B"});
+
+        const archive = join(dirname(dirname(path)), "archive");
+        mkdirSync(archive);
+        const historical = join(archive, "previous.json");
+        writeFileSync(historical, readFileSync(baseline.path as string));
+        expect(command(fx, ["audit", "baseline-read", historical])).toEqual(baseline.baseline as Record<string, unknown>);
+        const other = join(fx.root, "previous.json");
+        writeFileSync(other, readFileSync(historical));
+        const foreign = Bun.spawnSync([process.execPath, CLI, "audit", "baseline-read", other], {cwd: fx.root, env: fx.env});
+        expect(foreign.exitCode).toBe(1);
+        expect(foreign.stderr.toString()).toContain("current project's designs directory");
 
         writeFileSync(scope, JSON.stringify({url: "https://example.invalid/", mode: "Quick",
             pages: ["https://example.invalid/"], references: [], limitations: "Second pass"}));

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证三个设计入口在隔离宿主中的真实安装和发现路径
+ * @fileoverview 验证五个设计入口在隔离宿主中的真实安装和发现路径
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
@@ -112,6 +112,8 @@ describe("plan-design-review installed host products", () => {
 
 describe("design entry installed host products", () => {
     for (const [name, display, sections] of [
+        ["design-html", "ParaX Design HTML", [["source-and-generation.md", "## Source analysis and output choice"], ["preview-and-finalize.md", "## Render, refine and save"]]],
+        ["design-review", "ParaX Design Review", [["intake-and-browser.md", "## Running-page intake and browser setup"], ["audit-and-fix.md", "## Ordered audit and fix loop"]]],
         ["design-consultation", "ParaX Design Consultation", [
             ["intake-and-system.md", "## Optional Research"],
             ["visual-and-publication.md", "## Final Document and Publication"],
@@ -134,7 +136,7 @@ describe("design entry installed host products", () => {
                 const text = readFileSync(pointer, "utf8");
                 expect(readFileSync(join(discovery, "sections", file), "utf8")).toBe(text);
                 expect(text).toContain(heading);
-                expect(text).toContain(`${runtime}/bin/parax-design.ts`);
+                expect(main + text).toContain(`${runtime}/bin/parax-design.ts`);
                 expect(main + text).not.toContain("${PARAX_ROOT}");
                 expect(main + text).not.toContain("{{");
             }
@@ -150,7 +152,7 @@ describe("design entry installed host products", () => {
                 expect(text).toContain(heading);
                 expect(text).not.toContain(`/sections/${file}`);
             }
-            expect(text).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-design.ts" approval read');
+            expect(text).toContain('${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-design.ts" ' + (name === 'design-html' ? 'finalized list' : name === 'design-review' ? 'audit report-finalize' : 'approval read'));
             expect(text).not.toContain("{{");
             expect(text).not.toContain("${PARAX_ROOT}");
             const metadata = Bun.YAML.parse(readFileSync(join(discovered, "agents/openai.yaml"), "utf8"));

@@ -38,8 +38,10 @@ describe("Design Shotgun entry consumption", () => {
         const main = render("SKILL.md.tmpl", host);
         const inputs = render("sections/exploration.md.tmpl", host);
         const finish = render("sections/feedback-and-approval.md.tmpl", host);
-        ordered(main, "## Step 0", "only the image capability check", "### Design Setup", 'parax-browser.ts" status',
+        ordered(main, "## Step 0", "only the image capability check", host === "codex" ? "built-in `$imagegen`" : "command -v codex", 'parax-browser.ts" status',
             "parax-decision.ts", "## Capture Decisions", "### User Behavior Rules", "## Step 1");
+        expect(finish).not.toContain("PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
+        expect((main.slice(main.indexOf("## Step 0"), main.indexOf("## Step 1")))).not.toContain("### Generate and Inspect");
         expect(main.match(/### User Behavior Rules/g)).toHaveLength(1);
         ordered(inputs, "approval read", "## Revisit", "even without `approved.json`", "nonempty comparison list",
             "## Exact Input and Context", "Skip collection", "read-published", "`direction` and `notes`",

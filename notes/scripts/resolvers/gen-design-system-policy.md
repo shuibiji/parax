@@ -9,12 +9,12 @@
 DESIGN.md 的固定节依次是 Product Context、Aesthetic Direction、Typography、Color、Spacing、Layout、Motion、Decisions Log。三个写入模式使用相同的 JSON 字段，内外两层的字段顺序都不限。外层字段为 `project`、`product_context`、`aesthetic_direction`、`typography`、`color`、`spacing`、`layout`、`motion`、`decision`；内层 `decision` 的字段为 `date`、`decision`、`rationale`。各节只给正文，跟随用户语言。项目名和决定的三个字段各占一行，日期是有效的 `YYYY-MM-DD`，决定和理由不含表格分隔符 `|`。写入命令生成固定结构，按原顺序保留**写入目标自己**的决定记录，再追加本次决定。
 
 - consumer：按当前步骤读取根规范，用于视觉简报、UI 规划与实现、视觉 QA 或前端设计检查。步骤明确要求读取时照做，包括在判定 UI 范围之前。准备视觉简报时按根规范约束风格；缺失时，在用户和已选 Plan 的约束内探索。前端设计检查按根规范判断偏差，保留规范认可的做法；缺失时按通用设计原则检查。代码审查遇到无视觉影响的改动，且当前步骤未要求读取时，跳过这次读取。全程不创建或覆盖根规范。
-- consultation：沿用已确认的设计选择。获批图片已有字体、颜色或间距的提取值时，根规范和 Plan 提案采用这些实测值，保留早期提案中仍有效的理由和约束；用户对最终稿另有明确指定时，采用指定值。两种输出都在最终预览旁指出稿中尚未经用户明确确认的默认值，随整份文档一次确认。根输出用 `system render` 生成预览，原样展示准确路径和完整正文；一次最终确认后，沿用同一份输入执行 `system write`。图片批准传准确的设计目录，文字确认用 `DESIGN_SYSTEM_TEXT_APPROVED=true`，二选一。文字确认不产生图片批准。
-- consultation 写入 Plan 时，确认前展示准确 `PLAN_FILE`、完整提案、该 Plan 原有提案的决定历史和本次追加的决定，说明图片方向会更新还是沿用。用户要求修改时，重新展示所选路径、修改后的完整提案和方向，再确认。确认后才 `prepare-revision`，只改返回的 `PLAN_TEMP`。先替换提案，本轮有有效图片批准才替换方向。适用写入完成后，`read-revision` 一次核对完整提案及方向；文字路径核对原方向（包括 `null`）。吻合才 `publish-revision`，再用 `read-published` 核对选定路径和两个节点。根文件不动。
+- consultation：沿用已确认的设计选择。最终提案实际采用获批图片时，根规范和 Plan 提案使用已核实或用户选定的字体、颜色和间距，估计值标为建议默认值，保留早期提案中仍有效的理由和约束；用户对最终稿另有明确指定时，采用指定值。两种输出都在最终预览旁指出稿中尚未经用户明确确认的默认值，随整份文档一次确认。根输出用 `system render` 生成预览，原样展示准确路径和完整正文；一次最终确认后，沿用同一份输入执行 `system write`。图片批准传准确的设计目录，文字确认用 `DESIGN_SYSTEM_TEXT_APPROVED=true`，二选一。文字确认不产生图片批准。
+- consultation 写入 Plan 时，确认前展示准确 `PLAN_FILE`、完整提案、该 Plan 原有提案的决定历史和本次追加的决定，说明图片方向会更新还是沿用。用户要求修改时，重新展示所选路径、修改后的完整提案和方向，再确认。确认后才 `prepare-revision`，只改返回的 `PLAN_TEMP`。先替换提案，最终提案实际采用有效图片批准才替换方向。适用写入完成后，`read-revision` 一次核对完整提案及方向；文字和 HTML 回退路径核对原方向（包括 `null`）。吻合才 `publish-revision`，再用 `read-published` 核对选定路径和两个节点。根文件不动。
 - html：根规范已有时不提更新；缺失才问 Create 或 Skip。选 Create 后从已批准页面提取实际值，选 Skip 保留成品、结束导出。
 - review：从实际页面提取规范后，沿用入口的根规范检查结果：`missing` 或 `canonical` 时才提议导出，检查失败就跳过询问和导出，继续页面审查与报告。接受提议后渲染，已有根规范时用原正文和实际渲染的候选稿生成完整差异，与准确目标、完整预览一起交最终确认；拒绝就继续审查。
 
-所有根输出都用 `system render` 返回的 `target` 和完整 `content` 做预览；用户要求修改时重新渲染并展示再确认。`system write` 只返回 `changed` 和 `approvalMode`；写后用 `system check` 的 `canonical` 结果比对获批目标和全文。失败或不符时保留已经成功的步骤，不宣告该项发布完成。HTML 和 Review 的可选导出失败只停导出，保留已有页面、报告和独立交付。
+所有根输出都用 `system render` 返回的 `target` 和完整 `content` 做预览；用户要求修改时重新渲染并展示再确认。`system write` 只返回 `changed` 和 `approvalMode`；收到本次写入回执后，由交付方用 `system check` 的 `canonical` 结果比对获批目标和全文。失败或不符时保留已经成功的步骤，不宣告该项发布完成。HTML 和 Review 的可选导出失败只停导出，保留已有页面、报告和独立交付。
 
 只剩读回时就只补读回。写入结果未明时先读对应目标：根文件用 `system check`，工作稿节点用 `read-revision`，Plan 发布用 `read-published`；不自动重复写入。已写成提案而适用的图片方向尚未完成时，保留提案，只接着完成方向，再核对两节点。
 

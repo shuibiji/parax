@@ -92,10 +92,9 @@ Report changed paths and the first unfinished step on failure.
 
 Dispatch generation for all of the images together, each with its own complete brief and exact
 target path. When a call is rate-limited, wait a few seconds and retry it, at most 3 times. Then
-inspect every image.
+inspect every image; when inspection fails, regenerate once and inspect again.
 
-Preserve labels even when the input order changes. Use only exact successful output paths from this round,
-or the explicit Revisit list; a preexisting file is not proof of this call's success.
+Preserve labels even when the input order changes. Use only exact successful output paths from this round; a preexisting file is not proof of this call's success.
 Generate A, B and C before publishing the Board. If generation or inspection still fails
 after the allowed retries, report the unfinished item and offer to regenerate it. Do not publish a smaller comparison.
 
@@ -151,8 +150,7 @@ printf '%s\n' "$DESIGN_FEEDBACK"
 ```
 
 The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
-`null`. It strictly parses other-Board files before ignoring them and does not delete them. A bad
-file stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
+`null`. It reads without a lock and checks boardId first. Skip another Board’s record without checking its feedback fields. Invalid current feedback stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
 Stop if a supplied rating, choice, comment key, or `more_like_<variant>` reference names a label outside the retained set.
 
 - `regenerated:false`: consume `preferred`, all ratings (0 means unscored), actual comments,
@@ -165,7 +163,7 @@ Stop if a supplied rating, choice, comment key, or `more_like_<variant>` referen
   waiting. A direct reply needs no feedback file.
 
 For a pending regeneration, consume and delete only the current request after retaining its full
-feedback, original briefs, original labels, and any explicitly agreed removal:
+feedback, original briefs and original labels:
 
 ```bash
 rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
@@ -214,7 +212,7 @@ Use Write at that exact path with only these three fields:
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
 ```
 
-Save the approval and use the verified object returned by the writer:
+Save the approval and use the object returned by the writer:
 
 ```bash
 DESIGN_APPROVAL=$(bun "${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT") || exit $?
@@ -304,8 +302,7 @@ and apply the user's confirmed design choices.
 
 For root output, start from the validated `system check` result. For Plan output, start from
 the selected Plan's proposal. Keep confirmed choices and any rationale or constraints that still apply.
-For typography, color, and spacing, use values extracted from the approved image in place of earlier
-proposal values unless the user explicitly chose a different value for the final document.
+Only when the final proposal adopts the approved image, use verified or user-confirmed typography, color and spacing. Label estimates as suggested defaults; honor explicit final choices.
 Use other available design context for relevant constraints.
 Stage one temporary JSON object with exactly these fields:
 `project`, `product_context`, `aesthetic_direction`, `typography`, `color`, `spacing`,
@@ -327,7 +324,7 @@ DESIGN_SYSTEM_STAGED="<managed-design-system-input.json>" \
 Require `status:"preview"`. Show its exact target and complete returned `content` verbatim,
 with the confirmed decisions and remaining constraints alongside. For Plan output, show the exact `PLAN_FILE`
 and the complete merged proposal, including the ordered Decisions Log from that Plan's `proposedDesign`
-(if present) and this round's decision. Show the new image direction when approved this round;
+(if present) and this round's decision. Show the new image direction only if the final proposal adopts that approval;
 otherwise show that the existing `approvedDesignDirection` stays unchanged.
 Alongside either preview, point out any defaults in the candidate that the user has not explicitly confirmed.
 Obtain one final document confirmation before creating a Plan revision or writing root DESIGN.md.
@@ -346,9 +343,9 @@ DESIGN_APPROVAL_RUN_DIR="<exact-approved-design-directory>" \
 bun "${PARAX_ROOT}/bin/parax-design.ts" system write
 ```
 
-For confirmed text-only output, replace the approval-directory variable with
+For confirmed text-only or HTML fallback output, replace the approval-directory variable with
 `DESIGN_SYSTEM_TEXT_APPROVED=true`. The writer returns `changed` and `approvalMode`.
-After it succeeds, read the published file:
+Use that write receipt, then independently check the delivered document against the confirmed preview:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" system check
@@ -369,7 +366,7 @@ Retain the returned exact `PLAN_TEMP`, then update its proposal:
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-design-proposal "$PLAN_TEMP" "$DESIGN_PROPOSAL_INPUT" || exit $?
 ```
 
-Only when this round obtained a valid image approval, stage nonempty semantic text at the managed
+Only when the final proposal adopts a valid image approval, stage nonempty semantic text at the managed
 `DESIGN_DIRECTION_INPUT`: exact approved directory and PNG, confirmed feedback, specific
 typography/color/spacing values, and still-valid direction constraints. Omit the outer Plan heading.
 Run this step only for that image approval:
@@ -378,7 +375,7 @@ Run this step only for that image approval:
 bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-design-direction "$PLAN_TEMP" "$DESIGN_DIRECTION_INPUT" || exit $?
 ```
 
-The text-only path preserves the existing image-direction node and creates no new visual approval.
+The text-only and HTML fallback paths preserve the existing image-direction node and create no new visual approval.
 After all applicable writes, read the draft once:
 
 ```bash

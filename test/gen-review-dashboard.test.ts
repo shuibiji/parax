@@ -46,9 +46,7 @@ describe("gen-review-dashboard", () => {
     });
     test("generic Outside Voice rows respect optional Plan ownership", () => {
         const output = genReviewDashboard("ship").replace(/\s+/g, " ");
-        expect(output).toContain("Exclude rows bound to another Plan");
-        expect(output).toContain("exclude all Plan-bound rows when no Plan is selected");
-        expect(output).toContain("Rows without a `plan` field are branch-scoped; keep only those from the current branch.");
+        expect(output).toContain("`outside-voice` belongs to its exact Plan. Exclude it when no Plan is selected or its Plan differs.");
     });
     test("design evidence never grants clearance and malformed history stops", () => {
         const output = genReviewDashboard("design-review").replace(/\s+/g, " ");
@@ -71,9 +69,9 @@ describe("gen-review-dashboard", () => {
         const rows = [...genReviewDashboard("ship").matchAll(/^\| ([^|]+?)\s*\|\s*\d+\s*\|[^|]+\|[^|]+\|\s*(YES|no)\s*\|$/gm)];
         expect(rows.map((row) => [row[1]!.trim(), row[2]])).toEqual([
             ["Eng Review", "YES"], ["Plan Review", "no"], ["Design Review", "no"], ["Plan Case Review", "no"],
-            ["Page Design Review", "no"], ["Adversarial", "no"], ["Outside Voice", "no"],
+            ["Adversarial", "no"], ["Outside Voice", "no"],
         ]);
-        expect(rows.find((row) => row[1]!.trim() === "Page Design Review")?.[0].split("|")[4]).toBe(" issues_found ");
+        expect(output).not.toContain("Page Design Review");
         expect(output).toContain("For the Eng Review row, show whichever is more recent between `review` (diff-scoped code review) and `plan-eng-review` (plan-stage engineering review), and append \"(DIFF)\" or \"(PLAN)\"");
         expect(output).toContain("show whichever is more recent between `plan-design-review` (full Plan design review) and `design-review-lite` (code-level check), and append \"(FULL)\" or \"(LITE)\"");
         expect(output).toContain("For the Adversarial row, show whichever is more recent between `adversarial-review` and `codex-review`.");

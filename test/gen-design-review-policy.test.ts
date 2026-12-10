@@ -98,9 +98,10 @@ describe("gen-design-review-policy", () => {
     test.each([
         ["", [0, 0, 0], ["viewport", ...captures, "viewport 390 844"]],
         ["viewport", [1, 0, 0], ["viewport", "viewport 375 812"]],
-        ["screenshot", [1, 0, 0], ["viewport", ...captures.slice(0, 2)]],
+        ["screenshot", [1, 0, 0], ["viewport", ...captures.slice(0, 2), "viewport 390 844"]],
         ["console", [0, 1, 0], ["viewport", ...captures, "viewport 390 844"]],
         ["read-viewport", [0, 0, 0], ["viewport", ...captures]],
+        ["default-size", [0, 0, 0], ["viewport", ...captures]],
     ] as const)("capture and diagnostics keep independent results when %s fails", (failAt, statuses, calls) => {
         const root = mkdtempSync(join(tmpdir(), "gen design review capture "));
         try {
@@ -117,7 +118,7 @@ if (command === "viewport" && rest.length === 0) {
         console.error("Viewport unavailable");
         process.exit(1);
     }
-    console.log(JSON.stringify({ok: true, command, result: {viewport: {width: 390, height: 844}}}));
+    console.log(JSON.stringify({ok: true, command, result: {viewport: process.env.FAIL_AT === "default-size" ? {width: 1280, height: 720} : {width: 390, height: 844}}}));
 } else if (command === process.env.FAIL_AT) {
     process.exit(1);
 }

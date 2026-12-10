@@ -8,6 +8,7 @@ const NO_PLAN_ACTIONS = {
     "plan-review": "`NO_PLAN` → STOP, report that standalone Plan Review requires one existing formal Plan, and recommend `/parax-plan`.",
     "plan-design-review": "`NO_PLAN` → STOP, report that standalone Plan Design Review requires one existing formal Plan, and recommend `/parax-plan`.",
     choose: "`NO_PLAN` → continue to the consumer's explicit no-plan mode fork; do not assume a mode.",
+    explicit: "`NO_PLAN` → keep the approved images and skip Plan writeback.",
     standalone: "`NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.",
     skip: "`NO_PLAN` → skip this plan-file report; the run remains valid without a plan.",
 } as const;
@@ -53,7 +54,9 @@ export function genPlanSelectionPolicy(mode: string | undefined): string {
         ? "Pass the same exact\n`PLAN_FILE` through every remaining phase."
         : "Pass the same exact\n`PLAN_FILE` through every remaining stage and downstream handoff.";
 
-    return `If the consumer allows standalone work and the user has explicitly chosen to complete this task
+    const selection = mode === "explicit" ? `Use the exact target explicitly authorized for writeback. If none was named, list the candidates below and ask which Plan to use. Never use a carried path without authorization.
+
+${noPlan}` : `If the consumer allows standalone work and the user has explicitly chosen to complete this task
 from direct requirements or an exact non-Plan source, use that consumer's existing standalone branch
 and inputs. Do not run Plan discovery for that choice. An already adopted primary Plan remains
 binding for its task when the user supplies supplementary non-Plan material; consume that material
@@ -124,9 +127,11 @@ Confirm that the parsed Problem Statement and goal match the current request or 
 branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact filename
 and its parsed \`planBase.sections.problemStatement\` before continuing. This is a notice, not another
 approval gate. If they do not match, treat the result as \`NO_PLAN\` and follow the no-plan action
-above; do not open the candidate list.
+above; do not open the candidate list.`;
 
-When step 2 applies, run this block once. It strictly parses every canonical project Plan before
+    return `${selection}
+
+${mode === "explicit" ? "When no target was authorized" : "When step 2 applies"}, run this block once. It strictly parses every canonical project Plan before
 displaying choices:
 
 \`\`\`bash
@@ -178,9 +183,9 @@ For a successful, nonempty list, show each exact path with its parsed \`planBase
 and ask the user which Plan to use. Set \`PLAN_FILE\` to the path they choose.
 Never choose a candidate by position, modification time, or \`Supersedes\`.
 
-For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
+${mode === "explicit" ? "For the authorized path or the chosen candidate, strictly read that path with the block below." : `For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
 with the block below. The default-selection block already returned its strict snapshot; retain it
-instead of running this block again.
+instead of running this block again.`}
 
 \`\`\`bash
 PLAN_SNAPSHOT=$(bun "\${PARAX_ROOT}/bin/parax-plan.ts" \\

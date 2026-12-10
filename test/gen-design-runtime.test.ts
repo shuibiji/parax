@@ -188,6 +188,11 @@ describe("gen-design-runtime", () => {
         expect(output).toMatch(/If inspection is unavailable,.*`pass:true`.*skipped check in `issues`.*on the Board.*quality is unchecked/);
         expect(output).toContain('Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection');
         expect(output).toContain("a preexisting file is not proof of this call's success");
+        if (skillName === "design-consultation") {
+            expect(output).toContain("when inspection fails, regenerate once");
+            expect(output).not.toContain("Revisit");
+            expect(genDesignShotgunLoop({...ctx, skillName})).not.toContain("agreed removal");
+        }
         if (skillName === "design-shotgun") {
             const revisit = output.indexOf("go directly to the Comparison Board");
             expect(revisit).toBeGreaterThan(-1);
@@ -230,11 +235,11 @@ describe("gen-design-runtime", () => {
         const output = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
         expect(output).toContain("Capacity, active-version conflicts, invalid discovery, and HTML or publication errors stop at their actual failure");
         expect(output).toContain("If the Board server cannot start, Read the actual images");
-        expect(output).toContain("It strictly parses other-Board files before ignoring them");
+        expect(output).toContain("It reads without a lock and checks boardId first");
         const chat = output.indexOf("With no published Board, skip the URL wait and feedback read");
         expect(chat).toBeGreaterThan(-1);
         expect(chat).toBeLessThan(output.indexOf('parax-design.ts" feedback read'));
-        expect(output).toContain("A bad file stops the loop");
+        expect(output).toContain("Invalid current feedback stops the loop");
         expect(output).toContain("Otherwise keep waiting. A direct reply needs no feedback file");
         expect(output).toContain("Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection");
     });
@@ -316,6 +321,7 @@ describe("gen-design-runtime", () => {
         expect(show).toBeGreaterThan(-1);
         expect(ask).toBeGreaterThan(show);
         expect(write).toBeGreaterThan(ask);
+        expect(output.match(/parax-design\.ts" taste show/g)).toHaveLength(1);
         expect(output).toContain("Only this time: keep the saved approval and write no Taste.");
         expect(output).toContain("keep the rejection and continue with regeneration or final confirmation");
         expect(output).toContain("skip the remaining Taste operation and return the approved image");
@@ -469,7 +475,7 @@ printf 'called' > "${called}"
         if (shotgun) {
             const rejected = last(ok(fx, block(loop, 'parax-design.ts" taste rejected')
                 .replace("<exact rejected image path>", images[0]!).replace("<confirmed reason>", "Needs clearer recovery")));
-            expect(rejected.sessions.at(-1)).toMatchObject({action: "rejected", variant: images[0], reason: "Needs clearer recovery"});
+            expect(rejected.profile.sessions.at(-1)).toMatchObject({action: "rejected", variant: images[0], reason: "Needs clearer recovery"});
         }
         ok(fx, block(loop, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
         expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
@@ -492,8 +498,8 @@ printf 'called' > "${called}"
         if (shotgun) {
             const approved = last(ok(fx, block(loop, 'parax-design.ts" taste approved')
                 .replace("<exact approved image path>", images[2]!).replace("<confirmed reason>", "fonts: IBM Plex Sans")));
-            expect(approved.sessions.at(-1)).toMatchObject({action: "approved", variant: images[2], reason: "fonts: IBM Plex Sans"});
-            expect(approved.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
+            expect(approved.profile.sessions.at(-1)).toMatchObject({action: "approved", variant: images[2], reason: "fonts: IBM Plex Sans"});
+            expect(approved.profile.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
         } else {
             expect(existsSync(taste)).toBe(false);
         }

@@ -71,7 +71,7 @@ describe("Plan snapshot lineage", () => {
         const section = text("skills/design-shotgun/sections/feedback-and-approval.md.tmpl");
         expectOrder(
             section,
-            "{{PLAN_SELECTION_POLICY:standalone}}",
+            "{{PLAN_SELECTION_POLICY:explicit}}",
             'prepare-revision "$PLAN_FILE"',
             "replace-mockups",
             'publish-revision "$PLAN_FILE" "$PLAN_TEMP"',

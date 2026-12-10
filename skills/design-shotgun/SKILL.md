@@ -353,67 +353,11 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Step 0: Check design capabilities
 
-Run only the image capability check from Design Setup now. Keep the actual result; defer generation
+Run only the image capability check now. Keep the actual result; defer generation
 and inspection until the briefs, count, cost, exact directory and original labels are confirmed.
 Revisit needs no image backend until regeneration is requested.
 
-### Design Setup
-
-An explicit text-only choice skips this visual loop. On Revisit, go directly to the Comparison Board
-with the confirmed and checked existing images. The image backend is needed only if regeneration is requested.
-
-At the entry, only check the image capability and keep that result. Generate only after the entry's
-complete design brief, exact design directory, and original-label/path list are confirmed, reusing this
-round's successful capability check. Keep those inputs and every actual command result through this
-loop. The entry determines its count and direction differences. All formal images, the Board, its
-feedback, and the approval live in this run's design directory under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`. Only images use `variant-<LABEL>.png`. The Board is `design-board.html`,
-and the approval is `approved.json`. Taste lives in
-`taste-profile.json` in the same project directory.
-
-If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as `'\''`:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen \
-  --brief '<complete confirmed brief>' \
-  --output "<exact target image path>" || exit $?
-```
-
-This command uses Codex `$imagegen`. Keep its exit status and stdout JSON for this attempt. On success, use the validated image path.
-
-Keep the current Codex authentication boundary. If the backend is unavailable, report the actual reason. Retain the confirmed briefs and stop at the unfinished visual step. Without images, there is no completed design selection.
-
-Writing an image updates that path immediately, and a later failure does not undo earlier successful images.
-Report changed paths and the first unfinished step on failure.
-
-### Generate and Inspect
-
-Generate the variants in parallel: dispatch one subagent per variant, each using this host's
-image entry above with its own complete brief and exact target path. Each subagent generates its
-image, inspects it as described below, and retries within these limits: when rate-limited, wait a few
-seconds and retry, at most 3 times; when imagegen exits with code 1, its stdout JSON reports `exit_code:0`, and the exact target image is missing or empty,
-retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
-variant failed, switch to generating them one by one in order and tell the user.
-
-Preserve labels even when the input order changes. Use only exact successful output paths from this round,
-or the explicit Revisit list; a preexisting file is not proof of this call's success.
-Only after explicit user agreement, remove an item whose retries are exhausted from the current
-list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
-existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still
-means variant-C.png.
-
-Read every actual image and compare it with its full brief: headings, labels and body copy are legible
-with no misspellings; every required element is present; the layout and interface are coherent and
-look like a real product interface rather than a collage. A concrete problem counts as a failed
-inspection: regenerate that image. Retain one inspection result for every item:
-
-```json
-{"pass":true,"issues":""}
-```
-
-Use `{"pass":false,"issues":"<concrete issue>"}` for a failed inspection. Apply the same retry and failed-item rules to generation and inspection failures. If inspection is unavailable,
-use `pass:true` and explain the skipped check in `issues`. The image can still go on the Board; its quality is unchecked.
-An output path or successful generation never substitutes for this inspection.
+Run `command -v codex` and retain its result for image generation.
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-browser.ts" status

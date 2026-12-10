@@ -163,8 +163,8 @@ describe("gen-design-system-policy", () => {
 
     test("Plan output updates the approved direction only with an image approval from this round", () => {
         const output = genDesignSystemPolicy("consultation").replace(/\s+/g, " ");
-        expect(output).toContain("Only when this round obtained a valid image approval, stage nonempty semantic text at the managed `DESIGN_DIRECTION_INPUT`");
-        expect(output).toContain("The text-only path preserves the existing image-direction node and creates no new visual approval.");
+        expect(output).toContain("Only when the final proposal adopts a valid image approval, stage nonempty semantic text at the managed `DESIGN_DIRECTION_INPUT`");
+        expect(output).toContain("The text-only and HTML fallback paths preserve the existing image-direction node and create no new visual approval.");
     });
 
     test.each(["consultation", "html", "review"])("%s finishes only the readback after a confirmed write and checks an unconfirmed one first", (mode) => {

@@ -4,7 +4,7 @@
 
 ## Purpose
 
-生成 “Browser capability gate” 一节，供 `browse` 的 `BROWSE_CAPABILITY_GATE` 占位、`gen-design-html-policy.ts` 和 `gen-design-review-policy.ts` 使用。创建运行记录或审查报告、执行第一个浏览器动作前查一次可用性。只有初检明确不可用，才说明重装影响并询问是否准备。Design Review 依赖浏览器；Design HTML 可以继续已有预览和反馈。
+生成 “Browser capability gate” 一节，供 `browse` 的 `BROWSE_CAPABILITY_GATE` 占位、`gen-design-html-policy.ts` 和 `gen-design-review-policy.ts` 使用。Design HTML 在预览的首次浏览器命令前检查；Design Review 在创建审查报告前检查。只有初检明确不可用，才说明重装影响并询问是否准备。Design Review 依赖浏览器；Design HTML 可以继续已有预览和反馈。
 
 `browse` 在两次查询和首次启动时使用用户指定的 `PARAX_BROWSER_CDP_ENDPOINT` 或 `PARAX_BROWSER_EXECUTABLE_PATH`。用户指定本地可执行文件时，在这些命令和获准执行的 `restart` 子进程中移除继承的 CDP 端点，保留宿主环境原值。端点由用户提供，不探测地址，也不作为 `status` 的参数。设置了端点时，首次页面操作给出实际连接结果。
 

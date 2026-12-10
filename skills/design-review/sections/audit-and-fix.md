@@ -110,10 +110,6 @@ and publication. On success, keep the exact `path` and complete six-field `basel
 this `audit baseline-write` as the pre-fix record and pass that receipt to publication.
 Regression without its comparison remains unpublished.
 
-After the saved baseline and before triage, supply the actual pages, baseline observations,
-applicable design constraints and exact frontend source paths to the following source check.
-Keep its real source/status and limitations distinct from browser observations when triaging:
-
 ### Independent Frontend Source Check
 
 Immediately after the Phase 6 browser baseline and before triage, run a read-only check of

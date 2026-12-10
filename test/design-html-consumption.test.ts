@@ -73,18 +73,22 @@ function contractProblems(html: string, review: string): string[] {
 describe("Design HTML artifact consumption", () => {
     test("an exact source becomes a validated finalized handoff", () => {
         const html = product("design-html");
-        const slot = "{{DESIGN_HTML_POLICY}}";
+        const slot = "{{DESIGN_HTML_POLICY:source}}";
         const template = readFileSync(join(ROOT, "skills/design-html/SKILL.md.tmpl"), "utf8");
         expect(template.split(slot)).toHaveLength(2);
         const names = templateDirectories(ROOT);
         for (const name of ["claude", "codex"]) {
             const host = getHostConfig(name);
-            const raw = genDesignHtmlPolicy(name);
+            const raw = genDesignHtmlPolicy(name, "source");
             expect(renderTemplate(slot, "design-html", host) === raw, name).toBe(true);
             const fragment = name === "claude" ? rewriteClaudeSkillInvocations(raw, names)
                 : rewriteCodexSkillInvocations(applyPathRewrites(rewriteCrossSkillPaths(raw, host), host), names);
             const formal = name === "claude" ? join(ROOT, "skills/design-html/SKILL.md") : codexSkillPath("design-html");
             const body = readFileSync(formal, "utf8");
+            if (name === "claude") {
+                expect(body.substring(0, body.indexOf('parax-design.ts" finalized prepare'))).toMatch(/^> \*\*STOP\.\*\*.*\/source-and-generation\.md`/m);
+                expect(body.substring(0, body.indexOf('parax-browser.ts" responsive'))).toMatch(/^> \*\*STOP\.\*\*.*\/preview-and-finalize\.md`/m);
+            }
             expect(body.includes(fragment), name).toBe(true);
             expect(body.split("### Browser capability gate"), name).toHaveLength(2);
         }
@@ -113,7 +117,9 @@ describe("Design HTML artifact consumption", () => {
             const stage = body.slice(generation, preview);
             expect(stage).toContain(`\n\n${marker}`);
             expect(stage).not.toContain("Read > **STOP.**");
-            expect(stage.indexOf("Select the page type")).toBeLessThan(stage.indexOf(marker!));
+            const tierIndex = stage.indexOf("First choose the Pretext layout tier from the page type");
+            expect(tierIndex).toBeGreaterThan(-1);
+            expect(tierIndex).toBeLessThan(stage.indexOf(marker!));
         }
     });
 
@@ -155,7 +161,7 @@ describe("Design HTML artifact consumption", () => {
                 expect(body, marker).toContain(marker);
             }
         }
-        const policy = genDesignHtmlPolicy("claude");
+        const policy = genDesignHtmlPolicy("claude", "save");
         const save = policy.slice(policy.indexOf("### Save and handoff"));
         expect(save.indexOf("Offer root design-system export")).toBeGreaterThan(0);
         expect(save.indexOf("Offer root design-system export"))

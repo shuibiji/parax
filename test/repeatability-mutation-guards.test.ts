@@ -153,14 +153,14 @@ describe("repeatability mutation guards", () => {
         );
         expectMutationFailure(
             "lib/design-artifact.ts",
-            "            readDesignApprovalUnlocked(designDir);",
-            "            return readDesignApprovalUnlocked(designDir);",
+            "        writeFileAtomic(path, `${JSON.stringify(approval, null, 2)}\\n`);",
+            "        if (!lstatSync(path, {throwIfNoEntry: false})) writeFileAtomic(path, `${JSON.stringify(approval, null, 2)}\\n`);",
             ["test/design-artifact.test.ts"],
         );
         expectMutationFailure(
             "lib/design-finalized.ts",
-            "            readFinalizedUnlocked(options.designDir);",
-            "            return readFinalizedUnlocked(options.designDir);",
+            "        writeFileAtomic(htmlFile, content);\n        writeFileAtomic(path, `${JSON.stringify(metadata, null, 2)}\\n`);",
+            "        if (!lstatSync(path, {throwIfNoEntry: false})) {\n            writeFileAtomic(htmlFile, content);\n            writeFileAtomic(path, `${JSON.stringify(metadata, null, 2)}\\n`);\n        }",
             ["test/design-finalized.test.ts"],
         );
     }, 120_000);

@@ -239,8 +239,7 @@ Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
 `{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}`.
 Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report step publishes
 `REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and share the same fresh Plan-bound records;
-the Report also includes fresh branch-scoped Codex evidence. The report file has already passed strict
-readback. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
+the Report also includes fresh branch-scoped Codex evidence. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
 TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file. Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.

@@ -35,12 +35,13 @@ describe("Browser capability policy", () => {
     });
 
     test("places the gate before the audit report and the first browser action in both consumers", () => {
-        for (const policy of [genDesignReviewPolicy("claude"), genDesignHtmlPolicy("claude")]) {
+        for (const policy of [genDesignReviewPolicy("claude"), genDesignHtmlPolicy("claude", "preview")]) {
             expect(occurrences(policy, HEADING)).toBe(1);
             const firstAction = [...policy.matchAll(/parax-browser\.ts"? (\S+)/g)].find((match) => match[1] !== "status")!;
             expect(policy.indexOf(STATUS_COMMAND)).toBeGreaterThan(-1);
             expect(policy.indexOf(STATUS_COMMAND)).toBeLessThan(firstAction.index!);
         }
+        expect(genDesignHtmlPolicy("claude", "preview")).not.toContain("Before creating a run or audit");
         const review = genDesignReviewPolicy("claude");
         expect(review.indexOf(STATUS_COMMAND)).toBeLessThan(review.indexOf("audit report-create"));
     });

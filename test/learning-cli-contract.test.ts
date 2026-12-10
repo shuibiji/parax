@@ -6,10 +6,11 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 // 仓库最上层目录与隔离的用户目录
 const ROOT = join(import.meta.dir, "..");
-let HOME = "";
+let HOME = UNINITIALIZED_DIR;
 
 /**
  * 在隔离目录中运行 Learning CLI 并保留输出

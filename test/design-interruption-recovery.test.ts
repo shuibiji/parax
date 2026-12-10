@@ -6,6 +6,7 @@ import {
     existsSync,
     mkdtempSync,
     rmSync,
+    statSync,
     unlinkSync,
     writeFileSync,
 } from "node:fs";
@@ -52,7 +53,7 @@ describe("Design artifact interruption recovery", () => {
 
         const recovered = writeFinalizedDesign({designDir, input, stagedPath: staged, branch: "main"});
         expect(readFinalizedDesign(designDir)).toEqual(recovered);
-        expect(listFinalizedDesigns(stateRoot, "owner-repo")).toEqual([recovered]);
+        expect(listFinalizedDesigns(stateRoot, "owner-repo")).toEqual([{designDir, metadata: recovered.metadata, mtimeMs: statSync(recovered.metadata.html_file).mtimeMs}]);
     });
 
 });

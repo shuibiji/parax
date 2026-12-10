@@ -551,27 +551,10 @@ describe("review-log write and read round trip", () => {
         expect(result.exitCode, "Duplicate CASE scenario ID was accepted").toBe(1);
     });
 
-    test("rejects contradictory full Design review fields", () => {
-        const base = {
-            ...ledgerBase("design-review"),
-            visual_status: "PASS",
-            mode: "full",
-            audit_id: "audit-1",
-            report_path: "/audit/report.md",
-            issues_found: 1,
-            issues_fixed: 1,
-            unresolved: 0,
-        };
-        for (const overrides of [
-            {status: "issues_found"},
-            {status: "clean", visual_status: "FAIL"},
-            {status: "clean", unresolved: 1},
-            {issues_found: 0, issues_fixed: 1},
-            {issues_found: 0, unresolved: 1, status: "issues_found"},
-        ]) {
-            const result = write(JSON.stringify({...base, ...overrides}));
-            expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
-        }
+    test("rejects a page audit as an unknown ledger type", () => {
+        const result = write(JSON.stringify({...ledgerBase("design-review"), mode: "full"}));
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr).toMatch(/type/i);
     });
 
     /**
@@ -646,16 +629,6 @@ describe("review-log write and read round trip", () => {
                 findings_fixed: 0,
             },
             {
-                ...ledgerBase("design-review"),
-                visual_status: "PASS",
-                mode: "full",
-                audit_id: "audit-1",
-                report_path: "/audit/report.md",
-                issues_found: 0,
-                issues_fixed: 0,
-                unresolved: 0,
-            },
-            {
                 ...ledgerBase("design-review-lite"),
                 frontend_files: 1,
                 findings: 0,
@@ -725,10 +698,6 @@ describe("review-log write and read round trip", () => {
                 "consensus_disagree", "gate",
             ],
             ["type", "ts", "status", "commit", "gate", "findings", "findings_fixed"],
-            [
-                "type", "ts", "status", "commit", "visual_status", "mode", "audit_id",
-                "report_path", "issues_found", "issues_fixed", "unresolved",
-            ],
             [
                 "type", "ts", "status", "commit", "frontend_files", "findings", "mechanical_issues",
                 "unresolved_visual_recommendations",
@@ -806,16 +775,6 @@ describe("review-log write and read round trip", () => {
                 consensus_disagree: 0,
             },
             {...ledgerBase("codex-review"), gate: "pass", findings: -1, findings_fixed: 0},
-            {
-                ...ledgerBase("design-review"),
-                visual_status: "PASS",
-                mode: "full",
-                audit_id: "",
-                report_path: "/audit/report.md",
-                issues_found: 0,
-                issues_fixed: 0,
-                unresolved: 0,
-            },
             {
                 ...ledgerBase("design-review-lite"),
                 frontend_files: -1,

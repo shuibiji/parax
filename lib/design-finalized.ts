@@ -2,9 +2,10 @@
  * @fileoverview 按界面和日期保存、读取与列出设计成品
  */
 
-import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync} from "node:fs";
+import {lstatSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 
+import {listDesignArtifacts} from "./design-artifact.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 import {safeSlug} from "./project-settings.ts";
@@ -38,12 +39,15 @@ export interface FinalizedDesignMetadata extends FinalizedDesignInput {
     branch: string;
 }
 
-// 准确目录中的元数据和完整成品
+// 列表中的成品目录、元数据和源码修改时间
 export interface ListedFinalizedDesign {
     designDir: string;
     metadata: FinalizedDesignMetadata;
-    content: string;
+    mtimeMs: number;
 }
+
+// 选中成品的元数据和全文
+type FinalizedDesign = Omit<ListedFinalizedDesign, "mtimeMs"> & {content: string};
 
 /**
  * 校验对象的固定字段
@@ -135,10 +139,10 @@ export function prepareFinalizedDesign(stateRoot: string, slug: string, screen: 
 }
 
 /**
- * 在文件锁内读取十字段元数据及实际成品
+ * 读取成品的十字段元数据
  * @param designDir 成品所在目录
  */
-function readFinalizedUnlocked(designDir: string): ListedFinalizedDesign {
+function readMetadata(designDir: string): FinalizedDesignMetadata {
     const value = fieldsOf(JSON.parse(readContent(join(designDir, "finalized.json")).replace(/^\uFEFF/, "")), METADATA_FIELDS);
     const input = parseInput(Object.fromEntries(INPUT_FIELDS.map((key) => [key, value[key]])));
     if (typeof value.html_file !== "string" || dirname(value.html_file) !== designDir
@@ -149,16 +153,19 @@ function readFinalizedUnlocked(designDir: string): ListedFinalizedDesign {
         || basename(designDir).slice(0, -9) !== input.screen) {
         throw new Error("invalid finalized output path, date, screen, or branch");
     }
-    return {designDir, metadata: value as unknown as FinalizedDesignMetadata, content: readContent(value.html_file)};
+    return value as unknown as FinalizedDesignMetadata;
 }
 
 /**
  * 严格读取准确成品及元数据
  * @param designDir 成品所在目录
  */
-export function readFinalizedDesign(designDir: string): ListedFinalizedDesign {
+export function readFinalizedDesign(designDir: string): FinalizedDesign {
     checkDirectory(designDir);
-    return withFileLock(join(designDir, "finalized.json"), "finalized design read", () => readFinalizedUnlocked(designDir));
+    return withFileLock(join(designDir, "finalized.json"), "finalized design read", () => {
+        const metadata = readMetadata(designDir);
+        return {designDir, metadata, content: readContent(metadata.html_file)};
+    });
 }
 
 /**
@@ -170,7 +177,7 @@ export function writeFinalizedDesign(options: {
     input: unknown;
     stagedPath: string;
     branch: string;
-}): ListedFinalizedDesign {
+}): FinalizedDesign {
     checkDirectory(options.designDir);
     const input = parseInput(options.input);
     if (input.source_mockup !== null && (!lstatSync(input.source_mockup).isFile() || readImageMetadata(input.source_mockup).mimeType !== "image/png")) {
@@ -220,13 +227,8 @@ export function writeFinalizedDesign(options: {
  */
 export function listFinalizedDesigns(stateRoot: string, slug: string): ListedFinalizedDesign[] {
     const root = join(resolve(stateRoot), "projects", safeSlug(slug), "designs");
-    if (!existsSync(root)) {
-        return [];
-    }
-    return readdirSync(root, {withFileTypes: true})
-        .filter((entry) => entry.isDirectory() && /^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(entry.name))
-        .map((entry) => join(root, entry.name))
-        .filter((designDir) => existsSync(join(designDir, "finalized.json")))
-        .sort()
-        .map(readFinalizedDesign);
+    return listDesignArtifacts(root, "finalized.json", (designDir) => {
+        const metadata = readMetadata(designDir);
+        return {row: {designDir, metadata}, file: metadata.html_file};
+    });
 }

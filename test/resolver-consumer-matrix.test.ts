@@ -100,6 +100,7 @@ describe("resolver registry matches template consumers", () => {
     test("production templates pass arguments according to their consumer contracts", () => {
         const tokensWithTemplateArgs = new Set([
             "AUTOPLAN_VOICE_RULES",
+            "DESIGN_HTML_POLICY",
             "DESIGN_RUNTIME",
             "DESIGN_SYSTEM_POLICY",
             "PLAN_SELECTION_POLICY",

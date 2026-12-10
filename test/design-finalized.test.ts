@@ -2,7 +2,7 @@
  * @fileoverview 验证设计成品的十字段结构、源码回读和本轮迭代
  */
 import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -205,14 +205,32 @@ describe("finalized design", () => {
         }
     });
 
-    test("lists all candidates and returns complete content from each exact directory", () => {
+    test("sorts metadata by page mtime and path while skipping a damaged sibling", () => {
         const fx = fixture("alpha");
         expect(listFinalizedDesigns(fx.stateRoot, "owner-repo")).toEqual([]);
         const alpha = writeFinalizedDesign(fx);
         const betaDir = prepareFinalizedDesign(fx.stateRoot, "owner-repo", "beta");
         writeFileSync(fx.stagedPath, "<main>Beta page</main>");
         const beta = writeFinalizedDesign({...fx, designDir: betaDir, input: {...fx.input, screen: "beta"}});
-        expect(listFinalizedDesigns(fx.stateRoot, "owner-repo")).toEqual([alpha, beta]);
-        expect(readFinalizedDesign(betaDir).content).toBe("<main>Beta page</main>");
+        const list = () => listFinalizedDesigns(fx.stateRoot, "owner-repo");
+        utimesSync(alpha.metadata.html_file, 200, 200);
+        utimesSync(beta.metadata.html_file, 100, 100);
+        expect(list()).toEqual([{designDir: fx.designDir, metadata: alpha.metadata, mtimeMs: 200_000},
+            {designDir: betaDir, metadata: beta.metadata, mtimeMs: 100_000}]);
+        utimesSync(beta.metadata.html_file, 200, 200);
+        expect(list().map((row) => row.designDir)).toEqual([betaDir, fx.designDir]);
+        rmSync(alpha.metadata.html_file);
+        const warn = spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            expect(list()).toEqual([{designDir: betaDir, metadata: beta.metadata, mtimeMs: 200_000}]);
+            expect(warn.mock.calls.flat().join(" ")).toContain(alpha.metadata.html_file);
+            rmSync(join(fx.designDir, "finalized.json"));
+            writeFileSync(beta.metadata.html_file, "");
+            expect(list).toThrow(beta.metadata.html_file);
+            expect(warn.mock.calls.flat().join(" ")).toContain(beta.metadata.html_file);
+        } finally {
+            warn.mockRestore();
+        }
+        expect(() => readFinalizedDesign(betaDir)).toThrow(/empty/);
     });
 });

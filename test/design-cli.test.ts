@@ -292,15 +292,13 @@ describe("design artifact CLI", () => {
         const path = join(board.designDir, "approved.json");
         writeFileSync(path, "{broken\n");
         expect(run(fx, ["approval", "read", board.designDir], {}).status).not.toBe(0);
-        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
-        expect(readFileSync(path, "utf8")).toBe("{broken\n");
+        expect(run(fx, ["approval", "write", board.designDir, input], {}).status).toBe(0);
+        expect(json(run(fx, ["approval", "read", board.designDir], {}))).toMatchObject(confirmed);
     });
 
     test("parses every Design command family and rejects unknown actions", () => {
         for (const args of [
-            ["run", "create"],
-            ["run", "list"],
-            ["run", "show"],
+            ["approval", "list"],
             ["feedback", "read", "/designs/checkout-20260910", "board-id"],
             ["approval", "read", "/designs/checkout-20260910"],
             ["approval", "write", "/designs/checkout-20260910", "/tmp/approval.json"],
@@ -331,7 +329,7 @@ describe("design artifact CLI", () => {
             expect(parseDesignArgv(args)).toMatchObject({ok: true});
         }
         for (const args of [
-            ["run", "unknown"],
+            ["run", "create"], ["system", "check", "extra"], ["daemon", "status", "--force"], ["daemon", "stop", "extra"],
             ["feedback", "unknown"],
             ["approval", "unknown"],
             ["board", "unknown"],
@@ -366,6 +364,31 @@ describe("design artifact CLI", () => {
             const stopped = run(fx, ["daemon", "stop"], {});
             expect(stopped.status, stopped.stderr).toBe(0);
             expect(JSON.parse(stopped.stdout)).toEqual({stopped: false, running: false});
+        }
+    });
+
+    test("reports stale or unreachable daemon endpoints as stopped", () => {
+        const fx = fixture();
+        const dir = join(fx.stateRoot, "projects/owner-repo");
+        mkdirSync(dir, {recursive: true});
+        const stateFile = join(dir, "design.json");
+        for (const pid of [2147483647, process.pid]) {
+            writeFileSync(stateFile, JSON.stringify({pid, port: 1, cmdlineMarker: "parax-design-daemon",
+                version: "test", serverPath: CLI, startedAt: new Date().toISOString()}));
+            expect(json(run(fx, ["daemon", "status"], {}))).toEqual({running: false});
+        }
+        rmSync(stateFile);
+    });
+
+    test("rejects invalid target and screenshot before requesting analysis", () => {
+        const fx = fixture();
+        writeFileSync(fx.image, TINY_PNG);
+        const bad = join(fx.root, "bad.png");
+        writeFileSync(bad, "not an image");
+        for (const [mockup, screenshot] of [[bad, fx.image], [fx.image, bad]] as const) {
+            const result = run(fx, ["verify", "--mockup", mockup, "--screenshot", screenshot], {});
+            expect(result.status).toBe(1);
+            expect(result.stderr).toContain("unsupported or invalid image media bytes");
         }
     });
 

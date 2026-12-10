@@ -112,17 +112,21 @@ DESIGN_AUDIT_ORIGINAL=
 if DESIGN_AUDIT_CURRENT=$(bun "\${PARAX_ROOT}/bin/parax-browser.ts" viewport); then
   DESIGN_AUDIT_ORIGINAL=$(bun -p 'const v = JSON.parse(process.argv[1]).result.viewport; v ? v.width + "x" + v.height : ""' "$DESIGN_AUDIT_CURRENT")
 fi
+DESIGN_CAPTURE_RC=0
+DESIGN_LAST_VIEWPORT="$DESIGN_AUDIT_ORIGINAL"
 for DESIGN_AUDIT_VIEWPORT in 375x812 768x1024 1280x720
 do
   DESIGN_AUDIT_WIDTH="\${DESIGN_AUDIT_VIEWPORT%x*}"
   DESIGN_AUDIT_HEIGHT="\${DESIGN_AUDIT_VIEWPORT#*x}"
-  bun "\${PARAX_ROOT}/bin/parax-browser.ts" viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}" || exit $?
+  bun "\${PARAX_ROOT}/bin/parax-browser.ts" viewport "\${DESIGN_AUDIT_WIDTH}" "\${DESIGN_AUDIT_HEIGHT}" || { DESIGN_CAPTURE_RC=$?; break; }
+  DESIGN_LAST_VIEWPORT="$DESIGN_AUDIT_VIEWPORT"
   bun "\${PARAX_ROOT}/bin/parax-browser.ts" screenshot --full-page \\
-    "<report-dir>/screenshots/<unique-report-page-state>-\${DESIGN_AUDIT_WIDTH}x\${DESIGN_AUDIT_HEIGHT}.png" || exit $?
+    "<report-dir>/screenshots/<unique-report-page-state>-\${DESIGN_AUDIT_WIDTH}x\${DESIGN_AUDIT_HEIGHT}.png" || { DESIGN_CAPTURE_RC=$?; break; }
 done
-if [ -n "$DESIGN_AUDIT_ORIGINAL" ] && [ "$DESIGN_AUDIT_ORIGINAL" != "$DESIGN_AUDIT_VIEWPORT" ]; then
-  bun "\${PARAX_ROOT}/bin/parax-browser.ts" viewport "\${DESIGN_AUDIT_ORIGINAL%x*}" "\${DESIGN_AUDIT_ORIGINAL#*x}"
+if [ -n "$DESIGN_AUDIT_ORIGINAL" ] && [ "$DESIGN_AUDIT_ORIGINAL" != "$DESIGN_LAST_VIEWPORT" ]; then
+  bun "\${PARAX_ROOT}/bin/parax-browser.ts" viewport "\${DESIGN_AUDIT_ORIGINAL%x*}" "\${DESIGN_AUDIT_ORIGINAL#*x}" || exit $?
 fi
+exit "$DESIGN_CAPTURE_RC"
 \`\`\`
 
 Open each captured PNG to inspect it and show it to the user inline. Show all three responsive views
@@ -271,8 +275,7 @@ Consistency; Regression also needs its comparison. The persisted Phase 6 baselin
 bun "\${PARAX_ROOT}/bin/parax-design.ts" audit report-finalize "<report-path>"
 \`\`\`
 
-On success the writer has strictly read back the report and checked the project's index against the
-same report path and summary. Give the user that same summary. Use the returned \`reportPath\`, full \`content\`, \`sections\`, \`findings\`, \`scores\`
+On success the writer has saved the report and its index. Give the user the returned summary. Use the returned \`reportPath\`, full \`content\`, \`sections\`, \`findings\`, \`scores\`
 and \`indexPath\` for handoff. If publication is uncertain, inspect the exact report with
 \`parax-design.ts audit report-read "<report-path>"\` and the known index, if available, before any retry.
 Report an unfinished index separately; a saved report alone does not establish index publication.
@@ -281,6 +284,6 @@ never create it just for this Review. A TODO read or update error leaves the pub
 
 The report must link actual screenshots, findings, fixes, remaining decisions, scores, and regression
 results. If an approved image was used as a reference, identify its path and the relevant screenshots;
-do not claim an executable comparison that was not run. Report the exact path, index, and readback.
+do not claim an executable comparison that was not run. Report the exact path, index, and publication receipt.
 `;
 }

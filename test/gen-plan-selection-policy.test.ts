@@ -100,7 +100,14 @@ describe("Plan selection generator", () => {
         expect(() => genPlanSelectionPolicy(mode)).toThrow("unknown plan selection mode");
     });
 
-    test("all six modes use the same default selection script", () => {
+    test("explicit writeback lists candidates without selecting a default", () => {
+        const output = genPlanSelectionPolicy("explicit");
+        expect(output).toContain("# PARAX_PLAN_CANDIDATE_LIST_BEGIN");
+        expect(output).not.toContain("PARAX_PLAN_DEFAULT_SELECTION");
+        expect(output).toContain("Never use a carried path without authorization");
+    });
+
+    test("all six default modes use the same default selection script", () => {
         const modes = ["required", "plan-review", "plan-design-review", "choose", "standalone", "skip"];
         expect(new Set(modes.map((mode) => bashBlock(DEFAULT_START, mode))).size).toBe(1);
     });

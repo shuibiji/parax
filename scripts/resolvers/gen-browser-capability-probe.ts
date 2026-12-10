@@ -16,6 +16,7 @@ export function genBrowserCapabilityProbe(caller: "browse" | "design-html" | "de
 If the user specified a test CDP endpoint or browser executable, use that same authorized value in the environment for both status checks and the first browser launch (PARAX_BROWSER_CDP_ENDPOINT or PARAX_BROWSER_EXECUTABLE_PATH). When a local executable was explicitly requested, omit any inherited CDP endpoint from those calls and from any authorized restart. For a current-tab request, if status reports running: false, report that no ParaX session is active and stop before setup or any page action.
 
 Run each line of the page example in a separate call. Take the snapshot only after navigation succeeds. If navigation fails, report its error and stop.`
+        : caller === "design-html" ? "Before the first preview browser command, check the browser once:"
         : "Before creating a run or audit, and before the first browser command, check the browser once:";
     const unavailable = caller === "browse"
         ? "report BLOCKED, stop before any page command, and do not use another browser"

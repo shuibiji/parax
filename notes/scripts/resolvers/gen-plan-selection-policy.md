@@ -6,7 +6,7 @@
 
 调用方允许独立执行，且用户已明确本次按直接需求或准确非 Plan 来源独立完成时，沿用该入口已有的独立分支和输入。已经采用的主要 Plan 继续约束其所属任务；补充非 Plan 材料沿调用方已有的输入规则消费，保留原 Plan 约束。用户明确改变需求来源时，按调用方已有的来源变更规则处理。其余需要选择 Plan 的情况使用下述公共流程。专门评审或编排正式 Plan 的入口保留原有的必需输入要求。
 
-输入模式为 `required`、`plan-review`、`plan-design-review`、`choose`、`standalone` 或 `skip`。需要选择 Plan 时，按以下顺序处理：
+输入模式为 `required`、`plan-review`、`plan-design-review`、`choose`、`standalone` 、`explicit` 或 `skip`。Shotgun 写回使用 `explicit`：沿用明确获准的目标准确路径，缺少目标就列出候选让用户选择；不展开默认选择块。其余模式按以下顺序处理：
 
 1. 用户在本次请求中指定了准确路径，直接严格读取该文件。
 2. 用户没给新路径，但要求列出候选、换一份或查看旧计划，即使流程已有路径也先列出项目候选。逐份读取，报告失败的路径和原因；有可读候选就展示各自的准确路径和 Problem Statement，由用户点选，再严格读取选中的文件。查无候选走无计划出口，全部读取失败走读取失败出口。候选位置、修改时间和 `Supersedes` 都不代替用户选择。
@@ -71,9 +71,9 @@
 | 产物类别 | 正式 Plan 与工程清单分别消费 | 三种候选扫描统一引用 Formal Plan 的完整命名，随后照常走选择和严格读取流程 | 同目录两类产物不混选；合法 Plan 不因分支名包含 test 被排除；坏 Plan 正文仍报错 |
 | 目录枚举失败 | 保留真实错误和退出码，结束该查询；后续工作按 Plan 是否必需处理 | 当前分支、全项目查找、候选列表均先检查 find 的退出，失败时弃用部分候选并保留原错误 | 提取真实生成脚本验证三条失败路径；不输出 NO_PLAN、不自动回退；正常空结果仍成功 |
 | 默认候选 | 当前分支段内按修改时间取最新一份，不按作者；修改时间相同按完整路径倒序 | 优先用 `_BRANCH`，否则查 Git；游离 HEAD 匹配 `head`，Git 查询失败则查全项目。选中后执行 `read-published` | 游离 HEAD 优先选同分支旧 Plan；不同作者、main 与 topic-main、歧义文件名、修改时间与文件名时间相反、修改时间相同、无匹配、损坏计划 |
-| 当前分支无候选 | 所有 mode 都到全项目正式 Plan 里按修改时间取最新一份；选中后读取失败按实际依赖处理，不换另一份 | 同一默认 Bash 块继续发现并严格读取 | 实际脚本验证跨分支选择、当前分支优先、排序和坏文件的真实非零退出 |
+| 当前分支无候选 | 使用默认选择的 mode 到全项目正式 Plan 里按修改时间取最新一份；选中后读取失败按实际依赖处理，不换另一份 | 同一默认 Bash 块继续发现并严格读取 | 实际脚本验证跨分支选择、当前分支优先、排序和坏文件的真实非零退出 |
 | 自动选中但目标不符 | 按没有找到 Plan 处理，走该 mode 的无计划出口，不进入列表选择 | 读取后核对 Problem Statement 和当前目标 | 不符时输出无计划出口，不进入候选选择 |
-| 无计划 | 全项目无候选或默认目标不符时保留本次必需输入要求：required 转前置 Skill 提议；plan-review、plan-design-review 停止并建议先跑 /parax-plan；choose 交调用方既有分流；standalone、skip 仅在本次允许无 Plan 时独立运行或跳过报告，明确必需 Plan 时只停依赖步骤 | 解释 NO_PLAN，其他独立工作继续 | 六种 mode 的出口，以及同一 mode 下可选与必需用途的对照 |
+| 无计划 | 全项目无候选或默认目标不符时保留本次必需输入要求：required 转前置 Skill 提议；plan-review、plan-design-review 停止并建议先跑 /parax-plan；choose 交调用方既有分流；standalone、skip 仅在本次允许无 Plan 时独立运行或跳过报告，明确必需 Plan 时只停依赖步骤 | 解释 NO_PLAN，其他独立工作继续 | 默认模式的出口和显式写回，以及同一 mode 下可选与必需用途的对照 |
 | 用户要求列出候选、换一份或查看旧计划，未指定新路径 | 目录枚举成功后，报告每份读取失败的路径和原因；有可读候选就展示其准确路径和 Problem Statement，让用户选 | 把 PLAN_FILE 设为用户选定的准确路径，再严格读取；枚举失败时弃用部分路径，全部读失败时走读取失败出口，查无候选时走无计划出口 | 坏文件前后的可读候选均保留；全部读失败时返回实际错误，不输出 NO_PLAN |
 | 可选 Plan 查询或读取失败 | 说明错误，略过该材料，继续已有独立工作 | 消费调用方已有独立输入和空 Plan 字段，跳过依赖该 Plan 的检查、报告和写回 | 六种 mode 共用的失败说明；可选失败继续与必需失败停止的对照情境 |
 | 必需 Plan 查询或读取失败 | 只停止依赖它的步骤，其他独立工作继续 | 保留已确认的需求、准确目标和真实诊断 | 不替换目标，不借失败解除已采用的 Plan 约束 |
@@ -92,7 +92,8 @@
 | `required` | autoplan、plan-case-review、plan-eng-review |
 | `plan-review`、`plan-design-review` | 各自的同名入口 |
 | `choose` | implement、design-consultation 的 intake-and-system 分段 |
-| `standalone` | design-html、review、ship、design-shotgun 的 feedback-and-approval 分段、qa 和 qa-only 的 intake 分段 |
+| `explicit` | design-shotgun 的 feedback-and-approval 分段，只用获准路径或用户选择的候选 |
+| `standalone` | design-html、review、ship、qa 和 qa-only 的 intake 分段 |
 | `skip` | codex |
 
 `test/resolver-consumer-matrix.test.ts` 从实际模板核对注册和消费名单，检查产物中的严格读取及快照交接。`test/resolver-coverage.test.ts` 核对生成器的覆盖登记，`test/touchfiles.test.ts` 核对生成器改动会选中哪些付费套件。

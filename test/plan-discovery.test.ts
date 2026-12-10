@@ -18,7 +18,7 @@ const MODES: Record<string, [mode: string, section?: string]> = {
     implement: ["choose"],
     "design-consultation": ["choose", "intake-and-system"],
     "design-html": ["standalone"],
-    "design-shotgun": ["standalone", "feedback-and-approval"],
+    "design-shotgun": ["explicit", "feedback-and-approval"],
     qa: ["standalone", "intake"],
     "qa-only": ["standalone", "intake"],
     review: ["standalone"],

@@ -136,7 +136,10 @@ function matrixProblems(value: Products): string[] {
         problems.push("design-review still writes a full summary ledger");
     }
     require("ship", '"type":"design-review-lite"', "lite Design ledger producer");
-    for (const type of ["plan-design-review", "design-review", "design-review-lite"]) {
+    if (value.ship?.includes("Page Design Review")) {
+        problems.push("Ship consumes an unwritten page audit record");
+    }
+    for (const type of ["plan-design-review", "design-review-lite"]) {
         require("ship", `\`${type}\``, "Design ledger dashboard consumer");
     }
 

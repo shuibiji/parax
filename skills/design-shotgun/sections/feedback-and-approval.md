@@ -46,8 +46,7 @@ seconds and retry, at most 3 times; when imagegen exits with code 1, its stdout 
 retry once; when inspection fails, regenerate once. Wait for every subagent's actual result. If every
 variant failed, switch to generating them one by one in order and tell the user.
 
-Preserve labels even when the input order changes. Use only exact successful output paths from this round,
-or the explicit Revisit list; a preexisting file is not proof of this call's success.
+Preserve labels even when the input order changes. Use only exact successful output paths from this round, or the explicit Revisit list; a preexisting file is not proof of this call's success.
 Only after explicit user agreement, remove an item whose retries are exhausted from the current
 list. Keep a nonempty list and preserve every retained original label and exact target path. Leave
 existing PNGs on disk. For example, removing failed B from A/B/C leaves A/C, and selecting C still
@@ -105,8 +104,7 @@ printf '%s\n' "$DESIGN_FEEDBACK"
 ```
 
 The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
-`null`. It strictly parses other-Board files before ignoring them and does not delete them. A bad
-file stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
+`null`. It reads without a lock and checks boardId first. Skip another Board’s record without checking its feedback fields. Invalid current feedback stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
 Stop if a supplied rating, choice, comment key, or `more_like_<variant>` reference names a label outside the retained set.
 
 - `regenerated:false`: consume `preferred`, all ratings (0 means unscored), actual comments,
@@ -124,19 +122,17 @@ than asking again. This may happen before any final choice, including before reg
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" taste rejected "<exact rejected image path>" --reason '<confirmed reason>' || exit $?
-bun "${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 ```
 
 For either Taste command, pass the confirmed reason as one single-quoted Bash argument. Write an
 apostrophe as `'\''`. Omit `--reason` when no reason was confirmed. Only actual `fonts: ...; colors: ...; layouts: ...;
 aesthetics: ...` clauses supply dimensions; ordinary text or no reason records only the session.
-`taste show` returns the liked and explicitly disliked fonts, colors, layouts, and aesthetics, with
-confidence decayed at read time. Non-selection, low ratings, failed images, and regeneration do not by
-themselves mean rejection. If the Taste write or read fails, report the error,
+Use the returned Taste result. Non-selection, low ratings, failed images, and regeneration do not by
+themselves mean rejection. If the Taste write fails, report the error,
 keep the rejection and continue with regeneration or final confirmation.
 
 For a pending regeneration, consume and delete only the current request after retaining its full
-feedback, original briefs, original labels, and any explicitly agreed removal:
+feedback, original briefs and original labels, and any explicitly agreed removal:
 
 ```bash
 rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
@@ -185,7 +181,7 @@ Use Write at that exact path with only these three fields:
 {"approved_variant":"<retained A–H label>","feedback":"<confirmed feedback>","screen":"<screen>"}
 ```
 
-Save the approval and use the verified object returned by the writer:
+Save the approval and use the object returned by the writer:
 
 ```bash
 DESIGN_APPROVAL=$(bun "${PARAX_ROOT}/bin/parax-design.ts" approval write "$_DESIGN_DIR" "$DESIGN_APPROVAL_INPUT") || exit $?
@@ -206,15 +202,14 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 When the approved choice conflicts with an existing strong preference, explain the conflict and ask
 the user whether to update the long-term preference or use this choice only this time. Only this
 time: keep the saved approval and write no Taste. Update, or no conflict: record the approval with the
-exact selected PNG and read it back:
+exact selected PNG:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" taste approved "<exact approved image path>" --reason '<confirmed reason>' || exit $?
-bun "${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 ```
 
 The same optional-reason and actual-dimension rules apply. Reading an existing approval as input does
-not record another approval session. If the conflict check, Taste write, or readback fails, report
+not record another approval session. If the conflict check or Taste write fails, report
 its error, skip the remaining Taste operation and return the approved image. Do not update preferences
 without the conflict check.
 
@@ -246,106 +241,11 @@ but did not name the target, use the candidate-listing branch below and ask only
 A background path, carried input or default/newest candidate does not authorize that target. Use
 only the exact authorized path or the candidate the user selects; skip default selection for C.
 
-If the consumer allows standalone work and the user has explicitly chosen to complete this task
-from direct requirements or an exact non-Plan source, use that consumer's existing standalone branch
-and inputs. Do not run Plan discovery for that choice. An already adopted primary Plan remains
-binding for its task when the user supplies supplementary non-Plan material; consume that material
-through the consumer's existing input rules. If the user explicitly changes the requirement source,
-follow the consumer's existing source-change rules. Dedicated Plan review and orchestration still
-require a formal Plan.
+Use the exact target explicitly authorized for writeback. If none was named, list the candidates below and ask which Plan to use. Never use a carried path without authorization.
 
-**Select the exact project Plan once.** For work that needs Plan selection, apply this precedence in order:
+`NO_PLAN` → keep the approved images and skip Plan writeback.
 
-1. If the user explicitly names a Plan path for this invocation, set `PLAN_FILE` to that exact path.
-2. Otherwise, if the user asks to list Plans, says the selected or carried Plan is not the right one, or
-   asks for an older Plan, use the candidate-listing block below, even when this workflow already
-   carries a path.
-3. Otherwise, if this workflow already carries an exact `PLAN_FILE` from an upstream step or the
-   current session, keep it. Do not scan again.
-4. Otherwise run the deterministic default-selection block. It selects the most recently modified
-   canonical Plan for the current branch; when the branch has none, the most recently modified
-   canonical Plan in the whole project. Equal modification times go to the later full path. It then
-   strictly reads that exact path.
-
-Published filenames separate the author and branch with `--`:
-`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. The branch search matches the complete branch
-segment after that separator; never infer a branch from an ambiguous author/branch boundary.
-
-An explicit or carried path that cannot be read is an error. Follow the failure handling below;
-silently replacing it would act on a different requirement.
-
-```bash
-# PARAX_PLAN_DEFAULT_SELECTION_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-PLAN_BRANCH="${_BRANCH:-}"
-if [ -z "$PLAN_BRANCH" ] && PLAN_BRANCH=$(git branch --show-current 2>/dev/null); then
-  PLAN_BRANCH="${PLAN_BRANCH:-HEAD}"
-fi
-PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
-  PLAN_BRANCH_KEY=$(bun "${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ]; then
-  printf 'NO_PLAN\n'
-else
-  PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-    read-published "$PLAN_FILE") || {
-    _PLAN_READ_EXIT=$?
-    printf 'Plan read failed: %s\n' "$PLAN_FILE" >&2
-    exit "$_PLAN_READ_EXIT"
-  }
-  printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
-  printf '%s\n' "$PLAN_SNAPSHOT"
-fi
-# PARAX_PLAN_DEFAULT_SELECTION_END
-```
-
-The mode's no-plan action preserves this task's required inputs. The standalone and skip exits apply
-only when this task may proceed without a Plan. If this task explicitly requires a Plan and none is
-available, stop only its Plan-dependent steps. Continue other independent work.
-
-`NO_PLAN` → continue in standalone mode; no plan-scoped checks apply.
-
-When the default selects a Plan, check it before telling the user about it.
-Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact filename
-and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
-approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
-above; do not open the candidate list.
-
-When step 2 applies, run this block once. It strictly parses every canonical project Plan before
+When no target was authorized, run this block once. It strictly parses every canonical project Plan before
 displaying choices:
 
 ```bash
@@ -397,9 +297,7 @@ For a successful, nonempty list, show each exact path with its parsed `planBase.
 and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
-For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
-with the block below. The default-selection block already returned its strict snapshot; retain it
-instead of running this block again.
+For the authorized path or the chosen candidate, strictly read that path with the block below.
 
 ```bash
 PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \

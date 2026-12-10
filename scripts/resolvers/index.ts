@@ -43,6 +43,7 @@ import {genImplementationParallelismAdvisory} from "./gen-implementation-paralle
 import {genPlanSelectionPolicy} from "./gen-plan-selection-policy.ts";
 import {genTodosPolicy} from "./gen-todos-policy.ts";
 import {
+    genDesignCapability,
     genDesignRuntime,
     genDesignSetup,
     genDesignShotgunLoop,
@@ -117,12 +118,13 @@ export const RESOLVERS: Record<string, Resolver> = {
     SECTION: genSection,
     SECTION_INDEX: genSectionIndex,
     UX_PRINCIPLES: genUXPrinciples,
+    DESIGN_CAPABILITY: genDesignCapability,
     DESIGN_SETUP: genDesignSetup,
     DESIGN_SHOTGUN_LOOP: genDesignShotgunLoop,
     DESIGN_OUTSIDE_VOICES: genDesignOutsideVoices,
     DESIGN_RUNTIME: genDesignRuntime,
     DESIGN_SYSTEM_POLICY: (_ctx, arg) => genDesignSystemPolicy(arg),
-    DESIGN_HTML_POLICY: (ctx) => genDesignHtmlPolicy(ctx.hostName ?? "claude"),
+    DESIGN_HTML_POLICY: (ctx, stage) => genDesignHtmlPolicy(ctx.hostName ?? "claude", stage),
     DESIGN_REVIEW_POLICY: (ctx) => genDesignReviewPolicy(ctx.hostName ?? "claude"),
     DESIGN_REVIEW_LITE: (ctx) => genDesignReviewLite(ctx.hostName ?? "claude"),
     QA_METHODOLOGY: (_ctx, arg) => genQaMethodology(arg),
