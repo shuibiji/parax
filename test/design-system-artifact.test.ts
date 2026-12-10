@@ -3,6 +3,7 @@
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
@@ -23,7 +24,6 @@ import {
     parseDesignSystemInput,
     readDesignSystemInputFile,
     renderDesignSystemInput,
-    writeDesignSystem,
     writeDesignSystemInput,
 } from "../lib/design-system-artifact.ts";
 import {
@@ -248,9 +248,10 @@ describe("design system artifact", () => {
         ))).toThrow(/only the eight fixed sections/i);
 
         const mutations: Array<string | Buffer> = [
-            system("Invalid").replaceAll("\n", "\r\n"),
             system("Invalid").slice(0, -1),
-            `${system("Invalid")}\n`,
+            `${system("Invalid")}\n| 2026-08-25 | Later | New decision |\n`,
+            system("Invalid").replace("|------|", "\n|------|"),
+            system("Invalid").replace("## Motion", "```\n## Motion"),
             system("Invalid").replace("## Motion", "## Motion\0"),
             system("Invalid").replace("## Product Context\n", "## Product Context\n\n"),
             system("Invalid").replace("\n\n## Aesthetic Direction", "\n## Aesthetic Direction"),
@@ -349,41 +350,29 @@ describe("design system artifact", () => {
         },
     );
 
-    test("writes from the exact five-field approval and protects replacement content", () => {
+    test("uses regular creation permissions and preserves the existing mode on update", () => {
         const fx = fixture();
-        const runDir = approvedDirectory(fx.stateRoot);
-        const first = writeDesignSystem({
-            target: fx.target,
-            content: system("Approved Project"),
-            approvalRunDir: runDir,
-        });
-        expect(first).toEqual({changed: true, approvalMode: "run"});
-        expect(statSync(fx.target).mode & 0o777).toBe(0o600);
-        const before = readFileSync(fx.target, "utf8");
-        expect(writeDesignSystem({target: fx.target, content: before, approvalRunDir: runDir})).toMatchObject({changed: false});
+        const input = systemInput("Permissions");
+        const mask = process.umask(0o022);
+        try {
+            writeDesignSystemInput({target: fx.target, input, textApproved: true});
+            expect(statSync(fx.target).mode & 0o777).toBe(0o644);
+            chmodSync(fx.target, 0o640);
+            writeDesignSystemInput({target: fx.target, input, textApproved: true});
+            expect(statSync(fx.target).mode & 0o777).toBe(0o640);
+        } finally {
+            process.umask(mask);
+        }
+    });
 
-        expect(() => writeDesignSystem({
-            target: fx.target,
-            content: system("Approved Project", "#1D4ED8"),
-            approvalRunDir: runDir,
-        })).toThrow(/append.*Decisions Log/i);
-
-        const updated = system("Approved Project", "#1D4ED8").replace(
-            "| 2026-08-24 | Initial system | Approved consultation direction |",
-            [
-                "| 2026-08-24 | Initial system | Approved consultation direction |",
-                "| 2026-08-28 | Primary color | Approved the blue primary palette |",
-            ].join("\n"),
-        );
-        const replaced = writeDesignSystem({
-            target: fx.target,
-            content: updated,
-            approvalRunDir: runDir,
-        });
-        expect(replaced.changed).toBe(true);
-        expect(readFileSync(fx.target, "utf8")).toContain("#1D4ED8");
-        expect(readFileSync(fx.target, "utf8")).toContain("Initial system");
-        expect(readFileSync(fx.target, "utf8")).toContain("Primary color");
+    test("reads CRLF and trailing blank lines and publishes a canonical LF table", () => {
+        const fx = fixture();
+        const original = system("Editable");
+        writeFileSync(fx.target, `${original}\n\n`.replaceAll("\n", "\r\n"));
+        expect(inspectDesignSystem(fx.target)).toMatchObject({status: "canonical", design: {content: original}});
+        const decision = {date: "2026-08-25", decision: "Keep spacing", rationale: "Fits the task"};
+        writeDesignSystemInput({target: fx.target, input: systemInput("Editable", "#0F766E", decision), textApproved: true});
+        expect(readFileSync(fx.target, "utf8")).toBe(`${original}| 2026-08-25 | Keep spacing | Fits the task |\n`);
     });
 
     test("rejects malformed approval and missing selected PNG before publication", () => {
@@ -410,7 +399,7 @@ describe("design system artifact", () => {
             input: systemInput("Structured Project"),
             approvalRunDir: runDir,
         });
-        expect(first.changed).toBe(true);
+        expect(first).toEqual({changed: true, approvalMode: "run"});
         expect(readFileSync(fx.target, "utf8")).toBe(system("Structured Project"));
 
         const updatedInput = systemInput("Structured Project", "#1D4ED8", {
@@ -476,98 +465,55 @@ describe("design system artifact", () => {
         })).toThrow(/exactly one run or text approval mode/i);
     });
 
-    test("cleans interrupted temps and preserves malformed existing bytes", () => {
+    test("preserves malformed existing bytes on an approved write", () => {
         const fx = fixture();
-        const runDir = approvedDirectory(fx.stateRoot);
-        const content = system("Recovery Project");
-        writeDesignSystem({target: fx.target, content, approvalRunDir: runDir});
-        const interrupted = `${fx.target}.${process.pid}.${crypto.randomUUID()}.tmp`;
-        const unrelated = `${fx.target}.backup`;
-        writeFileSync(interrupted, "partial\n");
-        writeFileSync(unrelated, "backup\n");
-        expect(writeDesignSystem({
-            target: fx.target,
-            content,
-            approvalRunDir: runDir,
-        }).changed).toBe(false);
-        expect(existsSync(interrupted)).toBe(false);
-        expect(readFileSync(unrelated, "utf8")).toBe("backup\n");
-
         writeFileSync(fx.target, "corrupt\n");
-        expect(() => writeDesignSystem({
-            target: fx.target,
-            content,
-            approvalRunDir: runDir,
+        expect(() => writeDesignSystemInput({
+            target: fx.target, input: systemInput("Recovery Project"), textApproved: true,
         })).toThrow(/invalid existing DESIGN\.md/i);
         expect(readFileSync(fx.target, "utf8")).toBe("corrupt\n");
     });
 
-    test("serializes approved updates around the file write", async () => {
+    test("merges both concurrent semantic updates after acquiring the write lock", async () => {
         const fx = fixture();
-        const runDir = approvedDirectory(fx.stateRoot);
-        writeDesignSystem({
-            target: fx.target,
-            content: system("Concurrent Project"),
-            approvalRunDir: runDir,
-        });
-        const updated = system("Concurrent Project", "#1D4ED8").replace(
-            "| 2026-08-24 | Initial system | Approved consultation direction |",
-            [
-                "| 2026-08-24 | Initial system | Approved consultation direction |",
-                "| 2026-08-28 | Primary color | Approved the blue primary palette |",
-            ].join("\n"),
-        );
-        const candidate = join(fx.root, "candidate.md");
-        writeFileSync(candidate, updated);
+        const original = system("Concurrent Project");
+        writeFileSync(fx.target, original);
         const lockPath = `${fx.target}.lock`;
         mkdirSync(lockPath);
-        writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
-            pid: process.pid,
-            token: "design-system-test",
-            createdAt: Date.now(),
-        })}\n`);
-        const runner = join(fx.root, "write-design-system.ts");
-        writeFileSync(runner, `
-import {readFileSync} from "node:fs";
-import {writeDesignSystem} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "design-system-artifact.ts"))};
-const [target, candidate, approvalRunDir] = process.argv.slice(2);
-writeDesignSystem({
-    target: target!,
-    content: readFileSync(candidate!, "utf8"),
-    approvalRunDir: approvalRunDir!,
-});
-`);
-        const child = Bun.spawn([
-            process.execPath,
-            runner,
-            fx.target,
-            candidate,
-            runDir,
-        ], {
-            cwd: fx.root,
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "pipe",
+        writeFileSync(join(lockPath, "owner.json"), JSON.stringify({pid: process.pid, token: "test", createdAt: Date.now()}));
+        const decisions = ["Adopt grid", "Adopt palette"];
+        const children = decisions.map((decision) => {
+            const input = systemInput("Concurrent Project", "#0F766E", {date: "2026-08-25", decision, rationale: "Approved"});
+            return Bun.spawn([process.execPath, "-e", `
+                import {writeDesignSystemInput} from ${JSON.stringify(join(import.meta.dir, "../lib/design-system-artifact.ts"))};
+                console.log("ready");
+                writeDesignSystemInput(${JSON.stringify({target: fx.target, input, textApproved: true})});
+            `], {stdout: "pipe", stderr: "pipe"});
         });
-        const error = new Response(child.stderr).text();
         try {
-            const state = await Promise.race([
-                child.exited.then(() => "exited" as const),
-                Bun.sleep(100).then(() => "waiting" as const),
-            ]);
-            expect(state).toBe("waiting");
+            for (const child of children) {
+                const {value} = await child.stdout.getReader().read();
+                expect(new TextDecoder().decode(value).trim()).toBe("ready");
+            }
+            await Bun.sleep(100);
         } finally {
             rmSync(lockPath, {recursive: true, force: true});
         }
-        expect(await child.exited, await error).toBe(0);
-        expect(readFileSync(fx.target, "utf8")).toBe(updated);
+        for (const child of children) {
+            expect(await child.exited, await new Response(child.stderr).text()).toBe(0);
+        }
+        const content = readFileSync(fx.target, "utf8");
+        expect(content.startsWith(original)).toBe(true);
+        expect(content.slice(original.length).trimEnd().split("\n").sort()).toEqual(
+            decisions.map((decision) => `| 2026-08-25 | ${decision} | Approved |`),
+        );
     });
 
     test("refuses missing approval and duplicate live Plan sections", () => {
         const fx = fixture();
-        expect(() => writeDesignSystem({
+        expect(() => writeDesignSystemInput({
             target: fx.target,
-            content: system("No Approval"),
+            input: systemInput("No Approval"),
             approvalRunDir: join(fx.root, "missing-run"),
         })).toThrow(/ENOENT|approval/i);
         const duplicate = [

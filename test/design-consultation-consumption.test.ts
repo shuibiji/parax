@@ -7,6 +7,8 @@ import {join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 
+import {codexSkillPath} from "./helpers/generated-host-products.ts";
+
 const ROOT = join(import.meta.dir, "../skills/design-consultation");
 
 /**
@@ -40,6 +42,7 @@ describe("Design Consultation production flow", () => {
         ordered(main, ["{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}", "{{SECTION:intake-and-system}}", "{{DESIGN_OUTSIDE_VOICES}}", "{{SECTION:visual-and-publication}}", "{{CAPTURE_LEARNINGS}}"]);
         ordered(intake, ["system check", "README", "read-published", "preference lookup", "{{PLAN_SELECTION_POLICY:choose}}", "parax-browser.ts\" status", "{{PRIOR_LEARNINGS}}", "## Confirm Context", "## Optional Research"]);
         expect(intake).toContain("taste-profile.json");
+        expect(intake).toContain("canonical design directories under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/`");
         expect(intake).toContain('approval read "<exact-design-dir>"');
         ordered(intake, ["reference only", "Bind `PLAN_FILE` and `PLAN_SNAPSHOT`", "leave `PLAN_FILE` unset", "explicitly named for publication", "{{PLAN_SELECTION_POLICY:choose}}"]);
         expect(intake).toContain("screen");
@@ -59,7 +62,15 @@ describe("Design Consultation production flow", () => {
         expect(visual).toContain("## Design System\nAlways read DESIGN.md before making any visual or UI decisions.");
     });
 
-    test.each(["claude", "codex"])("renders only the accepted target's writer and reader instructions on %s", (host) => {
+    test("inlines both Codex sections, skips independent advice and writes the AGENTS.md reminder", () => {
+        const codex = readFileSync(codexSkillPath("design-consultation"), "utf8");
+        ordered(codex, ["## Context and Existing System", "## Optional Research", "Codex skips independent suggestions", "## Complete Proposal", "project-root AGENTS.md", "agreed reminder to AGENTS.md"]);
+        expect(codex).not.toContain("### Optional Independent Design Suggestions");
+        expect(codex).not.toContain("CLAUDE.md");
+        expect(source("SKILL.md")).toContain("### Optional Independent Design Suggestions");
+    });
+
+    test.each(["claude", "codex"])("renders both root and Plan publication instructions on %s", (host) => {
         const text = renderTemplate(visual, "design-consultation", getHostConfig(host), 2);
         ordered(text, ["one final document confirmation", "system write", "system check", "prepare-revision", "replace-design-proposal", "replace-design-direction", "read-revision", "publish-revision", "read-published"]);
         expect(text.match(/### Generate and Inspect/g)).toHaveLength(1);

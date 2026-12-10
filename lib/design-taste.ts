@@ -167,8 +167,17 @@ function readStoredProfile(target: string): DesignTasteProfile | null {
  */
 function extractSignals(reason?: string): Partial<Record<Dimension, string[]>> {
     const signals: Partial<Record<Dimension, string[]>> = {};
-    for (const match of (reason ?? "").matchAll(/(fonts|colors|layouts|aesthetics):\s*([^;]+)/gi)) {
-        signals[match[1]!.toLowerCase() as Dimension] = match[2]!.split(",").map((value) => value.trim()).filter(Boolean);
+    for (const clause of (reason ?? "").split(";")) {
+        const match = /^(fonts|colors|layouts|aesthetics):([\s\S]*)$/i.exec(clause.trim());
+        if (!match) {
+            continue;
+        }
+        const values = signals[match[1]!.toLowerCase() as Dimension] ??= [];
+        for (const value of match[2]!.split(",").map((item) => item.trim())) {
+            if (value && !values.some((item) => item.toLowerCase() === value.toLowerCase())) {
+                values.push(value);
+            }
+        }
     }
     return signals;
 }
@@ -203,7 +212,7 @@ export function readDesignTasteProfile(stateRoot: string, slug: string, now = ne
 }
 
 /**
- * 保存一次确认的偏好并严格回读
+ * 保存本次确认的偏好并返回冲突提示
  * @param options 状态目录、项目、确认动作、准确图片、理由和可选时间
  */
 export function recordDesignTaste(options: {
@@ -248,10 +257,6 @@ export function recordDesignTaste(options: {
         profile.sessions = profile.sessions.slice(-50);
         const content = `${JSON.stringify(parseProfile(profile), null, 2)}\n`;
         writeFileAtomic(target, content);
-        const stored = readStoredProfile(target);
-        if (JSON.stringify(stored) !== JSON.stringify(profile)) {
-            throw new Error("design taste readback does not match the written profile");
-        }
-        return {profile: stored!, conflicts};
+        return {profile, conflicts};
     });
 }

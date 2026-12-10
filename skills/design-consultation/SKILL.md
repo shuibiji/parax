@@ -377,14 +377,17 @@ sections. Read a section in full before doing its step; do not work from memory.
 | When | Read this section |
 |------|-------------------|
 | reading task context, existing Design sources, Taste, and optional research | `sections/intake-and-system.md` |
-| forming the complete proposal after research and independent suggestions, then confirming previews and publication | `sections/visual-and-publication.md` |
+| forming the complete proposal after research, then confirming previews and publication | `sections/visual-and-publication.md` |
 
 ## Step 1 — Context and optional research
 
 > **STOP.** Before reading task context, existing Design sources, Taste, and optional research, Read `${PARAX_ROOT}/skills/design-consultation/sections/intake-and-system.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
-## Step 2 — Independent suggestions and complete proposal
+## Step 2: Complete proposal
+
+After research, Codex skips independent suggestions and goes directly to the complete proposal.
+On Claude, offer the optional check below and use any suggestions it returns.
 
 ### Optional Independent Design Suggestions
 
@@ -474,7 +477,7 @@ and stays outside the Dashboard, Report, and completion gate. Do not replay a su
 append. If the audit write fails or its result is unconfirmed, report the error and continue to the complete proposal
 with the available findings.
 
-> **STOP.** Before forming the complete proposal after research and independent suggestions, then confirming previews and publication, Read `${PARAX_ROOT}/skills/design-consultation/sections/visual-and-publication.md` and execute it
+> **STOP.** Before forming the complete proposal after research, then confirming previews and publication, Read `${PARAX_ROOT}/skills/design-consultation/sections/visual-and-publication.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
 
 ## Step 3 — Completion and handoff
@@ -509,6 +512,6 @@ engineering conclusions and suggest the applicable manual reviews. After publica
 
 Confirm Claude read both indexed Sections or Codex executed their complete inline content. Verify
 the selected output, strict inputs, context and memorable characteristic, Taste, opted-in research,
-applicable independent suggestions, full proposal, adjustments, three previews or established text
+the host-specific step before the full proposal, adjustments, three previews or established text
 path, approved-image values, final document confirmation, publication/readback, Learning, and handoff.
 Report the actual unfinished boundary instead of calling a partially published workflow complete.

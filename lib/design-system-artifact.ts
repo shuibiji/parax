@@ -2,14 +2,7 @@
  * @fileoverview 校验解析并写入项目设计系统产物
  */
 
-import {
-    chmodSync,
-    lstatSync,
-    readFileSync,
-    readdirSync,
-    rmSync,
-} from "node:fs";
-import {dirname, join} from "node:path";
+import {lstatSync, readFileSync} from "node:fs";
 
 import {readDesignApproval} from "./design-artifact.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
@@ -25,11 +18,6 @@ export const DESIGN_SYSTEM_HEADINGS = [
     "Motion",
     "Decisions Log",
 ] as const;
-
-// 设计系统产物允许的最大字节数
-const MAX_DESIGN_SYSTEM_BYTES = 512 * 1024;
-// 原子替换中断后可能留下的临时文件后缀
-const DESIGN_SYSTEM_TEMP_SUFFIX = /^DESIGN\.md\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 
 /**
  * 已解析的设计系统产物
@@ -94,52 +82,6 @@ interface Heading {
 }
 
 /**
- * 校验设计系统产物的规范字节
- * @param content Markdown 内容
- */
-function assertCanonicalDesignBytes(content: string): void {
-    if (Buffer.byteLength(content, "utf8") > MAX_DESIGN_SYSTEM_BYTES) {
-        throw new Error("invalid DESIGN.md: file exceeds the 512 KiB limit");
-    }
-    if (content.includes("\0")) {
-        throw new Error("invalid DESIGN.md: file contains NUL");
-    }
-    if (content.includes("\r")) {
-        throw new Error("invalid DESIGN.md: file must use LF line endings");
-    }
-    if (!content.endsWith("\n") || content.endsWith("\n\n")) {
-        throw new Error("invalid DESIGN.md: file must end with exactly one newline");
-    }
-}
-
-/**
- * 检查 Markdown 代码围栏是否闭合
- * @param content Markdown 内容
- */
-function assertClosedDesignFences(content: string): void {
-    let fence: {char: string; length: number} | null = null;
-    for (const line of content.split("\n")) {
-        const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
-        if (!marker) {
-            continue;
-        }
-        const token = marker[1]!;
-        if (fence === null) {
-            fence = {char: token[0]!, length: token.length};
-        } else if (
-            token[0] === fence.char
-            && token.length >= fence.length
-            && marker[2]!.trim() === ""
-        ) {
-            fence = null;
-        }
-    }
-    if (fence !== null) {
-        throw new Error("invalid DESIGN.md: file contains an unclosed Markdown fence");
-    }
-}
-
-/**
  * 提取围栏代码块外的一二级标题
  * @param content Markdown 内容
  * @returns 标题位置列表
@@ -151,7 +93,7 @@ function headings(content: string): Heading[] {
     while (start <= content.length) {
         const newline = content.indexOf("\n", start);
         const lineEnd = newline < 0 ? content.length : newline;
-        const line = content.slice(start, lineEnd).replace(/\r$/, "");
+        const line = content.slice(start, lineEnd);
         const marker = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
         if (marker) {
             const char = marker[1]![0]!;
@@ -181,6 +123,9 @@ function headings(content: string): Heading[] {
         }
         start = newline + 1;
     }
+    if (fence) {
+        throw new Error("invalid DESIGN.md: file contains an unclosed Markdown fence");
+    }
     return found.map((heading, index) => ({
         ...heading,
         end: found[index + 1]?.start ?? content.length,
@@ -188,24 +133,18 @@ function headings(content: string): Heading[] {
 }
 
 /**
- * 返回设计系统产物的结构错误
+ * 解析并规范化设计系统产物
  * @param content Markdown 内容
- * @returns 结构错误列表
+ * @returns 已解析设计系统
  */
-function designErrors(content: string): string[] {
-    const errors: string[] = [];
-    try {
-        if (Buffer.byteLength(content, "utf8") > MAX_DESIGN_SYSTEM_BYTES) {
-            throw new Error("file exceeds the 512 KiB limit");
-        }
-        if (content.includes("\0")) {
-            throw new Error("file contains NUL");
-        }
-        assertClosedDesignFences(content);
-    } catch (error) {
-        return [(error as Error).message.replace(/^invalid DESIGN\.md:\s*/, "")];
+export function parseDesignSystem(content: string): ParsedDesignSystem {
+    const normalized = content.replaceAll("\r\n", "\n");
+    if (normalized.includes("\0") || normalized.includes("\r")) {
+        throw new Error("invalid DESIGN.md: file contains NUL or a bare carriage return");
     }
-    const all = headings(content);
+    const canonical = `${normalized.trimEnd()}\n`;
+    const all = headings(canonical);
+    const errors: string[] = [];
     const titles = all.filter((heading) => heading.level === 1);
     if (
         titles.length !== 1
@@ -215,56 +154,34 @@ function designErrors(content: string): string[] {
     ) {
         errors.push("the file must start with exactly one '# Design System — <Project>' title");
     } else if (
-        content[titles[0]!.bodyStart] !== "\n"
-        || content[titles[0]!.bodyStart + 1] === "\n"
+        canonical[titles[0]!.bodyStart] !== "\n"
+        || canonical[titles[0]!.bodyStart + 1] === "\n"
     ) {
         errors.push("the design system title must be followed by one blank line");
     }
-    const sections = all.filter((heading) => heading.level === 2);
-    const actualHeadings = sections.map((heading) => heading.title);
-    if (
-        actualHeadings.length !== DESIGN_SYSTEM_HEADINGS.length
-        || actualHeadings.some((title, index) => title !== DESIGN_SYSTEM_HEADINGS[index])
-    ) {
-        errors.push("the file must contain only the eight fixed sections in their required order");
+    const headingsInOrder = all.filter((heading) => heading.level === 2);
+    if (headingsInOrder.length !== DESIGN_SYSTEM_HEADINGS.length
+        || DESIGN_SYSTEM_HEADINGS.some((title, index) => headingsInOrder[index]?.title !== title)) {
+        errors.push(`the file must contain only the eight fixed sections in their required order: ${DESIGN_SYSTEM_HEADINGS.join(", ")}`);
     }
-    const byTitle = new Map<string, Heading[]>();
-    for (const section of sections) {
-        byTitle.set(section.title, [...(byTitle.get(section.title) ?? []), section]);
-    }
-    let prior = -1;
-    for (const required of DESIGN_SYSTEM_HEADINGS) {
-        const matches = byTitle.get(required) ?? [];
-        if (matches.length !== 1) {
-            errors.push(`the file must contain exactly one '## ${required}' section`);
+    const sections = new Map<string, string>();
+    for (const heading of headingsInOrder) {
+        const body = canonical.slice(heading.bodyStart, heading.end);
+        const section = body.trim();
+        sections.set(heading.title, section);
+        if (!section) {
+            errors.push(`'## ${heading.title}' cannot be empty`);
+        } else if (body.startsWith("\n")) {
+            errors.push(`'## ${heading.title}' body must start on the next line`);
+        }
+        if (heading.title !== "Decisions Log") {
+            if (!body.endsWith("\n\n") || body.endsWith("\n\n\n")) {
+                errors.push(`'## ${heading.title}' must end with one blank line before the next section`);
+            }
             continue;
         }
-        const index = sections.indexOf(matches[0]!);
-        if (index <= prior) {
-            errors.push(`'## ${required}' is out of order`);
-        }
-        prior = index;
-        const body = content.slice(matches[0]!.bodyStart, matches[0]!.end);
-        if (!body.trim()) {
-            errors.push(`'## ${required}' cannot be empty`);
-            continue;
-        }
-        if (body.startsWith("\n")) {
-            errors.push(`'## ${required}' body must start on the next line`);
-        }
-        if (
-            required !== "Decisions Log"
-            && (!body.endsWith("\n\n") || body.endsWith("\n\n\n"))
-        ) {
-            errors.push(`'## ${required}' must end with one blank line before the next section`);
-        }
-    }
-    const decisions = byTitle.get("Decisions Log")?.[0];
-    if (decisions) {
-        const lines = content.slice(decisions.bodyStart, decisions.end)
-            .split(/\r?\n/)
-            .map((line) => line.trim())
-            .filter(Boolean);
+        const lines = body.trimEnd().split("\n").map((line) => line.replace(/^ {0,3}/, "").trimEnd());
+        sections.set(heading.title, lines.join("\n"));
         if (
             lines[0] !== "| Date | Decision | Rationale |"
             || lines[1] !== "|------|----------|-----------|"
@@ -284,29 +201,11 @@ function designErrors(content: string): string[] {
             }
         }
     }
-    return errors;
-}
-
-/**
- * 解析并规范化设计系统产物
- * @param content Markdown 内容
- * @returns 已解析设计系统
- */
-export function parseDesignSystem(content: string): ParsedDesignSystem {
-    const normalized = content.replaceAll("\r\n", "\n");
-    const errors = designErrors(normalized);
     if (errors.length > 0) {
         throw new Error(`invalid DESIGN.md: ${errors.join("; ")}`);
     }
-    const canonical = `${normalized.trimEnd()}\n`;
-    const all = headings(canonical);
-    const title = all.find((heading) => heading.level === 1)!;
-    const sections = new Map<string, string>();
-    for (const heading of all.filter((item) => item.level === 2)) {
-        sections.set(heading.title, canonical.slice(heading.bodyStart, heading.end).trim());
-    }
     return {
-        project: title.title.slice("Design System — ".length).trim(),
+        project: titles[0]!.title.slice("Design System — ".length).trim(),
         content: canonical,
         sections,
     };
@@ -351,7 +250,6 @@ function designInputText(value: unknown, label: string, singleLine = false): str
         || value.trim() !== value
         || value.includes("\0")
         || value.includes("\r")
-        || Buffer.byteLength(value) > 64 * 1024
         || (singleLine && value.includes("\n"))
     ) {
         throw new Error(`design system input ${label} is invalid`);
@@ -419,13 +317,10 @@ export function readDesignSystemInputFile(
     label = "DESIGN_SYSTEM_STAGED",
 ): DesignSystemInput {
     const stat = lstatSync(path);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    if (!stat.isFile()) {
         throw new Error(`${label} must be a regular file: ${path}`);
     }
     const bytes = readFileSync(path);
-    if (bytes.byteLength > MAX_DESIGN_SYSTEM_BYTES) {
-        throw new Error(`${label} exceeds the 512 KiB limit`);
-    }
     let content: string;
     try {
         content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
@@ -453,7 +348,7 @@ export function renderDesignSystemInput(
 ): ParsedDesignSystem {
     const canonicalInput = parseDesignSystemInput(input);
     const row = `| ${canonicalInput.decision.date} | ${canonicalInput.decision.decision} | ${canonicalInput.decision.rationale} |`;
-    const rows = existing === null ? [] : decisionRows(existing);
+    const rows = existing === null ? [] : existing.sections.get("Decisions Log")!.split("\n").slice(2);
     rows.push(row);
     const content = [
         `# Design System — ${canonicalInput.project}`,
@@ -489,19 +384,6 @@ export function renderDesignSystemInput(
 }
 
 /**
- * 提取设计决策表中的数据行
- * @param design 已解析设计系统
- * @returns 保持原顺序的决策行
- */
-function decisionRows(design: ParsedDesignSystem): string[] {
-    return design.sections.get("Decisions Log")!
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter(Boolean)
-        .slice(2);
-}
-
-/**
  * 检查设计系统文件是否存在并符合结构
  * @param target 设计系统文件路径
  * @returns 检查结果
@@ -516,7 +398,7 @@ export function inspectDesignSystem(target: string): DesignSystemInspection {
         }
         return {status: "invalid", errors: [(error as Error).message]};
     }
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    if (!stat.isFile()) {
         return {status: "invalid", errors: [`DESIGN.md must be a regular file: ${target}`]};
     }
     const bytes = readFileSync(target);
@@ -526,87 +408,14 @@ export function inspectDesignSystem(target: string): DesignSystemInspection {
     } catch {
         return {status: "invalid", errors: [`DESIGN.md is not valid UTF-8: ${target}`]};
     }
+    if (!content.endsWith("\n")) {
+        return {status: "invalid", errors: ["DESIGN.md must end with a newline"]};
+    }
     try {
-        assertCanonicalDesignBytes(content);
+        return {status: "canonical", design: parseDesignSystem(content)};
     } catch (error) {
         return {status: "invalid", errors: [(error as Error).message]};
     }
-    const errors = designErrors(content);
-    return errors.length > 0
-        ? {status: "invalid", errors}
-        : {status: "canonical", design: parseDesignSystem(content)};
-}
-
-/**
- * 清理中断后留下的已知原子临时文件
- * @param target 正式设计系统路径
- */
-function cleanupDesignSystemTemps(target: string): void {
-    const directory = dirname(target);
-    for (const name of readdirSync(directory)) {
-        if (DESIGN_SYSTEM_TEMP_SUFFIX.test(name)) {
-            rmSync(join(directory, name), {force: true});
-        }
-    }
-}
-
-/**
- * 校验批准记录后原子写入设计系统文件
- * @param options 目标内容批准目录
- * @returns 写入状态和批准方式
- */
-export function writeDesignSystem(options: {
-    target: string;
-    content: string;
-    approvalRunDir?: string;
-    textApproved?: true;
-}): {
-    changed: boolean;
-    approvalMode: "run" | "text";
-} {
-    const target = options.target;
-    const design = parseDesignSystem(options.content);
-    if ((options.approvalRunDir ? 1 : 0) + (options.textApproved ? 1 : 0) !== 1) {
-        throw new Error("DESIGN.md write requires exactly one run or text approval mode");
-    }
-    const approval = options.approvalRunDir
-        ? readDesignApproval(options.approvalRunDir)
-        : null;
-    const approvalMode = approval === null ? "text" : "run";
-    return withFileLock(target, "DESIGN.md", () => {
-        cleanupDesignSystemTemps(target);
-        const inspected = inspectDesignSystem(target);
-        if (inspected.status === "invalid") {
-            throw new Error(`invalid existing DESIGN.md: ${inspected.errors.join("; ")}`);
-        }
-        if (inspected.status === "canonical") {
-            const current = inspected.design;
-            if (current.content === design.content) {
-                return {changed: false, approvalMode};
-            }
-            const previousDecisions = decisionRows(current);
-            const nextDecisions = decisionRows(design);
-            if (previousDecisions.some((row, index) => nextDecisions[index] !== row)) {
-                throw new Error("DESIGN.md must preserve existing Decisions Log rows in order");
-            }
-            if (nextDecisions.length === previousDecisions.length) {
-                throw new Error("DESIGN.md updates must append a Decisions Log row");
-            }
-        }
-        const mode = inspected.status === "missing"
-            ? 0o600
-            : lstatSync(target).mode & 0o777;
-        writeFileAtomic(target, design.content, mode);
-        chmodSync(target, mode);
-        const verified = inspectDesignSystem(target);
-        if (
-            verified.status !== "canonical"
-            || verified.design.content !== design.content
-        ) {
-            throw new Error(`DESIGN.md failed strict readback: ${target}`);
-        }
-        return {changed: true, approvalMode};
-    });
 }
 
 /**
@@ -623,21 +432,21 @@ export function writeDesignSystemInput(options: {
     changed: boolean;
     approvalMode: "run" | "text";
 } {
-    const target = options.target;
-    const inspected = inspectDesignSystem(target);
-    if (inspected.status === "invalid") {
-        throw new Error(`invalid existing DESIGN.md: ${inspected.errors.join("; ")}`);
+    const {target, approvalRunDir, textApproved} = options;
+    if (Boolean(approvalRunDir) === Boolean(textApproved)) {
+        throw new Error("DESIGN.md write requires exactly one run or text approval mode");
     }
-    const design = renderDesignSystemInput(
-        options.input,
-        inspected.status === "canonical" ? inspected.design : null,
-    );
-    return writeDesignSystem({
-        target,
-        content: design.content,
-        ...(options.approvalRunDir
-            ? {approvalRunDir: options.approvalRunDir}
-            : {}),
-        ...(options.textApproved ? {textApproved: true as const} : {}),
+    return withFileLock(target, "DESIGN.md", () => {
+        if (approvalRunDir) {
+            readDesignApproval(approvalRunDir);
+        }
+        const inspected = inspectDesignSystem(target);
+        if (inspected.status === "invalid") {
+            throw new Error(`invalid existing DESIGN.md: ${inspected.errors.join("; ")}`);
+        }
+        const existing = inspected.status === "canonical" ? inspected.design : null;
+        const design = renderDesignSystemInput(options.input, existing);
+        writeFileAtomic(target, design.content, existing ? lstatSync(target).mode & 0o777 : undefined);
+        return {changed: true, approvalMode: approvalRunDir ? "run" : "text"};
     });
 }

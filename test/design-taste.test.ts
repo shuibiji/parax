@@ -99,6 +99,18 @@ describe("design taste profile", () => {
         expect(profile.dimensions.layouts.approved).toHaveLength(1);
     });
 
+    test("counts distinct values once per dimension and ignores lookalike clauses", () => {
+        const fx = fixture();
+        const reason = "watercolors: muted; fonts: Geist, geist, GEIST; FONTS: DM Sans, geist; layouts: Geist";
+        recordDesignTaste({...fx, action: "approved", reason, now: NOW});
+        const {dimensions} = readDesignTasteProfile(fx.stateRoot, fx.slug, NOW);
+        expect(dimensions.colors.approved).toEqual([]);
+        expect(dimensions.fonts.approved.map(({value, approved_count}) => [value, approved_count])).toEqual([
+            ["Geist", 1], ["DM Sans", 1],
+        ]);
+        expect(dimensions.layouts.approved).toMatchObject([{value: "Geist", approved_count: 1}]);
+    });
+
     test.each(["approved", "rejected"] as const)("updates only %s counts with case-insensitive values", (action) => {
         const fx = fixture();
         for (const [index, value] of ["Geist", "geist", "GEIST"].entries()) {
