@@ -16,21 +16,22 @@ import {
 /**
  * 浏览器守护进程运行选项
  */
-export interface BrowserDaemonRuntimeOptions {
+interface BrowserDaemonRuntimeOptions {
     runtimeVersion: string;
+    launchTarget?: Record<string, string>;
     controlToken: string;
     execute(request: BrowserRequest): Promise<unknown>;
     isActive?: () => boolean;
     bodyLimitBytes?: number;
     idleMs?: number;
     now?: () => number;
-    onShutdown?: () => void;
+    onShutdown?: () => void | Promise<void>;
 }
 
 /**
  * 浏览器守护进程请求和空闲检查接口
  */
-export interface BrowserDaemonRuntime {
+interface BrowserDaemonRuntime {
     fetch(request: Request): Promise<Response>;
     idleCheck(): boolean;
 }
@@ -140,6 +141,7 @@ export function createBrowserDaemonRuntime(options: BrowserDaemonRuntimeOptions)
                 return Response.json({
                     ok: true,
                     runtimeVersion: options.runtimeVersion,
+                    ...(authorized(request) ? {launchTarget: options.launchTarget} : {}),
                     uptime: Math.floor((now() - started) / 1000),
                     active: options.isActive?.() ?? false,
                     stopping,
@@ -181,7 +183,12 @@ export function createBrowserDaemonRuntime(options: BrowserDaemonRuntimeOptions)
                     return jsonError(409, "Refusing stop while browser work is active");
                 }
                 stopping = true;
-                options.onShutdown?.();
+                try {
+                    await options.onShutdown?.();
+                } catch (error) {
+                    stopping = false;
+                    return jsonError(500, (error as Error).message);
+                }
                 return Response.json({ok: true, stopping: true});
             }
             return jsonError(404, "Not found");
@@ -200,7 +207,10 @@ export function createBrowserDaemonRuntime(options: BrowserDaemonRuntimeOptions)
                 return false;
             }
             stopping = true;
-            options.onShutdown?.();
+            void Promise.resolve(options.onShutdown?.()).catch((error: Error) => {
+                stopping = false;
+                console.error(error.message);
+            });
             return true;
         },
     };
@@ -209,10 +219,11 @@ export function createBrowserDaemonRuntime(options: BrowserDaemonRuntimeOptions)
 /**
  * 启动浏览器守护进程的选项
  */
-export interface StartBrowserDaemonOptions {
+interface StartBrowserDaemonOptions {
     slug: string;
     stateFile: string;
     runtimeVersion: string;
+    launchTarget?: Record<string, string>;
     manager: {
         execute(request: BrowserRequest): Promise<unknown>;
         isActive(): boolean;
@@ -267,30 +278,29 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
             return stopPromise;
         }
         stopPromise = (async () => {
+            await options.manager.stop();
+            removeBrowserState(options.stateFile, publishedState ?? undefined);
+            server.stop(false);
             clearInterval(interval);
             for (const [signal, handler] of signalHandlers) {
                 process.off(signal, handler);
             }
-            try {
-                await options.manager.stop();
-            } catch {
-                // 浏览器管理器已经停止时继续清理其余状态
-            }
-            try {
-                server.stop(true);
-            } catch {
-                // 本地服务已经停止时继续清理持久状态
-            }
-            removeBrowserState(options.stateFile, publishedState ?? undefined);
             log(`stopped code=${code}`);
-            options.onExit?.(code);
-        })();
+            if (options.onExit) {
+                setTimeout(() => options.onExit!(code), 0);
+            }
+        })().catch((error) => {
+            log(`stop failed: ${(error as Error).message.replace(/[\r\n]+/g, " ")}`);
+            stopPromise = null;
+            throw error;
+        });
         return stopPromise;
     };
 
     const runtime = createBrowserDaemonRuntime({
         runtimeVersion: options.runtimeVersion,
         controlToken,
+        launchTarget: options.launchTarget,
         idleMs: options.idleMs,
         /**
          * 执行浏览器管理命令
@@ -306,7 +316,7 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
         /**
          * 调度守护进程关闭
          */
-        onShutdown: () => setTimeout(() => void stop(0), 0),
+        onShutdown: () => stop(0),
     });
     server = Bun.serve({hostname: LOOPBACK, port: options.port ?? 0, fetch: runtime.fetch});
     const port = server.port;
@@ -339,10 +349,10 @@ export function startBrowserDaemon(options: StartBrowserDaemonOptions): {
          * 响应进程终止信号
          */
         const handler = (): void => {
-            void stop(0);
+            void stop(0).catch((error: Error) => console.error(error.message));
         };
         signalHandlers.set(signal, handler);
-        process.once(signal, handler);
+        process.on(signal, handler);
     }
     return {port, controlToken, stop};
 }

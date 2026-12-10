@@ -4,49 +4,7 @@
  * @fileoverview 标记过滤并封装浏览器中的不可信页面内容
  */
 
-import {randomBytes} from "node:crypto";
-import type {Frame, Page} from "playwright";
-
-// 当前浏览器会话的内容标记
-let sessionMarker: string | null = null;
-
-/**
- * 返回当前浏览器会话的内容标记
- * @returns 会话标记
- */
-function marker(): string {
-    sessionMarker ??= randomBytes(3).toString("base64").slice(0, 4);
-    return sessionMarker;
-}
-
-/**
- * 返回当前浏览器会话的公开标记
- * @returns 会话标记
- */
-export function getBrowserSessionMarker(): string {
-    return marker();
-}
-
-/**
- * 清空当前浏览器会话标记
- */
-export function resetBrowserSessionMarker(): void {
-    sessionMarker = null;
-}
-
-/**
- * 在页面文本中嵌入当前会话标记
- * @param content 页面文本
- * @returns 带会话标记的页面文本
- */
-export function datamarkBrowserContent(content: string): string {
-    const tag = marker().split("").map((value) => `​${value}`).join("");
-    let sentence = 0;
-    return content.replace(/(\. )/g, (match) => {
-        sentence += 1;
-        return sentence % 3 === 0 ? `${match}${tag}` : match;
-    });
-}
+import type {Frame, Locator, Page} from "playwright";
 
 // 辅助功能文本中的提示注入特征
 const ARIA_INJECTION_PATTERNS = [
@@ -65,29 +23,30 @@ const ARIA_INJECTION_PATTERNS = [
  * @returns 已标记元素的警告列表
  */
 export async function markHiddenBrowserElements(page: Page | Frame): Promise<string[]> {
-    return page.evaluate((patterns: string[]) => {
+    return page.locator(":root, body, body *").evaluateAll((elements, patterns: string[]) => {
         const found: string[] = [];
-        for (const element of document.querySelectorAll("body *")) {
-            if (!(element instanceof HTMLElement)) {
+        for (const element of elements) {
+            const root = element.getRootNode();
+            if (root instanceof ShadowRoot && root.host.closest("[data-parax-hidden]")) {
+                element.setAttribute("data-parax-hidden", "true");
                 continue;
             }
             const style = window.getComputedStyle(element);
             const text = element.textContent?.trim() ?? "";
-            if (!text) {
-                continue;
-            }
             let reason = "";
-            if (Number.parseFloat(style.opacity) < 0.1) {
+            if (style.display === "none") {
+                reason = "display none";
+            } else if (Number.parseFloat(style.opacity) < 0.1) {
                 reason = "opacity < 0.1";
             } else if (Number.parseFloat(style.fontSize) < 1) {
                 reason = "font-size < 1px";
             } else if (style.position === "absolute" || style.position === "fixed") {
                 const rect = element.getBoundingClientRect();
                 if (
-                    rect.right < -100
-                    || rect.bottom < -100
+                    rect.right + (style.position === "fixed" ? 0 : window.scrollX) < -100
+                    || rect.bottom + (style.position === "fixed" ? 0 : window.scrollY) < -100
                     || rect.left > window.innerWidth + 100
-                    || rect.top > window.innerHeight + 100
+                    || (style.position === "fixed" && rect.top > window.innerHeight + 100)
                 ) {
                     reason = "off-screen";
                 }
@@ -124,22 +83,26 @@ export async function markHiddenBrowserElements(page: Page | Frame): Promise<str
 /**
  * 提取过滤隐藏元素后的页面正文
  * @param page Playwright 页面或框架
+ * @param target 可选的指定元素
  * @returns 清理后的页面文本
  */
-export async function cleanBrowserText(page: Page | Frame): Promise<string> {
-    return page.evaluate(() => {
-        if (!document.body) {
+export async function cleanBrowserText(page: Page | Frame, target?: Locator): Promise<string> {
+    return (target ?? page.locator("body")).evaluate((element, selected) => {
+        if (element.closest("[data-parax-hidden]")) {
             return "";
         }
-        const clone = document.body.cloneNode(true) as HTMLElement;
-        clone.querySelectorAll("script, style, noscript, svg, [data-parax-hidden]")
+        const clone = element.cloneNode(true) as HTMLElement;
+        clone.querySelectorAll(selected ? "[data-parax-hidden]" : "script, style, noscript, svg, [data-parax-hidden]")
             .forEach((element) => element.remove());
+        if (selected) {
+            return clone.textContent ?? "";
+        }
         return clone.innerText
             .split("\n")
             .map((line) => line.trim())
             .filter(Boolean)
             .join("\n");
-    });
+    }, Boolean(target));
 }
 
 /**
@@ -147,8 +110,8 @@ export async function cleanBrowserText(page: Page | Frame): Promise<string> {
  * @param page Playwright 页面或框架
  */
 export async function cleanupHiddenBrowserElements(page: Page | Frame): Promise<void> {
-    await page.evaluate(() => {
-        document.querySelectorAll("[data-parax-hidden]").forEach((element) => {
+    await page.locator("[data-parax-hidden]").evaluateAll((elements) => {
+        elements.forEach((element) => {
             element.removeAttribute("data-parax-hidden");
         });
     });
@@ -189,126 +152,3 @@ export function wrapUntrustedPageContent(
         ENVELOPE_END,
     ].join("\n");
 }
-
-/**
- * 浏览器内容过滤结果
- */
-export interface BrowserContentFilterResult {
-    safe: boolean;
-    warnings: string[];
-    blocked?: boolean;
-    message?: string;
-}
-
-// 浏览器内容过滤函数
-export type BrowserContentFilter = (
-    content: string,
-    url: string,
-    command: string,
-) => BrowserContentFilterResult;
-
-// 当前进程登记的浏览器内容过滤器
-const filters: BrowserContentFilter[] = [];
-
-/**
- * 登记浏览器内容过滤器
- * @param filter 内容过滤器
- */
-export function registerBrowserContentFilter(filter: BrowserContentFilter): void {
-    filters.push(filter);
-}
-
-/**
- * 清空浏览器内容过滤器
- */
-export function clearBrowserContentFilters(): void {
-    filters.length = 0;
-}
-
-/**
- * 返回浏览器内容过滤模式
- * @returns 关闭警告或阻止模式
- */
-export function browserContentFilterMode(): "off" | "warn" | "block" {
-    const mode = process.env.PARAX_BROWSER_CONTENT_FILTER?.toLowerCase();
-    return mode === "off" || mode === "block" ? mode : "warn";
-}
-
-/**
- * 执行所有浏览器内容过滤器
- * @param content 页面正文
- * @param url 页面地址
- * @param command 浏览器命令
- * @returns 合并后的过滤结果
- */
-export function runBrowserContentFilters(
-    content: string,
-    url: string,
-    command: string,
-): BrowserContentFilterResult {
-    const mode = browserContentFilterMode();
-    if (mode === "off") {
-        return {safe: true, warnings: []};
-    }
-    const warnings: string[] = [];
-    for (const filter of filters) {
-        const result = filter(content, url, command);
-        if (!result.safe) {
-            warnings.push(...result.warnings);
-        }
-    }
-    if (mode === "block" && warnings.length > 0) {
-        return {
-            safe: false,
-            warnings,
-            blocked: true,
-            message: `Content blocked: ${warnings.join("; ")}`,
-        };
-    }
-    return {safe: warnings.length === 0, warnings};
-}
-
-// 禁止页面引用的外部接收服务域名
-const BLOCKLIST_DOMAINS = [
-    "requestbin.com",
-    "pipedream.com",
-    "webhook.site",
-    "hookbin.com",
-    "requestcatcher.com",
-    "burpcollaborator.net",
-    "interact.sh",
-    "canarytokens.com",
-    "ngrok.io",
-    "ngrok-free.app",
-];
-
-/**
- * 检查页面地址和正文中的禁止域名
- * @param content 页面正文
- * @param url 页面地址
- * @param _command 浏览器命令
- * @returns 域名过滤结果
- */
-export function browserUrlBlocklistFilter(
-    content: string,
-    url: string,
-    _command: string,
-): BrowserContentFilterResult {
-    const warnings: string[] = [];
-    const normalizedUrl = url.toLowerCase();
-    for (const domain of BLOCKLIST_DOMAINS) {
-        if (normalizedUrl.includes(domain)) {
-            warnings.push(`Page URL matches blocklisted domain: ${domain}`);
-        }
-    }
-    for (const found of content.match(/https?:\/\/[^\s"'<>]+/gi) ?? []) {
-        const normalized = found.toLowerCase();
-        const domain = BLOCKLIST_DOMAINS.find((candidate) => normalized.includes(candidate));
-        if (domain) {
-            warnings.push(`Content contains blocklisted URL: ${found.slice(0, 100)}`);
-        }
-    }
-    return {safe: warnings.length === 0, warnings};
-}
-
-registerBrowserContentFilter(browserUrlBlocklistFilter);

@@ -6,6 +6,7 @@ import {readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
+import {chromium} from "playwright";
 
 import {
     BROWSER_REQUEST_COMMANDS,
@@ -19,12 +20,16 @@ import {
     stopBrowserDaemon,
 } from "../lib/browser-daemon-client.ts";
 import {startBrowserDaemon} from "../lib/browser-daemon.ts";
-import {probeBrowserCapability} from "../lib/browser-setup.ts";
+import {probeBrowserCapability, resolveBrowserExecutablePath} from "../lib/browser-setup.ts";
+import {shouldSpawnBrowserXvfb, spawnBrowserXvfb} from "../lib/browser-xvfb.ts";
 import {BrowserManager} from "../lib/browser-manager.ts";
 import {
     BROWSER_DAEMON_MARKER,
+    acquireBrowserProfileLock,
+    browserProfileOwner,
     browserPaths,
     readBrowserState,
+    resolveBrowserProfileDir,
     removeBrowserState,
     removeStaleBrowserState,
 } from "../lib/browser-state.ts";
@@ -40,10 +45,10 @@ export const BROWSER_COMMANDS = [
 ] as const;
 
 // 浏览器 CLI 命令类型
-export type BrowserCommand = (typeof BROWSER_COMMANDS)[number];
+type BrowserCommand = (typeof BROWSER_COMMANDS)[number];
 
 // 浏览器启动选项
-export interface BrowserLaunchOptions {
+interface BrowserLaunchOptions {
     headless?: boolean;
     executablePath?: string;
     cdpEndpoint?: string;
@@ -51,7 +56,7 @@ export interface BrowserLaunchOptions {
 }
 
 // 浏览器命令行解析结果
-export type ParsedBrowserArgv =
+type ParsedBrowserArgv =
     | {
         ok: true;
         command: BrowserCommand;
@@ -66,16 +71,6 @@ export type ParsedBrowserArgv =
 const COMMAND_SET = new Set<string>(BROWSER_COMMANDS);
 // 不携带值的命令行旗标
 const BOOLEAN_FLAGS = new Set(["--force", "--headed", "--full-page", "--clear"]);
-// 必须携带值的命令行旗标
-const VALUE_FLAGS = new Set([
-    "--executable-path",
-    "--cdp",
-    "--profile",
-    "--marker",
-    "--widths",
-    "--height",
-    "--area",
-]);
 // 控制浏览器启动方式的旗标
 const LAUNCH_FLAGS = new Set(["--headed", "--executable-path", "--cdp", "--profile"]);
 
@@ -94,25 +89,50 @@ function parseInteger(value: string, field: string): number {
 }
 
 /**
+ * 判断 CSS 属性之后是否只剩完整的启动选项
+ * @param argv 命令参数
+ * @param index 后续参数的起点
+ * @param allowed 当前命令允许的旗标
+ */
+function onlyFlagsRemain(argv: readonly string[], index: number, allowed: Set<string>): boolean {
+    for (; index < argv.length; index++) {
+        const flag = argv[index]!;
+        if (!allowed.has(flag)) {
+            return false;
+        }
+        if (!BOOLEAN_FLAGS.has(flag)) {
+            const value = argv[++index];
+            if (!value || value.startsWith("--")) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+/**
  * 将命令参数拆分为位置参数和旗标
  *
+ * @param command 浏览器命令名
  * @param argv 待解析的命令参数
  * @returns 位置参数与旗标映射
  */
-function parseTokens(argv: readonly string[]): {
+function parseTokens(command: string, argv: readonly string[]): {
     positionals: string[];
     flags: Map<string, string | true>;
 } {
     const positionals: string[] = [];
     const flags = new Map<string, string | true>();
+    const allowed = allowedFlags(command);
     for (let index = 0; index < argv.length; index++) {
         const token = argv[index]!;
-        if (!token.startsWith("--")) {
+        if (token === "--") {
+            positionals.push(...argv.slice(index + 1));
+            break;
+        }
+        if (!allowed.has(token) || (command === "css" && positionals.length === 1 && onlyFlagsRemain(argv, index + 1, allowed))) {
             positionals.push(token);
             continue;
-        }
-        if (!BOOLEAN_FLAGS.has(token) && !VALUE_FLAGS.has(token)) {
-            throw new Error(`unknown flag '${token}'`);
         }
         if (flags.has(token)) {
             throw new Error(`${token} may only be specified once`);
@@ -388,7 +408,7 @@ function requestFrom(
             break;
         case "dialog-accept":
             requireCount(command, positionals, 0, 1);
-            if (positionals[0]) {
+            if (positionals.length) {
                 request.value = positionals[0];
             }
             break;
@@ -420,13 +440,7 @@ export function parseBrowserArgv(
         return {ok: false, error: `Unknown browser command: ${command}`};
     }
     try {
-        const parsed = parseTokens(argv.slice(1));
-        const allowed = allowedFlags(command);
-        for (const flag of parsed.flags.keys()) {
-            if (!allowed.has(flag)) {
-                throw new Error(`${flag} is not valid for ${command}`);
-            }
-        }
+        const parsed = parseTokens(command, argv.slice(1));
         const launch = launchFrom(parsed.flags);
         if (command === "status") {
             requireCount(command, parsed.positionals, 0);
@@ -510,7 +524,7 @@ function runtimeContext(): {
     const runtimeRoot = resolve(fileURLToPath(new URL("..", import.meta.url)));
     return {
         stateRoot: resolve(process.env.PARAX_STATE_ROOT ?? join(homedir(), ".parax")),
-        slug: process.env.PARAX_PROJECT_SLUG ?? process.env.SLUG ?? deriveSlug(),
+        slug: process.env.PARAX_PROJECT_SLUG || process.env.SLUG || deriveSlug(),
         runtimeRoot,
         runtimeVersion: packageVersion(runtimeRoot),
         repoRoot: resolve(process.env.PARAX_BROWSER_REPO_ROOT ?? repositoryRoot()),
@@ -528,12 +542,16 @@ function daemonEnv(
     context: ReturnType<typeof runtimeContext>,
     launch?: BrowserLaunchOptions,
 ): Record<string, string> {
+    const executable = (launch?.executablePath ?? process.env.PARAX_BROWSER_EXECUTABLE_PATH)?.trim();
+    const endpoint = launch?.cdpEndpoint ?? (launch?.executablePath ? "" : process.env.PARAX_BROWSER_CDP_ENDPOINT);
+    const profile = launch?.profileDir ?? process.env.PARAX_CHROMIUM_PROFILE;
+    const headless = launch?.headless === false ? "0" : process.env.PARAX_BROWSER_HEADLESS;
     return {
         PARAX_BROWSER_REPO_ROOT: context.repoRoot,
-        PARAX_BROWSER_HEADLESS: launch?.headless === false ? "0" : "1",
-        ...(launch?.executablePath ? {PARAX_BROWSER_EXECUTABLE_PATH: launch.executablePath} : {}),
-        ...(launch?.cdpEndpoint ? {PARAX_BROWSER_CDP_ENDPOINT: launch.cdpEndpoint} : {}),
-        ...(launch?.profileDir ? {PARAX_CHROMIUM_PROFILE: launch.profileDir} : {}),
+        ...(endpoint !== undefined ? {PARAX_BROWSER_CDP_ENDPOINT: endpoint} : {}),
+        ...(executable !== undefined ? {PARAX_BROWSER_EXECUTABLE_PATH: executable && resolve(executable)} : {}),
+        ...(headless ? {PARAX_BROWSER_HEADLESS: headless} : {}),
+        ...(profile ? {PARAX_CHROMIUM_PROFILE: resolveBrowserProfileDir(context.stateRoot, profile)} : {}),
     };
 }
 
@@ -590,8 +608,9 @@ async function main(argv: readonly string[]): Promise<void> {
     };
     const paths = browserPaths(context.stateRoot, context.slug);
 
+    const env = daemonEnv(context, parsed.launch);
     if (parsed.command === "status") {
-        const daemon = await browserDaemonStatus(common);
+        const daemon = await browserDaemonStatus({...common, daemonEnv: env});
         const running = daemon.running === true;
         let capability: ReturnType<typeof probeBrowserCapability>;
         if (running) {
@@ -599,40 +618,44 @@ async function main(argv: readonly string[]): Promise<void> {
         } else {
             capability = browserCapability(context);
         }
-        console.log(JSON.stringify({...daemon, ...capability}));
+        console.log(JSON.stringify({...capability, ...daemon}));
         return;
     }
     if (parsed.command === "daemon-run") {
-        const launch = parsed.launch ?? {
-            headless: process.env.PARAX_BROWSER_HEADLESS !== "0",
-            executablePath: process.env.PARAX_BROWSER_EXECUTABLE_PATH,
-            cdpEndpoint: process.env.PARAX_BROWSER_CDP_ENDPOINT,
-            profileDir: process.env.PARAX_CHROMIUM_PROFILE,
-        };
-        requireBrowserCapability(context, launch);
-        const repoRoot = resolve(process.env.PARAX_BROWSER_REPO_ROOT ?? context.repoRoot);
-        const daemonPaths = browserPaths(context.stateRoot, context.slug, launch.profileDir);
+        const daemonPaths = browserPaths(context.stateRoot, context.slug, env.PARAX_CHROMIUM_PROFILE);
+        const executablePath = resolveBrowserExecutablePath({env});
         const manager = new BrowserManager({
-            slug: context.slug,
             paths: daemonPaths,
-            headless: launch.headless,
-            executablePath: launch.executablePath,
-            cdpEndpoint: launch.cdpEndpoint,
+            headless: env.PARAX_BROWSER_HEADLESS !== "0",
+            executablePath,
+            cdpEndpoint: env.PARAX_BROWSER_CDP_ENDPOINT,
             allowedDirectories: [
-                repoRoot,
+                context.repoRoot,
                 paths.browserDir,
                 join(context.stateRoot, "projects", context.slug, "designs"),
                 join(context.stateRoot, "projects", context.slug, "qa-runs"),
             ],
         });
-        await manager.start();
-        startBrowserDaemon({
-            slug: context.slug,
-            stateFile: paths.daemonFile,
-            runtimeVersion: context.runtimeVersion,
-            manager,
-            logPath: paths.logFile,
-        });
+        try {
+            await manager.start();
+            startBrowserDaemon({
+                slug: context.slug,
+                stateFile: paths.daemonFile,
+                runtimeVersion: context.runtimeVersion,
+                launchTarget: {
+                    PARAX_BROWSER_HEADLESS: env.PARAX_BROWSER_HEADLESS ?? "1",
+                    PARAX_CHROMIUM_PROFILE: daemonPaths.profileDir,
+                    PARAX_BROWSER_EXECUTABLE_PATH: executablePath ?? "",
+                    PARAX_BROWSER_CDP_ENDPOINT: env.PARAX_BROWSER_CDP_ENDPOINT ?? "",
+                },
+                manager,
+                logPath: paths.logFile,
+                onExit: (code) => process.exit(code),
+            });
+        } catch (error) {
+            await manager.stop();
+            throw error;
+        }
         await new Promise(() => undefined);
         return;
     }
@@ -656,13 +679,38 @@ async function main(argv: readonly string[]): Promise<void> {
     if (parsed.command === "restart") {
         removeStaleBrowserState(paths.daemonFile);
         const old = readBrowserState(paths.daemonFile);
+        if (old && !env.PARAX_BROWSER_CDP_ENDPOINT && env.PARAX_BROWSER_HEADLESS === "0") {
+            const display = shouldSpawnBrowserXvfb({headed: true, platform: process.platform, env: process.env})
+                ? await spawnBrowserXvfb() : null;
+            try {
+                const browser = await chromium.launch({headless: false, executablePath: resolveBrowserExecutablePath({env}),
+                    ...(display ? {env: {...process.env, DISPLAY: display.display}} : {})});
+                await browser.close();
+            } finally {
+                await display?.close();
+            }
+        } else {
+            requireBrowserCapability(context, parsed.launch);
+        }
         if (old) {
+            if (env.PARAX_BROWSER_CDP_ENDPOINT) {
+                const connection = await chromium.connectOverCDP(env.PARAX_BROWSER_CDP_ENDPOINT, {timeout: 5000});
+                await connection.close();
+            } else {
+                const profileLock = browserPaths(context.stateRoot, context.slug, env.PARAX_CHROMIUM_PROFILE).profileLockFile;
+                if (browserProfileOwner(profileLock) !== old.pid) {
+                    const lock = acquireBrowserProfileLock(profileLock);
+                    if (!lock) {
+                        throw new Error("Browser profile is locked by another live process");
+                    }
+                    lock.release();
+                }
+            }
             await stopBrowserDaemon(old, true);
         }
-        requireBrowserCapability(context, parsed.launch);
         const state = await ensureBrowserDaemon({
             ...common,
-            daemonEnv: daemonEnv(context, parsed.launch),
+            daemonEnv: env,
         });
         console.log(JSON.stringify({
             ok: true,
@@ -672,19 +720,19 @@ async function main(argv: readonly string[]): Promise<void> {
         }));
         return;
     }
-    const daemon = await browserDaemonStatus(common);
-    const running = daemon.running === true;
-    if (parsed.launch && running) {
-        throw new Error("Browser launch options require 'restart' while a daemon is already running");
-    }
-    if (!running) {
-        requireBrowserCapability(context, parsed.launch);
+    const request = parsed.request!;
+    if (typeof request.path === "string") {
+        request.path = resolve(process.cwd(), request.path);
     }
     const state = await ensureBrowserDaemon({
         ...common,
-        daemonEnv: daemonEnv(context, parsed.launch),
+        daemonEnv: env,
+        existingOnly: parsed.command === "state" || parsed.command === "resume" || (!env.PARAX_BROWSER_CDP_ENDPOINT && (
+            ["tabs", "snapshot", "accessibility", "text", "links", "forms", "css", "is", "perf"].includes(parsed.command)
+            || (parsed.command === "viewport" && request.width === undefined))),
+        beforeStart: () => requireBrowserCapability(context, parsed.launch),
     });
-    const result = await sendBrowserCommand(state, parsed.request!);
+    const result = await sendBrowserCommand(state, request);
     console.log(JSON.stringify({ok: true, command: parsed.command, result}));
 }
 

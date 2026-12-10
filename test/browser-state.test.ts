@@ -1,7 +1,8 @@
 /**
  * @fileoverview 验证浏览器守护进程状态、进程身份和 Profile 锁
  */
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
+import childProcess from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -80,11 +81,7 @@ describe("browser state", () => {
         const expected = `${JSON.stringify(state, null, 2)}\n`;
         expect(readFileSync(paths.daemonFile, "utf8")).toBe(expected);
         expect(readBrowserState(paths.daemonFile)).toEqual(state);
-        const temporary = `${paths.daemonFile}.123.123e4567-e89b-42d3-a456-426614174000.tmp`;
-        writeFileSync(temporary, "partial");
         writeBrowserState(paths.daemonFile, state);
-        expect(existsSync(temporary)).toBe(false);
-        expect(readFileSync(paths.daemonFile, "utf8")).toBe(expected);
         expect(() => writeBrowserState(
             paths.daemonFile,
             daemonState({port: 43124}),
@@ -126,35 +123,15 @@ describe("browser state", () => {
         expect(() => readBrowserState(alternate)).toThrow(/path|state/i);
     });
 
-    test("rejects non-canonical daemon bytes without changing the stored file", () => {
+    test("reads valid schema independently of formatting and key order", () => {
         const paths = browserPaths(fixture(), "owner-repo");
-        writeBrowserState(paths.daemonFile, daemonState());
-        const canonical = readFileSync(paths.daemonFile, "utf8");
-        const reordered = {
-            slug: "owner-repo",
-            version: 1,
-            pid: process.pid,
-            port: 43123,
-            startedAt: "2026-08-24T00:00:00.000Z",
-            runtimeVersion: "1.0.0",
-            commandMarker: BROWSER_DAEMON_MARKER,
-            controlToken: "secret-token-value",
-        };
-        const mutations = [
-            canonical.slice(0, -1),
-            `${canonical}\n`,
-            canonical.replaceAll("\n", "\r\n"),
-            `${JSON.stringify(reordered, null, 2)}\n`,
-            "{not-json}\n",
-        ];
-        for (const mutation of mutations) {
-            writeFileSync(paths.daemonFile, mutation);
-            expect(() => readBrowserState(paths.daemonFile)).toThrow(/state|JSON|canonical|newline|text/i);
-            expect(() => writeBrowserState(paths.daemonFile, daemonState())).toThrow();
-            expect(readFileSync(paths.daemonFile, "utf8")).toBe(mutation);
-        }
-        expect(removeStaleBrowserState(paths.daemonFile)).toBe(true);
-        expect(existsSync(paths.daemonFile)).toBe(false);
+        const state = daemonState();
+        writeBrowserState(paths.daemonFile, state);
+        const reordered = Object.fromEntries(Object.entries(state).reverse());
+        writeFileSync(paths.daemonFile, JSON.stringify(reordered));
+        expect(readBrowserState(paths.daemonFile)).toEqual(state);
+        removeBrowserState(paths.daemonFile, state);
+        expect(readBrowserState(paths.daemonFile)).toBeNull();
     });
 
     test("verifies process identity and reclaims dead daemon state", async () => {
@@ -171,6 +148,31 @@ describe("browser state", () => {
         writeBrowserState(paths.daemonFile, daemonState({pid: 999999998}));
         expect(removeStaleBrowserState(paths.daemonFile)).toBe(true);
         expect(existsSync(paths.daemonFile)).toBe(false);
+    });
+
+    test("uses CIM first and preserves live state when both Windows queries fail", () => {
+        const paths = browserPaths(fixture(), "owner-repo");
+        const state = daemonState();
+        writeBrowserState(paths.daemonFile, state);
+        const platform = process.platform;
+        const query = spyOn(childProcess, "execFileSync");
+        try {
+            Object.defineProperty(process, "platform", {value: "win32"});
+            query.mockReturnValueOnce(BROWSER_DAEMON_MARKER);
+            expect(verifyBrowserProcessIdentity(state.pid, state.commandMarker)).toBe(true);
+            expect(query.mock.calls[0]?.[0]).toBe("powershell.exe");
+            expect(JSON.stringify(query.mock.calls[0]?.[1])).toContain("Get-CimInstance Win32_Process");
+            query.mockImplementationOnce(() => { throw new Error("CIM unavailable"); });
+            query.mockReturnValueOnce(`CommandLine=${BROWSER_DAEMON_MARKER}`);
+            expect(verifyBrowserProcessIdentity(state.pid, state.commandMarker)).toBe(true);
+            expect(query.mock.calls[2]?.[0]).toBe("wmic");
+            query.mockImplementation(() => { throw new Error("query denied"); });
+            expect(() => removeStaleBrowserState(paths.daemonFile)).toThrow("query denied");
+            expect(readBrowserState(paths.daemonFile)).toEqual(state);
+        } finally {
+            Object.defineProperty(process, "platform", {value: platform});
+            query.mockRestore();
+        }
     });
 
     test("does not delete daemon state replaced by another ParaX process", () => {
@@ -194,6 +196,11 @@ describe("browser state", () => {
         expect(readFileSync(paths.profileLockFile, "utf8")).toContain("replacement-token");
         rmSync(paths.profileLockFile);
 
+        writeFileSync(paths.profileLockFile, "");
+        const recovered = acquireBrowserProfileLock(paths.profileLockFile);
+        expect(recovered).not.toBeNull();
+        expect(readFileSync(paths.profileLockFile, "utf8")).toStartWith(`${process.pid} `);
+        recovered!.release();
         writeFileSync(paths.profileLockFile, "999999998 stale-token\n");
         const reclaimed = acquireBrowserProfileLock(paths.profileLockFile);
         expect(reclaimed).not.toBeNull();

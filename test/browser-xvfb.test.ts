@@ -1,7 +1,7 @@
 /**
  * @fileoverview 验证有界面浏览器的显示选择和隔离 Xvfb 进程
  */
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
 
 import {
     spawnBrowserXvfb,
@@ -11,8 +11,8 @@ import {
 
 let handle: BrowserXvfbHandle | null = null;
 
-afterEach(() => {
-    handle?.close();
+afterEach(async () => {
+    await handle?.close();
     handle = null;
 });
 
@@ -25,13 +25,19 @@ describe("Browser headed display", () => {
         expect(shouldSpawnBrowserXvfb({headed: true, platform: "linux", env: {WAYLAND_DISPLAY: "wayland-0"}})).toBe(false);
     });
 
-    test.skipIf(!Bun.which("Xvfb") || !Bun.which("xdpyinfo"))("starts a free display and closes only its own process", async () => {
-        handle = await spawnBrowserXvfb();
+    test.skipIf(!Bun.which("Xvfb"))("starts a free display and closes only its own process", async () => {
+        const which = Bun.which.bind(Bun);
+        const lookup = spyOn(Bun, "which").mockImplementation((name) => name === "xdpyinfo" ? null : which(name));
+        try {
+            handle = await spawnBrowserXvfb();
+        } finally {
+            lookup.mockRestore();
+        }
         expect(handle.display).toMatch(/^:(?:9[9]|1(?:0\d|1\d|20))$/);
         expect(handle.pid).toBeGreaterThan(0);
-        expect(handle.isOwned()).toBe(true);
-        handle.close();
-        expect(handle.isOwned()).toBe(false);
+        expect(() => process.kill(handle!.pid, 0)).not.toThrow();
+        await handle.close();
+        expect(() => process.kill(handle!.pid, 0)).toThrow();
         handle = null;
     });
 });

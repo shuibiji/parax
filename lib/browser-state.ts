@@ -2,20 +2,14 @@
  * @fileoverview 管理浏览器守护进程状态路径和独占锁
  */
 
-import {execFileSync} from "node:child_process";
+import childProcess from "node:child_process";
 import {randomBytes} from "node:crypto";
 import {
     chmodSync,
-    closeSync,
-    existsSync,
     lstatSync,
-    mkdirSync,
-    openSync,
     readFileSync,
-    readdirSync,
     rmSync,
-    unlinkSync,
-    writeSync,
+    existsSync,
 } from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 
@@ -71,9 +65,6 @@ const DAEMON_STATE_FIELDS = [
     "commandMarker",
     "controlToken",
 ] as const;
-// 原子替换中断后可能遗留的临时文件后缀
-const DAEMON_TEMP_SUFFIX = /^\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
-
 /**
  * 检查项目标识是否合法
  * @param value 待检查值
@@ -153,13 +144,13 @@ export function browserPaths(stateRoot: string, slug: string, profileDir?: strin
 /**
  * 清理受管 Profile 遗留的 Chromium 单例锁
  * @param profileDir Profile 目录
+ * @param configured 显式选定的目录
  */
-export function cleanBrowserSingletonLocks(profileDir: string): void {
+export function cleanBrowserSingletonLocks(profileDir: string, configured = process.env.PARAX_CHROMIUM_PROFILE): void {
     if (!isAbsolute(profileDir)) {
         return;
     }
     const resolvedProfile = resolve(profileDir);
-    const configured = process.env.PARAX_CHROMIUM_PROFILE;
     const configuredProfile = configured && isAbsolute(configured) ? resolve(configured) : null;
     if (basename(resolvedProfile) !== "chromium-profile" && resolvedProfile !== configuredProfile) {
         return;
@@ -167,19 +158,6 @@ export function cleanBrowserSingletonLocks(profileDir: string): void {
     for (const name of ["SingletonLock", "SingletonSocket", "SingletonCookie"]) {
         rmSync(join(resolvedProfile, name), {force: true});
     }
-}
-
-/**
- * 以私有权限写入 JSON 状态
- * @param path 状态文件路径
- * @param content 规范状态文本
- */
-function privateWrite(path: string, content: string): void {
-    const parent = dirname(path);
-    mkdirSync(parent, {recursive: true, mode: 0o700});
-    chmodSync(parent, 0o700);
-    writeFileAtomic(path, content, 0o600);
-    chmodSync(path, 0o600);
 }
 
 /**
@@ -200,9 +178,7 @@ function object(value: unknown): Record<string, unknown> | null {
  * @returns 字段集合是否完全一致
  */
 function exactKeys(value: Record<string, unknown>, expected: readonly string[]): boolean {
-    const actual = Object.keys(value).sort();
-    return actual.length === expected.length
-        && [...expected].sort().every((key, index) => actual[index] === key);
+    return Object.keys(value).length === expected.length && expected.every((key) => Object.hasOwn(value, key));
 }
 
 /**
@@ -281,80 +257,23 @@ function serializeDaemonState(state: BrowserDaemonState): string {
 }
 
 /**
- * 在锁内严格读取浏览器守护进程状态
+ * 读取并校验浏览器守护进程状态
  * @param path 状态文件路径
  * @returns 有效状态或空值
  */
-function readBrowserStateUnlocked(path: string): BrowserDaemonState | null {
+export function readBrowserState(path: string): BrowserDaemonState | null {
     const slug = daemonStateSlug(path);
     if (!slug) {
         throw new Error("Invalid browser daemon state path");
     }
-    let stats;
-    try {
-        stats = lstatSync(path);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return null;
-        }
-        throw error;
+    const stats = lstatSync(path, {throwIfNoEntry: false});
+    if (!stats) {
+        return null;
     }
     if (!stats.isFile()) {
         throw new Error("Browser daemon state must be a regular file, not a symlink");
     }
-    const bytes = readFileSync(path);
-    if (bytes.byteLength === 0) {
-        throw new Error("Browser daemon state is empty");
-    }
-    let content: string;
-    try {
-        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
-    } catch {
-        throw new Error("Browser daemon state is not valid UTF-8");
-    }
-    if (content.includes("\0") || content.includes("\r")) {
-        throw new Error("Browser daemon state contains invalid text bytes");
-    }
-    if (!content.endsWith("\n") || content.endsWith("\n\n")) {
-        throw new Error("Browser daemon state must have exactly one final newline");
-    }
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(content) as unknown;
-    } catch {
-        throw new Error("Browser daemon state contains invalid JSON");
-    }
-    const state = canonicalDaemonState(parsed, slug);
-    if (content !== serializeDaemonState(state)) {
-        throw new Error("Browser daemon state contains non-canonical JSON bytes");
-    }
-    return state;
-}
-
-/**
- * 清理守护进程状态的原子替换临时文件
- * @param path 状态文件路径
- */
-function cleanupDaemonStateTemps(path: string): void {
-    const parent = dirname(path);
-    if (!existsSync(parent)) {
-        return;
-    }
-    const prefix = `${basename(path)}.`;
-    for (const name of readdirSync(parent)) {
-        if (name.startsWith(prefix) && DAEMON_TEMP_SUFFIX.test(name.slice(prefix.length))) {
-            rmSync(join(parent, name), {force: true});
-        }
-    }
-}
-
-/**
- * 严格读取浏览器守护进程状态
- * @param path 状态文件路径
- * @returns 文件不存在时为空值，否则返回有效状态
- */
-export function readBrowserState(path: string): BrowserDaemonState | null {
-    return readBrowserStateUnlocked(path);
+    return canonicalDaemonState(JSON.parse(readFileSync(path, "utf8")), slug);
 }
 
 /**
@@ -368,20 +287,16 @@ export function writeBrowserState(path: string, state: BrowserDaemonState): void
         throw new Error("Invalid browser daemon state path");
     }
     const canonical = canonicalDaemonState(state, slug);
-    const parent = dirname(path);
-    mkdirSync(parent, {recursive: true, mode: 0o700});
-    chmodSync(parent, 0o700);
     withFileLock(path, "browser daemon state write", () => {
-        cleanupDaemonStateTemps(path);
-        const existing = readBrowserStateUnlocked(path);
+        chmodSync(dirname(path), 0o700);
+        const existing = readBrowserState(path);
         if (existing) {
             if (serializeDaemonState(existing) === serializeDaemonState(canonical)) {
                 return;
             }
             throw new Error("Browser daemon state identity conflicts with existing state");
         }
-        privateWrite(path, serializeDaemonState(canonical));
-        readBrowserStateUnlocked(path);
+        writeFileAtomic(path, serializeDaemonState(canonical), 0o600);
     });
 }
 
@@ -398,12 +313,10 @@ export function removeBrowserState(
     if (!slug) {
         throw new Error("Invalid browser daemon state path");
     }
-    const canonicalExpected = expected
-        ? canonicalDaemonState(expected, slug)
-        : null;
+    const canonicalExpected = expected ? canonicalDaemonState(expected, slug) : null;
     withFileLock(path, "browser daemon state removal", () => {
         if (canonicalExpected) {
-            const current = readBrowserStateUnlocked(path);
+            const current = readBrowserState(path);
             if (
                 !current
                 || serializeDaemonState(current) !== serializeDaemonState(canonicalExpected)
@@ -412,7 +325,6 @@ export function removeBrowserState(
             }
         }
         rmSync(path, {force: true});
-        cleanupDaemonStateTemps(path);
     });
 }
 
@@ -457,19 +369,31 @@ function processCommand(pid: number): string {
             return readFileSync(`/proc/${pid}/cmdline`, "utf8").replace(/\0/g, " ").trim();
         }
         if (process.platform === "darwin") {
-            return execFileSync("ps", ["-p", String(pid), "-o", "command="], {
+            return childProcess.execFileSync("ps", ["-p", String(pid), "-o", "command="], {
                 encoding: "utf8",
                 stdio: ["ignore", "pipe", "ignore"],
             }).trim();
         }
         if (process.platform === "win32") {
-            return execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline"], {
-                encoding: "utf8",
-                stdio: ["ignore", "pipe", "ignore"],
-            }).trim();
+            const options = {encoding: "utf8" as const, stdio: "pipe" as const};
+            let command: string;
+            try {
+                command = childProcess.execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command",
+                    `$ErrorActionPreference='Stop'; (Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`,
+                ], options).trim();
+            } catch {
+                command = childProcess.execFileSync("wmic", ["process", "where", `processid=${pid}`, "get", "commandline", "/value"],
+                    options).trim().replace(/^CommandLine=/i, "");
+            }
+            if (command) {
+                return command;
+            }
+            throw new Error(`Could not read command line for process ${pid}`);
         }
-    } catch {
-        // 进程命令行不可读时按身份不明处理
+    } catch (error) {
+        if (isProcessAlive(pid)) {
+            throw error;
+        }
     }
     return "";
 }
@@ -496,21 +420,18 @@ export function removeStaleBrowserState(path: string): boolean {
     return withFileLock(path, "browser daemon stale-state recovery", () => {
         let state: BrowserDaemonState | null;
         try {
-            state = readBrowserStateUnlocked(path);
+            state = readBrowserState(path);
         } catch {
             rmSync(path, {force: true});
-            cleanupDaemonStateTemps(path);
             return true;
         }
         if (!state) {
-            cleanupDaemonStateTemps(path);
             return false;
         }
         if (verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
             return false;
         }
         rmSync(path, {force: true});
-        cleanupDaemonStateTemps(path);
         return true;
     });
 }
@@ -523,15 +444,13 @@ export interface BrowserProfileLock {
 }
 
 /**
- * 读取锁文件记录的进程和令牌
+ * 读取 Profile 锁持有者的进程号
  * @param path 锁文件路径
- * @returns 锁持有者或空值
  */
-function lockOwner(path: string): {pid: number; token: string} | null {
+export function browserProfileOwner(path: string): number | null {
     try {
-        const [pidText, token = ""] = readFileSync(path, "utf8").trim().split(/\s+/, 2);
-        const pid = Number.parseInt(pidText ?? "", 10);
-        return positiveInt(pid) ? {pid, token} : null;
+        const pid = Number.parseInt(readFileSync(path, "utf8"), 10);
+        return positiveInt(pid) ? pid : null;
     } catch {
         return null;
     }
@@ -543,52 +462,25 @@ function lockOwner(path: string): {pid: number; token: string} | null {
  * @returns 可释放的锁或空值
  */
 export function acquireBrowserProfileLock(path: string): BrowserProfileLock | null {
-    const parent = dirname(path);
-    mkdirSync(parent, {recursive: true, mode: 0o700});
-    chmodSync(parent, 0o700);
-    for (let attempt = 0; attempt < 3; attempt++) {
-        const token = randomBytes(18).toString("base64url");
-        const expected = `${process.pid} ${token}\n`;
-        try {
-            const descriptor = openSync(path, "wx", 0o600);
-            try {
-                writeSync(descriptor, expected);
-            } finally {
-                closeSync(descriptor);
-            }
-            let released = false;
-            return {
-                /**
-                 * 释放仍由当前进程持有的 Profile 锁
-                 */
-                release(): void {
-                    if (released) {
-                        return;
-                    }
-                    released = true;
-                    try {
-                        if (readFileSync(path, "utf8") === expected) {
-                            unlinkSync(path);
-                        }
-                    } catch {
-                        // 锁已被移除时无需继续处理
-                    }
-                },
-            };
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-                throw error;
-            }
-            const owner = lockOwner(path);
-            if (owner && isProcessAlive(owner.pid)) {
-                return null;
-            }
-            try {
-                unlinkSync(path);
-            } catch {
-                return null;
-            }
+    return withFileLock(path, "browser profile ownership", () => {
+        const owner = browserProfileOwner(path);
+        if (owner && isProcessAlive(owner)) {
+            return null;
         }
-    }
-    return null;
+        chmodSync(dirname(path), 0o700);
+        const expected = `${process.pid} ${randomBytes(18).toString("base64url")}\n`;
+        writeFileAtomic(path, expected, 0o600);
+        return {
+            /**
+             * 仅删除当前句柄发布的所有者记录
+             */
+            release(): void {
+                withFileLock(path, "browser profile release", () => {
+                    if (existsSync(path) && readFileSync(path, "utf8") === expected) {
+                        rmSync(path);
+                    }
+                });
+            },
+        };
+    });
 }

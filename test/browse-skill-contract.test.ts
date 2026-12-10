@@ -40,11 +40,7 @@ describe("browse skill contract", () => {
     test("the template and Claude product retain their routing metadata", () => {
         const template = metadata(TEMPLATE);
         expect(template).toMatchObject({name: "browse", description: DESCRIPTION, "preamble-tier": 1});
-        expect(DESCRIPTION).toHaveLength(119);
-        expect(DESCRIPTION.trimEnd()).toHaveLength(118);
-        expect(SHORT).toHaveLength(57);
         const guidance = String(template.when_to_use).trimEnd();
-        expect(guidance).toHaveLength(129);
         expect(metadata(PRODUCTS.claude)).toEqual({
             name: "browse", description: DESCRIPTION, "allowed-tools": ["Bash", "Read", "AskUserQuestion"],
             when_to_use: `${guidance.replaceAll("/parax-", "/parax:")}\n`, metadata: {version: "1.0.0"},

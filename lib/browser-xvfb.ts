@@ -2,7 +2,7 @@
  * @fileoverview 在无图形会话的 Linux 环境管理临时 Xvfb 显示器
  */
 
-import {readFileSync} from "node:fs";
+import {existsSync} from "node:fs";
 
 /**
  * ParaX 创建的 Xvfb 进程句柄
@@ -10,8 +10,7 @@ import {readFileSync} from "node:fs";
 export interface BrowserXvfbHandle {
     pid: number;
     display: string;
-    isOwned(): boolean;
-    close(): void;
+    close(): Promise<void>;
 }
 
 /**
@@ -36,6 +35,9 @@ export function shouldSpawnBrowserXvfb(options: {
  * @returns 显示器编号是否空闲
  */
 function displayIsFree(display: number): boolean {
+    if (!Bun.which("xdpyinfo")) {
+        return !existsSync(`/tmp/.X11-unix/X${display}`) && !existsSync(`/tmp/.X${display}-lock`);
+    }
     const result = Bun.spawnSync(["xdpyinfo", "-display", `:${display}`], {
         stdout: "ignore",
         stderr: "ignore",
@@ -58,45 +60,6 @@ function findFreeDisplay(): number | null {
 }
 
 /**
- * 读取进程启动时间
- * @param pid 进程编号
- * @returns 启动时间或空字符串
- */
-function processStartTime(pid: number): string {
-    const result = Bun.spawnSync(["ps", "-p", String(pid), "-o", "lstart="], {
-        stdout: "pipe",
-        stderr: "ignore",
-        timeout: 2_000,
-    });
-    return result.exitCode === 0 ? result.stdout.toString().trim() : "";
-}
-
-/**
- * 读取进程命令行
- * @param pid 进程编号
- * @returns 进程命令行或空字符串
- */
-function processCommand(pid: number): string {
-    try {
-        return readFileSync(`/proc/${pid}/cmdline`, "utf8").replaceAll("\0", " ").trim();
-    } catch {
-        return "";
-    }
-}
-
-/**
- * 核对 Xvfb 进程的命令和启动时间
- * @param pid 进程编号
- * @param startTime 预期启动时间
- * @returns 进程是否属于当前句柄
- */
-function ownsProcess(pid: number, startTime: string): boolean {
-    return startTime.length > 0
-        && processCommand(pid).toLowerCase().includes("xvfb")
-        && processStartTime(pid) === startTime;
-}
-
-/**
  * 启动并等待临时 Xvfb 显示器
  * @returns 可核对所有权并关闭的 Xvfb 句柄
  */
@@ -106,60 +69,49 @@ export async function spawnBrowserXvfb(): Promise<BrowserXvfbHandle> {
         throw new Error("No free X display in range :99-:120");
     }
     const display = `:${displayNumber}`;
-    const process = Bun.spawn(["Xvfb", display, "-screen", "0", "1920x1080x24", "-ac"], {
+    const child = Bun.spawn(["Xvfb", display, "-screen", "0", "1920x1080x24", "-ac"], {
         stdin: "ignore",
         stdout: "ignore",
         stderr: "ignore",
     });
-    process.unref();
+    child.unref();
 
+    let ready = false;
     const deadline = Date.now() + 3_000;
     while (Date.now() < deadline) {
         await Bun.sleep(100);
-        if (!displayIsFree(displayNumber)) {
+        if (child.exitCode !== null) {
+            throw new Error(`Xvfb on ${display} exited during startup with code ${child.exitCode}`);
+        }
+        if (Bun.which("xdpyinfo") ? !displayIsFree(displayNumber) : existsSync(`/tmp/.X11-unix/X${displayNumber}`)) {
+            ready = true;
             break;
         }
-        if (process.exitCode !== null) {
-            throw new Error(`Xvfb on ${display} exited during startup with code ${process.exitCode}`);
-        }
     }
-    if (displayIsFree(displayNumber)) {
+    if (!ready) {
         try {
-            process.kill("SIGKILL");
+            child.kill("SIGKILL");
         } catch {
             // 已退出的进程无需再次终止
         }
         throw new Error(`Xvfb on ${display} did not become ready`);
     }
 
-    const startTime = processStartTime(process.pid);
-    let closed = false;
     return {
-        pid: process.pid,
+        pid: child.pid,
         display,
         /**
-         * 判断虚拟显示进程是否仍由当前句柄持有
-         * @returns 是否仍持有进程
+         * 关闭自有显示进程并等待退出
          */
-        isOwned(): boolean {
-            return !closed && ownsProcess(process.pid, startTime);
-        },
-        /**
-         * 停止仍由当前句柄持有的虚拟显示进程
-         */
-        close(): void {
-            if (closed) {
-                return;
+        async close(): Promise<void> {
+            if (child.exitCode === null && child.signalCode === null) {
+                child.kill("SIGTERM");
+                await Promise.race([child.exited, Bun.sleep(500)]);
+                if (child.exitCode === null && child.signalCode === null) {
+                    child.kill("SIGKILL");
+                }
             }
-            closed = true;
-            if (!ownsProcess(process.pid, startTime)) {
-                return;
-            }
-            try {
-                process.kill("SIGTERM");
-            } catch {
-                // 已退出的进程无需再次终止
-            }
+            await child.exited;
         },
     };
 }

@@ -998,9 +998,9 @@ describe("upgrade through the real browser CLI", () => {
                 expect(requests.some((request) => request.path === "/health")).toBe(true);
                 expect(isProcessAlive(server.process.pid)).toBe(scenario !== "idle");
             }
-            expect(existsSync(stateFile)).toBe(["same-version", "busy", "stopping", "stop-failed"].includes(scenario));
+            expect(existsSync(stateFile)).toBe(["same-version", "busy", "stopping", "unresponsive", "stop-failed"].includes(scenario));
             if (scenario === "unresponsive") {
-                expect(result.stderr).toContain("registration was cleared");
+                expect(result.stderr).toContain("browser check or stop was not completed");
                 expect(result.stderr).not.toContain("after the current work finishes");
             } else if (scenario === "stop-failed") {
                 expect(result.stderr).toContain("fixture stop rejected");

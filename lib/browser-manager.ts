@@ -2,9 +2,9 @@
  * @fileoverview 管理浏览器生命周期、页面状态与受控命令执行
  */
 
-import {chmodSync, mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
+import {mkdirSync, readFileSync, statSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
-import {pathToFileURL} from "node:url";
+import {fileURLToPath, pathToFileURL} from "node:url";
 import {
     chromium,
     type Browser,
@@ -22,7 +22,6 @@ import {
     MAX_SCREENSHOT_DIMENSION,
     MAX_UPLOAD_BYTES,
     isSensitiveHeader,
-    parseBrowserRequest,
     redactBrowserValue,
     validateBrowserNavigationUrl,
     validateBrowserPath,
@@ -31,9 +30,7 @@ import {
 import {
     cleanBrowserText,
     cleanupHiddenBrowserElements,
-    datamarkBrowserContent,
     markHiddenBrowserElements,
-    runBrowserContentFilters,
     wrapUntrustedPageContent,
 } from "./browser-content-security.ts";
 import {appendBrowserLog} from "./browser-logs.ts";
@@ -51,8 +48,7 @@ import {
 } from "./browser-xvfb.ts";
 
 // 浏览器管理器的启动配置与路径边界
-export interface BrowserManagerOptions {
-    slug: string;
+interface BrowserManagerOptions {
     paths: BrowserPaths;
     allowedDirectories: string[];
     headless?: boolean;
@@ -178,6 +174,19 @@ function boundedPush<T>(values: T[], value: T): void {
     }
 }
 
+/**
+ * 尽力记录诊断信息，保留页面动作本身的结果
+ * @param path 日志路径
+ * @param record 已脱敏的事件记录
+ */
+function recordLog(path: string, record: Record<string, unknown>): void {
+    try {
+        appendBrowserLog(path, record);
+    } catch {
+        // 磁盘日志失败时仍可读取内存记录
+    }
+}
+
 // 负责浏览器实例、页面状态与受控命令执行
 export class BrowserManager {
     private context: BrowserContext | null = null;
@@ -223,19 +232,21 @@ export class BrowserManager {
         if (this.context) {
             return;
         }
-        mkdirSync(this.options.paths.profileDir, {recursive: true, mode: 0o700});
-        chmodSync(this.options.paths.profileDir, 0o700);
-        this.profileLock = acquireBrowserProfileLock(this.options.paths.profileLockFile);
-        if (!this.profileLock) {
-            throw new Error("Browser profile is locked by another live process");
+        if (!this.options.cdpEndpoint) {
+            this.profileLock = acquireBrowserProfileLock(this.options.paths.profileLockFile);
+            if (!this.profileLock) {
+                throw new Error("Browser profile is locked by another live process");
+            }
         }
         try {
-            cleanBrowserSingletonLocks(this.options.paths.profileDir);
+            if (this.profileLock) {
+                cleanBrowserSingletonLocks(this.options.paths.profileDir, this.options.paths.profileDir);
+            }
             await this.launch();
         } catch (error) {
-            this.xvfb?.close();
+            await this.xvfb?.close();
             this.xvfb = null;
-            this.profileLock.release();
+            this.profileLock?.release();
             this.profileLock = null;
             throw error;
         }
@@ -255,7 +266,8 @@ export class BrowserManager {
         this.refs.clear();
         this.activeId = null;
         this.headed = false;
-        this.xvfb?.close();
+        this.handoffActive = false;
+        void this.xvfb?.close();
         this.xvfb = null;
     }
 
@@ -306,6 +318,9 @@ export class BrowserManager {
             this.ownsContext = true;
         }
 
+        if (Object.keys(this.headers).length) {
+            await this.context.setExtraHTTPHeaders(this.headers);
+        }
         const existing = this.context.pages();
         for (const page of existing) {
             this.trackPage(page);
@@ -325,20 +340,15 @@ export class BrowserManager {
      * 将页面登记到管理器并绑定导航、日志和对话框事件
      *
      * @param page 待跟踪的 Playwright 页面
-     * @param requestedId 可选的固定标签页标识
      * @returns 页面在管理器中的标签页标识
      */
-    private trackPage(page: Page, requestedId?: string): string {
+    private trackPage(page: Page): string {
         for (const [id, current] of this.pages) {
             if (current === page) {
                 return id;
             }
         }
-        const id = requestedId ?? this.newTabId();
-        const numeric = /^tab-(\d+)$/.exec(id)?.[1];
-        if (numeric) {
-            this.nextTab = Math.max(this.nextTab, Number(numeric) + 1);
-        }
+        const id = `tab-${this.nextTab++}`;
         this.pages.set(id, page);
         this.generations.set(id, 0);
         this.activeId ??= id;
@@ -356,7 +366,7 @@ export class BrowserManager {
         const recordConsole = (type: string, text: string): void => {
             const entry = {type, text: redactText(text)};
             boundedPush(this.consoleEntries, entry);
-            appendBrowserLog(this.options.paths.consoleLog, {timestamp: new Date().toISOString(), ...entry});
+            recordLog(this.options.paths.consoleLog, {timestamp: new Date().toISOString(), ...entry});
         };
         page.on("console", (message) => recordConsole(message.type(), message.text()));
         page.on("pageerror", (error) => recordConsole("error", error.message));
@@ -370,7 +380,7 @@ export class BrowserManager {
             }) as NetworkEntry;
             requests.set(request, entry);
             boundedPush(this.networkEntries, entry);
-            appendBrowserLog(this.options.paths.networkLog, {timestamp: new Date().toISOString(), entry});
+            recordLog(this.options.paths.networkLog, {timestamp: new Date().toISOString(), entry});
         });
         page.on("response", (response) => {
             const entry = requests.get(response.request());
@@ -417,23 +427,11 @@ export class BrowserManager {
             return;
         }
         this.pages.delete(id);
-        this.generations.delete(id);
         this.invalidateRefs(id);
+        this.generations.delete(id);
         if (this.activeId === id) {
             this.activeId = this.pages.keys().next().value ?? null;
         }
-    }
-
-    /**
-     * 分配尚未使用的标签页标识
-     *
-     * @returns 新的标签页标识
-     */
-    private newTabId(): string {
-        while (this.pages.has(`tab-${this.nextTab}`)) {
-            this.nextTab++;
-        }
-        return `tab-${this.nextTab++}`;
     }
 
     /**
@@ -443,6 +441,9 @@ export class BrowserManager {
      * @returns 对话框完成处理后的异步结果
      */
     private async handleDialog(dialog: Dialog): Promise<void> {
+        if (this.handoffActive) {
+            return;
+        }
         const action = this.nextDialogAction;
         this.nextDialogAction = null;
         const base = {type: dialog.type(), message: redactText(dialog.message())};
@@ -457,7 +458,7 @@ export class BrowserManager {
         } catch {
             this.lastDialog = {...base, action: "dismissed-default"};
         }
-        appendBrowserLog(this.options.paths.dialogLog, {
+        recordLog(this.options.paths.dialogLog, {
             timestamp: new Date().toISOString(),
             ...this.lastDialog,
         });
@@ -474,22 +475,6 @@ export class BrowserManager {
             throw new Error("No active browser tab");
         }
         return page;
-    }
-
-    /**
-     * 过滤页面内容并包裹不可信来源标记
-     *
-     * @param content 页面返回的原始内容
-     * @param command 产生该内容的浏览器命令
-     * @returns 经过安全处理的页面内容
-     */
-    private secureContent(content: string, command: string): string {
-        const filtered = runBrowserContentFilters(content, this.page().url(), command);
-        if (filtered.blocked) {
-            throw new Error(filtered.message ?? "Browser content was blocked");
-        }
-        const marked = command === "text" ? datamarkBrowserContent(content) : content;
-        return wrapUntrustedPageContent(marked, command, filtered.warnings);
     }
 
     /**
@@ -510,7 +495,7 @@ export class BrowserManager {
                 return [key, item];
             }
             if (typeof item === "string") {
-                return [key, this.secureContent(item, command)];
+                return [key, wrapUntrustedPageContent(item, command)];
             }
             if (Array.isArray(item)) {
                 const entries = item.map((entry) => {
@@ -522,7 +507,7 @@ export class BrowserManager {
                         );
                     }
                     if (typeof entry === "string") {
-                        return this.secureContent(entry, command);
+                        return wrapUntrustedPageContent(entry, command);
                     }
                     return entry;
                 });
@@ -637,24 +622,51 @@ export class BrowserManager {
         this.generations.clear();
         this.refs.clear();
         this.activeId = null;
+        let active: string | null = null;
         for (const saved of state.pages) {
             const page = await this.context!.newPage();
             const id = this.trackPage(page);
-            if (saved.url && saved.url !== "about:blank") {
-                await page.goto(await validateBrowserNavigationUrl(saved.url), {waitUntil: "domcontentloaded"});
-                await page.evaluate(({localValues, sessionValues}) => {
-                    for (const [key, value] of Object.entries(localValues)) {
-                        localStorage.setItem(key, value);
+            if (saved.url !== "about:blank") {
+                try {
+                    const url = new URL(saved.url);
+                    if (url.protocol === "file:") {
+                        validateBrowserPath(fileURLToPath(url), this.options.allowedDirectories, {mustExist: true});
+                    } else {
+                        await validateBrowserNavigationUrl(saved.url);
                     }
-                    for (const [key, value] of Object.entries(sessionValues)) {
-                        sessionStorage.setItem(key, value);
+                    await using preload = await page.addInitScript(({origin, path, local, session}) => {
+                        if (window !== window.top || location.origin !== origin || (path && location.pathname !== path)) {
+                            return;
+                        }
+                        try {
+                            for (const [key, value] of Object.entries(local)) {
+                                localStorage.setItem(key, value);
+                            }
+                            for (const [key, value] of Object.entries(session)) {
+                                sessionStorage.setItem(key, value);
+                            }
+                        } catch {
+                            // 页面禁用存储时仍恢复标签页
+                        }
+                    }, {origin: url.origin, path: url.protocol === "file:" ? url.pathname : "",
+                        local: saved.localStorage, session: saved.sessionStorage});
+                    const response = await page.goto(url.href, {waitUntil: "domcontentloaded"});
+                    if (response && response.status() >= 400) {
+                        await page.close();
+                        this.removePage(id, page);
+                        continue;
                     }
-                }, {localValues: saved.localStorage, sessionValues: saved.sessionStorage});
+                } catch {
+                    await page.close();
+                    this.removePage(id, page);
+                    continue;
+                }
             }
             if (saved.active) {
-                this.activeId = id;
+                active = id;
             }
         }
+        this.activeId = active ?? this.pages.keys().next().value ?? null;
         if (this.pages.size === 0) {
             this.activeId = this.trackPage(await this.context!.newPage());
         }
@@ -671,7 +683,7 @@ export class BrowserManager {
      * @returns 当前交接状态和页面地址
      */
     private async handoff(message?: string): Promise<Record<string, unknown>> {
-        if (this.options.cdpEndpoint) {
+        if (this.headed || this.options.cdpEndpoint) {
             this.handoffActive = true;
         }
         if (this.handoffActive) {
@@ -688,7 +700,7 @@ export class BrowserManager {
         await this.context!.close();
         this.context = null;
         this.connectedBrowser = null;
-        cleanBrowserSingletonLocks(this.options.paths.profileDir);
+        cleanBrowserSingletonLocks(this.options.paths.profileDir, this.options.paths.profileDir);
         try {
             await this.launch(false);
             await this.restoreHandoffState(state);
@@ -701,9 +713,9 @@ export class BrowserManager {
                 }
                 this.context = null;
                 this.connectedBrowser = null;
-                this.xvfb?.close();
+                await this.xvfb?.close();
                 this.xvfb = null;
-                cleanBrowserSingletonLocks(this.options.paths.profileDir);
+                cleanBrowserSingletonLocks(this.options.paths.profileDir, this.options.paths.profileDir);
                 try {
                     await this.launch(true);
                     await this.restoreHandoffState(state);
@@ -745,26 +757,27 @@ export class BrowserManager {
         if (!this.handoffActive) {
             throw new Error("Browser handoff is not active");
         }
-        this.handoffActive = false;
+        const page = this.page();
         const snapshot = await this.snapshot();
-        return {status: "resumed", url: redactUrl(this.page().url()), snapshot};
+        const url = redactUrl(page.url());
+        this.handoffActive = false;
+        return {status: "resumed", url, snapshot};
     }
 
     /**
-     * 在浏览器上下文中执行一个已解析或原始的受控命令
+     * 在浏览器上下文中执行已解析的受控命令
      *
-     * @param raw 浏览器命令请求
+     * @param request 浏览器命令请求
      * @returns 命令产生的结构化结果
      */
-    async execute(raw: BrowserRequest): Promise<unknown> {
-        const request = parseBrowserRequest(raw);
+    async execute(request: BrowserRequest): Promise<unknown> {
         const startedAt = Date.now();
         this.activeCommands++;
         try {
             await this.ensureContext();
             await this.pruneClosedPages();
             const result = await this.executeReady(request);
-            appendBrowserLog(this.options.paths.auditLog, {
+            recordLog(this.options.paths.auditLog, {
                 timestamp: new Date().toISOString(),
                 command: request.command,
                 status: "ok",
@@ -772,7 +785,7 @@ export class BrowserManager {
             });
             return result;
         } catch (error) {
-            appendBrowserLog(this.options.paths.auditLog, {
+            recordLog(this.options.paths.auditLog, {
                 timestamp: new Date().toISOString(),
                 command: request.command,
                 status: "error",
@@ -824,17 +837,15 @@ export class BrowserManager {
             case "text": {
                 await markHiddenBrowserElements(page);
                 try {
-                    const content = request.target
-                        ? await this.target(request.target).textContent() ?? ""
-                        : await cleanBrowserText(page);
-                    return {text: this.secureContent(content, "text")};
+                    const content = await cleanBrowserText(page, request.target ? this.target(request.target) : undefined);
+                    return {text: wrapUntrustedPageContent(content, "text")};
                 } finally {
                     await cleanupHiddenBrowserElements(page);
                 }
             }
             case "html": {
                 const content = request.target ? await this.target(request.target).innerHTML() : await page.content();
-                return {html: this.secureContent(content, "html")};
+                return {html: wrapUntrustedPageContent(content, "html")};
             }
             case "links": {
                 const links = await page.locator("a").evaluateAll((items) => items.map((item) => ({
@@ -920,7 +931,7 @@ export class BrowserManager {
                     const record = entry as Record<string, unknown>;
                     const secured = {...record};
                     if (typeof record.text === "string") {
-                        secured.text = this.secureContent(record.text, "console");
+                        secured.text = wrapUntrustedPageContent(record.text, "console");
                     }
                     return secured;
                 });
@@ -933,11 +944,11 @@ export class BrowserManager {
                 const entries = this.networkEntries.map((entry) => {
                     const secured = {
                         ...entry,
-                        url: this.secureContent(entry.url, "network"),
+                        url: wrapUntrustedPageContent(entry.url, "network"),
                         headers: this.secureRecordValues(entry.headers, "network"),
                     };
                     if (entry.failure !== undefined) {
-                        secured.failure = this.secureContent(entry.failure, "network");
+                        secured.failure = wrapUntrustedPageContent(entry.failure, "network");
                     }
                     return secured;
                 });
@@ -987,7 +998,7 @@ export class BrowserManager {
                 if (this.lastDialog) {
                     last = {
                         ...this.lastDialog,
-                        message: this.secureContent(this.lastDialog.message, "dialog"),
+                        message: wrapUntrustedPageContent(this.lastDialog.message, "dialog"),
                     };
                 }
                 return {
@@ -1122,13 +1133,16 @@ export class BrowserManager {
      */
     private async snapshot(): Promise<{items: Array<Record<string, unknown>>}> {
         const page = this.page();
+        const pageId = this.activeId!;
+        this.invalidateRefs(pageId);
+        const generation = this.generations.get(pageId)!;
+        const items: Array<Record<string, unknown>> = [];
+        const refs = new Map<string, Locator>();
         await markHiddenBrowserElements(page);
         try {
-            const pageId = this.activeId!;
-            const generation = this.generations.get(pageId) ?? 0;
             const locator = page.locator("a,button,input,select,textarea,[role]");
             const indices = await locator.evaluateAll((elements) => elements.flatMap((element, index) =>
-                element.hasAttribute("data-parax-hidden") ? [] : [index],
+                element.closest("[data-parax-hidden]") ? [] : [index],
             ).slice(0, 500));
             const locators = indices.map((index) => locator.nth(index));
             const cursorSelectors = await page.evaluate((limit) => {
@@ -1165,7 +1179,6 @@ export class BrowserManager {
                 return selectors;
             }, 500 - locators.length);
             locators.push(...cursorSelectors.map((selector) => page.locator(`css:light=${selector}`)));
-            const items: Array<Record<string, unknown>> = [];
             for (let index = 0; index < locators.length; index++) {
                 const item = locators[index]!;
                 const details = await item.evaluate((element) => {
@@ -1183,13 +1196,19 @@ export class BrowserManager {
                     };
                 });
                 const ref = `@e${index + 1}`;
-                this.refs.set(ref, {generation, pageId, locator: item});
+                refs.set(ref, item);
                 items.push(this.secureRecordValues({ref, ...details}, "snapshot", TRUSTED_SNAPSHOT_FIELDS));
             }
-            return {items};
         } finally {
             await cleanupHiddenBrowserElements(page);
         }
+        if (this.generations.get(pageId) !== generation) {
+            throw new Error("Snapshot was superseded; take a fresh snapshot");
+        }
+        for (const [ref, locator] of refs) {
+            this.refs.set(ref, {generation, pageId, locator});
+        }
+        return {items};
     }
 
     /**
@@ -1256,8 +1275,7 @@ export class BrowserManager {
         request: BrowserRequest,
     ): Promise<{path: string; bytes: number} & ScreenshotSize> {
         const path = validateBrowserPath(request.path as string, this.options.allowedDirectories);
-        const clip = request.clip as {x: number; y: number; width: number; height: number} | undefined;
-        const original = await page.screenshot({fullPage: request.fullPage === true, clip});
+        const original = await page.screenshot({fullPage: request.fullPage === true});
         const {buffer, size} = await this.resizeScreenshot(page, original);
         if (buffer.byteLength > MAX_SCREENSHOT_BYTES) {
             throw new Error("Screenshot exceeds the output size limit");
@@ -1293,7 +1311,7 @@ export class BrowserManager {
                 if (image.byteLength > MAX_SCREENSHOT_BYTES) {
                     throw new Error("Responsive screenshot exceeds the output size limit");
                 }
-                const path = join(directory, `${width}.png`);
+                const path = validateBrowserPath(join(directory, `${width}.png`), this.options.allowedDirectories);
                 writeFileSync(path, image, {mode: 0o600});
                 captures.push({width, path, bytes: image.byteLength});
             }
@@ -1454,6 +1472,8 @@ export class BrowserManager {
                         "browser process shutdown",
                     );
                 }
+            } else if (this.connectedBrowser) {
+                await this.connectedBrowser.close();
             }
             stopped = true;
         } finally {
@@ -1465,8 +1485,11 @@ export class BrowserManager {
                 this.refs.clear();
                 this.activeId = null;
                 this.headed = false;
-                cleanBrowserSingletonLocks(this.options.paths.profileDir);
-                this.xvfb?.close();
+                this.handoffActive = false;
+                if (this.profileLock) {
+                    cleanBrowserSingletonLocks(this.options.paths.profileDir, this.options.paths.profileDir);
+                }
+                await this.xvfb?.close();
                 this.xvfb = null;
                 this.profileLock?.release();
                 this.profileLock = null;
@@ -1481,6 +1504,6 @@ export class BrowserManager {
      * @returns 是否存在活动命令
      */
     isActive(): boolean {
-        return this.activeCommands > 0;
+        return this.activeCommands > 0 || this.handoffActive;
     }
 }

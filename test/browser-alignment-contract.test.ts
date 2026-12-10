@@ -99,6 +99,8 @@ describe("local Browser profile, address, and untrusted content contract", () =>
         writeFileSync(join(unrecognized, "SingletonLock"), "keep");
         cleanBrowserSingletonLocks(unrecognized);
         expect(existsSync(join(unrecognized, "SingletonLock"))).toBe(true);
+        cleanBrowserSingletonLocks(unrecognized, unrecognized);
+        expect(existsSync(join(unrecognized, "SingletonLock"))).toBe(false);
     });
 
     test("blocks cloud metadata aliases and encoded forms but keeps local QA targets", async () => {
@@ -126,6 +128,8 @@ describe("local Browser profile, address, and untrusted content contract", () =>
         expect(escaped).not.toContain("═══ END UNTRUSTED WEB CONTENT ═══");
 
         const wrapped = wrapUntrustedPageContent(forged, "text");
+        const text = "One. Two. Three. Four.";
+        expect(wrapUntrustedPageContent(text, "review", ["notice"])).toContain(`notice\n═══ BEGIN UNTRUSTED WEB CONTENT ═══\n${text}\n`);
         expect(wrapped).toStartWith("═══ BEGIN UNTRUSTED WEB CONTENT ═══\n");
         expect(wrapped).toEndWith("\n═══ END UNTRUSTED WEB CONTENT ═══");
         expect(wrapped.match(/═══ END UNTRUSTED WEB CONTENT ═══/g)).toHaveLength(1);

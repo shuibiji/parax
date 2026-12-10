@@ -2,10 +2,9 @@
  * @fileoverview 启动连接和停止项目浏览器守护进程
  */
 
-import {spawn, type ChildProcess} from "node:child_process";
+import childProcess, {spawn, type ChildProcess} from "node:child_process";
 import {
     closeSync,
-    mkdirSync,
     openSync,
     readFileSync,
     rmSync,
@@ -17,6 +16,7 @@ import type {BrowserRequest} from "./browser-commands.ts";
 import {
     acquireBrowserProfileLock,
     browserPaths,
+    browserProfileOwner,
     isProcessAlive,
     readBrowserState,
     removeBrowserState,
@@ -25,10 +25,12 @@ import {
     type BrowserDaemonState,
 } from "./browser-state.ts";
 
+// 显式配置与当前实例不匹配时的操作提示
+const RESTART_REQUIRED = "Browser launch target differs; use 'restart' to change it";
 // 守护进程状态轮询间隔
 const POLL_MS = 50;
 // 守护进程启动等待上限
-const START_TIMEOUT_MS = 10_000;
+const START_TIMEOUT_MS = 50_000;
 // 守护进程停止等待上限
 const STOP_TIMEOUT_MS = 15_000;
 
@@ -45,6 +47,7 @@ const sleep = (ms: number): Promise<void> => Bun.sleep(ms);
 type BrowserHealth = {
     ok: true;
     runtimeVersion: string;
+    launchTarget?: Record<string, string>;
     active: boolean;
     stopping: boolean;
 };
@@ -73,6 +76,7 @@ function isHealth(value: unknown): value is BrowserHealth {
 async function health(state: BrowserDaemonState): Promise<BrowserHealth | null> {
     try {
         const response = await fetch(`http://127.0.0.1:${state.port}/health`, {
+            headers: {"x-parax-browser-control": state.controlToken},
             signal: AbortSignal.timeout(1000),
         });
         if (!response.ok) {
@@ -88,18 +92,23 @@ async function health(state: BrowserDaemonState): Promise<BrowserHealth | null> 
 /**
  * 等待守护进程状态可用
  * @param path 状态文件路径
+ * @param options 启动配置
+ * @param child 本次启动的子进程
  * @returns 可连接的守护进程状态
  */
-async function waitForState(path: string): Promise<BrowserDaemonState> {
+async function waitForState(path: string, options: EnsureBrowserDaemonOptions, child?: ChildProcess): Promise<BrowserDaemonState> {
     const deadline = Date.now() + START_TIMEOUT_MS;
     while (Date.now() < deadline) {
-        const state = readBrowserState(path);
-        if (
-            state
-            && verifyBrowserProcessIdentity(state.pid, state.commandMarker)
-            && await health(state)
-        ) {
+        if (child && (child.exitCode !== null || child.signalCode !== null)) {
+            throw new Error(`Browser daemon exited during startup: ${child.exitCode ?? child.signalCode}`);
+        }
+        const owner = child ? child.pid : browserProfileOwner(`${path}.startup.lock`);
+        const state = await matchingDaemon(readBrowserState(path), options);
+        if (state) {
             return state;
+        }
+        if (!owner || (!child && !isProcessAlive(owner))) {
+            throw new Error("Browser daemon startup ended without publishing state");
         }
         await sleep(POLL_MS);
     }
@@ -108,13 +117,13 @@ async function waitForState(path: string): Promise<BrowserDaemonState> {
 
 /**
  * 查询项目浏览器守护进程状态
- * @param options 项目标识状态目录和运行时版本
+ * @param options 项目标识、状态目录和显式启动配置
  * @returns 可序列化的守护进程状态
  */
 export async function browserDaemonStatus(options: {
     stateRoot: string;
     slug: string;
-    runtimeVersion: string;
+    daemonEnv?: Record<string, string>;
 }): Promise<Record<string, unknown>> {
     const paths = browserPaths(options.stateRoot, options.slug);
     const staleRecovered = removeStaleBrowserState(paths.daemonFile);
@@ -128,9 +137,12 @@ export async function browserDaemonStatus(options: {
         };
     }
     const status = await health(state);
-    if (!status || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+    if (!verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
         removeBrowserState(paths.daemonFile, state);
         return {ok: true, running: false, slug: options.slug, staleRecovered: true};
+    }
+    if (!status) {
+        throw new Error("Browser daemon is running but its health check failed");
     }
     return {
         ok: true,
@@ -141,42 +153,63 @@ export async function browserDaemonStatus(options: {
         runtimeVersion: status.runtimeVersion,
         active: status.active,
         stopping: status.stopping,
+        ...(!matchesLaunchTarget(status, options.daemonEnv) ? {reason: RESTART_REQUIRED} : {}),
     };
 }
 
 /**
  * 浏览器守护进程启动选项
  */
-export interface EnsureBrowserDaemonOptions {
+interface EnsureBrowserDaemonOptions {
     stateRoot: string;
     slug: string;
     runtimeVersion: string;
     runtimeRoot: string;
     daemonEnv?: Record<string, string>;
+    existingOnly?: boolean;
+    beforeStart?: () => void;
+}
+
+/**
+ * 比较调用方显式选择的浏览器配置
+ * @param status 已有实例的健康响应
+ * @param env 启动环境
+ */
+function matchesLaunchTarget(status: BrowserHealth, env?: Record<string, string>): boolean {
+    const keys = env?.PARAX_BROWSER_CDP_ENDPOINT ? ["PARAX_BROWSER_CDP_ENDPOINT"]
+        : ["PARAX_BROWSER_EXECUTABLE_PATH", "PARAX_BROWSER_HEADLESS", "PARAX_CHROMIUM_PROFILE"];
+    return !keys.some((key) => env?.[key] && (status.launchTarget?.[key] !== env[key]
+        || (!env.PARAX_BROWSER_CDP_ENDPOINT && status.launchTarget?.PARAX_BROWSER_CDP_ENDPOINT)));
 }
 
 /**
  * 核对现有守护进程是否可复用
  * @param state 现有守护进程状态
- * @param runtimeVersion 所需运行时版本
+ * @param options 所需版本及启动目标
  * @returns 可复用状态或空值
  */
 async function matchingDaemon(
     state: BrowserDaemonState | null,
-    runtimeVersion: string,
+    options: EnsureBrowserDaemonOptions,
 ): Promise<BrowserDaemonState | null> {
     if (!state || !verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
         return null;
     }
     const status = await health(state);
     if (!status) {
-        return null;
+        if (!verifyBrowserProcessIdentity(state.pid, state.commandMarker)) {
+            return null;
+        }
+        throw new Error("Browser daemon is running but its health check failed");
     }
-    if (status.runtimeVersion !== runtimeVersion) {
-        throw new Error(`Browser daemon version ${status.runtimeVersion} does not match ${runtimeVersion}`);
+    if (status.runtimeVersion !== options.runtimeVersion) {
+        throw new Error(`Browser daemon version ${status.runtimeVersion} does not match ${options.runtimeVersion}`);
     }
     if (status.stopping) {
-        return null;
+        throw new Error("Browser daemon is stopping");
+    }
+    if (!matchesLaunchTarget(status, options.daemonEnv)) {
+        throw new Error(RESTART_REQUIRED);
     }
     return state;
 }
@@ -192,7 +225,7 @@ function terminateChild(child: ChildProcess): void {
     }
     try {
         if (process.platform === "win32") {
-            child.kill("SIGKILL");
+            childProcess.execFileSync("taskkill", ["/PID", String(pid), "/T", "/F"]);
         } else {
             process.kill(-pid, "SIGTERM");
         }
@@ -216,9 +249,12 @@ export async function ensureBrowserDaemon(
     const paths = browserPaths(options.stateRoot, options.slug);
     removeStaleBrowserState(paths.daemonFile);
     const existing = readBrowserState(paths.daemonFile);
-    const matched = await matchingDaemon(existing, options.runtimeVersion);
+    const matched = await matchingDaemon(existing, options);
     if (matched) {
         return matched;
+    }
+    if (options.existingOnly) {
+        throw new Error("No active browser daemon for this project");
     }
     if (existing) {
         removeBrowserState(paths.daemonFile, existing);
@@ -227,13 +263,12 @@ export async function ensureBrowserDaemon(
     const startupLock = `${paths.daemonFile}.startup.lock`;
     const lock = acquireBrowserProfileLock(startupLock);
     if (!lock) {
-        return waitForState(paths.daemonFile);
+        return waitForState(paths.daemonFile, options);
     }
 
-    let child: ChildProcess | null = null;
     try {
         const fresh = readBrowserState(paths.daemonFile);
-        const freshMatch = await matchingDaemon(fresh, options.runtimeVersion);
+        const freshMatch = await matchingDaemon(fresh, options);
         if (freshMatch) {
             return freshMatch;
         }
@@ -241,11 +276,16 @@ export async function ensureBrowserDaemon(
             removeBrowserState(paths.daemonFile, fresh);
         }
 
-        mkdirSync(paths.browserDir, {recursive: true, mode: 0o700});
+        options.beforeStart?.();
         const startupLog = join(paths.browserDir, "startup.log");
         writeFileSync(startupLog, "", {mode: 0o600});
         const descriptor = openSync(startupLog, "a");
+        let child: ChildProcess;
         try {
+            const env: NodeJS.ProcessEnv = {...process.env, ...options.daemonEnv, PARAX_STATE_ROOT: options.stateRoot, PARAX_PROJECT_SLUG: options.slug};
+            if (!env.PARAX_BROWSER_CDP_ENDPOINT) {
+                delete env.PARAX_BROWSER_CDP_ENDPOINT;
+            }
             child = spawn(process.execPath, [
                 join(options.runtimeRoot, "bin", "parax-browser.ts"),
                 "daemon-run",
@@ -255,12 +295,7 @@ export async function ensureBrowserDaemon(
                 cwd: options.runtimeRoot,
                 detached: true,
                 stdio: ["ignore", descriptor, descriptor],
-                env: {
-                    ...process.env,
-                    PARAX_STATE_ROOT: options.stateRoot,
-                    PARAX_PROJECT_SLUG: options.slug,
-                    ...(options.daemonEnv ?? {}),
-                },
+                env,
             });
             child.unref();
         } finally {
@@ -268,11 +303,9 @@ export async function ensureBrowserDaemon(
         }
 
         try {
-            const state = await waitForState(paths.daemonFile);
-            rmSync(startupLog, {force: true});
-            return state;
+            return await waitForState(paths.daemonFile, options, child);
         } catch (error) {
-            if (child) {
+            if (child.exitCode === null && child.signalCode === null) {
                 terminateChild(child);
             }
             let details = "";
@@ -281,7 +314,6 @@ export async function ensureBrowserDaemon(
             } catch {
                 // 启动日志不可读时保留原始启动错误
             }
-            rmSync(startupLog, {force: true});
             throw new Error(`${(error as Error).message}${details ? `\n${details}` : ""}`);
         }
     } finally {
@@ -309,7 +341,7 @@ async function call(
             "x-parax-browser-control": state.controlToken,
         },
         body: JSON.stringify(requestBody),
-        signal: AbortSignal.timeout(310_000),
+        signal: AbortSignal.timeout(path === "/stop" ? STOP_TIMEOUT_MS : 310_000),
     });
     let value: Record<string, unknown>;
     try {
@@ -351,7 +383,7 @@ function signalBrowserDaemon(state: BrowserDaemonState, signal: NodeJS.Signals):
     }
     try {
         if (process.platform === "win32") {
-            process.kill(state.pid, signal);
+            childProcess.execFileSync("taskkill", ["/PID", String(state.pid), "/T", "/F"]);
         } else {
             process.kill(-state.pid, signal);
         }
@@ -392,8 +424,7 @@ export async function stopBrowserDaemon(state: BrowserDaemonState, force = false
     let signaled = false;
     while (Date.now() < deadline) {
         const running = await health(state);
-        const processStopped = state.pid === process.pid || !isProcessAlive(state.pid);
-        if (!running && processStopped) {
+        if (!isProcessAlive(state.pid)) {
             return;
         }
         if (!running) {

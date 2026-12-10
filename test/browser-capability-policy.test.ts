@@ -45,7 +45,7 @@ describe("Browser capability policy", () => {
         expect(review.indexOf(STATUS_COMMAND)).toBeLessThan(review.indexOf("audit report-create"));
     });
 
-    test("keeps both generated Skills on the shared gate", () => {
+    test("keeps all three generated Skills on the shared gate", () => {
         const root = join(import.meta.dir, "..", "skills");
         for (const skill of ["design-review", "design-html", "browse"]) {
             const text = readFileSync(join(root, skill, "SKILL.md"), "utf8");

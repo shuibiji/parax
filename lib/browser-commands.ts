@@ -2,15 +2,15 @@
  * @fileoverview 校验浏览器命令参数网址路径和敏感数据
  */
 
-import {existsSync, realpathSync, statSync} from "node:fs";
+import {existsSync, lstatSync, realpathSync, statSync} from "node:fs";
 import {dirname, isAbsolute, relative, resolve, sep} from "node:path";
 
 // 浏览器脚本大小上限
-export const MAX_SCRIPT_BYTES = 100_000;
+const MAX_SCRIPT_BYTES = 100_000;
 // 元素选择器大小上限
-export const MAX_SELECTOR_BYTES = 8_192;
+const MAX_SELECTOR_BYTES = 8_192;
 // 文件路径大小上限
-export const MAX_PATH_BYTES = 32_768;
+const MAX_PATH_BYTES = 32_768;
 // HTML 文件大小上限
 export const MAX_HTML_BYTES = 50 * 1024 * 1024;
 // 上传文件大小上限
@@ -18,13 +18,13 @@ export const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
 // 下载文件大小上限
 export const MAX_DOWNLOAD_BYTES = 100 * 1024 * 1024;
 // 截图像素总量上限
-export const MAX_SCREENSHOT_PIXELS = 16_777_216;
+const MAX_SCREENSHOT_PIXELS = 16_777_216;
 // 截图单边尺寸上限
 export const MAX_SCREENSHOT_DIMENSION = 2_000;
 // 截图文件大小上限
 export const MAX_SCREENSHOT_BYTES = 20 * 1024 * 1024;
 // 响应式截图宽度数量上限
-export const MAX_RESPONSIVE_WIDTHS = 16;
+const MAX_RESPONSIVE_WIDTHS = 16;
 
 // 浏览器请求支持的命令
 export const BROWSER_REQUEST_COMMANDS = [
@@ -38,7 +38,7 @@ export const BROWSER_REQUEST_COMMANDS = [
 ] as const;
 
 // 浏览器请求命令
-export type BrowserRequestCommand = (typeof BROWSER_REQUEST_COMMANDS)[number];
+type BrowserRequestCommand = (typeof BROWSER_REQUEST_COMMANDS)[number];
 
 /**
  * 浏览器命令请求
@@ -49,7 +49,7 @@ export interface BrowserRequest {
 }
 
 // 浏览器命令字段类型
-type FieldKind = "string" | "number" | "boolean" | "number[]" | "storage-area" | "clip";
+type FieldKind = "string" | "number" | "boolean" | "number[]" | "storage-area" | "text";
 
 /**
  * 浏览器命令字段结构
@@ -84,7 +84,7 @@ const SCHEMAS: Record<BrowserRequestCommand, CommandSchema> = {
     is: TARGET,
     js: {required: {script: "string"}},
     click: TARGET,
-    fill: TARGET_VALUE,
+    fill: {required: {target: "string", value: "text"}},
     select: TARGET_VALUE,
     hover: TARGET,
     type: TARGET_VALUE,
@@ -98,19 +98,19 @@ const SCHEMAS: Record<BrowserRequestCommand, CommandSchema> = {
     perf: NONE,
     dialog: NONE,
     viewport: {optional: {width: "number", height: "number"}},
-    screenshot: {required: {path: "string"}, optional: {fullPage: "boolean", clip: "clip"}},
+    screenshot: {required: {path: "string"}, optional: {fullPage: "boolean"}},
     responsive: {required: {path: "string"}, optional: {widths: "number[]", height: "number"}},
     tabs: NONE,
     "tab-new": {optional: {url: "string"}},
     "tab-select": {required: {id: "string"}},
     "tab-close": {optional: {id: "string"}},
-    cookie: {required: {name: "string", value: "string"}},
+    cookie: {required: {name: "string", value: "text"}},
     "cookie-import": {required: {path: "string"}},
     header: {required: {name: "string", value: "string"}, optional: {valueAccessAuthorized: "boolean"}},
     useragent: {required: {value: "string"}},
     upload: {required: {target: "string", path: "string"}},
     download: {required: {url: "string", path: "string"}},
-    "dialog-accept": {optional: {value: "string"}},
+    "dialog-accept": {optional: {value: "text"}},
     "dialog-dismiss": NONE,
     handoff: {optional: {message: "string"}},
     resume: NONE,
@@ -175,24 +175,8 @@ function validateField(value: unknown, kind: FieldKind, field: string): void {
         if (value !== "local" && value !== "session") {
             throw new Error("area must be local or session");
         }
-    } else {
-        if (typeof value !== "object" || value === null || Array.isArray(value)) {
-            throw new Error("clip must be an object");
-        }
-        const clip = value as Record<string, unknown>;
-        const keys = Object.keys(clip);
-        if (keys.length !== 4 || !["x", "y", "width", "height"].every((key) => keys.includes(key))) {
-            throw new Error("clip requires x, y, width, and height");
-        }
-        for (const key of keys) {
-            finiteNumber(clip[key], `clip.${key}`);
-        }
-        if ((clip.width as number) <= 0 || (clip.height as number) <= 0) {
-            throw new Error("clip dimensions must be positive");
-        }
-        if ((clip.width as number) * (clip.height as number) > MAX_SCREENSHOT_PIXELS) {
-            throw new Error("clip exceeds the screenshot pixel limit");
-        }
+    } else if (typeof value !== "string") {
+        throw new Error(`${field} must be a string`);
     }
 }
 
@@ -343,7 +327,7 @@ function blockedMetadataHost(value: string): boolean {
 export function validateBrowserUrl(input: string): string {
     nonEmptyString(input, "url");
     const localWithoutScheme = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?::\d+)?(?:\/|$)/i.test(input);
-    const hasScheme = /^[a-z][a-z0-9+.-]*:\/\//i.test(input) || /^[a-z][a-z0-9+.-]*:/i.test(input);
+    const hasScheme = /^[a-z][a-z0-9+.-]*:/i.test(input) && !/^[\w.-]+\.[\w-]+:\d+(?:[/?#]|$)/.test(input);
     const candidate = localWithoutScheme ? `http://${input}` : hasScheme ? input : `https://${input}`;
     let url: URL;
     try {
@@ -402,7 +386,7 @@ export async function validateBrowserNavigationUrl(input: string): Promise<strin
 function nearestExisting(path: string): {existing: string; suffix: string[]} {
     const suffix: string[] = [];
     let cursor = path;
-    while (!existsSync(cursor)) {
+    while (!lstatSync(cursor, {throwIfNoEntry: false})) {
         const parent = dirname(cursor);
         if (parent === cursor) {
             throw new Error("No existing ancestor for path");

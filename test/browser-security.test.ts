@@ -38,8 +38,10 @@ describe("browser security", () => {
             .toBe("http://127.0.0.1:3000/design");
         expect(validateBrowserUrl("localhost:4173")).toBe("http://localhost:4173/");
         expect(validateBrowserUrl("https://example.com")).toBe("https://example.com/");
+        expect(validateBrowserUrl("example.com:8080/p")).toBe("https://example.com:8080/p");
         for (const url of [
             "javascript:alert(1)",
+            "javascript:443",
             "file:///etc/passwd",
             "chrome://settings",
             "data:text/html,secret",
@@ -60,6 +62,10 @@ describe("browser security", () => {
         expect(validateBrowserPath(file, [safe], {mustExist: true})).toBe(file);
         expect(() => validateBrowserPath(join(outside, "secret.txt"), [safe]))
             .toThrow(/allowed/i);
+
+        const dangling = join(safe, "image.png");
+        symlinkSync(join(outside, "missing.png"), dangling);
+        expect(() => validateBrowserPath(dangling, [safe])).toThrow();
 
         const escape = join(safe, "escape");
         symlinkSync(outside, escape);

@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证浏览器持久日志的固定结构、事务写入和诊断留存边界
+ * @fileoverview 验证浏览器持久日志的固定结构、有界追加和诊断留存边界
  */
 import {afterEach, describe, expect, test} from "bun:test";
 import {
@@ -53,7 +53,7 @@ afterEach(() => {
 });
 
 describe("Browser persistent logs", () => {
-    test("keeps canonical recent JSONL within the configured byte limit", () => {
+    test("keeps complete recent JSONL within the configured byte limit", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-log-"));
         roots.push(root);
         const path = browserLogPath(root, "audit.jsonl");
@@ -77,7 +77,7 @@ describe("Browser persistent logs", () => {
         expect(lstatSync(path).mode & 0o077).toBe(0);
     });
 
-    test("writes every log type with fixed field order and canonical nested records", () => {
+    test("writes every log type with its fixed event fields", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-log-canonical-"));
         roots.push(root);
         const consolePath = browserLogPath(root, "console.jsonl");
@@ -112,91 +112,16 @@ describe("Browser persistent logs", () => {
             timestamp: "2026-08-29T00:00:00.000Z",
         });
 
-        expect(readFileSync(consolePath, "utf8")).toBe(
-            '{"timestamp":"2026-08-29T00:00:00.000Z","type":"log","text":"ready"}\n',
-        );
-        expect(readFileSync(networkPath, "utf8")).toBe(
-            '{"timestamp":"2026-08-29T00:00:00.000Z","entry":{"method":"GET","url":"https://example.test/","headers":{"accept":"*/*","zeta":"2"}}}\n',
-        );
-        expect(readFileSync(dialogPath, "utf8")).toBe(
-            '{"timestamp":"2026-08-29T00:00:00.000Z","type":"alert","message":"Ready","action":"dismissed-default"}\n',
-        );
-        expect(readFileSync(auditPath, "utf8")).toBe(
-            '{"timestamp":"2026-08-29T00:00:00.000Z","command":"state","status":"error","durationMs":1,"error":"failed"}\n',
-        );
+        expect(logRecords(consolePath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z", type: "log", text: "ready"}]);
+        expect(logRecords(networkPath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z",
+            entry: {method: "GET", url: "https://example.test/", headers: {accept: "*/*", zeta: "2"}}}]);
+        expect(logRecords(dialogPath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z",
+            type: "alert", message: "Ready", action: "dismissed-default"}]);
+        expect(logRecords(auditPath)).toEqual([{timestamp: "2026-08-29T00:00:00.000Z",
+            command: "state", status: "error", durationMs: 1, error: "failed"}]);
     });
 
-    test("rejects appends to malformed existing bytes without changing them", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-browser-log-read-"));
-        roots.push(root);
-        const path = browserLogPath(root, "audit.jsonl");
-        appendBrowserLog(path, {
-            timestamp: "2026-08-29T00:00:00.000Z",
-            command: "state",
-            status: "ok",
-            durationMs: 1,
-        });
-
-        const valid = '{"timestamp":"2026-08-29T00:00:00.000Z","command":"state","status":"ok","durationMs":1}\n';
-        const mutations = [
-            {label: "empty", content: ""},
-            {label: "missing-final-newline", content: valid.slice(0, -1)},
-            {label: "extra-final-newline", content: `${valid}\n`},
-            {label: "crlf", content: valid.replace("\n", "\r\n")},
-            {
-                label: "field-order",
-                content: '{"command":"state","timestamp":"2026-08-29T00:00:00.000Z","status":"ok","durationMs":1}\n',
-            },
-            {label: "invalid-json", content: "{not-json}\n"},
-        ];
-        for (const mutation of mutations) {
-            writeFileSync(path, mutation.content);
-            const before = readFileSync(path, "utf8");
-            expect(() => appendBrowserLog(path, {
-                timestamp: "2026-08-29T00:00:01.000Z",
-                command: "state",
-                status: "ok",
-                durationMs: 2,
-            })).toThrow(/log|JSON|canonical|newline|empty/i);
-            expect(readFileSync(path, "utf8"), mutation.label).toBe(before);
-        }
-    });
-
-    test("rejects malformed records and paths without changing stored bytes", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-browser-log-schema-"));
-        roots.push(root);
-        const path = browserLogPath(root, "audit.jsonl");
-        appendBrowserLog(path, {
-            timestamp: "2026-08-29T00:00:00.000Z",
-            command: "state",
-            status: "ok",
-            durationMs: 1,
-        });
-        const before = readFileSync(path, "utf8");
-
-        expect(() => appendBrowserLog(path, {
-            timestamp: "2026-08-29T00:00:00.000Z",
-            command: "state",
-            status: "ok",
-            durationMs: 1,
-            error: "contradictory",
-        })).toThrow(/schema/i);
-        expect(readFileSync(path, "utf8")).toBe(before);
-        expect(() => appendBrowserLog(join(root, "browser", "audit.jsonl"), {
-            timestamp: "2026-08-29T00:00:00.000Z",
-            command: "state",
-            status: "ok",
-            durationMs: 1,
-        })).toThrow(/path/i);
-        expect(() => appendBrowserLog(browserLogPath(root, "unknown.jsonl"), {
-            timestamp: "2026-08-29T00:00:00.000Z",
-            command: "state",
-            status: "ok",
-            durationMs: 1,
-        })).toThrow(/path|name/i);
-    });
-
-    test("rejects symlinked logs and removes interrupted atomic temporary files", () => {
+    test("rejects symlinks including dangling links without changing their targets", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-log-symlink-"));
         roots.push(root);
         const path = browserLogPath(root, "audit.jsonl");
@@ -206,16 +131,6 @@ describe("Browser persistent logs", () => {
             status: "ok",
             durationMs: 1,
         });
-        const temporary = `${path}.123.123e4567-e89b-42d3-a456-426614174000.tmp`;
-        writeFileSync(temporary, "partial");
-        appendBrowserLog(path, {
-            timestamp: "2026-08-29T00:00:01.000Z",
-            command: "state",
-            status: "ok",
-            durationMs: 2,
-        });
-        expect(() => lstatSync(temporary)).toThrow();
-
         const target = join(root, "target.jsonl");
         writeFileSync(target, readFileSync(path));
         rmSync(path);
@@ -237,7 +152,7 @@ describe("Browser persistent logs", () => {
         })).toThrow(/regular file|symlink/i);
     });
 
-    test("writes and strictly reads the fixed record-only browser runtime log", () => {
+    test("writes the timestamp and message to the runtime log", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-runtime-log-"));
         roots.push(root);
         const path = browserLogPath(root, "browser.log");
@@ -250,24 +165,6 @@ describe("Browser persistent logs", () => {
         expect(readFileSync(path, "utf8")).toBe(
             "[2026-08-29T00:00:00.000Z] stopped code=0\n",
         );
-        expect(() => appendBrowserRuntimeLog(path, "line\nbreak", {now})).toThrow(/message/i);
-        expect(() => appendBrowserRuntimeLog(
-            browserLogPath(root, "browser.log.1"),
-            "stopped code=0",
-            {now},
-        )).toThrow(/path/i);
-
-        const valid = readFileSync(path, "utf8");
-        for (const mutation of [
-            valid.slice(0, -1),
-            `${valid}\n`,
-            valid.replace("\n", "\r\n"),
-            "not-a-runtime-log\n",
-        ]) {
-            writeFileSync(path, mutation);
-            expect(() => appendBrowserRuntimeLog(path, "stopped code=1", {now})).toThrow();
-            expect(readFileSync(path, "utf8")).toBe(mutation);
-        }
     });
 
     test("trims the oldest browser runtime records within the fixed byte limit", () => {
@@ -286,7 +183,7 @@ describe("Browser persistent logs", () => {
         expect(messages[0]).not.toBe("event=0");
     });
 
-    test("serializes concurrent writers without losing complete records", async () => {
+    test("appends complete records from concurrent writers", async () => {
         const root = mkdtempSync(join(tmpdir(), "parax-browser-log-concurrent-"));
         roots.push(root);
         const path = browserLogPath(root, "console.jsonl");

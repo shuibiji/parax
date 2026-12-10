@@ -1,7 +1,8 @@
 /**
  * @fileoverview 验证浏览器守护进程的请求边界、状态和恢复流程
  */
-import {afterEach, describe, expect, test} from "bun:test";
+import {afterEach, describe, expect, spyOn, test} from "bun:test";
+import childProcess from "node:child_process";
 import {
     existsSync,
     mkdirSync,
@@ -24,10 +25,13 @@ import {
 } from "../lib/browser-daemon-client.ts";
 import {createBrowserDaemonRuntime, startBrowserDaemon} from "../lib/browser-daemon.ts";
 import {
+    acquireBrowserProfileLock,
+    BROWSER_DAEMON_MARKER,
     browserPaths,
     isProcessAlive,
     readBrowserState,
     verifyBrowserProcessIdentity,
+    writeBrowserState,
     type BrowserDaemonState,
 } from "../lib/browser-state.ts";
 
@@ -249,7 +253,6 @@ describe("browser daemon process", () => {
         expect(await browserDaemonStatus({
             stateRoot: fx.stateRoot,
             slug: fx.slug,
-            runtimeVersion: "1.0.0",
         })).toEqual({
             ok: true,
             running: false,
@@ -296,6 +299,135 @@ describe("browser daemon process", () => {
         expect(readFileSync(paths.logFile, "utf8").trimEnd().split("\n")
             .map((line) => line.replace(/^\[[^\]]+\] /, ""))).toEqual([
             "stopped code=0",
+        ]);
+    });
+
+    test("keeps live registrations after failed health checks and rejects incompatible concurrent starts", async () => {
+        const fx = fixture();
+        const path = browserPaths(fx.stateRoot, fx.slug).daemonFile;
+        const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
+        let reply = {ok: false, runtimeVersion: "1", stopping: false, active: false};
+        let exitOnHealth = false;
+        const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: async () => {
+            if (exitOnHealth) {
+                child.kill();
+                await child.exited;
+            }
+            return Response.json(reply);
+        }});
+        const state: BrowserDaemonState = {version: 1, pid: child.pid, port: server.port!, slug: fx.slug,
+            controlToken: "local-test-control", commandMarker: BROWSER_DAEMON_MARKER, startedAt: new Date().toISOString(), runtimeVersion: "1"};
+        const options = {...fx, runtimeRoot: ROOT, runtimeVersion: "1"};
+        const lock = acquireBrowserProfileLock(`${path}.startup.lock`)!;
+        try {
+            await waitUntil(() => verifyBrowserProcessIdentity(child.pid, state.commandMarker));
+            const waiting = ensureBrowserDaemon(options);
+            await Bun.sleep(10);
+            reply = {...reply, ok: true, stopping: true};
+            writeBrowserState(path, state);
+            await expect(waiting).rejects.toThrow("stopping");
+            expect(await browserDaemonStatus(options)).toMatchObject({running: true, stopping: true});
+            reply = {...reply, ok: false};
+            await expect(browserDaemonStatus(options)).rejects.toThrow("health check failed");
+            await expect(ensureBrowserDaemon(options)).rejects.toThrow("health check failed");
+            expect(readBrowserState(path)).toEqual(state);
+            reply = {...reply, ok: true};
+            expect(await browserDaemonStatus({...options, daemonEnv: {PARAX_BROWSER_EXECUTABLE_PATH: "/test/chrome"}}))
+                .toMatchObject({running: true, runtimeVersion: "1"});
+            reply = {...reply, ok: false};
+            exitOnHealth = true;
+            await expect(ensureBrowserDaemon({...options, existingOnly: true})).rejects.toThrow("No active browser daemon");
+        } finally {
+            lock.release();
+            server.stop(true);
+            child.kill();
+            await child.exited;
+        }
+    });
+
+    test("forces the Windows process tree after a failed stop request", async () => {
+        const child = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)", BROWSER_DAEMON_MARKER]);
+        const platform = process.platform;
+        const exec = spyOn(childProcess, "execFileSync");
+        try {
+            Object.defineProperty(process, "platform", {value: "win32"});
+            exec.mockImplementation(((command: string) => {
+                if (command === "taskkill") {
+                    child.kill();
+                }
+                return BROWSER_DAEMON_MARKER;
+            }) as typeof childProcess.execFileSync);
+            await stopBrowserDaemon({version: 1, slug: "owner-repo", pid: child.pid, port: 1,
+                runtimeVersion: "1", commandMarker: BROWSER_DAEMON_MARKER, startedAt: new Date().toISOString(),
+                controlToken: "local-test-control"}, true);
+            expect(exec).toHaveBeenCalledWith("taskkill", ["/PID", String(child.pid), "/T", "/F"]);
+        } finally {
+            Object.defineProperty(process, "platform", {value: platform});
+            exec.mockRestore();
+            child.kill();
+            await child.exited;
+        }
+    });
+
+    test("returns shutdown errors and keeps state available for a retry", async () => {
+        const fx = fixture();
+        const paths = browserPaths(fx.stateRoot, fx.slug);
+        let fail = true;
+        const daemon = startBrowserDaemon({slug: fx.slug, stateFile: paths.daemonFile, runtimeVersion: "1", logPath: paths.logFile,
+            manager: {isActive: () => false, execute: async () => ({}), stop: async () => {
+                if (fail) {
+                    throw new Error("context close failed");
+                }
+            }},
+        });
+        try {
+            const response = await fetch(`http://127.0.0.1:${daemon.port}/stop`, {
+                method: "POST", headers: {"x-parax-browser-control": daemon.controlToken}, body: "{}",
+            });
+            expect(await response.json()).toEqual({ok: false, error: "context close failed"});
+            expect(readBrowserState(paths.daemonFile)?.port).toBe(daemon.port);
+            expect(readFileSync(paths.logFile, "utf8")).toContain("stop failed: context close failed");
+            fail = false;
+            const original = readFileSync(paths.daemonFile);
+            try {
+                writeFileSync(paths.daemonFile, "{}");
+                const failed = await fetch(`http://127.0.0.1:${daemon.port}/stop`, {
+                    method: "POST", headers: {"x-parax-browser-control": daemon.controlToken}, body: "{}",
+                });
+                expect((await failed.json()).error).toContain("state schema");
+                expect((await fetch(`http://127.0.0.1:${daemon.port}/health`)).ok).toBe(true);
+            } finally {
+                writeFileSync(paths.daemonFile, original);
+            }
+        } finally {
+            fail = false;
+            await daemon.stop();
+        }
+    });
+
+    test("stops waiting when the startup lock owner exits before spawning the daemon", async () => {
+        const fx = fixture();
+        const paths = browserPaths(fx.stateRoot, fx.slug);
+        const starter = Bun.spawn([process.execPath, "-e", "await Bun.sleep(30000)"]);
+        try {
+            mkdirSync(paths.browserDir, {recursive: true});
+            writeFileSync(`${paths.daemonFile}.startup.lock`, `${starter.pid} fixture\n`);
+            const waiting = ensureBrowserDaemon({...fx, runtimeRoot: ROOT, runtimeVersion: "1"});
+            await Bun.sleep(10);
+            starter.kill();
+            await expect(waiting).rejects.toThrow("startup ended without publishing state");
+        } finally {
+            starter.kill();
+            await starter.exited;
+        }
+    });
+
+    test("reports a child exiting before it publishes state", async () => {
+        const fx = fixture();
+        const options = {...fx, runtimeRoot: fx.root, runtimeVersion: "1"};
+        const results = await Promise.allSettled([ensureBrowserDaemon(options), ensureBrowserDaemon(options)]);
+        expect(results.map((result) => result.status === "rejected" && result.reason.message)).toEqual([
+            expect.stringMatching(/exited during startup/), expect.stringMatching(/startup ended without publishing state/),
         ]);
     });
 

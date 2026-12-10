@@ -9,10 +9,11 @@ import {
     readFileSync,
     readdirSync,
     rmSync,
+    symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {chromium} from "playwright";
 
@@ -20,9 +21,11 @@ import {BROWSER_COMMANDS, parseBrowserArgv} from "../bin/parax-browser.ts";
 import {stopBrowserDaemon} from "../lib/browser-daemon-client.ts";
 import {
     BROWSER_DAEMON_MARKER,
+    acquireBrowserProfileLock,
     browserPaths,
     readBrowserState,
     verifyBrowserProcessIdentity,
+    writeBrowserState,
 } from "../lib/browser-state.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -234,6 +237,22 @@ describe("browser CLI parser", () => {
         });
     });
 
+    test("preserves empty and flag-shaped positional values", () => {
+        expect(parseBrowserArgv(["css", "#box", "--headed", "color"])).toMatchObject({
+            ok: true, launch: {headless: false}, request: {target: "#box", property: "color"},
+        });
+        expect(parseBrowserArgv(["css", "#box", "--headed", "--profile", "/tmp/profile"])).toMatchObject({
+            ok: true, launch: {profileDir: "/tmp/profile"}, request: {target: "#box", property: "--headed"},
+        });
+        for (const [argv, fields] of [
+            [["fill", "@e1", ""], {value: ""}], [["cookie", "name="], {value: ""}],
+            [["dialog-accept", ""], {value: ""}], [["fill", "@e1", "--literal"], {value: "--literal"}],
+            [["css", "main", "--fg"], {property: "--fg"}], [["css", "main", "--clear"], {property: "--clear"}], [["fill", "@e1", "--", "--headed"], {value: "--headed"}],
+        ] as const) {
+            expect(parseBrowserArgv(argv)).toMatchObject({ok: true, request: fields});
+        }
+    });
+
     test("rejects missing values, extra positionals, unknown flags, and direct value authorization", () => {
         for (const argv of [
             ["goto"],
@@ -282,6 +301,68 @@ describe("browser CLI subprocess", () => {
         );
         expect(result.stderr).not.toContain("browserType.launch");
         expect(existsSync(browserPaths(fx.stateRoot, "owner-repo").daemonFile)).toBe(false);
+    });
+
+    test("derives the project slug when both environment overrides are empty", async () => {
+        const fx = fixture();
+        fx.env.PARAX_PROJECT_SLUG = "";
+        fx.env.SLUG = "";
+        expect((await runJson(fx, ["status"])).slug).toEqual(expect.stringMatching(/.+/));
+    });
+
+    test.skipIf(!executablePath)("cold starts public commands and restarts with the normalized executable", async () => {
+        const fx = fixture();
+        fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
+        const path = browserPaths(fx.stateRoot, "owner-repo").daemonFile;
+        expect((await run(fx, ["state"])).stderr).toContain("No active browser daemon");
+        expect(existsSync(path)).toBe(false);
+        expect(result(await runJson(fx, ["js", "1 + 1"]))).toEqual({value: 2});
+        const previous = readBrowserState(path)!;
+        symlinkSync(dirname(executablePath!), join(fx.repo, "tools"), "junction");
+        const relativeExecutable = join("tools", basename(executablePath!));
+        const restarted = await runJson(fx, ["restart", "--headed", "--executable-path", `${relativeExecutable} `]);
+        expect(restarted.restarted).toBe(true);
+        expect(restarted.pid).not.toBe(previous.pid);
+        fx.env.PARAX_BROWSER_EXECUTABLE_PATH = relativeExecutable;
+        expect(result(await runJson(fx, ["state"]))).toMatchObject({url: "about:blank"});
+        await runJson(fx, ["stop"]);
+        expect(existsSync(path)).toBe(false);
+        expect(result(await runJson(fx, ["cookies"]))).toEqual({cookies: []});
+    }, 30_000);
+
+    test.skipIf(!executablePath)("releases the managed Profile when daemon state publication fails", async () => {
+        const fx = fixture();
+        const profile = join(fx.root, "explicit-profile");
+        fx.env.PARAX_CHROMIUM_PROFILE = profile;
+        const paths = browserPaths(fx.stateRoot, "owner-repo", profile);
+        const old = {version: 1 as const, slug: "owner-repo", pid: process.pid, port: 4321,
+            startedAt: new Date().toISOString(), runtimeVersion: "1", commandMarker: BROWSER_DAEMON_MARKER,
+            controlToken: "local-test-publication"};
+        writeBrowserState(paths.daemonFile, old);
+        const failure = await run(fx, ["daemon-run", "--marker", BROWSER_DAEMON_MARKER, "--executable-path", executablePath!]);
+        expect(failure.status).toBe(1);
+        expect(failure.stderr).toContain("identity conflicts");
+        expect(readBrowserState(paths.daemonFile)).toEqual(old);
+        expect(existsSync(profile)).toBe(true);
+        expect(existsSync(paths.profileLockFile)).toBe(false);
+    });
+
+    test.skipIf(!executablePath)("stops a CDP daemon without closing the external page or taking a Profile lock", async () => {
+        const fx = fixture();
+        const profile = join(fx.root, "external");
+        const owner = await chromium.launchPersistentContext(profile, {executablePath, args: ["--remote-debugging-port=0"]});
+        try {
+            const port = readFileSync(join(profile, "DevToolsActivePort"), "utf8").split("\n")[0];
+            fx.env.PARAX_BROWSER_CDP_ENDPOINT = `http://127.0.0.1:${port}`;
+            const page = owner.pages()[0]!;
+            await page.setContent("<title>External page</title>");
+            expect(result(await runJson(fx, ["js", "document.title"]))).toEqual({value: "External page"});
+            expect(await runJson(fx, ["stop"])).toEqual({ok: true, stopped: true});
+            expect(await page.title()).toBe("External page");
+            expect(existsSync(join(fx.stateRoot, "chromium-profile"))).toBe(false);
+        } finally {
+            await owner.close();
+        }
     });
 
     test.skipIf(!executablePath)("executes every user command as JSON through one real daemon", async () => {
@@ -358,12 +439,34 @@ throw new Error('cli-page-error token=cli-marker')
         writeFileSync(upload, "upload-body");
         writeFileSync(cookieFile, JSON.stringify([{name: "imported", value: "imported-secret", url: origin}]));
 
+        fx.env.PARAX_BROWSER_CDP_ENDPOINT = "http://127.0.0.1:1";
+        fx.env.PARAX_BROWSER_HEADLESS = "0";
         await invoke("restart", "--executable-path", executablePath!);
+        delete fx.env.PARAX_BROWSER_CDP_ENDPOINT;
+        expect(await runJson(fx, ["status"])).toMatchObject({running: true, available: true, reason: expect.stringContaining("restart")});
+        expect((await run(fx, ["state"])).stderr).toContain("restart");
+        expect((await run(fx, ["restart"])).status).toBe(1);
+        fx.env.PARAX_BROWSER_EXECUTABLE_PATH = executablePath!;
+        const prior = readBrowserState(browserPaths(fx.stateRoot, "owner-repo").daemonFile)!;
+        expect((await run(fx, ["restart", "--profile", localHtml])).status).toBe(1);
+        const profile = join(fx.root, "occupied");
+        const lock = acquireBrowserProfileLock(browserPaths(fx.stateRoot, "other", profile).profileLockFile)!;
+        try {
+            expect((await run(fx, ["restart", "--profile", profile])).stderr).toContain("profile is locked");
+        } finally {
+            lock.release();
+        }
+        if (process.platform === "linux") {
+            const missingDisplay = {...fx, env: {...fx.env, DISPLAY: ":65534", WAYLAND_DISPLAY: ""}};
+            expect((await run(missingDisplay, ["restart", "--headed"])).status).toBe(1);
+        }
+        expect((await runJson(fx, ["status"])).pid).toBe(prior.pid);
+        expect(result(await invoke("state"))).toMatchObject({headed: true});
         invoked.add("daemon-run");
         const state = readBrowserState(browserPaths(fx.stateRoot, "owner-repo").daemonFile)!;
         expect(verifyBrowserProcessIdentity(state.pid, BROWSER_DAEMON_MARKER)).toBe(true);
         expect(await invoke("status")).toMatchObject({running: true, pid: state.pid});
-        expect(result(await invoke("load-html", localHtml))).toMatchObject({url: expect.stringMatching(/^file:/)});
+        expect(result(await invoke("load-html", "prototype.html"))).toMatchObject({url: expect.stringMatching(/^file:/)});
         await invoke("open", `${origin}/page`);
         await invoke("goto", `${origin}/page`);
         const snapshot = result(await invoke("snapshot")) as {items: Array<{name: string; ref: string}>};
@@ -455,7 +558,9 @@ throw new Error('cli-page-error token=cli-marker')
         });
         expect(result(await invoke("state"))).toMatchObject({headed: true, handoffActive: true});
         expect(result(await invoke("resume"))).toMatchObject({status: "resumed"});
-        await invoke("stop", "--force");
+        await invoke("stop");
+        expect((await run(fx, ["state"])).stderr).toContain("No active browser daemon");
+        fx.env.PARAX_BROWSER_EXECUTABLE_PATH = "/missing/parax-browser-test-chromium";
         expect(await invoke("status")).toEqual({
             ok: true,
             running: false,
