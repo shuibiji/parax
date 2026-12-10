@@ -70,18 +70,19 @@ describe("Upgrade entry contract", () => {
     });
 
     test.each([SOURCE, PRODUCT])("keeps direct authorization separate from inline choices", (text) => {
-        expect(text).toContain("## Standalone invocation");
-        expect(text).toContain("The user's direct request already authorizes this upgrade.");
-        expect(text).toContain("Do not ask\nthe inline question again.");
-        expect(text).toContain("No output or a failed\ncheck means the latest release was not confirmed");
-        expect(text).toContain("The preamble has already handled JUST_UPGRADED.");
-        expect(text).toContain("Both lines may appear together");
-        expect(text).toContain("No reply, cancellation, or inability to interact");
-        expect(text).toContain("the user's explicit **Upgrade now** choice for\nthis notification");
-        expect(text).toContain("SNOOZED <version> <level> <duration-seconds>");
-        expect(text).toContain("Do not write the state file yourself");
-        expect(text).toContain("claim upgrade success or show **Show what's new**");
-        expect(text).toContain("Notification failures warn and continue");
+        const prose = text.replace(/\s+/g, " ");
+        expect(prose).toContain("## Standalone invocation");
+        expect(prose).toContain("The user's direct request already authorizes this upgrade.");
+        expect(prose).toContain("Do not ask the inline question again.");
+        expect(prose).toContain("No output or a failed check means the latest release was not confirmed");
+        expect(prose).toContain("The preamble has already handled JUST_UPGRADED.");
+        expect(prose).toContain("Both lines may appear together");
+        expect(prose).toContain("No reply, cancellation, or inability to interact");
+        expect(prose).toContain("the user's explicit **Upgrade now** choice for this notification");
+        expect(prose).toContain("SNOOZED <version> <level> <duration-seconds>");
+        expect(prose).toContain("Do not write the state file yourself");
+        expect(prose).toContain("claim upgrade success or show **Show what's new**");
+        expect(prose).toContain("Notification failures warn and continue");
     });
 
     test.each([SOURCE, PRODUCT])("distinguishes pinned release switches from forward-only notifications and Git updates", (text) => {
@@ -100,17 +101,21 @@ describe("Upgrade entry contract", () => {
     });
 
     test.each([SOURCE, PRODUCT])("limits browser and rollback promises and reads the installed changelog", (text) => {
-        expect(text).toContain("staleRecovered");
-        expect(text).toContain("without force/restart");
-        expect(text).toContain("only those Runtime directories");
-        expect(text).toContain("including the owned legacy Codex directory");
-        expect(text).toContain("Backup-cleanup warnings do not roll back");
-        expect(text).toContain("PARAX_UPGRADE_OK <source> <old> <new>");
-        expect(text).toContain("CHANGELOG.md from the verified new installed\nRuntime, not an old package or Git checkout");
-        expect(text).toContain("`(old, new]`");
-        expect(text).toContain("If the file is absent, report only the");
-        expect(text).toContain("If reading fails or the version interval is missing");
-        expect(text).toContain("For a standalone invocation, finish after");
+        const prose = text.replace(/\s+/g, " ");
+        expect(prose).toContain("staleRecovered");
+        expect(prose).toContain("without force/restart");
+        expect(prose).toContain("only those Runtime directories");
+        expect(prose).toContain("including the owned legacy Codex directory");
+        expect(prose).toContain("Backup-cleanup warnings do not roll back");
+        expect(prose).toContain("PARAX_UPGRADE_OK <source> <old> <new>");
+        expect(prose).toContain("CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout");
+        expect(prose).toContain("`(old, new]`");
+        expect(prose).toContain("If the file is absent, report only the");
+        expect(prose).toContain("If reading fails or the version interval is missing");
+        expect(prose).toContain("For a standalone invocation, finish after");
+        expect(prose).toContain("For same-version Repair, report the version and skip the change interval.");
+        expect(prose).toContain("On downgrade, report the switch from old to new");
+        expect(prose).toContain("Only after a forward PARAX_UPGRADE_OK, read CHANGELOG.md");
     });
 
     test.each([SOURCE, PRODUCT])("leaves the completed-change notice with the preamble", (text) => {
@@ -129,10 +134,13 @@ describe("Upgrade entry contract", () => {
         expect(generated.files[0]!.content).toContain("name: parax-upgrade");
         expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-upgrade.ts");
         for (const text of [PRODUCT, generated.files[0]!.content]) {
-            expect(text).toContain("## Inline upgrade flow");
-            expect(text).toContain("Do not mark any choice as\nrecommended.");
-            expect(text).toContain("No reply, cancellation, or inability to interact\nmeans no installation and no saved preference. Do not repeatedly ask.");
-            expect(text).toContain("Offer **Upgrade now**, **Not now**, **Never ask again**.");
+            const prose = text.replace(/\s+/g, " ");
+            expect(prose).toContain("ask once with the host's native question tool");
+            expect(text.split("## Inline upgrade flow")[1]).not.toContain("AskUserQuestion");
+            expect(prose).toContain("## Inline upgrade flow");
+            expect(prose).toContain("Do not mark any choice as recommended.");
+            expect(prose).toContain("No reply, cancellation, or inability to interact means no installation and no saved preference. Do not repeatedly ask.");
+            expect(prose).toContain("Offer **Upgrade now**, **Not now**, **Never ask again**.");
         }
         const review = join(ROOT, "skills/review/SKILL.md.tmpl");
         const {renderTemplate} = await import("../scripts/gen-skill-docs.ts");

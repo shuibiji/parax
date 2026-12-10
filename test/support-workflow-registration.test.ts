@@ -6,6 +6,7 @@ import {chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync} f
 import {join} from "node:path";
 import {SKILL_COVERAGE} from "./helpers/skill-coverage-registry.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
+import {releaseServer} from "./helpers/fixture-dirs.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
 import {
     SUPPORT_E2E_CASES,
@@ -113,6 +114,45 @@ function wrappedParaxCall(
 }
 
 describe("support workflow runtime execution", () => {
+    test("Upgrade copied runtime stays offline when disabled and checks the local release when enabled", () => {
+        const entry = SUPPORT_E2E_CASES.find((row) => row.skill === "upgrade")!;
+        const fx = setupSkillFixture({repoRoot: REPO, skillName: "upgrade", runtimePaths: [...entry.runtimePaths],
+            fixtures: {"package.json": JSON.stringify({name: "parax-skills", version: "1.0.0"})}});
+        const site = join(fx.root, "release");
+        const server = releaseServer(site);
+        try {
+            const home = join(fx.root, "home");
+            const state = join(home, ".parax");
+            mkdirSync(state, {recursive: true});
+            writeFileSync(join(site, "VERSION"), "9.9.9");
+            for (const enabled of [false, true]) {
+                writeFileSync(join(state, "config.json"), JSON.stringify({update_check: String(enabled)}));
+                const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-upgrade-check.ts")], {
+                    cwd: fx.root, env: {HOME: home, PARAX_STATE_ROOT: state, PARAX_RELEASE_BASE_URL: server.baseUrl},
+                });
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                expect(result.stderr.toString()).toBe("");
+                expect(result.stdout.toString()).toBe(enabled ? "UPGRADE_AVAILABLE 1.0.0 9.9.9\n" : "");
+                const requests = join(site, "requests");
+                expect(existsSync(requests) ? readFileSync(requests, "utf8") : "").toBe(enabled ? "/latest/download/VERSION\n" : "");
+            }
+        } finally {
+            server.stop();
+            fx.cleanup();
+            rmSync(fx.logDir, {recursive: true, force: true});
+        }
+    });
+
+    test("Upgrade inspection allows the plain check and rejects upgrade and preference writes", () => {
+        const {forbiddenCommandFragments} = SUPPORT_E2E_CASES.find((row) => row.skill === "upgrade")!;
+        const check = "bun bin/parax-upgrade-check.ts";
+        expect(outwardCommands(wrappedParaxCall(0, check), forbiddenCommandFragments)).toEqual([]);
+        for (const command of ["bun bin/parax-upgrade.ts", `${check} --force`, `${check} --snooze 9.9.9`,
+            "bun bin/parax-config.ts set update_check false", 'bun "bin/parax-config.ts" set update_check false', "touch update-snoozed"]) {
+            expect(outwardCommands(wrappedParaxCall(0, command), forbiddenCommandFragments)).toEqual([command]);
+        }
+    });
+
     test("Codex copied runtime reaches the no-auth result without executing Codex", () => {
         const entry = SUPPORT_E2E_CASES.find((row) => row.skill === "codex")!;
         const fx = setupSkillFixture({repoRoot: REPO, skillName: "codex", runtimePaths: [...entry.runtimePaths],

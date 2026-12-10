@@ -65,7 +65,7 @@ afterEach(() => {
 });
 
 describe("upgrade installation identity", () => {
-    test("missing owned installations stop before registry access", () => {
+    test("missing owned installations stop before release requests", () => {
         rmSync(runtimeRoot, {recursive: true});
         const result = runUpgrade();
         expect(result.exitCode).not.toBe(0);
@@ -116,7 +116,7 @@ describe("upgrade installation identity", () => {
         expect(requests()).toEqual([]);
     });
 
-    test("different recorded sources stop before registry access", () => {
+    test("different recorded sources stop before release requests", () => {
         stubRuntime();
         const second = join(env.HOME, ".codex", "parax");
         mkdirSync(second, {recursive: true});
@@ -129,7 +129,7 @@ describe("upgrade installation identity", () => {
         expect(requests()).toEqual([]);
     });
 
-    test("a registry failure cannot be accepted because it printed a version", () => {
+    test("a missing release version returns the HTTP error", () => {
         stubRuntime();
         rmSync(join(sandbox, "VERSION"));
         const result = runUpgrade();
@@ -139,7 +139,7 @@ describe("upgrade installation identity", () => {
         expect(requests()).toEqual(["/latest/download/VERSION"]);
     });
 
-    test("an invalid registry version never starts installation", () => {
+    test("an invalid release version never starts installation", () => {
         stubRuntime();
         writeFileSync(join(sandbox, "VERSION"), "latest");
         expect(runUpgrade().stderr).toContain("invalid release version");

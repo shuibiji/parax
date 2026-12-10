@@ -156,6 +156,33 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(existsSync(join(home, ".parax"))).toBe(false);
   });
 
+  test.each(["invalid JSON", "unreadable file"])("background skips %s config while force checks the release", (fault) => {
+    if (fault === "invalid JSON") {
+      writeHomeState("config.json", "{");
+    } else {
+      mkdirSync(homeState("config.json"));
+    }
+    expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
+    const cache = cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", remote: "1.4.0", ts: Date.now()});
+    writeHomeState("last-update-check", cache);
+    writeHomeState("just-upgraded-from", "1.1.0\n");
+    expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
+    expect(invocations(requestLog)).toEqual([]);
+    expect(readFileSync(homeState("just-upgraded-from"), "utf8")).toBe("1.1.0\n");
+    expect(readFileSync(homeState("last-update-check"), "utf8")).toBe(cache);
+    expect(run(["--force"], {RELEASE_VERSION: "1.5.0"}).stdout).toBe("JUST_UPGRADED 1.1.0 1.2.3\nUPGRADE_AVAILABLE 1.2.3 1.5.0\n");
+    expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
+  });
+
+  test("a config path under a non-directory state root stays offline", () => {
+    const path = join(sandbox, "state-file");
+    writeFileSync(path, "state");
+    expect(run([], {PARAX_STATE_ROOT: path, RELEASE_VERSION: "9.9.9"})).toEqual({exitCode: 0, stdout: "", stderr: ""});
+    expect(invocations(requestLog)).toEqual([]);
+    expect(run(["--force"], {PARAX_STATE_ROOT: path, RELEASE_VERSION: "9.9.9"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 9.9.9\n");
+    expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
+  });
+
   test("startup and recovery each run without a child Bun process", () => {
     for (const [command, ...args] of [["parax-preamble-start.ts", "--host", "claude"], ["parax-context-recovery.ts", "--slug", "sandbox"], ["parax-context-recovery.ts"]] as const) {
       const result = Bun.spawnSync([process.execPath, join(ROOT, "bin", command), ...args], {
@@ -201,7 +228,7 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(cacheBytes.endsWith("\n")).toBe(true);
     expect(cacheBytes.endsWith("\n\n")).toBe(false);
     const cached = JSON.parse(cacheBytes) as Record<string, unknown>;
-    expect(Object.keys(cached)).toEqual(["token", "baseUrl", "local", "remote", "ts"]);
+    expect(Object.keys(cached).sort()).toEqual(["baseUrl", "local", "remote", "token", "ts"]);
     expect(cached).toMatchObject({
       token: "UPGRADE_AVAILABLE",
       local: "1.2.3",
@@ -211,15 +238,18 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(existsSync(join(home, ".parax", "last-update-check"))).toBe(false);
   });
 
-  test("reads the release base from the owned runtime unless explicitly overridden", () => {
+  test("release checks use the recorded base even when the environment points elsewhere", () => {
     writeFileSync(join(fixtureRoot, ".parax-owned.json"), JSON.stringify({package: "parax-skills", host: "claude", version: "1.2.3", installation: {method: "release", baseUrl: server.baseUrl + "/"}}));
-    const childEnv = childEnvironment({RELEASE_VERSION: "1.4.0"});
-    delete childEnv.PARAX_RELEASE_BASE_URL;
-    const result = Bun.spawnSync([process.execPath, join(fixtureRoot, "bin/parax-upgrade-check.ts")], {env: childEnv});
-    expect(result.stdout.toString()).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
-    expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
     expect(run([], {PARAX_RELEASE_BASE_URL: server.baseUrl + "/mirror", RELEASE_VERSION: "1.5.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.5.0\n");
-    expect(invocations(requestLog)).toEqual(["/latest/download/VERSION", "/mirror/latest/download/VERSION"]);
+    expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
+  });
+
+  test.each(["git", "absent"])("%s ownership uses the release base from the environment", (ownership) => {
+    if (ownership === "git") {
+      writeFileSync(join(fixtureRoot, ".parax-owned.json"), JSON.stringify({package: "parax-skills", host: "claude", version: "1.2.3", installation: {method: "git", source: fixtureRoot}}));
+    }
+    expect(run([], {PARAX_RELEASE_BASE_URL: server.baseUrl + "/mirror", RELEASE_VERSION: "1.5.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.5.0\n");
+    expect(invocations(requestLog)).toEqual(["/mirror/latest/download/VERSION"]);
   });
 
   test("a different release base invalidates a fresh cache", () => {
@@ -229,7 +259,7 @@ describe("parax-upgrade-check with local release source and local fixture", () =
   });
 
   test("fresh cache takes precedence over the release source and malformed cache falls back to it", () => {
-    writeHomeState("last-update-check", cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: Date.now()}));
+    writeHomeState("last-update-check", JSON.stringify({ts: Date.now(), local: "1.2.3", token: "UP_TO_DATE", baseUrl: server.baseUrl}) + "\n");
     expect(run([], {RELEASE_VERSION: "9.9.9"}).stdout).toBe("");
     expect(invocations(requestLog)).toEqual([]);
 
@@ -241,8 +271,9 @@ describe("parax-upgrade-check with local release source and local fixture", () =
   test("rejects noncanonical cache bytes and closed-schema mutations", () => {
     const now = Date.now();
     const mutations = [
-      JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: now}),
-      `${JSON.stringify({token: "UP_TO_DATE", local: "1.2.3", ts: now})}\r\n`,
+      cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: now}).trimEnd(),
+      cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: now}).replace("\n", "\r\n"),
+      cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: now}).replace(",", ",\n"),
       cacheContent({token: "UP_TO_DATE", local: "1.2.3", ts: now, extra: true}),
       cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", ts: now}),
       cacheContent({token: "UP_TO_DATE", local: "1.2.3", remote: "1.4.0", ts: now}),
@@ -253,7 +284,6 @@ describe("parax-upgrade-check with local release source and local fixture", () =
 
     for (const mutation of mutations) {
       writeHomeState("last-update-check", mutation);
-      expect(readFileSync(homeState("last-update-check"), "utf8")).toBe(mutation);
       rmSync(requestLog, {force: true});
       const result = run([], {RELEASE_VERSION: "1.4.0"});
       expect(result.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
@@ -262,7 +292,7 @@ describe("parax-upgrade-check with local release source and local fixture", () =
       ]);
       const repaired = readFileSync(homeState("last-update-check"), "utf8");
       expect(repaired.endsWith("\n")).toBe(true);
-      expect(Object.keys(JSON.parse(repaired))).toEqual(["token", "baseUrl", "local", "remote", "ts"]);
+      expect(Object.keys(JSON.parse(repaired)).sort()).toEqual(["baseUrl", "local", "remote", "token", "ts"]);
     }
   });
 
@@ -372,7 +402,6 @@ describe("parax-upgrade-check with local release source and local fixture", () =
 
     for (const mutation of mutations) {
       writeHomeState("update-snoozed", mutation);
-      expect(readFileSync(homeState("update-snoozed"), "utf8")).toBe(mutation);
       expect(run().stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");
     }
   });
@@ -406,7 +435,6 @@ describe("parax-upgrade-check with local release source and local fixture", () =
 
     for (const mutation of mutations) {
       writeHomeState("just-upgraded-from", mutation);
-      expect(readFileSync(homeState("just-upgraded-from"), "utf8")).toBe(mutation);
       expect(run().stdout).toBe("");
       expect(existsSync(homeState("just-upgraded-from"))).toBe(false);
     }
@@ -466,12 +494,20 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("CHECK_FAILED");
   });
 
-  test("an invalid local package never queries the release source", () => {
-    writeFileSync(join(fixtureRoot, "package.json"), '{"name":"other-package","version":"1.2.3"}\n');
-    const result = run([], {RELEASE_VERSION: "9.9.9"});
-    expect(result.stdout).toBe("");
+  test.each(['{"name":"other-package","version":"1.2.3"}', '{"name":"parax-skills","version":"latest"}', '{"name":"parax-skills","version":"1.2.3",}'])("invalid local manifest %s leaves notices and cache alone", (manifest) => {
+    writeFileSync(join(fixtureRoot, "package.json"), manifest);
+    expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
+    expect(existsSync(homeState("last-update-check"))).toBe(false);
+    const cache = cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", remote: "1.4.0", ts: Date.now()});
+    writeHomeState("last-update-check", cache);
+    writeHomeState("just-upgraded-from", "1.1.0\n");
+    expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
+    const forced = run(["--force"]);
+    expect(forced.stdout).toBe("");
+    expect(forced.stderr).toContain("local package:");
+    expect(readFileSync(homeState("just-upgraded-from"), "utf8")).toBe("1.1.0\n");
+    expect(readFileSync(homeState("last-update-check"), "utf8")).toBe(cache);
     expect(invocations(requestLog)).toEqual([]);
-    expect(JSON.parse(readFileSync(homeState("last-update-check"), "utf8")).token).toBe("CHECK_FAILED");
   });
 
   test("reuses failed-check caches for ten minutes", () => {

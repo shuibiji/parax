@@ -377,6 +377,53 @@ describe("installation-mode preserving upgrade", () => {
         }
     });
 
+    test("a release source switch persists the mirror used by Repair and subsequent upgrades", () => {
+        const fx = fixture("pu-mirror-");
+        try {
+            writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
+            prepareRelease(fx);
+            const mirror = site.baseUrl + "/mirror";
+            const result = run(fx, [process.execPath, UPGRADE, "--base-url", mirror]);
+            expect(result.exitCode, result.stderr).toBe(0);
+            expect(JSON.parse(readFileSync(join(fx.runtime, ".parax-owned.json"), "utf8")).installation).toEqual({method: "release", baseUrl: mirror});
+            expect(run(fx, [process.execPath, UPGRADE]).stdout).toBe(`PARAX_ALREADY_CURRENT ${REMOTE_VERSION} ${REMOTE_VERSION}\n`);
+            expect(calls(fx)).toEqual(["/mirror/latest/download/VERSION", "/mirror/latest/download/VERSION"]);
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test("an invalid release URL is rejected before checking the release", () => {
+        const fx = fixture("pu-bad-url-");
+        try {
+            writeOldRuntime(fx, {method: "release", baseUrl: site.baseUrl});
+            const result = run(fx, [process.execPath, UPGRADE, "--base-url", "invalid"]);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("invalid release base URL: invalid");
+            expect(calls(fx)).toEqual([]);
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
+    test("Git rejects a release base without fetching or changing the source or runtime", () => {
+        const fx = fixture("pu-git-url-");
+        try {
+            const {source, oldHead} = gitSource(fx);
+            writeOldRuntime(fx, {method: "git", source});
+            const result = run(fx, [process.execPath, UPGRADE, "--base-url", site.baseUrl]);
+            expect(result.exitCode).toBe(1);
+            expect(result.stderr).toContain("--base-url is for release installs only");
+            expect(existsSync(join(source, ".git/FETCH_HEAD"))).toBe(false);
+            expect(git(fx, source, "rev-parse", "HEAD")).toBe(oldHead);
+            expect(git(fx, source, "status", "--porcelain")).toBe("");
+            expect(readFileSync(join(fx.runtime, "runtime-sentinel"), "utf8")).toBe("old\n");
+            expect(calls(fx)).toEqual([]);
+        } finally {
+            rmSync(fx.sandbox, {recursive: true, force: true});
+        }
+    });
+
     test.each(["10.0.0", REMOTE_VERSION])("offline explicit repair uses the previous pointer %s for notices", old => {
         const fx = fixture("parax-switch-");
         try {

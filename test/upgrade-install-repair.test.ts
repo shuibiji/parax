@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证 归档升级会刷新所有 ParaX 自有宿主安装
+ * @fileoverview 验证归档升级会刷新所有 ParaX 自有宿主安装
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {

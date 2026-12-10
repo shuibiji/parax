@@ -19,7 +19,6 @@ import {basename, dirname, join, resolve} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
-    isOwnedRuntimeRoot,
     readRuntimeOwnership,
     releaseBaseUrl,
     runtimeRoot,
@@ -106,9 +105,10 @@ function readManifest(path: string): PackageManifest {
  * 读取受管宿主的安装来源和实际版本
  * @param host 宿主配置
  * @param root 待核对的安装目录
+ * @param marker 已读取的归属记录
  * @returns 已确认归属的宿主，目录不存在时返回 null
  */
-function ownedHost(host: HostConfig, root = runtimeRoot(host)): OwnedHost | null {
+function ownedHost(host: HostConfig, root = runtimeRoot(host), marker = readRuntimeOwnership(root)): OwnedHost | null {
     try {
         lstatSync(root);
     } catch (error) {
@@ -118,7 +118,6 @@ function ownedHost(host: HostConfig, root = runtimeRoot(host)): OwnedHost | null
         throw error;
     }
     const markerPath = join(root, ".parax-owned.json");
-    const marker = readRuntimeOwnership(root);
     if (!marker) {
         throw new Error(`invalid or unreadable ownership marker ${markerPath}`);
     }
@@ -597,10 +596,7 @@ async function upgradeGit(
     if (!existsSync(join(source, ".git"))) {
         throw new Error(`verified Git source is missing: ${source}`);
     }
-    const sourceManifest = readManifest(join(source, "package.json"));
-    if (sourceManifest.name !== local.name) {
-        throw new Error("Git source package identity does not match the installed runtime");
-    }
+    readManifest(join(source, "package.json"));
     if (requireCommand("Git status", ["git", "status", "--porcelain"], source) !== "") {
         throw new Error("Git source is dirty; commit or stash the changes before upgrading");
     }
@@ -684,8 +680,11 @@ async function main(): Promise<void> {
     const hosts = ALL_HOST_CONFIGS
         .flatMap((host) => {
             const installations = [ownedHost(host)];
-            if (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT)) {
-                installations.push(ownedHost(host, LEGACY_CODEX_RUNTIME_ROOT));
+            if (host.name === "codex") {
+                const legacy = readRuntimeOwnership(LEGACY_CODEX_RUNTIME_ROOT);
+                if (legacy) {
+                    installations.push(ownedHost(host, LEGACY_CODEX_RUNTIME_ROOT, legacy));
+                }
             }
             return installations;
         })

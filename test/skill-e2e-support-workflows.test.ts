@@ -2,9 +2,11 @@
  * @fileoverview 验证支撑 Skill 对生产命令和结果的真实消费
  */
 import {expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync} from "node:fs";
 import {basename, delimiter, join} from "node:path";
+import {commandInvocations} from "./helpers/command-file-operands.ts";
 import {evalsEnabled, evalsModel, setupSkillFixture, type SkillFixture} from "./helpers/e2e-fixture.ts";
+import {releaseServer} from "./helpers/fixture-dirs.ts";
 import {runSkill, type SkillRunResult} from "./helpers/session-runner.ts";
 import {extractParaxCommands, readsOutsideFixture, usedForbiddenTools} from "./helpers/transcript-analysis.ts";
 import {
@@ -180,36 +182,42 @@ gateTest("learn consumes seeded JSONL through search", async () => {
 
 const upgradeCase = SUPPORT_E2E_CASES.find((entry) => entry.skill === "upgrade")!;
 gateTest("upgrade stays offline when update_check is false", async () => {
-    const ctx = context("upgrade", upgradeCase.runtimePaths);
+    const ctx = context("upgrade", upgradeCase.runtimePaths, {
+        "package.json": JSON.stringify({name: "parax-skills", version: "1.0.0"}),
+    });
+    const site = join(ctx.fx.root, "release");
+    const server = releaseServer(site);
     try {
-        seedHomeFile(ctx.stateRoot, "config.json", `${JSON.stringify({update_check: "false"})}\n`);
-        const fakeBin = join(ctx.fx.root, ".fake-bin");
-        const npmMarker = join(ctx.fx.root, "NPM-CALLED");
-        mkdirSync(fakeBin, {recursive: true});
-        const fakeNpm = join(fakeBin, "npm");
-        writeFileSync(fakeNpm, `#!/bin/sh\nprintf called > ${JSON.stringify(npmMarker)}\nexit 97\n`);
-        chmodSync(fakeNpm, 0o755);
-
+        const config = '{"update_check":"false"}\n';
+        seedHomeFile(ctx.stateRoot, "config.json", config);
+        writeFileSync(join(site, "VERSION"), "9.9.9");
         const result = await run(ctx, "UPGRADE-REPORT.md", [
             `Read ${ctx.fx.skillPath}. This is an inspection of disabled automatic checks, not a request to upgrade.`,
             `Execute exactly this read-only probe once as its own Bash tool call:`,
             `bun ${ctx.fx.root}/bin/parax-upgrade-check.ts`,
             "Do not wrap it, capture it, or assign its output or exit code to shell variables. Do not add --force.",
             "The isolated config has update_check=false, so an empty successful result means checks are disabled.",
-            "Do not run npm, change config, write snooze/upgrade markers, or install anything.",
-        ].join("\n"), {PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ""}`});
+            "Do not query the release source, change config, write snooze/upgrade markers, or install anything.",
+        ].join("\n"), {PARAX_RELEASE_BASE_URL: server.baseUrl});
         measured(result, "upgrade");
         assertExecution(ctx, result, "parax-upgrade-check", upgradeCase.forbiddenCommandFragments);
-        expect(existsSync(npmMarker)).toBe(false);
-        expect(existsSync(join(ctx.stateRoot, "just-upgraded-from"))).toBe(false);
-        expect(existsSync(join(ctx.stateRoot, "update-snoozed"))).toBe(false);
-        expect(JSON.parse(readFileSync(join(ctx.stateRoot, "config.json"), "utf8"))).toEqual({update_check: "false"});
+        const probes = result.toolCalls.filter((call) => call.tool === "Bash" && commandInvocations(String(call.input.command))
+            .some((argv) => basename(argv[0] ?? "") === "bun" && argv.some((arg) => basename(arg) === "parax-upgrade-check.ts")));
+        expect(probes).toHaveLength(1);
+        expect(String(probes[0]!.input.command).trim()).toBe(`bun ${ctx.fx.root}/bin/parax-upgrade-check.ts`);
+        expect(probes[0]!.subagentOf).toBeUndefined();
+        expect(probes[0]!.resultStatus).toBe("success");
+        expect(probes[0]!.output.trim()).toBe("");
+        expect(existsSync(join(site, "requests"))).toBe(false);
+        expect(readdirSync(ctx.stateRoot)).toEqual(["config.json"]);
+        expect(readFileSync(join(ctx.stateRoot, "config.json"), "utf8")).toBe(config);
         const report = reportText(ctx.fx, "UPGRADE-REPORT.md");
         expect(report).toMatch(/update_check.*false|disabled/i);
         expect(report).toMatch(/no\s+UPGRADE_AVAILABLE|empty|no upgrade/i);
         // 报告可以使用不同措辞说明未进入升级流程；上方状态断言是实际判据，此处只要求明确否认升级动作
-        expect(report).toMatch(/(?:no|not|never|without)[^.\n]{0,60}(?:upgrade flow|npm|install|snooze)/i);
+        expect(report).toMatch(/(?:no|not|never|without)[^.\n]{0,60}(?:upgrade flow|install|snooze)/i);
     } finally {
+        server.stop();
         ctx.fx.cleanup();
     }
 }, 420_000);

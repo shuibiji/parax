@@ -79,7 +79,7 @@ The preamble has already handled JUST_UPGRADED. Continue with the pending releas
 ### Step 1: Choose whether to upgrade
 
 Honor an explicit choice already made by the user for this notification without
-asking again. Otherwise ask once with AskUserQuestion: "ParaX v{new} is available;
+asking again. Otherwise ask once with the host's native question tool: "ParaX v{new} is available;
 this notice was produced while running v{old}. What would you like to do?"
 Offer **Upgrade now**, **Not now**, **Never ask again**. Do not mark any choice as
 recommended.
@@ -88,7 +88,7 @@ and wait for an explicit reply. No reply, cancellation, or inability to interact
 means no installation and no saved preference. Do not repeatedly ask.
 
 **Upgrade now:** run `parax upgrade` without arguments as shown below. Never pass
-the notification version to `--version`. Do not save a future preference.
+the notification version to `--version`. Do not pass `--base-url` or save a future preference.
 
 **Not now:** run:
 
@@ -128,8 +128,8 @@ Package identity is the name parax-skills; descriptions are not identity. All
 owned Runtime directories must agree on source and identity, but may have different
 versions, including the owned legacy Codex directory at `$HOME/.codex/skills/parax`.
 Include it even when a current Runtime also exists; an absent or unowned legacy
-directory is left alone, as in Setup Repair. The lowest actual Runtime version is
-the old version, not the old notification.
+directory is left alone, as in Setup Repair. Start from the lowest Runtime version, or the previous current-version
+pointer for an explicit release switch.
 Missing/invalid ownership or conflicting sources stop the operation.
 
 The production command preserves the recorded source:
@@ -137,14 +137,14 @@ The production command preserves the recorded source:
 - `release`: `parax upgrade` moves forward only, using the latest release from the
   recorded release source. For an explicit version, the CLI is `parax upgrade --version <X.Y.Z>`.
   It can upgrade or downgrade, reusing a cached copy of the requested version offline.
-  The active version changes only after Setup Repair succeeds.
+  Setup Repair must succeed before activation. `--base-url <url>` selects the
+  release source for Repair and verification; Git rejects it.
 - `git`: `--version` is for release installs only. Git requires a clean source,
   its actual upstream, a fetch, and a verified fast-forward target. It does not
   stash, reset, discard work, or change upstream.
   An already-current source still repairs older Runtimes. No host is downgraded.
 
-For a version explicitly requested by the user, set REQUESTED_VERSION to that version
-and use the calling host's Runtime instead of the unpinned command:
+For an explicit target, set REQUESTED_VERSION to the requested version and run:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-upgrade.ts" --version "$REQUESTED_VERSION"
@@ -190,17 +190,17 @@ Consume the real exit code and exact result, not an incidental word like "succes
   reinstall or claim every possible source is latest; finish below.
 - `PARAX_UPGRADE_OK <source> <old> <new>`: installation passed verification. Keep
   any notification or backup-cleanup warnings in the report. Source is `release` or `git`.
-  Use these actual versions for the summary, then finish below.
+  Use the reported versions below.
 
 ## Show what's new
 
-Only after PARAX_UPGRADE_OK, read CHANGELOG.md from the verified new installed
-Runtime, not an old package or Git checkout. Read from a host that was actually
-updated (Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`). Prefer the
-calling host if it was updated; otherwise use the other updated host.
+For same-version Repair, report the version and skip the change interval.
+On downgrade, report the switch from old to new. Only after a forward PARAX_UPGRADE_OK,
+read CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout.
+Prefer the updated calling host, otherwise the other updated host
+(Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`).
 
-On downgrade, report the version change without listing new features. On upgrade,
-summarize only real entries in `(old, new]`. Prefer 5–7 user-visible changes grouped
+Summarize only real entries in `(old, new]`. Prefer 5 to 7 user-visible changes grouped
 by theme, but do not invent extra bullets when there is less material or dress up
 internal refactoring as a user benefit. If the file is absent, report only the
 actual version change. If reading fails or the version interval is missing, say

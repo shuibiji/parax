@@ -1,8 +1,8 @@
 /**
- * @fileoverview 检测并缓存 ParaX 的 发布版本
+ * @fileoverview 检测并缓存 ParaX 的发布版本
  */
 import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership} from "../lib/runtime-ownership.ts";
-import {existsSync, readFileSync, rmSync} from "node:fs";
+import {accessSync, constants, existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -70,35 +70,18 @@ const CACHE_TTL_CHECK_FAILED = 10;
 const CACHE_TTL_UPGRADE = 720;
 
 /**
- * 读取本地包版本
- *
- * @returns 本地版本；读取失败时返回空串
+ * 读取并核对本地 ParaX 包的版本
+ * @param warn 主动检查的错误提示
  */
-function localVersion(): string {
+function localVersion(warn: (message: string) => void): string {
     try {
-        if (!existsSync(PKG_PATH)) {
-            return "";
+        const pkg = JSON.parse(readFileSync(PKG_PATH, "utf8"));
+        if (pkg?.name !== "parax-skills" || typeof pkg.version !== "string" || !looksLikeVersion(pkg.version)) {
+            throw new Error(`invalid ParaX package identity at ${PKG_PATH}`);
         }
-        const version = JSON.parse(readFileSync(PKG_PATH, "utf8")).version;
-        return typeof version === "string" ? version : "";
-    } catch {
-        return "";
-    }
-}
-
-/**
- * 读取本地包名
- *
- * @returns 本地包名；读取失败时返回空串
- */
-function localPackageName(): string {
-    try {
-        if (!existsSync(PKG_PATH)) {
-            return "";
-        }
-        const name = JSON.parse(readFileSync(PKG_PATH, "utf8")).name;
-        return typeof name === "string" ? name : "";
-    } catch {
+        return pkg.version;
+    } catch (error) {
+        warn(`parax-upgrade-check: local package: ${(error as Error).message}`);
         return "";
     }
 }
@@ -110,9 +93,6 @@ function localPackageName(): string {
  * @returns 远端版本，查询失败时返回空串
  */
 async function remoteVersion(baseUrl: string, warn: (message: string) => void): Promise<string> {
-    if (localPackageName() !== "parax-skills") {
-        return "";
-    }
     try {
         const response = await fetch(`${baseUrl}/latest/download/VERSION`, {signal: AbortSignal.timeout(10_000)});
         if (!response.ok) {
@@ -269,7 +249,7 @@ function serializeCache(entry: CacheEntry): string {
  * @returns 缓存条目，正文非法时返回 null
  */
 function parseCache(content: string): CacheEntry | null {
-    if (content.includes("\0") || content.includes("\r") || !content.endsWith("\n") || content.endsWith("\n\n")) {
+    if (content.includes("\0") || content.includes("\r") || !content.endsWith("\n") || content.indexOf("\n") !== content.length - 1) {
         return null;
     }
     let value: unknown;
@@ -296,7 +276,6 @@ function parseCache(content: string): CacheEntry | null {
     ) {
         return null;
     }
-    let entry: CacheEntry;
     if (token === "UPGRADE_AVAILABLE") {
         if (
             typeof value.remote !== "string"
@@ -305,11 +284,9 @@ function parseCache(content: string): CacheEntry | null {
         ) {
             return null;
         }
-        entry = {token, baseUrl: value.baseUrl, local: value.local, remote: value.remote, ts: value.ts};
-    } else {
-        entry = {token, baseUrl: value.baseUrl, local: value.local, ts: value.ts};
+        return {token, baseUrl: value.baseUrl, local: value.local, remote: value.remote, ts: value.ts};
     }
-    return serializeCache(entry) === content ? entry : null;
+    return {token, baseUrl: value.baseUrl, local: value.local, ts: value.ts};
 }
 
 /**
@@ -404,14 +381,15 @@ function cacheMinutesOld(entry: CacheEntry): number {
 /**
  * 读取自动更新检查开关
  *
- * @returns 配置未明确关闭时返回 true
+ * @returns 配置有效且未关闭时返回 true
  */
 function updateCheckEnabled(): boolean {
     try {
+        // 配置读取器将不可达路径视为缺席，后台检查需要区分两者
+        accessSync(join(STATE_DIR, "config.json"), constants.R_OK);
         return getConfigValue("update_check") !== "false";
-    } catch {
-        // 配置不可达时默认开启
-        return true;
+    } catch (error) {
+        return (error as NodeJS.ErrnoException).code === "ENOENT";
     }
 }
 
@@ -455,18 +433,18 @@ async function main(): Promise<void> {
  * @param warn 接收状态文件读写警告
  */
 export async function runUpgradeCheck(force: boolean, warn: (message: string) => void): Promise<void> {
-    if (force) {
-        clearCheckState(warn);
-    }
-
     // 手动强制检查不受自动更新开关限制
     if (!force && !updateCheckEnabled()) {
         return;
     }
 
-    const local = localVersion();
-    if (!local || !looksLikeVersion(local)) {
+    const local = localVersion(warn);
+    if (!local) {
         return;
+    }
+
+    if (force) {
+        clearCheckState(warn);
     }
 
     // 告知刚完成的升级后，继续检查远端版本
@@ -474,7 +452,8 @@ export async function runUpgradeCheck(force: boolean, warn: (message: string) =>
 
     // 优先使用仍在有效期内的缓存
     const source = readRuntimeOwnership(join(SCRIPT_DIR, ".."))?.installation;
-    const baseUrl = (process.env.PARAX_RELEASE_BASE_URL ?? (source?.method === "release" ? source.baseUrl : DEFAULT_RELEASE_BASE_URL)).replace(/\/+$/, "");
+    const baseUrl = source?.method === "release" ? source.baseUrl
+        : (process.env.PARAX_RELEASE_BASE_URL ?? DEFAULT_RELEASE_BASE_URL).replace(/\/+$/, "");
     const cached = force ? null : readCache();
     if (cached && cached.baseUrl === baseUrl && cached.local === local && cacheMinutesOld(cached) >= 0) {
         const ageMin = cacheMinutesOld(cached);
