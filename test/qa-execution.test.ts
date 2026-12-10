@@ -175,6 +175,40 @@ describe("QA typed execution", () => {
         expect(JSON.parse(readFileSync(record.evidence[0]!.path, "utf8"))).toMatchObject({argv: spec.argv, stdout: "empty key\n"});
     });
 
+    test("passes an approved empty fill value to the browser CLI parser and records its request", async () => {
+        const fx = fixture();
+        const context = {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir};
+        const spec = {
+            id: "empty-fill", kind: "browser" as const, scope: "browser", required: true, effect: "write" as const,
+            mutationApproved: true, argv: ["fill", "@e1", ""], expected: {exitCode: 0},
+        };
+        await expect(executeQaRecord({...spec, argv: []}, context)).rejects.toThrow("invalid QA Browser spec");
+        await expect(executeQaRecord({...spec, argv: [""]}, context)).rejects.toThrow("QA process argv is required");
+
+        const cli = join(fx.root, "bin", "parax-browser.ts");
+        mkdirSync(dirname(cli));
+        const parser = new URL("../bin/parax-browser.ts", import.meta.url).href;
+        writeFileSync(cli, `import {parseBrowserArgv} from ${JSON.stringify(parser)};
+console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
+        const record = await executeQaRecord(spec, context);
+        expect(record).toMatchObject({status: "PASS", exitCode: 0});
+        const evidence = JSON.parse(readFileSync(record.evidence[0]!.path, "utf8"));
+        expect(evidence).toMatchObject({argv: [process.execPath, cli, "fill", "@e1", ""], started: true, exitCode: 0});
+        expect(JSON.parse(evidence.stdout)).toEqual({command: "fill", target: "@e1", value: ""});
+    });
+
+    test("records the browser CLI error when click receives an empty target", async () => {
+        const fx = fixture();
+        const record = await executeQaRecord({
+            id: "empty-click", kind: "browser", scope: "browser", required: true, effect: "write",
+            mutationApproved: true, argv: ["click", ""], expected: {exitCode: 0},
+        }, {repoRoot: fx.root, runtimeRoot: join(import.meta.dir, ".."), runDir: fx.runDir});
+        expect(record).toMatchObject({status: "FAIL", exitCode: 1});
+        expect(JSON.parse(readFileSync(record.evidence[0]!.path, "utf8"))).toMatchObject({
+            started: true, exitCode: 1, stderr: expect.stringContaining("target must be a non-empty string"),
+        });
+    });
+
     test("uses executed assertions for FAIL and startup or timeout failures for UNVERIFIED", async () => {
         const fx = fixture();
         const failed = await executeQaRecord({
@@ -459,7 +493,7 @@ describe("QA typed execution", () => {
         };
         const context = {repoRoot: fx.root, runtimeRoot: "/runtime", runDir: fx.runDir};
         const browserEnv = {PARAX_BROWSER_CDP_ENDPOINT: "http://127.0.0.1:9222", PARAX_BROWSER_HEADLESS: "1",
-            PARAX_BROWSER_REPO_ROOT: fx.root, PARAX_BROWSER_CONTENT_FILTER: "on", XDG_RUNTIME_DIR: fx.root};
+            PARAX_BROWSER_REPO_ROOT: fx.root, XDG_RUNTIME_DIR: fx.root};
         const previous = Object.entries(browserEnv).map(([key]) => [key, process.env[key]] as const);
         Object.assign(process.env, browserEnv);
         try {

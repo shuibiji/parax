@@ -127,7 +127,7 @@ const ENV_NAME = /^[A-Z_][A-Z0-9_]*$/;
 const BROWSER_ENV = [
     "PARAX_STATE_ROOT", "PARAX_PROJECT_SLUG", "PARAX_CHROMIUM_PROFILE",
     "PARAX_BROWSER_EXECUTABLE_PATH", "PARAX_BROWSER_CDP_ENDPOINT", "SLUG", "DISPLAY", "WAYLAND_DISPLAY",
-    "PARAX_BROWSER_HEADLESS", "PARAX_BROWSER_REPO_ROOT", "PARAX_BROWSER_CONTENT_FILTER", "XDG_RUNTIME_DIR",
+    "PARAX_BROWSER_HEADLESS", "PARAX_BROWSER_REPO_ROOT", "XDG_RUNTIME_DIR",
 ] as const;
 // 可在只读目标上执行的请求方法
 const READ_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
@@ -511,7 +511,7 @@ async function processRecord(
     context: QaExecutionContext,
     deps: QaExecutionDependencies,
 ): Promise<QaExecutionRecord> {
-    if (!spec.argv[0] || (spec.kind === "browser" && spec.argv.includes(""))) {
+    if (!spec.argv[0]) {
         throw new Error("QA process argv is required");
     }
     const startedAt = timestamp(deps.now ?? (() => new Date()));
