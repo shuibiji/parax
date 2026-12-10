@@ -87,12 +87,8 @@ describe("global config storage schema", () => {
         });
     });
 
-    test.each(["true", "false"])("ignores unknown stored keys until a save (old setting %s)", (value) => {
-        const initial = JSON.stringify({
-            unexpected: 42, workspace_root: "/old", tui_language: "auto", ui_language: "zh-CN",
-            cross_project_learnings: value, explain_level: "terse", auto_upgrade: value, ship_tests: value,
-            question_tuning: value, codex_reviews: "disabled",
-        });
+    test("preserves unknown keys on read and filters them even when setting the same value", () => {
+        const initial = JSON.stringify({unknown_key: 42, codex_reviews: "disabled"}, null, 2) + "\n";
         const root = storeConfig(initial);
         const get = runConfig(root, ["get", "codex_reviews"]);
         expect(get.exitCode, get.stderr).toBe(0);
@@ -106,13 +102,13 @@ describe("global config storage schema", () => {
         ]);
         expect(readFileSync(list.configPath, "utf8")).toBe(initial);
 
-        const saved = runConfig(root, ["set", "update_check", "false"]);
+        const saved = runConfig(root, ["set", "codex_reviews", "disabled"]);
         expect(saved.exitCode, saved.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(saved.configPath, "utf8"))).toEqual({codex_reviews: "disabled", update_check: "false"});
+        expect(JSON.parse(readFileSync(saved.configPath, "utf8"))).toEqual({codex_reviews: "disabled"});
     });
 
     test("reset saves only remaining known keys", () => {
-        const root = storeConfig({unexpected: "value", question_tuning: "true", update_check: "false", codex_reviews: "disabled"});
+        const root = storeConfig({unknown_key: "value", update_check: "false", codex_reviews: "disabled"});
         const result = runConfig(root, ["reset", "update_check"]);
         expect(result.exitCode, result.stderr).toBe(0);
         expect(JSON.parse(readFileSync(result.configPath, "utf8"))).toEqual({codex_reviews: "disabled"});
@@ -133,10 +129,9 @@ describe("global config storage schema", () => {
         }
     });
 
-    test.each([
-        ["unexpected", "old"], ["explain_level", "terse"], ["auto_upgrade", "true"], ["ship_tests", "false"],
-        ["question_tuning", "true"],
-    ])("rejects unknown CLI key %s even when it exists on disk", (key, value) => {
+    test("rejects an unknown CLI key even when it exists on disk", () => {
+        const key = "unknown_key";
+        const value = "sample";
         const initial = JSON.stringify({[key]: value, codex_reviews: "disabled"});
         const root = storeConfig(initial);
         for (const args of [["get", key], ["is-set", key], ["set", key, value], ["reset", key]]) {

@@ -4,7 +4,6 @@
 import {describe, expect, test} from "bun:test";
 
 import {
-    branchMatchesPattern,
     DEFAULT_PROTECTED_BRANCHES,
     isProtectedBranch,
     suggestBranchName,
@@ -46,9 +45,9 @@ describe("protected branch policy", () => {
     });
 
     test("matches only complete branch patterns", () => {
-        expect(branchMatchesPattern("release/2.0", "release/*")).toBe(true);
-        expect(branchMatchesPattern("release-candidate", "release/*")).toBe(false);
-        expect(branchMatchesPattern("develop", "develop")).toBe(true);
+        expect(isProtectedBranch("release/2.0", "main", ["release/*"])).toBe(true);
+        expect(isProtectedBranch("release-candidate", "main", ["release/*"])).toBe(false);
+        expect(isProtectedBranch("develop", "main", ["develop"])).toBe(true);
     });
 });
 
@@ -107,37 +106,22 @@ describe("branch name suggestions", () => {
         });
     });
 
-    test("infers a repeated project convention before using the fallback", () => {
-        expect(suggestSmartBranchName({
-            type: "feat",
-            slug: "routing scope",
-            observedBranches: ["feature/login", "feature/checkout", "fix/session"],
-        })).toEqual({
-            name: "feature/routing-scope",
-            pattern: "feature/{slug}",
-            source: "project",
-        });
-        expect(suggestSmartBranchName({
-            type: "docs",
-            slug: "routing guide",
-            observedBranches: ["feat-login", "fix-session", "chore-release"],
-        })).toEqual({
-            name: "docs-routing-guide",
-            pattern: "{type}-{slug}",
-            source: "project",
-        });
+    test.each([
+        ["{ticket}-{slug}", "checkout-flow"],
+        ["{ticket}/{slug}", "checkout-flow"],
+        ["{ticket}/{ticket}-{slug}", "checkout-flow"],
+        ["{type}/{ticket}-{slug}", "feat/checkout-flow"],
+        ["{type}-{ticket}/{slug}", "feat/checkout-flow"],
+    ])("omits the separators of a missing ticket in %s", (pattern, expected) => {
+        expect(suggestBranchName({type: "feat", slug: "checkout flow", pattern})).toBe(expected);
     });
 
-    test("falls back when the observed branches do not establish a convention", () => {
+    test("counts the same local and remote branch only once", () => {
         expect(suggestSmartBranchName({
             type: "feat",
-            slug: "routing scope",
-            observedBranches: ["feature/login", "release/2.0", "main"],
-        })).toEqual({
-            name: "feat/routing-scope",
-            pattern: "{type}/{slug}",
-            source: "fallback",
-        });
+            slug: "checkout flow",
+            observedBranches: ["feature/login", "feature/login"],
+        })).toEqual({name: "feat/checkout-flow", pattern: "{type}/{slug}", source: "fallback"});
     });
 
     test("validates exact user names and rejects invalid references", () => {

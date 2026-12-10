@@ -61,7 +61,7 @@ async function session(action: "save" | "cancel" | "pending") {
         const binary = resolveClaudeBinary();
         const result = await runAgentSdkTest({
             systemPrompt: {type: "preset", preset: "claude_code"}, userPrompt: "Use /parax:config.",
-            workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env,
+            workingDirectory: fx.root, runtimeRoot: fx.root, model: evalsModel(), env, extraAllow: ["ANTHROPIC_MODEL"],
             settingSources: ["user"], allowedTools: ["Skill", "Bash", "AskUserQuestion"],
             disallowedTools: action === "pending" ? ["AskUserQuestion"] : [], maxTurns: 14,
             ...(binary ? {pathToClaudeCodeExecutable: binary} : {}),

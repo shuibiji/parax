@@ -15,7 +15,6 @@ import {
     type BranchType,
 } from "../lib/branch-policy.ts";
 import {
-    readProjectSettings,
     resolveBranchSettings,
     writeProjectSettings,
     type BranchNamingSettings,
@@ -52,10 +51,10 @@ const USAGE = [
     "Usage: parax branch <status|suggest|validate|configure> [options]",
     "",
     "  status [--project <path>] [--slug <slug>]",
-    "  suggest --type <feat|fix|refactor|docs|test|chore> --text <slug> [--ticket <id>]",
-    "  validate --name <branch>",
+    "  suggest [--project <path>] [--slug <slug>] --type <feat|fix|refactor|docs|test|chore> --text <slug> [--ticket <id>]",
+    "  validate [--project <path>] [--slug <slug>] --name <branch>",
     "  configure [--project <path>] [--slug <slug>] < project-settings-patch.json",
-    "    fields: branch_naming, base_branch, protected_branches",
+    "    supply at least one field: branch_naming, base_branch, protected_branches",
     "    omitted fields are preserved; null removes one field",
 ].join("\n");
 
@@ -63,9 +62,9 @@ const USAGE = [
  * 执行 Git 命令并保留退出状态
  * @param args Git 参数
  * @param cwd 工作目录
- * @returns 退出码和标准输出
+ * @returns 退出码、标准输出和错误输出
  */
-function gitResult(args: string[], cwd: string): {exitCode: number; stdout: string} {
+function gitResult(args: string[], cwd: string): {exitCode: number; stdout: string; stderr: string} {
     const result = Bun.spawnSync(["git", ...args], {
         cwd,
         env: {
@@ -79,6 +78,7 @@ function gitResult(args: string[], cwd: string): {exitCode: number; stdout: stri
     return {
         exitCode: result.exitCode,
         stdout: result.stdout.toString().trim(),
+        stderr: result.stderr.toString(),
     };
 }
 
@@ -112,14 +112,18 @@ function parseArgs(argv: readonly string[]): BranchArgs {
     if (!(ACTIONS as readonly string[]).includes(rawAction)) {
         throw new Error(`unknown branch action "${rawAction}"`);
     }
+    const action = rawAction as BranchAction;
+    const flags = ["--project", "--slug"];
+    if (action === "suggest") {
+        flags.push("--type", "--text", "--ticket");
+    } else if (action === "validate") {
+        flags.push("--name");
+    }
     const values = new Map<string, string>();
     for (let index = 0; index < rest.length; index += 2) {
         const flag = rest[index] ?? "";
         const value = rest[index + 1] ?? "";
-        if (
-            !["--project", "--slug", "--type", "--text", "--ticket", "--name"].includes(flag)
-            || !value
-        ) {
+        if (!flags.includes(flag) || !value) {
             throw new Error(`invalid branch option "${flag}"`);
         }
         if (values.has(flag)) {
@@ -127,7 +131,6 @@ function parseArgs(argv: readonly string[]): BranchArgs {
         }
         values.set(flag, value);
     }
-    const action = rawAction as BranchAction;
     const type = values.get("--type");
     const text = values.get("--text");
     const name = values.get("--name");
@@ -137,10 +140,12 @@ function parseArgs(argv: readonly string[]): BranchArgs {
     if (action === "validate" && !name) {
         throw new Error("validate requires --name");
     }
+    const project = values.get("--project");
+    const projectRoot = project ? resolve(project) : defaultProjectRoot();
     return {
         action,
-        projectRoot: resolve(values.get("--project") ?? defaultProjectRoot()),
-        slug: values.get("--slug") ?? deriveSlug(process.cwd(), action !== "status"),
+        projectRoot,
+        slug: values.get("--slug") ?? deriveSlug(project ? projectRoot : process.cwd(), action === "configure"),
         ...(type ? {type: type as BranchType} : {}),
         ...(text ? {text} : {}),
         ...(values.get("--ticket") ? {ticket: values.get("--ticket")!} : {}),
@@ -181,8 +186,8 @@ function detectBase(root: string, configured?: string): string | null {
     }
     for (const candidate of ["main", "master"]) {
         if (
-            git(["rev-parse", "--verify", `origin/${candidate}`], root)
-            || git(["rev-parse", "--verify", candidate], root)
+            gitResult(["show-ref", "--verify", "--quiet", `refs/remotes/origin/${candidate}`], root).exitCode === 0
+            || gitResult(["show-ref", "--verify", "--quiet", `refs/heads/${candidate}`], root).exitCode === 0
         ) {
             return candidate;
         }
@@ -196,7 +201,7 @@ function detectBase(root: string, configured?: string): string | null {
  * @returns 本地分支名称
  */
 function localBranches(root: string): string[] {
-    const output = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], root);
+    const output = git(["for-each-ref", "--format=%(refname:lstrip=2)", "refs/heads"], root);
     return output ? output.split("\n").filter(Boolean) : [];
 }
 
@@ -221,6 +226,19 @@ function remoteBranches(root: string): RemoteBranches {
 }
 
 /**
+ * 返回已知保护状态，只有判断依赖未知基线时才返回空值
+ * @param name 分支名称
+ * @param base 基线分支
+ * @param patterns 生效的保护规则
+ */
+function protectionStatus(name: string, base: string | null, patterns: readonly string[]): boolean | null {
+    if (isProtectedBranch(name, base, patterns)) {
+        return true;
+    }
+    return base === null ? null : false;
+}
+
+/**
  * 查询候选分支的存在情况，远端可查时一并判断是否受保护
  * @param root 仓库根目录
  * @param name 分支名称
@@ -242,7 +260,7 @@ function candidateStatus(
     return {
         local,
         remote: remote.names.has(name) ? "exists" : "absent",
-        protected: base === null ? null : isProtectedBranch(name, base, settings.protectedBranches),
+        protected: protectionStatus(name, base, settings.protectedBranches),
     };
 }
 
@@ -251,15 +269,9 @@ function candidateStatus(
  * @returns 省略字段保留且空值删除的设置补丁
  */
 function projectSettingsPatch(): ProjectSettings {
-    const bytes = readFileSync(0);
-    if (bytes.byteLength === 0) {
+    const content = readFileSync(0, "utf8");
+    if (!content.trim()) {
         throw new Error("configure requires one JSON object on stdin");
-    }
-    let content: string;
-    try {
-        content = new TextDecoder("utf-8", {fatal: true}).decode(bytes);
-    } catch {
-        throw new Error("configure input is not valid UTF-8");
     }
     let value: unknown;
     try {
@@ -308,22 +320,19 @@ function projectSettingsPatch(): ProjectSettings {
 function dispatch(args: BranchArgs): number {
     if (args.action === "configure") {
         const result = writeProjectSettings(args.slug, projectSettingsPatch());
-        process.stdout.write(`${JSON.stringify({
-            changed: result.changed,
-            path: result.path,
-            settings: readProjectSettings(result.path),
-        })}\n`);
+        process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;
     }
     const settings = resolveBranchSettings(args.slug);
     if (args.action === "status") {
-        const current = git(["branch", "--show-current"], args.projectRoot);
+        const branch = gitResult(["branch", "--show-current"], args.projectRoot);
+        if (branch.exitCode !== 0) {
+            process.stderr.write(branch.stderr);
+            return branch.exitCode;
+        }
+        const current = branch.stdout;
         const base = detectBase(args.projectRoot, settings.baseBranch);
-        const protection = current === ""
-            ? false
-            : base === null
-                ? null
-                : isProtectedBranch(current, base, settings.protectedBranches);
+        const protection = current ? protectionStatus(current, base, settings.protectedBranches) : false;
         process.stdout.write(`${JSON.stringify({
             current: current || null,
             detached: current === "",

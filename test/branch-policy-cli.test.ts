@@ -59,66 +59,34 @@ function configureGlobalMode(mode: "ask" | "smart"): void {
 }
 
 /**
- * 运行生产分支策略命令
+ * 在指定目录运行分支命令
  * @param args 命令参数
- * @returns 退出码和输出
+ * @param cwd 调用目录
+ * @param input 标准输入
  */
-function run(...args: string[]): {
-    exitCode: number;
-    stdout: string;
-    stderr: string;
-} {
-    const result = Bun.spawnSync([
-        process.execPath,
-        CLI,
-        ...args,
-        "--project",
-        repo,
-        "--slug",
-        "owner-repo",
-    ], {
-        cwd: repo,
-        env: {...process.env, ...env},
-        stdout: "pipe",
-        stderr: "pipe",
+function invoke(args: string[], cwd: string, input = "") {
+    const childEnv = {...process.env, ...env};
+    delete childEnv.PARAX_PROJECT_SLUG;
+    const result = Bun.spawnSync([process.execPath, CLI, ...args], {
+        cwd, env: childEnv, stdin: Buffer.from(input), stdout: "pipe", stderr: "pipe",
     });
-    return {
-        exitCode: result.exitCode,
-        stdout: result.stdout.toString(),
-        stderr: result.stderr.toString(),
-    };
+    return {exitCode: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString()};
+}
+
+/**
+ * 读取夹具项目的分支策略
+ * @param args 命令参数
+ */
+function run(...args: string[]) {
+    return invoke([...args, "--project", repo, "--slug", "owner-repo"], repo);
 }
 
 /**
  * 通过标准输入更新项目分支设置
  * @param input 设置补丁
- * @returns 退出码和输出
  */
-function configure(input: unknown): {
-    exitCode: number;
-    stdout: string;
-    stderr: string;
-} {
-    const result = Bun.spawnSync([
-        process.execPath,
-        CLI,
-        "configure",
-        "--project",
-        repo,
-        "--slug",
-        "owner-repo",
-    ], {
-        cwd: repo,
-        env: {...process.env, ...env},
-        stdin: Buffer.from(`${JSON.stringify(input)}\n`),
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return {
-        exitCode: result.exitCode,
-        stdout: result.stdout.toString(),
-        stderr: result.stderr.toString(),
-    };
+function configure(input: unknown) {
+    return invoke(["configure", "--project", repo, "--slug", "owner-repo"], repo, JSON.stringify(input));
 }
 
 beforeEach(() => {
@@ -159,6 +127,10 @@ describe("branch policy CLI", () => {
         const status = Bun.spawnSync([process.execPath, CLI, "status"], options);
         expect(status.exitCode, status.stderr.toString()).toBe(0);
         expect(JSON.parse(status.stdout.toString())).toMatchObject({current: "main", base: "trunk"});
+        for (const args of [["suggest", "--type", "fix", "--text", "retry"], ["validate", "--name", "fix/retry"]]) {
+            const result = invoke(args, cwd);
+            expect(result.exitCode, result.stderr).toBe(0);
+        }
         if (cacheState === "stale") {
             expect(readFileSync(cacheFile, "utf8")).toBe("src\n");
         } else {
@@ -169,6 +141,30 @@ describe("branch policy CLI", () => {
         expect(normal.exitCode, normal.stderr.toString()).toBe(0);
         expect(normal.stdout.toString()).toBe(slug);
         expect(readFileSync(cacheFile, "utf8")).toBe(slug);
+    });
+
+    test("derives the implicit slug and configure cache from the selected project", () => {
+        const args = ["--project", repo];
+        const patch = {base_branch: "selected"};
+        const result = invoke(["configure", ...args], sandbox, JSON.stringify(patch));
+        expect(result.exitCode, result.stderr).toBe(0);
+        const slug = `${basename(sandbox)}-origin`;
+        const root = env.PARAX_STATE_ROOT!;
+        expect(JSON.parse(result.stdout)).toEqual({changed: true,
+            path: join(root, "projects", slug, "config.json"), settings: {version: 1, ...patch}});
+        expect(readFileSync(join(root, "slug-cache", repo.replaceAll("/", "_")), "utf8")).toBe(slug);
+        expect(existsSync(join(root, "slug-cache", sandbox.replaceAll("/", "_")))).toBe(false);
+        const status = invoke(["status", ...args], sandbox);
+        expect(status.exitCode, status.stderr).toBe(0);
+        expect(JSON.parse(status.stdout).base).toBe("selected");
+    });
+
+    test("reports the Git error instead of detached HEAD outside a repository", () => {
+        writeProjectSettings("owner-repo", {base_branch: "main"}, env);
+        const result = invoke(["status", "--project", sandbox, "--slug", "owner-repo"], repo);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("not a git repository");
     });
 
     test("uses origin HEAD and reports the complete protected set", () => {
@@ -231,6 +227,8 @@ describe("branch policy CLI", () => {
         git(repo, "update-ref", "-d", "refs/remotes/origin/HEAD");
         git(repo, "remote", "set-url", "origin", join(sandbox, "missing.git"));
 
+        git(repo, "tag", "main");
+        git(repo, "tag", "origin/master");
         const result = run("status");
         expect(result.exitCode).toBe(3);
         expect(JSON.parse(result.stdout)).toMatchObject({
@@ -239,6 +237,49 @@ describe("branch policy CLI", () => {
             base: null,
             protected: null,
         });
+    });
+
+    test("reports known protections even when there is no base branch", () => {
+        git(repo, "branch", "-m", "develop");
+        git(repo, "remote", "remove", "origin");
+        const empty = join(sandbox, "empty.git");
+        git(sandbox, "init", "--bare", empty);
+        git(repo, "remote", "add", "origin", empty);
+        writeProjectSettings("owner-repo", {protected_branches: ["release/*"]}, env);
+        for (const name of ["develop", "release/next"]) {
+            if (name !== "develop") {
+                git(repo, "switch", "-c", name);
+            }
+            const status = run("status");
+            expect(status.exitCode).toBe(3);
+            expect(JSON.parse(status.stdout)).toMatchObject({current: name, base: null, protected: true});
+            const candidate = run("validate", "--name", name);
+            expect(candidate.exitCode, candidate.stderr).toBe(0);
+            expect(JSON.parse(candidate.stdout)).toMatchObject({name, local: true, remote: "absent", protected: true});
+        }
+    });
+
+    test("rejects options belonging to another action before writing", () => {
+        for (const args of [
+            ["configure", "--name", "unused"], ["status", "--ticket", "ABC"],
+            ["suggest", "--type", "fix", "--text", "retry", "--name", "unused"],
+            ["validate", "--name", "topic", "--type", "fix"],
+        ]) {
+            const result = invoke([...args, "--slug", "owner-repo"], repo, '{"base_branch":"trunk"}');
+            expect(result.exitCode).toBe(2);
+            expect(result.stdout).toBe("");
+            expect(result.stderr).toContain("invalid branch option");
+        }
+        expect(existsSync(join(env.PARAX_STATE_ROOT!, "projects"))).toBe(false);
+    });
+
+    test("requires a nonempty project patch and rejects blank stdin", () => {
+        for (const [input, message] of [["{}", "at least one project setting"], [" \t\n", "one JSON object on stdin"]] as const) {
+            const result = invoke(["configure", "--slug", "owner-repo"], repo, input);
+            expect(result.exitCode).toBe(2);
+            expect(result.stderr).toContain(message);
+        }
+        expect(existsSync(join(env.PARAX_STATE_ROOT!, "projects"))).toBe(false);
     });
 
     test("returns no suggestion in ask mode", () => {
@@ -344,12 +385,12 @@ describe("branch policy CLI", () => {
         const {path} = writeProjectSettings("owner-repo", {
             base_branch: "trunk",
         }, env);
-        writeFileSync(path, readFileSync(path, "utf8").trimEnd());
+        writeFileSync(path, "{broken");
 
         const result = run("status");
         expect(result.exitCode).not.toBe(0);
         expect(result.stdout).toBe("");
-        expect(result.stderr).toMatch(/project settings|final newline/i);
+        expect(result.stderr).toContain("invalid project settings");
     });
 
     test("infers a convention from live remote branches without tracking refs", () => {
@@ -444,12 +485,36 @@ describe("branch policy CLI", () => {
         expect(snapshot()).toEqual(before);
     });
 
-    test("rejects invalid exact names before they can be created", () => {
-        const result = run("validate", "--name", "bad name");
-        expect(result.exitCode).toBe(2);
-        expect(JSON.parse(result.stdout)).toMatchObject({
-            name: "bad name",
-            valid: false,
-        });
+    test("checks each distinct base once per patch and rejects corrupt stored bases", () => {
+        const seed = configure({base_branch: "trunk"});
+        expect(seed.exitCode, seed.stderr).toBe(0);
+        const trace = join(sandbox, "base-check.trace");
+        env.GIT_TRACE = trace;
+        for (const patch of [{protected_branches: ["release/*"]}, {base_branch: "integration"}]) {
+            const result = configure(patch);
+            expect(result.exitCode, result.stderr).toBe(0);
+        }
+        const checks = [...readFileSync(trace, "utf8").matchAll(/check-ref-format --branch (\S+)/g)];
+        expect(checks.map((match) => match[1])).toEqual(["trunk", "trunk", "integration"]);
+
+        const path = JSON.parse(seed.stdout).path;
+        const invalid = '{"version":1,"base_branch":"bad name"}';
+        writeFileSync(path, invalid);
+        const repair = configure({base_branch: "trunk"});
+        expect(repair.exitCode).toBe(2);
+        expect(repair.stderr).toContain("invalid base_branch");
+        expect(readFileSync(path, "utf8")).toBe(invalid);
+    });
+
+    test("rejects invalid literal base and candidate names even with a previous checkout", () => {
+        git(repo, "switch", "-c", "topic");
+        for (const name of ["bad name", "@{-1}"]) {
+            const patch = configure({base_branch: name});
+            expect(patch.exitCode).toBe(2);
+            expect(patch.stderr).toContain("invalid base_branch");
+            const result = run("validate", "--name", name);
+            expect(result.exitCode).toBe(2);
+            expect(JSON.parse(result.stdout)).toMatchObject({name, valid: false});
+        }
     });
 });

@@ -48,7 +48,7 @@ fi
 
 Outside a Git working tree, omit project choices; on a direct project request explain where to run it. Report any other Git error as returned. For `status`, return the JSON: exit 0 means the base is known; exit 3 with JSON means the base is unknown. Keep the known policy fields in either case.
 
-For `configure`, bind the complete JSON text after the action as one shell-quoted data value, `PATCH`. Send it to stdin and close the pipe. For example, `branch configure {"base_branch":"trunk"}` sets the base; `branch configure {"base_branch":null}` clears the override. Do not pass the JSON as an argument or a filename.
+For `configure`, include at least one project field. Bind the complete JSON text after the action as one shell-quoted data value, `PATCH`. Send it to stdin and close the pipe. For example, `branch configure {"base_branch":"trunk"}` sets the base; `branch configure {"base_branch":null}` clears the override. Do not pass the JSON as an argument or a filename.
 
 ```bash
 tree=$(LC_ALL=C git rev-parse --is-inside-work-tree) || exit $?
@@ -60,7 +60,7 @@ else
 fi
 ```
 
-Use the returned `path` and read-back `settings`; `changed: false` means no change. On failure, report the actual error and exit code, without claiming the write took effect or the old state was preserved.
+Use the returned `path` and the `settings` saved by this operation; `changed: false` means no change. On failure, report the actual error and exit code, without claiming the write took effect or the old state was preserved.
 
 ## No arguments
 

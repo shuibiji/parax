@@ -26,25 +26,24 @@ export type BranchType = (typeof BRANCH_TYPES)[number];
 /**
  * 分支名称建议参数
  */
-export interface BranchSuggestionOptions {
+interface BranchSuggestionOptions {
     type: BranchType;
     slug: string;
     ticket?: string;
-    user?: string;
     pattern?: string;
 }
 
 /**
  * 智能分支名称建议参数
  */
-export interface SmartBranchSuggestionOptions extends BranchSuggestionOptions {
+interface SmartBranchSuggestionOptions extends BranchSuggestionOptions {
     observedBranches: readonly string[];
 }
 
 /**
  * 智能分支名称建议结果
  */
-export interface SmartBranchSuggestion {
+interface SmartBranchSuggestion {
     name: string;
     pattern: string;
     source: "project" | "fallback";
@@ -81,7 +80,7 @@ function branchSegment(value: string, preserveCase = false): string {
  * @param pattern 分支模式
  * @returns 是否匹配
  */
-export function branchMatchesPattern(branch: string, pattern: string): boolean {
+function branchMatchesPattern(branch: string, pattern: string): boolean {
     const escaped = pattern.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replaceAll("*", ".*");
     return new RegExp(`^${escaped}$`).test(branch);
 }
@@ -95,7 +94,7 @@ export function branchMatchesPattern(branch: string, pattern: string): boolean {
  */
 export function isProtectedBranch(
     branch: string,
-    base: string,
+    base: string | null,
     patterns: readonly string[],
 ): boolean {
     return branch === base || patterns.some((pattern) => branchMatchesPattern(branch, pattern));
@@ -110,16 +109,24 @@ export function suggestBranchName(options: BranchSuggestionOptions): string {
     const type = branchSegment(options.type);
     const slug = branchSegment(options.slug);
     const ticket = branchSegment(options.ticket ?? "", true);
-    const user = branchSegment(options.user ?? "");
     if (!slug) {
         throw new Error("branch slug is empty after normalization");
     }
     const pattern = options.pattern ?? (ticket ? "{type}/{ticket}-{slug}" : "{type}/{slug}");
-    const name = pattern
+    const template = ticket ? pattern.replaceAll("{ticket}", ticket) : pattern.replace(
+        /[/-]*(?:\{ticket\}[/-]*)+/g, (slot: string, offset: number) => {
+            if (offset === 0 || offset + slot.length === pattern.length) {
+                return "";
+            }
+            if (slot.includes("/")) {
+                return "/";
+            }
+            return slot.includes("-") ? "-" : "";
+        },
+    );
+    const name = template
         .replaceAll("{type}", type)
-        .replaceAll("{ticket}", ticket)
         .replaceAll("{slug}", slug)
-        .replaceAll("{user}", user)
         .replace(/\/{2,}/g, "/")
         .replace(/-{2,}/g, "-")
         .replace(/(?:\/|-)+$/g, "");
@@ -184,7 +191,7 @@ function observedConvention(branch: string): {
 export function suggestSmartBranchName(
     options: SmartBranchSuggestionOptions,
 ): SmartBranchSuggestion {
-    const conventions = options.observedBranches
+    const conventions = [...new Set(options.observedBranches)]
         .map(observedConvention)
         .filter((value): value is NonNullable<typeof value> => value !== null);
     const sameType = conventions.filter(({type}) => type === options.type);
@@ -225,7 +232,7 @@ export function validateBranchName(name: string): {valid: true} | {valid: false;
         stdout: "pipe",
         stderr: "pipe",
     });
-    if (result.exitCode === 0) {
+    if (result.exitCode === 0 && result.stdout.toString() === `${name}\n`) {
         return {valid: true};
     }
     return {

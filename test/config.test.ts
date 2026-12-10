@@ -8,6 +8,7 @@ import {
     readFileSync,
     rmSync,
     statSync,
+    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -60,6 +61,25 @@ describe("parax-config branch naming", () => {
 });
 
 describe("parax-config state root", () => {
+    test.each(["unreachable", "malformed"])("reports a single storage error for %s input", (kind) => {
+        const root = mkdtempSync(join(tmpdir(), "parax-config-error-"));
+        try {
+            const path = join(root, "config.json");
+            writeFileSync(path, "{broken");
+            const state = kind === "unreachable" ? path : root;
+            const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "get", "update_check"], {
+                env: {...process.env, HOME: root, PARAX_STATE_ROOT: state},
+            });
+            expect(result.exitCode).toBe(1);
+            expect(result.stdout.toString()).toBe("");
+            const message = result.stderr.toString().trimEnd();
+            expect(message.split("\n")).toHaveLength(1);
+            expect(message).toContain(kind === "unreachable" ? "ENOTDIR" : "not valid JSON");
+        } finally {
+            rmSync(root, {recursive: true, force: true});
+        }
+    });
+
     test("reads and writes configuration under PARAX_STATE_ROOT", () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-config-root-"));
         const stateRoot = join(sandbox, "state");

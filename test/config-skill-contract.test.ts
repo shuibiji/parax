@@ -85,7 +85,6 @@ describe("session configuration entry", () => {
             const {product} = fixture(host);
             expect(product).not.toContain("## Preamble");
             expect(product).toContain(host === "claude" ? "AskUserQuestion" : "request_user_input");
-            expect(product).toMatch(/present the same choices in text and wait/i);
             expect(product).toContain("In an interactive session, if the tool is absent or its call failed before showing the question, present the same choices in text and wait for the user's reply.");
             const stop = product.indexOf("If `PARAX_SESSION_KIND=spawned`, stop after displaying the settings.");
             expect(stop).toBeGreaterThan(-1);

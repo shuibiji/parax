@@ -1,23 +1,20 @@
 /**
  * @fileoverview 读写并校验全局用户配置
  */
-import {randomUUID} from "node:crypto";
-import {
-    existsSync,
-    mkdirSync,
-    readFileSync,
-    renameSync,
-    rmSync,
-    statSync,
-    writeFileSync,
-} from "node:fs";
-import {dirname} from "node:path";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
 
+import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import type {
     InteractiveConfigChange,
     InteractiveConfigSpec,
 } from "../lib/interactive-prompts.ts";
 import {paraxStateRoot} from "../lib/project-settings.ts";
+
+/**
+ * 仅在终端编辑时加载提示库
+ */
+const loadEditor = () => import("../lib/interactive-prompts.ts");
 
 // 单个配置键的默认值、取值范围和菜单标签
 interface KeySpec {
@@ -66,7 +63,7 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
  * @returns 当前配置值；未知键返回 null
  */
 export function getConfigValue(key: string): string | null {
-    return resolveGet(loadStored(), key);
+    return resolveGet(loadStored().stored, key);
 }
 
 /**
@@ -86,17 +83,7 @@ export function applyConfigChanges(changes: readonly InteractiveConfigChange[]):
             }
         }
     }
-    withConfigLock(() => {
-        const stored = loadStored();
-        for (const change of changes) {
-            if (change.action === "reset") {
-                delete stored[change.key];
-            } else {
-                stored[change.key] = change.value;
-            }
-        }
-        saveStored(stored);
-    });
+    saveChanges(changes);
 }
 
 /**
@@ -105,7 +92,7 @@ export function applyConfigChanges(changes: readonly InteractiveConfigChange[]):
  * @param key 配置键
  * @returns 配置键是否已定义
  */
-export function isKnownKey(key: string): boolean {
+function isKnownKey(key: string): boolean {
     return Object.prototype.hasOwnProperty.call(CONFIG_KEYS, key);
 }
 
@@ -190,7 +177,7 @@ export function resolveInteractiveConfigSpecs(
  * @returns 当前配置规范列表
  */
 export function currentInteractiveConfigSpecs(): InteractiveConfigSpec[] {
-    return resolveInteractiveConfigSpecs(loadStored());
+    return resolveInteractiveConfigSpecs(loadStored().stored);
 }
 
 /**
@@ -211,179 +198,22 @@ function resolveDefaults(): Array<{key: string; value: string}> {
  * @returns 配置文件路径
  */
 function configPath(): string {
-    return `${paraxStateRoot()}/config.json`;
-}
-
-// 配置锁重试间隔毫秒数
-const CONFIG_LOCK_RETRY_MS = 25;
-// 配置锁等待超时毫秒数
-const CONFIG_LOCK_TIMEOUT_MS = 5_000;
-// 无有效所有者的锁目录宽限毫秒数
-const CONFIG_LOCK_OWNER_GRACE_MS = 1_000;
-
-/**
- * 描述配置锁的所有者
- */
-interface ConfigLockOwner {
-    pid: number;
-    token: string;
-    createdAt: number;
+    return join(paraxStateRoot(), "config.json");
 }
 
 /**
- * 读取并校验配置锁所有者
- *
- * @param lockDir 配置锁目录
- * @returns 有效所有者；记录缺失或无效时返回 null
+ * 读取原文并筛出已知配置键
+ * @param target 配置文件路径
  */
-function readLockOwner(lockDir: string): ConfigLockOwner | null {
-    try {
-        const value = JSON.parse(readFileSync(`${lockDir}/owner.json`, "utf8")) as unknown;
-        if (typeof value !== "object" || value === null || Array.isArray(value)) {
-            return null;
-        }
-        const owner = value as Partial<ConfigLockOwner>;
-        if (
-            !Number.isInteger(owner.pid)
-            || owner.pid! <= 0
-            || typeof owner.token !== "string"
-            || owner.token.length === 0
-            || typeof owner.createdAt !== "number"
-            || !Number.isFinite(owner.createdAt)
-        ) {
-            return null;
-        }
-        return owner as ConfigLockOwner;
-    } catch {
-        return null;
-    }
-}
-
-/**
- * 探测进程是否仍存活
- *
- * @param pid 进程编号
- * @returns 进程是否存在或不可探测
- */
-function processIsAlive(pid: number): boolean {
-    try {
-        process.kill(pid, 0);
-        return true;
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "EPERM";
-    }
-}
-
-/**
- * 判断无有效所有者的锁目录是否超过宽限期
- *
- * @param lockDir 配置锁目录
- * @returns 锁目录是否足够旧
- */
-function invalidOwnerIsOld(lockDir: string): boolean {
-    try {
-        return Date.now() - statSync(lockDir).mtimeMs >= CONFIG_LOCK_OWNER_GRACE_MS;
-    } catch {
-        return false;
-    }
-}
-
-/**
- * 尝试独占回收失效的配置锁
- *
- * @param lockDir 配置锁目录
- * @returns 是否成功回收锁
- */
-function reclaimStaleLock(lockDir: string): boolean {
-    const observed = readLockOwner(lockDir);
-    const unavailable = observed
-        ? processIsAlive(observed.pid)
-        : !invalidOwnerIsOld(lockDir);
-    if (unavailable) {
-        return false;
-    }
-
-    const reclaimDir = `${lockDir}/reclaim`;
-    try {
-        mkdirSync(reclaimDir);
-    } catch {
-        return false;
-    }
-
-    const current = readLockOwner(lockDir);
-    if (current && processIsAlive(current.pid)) {
-        rmSync(reclaimDir, {recursive: true, force: true});
-        return false;
-    }
-    rmSync(lockDir, {recursive: true, force: true});
-    return true;
-}
-
-/**
- * 在跨进程配置锁内执行写操作
- *
- * @param action 获得锁后执行的操作
- */
-function withConfigLock(action: () => void): void {
-    const target = configPath();
-    const lockDir = `${target}.lock`;
-    const token = `${process.pid}-${randomUUID()}`;
-    const deadline = Date.now() + CONFIG_LOCK_TIMEOUT_MS;
-    mkdirSync(dirname(target), {recursive: true});
-
-    while (true) {
-        try {
-            mkdirSync(lockDir);
-            const owner: ConfigLockOwner = {
-                pid: process.pid,
-                token,
-                createdAt: Date.now(),
-            };
-            try {
-                writeFileSync(`${lockDir}/owner.json`, `${JSON.stringify(owner)}\n`, "utf8");
-            } catch (error) {
-                rmSync(lockDir, {recursive: true, force: true});
-                throw error;
-            }
-            break;
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "EEXIST") {
-                throw error;
-            }
-            reclaimStaleLock(lockDir);
-            if (Date.now() >= deadline) {
-                throw new Error(`config: timed out waiting for config lock ${lockDir}`);
-            }
-            Bun.sleepSync(CONFIG_LOCK_RETRY_MS);
-        }
-    }
-
-    try {
-        action();
-    } finally {
-        if (readLockOwner(lockDir)?.token === token) {
-            rmSync(lockDir, {recursive: true, force: true});
-        }
-    }
-}
-
-/**
- * 读取并清理已存配置
- *
- * @returns 有效的字符串配置映射
- */
-function loadStored(): Record<string, string> {
-    const target = configPath();
-    if (!existsSync(target)) {
-        return {};
-    }
+function loadStored(target = configPath()): {stored: Record<string, string>; raw?: string} {
     let raw: string;
     try {
         raw = readFileSync(target, "utf8");
     } catch (error) {
-        throw new Error(
-            `config: cannot read ${target}: ${(error as Error).message}`,
-        );
+        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            return {stored: {}};
+        }
+        throw new Error(`config: cannot read ${target}: ${(error as Error).message}`);
     }
     let parsed: unknown;
     try {
@@ -410,38 +240,29 @@ function loadStored(): Record<string, string> {
         }
         stored[key] = value;
     }
-    return stored;
+    return {stored, raw};
 }
 
 /**
- * 原子写入完整配置映射
- *
- * @param stored 待保存配置
+ * 在同一把锁内合并配置，仅在保存内容变化时替换文件
+ * @param changes 已校验的配置变更
  */
-function saveStored(stored: Record<string, string>): void {
+function saveChanges(changes: readonly ({key: string; action: "reset"} | {key: string; action: "set"; value: string})[]): void {
     const target = configPath();
-    const content = `${JSON.stringify(stored, null, 2)}\n`;
-    if (existsSync(target)) {
-        try {
-            if (readFileSync(target, "utf8") === content) {
-                return;
+    withFileLock(target, "config", () => {
+        const {stored, raw} = loadStored(target);
+        for (const change of changes) {
+            if (change.action === "reset") {
+                delete stored[change.key];
+            } else {
+                stored[change.key] = change.value;
             }
-        } catch {
-            // 忽略读取异常并继续写入
         }
-    }
-    const temp = `${target}.${process.pid}.${randomUUID()}.tmp`;
-    try {
-        mkdirSync(dirname(target), {recursive: true});
-        writeFileSync(temp, content, "utf8");
-        renameSync(temp, target);
-    } catch (error) {
-        rmSync(temp, {force: true});
-        process.stderr.write(
-            `[warn] config: cannot write ${target} — ${(error as Error).message}\n`,
-        );
-        throw error;
-    }
+        const content = `${JSON.stringify(stored, null, 2)}\n`;
+        if (content !== raw) {
+            writeFileAtomic(target, content);
+        }
+    });
 }
 
 // CLI 接受的配置子命令
@@ -475,7 +296,7 @@ type ConfigArgs =
     | {cmd: "list" | "defaults"; ignoredArgs: string[]};
 
 // 通用命令参数解析结果
-export type ArgvParseResult<T> =
+type ArgvParseResult<T> =
     | {ok: true; value: T}
     | {ok: false; error: string};
 
@@ -578,27 +399,19 @@ function dispatch(argv: readonly string[]): number {
     const args = parsed.value;
     switch (args.cmd) {
         case "get": {
-            process.stdout.write(resolveGet(loadStored(), args.key)!);
+            process.stdout.write(resolveGet(loadStored().stored, args.key)!);
             return 0;
         }
         case "set": {
-            withConfigLock(() => {
-                const stored = loadStored();
-                stored[args.key] = args.value;
-                saveStored(stored);
-            });
+            saveChanges([{action: "set", key: args.key, value: args.value}]);
             return 0;
         }
         case "reset": {
-            withConfigLock(() => {
-                const stored = loadStored();
-                delete stored[args.key];
-                saveStored(stored);
-            });
+            saveChanges([{action: "reset", key: args.key}]);
             return 0;
         }
         case "list": {
-            process.stdout.write(JSON.stringify(resolveList(loadStored())));
+            process.stdout.write(JSON.stringify(resolveList(loadStored().stored)));
             return 0;
         }
         case "defaults": {
@@ -606,7 +419,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "is-set": {
-            const isSet = Object.prototype.hasOwnProperty.call(loadStored(), args.key);
+            const isSet = Object.prototype.hasOwnProperty.call(loadStored().stored, args.key);
             process.stdout.write(isSet ? "true" : "false");
             return 0;
         }
@@ -637,10 +450,8 @@ async function main(): Promise<void> {
         return;
     }
 
-    const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
-    const changes = await promptForConfigChanges(
-        resolveInteractiveConfigSpecs(loadStored()),
-    );
+    const {promptForConfigChanges} = await loadEditor();
+    const changes = await promptForConfigChanges(currentInteractiveConfigSpecs());
     if (changes === null || changes.length === 0) {
         return;
     }
@@ -649,5 +460,10 @@ async function main(): Promise<void> {
 }
 
 if (import.meta.main) {
-    await main();
+    try {
+        await main();
+    } catch (error) {
+        process.stderr.write(`${(error as Error).message.replace(/[\r\n]+/g, " ")}\n`);
+        process.exitCode = 1;
+    }
 }

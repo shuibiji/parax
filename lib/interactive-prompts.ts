@@ -41,7 +41,7 @@ interface ConfirmOptions {
 /**
  * 可替换的终端提示接口
  */
-export interface PromptApi {
+interface PromptApi {
     select(options: SelectOptions): Promise<unknown>;
     multiselect(options: MultiselectOptions): Promise<unknown>;
     confirm(options: ConfirmOptions): Promise<unknown>;
@@ -170,16 +170,19 @@ function configSpecHint(spec: InteractiveConfigSpec): string {
     return `${configValueLabel(spec.current)} · ${spec.source === "set" ? "custom" : "default"}`;
 }
 
+// 单项取消会终止整批编辑
+const CANCELLED = Symbol("cancelled");
+
 /**
  * 询问枚举配置的新值
  * @param spec 配置项
  * @param api 终端提示接口
- * @returns 配置变更或空值
+ * @returns 配置变更、保持原值的空值或取消标记
  */
 async function promptForEnumConfigChange(
     spec: InteractiveConfigSpec,
     api: PromptApi,
-): Promise<InteractiveConfigChange | null> {
+): Promise<InteractiveConfigChange | null | typeof CANCELLED> {
     const selected = await api.select({
         message: spec.label,
         options: [
@@ -199,7 +202,7 @@ async function promptForEnumConfigChange(
         initialValue: spec.current,
     });
     if (api.isCancel(selected)) {
-        return null;
+        return CANCELLED;
     }
     if (selected === "__reset__") {
         return {key: spec.key, label: spec.label, action: "reset", previous: spec.current};
@@ -264,6 +267,10 @@ export async function promptForConfigChanges(
             throw new Error(`invalid config prompt result: ${String(key)}`);
         }
         const change = await promptForEnumConfigChange(spec, api);
+        if (change === CANCELLED) {
+            api.cancel("Configuration cancelled");
+            return null;
+        }
         if (change) {
             changes.push(change);
         }

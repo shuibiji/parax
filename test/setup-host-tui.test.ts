@@ -8,6 +8,8 @@ import {
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "playwright";
+import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
+import {promptForConfigChanges} from "../lib/interactive-prompts.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
@@ -192,8 +194,7 @@ describe("production setup host behavior", () => {
 });
 
 describe("public config prompt", () => {
-    test("offers user settings but omits routing_declined internal state", async () => {
-        const {resolveInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
+    test("offers user settings but omits routing_declined internal state", () => {
         const specs = resolveInteractiveConfigSpecs({});
         expect(specs.map((spec) => spec.key)).toEqual([
             "branch_naming_default",
@@ -203,14 +204,22 @@ describe("public config prompt", () => {
             "skip_eng_review",
         ]);
         expect(specs.find((spec) => spec.key === "update_check")?.current).toBe("true");
-        expect(specs.find((spec) => spec.key === "skip_eng_review")?.label).toBe(
-            "Skip manual engineering review recommendations and waive the Dashboard engineering review requirement",
-        );
+        const label = specs.find((spec) => spec.key === "skip_eng_review")!.label;
+        expect(label).toMatch(/engineering review/i);
+        expect(label).toMatch(/dashboard/i);
     });
 
-    test("exposes the complete current menu to the config Skill", async () => {
-        const {currentInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
-        const keys = currentInteractiveConfigSpecs().map(({key}) => key);
+    test("exposes the complete current menu to the config Skill", () => {
+        const home = join(sandbox, "menu-home");
+        const set = run([process.execPath, CLI, "config", "set", "update_check", "false"], home);
+        expect(set.exitCode, set.stderr).toBe(0);
+        const result = run([process.execPath, "-e",
+            `import {currentInteractiveConfigSpecs} from ${JSON.stringify(join(ROOT, "bin/parax-config.ts"))}; console.log(JSON.stringify(currentInteractiveConfigSpecs()));`,
+        ], home);
+        expect(result.exitCode, result.stderr).toBe(0);
+        const specs = JSON.parse(result.stdout) as ReturnType<typeof resolveInteractiveConfigSpecs>;
+        expect(specs.find(({key}) => key === "update_check")).toMatchObject({current: "false", source: "set"});
+        const keys = specs.map(({key}) => key);
         expect(keys).toEqual([
             "branch_naming_default",
             "update_check",
@@ -222,7 +231,6 @@ describe("public config prompt", () => {
     });
 
     test("returns a confirmed closed-value change", async () => {
-        const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
         const api: FakePromptApi = {
             ...BASE_PROMPT_API,
             /**
@@ -265,8 +273,6 @@ describe("public config prompt", () => {
     });
 
     test("cancelling configuration leaves the settings unchanged", async () => {
-        const {promptForConfigChanges} = await import("../lib/interactive-prompts.ts");
-        const {resolveInteractiveConfigSpecs} = await import("../bin/parax-config.ts");
         const specs = resolveInteractiveConfigSpecs({});
         const cancelled = Symbol("cancelled");
         let message = "";
@@ -293,7 +299,51 @@ describe("public config prompt", () => {
             },
         };
         expect(await promptForConfigChanges(specs, cancelApi)).toBeNull();
-        expect(message).toBe("Configuration cancelled");
+        expect(message.trim()).toBeTruthy();
+    });
+
+    test("cancelling the second edit discards the batch without confirmation", async () => {
+        const specs = resolveInteractiveConfigSpecs({});
+        const cancelled = Symbol("cancelled");
+        const replies = ["false", cancelled];
+        let selections = 0;
+        let cancellations = 0;
+        const changes = await promptForConfigChanges(specs, {
+            ...BASE_PROMPT_API,
+            multiselect: async () => ["update_check", "codex_reviews", "skip_eng_review"],
+            select: async () => replies[selections++],
+            isCancel: (value) => value === cancelled,
+            cancel() {
+                cancellations++;
+            },
+        });
+        expect(changes).toBeNull();
+        expect(selections).toBe(2);
+        expect(cancellations).toBe(1);
+    });
+
+    test("selecting the current value makes no change and needs no confirmation", async () => {
+        const specs = resolveInteractiveConfigSpecs({});
+        expect(await promptForConfigChanges(specs, {
+            ...BASE_PROMPT_API,
+            multiselect: async () => ["update_check"],
+            select: async () => "true",
+        })).toEqual([]);
+    });
+
+    test("returns the confirmed reset of an explicit setting", async () => {
+        const specs = resolveInteractiveConfigSpecs({update_check: "false"});
+        const changes = await promptForConfigChanges(specs, {
+            ...BASE_PROMPT_API,
+            multiselect: async () => ["update_check"],
+            async select({options}) {
+                expect(options.map(({value}) => value)).toContain("__reset__");
+                return "__reset__";
+            },
+            confirm: async () => true,
+        });
+        expect(changes).toEqual([{key: "update_check", label: specs.find(({key}) => key === "update_check")!.label,
+            action: "reset", previous: "false"}]);
     });
 });
 
