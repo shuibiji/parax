@@ -63,6 +63,10 @@ const suiteDependencies: Record<string, string[]> = {
     ],
     "test/skill-e2e-upgrade.test.ts": [
         "skills/upgrade/**", "bin/parax-upgrade.ts", "bin/parax-upgrade-check.ts", "lib/runtime-ownership.ts",
+        "bin/parax-config.ts", "lib/file-transaction.ts", "lib/project-settings.ts", "lib/branch-policy.ts",
+        "hosts/index.ts", "hosts/claude.ts", "hosts/codex.ts",
+        "bin/parax-browser.ts", "bin/parax-slug.ts", "lib/browser-daemon-client.ts", "lib/browser-state.ts", "lib/browser-setup.ts",
+        "lib/browser-daemon.ts", "lib/browser-manager.ts",
         "test/helpers/lifecycle-isolation.ts", "test/helpers/transcript-analysis.ts",
     ],
     // AUQ 格式契约依赖提问格式生成器
@@ -426,7 +430,7 @@ const suiteDependencies: Record<string, string[]> = {
         "bin/parax-config.ts", "bin/parax-branch-policy.ts", "bin/parax-slug.ts",
         "lib/project-settings.ts", "lib/branch-policy.ts", "lib/file-transaction.ts", "setup.ts",
         "bin/parax-codex-safety.ts", "hosts/codex/hooks/safety-hook*", "lib/careful-policy.ts",
-        "lib/codex-hooks.ts", "bin/parax-codex.ts", "bin/parax-learning.ts",
+        "lib/codex-hooks.ts", "bin/parax-codex.ts", "bin/parax-learning.ts", "lib/jsonl-store.ts",
         "hosts/codex.ts", "hosts/index.ts", "scripts/host-config.ts",
         "scripts/host-docs.ts", "scripts/resolvers/index.ts",
         "scripts/models.ts", "scripts/resolvers/preamble/gen-model-overlay.ts", "model-overlays/*.md",
@@ -455,7 +459,7 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/plan-case-review/**", "skills/implement/**", "skills/review/**",
         "skills/bdd/**", "skills/tdd/**", "skills/checklists/**",
         "scripts/resolvers/gen-prior-learnings.ts",
-        "bin/parax-learning.ts",
+        "bin/parax-learning.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts",
         "bin/parax-slug.ts", "bin/parax-review-log.ts", "bin/parax-case-validate.ts",
         "lib/bdd-case-shape.ts", "test/helpers/transcript-analysis.ts",
         "lib/case-artifact.ts", "lib/plan-artifact.ts", "bin/parax-plan.ts",
@@ -624,7 +628,8 @@ const suiteDependencies: Record<string, string[]> = {
         "skills/context-save/**", "skills/context-restore/**",
         "scripts/resolvers/preamble/gen-context-recovery.ts",
         "bin/parax-slug.ts", "bin/parax-context-checkpoint.ts",
-        "lib/context-checkpoint.ts", "lib/file-transaction.ts",
+        "lib/context-checkpoint.ts", "lib/file-transaction.ts", "lib/project-settings.ts",
+        "test/helpers/command-file-operands.ts",
     ],
 
     "test/skill-e2e-careful-activation.test.ts": [
@@ -640,6 +645,7 @@ const suiteDependencies: Record<string, string[]> = {
     "test/skill-e2e-codex-continuity.test.ts": [
         "test/helpers/autoplan-dual-voice.ts", "test/helpers/checkout-state.ts", "test/helpers/e2e-finalization.ts",
         "skills/codex/**", "bin/parax-codex.ts", "test/helpers/codex-real.ts",
+        "bin/parax-slug.ts", "bin/parax-config.ts", "lib/project-settings.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts",
     ],
     "test/skill-e2e-codex-recovery.test.ts": [
         "test/helpers/skill-coverage-registry.ts", "test/helpers/checkout-state.ts",
@@ -776,7 +782,8 @@ const suiteDependencies: Record<string, string[]> = {
         "test/helpers/transcript-analysis.ts",
         "skills/learn/**", "skills/upgrade/**", "skills/codex/**",
         "bin/parax-learning.ts", "bin/parax-upgrade-check.ts", "bin/parax-codex.ts",
-        "test/helpers/support-e2e-cases.ts",
+        "test/helpers/support-e2e-cases.ts", "test/helpers/fixture-dirs.ts", "test/helpers/command-file-operands.ts",
+        "lib/runtime-ownership.ts", "lib/project-settings.ts", "lib/branch-policy.ts",
         "bin/parax-config.ts", "bin/parax-slug.ts",
         "lib/jsonl-store.ts", "lib/file-transaction.ts",
     ],

@@ -219,7 +219,7 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     );
   });
 
-  test("reports a newer fake registry version and caches it under the state root", () => {
+  test("reports a newer release version and caches it under the state root", () => {
     const r = run([], {RELEASE_VERSION: "1.3.0"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.3.0\n");

@@ -869,8 +869,8 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
         skill: "upgrade",
         kind: "cli-integration",
         testFile: "test/upgrade-check.test.ts",
-        testName: "reports a newer fake registry version and caches it under the state root",
-        observable: "The real upgrade checker reports a newer version and writes only the isolated HOME cache",
+        testName: "reports a newer release version and caches it under the state root",
+        observable: "The upgrade checker reports the newer release and caches it under PARAX_STATE_ROOT, leaving the default HOME cache absent.",
     },
     {
         skill: "upgrade",
@@ -994,9 +994,9 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "codex",
         kind: "cli-integration",
-        testFile: "test/codex-adapter-runtime-checks.test.ts",
-        testName: "run mode uses the read-only sandbox and repository root",
-        observable: "A fake Codex captures the real argv and confirms that read-only sandbox and repository root are passed through",
+        testFile: "test/codex-adapter-decision-branches.test.ts",
+        testName: "run sends the prompt through the production read-only argv with cached search",
+        observable: "The run subcommand sends the prompt on stdin and passes the repository root, read-only sandbox and cached web search in the Codex argv.",
     },
     {
         skill: "codex",

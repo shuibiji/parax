@@ -139,9 +139,10 @@ describe("paid test selection by changed files", () => {
                 "test/skill-e2e-codex-real.test.ts",
                 "test/skill-e2e-design-consultation.test.ts",
                 "test/skill-e2e-plan-design-review.test.ts",
+                ...(["hosts/index.ts", "hosts/codex.ts"].includes(path) ? ["test/skill-e2e-upgrade.test.ts"] : []),
             ]);
         }
-        expect(selectTests(["hosts/claude.ts"]).selected).toEqual(["test/skill-e2e-carve-ab.test.ts"]);
+        expect(selectTests(["hosts/claude.ts"]).selected).toEqual(["test/skill-e2e-upgrade.test.ts", "test/skill-e2e-carve-ab.test.ts"]);
         expect(selectTests(["scripts/host-docs.ts"]).selected.sort()).toEqual([
             "test/skill-e2e-careful-activation.test.ts",
             "test/skill-e2e-carve-ab.test.ts",
@@ -328,7 +329,7 @@ describe("paid test selection by changed files", () => {
         const file = "test/skill-e2e-context-checkpoint.test.ts";
         for (const dependency of [
             "bin/parax-context-checkpoint.ts", "bin/parax-slug.ts",
-            "lib/context-checkpoint.ts", "lib/file-transaction.ts", file,
+            "lib/context-checkpoint.ts", "lib/file-transaction.ts", "lib/project-settings.ts", "test/helpers/command-file-operands.ts", file,
         ]) {
             const result = selectTests([dependency]);
             expect(result.selected).toContain(file);
@@ -373,9 +374,25 @@ describe("paid test selection by changed files", () => {
         expect(selectTests(["README.md"]).selected).not.toContain(file);
     });
 
+    test("selects learning, Codex and upgrade suites for changes to their runtime dependencies", () => {
+        for (const [suite, paths] of [
+            ["learning-consumption", ["lib/jsonl-store.ts", "lib/file-transaction.ts"]],
+            ["codex-continuity", ["bin/parax-slug.ts", "bin/parax-config.ts", "lib/project-settings.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts"]],
+            ["codex-real", ["lib/jsonl-store.ts"]],
+            ["upgrade", ["bin/parax-config.ts", "lib/file-transaction.ts", "lib/project-settings.ts", "lib/branch-policy.ts",
+                "bin/parax-browser.ts", "bin/parax-slug.ts", "lib/browser-daemon-client.ts", "lib/browser-state.ts", "lib/browser-setup.ts",
+                "lib/browser-daemon.ts", "lib/browser-manager.ts"]],
+        ] as const) {
+            for (const path of paths) {
+                expect(selectTests([path]).selected, path).toContain(`test/skill-e2e-${suite}.test.ts`);
+            }
+        }
+    });
+
     test("selects support workflows through shared runtime dependencies and their own test file", () => {
         const file = "test/skill-e2e-support-workflows.test.ts";
-        for (const dependency of ["bin/parax-slug.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts", file]) {
+        for (const dependency of ["bin/parax-slug.ts", "lib/jsonl-store.ts", "lib/file-transaction.ts", "test/helpers/fixture-dirs.ts",
+            "test/helpers/command-file-operands.ts", "lib/runtime-ownership.ts", "lib/project-settings.ts", "lib/branch-policy.ts", file]) {
             expect(selectTests([dependency]).selected).toContain(file);
         }
     });
