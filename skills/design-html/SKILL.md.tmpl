@@ -6,6 +6,8 @@ description: |
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - AskUserQuestion
@@ -21,8 +23,8 @@ metadata:
 
 {{PREAMBLE}}
 
-Build one working page for the current task from an exact selected source. This skill can run
-standalone or as an explicit optional step of `/plan-design-review`.
+Build one working page for the current task from an exact selected source. Run this skill independently,
+including when the user accepts a recommendation from `/parax:plan-design-review`.
 
 {{PRIOR_LEARNINGS}}
 
@@ -76,6 +78,6 @@ Report the actual paths, pending project writes and checks that ran.
 
 Use all three sections at their specified stages: Read linked sections when supplied, or use
 their inline content. Confirm accurate source consumption, generation, real rendering,
-four-width checks, approval, metadata/content readback and the chosen delivery action.
+four-width checks, approval, the save receipt and the chosen delivery action.
 
 {{CAPTURE_LEARNINGS}}

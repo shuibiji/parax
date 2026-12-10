@@ -56,6 +56,21 @@ describe("standalone Pretext artifact", () => {
         expect(output).not.toMatch(/(?:esm\.sh|unpkg|jsdelivr|<script[^>]+src=)[^\n]*/i);
     });
 
+    test("renders a template larger than eight MiB using the runtime bundle", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-pretext-large-"));
+        roots.push(root);
+        const source = join(root, "template.html");
+        const target = join(root, "output.html");
+        const body = "<!doctype html><main>" + "x".repeat(8 * 1024 * 1024) + "</main>";
+        const footer = "<footer>Queue</footer>";
+        writeFileSync(source, body + PRETEXT_HTML_SENTINEL + footer);
+        const run = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-design-html.ts"), "inline", source, target], {
+            env: {...process.env, PARAX_ROOT: root}, stdout: "pipe", stderr: "pipe",
+        });
+        expect(run.exitCode, run.stderr.toString()).toBe(0);
+        expect(readFileSync(target, "utf8")).toBe(`${body}<script data-parax-pretext="0.0.8">\n${readFileSync(BUNDLE, "utf8")}</script>${footer}`);
+    });
+
     test("rejects a missing or duplicate marker and a bundle that would close the script", () => {
         const bundle = readFileSync(BUNDLE, "utf8");
         expect(() => inlinePretextHtml(template(""), bundle)).toThrow(/exactly one/i);
@@ -64,7 +79,7 @@ describe("standalone Pretext artifact", () => {
         expect(() => inlinePretextHtml(template(), `${bundle}\n// </script>`)).toThrow(/cannot be embedded safely/i);
     });
 
-    test("writes the same production output atomically", () => {
+    test("replaces the sentinel with the committed script in the target file", () => {
         const root = mkdtempSync(join(tmpdir(), "parax-pretext-html-"));
         roots.push(root);
         const source = join(root, "template.html");
@@ -72,10 +87,7 @@ describe("standalone Pretext artifact", () => {
         writeFileSync(source, template());
         const result = writeStandalonePretextHtml({templatePath: source, targetPath: target, bundlePath: BUNDLE});
         expect(result).toEqual({targetPath: target, pretextVersion: "0.0.8"});
-        const output = readFileSync(target, "utf8");
-        expect(output).toBe(inlinePretextHtml(template(), readFileSync(BUNDLE, "utf8")));
-        expect(writeStandalonePretextHtml({templatePath: source, targetPath: target, bundlePath: BUNDLE}))
-            .toEqual(result);
-        expect(readFileSync(target, "utf8")).toBe(output);
+        const script = `<script data-parax-pretext="0.0.8">\n${readFileSync(BUNDLE, "utf8")}</script>`;
+        expect(readFileSync(target, "utf8")).toBe(template(script));
     });
 });

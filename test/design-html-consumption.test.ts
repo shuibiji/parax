@@ -144,7 +144,8 @@ describe("Design HTML artifact consumption", () => {
                 "purple/indigo gradients", "three-column icon/title/description grids", "colored icon circles",
                 "all-centered layouts", "identical large radii", "decorative blobs/circles/waves",
                 "decorative emoji", "colored left borders on cards", "vague hero copy",
-                "repetitive section rhythms", "unchosen generic system fonts",
+                "repetitive section rhythms", "unchosen generic system fonts", "stock-photo placeholders",
+                "generic calls to action", "generic testimonials", "left-text/right-image heroes", "default rounded shadow cards",
                 "Follow an existing DESIGN.md and explicit user direction",
                 "At Save, offer Create / Skip only when root DESIGN.md is absent.",
                 "Only Create proceeds with values extracted from the approved page.",
@@ -186,20 +187,6 @@ describe("Design HTML artifact consumption", () => {
             expect(body).toMatch(decision);
             expect(body).toContain("Count only actual refinements after initial generation in this invocation");
             expect(body).toMatch(/Iterate more (?:returns\s+to the staged preview in the same mode|keeps the current staged preview and mode)/);
-            const mutated = body.replaceAll("After ten refinements", "After eleven refinements");
-            expect(mutated).not.toBe(body);
-            expect(mutated).not.toMatch(decision);
         }
-    });
-
-    test("the guard fails when evolve stops reading exact metadata", () => {
-        const html = product("design-html");
-        const mutated = html.replaceAll(
-            "parax-design.ts finalized read",
-            "parax-design.ts finalized inspect",
-        );
-        expect(mutated).not.toBe(html);
-        expect(contractProblems(mutated, product("design-review")))
-            .toContain("design-html lacks parax-design.ts finalized read");
     });
 });

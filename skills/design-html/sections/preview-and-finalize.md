@@ -21,11 +21,11 @@ page's CSS variables, font families and weights, palette, spacing, radii and sha
 system for separate approval. Keep a successful `canonical` readback, or complete only the missing
 readback. A skipped, failed or pending export leaves the approved page available for independent save.
 
-Save the approved staged file with only the sources actually used. Compare the writer's `designDir`,
-ten metadata fields and full `content` to this draft's inputs and approved source. Deliver the exact
-directory and `metadata.html_file` on a match; do not issue a second read on success. Report a clear
-failure without delivering an old file; keep any completed system export. Only an unclear result
-needs `finalized read` of that directory; reuse a matching receipt without rewriting.
+Save the approved staged file with only the sources actually used. The receipt contains `designDir`,
+ten metadata fields and full `content`. On success, deliver this draft's directory and `metadata.html_file`
+from the receipt. Report a clear failure without delivering an old file; keep any completed system export.
+Only an unclear result needs `finalized read` of that directory. Compare the returned metadata and content
+to the approved draft and reuse a match without rewriting.
 
 Follow the selected next step; ask Copy / Iterate / Done only if undecided. For Copy, show the proposed
 file or read the existing target and show the change; obtain separate approval for that exact write.

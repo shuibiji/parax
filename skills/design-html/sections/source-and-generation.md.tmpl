@@ -13,9 +13,11 @@ as a proposal and `approvedDesignDirection` as the agreed direction. For the app
 fails or the pixels conflict with the record, explain the discrepancy, drop that visual reference
 and continue with the valid Plan text. Do not substitute the directory's current approval or edit the Plan.
 
-Only for a selected Plan, read an explicitly supplied direction with `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact-path>"`.
-Otherwise run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest`; read the returned path or skip
-`PLAN_DIRECTION=none`. Report a read or lookup error and continue work independent of that direction.
+Look up a direction only for a selected formal Plan:
+- With an exact direction path, run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact-path>"`.
+- Without one, run `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest`; read the returned path or skip `PLAN_DIRECTION=none`.
+
+Report a read or lookup error and continue work independent of that direction.
 Skip an unrelated direction without asking. Apply relevant Vision, Accepted Scope and reasons;
 Deferred and Skipped are outside scope, Reviewer Concerns are risks. For conflicting sources actually
 being combined, use the user's existing decision; ask with paths and intended uses only if unresolved.
@@ -41,9 +43,9 @@ standard template. Keep the page's identity, visual anchor, scannable headings a
 per section. Cards need useful grouping or interaction; motion must support hierarchy or atmosphere,
 and the design should still work without decorative shadows. For marketing pages, keep a clear
 first-screen action and purposeful imagery; for app UI, favor readable density and task-focused copy.
-Check all eleven template-like patterns: purple/indigo gradients, three-column icon/title/description grids,
+Check these sixteen template-like patterns: purple/indigo gradients, three-column icon/title/description grids,
 colored icon circles, all-centered layouts, identical large radii, decorative blobs/circles/waves,
 decorative emoji, colored left borders on cards, vague hero copy, repetitive section rhythms,
-and unchosen generic system fonts. Avoid stock-photo placeholders, generic calls to action or testimonials,
-left-text/right-image heroes and default rounded shadow cards unless the source calls for them.
+unchosen generic system fonts, stock-photo placeholders, generic calls to action, generic testimonials,
+left-text/right-image heroes and default rounded shadow cards.
 Do not introduce these by default or remove a user's deliberate choice.

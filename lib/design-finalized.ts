@@ -2,7 +2,7 @@
  * @fileoverview 按界面和日期保存、读取与列出设计成品
  */
 
-import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync} from "node:fs";
+import {existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync} from "node:fs";
 import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
@@ -25,7 +25,7 @@ export interface FinalizedDesignInput {
     source_mockup: string | null;
     source_plan: string | null;
     mode: (typeof MODES)[number];
-    pretext_tier: string;
+    pretext_tier: (typeof PRETEXT_TIERS)[number];
     framework: keyof typeof EXTENSIONS;
     iterations: number;
     screen: string;
@@ -67,7 +67,7 @@ function readContent(path: string): string {
     if (!isAbsolute(path) || path !== resolve(path) || !lstatSync(path).isFile()) {
         throw new Error(`finalized design requires an exact regular file: ${path}`);
     }
-    const content = new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(path));
+    const content = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(readFileSync(path));
     if (!content.trim() || content.includes("\0")) {
         throw new Error(`finalized design content is empty or invalid: ${path}`);
     }
@@ -127,7 +127,7 @@ export function prepareFinalizedDesign(stateRoot: string, slug: string, screen: 
     if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(screen)) {
         throw new Error("design screen must use lowercase words separated by hyphens");
     }
-    const date = new Date().toISOString().slice(0, 10).replaceAll("-", "");
+    const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
     const designDir = join(resolve(stateRoot), "projects", safeSlug(slug), "designs", `${screen}-${date}`);
     mkdirSync(designDir, {recursive: true});
     checkDirectory(designDir);
@@ -139,8 +139,7 @@ export function prepareFinalizedDesign(stateRoot: string, slug: string, screen: 
  * @param designDir 成品所在目录
  */
 function readFinalizedUnlocked(designDir: string): ListedFinalizedDesign {
-    checkDirectory(designDir);
-    const value = fieldsOf(JSON.parse(readContent(join(designDir, "finalized.json"))), METADATA_FIELDS);
+    const value = fieldsOf(JSON.parse(readContent(join(designDir, "finalized.json")).replace(/^\uFEFF/, "")), METADATA_FIELDS);
     const input = parseInput(Object.fromEntries(INPUT_FIELDS.map((key) => [key, value[key]])));
     if (typeof value.html_file !== "string" || dirname(value.html_file) !== designDir
         || !(EXTENSIONS[input.framework] as readonly string[]).some((extension) => basename(value.html_file as string) === `finalized.${extension}`)
@@ -163,7 +162,7 @@ export function readFinalizedDesign(designDir: string): ListedFinalizedDesign {
 }
 
 /**
- * 保存用户确认的成品并回读实际内容
+ * 保存用户确认的成品并返回本次写入的内容
  * @param options 准确目录、语义输入、成品源文件和当前分支
  */
 export function writeFinalizedDesign(options: {
@@ -177,9 +176,6 @@ export function writeFinalizedDesign(options: {
     if (input.source_mockup !== null && (!lstatSync(input.source_mockup).isFile() || readImageMetadata(input.source_mockup).mimeType !== "image/png")) {
         throw new Error("finalized source_mockup must be a PNG");
     }
-    if (input.source_plan !== null) {
-        readContent(input.source_plan);
-    }
     const extension = extname(options.stagedPath).slice(1);
     if (!(EXTENSIONS[input.framework] as readonly string[]).includes(extension)
         || !options.branch.trim() || basename(options.designDir).slice(0, -9) !== input.screen) {
@@ -189,9 +185,6 @@ export function writeFinalizedDesign(options: {
     const htmlFile = join(options.designDir, `finalized.${extension}`);
     const path = join(options.designDir, "finalized.json");
     return withFileLock(path, "finalized design write", () => {
-        if (existsSync(path)) {
-            readFinalizedUnlocked(options.designDir);
-        }
         const metadata: FinalizedDesignMetadata = {
             source_mockup: input.source_mockup,
             source_plan: input.source_plan,
@@ -206,11 +199,17 @@ export function writeFinalizedDesign(options: {
         };
         writeFileAtomic(htmlFile, content);
         writeFileAtomic(path, `${JSON.stringify(metadata, null, 2)}\n`);
-        const written = readFinalizedUnlocked(options.designDir);
-        if (written.content !== content || JSON.stringify(written.metadata) !== JSON.stringify(metadata)) {
-            throw new Error("finalized design readback does not match the written content");
+        // 同一界面当天只保留当前格式的成品
+        for (const ext of Object.values(EXTENSIONS).flat()) {
+            if (ext !== extension) {
+                try {
+                    rmSync(join(options.designDir, `finalized.${ext}`), {force: true});
+                } catch (error) {
+                    console.warn(`Could not remove finalized.${ext}: ${(error as Error).message}`);
+                }
+            }
         }
-        return written;
+        return {designDir: options.designDir, metadata, content};
     });
 }
 

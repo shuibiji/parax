@@ -15,6 +15,7 @@ type PackageManager = "bun" | "pnpm" | "yarn" | "npm";
 // 包管理器对应的锁文件
 const LOCKS: Array<{manager: PackageManager; file: string}> = [
     {manager: "bun", file: "bun.lock"},
+    {manager: "bun", file: "bun.lockb"},
     {manager: "pnpm", file: "pnpm-lock.yaml"},
     {manager: "yarn", file: "yarn.lock"},
     {manager: "npm", file: "package-lock.json"},
@@ -63,10 +64,10 @@ function packageManager(packageDir: string): {manager: PackageManager; lockPath:
     const root = parse(current).root;
     while (true) {
         const found = LOCKS.filter(({file}) => existsSync(join(current, file)));
-        if (found.length > 1) {
+        if (new Set(found.map(({manager}) => manager)).size > 1) {
             throw new Error(`multiple package-manager locks found in ${current}`);
         }
-        if (found.length === 1) {
+        if (found.length > 0) {
             return {manager: found[0]!.manager, lockPath: join(current, found[0]!.file)};
         }
         if (current === root) {
@@ -74,7 +75,7 @@ function packageManager(packageDir: string): {manager: PackageManager; lockPath:
         }
         current = dirname(current);
     }
-    throw new Error(`cannot determine package manager from ${packageDir}; a lockfile is required`);
+    return {manager: "npm", lockPath: join(packageDir, "package-lock.json")};
 }
 
 /**
@@ -96,6 +97,44 @@ function manifest(path: string): Record<string, unknown> {
 }
 
 /**
+ * 核对锁条目所指工作区的包名与版本
+ * @param dir 链接目标目录
+ */
+function linkedPretext(dir: string): boolean {
+    const path = join(dir, "package.json");
+    if (!existsSync(path)) {
+        return false;
+    }
+    const target = manifest(path);
+    return target.name === "@chenglou/pretext" && target.version === PRETEXT_VERSION;
+}
+
+/**
+ * 核对 Bun 输出的直接依赖版本或工作区目标
+ * @param entry 已选依赖条目
+ * @param root 锁文件所在目录
+ */
+function binaryPretextEntry(entry: string, root: string): boolean {
+    const prefix = "@chenglou/pretext@workspace:";
+    return entry === `@chenglou/pretext@${PRETEXT_VERSION}`
+        || (entry.startsWith(prefix) && linkedPretext(join(root, entry.slice(prefix.length))));
+}
+
+/**
+ * 核对 Yarn 锁条目的请求版本和解析版本
+ * @param lock Yarn 锁正文
+ */
+function yarnPinned(lock: string): boolean {
+    return lock.split(/\r?\n(?=\S)/).some((block) => {
+        const [header, ...fields] = block.split(/\r?\n/);
+        const selectors = header!.replace(/:$/, "").replaceAll('"', "").split(/,\s*/);
+        return selectors.some((selector) => selector === `@chenglou/pretext@${PRETEXT_VERSION}`
+            || selector === `@chenglou/pretext@npm:${PRETEXT_VERSION}`)
+            && fields.some((field) => /^  version:? ["']?([^"'\s]+)["']?$/.exec(field)?.[1] === PRETEXT_VERSION);
+    });
+}
+
+/**
  * 检查清单和锁文件中的 Pretext 版本
  * @param manifestPath 包清单路径
  * @param lockPath 锁文件路径
@@ -106,14 +145,34 @@ function pinned(manifestPath: string, lockPath: string): boolean {
     const dependencies = pkg.dependencies;
     const exact = typeof dependencies === "object" && dependencies !== null && !Array.isArray(dependencies)
         && (dependencies as Record<string, unknown>)["@chenglou/pretext"] === PRETEXT_VERSION;
-    if (!exact) {
+    if (!exact || !existsSync(lockPath)) {
         return false;
     }
+    const name = basename(lockPath);
+    const root = dirname(lockPath);
+    const owner = relative(root, dirname(manifestPath)).split(sep).join("/");
+    if (name === "bun.lockb") {
+        // 无名根包按根直接依赖查锁，具名包按依赖树区分工作区
+        const args = pkg.name ? ["why", "@chenglou/pretext", "--depth", "1"] : ["pm", "ls"];
+        const result = Bun.spawnSync([process.execPath, ...args], {cwd: root, stdout: "pipe", stderr: "pipe"});
+        if (result.exitCode !== 0) {
+            throw new Error(result.stderr.toString().trim() || "could not read bun.lockb");
+        }
+        const output = result.stdout.toString();
+        if (!pkg.name) {
+            return !owner && output.split(/\r?\n/).some((line) =>
+                binaryPretextEntry(line.replace(/^[├└]── /, ""), root));
+        }
+        const requiredBy = `${pkg.name}${owner ? "@workspace" : ""} (requires ${PRETEXT_VERSION})`;
+        return output.trim().split(/\r?\n\s*\n/).some((block) => {
+            const [entry, ...dependents] = block.split(/\r?\n/);
+            return dependents.some((line) => line.replace(/^[\s│├└─]+/, "") === requiredBy)
+                && binaryPretextEntry(entry!, root);
+        });
+    }
     const lock = readFileSync(lockPath, "utf8");
-    if (basename(lockPath) === "package-lock.json") {
+    if (name === "package-lock.json") {
         const {packages} = JSON.parse(lock);
-        const root = dirname(lockPath);
-        const owner = relative(root, dirname(manifestPath)).split(sep).join("/");
         if (packages?.[owner]?.dependencies?.["@chenglou/pretext"] !== PRETEXT_VERSION) {
             return false;
         }
@@ -122,25 +181,77 @@ function pinned(manifestPath: string, lockPath: string): boolean {
             const key = relative(root, join(dir, "@chenglou/pretext")).split(sep).join("/");
             const entry = packages[key];
             if (entry) {
-                return (entry.link ? packages[entry.resolved] : entry)?.version === PRETEXT_VERSION;
+                const target = entry.link ? packages[entry.resolved] : entry;
+                return target?.version === PRETEXT_VERSION && (target.name === undefined || target.name === "@chenglou/pretext");
             }
         }
         return false;
     }
-    return lock.includes("@chenglou/pretext") && lock.includes(PRETEXT_VERSION);
+    if (name === "bun.lock") {
+        const {workspaces, packages} = Bun.JSONC.parse(lock) as {
+            workspaces: Record<string, {name?: string; version?: string; dependencies?: Record<string, string>}>;
+            packages: Record<string, string[]>;
+        };
+        const workspace = workspaces?.[owner];
+        const entry = (owner && workspace?.name ? packages?.[`${workspace.name}/@chenglou/pretext`] : undefined)
+            ?? packages?.["@chenglou/pretext"];
+        if (workspace?.dependencies?.["@chenglou/pretext"] !== PRETEXT_VERSION) {
+            return false;
+        }
+        const prefix = "@chenglou/pretext@workspace:";
+        if (entry?.[0]?.startsWith(prefix)) {
+            const linked = workspaces[entry[0].slice(prefix.length)];
+            return linked?.name === "@chenglou/pretext" && linked.version === PRETEXT_VERSION;
+        }
+        return entry?.[0] === `@chenglou/pretext@${PRETEXT_VERSION}`;
+    }
+    if (name === "pnpm-lock.yaml") {
+        // 单包锁的直接依赖在顶层，工作区锁按 importer 分组
+        type Importer = {specifiers?: Record<string, string>; dependencies?: Record<string, string | {specifier: string; version: string}>};
+        const parsed = Bun.YAML.parse(lock) as Importer & {importers?: Record<string, Importer>; packages?: Record<string, unknown>};
+        const importer = parsed.importers?.[owner || "."] ?? (owner ? undefined : parsed);
+        const entry = importer?.dependencies?.["@chenglou/pretext"];
+        const specifier = typeof entry === "string" ? importer?.specifiers?.["@chenglou/pretext"] : entry?.specifier;
+        const version = typeof entry === "string" ? entry : entry?.version;
+        if (specifier !== PRETEXT_VERSION || !version) {
+            return false;
+        }
+        if (version.startsWith("link:")) {
+            return linkedPretext(join(dirname(manifestPath), version.slice(5)));
+        }
+        const key = `@chenglou/pretext@${PRETEXT_VERSION}`;
+        return version === PRETEXT_VERSION && [key, `/${key}`, `/@chenglou/pretext/${PRETEXT_VERSION}`]
+            .some((candidate) => Object.hasOwn(parsed.packages ?? {}, candidate));
+    }
+    if (/^__metadata:/m.test(lock)) {
+        const entries = Bun.YAML.parse(lock) as Record<string, {
+            resolution?: string; version?: string; dependencies?: Record<string, string>;
+        }>;
+        const workspace = Object.values(entries).find((entry) => entry.resolution?.endsWith(`@workspace:${owner || "."}`));
+        const spec = workspace?.dependencies?.["@chenglou/pretext"];
+        return (spec === PRETEXT_VERSION || spec === `npm:${PRETEXT_VERSION}`)
+            && Object.entries(entries).some(([key, entry]) => key.split(", ").includes(`@chenglou/pretext@npm:${PRETEXT_VERSION}`)
+                && entry.version === PRETEXT_VERSION);
+    }
+    return yarnPinned(lock);
 }
 
 /**
  * 检查业务包能否导入已安装的固定版本
  * @param packageDir 业务包目录
+ * @param lockPath 业务包使用的锁文件
  */
-function canImportPretext(packageDir: string): boolean {
-    const search = createRequire(join(packageDir, "package.json")).resolve.paths("@chenglou/pretext")!;
-    const installedManifest = search.map((dir) => join(dir, "@chenglou/pretext/package.json")).find((path) => existsSync(path));
-    if (!installedManifest || manifest(installedManifest).version !== PRETEXT_VERSION) {
-        return false;
-    }
-    return Bun.spawnSync([process.execPath, "--no-install", "-e", 'await import("@chenglou/pretext")'], {
+function canImportPretext(packageDir: string, lockPath: string): boolean {
+    const pnp = basename(lockPath) === "yarn.lock" && existsSync(join(dirname(lockPath), ".pnp.cjs"));
+    const runtime = pnp ? ["yarn", "node"] : [process.execPath, "--no-install"];
+    const probe = `const pkg = require("@chenglou/pretext/package.json");
+if (pkg.name !== "@chenglou/pretext" || pkg.version !== "${PRETEXT_VERSION}") {
+    process.exit(1);
+}
+import("@chenglou/pretext").catch(() => {
+    process.exitCode = 1;
+});`;
+    return Bun.spawnSync([...runtime, "-e", probe], {
         cwd: packageDir,
         stdout: "ignore",
         stderr: "ignore",
@@ -160,7 +271,7 @@ function inspect(from: string) {
         ...owner,
         ...selected,
         locked,
-        installed: locked && canImportPretext(owner.dir),
+        installed: locked && canImportPretext(owner.dir, selected.lockPath),
     };
 }
 
@@ -180,7 +291,6 @@ function install(from: string) {
             version: PRETEXT_VERSION,
         };
     }
-    const beforeLock = readFileSync(state.lockPath, "utf8");
     const result = Bun.spawnSync([state.manager, ...COMMANDS[state.manager]], {
         cwd: state.dir,
         env: process.env,
@@ -193,14 +303,12 @@ function install(from: string) {
             `${state.manager} failed to install Pretext: ${result.stderr.toString().trim() || `exit ${result.exitCode}`}`,
         );
     }
-    if (!pinned(state.manifestPath, state.lockPath)) {
+    const final = inspect(from);
+    if (!final.locked) {
         throw new Error("Pretext install did not produce the exact direct dependency and lock entry");
     }
-    if (!canImportPretext(state.dir)) {
+    if (!final.installed) {
         throw new Error(`Pretext cannot be resolved from ${state.dir} after installation`);
-    }
-    if (!state.locked && readFileSync(state.lockPath, "utf8") === beforeLock) {
-        throw new Error("Pretext install did not update the package-manager lockfile");
     }
     return {
         changed: true,
@@ -212,23 +320,13 @@ function install(from: string) {
 }
 
 /**
- * 执行 Pretext 检查或安装命令
+ * 执行 Pretext 安装命令
  * @returns 进程退出码
  */
 function main(): number {
     const [command, from, ...rest] = process.argv.slice(2);
-    if ((command !== "check" && command !== "install") || !from || rest.length > 0) {
-        throw new Error("usage: parax-pretext-install.ts <check|install> <source-path>");
-    }
-    if (command === "check") {
-        const state = inspect(from);
-        process.stdout.write(`${JSON.stringify({
-            installed: state.installed,
-            manager: state.manager,
-            packageDir: state.dir,
-            version: PRETEXT_VERSION,
-        })}\n`);
-        return state.installed ? 0 : 3;
+    if (command !== "install" || !from || rest.length > 0) {
+        throw new Error("usage: parax-pretext-install.ts install <source-path>");
     }
     process.stdout.write(`${JSON.stringify(install(from))}\n`);
     return 0;

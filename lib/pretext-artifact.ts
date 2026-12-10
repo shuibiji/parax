@@ -9,8 +9,6 @@ import {PRETEXT_VERSION} from "./pretext-contract.ts";
 
 // 标记模板中的 Pretext 内联位置
 export const PRETEXT_HTML_SENTINEL = "<!-- PARAX_PRETEXT_BUNDLE -->";
-// 限制独立 HTML 模板大小
-const MAX_TEMPLATE_BYTES = 8 * 1024 * 1024;
 
 /**
  * 把 Pretext 资源内联到 HTML 模板的唯一标记处
@@ -19,9 +17,6 @@ const MAX_TEMPLATE_BYTES = 8 * 1024 * 1024;
  * @returns 完成资源内联的 HTML
  */
 export function inlinePretextHtml(template: string, bundle: string): string {
-    if (Buffer.byteLength(template) > MAX_TEMPLATE_BYTES) {
-        throw new Error("standalone HTML template is too large");
-    }
     if (/<\/script/i.test(bundle)) {
         throw new Error("Pretext bundle cannot be embedded safely in a script element");
     }
@@ -52,8 +47,6 @@ export function writeStandalonePretextHtml(options: {
         readFileSync(options.templatePath, "utf8"),
         readFileSync(options.bundlePath, "utf8"),
     );
-    if (!existsSync(options.targetPath) || readFileSync(options.targetPath, "utf8") !== output) {
-        writeFileAtomic(options.targetPath, output);
-    }
+    writeFileAtomic(options.targetPath, output);
     return {targetPath: options.targetPath, pretextVersion: PRETEXT_VERSION};
 }

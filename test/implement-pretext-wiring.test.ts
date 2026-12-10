@@ -2,13 +2,35 @@
  * @fileoverview 验证 Implement 安装 Pretext 依赖及对应锁文件
  */
 import {afterEach, describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-pretext-install.ts");
 const roots: string[] = [];
+
+/**
+ * 构造含目标包与另一版本相同的依赖的锁文件
+ * @param manager 包管理器
+ * @param version 目标包的锁定版本
+ */
+function lockText(manager: "bun" | "pnpm" | "yarn" | "npm", version = "0.0.8"): string {
+    const dependencies = {"@chenglou/pretext": "0.0.8"};
+    switch (manager) {
+        case "bun":
+            return JSON.stringify({workspaces: {"": {dependencies}}, packages: {
+                "@chenglou/pretext": [`@chenglou/pretext@${version}`], other: ["other@0.0.8"],
+            }});
+        case "pnpm":
+            return `lockfileVersion: '9.0'\nimporters:\n  .:\n    dependencies:\n      '@chenglou/pretext':\n        specifier: 0.0.8\n        version: ${version}\npackages:\n  '@chenglou/pretext@${version}': {}\n  other@0.0.8: {}\n`;
+        case "yarn":
+            return `"@chenglou/pretext@0.0.8", "@chenglou/pretext@^0.0.8":\n  version "${version}"\n\nother@0.0.8:\n  version "0.0.8"\n`;
+        case "npm":
+            return JSON.stringify({name: "fixture", lockfileVersion: 3, packages: {"": {name: "fixture", dependencies},
+                "node_modules/@chenglou/pretext": {version, resolved: `https://registry.npmjs.org/@chenglou/pretext/-/pretext-${version}.tgz`}}});
+    }
+}
 
 /**
  * 创建包管理器安装夹具
@@ -39,9 +61,7 @@ function fixture(manager: "bun" | "pnpm" | "yarn" | "npm") {
         "fs.mkdirSync('node_modules/@chenglou/pretext', {recursive: true});",
         "fs.writeFileSync('node_modules/@chenglou/pretext/package.json', JSON.stringify({name: '@chenglou/pretext', version: '0.0.8'}));",
         "fs.writeFileSync('node_modules/@chenglou/pretext/index.js', 'exports.ready = true;\\n');",
-        manager === "npm"
-            ? "fs.writeFileSync('package-lock.json', JSON.stringify({lockfileVersion: 3, packages: {'': {dependencies: pkg.dependencies}, 'node_modules/@chenglou/pretext': {version: '0.0.8'}}}));"
-            : `fs.writeFileSync(path.join(process.cwd(), ${JSON.stringify(lockName)}), '@chenglou/pretext 0.0.8\\n');`,
+        `fs.writeFileSync(${JSON.stringify(lockName)}, ${JSON.stringify(lockText(manager))});`,
         "fs.writeFileSync(process.env.STUB_LOG, JSON.stringify(process.argv.slice(2)));",
     ].join("\n"));
     chmodSync(stub, 0o755);
@@ -51,11 +71,10 @@ function fixture(manager: "bun" | "pnpm" | "yarn" | "npm") {
 /**
  * 执行 Pretext 安装命令
  * @param fx 安装夹具
- * @param command CLI 动作
  * @returns 命令结果
  */
-function run(fx: ReturnType<typeof fixture>, command = "install") {
-    const child = Bun.spawnSync([process.execPath, CLI, command, fx.source], {
+function run(fx: ReturnType<typeof fixture>) {
+    const child = Bun.spawnSync([process.execPath, CLI, "install", fx.source], {
         cwd: fx.project,
         env: {...process.env, PATH: `${fx.bin}:${process.env.PATH}`, STUB_LOG: fx.log},
         stdout: "pipe",
@@ -88,17 +107,81 @@ describe("Implement Pretext dependency handoff", () => {
             expect(JSON.parse(readFileSync(fx.log, "utf8"))).toEqual(expected);
             const pkg = JSON.parse(readFileSync(join(fx.project, "package.json"), "utf8"));
             expect(pkg.dependencies["@chenglou/pretext"]).toBe("0.0.8");
-            const lock = readFileSync(join(fx.project, fx.lockName), "utf8");
-            if (manager === "npm") {
-                expect(JSON.parse(lock).packages["node_modules/@chenglou/pretext"].version).toBe("0.0.8");
-            } else {
-                expect(lock).toContain("@chenglou/pretext 0.0.8");
-            }
             expect(JSON.parse(result.stdout)).toMatchObject({changed: true, manager, version: "0.0.8"});
+            const again = run(fx);
+            expect(again.exitCode, again.stderr).toBe(0);
+            expect(JSON.parse(again.stdout).changed).toBe(false);
         });
+        if (manager !== "npm") {
+            test(`${manager} repairs the target entry despite another package at the pinned version`, () => {
+                const fx = fixture(manager);
+                expect(run(fx).exitCode).toBe(0);
+                writeFileSync(join(fx.project, fx.lockName), lockText(manager, "0.0.7"));
+                rmSync(fx.log);
+                const repaired = run(fx);
+                expect(repaired.exitCode, repaired.stderr).toBe(0);
+                expect(JSON.parse(readFileSync(fx.log, "utf8"))).toEqual(expected);
+                expect(JSON.parse(repaired.stdout).changed).toBe(true);
+            });
+        }
     }
 
-    test.each(["absent", "outdated"])('restores a %s local dependency from a pinned workspace without changing the lock', (state) => {
+    test("Yarn reads the selected workspace when another workspace uses the exact version", () => {
+        const fx = fixture("yarn");
+        expect(run(fx).exitCode).toBe(0);
+        const path = join(fx.project, fx.lockName);
+        const lock = `__metadata:\n  version: 8\n"fixture@workspace:.":\n  resolution: "fixture@workspace:."\n  dependencies:\n    "@chenglou/pretext": "npm:0.0.7"\n"other@workspace:packages/other":\n  resolution: "other@workspace:packages/other"\n  dependencies:\n    "@chenglou/pretext": "npm:0.0.8"\n"@chenglou/pretext@npm:0.0.8":\n  version: 0.0.8\n`;
+        writeFileSync(path, lock.replace("npm:0.0.7", "npm:0.0.8"));
+        const exact = run(fx);
+        expect(exact.exitCode, exact.stderr).toBe(0);
+        expect(JSON.parse(exact.stdout).changed).toBe(false);
+        writeFileSync(path, lock);
+        const repair = run(fx);
+        expect(repair.exitCode, repair.stderr).toBe(0);
+        expect(JSON.parse(repair.stdout).changed).toBe(true);
+    });
+
+    test("checks the installed version and import through the Yarn project runtime", () => {
+        const fx = fixture("yarn");
+        expect(run(fx).exitCode).toBe(0);
+        const runtime = join(fx.root, "yarn-runtime");
+        mkdirSync(runtime);
+        renameSync(join(fx.project, "node_modules"), join(runtime, "node_modules"));
+        writeFileSync(join(fx.project, ".pnp.cjs"), "");
+        const yarn = join(fx.bin, "yarn");
+        writeFileSync(yarn, `#!/bin/sh\n[ "$1" = node ] || exit 42\nshift\ncd '${runtime}' && exec node --unhandled-rejections=warn "$@"\n`);
+        const exact = run(fx);
+        expect(exact.exitCode, exact.stderr).toBe(0);
+        expect(JSON.parse(exact.stdout).changed).toBe(false);
+        rmSync(join(runtime, "node_modules/@chenglou/pretext/index.js"));
+        const broken = run(fx);
+        expect(broken.exitCode).toBe(2);
+        expect(broken.stderr).toContain("exit 42");
+    });
+
+    test("checks the package named by a pnpm workspace link", () => {
+        const fx = fixture("pnpm");
+        expect(run(fx).exitCode).toBe(0);
+        const path = join(fx.project, fx.lockName);
+        const lock = `importers:\n  .:\n    dependencies:\n      '@chenglou/pretext':\n        specifier: 0.0.8\n        version: link:../pretext\n`;
+        writeFileSync(path, lock);
+        const linked = join(fx.root, "pretext");
+        const installed = join(fx.project, "node_modules/@chenglou/pretext");
+        renameSync(installed, linked);
+        symlinkSync(linked, installed, "dir");
+        const exact = run(fx);
+        expect(exact.exitCode, exact.stderr).toBe(0);
+        expect(JSON.parse(exact.stdout).changed).toBe(false);
+        const other = join(fx.root, "other");
+        mkdirSync(other);
+        writeFileSync(join(other, "package.json"), JSON.stringify({name: "unrelated", version: "0.0.8"}));
+        writeFileSync(path, lock.replace("link:../pretext", "link:../other"));
+        const wrong = run(fx);
+        expect(wrong.exitCode, wrong.stderr).toBe(0);
+        expect(JSON.parse(wrong.stdout).changed).toBe(true);
+    });
+
+    test.each(["absent", "outdated", "no lock", "unpinned manifest"])("installs from a real offline npm workspace: %s", (state) => {
         const fx = fixture("npm");
         const local = join(fx.project, "packages", "pretext");
         mkdirSync(local, {recursive: true});
@@ -117,9 +200,16 @@ describe("Implement Pretext dependency handoff", () => {
             npm_config_fund: "false",
         };
         const options = {cwd: fx.project, env, stdout: "pipe", stderr: "pipe"} as const;
-        const prepare = Bun.spawnSync(["npm", "install", "--package-lock-only", "--ignore-scripts"], options);
-        expect(prepare.exitCode, prepare.stderr.toString()).toBe(0);
-        const lock = readFileSync(join(fx.project, fx.lockName), "utf8");
+        const path = join(fx.project, fx.lockName);
+        let lock: string | undefined;
+        if (state !== "no lock") {
+            const prepare = Bun.spawnSync(["npm", "install", "--package-lock-only", "--ignore-scripts"], options);
+            expect(prepare.exitCode, prepare.stderr.toString()).toBe(0);
+            lock = readFileSync(path, "utf8");
+        }
+        if (state === "unpinned manifest") {
+            writeFileSync(join(fx.project, "package.json"), JSON.stringify({name: "fixture", private: true, workspaces: ["packages/*"]}));
+        }
         const resolve = ["node", "-e", 'console.log(require("@chenglou/pretext").ready)'];
         if (state === "outdated") {
             const old = join(fx.project, "node_modules/@chenglou/pretext");
@@ -137,7 +227,12 @@ describe("Implement Pretext dependency handoff", () => {
         const loaded = Bun.spawnSync(resolve, options);
         expect(loaded.exitCode, loaded.stderr.toString()).toBe(0);
         expect(loaded.stdout.toString().trim()).toBe("true");
-        expect(readFileSync(join(fx.project, fx.lockName), "utf8")).toBe(lock);
+        expect(JSON.parse(install.stdout.toString())).toMatchObject({changed: true, manager: "npm"});
+        const saved = readFileSync(path, "utf8");
+        expect(JSON.parse(saved).packages[""].dependencies["@chenglou/pretext"]).toBe("0.0.8");
+        if (lock !== undefined) {
+            expect(saved).toBe(lock);
+        }
     });
 
     test("npm repairs the Pretext lock entry when another package has the required version", () => {
@@ -178,30 +273,114 @@ describe("Implement Pretext dependency handoff", () => {
         expect(JSON.parse(install.stdout.toString()).changed).toBe(true);
     });
 
-    test("an already exact dependency is an idempotent no-op", () => {
-        const fx = fixture("bun");
-        const pkgPath = join(fx.project, "package.json");
-        const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
-        pkg.dependencies = {"@chenglou/pretext": "0.0.8"};
-        writeFileSync(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
-        writeFileSync(join(fx.project, fx.lockName), "@chenglou/pretext 0.0.8\n");
-        const moduleDir = join(fx.project, "node_modules/@chenglou/pretext");
-        mkdirSync(moduleDir, {recursive: true});
-        writeFileSync(join(moduleDir, "package.json"), JSON.stringify({name: "@chenglou/pretext", version: "0.0.8"}));
-        writeFileSync(join(moduleDir, "index.js"), "exports.ready = true;\n");
+    test.each([
+        ["5.4", "specifiers:\n  '@chenglou/pretext': 0.0.8\ndependencies:\n  '@chenglou/pretext': 0.0.8", "/@chenglou/pretext/0.0.8"],
+        ["6.0", "dependencies:\n  '@chenglou/pretext':\n    specifier: 0.0.8\n    version: 0.0.8", "/@chenglou/pretext@0.0.8"],
+    ])("reads a pnpm %s standalone lock from the package root", (format, dependencies, key) => {
+        const fx = fixture("pnpm");
+        expect(run(fx).exitCode).toBe(0);
+        const path = join(fx.project, fx.lockName);
+        const lock = `lockfileVersion: '${format}'\n${dependencies}\npackages:\n  '${key}': {}\n`;
+        writeFileSync(path, lock);
+        const exact = run(fx);
+        expect(exact.exitCode, exact.stderr).toBe(0);
+        expect(JSON.parse(exact.stdout).changed).toBe(false);
+        writeFileSync(path, lock.replace(key!, key!.replace("0.0.8", "0.0.7")));
+        const repaired = run(fx);
+        expect(repaired.exitCode, repaired.stderr).toBe(0);
+        expect(JSON.parse(repaired.stdout).changed).toBe(true);
+    });
+
+    test("distinguishes an unnamed root dependency from its sibling in a binary lock", () => {
+        const fx = fixture("npm");
+        expect(run(fx).exitCode).toBe(0);
+        const app = join(fx.project, "app");
+        mkdirSync(app);
+        const dependencies = {"@chenglou/pretext": "0.0.8"};
+        const pkg = join(fx.project, "package.json");
+        writeFileSync(pkg, JSON.stringify({workspaces: ["app"]}));
+        writeFileSync(join(app, "package.json"), JSON.stringify({name: "app", dependencies}));
+        const packages = {"": {workspaces: ["app"]}, app: {name: "app", dependencies},
+            "node_modules/app": {link: true, resolved: "app"},
+            "node_modules/@chenglou/pretext": {version: "0.0.8", resolved: "https://registry.npmjs.org/@chenglou/pretext/-/pretext-0.0.8.tgz"},
+        };
+        const npmLock = join(fx.project, fx.lockName);
+        writeFileSync(npmLock, JSON.stringify({lockfileVersion: 3, packages}));
+        writeFileSync(join(fx.project, "bunfig.toml"), "[install]\nsaveTextLockfile = false\n");
+        const options = {cwd: fx.project, stdout: "pipe", stderr: "pipe"} as const;
+        const migrated = Bun.spawnSync([process.execPath, "install", "--offline", "--lockfile-only"], options);
+        expect(migrated.exitCode, migrated.stderr.toString()).toBe(0);
+        rmSync(join(fx.project, fx.lockName));
+        writeFileSync(pkg, JSON.stringify({workspaces: ["app"], dependencies}));
+        const bun = join(fx.bin, "bun");
+        writeFileSync(bun, "#!/bin/sh\nexit 42\n");
+        chmodSync(bun, 0o755);
+        const repair = run(fx);
+        expect(repair.exitCode).toBe(2);
+        expect(repair.stderr).toContain("bun failed to install Pretext: exit 42");
+        rmSync(join(fx.project, "bun.lockb"));
+        writeFileSync(npmLock, JSON.stringify({lockfileVersion: 3, packages: {...packages, "": {workspaces: ["app"], dependencies}}}));
+        const updated = Bun.spawnSync([process.execPath, "install", "--offline", "--lockfile-only"], options);
+        expect(updated.exitCode, updated.stderr.toString()).toBe(0);
+        rmSync(npmLock);
+        const exact = run(fx);
+        expect(exact.exitCode, exact.stderr).toBe(0);
+        expect(JSON.parse(exact.stdout).changed).toBe(false);
+    });
+
+    test("checks a binary lock workspace target even when the installed copy still imports", () => {
+        const fx = fixture("npm");
+        expect(run(fx).exitCode).toBe(0);
+        rmSync(join(fx.project, fx.lockName));
+        const local = join(fx.project, "local");
+        mkdirSync(local);
+        const path = join(local, "package.json");
+        writeFileSync(path, JSON.stringify({name: "@chenglou/pretext", version: "0.0.8"}));
+        writeFileSync(join(fx.project, "package.json"), JSON.stringify({name: "fixture", workspaces: ["local"], dependencies: {"@chenglou/pretext": "0.0.8"}}));
+        writeFileSync(join(fx.project, "bunfig.toml"), "[install]\nsaveTextLockfile = false\n");
+        const locked = Bun.spawnSync([process.execPath, "install", "--offline", "--lockfile-only"], {cwd: fx.project});
+        expect(locked.exitCode, locked.stderr.toString()).toBe(0);
+        const bun = join(fx.bin, "bun");
+        writeFileSync(bun, "#!/bin/sh\nexit 42\n");
+        chmodSync(bun, 0o755);
+        const ready = run(fx);
+        expect(ready.exitCode, ready.stderr).toBe(0);
+        expect(JSON.parse(ready.stdout).changed).toBe(false);
+        writeFileSync(path, JSON.stringify({name: "@chenglou/pretext", version: "0.0.7"}));
+        const stale = run(fx);
+        expect(stale.exitCode).toBe(2);
+        expect(stale.stderr).toContain("bun failed to install Pretext: exit 42");
+    });
+
+    test.each(["lock target", "installed package"])("repairs a same-version npm dependency with a renamed %s", (renamed) => {
+        const fx = fixture("npm");
+        expect(run(fx).exitCode).toBe(0);
+        const path = join(fx.project, fx.lockName);
+        const lock = JSON.parse(readFileSync(path, "utf8"));
+        const installed = "node_modules/@chenglou/pretext";
+        lock.packages[installed] = {link: true, resolved: "local"};
+        lock.packages.local = {name: renamed === "lock target" ? "unrelated" : "@chenglou/pretext", version: "0.0.8"};
+        writeFileSync(path, JSON.stringify(lock));
+        if (renamed === "installed package") {
+            writeFileSync(join(fx.project, installed, "package.json"), JSON.stringify({name: "unrelated", version: "0.0.8"}));
+        }
+        const repaired = run(fx);
+        expect(repaired.exitCode, repaired.stderr).toBe(0);
+        expect(JSON.parse(repaired.stdout).changed).toBe(true);
+    });
+
+    test("reads a real binary Bun lock and reuses the installed dependency", () => {
+        const fx = fixture("npm");
+        expect(run(fx).exitCode).toBe(0);
+        writeFileSync(join(fx.project, "bunfig.toml"), "[install]\nsaveTextLockfile = false\n");
+        const migrated = Bun.spawnSync([process.execPath, "install", "--offline", "--lockfile-only"], {
+            cwd: fx.project, stdout: "pipe", stderr: "pipe",
+        });
+        expect(migrated.exitCode, migrated.stderr.toString()).toBe(0);
+        expect(existsSync(join(fx.project, "bun.lockb"))).toBe(true);
+        rmSync(join(fx.project, fx.lockName));
         const result = run(fx);
         expect(result.exitCode, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toMatchObject({changed: false, manager: "bun"});
-        expect(existsSync(fx.log)).toBe(false);
-    });
-
-    test("check mode reports missing handoff without changing the package", () => {
-        const fx = fixture("npm");
-        const before = readFileSync(join(fx.project, "package.json"), "utf8");
-        const result = run(fx, "check");
-        expect(result.exitCode).toBe(3);
-        expect(JSON.parse(result.stdout)).toMatchObject({installed: false, manager: "npm"});
-        expect(readFileSync(join(fx.project, "package.json"), "utf8")).toBe(before);
-        expect(existsSync(fx.log)).toBe(false);
     });
 });

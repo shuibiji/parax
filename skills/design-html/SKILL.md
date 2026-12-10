@@ -4,6 +4,8 @@ description: Turns one approved direction, Plan, image, prototype, or descriptio
 allowed-tools:
   - Bash
   - Read
+  - Glob
+  - Grep
   - Write
   - Edit
   - AskUserQuestion
@@ -321,8 +323,8 @@ If you already tried to log a finding this session, use that result instead of l
 
 If this skill includes an EXIT PLAN MODE GATE, follow its conditions before leaving plan mode.
 
-Build one working page for the current task from an exact selected source. This skill can run
-standalone or as an explicit optional step of `/plan-design-review`.
+Build one working page for the current task from an exact selected source. Run this skill independently,
+including when the user accepts a recommendation from `/parax:plan-design-review`.
 
 _Prior learnings_: search this project's learnings:
 
@@ -906,7 +908,7 @@ Report the actual paths, pending project writes and checks that ran.
 
 Use all three sections at their specified stages: Read linked sections when supplied, or use
 their inline content. Confirm accurate source consumption, generation, real rendering,
-four-width checks, approval, metadata/content readback and the chosen delivery action.
+four-width checks, approval, the save receipt and the chosen delivery action.
 
 _Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 

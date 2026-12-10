@@ -1,8 +1,8 @@
 /**
  * @fileoverview 验证设计成品的十字段结构、源码回读和本轮迭代
  */
-import {afterEach, describe, expect, test} from "bun:test";
-import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
+import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -55,7 +55,33 @@ describe("finalized design", () => {
         expect(result.content).toBe(readFileSync(fx.stagedPath, "utf8"));
         expect(readFinalizedDesign(fx.designDir)).toEqual(result);
         expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.html", "finalized.json"]);
-        expect(fx.designDir).toEndWith(`/dashboard-${new Date().toISOString().slice(0, 10).replaceAll("-", "")}`);
+    });
+
+    test("prepares the local calendar day across UTC midnight", () => {
+        const tz = process.env.TZ;
+        try {
+            process.env.TZ = "America/Los_Angeles";
+            setSystemTime(new Date("2026-01-01T01:00:00Z"));
+            expect(fixture().designDir).toEndWith("/dashboard-20251231");
+        } finally {
+            setSystemTime();
+            if (tz === undefined) {
+                delete process.env.TZ;
+            } else {
+                process.env.TZ = tz;
+            }
+        }
+    });
+
+    test("preserves source BOM bytes and accepts metadata with a BOM", () => {
+        const fx = fixture();
+        const bytes = Buffer.from("\uFEFF<main>Queue</main>\r\n");
+        writeFileSync(fx.stagedPath, bytes);
+        const saved = writeFinalizedDesign(fx);
+        expect(readFileSync(saved.metadata.html_file)).toEqual(bytes);
+        const path = join(fx.designDir, "finalized.json");
+        writeFileSync(path, "\uFEFF" + readFileSync(path, "utf8"));
+        expect(readFinalizedDesign(fx.designDir).content).toBe(bytes.toString());
     });
 
     test("reads user edits and saves same-invocation refinement before a later evolve", () => {
@@ -105,10 +131,9 @@ describe("finalized design", () => {
         const evolved = writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve"}});
         expect(evolved.metadata).toMatchObject({mode: "evolve", source_mockup: null, source_plan: null});
         expect(evolved.content).toBe("<main>User edit with details</main>");
-        for (const source of [{source_mockup: png}, {source_plan: plan}]) {
-            expect(() => writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve", ...source}})).toThrow(/ENOENT/);
-        }
+        expect(() => writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve", source_mockup: png}})).toThrow(/ENOENT/);
         expect(readFinalizedDesign(fx.designDir)).toEqual(evolved);
+        expect(writeFinalizedDesign({...fx, input: {...fx.input, mode: "plan-driven", source_plan: plan}}).metadata.source_plan).toBe(plan);
     });
 
     test("preserves each framework format including JavaScript React", () => {
@@ -152,8 +177,32 @@ describe("finalized design", () => {
             expect(() => readFinalizedDesign(fx.designDir)).toThrow();
             expect(() => listFinalizedDesigns(fx.stateRoot, "owner-repo")).toThrow();
         }
-        writeFileSync(path, "{");
-        expect(() => writeFinalizedDesign(fx)).toThrow();
+    });
+
+    test("starts fresh over corrupt metadata and retires the previous format", () => {
+        const fx = fixture();
+        writeFinalizedDesign(fx);
+        writeFileSync(join(fx.designDir, "finalized.json"), "{");
+        const stagedPath = join(fx.root, "page.vue");
+        const content = "<template><main>Fresh</main></template>";
+        writeFileSync(stagedPath, content);
+        writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework: "vue"}});
+        expect(readFinalizedDesign(fx.designDir)).toMatchObject({content, metadata: {framework: "vue"}});
+        expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.json", "finalized.vue"]);
+    });
+
+    test("reports a cleanup error and delivers the newly saved page", () => {
+        const fx = fixture();
+        const stale = join(fx.designDir, "finalized.vue");
+        mkdirSync(stale);
+        const warning = spyOn(console, "warn").mockImplementation(() => {});
+        try {
+            const saved = writeFinalizedDesign(fx);
+            expect(warning.mock.calls.flat().join(" ")).toContain(stale);
+            expect(readFinalizedDesign(fx.designDir)).toEqual(saved);
+        } finally {
+            warning.mockRestore();
+        }
     });
 
     test("lists all candidates and returns complete content from each exact directory", () => {

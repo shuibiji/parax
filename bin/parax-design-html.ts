@@ -16,7 +16,7 @@ function main(): number {
     if (command !== "inline" || !templatePath || !targetPath || rest.length > 0) {
         throw new Error("usage: parax-design-html.ts inline <template.html> <target.html>");
     }
-    const runtimeRoot = process.env["PARAX_ROOT"]?.trim() || join(import.meta.dir, "..");
+    const runtimeRoot = join(import.meta.dir, "..");
     const result = writeStandalonePretextHtml({
         templatePath,
         targetPath,

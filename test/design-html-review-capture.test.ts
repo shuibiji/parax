@@ -116,6 +116,11 @@ test("records actual Plan and browser execution even when the parent shell fails
         const marker = "Keep the checkout retry action visible";
         const planPath = publishCasePlan(fx.root, fx.root, env, marker, "Retry is available after checkout fails.");
         const capture = captureDesignCli(fx);
+        const page = join(fx.root, "tmp", "queue.html");
+        writeFileSync(page, "<main><button>Checkout queue</button></main>");
+        const load = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "load-html", page],
+            {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
+        expect(load.exitCode, load.stderr.toString()).toBe(0);
         const relativePlan = planPath.slice(fx.root.length + 1);
         const executed = Bun.spawnSync(["bash", "-c", `
 if [ -f "$PWD/${relativePlan}" ]; then
@@ -129,6 +134,7 @@ fi
 exit 7`], {cwd: fx.root, env: {...env, ...capture.env}, stdout: "pipe", stderr: "pipe"});
         expect(executed.exitCode, executed.stderr.toString()).toBe(7);
         expect(executed.stdout.toString()).toContain(marker);
+        expect(executed.stdout.toString()).toContain("Checkout queue");
         expect(capture.read("parax-plan.ts")).toEqual([{args: ["read-published", planPath], exitCode: 0}]);
         expect(capture.read("parax-browser.ts")).toEqual([{args: ["snapshot"], exitCode: 0}]);
         expect(capture.read()).toEqual([]);
