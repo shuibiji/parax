@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import type {ContextCheckpoint, ContextCheckpointInput} from "../lib/context-checkpoint.ts";
+import type {ContextCheckpoint, ContextCheckpointInput} from "../lib/context-checkpoint";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
@@ -108,7 +108,7 @@ function run(args: string[], body?: unknown, overrides: NodeJS.ProcessEnv = {}):
 }
 
 /**
- * 保存并返回真实读回结果
+ * 保存并返回命令回执
  * @param body 保存输入
  * @param overrides 环境覆盖值
  */
@@ -172,16 +172,7 @@ if (stage === "collision") {
     mock.module("node:crypto", () => ({...originalCrypto, randomInt: () => suffix++}));
 }
 const original = {...fs};
-let directoryCreated = false;
 mock.module("node:fs", () => ({...original,
-    statSync: (...args) => {
-        if (stage === "directory-created" && !directoryCreated && String(args[0]).endsWith("/projects/fixture")) {
-            directoryCreated = true;
-            original.mkdirSync(args[0], {recursive: true});
-            throw Object.assign(new Error("Injected concurrent directory creation"), {code: "ENOENT"});
-        }
-        return original.statSync(...args);
-    },
     mkdirSync: (...args) => {
         if (stage === "lock" && String(args[0]).endsWith(".checkpoint-write.lock")) {
             throw new Error("Injected lock failure");
@@ -192,23 +183,7 @@ mock.module("node:fs", () => ({...original,
         if (stage === "before-publish" && String(args[1]).endsWith(".md")) {
             throw new Error("Injected before publication");
         }
-        const value = original.renameSync(...args);
-        if (stage === "after-publish" && String(args[1]).endsWith(".md")) {
-            throw new Error("Injected after publication");
-        }
-        return value;
-    },
-    chmodSync: (...args) => {
-        if (stage === "permissions" && String(args[0]).endsWith(".md")) {
-            throw new Error("Injected file permission failure");
-        }
-        return original.chmodSync(...args);
-    },
-    readFileSync: (...args) => {
-        if (stage === "read-back" && String(args[0]).endsWith(".md")) {
-            throw new Error("Injected read-back failure");
-        }
-        return original.readFileSync(...args);
+        return original.renameSync(...args);
     },
 }));
 `);
@@ -290,10 +265,15 @@ describe("Context Save entry", () => {
         rmSync(join(workdir, "removed.ts"));
         writeFileSync(join(workdir, "README.md"), "changed\n");
         writeFileSync(join(workdir, "line\nreturn\r.ts"), "untracked\n");
+        const subdir = join(workdir, "nested");
+        mkdirSync(subdir);
+        writeFileSync(join(subdir, "todo"), "note");
+        workdir = subdir;
+        expect(script("### Step 1 — Gather current state")).toContain('"git", "--no-optional-locks"');
         const gathered = execute("### Step 1 — Gather current state");
         expect(gathered.status, gathered.stderr).toBe(0);
         const state = JSON.parse(gathered.stdout);
-        expect(state).toMatchObject({git_applicable: true, branch: "main", files_modified: ["README.md", "line\nreturn\r.ts", "new name.ts", "removed.ts"]});
+        expect(state).toMatchObject({git_applicable: true, branch: "main", files_modified: ["README.md", "line\nreturn\r.ts", "nested/todo", "new name.ts", "removed.ts"]});
         expect(state.status).toContain("README.md");
         expect(state.diff_stat).toContain("removed.ts");
         expect(state.staged_diff_stat).toContain("old name.ts");
@@ -322,26 +302,24 @@ describe("Context Save entry", () => {
         expect(JSON.parse(run(["list"]).stdout).branch).toBe("HEAD");
         workdir = join(home, "not-a-repo");
         mkdirSync(workdir);
-        result = execute("### Step 1 — Gather current state");
+        result = execute("### Step 1 — Gather current state", {GIT_TRACE: "1"});
         expect(result.status, result.stderr).toBe(0);
         expect(JSON.parse(result.stdout)).toMatchObject({branch: "unknown", files_modified: [], git_applicable: false});
         expect(save(input({branch: "unknown"})).checkpoint.branch).toBe("unknown");
-        expect(JSON.parse(run(["list"]).stdout).branch).toBe("unknown");
+        expect(JSON.parse(run(["list"], undefined, {GIT_TRACE: "1"}).stdout).branch).toBe("unknown");
     });
 
     test("reports actual Git errors instead of substituting unknown or a clean state", () => {
-        const bin = join(home, "bin");
-        mkdirSync(bin);
-        writeFileSync(join(bin, "git"), "#!/bin/sh\nprintf 'Injected Git read failure\\n' >&2\nexit 128\n", {mode: 0o700});
-        const env = {PATH: `${bin}:${process.env.PATH}`};
+        const env = {GIT_DIR: join(home, "missing-git-dir")};
         for (const result of [execute("### Step 1 — Gather current state", env), run(["list"], undefined, env)]) {
             expect(result.status).not.toBe(0);
             expect(result.stdout).toBe("");
-            expect(result.stderr).toContain("Injected Git read failure");
+            expect(result.stderr).toContain(env.GIT_DIR);
         }
     });
 
     test("prepares private input and cleans it after real publication through a spaced installation path", () => {
+        expect(script("### Step 4 — Prepare private input")).toContain('parax-context-save.XXXXXX")');
         const prepared = execute("### Step 4 — Prepare private input");
         expect(prepared.status, prepared.stderr).toBe(0);
         const path = prepared.stdout.replace("CONTEXT_INPUT=", "");
@@ -380,17 +358,6 @@ describe("Context Save entry", () => {
         const env = {PATH: `${bin}:${process.env.PATH}`, FIXTURE_NOW: "160"};
         expect(execute("### Step 3 — Try to determine session duration", env).stdout).toContain("SESSION_DURATION_S=60");
         expect(execute("### Step 3 — Try to determine session duration", {...env, FIXTURE_NOW: "99"}).stdout).toContain("SESSION_DURATION_S=unknown");
-    });
-
-    test("cleans a failed private-input preparation without publishing", () => {
-        const bin = join(home, "bin");
-        mkdirSync(bin);
-        writeFileSync(join(bin, "chmod"), "#!/bin/sh\nexit 9\n", {mode: 0o700});
-        const failed = execute("### Step 4 — Prepare private input", {PATH: `${bin}:${process.env.PATH}`});
-        expect(failed.status).toBe(9);
-        expect(failed.stdout).toBe("");
-        expect(readdirSync(home).filter((name) => name.startsWith("parax-context-save."))).toEqual([]);
-        expect(existsSync(checkpointDir())).toBe(false);
     });
 
     test("reports unknown duration when process start is unavailable", () => {
@@ -476,23 +443,6 @@ describe("Context checkpoint writer", () => {
         expect(readFileSync(`${base}-0000.md`, "utf8")).toBe("suffix occupied");
     });
 
-    test("cleans recognized transaction temps and preserves unrelated files", () => {
-        const first = save();
-        const temp = `${first.path}.${process.pid}.${crypto.randomUUID()}.tmp`;
-        const unrelated = `${first.path}.backup`;
-        writeFileSync(temp, "partial");
-        writeFileSync(unrelated, "backup");
-        expect(save().path).not.toBe(first.path);
-        expect(existsSync(temp)).toBe(false);
-        expect(readFileSync(unrelated, "utf8")).toBe("backup");
-    });
-
-    test("accepts a directory created between its two existence observations", () => {
-        const result = save(input(), {FIXTURE_FAULT: "directory-created"});
-        expect(result.changed).toBe(true);
-        expect(run(["read", result.path]).status).toBe(0);
-    });
-
     test("serializes concurrent saves into distinct complete records", async () => {
         const children = [input(), input()].map((body) => Bun.spawn([process.execPath, "--preload", preload, CLI, "save", inputFile(body)], {
             cwd: workdir, env: environment(), stdin: "ignore", stdout: "pipe", stderr: "pipe",
@@ -509,21 +459,30 @@ describe("Context checkpoint writer", () => {
 
     test("rejects invalid input bytes types and sizes without publishing", () => {
         const path = join(home, "bad.json");
-        for (const content of ["{}\n", JSON.stringify(input()), `${JSON.stringify(input())}\n\n`, `﻿${JSON.stringify(input())}\n`, "{bad}\n", Buffer.from([0xff, 0x0a]), "x".repeat(262145)]) {
+        for (const content of ["{}\n", `﻿${JSON.stringify(input())}\n`, "{bad}\n", Buffer.from([0xff, 0x0a]), "x".repeat(262145)]) {
             writeFileSync(path, content);
             const result = run(["save", path]);
             expect(result.status).not.toBe(0);
             expect(result.stdout).toBe("");
         }
-        const linked = join(home, "linked-input.json");
-        symlinkSync(path, linked);
-        expect(run(["save", linked]).status).not.toBe(0);
         expect(run(["save", home]).status).not.toBe(0);
         expect(existsSync(checkpointDir())).toBe(false);
     });
 
-    test("preserves failures before publication and after publication without claiming rollback", () => {
-        for (const stage of ["lock", "before-publish", "after-publish", "permissions", "read-back"]) {
+    test("accepts JSON whitespace and follows a link to a regular input", () => {
+        const path = join(home, "input");
+        const linked = join(home, "linked-input");
+        symlinkSync(path, linked);
+        for (const suffix of ["", "\n\n", "\r\n"]) {
+            writeFileSync(path, JSON.stringify(input()) + suffix);
+            const result = run(["save", linked]);
+            expect(result.status, result.stderr).toBe(0);
+            expect(JSON.parse(result.stdout).checkpoint).toMatchObject(input());
+        }
+    });
+
+    test("reports lock and publication failures without creating a record", () => {
+        for (const stage of ["lock", "before-publish"]) {
             const root = join(home, stage);
             const result = run(["save"], input(), {PARAX_STATE_ROOT: root, FIXTURE_FAULT: stage});
             expect(result.status).not.toBe(0);
@@ -531,10 +490,7 @@ describe("Context checkpoint writer", () => {
             expect(result.stderr).toContain("Injected");
             const directory = join(root, "projects", SLUG, "checkpoints");
             const files = readdirSync(directory).filter((name) => name.endsWith(".md"));
-            expect(files.length).toBe(["lock", "before-publish"].includes(stage) ? 0 : 1);
-            if (files.length > 0) {
-                expect(run(["read", join(directory, files[0]!)], undefined, {PARAX_STATE_ROOT: root}).status).toBe(0);
-            }
+            expect(files).toEqual([]);
         }
     });
 });
@@ -603,13 +559,17 @@ describe("Context checkpoint list and read", () => {
         const project = join(stateRoot, "projects", SLUG);
         const relocated = join(home, "relocated-project");
         renameSync(project, relocated);
+        chmodSync(relocated, 0o750);
         symlinkSync(relocated, project);
         expect(save().changed).toBe(true);
         expect(run(["read", first.path]).status).toBe(0);
         const target = join(home, "relocated-checkpoints");
         renameSync(checkpointDir(), target);
+        chmodSync(target, 0o750);
         symlinkSync(target, checkpointDir());
         const next = save(input(), {PARAX_STATE_ROOT: `${home}//state///`});
+        expect(lstatSync(relocated).mode & 0o777).toBe(0o750);
+        expect(lstatSync(target).mode & 0o777).toBe(0o750);
         expect(next.path.startsWith(`${checkpointDir()}/`)).toBe(true);
         expect(run(["read", next.path], undefined, {PARAX_STATE_ROOT: `${home}//state///`}).status).toBe(0);
         expect(JSON.parse(run(["list", "--all"]).stdout).checkpoints).toHaveLength(3);
@@ -643,7 +603,7 @@ describe("Context checkpoint list and read", () => {
 
     test("rejects invalid project context before writing or deriving a fallback", () => {
         const first = save();
-        for (const overrides of [{PARAX_PROJECT_SLUG: "."}, {PARAX_PROJECT_SLUG: ".."}, {PARAX_STATE_ROOT: "relative", PARAX_PROJECT_SLUG: undefined}]) {
+        for (const overrides of [{PARAX_PROJECT_SLUG: "."}, {PARAX_PROJECT_SLUG: ".."}, {PARAX_STATE_ROOT: "", PARAX_PROJECT_SLUG: undefined}, {PARAX_STATE_ROOT: "relative", PARAX_PROJECT_SLUG: undefined}]) {
             for (const result of [run(["save"], input(), overrides), run(["list"], undefined, overrides), run(["read", first.path], undefined, overrides)]) {
                 expect(result.status).not.toBe(0);
                 expect(result.stdout).toBe("");

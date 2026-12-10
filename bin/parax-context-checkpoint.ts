@@ -3,8 +3,7 @@
  * @fileoverview 提供上下文检查点的保存、列表和读取命令
  */
 
-import {lstatSync, readFileSync} from "node:fs";
-import {isAbsolute} from "node:path";
+import {statSync, readFileSync} from "node:fs";
 
 import {
     contextCheckpointDirectory,
@@ -12,16 +11,14 @@ import {
     readContextCheckpoint,
     writeContextCheckpoint,
 } from "../lib/context-checkpoint.ts";
-import {deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 
 /**
  * 返回当前项目标识
  * @returns 当前项目标识
  */
 function currentSlug(): string {
-    if (process.env.PARAX_STATE_ROOT !== undefined && !isAbsolute(process.env.PARAX_STATE_ROOT)) {
-        throw new Error("Context checkpoint state root must be absolute");
-    }
+    assertAbsoluteStateRoot();
     return deriveSlug();
 }
 
@@ -34,7 +31,7 @@ function currentBranch(): string {
     });
     if (probe.exitCode !== 0) {
         const error = probe.stderr.toString();
-        if (probe.exitCode === 128 && error.startsWith("fatal: not a git repository")) {
+        if (probe.exitCode === 128 && /^fatal: not a git repository \(/m.test(error)) {
             return "unknown";
         }
         throw new Error(error.trim() || "Could not determine Git context");
@@ -60,8 +57,8 @@ function currentBranch(): string {
  * @returns JSON 值
  */
 function inputJson(path: string): unknown {
-    const stat = lstatSync(path);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    const stat = statSync(path);
+    if (!stat.isFile()) {
         throw new Error(`Context checkpoint input is not a regular file: ${path}`);
     }
     const bytes = readFileSync(path);
@@ -73,9 +70,6 @@ function inputJson(path: string): unknown {
         text = new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes);
     } catch {
         throw new Error(`Context checkpoint input is not valid UTF-8: ${path}`);
-    }
-    if (!text.endsWith("\n") || text.endsWith("\n\n") || text.includes("\r") || text.includes("\0")) {
-        throw new Error("Context checkpoint input must use canonical JSON file bytes");
     }
     return JSON.parse(text) as unknown;
 }

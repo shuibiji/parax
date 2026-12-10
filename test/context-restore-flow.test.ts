@@ -9,7 +9,7 @@ import {spawnSync} from "node:child_process";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
-import {parseContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/context-checkpoint.ts";
+import {readContextCheckpoint, renderContextCheckpoint, type ContextCheckpoint} from "../lib/context-checkpoint";
 
 const ROOT = join(import.meta.dir, "..");
 const TEMPLATE = join(ROOT, "skills/context-restore/SKILL.md.tmpl");
@@ -246,7 +246,7 @@ describe("context restore production flow", () => {
             const read = JSON.parse(opened.stdout);
             expect(read.checkpoint.status).toBe("in-progress");
             expect(read.path).toBe(path);
-            expect(read.checkpoint).toEqual(parseContextCheckpoint(readFileSync(path, "utf8"), path));
+            expect(read.checkpoint).toEqual(readContextCheckpoint(path, directory));
             const updated = {...read.checkpoint, notes: "The record has a newer note.", status: "completed"};
             writeFileSync(path, renderContextCheckpoint(updated));
             const before = readFileSync(path, "utf8");
@@ -256,7 +256,7 @@ describe("context restore production flow", () => {
             expect(readFileSync(path, "utf8")).toBe(before);
             expect(full.stdout).toContain("session_duration_s: 0");
             expect(full.stdout).toContain("### Decisions Made");
-            expect(parseContextCheckpoint(full.stdout, path).files_modified).toEqual(updated.files_modified);
+            expect(full.stdout).toContain('  - "line\\nname.ts"\n  - "return\\rname.ts"');
         }
     });
 
@@ -273,7 +273,7 @@ describe("context restore production flow", () => {
             const full = run(["bash", "-c", block(output, "Full file")], {CHECKPOINT_PATH: path});
             expect(full.status, full.stderr).toBe(0);
             expect(full.stdout).toBe(readFileSync(path, "utf8"));
-            expect(parseContextCheckpoint(full.stdout, path).title).toBe("  恢复认证上下文  ");
+            expect(full.stdout).toContain("## Working on:   恢复认证上下文  \n");
             expect(full.stdout).not.toContain("session_duration_s:");
         }
     });

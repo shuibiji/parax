@@ -1,10 +1,35 @@
 /**
  * @fileoverview 验证检查点的固定字段、文件名、正文结构和原文保留
  */
-import {describe, expect, test} from "bun:test";
-import {parseContextCheckpoint, parseContextCheckpointInput, renderContextCheckpoint, type ContextCheckpointInput} from "../lib/context-checkpoint.ts";
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {readContextCheckpoint, renderContextCheckpoint, writeContextCheckpoint, type ContextCheckpointInput} from "../lib/context-checkpoint";
 
-const VALID_PATH = "/state/projects/project/checkpoints/20260812-120000-authentication-refactor.md";
+const NAME = "20260812-120000-authentication-refactor.md";
+let root: string;
+beforeEach(() => { root = mkdtempSync(join(tmpdir(), "checkpoint-")); });
+afterEach(() => rmSync(root, {recursive: true, force: true}));
+
+/**
+ * 写入样例并通过正式接口读取
+ * @param content 文件正文
+ * @param name 文件名
+ */
+function read(content: string, name = NAME) {
+    const path = join(root, name);
+    writeFileSync(path, content);
+    return readContextCheckpoint(path, root);
+}
+
+/**
+ * 通过保存入口校验并发布输入
+ * @param value 保存字段
+ */
+function save(value: unknown) {
+    return writeContextCheckpoint("project", value, {PARAX_STATE_ROOT: root});
+}
 
 /**
  * 生成固定结构的检查点
@@ -54,20 +79,20 @@ function input(): ContextCheckpointInput {
 
 describe("context checkpoint artifact", () => {
     test("accepts the fixed fields and base or collision filename", () => {
-        const parsed = parseContextCheckpoint(validCheckpoint(), VALID_PATH);
+        const parsed = read(validCheckpoint());
         expect(parsed).toEqual({...input(), status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
         expect(renderContextCheckpoint(parsed)).toBe(validCheckpoint());
-        expect(parseContextCheckpoint(validCheckpoint(), VALID_PATH.replace(".md", "-a1z9.md"))).toEqual(parsed);
-        expect(parseContextCheckpoint(validCheckpoint().replace("status: in-progress", "status: completed"), VALID_PATH).status).toBe("completed");
+        expect(read(validCheckpoint(), NAME.replace(".md", "-a1z9.md"))).toEqual(parsed);
+        expect(read(validCheckpoint().replace("status: in-progress", "status: completed").replace('"feature/auth"', "feature/auth")).status).toBe("completed");
     });
 
     test("preserves optional duration and escaped paths", () => {
-        const parsed = parseContextCheckpoint(validCheckpoint(), VALID_PATH);
+        const parsed = read(validCheckpoint());
         const checkpoint = {...parsed, session_duration_s: 0, files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"]};
         const content = renderContextCheckpoint(checkpoint);
         expect(content).toContain("session_duration_s: 0\nfiles_modified:\n");
         expect(content).not.toContain("return\rname");
-        expect(parseContextCheckpoint(content, VALID_PATH)).toEqual(checkpoint);
+        expect(read(content)).toEqual(checkpoint);
         expect(parsed).not.toHaveProperty("session_duration_s");
     });
 
@@ -83,7 +108,7 @@ describe("context checkpoint artifact", () => {
             "20260812-120000-0001-authentication-refactor.md",
             "checkpoint.md",
         ]) {
-            expect(() => parseContextCheckpoint(validCheckpoint(), `/state/checkpoints/${name}`)).toThrow();
+            expect(() => read(validCheckpoint(), name)).toThrow();
         }
     });
 
@@ -98,6 +123,8 @@ describe("context checkpoint artifact", () => {
             source.replace("files_modified: []", "session_duration_s: -1\nfiles_modified: []"),
             source.replace("files_modified: []", "session_duration_s: 1.5\nfiles_modified: []"),
             source.replace("### Decisions Made", "### Decision Log"),
+            source.replace("\n\n### Summary", "\nStray text.\n\n### Summary"),
+            source.replace("\n\n### Summary", "\n### Summary"),
             source.replace("### Remaining Work", "### Summary\n\nDuplicate.\n\n### Remaining Work"),
             source.replace("### Notes", "## Extra\n\nExtra.\n\n### Notes"),
             ...[" ", "  ", "   "].map((indent) => source.replace(
@@ -113,31 +140,17 @@ describe("context checkpoint artifact", () => {
         ];
         for (const [index, content] of mutations.entries()) {
             expect(content, `Mutation ${index} did not change the checkpoint`).not.toBe(source);
-            expect(() => parseContextCheckpoint(content, VALID_PATH)).toThrow();
+            expect(() => read(content)).toThrow();
         }
     });
 
     test("rejects fixed-level ATX headings in inputs and saved files", () => {
-        for (const body of ["#", "##", "###", "### \t", "  ###", "<div>\n### Notes\n</div>"]) {
+        for (const body of ["#", "##", "###", "### \t", "  ###", "<div>\n### Notes\n</div>", "\t```\n### Extra\n\t```"]) {
             for (const field of ["summary", "decisions_made", "remaining_work", "notes"] as const) {
                 const value = {...input(), [field]: body};
-                expect(() => parseContextCheckpointInput(value)).toThrow("extra fixed-level heading");
+                expect(() => save(value)).toThrow("extra fixed-level heading");
                 const content = renderContextCheckpoint({...value, status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
-                expect(() => parseContextCheckpoint(content, VALID_PATH)).toThrow("five fixed headings");
-            }
-        }
-    });
-
-    test("rejects Setext headings in inputs and saved files", () => {
-        for (const body of [
-            "Additional context\n---", "Additional context\n===",
-            "Additional context\n---\nFurther details.", "**Additional** context\n---",
-        ]) {
-            for (const field of ["summary", "decisions_made", "remaining_work", "notes"] as const) {
-                const value = {...input(), [field]: body};
-                expect(() => parseContextCheckpointInput(value)).toThrow("extra fixed-level heading");
-                const content = renderContextCheckpoint({...value, status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
-                expect(() => parseContextCheckpoint(content, VALID_PATH)).toThrow("extra fixed-level heading");
+                expect(() => read(content)).toThrow("five fixed headings");
             }
         }
     });
@@ -145,6 +158,8 @@ describe("context checkpoint artifact", () => {
     test("preserves separators lists fences subordinate headings and HTML in every body", () => {
         for (const body of [
             "A paragraph.\n\n---\n\nAnother paragraph.",
+            "### body", "```text\n``` \n### Inside\n```",
+            "```npm test``` passed.", "> ### Quoted", "- ### Item", "Item\n---",
             "- First item.\n\n---\n\nAnother paragraph.",
             "- First item\n  ordinary continuation.\n- Second item",
             "```markdown\nAdditional context\n---\n```",
@@ -153,24 +168,51 @@ describe("context checkpoint artifact", () => {
         ]) {
             for (const field of ["summary", "decisions_made", "remaining_work", "notes"] as const) {
                 const value = {...input(), [field]: body};
-                expect(parseContextCheckpointInput(value)).toEqual(value);
-                const checkpoint = {...value, status: "in-progress" as const, timestamp: "2026-08-12T12:00:00.000Z"};
-                expect(parseContextCheckpoint(renderContextCheckpoint(checkpoint), VALID_PATH)).toEqual(checkpoint);
+                const saved = save(value);
+                expect(saved.checkpoint[field]).toBe(body);
+                expect(readContextCheckpoint(saved.path, join(root, "projects/project/checkpoints"))).toEqual(saved.checkpoint);
             }
         }
     });
 
     test("preserves user text and permits subordinate headings and closed fences", () => {
-        const value = parseContextCheckpointInput({...input(), title: "  认证流程  ", summary: "A summary.\n\n#### Detail\n\n```markdown\n### Notes\n```"});
-        const content = renderContextCheckpoint({...value, status: "in-progress", timestamp: "2026-08-12T12:00:00.000Z"});
-        const parsed = parseContextCheckpoint(content);
+        const saved = save({...input(), title: "  认证流程  ", summary: "A summary.\n\n#### Detail\n\n```markdown\n### Notes\n```"});
+        const parsed = readContextCheckpoint(saved.path, join(root, "projects/project/checkpoints"));
         expect(parsed.title).toBe("  认证流程  ");
-        expect(parsed.summary).toBe(value.summary);
+        expect(parsed.summary).toBe("A summary.\n\n#### Detail\n\n```markdown\n### Notes\n```");
+    });
+
+    test("preserves Unicode separators inside a title on the same LF-delimited line", () => {
+        const title = "A\u2028B\u2029C";
+        const saved = save({...input(), title});
+        expect(readContextCheckpoint(saved.path, join(root, "projects/project/checkpoints")).title).toBe(title);
+    });
+
+    test("counts Unicode code points separately from the file byte limit", () => {
+        const title = "x".repeat(239) + "📋";
+        const notes = "x".repeat(65535) + "📋";
+        const saved = save({...input(), title, notes});
+        expect(readContextCheckpoint(saved.path, join(root, "projects/project/checkpoints"))).toMatchObject({title, notes});
+        expect(() => save({...input(), notes: "📋".repeat(65536)})).toThrow("256 KiB");
+    });
+
+    test("rejects a title or body that UTF-8 publication would silently change", () => {
+        for (const field of ["title", "summary", "decisions_made", "remaining_work", "notes"]) {
+            expect(() => save({...input(), [field]: "A\ud800"})).toThrow("representable in UTF-8");
+        }
+    });
+
+    test("removes trailing line feeds from all four bodies", () => {
+        const value = input();
+        const saved = save({...value, summary: value.summary + "\n", decisions_made: value.decisions_made + "\n\n",
+            remaining_work: value.remaining_work + "\n", notes: value.notes + "\n\n"});
+        expect(saved.checkpoint).toMatchObject(value);
+        expect(readContextCheckpoint(saved.path, join(root, "projects/project/checkpoints"))).toEqual(saved.checkpoint);
     });
 
     test("validates the seven inputs and optional duration without accepting retired fields", () => {
-        expect(parseContextCheckpointInput(input())).toEqual(input());
-        expect(parseContextCheckpointInput({...input(), session_duration_s: 125})).toHaveProperty("session_duration_s", 125);
+        expect(save(input()).checkpoint).toMatchObject(input());
+        expect(save({...input(), session_duration_s: 125}).checkpoint).toHaveProperty("session_duration_s", 125);
         for (const body of [
             {...input(), source_skill: "implement"}, {...input(), head: "obsolete"},
             {...input(), branch: "bad\nbranch"}, {...input(), title: "x".repeat(241)},
@@ -178,7 +220,7 @@ describe("context checkpoint artifact", () => {
             {...input(), files_modified: ["../outside"]}, {...input(), summary: "x".repeat(65537)},
             {...input(), session_duration_s: null}, {...input(), session_duration_s: -1},
         ]) {
-            expect(() => parseContextCheckpointInput(body)).toThrow();
+            expect(() => save(body)).toThrow();
         }
     });
 });

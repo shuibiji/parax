@@ -4,12 +4,10 @@
 
 import {randomInt} from "node:crypto";
 import {
-    chmodSync,
     lstatSync,
     mkdirSync,
     readFileSync,
     readdirSync,
-    rmSync,
     statSync,
 } from "node:fs";
 import {homedir} from "node:os";
@@ -18,15 +16,13 @@ import {basename, dirname, isAbsolute, join, resolve} from "node:path";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
 // 检查点正文的固定节点顺序
-export const CONTEXT_CHECKPOINT_SECTIONS = [
+const CONTEXT_CHECKPOINT_SECTIONS = [
     "Summary",
     "Decisions Made",
     "Remaining Work",
     "Notes",
 ] as const;
 
-// 检查点原子替换临时文件的固定后缀
-const CHECKPOINT_TEMP_SUFFIX = /^.+\.md\.\d+\.[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.tmp$/i;
 // 项目标识允许的字符
 const PROJECT_SLUG = /^[A-Za-z0-9._-]+$/;
 // 检查点允许的最大字节数
@@ -61,7 +57,7 @@ export interface ContextCheckpoint extends ContextCheckpointInput {
 /**
  * 检查点列表使用的已验证元数据
  */
-export interface ContextCheckpointSummary {
+interface ContextCheckpointSummary {
     path: string;
     filename: string;
     timestamp: string;
@@ -73,7 +69,7 @@ export interface ContextCheckpointSummary {
 /**
  * 检查点写入结果
  */
-export interface ContextCheckpointWriteResult {
+interface ContextCheckpointWriteResult {
     changed: boolean;
     path: string;
     checkpoint: ContextCheckpoint;
@@ -121,50 +117,30 @@ function singleLine(value: unknown, label: string, maxLength?: number): string {
     if (typeof value !== "string" || value.trim().length === 0 || /[\0\r\n]/.test(value)) {
         throw new Error(`Context checkpoint ${label} must be non-empty single-line text`);
     }
-    if (maxLength !== undefined && value.length > maxLength) {
+    if (maxLength !== undefined && [...value].length > maxLength) {
         throw new Error(`Context checkpoint ${label} exceeds ${maxLength} characters`);
     }
     return value;
 }
 
 /**
- * 校验正文内容及其 Markdown 结构
+ * 校验正文并去掉段末换行
  * @param value 待检查值
  * @param label 字段名称
  */
 function sectionBody(value: unknown, label: string): string {
-    if (typeof value !== "string" || value.trim().length === 0 || value.length > MAX_SECTION_LENGTH
+    if (typeof value !== "string" || value.trim().length === 0 || [...value].length > MAX_SECTION_LENGTH
         || value.includes("\0") || value.includes("\r")) {
         throw new Error(`Context checkpoint ${label} must contain valid non-empty text`);
     }
-    let hasFixedHeading = markdownHeadings(value).some((heading) => heading.level <= 3);
-    if (!hasFixedHeading) {
-        Bun.markdown.render(value, {
-            /**
-             * 检查 Markdown 标题是否占用固定层级
-             * @param children 标题内容
-             * @param metadata 标题信息
-             */
-            heading: (children, metadata) => {
-                hasFixedHeading ||= metadata.level <= 3;
-                return children;
-            },
-        });
-    }
-    if (hasFixedHeading) {
-        throw new Error(`Context checkpoint ${label} contains an extra fixed-level heading`);
-    }
-    if (label === "notes" && value.endsWith("\n")) {
-        throw new Error("Context checkpoint notes must leave exactly one final newline");
-    }
-    return value;
+    return value.replace(/\n+$/, "");
 }
 
 /**
  * 解析保存输入并保留采集时的分支和路径
  * @param value 待解析值
  */
-export function parseContextCheckpointInput(value: unknown): ContextCheckpointInput {
+function parseContextCheckpointInput(value: unknown): ContextCheckpointInput {
     if (!isRecord(value)) {
         throw new Error("Context checkpoint input must be an object");
     }
@@ -203,13 +179,16 @@ function markdownHeadings(text: string): Array<{level: number; title: string; in
     const headings: Array<{level: number; title: string; index: number}> = [];
     let fence: {marker: "`" | "~"; size: number} | null = null;
     for (const [index, line] of text.split("\n").entries()) {
-        const fenceMatch = line.match(/^\s{0,3}(`{3,}|~{3,})/);
+        const fenceMatch = line.match(/^ {0,3}(`{3,}|~{3,})/);
         if (fenceMatch) {
             const marker = fenceMatch[1]![0] as "`" | "~";
             const size = fenceMatch[1]!.length;
+            const rest = line.slice(fenceMatch[0].length);
             if (fence === null) {
-                fence = {marker, size};
-            } else if (fence.marker === marker && size >= fence.size && line.slice(fenceMatch[0].length).trim() === "") {
+                if (marker === "~" || !rest.includes("`")) {
+                    fence = {marker, size};
+                }
+            } else if (fence.marker === marker && size >= fence.size && /^[ \t]*$/.test(rest)) {
                 fence = null;
             }
             continue;
@@ -217,7 +196,7 @@ function markdownHeadings(text: string): Array<{level: number; title: string; in
         if (fence !== null) {
             continue;
         }
-        const heading = line.match(/^ {0,3}(#{1,6})(?:\s+(.+?))?\s*$/);
+        const heading = line.match(/^ {0,3}(#{1,6})(?:[ \t]+(.+?))?[ \t]*$/s);
         if (heading) {
             headings.push({level: heading[1]!.length, title: heading[2] ?? "", index});
         }
@@ -288,12 +267,9 @@ function parseFrontmatter(lines: string[]): {fields: Record<string, unknown>; en
 /**
  * 解析固定 Markdown 并核对正式文件名
  * @param content 待解析内容
- * @param expectedPath 可选的正式文件路径
+ * @param expectedPath 正式文件路径
  */
-export function parseContextCheckpoint(content: string, expectedPath?: string): ContextCheckpoint {
-    if (Buffer.byteLength(content, "utf8") > MAX_CHECKPOINT_BYTES) {
-        throw new Error("Context checkpoint exceeds the 256 KiB limit");
-    }
+function parseContextCheckpoint(content: string, expectedPath: string): ContextCheckpoint {
     if (content.includes("\0") || content.includes("\r")
         || !content.endsWith("\n") || content.endsWith("\n\n")) {
         throw new Error("Context checkpoint must use LF without NUL and exactly one final newline");
@@ -313,6 +289,7 @@ export function parseContextCheckpoint(content: string, expectedPath?: string): 
         .filter((heading) => heading.level <= 3)
         .map((heading) => ({...heading, index: heading.index + end + 2}));
     if (headings.length !== 5 || headings[0]!.index !== end + 2
+        || headings[1]!.index < end + 4 || lines.slice(end + 3, headings[1]!.index).some((line) => line !== "")
         || !lines[end + 2]!.startsWith("## Working on: ")) {
         throw new Error("Context checkpoint must contain the five fixed headings");
     }
@@ -338,16 +315,11 @@ export function parseContextCheckpoint(content: string, expectedPath?: string): 
         status: fields.status,
         timestamp,
     };
-    if (renderContextCheckpoint(checkpoint) !== content) {
-        throw new Error("Context checkpoint bytes are not canonical");
-    }
-    if (expectedPath !== undefined) {
-        const base = `${checkpointTimestamp(timestamp)}-${titleSlug(checkpoint.title)}`;
-        const filename = basename(expectedPath);
-        if (filename !== `${base}.md`
-            && !(filename.startsWith(`${base}-`) && /^[a-z0-9]{4}\.md$/.test(filename.slice(base.length + 1)))) {
-            throw new Error(`Context checkpoint filename does not match its timestamp and title: ${filename}`);
-        }
+    const base = `${checkpointTimestamp(timestamp)}-${titleSlug(checkpoint.title)}`;
+    const filename = basename(expectedPath);
+    if (filename !== `${base}.md`
+        && !(filename.startsWith(`${base}-`) && /^[a-z0-9]{4}\.md$/.test(filename.slice(base.length + 1)))) {
+        throw new Error(`Context checkpoint filename does not match its timestamp and title: ${filename}`);
     }
     return checkpoint;
 }
@@ -395,26 +367,11 @@ function readUtf8(path: string): string {
  */
 function assertCheckpointDirectory(directory: string): boolean {
     for (const path of [dirname(directory), directory]) {
-        let stat;
-        try {
-            stat = statSync(path);
-        } catch (error) {
-            if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-                throw error;
-            }
-            try {
-                stat = lstatSync(path);
-            } catch (missing) {
-                if ((missing as NodeJS.ErrnoException).code === "ENOENT") {
-                    return false;
-                }
-                throw missing;
-            }
-            if (stat.isSymbolicLink()) {
-                stat = statSync(path);
-            }
+        const entry = lstatSync(path, {throwIfNoEntry: false});
+        if (!entry) {
+            return false;
         }
-        if (!stat.isDirectory()) {
+        if (!(entry.isSymbolicLink() ? statSync(path) : entry).isDirectory()) {
             throw new Error(`Context checkpoint path is not a directory: ${path}`);
         }
     }
@@ -431,9 +388,6 @@ export function readContextCheckpoint(
     path: string,
     directory: string,
 ): ContextCheckpoint {
-    if (!assertCheckpointDirectory(directory)) {
-        throw new Error(`Context checkpoint directory does not exist: ${directory}`);
-    }
     if (
         !isAbsolute(path)
         || resolve(path) !== path
@@ -441,8 +395,17 @@ export function readContextCheckpoint(
     ) {
         throw new Error(`Context checkpoint path is outside the current project directory: ${path}`);
     }
+    assertCheckpointDirectory(directory);
+    return readCheckpointFile(path);
+}
+
+/**
+ * 读取目录内的普通文件并解析检查点
+ * @param path 正式文件路径
+ */
+function readCheckpointFile(path: string): ContextCheckpoint {
     const stat = lstatSync(path);
-    if (stat.isSymbolicLink() || !stat.isFile()) {
+    if (!stat.isFile()) {
         throw new Error(`Context checkpoint is not a regular file: ${path}`);
     }
     const content = readUtf8(path);
@@ -470,7 +433,7 @@ export function listContextCheckpoints(directory: string): {
     for (const filename of names) {
         const path = join(directory, filename);
         try {
-            const checkpoint = readContextCheckpoint(path, directory);
+            const checkpoint = readCheckpointFile(path);
             checkpoints.push({
                 path, filename, timestamp: checkpoint.timestamp, title: checkpoint.title,
                 branch: checkpoint.branch, status: checkpoint.status,
@@ -500,19 +463,7 @@ function checkpointTimestamp(timestamp: string): string {
 }
 
 /**
- * 清理中断后留下的已知原子临时文件
- * @param directory 检查点目录
- */
-function cleanupCheckpointTemps(directory: string): void {
-    for (const name of readdirSync(directory)) {
-        if (CHECKPOINT_TEMP_SUFFIX.test(name)) {
-            rmSync(join(directory, name), {force: true});
-        }
-    }
-}
-
-/**
- * 新建检查点并通过正式读取接口确认内容
+ * 发布新检查点并返回保存结果
  * @param slug 项目标识
  * @param input 保存输入
  * @param env 环境变量
@@ -528,17 +479,22 @@ export function writeContextCheckpoint(
         status: "in-progress",
         timestamp: new Date().toISOString(),
     };
+    for (const field of ["summary", "decisions_made", "remaining_work", "notes"] as const) {
+        if (markdownHeadings(checkpoint[field]).some((heading) => heading.level <= 3)) {
+            throw new Error(`Context checkpoint ${field} contains an extra fixed-level heading`);
+        }
+    }
     const content = renderContextCheckpoint(checkpoint);
+    if (!content.isWellFormed()) {
+        throw new Error("Context checkpoint text must be representable in UTF-8");
+    }
     if (Buffer.byteLength(content, "utf8") > MAX_CHECKPOINT_BYTES) {
         throw new Error("Context checkpoint exceeds the 256 KiB limit");
     }
     if (!assertCheckpointDirectory(directory)) {
         mkdirSync(directory, {recursive: true, mode: 0o700});
     }
-    chmodSync(dirname(directory), 0o700);
-    chmodSync(directory, 0o700);
     return withFileLock(join(directory, ".checkpoint-write"), "context checkpoint", () => {
-        cleanupCheckpointTemps(directory);
         const occupied = new Set(readdirSync(directory));
         const base = `${checkpointTimestamp(checkpoint.timestamp)}-${titleSlug(checkpoint.title)}`;
         let filename = `${base}.md`;
@@ -547,7 +503,6 @@ export function writeContextCheckpoint(
         }
         const path = join(directory, filename);
         writeFileAtomic(path, content, 0o600);
-        chmodSync(path, 0o600);
-        return {changed: true, path, checkpoint: readContextCheckpoint(path, directory)};
+        return {changed: true, path, checkpoint};
     });
 }
