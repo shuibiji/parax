@@ -98,11 +98,11 @@ color/interaction/responsive/content 10% each, and AI slop/motion/performance 5%
 AI Slop also receives its own headline grade and a short verdict. Keep actual reasons with the scores.
 Write Quick Wins with 3–5 real high-impact fixes taking under 30 minutes each; if fewer exist,
 say so rather than inventing findings. Prefer the supplied old baseline path. When Regression
-has only a URL, look through this project's `designs/design-audit-YYYYMMDD/` directories newest
-first for the previous baseline with that URL. Read each candidate through `audit baseline-read`,
-check its returned URL, and use the exact matching file. In any mode compare an applicable
+has only a URL, run `bun "${PARAX_ROOT}/bin/parax-design.ts" audit baseline-list`. Use the newest
+matching `url` in `baselines` and pass its logical `path` to `audit baseline-read`.
+Check the returned URL and use the exact matching record. In any mode compare an applicable
 same-URL baseline with actual page evidence before `audit baseline-write`; never infer a resolved
-issue from a reused ID. A matching old file at the destination stays intact until the Regression
+issue from a reused ID. A matching old record at the destination stays intact until the Regression
 section is saved; a comparison error at another path leaves the new baseline writable. Without a
 matching baseline skip comparison. If the new baseline is not saved, defer fixes, final grades
 and publication. On success, keep the exact `path` and complete six-field `baseline` returned by

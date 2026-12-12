@@ -1,10 +1,11 @@
 /**
  * @fileoverview 验证设计终稿和审计产物的 CLI 读写流程
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -26,6 +27,7 @@ function fixture() {
             PARAX_STATE_ROOT: join(root, "state"),
             TMPDIR: join(root, "tmp"),
             SLUG: "owner-repo",
+            PARAX_PROJECT_SLUG: "owner-repo",
         },
     };
 }
@@ -81,18 +83,17 @@ describe("design artifact CLI", () => {
         writeFileSync(staged, "<main>Queue</main>");
         const name = "tester--main-plan-20260822-120000.md";
         const selected = `parax-plan://owner-repo/${name}`;
-        for (const source of [join(fx.root, name), `parax-plan://other/${name}`, "parax-plan://owner-repo/notes.md", selected]) {
-            writeFileSync(input, JSON.stringify({source_plan: source, source_mockup: null, mode: "plan-driven",
-                framework: "vanilla", iterations: 0, pretext_tier: "Simple layout", screen: "queue"}));
-            const child = Bun.spawnSync([process.execPath, CLI, "finalized", "write", designDir, input, staged], {cwd: fx.root, env: fx.env});
-            if (source === selected) {
-                expect(child.exitCode, child.stderr.toString()).toBe(0);
-                expect(JSON.parse(child.stdout.toString()).metadata.source_plan).toBe(source);
-            } else {
-                expect(child.exitCode).toBe(1);
-                expect(child.stderr.toString()).toContain("formal Plan in the current project");
-            }
+        const page = {source_mockup: null, mode: "plan-driven", framework: "vanilla", iterations: 0,
+            pretext_tier: "Simple layout", screen: "queue"};
+        const args = ["finalized", "write", designDir, input, staged];
+        for (const source of [join(fx.root, name), `parax-plan://other/${name}`, "parax-plan://owner-repo/notes.md"]) {
+            writeFileSync(input, JSON.stringify({...page, source_plan: source}));
+            const child = Bun.spawnSync([process.execPath, CLI, ...args], {cwd: fx.root, env: fx.env});
+            expect(child.exitCode).toBe(1);
+            expect(child.stderr.toString()).toContain("formal Plan in the current project");
         }
+        writeFileSync(input, JSON.stringify({...page, source_plan: selected}));
+        expect(command(fx, args)).toMatchObject({metadata: {source_plan: selected}});
     });
 
     test("serializes concurrent identical finalized writes", async () => {
@@ -152,14 +153,12 @@ describe("design artifact CLI", () => {
         const path = created.reportPath as string;
         expect(created.content).toContain(`- Limitations:\n  - ${scope.limitations.join("\n  - ")}`);
         expect(command(fx, ["audit", "report-read", path])).toEqual(created);
-        const bytes = readFileSync(path);
         writeFileSync(input, JSON.stringify({...scope, limitations: ["Valid text", 42]}));
         for (const args of [["audit", "report-create", input], ["audit", "report-section", path, "Scope", input]]) {
             const rejected = Bun.spawnSync([process.execPath, CLI, ...args], {
                 cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
             });
             expect(rejected.exitCode).not.toBe(0);
-            expect(readFileSync(path)).toEqual(bytes);
         }
         expect(command(fx, ["audit", "report-read", path])).toEqual(created);
     });
@@ -183,13 +182,9 @@ describe("design artifact CLI", () => {
         const baseline = command(fx, ["audit", "baseline-write", path]);
         expect(command(fx, ["audit", "baseline-read", baseline.path as string])).toMatchObject({designScore: "B"});
 
-        const archive = join(dirname(dirname(path)), "archive");
-        mkdirSync(archive);
-        const historical = join(archive, "previous.json");
-        writeFileSync(historical, readFileSync(baseline.path as string));
-        expect(command(fx, ["audit", "baseline-read", historical])).toEqual(baseline.baseline as Record<string, unknown>);
+        expect(command(fx, ["audit", "baseline-list"])).toEqual({baselines: [{path: baseline.path,
+            url: "https://example.invalid/", date: (baseline.baseline as {date: string}).date}]});
         const other = join(fx.root, "previous.json");
-        writeFileSync(other, readFileSync(historical));
         const foreign = Bun.spawnSync([process.execPath, CLI, "audit", "baseline-read", other], {cwd: fx.root, env: fx.env});
         expect(foreign.exitCode).toBe(1);
         expect(foreign.stderr.toString()).toContain("current project's designs directory");
@@ -206,22 +201,46 @@ describe("design artifact CLI", () => {
         expect(command(fx, ["audit", "baseline-read", baseline.path as string])).toMatchObject({designScore: "B"});
 
         const malformed = "# Design Audit\n\n## Scope\n\nBroken\n";
-        writeFileSync(path, malformed);
+        const project = join(fx.env.PARAX_STATE_ROOT, "projects/owner-repo");
+        projectRows(project, "UPDATE parax_designs SET content = ? WHERE kind = 'audit'", malformed);
         const rejected = Bun.spawnSync([process.execPath, CLI, "audit", "report-create", scope], {
             cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
         });
         expect(rejected.exitCode).not.toBe(0);
-        expect(readFileSync(path, "utf8")).toBe(malformed);
+        expect(projectRows(project, "SELECT content FROM parax_designs WHERE kind = 'audit'")).toEqual([{content: malformed}]);
+    });
+
+    test("rejects an explicitly empty state root before writing project settings", () => {
+        const fx = fixture();
+        const result = Bun.spawnSync([process.execPath, CLI, "audit", "bootstrap-decline"], {
+            cwd: fx.root, env: {...fx.env, PARAX_STATE_ROOT: ""},
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("ParaX state root must be absolute");
+        expect(existsSync(join(fx.env.HOME, ".parax"))).toBe(false);
+    });
+
+    test("clears an absent bootstrap choice without creating the state root", () => {
+        const fx = fixture();
+        expect(command(fx, ["audit", "bootstrap-clear"])).toEqual({declined: false});
+        expect(existsSync(fx.env.PARAX_STATE_ROOT)).toBe(false);
     });
 
     test("persists a declined test bootstrap choice without creating it on status", () => {
         const fx = fixture();
         const initial = command(fx, ["audit", "bootstrap-status"]);
         expect(initial.declined).toBe(false);
-        expect(existsSync(initial.path as string)).toBe(false);
-        expect(command(fx, ["audit", "bootstrap-decline"])).toEqual({path: initial.path, declined: true});
-        expect(command(fx, ["audit", "bootstrap-status"])).toEqual({path: initial.path, declined: true});
-        expect(readFileSync(initial.path as string, "utf8")).toBe("");
+        expect(command(fx, ["audit", "baseline-list"])).toEqual({baselines: []});
+        expect(command(fx, ["approval", "list"])).toEqual({approvals: []});
+        expect(existsSync(fx.env.PARAX_STATE_ROOT)).toBe(false);
+        expect(command(fx, ["audit", "bootstrap-decline"])).toEqual({declined: true});
+        expect(command(fx, ["audit", "bootstrap-status"])).toEqual({declined: true});
+        const project = join(fx.env.PARAX_STATE_ROOT, "projects/owner-repo");
+        projectRows(project, "UPDATE parax_project_configs SET base_branch = 'release'");
+        expect(command(fx, ["audit", "bootstrap-clear"])).toEqual({declined: false});
+        expect(command(fx, ["audit", "bootstrap-status"])).toEqual({declined: false});
+        expect(projectRows(project, "SELECT base_branch, no_test_bootstrap FROM parax_project_configs"))
+            .toEqual([{base_branch: "release", no_test_bootstrap: 0}]);
         const rejected = Bun.spawnSync([process.execPath, CLI, "audit", "bootstrap-decline", "unexpected"], {
             cwd: fx.root, env: fx.env, stdout: "pipe", stderr: "pipe",
         });

@@ -176,7 +176,7 @@ describe("Design System workflow consumption", () => {
     });
 
     test.each([
-        ["design-shotgun/sections/exploration.md", "When context is missing, inspect relevant screens", "For an exact Plan background path"],
+        ["design-shotgun/sections/exploration.md", "When context is missing, inspect relevant screens", "For an exact Plan background reference"],
         ["implement/SKILL.md", "For visual implementation, use the consumer policy below.", "For each applicable `screen`"],
         ["plan-design-review/SKILL.md", "before classifying UI scope and use its result", "Read the complete Plan snapshot"],
         ["plan-review/sections/review-sections.md", "Only when `UI_SCOPE=yes` and mode is not `SCOPE_REDUCTION`", "Use the returned project design system"],

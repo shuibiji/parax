@@ -2,6 +2,7 @@
  * @fileoverview 从设计评审正文提取命令并验证真实产物发布链
  */
 import {planProject, planBody, seedPlan, projectRows, reviewDetails, seedReviews} from "./helpers/artifact-handoff.ts";
+import {readDesignApproval} from "../lib/design-artifact.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -100,8 +101,10 @@ function fixture(): Fixture {
     };
     writeFileSync(join(repo, "README.md"), "Fixture\n");
     ok(fx, "git init -q -b main && git add README.md && git commit -qm seed");
+    delete fx.env.PARAX_PROJECT_SLUG;
     const slug = ok(fx, 'bun "$PARAX_ROOT/bin/parax-slug.ts"').trim();
     fx.env.SLUG = slug;
+    fx.env.PARAX_PROJECT_SLUG = slug;
     const project = join(state, "projects", slug);
     mkdirSync(project, {recursive: true});
     fx.plan = seedPlan(project, "fixture--main-plan-20260910-000000.md", BASE_PLAN);
@@ -214,7 +217,7 @@ describe("plan-design-review executable production prose", () => {
         const countSql = `SELECT (SELECT count(*) FROM parax_phase_tasks) AS tasks,
             (SELECT count(*) FROM parax_reviews WHERE branch = 'main') AS reviews`;
         const counts = projectRows(project, countSql);
-        const approval = readFileSync(join(fx.design, "approved.json"), "utf8");
+        const approval = readDesignApproval(fx.design);
         merge(fx, []);
         publish(fx);
         expect(projectRows(project, countSql)).toEqual(counts);
@@ -222,7 +225,7 @@ describe("plan-design-review executable production prose", () => {
         expect(snapshot.approvedMockups).toEqual([]);
         expect(snapshot.body).toBe(backend);
         expect(readFileSync(original.path)).toEqual(PNG);
-        expect(readFileSync(join(fx.design, "approved.json"), "utf8")).toBe(approval);
+        expect(readDesignApproval(fx.design)).toEqual(approval);
         expect(readdirSync(project).sort()).toEqual(before);
         if (brokenHistory) {
             expect(reviewDetails(project, "other")).toBe("invalid ledger\n");
@@ -319,7 +322,7 @@ describe("plan-design-review executable production prose", () => {
             {screen: "Checkout", path: join(fx.design, `variant-${label}.png`), direction, notes: "Keep inline validation"},
         ]);
         expect(planBody(planProject(fx.env, fx.plan), fx.otherPlan)).toBe(other);
-        expect(Object.keys(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8")))).toEqual([
+        expect(Object.keys(readDesignApproval(fx.design))).toEqual([
             "approved_variant", "feedback", "date", "screen", "branch",
         ]);
     });

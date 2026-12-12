@@ -1,12 +1,13 @@
 /**
  * @fileoverview 验证设计看板的目录替换、反馈、重新加载和空闲关闭
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, beforeEach, describe, expect, spyOn, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
-import {readDesignFeedback} from "../lib/design-artifact.ts";
+import {clearPendingFeedback, readDesignFeedback} from "../lib/design-artifact.ts";
 import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
 
 let root = "";
@@ -59,14 +60,13 @@ async function publish(html: string): Promise<{id: string; url: string; sourceDi
  * @param regenerated 是否重新生成
  */
 function feedback(regenerated = false) {
-    return {
-        preferred: regenerated ? null : "A",
+    const common = {
         ratings: {A: 4, B: 3, C: 2},
         comments: {A: "Keep the spacing"},
         overall: "Increase contrast",
-        regenerated,
-        ...(regenerated ? {regenerateAction: "different"} : {}),
     };
+    return regenerated ? {...common, preferred: null, regenerated: true, regenerateAction: "different"} as const
+        : {...common, preferred: "A", regenerated: false} as const;
 }
 
 beforeEach(() => {
@@ -176,9 +176,9 @@ describe("design daemon endpoints", () => {
         const board = await publish(html);
         const pending = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback(true)));
         expect(await pending.json()).toEqual({received: true, action: "regenerate"});
-        const storedPending = JSON.parse(readFileSync(join(board.sourceDir, "feedback-pending.json"), "utf8"));
+        const storedPending = readDesignFeedback(board.sourceDir, board.id)!;
         expect(storedPending).toEqual({...feedback(true), boardId: board.id, publishedAt: expect.any(String)});
-        rmSync(join(board.sourceDir, "feedback-pending.json"));
+        expect(clearPendingFeedback(board.sourceDir, board.id)).toBe(true);
         boardHtml("dashboard", "round two");
         const reloaded = await runtime.fetch(request("POST", `/boards/${board.id}/api/reload`, {html}));
         expect(await reloaded.json()).toEqual({reloaded: true});
@@ -186,7 +186,7 @@ describe("design daemon endpoints", () => {
         expect(await (await runtime.fetch(request("GET", `/boards/${board.id}/`))).text()).toContain("round two");
         const submitted = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback()));
         expect(await submitted.json()).toEqual({received: true, action: "submitted"});
-        expect(JSON.parse(readFileSync(join(board.sourceDir, "feedback.json"), "utf8")))
+        expect(readDesignFeedback(board.sourceDir, board.id))
             .toEqual({...feedback(), boardId: board.id, publishedAt: storedPending.publishedAt});
         expect(runtime.counts()).toEqual({boards: 1, activeBoards: 0});
     });
@@ -223,13 +223,15 @@ describe("design daemon endpoints", () => {
             }
             const submitted = await runtime.fetch(request("POST", endpoint, feedback()));
             expect(await submitted.json()).toEqual({received: true, action: "submitted"});
-            const files = ["feedback.json", "feedback-pending.json"].map((name) => join(board.sourceDir, name));
-            const saved = files.map((file) => readFileSync(file, "utf8"));
+            const rows = () => projectRows(join(root, "projects/owner-repo"),
+                "SELECT kind, meta_json FROM parax_designs WHERE board_id = ? AND deleted_at IS NULL ORDER BY kind", board.id);
+            const saved = rows();
+            expect(saved.map((row) => row.kind)).toEqual(["feedback", "feedback-pending"]);
             finishBody?.();
             const rejected = await (pending ?? runtime.fetch(request("POST", endpoint, later)));
             expect(rejected.status).toBe(409);
             expect(await rejected.json()).toEqual({error: "This Board has already received a final choice."});
-            expect(files.map((file) => readFileSync(file, "utf8"))).toEqual(saved);
+            expect(rows()).toEqual(saved);
             const progress = await runtime.fetch(request("GET", `/boards/${board.id}/api/progress`));
             expect(await progress.json()).toEqual({status: "done"});
             expect((await runtime.fetch(request("POST", `/boards/${other.id}/api/feedback`, feedback(true)))).status).toBe(200);
@@ -278,7 +280,7 @@ describe("design daemon endpoints", () => {
         const current = await publish(html);
         finish();
         expect((await stale).status).toBe(404);
-        expect(existsSync(join(old.sourceDir, "feedback.json"))).toBe(false);
+        expect(readDesignFeedback(old.sourceDir, old.id)).toBeNull();
         expect(await (await runtime.fetch(request("GET", `/boards/${current.id}/api/progress`))).json()).toEqual({status: "serving"});
     });
 
@@ -298,15 +300,13 @@ describe("design daemon endpoints", () => {
         expect(await response.json()).toEqual({received: true, action: "regenerate"});
         const stored = readDesignFeedback(board.sourceDir, board.id);
         expect(stored).toEqual({...submitted, boardId: board.id, publishedAt: expect.any(String)});
-        expect(readFileSync(join(board.sourceDir, "feedback-pending.json"), "utf8"))
-            .toBe(`${JSON.stringify(stored, null, 2)}\n`);
     });
 
     test("requires a preferred variant for submit but not for regeneration", async () => {
         const board = await publish(boardHtml("dashboard"));
         const missing = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, {...feedback(), preferred: null}));
         expect(missing.status).toBe(400);
-        expect(existsSync(join(board.sourceDir, "feedback.json"))).toBe(false);
+        expect(readDesignFeedback(board.sourceDir, board.id)).toBeNull();
         const regen = await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback(true)));
         expect(regen.status).toBe(200);
     });
@@ -316,7 +316,7 @@ describe("design daemon endpoints", () => {
         const outside = boardHtml("settings");
         expect((await runtime.fetch(request("POST", `/boards/${board.id}/api/reload`, {html: outside}))).status).toBe(403);
         expect((await runtime.fetch(request("POST", `/boards/${board.id}/api/feedback`, feedback(), {Origin: "https://other.example"}))).status).toBe(403);
-        expect(existsSync(join(board.sourceDir, "feedback.json"))).toBe(false);
+        expect(readDesignFeedback(board.sourceDir, board.id)).toBeNull();
     });
 
     test("refuses normal shutdown with active boards and permits it after submit", async () => {

@@ -64,7 +64,7 @@ test("records direct, redirected and Python-spawned reader argv without changing
         cli(fx, "finalized", "write", designDir, input, staged);
         const capture = captureDesignCli(fx);
         const env = {...process.env, HOME: fx.root, TMPDIR: join(fx.root, "tmp"), SLUG: "fixture",
-            PARAX_STATE_ROOT: join(fx.root, ".parax"), ...capture.env};
+            PARAX_PROJECT_SLUG: "fixture", PARAX_STATE_ROOT: join(fx.root, ".parax"), ...capture.env};
         const command = [process.execPath, join(fx.root, "bin/parax-design.ts"), "finalized", "read", designDir];
         const direct = Bun.spawnSync(command, {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
         const nested = Bun.spawnSync(["python3", "-c", `import subprocess; print(subprocess.check_output(${JSON.stringify(command)}, text=True), end='')`],
@@ -111,7 +111,8 @@ ${JSON.stringify(process.execPath)} "$PARAX_ROOT/bin/parax-design.ts" finalized 
 
 test("records actual Plan and browser execution even when the parent shell fails", () => {
     const fx = fixture("cli-observation");
-    const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"), TMPDIR: fx.browserTmp, SLUG: "fixture"};
+    const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+        TMPDIR: fx.browserTmp, SLUG: "fixture", PARAX_PROJECT_SLUG: "fixture"};
     try {
         const marker = "Keep the checkout retry action visible";
         const planPath = publishCasePlan(fx.root, fx.root, env, marker, "Retry is available after checkout fails.");
@@ -121,11 +122,8 @@ test("records actual Plan and browser execution even when the parent shell fails
         const load = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "load-html", page],
             {cwd: fx.root, env, stdout: "pipe", stderr: "pipe"});
         expect(load.exitCode, load.stderr.toString()).toBe(0);
-        const relativePlan = planPath.slice(fx.root.length + 1);
         const executed = Bun.spawnSync(["bash", "-c", `
-if [ -f "$PWD/${relativePlan}" ]; then
-    ${JSON.stringify(process.execPath)} "$PWD/bin/parax-plan.ts" read-published "$PWD/${relativePlan}"
-fi
+${JSON.stringify(process.execPath)} "$PWD/bin/parax-plan.ts" read-published ${JSON.stringify(planPath)}
 ${JSON.stringify(process.execPath)} "$PWD/bin/parax-browser.ts" snapshot
 printf '%s\\n' 'bun bin/parax-plan.ts read-published /not-executed.md'
 if false; then
@@ -211,7 +209,7 @@ test("passes fixture answers and isolated paths through the SDK", async () => {
         const ignored = Bun.spawnSync(["git", "check-ignore", "--", options.env!.CLAUDE_CONFIG_DIR!],
             {cwd: root, stdout: "pipe", stderr: "pipe"});
         expect(ignored.exitCode, ignored.stderr.toString()).toBe(0);
-        expect(options.env).toMatchObject({...env, CLAUDE_CONFIG_DIR: join(root, "tmp", ".claude")});
+        expect(options.env).toMatchObject({...env, PARAX_PROJECT_SLUG: "fixture", CLAUDE_CONFIG_DIR: join(root, "tmp", ".claude")});
         expect(options.permissionMode).toBe("default");
         expect(options.strictMcpConfig).toBe(true);
         const permission = await options.canUseTool!("AskUserQuestion", input, {

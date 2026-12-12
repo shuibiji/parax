@@ -13,8 +13,8 @@
 | Producer | Consumer | Artifact and reader | Timing and boundary |
 |---|---|---|---|
 | [/plan](plan-doc.md#formal-plan) | /design-consultation | 规范候选或明确路径；`read-published` 的完整快照及其中适用的 [Approved Mockups](plan-deisgn-review-doc.md#pdr-15) | 只采用适用背景；无候选、全部不相关或全部不采用时继续项目文件输出；背景读取不自动授权 Plan 输出 |
-| [/design-shotgun](design-shotgun-doc.md#shotgun-taste) | /design-consultation | `taste-profile.json`；`taste show` | 档案存在时，形成提案前只读 |
-| [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的既有批准 | /design-consultation | 当前项目规范设计目录的 `approved.json`；`approval read` | 偏好档案不存在时，读取确认反馈作为提案背景；需要视觉信息时实际读取准确获批 PNG |
+| [/design-shotgun](design-shotgun-doc.md#shotgun-taste) | /design-consultation | 项目库 `taste`；`taste show` | 形成提案前只读 |
+| [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的既有批准 | /design-consultation | 项目库 `approval`；`approval list` | 偏好记录为空时，读取确认反馈作为提案背景；需要视觉信息时实际读取准确获批 PNG |
 | /design-consultation | [PDR](plan-deisgn-review-doc.md#pdr-04)、[Shotgun](design-shotgun-doc.md#shotgun-workflow)、[HTML](design-html-doc.md#html-3-1)、[Review](design-review-doc.md#review-3-1) | 项目最上层的 DESIGN.md；`system check` 返回全文与固定节点 | 只有项目文件模式最终确认后发布；后续按各自时机消费，不把 Plan 内提案当项目设计规范 |
 | /design-consultation | [PDR 系统审计与 brief](plan-deisgn-review-doc.md#pdr-04)、[HTML 生成](design-html-doc.md#html-3-1)、[Review 页面审查](design-review-doc.md#review-3-1)、[Implement 实施](implement-doc.md#contract-relations) | Proposed DESIGN.md 与 Approved Design Direction；各入口选定该 Plan 后，从同一次 `read-published` 快照读取适用设计约束 | 只更新所选 Plan 的提案；最终提案采用有效图片批准才更新方向，文本或 HTML 路径保留原方向（含 `null`） |
 | /design-consultation | [HTML](design-html-doc.md#html-3-1) 或用户选作 [Review](design-review-doc.md#review-3-1) 参考 | [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的批准结果及准确 PNG | reader 校验后仍须读取实际图片；下游不重做批准，不凭路径声称看过图 |
@@ -71,11 +71,11 @@ Entry → Prior Decisions / immediate decision rule
   → existing public image capability check only / browser status
   → Prior Learnings → product details (prefill the name; ask for it here if missing) and memorable feature
   → preference background: reuse the earlier lookup result; follow the branches below only if the lookup has not yet run
-      profile exists (including an empty profile) → taste show → actual preferences
-      profile absent → discover current project design approvals → approval read → confirmed feedback
+      taste show → sessions present → actual preferences
+      empty sessions → approval list → confirmed feedback
         no design directory or approvals → use current project context and request
         visual evidence needed → read the exact approved PNG
-      optional source fails → report the error, retain usable evidence and continue; only a missing profile triggers the approval fallback
+      optional source fails → report the error, retain usable evidence and continue; only an empty session list triggers the approval fallback
   → research choice
       accepted → domain search / use the obtained browser status
         browser available → visit sites / capture and read actual evidence
@@ -129,7 +129,7 @@ Entry → Prior Decisions / immediate decision rule
 | 空项目 | 目的不清楚时推荐 /plan | 先读已有项目资料，不重复问已知信息 | 产品背景来自实际资料；用户可先运行 /plan 或直接继续 |
 | 已有系统 | 按现有系统调整、重提或取消 | 完整读取，保留原文件与有效决定至最终发布 | 根规范读取失败报原错，只停依赖它的判断与写入；选择取消就结束咨询，保留原文件 |
 | 资料与特点 | 预填资料（含产品名），在原有问题里补缺项并询问研究意愿，再确认特点 | 已有明确答复直接使用 | 回答进入差异化理由 |
-| 已有偏好 | 档案存在时读 Taste；不存在时读当前规范批准；没有批准则用当前资料继续 | 查看唯一档案路径，按正文调用 `taste show` 或 `approval read`；需要视觉信息时实际读准确 PNG | 空档案仍按存在处理；查看、发现或读取失败报告原错，跳过受影响的偏好资料；只作背景，不形成本轮批准或写入偏好 |
+| 已有偏好 | 先读 Taste；无会话时读当前项目批准；没有批准则用当前资料继续 | 调用 `taste show`，按需调用 `approval list`；需要视觉信息时实际读准确 PNG | 查看、发现或读取失败报告原错，跳过受影响的偏好资料；只作背景，不形成本轮批准或写入偏好 |
 | 研究开关 | 同意才研究；跳过研究时沿用已有资料 | 使用已取得的 browser status；逐站分析实际字体、配色、布局、间距密度和风格方向，再综合领域惯例、新兴趋势及其对本产品的适用性，向用户简要说明格局后用于完整提案和 Claude 上的可选建议 | 每项观察有实际依据，无法确认的如实标明；三层分析不止罗列竞品，不编造趋势或领域假设被推翻的结论 |
 | 浏览器不可用 | 只使用实际搜索结果 | 消费已取得 status 的不可用结果，不执行站点浏览与截图 | 说明证据限制，不声称已访问或看过截图，继续按宿主流程形成提案 |
 | 浏览器探测失败 | 报告探测失败，使用已取得的其他证据 | status 报错或返回无法解析时不当作可用 | 保留真实错误，不伪造浏览器证据；研究证据不足不阻断咨询 |
@@ -160,7 +160,7 @@ Plan 背景或目标读取失败 → 报原错，略过坏的可选资料；必�
 空项目 → 目的不清楚时推荐 /plan
 已有系统 → 调整或重提继续，取消即结束咨询
 资料与特点 → 预填资料（含产品名），在原有问题里补缺项并询问研究意愿，再确认特点
-已有偏好 → 档案存在（包括空档案）：taste show / 档案不存在：发现并严格读取当前规范批准，以确认反馈作背景，需要视觉信息时读准确 PNG / 没有设计目录或批准：使用当前资料和需求继续；查看、发现或读取失败：报告原错，保留可用的偏好资料继续咨询
+已有偏好 → taste show / 无会话：approval list，以确认反馈作背景，需要视觉信息时读准确 PNG / 没有设计目录或批准：使用当前资料和需求继续；查看、发现或读取失败：报告原错，保留可用的偏好资料继续咨询
 研究开关 → 同意才研究，逐站分析字体、配色、布局、间距密度和风格方向，再综合领域惯例、新兴趋势与本产品适用性并向用户简要说明格局；无法确认的如实标明，不编造结论；跳过研究时沿用已有资料
 浏览器不可用 → 只使用搜索结果，说明没有站点视觉证据，继续按宿主流程形成提案
 浏览器探测失败 → 报告 status 错误或无法解析，使用其他真实证据，不当作探测成功，继续按宿主流程形成提案
@@ -200,7 +200,7 @@ HTML 预览 → 打开自包含预览页，打不开时给准确路径；字体�
 4. 已有系统、项目资料、可选 Plan 背景和能力检查处理完成后、第一次产品问题之前，引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md) 的 `PRIOR_LEARNINGS`。核实其与本轮任务和已读资料的关系，实际用于提案才报告应用；读取与失败边界直接按公共合同。
 5. 在第一次产品问题中预填已经取得的产品名、用途、目标用户、领域及产品类型，产品名缺失时就在这一问补齐；同时询问是否进行领域研究，并明确告诉用户：随时可以直接在对话里讨论任何一项，按对话需要灵活提问。用户只补齐或更正缺项。随后用一个具体问题确认最希望用户记住的产品特点或体验；已有明确答复时直接使用。该答复进入完整提案的差异化理由。使用已核实的 Learning，不重复询问资料里已经明确的信息。
 
-   形成提案前，用现有文件工具查看 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/taste-profile.json` 是否存在。存在时，通过 `taste show` 读取字体、颜色、布局和风格四类中已批准和明确拒绝的偏好，用返回的置信度和次数辅助提案；已存在的空档案也按这一分支处理。档案不存在时，在 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/` 下各规范设计目录中发现 `approved.json`，逐份通过现有 `parax-design.ts approval read "<exact-design-dir>"` 严格读取，以记录中的确认反馈作为偏好背景；没有设计目录或批准记录时，按当前项目资料与用户需求继续。需要依据图片作判断时，按 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的定位方式实际读取准确获批 PNG。查看档案、发现批准、读取记录或图片出错时，报告准确来源和原错，略过受影响的资料，沿用已取得的反馈和当前项目资料继续。读取档案失败不触发仅适用于档案缺失的回退。用这些偏好了解用户过去的选择，按当前需求决定是否沿用；冲突或偏离时说明它与当前产品特点的关系。Taste 由 [Shotgun](design-shotgun-doc.md#shotgun-taste) 写入，本 Skill 只读；读取已有批准只作背景，不产生本轮批准或写入 Taste。
+   形成提案前，通过 `taste show` 读取字体、颜色、布局和风格四类已批准和明确拒绝的偏好，用返回的置信度和次数辅助提案。仅当 `sessions` 为空时，通过 `approval list` 读取当前项目已确认的反馈作为背景。需要依据图片作判断时，按 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的定位方式实际读取准确获批 PNG。查看档案、发现批准、读取记录或图片出错时，报告准确来源和原错，略过受影响的资料，沿用已取得的反馈和当前项目资料继续。读取档案失败不触发仅适用于会话为空的回退。用这些偏好了解用户过去的选择，按当前需求决定是否沿用；冲突或偏离时说明它与当前产品特点的关系。Taste 由 [Shotgun](design-shotgun-doc.md#shotgun-taste) 写入，本 Skill 只读；读取已有批准只作背景，不产生本轮批准或写入 Taste。
 6. 只有用户选择研究时进入下述研究步骤；研究结束或用户选择跳过后，按宿主进入下一步。
 7. 在这里展开 `DESIGN_OUTSIDE_VOICES`，宿主分支和可选检查规则引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；Claude 沿用可选独立建议的实际结果；Codex 跳过独立建议，两者随后按 `visual-and-publication` 形成完整提案。提案同时说明 aesthetic、decoration、layout、palette、typography、spacing、motion 及相互配合的理由。首次完整提案给出三项具体字体建议，写明每项字体名称、用途和选择理由；颜色提供候选 hex；间距写出基准单位的具体值、疏密程度及理由。这些选择在首次提案中一并交给用户。列出二至三项符合本领域惯例的选择和至少两项有意的差异，逐项说明收益、代价及与产品特点的关系。形成提案时使用下文 [Design Knowledge](#consultation-knowledge) 的设计知识与协调性检查；这些用于形成提案，不以选项表格展示。反套路要求同时用于下述生成后的实际图片检查。同一项目再次提出相同的明暗主题、字体和风格组合时，须明确说明为何它仍适合本轮 brief；没有具体理由时应提供不同选择。
 8. 用户可接受提案并生成预览、调整某一部分、要求其他差异化选择、重新提出方向，或跳过图片并确认文本。需要调整时一次聚焦一个问题：字体提供三至五个具体候选，说明理由和各自给人的感受，先提供查看预览的选择；用户想比较时，沿用下文临时 HTML 预览页展示这些候选的样张，再回来确定字体；颜色提供二至三套带 hex 值的 palette，说明配色理由；风格方向说明哪些方向适合本产品及原因；layout/spacing/motion 结合本产品类型说明具体取舍。决定后检查它与其余部分的搭配并更新完整提案。有意选择非常规搭配时说明影响并遵从最终决定。视觉预览默认提供，生成前确认完整提案和同一页面三个方向的 briefs；已确认的决定直接沿用。
@@ -351,4 +351,4 @@ In QA mode, flag any code that doesn't match DESIGN.md.
 
 公共工具自身验证直接引用 [Contract Dependencies](#dynamic-contracts) 的 Tests。
 
-本 Skill 验证自己的接线与业务：入口一次载入即时决定规则，适用决定按公共合同记录；先处理已有系统，再读资料与 Plan 背景、给出空项目建议，之后才执行公共图片能力检查与浏览器 status；完整提案、三份 briefs、准确目录和图片列表确认后再生成检查，同一组合只执行一次，复用成功结果；图片能力检查与浏览器 status 分别取得真实结果；视觉目录与原标签图片列表交给公共工具；重复提案保留说明具体理由的例外；能力检查之后、产品问题之前的 Learning 读取；已明确独立输入时不自动挂接历史 Plan；无候选、全部不相关或全部不采用时的项目文件输出；显式 Plan 输出、仅作参考与上游只交背景的区别；Plan 输出未指定目标时先完成已获准的独立取材（含偏好读取），再走 choose，无目标时提问并等待；后续直接沿用偏好读取结果，仅在此前未读取时走常规偏好分支；可选 Plan 错误仅略过受影响材料，必需 Plan 读错只停依赖项；已采用页面的四列参考及实际图片分开核对；空项目目的不清时建议 /plan，用户可直接继续；已有系统调整/重提，或取消并结束；已知产品名直接预填，缺名在原有产品问题中补齐；三份 briefs 使用该名称、实际页面类型和本产品具体内容，HTML 主标题和发布的 `project` 沿用同一名称；提案前按唯一档案路径区分存在与缺失，已存在的空档案通过 `taste show` 消费，档案缺失时用现有 `approval read` 读取当前规范批准的确认反馈，需要视觉信息时实际读取准确 PNG，没有设计目录或批准时继续，查看、发现或读取出错保留诊断和其余有效证据继续，读取既有记录不形成本轮批准或写入 Taste；真实研究及浏览器不可用、探测失败、站点阻拦或单站失败、搜索不可用或失败的实际出口，逐站字体、配色、布局、间距密度、风格方向分析及未确认项进入研究依据；领域惯例、新兴趋势及本产品适用性三层判断向用户简要说明并进入建议和提案，缺少证据不编造趋势或反常规发现；Claude 提案前建议的输入及消费、Codex 跳过独立建议直接形成完整提案；首次完整提案包含三项具体字体及用途、间距基准单位与密度及其理由，用户直接接受时也在生成前确认；字体调整可参考预览样张，单项调整后核对整体协调；选图后要求再迭代时沿原循环修改并重新批准；生成后逐图反套路检查在 Board 发布或重新加载前完成、明确指定的设计选择保留、失败结果进入公共重生成并重新读图检查、检查不可用不伪称通过、字体判断不靠栅格图猜测；首次收集 Board 反馈前向用户展示可供比较的三张实际图片；实际批准图进入设计值，Plan 方向只携带最终提案采用的有效批准路径、反馈、具体值与约束，下游从所选 Plan 的同一次严格快照读取相应节点；图片能力不可用且未跳过预览时写入并打开自包含 HTML 预览，内容含字体样张、配色与组件、二至三个本产品页面和明暗切换，打不开时给出准确路径，预览不产生批准或 Taste；视觉和文本路径均将完整设计明细写入既有语义正文，包括等宽数字、字体加载/字号、配色/暗色、间距单位/密度/阶梯、断点列数/宽度/圆角和动效easing/duration；无法从图核实的建议值标为默认值，随整稿一次确认；具体值进入完整预览、最终确认和选定目标发布，不以reader结构通过代替内容核对；最终发布、单项修改与重新开始分别执行，重新开始返回既有提案及适用视觉或文本路径后再确认；同日重新出图沿用同一目录，新方向重新批准；原稿获批后重新开始并改走文本或 HTML 时，按文字确认，Plan 原方向（含 `null`）保持不动，交付不带原稿图片；公共产物处理沿各自合同；项目文件模式在 Claude 的 `CLAUDE.md` 或 Codex 的 `AGENTS.md` 写提醒，保留既有内容并读回同一文件，写入或回读失败保留已发布设计文档且不宣布全部完成；Plan 输出不改项目说明；宿主限制写入时保留待执行步骤，实际退出且可写后按原批准和接口只续未完成部分，写入结果不明先读，拒绝发布不写；设计节点影响已有行为、交互或验收时只说明实际影响并给适用手动建议；视觉交付给出最终提案采用的准确获批 PNG；发布后有页面级方案图或实际页面布局时推荐 HTML。
+本 Skill 验证自己的接线与业务：入口一次载入即时决定规则，适用决定按公共合同记录；先处理已有系统，再读资料与 Plan 背景、给出空项目建议，之后才执行公共图片能力检查与浏览器 status；完整提案、三份 briefs、准确目录和图片列表确认后再生成检查，同一组合只执行一次，复用成功结果；图片能力检查与浏览器 status 分别取得真实结果；视觉目录与原标签图片列表交给公共工具；重复提案保留说明具体理由的例外；能力检查之后、产品问题之前的 Learning 读取；已明确独立输入时不自动挂接历史 Plan；无候选、全部不相关或全部不采用时的项目文件输出；显式 Plan 输出、仅作参考与上游只交背景的区别；Plan 输出未指定目标时先完成已获准的独立取材（含偏好读取），再走 choose，无目标时提问并等待；后续直接沿用偏好读取结果，仅在此前未读取时走常规偏好分支；可选 Plan 错误仅略过受影响材料，必需 Plan 读错只停依赖项；已采用页面的四列参考及实际图片分开核对；空项目目的不清时建议 /plan，用户可直接继续；已有系统调整/重提，或取消并结束；已知产品名直接预填，缺名在原有产品问题中补齐；三份 briefs 使用该名称、实际页面类型和本产品具体内容，HTML 主标题和发布的 `project` 沿用同一名称；提案前通过 `taste show` 读取项目偏好，仅当成功返回的 `sessions` 为空时，才用 `approval list` 读取当前项目已确认的反馈，需要视觉信息时实际读取准确 PNG，没有设计目录或批准时继续，查看、发现或读取出错保留诊断和其余有效证据继续，读取既有记录不形成本轮批准或写入 Taste；真实研究及浏览器不可用、探测失败、站点阻拦或单站失败、搜索不可用或失败的实际出口，逐站字体、配色、布局、间距密度、风格方向分析及未确认项进入研究依据；领域惯例、新兴趋势及本产品适用性三层判断向用户简要说明并进入建议和提案，缺少证据不编造趋势或反常规发现；Claude 提案前建议的输入及消费、Codex 跳过独立建议直接形成完整提案；首次完整提案包含三项具体字体及用途、间距基准单位与密度及其理由，用户直接接受时也在生成前确认；字体调整可参考预览样张，单项调整后核对整体协调；选图后要求再迭代时沿原循环修改并重新批准；生成后逐图反套路检查在 Board 发布或重新加载前完成、明确指定的设计选择保留、失败结果进入公共重生成并重新读图检查、检查不可用不伪称通过、字体判断不靠栅格图猜测；首次收集 Board 反馈前向用户展示可供比较的三张实际图片；实际批准图进入设计值，Plan 方向只携带最终提案采用的有效批准路径、反馈、具体值与约束，下游从所选 Plan 的同一次严格快照读取相应节点；图片能力不可用且未跳过预览时写入并打开自包含 HTML 预览，内容含字体样张、配色与组件、二至三个本产品页面和明暗切换，打不开时给出准确路径，预览不产生批准或 Taste；视觉和文本路径均将完整设计明细写入既有语义正文，包括等宽数字、字体加载/字号、配色/暗色、间距单位/密度/阶梯、断点列数/宽度/圆角和动效easing/duration；无法从图核实的建议值标为默认值，随整稿一次确认；具体值进入完整预览、最终确认和选定目标发布，不以reader结构通过代替内容核对；最终发布、单项修改与重新开始分别执行，重新开始返回既有提案及适用视觉或文本路径后再确认；同日重新出图沿用同一目录，新方向重新批准；原稿获批后重新开始并改走文本或 HTML 时，按文字确认，Plan 原方向（含 `null`）保持不动，交付不带原稿图片；公共产物处理沿各自合同；项目文件模式在 Claude 的 `CLAUDE.md` 或 Codex 的 `AGENTS.md` 写提醒，保留既有内容并读回同一文件，写入或回读失败保留已发布设计文档且不宣布全部完成；Plan 输出不改项目说明；宿主限制写入时保留待执行步骤，实际退出且可写后按原批准和接口只续未完成部分，写入结果不明先读，拒绝发布不写；设计节点影响已有行为、交互或验收时只说明实际影响并给适用手动建议；视觉交付给出最终提案采用的准确获批 PNG；发布后有页面级方案图或实际页面布局时推荐 HTML。

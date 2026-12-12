@@ -2,6 +2,7 @@
  * @fileoverview 通过既有 SDK 运行设计 HTML 与页面审查的隔离短场景
  */
 import {expect} from "bun:test";
+import {DESIGN_FIXTURE_SLUG} from "./design-plan-e2e-fixture.ts";
 import {mkdirSync, writeFileSync} from "node:fs";
 import {basename, join} from "node:path";
 
@@ -50,7 +51,7 @@ export async function runDesignCapture(options: Pick<RunSkillOptions,
         permissionMode: "default",
         strictMcpConfig: true,
         debugFile: join(options.logDir, `${options.testName}.debug.log`),
-        env: {...options.env, CLAUDE_CONFIG_DIR: configDir},
+        env: {PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG, ...options.env, CLAUDE_CONFIG_DIR: configDir},
         /**
          * 批准本场景工具而不改变真实认证边界
          * @param tool 工具名称

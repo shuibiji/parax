@@ -53,6 +53,8 @@ function reviewProblems(review: string): string[] {
         "parax-design.ts audit report-finalize",
         "parax-design.ts audit report-read",
         "parax-design.ts audit bootstrap-status",
+        "parax-design.ts audit bootstrap-clear",
+        "parax-design.ts audit baseline-list",
         "parax-design.ts audit bootstrap-decline",
         "write-design-outside-voices",
         "parax-design.ts system write",
@@ -92,10 +94,10 @@ describe("full Design review artifact consumption", () => {
         expect(review).toContain("Revert only the current issue's commit");
     });
 
-    test("both hosts define Scope references as exact file paths rather than descriptions", () => {
+    test("both hosts define Scope references as Plan references and file paths without descriptions", () => {
         for (const body of [product("design-review"), readFileSync(codexSkillPath("design-review"), "utf8")]) {
             const text = body.replace(/\s+/g, " ");
-            expect(text).toContain("Set `references` to an array of exact absolute file paths for files you actually read.");
+            expect(text).toContain("Set `references` to an array of exact absolute file paths for files you actually read and the selected `parax-plan://<slug>/<plan_key>` reference when used.");
             expect(text).toContain("Supply `limitations` as text or an array of text entries for actual coverage limits and reference descriptions; do not put descriptions in reference paths.");
         }
     });

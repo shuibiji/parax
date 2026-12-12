@@ -5,6 +5,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 import {expect} from "bun:test";
+import {DESIGN_FIXTURE_SLUG} from "./design-plan-e2e-fixture.ts";
 import {chromium, type Page} from "playwright";
 import {setupSkillFixture, type SkillFixture} from "./e2e-fixture.ts";
 
@@ -39,7 +40,7 @@ export function cli(fx: SkillFixture, ...args: string[]): Record<string, unknown
     const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-design.ts"), ...args], {
         cwd: fx.root,
         env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-            TMPDIR: join(fx.root, "tmp"), SLUG: "fixture"},
+            TMPDIR: join(fx.root, "tmp"), PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG},
         stdout: "pipe", stderr: "pipe",
     });
     expect(result.exitCode, result.stderr.toString()).toBe(0);

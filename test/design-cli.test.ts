@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证设计产物命令的解析、生命周期和品味记录
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -8,6 +9,8 @@ import {dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {parseDesignArgv} from "../bin/parax-design.ts";
+import {saveDesign} from "../lib/design-artifact.ts";
+import {writePlanning} from "../lib/plan-artifact.ts";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 
@@ -58,6 +61,7 @@ function fixture(): Fixture {
             PARAX_STATE_ROOT: stateRoot,
             TMPDIR: temporary,
             SLUG: "owner-repo",
+            PARAX_PROJECT_SLUG: "owner-repo",
         },
     };
 }
@@ -258,9 +262,8 @@ describe("design artifact CLI", () => {
         expect(Date.parse(String(written.date))).toBeGreaterThanOrEqual(started);
         expect(Date.parse(String(written.date))).toBeLessThanOrEqual(Date.now());
         expect(json(run(fx, ["approval", "read", board.designDir], {}))).toEqual(written);
-        const path = join(board.designDir, "approved.json");
-        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual(written);
-        expect(existsSync(join(board.designDir, "feedback.json"))).toBe(false);
+        const project = join(fx.stateRoot, "projects/owner-repo");
+        expect(projectRows(project, "SELECT kind, meta_json FROM parax_designs")).toEqual([{kind: "approval", meta_json: JSON.stringify(written)}]);
         writeFileSync(input, JSON.stringify({...confirmed, approved_variant: "C", feedback: "Use the quieter confirmed layout."}));
         expect(json(run(fx, ["approval", "write", board.designDir, input], {}))).toMatchObject({approved_variant: "C", feedback: "Use the quieter confirmed layout."});
         expect(readFileSync(board.images[2]!)).toEqual(TINY_PNG);
@@ -277,7 +280,7 @@ describe("design artifact CLI", () => {
         for (const invalid of [null, {...confirmed, extra: true}, {...confirmed, feedback: " "}, {...confirmed, screen: ""}, {...confirmed, approved_variant: "I"}]) {
             writeFileSync(input, JSON.stringify(invalid));
             expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
-            expect(existsSync(join(board.designDir, "approved.json"))).toBe(false);
+            expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
         }
         writeFileSync(input, JSON.stringify(confirmed));
         const outside = join(fx.root, "approval.json");
@@ -289,8 +292,7 @@ describe("design artifact CLI", () => {
         expect(run(fx, ["approval", "write", board.designDir, input], {}).status).not.toBe(0);
         writeFileSync(board.images[0]!, TINY_PNG);
         json(run(fx, ["approval", "write", board.designDir, input], {}));
-        const path = join(board.designDir, "approved.json");
-        writeFileSync(path, "{broken\n");
+        projectRows(join(fx.stateRoot, "projects/owner-repo"), "UPDATE parax_designs SET meta_json = '{broken'");
         expect(run(fx, ["approval", "read", board.designDir], {}).status).not.toBe(0);
         expect(run(fx, ["approval", "write", board.designDir, input], {}).status).toBe(0);
         expect(json(run(fx, ["approval", "read", board.designDir], {}))).toMatchObject(confirmed);
@@ -300,6 +302,7 @@ describe("design artifact CLI", () => {
         for (const args of [
             ["approval", "list"],
             ["feedback", "read", "/designs/checkout-20260910", "board-id"],
+            ["feedback", "clear-pending", "/designs/checkout-20260910", "board-id"],
             ["approval", "read", "/designs/checkout-20260910"],
             ["approval", "write", "/designs/checkout-20260910", "/tmp/approval.json"],
             ["board", "reload", "/designs/checkout-20260910", "board-id"],
@@ -312,6 +315,8 @@ describe("design artifact CLI", () => {
             ["finalized", "list"],
             ["audit", "bootstrap-status"],
             ["audit", "bootstrap-decline"],
+            ["audit", "bootstrap-clear"],
+            ["audit", "baseline-list"],
             ["audit", "report-create", "/scope.json"],
             ["audit", "report-read", "/report.md"],
             ["audit", "report-section", "/report.md", "First Impression", "/section.json"],
@@ -348,13 +353,13 @@ describe("design artifact CLI", () => {
     test("feedback read validates its positional arguments", () => {
         const directory = "/designs/checkout-20260910";
         const boardId = "b-20260910-120000-abcdef";
-        expect(parseDesignArgv(["feedback", "read", directory, boardId])).toEqual({ok: true, value: {cmd: "feedback"}});
+        expect(parseDesignArgv(["feedback", "read", directory, boardId])).toEqual({ok: true, value: {cmd: "feedback", action: "read"}});
         for (const args of [
             ["feedback"], ["feedback", "read"], ["feedback", "read", directory],
             ["feedback", "read", directory, boardId, "extra"],
             ["feedback", "unknown", directory, boardId],
         ]) {
-            expect(parseDesignArgv(args)).toEqual({ok: false, error: "feedback requires read <design-dir> <board-id>"});
+            expect(parseDesignArgv(args)).toEqual({ok: false, error: "feedback requires read or clear-pending <design-dir> <board-id>"});
         }
     });
 
@@ -404,12 +409,11 @@ describe("design artifact CLI", () => {
         const board = comparison(fx);
         const initial = json(run(fx, ["taste", "show"], {}));
         expect(initial).toMatchObject({version: 1, updated_at: expect.any(String), sessions: []});
-        const target = join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json");
-        expect(existsSync(target)).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
         const reason = "fonts: Geist; layouts: Dense grid";
         const rejected = json(run(fx, ["taste", "rejected", board.images[0]!, "--reason", reason], {}));
         expect((rejected.profile as {sessions: unknown[]}).sessions).toEqual([{ts: expect.any(String), action: "rejected", variant: board.images[0], reason}]);
-        expect(existsSync(join(board.designDir, "approved.json"))).toBe(false);
+        expect(json(run(fx, ["approval", "list"], {}))).toEqual({approvals: []});
         const shown = json(run(fx, ["taste", "show"], {}));
         expect((shown.dimensions as {fonts: {rejected: unknown[]}}).fonts.rejected).toEqual([{value: "Geist", confidence: expect.any(Number), approved_count: 0, rejected_count: 1, last_seen: expect.any(String)}]);
         const initialized = spawnSync("git", ["init", "-b", "main"], {cwd: fx.root, env: fx.env, encoding: "utf8"});
@@ -427,7 +431,7 @@ describe("design artifact CLI", () => {
         expect((after.dimensions as {fonts: {rejected: unknown[]}}).fonts.rejected).toHaveLength(1);
     });
 
-    test("validates taste argument shapes and leaves malformed profiles unchanged", () => {
+    test("rejects invalid taste arguments before creating the database", () => {
         const fx = fixture();
         const board = comparison(fx);
         for (const args of [
@@ -441,23 +445,33 @@ describe("design artifact CLI", () => {
             expect(result.status).not.toBe(0);
             expect(result.stdout).toBe("");
         }
-        const target = join(fx.stateRoot, "projects", "owner-repo", "taste-profile.json");
-        expect(existsSync(target)).toBe(false);
-        writeFileSync(target, "{broken\n");
-        for (const args of [["taste", "show"], ["taste", "approved", board.images[0]!], ["taste", "rejected", board.images[0]!]]) {
-            const result = run(fx, args, {});
-            expect(result.status).not.toBe(0);
-            expect(result.stdout).toBe("");
-            expect(readFileSync(target, "utf8")).toBe("{broken\n");
-        }
+        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+    });
+
+    test.each(["show", "approved", "rejected"])("taste %s leaves malformed profiles unchanged", (action) => {
+        const fx = fixture();
+        const board = comparison(fx);
+        const project = join(fx.stateRoot, "projects/owner-repo");
+        json(run(fx, ["taste", "approved", board.images[0]!], {}));
+        projectRows(project, "UPDATE parax_designs SET meta_json = '{broken'");
+        const args = action === "show" ? ["taste", action] : ["taste", action, board.images[0]!];
+        const result = run(fx, args, {});
+        expect(result.status).not.toBe(0);
+        expect(result.stdout).toBe("");
+        expect(projectRows(project, "SELECT meta_json FROM parax_designs")).toEqual([{meta_json: "{broken"}]);
     });
 
     test("prints a taste conflict while preserving both confirmed actions", () => {
         const fx = fixture();
         const board = comparison(fx);
-        for (let count = 0; count < 3; count++) {
-            json(run(fx, ["taste", "rejected", board.images[0]!, "--reason", "fonts: Geist"], {}));
-        }
+        const ts = new Date().toISOString();
+        const sessions = Array(3).fill({ts, action: "rejected", variant: board.images[0], reason: "fonts: Geist"});
+        const rejected = [{value: "Geist", confidence: 0.75, last_seen: ts, approved_count: 0, rejected_count: 3}];
+        const empty = {approved: [], rejected: []};
+        const meta = {version: 1, updated_at: ts, sessions,
+            dimensions: {fonts: {approved: [], rejected}, colors: empty, layouts: empty, aesthetics: empty}};
+        writePlanning(fx.stateRoot, "owner-repo", (db, project, user, machine) =>
+            saveDesign(db, project, user, machine, {kind: "taste", runKey: null, meta}));
         const result = run(fx, ["taste", "approved", board.images[2]!, "--reason", "fonts: GEIST"], {});
         const payload = json(result);
         expect(result.stderr).toContain('"Geist" was rejected with stored confidence 0.75');

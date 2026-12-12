@@ -7,16 +7,16 @@ import {lstatSync, readFileSync, realpathSync} from "node:fs";
 import {userInfo} from "node:os";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
-import {collaborationPaths, paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
+import {collaborationPaths, paraxStateRoot, readProjectNoTestBootstrap, safeSlug, setProjectNoTestBootstrap} from "../lib/project-settings.ts";
 
-import {projectPlanRef} from "../lib/plan-artifact.ts";
-import {deriveSlug} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
 import {codexAnalysis} from "./parax-visual-compare.ts";
 import {normalizeAnalysis, resultStatus} from "../lib/design-visual-comparison.ts";
 import {
-    listDesignArtifacts,
+    clearPendingFeedback,
+    listDesignApprovals,
     readDesignApproval,
     readDesignFeedback,
     writeDesignApproval,
@@ -43,7 +43,7 @@ import {
     readDesignBaseline,
     writeDesignBaseline,
     finalizeDesignReport,
-    designTestBootstrapMarker,
+    listDesignBaselines,
 } from "../lib/design-audit.ts";
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
 import {
@@ -60,7 +60,7 @@ import {readDesignTasteProfile, recordDesignTaste} from "../lib/design-taste.ts"
 import {writeFileAtomic} from "../lib/file-transaction.ts";
 
 // 设计 CLI 支持的子命令
-export const DESIGN_SUBCOMMANDS = [
+const DESIGN_SUBCOMMANDS = [
     "imagegen",
     "compare",
     "verify",
@@ -80,7 +80,7 @@ type DesignArgs =
     | {cmd: "imagegen"; brief: string; output: string}
     | {cmd: "compare"; images: string[]; output: string; serve: boolean}
     | {cmd: "verify"; mockup: string; screenshot: string}
-    | {cmd: "feedback"}
+    | {cmd: "feedback"; action: "read" | "clear-pending"}
     | {cmd: "approval"; action: "list"}
     | {cmd: "approval"; action: "read"; designDir: string}
     | {cmd: "approval"; action: "write"; designDir: string; input: string}
@@ -91,7 +91,7 @@ type DesignArgs =
     | {cmd: "finalized"; action: "prepare"; screen: string}
     | {cmd: "finalized"; action: "read"; designDir: string}
     | {cmd: "finalized"; action: "write"; designDir: string; input: string; stagedPath: string}
-    | {cmd: "audit"; action: "bootstrap-status" | "bootstrap-decline"}
+    | {cmd: "audit"; action: "bootstrap-status" | "bootstrap-decline" | "bootstrap-clear" | "baseline-list"}
     | {cmd: "audit"; action: "report-create"; input: string}
     | {cmd: "audit"; action: "report-read" | "report-finalize" | "baseline-write"; reportPath: string}
     | {cmd: "audit"; action: "baseline-read"; baselinePath: string}
@@ -102,7 +102,7 @@ type DesignArgs =
     | {cmd: "daemon-run"; stateFile: string; runtimeVersion: string};
 
 // 设计 CLI 参数解析结果
-export type DesignArgvResult =
+type DesignArgvResult =
     | {ok: true; value: DesignArgs}
     | {ok: false; error: string};
 
@@ -158,10 +158,10 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
         return {ok: true, value: {cmd, images: images.split(","), output, serve}};
     }
     if (cmd === "feedback") {
-        if (argv[1] !== "read" || argv.length !== 4) {
-            return {ok: false, error: "feedback requires read <design-dir> <board-id>"};
+        if ((argv[1] !== "read" && argv[1] !== "clear-pending") || argv.length !== 4) {
+            return {ok: false, error: "feedback requires read or clear-pending <design-dir> <board-id>"};
         }
-        return {ok: true, value: {cmd}};
+        return {ok: true, value: {cmd, action: argv[1]}};
     }
     if (cmd === "approval") {
         if (argv[1] === "list" && argv.length === 2) {
@@ -216,7 +216,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
     }
     if (cmd === "audit") {
         const action = argv[1] ?? "";
-        if ((action === "bootstrap-status" || action === "bootstrap-decline") && argv.length === 2) {
+        if ((action === "bootstrap-status" || action === "bootstrap-decline" || action === "bootstrap-clear" || action === "baseline-list") && argv.length === 2) {
             return {ok: true, value: {cmd, action}};
         }
         if (action === "report-create" && argv.length === 3 && argv[2]) {
@@ -232,7 +232,7 @@ export function parseDesignArgv(argv: readonly string[]): DesignArgvResult {
             && argv.length === 5 && argv[2] && argv[3] && argv[4]) {
             return {ok: true, value: {cmd, action, reportPath: argv[2], target: argv[3], input: argv[4]}};
         }
-        return {ok: false, error: "audit requires report-create|read|section|finding|scores|finalize or baseline-read|write with exact arguments"};
+        return {ok: false, error: "audit requires report-create|read|section|finding|scores|finalize or baseline-list|read|write or bootstrap-status|decline|clear with exact arguments"};
     }
     if (cmd === "taste") {
         const action = argv[1];
@@ -292,7 +292,7 @@ function runtimeVersion(): string {
  * @returns 环境中指定或自动推导的项目标识
  */
 function slug(): string {
-    return safeSlug(process.env.PARAX_PROJECT_SLUG?.trim() || process.env.SLUG?.trim() || deriveSlug());
+    return safeSlug(process.env.PARAX_PROJECT_SLUG?.trim() || process.env.SLUG?.trim() || deriveSlug(process.cwd(), false));
 }
 
 /**
@@ -454,13 +454,11 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         process.stderr.write(`parax-design: ${parsed.error}\n`);
         return 2;
     }
+    assertAbsoluteStateRoot();
     const args = parsed.value;
     if (args.cmd === "approval") {
         if (args.action === "list") {
-            const root = join(stateRoot(), "projects", slug(), "designs");
-            const approvals = listDesignArtifacts(root, "approved.json", (designDir) => ({
-                row: {designDir, approval: readDesignApproval(designDir)}, file: join(designDir, "approved.json"),
-            }));
+            const approvals = listDesignApprovals(stateRoot(), slug());
             process.stdout.write(`${JSON.stringify({approvals})}\n`);
             return 0;
         }
@@ -563,11 +561,6 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             return 0;
         }
         const input: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(args.input))));
-        if (typeof input === "object" && input !== null && "source_plan" in input && typeof input.source_plan === "string") {
-            if (!projectPlanRef(input.source_plan, slug())) {
-                throw new Error("finalized source_plan must name a formal Plan in the current project");
-            }
-        }
         const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
         if (branch.exitCode !== 0) {
             throw new Error(`cannot read current branch: ${branch.stderr.toString().trim()}`);
@@ -576,8 +569,17 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         process.stdout.write(`${JSON.stringify(written)}\n`);
         return 0;
     }
-    if (args.cmd === "audit" && (args.action === "bootstrap-status" || args.action === "bootstrap-decline")) {
-        process.stdout.write(`${JSON.stringify(designTestBootstrapMarker(stateRoot(), slug(), args.action === "bootstrap-decline"))}\n`);
+    if (args.cmd === "audit" && args.action === "baseline-list") {
+        process.stdout.write(`${JSON.stringify({baselines: listDesignBaselines(stateRoot(), slug())})}\n`);
+        return 0;
+    }
+    if (args.cmd === "audit" && args.action.startsWith("bootstrap-")) {
+        const project = slug();
+        const declined = args.action === "bootstrap-status" ? readProjectNoTestBootstrap(project) : args.action === "bootstrap-decline";
+        if (args.action === "bootstrap-decline" || (args.action === "bootstrap-clear" && readProjectNoTestBootstrap(project))) {
+            setProjectNoTestBootstrap(project, declined);
+        }
+        process.stdout.write(`${JSON.stringify({declined})}\n`);
         return 0;
     }
     if (args.cmd === "audit" && args.action === "report-create") {
@@ -612,7 +614,9 @@ async function dispatch(argv: readonly string[]): Promise<number> {
         return 0;
     }
     if (args.cmd === "feedback") {
-        process.stdout.write(`${JSON.stringify(readDesignFeedback(argv[2]!, argv[3]!))}\n`);
+        checkProjectDesignDir(argv[2]!);
+        const result = args.action === "read" ? readDesignFeedback(argv[2]!, argv[3]!) : {cleared: clearPendingFeedback(argv[2]!, argv[3]!)};
+        process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;
     }
     if (args.cmd === "imagegen") {

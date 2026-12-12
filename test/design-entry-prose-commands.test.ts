@@ -1,6 +1,8 @@
 /**
  * @fileoverview 执行两个设计入口生成正文中的产物读写命令
  */
+import {withProjectDbReadOnly} from "../lib/db";
+import {readDesignApproval} from "../lib/design-artifact.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -10,7 +12,7 @@ import {dirname, join} from "node:path";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {parseDesignSystem, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
-import {planBody, seedPlan} from "./helpers/artifact-handoff.ts";
+import {planBody, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {replaceApprovedDesignDirection, replaceApprovedMockups, replaceFailureModes, replaceProposedDesign} from "../lib/plan-artifact.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
@@ -164,7 +166,7 @@ function approve(fx: ReturnType<typeof fixture>, visual: string, label: string, 
     const approval = last(ok(fx, block(visual, "parax-design.ts approval write"), {DESIGN_APPROVAL_INPUT: input}));
     expect(approval).toMatchObject({...confirmed, branch: "main"});
     expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
-    expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
+    expect(readDesignApproval(fx.design)).toEqual(approval);
     rmSync(input);
     const image = join(fx.design, `variant-${approval.approved_variant}.png`);
     if (skill === "design-shotgun") {
@@ -173,7 +175,7 @@ function approve(fx: ReturnType<typeof fixture>, visual: string, label: string, 
         expect(taste.profile.sessions.at(-1)).toMatchObject({action: "approved", variant: image, reason: "fonts: IBM Plex Sans"});
         expect(taste.profile.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
     } else {
-        expect(existsSync(join(fx.project, "taste-profile.json"))).toBe(false);
+        expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'taste'")).toEqual([]);
     }
     expect(readFileSync(image)).toEqual(Buffer.concat([PNG, Buffer.from(label)]));
     return image;
@@ -219,8 +221,8 @@ describe("generated design entry command consumption", () => {
             expect(rejected.profile.sessions).toHaveLength(1);
             expect(rejected.profile.dimensions.fonts.rejected).toEqual([]);
         }
-        ok(fx, block(visual, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
-        expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
+        expect(JSON.parse(ok(fx, block(visual, 'feedback clear-pending "$_DESIGN_DIR" "$BOARD_ID"'), env))).toEqual({cleared: true});
+        expect(JSON.parse(ok(fx, block(visual, 'feedback read "$_DESIGN_DIR"'), env))).toBeNull();
         const reloaded = last(ok(fx, block(visual, "parax-design.ts board reload"), env));
         expect(reloaded).toEqual({reloaded: true});
         const html = readFileSync(join(fx.design, "design-board.html"), "utf8");
@@ -231,12 +233,12 @@ describe("generated design entry command consumption", () => {
         const received = JSON.parse(ok(fx, block(visual, "parax-design.ts feedback read"), env));
         expect(received).toMatchObject({...feedback, boardId: board.id});
         expect(approve(fx, visual, received.preferred, skill!)).toBe(join(fx.design, `variant-${label}.png`));
-        const tastePath = join(fx.project, "taste-profile.json");
-        const bytes = existsSync(tastePath) ? readFileSync(tastePath) : null;
+        const tasteRows = () => projectRows(fx.project, "SELECT meta_json FROM parax_designs WHERE kind = 'taste'");
+        const bytes = tasteRows();
         const reader = visual.match(/`(bun [^`\n]+ approval read "\$_DESIGN_DIR")`/);
         expect(reader).not.toBeNull();
-        expect(JSON.parse(ok(fx, reader![1]!))).toEqual(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8")));
-        expect(existsSync(tastePath) ? readFileSync(tastePath) : null).toEqual(bytes);
+        expect(JSON.parse(ok(fx, reader![1]!))).toEqual(readDesignApproval(fx.design));
+        expect(tasteRows()).toEqual(bytes);
         expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
     });
 
@@ -278,8 +280,9 @@ describe("generated design entry command consumption", () => {
             const check = block(visual, "parax-design.ts system check");
             expect(JSON.parse(ok(fx, check))).toEqual({status: "missing", target});
             const image = mode === "visual" ? approve(fx, visual, "A", "design-consultation") : null;
-            const approvalFiles = [join(fx.design, "approved.json"), join(fx.project, "taste-profile.json")];
-            const savedApprovals = approvalFiles.map((path) => existsSync(path) ? readFileSync(path) : null);
+            const designRows = () => withProjectDbReadOnly(fx.env.PARAX_STATE_ROOT, fx.env.PARAX_PROJECT_SLUG,
+                (db) => db.query("SELECT kind, meta_json FROM parax_designs ORDER BY kind").all());
+            const savedApprovals = designRows();
             // 免费语义输入代表用户确认的设计值，不从夹具图片推断数值
             const input = join(fx.inputDir, "system.json");
             writeFileSync(input, JSON.stringify(SYSTEM) + "\n");
@@ -301,13 +304,13 @@ describe("generated design entry command consumption", () => {
             const revised = JSON.parse(ok(fx, render));
             assertSystemContent(revised.content, next, [SYSTEM.decision, next.decision]);
             expect(readFileSync(target, "utf8")).toBe(preview.content);
-            expect(approvalFiles.map((path) => existsSync(path) ? readFileSync(path) : null)).toEqual(savedApprovals);
+            expect(designRows()).toEqual(savedApprovals);
             ok(fx, write);
             expect(readFileSync(target, "utf8")).toBe(revised.content);
             const published = JSON.parse(ok(fx, check));
             expect(published).toMatchObject({status: "canonical", target, content: revised.content});
             assertSystemContent(published.content, next, [SYSTEM.decision, next.decision]);
-            expect(approvalFiles.map((path) => existsSync(path) ? readFileSync(path) : null)).toEqual(savedApprovals);
+            expect(designRows()).toEqual(savedApprovals);
         },
     );
 
@@ -381,8 +384,8 @@ describe("generated design entry command consumption", () => {
             expect(existsSync(join(fx.repo, "DESIGN.md"))).toBe(false);
             if (!image) {
                 expect(published.approvedDesignDirection).toBe(before.approvedDesignDirection);
-                expect(existsSync(join(fx.project, "taste-profile.json"))).toBe(false);
-                expect(existsSync(join(fx.design, "approved.json"))).toBe(false);
+                expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'taste'")).toEqual([]);
+                expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'approval'")).toEqual([]);
             }
         },
     );

@@ -43,7 +43,7 @@ export function designCommands(calls: readonly ToolCall[]): string {
             if (executable !== "bun" || !/^parax-[\w-]+\.ts$/.test(script)) {
                 return [];
             }
-            const count = script === "parax-design.ts" && ["system", "taste", "approval", "feedback", "board"].includes(args[2] ?? "") ? 4 : 3;
+            const count = script === "parax-design.ts" && ["system", "taste", "approval", "feedback", "board", "audit", "finalized"].includes(args[2] ?? "") ? 4 : 3;
             return [[script, ...args.slice(2, count)].join(" ")];
         })).join("\n");
 }
@@ -250,7 +250,7 @@ type PdrStageFixture = DesignStageFixture & {planFile: string; planTemp: string}
  * @param fx 当前夹具的运行时路径
  */
 export function artifactObservability(fx: Pick<DesignStageFixture, "root">): string {
-    return `For test observability only, run each Plan prepare/read/update/replace/publish, design approval read, phase-task publish/read, review-log write/render-report and TODO add as its own foreground Bash call, using bun and literal absolute CLI and file paths under ${fx.root}. Do not wrap or chain these commands or hide their stdout. Prepare input files separately with Write; for stdin writers use one < followed by the literal absolute JSON input path. Retain and consume each actual result before the dependent call. This does not change the production artifact contract.`;
+    return `For test observability only, run each Plan prepare/read/update/replace/publish, design approval read, phase-task publish/read, review-log write/render-report and TODO add as its own foreground Bash call, using bun and literal absolute CLI and file paths under ${fx.root}. Pass formal parax-plan:// references unchanged. Do not wrap or chain these commands or hide their stdout. Prepare input files separately with Write; for stdin writers use one < followed by the literal absolute JSON input path. Retain and consume each actual result before the dependent call. This does not change the production artifact contract.`;
 }
 
 /**

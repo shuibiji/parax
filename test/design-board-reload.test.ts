@@ -57,7 +57,8 @@ if (process.env.TEST_OPEN_EXIT) {
     process.exit(5);
 }
 `, {mode: 0o755});
-    env = {...process.env, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), PARAX_STATE_ROOT: stateRoot, SLUG: "owner-repo", PATH: `${bin}:${process.env.PATH}`, TEST_OPENED: opened};
+    env = {...process.env, HOME: join(root, "home"), TMPDIR: join(root, "tmp"), PARAX_STATE_ROOT: stateRoot,
+        SLUG: "owner-repo", PARAX_PROJECT_SLUG: "owner-repo", PATH: `${bin}:${process.env.PATH}`, TEST_OPENED: opened};
     reloads = 0;
     failure = "";
     const runtime = createDesignDaemonRuntime({runtimeVersion: version});

@@ -36,16 +36,16 @@ find "\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/" -mindepth 2 -m
 \`\`\`
 
 Use the Plan selection block once for the current branch's formal Plan when applicable.
-Select the most recently modified applicable approval by its \`approved.json\`, finalized page by
+Select the most recently modified applicable approval by its database update time, finalized page by
 its \`metadata.html_file\`, and variant by its PNG. The variant listing is discovery, never image approval.
-Each list row includes the approval or finalized metadata, the exact design directory, and the selected file’s \`mtimeMs\`. The newest applicable file comes first (later full path first on ties). Read full page content only after selection. Successful empty results are normal. If find returns no candidate output and its diagnostic says the
+Each list row includes the approval or finalized metadata, the exact design directory, and \`mtimeMs\` from the approval record or page file. The newest applicable item comes first (later full path first on ties). Read full page content only after selection. Successful empty results are normal. If find returns no candidate output and its diagnostic says the
 exact query root is missing, silently skip variant discovery. For any other lookup failure, report the
 original diagnostic and keep successful results and explicit choices. Use a default branch only when its conditions are known:
 in particular, a failed approval lookup does not establish the absence required for B or C.
 Use the shared \`system check\` result: apply canonical \`content\`; missing is normal. On a real error,
 report it and skip only work that needs the root system, including export. Do not read root DESIGN.md directly.
 
-- **Case A: approved.json exists.** Use the selected approval list row, including its exact directory
+- **Case A: an approval exists.** Use the selected approval list row, including its exact directory
   and all five fields: \`approved_variant\`, \`feedback\`, \`date\`, \`screen\`, \`branch\`.
   For an explicitly named directory without that result, use
   \`parax-design.ts approval read "<exact-design-dir>"\`. Read the exact \`variant-<approved_variant>.png\`
@@ -182,8 +182,8 @@ and the user has not already chosen. For Create, use the separate preview and co
 On later saves, use the \`canonical\` readback from a successful export. Honor an earlier Skip unless the user changes that choice.
 If the user skips export or export fails, save the approved page independently. Report any actual export error.
 Stage one JSON input with exactly \`source_mockup\`, \`source_plan\`, \`mode\`, \`pretext_tier\`,
-\`framework\`, \`iterations\`, \`screen\`. Non-null \`source_mockup\` and \`source_plan\` must be the
-normalized absolute paths of the files actually used. Mode/source rules:
+\`framework\`, \`iterations\`, \`screen\`. For non-null sources, use the exact absolute PNG path for \`source_mockup\`
+and the selected current-project \`parax-plan://<slug>/<plan_key>\` reference for \`source_plan\`. Mode/source rules:
 
 | Mode | source_mockup | source_plan |
 |------|---------------|-------------|
@@ -193,7 +193,7 @@ normalized absolute paths of the files actually used. Mode/source rules:
 | evolve | actual retained PNG or null | actual retained formal Plan or null |
 
 Use \`framework: vanilla|react|svelte|vue\`; \`pretext_tier\` records the selected strategy.
-The writer derives \`html_file\`, \`date\`, and current \`branch\`, and saves exactly those ten fields.
+The writer derives \`html_file\`, \`date\`, and current \`branch\`, and saves exactly those ten fields in the project database. The page stays on disk.
 
 \`\`\`bash
 bun "\${PARAX_ROOT}/bin/parax-design.ts" finalized write "$DESIGN_DIR" "<input.json>" "<validated-staged-output>"

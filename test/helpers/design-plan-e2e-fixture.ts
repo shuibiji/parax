@@ -5,9 +5,11 @@ import {expect} from "bun:test";
 import {mkdirSync, rmSync, writeFileSync} from "node:fs";
 import {dirname, join} from "node:path";
 
-import {parsePlanRef} from "../../lib/db";
 import {readImageMetadata} from "../../lib/image-metadata.ts";
 import type {SkillFixture} from "./e2e-fixture.ts";
+
+// 设计与正式方案共用的测试项目代号
+export const DESIGN_FIXTURE_SLUG = "fixture";
 
 /**
  * 保存准确可读的正式计划与其真实浏览器截图
@@ -16,7 +18,7 @@ import type {SkillFixture} from "./e2e-fixture.ts";
  */
 export function publishedCheckoutPlan(fx: SkillFixture, browserTmp: string): {planPath: string; mockup: string} {
     const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-        TMPDIR: browserTmp, SLUG: "fixture"};
+        TMPDIR: browserTmp, SLUG: DESIGN_FIXTURE_SLUG, PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG};
     /**
      * 调用正式计划命令并保留实际输出
      * @param args 命令与参数
@@ -39,7 +41,7 @@ export function publishedCheckoutPlan(fx: SkillFixture, browserTmp: string): {pl
         distributionPlan: null, nextSteps: null, independentReviewEvidence: null, reviewerConcerns: null,
     }));
     const planPath = receipt.match(/^PLAN_PUBLISHED=(.+)$/m)![1]!;
-    const mockup = join(env.PARAX_STATE_ROOT, "projects", parsePlanRef(planPath).slug, "designs", "checkout-20260925", "variant-A.png");
+    const mockup = join(env.PARAX_STATE_ROOT, "projects", DESIGN_FIXTURE_SLUG, "designs", "checkout-20260925", "variant-A.png");
     mkdirSync(dirname(mockup), {recursive: true});
     const source = join(fx.root, "checkout-mockup.html");
     writeFileSync(source, '<!doctype html><html><meta name="viewport" content="width=device-width"><title>Checkout recovery</title><style>body{margin:0;background:#eff6ff;color:#172554;font:18px Arial}main{max-width:680px;margin:64px auto;padding:32px;background:white;border-top:8px solid #1d4ed8}button{background:#1d4ed8;color:white;padding:16px;border:0}</style><main><h1>Payment failed</h1><p>Keep your basket and retry the payment.</p><button>Retry payment</button><small>Reference marker RV-731</small></main></html>');

@@ -21,7 +21,7 @@ async function cli(root: string, browserTmp: string, script: string, ...args: st
     const child = Bun.spawn([process.execPath, join(ROOT, "bin", script), ...args], {
         cwd: root,
         env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax"),
-            TMPDIR: browserTmp, SLUG: "fixture"},
+            TMPDIR: browserTmp, SLUG: "fixture", PARAX_PROJECT_SLUG: "fixture"},
         stdout: "pipe", stderr: "pipe",
     });
     const [stdout, stderr, exitCode] = await Promise.all([

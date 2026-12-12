@@ -519,9 +519,9 @@ Create the main report before browser work. The writer checks any existing same-
 report and starts with this run's fresh Scope. Do not carry over old findings, scores or screenshots.
 Supply a JSON object with exactly `url`, `mode`,
 `pages`, `references`, and `limitations`. Set `references` to an array of exact absolute
-file paths for files you actually read. Supply `limitations` as text or an array of text entries
+file paths for files you actually read and the selected `parax-plan://<slug>/<plan_key>` reference when used. Supply `limitations` as text or an array of text entries
 for actual coverage limits and reference descriptions; do not put descriptions in reference paths.
-The `pages` list describes the agreed scope. This creates the dated report and screenshots directory:
+The `pages` list describes the agreed scope. The report, baseline and index use logical paths in the project database. Screenshots stay on disk:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-create "<scope-input.json>"
@@ -654,12 +654,12 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-scores "<report-path>" base
 
 After this round's audit and baseline grades are complete, use the same rule in every mode: if there
 is no earlier baseline for the same URL, skip the read and comparison. Otherwise, reuse the matching
-complete baseline already returned by `baseline-read` for that URL, or read the selected file in full
-before replacing it if it has not been read yet. A candidate file alone is not a selected baseline;
+complete baseline already returned by `baseline-read` for that URL, or read the selected record in full
+before replacing it if it has not been read yet. A candidate from `audit baseline-list` alone is not a selected baseline;
 a baseline for another URL is not comparable.
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-design.ts" audit baseline-read "<selected-old-baseline.json>"
+bun "${PARAX_ROOT}/bin/parax-design.ts" audit baseline-read "<selected-baseline-path>"
 ```
 
 Compare category grade changes, new findings, and resolved findings. Old findings contain only
@@ -675,8 +675,8 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-section "<report-path>" Reg
 ```
 
 If an old baseline read fails or the Regression section fails to save, report the error and retain the audit.
-If the old baseline and this round's destination are different files, skip only the comparison.
-If they are the same file, leave it untouched until the old baseline has been read and compared and the
+If the old baseline and this round's destination are different records, skip only the comparison.
+If they are the same record, leave it untouched until the old baseline has been read and compared and the
 Regression section has been saved. Without a saved comparison, keep Regression mode's report unpublished
 and retain the current audit. Other modes can finish when their own artifacts are complete.
 
@@ -734,8 +734,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" audit report-finalize "<report-path>"
 
 On success the writer has saved the report and its index. Give the user the returned summary. Use the returned `reportPath`, full `content`, `sections`, `findings`, `scores`
 and `indexPath` for handoff. If publication is uncertain, inspect the exact report with
-`parax-design.ts audit report-read "<report-path>"` and the known index, if available, before any retry.
-Report an unfinished index separately; a saved report alone does not establish index publication.
+`parax-design.ts audit report-read "<report-path>"` before any retry. The final report and index are saved in one transaction.
 Only after confirmed publication, handle an existing root TODOS.md for authorized follow-up;
 never create it just for this Review. A TODO read or update error leaves the published report intact.
 

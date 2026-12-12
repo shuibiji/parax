@@ -2,13 +2,12 @@
  * @fileoverview 按界面和日期保存、读取与列出设计成品
  */
 
-import {parsePlanRef} from "./db";
-import {PLAN_FILE_PATTERN} from "./plan-artifact.ts";
+import {projectPlanRef, readPlanning, writePlanning} from "./plan-artifact.ts";
 import {lstatSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 
-import {listDesignArtifacts} from "./design-artifact.ts";
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import {designRow, designScope, listDesignArtifacts, saveDesign} from "./design-artifact.ts";
+import {writeFileAtomic} from "./file-transaction.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 import {safeSlug} from "./project-settings.ts";
 
@@ -24,7 +23,7 @@ const INPUT_FIELDS = ["source_mockup", "source_plan", "mode", "pretext_tier", "f
 const METADATA_FIELDS = ["source_mockup", "source_plan", "mode", "html_file", "pretext_tier", "framework", "iterations", "date", "screen", "branch"] as const;
 
 // 用户确认的本次成品内容
-export interface FinalizedDesignInput {
+interface FinalizedDesignInput {
     source_mockup: string | null;
     source_plan: string | null;
     mode: (typeof MODES)[number];
@@ -35,14 +34,14 @@ export interface FinalizedDesignInput {
 }
 
 // 与实际成品一起保存的十字段元数据
-export interface FinalizedDesignMetadata extends FinalizedDesignInput {
+interface FinalizedDesignMetadata extends FinalizedDesignInput {
     html_file: string;
     date: string;
     branch: string;
 }
 
 // 列表中的成品目录、元数据和源码修改时间
-export interface ListedFinalizedDesign {
+interface ListedFinalizedDesign {
     designDir: string;
     metadata: FinalizedDesignMetadata;
     mtimeMs: number;
@@ -83,8 +82,9 @@ function readContent(path: string): string {
 /**
  * 校验本次成品的来源、格式和迭代次数
  * @param value 本次语义输入
+ * @param slug 所属项目
  */
-function parseInput(value: unknown): FinalizedDesignInput {
+function parseInput(value: unknown, slug: string): FinalizedDesignInput {
     const input = fieldsOf(value, INPUT_FIELDS);
     if (!MODES.includes(input.mode as FinalizedDesignInput["mode"])
         || typeof input.framework !== "string" || !Object.hasOwn(EXTENSIONS, input.framework)
@@ -99,9 +99,8 @@ function parseInput(value: unknown): FinalizedDesignInput {
             continue;
         }
         if (key === "source_plan" && typeof source === "string") {
-            const {planKey} = parsePlanRef(source);
-            if (!PLAN_FILE_PATTERN.test(planKey)) {
-                throw new Error("invalid finalized source_plan");
+            if (!projectPlanRef(source, slug)) {
+                throw new Error("invalid finalized source_plan: expected a formal Plan in the current project");
             }
             continue;
         }
@@ -121,13 +120,12 @@ function parseInput(value: unknown): FinalizedDesignInput {
  * 校验界面日期目录
  * @param designDir 成品所在目录
  */
-function checkDirectory(designDir: string): void {
-    if (!isAbsolute(designDir) || designDir !== resolve(designDir)
-        || basename(dirname(designDir)) !== "designs"
-        || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(basename(designDir))
-        || !lstatSync(designDir).isDirectory()) {
+function checkDirectory(designDir: string) {
+    const scope = designScope(designDir);
+    if (!lstatSync(designDir).isDirectory()) {
         throw new Error("finalized design requires an exact screen-date directory");
     }
+    return scope;
 }
 
 /**
@@ -148,12 +146,13 @@ export function prepareFinalizedDesign(stateRoot: string, slug: string, screen: 
 }
 
 /**
- * 读取成品的十字段元数据
+ * 校验成品的十字段元数据
  * @param designDir 成品所在目录
+ * @param meta 库内记录
  */
-function readMetadata(designDir: string): FinalizedDesignMetadata {
-    const value = fieldsOf(JSON.parse(readContent(join(designDir, "finalized.json")).replace(/^\uFEFF/, "")), METADATA_FIELDS);
-    const input = parseInput(Object.fromEntries(INPUT_FIELDS.map((key) => [key, value[key]])));
+function readMetadata(designDir: string, meta: unknown): FinalizedDesignMetadata {
+    const value = fieldsOf(meta, METADATA_FIELDS);
+    const input = parseInput(Object.fromEntries(INPUT_FIELDS.map((key) => [key, value[key]])), designScope(designDir).slug);
     if (typeof value.html_file !== "string" || dirname(value.html_file) !== designDir
         || !(EXTENSIONS[input.framework] as readonly string[]).some((extension) => basename(value.html_file as string) === `finalized.${extension}`)
         || typeof value.date !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{3})?Z$/.test(value.date)
@@ -170,11 +169,10 @@ function readMetadata(designDir: string): FinalizedDesignMetadata {
  * @param designDir 成品所在目录
  */
 export function readFinalizedDesign(designDir: string): FinalizedDesign {
-    checkDirectory(designDir);
-    return withFileLock(join(designDir, "finalized.json"), "finalized design read", () => {
-        const metadata = readMetadata(designDir);
-        return {designDir, metadata, content: readContent(metadata.html_file)};
-    });
+    const {root, slug, runKey} = checkDirectory(designDir);
+    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "finalized", runKey));
+    const metadata = readMetadata(designDir, row && JSON.parse(row.meta_json));
+    return {designDir, metadata, content: readContent(metadata.html_file)};
 }
 
 /**
@@ -187,8 +185,8 @@ export function writeFinalizedDesign(options: {
     stagedPath: string;
     branch: string;
 }): FinalizedDesign {
-    checkDirectory(options.designDir);
-    const input = parseInput(options.input);
+    const {root, slug, runKey} = checkDirectory(options.designDir);
+    const input = parseInput(options.input, slug);
     if (input.source_mockup !== null && (!lstatSync(input.source_mockup).isFile() || readImageMetadata(input.source_mockup).mimeType !== "image/png")) {
         throw new Error("finalized source_mockup must be a PNG");
     }
@@ -199,8 +197,7 @@ export function writeFinalizedDesign(options: {
     }
     const content = readContent(options.stagedPath);
     const htmlFile = join(options.designDir, `finalized.${extension}`);
-    const path = join(options.designDir, "finalized.json");
-    return withFileLock(path, "finalized design write", () => {
+    const saved = writePlanning(root, slug, (db, project, user, machine) => {
         const metadata: FinalizedDesignMetadata = {
             source_mockup: input.source_mockup,
             source_plan: input.source_plan,
@@ -213,20 +210,25 @@ export function writeFinalizedDesign(options: {
             screen: input.screen,
             branch: options.branch,
         };
+        saveDesign(db, project, user, machine, {
+            kind: "finalized", runKey, screen: input.screen, branch: options.branch, meta: metadata,
+            planKey: input.source_plan ? basename(input.source_plan) : undefined,
+            project: join(root, "projects", slug), images: input.source_mockup ? [input.source_mockup] : [],
+        });
         writeFileAtomic(htmlFile, content);
-        writeFileAtomic(path, `${JSON.stringify(metadata, null, 2)}\n`);
-        // 同一界面当天只保留当前格式的成品
-        for (const ext of Object.values(EXTENSIONS).flat()) {
-            if (ext !== extension) {
-                try {
-                    rmSync(join(options.designDir, `finalized.${ext}`), {force: true});
-                } catch (error) {
-                    console.warn(`Could not remove finalized.${ext}: ${(error as Error).message}`);
-                }
-            }
-        }
         return {designDir: options.designDir, metadata, content};
     });
+    // 同一界面当天只保留当前格式的成品
+    for (const ext of Object.values(EXTENSIONS).flat()) {
+        if (ext !== extension) {
+            try {
+                rmSync(join(options.designDir, `finalized.${ext}`), {force: true});
+            } catch (error) {
+                console.warn(`Could not remove finalized.${ext}: ${(error as Error).message}`);
+            }
+        }
+    }
+    return saved;
 }
 
 /**
@@ -235,9 +237,8 @@ export function writeFinalizedDesign(options: {
  * @param slug 当前项目标识
  */
 export function listFinalizedDesigns(stateRoot: string, slug: string): ListedFinalizedDesign[] {
-    const root = join(resolve(stateRoot), "projects", safeSlug(slug), "designs");
-    return listDesignArtifacts(root, "finalized.json", (designDir) => {
-        const metadata = readMetadata(designDir);
+    return listDesignArtifacts(stateRoot, slug, "finalized", (designDir, value) => {
+        const metadata = readMetadata(designDir, value);
         return {row: {designDir, metadata}, file: metadata.html_file};
     });
 }

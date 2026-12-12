@@ -40,7 +40,7 @@ describe("gen-design-review-policy", () => {
 
         const commands = [
             'audit report-scores "<report-path>" baseline "<scores-input.json>"',
-            'audit baseline-read "<selected-old-baseline.json>"',
+            'audit baseline-read "<selected-baseline-path>"',
             'audit report-section "<report-path>" Regression "<comparison-input.json>"',
             'audit baseline-write "<report-path>"',
             'verify --mockup "<exact target PNG>" --screenshot "<exact actual screenshot>"',
@@ -56,7 +56,7 @@ describe("gen-design-review-policy", () => {
         const beforeRead = output.slice(positions[0], positions[1]).replace(/\s+/g, " ");
         expect(beforeRead).toMatch(/no earlier baseline for the same URL[^.]*skip the read and comparison/i);
         expect(beforeRead).toMatch(/reuse\b[^.]*matching complete baseline[^.]*already returned by `?baseline-read`?[^.]*for that URL/i);
-        expect(beforeRead).toMatch(/read the selected file in full[^.]*if it has not been read yet/i);
+        expect(beforeRead).toMatch(/read the selected record in full[^.]*if it has not been read yet/i);
         expect(output.replace(/\s+/g, " ")).toContain("a baseline for another URL is not comparable");
         expect(output.replace(/\s+/g, " ")).toContain("Compare category grade changes, new findings, and resolved findings");
         expect(output.replace(/\s+/g, " ")).toContain("the writer preserves the Phase 6 columns");
@@ -169,8 +169,8 @@ if (command === "viewport" && rest.length === 0) {
         const text = genDesignReviewPolicy("claude").replace(/\s+/g, " ");
         const baseline = text.slice(text.indexOf('audit report-section "<report-path>" Regression'), text.indexOf('audit baseline-write "<report-path>"'));
         expect(baseline).toMatch(/old baseline read fails[^.]*Regression section fails to save[^.]*report the error/i);
-        expect(baseline).toMatch(/same file[^.]*leave it untouched[^.]*read and compared[^.]*Regression section has been saved/i);
-        expect(baseline).toMatch(/different (?:files?|paths?).*skip only (?:that|the) comparison/i);
+        expect(baseline).toMatch(/same record[^.]*leave it untouched[^.]*read and compared[^.]*Regression section has been saved/i);
+        expect(baseline).toMatch(/different records.*skip only (?:that|the) comparison/i);
         expect(baseline).toMatch(/(?:without|no)\b[^.]*\b(?:comparison|baseline)\b[^.]*Regression[^.]*unpublished[^.]*\b(?:retain|keep)\b[^.]*audit/i);
         expect(baseline).toMatch(/current baseline write fails.*retain the audit.*defer .*fixes, final grades, and publication/i);
         expect(text).toContain("`fixStatus` and `fixResult`");

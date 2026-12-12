@@ -116,7 +116,7 @@ PDR 的交接见 [Artifact Handoff](plan-deisgn-review-doc.md#pdr-23) 和 [Hando
 
 目录批准和 Plan 行分别按[来源读取](#html-3-1)处理。目录当前批准为另一张图时仍保留 Plan 记录的准确路径；同屏同日的同路径可能已覆盖。读图失败或像素与记录冲突时说明实际情况，停止使用该视觉参考，保留有效的 Plan 文字和独立工作。
 
-`DESIGN.md` 和 `TODOS.md` 固定在项目最上层目录；其余项目产物使用 slug 状态目录。`designs/` 是当前工作区，同日写入覆盖原路径。正式 Plan 的结构沿用其生产者合同。
+`DESIGN.md` 和 `TODOS.md` 固定在项目最上层目录；批准和成品元数据保存在项目库 `parax_designs`，图片和页面源码使用 slug 状态目录。`designs/` 是当前工作区，同日写入覆盖原路径。正式 Plan 的结构沿用其生产者合同。
 
 HTML 支持 Plan 之外的图片、原型、描述来源；Review 针对真实运行页面。
 
@@ -144,7 +144,7 @@ PDR、Consultation 或 Shotgun 可推荐本入口；用户明确选做时沿用�
 
 **目录批准图**
 
-- **来源：** Shotgun、Consultation 或 PDR 在所选设计目录发布的 `approved.json` 和 `variant-<LABEL>.png`。
+- **来源：** Shotgun、Consultation 或 PDR 在项目库中对应所选设计目录的批准记录和该目录的 `variant-<LABEL>.png`。
 - **正式读取的结果：** 选中严格批准列表的一行就沿用其准确目录与五个批准字段；只给目录且没有该结果时，才用 `parax-design.ts approval read <design-dir>`。接口见 [Design Runtime](scripts/resolvers/gen-design-runtime.md)。
 - **生成前怎样使用：** 按 `approved_variant` 在该目录读取准确 PNG 的像素，结合 `feedback` 生成本页。只记录实际采用的图，不用当前目录批准替换选定 Plan 行。
 
@@ -184,7 +184,7 @@ PDR、Consultation 或 Shotgun 可推荐本入口；用户明确选做时沿用�
 
 ### Source Mapping
 
-保存时将本轮采用的 Plan、PNG 的规范化绝对路径分别传入 `source_plan`、`source_mockup`，未采用的填 null；模式与计数按 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md#branches)。生成、预览与 Iterate 均使用独立工作稿，用户批准后才将它交给 `finalized write`。本稿的成功回执包含 `designDir`、十字段 `metadata` 和实际写入的完整 `content`；直接交付回执中的目录及 `metadata.html_file`，再处理后续选择。成功不另发 reader；明确失败报告原错，不交旧文件。写入结果未明才 `finalized read` 原目录，核对同一份信息与全文；吻合就沿用，不重写。
+保存时将本轮采用的正式 Plan 引用 `parax-plan://<slug>/<plan_key>` 和 PNG 的规范化绝对路径分别传入 `source_plan`、`source_mockup`，未采用的填 null；模式与计数按 [Design HTML Policy](scripts/resolvers/gen-design-html-policy.md#branches)。生成、预览与 Iterate 均使用独立工作稿，用户批准后才将它交给 `finalized write`。本稿的成功回执包含 `designDir`、十字段 `metadata` 和实际写入的完整 `content`；直接交付回执中的目录及 `metadata.html_file`，再处理后续选择。成功不另发 reader；明确失败报告原错，不交旧文件。写入结果未明才 `finalized read` 原目录，核对同一份信息与全文；吻合就沿用，不重写。
 
 <a id="html-4-4"></a>
 

@@ -6,6 +6,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {prepareFinalizedDesign, writeFinalizedDesign} from "../../lib/design-finalized.ts";
+import {DESIGN_FIXTURE_SLUG} from "./design-plan-e2e-fixture.ts";
 import {setupSkillFixture, type SkillFixture} from "./e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "../..");
@@ -35,7 +36,7 @@ export function fixture(name: string) {
  * @param screen 准确页面标识
  */
 export function finalized(fx: SkillFixture, screen: string): {designDir: string} {
-    const designDir = prepareFinalizedDesign(join(fx.root, ".parax"), "fixture", screen);
+    const designDir = prepareFinalizedDesign(join(fx.root, ".parax"), DESIGN_FIXTURE_SLUG, screen);
     const stagedPath = join(fx.root, `${screen}.html`);
     writeFileSync(stagedPath, "<!doctype html><title>Checkout</title><main><h1>Checkout</h1><button>Pay now</button></main>\n");
     writeFinalizedDesign({designDir, stagedPath, branch: "main", input: {

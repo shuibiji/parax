@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-design-html-policy.ts`：生成单页原型的来源选择、实现、预览和交付规则。模板按步骤显式传入 `DESIGN_HTML_POLICY:source`、`:build`、`:preview`、`:save`，分别对应选源、构建、预览和保存。宿主名只转交给 [Browser Capability Probe](gen-browser-capability-probe.md)，以便在第一次浏览器操作前使用对应的探测规则。
 
-Step 0 消费选择规则，再选来源；构建、预览、保存分别在对应步骤展开。用户指定的准确来源、流程已选定的 Plan 优先。采用 Plan 时消费同一份完整快照。没有指定来源才分别查询批准记录、成品、正式 Plan 和未批准的变体。按 `approved.json`、成品记录的 `metadata.html_file`、变体 PNG 各自的修改时间选同类候选；两份列表无锁读取，按实际文件修改时间降序，同值按完整路径降序。批准列表返回 `designDir`、`approval` 及 `approved.json` 的 `mtimeMs`；成品列表返回 `designDir`、`metadata` 及 `metadata.html_file` 的 `mtimeMs`，不含源码全文。设计根目录尚未创建时返回空列表。单条损坏或源码为空文件时告警并跳过，全部候选损坏或已有根目录枚举失败时报错。成功查询没有候选就略过。变体运行一次 `find`；没有输出且诊断明确指出查询根目录缺失时，静默略过。其余非零结果保留原诊断，不把未知当缺失。查询出错时保留其他查询结果和用户已选的来源；只有已知满足条件才进入默认分支。
+Step 0 消费选择规则，再选来源；构建、预览、保存分别在对应步骤展开。用户指定的准确来源、流程已选定的 Plan 优先。采用 Plan 时消费同一份完整快照。没有指定来源才分别查询批准记录、成品、正式 Plan 和未批准的变体。批准按项目库更新时间，成品按 `metadata.html_file` 的修改时间，变体按 PNG 修改时间选同类候选；两份列表分别一次批量查询，按对应时间降序，同值按完整路径降序。批准列表返回 `designDir`、`approval` 及 批准更新时间 `mtimeMs`；成品列表返回 `designDir`、`metadata` 及 `metadata.html_file` 的 `mtimeMs`，不含源码全文。项目库或记录缺席时返回空列表。单条损坏或源码为空文件时告警并跳过，全部候选损坏或数据库查询失败时报错。成功查询没有候选就略过。变体运行一次 `find`；没有输出且诊断明确指出查询根目录缺失时，静默略过。其余非零结果保留原诊断，不把未知当缺失。查询出错时保留其他查询结果和用户已选的来源；只有已知满足条件才进入默认分支。
 
 A 有批准图：选中列表行时用它的准确目录和五个批准字段；只给目录且没有这份结果时，用 `approval read` 读取。另看实际批准 PNG，结合反馈和适用 Plan。同一任务有旧成品时，用户已说要接着改或从头做，就按这个选择继续；没选才问 Evolve 或 Start fresh。Start fresh 沿用选好的批准图和适用 Plan。从批准图新建页面时，按图还原布局和尺寸，不为简化代码改变设计；用户明确要求的修改照做，系统级样式沿用适用的根规范。B 已知无批准图、有 Plan 或变体：若找到候选变体，先把选中的 PNG 展示给用户，它仍是未批准的参考。提示用户可选 Shotgun 或提供自己的 PNG；只有已有正式 Plan 时才提供按 Plan 生成。C 已知无批准图、Plan 和变体：推荐 `/parax:design-consultation`、`/parax:design-shotgun`、`/parax:plan-design-review`，也可按自由描述生成。B 选 Shotgun 或 C 选前置设计时，告诉用户先运行所选入口，完成后再回来；本次到此结束，不询问页面名或准备目录。一条变体路径不产生批准。打算一起使用的资料来自不同页面或任务时，沿用用户已明确的选择；用户还没说清楚用哪几份，才列出各自的准确路径和用途，请用户选择。
 
@@ -20,9 +20,9 @@ Evolve 使用选定页面的最新源码。无论用户直接给出正式成品�
 
 页面批准后沿用已有的根规范读取结果。只有读到 `missing` 且本次调用中用户尚未选择时，才在保存成品前询问是否导出，按 [Design System Policy 的 html 分支](gen-design-system-policy.md#branches) 处理。同一次调用再次保存时，成功导出就沿用已有的 `canonical` 读回；用户选过 Skip 且未改变主意时不再询问。读取或可选导出失败只影响依赖规范的步骤，已批准页面照常保存。成品保存失败也保留已成功的规范导出。
 
-`finalized write` 接收 `source_mockup`、`source_plan`、`mode`、`pretext_tier`、`framework`、`iterations`、`screen`。保存时按当前项目目录和正式文件名核对 Plan 路径，不重读正文。两个来源字段只记实际采用文件的规范化绝对路径，在选源读取时解析一次，未采用的填 null。approved-mockup 记录本轮明确采用的 PNG（包括用户自带的图）及实际采用的正式 Plan 或 null；不新建上游批准。plan-driven 只有正式 Plan；freeform 两项均为 null；evolve 各自记录本轮继续采用的图和 Plan，其余为 null。`framework` 为 vanilla、react、svelte 或 vue，`iterations` 只计本次初稿之后实际修改的轮数。
+`finalized write` 接收 `source_mockup`、`source_plan`、`mode`、`pretext_tier`、`framework`、`iterations`、`screen`。保存时核对 `source_plan` 的 `parax-plan://<slug>/<plan_key>` 项目归属和正式编号，只关联活行 `plan_id`，不重读正文。已选方案撤下时保留原引用，关联留空。`source_mockup` 用实际采用的 PNG 规范化绝对路径，未采用的来源填 null。approved-mockup 记录本轮明确采用的 PNG（包括用户自带的图）及实际采用的正式 Plan 或 null；不新建上游批准。plan-driven 只有正式 Plan；freeform 两项均为 null；evolve 各自记录本轮继续采用的图和 Plan，其余为 null。`framework` 为 vanilla、react、svelte 或 vue，`iterations` 只计本次初稿之后实际修改的轮数。
 
-writer 在设计目录写入 `finalized.html` 或 `finalized.tsx`、`.jsx`、`.svelte`、`.vue` 及同目录 `finalized.json`，补齐 `html_file`、`date`、`branch`。使用写入命令直接返回的 `designDir`、十字段 `metadata` 和完整 `content`：核对目录、本次保存信息与获批源码，交付 `metadata.html_file`。成功后无需另起 reader。保存明确失败就报原错，保留此前的成果，不交付旧文件充作本次保存；写入结果未明才读准确目录核实，再决定是否重试。用户已经说了这次保存后要做什么，就沿用这个选择；没选才问要复制到项目、继续修改还是结束。
+writer 在设计目录写入 `finalized.html` 或 `finalized.tsx`、`.jsx`、`.svelte`、`.vue`，按运行键将元数据写入项目库 `finalized`，补齐 `html_file`、`date`、`branch`。使用写入命令直接返回的 `designDir`、十字段 `metadata` 和完整 `content`：核对目录、本次保存信息与获批源码，交付 `metadata.html_file`。成功后无需另起 reader。保存明确失败就报原错，保留此前的成果，不交付旧文件充作本次保存；写入结果未明才读准确目录核实，再决定是否重试。用户已经说了这次保存后要做什么，就沿用这个选择；没选才问要复制到项目、继续修改还是结束。
 
 ## Flow
 

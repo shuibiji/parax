@@ -1,10 +1,13 @@
 /**
  * @fileoverview 读写设计看板反馈与批准记录，列出项目设计产物
  */
-import {lstatSync, readFileSync, readdirSync, realpathSync, statSync} from "node:fs";
-import {basename, isAbsolute, join, resolve} from "node:path";
+import {lstatSync, realpathSync, statSync} from "node:fs";
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import type {Database} from "bun:sqlite";
+import {type DesignRow, newId, refreshFts, softDeleteRow, utcNow} from "./db";
+import {readPlanning, writePlanning} from "./plan-artifact.ts";
+import {safeSlug} from "./project-settings.ts";
 import {readImageMetadata} from "./image-metadata.ts";
 
 // 设计批准的固定字段
@@ -15,7 +18,7 @@ const FEEDBACK_FIELDS = ["preferred", "ratings", "comments", "overall", "regener
 const BOARD_ID = /^b-\d{8}-\d{6}-[a-z0-9]+$/;
 
 // 用户对当前设计看板提交的结构化反馈
-export type DesignFeedback = {
+type DesignFeedback = {
     ratings: Record<string, number>;
     comments: Record<string, string>;
     overall: string | null;
@@ -25,7 +28,7 @@ export type DesignFeedback = {
 );
 
 // 设计看板持久化的反馈记录
-export type StoredDesignFeedback = DesignFeedback & {
+type StoredDesignFeedback = DesignFeedback & {
     boardId: string;
     publishedAt: string;
 };
@@ -40,8 +43,8 @@ interface DesignApprovalInput {
     screen: string;
 }
 
-// 设计目录中保存的批准记录
-export interface StoredDesignApproval extends DesignApprovalInput {
+// 按设计目录定位的批准记录
+interface StoredDesignApproval extends DesignApprovalInput {
     date: string;
     branch: string;
 }
@@ -162,42 +165,90 @@ function normalizeStoredDesignFeedback(value: unknown): StoredDesignFeedback {
 }
 
 /**
- * 严格读取一个反馈文件
- * @param path 反馈文件路径
- * @param boardId 本轮看板编号
+ * 从项目设计目录解析库位置和运行键
+ * @param designDir 设计产物的绝对目录
  */
-function readStoredDesignFeedback(path: string, boardId: string): StoredDesignFeedback | null {
-    let content: string;
-    try {
-        content = readFileSync(path, "utf8");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return null;
-        }
-        throw error;
+export function designScope(designDir: string) {
+    const project = dirname(dirname(designDir));
+    const runKey = basename(designDir);
+    if (resolve(designDir) !== designDir || basename(dirname(designDir)) !== "designs"
+        || basename(dirname(project)) !== "projects" || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(runKey)) {
+        throw new Error("expected the exact project design directory");
     }
-    const input: unknown = JSON.parse(content);
-    if (isRecord(input) && typeof input.boardId === "string" && BOARD_ID.test(input.boardId) && input.boardId !== boardId) {
-        return null;
-    }
-    const value = normalizeStoredDesignFeedback(input);
-    if (value.regenerated !== (basename(path) === "feedback-pending.json")) {
-        throw new Error("design feedback action does not match its filename");
-    }
-    return value;
+    return {root: dirname(dirname(project)), slug: safeSlug(basename(project)), runKey};
 }
 
 /**
- * 原子写入看板反馈
+ * 在当前连接读取对应的设计记录
+ * @param db 项目库
+ * @param projectId 项目主键
+ * @param kind 设计类别
+ * @param runKey 运行键，项目偏好留空
+ * @param domain 审计域名
+ */
+export function designRow(db: Database, projectId: string, kind: DesignRow["kind"], runKey: string | null, domain: string | null = null) {
+    return db.query<DesignRow, (string | null)[]>(`SELECT * FROM parax_designs WHERE project_id = ? AND kind = ?
+        AND run_key IS ? AND domain IS ? AND deleted_at IS NULL`).get(projectId, kind, runKey, domain);
+}
+
+/**
+ * 在同一事务按活行唯一键保存记录和所属图片
+ * @param db 项目库
+ * @param projectId 项目主键
+ * @param userId 当前用户
+ * @param machineId 本机标识
+ * @param row 设计记录和本次引用的项目图片
+ */
+export function saveDesign(db: Database, projectId: string, userId: string, machineId: string, row: {
+    kind: DesignRow["kind"]; runKey: string | null; meta?: object; boardId?: string; domain?: string;
+    screen?: string; branch?: string; planKey?: string; content?: string; project?: string; images?: string[];
+}) {
+    const now = utcNow();
+    const {id} = db.query<{id: string}, (string | null)[]>(`INSERT INTO parax_designs
+        (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, kind, run_key, board_id,
+         domain, screen, branch, plan_id, content, meta_json)
+        VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11,
+            (SELECT id FROM parax_plans WHERE project_id = ?5 AND plan_key = ?12 AND deleted_at IS NULL), ?13, ?14)
+        ON CONFLICT DO UPDATE SET updated_by = excluded.updated_by, updated_at = excluded.updated_at,
+            machine_id = excluded.machine_id, board_id = excluded.board_id, branch = excluded.branch,
+            screen = excluded.screen, plan_id = excluded.plan_id, content = excluded.content, meta_json = excluded.meta_json
+        RETURNING id`).get(newId(), userId, now, machineId, projectId, row.kind, row.runKey, row.boardId ?? null,
+        row.domain ?? null, row.screen ?? null, row.branch ?? null, row.planKey ?? null, row.content ?? "", JSON.stringify(row.meta ?? {}))!;
+    if (row.content) {
+        refreshFts(db, {source_table: "parax_designs", source_id: id, title: row.domain ?? row.runKey!, content: row.content, tags: row.kind});
+    }
+    if (row.images && row.project) {
+        const project = row.project;
+        const images = [...new Set(row.images)].filter((path) => path.startsWith(project + sep)).map((path) => ({
+            id: newId(), path: relative(project, path).split(sep).join("/"), size: statSync(path).size,
+        }));
+        const data = JSON.stringify(images);
+        db.run(`UPDATE parax_assets SET deleted_by = ?1, deleted_at = ?2, updated_by = ?1, updated_at = ?2
+            WHERE owner_table = 'parax_designs' AND owner_id = ?3 AND deleted_at IS NULL
+            AND rel_path NOT IN (SELECT value ->> 'path' FROM json_each(?4))`, [userId, now, id, data]);
+        if (images.length) {
+            db.run(`INSERT INTO parax_assets (id, created_by, created_at, updated_by, updated_at, machine_id,
+                project_id, rel_path, mime_type, size_bytes, owner_table, owner_id)
+                SELECT coalesce(a.id, j.value ->> 'id'), ?1, ?2, ?1, ?2, ?3, ?4, j.value ->> 'path', 'image/png',
+                    j.value ->> 'size', 'parax_designs', ?5 FROM json_each(?6) j LEFT JOIN parax_assets a
+                    ON a.owner_table = 'parax_designs' AND a.owner_id = ?5 AND a.rel_path = j.value ->> 'path' AND a.deleted_at IS NULL
+                WHERE true ON CONFLICT(id) DO UPDATE SET size_bytes = excluded.size_bytes, updated_by = excluded.updated_by,
+                    updated_at = excluded.updated_at, machine_id = excluded.machine_id`, [userId, now, machineId, projectId, id, data]);
+        }
+    }
+}
+
+/**
+ * 保存当前看板的提交或重生成请求
  * @param designDir 当前看板的准确设计目录
  * @param feedback 已绑定看板的反馈
  */
 export function writeDesignFeedback(designDir: string, feedback: StoredDesignFeedback): void {
     const stored = normalizeStoredDesignFeedback(feedback);
-    const path = join(designDir, stored.regenerated ? "feedback-pending.json" : "feedback.json");
-    withFileLock(path, "design feedback write", () => {
-        writeFileAtomic(path, `${JSON.stringify(stored, null, 2)}\n`);
-    });
+    const {root, slug, runKey} = designScope(designDir);
+    writePlanning(root, slug, (db, project, user, machine) => saveDesign(db, project, user, machine, {
+        kind: stored.regenerated ? "feedback-pending" : "feedback", runKey, boardId: stored.boardId, meta: stored,
+    }));
 }
 
 /**
@@ -206,20 +257,45 @@ export function writeDesignFeedback(designDir: string, feedback: StoredDesignFee
  * @param boardId 本次发布成功返回的看板编号
  */
 export function readDesignFeedback(designDir: string, boardId: string): StoredDesignFeedback | null {
-    if (!isAbsolute(designDir) || !statSync(designDir).isDirectory()) {
-        throw new Error("design feedback requires an existing absolute design directory");
-    }
+    const {root, slug, runKey} = designScope(designDir);
     if (!BOARD_ID.test(boardId)) {
         throw new Error("design feedback requires the current board ID");
     }
-    for (const filename of ["feedback.json", "feedback-pending.json"]) {
-        const path = join(designDir, filename);
-        const feedback = readStoredDesignFeedback(path, boardId);
-        if (feedback !== null) {
-            return feedback;
-        }
+    const row = readPlanning(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT * FROM parax_designs
+        WHERE project_id = ? AND run_key = ? AND board_id = ? AND kind IN ('feedback', 'feedback-pending')
+        AND deleted_at IS NULL ORDER BY kind LIMIT 1`).get(project, runKey, boardId));
+    if (!row) {
+        return null;
     }
-    return null;
+    const value = normalizeStoredDesignFeedback(JSON.parse(row.meta_json));
+    if (value.boardId !== boardId || value.regenerated !== (row.kind === "feedback-pending")) {
+        throw new Error("design feedback does not match its board or action");
+    }
+    return value;
+}
+
+/**
+ * 只撤下当前看板已处理的重生成请求
+ * @param designDir 当前设计目录
+ * @param boardId 本轮看板标识
+ */
+export function clearPendingFeedback(designDir: string, boardId: string): boolean {
+    const {root, slug, runKey} = designScope(designDir);
+    if (!BOARD_ID.test(boardId)) {
+        throw new Error("design feedback requires the current board ID");
+    }
+    const matches = readPlanning(root, slug, (db, project) => designRow(db, project, "feedback-pending", runKey)?.board_id === boardId);
+    if (!matches) {
+        return false;
+    }
+    return writePlanning(root, slug, (db, project, user) => {
+        const pending = designRow(db, project, "feedback-pending", runKey);
+        if (pending?.board_id !== boardId) {
+            return false;
+        }
+        softDeleteRow(db, "parax_designs", pending.id, user);
+        return true;
+    });
 }
 
 /**
@@ -258,12 +334,11 @@ function validateApprovedImage(designDir: string, variant: DesignVariantLabel): 
 }
 
 /**
- * 严格读取指定目录的批准记录
- * @param designDir 批准记录所属的准确目录
+ * 校验批准记录和所选图片
+ * @param designDir 准确设计目录
+ * @param value 库内批准记录
  */
-export function readDesignApproval(designDir: string): StoredDesignApproval {
-    const path = join(designDir, "approved.json");
-    const value: unknown = JSON.parse(readFileSync(path, "utf8"));
+function parseApproval(designDir: string, value: unknown): StoredDesignApproval {
     if (!isRecord(value) || !hasExactFields(value, APPROVAL_FIELDS)
         || !validDate(value.date) || typeof value.branch !== "string" || !value.branch.trim()) {
         throw new Error(`invalid design approval in ${designDir}`);
@@ -272,6 +347,16 @@ export function readDesignApproval(designDir: string): StoredDesignApproval {
     const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: value.date, screen: input.screen, branch: value.branch};
     validateApprovedImage(designDir, approval.approved_variant);
     return approval;
+}
+
+/**
+ * 读取指定目录的批准记录
+ * @param designDir 批准记录所属的准确目录
+ */
+export function readDesignApproval(designDir: string): StoredDesignApproval {
+    const {root, slug, runKey} = designScope(designDir);
+    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "approval", runKey));
+    return parseApproval(designDir, row && JSON.parse(row.meta_json));
 }
 
 /**
@@ -286,47 +371,41 @@ export function writeDesignApproval(designDir: string, value: unknown, branch: s
     if (!branch.trim()) {
         throw new Error("design approval requires the current repository branch");
     }
-    const path = join(designDir, "approved.json");
-    return withFileLock(path, "design approval write", () => {
-        const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: new Date().toISOString(), screen: input.screen, branch};
-        writeFileAtomic(path, `${JSON.stringify(approval, null, 2)}\n`);
-        return approval;
-    });
+    const {root, slug, runKey} = designScope(designDir);
+    const approval = {approved_variant: input.approved_variant, feedback: input.feedback, date: utcNow(), screen: input.screen, branch};
+    writePlanning(root, slug, (db, project, user, machine) => saveDesign(db, project, user, machine, {
+        kind: "approval", runKey, screen: input.screen, branch, meta: approval,
+        project: dirname(dirname(designDir)), images: [join(designDir, `variant-${input.approved_variant}.png`)],
+    }));
+    return approval;
 }
 
 /**
- * 按实际文件的修改时间列出项目内可用的设计产物
- * @param root 当前项目的设计目录
- * @param marker 标识候选目录的文件名
- * @param read 读取候选记录并指定排序文件
+ * 批量读取项目记录，按批准时间或成品修改时间倒序列出有效项
+ * @param root 状态根目录
+ * @param slug 项目标识
+ * @param kind 产物类别
+ * @param parse 校验候选记录并提供成品路径
  */
-export function listDesignArtifacts<T extends object>(root: string, marker: string, read: (dir: string) => {row: T; file: string}): (T & {mtimeMs: number})[] {
-    const rows: {row: T; file: string; mtimeMs: number}[] = [];
+export function listDesignArtifacts<T extends object>(root: string, slug: string, kind: "approval" | "finalized",
+    parse: (designDir: string, value: unknown) => {row: T; file?: string}): (T & {mtimeMs: number})[] {
+    const records = readPlanning(root, slug, (db, project) => db.query<DesignRow, string[]>(`SELECT run_key, meta_json, updated_at
+        FROM parax_designs WHERE project_id = ? AND kind = ? AND deleted_at IS NULL`).all(project, kind)) ?? [];
+    const rows: {row: T; dir: string; mtimeMs: number}[] = [];
     let lastError: Error | undefined;
-    let entries;
-    try {
-        entries = readdirSync(root, {withFileTypes: true});
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return [];
-        }
-        throw error;
-    }
-    for (const entry of entries) {
-        if (!entry.isDirectory() || !/^[a-z0-9]+(?:-[a-z0-9]+)*-\d{8}$/.test(entry.name)) {
-            continue;
-        }
-        const dir = join(root, entry.name);
+    for (const record of records) {
+        const dir = join(root, "projects", slug, "designs", record.run_key!);
         try {
-            if (!lstatSync(join(dir, marker), {throwIfNoEntry: false})) {
-                continue;
+            const {row, file} = parse(dir, JSON.parse(record.meta_json));
+            let mtimeMs = Date.parse(record.updated_at);
+            if (file) {
+                const stat = lstatSync(file);
+                if (!stat.isFile() || stat.size === 0) {
+                    throw new Error(`expected a nonempty regular file: ${file}`);
+                }
+                mtimeMs = stat.mtimeMs;
             }
-            const item = read(dir);
-            const stat = lstatSync(item.file);
-            if (!stat.isFile() || stat.size === 0) {
-                throw new Error(`expected a nonempty regular file: ${item.file}`);
-            }
-            rows.push({...item, mtimeMs: stat.mtimeMs});
+            rows.push({row, dir, mtimeMs});
         } catch (error) {
             lastError = new Error(`${dir}: ${(error as Error).message}`);
             console.warn(lastError.message);
@@ -335,6 +414,15 @@ export function listDesignArtifacts<T extends object>(root: string, marker: stri
     if (lastError && rows.length === 0) {
         throw lastError;
     }
-    return rows.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.file < b.file ? 1 : -1))
+    return rows.sort((a, b) => b.mtimeMs - a.mtimeMs || (a.dir < b.dir ? 1 : -1))
         .map(({row, mtimeMs}) => ({...row, mtimeMs}));
+}
+
+/**
+ * 列出当前项目仍有可用图片的批准记录
+ * @param root 状态根目录
+ * @param slug 项目标识
+ */
+export function listDesignApprovals(root: string, slug: string) {
+    return listDesignArtifacts(root, slug, "approval", (designDir, value) => ({row: {designDir, approval: parseApproval(designDir, value)}}));
 }

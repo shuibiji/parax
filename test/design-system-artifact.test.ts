@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证设计系统产物的解析、冲突和批准写入规则
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -379,16 +380,17 @@ describe("design system artifact", () => {
         const fx = fixture();
         const designDir = approvedDirectory(fx.stateRoot);
         const options = {target: fx.target, input: systemInput("Checked Project"), approvalRunDir: designDir};
-        const approvalPath = join(designDir, "approved.json");
-        const approval = readFileSync(approvalPath, "utf8");
-        writeFileSync(approvalPath, "{}\n");
+        const project = join(fx.stateRoot, "projects/owner-repo");
+        const stored = () => projectRows(project, "SELECT meta_json FROM parax_designs WHERE kind = 'approval'")[0]!.meta_json as string;
+        const approval = stored();
+        projectRows(project, "UPDATE parax_designs SET meta_json = ? WHERE kind = 'approval'", "{}\n");
         expect(() => writeDesignSystemInput(options)).toThrow(/invalid design approval/);
         expect(existsSync(fx.target)).toBe(false);
-        writeFileSync(approvalPath, approval);
+        projectRows(project, "UPDATE parax_designs SET meta_json = ? WHERE kind = 'approval'", approval);
         rmSync(join(designDir, "variant-C.png"));
         expect(() => writeDesignSystemInput(options)).toThrow(/ENOENT|image/);
         expect(existsSync(fx.target)).toBe(false);
-        expect(readFileSync(approvalPath, "utf8")).toBe(approval);
+        expect(stored()).toBe(approval);
     });
 
     test("merges structured updates while preserving and appending decisions", () => {
@@ -514,8 +516,8 @@ describe("design system artifact", () => {
         expect(() => writeDesignSystemInput({
             target: fx.target,
             input: systemInput("No Approval"),
-            approvalRunDir: join(fx.root, "missing-run"),
-        })).toThrow(/ENOENT|approval/i);
+            approvalRunDir: join(fx.stateRoot, "projects/owner-repo/designs/missing-20260824"),
+        })).toThrow("invalid design approval");
         const duplicate = [
             "# Plan: Sample Queue",
             "",

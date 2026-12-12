@@ -1,12 +1,13 @@
 /**
  * @fileoverview 验证真实设计守护进程的发布、反馈读取和版本边界
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join, relative} from "node:path";
 
-import {readDesignFeedback, type DesignFeedback} from "../lib/design-artifact.ts";
+import {clearPendingFeedback, readDesignFeedback} from "../lib/design-artifact.ts";
 import {designDaemonStatus, ensureDesignDaemon, publishDesignBoard, reloadDesignBoard, stopDesignDaemon, type EnsuredDesignDaemon} from "../lib/design-daemon-client.ts";
 import {acquireDesignDaemonLock, DESIGN_DAEMON_MARKER, designDaemonPaths, isProcessAlive, readDesignDaemonState, verifyDesignDaemonIdentity, writeDesignDaemonState} from "../lib/design-daemon-state.ts";
 
@@ -48,11 +49,11 @@ function fixture() {
  * 构建正式提交或重新生成的反馈
  * @param regenerated 是否请求重新生成
  */
-function feedback(regenerated = false): DesignFeedback {
+function feedback(regenerated = false) {
     const common = {ratings: {A: 4}, comments: {C: "Keep inline recovery"}, overall: null};
     return regenerated
-        ? {...common, preferred: null, regenerated: true, regenerateAction: "more_like_C"}
-        : {...common, preferred: "C", regenerated: false};
+        ? {...common, preferred: null, regenerated: true, regenerateAction: "more_like_C"} as const
+        : {...common, preferred: "C", regenerated: false} as const;
 }
 
 /**
@@ -132,7 +133,7 @@ describe("design daemon feedback round-trip", () => {
             expect(existsSync(join(paths.projectDir, "design-daemon-startup.log"))).toBe(false);
             const child = Bun.spawn([process.execPath, join(ROOT, "bin", "parax-design.ts"), "daemon", "status"], {
                 cwd: options.daemonEnv.HOME,
-                env: {...process.env, ...options.daemonEnv, SLUG: options.slug},
+                env: {...process.env, ...options.daemonEnv, SLUG: options.slug, PARAX_PROJECT_SLUG: options.slug},
                 stdout: "pipe", stderr: "pipe",
             });
             const [code, stdout, stderr] = await Promise.all([
@@ -198,10 +199,11 @@ describe("design daemon feedback round-trip", () => {
         const old = await publishDesignBoard({daemon: first, html});
         const other = await publishDesignBoard({daemon: first, html: boardHtml(options.stateRoot, "settings")});
         expect((await submit(old.url)).status).toBe(200);
-        const previousBytes = readFileSync(join(old.sourceDir, "feedback.json"), "utf8");
+        const previousFeedback = readDesignFeedback(old.sourceDir, old.id);
+        expect(previousFeedback).toEqual({...feedback(), boardId: old.id, publishedAt: expect.any(String)});
         const current = await publishDesignBoard({daemon: first, html});
         expect(readDesignFeedback(current.sourceDir, current.id)).toBeNull();
-        expect(readFileSync(join(old.sourceDir, "feedback.json"), "utf8")).toBe(previousBytes);
+        expect(readDesignFeedback(old.sourceDir, old.id)).toEqual(previousFeedback);
         expect((await submit(old.url)).status).toBe(404);
 
         expect((await submit(current.url, true)).status).toBe(200);
@@ -211,14 +213,14 @@ describe("design daemon feedback round-trip", () => {
         });
         const cliRead = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-design.ts"), "feedback", "read", current.sourceDir, current.id], {
             cwd: options.daemonEnv.HOME,
-            env: {...process.env, ...options.daemonEnv},
+            env: {...process.env, ...options.daemonEnv, PARAX_PROJECT_SLUG: options.slug},
             stdout: "pipe",
             stderr: "pipe",
         });
         expect(cliRead.exitCode, cliRead.stderr.toString()).toBe(0);
         expect(JSON.parse(cliRead.stdout.toString())).toEqual(currentFeedback);
-        expect(existsSync(join(other.sourceDir, "feedback-pending.json"))).toBe(false);
-        rmSync(join(current.sourceDir, "feedback-pending.json"));
+        expect(readDesignFeedback(other.sourceDir, other.id)).toBeNull();
+        expect(clearPendingFeedback(current.sourceDir, current.id)).toBe(true);
         boardHtml(options.stateRoot, "checkout", "round two");
         expect(await reloadDesignBoard({daemon: first, board: current, html})).toEqual({reloaded: true});
         expect(await (await fetch(current.url)).text()).toContain("round two");
@@ -239,21 +241,46 @@ describe("design daemon feedback round-trip", () => {
         for (let index = 0; index < 10; index++) {
             const board = await publishDesignBoard({daemon, html: boardHtml(options.stateRoot, `screen-${index}`)});
             const input = {...feedback(), overall: `Target ${index}`};
+            boards.push({board, input});
+        }
+        /**
+         * 提交指定看板的反馈并核对回执
+         * @param target 本次发布的看板和反馈内容
+         */
+        async function submitTarget(target: {board: {url: string}; input: object}) {
+            const {board, input} = target;
             const response = await fetch(`${board.url}api/feedback`, {
                 method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(input),
             });
             expect(await response.json()).toEqual({received: true, action: "submitted"});
-            boards.push({board, input});
         }
+        await submitTarget(boards[0]!);
+        await submitTarget(boards[1]!);
+        await submitTarget(boards[2]!);
+        await submitTarget(boards[3]!);
+        await submitTarget(boards[4]!);
+        await submitTarget(boards[5]!);
+        await submitTarget(boards[6]!);
+        await submitTarget(boards[7]!);
+        await submitTarget(boards[8]!);
+        await submitTarget(boards[9]!);
         expect(new Set(boards.map(({board}) => board.id)).size).toBe(10);
+        const project = join(options.stateRoot, "projects", options.slug);
+        const rows = projectRows(project, `SELECT run_key, board_id, meta_json FROM parax_designs
+            WHERE kind = 'feedback' AND deleted_at IS NULL ORDER BY run_key`);
+        expect(rows).toHaveLength(10);
         for (const [index, {board, input}] of boards.entries()) {
-            const before = readFileSync(join(board.sourceDir, "feedback.json"), "utf8");
-            expect(board.sourceDir).toBe(join(options.stateRoot, "projects", "owner-repo", "designs", `screen-${index}-20260908`));
-            expect(readDesignFeedback(board.sourceDir, board.id)).toEqual({...input, boardId: board.id, publishedAt: expect.any(String)});
-            const other = boards[(index + 1) % boards.length]!.board;
-            expect(readDesignFeedback(board.sourceDir, other.id)).toBeNull();
-            expect(readFileSync(join(board.sourceDir, "feedback.json"), "utf8")).toBe(before);
+            const row = rows[index]!;
+            expect(board.sourceDir).toBe(join(project, "designs", `screen-${index}-20260908`));
+            expect(row.run_key).toBe(`screen-${index}-20260908`);
+            expect(row.board_id).toBe(board.id);
+            expect(JSON.parse(String(row.meta_json))).toEqual({...input, boardId: board.id, publishedAt: expect.any(String)});
         }
+        const {board} = boards[0]!;
+        const before = readDesignFeedback(board.sourceDir, board.id);
+        expect(before).toEqual(JSON.parse(String(rows[0]!.meta_json)));
+        expect(readDesignFeedback(board.sourceDir, boards[1]!.board.id)).toBeNull();
+        expect(readDesignFeedback(board.sourceDir, board.id)).toEqual(before);
     }, 20_000);
 
     test("refuses a version replacement while active boards exist", async () => {
@@ -276,13 +303,10 @@ describe("design daemon feedback round-trip", () => {
         expect(() => readDesignFeedback(relative(process.cwd(), board.sourceDir), board.id)).toThrow();
         expect(() => readDesignFeedback(join(options.stateRoot, "missing"), board.id)).toThrow();
         expect(existsSync(join(options.stateRoot, "missing"))).toBe(false);
-        const pending = join(board.sourceDir, "feedback-pending.json");
-        writeFileSync(pending, "invalid JSON\n");
+        const project = join(options.stateRoot, "projects", options.slug);
+        projectRows(project, "UPDATE parax_designs SET meta_json = '{' WHERE kind = 'feedback-pending'");
         expect(readDesignFeedback(board.sourceDir, board.id)?.regenerated).toBe(false);
-        rmSync(join(board.sourceDir, "feedback.json"));
-        expect(() => readDesignFeedback(board.sourceDir, board.id)).toThrow();
-        rmSync(pending);
-        mkdirSync(pending);
+        projectRows(project, "UPDATE parax_designs SET deleted_at = updated_at WHERE kind = 'feedback'");
         expect(() => readDesignFeedback(board.sourceDir, board.id)).toThrow();
     }, 20_000);
 

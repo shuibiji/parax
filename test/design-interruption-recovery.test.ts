@@ -1,13 +1,13 @@
 /**
  * @fileoverview 验证设计产物从中断状态恢复到完整元数据
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
     mkdtempSync,
     rmSync,
     statSync,
-    unlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -46,7 +46,7 @@ describe("Design artifact interruption recovery", () => {
             pretext_tier: "Simple layout", framework: "vanilla", iterations: 0, screen: "dashboard"};
         writeFileSync(staged, "<!doctype html><title>Dashboard</title>\n");
         const first = writeFinalizedDesign({designDir, input, stagedPath: staged, branch: "main"});
-        unlinkSync(join(designDir, "finalized.json"));
+        projectRows(join(stateRoot, "projects/owner-repo"), "UPDATE parax_designs SET deleted_at = updated_at");
         expect(existsSync(first.metadata.html_file)).toBe(true);
         expect(() => readFinalizedDesign(designDir)).toThrow();
         expect(listFinalizedDesigns(stateRoot, "owner-repo")).toEqual([]);

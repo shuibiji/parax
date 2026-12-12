@@ -3,7 +3,7 @@
  */
 import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -12,7 +12,6 @@ import {
     prepareFinalizedDesign,
     readFinalizedDesign,
     writeFinalizedDesign,
-    type FinalizedDesignInput,
 } from "../lib/design-finalized.ts";
 
 // 作为页面来源的一像素图片
@@ -28,13 +27,13 @@ function fixture(screen = "dashboard") {
     roots.push(root);
     const stateRoot = join(root, "state");
     const designDir = prepareFinalizedDesign(stateRoot, "owner-repo", screen);
-    const stagedPath = join(root, "prototype.html");
+    const stagedPath = join(root, "finalized.html");
     writeFileSync(stagedPath, "<!doctype html><main>Ready</main>\r\n");
-    const input: FinalizedDesignInput = {
+    const input = {
         source_mockup: null, source_plan: null, mode: "freeform", pretext_tier: "Simple layout",
         framework: "vanilla", iterations: 0, screen,
     };
-    return {root, stateRoot, designDir, stagedPath, input, branch: "main"};
+    return {root, stateRoot, designDir, stagedPath, input, branch: "main", project: join(stateRoot, "projects/owner-repo")};
 }
 
 afterEach(() => {
@@ -55,7 +54,7 @@ describe("finalized design", () => {
         expect(result.metadata.date).toMatch(/^\d{4}-\d{2}-\d{2}T.*Z$/);
         expect(result.content).toBe(readFileSync(fx.stagedPath, "utf8"));
         expect(readFinalizedDesign(fx.designDir)).toEqual(result);
-        expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.html", "finalized.json"]);
+        expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.html"]);
     });
 
     test("prepares the local calendar day across UTC midnight", () => {
@@ -74,14 +73,12 @@ describe("finalized design", () => {
         }
     });
 
-    test("preserves source BOM bytes and accepts metadata with a BOM", () => {
+    test("preserves source BOM bytes", () => {
         const fx = fixture();
         const bytes = Buffer.from("\uFEFF<main>Queue</main>\r\n");
         writeFileSync(fx.stagedPath, bytes);
         const saved = writeFinalizedDesign(fx);
         expect(readFileSync(saved.metadata.html_file)).toEqual(bytes);
-        const path = join(fx.designDir, "finalized.json");
-        writeFileSync(path, "\uFEFF" + readFileSync(path, "utf8"));
         expect(readFinalizedDesign(fx.designDir).content).toBe(bytes.toString());
     });
 
@@ -98,21 +95,23 @@ describe("finalized design", () => {
         expect(evolved.metadata).toMatchObject({mode: "evolve", iterations: 0, source_mockup: null, source_plan: null});
     });
 
-    test("records actual image and Plan inputs for each source mode", () => {
+    test.each([
+        ["approved-mockup", true, false],
+        ["approved-mockup", true, true],
+        ["plan-driven", false, true],
+        ["evolve", true, true],
+    ] as const)("records %s sources with image=%s and Plan=%s", (mode, hasImage, hasPlan) => {
         const fx = fixture();
         const png = join(fx.root, "selected.png");
         writeFileSync(png, PNG);
-        const plan = seedPlan(join(fx.stateRoot, "projects", "owner-repo"), "tester--main-plan-20260822-120000.md", "# Plan: Actual task\n");
-        for (const sources of [
-            {mode: "approved-mockup", source_mockup: png, source_plan: null},
-            {mode: "approved-mockup", source_mockup: png, source_plan: plan},
-            {mode: "plan-driven", source_mockup: null, source_plan: plan},
-            {mode: "evolve", source_mockup: png, source_plan: plan},
-        ] as const) {
-            const result = writeFinalizedDesign({...fx, input: {...fx.input, ...sources}});
-            expect(readFinalizedDesign(fx.designDir).metadata).toMatchObject(sources);
-            expect(result.content).toBe(readFileSync(fx.stagedPath, "utf8"));
-        }
+        const key = "tester--main-plan-20260822-120000.md";
+        const plan = seedPlan(fx.project, key, "# Plan: Actual task\n");
+        const sources = {mode, source_mockup: hasImage ? png : null, source_plan: hasPlan ? plan : null};
+        const result = writeFinalizedDesign({...fx, input: {...fx.input, ...sources}});
+        expect(readFinalizedDesign(fx.designDir).metadata).toMatchObject(sources);
+        expect(result.content).toBe(readFileSync(fx.stagedPath, "utf8"));
+        expect(projectRows(fx.project, "SELECT p.plan_key FROM parax_designs d LEFT JOIN parax_plans p ON p.id = d.plan_id"))
+            .toEqual([{plan_key: hasPlan ? key : null}]);
     });
 
     test("reads and evolves the saved source after its historical references are removed", () => {
@@ -131,26 +130,25 @@ describe("finalized design", () => {
         const evolved = writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve"}});
         expect(evolved.metadata).toMatchObject({mode: "evolve", source_mockup: null, source_plan: null});
         expect(evolved.content).toBe("<main>User edit with details</main>");
+        expect(projectRows(project, "SELECT plan_id FROM parax_designs")).toEqual([{plan_id: null}]);
         expect(() => writeFinalizedDesign({...fx, input: {...fx.input, mode: "evolve", source_mockup: png}})).toThrow(/ENOENT/);
         expect(readFinalizedDesign(fx.designDir)).toEqual(evolved);
         expect(writeFinalizedDesign({...fx, input: {...fx.input, mode: "plan-driven", source_plan: plan}}).metadata.source_plan).toBe(plan);
     });
 
-    test("preserves each framework format including JavaScript React", () => {
-        for (const [framework, extension, content] of [
-            ["vanilla", "html", "<main>Page</main>"],
-            ["react", "tsx", "export default function Page(): JSX.Element { return <main>Page</main>; }"],
-            ["react", "jsx", "export default function Page() { return <main>Page</main>; }"],
-            ["svelte", "svelte", "<script lang=\"ts\">let count = 0;</script><button>{count}</button>"],
-            ["vue", "vue", "<script setup>const count = 0;</script><template><button>{{count}}</button></template>"],
-        ] as const) {
-            const fx = fixture(`page-${extension}`);
-            const stagedPath = join(fx.root, `source.${extension}`);
-            writeFileSync(stagedPath, content);
-            const result = writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework}});
-            expect(result.metadata.html_file).toBe(join(fx.designDir, `finalized.${extension}`));
-            expect(readFinalizedDesign(fx.designDir).content).toBe(content);
-        }
+    test.each([
+        ["vanilla", "html", "<main>Page</main>"],
+        ["react", "tsx", "export default function Page(): JSX.Element { return <main>Page</main>; }"],
+        ["react", "jsx", "export default function Page() { return <main>Page</main>; }"],
+        ["svelte", "svelte", "<script lang=\"ts\">let count = 0;</script><button>{count}</button>"],
+        ["vue", "vue", "<script setup>const count = 0;</script><template><button>{{count}}</button></template>"],
+    ] as const)("preserves %s source in a .%s file", (framework, extension, content) => {
+        const fx = fixture(`page-${extension}`);
+        const stagedPath = join(fx.root, `source.${extension}`);
+        writeFileSync(stagedPath, content);
+        const result = writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework}});
+        expect(result.metadata.html_file).toBe(join(fx.designDir, `finalized.${extension}`));
+        expect(readFinalizedDesign(fx.designDir).content).toBe(content);
     });
 
     test("rejects invalid fields, source modes and mismatched formats before writing", () => {
@@ -166,32 +164,46 @@ describe("finalized design", () => {
             expect(() => writeFinalizedDesign({...fx, input: {...fx.input, ...patch}})).toThrow();
         }
         expect(readdirSync(fx.designDir)).toEqual([]);
+        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(join(fx.project, "index.db"))).toBe(false);
     });
 
-    test("rejects malformed selected metadata without hiding it in discovery", () => {
+    test.each([
+        {html_file: "finalized.html"}, {screen: "dashboard"}, {date: "yesterday"}, {date: "2026-09-23"},
+        {branch: ""}, {unexpected: true},
+    ])("rejects malformed selected metadata without hiding it in discovery: %j", (patch) => {
         const fx = fixture("dashboard-wide");
         const {metadata} = writeFinalizedDesign(fx);
-        const path = join(fx.designDir, "finalized.json");
-        for (const patch of [
-            {html_file: fx.stagedPath}, {screen: "dashboard"}, {date: "yesterday"}, {date: "2026-09-23"},
-            {branch: ""}, {unexpected: true},
-        ]) {
-            writeFileSync(path, JSON.stringify({...metadata, ...patch}));
-            expect(() => readFinalizedDesign(fx.designDir)).toThrow();
-            expect(() => listFinalizedDesigns(fx.stateRoot, "owner-repo")).toThrow();
-        }
+        const invalid = "html_file" in patch ? {html_file: fx.stagedPath} : patch;
+        projectRows(fx.project, "UPDATE parax_designs SET meta_json = ?", JSON.stringify({...metadata, ...invalid}));
+        expect(() => readFinalizedDesign(fx.designDir)).toThrow();
+        expect(() => listFinalizedDesigns(fx.stateRoot, "owner-repo")).toThrow();
     });
 
     test("starts fresh over corrupt metadata and retires the previous format", () => {
         const fx = fixture();
         writeFinalizedDesign(fx);
-        writeFileSync(join(fx.designDir, "finalized.json"), "{");
+        projectRows(fx.project, "UPDATE parax_designs SET meta_json = '{'");
         const stagedPath = join(fx.root, "page.vue");
         const content = "<template><main>Fresh</main></template>";
         writeFileSync(stagedPath, content);
         writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework: "vue"}});
         expect(readFinalizedDesign(fx.designDir)).toMatchObject({content, metadata: {framework: "vue"}});
-        expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.json", "finalized.vue"]);
+        expect(readdirSync(fx.designDir).sort()).toEqual(["finalized.vue"]);
+    });
+
+    test("keeps the previous format when the replacement fails at commit", () => {
+        const fx = fixture();
+        const saved = writeFinalizedDesign(fx);
+        // 延迟外键检查，让格式切换在提交时失败
+        projectRows(fx.project, `CREATE TABLE pending (id TEXT REFERENCES parax_designs(id) DEFERRABLE INITIALLY DEFERRED)`);
+        projectRows(fx.project, `CREATE TRIGGER reject_update AFTER UPDATE ON parax_designs
+            BEGIN INSERT INTO pending VALUES ('missing'); END`);
+        const stagedPath = join(fx.root, "page.vue");
+        writeFileSync(stagedPath, "<template>Replacement</template>");
+        expect(() => writeFinalizedDesign({...fx, stagedPath, input: {...fx.input, framework: "vue"}}))
+            .toThrow("FOREIGN KEY constraint failed");
+        expect(readFinalizedDesign(fx.designDir)).toEqual(saved);
     });
 
     test("reports a cleanup error and delivers the newly saved page", () => {
@@ -227,7 +239,7 @@ describe("finalized design", () => {
         try {
             expect(list()).toEqual([{designDir: betaDir, metadata: beta.metadata, mtimeMs: 200_000}]);
             expect(warn.mock.calls.flat().join(" ")).toContain(alpha.metadata.html_file);
-            rmSync(join(fx.designDir, "finalized.json"));
+            projectRows(fx.project, "UPDATE parax_designs SET deleted_at = updated_at WHERE screen = 'alpha'");
             writeFileSync(beta.metadata.html_file, "");
             expect(list).toThrow(beta.metadata.html_file);
             expect(warn.mock.calls.flat().join(" ")).toContain(beta.metadata.html_file);

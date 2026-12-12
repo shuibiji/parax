@@ -5,6 +5,7 @@ import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {writeDesignApproval} from "../lib/design-artifact.ts";
 import {getHostConfig} from "../hosts";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 
@@ -43,8 +44,8 @@ describe("Design Shotgun entry consumption", () => {
         expect(finish).not.toContain("PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
         expect((main.slice(main.indexOf("## Step 0"), main.indexOf("## Step 1")))).not.toContain("### Generate and Inspect");
         expect(main.match(/### User Behavior Rules/g)).toHaveLength(1);
-        ordered(inputs, "approval read", "## Revisit", "even without `approved.json`", "nonempty comparison list",
-            "## Exact Input and Context", "Skip collection", "read-published", "`direction` and `notes`",
+        ordered(inputs, "first five applicable rows", "approval list", "## Revisit", "even without an approval", "nonempty comparison list",
+            "## Exact Input and Context", "Skip collection", 'parax-plan.ts" list', "PLAN_CANDIDATE", 'parax-plan.ts" read-published', "`direction` and `notes`",
             "same question", "taste show", "at most ten prior approvals", "two concept revision rounds",
             "## Source-image Improvement", 'parax-browser.ts" goto', 'parax-browser.ts" snapshot', 'parax-browser.ts" screenshot',
             'cp -- "<exact-browser-input-png>" "$_DESIGN_DIR/current.png"', "Read `$_DESIGN_DIR/current.png`",
@@ -76,44 +77,26 @@ describe("Design Shotgun entry consumption", () => {
         }
     });
 
-    test("discovers five entry candidates and ten preference candidates in reverse path order", () => {
+    test("lists approvals once for entry and Taste and ignores unapproved PNGs", () => {
         const root = mkdtempSync(join(tmpdir(), "shotgun-candidates-"));
         try {
             const designRoot = join(root, ".parax/projects/sample/designs");
-            const block = render("sections/exploration.md.tmpl", "claude").match(/```bash\n(DESIGNS=[\s\S]*?)\n```/)![1]!;
-            /**
-             * 执行生成文档里的历史发现命令
-             * @param limit 本步骤需要的候选上限
-             */
-            const discover = (limit?: string) => Bun.spawnSync(["bash", "-c", block], {
-                env: {...process.env, HOME: root, PARAX_STATE_ROOT: undefined, SLUG: "sample", LIMIT: limit},
+            const block = render("sections/exploration.md.tmpl", "claude").match(/```bash\n([^`]+approval list[^`]*)\n```/)![1]!;
+            const discover = () => Bun.spawnSync(["bash", "-c", block], {
+                env: {...process.env, HOME: root, PARAX_ROOT: join(DIR, "../.."), PARAX_STATE_ROOT: undefined,
+                    SLUG: "sample", PARAX_PROJECT_SLUG: "sample"},
                 stdout: "pipe", stderr: "pipe",
             });
-            const empty = discover("5");
+            const dir = join(designRoot, "queue-20260901");
+            mkdirSync(dir, {recursive: true});
+            writeFileSync(join(dir, "variant-A.png"), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64"));
+            const empty = discover();
             expect(empty.exitCode, empty.stderr.toString()).toBe(0);
-            expect(empty.stdout.toString()).toBe("");
-            const paths = Array.from({length: 12}, (_, n) => join(designRoot, `queue-202609${String(n + 1).padStart(2, "0")}`));
-            for (const dir of [...paths, join(designRoot, "unrelated")]) {
-                mkdirSync(dir, {recursive: true});
-                writeFileSync(join(dir, "approved.json"), "{}");
-            }
-            for (const limit of [undefined, "", "5", "10"]) {
-                const result = discover(limit);
-                expect(result.exitCode, result.stderr.toString()).toBe(0);
-                expect(result.stdout.toString().trim().split("\n")).toEqual(paths.slice(-Number(limit || 5)).reverse());
-            }
-            for (const invalid of ["0", "-1", "1.5", "invalid"]) {
-                const result = discover(invalid);
-                expect(result.exitCode).not.toBe(0);
-                expect(result.stderr.toString()).toContain("LIMIT must be a positive integer");
-                expect(result.stdout.toString()).toBe("");
-            }
-            rmSync(designRoot, {recursive: true});
-            writeFileSync(designRoot, "not a directory");
-            const failed = discover("5");
-            expect(failed.exitCode).not.toBe(0);
-            expect(failed.stderr.toString()).toContain("ENOTDIR");
-            expect(failed.stdout.toString()).toBe("");
+            expect(JSON.parse(empty.stdout.toString())).toEqual({approvals: []});
+            const approval = writeDesignApproval(dir, {approved_variant: "A", feedback: "Use A", screen: "Queue"}, "main");
+            const found = discover();
+            expect(found.exitCode, found.stderr.toString()).toBe(0);
+            expect(JSON.parse(found.stdout.toString())).toEqual({approvals: [{designDir: dir, approval, mtimeMs: expect.any(Number)}]});
         } finally {
             rmSync(root, {recursive: true, force: true});
         }

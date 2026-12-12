@@ -68,12 +68,11 @@ Invite the user to discuss any item directly in chat. Reuse answers already conf
 Ask what one characteristic or experience people should remember, unless already answered. Connect
 the later deliberate differences to it, using relevant Learning and actual project evidence.
 
-**Preference lookup:** reuse the earlier lookup if completed. Otherwise check for
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/taste-profile.json`. If present, even when empty,
-run `bun "${PARAX_ROOT}/bin/parax-design.ts" taste show`. Use the actual approved and rejected fonts,
-colors, layouts and aesthetics, confidence and counts. Only if the file is absent, find `approved.json`
-in canonical design directories under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/` and strictly read each with
-`bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "<exact-design-dir>"`. Use the confirmed feedback;
+**Preference lookup:** reuse the earlier lookup if completed. Otherwise run
+`bun "${PARAX_ROOT}/bin/parax-design.ts" taste show`. Use the actual approved and rejected fonts,
+colors, layouts and aesthetics, confidence and counts. Only when the returned sessions are empty,
+run `bun "${PARAX_ROOT}/bin/parax-design.ts" approval list` and use the returned `approvals` rows.
+Use the confirmed feedback;
 when using visual information Read `variant-<approved_variant>.png` in that exact directory. Missing
 designs or approvals: continue from project context. On a lookup, discovery, record or image error,
 report the source and error, skip that material and keep usable evidence. A failed Taste read does not

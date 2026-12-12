@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {delimiter, join} from "node:path";
+import {basename, delimiter, join} from "node:path";
 
 import {parseCodexImagegenOutput} from "../bin/parax-codex.ts";
 import {parseDesignArgv} from "../bin/parax-design.ts";
@@ -19,6 +19,7 @@ import {readDesignApproval, writeDesignApproval} from "../lib/design-artifact.ts
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
 import {extractApprovedMockups, replaceApprovedMockups} from "../lib/plan-artifact.ts";
+import {projectRows} from "./helpers/artifact-handoff.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-design.ts");
@@ -250,8 +251,9 @@ describe("Codex imagegen adapter", () => {
         const approval = writeDesignApproval(outputDir, {
             approved_variant: "A", feedback: "Keep the current hierarchy", screen: "Checkout",
         }, "main");
-        const approvalPath = join(outputDir, "approved.json");
-        const approvedBytes = readFileSync(approvalPath, "utf8");
+        const approvalJson = () => projectRows(project, `SELECT meta_json FROM parax_designs
+            WHERE kind = 'approval' AND run_key = ? AND deleted_at IS NULL`, basename(outputDir))[0]!.meta_json;
+        const approvedBytes = approvalJson();
         const plan = join(project, "fixture-main-plan-20260910-000000.md");
         const planBody = replaceApprovedMockups("# Plan\n\n## Problem Statement\nReview checkout states.\n", {mockups: [
             {screen: "Checkout", path: images[0]!, direction: "Calm editor", notes: "Keep the current hierarchy"},
@@ -283,7 +285,7 @@ describe("Codex imagegen adapter", () => {
         expect(retained).toHaveLength(1);
         expect(retained[0]!.path).toBe(images[0]!);
         expect(readFileSync(retained[0]!.path)).toEqual(updated);
-        expect(readFileSync(approvalPath, "utf8")).toBe(approvedBytes);
+        expect(approvalJson()).toBe(approvedBytes);
         expect(readDesignApproval(outputDir)).toEqual(approval);
         const hostedAfter = await (await runtime.fetch(new Request(board.url))).text();
         expect(hostedAfter).toBe(hostedBefore);

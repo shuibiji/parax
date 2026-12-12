@@ -1,10 +1,10 @@
 /**
  * @fileoverview 管理项目设计偏好的确认记录、置信度和读写
  */
-import {readFileSync} from "node:fs";
-import {isAbsolute, join, resolve} from "node:path";
+import {isAbsolute, resolve} from "node:path";
 
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import {designRow, saveDesign} from "./design-artifact.ts";
+import {readPlanning, writePlanning} from "./plan-artifact.ts";
 import {safeSlug} from "./project-settings.ts";
 
 // 设计偏好支持的固定维度
@@ -145,23 +145,6 @@ function parseProfile(value: unknown): DesignTasteProfile {
 }
 
 /**
- * 从磁盘读取未衰减的档案
- * @param target 档案路径
- */
-function readStoredProfile(target: string): DesignTasteProfile | null {
-    let bytes: Buffer;
-    try {
-        bytes = readFileSync(target);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return null;
-        }
-        throw error;
-    }
-    return parseProfile(JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(bytes)));
-}
-
-/**
  * 从确认理由中提取实际提供的维度
  * @param reason 用户确认的可选理由
  */
@@ -183,22 +166,14 @@ function extractSignals(reason?: string): Partial<Record<Dimension, string[]>> {
 }
 
 /**
- * 生成项目设计偏好档案路径
- * @param stateRoot ParaX 状态根目录
- * @param slug 项目标识
- */
-export function designTasteProfilePath(stateRoot: string, slug: string): string {
-    return join(stateRoot, "projects", safeSlug(slug), "taste-profile.json");
-}
-
-/**
  * 读取衰减后的每维前三项偏好
  * @param stateRoot ParaX 状态根目录
  * @param slug 项目标识
  * @param now 计算衰减使用的时间
  */
 export function readDesignTasteProfile(stateRoot: string, slug: string, now = new Date()): DesignTasteProfile {
-    const profile = readStoredProfile(designTasteProfilePath(stateRoot, slug)) ?? emptyProfile(now.toISOString());
+    const row = readPlanning(stateRoot, safeSlug(slug), (db, project) => designRow(db, project, "taste", null));
+    const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(now.toISOString());
     for (const dimension of DIMENSIONS) {
         for (const action of ["approved", "rejected"] as const) {
             const count = `${action}_count` as const;
@@ -228,10 +203,10 @@ export function recordDesignTaste(options: {
         || (reason !== undefined && typeof reason !== "string")) {
         throw new Error("design taste requires an action, an exact PNG path, and an optional reason");
     }
-    const target = designTasteProfilePath(options.stateRoot, options.slug);
-    return withFileLock(target, "parax-design-taste", () => {
-        const ts = (options.now ?? new Date()).toISOString();
-        const profile = readStoredProfile(target) ?? emptyProfile(ts);
+    const ts = (options.now ?? new Date()).toISOString();
+    return writePlanning(options.stateRoot, safeSlug(options.slug), (db, project, user, machine) => {
+        const row = designRow(db, project, "taste", null);
+        const profile = row ? parseProfile(JSON.parse(row.meta_json)) : emptyProfile(ts);
         const conflicts: string[] = [];
         const signals = extractSignals(reason);
         const oppositeAction = action === "approved" ? "rejected" : "approved";
@@ -255,8 +230,7 @@ export function recordDesignTaste(options: {
         profile.updated_at = ts;
         profile.sessions.push({ts, action, variant, ...(reason === undefined ? {} : {reason})});
         profile.sessions = profile.sessions.slice(-50);
-        const content = `${JSON.stringify(parseProfile(profile), null, 2)}\n`;
-        writeFileAtomic(target, content);
+        saveDesign(db, project, user, machine, {kind: "taste", runKey: null, meta: profile});
         return {profile, conflicts};
     });
 }

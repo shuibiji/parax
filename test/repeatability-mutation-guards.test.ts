@@ -153,14 +153,14 @@ describe("repeatability mutation guards", () => {
         );
         expectMutationFailure(
             "lib/design-artifact.ts",
-            "        writeFileAtomic(path, `${JSON.stringify(approval, null, 2)}\\n`);",
-            "        if (!lstatSync(path, {throwIfNoEntry: false})) writeFileAtomic(path, `${JSON.stringify(approval, null, 2)}\\n`);",
+            "meta_json = excluded.meta_json",
+            "meta_json = parax_designs.meta_json",
             ["test/design-artifact.test.ts"],
         );
         expectMutationFailure(
             "lib/design-finalized.ts",
-            "        writeFileAtomic(htmlFile, content);\n        writeFileAtomic(path, `${JSON.stringify(metadata, null, 2)}\\n`);",
-            "        if (!lstatSync(path, {throwIfNoEntry: false})) {\n            writeFileAtomic(htmlFile, content);\n            writeFileAtomic(path, `${JSON.stringify(metadata, null, 2)}\\n`);\n        }",
+            "        writeFileAtomic(htmlFile, content);",
+            "        if (!lstatSync(htmlFile, {throwIfNoEntry: false})) {\n            writeFileAtomic(htmlFile, content);\n        }",
             ["test/design-finalized.test.ts"],
         );
     }, 120_000);

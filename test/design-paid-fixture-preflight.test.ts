@@ -8,7 +8,7 @@ import {join} from "node:path";
 import {credentialBoundaryViolations} from "./helpers/autoplan-dual-voice.ts";
 import {captureDesignCli, fixture as htmlFixture} from "./helpers/design-html-e2e-fixture.ts";
 import {fixture as reviewFixture} from "./helpers/design-review-e2e-fixture.ts";
-import {publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
+import {DESIGN_FIXTURE_SLUG, publishedCheckoutPlan} from "./helpers/design-plan-e2e-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -55,25 +55,21 @@ test("selected reference comparison counts the exact Plan read rather than usage
     try {
         const {planPath} = publishedCheckoutPlan(fx, fx.browserTmp);
         const capture = captureDesignCli(fx);
-        for (const path of ["--help", planPath]) {
-            const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published", path], {
-                cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                    TMPDIR: fx.browserTmp, ...capture.env}, stdout: "pipe", stderr: "pipe",
-            });
-            if (path === planPath) {
-                expect(result.exitCode, result.stderr.toString()).toBe(0);
-            } else {
-                expect(result.exitCode).not.toBe(0);
-            }
-        }
-        expect(capture.read("parax-plan.ts")).toHaveLength(2);
-        expect(capture.read("parax-plan.ts")
-            .filter(({args}) => args[0] === "read-published" && args[1] === planPath))
+        const cli = [process.execPath, join(fx.root, "bin/parax-plan.ts"), "read-published"];
+        const env = {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
+            TMPDIR: fx.browserTmp, ...capture.env, PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG};
+        const help = Bun.spawnSync([...cli, "--help"], {cwd: fx.root, env});
+        expect(help.exitCode).not.toBe(0);
+        const result = Bun.spawnSync([...cli, planPath], {cwd: fx.root, env});
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const calls = capture.read("parax-plan.ts");
+        expect(calls).toHaveLength(2);
+        expect(calls.filter(({args}) => args[0] === "read-published" && args[1] === planPath))
             .toEqual([{args: ["read-published", planPath], exitCode: 0}]);
     } finally {
         const stop = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "stop", "--force"],
             {cwd: fx.root, env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                TMPDIR: fx.browserTmp, SLUG: "fixture"}, stdout: "ignore", stderr: "pipe"});
+                TMPDIR: fx.browserTmp, SLUG: "fixture", PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG}, stdout: "ignore", stderr: "pipe"});
         fx.cleanup();
         expect(stop.exitCode, stop.stderr.toString()).toBe(0);
     }
@@ -100,7 +96,7 @@ test("HTML preview fixture launches Browser with its local temporary directory",
         const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-browser.ts"), "status"], {
             cwd: fx.root,
             env: {...process.env, HOME: fx.root, PARAX_STATE_ROOT: join(fx.root, ".parax"),
-                TMPDIR: join(fx.root, "tmp"), SLUG: "fixture"},
+                TMPDIR: join(fx.root, "tmp"), SLUG: "fixture", PARAX_PROJECT_SLUG: DESIGN_FIXTURE_SLUG},
             stdout: "pipe", stderr: "pipe",
         });
         expect(result.exitCode, result.stderr.toString()).toBe(0);

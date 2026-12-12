@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 HTML 生成规则的来源、预览和批准边界，并真跑生成的保存命令
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
@@ -42,8 +43,10 @@ function fixture() {
     writeFileSync(join(repo, "README.md"), "Landing fixture\n");
     const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
+    delete env.PARAX_PROJECT_SLUG;
     const slug = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
     env.SLUG = slug;
+    env.PARAX_PROJECT_SLUG = slug;
     env.DESIGN_DIR = join(state, "projects", slug, "designs", "landing-20261027");
     mkdirSync(env.DESIGN_DIR, {recursive: true});
     const staged = join(state, "tmp", "finalized.html");
@@ -110,7 +113,9 @@ describe("gen-design-html-policy", () => {
         const variants = commandBlock("variant-*.png");
         const png = join(fx.env.DESIGN_DIR!, "variant-A.png");
         writeFileSync(png, "");
-        writeFileSync(join(fx.env.DESIGN_DIR!, "finalized.json"), "{");
+        const written = run(fx, `bun "$PARAX_ROOT/bin/parax-design.ts" finalized write "$DESIGN_DIR" "${fx.input}" "${fx.staged}"`);
+        expect(written.status, written.stderr).toBe(0);
+        projectRows(join(fx.state, "projects", fx.env.SLUG!), "UPDATE parax_designs SET meta_json = '{'");
         const broken = run(fx, finalized);
         expect(broken.status).toBe(1);
         expect(broken.stderr).toContain("parax-design:");
@@ -121,11 +126,13 @@ describe("gen-design-html-policy", () => {
         expect(images.status, images.stderr).toBe(0);
         expect(images.stdout.trim()).toBe(png);
         fx.env.SLUG = "no-designs-yet";
-        for (const [query, key] of [[approval, "approvals"], [finalized, "finalized"]] as const) {
-            const result = run(fx, query);
-            expect(result.status, result.stderr).toBe(0);
-            expect(JSON.parse(result.stdout)).toEqual({[key]: []});
-        }
+        fx.env.PARAX_PROJECT_SLUG = fx.env.SLUG;
+        const missingApprovals = run(fx, approval);
+        expect(missingApprovals.status, missingApprovals.stderr).toBe(0);
+        expect(JSON.parse(missingApprovals.stdout)).toEqual({approvals: []});
+        const missingFinalized = run(fx, finalized);
+        expect(missingFinalized.status, missingFinalized.stderr).toBe(0);
+        expect(JSON.parse(missingFinalized.stdout)).toEqual({finalized: []});
         const missing = run(fx, variants);
         expect(missing.status).not.toBe(0);
         expect(missing.stdout).toBe("");
@@ -135,11 +142,12 @@ describe("gen-design-html-policy", () => {
         const project = join(fx.state, "projects", fx.env.SLUG);
         mkdirSync(project, {recursive: true});
         writeFileSync(join(project, "designs"), "not a directory\n");
-        for (const query of [approval, finalized]) {
-            const result = run(fx, query);
-            expect(result.status).toBe(1);
-            expect(result.stderr).toContain("ENOTDIR");
-        }
+        const approvals = run(fx, approval);
+        expect(approvals.status, approvals.stderr).toBe(0);
+        expect(JSON.parse(approvals.stdout)).toEqual({approvals: []});
+        const pages = run(fx, finalized);
+        expect(pages.status, pages.stderr).toBe(0);
+        expect(JSON.parse(pages.stdout)).toEqual({finalized: []});
         const invalid = run(fx, variants);
         expect(invalid.status).not.toBe(0);
         expect(invalid.stderr).toContain("Not a directory");
@@ -247,7 +255,7 @@ describe("gen-design-html-policy", () => {
         ]) {
             expect(output).toContain(row);
         }
-        expect(text).toContain("The writer derives `html_file`, `date`, and current `branch`, and saves exactly those ten fields.");
+        expect(text).toContain("The writer derives `html_file`, `date`, and current `branch`, and saves exactly those ten fields in the project database. The page stays on disk.");
     });
 
     test("shows the adopted PNG before feedback, including after edits and Iterate", () => {
@@ -264,7 +272,7 @@ describe("gen-design-html-policy", () => {
         expect(output).toMatch(/haven't chosen one for this save, offer Copy to project \/ Iterate more \/ Done/i);
         expect(output.replace(/\s+/g, " ")).toMatch(/Copy.*existing target.*(new|create).*approval/i);
         expect(output).toContain("user-supplied PNG");
-        expect(output.replace(/\s+/g, " ")).toMatch(/`source_mockup` and `source_plan`.*normalized absolute paths of the files actually used/i);
+        expect(output.replace(/\s+/g, " ")).toMatch(/exact absolute PNG path for `source_mockup`.*current-project `parax-plan:\/\/<slug>\/<plan_key>` reference for `source_plan`/i);
         expect(output).toContain("Never write TODOS.md");
         expect(output.replace(/\s+/g, " ")).toContain("Done leaves project source unchanged.");
         expect(output).toContain("Recommend `/parax-design-review` without invoking it.");

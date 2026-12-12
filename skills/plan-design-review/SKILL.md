@@ -813,11 +813,9 @@ An explicit text-only choice skips this visual loop.
 At the entry, only check the image capability and keep that result. Generate only after the entry's
 complete design brief, exact design directory, and original-label/path list are confirmed, reusing this
 round's successful capability check. Keep those inputs and every actual command result through this
-loop. The entry determines its count and direction differences. All formal images, the Board, its
-feedback, and the approval live in this run's design directory under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`. Only images use `variant-<LABEL>.png`. The Board is `design-board.html`,
-and the approval is `approved.json`. Taste lives in
-`taste-profile.json` in the same project directory.
+loop. The entry determines its count and direction differences. Keep the formal images and Board in this run's design directory under
+`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`. Only images use `variant-<LABEL>.png`. The Board is `design-board.html`.
+The project database stores feedback and approval by design directory and Taste once per project.
 
 If no capability result was retained at entry, check the Codex image backend with `command -v codex`. Pass each complete brief as one single-quoted Bash argument. Write any apostrophe in the brief as `'\''`:
 
@@ -904,7 +902,7 @@ printf '%s\n' "$DESIGN_FEEDBACK"
 ```
 
 The reader returns current submitted feedback, otherwise current pending feedback, otherwise JSON
-`null`. It reads without a lock and checks boardId first. Skip another Board’s record without checking its feedback fields. Invalid current feedback stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
+`null`. It filters by boardId in the project database. Skip another Board’s record without checking its feedback fields. Invalid current feedback stops the loop. Consume only this reader result. Ratings may cover only some retained images. Leave missing ratings as not supplied.
 Stop if a supplied rating, choice, comment key, or `more_like_<variant>` reference names a label outside the retained set.
 
 - `regenerated:false`: consume `preferred`, all ratings (0 means unscored), actual comments,
@@ -914,16 +912,16 @@ Stop if a supplied rating, choice, comment key, or `more_like_<variant>` referen
   When the request names a source variant for each design element, carry those choices into the new
   brief using the original labels.
 - JSON `null`: use an explicit choice or regeneration request from the direct reply. Otherwise keep
-  waiting. A direct reply needs no feedback file.
+  waiting. A direct reply needs no stored feedback.
 
-For a pending regeneration, consume and delete only the current request after retaining its full
+For a pending regeneration, consume and clear only the current request after retaining its full
 feedback, original briefs and original labels:
 
 ```bash
-rm -- "$_DESIGN_DIR/feedback-pending.json" || exit $?
+bun "${PARAX_ROOT}/bin/parax-design.ts" feedback clear-pending "$_DESIGN_DIR" "$BOARD_ID" || exit $?
 ```
 
-A direct regeneration reply has no file to delete. Merge confirmed feedback into each complete brief,
+A direct regeneration reply has no pending request to clear. Merge confirmed feedback into each complete brief,
 retain the same source analysis, regenerate at the same retained target paths with this entry's
 generation rule above, and inspect again. Update `_DESIGN_IMAGES` only from the resulting retained list.
 Without a Board, show the regenerated images in chat and collect the next decision there.

@@ -1,12 +1,15 @@
 /**
  * @fileoverview 验证设计偏好的确认记录、置信度和严格读写
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
-import {designTasteProfilePath, readDesignTasteProfile, recordDesignTaste} from "../lib/design-taste.ts";
+import {saveDesign} from "../lib/design-artifact.ts";
+import {readDesignTasteProfile, recordDesignTaste} from "../lib/design-taste.ts";
+import {writePlanning} from "../lib/plan-artifact.ts";
 
 const roots: string[] = [];
 const NOW = new Date("2026-09-10T10:00:00.000Z");
@@ -23,7 +26,9 @@ function fixture(slug = "owner-repo") {
     const variant = join(stateRoot, "projects", slug, "designs", "checkout-20260910", "variant-C.png");
     mkdirSync(dirname(variant), {recursive: true});
     writeFileSync(variant, TINY_PNG);
-    return {root, stateRoot, slug, variant};
+    const project = join(stateRoot, "projects", slug);
+    const stored = () => projectRows(project, "SELECT meta_json FROM parax_designs WHERE kind = 'taste' AND run_key IS NULL")[0]!.meta_json as string;
+    return {root, stateRoot, slug, variant, project, stored};
 }
 
 /**
@@ -38,6 +43,28 @@ function emptyDimensions() {
     };
 }
 
+/**
+ * 将字体偏好和对应的历史会话一次写入项目库
+ * @param fx 偏好夹具
+ * @param action 确认或拒绝
+ * @param history 各字体的次数与记录时间
+ */
+function seedFonts(fx: ReturnType<typeof fixture>, action: "approved" | "rejected",
+    history: {value: string; count: number; seen?: Date}[]) {
+    const fonts = history.map(({value, count, seen = NOW}) => ({
+        value, confidence: count / (count + 1), last_seen: seen.toISOString(),
+        approved_count: action === "approved" ? count : 0, rejected_count: action === "rejected" ? count : 0,
+    }));
+    const sessions = history.flatMap(({value, count, seen = NOW}) => Array.from({length: count}, () => ({
+        ts: seen.toISOString(), action, variant: fx.variant, reason: `fonts: ${value}`,
+    })));
+    const dimensions = emptyDimensions();
+    const meta = {version: 1, updated_at: NOW.toISOString(), sessions,
+        dimensions: {...dimensions, fonts: {...dimensions.fonts, [action]: fonts}}};
+    writePlanning(fx.stateRoot, fx.slug, (db, project, user, machine) =>
+        saveDesign(db, project, user, machine, {kind: "taste", runKey: null, meta}));
+}
+
 afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
@@ -50,7 +77,7 @@ describe("design taste profile", () => {
         expect(readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toEqual({
             version: 1, updated_at: NOW.toISOString(), dimensions: emptyDimensions(), sessions: [],
         });
-        expect(existsSync(designTasteProfilePath(fx.stateRoot, fx.slug))).toBe(false);
+        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
     });
 
     test.each(["approved", "rejected"] as const)("records %s sessions with only the supplied dimensions", (action) => {
@@ -68,25 +95,24 @@ describe("design taste profile", () => {
             sessions: [{ts: NOW.toISOString(), action, variant: fx.variant, reason}],
         });
         expect(result.conflicts).toEqual([]);
-        expect(JSON.parse(readFileSync(designTasteProfilePath(fx.stateRoot, fx.slug), "utf8"))).toEqual(result.profile);
-        expect(existsSync(join(dirname(fx.variant), "approved.json"))).toBe(false);
+        expect(JSON.parse(fx.stored())).toEqual(result.profile);
+        expect(projectRows(fx.project, "SELECT kind FROM parax_designs")).toEqual([{kind: "taste"}]);
     });
 
     test.each(["pdr-shotgun-7lXQEm", "Owner-Repo_UI.v2"])("preserves the supplied project slug %s for writes and reads", (slug) => {
         const fx = fixture(slug);
-        const target = join(fx.stateRoot, "projects", slug, "taste-profile.json");
-        expect(designTasteProfilePath(fx.stateRoot, slug)).toBe(target);
         const recorded = recordDesignTaste({...fx, action: "approved", reason: "fonts: Geist", now: NOW});
-        expect(JSON.parse(readFileSync(target, "utf8"))).toEqual(recorded.profile);
+        expect(JSON.parse(fx.stored())).toEqual(recorded.profile);
         expect(readDesignTasteProfile(fx.stateRoot, slug, NOW)).toEqual(recorded.profile);
         expect(readdirSync(join(fx.stateRoot, "projects"))).toEqual([slug]);
     });
 
     test("records sessions without inventing missing dimensions or reasons", () => {
         const fx = fixture();
-        for (const reason of [undefined, "Keep the quieter option", "layouts: Compact rows"]) {
-            recordDesignTaste({...fx, action: "approved", reason, now: NOW});
-        }
+        const input = {...fx, action: "approved", now: NOW} as const;
+        recordDesignTaste(input);
+        recordDesignTaste({...input, reason: "Keep the quieter option"});
+        recordDesignTaste({...input, reason: "layouts: Compact rows"});
         const profile = readDesignTasteProfile(fx.stateRoot, fx.slug, NOW);
         expect(profile.sessions).toEqual([
             {ts: NOW.toISOString(), action: "approved", variant: fx.variant},
@@ -113,8 +139,11 @@ describe("design taste profile", () => {
 
     test.each(["approved", "rejected"] as const)("updates only %s counts with case-insensitive values", (action) => {
         const fx = fixture();
-        for (const [index, value] of ["Geist", "geist", "GEIST"].entries()) {
-            const result = recordDesignTaste({...fx, action, reason: `fonts: ${value}`, now: NOW});
+        const input = {...fx, action, now: NOW};
+        const first = recordDesignTaste({...input, reason: "fonts: Geist"});
+        const second = recordDesignTaste({...input, reason: "fonts: geist"});
+        const third = recordDesignTaste({...input, reason: "fonts: GEIST"});
+        for (const [index, result] of [first, second, third].entries()) {
             expect(result.profile.dimensions.fonts[action]).toEqual([{
                 value: "Geist", confidence: (index + 1) / (index + 2),
                 approved_count: action === "approved" ? index + 1 : 0,
@@ -127,9 +156,7 @@ describe("design taste profile", () => {
     test.each(["approved", "rejected"] as const)("reports stored opposite confidence when recording %s and retains both buckets", (action) => {
         const fx = fixture();
         const opposite = action === "approved" ? "rejected" : "approved";
-        for (let count = 0; count < 3; count++) {
-            recordDesignTaste({...fx, action: opposite, reason: "fonts: Geist", now: NOW});
-        }
+        seedFonts(fx, opposite, [{value: "Geist", count: 3}]);
         const later = new Date("2027-09-10T10:00:00.000Z");
         expect(readDesignTasteProfile(fx.stateRoot, fx.slug, later).dimensions.fonts[opposite][0]!.confidence).toBeLessThan(0.6);
         const result = recordDesignTaste({...fx, action, reason: "fonts: GEIST", now: later});
@@ -147,21 +174,16 @@ describe("design taste profile", () => {
     test.each(["approved", "rejected"] as const)("sorts %s by decayed confidence times action count and returns three", (action) => {
         const fx = fixture();
         const old = new Date("2025-09-10T10:00:00.000Z");
-        for (let count = 0; count < 5; count++) {
-            recordDesignTaste({...fx, action, reason: "fonts: Old", now: old});
-        }
-        for (const [value, count] of [["One", 1], ["Three", 3], ["Two", 2], ["Four", 4]] as const) {
-            for (let index = 0; index < count; index++) {
-                recordDesignTaste({...fx, action, reason: `fonts: ${value}`, now: NOW});
-            }
-        }
-        const target = designTasteProfilePath(fx.stateRoot, fx.slug);
-        const bytes = readFileSync(target, "utf8");
+        seedFonts(fx, action, [
+            {value: "Old", count: 5, seen: old}, {value: "One", count: 1}, {value: "Three", count: 3},
+            {value: "Two", count: 2}, {value: "Four", count: 4},
+        ]);
+        const bytes = fx.stored();
         const profile = readDesignTasteProfile(fx.stateRoot, fx.slug, new Date("2026-10-08T10:00:00.000Z"));
         expect(profile.dimensions.fonts[action].map((pref) => pref.value)).toEqual(["Four", "Three", "Two"]);
         expect(profile.dimensions.fonts[action][0]!.confidence).toBeCloseTo(0.8 * 0.95 ** 4, 12);
         expect(profile.dimensions.fonts[action][0]![`${action}_count`]).toBe(4);
-        expect(readFileSync(target, "utf8")).toBe(bytes);
+        expect(fx.stored()).toBe(bytes);
         const updated = recordDesignTaste({...fx, action, reason: "fonts: Four", now: new Date("2026-10-08T10:00:00.000Z")});
         expect(updated.profile.dimensions.fonts[action].find((pref) => pref.value === "Four")!.confidence).toBe(5 / 6);
         expect(updated.profile.dimensions.fonts[action]).toHaveLength(5);
@@ -169,10 +191,12 @@ describe("design taste profile", () => {
 
     test("retains fifty sessions without dropping stored preferences", () => {
         const fx = fixture();
-        for (let index = 0; index < 51; index++) {
-            recordDesignTaste({...fx, action: "rejected", reason: `fonts: Font ${index}`, now: NOW});
-        }
-        const stored = JSON.parse(readFileSync(designTasteProfilePath(fx.stateRoot, fx.slug), "utf8"));
+        seedFonts(fx, "rejected", Array.from({length: 49}, (_, index) => ({value: `Font ${index}`, count: 1})));
+        const {profile} = recordDesignTaste({...fx, action: "rejected", reason: "fonts: Font 49", now: NOW});
+        expect(profile.sessions).toHaveLength(50);
+        expect(profile.sessions[0]!.reason).toBe("fonts: Font 0");
+        recordDesignTaste({...fx, action: "rejected", reason: "fonts: Font 50", now: NOW});
+        const stored = JSON.parse(fx.stored());
         expect(stored.sessions).toHaveLength(50);
         expect(stored.sessions[0].reason).toBe("fonts: Font 1");
         expect(stored.sessions[49].reason).toBe("fonts: Font 50");
@@ -180,28 +204,31 @@ describe("design taste profile", () => {
         expect(readDesignTasteProfile(fx.stateRoot, fx.slug, NOW).sessions).toEqual(stored.sessions);
     });
 
-    test("fails closed on malformed profile fields without overwriting bytes", () => {
+    test.each([
+        ["profile", {version: 2}], ["profile", {extra: true}], ["profile", {updated_at: "bad"}],
+        ["preference", {value: ""}], ["preference", {confidence: "0.5"}], ["preference", {confidence: -1}],
+        ["preference", {confidence: 2}], ["preference", {approved_count: -1}], ["preference", {rejected_count: 1.5}],
+        ["preference", {last_seen: "bad"}], ["preference", {extra: true}],
+        ["dimensions", {extra: {approved: [], rejected: []}}], ["dimensions", {fonts: {approved: []}}],
+        ["session", {ts: "bad"}], ["session", {action: "other"}], ["session", {variant: "variant-C.png"}],
+        ["session", {reason: 1}], ["session", {extra: true}], ["sessions", {length: 51}],
+        ["raw", "null"], ["raw", "{broken\n"],
+    ] as const)("preserves malformed taste data: %s %j", (field, patch) => {
         const fx = fixture();
-        const original = recordDesignTaste({...fx, action: "approved", reason: "fonts: Geist", now: NOW}).profile;
-        const target = designTasteProfilePath(fx.stateRoot, fx.slug);
-        const bad: unknown[] = [null, {...original, version: 2}, {...original, extra: true}, {...original, updated_at: "bad"}, {...original, sessions: Array(51).fill(original.sessions[0])}];
-        for (const mutation of [
-            {value: ""}, {confidence: "0.5"}, {confidence: -1}, {confidence: 2},
-            {approved_count: -1}, {rejected_count: 1.5}, {last_seen: "bad"}, {extra: true},
-        ]) {
-            bad.push({...original, dimensions: {...original.dimensions, fonts: {approved: [{...original.dimensions.fonts.approved[0], ...mutation}], rejected: []}}});
+        const {profile} = recordDesignTaste({...fx, action: "approved", reason: "fonts: Geist", now: NOW});
+        const targets = {profile, dimensions: profile.dimensions, preference: profile.dimensions.fonts.approved[0]!,
+            session: profile.sessions[0]!, sessions: profile.sessions};
+        if (field !== "raw") {
+            Object.assign(targets[field], patch);
         }
-        bad.push({...original, dimensions: {...original.dimensions, extra: {approved: [], rejected: []}}});
-        bad.push({...original, dimensions: {...original.dimensions, fonts: {approved: []}}});
-        for (const mutation of [{ts: "bad"}, {action: "other"}, {variant: "variant-C.png"}, {reason: 1}, {extra: true}]) {
-            bad.push({...original, sessions: [{...original.sessions[0], ...mutation}]});
+        if (field === "sessions") {
+            profile.sessions.fill(profile.sessions[0]!);
         }
-        for (const content of ["{broken\n", ...bad.map((value) => JSON.stringify(value))]) {
-            writeFileSync(target, content);
-            expect(() => readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toThrow();
-            expect(() => recordDesignTaste({...fx, action: "rejected", now: NOW})).toThrow();
-            expect(readFileSync(target, "utf8")).toBe(content);
-        }
+        const content = typeof patch === "string" ? patch : JSON.stringify(profile);
+        projectRows(fx.project, "UPDATE parax_designs SET meta_json = ?", content);
+        expect(() => readDesignTasteProfile(fx.stateRoot, fx.slug, NOW)).toThrow();
+        expect(() => recordDesignTaste({...fx, action: "rejected", now: NOW})).toThrow();
+        expect(fx.stored()).toBe(content);
     });
 
     test("serializes concurrent updates without losing either session", async () => {
@@ -213,13 +240,12 @@ describe("design taste profile", () => {
         const profile = readDesignTasteProfile(fx.stateRoot, fx.slug);
         expect(profile.sessions).toHaveLength(2);
         expect(profile.dimensions.fonts.rejected[0]!.rejected_count).toBe(2);
-        expect(readdirSync(dirname(designTasteProfilePath(fx.stateRoot, fx.slug))).filter((name) => name.includes(".lock") || name.includes(".tmp"))).toEqual([]);
+        expect(projectRows(fx.project, "SELECT kind, run_key FROM parax_designs")).toEqual([{kind: "taste", run_key: null}]);
     });
 
     test("rejects invalid project slugs without changing the project identity", () => {
         const fx = fixture();
         const slug = "../../Outside Project";
-        expect(() => designTasteProfilePath(fx.stateRoot, slug)).toThrow("invalid project slug");
         expect(() => readDesignTasteProfile(fx.stateRoot, slug, NOW)).toThrow("invalid project slug");
         expect(() => recordDesignTaste({...fx, slug, action: "approved", now: NOW})).toThrow("invalid project slug");
         expect(readdirSync(join(fx.stateRoot, "projects"))).toEqual([fx.slug]);

@@ -1,56 +1,21 @@
 ## Existing Design Inputs
 
-Discover `approved.json` at two-level depth under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/`
-in canonical `<screen-name>-<YYYYMMDD>` directories. In reverse path order, take at most five candidates
-for entry (`LIMIT=5`); use the same block with `LIMIT=10` for Taste. A missing root gives no candidates.
+List this project's approvals once. Use the first five applicable rows at entry and retain the
+same result for Taste. The newest update comes first, with later paths first on ties.
 
 ```bash
-DESIGNS="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs"
-bun -e '
-  const fs = require("node:fs"), path = require("node:path");
-  const [root, limit] = process.argv.slice(1);
-  if (!/^[1-9][0-9]*$/.test(limit)) {
-    throw new Error("LIMIT must be a positive integer");
-  }
-  let dirs;
-  try {
-    dirs = fs.readdirSync(root, {withFileTypes:true});
-  } catch (e) {
-    if (e.code === "ENOENT") {
-      process.exit(0);
-    }
-    throw e;
-  }
-  const paths = [];
-  for (const dir of dirs) {
-    if (!dir.isDirectory() || !/^[a-z0-9]+(-[a-z0-9]+)*-[0-9]{8}$/.test(dir.name)) {
-      continue;
-    }
-    const folder = path.join(root, dir.name);
-    if (fs.readdirSync(folder).includes("approved.json")) {
-      paths.push(folder);
-    }
-  }
-  for (const folder of paths.sort().reverse().slice(0, Number(limit))) {
-    console.log(folder);
-  }
-' "$DESIGNS" "${LIMIT:-5}" || exit $?
+bun "${PARAX_ROOT}/bin/parax-design.ts" approval list || exit $?
 ```
 
-Pass each printed directory to the approval reader before displaying the candidate:
-
-```bash
-bun "${PARAX_ROOT}/bin/parax-design.ts" approval read "<exact-design-dir>" || exit $?
-```
-
-Show its date, screen, approved_variant and feedback summary. Missing root or no records means an
-empty list. On discovery failure report the error and discard partial paths; on individual read failure
-report the exact path and error, skip that candidate and keep the others. Use the user's already-chosen
-input, or offer new exploration, improvement of an exact source image/page, and Revisit of a directory.
+For each of those entry rows, show `designDir` and the `approval` date, screen, approved_variant
+and feedback summary. An empty list is normal. On a candidate error, report the path and error,
+skip that candidate and keep the others. Report a failed lookup and continue without history.
+Use the user's already-chosen input, or offer new exploration, improvement of an exact source image/page,
+and Revisit of a directory.
 
 ## Revisit
 
-Use the selected directory's current disk PNGs, even without `approved.json`. List its actual
+Use the selected directory's current disk PNGs, even without an approval. List its actual
 `variant-<LABEL>.png` files, Read and check the images, and show original labels and exact paths.
 Stop at the selected input on a directory or image read error. Confirm the nonempty comparison list,
 then go directly to the Board with the original directory. Skip concepts, new generation and spend
@@ -68,13 +33,17 @@ When context is missing, inspect relevant screens and components and consume the
 
 {{DESIGN_SYSTEM_POLICY:consumer}}
 
-For an exact Plan background path, use `parax-plan.ts read-published "<exact-path>"` directly without
-a search. Otherwise, when collecting context, enumerate the current project's top-level formal Plans
-named `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md` under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/`.
-Strictly read each canonical candidate:
+For an exact Plan background reference, use `parax-plan.ts read-published "<exact-reference>"` directly without
+a search. Otherwise, when collecting context, list the current project's formal Plans:
 
 ```bash
-bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-background-path>" || exit $?
+bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?
+```
+
+`NO_PLAN` means there are no candidates. Strictly read each `PLAN_CANDIDATE` reference:
+
+```bash
+bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "<exact-background-reference>" || exit $?
 ```
 
 Use only relevant requirements, `proposedDesign` and `approvedDesignDirection` from each complete
@@ -100,8 +69,7 @@ bun "${PARAX_ROOT}/bin/parax-design.ts" taste show || exit $?
 ```
 
 Consume returned likes and dislikes with their confidence and counts. In the same discovery scope
-and order as entry, use at most ten prior approvals as preference background. Reuse this run's strict
-results for overlapping candidates; read only unprocessed records. No records is normal. Report any
+and order as entry, use at most ten prior approvals as preference background. Reuse this run's approval list. No records is normal. Report any
 Taste, discovery or individual read error and skip just the affected optional data. Current constraints
 and choices stand.
 

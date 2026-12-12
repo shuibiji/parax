@@ -3,7 +3,7 @@
 
 Publish the actual Scope, audited phases, findings, Quick Wins and applicable Regression section. Use the original finding IDs for dispositions and evidence. Report-only leaves unfixed items deferred with reasons and final scores unassessed. Do not repeat the Phase 2 system export at handoff.
 
-Use this run's successful `audit baseline-write` receipt before publication; an older file at the same destination is not that receipt. Once the required sections are saved and each finding has its actual disposition, use `parax-design.ts audit report-finalize`. Use the successful receipt's `reportPath`, full report, PR Summary and `indexPath` directly. If publication is uncertain, use `parax-design.ts audit report-read` on the exact path and inspect the known index before retrying. Report an unfinished index separately; retain the saved report.
+Use this run's successful `audit baseline-write` receipt before publication; an older file at the same destination is not that receipt. Once the required sections are saved and each finding has its actual disposition, use `parax-design.ts audit report-finalize`. Use the successful receipt's `reportPath`, full report, PR Summary and `indexPath` directly. If publication is uncertain, use `parax-design.ts audit report-read` on the exact report path before retrying.
 
 Only after both report and index are confirmed, and only with authorization for existing TODO follow-up, run `bun "${PARAX_ROOT}/bin/parax-todos.ts" check`. Report-only alone grants no project writes. On exit 3 (missing), skip without creating; on invalid or read error, report the diagnostic and stop only TODO work. From the canonical snapshot match open items by actual title, description and evidence; completed ones are history.
 

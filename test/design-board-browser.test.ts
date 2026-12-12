@@ -1,13 +1,13 @@
 /**
- * @fileoverview 验证设计看板从网页操作到反馈落盘和重新加载的完整交互
+ * @fileoverview 验证设计看板从网页操作到反馈入库和重新加载的完整交互
  */
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium, type Browser, type BrowserContext, type Page} from "playwright";
 
-import {readDesignApproval, readDesignFeedback, writeDesignApproval} from "../lib/design-artifact.ts";
+import {clearPendingFeedback, readDesignApproval, readDesignFeedback, writeDesignApproval} from "../lib/design-artifact.ts";
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
 import {createDesignDaemonRuntime} from "../lib/design-daemon.ts";
 
@@ -16,6 +16,7 @@ let browser: Browser;
 let context: BrowserContext;
 let page: Page;
 let server: ReturnType<typeof Bun.serve>;
+let root: string;
 let directory: string;
 let board: {id: string; url: string};
 
@@ -28,7 +29,9 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-    directory = mkdtempSync(join(tmpdir(), "parax-board-browser-"));
+    root = mkdtempSync(join(tmpdir(), "parax-board-browser-"));
+    directory = join(root, "projects/fixture/designs/checkout-20260908");
+    mkdirSync(directory, {recursive: true});
     const images = ["A", "B", "C"].map((label) => {
         const path = join(directory, `variant-${label}.png`);
         writeFileSync(path, PNG);
@@ -52,8 +55,8 @@ beforeEach(async () => {
 afterEach(async () => {
     await context?.close();
     server?.stop(true);
-    if (directory) {
-        rmSync(directory, {recursive: true, force: true});
+    if (root) {
+        rmSync(root, {recursive: true, force: true});
     }
 });
 
@@ -142,7 +145,7 @@ describe("design board browser feedback", () => {
         await waitForStatus(page, "Generating new designs");
         const ratings = Object.fromEntries(labels.map((label) => [label, 0]));
         expect(readDesignFeedback(directory, board.id)).toEqual({preferred: null, ratings, comments: {}, overall: null, regenerated: true, regenerateAction: `more_like_${preferred}`, boardId: board.id, publishedAt: expect.any(String)});
-        rmSync(join(directory, "feedback-pending.json"));
+        expect(clearPendingFeedback(directory, board.id)).toBe(true);
         const navigation = page.waitForEvent("load");
         expect((await fetch(`${board.url}api/reload`, {
             method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({html}),
@@ -166,7 +169,8 @@ describe("design board browser feedback", () => {
         await page.locator('input[value="A"]').check();
         await page.locator("#submit").click();
         await waitForStatus(page, "Feedback submitted");
-        const saved = readFileSync(join(directory, "feedback.json"), "utf8");
+        const saved = readDesignFeedback(directory, board.id);
+        expect(saved).toMatchObject({boardId: board.id, preferred: "A", regenerated: false});
         await other.locator('input[value="C"]').check();
         await other.locator("#overall").fill("Prefer C now");
         const response = other.waitForResponse("**/api/feedback");
@@ -179,8 +183,8 @@ describe("design board browser feedback", () => {
             preferred: "C", ratings: {A: 0, B: 0, C: 0}, comments: {}, overall: "Prefer C now", regenerated,
             ...(regenerated ? {regenerateAction: "more_like_C"} : {}),
         });
-        expect(readFileSync(join(directory, "feedback.json"), "utf8")).toBe(saved);
-        expect(existsSync(join(directory, "feedback-pending.json"))).toBe(false);
+        expect(readDesignFeedback(directory, board.id)).toEqual(saved);
+        expect(clearPendingFeedback(directory, board.id)).toBe(false);
     });
 
     test.each(["write-failure", "unconfirmed"])("preserves copyable input when feedback is not acknowledged: %s", async (failure) => {
@@ -204,7 +208,7 @@ describe("design board browser feedback", () => {
             regenerated: true, regenerateAction: "more_like_A",
         });
         expect(await page.locator("#feedback-copy script").count()).toBe(0);
-        expect(existsSync(join(directory, "feedback-pending.json"))).toBe(failure === "unconfirmed");
+        expect(clearPendingFeedback(directory, board.id)).toBe(failure === "unconfirmed");
     });
 
     test("reloads the same URL with new image bytes when progress returns serving", async () => {

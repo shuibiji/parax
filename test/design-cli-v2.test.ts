@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证设计 CLI 的运行记录和设计系统发布
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -10,7 +11,6 @@ import {
     rmSync,
     statSync,
     symlinkSync,
-    utimesSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -43,6 +43,7 @@ function fixture(): {root: string; stateRoot: string; env: Record<string, string
             TMPDIR: join(root, "tmp"),
             PARAX_STATE_ROOT: join(root, "state"),
             SLUG: "owner-repo",
+            PARAX_PROJECT_SLUG: "owner-repo",
         },
     };
 }
@@ -210,32 +211,40 @@ describe("design CLI v2", () => {
         const outside = run(fx, ["finalized", "read", join(fx.root, "designs/dashboard-20260923")]);
         expect(outside.exitCode).toBe(1);
         expect(outside.stderr).toContain("exact project design directory");
-        writeFileSync(join(designDir, "finalized.json"), "{}");
+        projectRows(join(fx.stateRoot, "projects/owner-repo"), "UPDATE parax_designs SET meta_json = '{}' WHERE kind = 'finalized'");
         expect(run(fx, ["finalized", "read", designDir]).exitCode).toBe(1);
         expect(run(fx, ["finalized", "list"]).exitCode).toBe(1);
     });
 
-    test("orders approval records by file mtime and reports damaged siblings", () => {
+    test("orders approval records by update time and reports damaged siblings", () => {
         const fx = fixture();
         const first = approvedDirectory(fx);
         const second = join(dirname(first), "zeta-20260824");
         mkdirSync(second);
-        writeFileSync(join(second, "approved.json"), readFileSync(join(first, "approved.json")));
+        const project = join(fx.stateRoot, "projects/owner-repo");
         writeFileSync(join(second, "variant-A.png"), TINY_PNG);
-        for (const [time, expected] of [[50, [first, second]], [100, [second, first]]] as const) {
-            utimesSync(join(first, "approved.json"), 100, 100);
-            utimesSync(join(second, "approved.json"), time, time);
+        json(fx, ["approval", "write", second, join(fx.stateRoot, "tmp/approval.json")]);
+        /**
+         * 设置两条批准的更新时间并核对排序
+         * @param time 第二条记录的更新时间
+         * @param expected 预期目录顺序
+         */
+        const checkOrder = (time: number, expected: string[]) => {
+            projectRows(project, "UPDATE parax_designs SET updated_at = CASE run_key WHEN 'zeta-20260824' THEN ? ELSE ? END",
+                new Date(time * 1000).toISOString(), new Date(100000).toISOString());
             const listed = json(fx, ["approval", "list"]).approvals as {designDir: string; mtimeMs: number}[];
             expect(listed.map(({designDir, mtimeMs}) => [designDir, mtimeMs])).toEqual(
                 expected.map((dir) => [dir, (dir === first ? 100 : time) * 1000]),
             );
-        }
-        writeFileSync(join(second, "approved.json"), "{}");
+        };
+        checkOrder(50, [first, second]);
+        checkOrder(100, [second, first]);
+        projectRows(project, "UPDATE parax_designs SET meta_json = '{}' WHERE run_key = 'zeta-20260824'");
         const mixed = run(fx, ["approval", "list"]);
         expect(mixed.exitCode).toBe(0);
         expect(mixed.stderr).toContain(second);
         expect(JSON.parse(mixed.stdout).approvals.map((row: {designDir: string}) => row.designDir)).toEqual([first]);
-        writeFileSync(join(first, "approved.json"), "{}");
+        projectRows(project, "UPDATE parax_designs SET meta_json = '{}'");
         expect(run(fx, ["approval", "list"]).exitCode).toBe(1);
     });
 
@@ -405,8 +414,9 @@ describe("design CLI v2", () => {
         });
         const target = join(fx.root, "DESIGN.md");
         const before = readFileSync(target, "utf8");
-        const approvalPath = join(designDir, "approved.json");
-        const approval = readFileSync(approvalPath, "utf8");
+        const project = join(fx.stateRoot, "projects/owner-repo");
+        const stored = () => projectRows(project, "SELECT meta_json FROM parax_designs WHERE kind = 'approval'")[0]!.meta_json as string;
+        const approval = stored();
         const env = {
             DESIGN_SYSTEM_STAGED: staged,
             DESIGN_APPROVAL_RUN_DIR: designDir,
@@ -417,21 +427,21 @@ describe("design CLI v2", () => {
         expect(both.stderr).toMatch(/exactly one run or text approval mode/i);
         expect(readFileSync(target, "utf8")).toBe(before);
 
-        writeFileSync(approvalPath, "{}\n");
+        projectRows(project, "UPDATE parax_designs SET meta_json = ? WHERE kind = 'approval'", "{}\n");
         const malformed = run(fx, ["system", "write"], env);
         expect(malformed.exitCode).toBe(1);
         expect(malformed.stdout).toBe("");
         expect(malformed.stderr).toMatch(/invalid design approval/i);
-        expect(readFileSync(approvalPath, "utf8")).toBe("{}\n");
+        expect(stored()).toBe("{}\n");
         expect(readFileSync(target, "utf8")).toBe(before);
 
-        writeFileSync(approvalPath, approval);
+        projectRows(project, "UPDATE parax_designs SET meta_json = ? WHERE kind = 'approval'", approval);
         rmSync(join(designDir, "variant-A.png"));
         const missing = run(fx, ["system", "write"], env);
         expect(missing.exitCode).toBe(1);
         expect(missing.stdout).toBe("");
         expect(missing.stderr).toMatch(/ENOENT|image/i);
-        expect(readFileSync(approvalPath, "utf8")).toBe(approval);
+        expect(stored()).toBe(approval);
         expect(readFileSync(target, "utf8")).toBe(before);
     });
 

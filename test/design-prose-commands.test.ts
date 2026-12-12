@@ -1,6 +1,7 @@
 /**
  * @fileoverview 执行设计产物中的生成命令并验证真实 CLI 交接
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -48,6 +49,7 @@ function fixture(): Fixture {
             PARAX_STATE_ROOT: stateRoot,
             PARAX_ROOT: ROOT,
             SLUG: "owner-repo",
+            PARAX_PROJECT_SLUG: "owner-repo",
         },
     };
 }
@@ -273,12 +275,16 @@ describe("generated Design prose commands", () => {
             })));
             expect((finding.findings as Array<{id: string}>)[0]?.id).toBe("FINDING-001");
             const sectionInput = join(fx.root, "section.json");
-            for (const section of ["First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins"]) {
-                writeFileSync(sectionInput, JSON.stringify({body: `Synthetic ${section} input for generated-command testing`}));
-                json(run(fx, substitute(block(text, 'parax-design.ts audit report-section "<report-path>" "<completed-section>"'), {
-                    "<report-path>": reportPath, "<completed-section>": section, "<section-input.json>": sectionInput,
-                })));
-            }
+            writeFileSync(sectionInput, JSON.stringify({body: "Synthetic First Impression input for generated-command testing"}));
+            const first = json(run(fx, substitute(block(text, 'parax-design.ts audit report-section "<report-path>" "<completed-section>"'), {
+                "<report-path>": reportPath, "<completed-section>": "First Impression", "<section-input.json>": sectionInput,
+            })));
+            const sections = first.sections as Record<string, string>;
+            const stages = ["Inferred Design System", "Interaction Flows", "Cross-Page Consistency"]
+                .map((section) => `## ${section}\n\nSynthetic ${section} input for generated-command testing`);
+            const content = ["# Design Audit", "## Scope", sections.Scope, "## First Impression", sections["First Impression"],
+                ...stages, "## Findings", sections.Findings, "## Quick Wins", "Synthetic Quick Wins input for generated-command testing\n"];
+            projectRows(join(fx.stateRoot, "projects/owner-repo"), "UPDATE parax_designs SET content = ? WHERE kind = 'audit'", content.join("\n\n"));
             const grades = Object.fromEntries(["hierarchy", "typography", "spacing", "color", "interaction",
                 "responsive", "content", "aiSlop", "motion", "performance"].map((key) => [key, "B"]));
             const scoresInput = join(fx.root, "scores.json");
@@ -290,9 +296,9 @@ describe("generated Design prose commands", () => {
             const baseline = json(run(fx, substitute(block(text, "parax-design.ts audit baseline-write"), {
                 "<report-path>": reportPath,
             })));
-            expect(existsSync(baseline.path as string)).toBe(true);
+            expect(baseline.baseline).toMatchObject({designScore: "B"});
             const oldBaseline = json(run(fx, substitute(block(text, "parax-design.ts audit baseline-read"), {
-                "<selected-old-baseline.json>": baseline.path as string,
+                "<selected-baseline-path>": baseline.path as string,
             })));
             expect(oldBaseline).toMatchObject({designScore: "B", findings: [{id: "FINDING-001"}]});
             const incomplete = run(fx, substitute(block(text, "parax-design.ts audit report-finalize"), {
@@ -320,8 +326,7 @@ describe("generated Design prose commands", () => {
             expect(readback.content).toBe(finalized.content);
             expect(readback.sections).toMatchObject({"Summary": expect.stringContaining("Deferred findings: 1")});
             expect(finalized.indexPath).toMatch(/-head-design-audit-\d{8}-\d{6}\.md$/);
-            expect(readFileSync(finalized.indexPath as string, "utf8")).toContain(reportPath);
-            expect(existsSync(join(reportDir, "audit.json"))).toBe(false);
+            expect(projectRows(join(fx.stateRoot, "projects/owner-repo"), "SELECT content FROM parax_designs WHERE kind = 'audit_index'")[0]!.content).toContain(reportPath);
         } finally {
             run(fx, `bun \${PARAX_ROOT}/bin/parax-browser.ts stop --force`);
             server.kill("SIGKILL");

@@ -41,9 +41,7 @@ describe("Design Consultation production flow", () => {
     test("loads immediate decisions before intake and requests advice only after research", () => {
         ordered(main, ["{{PRIOR_DECISIONS}}", "{{CAPTURE_DECISIONS}}", "{{SECTION:intake-and-system}}", "{{DESIGN_OUTSIDE_VOICES}}", "{{SECTION:visual-and-publication}}", "{{CAPTURE_LEARNINGS}}"]);
         ordered(intake, ["system check", "README", "read-published", "preference lookup", "{{PLAN_SELECTION_POLICY:choose}}", "parax-browser.ts\" status", "{{PRIOR_LEARNINGS}}", "## Confirm Context", "## Optional Research"]);
-        expect(intake).toContain("taste-profile.json");
-        expect(intake).toContain("canonical design directories under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/designs/`");
-        expect(intake).toContain('approval read "<exact-design-dir>"');
+        ordered(intake, ["taste show", "Only when the returned sessions are empty", "approval list", "Use the confirmed feedback"]);
         ordered(intake, ["reference only", "Bind `PLAN_FILE` and `PLAN_SNAPSHOT`", "leave `PLAN_FILE` unset", "explicitly named for publication", "{{PLAN_SELECTION_POLICY:choose}}"]);
         expect(intake).toContain("screen");
         expect(intake).toContain("notes");

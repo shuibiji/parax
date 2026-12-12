@@ -2,13 +2,15 @@
  * @fileoverview 管理设计审查主报告与回归基线
  */
 
-import {existsSync, lstatSync, mkdirSync, readFileSync, realpathSync} from "node:fs";
+import {lstatSync, mkdirSync, realpathSync} from "node:fs";
 import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 import {fileURLToPath, pathToFileURL} from "node:url";
 
 import {validateBrowserUrl} from "./browser-commands.ts";
 import {readImageMetadata} from "./image-metadata.ts";
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import type {DesignRow} from "./db";
+import {designScope, designRow, saveDesign} from "./design-artifact.ts";
+import {projectPlanRef, readPlanning, writePlanning} from "./plan-artifact.ts";
 import {safeSlug} from "./project-settings.ts";
 import {sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
@@ -235,17 +237,6 @@ function reportBody(value: unknown, level: number): string {
 }
 
 /**
- * 完整读取准确的普通 UTF-8 文件
- * @param path 文件绝对路径
- */
-function reportFile(path: string): string {
-    if (!isAbsolute(path) || resolve(path) !== path || !lstatSync(path).isFile()) {
-        throw new Error(`design report requires an exact regular file: ${path}`);
-    }
-    return reportText(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(path))) + "\n";
-}
-
-/**
  * 校验真实截图路径和图片内容
  * @param value 截图路径列表
  * @param reportPath 本次主报告的路径
@@ -287,6 +278,16 @@ function reportGrades(value: unknown): ReportGrades {
 }
 
 /**
+ * 校验主报告中的问题编号
+ * @param id 问题编号
+ */
+function validateFindingId(id: string): void {
+    if (typeof id !== "string" || !/^FINDING-\d{3}$/.test(id)) {
+        throw new Error("invalid design report finding ID");
+    }
+}
+
+/**
  * 校验一个问题及其实际引用
  * @param value 完整问题语义
  * @param reportPath 本次主报告的路径
@@ -294,10 +295,9 @@ function reportGrades(value: unknown): ReportGrades {
 function reportFinding(value: unknown, reportPath: string): ReportFinding {
     const required = ["id", "title", "impact", "category", "page", "evidence", "observation", "recommendation"];
     const data = reportObject(value, required, ["fixStatus", "commitSha", "filesChanged", "before", "after", "fixResult"]);
-    if (typeof data.id !== "string" || !/^FINDING-\d{3}$/.test(data.id)
-        || !["high", "medium", "polish"].includes(data.impact as string)
+    if (!["high", "medium", "polish"].includes(data.impact as string)
         || typeof data.category !== "string" || !Object.hasOwn(REPORT_CATEGORIES, data.category)) {
-        throw new Error("invalid design report finding ID, impact, or category");
+        throw new Error("invalid design report finding impact or category");
     }
     for (const key of ["title", "observation", "recommendation", "fixResult", "commitSha"]) {
         if (Object.hasOwn(data, key)) {
@@ -383,6 +383,7 @@ function renderReportFields(data: Record<string, unknown>, labels: Record<string
  * @param reportPath 本次主报告的路径
  */
 function parseReportFinding(id: string, content: string, reportPath: string): ReportFinding {
+    validateFindingId(id);
     const lines = content.split("\n");
     const headings = reportHeadings(content).filter((heading) => heading.level <= 4);
     const data = reportFields(lines.slice(0, headings[0]?.start ?? lines.length).join("\n"), FINDING_LABELS, FINDING_LISTS);
@@ -481,8 +482,9 @@ function renderReportScores(scores: NonNullable<ReportSnapshot["scores"]>): stri
 /**
  * 校验 Scope 的范围和实际来源
  * @param value Scope 字段
+ * @param slug 当前项目代号
  */
-function reportScope(value: unknown): Record<string, unknown> {
+function reportScope(value: unknown, slug: string): Record<string, unknown> {
     const scope = reportObject(value, ["url", "mode", "pages", "references", "limitations"]);
     scope.url = redactUrl(reportText(scope.url));
     if (!["Full", "Quick", "Deep", "Diff-aware", "Regression"].includes(scope.mode as string)) {
@@ -501,8 +503,11 @@ function reportScope(value: unknown): Record<string, unknown> {
                 return text.replace(/\((https?:\/\/[^\s<>]+)\)(?=[\s,.;:!?]|$)|https?:\/\/[^\s<>]+/gi,
                     (match, enclosed) => enclosed ? `(${redactUrl(enclosed, true)})` : redactUrl(match, true));
             }
+            if (projectPlanRef(text, slug)) {
+                return text;
+            }
             if (!isAbsolute(text) || text !== resolve(text) || !lstatSync(text).isFile()) {
-                throw new Error("design report references must name actual files");
+                throw new Error("design report references must name actual files or a formal Plan in the current project");
             }
             return text;
         });
@@ -517,20 +522,21 @@ const SCOPE_LABELS = {url: "URL", mode: "Mode", pages: "Pages", references: "Ref
  * 校验主报告所在的固定目录
  * @param path 主报告绝对路径
  */
-function checkReportPath(path: string): void {
+function reportLocation(path: string) {
     if (!isAbsolute(path) || path !== resolve(path) || !/^design-audit-[a-zA-Z0-9._-]+\.md$/.test(basename(path))
         || !/^design-audit-\d{8}$/.test(basename(dirname(path))) || basename(dirname(dirname(path))) !== "designs") {
         throw new Error("design report requires the exact domain report in its dated audit directory");
     }
+    return {...designScope(dirname(path)), domain: basename(path).slice("design-audit-".length, -3)};
 }
 
 /**
  * 完整解析报告并校验已存在节点
  * @param reportPath 主报告路径
  * @param content 实际 Markdown 内容
+ * @param slug 当前项目代号
  */
-function parseDesignReport(reportPath: string, content: string): ReportSnapshot {
-    checkReportPath(reportPath);
+function parseDesignReport(reportPath: string, content: string, slug: string): ReportSnapshot {
     const lines = content.split("\n");
     const headings = reportHeadings(content);
     const roots = headings.filter((heading) => heading.level <= 2);
@@ -547,7 +553,7 @@ function parseDesignReport(reportPath: string, content: string): ReportSnapshot 
         last = order;
         sections[heading.title] = lines.slice(heading.body, heading.end).join("\n").trim();
     }
-    const scope = reportScope(reportFields(sections.Scope ?? "", SCOPE_LABELS, ["pages", "references"]));
+    const scope = reportScope(reportFields(sections.Scope ?? "", SCOPE_LABELS, ["pages", "references"]), slug);
     const domain = new URL(scope.url as string).hostname.replace(/[^a-zA-Z0-9._-]/g, "-");
     if (basename(reportPath) !== `design-audit-${domain}.md`) {
         throw new Error("design report filename does not match its target URL");
@@ -574,8 +580,12 @@ function parseDesignReport(reportPath: string, content: string): ReportSnapshot 
  * @param reportPath 主报告路径
  */
 export function readDesignReport(reportPath: string): ReportSnapshot {
-    checkReportPath(reportPath);
-    return withFileLock(reportPath, "design report read", () => parseDesignReport(reportPath, reportFile(reportPath)));
+    const {root, slug, runKey, domain} = reportLocation(reportPath);
+    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "audit", runKey, domain));
+    if (!row) {
+        throw new Error(`design report not found: ${reportPath}`);
+    }
+    return parseDesignReport(reportPath, row.content, slug);
 }
 
 /**
@@ -598,17 +608,48 @@ function replaceReportSection(content: string, title: string, body: string): str
 }
 
 /**
- * 校验更新后的完整报告再原子写入
+ * 提取报告引用的正式方案编号
+ * @param scope 报告范围
+ */
+function reportPlanKey(scope: Record<string, unknown>) {
+    const ref = (scope.references as string[]).find((text) => text.startsWith("parax-plan://"));
+    return ref ? basename(ref) : undefined;
+}
+
+/**
+ * 在项目事务中更新报告、截图归属和本次发布的索引
  * @param reportPath 主报告路径
  * @param update 只修改目标节点的转换
+ * @param index 发布时的索引位置和分支
+ * @param location 主报告路径的解析结果
  */
-function updateDesignReport(reportPath: string, update: (report: ReportSnapshot) => string): ReportSnapshot {
-    checkReportPath(reportPath);
-    return withFileLock(reportPath, "design report write", () => {
-        const current = parseDesignReport(reportPath, reportFile(reportPath));
-        const content = update(current).trimEnd() + "\n";
-        const report = parseDesignReport(reportPath, content);
-        writeFileAtomic(reportPath, content);
+function updateDesignReport(reportPath: string, update: (report: ReportSnapshot, baseline?: ReportBaseline) => string,
+    index?: {indexPath: string; branch: string}, location = reportLocation(reportPath)): ReportSnapshot {
+    const {root, slug, runKey, domain} = location;
+    if (!readPlanning(root, slug, (db, project) => designRow(db, project, "audit", runKey, domain))) {
+        throw new Error(`design report not found: ${reportPath}`);
+    }
+    return writePlanning(root, slug, (db, project, user, machine) => {
+        const row = designRow(db, project, "audit", runKey, domain);
+        if (!row) {
+            throw new Error(`design report not found: ${reportPath}`);
+        }
+        const current = parseDesignReport(reportPath, row.content, slug);
+        const baseline = index ? designRow(db, project, "baseline", runKey) : null;
+        const content = update(current, baseline ? parseBaseline(baseline.meta_json) : undefined).trimEnd() + "\n";
+        const report = parseDesignReport(reportPath, content, slug);
+        const scope = reportFields(report.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
+        const planKey = reportPlanKey(scope);
+        saveDesign(db, project, user, machine, {
+            kind: "audit", runKey, domain, content, planKey, project: join(root, "projects", slug),
+            images: report.findings.flatMap((item) => [...item.evidence, ...item.before ?? [], ...item.after ?? []]),
+        });
+        if (index) {
+            saveDesign(db, project, user, machine, {
+                kind: "audit_index", runKey, planKey, branch: index.branch, meta: {reportPath, indexPath: index.indexPath},
+                content: `${report.sections["PR Summary"]}\n\nReport: ${reportPath}\n`,
+            });
+        }
         return report;
     });
 }
@@ -620,19 +661,23 @@ function updateDesignReport(reportPath: string, update: (report: ReportSnapshot)
  * @param input 已确定的 Scope 语义
  */
 export function createDesignReport(stateRoot: string, slug: string, input: unknown): ReportSnapshot {
-    const scope = reportScope(input);
+    const scope = reportScope(input, slug);
     const date = new Date().toLocaleDateString("sv-SE").replaceAll("-", "");
     const domain = new URL(scope.url as string).hostname.replace(/[^a-zA-Z0-9._-]/g, "-");
     const directory = join(resolve(stateRoot), "projects", safeSlug(slug), "designs", `design-audit-${date}`);
-    mkdirSync(join(directory, "screenshots"), {recursive: true});
     const reportPath = join(directory, `design-audit-${domain}.md`);
-    return withFileLock(reportPath, "design report create", () => {
-        if (existsSync(reportPath)) {
-            parseDesignReport(reportPath, reportFile(reportPath));
+    const content = `# Design Audit\n\n## Scope\n\n${renderReportFields(scope, SCOPE_LABELS, ["pages", "references"])}\n`;
+    const {runKey} = reportLocation(reportPath);
+    const report = parseDesignReport(reportPath, content, slug);
+    return writePlanning(stateRoot, slug, (db, project, user, machine) => {
+        const previous = designRow(db, project, "audit", runKey, domain);
+        if (previous) {
+            parseDesignReport(reportPath, previous.content, slug);
         }
-        const content = `# Design Audit\n\n## Scope\n\n${renderReportFields(scope, SCOPE_LABELS, ["pages", "references"])}\n`;
-        const report = parseDesignReport(reportPath, content);
-        writeFileAtomic(reportPath, content);
+        mkdirSync(join(directory, "screenshots"), {recursive: true});
+        saveDesign(db, project, user, machine, {
+            kind: "audit", runKey, domain, content, planKey: reportPlanKey(scope), project: dirname(dirname(directory)), images: [],
+        });
         return report;
     });
 }
@@ -645,8 +690,10 @@ export function createDesignReport(stateRoot: string, slug: string, input: unkno
  */
 export function writeDesignReportSection(reportPath: string, section: string, input: unknown): ReportSnapshot {
     let body: string;
+    let location: ReturnType<typeof reportLocation> | undefined;
     if (section === "Scope") {
-        body = renderReportFields(reportScope(input), SCOPE_LABELS, ["pages", "references"]);
+        location = reportLocation(reportPath);
+        body = renderReportFields(reportScope(input, location.slug), SCOPE_LABELS, ["pages", "references"]);
     } else if (["First Impression", "Inferred Design System", "Interaction Flows", "Cross-Page Consistency", "Quick Wins"].includes(section)) {
         body = reportBody(reportObject(input, ["body"]).body, 2);
     } else if (section === "Regression") {
@@ -661,7 +708,7 @@ export function writeDesignReportSection(reportPath: string, section: string, in
     } else {
         throw new Error("use the finding, scores, or finalize operation for this design report section");
     }
-    return updateDesignReport(reportPath, (report) => replaceReportSection(report.content, section, body));
+    return updateDesignReport(reportPath, (report) => replaceReportSection(report.content, section, body), undefined, location);
 }
 
 /**
@@ -671,6 +718,7 @@ export function writeDesignReportSection(reportPath: string, section: string, in
  * @param input 新问题语义或待更新字段
  */
 export function writeDesignReportFinding(reportPath: string, id: string, input: unknown): ReportSnapshot {
+    validateFindingId(id);
     const patch = reportObject(input, [], [...Object.keys(FINDING_LABELS), ...Object.keys(FINDING_BODIES)]);
     return updateDesignReport(reportPath, (report) => {
         const existing = report.findings.find((finding) => finding.id === id);
@@ -725,11 +773,11 @@ export function writeDesignReportScores(reportPath: string, phase: string, input
 }
 
 /**
- * 严格读取准确旧 baseline 的六字段内容
- * @param path 已选 baseline 文件
+ * 校验基线的六字段记录
+ * @param meta 库内基线数据
  */
-export function readDesignBaseline(path: string): ReportBaseline {
-    const data = reportObject(JSON.parse(reportFile(path)), ["date", "url", "designScore", "aiSlopScore", "categoryGrades", "findings"]);
+function parseBaseline(meta: string): ReportBaseline {
+    const data = reportObject(JSON.parse(meta), ["date", "url", "designScore", "aiSlopScore", "categoryGrades", "findings"]);
     if (typeof data.date !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(data.date)
         || !Number.isFinite(Date.parse(data.date)) || new Date(data.date).toISOString().slice(0, 10) !== data.date
         || !Array.isArray(data.findings)) {
@@ -754,6 +802,36 @@ export function readDesignBaseline(path: string): ReportBaseline {
 }
 
 /**
+ * 列出可供回归选择的基线位置和目标
+ * @param root 状态根目录
+ * @param slug 当前项目代号
+ */
+export function listDesignBaselines(root: string, slug: string) {
+    const rows = readPlanning(root, slug, (db, project) => db.query<DesignRow, [string]>(`SELECT run_key, meta_json
+        FROM parax_designs WHERE project_id = ? AND kind = 'baseline' AND deleted_at IS NULL ORDER BY run_key DESC`).all(project)) ?? [];
+    return rows.map((row) => {
+        const {date, url} = parseBaseline(row.meta_json);
+        return {path: join(root, "projects", slug, "designs", row.run_key!, "design-baseline.json"), date, url};
+    });
+}
+
+/**
+ * 按逻辑路径读取一份完整基线
+ * @param path 基线的准确逻辑路径
+ */
+export function readDesignBaseline(path: string): ReportBaseline {
+    const {root, slug, runKey} = designScope(dirname(path));
+    if (path !== resolve(path) || basename(path) !== "design-baseline.json" || !/^design-audit-\d{8}$/.test(runKey)) {
+        throw new Error("invalid design baseline path");
+    }
+    const row = readPlanning(root, slug, (db, project) => designRow(db, project, "baseline", runKey));
+    if (!row) {
+        throw new Error(`design baseline not found: ${path}`);
+    }
+    return parseBaseline(row.meta_json);
+}
+
+/**
  * 从初始审查实际报告保存基线评分和问题
  * @param reportPath 准确主报告路径
  */
@@ -768,11 +846,13 @@ export function writeDesignBaseline(reportPath: string): {path: string; baseline
         findings: report.findings.map(({id, title, impact, category}) => ({id, title, impact, category})),
     };
     const path = join(dirname(reportPath), "design-baseline.json");
-    return withFileLock(path, "design baseline write", () => {
-        if (existsSync(path)) {
-            readDesignBaseline(path);
+    const {root, slug, runKey} = designScope(dirname(reportPath));
+    return writePlanning(root, slug, (db, project, user, machine) => {
+        const previous = designRow(db, project, "baseline", runKey);
+        if (previous) {
+            parseBaseline(previous.meta_json);
         }
-        writeFileAtomic(path, `${JSON.stringify(baseline, null, 2)}\n`);
+        saveDesign(db, project, user, machine, {kind: "baseline", runKey, meta: baseline, planKey: reportPlanKey(scope)});
         return {path, baseline};
     });
 }
@@ -807,7 +887,9 @@ function designReportSummary(report: ReportSnapshot): {body: string; line: strin
  * @param branch 当前 Git 分支
  */
 export function finalizeDesignReport(reportPath: string, user: string, branch: string): ReportSnapshot & {indexPath: string} {
-    const report = updateDesignReport(reportPath, (current) => {
+    const date = new Date().toLocaleString("sv-SE", {hour12: false}).replaceAll("-", "").replaceAll(":", "").replace(" ", "-");
+    const indexPath = join(dirname(dirname(dirname(reportPath))), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
+    const report = updateDesignReport(reportPath, (current, baseline) => {
         const scope = reportFields(current.sections.Scope!, SCOPE_LABELS, ["pages", "references"]);
         const required = ["First Impression", "Inferred Design System", "Scores", "Quick Wins"];
         if (scope.mode !== "Quick") {
@@ -820,9 +902,8 @@ export function finalizeDesignReport(reportPath: string, user: string, branch: s
         if (missing.length > 0) {
             throw new Error(`design report lacks completed sections: ${missing.join(", ")}`);
         }
-        const baseline = readDesignBaseline(join(dirname(reportPath), "design-baseline.json"));
         const scores = current.scores!.baseline;
-        if (baseline.url !== scope.url || baseline.designScore !== scores.designScore
+        if (!baseline || baseline.url !== scope.url || baseline.designScore !== scores.designScore
             || baseline.aiSlopScore !== scores.aiSlopScore
             || Object.keys(REPORT_CATEGORIES).some((key) =>
                 baseline.categoryGrades[key as keyof typeof REPORT_CATEGORIES] !== scores.categoryGrades[key as keyof typeof REPORT_CATEGORIES])) {
@@ -830,25 +911,6 @@ export function finalizeDesignReport(reportPath: string, user: string, branch: s
         }
         const summary = designReportSummary(current);
         return replaceReportSection(replaceReportSection(current.content, "Summary", summary.body), "PR Summary", summary.line);
-    });
-    const date = new Date().toLocaleString("sv-SE", {hour12: false}).replaceAll("-", "").replaceAll(":", "").replace(" ", "-");
-    const indexPath = join(dirname(dirname(dirname(reportPath))), `${slugify(user)}-${sanitizeBranch(branch)}-design-audit-${date}.md`);
-    const content = `${report.sections["PR Summary"]}\n\nReport: ${reportPath}\n`;
-    writeFileAtomic(indexPath, content);
+    }, {indexPath, branch});
     return {...report, indexPath};
-}
-
-/**
- * 读取或记录项目不初始化测试的选择
- * @param stateRoot 状态根目录
- * @param slug 项目标识
- * @param decline 本次是否已明确拒绝初始化
- */
-export function designTestBootstrapMarker(stateRoot: string, slug: string, decline: boolean): {path: string; declined: boolean} {
-    const path = join(resolve(stateRoot), "projects", safeSlug(slug), "no-test-bootstrap");
-    if (decline && !existsSync(path)) {
-        mkdirSync(dirname(path), {recursive: true});
-        writeFileAtomic(path, "");
-    }
-    return {path, declined: existsSync(path)};
 }

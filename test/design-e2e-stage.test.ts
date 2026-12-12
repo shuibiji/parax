@@ -7,7 +7,8 @@ import * as sdkRunner from "./helpers/agent-sdk-runner.ts";
 import {hermeticChildEnv} from "./helpers/hermetic-env.ts";
 import {FILESYSTEM_BOUNDARY} from "../scripts/resolvers/gen-planning-voice-protocol.ts";
 import {parseNDJSON, type ToolCall} from "./helpers/session-runner.ts";
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {readDesignApproval, readDesignFeedback} from "../lib/design-artifact.ts";
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {generateDesignBoardHtml} from "../lib/design-board.ts";
@@ -58,26 +59,28 @@ test.each([false, true])("Board answer writes actual feedback with retained A/C 
     const runtime = createDesignDaemonRuntime({runtimeVersion: "test"});
     const server = Bun.serve({hostname: "127.0.0.1", port: 0, fetch: runtime.fetch});
     try {
+        const dir = join(root, "projects/fixture/designs/checkout-20260908");
+        mkdirSync(dir, {recursive: true});
         const labels = ["A", "C"];
         const images = labels.map((label) => {
-            const path = join(root, `variant-${label}.png`);
+            const path = join(dir, `variant-${label}.png`);
             writeFileSync(path, PNG);
             return path;
         });
-        const html = join(root, "design-board.html");
+        const html = join(dir, "design-board.html");
         writeFileSync(html, generateDesignBoardHtml(images));
         const response = await fetch(`http://127.0.0.1:${server.port}/api/boards`, {
             method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({html}),
         });
         expect(response.status).toBe(200);
-        const board = await response.json() as {url: string};
+        const board = await response.json() as {id: string; url: string};
         await answerDesignBoard({questions: [{header: "Design", question: `Review [Board](${board.url})`,
             options: [{label: "Submitted", description: "Feedback is submitted"}, {label: "Wait", description: "Keep waiting"}]}]}, labels, regenerate);
-        const feedback = JSON.parse(readFileSync(join(root, regenerate ? "feedback-pending.json" : "feedback.json"), "utf8"));
+        const feedback = readDesignFeedback(dir, board.id)!;
         expect(Object.keys(feedback.ratings)).toEqual(labels);
         if (regenerate) {
-            expect(feedback.regenerateAction).toContain("20px");
-            expect(existsSync(join(root, "approved.json"))).toBe(false);
+            expect(feedback).toMatchObject({regenerated: true, regenerateAction: expect.stringContaining("20px")});
+            expect(() => readDesignApproval(dir)).toThrow("invalid design approval");
         } else {
             expect(feedback.preferred).toBe("C");
             expect(feedback.ratings.C).toBe(5);
@@ -376,11 +379,13 @@ test("design operation checks ignore source lookups and prompt text but retain a
         {command: "rg 'parax-plan.ts publish-revision' /fixture/SKILL.md"},
         {command: "echo 'bun /fixture/bin/parax-design.ts system write'"},
         {command: "bun /fixture/bin/parax-design.ts imagegen --brief 'parax-plan.ts publish-revision; approval write' --output /fixture/image.png"},
-        {command: "export ROOT=/fixture; bun \"$ROOT/bin/parax-plan.ts\" 'read-published' /fixture/plan.md"},
+        {command: "export ROOT=/fixture; bun \"$ROOT/bin/parax-plan.ts\" 'read-published' parax-plan://fixture/user--main-plan-20260822-120000.md"},
+        {command: "bun /fixture/bin/parax-design.ts audit baseline-list"},
+        {command: "bun /fixture/bin/parax-design.ts feedback clear-pending /fixture/projects/fixture/designs/queue-20260822 b-20260822-120000-test"},
     ].map((input) => ({tool: "Bash", input, resultStatus: "success" as const, output: "Synthetic result, not an execution claim"}));
-    expect(designCommands(calls)).toBe("parax-design.ts imagegen\nparax-plan.ts read-published");
+    expect(designCommands(calls)).toBe("parax-design.ts imagegen\nparax-plan.ts read-published\nparax-design.ts audit baseline-list\nparax-design.ts feedback clear-pending");
     expect(designCommandArgs(calls[3]!, "/fixture/bin/parax-plan.ts", "read-published"))
-        .toEqual([["read-published", "/fixture/plan.md"]]);
+        .toEqual([["read-published", "parax-plan://fixture/user--main-plan-20260822-120000.md"]]);
     expect(designCommandArgs(calls[3]!, "/other/bin/parax-plan.ts", "read-published")).toEqual([]);
     expect(designCommands([{...calls[3]!, subagentOf: "unrelated"}])).toBe("");
     expect(designCommands([{...calls[3]!, resultStatus: "error"}])).toBe("parax-plan.ts read-published");

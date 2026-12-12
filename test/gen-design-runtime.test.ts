@@ -1,6 +1,8 @@
 /**
  * @fileoverview 验证设计生成器的后端、消费方、反馈和独立意见分支，并真跑生成的命令
  */
+import {readDesignApproval} from "../lib/design-artifact.ts";
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
@@ -48,6 +50,7 @@ function fixture() {
     writeFileSync(join(repo, "README.md"), "Sample queue fixture\n");
     const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
+    delete env.PARAX_PROJECT_SLUG;
     const slug = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
     const project = join(state, "projects", slug);
     const design = join(project, "designs", "sample-queue-20260910");
@@ -63,7 +66,7 @@ appendFileSync(${JSON.stringify(opened)}, process.argv[2] + "\\n");
     for (const label of ["A", "B", "C"]) {
         writeFileSync(join(design, `variant-${label}.png`), Buffer.concat([PNG, Buffer.from(label)]));
     }
-    const fxEnv: Record<string, string> = {...env, SLUG: slug, _DESIGN_DIR: design};
+    const fxEnv: Record<string, string> = {...env, SLUG: slug, PARAX_PROJECT_SLUG: slug, _DESIGN_DIR: design};
     const fx = {root, repo, project, design, bin, opened, env: fxEnv};
     fixtures.push(fx);
     return fx;
@@ -202,8 +205,8 @@ describe("gen-design-runtime", () => {
     });
     test.each(["design-shotgun", "design-consultation", "plan-design-review"])("%s retains the current request and confirms same-Board reload", (skillName) => {
         const output = genDesignShotgunLoop({...ctx, skillName});
-        const consume = output.indexOf("consume and delete only the current request after retaining its full");
-        const remove = output.indexOf('rm -- "$_DESIGN_DIR/feedback-pending.json"');
+        const consume = output.indexOf("consume and clear only the current request after retaining its full");
+        const remove = output.indexOf('feedback clear-pending "$_DESIGN_DIR" "$BOARD_ID"');
         const regenerate = output.indexOf("Merge confirmed feedback into each complete brief");
         const compare = output.indexOf('parax-design.ts" compare \\\n  --images "$_DESIGN_IMAGES" --output "$_DESIGN_DIR/design-board.html" || exit $?');
         const reload = output.indexOf('parax-design.ts" board reload');
@@ -212,7 +215,7 @@ describe("gen-design-runtime", () => {
         expect(regenerate).toBeGreaterThan(remove);
         expect(compare).toBeGreaterThan(regenerate);
         expect(reload).toBeGreaterThan(compare);
-        expect(output).toContain("A direct regeneration reply has no file to delete");
+        expect(output).toContain("A direct regeneration reply has no pending request to clear");
         expect(output.replace(/\s+/g, " ")).toContain("retain the same source analysis, regenerate at the same retained target paths with this entry's generation rule above");
         const chat = output.indexOf("Without a Board, show the regenerated images");
         expect(chat).toBeGreaterThan(-1);
@@ -235,12 +238,12 @@ describe("gen-design-runtime", () => {
         const output = genDesignShotgunLoop({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
         expect(output).toContain("Capacity, active-version conflicts, invalid discovery, and HTML or publication errors stop at their actual failure");
         expect(output).toContain("If the Board server cannot start, Read the actual images");
-        expect(output).toContain("It reads without a lock and checks boardId first");
+        expect(output).toContain("It filters by boardId in the project database");
         const chat = output.indexOf("With no published Board, skip the URL wait and feedback read");
         expect(chat).toBeGreaterThan(-1);
         expect(chat).toBeLessThan(output.indexOf('parax-design.ts" feedback read'));
         expect(output).toContain("Invalid current feedback stops the loop");
-        expect(output).toContain("Otherwise keep waiting. A direct reply needs no feedback file");
+        expect(output).toContain("Otherwise keep waiting. A direct reply needs no stored feedback");
         expect(output).toContain("Non-selection, low ratings, failed images, and regeneration do not by themselves mean rejection");
     });
 
@@ -248,7 +251,7 @@ describe("gen-design-runtime", () => {
         const output = genDesignSetup({...ctx, skillName: "design-shotgun"}).replace(/\s+/g, " ");
         expect(output).toContain("At the entry, only check the image capability and keep that result. Generate only after the entry's complete design brief, exact design directory, and original-label/path list are confirmed, reusing this round's successful capability check.");
         expect(output).toContain("this run's design directory under `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/designs/`");
-        expect(output).toContain("Taste lives in `taste-profile.json` in the same project directory");
+        expect(output).toContain("The project database stores feedback and approval by design directory and Taste once per project");
     });
 
     test("Shotgun generates in parallel with bounded retries and falls back to one by one", () => {
@@ -477,8 +480,8 @@ printf 'called' > "${called}"
                 .replace("<exact rejected image path>", images[0]!).replace("<confirmed reason>", "Needs clearer recovery")));
             expect(rejected.profile.sessions.at(-1)).toMatchObject({action: "rejected", variant: images[0], reason: "Needs clearer recovery"});
         }
-        ok(fx, block(loop, 'rm -- "$_DESIGN_DIR/feedback-pending.json"'));
-        expect(existsSync(join(fx.design, "feedback-pending.json"))).toBe(false);
+        expect(JSON.parse(ok(fx, block(loop, 'feedback clear-pending "$_DESIGN_DIR" "$BOARD_ID"'), env))).toEqual({cleared: true});
+        expect(JSON.parse(ok(fx, block(loop, 'feedback read "$_DESIGN_DIR"'), env))).toBeNull();
         const regenerated = Buffer.concat([PNG, Buffer.from("round 2 A")]);
         writeFileSync(images[0]!, regenerated);
         expect(last(ok(fx, block(loop, 'parax-design.ts" board reload'), env))).toEqual({reloaded: true});
@@ -493,15 +496,14 @@ printf 'called' > "${called}"
         const approval = last(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));
         expect(approval).toMatchObject({...confirmed, branch: "main"});
         expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
-        expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
-        const taste = join(fx.project, "taste-profile.json");
+        expect(readDesignApproval(fx.design)).toEqual(approval);
         if (shotgun) {
             const approved = last(ok(fx, block(loop, 'parax-design.ts" taste approved')
                 .replace("<exact approved image path>", images[2]!).replace("<confirmed reason>", "fonts: IBM Plex Sans")));
             expect(approved.profile.sessions.at(-1)).toMatchObject({action: "approved", variant: images[2], reason: "fonts: IBM Plex Sans"});
             expect(approved.profile.dimensions.fonts.approved[0]).toMatchObject({value: "IBM Plex Sans", approved_count: 1});
         } else {
-            expect(existsSync(taste)).toBe(false);
+            expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'taste'")).toEqual([]);
         }
     });
 
@@ -566,8 +568,8 @@ process.exit(process.env.DESIGN_TEST_FAIL === "1" ? 7 : 0);
         const approval = JSON.parse(ok(fx, block(loop, 'parax-design.ts" approval write'), {DESIGN_APPROVAL_INPUT: input}));
         expect(approval).toMatchObject({...choice, branch: "main"});
         expect(Object.keys(approval)).toEqual(["approved_variant", "feedback", "date", "screen", "branch"]);
-        expect(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8"))).toEqual(approval);
-        expect(existsSync(join(fx.project, "taste-profile.json"))).toBe(false);
+        expect(readDesignApproval(fx.design)).toEqual(approval);
+        expect(projectRows(fx.project, "SELECT id FROM parax_designs WHERE kind = 'taste'")).toEqual([]);
     });
     test("Autoplan PDR adapter command sends contextual stdin with a ten-minute limit", () => {
         const fx = fixture();

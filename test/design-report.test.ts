@@ -1,10 +1,11 @@
 /**
  * @fileoverview 验证设计报告的准确节点更新、结构边界和基线消费
  */
+import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, test} from "bun:test";
-import {mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
 import {
     createDesignReport, finalizeDesignReport, readDesignBaseline, readDesignReport,
@@ -32,7 +33,12 @@ function fixture() {
     writeFileSync(image, PNG);
     const finding = {title: "Small queue action", impact: "medium", category: "interaction", page: scope.url,
         evidence: [image], observation: "Synthetic touch-target observation", recommendation: "Use a 44px target"};
-    return {root, scope, reportPath: report.reportPath, image, finding};
+    const project = join(root, "projects", "fixture");
+    const content = (kind = "audit") => projectRows(project, "SELECT content FROM parax_designs WHERE kind = ?", kind)[0]?.content as string;
+    const replace = (text: string) => projectRows(project, "UPDATE parax_designs SET content = ? WHERE kind = 'audit'", text);
+    const baselineJson = () => projectRows(project, `SELECT meta_json FROM parax_designs
+        WHERE kind = 'baseline' AND run_key = ? AND deleted_at IS NULL`, basename(dirname(report.reportPath)))[0]!.meta_json;
+    return {root, scope, reportPath: report.reportPath, image, finding, project, content, replace, baselineJson};
 }
 
 /**
@@ -41,14 +47,15 @@ function fixture() {
  * @param mode 本次审查范围
  */
 function completeBaseline(fx: ReturnType<typeof fixture>, mode = "Full") {
-    writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, mode});
-    const sections = ["First Impression", "Inferred Design System", "Quick Wins"];
+    const report = writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, mode});
+    const sections = ["First Impression", "Inferred Design System"];
     if (mode !== "Quick") {
         sections.push("Interaction Flows", "Cross-Page Consistency");
     }
-    for (const section of sections) {
-        writeDesignReportSection(fx.reportPath, section, {body: `Synthetic ${section} input; no browser audit is claimed`});
-    }
+    const stages = sections.map((section) => `## ${section}\n\nSynthetic ${section} input; no browser audit is claimed`);
+    fx.replace(["# Design Audit", "## Scope", report.sections.Scope, ...stages,
+        ...(report.sections.Findings ? ["## Findings", report.sections.Findings] : []),
+        "## Quick Wins", "Synthetic Quick Wins input; no browser audit is claimed\n"].join("\n\n"));
     if (mode === "Regression") {
         writeDesignReportSection(fx.reportPath, "Regression", {
             categories: Object.fromEntries(Object.entries(GRADES.categoryGrades).map(([key, grade]) =>
@@ -89,10 +96,22 @@ describe("Design report structural contract", () => {
 
     test("rejects report-only as an audit mode without replacing the report", () => {
         const fx = fixture();
-        const before = readFileSync(fx.reportPath);
+        const before = fx.content();
         expect(() => createDesignReport(fx.root, "fixture", {...fx.scope, mode: "report-only"})).toThrow("mode");
-        expect(readFileSync(fx.reportPath)).toEqual(before);
+        expect(fx.content()).toEqual(before);
     });
+    test("links the selected Plan and keeps same-day domains separate", () => {
+        const fx = fixture();
+        const key = "tester--main-plan-20260822-120000.md";
+        const ref = seedPlan(fx.project, key, "# Plan: Queue\n");
+        const other = createDesignReport(fx.root, "fixture", {...fx.scope, url: "https://other.invalid/", references: [ref]});
+        expect(readDesignReport(other.reportPath)).toEqual(other);
+        expect(readDesignReport(fx.reportPath).sections.Scope).toContain("example.invalid");
+        expect(projectRows(fx.project, "SELECT d.domain, p.plan_key FROM parax_designs d JOIN parax_plans p ON d.plan_id = p.id"))
+            .toEqual([{domain: "other.invalid", plan_key: key}]);
+        expect(() => writeDesignReportSection(other.reportPath, "Scope", {...fx.scope, references: [`parax-plan://other/${key}`]})).toThrow("current project");
+    });
+
     test("preserves page descriptions and URLs through creation, updates, and strict readback", () => {
         const fx = fixture();
         const pages = [
@@ -112,16 +131,15 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath)).toEqual(updated);
     });
 
-    test("redacts landing URLs in page descriptions on creation and scope updates", () => {
+    test.each(["create", "update"])("redacts landing URLs in page descriptions on scope %s", (action) => {
         const fx = fixture();
         const pages = ["Lookup at http://127.0.0.1/lookup?view=grid&token=sample-query#code=sample-fragment — after returning"];
-        for (const report of [createDesignReport(fx.root, "fixture", {...fx.scope, pages}),
-            writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, pages})]) {
-            expect(report.sections.Scope).not.toMatch(/sample-query|sample-fragment/);
-            expect(report.sections.Scope).toContain("Lookup at http://127.0.0.1/lookup?view=grid");
-            expect(report.sections.Scope).toContain(" — after returning");
-            expect(readDesignReport(fx.reportPath)).toEqual(report);
-        }
+        const report = action === "create" ? createDesignReport(fx.root, "fixture", {...fx.scope, pages})
+            : writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, pages});
+        expect(report.sections.Scope).not.toMatch(/sample-query|sample-fragment/);
+        expect(report.sections.Scope).toContain("Lookup at http://127.0.0.1/lookup?view=grid");
+        expect(report.sections.Scope).toContain(" — after returning");
+        expect(readDesignReport(fx.reportPath)).toEqual(report);
     });
 
     test("preserves surrounding punctuation and hash routes when redacting page URLs", () => {
@@ -143,22 +161,22 @@ describe("Design report structural contract", () => {
         for (const [field, path] of [["Evidence", image], ["Before", fx.image], ["After", image]] as const) {
             expect(report.sections.Findings).toContain(`- ${field}:\n  - [Screenshot](<${Bun.pathToFileURL(path).href}>)`);
         }
+        expect(projectRows(fx.project, "SELECT rel_path FROM parax_assets WHERE deleted_at IS NULL ORDER BY rel_path"))
+            .toEqual([image, fx.image].map((path) => ({rel_path: path.slice(fx.project.length + 1)})));
         expect(report.sections.Findings).toContain("- Files Changed:\n  - src/lookup.ts");
         expect(readDesignReport(fx.reportPath).findings[0]).toMatchObject({evidence: [image], before: [fx.image], after: [image]});
     });
 
-    test("keeps external references but rejects findings with screenshots outside the report", () => {
+    test.each(["evidence", "before", "after"])("keeps external references but rejects outside %s screenshots", (field) => {
         const fx = fixture();
         const outside = join(fx.root, "reference.png");
         writeFileSync(outside, PNG);
         const scope = writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, references: [outside]});
         expect(scope.sections.Scope).toContain(outside);
-        for (const field of ["evidence", "before", "after"]) {
-            expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding, [field]: [outside]}))
-                .toThrow("screenshots");
-        }
+        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding, [field]: [outside]}))
+            .toThrow("screenshots");
         const valid = writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
-        writeFileSync(fx.reportPath, valid.content.replace(Bun.pathToFileURL(fx.image).href, Bun.pathToFileURL(outside).href));
+        fx.replace(valid.content.replace(Bun.pathToFileURL(fx.image).href, Bun.pathToFileURL(outside).href));
         expect(() => readDesignReport(fx.reportPath)).toThrow("screenshots");
     });
 
@@ -182,19 +200,19 @@ describe("Design report structural contract", () => {
         expect(readDesignReport(fx.reportPath)).toEqual(updated);
     });
 
-    test("rejects non-text limitation entries without changing the report", () => {
-        const fx = fixture();
-        const bytes = readFileSync(fx.reportPath);
-        for (const limitations of [42, {text: "Not a text value"}, ["Valid text", 42], [""], ["NUL\0text"]]) {
+    test.each([42, {text: "Not a text value"}, ["Valid text", 42], [""], ["NUL\0text"]].map((limitations) => ({limitations})))(
+        "rejects invalid limitations without changing the report: %j", ({limitations}) => {
+            const fx = fixture();
+            const bytes = fx.content();
             const input = {...fx.scope, limitations};
             expect(() => createDesignReport(fx.root, "fixture", input)).toThrow();
-            expect(readFileSync(fx.reportPath)).toEqual(bytes);
+            expect(fx.content()).toEqual(bytes);
             expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow();
-            expect(readFileSync(fx.reportPath)).toEqual(bytes);
-        }
-    });
+            expect(fx.content()).toEqual(bytes);
+        },
+    );
 
-    test("preserves exact reference paths and rejects appended descriptions without changing the report", () => {
+    test.each([0, 1])("preserves exact reference paths and rejects a description on reference %i", (index) => {
         const fx = fixture();
         const plan = join(fx.root, "selected_plan [A] & draft.md");
         writeFileSync(plan, "# Synthetic reference\n");
@@ -206,16 +224,14 @@ describe("Design report structural contract", () => {
                 .replaceAll("&gt;", ">").replaceAll("&lt;", "<").replaceAll("&amp;", "&"));
         expect(readback).toEqual(references);
         expect(readDesignReport(fx.reportPath)).toEqual(created);
-        const bytes = readFileSync(fx.reportPath);
-        for (const index of [0, 1]) {
-            const annotated = references.map((path, i) => i === index ? `${path} — selected reference` : path);
-            const input = {...fx.scope, references: annotated};
-            expect(() => createDesignReport(fx.root, "fixture", input)).toThrow();
-            expect(readFileSync(fx.reportPath)).toEqual(bytes);
-            expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow();
-            expect(readFileSync(fx.reportPath)).toEqual(bytes);
-            expect(readDesignReport(fx.reportPath)).toEqual(created);
-        }
+        const bytes = fx.content();
+        const annotated = references.map((path, i) => i === index ? `${path} — selected reference` : path);
+        const input = {...fx.scope, references: annotated};
+        expect(() => createDesignReport(fx.root, "fixture", input)).toThrow();
+        expect(fx.content()).toEqual(bytes);
+        expect(() => writeDesignReportSection(fx.reportPath, "Scope", input)).toThrow();
+        expect(fx.content()).toEqual(bytes);
+        expect(readDesignReport(fx.reportPath)).toEqual(created);
     });
 
     test("updates one section without interpreting quoted or fenced headings as nodes", () => {
@@ -247,6 +263,24 @@ describe("Design report structural contract", () => {
         expect(regression.sections.Regression).toContain("\\### Resolved Findings\n#### Details");
     });
 
+    test("rejects a missing report update with only the project database present", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-design-report-"));
+        roots.push(root);
+        const project = join(root, "projects", "fixture");
+        const reportPath = join(project, "designs/design-audit-20260822/design-audit-example.invalid.md");
+        expect(projectRows(project, "SELECT kind FROM parax_designs")).toEqual([]);
+        expect(existsSync(join(project, "index.db"))).toBe(true);
+        expect(() => writeDesignReportSection(reportPath, "First Impression", {body: "Queue layout"}))
+            .toThrow(`design report not found: ${reportPath}`);
+        expect(existsSync(join(root, "account.db"))).toBe(false);
+    });
+
+    test("rejects an invalid finding ID before looking up the report", () => {
+        const fx = fixture();
+        const missing = join(dirname(fx.reportPath), "design-audit-missing.invalid.md");
+        expect(() => writeDesignReportFinding(missing, "FINDING-1", fx.finding)).toThrow("finding ID");
+    });
+
     test("patches one finding while preserving another and all omitted fields", () => {
         const fx = fixture();
         const first = writeDesignReportFinding(fx.reportPath, "FINDING-001", {...fx.finding,
@@ -264,14 +298,14 @@ describe("Design report structural contract", () => {
         writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
         const initial = writeDesignReportScores(fx.reportPath, "baseline", GRADES);
         const baseline = writeDesignBaseline(fx.reportPath);
-        const bytes = readFileSync(baseline.path);
+        const bytes = fx.baselineJson();
         const changed = writeDesignReportScores(fx.reportPath, "final", {...GRADES, designScore: "A", rationale: "Synthetic final assessment"});
         expect(changed.scores?.baseline).toEqual(initial.scores?.baseline);
         expect(changed.scores?.final?.designScore).toBe("A");
-        expect(readFileSync(baseline.path)).toEqual(bytes);
+        expect(fx.baselineJson()).toBe(bytes);
         expect(readDesignBaseline(baseline.path)).toEqual(baseline.baseline);
         expect(() => writeDesignBaseline(fx.reportPath)).toThrow("before final scores");
-        expect(readFileSync(baseline.path)).toEqual(bytes);
+        expect(fx.baselineJson()).toBe(bytes);
     });
 
     test("replaces only the final rationale on retries and locks baseline scores", () => {
@@ -296,9 +330,9 @@ describe("Design report structural contract", () => {
         writeDesignReportScores(fx.reportPath, "baseline", {...GRADES, rationale: "Layout\n\nContrast"});
         const final = writeDesignReportScores(fx.reportPath, "final", {...GRADES, rationale: "Updated spacing"});
         const unmarked = final.content.replace(/^<!-- baseline-length: \d+ -->\n/m, "");
-        writeFileSync(fx.reportPath, unmarked);
+        fx.replace(unmarked);
         expect(() => writeDesignReportScores(fx.reportPath, "final", GRADES)).toThrow("baseline rationale boundary");
-        expect(readFileSync(fx.reportPath, "utf8")).toBe(unmarked);
+        expect(fx.content()).toBe(unmarked);
     });
 
     test("reads an old same-path baseline before replacing it with the current report", () => {
@@ -322,53 +356,59 @@ describe("Design report structural contract", () => {
         expect(readDesignBaseline(current.path)).toEqual(current.baseline);
     });
 
-    test("rejects malformed nodes without writing a patch or an index", () => {
+    test.each([
+        ["duplicate scope", /$/, "\n## Scope\n\nDuplicate\n"],
+        ["duplicate finding", "### FINDING-001", "### FINDING-001\n\n### FINDING-001"],
+        ["invalid finding ID", "### FINDING-001", "### FINDING-1"],
+        ["invalid impact", "- Impact: medium", "- Impact: invalid"],
+        ["missing title", "- Title: Small queue action\n", ""],
+        ["reordered section", /$/, "\n## First Impression\n\nOut of order\n"],
+    ] as const)("rejects %s without writing a patch or an index", (_, target, replacement) => {
         const fx = fixture();
         writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
-        const original = readFileSync(fx.reportPath, "utf8");
-        const invalid = [original + "\n## Scope\n\nDuplicate\n",
-            original.replace("### FINDING-001", "### FINDING-001\n\n### FINDING-001"),
-            original.replace("- Impact: medium", "- Impact: invalid"),
-            original.replace("- Title: Small queue action\n", ""),
-            original + "\n## First Impression\n\nOut of order\n"];
-        for (const content of invalid) {
-            expect(content).not.toBe(original);
-            writeFileSync(fx.reportPath, content);
-            expect(() => readDesignReport(fx.reportPath)).toThrow();
-            expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {title: "Changed"})).toThrow();
-            expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
-            expect(readFileSync(fx.reportPath, "utf8")).toBe(content);
-            expect(readdirSync(join(fx.root, "projects", "fixture"))).toEqual(["designs"]);
-        }
+        const original = fx.content();
+        const content = original.replace(target, replacement);
+        expect(content).not.toBe(original);
+        fx.replace(content);
+        expect(() => readDesignReport(fx.reportPath)).toThrow();
+        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {title: "Changed"})).toThrow();
+        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
+        expect(fx.content()).toBe(content);
+        expect(fx.content("audit_index")).toBeUndefined();
     });
 
-    test("rejects malformed patches and unavailable screenshots without changing the report", () => {
+    test.each([{category: "constructor"}, {impact: "urgent"}, {fixStatus: "done"}, {title: ""}, {unexpected: true}])(
+        "rejects a malformed finding patch without changing the report: %j", (patch) => {
+            const fx = fixture();
+            writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
+            const bytes = fx.content();
+            expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", patch)).toThrow();
+            expect(fx.content()).toEqual(bytes);
+        },
+    );
+
+    test("rejects missing screenshots and invalid report operations without changing the report", () => {
         const fx = fixture();
         writeDesignReportFinding(fx.reportPath, "FINDING-001", fx.finding);
-        const bytes = readFileSync(fx.reportPath);
-        for (const patch of [{category: "constructor"}, {impact: "urgent"}, {fixStatus: "done"},
-            {title: ""}, {unexpected: true}, {evidence: [join(dirname(fx.image), "missing.png")]}]) {
-            expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", patch)).toThrow();
-            expect(readFileSync(fx.reportPath)).toEqual(bytes);
-        }
+        const bytes = fx.content();
+        const evidence = [join(dirname(fx.image), "missing.png")];
+        expect(() => writeDesignReportFinding(fx.reportPath, "FINDING-001", {evidence})).toThrow();
+        expect(fx.content()).toEqual(bytes);
         expect(() => writeDesignReportSection(fx.reportPath, "Findings", {body: "Wrong operation"})).toThrow();
         expect(() => writeDesignReportScores(fx.reportPath, "final", GRADES)).toThrow();
-        expect(readFileSync(fx.reportPath)).toEqual(bytes);
+        expect(fx.content()).toEqual(bytes);
     });
 
     test("keeps an incremental Scope readable but refuses to publish it", () => {
         const fx = fixture();
-        const bytes = readFileSync(fx.reportPath);
+        const bytes = fx.content();
         expect(Object.keys(readDesignReport(fx.reportPath).sections)).toEqual(["Scope"]);
         expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
-        expect(readFileSync(fx.reportPath)).toEqual(bytes);
-        expect(readdirSync(join(fx.root, "projects", "fixture"))).toEqual(["designs"]);
+        expect(fx.content()).toEqual(bytes);
+        expect(fx.content("audit_index")).toBeUndefined();
     });
 
-    test.each(["Full", "Quick", "Deep", "Diff-aware", "Regression"])("requires completed baseline nodes for %s", (mode) => {
-        const fx = fixture();
-        completeBaseline(fx, mode);
-        const original = readFileSync(fx.reportPath, "utf8");
+    test.each(["Full", "Quick", "Deep", "Diff-aware", "Regression"].flatMap((mode) => {
         const sections = ["First Impression", "Inferred Design System", "Scores", "Quick Wins"];
         if (mode !== "Quick") {
             sections.push("Interaction Flows", "Cross-Page Consistency");
@@ -376,38 +416,40 @@ describe("Design report structural contract", () => {
         if (mode === "Regression") {
             sections.push("Regression");
         }
-        for (const section of sections) {
-            const incomplete = original.replace(new RegExp(`^## ${section}\\n[\\s\\S]*?(?=^## |$(?![\\s\\S]))`, "m"), "");
-            expect(incomplete).not.toBe(original);
-            writeFileSync(fx.reportPath, incomplete);
-            expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow(section);
-            expect(readFileSync(fx.reportPath, "utf8")).toBe(incomplete);
-            expect(readdirSync(join(fx.root, "projects", "fixture"))).toEqual(["designs"]);
-        }
+        return sections.map((section) => [mode, section] as const);
+    }))("requires %s reports to include %s", (mode, section) => {
+        const fx = fixture();
+        completeBaseline(fx, mode);
+        const original = fx.content();
+        const incomplete = original.replace(new RegExp(`^## ${section}\\n[\\s\\S]*?(?=^## |$(?![\\s\\S]))`, "m"), "");
+        expect(incomplete).not.toBe(original);
+        fx.replace(incomplete);
+        expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow(section);
+        expect(fx.content()).toBe(incomplete);
+        expect(fx.content("audit_index")).toBeUndefined();
     });
 
     test("requires the persisted Phase 6 baseline before writing an index", () => {
         const fx = fixture();
-        const baseline = completeBaseline(fx);
-        rmSync(baseline.path);
-        const bytes = readFileSync(fx.reportPath);
+        completeBaseline(fx);
+        projectRows(fx.project, "UPDATE parax_designs SET deleted_at = updated_at WHERE kind = 'baseline'");
+        const bytes = fx.content();
         expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow();
-        expect(readFileSync(fx.reportPath)).toEqual(bytes);
-        expect(readdirSync(join(fx.root, "projects", "fixture"))).toEqual(["designs"]);
+        expect(fx.content()).toEqual(bytes);
+        expect(fx.content("audit_index")).toBeUndefined();
     });
 
-    test("rejects a persisted baseline that disagrees with the report", () => {
-        const fx = fixture();
-        const baseline = completeBaseline(fx);
-        const bytes = readFileSync(fx.reportPath);
-        for (const patch of [{url: "https://other.invalid/"}, {designScore: "A"},
-            {categoryGrades: {...GRADES.categoryGrades, interaction: "A"}}]) {
-            writeFileSync(baseline.path, JSON.stringify({...baseline.baseline, ...patch}));
+    test.each([{url: "https://other.invalid/"}, {designScore: "A"}, {categoryGrades: {...GRADES.categoryGrades, interaction: "A"}}])(
+        "rejects a persisted baseline that disagrees with the report: %j", (patch) => {
+            const fx = fixture();
+            const baseline = completeBaseline(fx);
+            const bytes = fx.content();
+            projectRows(fx.project, "UPDATE parax_designs SET meta_json = ? WHERE kind = 'baseline'", JSON.stringify({...baseline.baseline, ...patch}));
             expect(() => finalizeDesignReport(fx.reportPath, "tester", "main")).toThrow("baseline");
-            expect(readFileSync(fx.reportPath)).toEqual(bytes);
-            expect(readdirSync(join(fx.root, "projects", "fixture"))).toEqual(["designs"]);
-        }
-    });
+            expect(fx.content()).toEqual(bytes);
+            expect(fx.content("audit_index")).toBeUndefined();
+        },
+    );
 
     test("publishes a Quick report without inventing full-scope nodes or final grades", () => {
         const fx = fixture();
@@ -415,14 +457,15 @@ describe("Design report structural contract", () => {
         writeDesignReportSection(fx.reportPath, "Scope", {...fx.scope, mode: "Quick",
             limitations: ["Synthetic quick audit", "No final browser assessment is claimed"]});
         const baseline = writeDesignBaseline(fx.reportPath);
-        const bytes = readFileSync(baseline.path);
+        const bytes = fx.baselineJson();
         const finalized = finalizeDesignReport(fx.reportPath, "tester", "main");
         expect(finalized.sections).not.toHaveProperty("Interaction Flows");
         expect(finalized.sections).not.toHaveProperty("Cross-Page Consistency");
         expect(finalized.sections).not.toHaveProperty("Regression");
         expect(finalized.scores?.final).toBeNull();
-        expect(readFileSync(baseline.path)).toEqual(bytes);
-        expect(readFileSync(finalized.indexPath, "utf8")).toContain(`Report: ${fx.reportPath}`);
+        expect(fx.baselineJson()).toBe(bytes);
+        expect(readDesignBaseline(baseline.path)).toEqual(baseline.baseline);
+        expect(fx.content("audit_index")).toContain(`Report: ${fx.reportPath}`);
     });
 
     test("derives report-only counts and writes an index only after real dispositions", () => {
@@ -437,7 +480,8 @@ describe("Design report structural contract", () => {
         expect(finalized.sections.Summary).toContain("Deferred findings: 1");
         expect(finalized.sections.Summary).toContain("B → not assessed");
         expect(finalized.scores?.final).toBeNull();
-        expect(readFileSync(finalized.indexPath, "utf8")).toContain(finalized.sections["PR Summary"]!);
-        expect(readFileSync(finalized.indexPath, "utf8")).toContain(`Report: ${fx.reportPath}`);
+        const index = fx.content("audit_index");
+        expect(index).toContain(finalized.sections["PR Summary"]!);
+        expect(index).toContain(`Report: ${fx.reportPath}`);
     });
 });

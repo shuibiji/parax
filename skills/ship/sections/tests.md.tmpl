@@ -76,7 +76,7 @@ C) Skip — don't set up testing right now
 RECOMMENDATION: Choose A because [reason based on project context]"
 
 If user picks C → run `parax-design.ts audit bootstrap-decline`. Tell user: "If you change your mind
-later, remove the marker returned by the command and re-run." Continue without tests.
+later, run `parax-design.ts audit bootstrap-clear` and re-run." Continue without tests.
 
 If multiple runtimes detected (monorepo) → ask which runtime to set up first, with
 option to do both sequentially.
