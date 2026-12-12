@@ -33,7 +33,7 @@
 
 ## Dependencies
 
-`bin/parax-decision.ts recent` 负责从当前项目读取有效决定，标记返回的文本字段，保留原字段和结构。快照与日志的读取约定见 [Decision Queries](preamble/gen-context-recovery.md#decision-queries)。
+`bin/parax-decision.ts recent` 负责从当前项目读取有效决定，标记返回的文本字段，保留原字段和结构。`parax_decisions` 的读取约定见 [Decision Queries](preamble/gen-context-recovery.md#decision-queries)。
 
 ## Tests
 

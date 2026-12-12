@@ -16,7 +16,7 @@
            └─ 非 0 ─▶ 报告实际错误，跳过本条可选记录；保留已有结果，继续独立工作
 JSON 字段：
   type：pattern、pitfall、preference、architecture、tool、operational、investigation 之一
-  key：字母、数字、短横线、下划线；更新同一条经验时沿用原来的 type 和 key，记录文件保留历史行，检索返回最新一条
+  key：字母、数字、短横线、下划线；更新同一条经验时沿用原来的 type 和 key，项目库保留历史行，检索返回最新一条
   insight：一行描述
   confidence：按实际依据给 1 至 10 的整数分（7.5 会被拒绝）；代码里核实过的 8 至 9，没把握的推断 4 至 5，用户明说的 10
   source：亲自核实用 observed，推断用 inferred，用户明确说过用 user-stated，已有多个模型得出相同结论用 cross-model；后两种的分数不随时间衰减
@@ -36,7 +36,7 @@ JSON 字段：
 
 ## Dependencies
 
-`bin/parax-learning.ts log` 从标准输入接收单行 JSON 追加至当前项目的 `learnings.jsonl`。存储位置与派生字段见[项目经验字段](../../learn-doc.md#location-and-fields)，追加与同身份归并规则见[追加与可见性](../../learn-doc.md#append-visibility-and-confidence)，二级前言尾步分工见[完成状态](preamble/gen-completion-status.md#flow)。
+`bin/parax-learning.ts log` 从标准输入接收单行 JSON 追加至当前项目的 `index.db` 中的 `parax_learnings`。存储位置与派生字段见[项目经验字段](../../learn-doc.md#location-and-fields)，追加与同身份归并规则见[追加与可见性](../../learn-doc.md#append-visibility-and-confidence)，二级前言尾步分工见[完成状态](preamble/gen-completion-status.md#flow)。
 
 ## Tests
 

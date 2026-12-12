@@ -38,7 +38,7 @@
 
 ## Dependencies
 
-[前言组装](../gen-preamble.md#flow)把等级和入口名交给本生成器，将返回的文字放在前言末尾。[经验记录](../gen-capture-learnings.md#flow)定义示例字段、来源和置信度。两类示例都通过 [`bin/parax-learning.ts log`](../../../../bin/parax-learning.ts) 写入当前项目的 `learnings.jsonl`。页尾引用入口自己的[退出检查](../gen-exit-plan-mode-gate.md#flow)。
+[前言组装](../gen-preamble.md#flow)把等级和入口名交给本生成器，将返回的文字放在前言末尾。[经验记录](../gen-capture-learnings.md#flow)定义示例字段、来源和置信度。两类示例都通过 [`bin/parax-learning.ts log`](../../../../bin/parax-learning.ts) 写入当前项目的 `index.db` 中的 `parax_learnings`。页尾引用入口自己的[退出检查](../gen-exit-plan-mode-gate.md#flow)。
 
 ## Tests
 

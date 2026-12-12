@@ -6,6 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {LEARNING_SUBCOMMANDS} from "../bin/parax-learning.ts";
+import {writePlanning} from "../lib/plan-artifact";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 // 仓库最上层目录与隔离的用户目录
@@ -116,8 +117,8 @@ describe("search parses flags strictly", () => {
         expect(run(["search", "--type", "not-a-type"])).toBe(1);
     });
 
-    test("searches literal option-shaped query values", () => {
-        const env = {PARAX_PROJECT_SLUG: "query-flags"};
+    test.each(["--timeout", "--limit"])("searches the literal option-shaped query %s", (query) => {
+        const env = {PARAX_PROJECT_SLUG: `query${query}`};
         const saved = runResult(["log"], JSON.stringify({
             type: "operational",
             key: "command-options",
@@ -126,12 +127,10 @@ describe("search parses flags strictly", () => {
             source: "user-stated",
         }), env);
         expect(saved.status, saved.stderr).toBe(0);
-        for (const query of ["--timeout", "--limit"]) {
-            const result = runResult(["search", "--query", query, "--limit", "20"], undefined, env);
-            expect(result.status, result.stderr).toBe(0);
-            expect(JSON.parse(result.stdout).map((record: {key: string}) => record.key))
-                .toEqual(["command-options"]);
-        }
+        const result = runResult(["search", "--query", query, "--limit", "20"], undefined, env);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout).map((record: {key: string}) => record.key))
+            .toEqual(["command-options"]);
     });
 
     test("accepts supported flag combinations", () => {
@@ -179,60 +178,50 @@ describe("stats summarizes visible records through the production reader", () =>
 describe("visible learning statistics", () => {
     test("counts raw rows separately from visible types sources and confidence", () => {
         const env = {PARAX_PROJECT_SLUG: "stats-visibility"};
-        const file = join(HOME, ".parax", "projects", env.PARAX_PROJECT_SLUG, "learnings.jsonl");
-        mkdirSync(join(file, ".."), {recursive: true});
-        const rows = [
-            {type: "pattern", key: "same", insight: "old", confidence: 10, source: "observed", trusted: false, ts: "2026-01-01T00:00:00.000Z"},
-            {type: "pattern", key: "same", insight: "new", confidence: 7, source: "user-stated", trusted: true, ts: "2026-02-01T00:00:00.000Z"},
-            {type: "tool", key: "missing-score", insight: "legacy"},
-            {type: "tool", key: "zero-score", confidence: 0, source: "inferred"},
-            {type: "__proto__", key: "custom-a", confidence: 8, source: "constructor"},
-            {type: "constructor", key: "custom-b", confidence: 8, source: "__proto__"},
-            {type: "a::b", key: "c", confidence: 6, source: "cross-model"},
-            {type: "a", key: "b::c", confidence: 3, source: "observed"},
-        ];
-        const original = rows.map((row) => JSON.stringify(row)).join("\n") + '\nnot-json\n{"type":"tool"}\n{}\n\n';
-        writeFileSync(file, original);
+        const old = {type: "pattern", key: "same", insight: "old", confidence: 10, source: "observed"};
+        expect(runResult(["log"], JSON.stringify(old), env).status).toBe(0);
+        expect(runResult(["log"], JSON.stringify({...old, confidence: 7, source: "user-stated"}), env).status).toBe(0);
+        expect(runResult(["log"], JSON.stringify({type: "tool", key: "same", insight: "new", confidence: 6}), env).status).toBe(0);
+        writePlanning(join(HOME, ".parax"), env.PARAX_PROJECT_SLUG, (db, project, user, machine) => {
+            db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+                project_id, category, topic_key, insight, confidence, source)
+                SELECT column2, ?1, ?2, ?1, ?2, ?3, ?4, column1, column2, 'sample', column3, column4 FROM (VALUES
+                    ('tool', 'zero-score', 0, 'inferred'), ('__proto__', 'custom-a', 8, 'constructor'),
+                    ('constructor', 'custom-b', 8, '__proto__'), ('a::b', 'c', 6, 'cross-model'), ('a', 'b::c', 3, 'observed'))`,
+            [user, "2026-01-01T00:00:00.000Z", machine, project]);
+        });
         const result = runResult(["stats"], undefined, env);
         expect(result.status, result.stderr).toBe(0);
         const stats = JSON.parse(result.stdout);
-        expect(stats.rawCount).toBe(11);
-        expect(stats.visibleCount).toBe(7);
-        expect(stats.averageConfidence).toBe(4.6);
-        expect(stats.byType).toEqual({pattern: 1, pitfall: 0, preference: 0, architecture: 0,
-            tool: 2, operational: 0, investigation: 0, ["__proto__"]: 1, constructor: 1, "a::b": 1, a: 1});
-        expect(stats.bySource).toEqual({observed: 1, "user-stated": 1, inferred: 1,
-            "cross-model": 1, unknown: 1, constructor: 1, ["__proto__"]: 1});
+        expect(stats).toEqual({rawCount: 8, visibleCount: 7, averageConfidence: 5.4,
+            byType: {pattern: 1, pitfall: 0, preference: 0, architecture: 0, tool: 2, operational: 0, investigation: 0,
+                ["__proto__"]: 1, constructor: 1, "a::b": 1, a: 1},
+            bySource: {observed: 1, "user-stated": 1, inferred: 1, "cross-model": 1, unknown: 1, constructor: 1, ["__proto__"]: 1}});
         for (const distribution of [stats.byType, stats.bySource]) {
             expect(Object.values(distribution).reduce<number>((sum, count) => sum + Number(count), 0)).toBe(stats.visibleCount);
         }
         const search = runResult(["search", "--limit", "100"], undefined, env);
         expect(search.status, search.stderr).toBe(0);
         expect(JSON.parse(search.stdout)).toHaveLength(stats.visibleCount);
-        expect(readFileSync(file, "utf8")).toBe(original);
     });
 
-    test("reports true empty and skipped-only ledgers without changing them", () => {
-        const env = {PARAX_PROJECT_SLUG: "stats-empty"};
-        const dir = join(HOME, ".parax", "projects", env.PARAX_PROJECT_SLUG);
+    test("ignores an old ledger without importing or editing it", () => {
+        const env = {PARAX_PROJECT_SLUG: "stats-empty", PARAX_STATE_ROOT: join(HOME, "cold")};
+        const dir = join(env.PARAX_STATE_ROOT, "projects", env.PARAX_PROJECT_SLUG);
+        mkdirSync(dir, {recursive: true});
         const file = join(dir, "learnings.jsonl");
-        for (const text of [null, "", "not-json\n{}\n\n"]) {
-            if (text !== null) {
-                mkdirSync(dir, {recursive: true});
-                writeFileSync(file, text);
-            }
-            const result = runResult(["stats"], undefined, env);
-            expect(result.status, result.stderr).toBe(0);
-            const stats = JSON.parse(result.stdout);
-            expect(stats.rawCount).toBe(text ? 2 : 0);
-            expect(stats.visibleCount).toBe(0);
-            expect(stats.averageConfidence).toBe(0);
-            expect(Object.values(stats.byType).every((count) => count === 0)).toBe(true);
-            expect(Object.values(stats.bySource).every((count) => count === 0)).toBe(true);
-            if (text !== null) {
-                expect(readFileSync(file, "utf8")).toBe(text);
-            }
-        }
+        const original = JSON.stringify({type: "tool", key: "legacy", insight: "marker", confidence: 8});
+        writeFileSync(file, original);
+        const result = runResult(["stats"], undefined, env);
+        expect(result.status, result.stderr).toBe(0);
+        const stats = JSON.parse(result.stdout);
+        expect(stats).toMatchObject({rawCount: 0, visibleCount: 0, averageConfidence: 0});
+        expect(Object.values(stats.byType).every((count) => count === 0)).toBe(true);
+        expect(Object.values(stats.bySource).every((count) => count === 0)).toBe(true);
+        expect(JSON.parse(runResult(["search"], undefined, env).stdout)).toEqual([]);
+        expect(readFileSync(file, "utf8")).toBe(original);
+        expect(existsSync(join(env.PARAX_STATE_ROOT, "account.db"))).toBe(false);
+        expect(existsSync(join(dir, "index.db"))).toBe(false);
     });
 });
 
@@ -251,37 +240,40 @@ describe("configured Learning state root", () => {
         }
     });
 
+    test("remove returns zero without creating either database on a cold project", () => {
+        const root = join(HOME, "cold-remove");
+        const result = runResult(["remove"], '{"type":"tool","key":"missing"}', {PARAX_STATE_ROOT: root});
+        expect(result).toEqual({status: 0, stdout: "REMOVED: 0\n", stderr: ""});
+        expect(existsSync(join(root, "account.db"))).toBe(false);
+        expect(existsSync(join(root, "projects"))).toBe(false);
+    });
+
     test("log search stats and remove use only the current project in the configured directory", () => {
         const slug = "cli-contract";
         const input = {type: "pattern", key: "state-local", insight: "State root contract", confidence: 8, source: "user-stated"};
         const legacy = runResult(["log"], JSON.stringify({...input, key: "home-only"}), {PARAX_STATE_ROOT: undefined});
         expect(legacy.status, legacy.stderr).toBe(0);
-        const homeFile = join(HOME, ".parax", "projects", slug, "learnings.jsonl");
-        const before = readFileSync(homeFile, "utf8");
+        const before = runResult(["search"], undefined, {PARAX_STATE_ROOT: undefined}).stdout;
         const state = join(HOME, "configured-state");
         const env = {PARAX_STATE_ROOT: state};
         const saved = runResult(["log"], JSON.stringify(input), env);
         expect(saved.status, saved.stderr).toBe(0);
-        const file = join(state, "projects", slug, "learnings.jsonl");
-        expect(existsSync(file)).toBe(true);
-        const record = JSON.parse(readFileSync(file, "utf8"));
         const peerEnv = {...env, PARAX_PROJECT_SLUG: "peer-project"};
         const peer = runResult(["log"], JSON.stringify({...input, insight: "Peer state", confidence: 10}), peerEnv);
         expect(peer.status, peer.stderr).toBe(0);
-        const peerFile = join(state, "projects", "peer-project", "learnings.jsonl");
-        const peerText = readFileSync(peerFile, "utf8");
+        const peerText = runResult(["search"], undefined, peerEnv).stdout;
         const searched = runResult(["search", "--query", "state", "--limit", "10"], undefined, env);
         expect(searched.status, searched.stderr).toBe(0);
-        expect(JSON.parse(searched.stdout)).toEqual([{...record, _effectiveConfidence: 8}]);
+        expect(JSON.parse(searched.stdout)).toEqual([{...input, trusted: true, ts: expect.any(String), _effectiveConfidence: 8}]);
         const stats = runResult(["stats"], undefined, env);
         expect(stats.status, stats.stderr).toBe(0);
         expect(JSON.parse(stats.stdout).rawCount).toBe(1);
         const removed = runResult(["remove"], JSON.stringify({type: "pattern", key: "state-local"}), env);
         expect(removed.status, removed.stderr).toBe(0);
         expect(removed.stdout).toBe("REMOVED: 1\n");
-        expect(existsSync(file)).toBe(false);
-        expect(readFileSync(peerFile, "utf8")).toBe(peerText);
-        expect(readFileSync(homeFile, "utf8")).toBe(before);
+        expect(JSON.parse(runResult(["search"], undefined, env).stdout)).toEqual([]);
+        expect(runResult(["search"], undefined, peerEnv).stdout).toBe(peerText);
+        expect(runResult(["search"], undefined, {PARAX_STATE_ROOT: undefined}).stdout).toBe(before);
     });
 });
 

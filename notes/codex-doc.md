@@ -45,8 +45,8 @@ STATE=${PARAX_STATE_ROOT:-$HOME/.parax}
 PROJECT=$STATE/projects/$SLUG
 $STATE/.codex-model-probe                model readiness cache
 $PROJECT/codex-session.json              explicit consult continuity
-$PROJECT/<branch-key>-reviews.jsonl      branch review ledger
-$PROJECT/learnings.jsonl                 observed operational learning
+$PROJECT/index.db:parax_reviews          branch review ledger
+$PROJECT/index.db:parax_learnings        observed operational learning
 $STATE/tmp/                             private prompt and report staging
 ```
 
@@ -222,11 +222,11 @@ Review 在综合建议之后，对照当前会话已完成的同目标 `/review`
 
 普通只读代码评审保留已授权的记账。若用户明确禁止 ParaX 状态写入，从前言起跳过会落盘的步骤，只读推导项目标识，沿原路径读取已有输入。私有临时目录用于本次输入输出及预检缓存，完成后清理。跳过 Review 记账、超时经验、Consult 指针保存与清除、Plan 报告及依赖退出步骤，照常展示实际结果。
 
-Review 在获准的实际尝试后写一条 `type=codex-review`。输入字段为 type、status、gate、findings、findings_fixed；ts 和 commit 由账本 writer 产生，分支归属由准确文件确定，记录不添加 plan 或 mode。gate 为 pass、fail 或 advisory，findings 与 findings_fixed 为非负整数且 fixed 不超过 findings。
+Review 在获准的实际尝试后写一条 `type=codex-review`。输入字段为 type、status、gate、findings、findings_fixed；写入器生成 ts、取得当前 commit，将 Git 返回的当前分支名写入 `parax_reviews.branch`，记录不添加 plan 或 mode。gate 为 pass、fail 或 advisory，findings 与 findings_fixed 为非负整数且 fixed 不超过 findings。
 
 Review PASS 对应 clean，FAIL 对应 issues_found。运行失败、空输出或无标记时按无法验证判 FAIL，允许记 `gate=fail, findings=0, findings_fixed=0`，表示评审未验证。实际有明确问题时记录真实数量；本只读入口没有修复就写 fixed=0。advisory 有问题为 issues_found，没有问题为 clean；clean 在此只表示这条辅助记录的状态，不替代其他准入。Challenge／Consult 只有完整有效且有准确 Plan、需要执行通用报告收尾时才记录 advisory；没有 Plan 的普通咨询不制造一次代码评审运行。失败或不完整时展示实际内容与诊断，不以零发现写 clean advisory，也不借旧记录满足本次 write 要求；停止依赖本次有效记录的报告发布与退出步骤。
 
-write 和 read 使用严格账本、只接受规定字段、项目级的锁与原子发布。调用方只传业务字段，追加 JSONL、生成 ts／commit 和坏记录诊断由 writer 负责。read 的有效空数组表示可选历史缺席，非零、坏 JSON、分支歧义和不可读均停止依赖步骤。当前分支无法确定时报告错误并停止写入，保留其他分支的记录。
+write 和 read 使用项目库 `parax_reviews`。调用方只传规定的业务字段。write 在项目事务中校验已有记录并插入本次评审，事务内出错则回滚。read 只读查询，逐条解析 `details_json` 并校验字段，有效空数组表示没有适用记录。当前分支无法确定、数据库读写失败、记录无效或命令非零退出时，报告原错并停止依赖步骤。
 
 报告接入按 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md#purpose)：本入口在结果展示及适用的本次记录写入后，传入本次 Plan 输入接入的结果和严格账本结果。用户明确只读时保留展示，说明未写报告，跳过写入及依赖退出步骤。
 

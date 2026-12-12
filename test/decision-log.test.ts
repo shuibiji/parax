@@ -2,56 +2,13 @@
  * @fileoverview 验证决定日志库的事件、作用域、读写和数据边界
  */
 
-import {afterEach, describe, expect, spyOn, test} from "bun:test";
-import {
-    appendFileSync,
-    chmodSync,
-    existsSync,
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    statSync,
-    utimesSync,
-    writeFileSync,
-} from "node:fs";
+import {describe, expect, test} from "bun:test";
+import {mkdtempSync, readdirSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-
-import {
-    appendEvent,
-    compactDecisions,
-    computeActive,
-    createDecision,
-    createReference,
-    datamark,
-    decisionPaths,
-    filterByScope,
-    readActive,
-    readEvents,
-    rebuildSnapshot,
-    type ActiveDecision,
-    type DecisionEvent,
-    type DecisionPaths,
-} from "../lib/decision-log.ts";
-
-const roots: string[] = [];
-
-/**
- * 创建决定日志的隔离路径
- * @returns 决定日志路径和根目录
- */
-function freshPaths(): {paths: DecisionPaths; root: string} {
-    const root = mkdtempSync(join(tmpdir(), "parax-decision-unit-"));
-    roots.push(root);
-    return {
-        root,
-        paths: {
-            log: join(root, "decisions.jsonl"),
-            snapshot: join(root, "decisions.active.json"),
-            archive: join(root, "decisions.archive.jsonl"),
-        },
-    };
-}
+import {withProjectDb, withProjectDbReadOnly} from "../lib/db";
+import {appendEvent, compactDecisions, createDecision, createReference, datamark, filterByScope,
+    readActive, type ActiveDecision} from "../lib/decision-log";
 
 /**
  * 生成固定决定事件
@@ -59,7 +16,7 @@ function freshPaths(): {paths: DecisionPaths; root: string} {
  * @param overrides 覆盖字段
  * @returns 决定事件
  */
-function decide(id: string, overrides: Partial<DecisionEvent> = {}): DecisionEvent {
+function decide(id: string, overrides: Partial<ActiveDecision> = {}): ActiveDecision {
     return {
         id,
         kind: "decide",
@@ -70,12 +27,6 @@ function decide(id: string, overrides: Partial<DecisionEvent> = {}): DecisionEve
         ...overrides,
     };
 }
-
-afterEach(() => {
-    for (const root of roots.splice(0)) {
-        rmSync(root, {recursive: true, force: true});
-    }
-});
 
 describe("createDecision", () => {
     test("stamps a well-formed decision with identity and defaults", () => {
@@ -152,34 +103,6 @@ describe("createDecision", () => {
     });
 });
 
-describe("computeActive", () => {
-    test("returns active decisions in date order", () => {
-        const active = computeActive([decide("2"), decide("1")]);
-
-        expect(active.map((decision) => decision.id)).toEqual(["1", "2"]);
-    });
-
-    test("removes superseded and redacted decisions", () => {
-        const events = [
-            decide("1"),
-            decide("2"),
-            decide("3"),
-            createReference("supersede", "1"),
-            createReference("redact", "2"),
-        ];
-
-        expect(computeActive(events).map((decision) => decision.id)).toEqual(["3"]);
-    });
-
-    test("keeps decisions with dangling references and handles an empty log", () => {
-        expect(computeActive([
-            decide("1"),
-            createReference("supersede", "missing"),
-        ]).map((decision) => decision.id)).toEqual(["1"]);
-        expect(computeActive([])).toEqual([]);
-    });
-});
-
 describe("filterByScope", () => {
     const active = [
         decide("r", {scope: "repo"}),
@@ -205,16 +128,6 @@ describe("filterByScope", () => {
 
         expect(filterByScope([unknown, active[0]!], {branch: "any"}).map((decision) => decision.id))
             .toEqual(["r"]);
-    });
-});
-
-describe("decisionPaths", () => {
-    test("derives the three project files", () => {
-        expect(decisionPaths("/state", "acme-app")).toEqual({
-            log: "/state/projects/acme-app/decisions.jsonl",
-            snapshot: "/state/projects/acme-app/decisions.active.json",
-            archive: "/state/projects/acme-app/decisions.archive.jsonl",
-        });
     });
 });
 
@@ -248,157 +161,39 @@ describe("datamark", () => {
     });
 });
 
-describe("event log snapshots and compaction", () => {
-    test("keeps every parseable JSONL row and skips malformed lines", () => {
-        const {paths} = freshPaths();
-        appendFileSync(paths.log, `${JSON.stringify(decide("1"))}\n`);
-        appendFileSync(paths.log, "{partial\n");
-        appendFileSync(paths.log, `${JSON.stringify({arbitrary: true})}\n`);
-
-        const events = readEvents(paths) as unknown[];
-        expect(events).toHaveLength(2);
-        expect(events[0]).toMatchObject({id: "1"});
-        expect(events[1]).toEqual({arbitrary: true});
-    });
-
-    test("reports an unreadable event log instead of returning no decisions", () => {
-        const {paths} = freshPaths();
-        appendEvent(paths, decide("1"));
-        rmSync(paths.snapshot, {force: true});
-        chmodSync(paths.log, 0o000);
-        try {
-            expect(() => readActive(paths)).toThrow("cannot read");
-        } finally {
-            chmodSync(paths.log, 0o600);
-        }
-    });
-
-    test("rebuilds missing empty and malformed snapshots from the event log", () => {
-        const {paths} = freshPaths();
-        appendFileSync(paths.log, `${JSON.stringify(decide("1"))}\n`);
-
-        expect(readActive(paths).map((decision) => decision.id)).toEqual(["1"]);
-        writeFileSync(paths.snapshot, "[]\n");
-        expect(readActive(paths).map((decision) => decision.id)).toEqual(["1"]);
-        writeFileSync(paths.snapshot, "{invalid\n");
-        expect(readActive(paths).map((decision) => decision.id)).toEqual(["1"]);
-        expect(rebuildSnapshot(paths).map((decision) => decision.id)).toEqual(["1"]);
-    });
-
-    for (const hasEvents of [false, true]) {
-        test(`reports a non-array snapshot with ${hasEvents ? "active events" : "no log"}`, () => {
-            const {paths} = freshPaths();
-            if (hasEvents) {
-                appendEvent(paths, decide("1"));
-            }
-            writeFileSync(paths.snapshot, "{}\n");
-            const errors = spyOn(console, "error").mockImplementation(() => {});
-            try {
-                expect(readActive(paths).map((decision) => decision.id)).toEqual(hasEvents ? ["1"] : []);
-                const diagnostic = errors.mock.calls.flat().join(" ");
-                expect(diagnostic).toContain("snapshot must be an array");
-                expect(diagnostic).toContain(paths.snapshot);
-            } finally {
-                errors.mockRestore();
-            }
-        });
+test("rolls back the replacement and both indexes when retiring the original fails", () => {
+    const root = mkdtempSync(join(tmpdir(), "decision-"));
+    try {
+        const original = createDecision({decision: "First"}, {});
+        appendEvent(root, "project", original);
+        withProjectDb(root, "project", (db) => db.exec(`CREATE TRIGGER fail_retirement BEFORE UPDATE OF deleted_at
+            ON parax_decisions BEGIN SELECT RAISE(ABORT, 'retirement failed'); END`));
+        expect(() => appendEvent(root, "project", createDecision({decision: "Second"}, {}), original.id))
+            .toThrow("retirement failed");
+        expect(readActive(root, "project")).toEqual([original]);
+        expect(withProjectDbReadOnly(root, "project", (db) => db.query("SELECT title FROM parax_search_fts").all()))
+            .toEqual([{title: "First"}]);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
     }
+});
 
-    test("returns rebuilt decisions when the snapshot directory is read-only", () => {
-        const {paths, root} = freshPaths();
-        appendEvent(paths, decide("1"));
-        writeFileSync(paths.snapshot, "[]\n");
-        const errors = spyOn(console, "error").mockImplementation(() => {});
-        chmodSync(root, 0o555);
-        try {
-            expect(readActive(paths).map((decision) => decision.id)).toEqual(["1"]);
-            expect(errors.mock.calls.flat().join(" ")).toContain("EACCES");
-            expect(readFileSync(paths.snapshot, "utf8")).toBe("[]\n");
-        } finally {
-            chmodSync(root, 0o700);
-            errors.mockRestore();
-        }
-    });
+test("compacting a missing project returns zero counts without creating state", () => {
+    const root = mkdtempSync(join(tmpdir(), "decision-"));
+    try {
+        expect(compactDecisions(root, "project")).toEqual({activeCount: 0, archivedCount: 0, expungedCount: 0});
+        expect(readdirSync(root)).toEqual([]);
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
+});
 
-    test("reports an inaccessible decision directory instead of returning an empty array", () => {
-        const {paths, root} = freshPaths();
-        appendEvent(paths, decide("1"));
-        chmodSync(root, 0o000);
-        try {
-            expect(() => readActive(paths)).toThrow("EACCES");
-        } finally {
-            chmodSync(root, 0o700);
-        }
-    });
-
-    test("leaves an absent decision store empty", () => {
-        const {paths} = freshPaths();
-        expect(readActive(paths)).toEqual([]);
-        expect(existsSync(paths.snapshot)).toBe(false);
-        expect(existsSync(paths.log)).toBe(false);
-    });
-
-    test("returns a parseable snapshot without semantic row filtering", () => {
-        const {paths} = freshPaths();
-        writeFileSync(paths.snapshot, `${JSON.stringify([{arbitrary: true}])}\n`);
-
-        expect(readActive(paths) as unknown[]).toEqual([{arbitrary: true}]);
-    });
-
-    test("keeps repeated appends as distinct rows", () => {
-        const {paths} = freshPaths();
-        appendEvent(paths, decide("1"));
-        appendEvent(paths, decide("2"));
-
-        expect(readEvents(paths).map((event) => event.id)).toEqual(["1", "2"]);
-        expect(existsSync(paths.snapshot)).toBe(true);
-    });
-
-    test("compacts active archived and redacted decisions correctly", () => {
-        const {paths} = freshPaths();
-        appendEvent(paths, decide("active"));
-        appendEvent(paths, decide("superseded"));
-        appendEvent(paths, createReference("supersede", "superseded"));
-        appendEvent(paths, decide("redacted", {decision: "remove this text"}));
-        appendEvent(paths, createReference("redact", "redacted"));
-
-        expect(compactDecisions(paths)).toEqual({
-            activeCount: 1,
-            archivedCount: 1,
-            expungedCount: 1,
-        });
-        expect(readEvents(paths).map((event) => event.id)).toEqual(["active"]);
-        expect(readFileSync(paths.archive, "utf8")).toContain("superseded");
-        expect(readFileSync(paths.archive, "utf8")).not.toContain("redacted");
-        expect(readFileSync(paths.log, "utf8")).not.toContain("remove this text");
-    });
-
-    test("redacting a missing decision expunges no event", () => {
-        const {paths} = freshPaths();
-        appendEvent(paths, createReference("redact", "missing"));
-        expect(compactDecisions(paths).expungedCount).toBe(0);
-    });
-
-    test("reading a fully redacted log leaves its valid empty snapshot untouched", () => {
-        const {paths} = freshPaths();
-        appendEvent(paths, decide("1"));
-        appendEvent(paths, createReference("redact", "1"));
-        utimesSync(paths.snapshot, 1, 1);
-        expect(readActive(paths)).toEqual([]);
-        expect(statSync(paths.snapshot).mtimeMs).toBe(1000);
-    });
-
-    test("compacts a fully redacted log to empty files", () => {
-        const {paths} = freshPaths();
-        appendEvent(paths, decide("only"));
-        appendEvent(paths, createReference("redact", "only"));
-
-        expect(compactDecisions(paths)).toEqual({
-            activeCount: 0,
-            archivedCount: 0,
-            expungedCount: 1,
-        });
-        expect(readFileSync(paths.log, "utf8")).toBe("");
-        expect(readActive(paths)).toEqual([]);
-    });
+test("redacting a missing decision expunges no event", () => {
+    const root = mkdtempSync(join(tmpdir(), "decision-"));
+    try {
+        appendEvent(root, "project", createReference("redact", "missing"));
+        expect(compactDecisions(root, "project")).toEqual({activeCount: 0, archivedCount: 0, expungedCount: 0});
+    } finally {
+        rmSync(root, {recursive: true, force: true});
+    }
 });

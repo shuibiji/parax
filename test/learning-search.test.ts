@@ -2,7 +2,8 @@
  * @fileoverview 通过隔离子进程验证经验检索的参数解析与筛选语义
  */
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
-import {chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {chmodSync, mkdtempSync, rmSync} from "node:fs";
+import {writePlanning} from "../lib/plan-artifact";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -53,7 +54,6 @@ function search(...args: string[]): Array<Record<string, unknown>> {
 beforeAll(() => {
     HOME = mkdtempSync(join(tmpdir(), "parax-search-test-"));
     DIR = join(HOME, ".parax", "projects", SLUG);
-    mkdirSync(DIR, {recursive: true});
     const rows = [
         {type: "pitfall", key: "race-window", insight: "watcher lags writes by a second", confidence: 9, source: "user-stated", skill: "plan", trusted: true, ts: daysAgo(2)},
         {type: "pattern", key: "batch-probe", insight: "inspect watcher dependencies before editing", confidence: 7, source: "user-stated", skill: "implement", trusted: true, ts: daysAgo(3)},
@@ -64,11 +64,22 @@ beforeAll(() => {
         {type: "tool", key: "dual-voice", insight: "both models flagged it", confidence: 7, source: "cross-model", files: ["scripts/resolvers/gen-outside-voice.ts"], trusted: false, ts: daysAgo(90)},
         {type: "preference", key: "no-source", insight: "tabs over spaces here", confidence: 8, trusted: false, ts: daysAgo(90)},
     ];
-    writeFileSync(
-        join(DIR, "learnings.jsonl"),
-        `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`,
-    );
+    seed(rows);
 });
+
+/**
+ * 一次写入指定日期的检索样本
+ * @param rows 经验样本
+ */
+function seed(rows: object[]): void {
+    writePlanning(join(HOME, ".parax"), SLUG, (db, project, user, machine) => {
+        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+            project_id, category, topic_key, insight, confidence, source, skill_name, files_json, is_trusted)
+            SELECT value->>'$.key' || key, ?1, value->>'$.ts', ?1, value->>'$.ts', ?2, ?3, value->>'$.type',
+            value->>'$.key', value->>'$.insight', value->>'$.confidence', value->>'$.source', value->>'$.skill',
+            value->>'$.files', coalesce(value->>'$.trusted', 0) FROM json_each(?4)`, [user, machine, project, JSON.stringify(rows)]);
+    });
+}
 
 afterAll(() => {
     rmSync(HOME, {recursive: true, force: true});
@@ -139,7 +150,7 @@ describe("learning search semantics", () => {
         try {
             const result = runSearch();
             expect(result.status).not.toBe(0);
-            expect(result.stderr).toContain("learning: cannot read ledger");
+            expect(result.stderr).toContain("EACCES");
         } finally {
             chmodSync(DIR, 0o755);
         }
@@ -152,70 +163,19 @@ describe("learning search semantics", () => {
     });
 });
 
-describe("learning visibility and score defaults", () => {
-    test("selects before filtering and handles sparse scores sources and future dates", () => {
-        const file = join(DIR, "learnings.jsonl");
-        const original = readFileSync(file, "utf8");
-        const timestamp = "2026-01-01T00:00:00.000Z";
-        const rows = [
-            {type: "tool", key: "updated", insight: "obsolete-only", confidence: 10, ts: timestamp},
-            {type: "tool", key: "updated", insight: "current-only", confidence: 6, ts: timestamp},
-            {type: "pattern", key: "future", insight: "future", confidence: 8, source: "observed", ts: daysAgo(-60)},
-            {type: "tool", key: "missing-score", insight: "missing"},
-            {type: "tool", key: "zero-score", confidence: 0},
-            {type: "custom", key: "unknown-source", confidence: 8, source: "legacy", ts: daysAgo(365)},
-            {type: "tool", key: "default-decay", source: "observed", ts: daysAgo(60)},
-            {type: "tool", key: "floor", confidence: 1, source: "inferred", ts: daysAgo(365)},
-            {type: "tool", key: "before-period", confidence: 7, source: "observed", ts: daysAgo(29)},
-            {type: "tool", key: "newer-tie", confidence: 6, ts: "2026-02-01T00:00:00.000Z"},
-            {type: "tool", key: "beyond-limit", confidence: 1},
-            {type: "tool", key: "older-tie", confidence: 6, ts: "2026-01-01T00:00:00.000Z"},
-        ];
-        try {
-            writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\ninvalid\n");
-            const hits = search("--limit", "100");
-            expect(hits).toHaveLength(11);
-            expect(search("--query", "obsolete-only")).toEqual([]);
-            expect(search("--query", "CURRENT-ONLY")[0]?.key).toBe("updated");
-            const scores = Object.fromEntries(hits.map((row) => [row.key, row._effectiveConfidence]));
-            expect(scores).toMatchObject({future: 8, "missing-score": 5, "zero-score": 5,
-                "unknown-source": 8, "default-decay": 3, floor: 0, "before-period": 7});
-            const keys = hits.map((row) => row.key);
-            expect(keys.indexOf("newer-tie")).toBeLessThan(keys.indexOf("older-tie"));
-            expect(search("--limit", "2")).toEqual(hits.slice(0, 2));
-            expect(search()).toEqual(hits.slice(0, 10));
-        } finally {
-            writeFileSync(file, original);
-        }
-    });
-});
-
-describe("chronological learning timestamps", () => {
-    test("selects and ranks equivalent timestamp spellings by time", () => {
-        const file = join(DIR, "learnings.jsonl");
-        const original = readFileSync(file, "utf8");
-        const rows = [
-            {type: "tool", key: "same", insight: "older", confidence: 2, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00Z"},
-            {type: "tool", key: "same", insight: "newer", confidence: 9, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00.001Z"},
-            {type: "pattern", key: "older-distinct", insight: "older item", confidence: 7, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00Z"},
-            {type: "pattern", key: "newer-distinct", insight: "newer item", confidence: 7, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00.001Z"},
-            {type: "preference", key: "same-instant", insight: "first spelling", confidence: 3, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00Z"},
-            {type: "preference", key: "same-instant", insight: "later spelling", confidence: 6, source: "user-stated", trusted: true, ts: "2026-05-01T00:00:00.000+00:00"},
-        ];
-        try {
-            writeFileSync(file, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
-            const hits = search();
-            expect(hits.find((row) => row.key === "same")?.insight).toBe("newer");
-            expect(hits.find((row) => row.key === "same-instant")?.insight).toBe("later spelling");
-            const keys = hits.map((row) => row.key);
-            expect(keys.indexOf("newer-distinct")).toBeLessThan(keys.indexOf("older-distinct"));
-            const stats = Bun.spawnSync(["bun", "bin/parax-learning.ts", "stats"], {
-                cwd: ROOT, env: {...process.env, HOME, TMPDIR: HOME, PARAX_PROJECT_SLUG: SLUG, PARAX_STATE_ROOT: join(HOME, ".parax")}, stdout: "pipe", stderr: "pipe",
-            });
-            expect(stats.exitCode, stats.stderr.toString()).toBe(0);
-            expect(JSON.parse(stats.stdout.toString())).toMatchObject({rawCount: 6, visibleCount: 4, averageConfidence: 7.3});
-        } finally {
-            writeFileSync(file, original);
-        }
-    });
+test("selects before filtering, breaks ties by insertion order and clamps decay", () => {
+    const item = {type: "tool", key: "updated", insight: "obsolete-only", confidence: 10, ts: daysAgo(1)};
+    seed([item, {...item, insight: "current-only", confidence: 6},
+        {...item, key: "future", insight: "future", confidence: 8, source: "observed", ts: daysAgo(-60)},
+        {...item, key: "unknown-source", source: "legacy", confidence: 8, insight: "custom", ts: daysAgo(365)},
+        {...item, key: "floor", insight: "old", confidence: 1, source: "inferred", ts: daysAgo(365)},
+        {...item, key: "before-period", insight: "fresh", confidence: 7, source: "observed", ts: daysAgo(29)}]);
+    const hits = search("--limit", "100");
+    expect(hits).toHaveLength(12);
+    expect(search("--query", "obsolete-only")).toEqual([]);
+    expect(search("--query", "CURRENT-ONLY")[0]?.key).toBe("updated");
+    const scores = Object.fromEntries(hits.map((row) => [row.key, row._effectiveConfidence]));
+    expect(scores).toMatchObject({future: 8, "unknown-source": 8, floor: 0, "before-period": 7});
+    expect(search("--limit", "2")).toEqual(hits.slice(0, 2));
+    expect(search()).toEqual(hits.slice(0, 10));
 });

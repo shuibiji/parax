@@ -6,6 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathS
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {ensureProject, withAccountDb} from "../lib/db";
+import {readPlanning} from "../lib/plan-artifact";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {projectDir, sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
@@ -384,15 +385,17 @@ describe("project directories", () => {
         expect(decided.code, decided.err).toBe(0);
 
         expect(readdirSync(join(fx.state, "projects"))).toEqual([slug]);
-        const names = readdirSync(project);
-        for (const written of [
-            /^tasks-plan-review-\d{8}-\d{6}\.jsonl$/,
-            /^main-autoplan-restore-\d{8}-\d{6}\.md$/,
-            /^codex-session\.json$/,
-            /^decisions\.jsonl$/,
-        ]) {
-            expect(names.some((name) => written.test(name)), String(written)).toBe(true);
-        }
+        expect(readdirSync(project)).toContain("codex-session.json");
+        const runId = tasks.out.match(/^PHASE_TASKS_PUBLISHED=(.+)$/m)![1]!;
+        const restoreId = restore.out.match(/^RESTORE_FILE=(.+)$/m)![1]!;
+        const decisionId = JSON.parse(decided.out).id;
+        expect(readPlanning(fx.state, slug, (db, projectId) => db.query(`
+            SELECT t.phase, r.branch, d.decision FROM parax_phase_tasks t
+            JOIN parax_plan_restores r ON r.project_id = t.project_id AND r.plan_id = t.plan_id
+            JOIN parax_decisions d ON d.project_id = t.project_id
+            WHERE t.project_id = ? AND t.run_id = ? AND r.id = ? AND d.id = ?`)
+            .get(projectId, runId, restoreId, decisionId)))
+            .toEqual({phase: "plan-review", branch: "main", decision: "Keep one project directory"});
     });
 });
 

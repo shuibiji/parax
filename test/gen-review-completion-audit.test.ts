@@ -3,11 +3,12 @@
  */
 import {describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
 import {getHostConfig} from "../hosts";
+import {withProjectDb, withProjectDbReadOnly} from "../lib/db";
 import {renderTemplate} from "../scripts/gen-skill-docs.ts";
 import {applyPathRewrites} from "../scripts/host-docs.ts";
 import {RESOLVERS} from "../scripts/resolvers";
@@ -393,7 +394,7 @@ test("preserves learning log arguments and input with a spaced installation path
 });
 
 
-test.each(["invalid JSON", "unwritable ledger"] as const)("keeps prior learnings and continues an independent command after %s", (failure) => {
+test.each(["invalid JSON", "database write failure"] as const)("keeps prior learnings and continues an independent command after %s", (failure) => {
     const home = mkdtempSync(join(tmpdir(), "parax-audit-learning-"));
     try {
         const root = join(import.meta.dir, "..");
@@ -406,26 +407,27 @@ test.each(["invalid JSON", "unwritable ledger"] as const)("keeps prior learnings
             .replace("<kebab-summary>", "retained-learning");
         const saved = spawnSync("bash", ["-c", command], {cwd: home, env, encoding: "utf8"});
         expect(saved.status, saved.stderr).toBe(0);
-        const projects = join(home, ".parax", "projects");
-        const ledger = join(projects, readdirSync(projects)[0]!, "learnings.jsonl");
-        const before = readFileSync(ledger, "utf8");
-        expect(before).toContain('"plan-delivery-gap-retained-learning"');
-        try {
-            let failedCommand = command;
-            if (failure === "invalid JSON") {
-                const input = command.match(/^({.+})$/m)![1]!;
-                failedCommand = command.replace(input, input.slice(0, -1));
-            } else {
-                chmodSync(ledger, 0o444);
-            }
-            const result = spawnSync("bash", ["-c", `${failedCommand}\nlog_status=$?\nprintf '%s\\n' INDEPENDENT_STEP\nexit "$log_status"`], {cwd: home, env, encoding: "utf8"});
-            expect(result.status).toBeGreaterThan(0);
-            expect(result.stderr).toContain(failure === "invalid JSON" ? "learning: invalid JSON" : "EACCES");
-            expect(readFileSync(ledger, "utf8")).toBe(before);
-            expect(result.stdout).toContain("INDEPENDENT_STEP");
-        } finally {
-            chmodSync(ledger, 0o600);
+        const state = join(home, ".parax");
+        const slug = readdirSync(join(state, "projects"))[0]!;
+        /**
+         * 读取项目库内的完整经验记录
+         */
+        const learnings = () => withProjectDbReadOnly(state, slug, (db) => db.query("SELECT * FROM parax_learnings").all());
+        const before = learnings();
+        expect(before).toEqual([expect.objectContaining({topic_key: "plan-delivery-gap-retained-learning"})]);
+        let failedCommand = command;
+        if (failure === "invalid JSON") {
+            const input = command.match(/^({.+})$/m)![1]!;
+            failedCommand = command.replace(input, input.slice(0, -1));
+        } else {
+            withProjectDb(state, slug, (db) => db.exec(`CREATE TRIGGER reject_learning BEFORE INSERT
+                ON parax_learnings BEGIN SELECT RAISE(ABORT, 'learning insert failed'); END`));
         }
+        const result = spawnSync("bash", ["-c", `${failedCommand}\nlog_status=$?\nprintf '%s\\n' INDEPENDENT_STEP\nexit "$log_status"`], {cwd: home, env, encoding: "utf8"});
+        expect(result.status).toBeGreaterThan(0);
+        expect(result.stderr).toContain(failure === "invalid JSON" ? "learning: invalid JSON" : "learning insert failed");
+        expect(learnings()).toEqual(before);
+        expect(result.stdout).toContain("INDEPENDENT_STEP");
     } finally {
         rmSync(home, {recursive: true, force: true});
     }

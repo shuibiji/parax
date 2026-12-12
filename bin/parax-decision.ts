@@ -11,13 +11,11 @@ import {
     createDecision,
     createReference,
     datamark,
-    decisionPaths,
     filterByScope,
     readActive,
-    supersedeDecision,
     type ActiveDecision,
 } from "../lib/decision-log.ts";
-import {paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // 读出决定时需要限制为普通数据的字段
@@ -123,30 +121,30 @@ function dispatchDecision(args: readonly string[]): number {
     const command = args[0] ?? "";
     try {
         assertAbsoluteStateRoot();
-        const paths = decisionPaths(paraxStateRoot(), safeSlug(deriveSlug()));
+        const root = paraxStateRoot();
+        const slug = deriveSlug();
         switch (command) {
             case "write": {
                 const event = eventFromInput();
-                appendEvent(paths, event);
+                appendEvent(root, slug, event);
                 output(event);
                 return 0;
             }
             case "supersede": {
                 const targetId = args[1] ?? "";
                 const replacement = eventFromInput();
-                replacement.supersedes = targetId;
-                supersedeDecision(paths, replacement, targetId);
+                appendEvent(root, slug, replacement, targetId);
                 output(replacement);
                 return 0;
             }
             case "redact": {
                 const event = createReference("redact", args[1] ?? "");
-                appendEvent(paths, event);
+                appendEvent(root, slug, event);
                 output(event);
                 return 0;
             }
             case "recent": {
-                const rows = filterByScope(readActive(paths), readContext(args.slice(1)))
+                const rows = filterByScope(readActive(root, slug), readContext(args.slice(1)))
                     .sort((left, right) => right.date.localeCompare(left.date))
                     .slice(0, 5);
                 output(datamarkRows(rows));
@@ -157,7 +155,7 @@ function dispatchDecision(args: readonly string[]): number {
                 if (!query) {
                     throw new Error("search query is required");
                 }
-                const rows = filterByScope(readActive(paths), readContext(args.slice(2)))
+                const rows = filterByScope(readActive(root, slug), readContext(args.slice(2)))
                     .filter((decision) => [
                         decision.decision,
                         decision.rationale,
@@ -169,10 +167,10 @@ function dispatchDecision(args: readonly string[]): number {
                 return 0;
             }
             case "read-active":
-                output(datamarkRows(readActive(paths)));
+                output(datamarkRows(readActive(root, slug)));
                 return 0;
             case "compact":
-                output(compactDecisions(paths));
+                output(compactDecisions(root, slug));
                 return 0;
             default:
                 throw new Error(

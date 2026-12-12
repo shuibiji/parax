@@ -208,17 +208,17 @@ describe("Codex generated state commands", () => {
     test.each(["CODEX_MODE", "CODEX_TIMEOUT_MS"])("missing %s leaves the learning ledger untouched", (missing) => {
         const result = execute(ENTRY, "### Actual timeout learning", {CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000", [missing]: ""});
         expect(result.code).not.toBe(0);
-        expect(existsSync(join(state, "projects", "codex-flow", "learnings.jsonl"))).toBe(false);
+        expect(existsSync(state)).toBe(false);
     });
 
     test("a timeout appends a writer-owned observed learning", () => {
         const result = execute(ENTRY, "### Actual timeout learning", {CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000"});
         expect(result.code, result.stderr).toBe(0);
-        const records = readFileSync(join(state, "projects", "codex-flow", "learnings.jsonl"), "utf8").trim().split("\n");
+        const records = projectRows(join(state, "projects", "codex-flow"), "SELECT * FROM parax_learnings");
         expect(records).toHaveLength(1);
-        expect(JSON.parse(records[0]!)).toMatchObject({type: "operational", confidence: 8, source: "observed", skill: "codex", trusted: false,
+        expect(records[0]).toMatchObject({category: "operational", confidence: 8, source: "observed", skill_name: "codex", is_trusted: 0,
             insight: "Codex timed out during review after 330000ms"});
-        expect(JSON.parse(records[0]!).ts).toMatch(/\.\d{3}Z$/);
+        expect(records[0]!.created_at).toMatch(/\.\d{3}Z$/);
     });
 
     test("an unverified Review writes zero findings and strictly reads the branch record", () => {

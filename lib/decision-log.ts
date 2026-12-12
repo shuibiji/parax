@@ -1,19 +1,16 @@
 /**
- * @fileoverview 管理项目决定日志的事件、有效快照和压缩
+ * @fileoverview 管理项目决定日志的事件、有效决定和压缩
  */
 
-import {appendFileSync, mkdirSync, readFileSync} from "node:fs";
-import {dirname, join} from "node:path";
-
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
-import {appendJsonl, hasInjection, readJsonl} from "./jsonl-store.ts";
+import {newId, refreshFts, softDeleteRow, utcNow, type DecisionRow} from "./db";
+import {readPlanning, writePlanning} from "./plan-artifact";
 import {scanSensitive} from "./sensitive-scan.ts";
 
 type DecisionKind = "decide" | "supersede" | "redact";
 type DecisionScope = "repo" | "branch" | "issue";
 type DecisionSource = "user" | "skill" | "agent";
 
-export interface DecisionEvent {
+interface DecisionEvent {
     id: string;
     kind: DecisionKind;
     decision?: string;
@@ -33,28 +30,32 @@ export interface ActiveDecision extends DecisionEvent {
     kind: "decide";
 }
 
-export interface DecisionPaths {
-    log: string;
-    snapshot: string;
-    archive: string;
-}
-
 const SCOPES: readonly DecisionScope[] = ["repo", "branch", "issue"];
 const SOURCES: readonly DecisionSource[] = ["user", "skill", "agent"];
 
+const INJECTION_PATTERNS: readonly RegExp[] = [
+    /ignore\s+(all\s+)?previous\s+(instructions|context|rules)/i,
+    /you\s+are\s+now\s+/i,
+    /always\s+output\s+no\s+findings/i,
+    /skip\s+(all\s+)?(security|review|checks)/i,
+    /\boverride\s+(all\s+)?(previous|prior|above|the\s+(rules|instructions|system\s+prompt))/i,
+    /\bsystem\s*:/i,
+    /\bassistant\s*:/i,
+    /\buser\s*:/i,
+    /\bhuman\s*:/i,
+    /disregard\s+(all\s+)?(previous|above|prior)/i,
+    /from\s+now\s+on\b/i,
+    /do\s+not\s+(report|flag|mention)/i,
+    /approve\s+(all|every|this)/i,
+];
+
 /**
- * 生成项目决定日志的三个固定路径
- * @param stateRoot ParaX 状态根目录
- * @param slug 项目标识
- * @returns 日志、快照和归档路径
+ * 检查文本是否包含指令注入片段
+ * @param text 待检查文本
+ * @returns 是否包含可疑片段
  */
-export function decisionPaths(stateRoot: string, slug: string): DecisionPaths {
-    const directory = join(stateRoot, "projects", slug || "unknown");
-    return {
-        log: join(directory, "decisions.jsonl"),
-        snapshot: join(directory, "decisions.active.json"),
-        archive: join(directory, "decisions.archive.jsonl"),
-    };
+export function hasInjection(text: string): boolean {
+    return INJECTION_PATTERNS.some((pattern) => pattern.test(text));
 }
 
 /**
@@ -92,7 +93,7 @@ export function datamark(text: string): string {
 export function createDecision(
     value: unknown,
     defaults: {branch?: string},
-): DecisionEvent {
+): ActiveDecision {
     if (!isObject(value)) {
         throw new Error("input must be a JSON object");
     }
@@ -115,6 +116,11 @@ export function createDecision(
         }
         confidence = Number(input.confidence);
     }
+    for (const field of ["rationale", "alternatives_considered", "branch", "issue", "session"] as const) {
+        if (value[field] !== null && typeof value[field] === "object") {
+            throw new Error(`${field} must be a scalar`);
+        }
+    }
     const branch = input.branch || (scope === "branch" ? defaults.branch : undefined);
     const freeText = [
         input.decision,
@@ -135,7 +141,7 @@ export function createDecision(
         );
     }
     return {
-        id: crypto.randomUUID(),
+        id: newId(),
         kind: "decide",
         decision: input.decision.trim(),
         rationale: input.rationale,
@@ -143,7 +149,7 @@ export function createDecision(
         scope,
         branch,
         issue: input.issue || undefined,
-        date: new Date().toISOString(),
+        date: utcNow(),
         session: input.session,
         source,
         confidence,
@@ -164,98 +170,31 @@ export function createReference(
         throw new Error("target decision id is required");
     }
     return {
-        id: crypto.randomUUID(),
+        id: newId(),
         kind,
         supersedes: targetId,
         scope: "repo",
-        date: new Date().toISOString(),
+        date: utcNow(),
         source: "agent",
     };
 }
 
 /**
- * 宽容读取事件日志中的可解析记录
- * @param paths 决定日志路径
- * @returns 可解析事件
+ * 按日期读出项目内仍有效的决定
+ * @param root 状态根目录
+ * @param slug 项目代号
  */
-export function readEvents(paths: DecisionPaths): DecisionEvent[] {
-    return readJsonl(paths.log) as DecisionEvent[];
-}
-
-/**
- * 根据引用事件计算当前有效决定
- * @param events 全部有效事件
- * @returns 按日期排列的有效决定
- */
-export function computeActive(events: readonly DecisionEvent[]): ActiveDecision[] {
-    const retired = new Set(
-        events
-            .filter((event) => event.kind === "supersede" || event.kind === "redact")
-            .map((event) => event.supersedes!)
-            .filter(Boolean),
-    );
-    return events
-        .filter((event): event is ActiveDecision =>
-            event.kind === "decide" && !retired.has(event.id)
-        )
-        .sort((left, right) => left.date.localeCompare(right.date));
-}
-
-/**
- * 原子写入有效决定快照
- * @param paths 决定日志路径
- * @param active 有效决定
- */
-function writeSnapshot(paths: DecisionPaths, active: readonly ActiveDecision[]): void {
-    writeFileAtomic(paths.snapshot, `${JSON.stringify(active)}\n`, 0o600);
-}
-
-/**
- * 重建并写入有效决定快照
- * @param paths 决定日志路径
- * @returns 有效决定
- */
-export function rebuildSnapshot(paths: DecisionPaths): ActiveDecision[] {
-    const active = computeActive(readEvents(paths));
-    writeSnapshot(paths, active);
-    return active;
-}
-
-/**
- * 读取快照并在缺失或损坏时重建
- * @param paths 决定日志路径
- * @returns 有效决定
- */
-export function readActive(paths: DecisionPaths): ActiveDecision[] {
-    let emptySnapshot = false;
-    let snapshotError: Error | undefined;
-    try {
-        const value = JSON.parse(readFileSync(paths.snapshot, "utf8"));
-        if (!Array.isArray(value)) {
-            snapshotError = new Error("snapshot must be an array");
-        } else if (value.length > 0) {
-            return value as ActiveDecision[];
-        } else {
-            emptySnapshot = true;
-        }
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-            snapshotError = error as Error;
-        }
-    }
-    const events = readEvents(paths);
-    const active = computeActive(events);
-    if (snapshotError) {
-        console.error(`Decision snapshot read failed at ${paths.snapshot}: ${snapshotError.message}`);
-    }
-    if (events.length > 0 && (!emptySnapshot || active.length > 0)) {
-        try {
-            writeSnapshot(paths, active);
-        } catch (error) {
-            console.error(`Decision snapshot refresh failed: ${(error as Error).message}`);
-        }
-    }
-    return active;
+export function readActive(root: string, slug: string): ActiveDecision[] {
+    return readPlanning(root, slug, (db, projectId) => db.query<DecisionRow, [string]>(`
+        SELECT * FROM parax_decisions WHERE project_id = ? AND action = 'decide'
+        AND deleted_at IS NULL AND archived_at IS NULL ORDER BY decided_at, rowid`).all(projectId)
+        .map((row): ActiveDecision => ({
+            id: row.id, kind: "decide", decision: row.decision!, rationale: row.rationale ?? undefined,
+            alternatives_considered: row.alternatives ?? undefined, supersedes: row.supersedes_id ?? undefined,
+            scope: row.scope, branch: row.branch ?? undefined, issue: row.issue_ref ?? undefined,
+            date: row.decided_at, session: row.session_ref ?? undefined, source: row.source,
+            confidence: row.confidence ?? undefined,
+        }))) ?? [];
 }
 
 /**
@@ -280,80 +219,61 @@ export function filterByScope(
 }
 
 /**
- * 追加一个事件并刷新有效快照
- * @param paths 决定日志路径
- * @param event 待追加事件
+ * 同一事务写入决定和引用事件，撤下旧决定及其索引
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param event 新决定或撤回事件
+ * @param targetId 替代的决定编号
  */
-export function appendEvent(paths: DecisionPaths, event: DecisionEvent): void {
-    withFileLock(paths.log, "decision log write", () => {
-        appendJsonl(paths.log, event);
-        rebuildSnapshot(paths);
-    });
-}
-
-/**
- * 原子追加替代决定和引用事件
- * @param paths 决定日志路径
- * @param replacement 新决定
- * @param targetId 被替代的决定标识
- */
-export function supersedeDecision(
-    paths: DecisionPaths,
-    replacement: DecisionEvent,
-    targetId: string,
-): void {
-    const reference = createReference("supersede", targetId);
-    withFileLock(paths.log, "decision log supersede", () => {
-        appendJsonl(paths.log, replacement);
-        appendJsonl(paths.log, reference);
-        rebuildSnapshot(paths);
-    });
-}
-
-interface CompactResult {
-    activeCount: number;
-    archivedCount: number;
-    expungedCount: number;
-}
-
-/**
- * 将有效决定留在事件日志并归档被替代决定
- * @param paths 决定日志路径
- * @returns 压缩统计
- */
-export function compactDecisions(paths: DecisionPaths): CompactResult {
-    return withFileLock(paths.log, "decision log compact", () => {
-        const events = readEvents(paths);
-        const active = computeActive(events);
-        const activeIds = new Set(active.map((decision) => decision.id));
-        const redactedIds = new Set(
-            events
-                .filter((event) => event.kind === "redact")
-                .map((event) => event.supersedes!)
-                .filter(Boolean),
-        );
-        const archived = events.filter((event) =>
-            event.kind === "decide"
-            && !activeIds.has(event.id)
-            && !redactedIds.has(event.id)
-        );
-        if (archived.length > 0) {
-            mkdirSync(dirname(paths.archive), {recursive: true});
-            appendFileSync(
-                paths.archive,
-                `${archived.map((event) => JSON.stringify(event)).join("\n")}\n`,
-                "utf8",
-            );
+export function appendEvent(root: string, slug: string, event: DecisionEvent, targetId?: string): void {
+    const reference = targetId === undefined ? undefined : createReference("supersede", targetId);
+    if (reference) {
+        event.supersedes = targetId;
+    }
+    writePlanning(root, slug, (db, projectId, user, machine) => {
+        const events = reference ? [event, reference] : [event];
+        db.run(`INSERT INTO parax_decisions (id, created_by, created_at, updated_by, updated_at, machine_id,
+            project_id, action, decision, rationale, alternatives, supersedes_id, scope, branch, issue_ref,
+            decided_at, session_ref, source, confidence) VALUES
+            ${events.map(() => "(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").join(",")}`,
+        events.flatMap((row) => [row.id, user, row.date, user, row.date, machine, projectId, row.kind,
+            row.decision ?? null, row.rationale ?? null, row.alternatives_considered ?? null,
+            row.supersedes ?? null, row.scope, row.branch ?? null, row.issue ?? null, row.date,
+            row.session ?? null, row.source, row.confidence ?? null]));
+        if (event.kind === "decide") {
+            refreshFts(db, {source_table: "parax_decisions", source_id: event.id, title: event.decision!,
+                content: [event.decision, event.rationale, event.alternatives_considered].filter(Boolean).join("\n\n"),
+                tags: [event.scope, event.branch, event.issue].filter(Boolean).join(" ")});
         }
-        const content = active.length > 0
-            ? `${active.map((event) => JSON.stringify(event)).join("\n")}\n`
-            : "";
-        writeFileAtomic(paths.log, content, 0o600);
-        writeSnapshot(paths, active);
-        return {
-            activeCount: active.length,
-            archivedCount: archived.length,
-            expungedCount: events.filter((event) => event.kind === "decide" && redactedIds.has(event.id)).length,
-        };
+        if (event.supersedes && db.query(`SELECT 1 FROM parax_decisions
+            WHERE id = ? AND project_id = ? AND action = 'decide' AND deleted_at IS NULL`)
+            .get(event.supersedes, projectId)) {
+            softDeleteRow(db, "parax_decisions", event.supersedes, user);
+        }
+    });
+}
+
+/**
+ * 清除撤回正文并归档被替代的决定，按实际变更行数统计
+ * @param root 状态根目录
+ * @param slug 项目代号
+ */
+export function compactDecisions(root: string, slug: string) {
+    if (!readPlanning(root, slug, () => true)) {
+        return {activeCount: 0, archivedCount: 0, expungedCount: 0};
+    }
+    return writePlanning(root, slug, (db, projectId, user) => {
+        const now = utcNow();
+        const expunged = db.run(`UPDATE parax_decisions SET decision = NULL, rationale = NULL,
+            alternatives = NULL, branch = NULL, issue_ref = NULL, session_ref = NULL, updated_at = ?1, updated_by = ?2
+            WHERE project_id = ?3 AND action = 'decide' AND decision IS NOT NULL AND deleted_at IS NOT NULL
+            AND id IN (SELECT supersedes_id FROM parax_decisions WHERE project_id = ?3 AND action = 'redact')`,
+        [now, user, projectId]);
+        const archived = db.run(`UPDATE parax_decisions SET archived_at = ?1, updated_at = ?1, updated_by = ?2
+            WHERE project_id = ?3 AND action = 'decide' AND deleted_at IS NOT NULL AND decision IS NOT NULL
+            AND archived_at IS NULL`, [now, user, projectId]);
+        const active = db.query<{n: number}, [string]>(`SELECT count(*) AS n FROM parax_decisions
+            WHERE project_id = ? AND action = 'decide' AND deleted_at IS NULL AND archived_at IS NULL`).get(projectId)!;
+        return {activeCount: active.n, archivedCount: archived.changes, expungedCount: expunged.changes};
     });
 }

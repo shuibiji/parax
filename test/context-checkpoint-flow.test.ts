@@ -1,18 +1,19 @@
 /**
- * @fileoverview 验证上下文保存的真实命令、Git 采集、文件追加和直接读取
+ * @fileoverview 验证上下文保存的真实命令、Git 采集、私有存档和直接读取
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
+import {chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
-import type {ContextCheckpoint, ContextCheckpointInput} from "../lib/context-checkpoint";
-import {canRevokeReads} from "./helpers/fs-caps.ts";
+import type {ContextCheckpoint} from "../lib/context-checkpoint";
+import {withProjectDb, withProjectDbReadOnly} from "../lib/db";
+
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
 
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
-
+type ContextCheckpointInput = Omit<ContextCheckpoint, "status" | "timestamp">;
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin/parax-context-checkpoint.ts");
 const TEMPLATE = join(ROOT, "skills/context-save/SKILL.md.tmpl");
@@ -35,10 +36,10 @@ interface SaveResult {
 }
 
 /**
- * 返回完整的检查点目录
+ * 返回项目库路径
  */
-function checkpointDir(): string {
-    return join(stateRoot, "projects", SLUG, "checkpoints");
+function checkpointDb(): string {
+    return join(stateRoot, "projects", SLUG, "index.db");
 }
 
 /**
@@ -146,12 +147,12 @@ beforeEach(() => {
     stateRoot = join(home, "state");
     preload = join(home, "clock-and-failure.ts");
     writeFileSync(preload, `/**
- * @fileoverview 为检查点子进程固定时间，并在指定文件操作处模拟失败
+ * @fileoverview 为子进程固定保存时间和重名后缀
  */
 import {mock} from "bun:test";
 const NativeDate = Date;
 /**
- * 仅固定无参数构造的保存时间，锁的等待时钟仍使用真实时间
+ * 固定无参数构造的保存时间
  */
 class FixtureDate extends NativeDate {
     /**
@@ -163,7 +164,6 @@ class FixtureDate extends NativeDate {
     }
 }
 globalThis.Date = FixtureDate;
-const fs = await import("node:fs");
 const stage = process.env.FIXTURE_FAULT;
 const cryptoModule = await import("node:crypto");
 const originalCrypto = {...cryptoModule};
@@ -171,21 +171,6 @@ let suffix = 0;
 if (stage === "collision") {
     mock.module("node:crypto", () => ({...originalCrypto, randomInt: () => suffix++}));
 }
-const original = {...fs};
-mock.module("node:fs", () => ({...original,
-    mkdirSync: (...args) => {
-        if (stage === "lock" && String(args[0]).endsWith(".checkpoint-write.lock")) {
-            throw new Error("Injected lock failure");
-        }
-        return original.mkdirSync(...args);
-    },
-    renameSync: (...args) => {
-        if (stage === "before-publish" && String(args[1]).endsWith(".md")) {
-            throw new Error("Injected before publication");
-        }
-        return original.renameSync(...args);
-    },
-}));
 `);
     git("init", "-q", "-b", "main");
     git("config", "user.email", "fixture@example.test");
@@ -224,35 +209,32 @@ describe("Context Save entry", () => {
         expect(codex).toContain('bun "${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-context-checkpoint.ts" save');
     });
 
-    test("uses the same project for both generated startup fragments and checkpoint commands", () => {
-        const template = readFileSync(TEMPLATE, "utf8");
-        const outputs = [
-            ["claude", renderTemplate(template, "context-save")],
-            ["codex", buildExternalSkill(getHostConfig("codex"), "context-save", TEMPLATE, ROOT, join(home, "generated")).files[0]!.content],
-        ] as const;
-        for (const [host, output] of outputs) {
-            const fragment = output.match(/## Preamble \(run first\)\n\n```bash\n([\s\S]*?)```/)?.[1];
-            expect(fragment).toBeDefined();
-            const slug = `selected-${host}`;
-            const env = {PARAX_ROOT: ROOT, PARAX_PROJECT_SLUG: slug, SLUG: "stale-project", PARAX_SESSION_KIND: "spawned"};
-            const startup = command(["bash", "-c", fragment!], env);
-            expect(startup.status, startup.stderr).toBe(0);
-            expect(fragment).toContain(`parax-preamble-start.ts" --host ${host}`);
-            expect(startup.stdout.split("\n").filter((line) => line.startsWith("SLUG:"))).toEqual([`SLUG: ${slug}`]);
-            const saved = save(input(), env);
-            expect(saved.path).toBe(join(stateRoot, "projects", slug, "checkpoints", "20260812-120000-authentication-refactor.md"));
-            for (const args of [["list"], ["list", "--all"]]) {
-                const listed = run(args, undefined, env);
-                expect(listed.status, listed.stderr).toBe(0);
-                expect(JSON.parse(listed.stdout).checkpoints.map((entry: {path: string}) => entry.path)).toEqual([saved.path]);
-            }
-            const opened = run(["read", saved.path], undefined, env);
-            expect(opened.status, opened.stderr).toBe(0);
-            expect(JSON.parse(opened.stdout)).toEqual({path: saved.path, checkpoint: saved.checkpoint});
-            const afterStartup = command(["bash", "-c", `${fragment}\nbun "$PARAX_ROOT/bin/parax-context-checkpoint.ts" list --all`], env);
-            expect(afterStartup.status, afterStartup.stderr).toBe(0);
-            expect(JSON.parse(afterStartup.stdout.split("\n").at(-1)!).checkpoints[0].path).toBe(saved.path);
-        }
+    test.each(["claude", "codex"] as const)("%s startup and checkpoint commands use the same project", (host) => {
+        const output = host === "claude"
+            ? renderTemplate(readFileSync(TEMPLATE, "utf8"), "context-save")
+            : buildExternalSkill(getHostConfig("codex"), "context-save", TEMPLATE, ROOT, join(home, "generated")).files[0]!.content;
+        const fragment = output.match(/## Preamble \(run first\)\n\n```bash\n([\s\S]*?)```/)?.[1];
+        expect(fragment).toBeDefined();
+        const slug = `selected-${host}`;
+        const env = {PARAX_ROOT: ROOT, PARAX_PROJECT_SLUG: slug, SLUG: "stale-project", PARAX_SESSION_KIND: "spawned"};
+        const startup = command(["bash", "-c", fragment!], env);
+        expect(startup.status, startup.stderr).toBe(0);
+        expect(fragment).toContain(`parax-preamble-start.ts" --host ${host}`);
+        expect(startup.stdout.split("\n").filter((line) => line.startsWith("SLUG:"))).toEqual([`SLUG: ${slug}`]);
+        const saved = save(input(), env);
+        expect(saved.path).toBe(join(stateRoot, "projects", slug, "index.db", "20260812-120000-authentication-refactor.md"));
+        const listed = run(["list"], undefined, env);
+        expect(listed.status, listed.stderr).toBe(0);
+        expect(JSON.parse(listed.stdout).checkpoints.map((entry: {path: string}) => entry.path)).toEqual([saved.path]);
+        const all = run(["list", "--all"], undefined, env);
+        expect(all.status, all.stderr).toBe(0);
+        expect(JSON.parse(all.stdout).checkpoints.map((entry: {path: string}) => entry.path)).toEqual([saved.path]);
+        const opened = run(["read", saved.path], undefined, env);
+        expect(opened.status, opened.stderr).toBe(0);
+        expect(JSON.parse(opened.stdout)).toEqual({path: saved.path, checkpoint: saved.checkpoint});
+        const afterStartup = command(["bash", "-c", `${fragment}\nbun "$PARAX_ROOT/bin/parax-context-checkpoint.ts" list --all`], env);
+        expect(afterStartup.status, afterStartup.stderr).toBe(0);
+        expect(JSON.parse(afterStartup.stdout.split("\n").at(-1)!).checkpoints[0].path).toBe(saved.path);
         expect(existsSync(join(stateRoot, "projects", "stale-project"))).toBe(false);
     });
 
@@ -372,13 +354,13 @@ describe("Context Save entry", () => {
 describe("Context checkpoint writer", () => {
     test("renders private canonical metadata with optional duration and exact user content", () => {
         const result = save(input({session_duration_s: 125, files_modified: ["z.ts", "a.ts", "z.ts"]}));
-        expect(result.path).toBe(join(checkpointDir(), "20260812-120000-authentication-refactor.md"));
+        expect(result.path).toBe(join(checkpointDb(), "20260812-120000-authentication-refactor.md"));
         expect(result.checkpoint).toEqual({...input(), files_modified: ["a.ts", "z.ts"], session_duration_s: 125, status: "in-progress", timestamp: INSTANT});
-        const text = readFileSync(result.path, "utf8");
+        const text = withProjectDbReadOnly(stateRoot, SLUG, (db) =>
+            db.query<{content: string}, []>("SELECT content FROM parax_checkpoints").get()!.content)!;
         expect(text.startsWith('---\nstatus: in-progress\nbranch: "main"\ntimestamp: "2026-08-12T12:00:00.000Z"\nsession_duration_s: 125\nfiles_modified:\n  - "a.ts"\n  - "z.ts"\n---\n')).toBe(true);
-        expect(lstatSync(result.path).mode & 0o777).toBe(0o600);
-        expect(lstatSync(checkpointDir()).mode & 0o777).toBe(0o700);
-        expect(lstatSync(join(checkpointDir(), "..")).mode & 0o777).toBe(0o700);
+        expect(lstatSync(checkpointDb()).mode & 0o777).toBe(0o600);
+        expect(lstatSync(join(checkpointDb(), "..")).mode & 0o777).toBe(0o700);
         expect(JSON.parse(run(["read", result.path]).stdout)).toEqual({path: result.path, checkpoint: result.checkpoint});
     });
 
@@ -390,71 +372,58 @@ describe("Context checkpoint writer", () => {
         expect(result.path).toMatch(/\/\d{8}-\d{6}-authentication-refactor\.md$/);
     });
 
-    test("sanitizes only the filename fragment and preserves the original title", () => {
-        for (const [title, slug] of [
-            ["Wintermute Progress", "wintermute-progress"], ["foo   bar\t\tbaz", "foo-bar-baz"],
-            ["v1.0.1-release-notes", "v1.0.1-release-notes"], ["a".repeat(200), "a".repeat(60)],
-            ["认证流程", "untitled"], ["../../../etc/passwd", "......etcpasswd"],
-            ["Résümé cleanup", "rsm-cleanup"], ["$(printf injected) ; note", "printf-injected--note"],
-        ] as const) {
-            const result = save(input({title}));
-            expect(basename(result.path)).toBe(`20260812-120000-${slug}.md`);
-            expect(result.checkpoint.title).toBe(title);
-        }
+    test.each([
+        ["Wintermute Progress", "wintermute-progress"], ["foo   bar\t\tbaz", "foo-bar-baz"],
+        ["v1.0.1-release-notes", "v1.0.1-release-notes"], ["a".repeat(200), "a".repeat(60)],
+        ["认证流程", "untitled"], ["../../../etc/passwd", "......etcpasswd"],
+        ["Résümé cleanup", "rsm-cleanup"], ["$(printf injected) ; note", "printf-injected--note"],
+    ] as const)("preserves the title %s and uses the filename fragment %s", (title, slug) => {
+        const result = save(input({title}));
+        expect(basename(result.path)).toBe(`20260812-120000-${slug}.md`);
+        expect(result.checkpoint.title).toBe(title);
         expect(existsSync(join(workdir, "injected"))).toBe(false);
     });
 
-    test("appends identical and different saves in the same second without changing earlier files", () => {
+    test("appends identical and different saves in the same second without changing earlier rows", () => {
         const first = save();
-        const old = readFileSync(first.path);
+        const old = run(["read", first.path]);
+        expect(old.status, old.stderr).toBe(0);
         const repeated = save();
         const changed = save(input({summary: "A different saved state."}));
         expect(repeated.changed).toBe(true);
         expect(changed.changed).toBe(true);
         expect(new Set([first.path, repeated.path, changed.path]).size).toBe(3);
         expect(repeated.path).toMatch(/authentication-refactor-[a-z0-9]{4}\.md$/);
-        expect(readFileSync(first.path)).toEqual(old);
-    });
-
-    test("preserves corrupt directory and dangling-link collisions without reading their contents", () => {
-        mkdirSync(checkpointDir(), {recursive: true});
-        const path = join(checkpointDir(), "20260812-120000-authentication-refactor.md");
-        writeFileSync(path, "corrupt\n");
-        expect(save().path).not.toBe(path);
-        expect(readFileSync(path, "utf8")).toBe("corrupt\n");
-        rmSync(path);
-        mkdirSync(path);
-        expect(save().path).not.toBe(path);
-        expect(lstatSync(path).isDirectory()).toBe(true);
-        rmSync(path, {recursive: true});
-        symlinkSync(join(home, "missing-target"), path);
-        expect(save().path).not.toBe(path);
-        expect(lstatSync(path).isSymbolicLink()).toBe(true);
+        const current = run(["read", first.path]);
+        expect(current.status, current.stderr).toBe(0);
+        expect(current.stdout).toEqual(old.stdout);
     });
 
     test("allocates another suffix when the generated suffix is already occupied", () => {
-        mkdirSync(checkpointDir(), {recursive: true});
-        const base = join(checkpointDir(), "20260812-120000-authentication-refactor");
-        writeFileSync(`${base}.md`, "base occupied");
-        writeFileSync(`${base}-0000.md`, "suffix occupied");
+        save();
+        const base = join(checkpointDb(), "20260812-120000-authentication-refactor");
+        expect(save(input(), {FIXTURE_FAULT: "collision"}).path).toBe(`${base}-0000.md`);
         const result = save(input(), {FIXTURE_FAULT: "collision"});
         expect(result.path).toBe(`${base}-0001.md`);
-        expect(readFileSync(`${base}.md`, "utf8")).toBe("base occupied");
-        expect(readFileSync(`${base}-0000.md`, "utf8")).toBe("suffix occupied");
+        expect(JSON.parse(run(["list"]).stdout).checkpoints.map((item: {path: string}) => item.path))
+            .toEqual([`${base}.md`, `${base}-0001.md`, `${base}-0000.md`]);
     });
 
     test("serializes concurrent saves into distinct complete records", async () => {
-        const children = [input(), input()].map((body) => Bun.spawn([process.execPath, "--preload", preload, CLI, "save", inputFile(body)], {
+        /**
+         * 启动独立的存档进程
+         */
+        const start = () => Bun.spawn([process.execPath, "--preload", preload, CLI, "save", inputFile(input())], {
             cwd: workdir, env: environment(), stdin: "ignore", stdout: "pipe", stderr: "pipe",
-        }));
+        });
+        const children = [start(), start()];
         const results = await Promise.all(children.map(async (child) => ({status: await child.exited, stdout: await new Response(child.stdout).text(), stderr: await new Response(child.stderr).text()})));
         expect(results.map((result) => result.status), results.map((result) => result.stderr).join("\n")).toEqual([0, 0]);
         const paths = results.map((result) => (JSON.parse(result.stdout) as SaveResult).path);
         expect(new Set(paths).size).toBe(2);
-        expect(readdirSync(checkpointDir()).filter((name) => name.endsWith(".md"))).toHaveLength(2);
-        for (const path of paths) {
-            expect(run(["read", path]).status).toBe(0);
-        }
+        expect(JSON.parse(run(["list"]).stdout).checkpoints).toHaveLength(2);
+        expect(run(["read", paths[0]!]).status).toBe(0);
+        expect(run(["read", paths[1]!]).status).toBe(0);
     });
 
     test("rejects invalid input bytes types and sizes without publishing", () => {
@@ -466,95 +435,64 @@ describe("Context checkpoint writer", () => {
             expect(result.stdout).toBe("");
         }
         expect(run(["save", home]).status).not.toBe(0);
-        expect(existsSync(checkpointDir())).toBe(false);
+        expect(existsSync(stateRoot)).toBe(false);
     });
 
-    test("accepts JSON whitespace and follows a link to a regular input", () => {
+    test.each(["", "\n\n", "\r\n"])("accepts JSON suffix %# through a link to a regular input", (suffix) => {
         const path = join(home, "input");
         const linked = join(home, "linked-input");
         symlinkSync(path, linked);
-        for (const suffix of ["", "\n\n", "\r\n"]) {
-            writeFileSync(path, JSON.stringify(input()) + suffix);
-            const result = run(["save", linked]);
-            expect(result.status, result.stderr).toBe(0);
-            expect(JSON.parse(result.stdout).checkpoint).toMatchObject(input());
-        }
+        writeFileSync(path, JSON.stringify(input()) + suffix);
+        const result = run(["save", linked]);
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout).checkpoint).toMatchObject(input());
     });
 
-    test("reports lock and publication failures without creating a record", () => {
-        for (const stage of ["lock", "before-publish"]) {
-            const root = join(home, stage);
-            const result = run(["save"], input(), {PARAX_STATE_ROOT: root, FIXTURE_FAULT: stage});
-            expect(result.status).not.toBe(0);
-            expect(result.stdout).toBe("");
-            expect(result.stderr).toContain("Injected");
-            const directory = join(root, "projects", SLUG, "checkpoints");
-            const files = readdirSync(directory).filter((name) => name.endsWith(".md"));
-            expect(files).toEqual([]);
-        }
+    test("rolls back a save when indexing fails", () => {
+        const first = save();
+        withProjectDb(stateRoot, SLUG, (db) => db.exec("DROP TABLE parax_search_fts"));
+        const result = run(["save"], input());
+        expect(result.status).toBe(2);
+        expect(result.stdout).toBe("");
+        expect(result.stderr).toContain("parax_search_fts");
+        expect(JSON.parse(run(["list"]).stdout).checkpoints).toMatchObject([{path: first.path}]);
     });
 });
 
 describe("Context checkpoint list and read", () => {
-    test("orders by filename instead of mtime and filters only readable records by branch", () => {
+    test("orders by checkpoint key and filters only readable records by branch", () => {
         const first = save(input({title: "Earlier main"}));
         const second = save(input({branch: "other", title: "Later other"}), {FIXTURE_TIME: "2026-08-12T12:01:00.000Z"});
-        utimesSync(first.path, new Date("2030-01-01"), new Date("2030-01-01"));
-        utimesSync(second.path, new Date("2020-01-01"), new Date("2020-01-01"));
-        writeFileSync(join(checkpointDir(), "broken.md"), "not a checkpoint\n");
+        const broken = save(input({title: "Broken"}));
+        withProjectDb(stateRoot, SLUG, (db) => db.run("UPDATE parax_checkpoints SET content = '' WHERE title = 'Broken'"));
         const all = JSON.parse(run(["list", "--all"]).stdout);
         expect(all.checkpoints.map((entry: {path: string}) => entry.path)).toEqual([second.path, first.path]);
         expect(all.checkpoints[0]).toEqual({path: second.path, filename: basename(second.path), timestamp: second.checkpoint.timestamp, title: "Later other", branch: "other", status: "in-progress"});
         const current = JSON.parse(run(["list"]).stdout);
         expect(current.checkpoints.map((entry: {path: string}) => entry.path)).toEqual([first.path]);
         expect(current.unreadable).toEqual(all.unreadable);
-        expect(current.unreadable[0].filename).toBe("broken.md");
+        expect(current.unreadable[0].filename).toBe(basename(broken.path));
     });
 
-    test("returns empty lists for missing directories empty directories and unmatched branches", () => {
+    test("returns empty lists for missing databases and unmatched branches", () => {
         expect(JSON.parse(run(["list"]).stdout)).toEqual({branch: "main", checkpoints: [], unreadable: []});
-        expect(existsSync(checkpointDir())).toBe(false);
-        mkdirSync(checkpointDir(), {recursive: true});
-        writeFileSync(join(checkpointDir(), "unfinished.tmp"), "partial");
-        expect(JSON.parse(run(["list"]).stdout).checkpoints).toEqual([]);
+        expect(existsSync(stateRoot)).toBe(false);
         save(input({branch: "other"}));
         expect(JSON.parse(run(["list"]).stdout).checkpoints).toEqual([]);
         expect(JSON.parse(run(["list", "--all"]).stdout).checkpoints).toHaveLength(1);
     });
 
-    test("reports bad names contents encodings file links and directories individually", () => {
-        const good = save();
-        const candidates = ["bad-name.md", "20260812-120000-empty.md", "20260812-120000-encoding.md", "20260812-120000-linked.md", "20260812-120000-directory.md"];
-        writeFileSync(join(checkpointDir(), candidates[0]!), "bad\n");
-        writeFileSync(join(checkpointDir(), candidates[1]!), "");
-        writeFileSync(join(checkpointDir(), candidates[2]!), Buffer.from([0xff, 0x0a]));
-        symlinkSync(good.path, join(checkpointDir(), candidates[3]!));
-        mkdirSync(join(checkpointDir(), candidates[4]!));
-        const result = run(["list", "--all"]);
-        expect(result.status, result.stderr).toBe(0);
-        const list = JSON.parse(result.stdout);
-        expect(list.checkpoints.map((entry: {path: string}) => entry.path)).toEqual([good.path]);
-        expect(list.unreadable.map((entry: {filename: string}) => entry.filename)).toEqual([...candidates].sort().reverse());
-        expect(list.unreadable.every((entry: {reason: string}) => entry.reason.length > 0)).toBe(true);
-    });
-
-    test.skipIf(!canRevokeReads())("reports unreadable files separately and unreadable directories as failures", () => {
-        const first = save();
-        chmodSync(first.path, 0);
-        expect(() => readFileSync(first.path)).toThrow();
-        let result = run(["list"]);
-        expect(result.status, result.stderr).toBe(0);
-        expect(JSON.parse(result.stdout).unreadable[0].reason).toContain("EACCES");
-        chmodSync(first.path, 0o600);
-        chmodSync(checkpointDir(), 0);
-        result = run(["list"]);
-        chmodSync(checkpointDir(), 0o700);
-        expect(result.status).not.toBe(0);
+    test("reports an unreadable database as a failure", () => {
+        save();
+        chmodSync(checkpointDb(), 0);
+        const result = run(["list"]);
+        chmodSync(checkpointDb(), 0o600);
+        expect(result.status).toBe(2);
         expect(result.stdout).toBe("");
-        expect(result.stderr).toContain("EACCES");
+        expect(result.stderr).toContain("unable to open database file");
     });
 
-    test("normalizes absolute roots and accepts project and checkpoint directory links", () => {
+    test("normalizes absolute roots and accepts project directory links", () => {
         const first = save();
         const project = join(stateRoot, "projects", SLUG);
         const relocated = join(home, "relocated-project");
@@ -563,38 +501,18 @@ describe("Context checkpoint list and read", () => {
         symlinkSync(relocated, project);
         expect(save().changed).toBe(true);
         expect(run(["read", first.path]).status).toBe(0);
-        const target = join(home, "relocated-checkpoints");
-        renameSync(checkpointDir(), target);
-        chmodSync(target, 0o750);
-        symlinkSync(target, checkpointDir());
         const next = save(input(), {PARAX_STATE_ROOT: `${home}//state///`});
         expect(lstatSync(relocated).mode & 0o777).toBe(0o750);
-        expect(lstatSync(target).mode & 0o777).toBe(0o750);
-        expect(next.path.startsWith(`${checkpointDir()}/`)).toBe(true);
+        expect(next.path.startsWith(`${checkpointDb()}/`)).toBe(true);
         expect(run(["read", next.path], undefined, {PARAX_STATE_ROOT: `${home}//state///`}).status).toBe(0);
         expect(JSON.parse(run(["list", "--all"]).stdout).checkpoints).toHaveLength(3);
-    });
-
-    test("rejects non-directories and dangling directory links without treating them as empty", () => {
-        mkdirSync(join(stateRoot, "projects"), {recursive: true});
-        const project = join(stateRoot, "projects", SLUG);
-        writeFileSync(project, "not a directory");
-        for (const result of [run(["save"], input()), run(["list"])]) {
-            expect(result.status).not.toBe(0);
-            expect(result.stdout).toBe("");
-        }
-        expect(readFileSync(project, "utf8")).toBe("not a directory");
-        rmSync(project);
-        symlinkSync(join(home, "missing-project"), project);
-        expect(run(["list"]).status).not.toBe(0);
-        expect(run(["save"], input()).status).not.toBe(0);
     });
 
     test("uses shared project derivation when no project override is supplied", () => {
         git("remote", "add", "origin", "https://example.test/acme/context-fixture.git");
         const overrides = {PARAX_PROJECT_SLUG: undefined, SLUG: "stale-project", PARAX_SESSION_KIND: "spawned", PARAX_STATE_ROOT: `${stateRoot}///`};
         const saved = save(input(), overrides);
-        expect(saved.path).toBe(join(stateRoot, "projects", "acme-context-fixture", "checkpoints", "20260812-120000-authentication-refactor.md"));
+        expect(saved.path).toBe(join(stateRoot, "projects", "acme-context-fixture", "index.db", "20260812-120000-authentication-refactor.md"));
         const list = run(["list", "--all"], undefined, overrides);
         expect(list.status, list.stderr).toBe(0);
         expect(JSON.parse(list.stdout).checkpoints[0].path).toBe(saved.path);
@@ -610,22 +528,21 @@ describe("Context checkpoint list and read", () => {
             }
         }
         expect(existsSync(join(workdir, "relative"))).toBe(false);
-        expect(readdirSync(checkpointDir()).filter((name) => name.endsWith(".md"))).toHaveLength(1);
+        expect(JSON.parse(run(["list"]).stdout).checkpoints).toHaveLength(1);
     });
 
     test("reads only the exact current-project path and reports changed or missing records", () => {
         const saved = save();
         const outside = join(home, basename(saved.path));
-        writeFileSync(outside, readFileSync(saved.path));
-        for (const path of [outside, saved.path.replace("/checkpoints/", "/checkpoints/../checkpoints/")]) {
+        for (const path of [outside, saved.path.replace("/index.db/", "/index.db/../index.db/")]) {
             expect(run(["read", path]).status).not.toBe(0);
         }
         expect(run(["read", saved.path], undefined, {PARAX_PROJECT_SLUG: "other"}).status).not.toBe(0);
-        writeFileSync(saved.path, readFileSync(saved.path, "utf8").replace("### Summary", "### Notes"));
+        withProjectDb(stateRoot, SLUG, (db) => db.run("UPDATE parax_checkpoints SET content = 'invalid'"));
         let result = run(["read", saved.path]);
         expect(result.status).not.toBe(0);
         expect(result.stdout).toBe("");
-        rmSync(saved.path);
+        withProjectDb(stateRoot, SLUG, (db) => db.run("UPDATE parax_checkpoints SET deleted_at = ?", [INSTANT]));
         result = run(["read", saved.path]);
         expect(result.status).not.toBe(0);
         expect(result.stdout).toBe("");

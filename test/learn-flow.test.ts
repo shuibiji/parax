@@ -2,9 +2,10 @@
  * @fileoverview 验证 Learn 两宿主接线和模板命令的真实读写、导出与失败处理
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {writePlanning} from "../lib/plan-artifact";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
@@ -17,7 +18,6 @@ const outputs = [
     buildExternalSkill(getHostConfig("codex"), "learn", TEMPLATE, ROOT).files[0]!.content,
 ];
 let home: string;
-let file: string;
 let env: NodeJS.ProcessEnv;
 
 /**
@@ -62,12 +62,18 @@ function run(args: string[], overrides: NodeJS.ProcessEnv = {}, input?: string) 
 }
 
 /**
- * 用生产写入器准备经验
- * @param record 记录的语义字段
+ * 批量写入经验样本
+ * @param rows 经验样本
+ * @param slug 项目代号
  */
-function seed(record: Record<string, unknown>): void {
-    const result = run([process.execPath, join(ROOT, "bin", "parax-learning.ts"), "log"], {}, JSON.stringify(record));
-    expect(result.code, result.stderr).toBe(0);
+function seed(rows: object[], slug = "learn-fixture"): void {
+    writePlanning(env.PARAX_STATE_ROOT!, slug, (db, project, user, machine) => {
+        db.run(`INSERT INTO parax_learnings (id, created_by, created_at, updated_by, updated_at, machine_id,
+            project_id, category, topic_key, insight, confidence, source, is_trusted)
+            SELECT key, ?1, ?2, ?1, ?2, ?3, ?4, value->>'$.type', value->>'$.key', value->>'$.insight',
+            value->>'$.confidence', 'user-stated', 1 FROM json_each(?5)`,
+        [user, new Date().toISOString(), machine, project, JSON.stringify(rows)]);
+    });
 }
 
 /**
@@ -91,7 +97,6 @@ beforeEach(() => {
         PARAX_STATE_ROOT: join(home, "state"), PARAX_PROJECT_SLUG: "learn-fixture",
         SLUG: undefined, GIT_DIR: undefined, GIT_WORK_TREE: undefined, GIT_INDEX_FILE: undefined,
         GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null"};
-    file = join(home, "state", "projects", "learn-fixture", "learnings.jsonl");
 });
 
 afterEach(() => {
@@ -121,7 +126,7 @@ describe("Learn generated contract", () => {
             const prune = section(output, "Prune").replace(/\s+/g, " ");
             expect(prune).toContain("offer Keep and Remove");
             expect(prune).toContain("Offer Update only if its type and key meet the log input rules");
-            expect(prune).toContain("EVERY history line");
+            expect(prune).toContain("EVERY history row");
             const exported = section(output, "Export").replace(/\s+/g, " ");
             expect(exported).toContain("read it completely and ask whether to append to it or replace it");
             expect(exported).toContain("Only view or cancel means no write");
@@ -130,76 +135,63 @@ describe("Learn generated contract", () => {
 });
 
 describe("Learn generated commands", () => {
-    test("keeps absent ledgers empty and reports complete zero statistics", () => {
-        for (const output of outputs) {
-            expect(resultJson(output, "Browse and search")).toEqual([]);
-            expect(resultJson(output, "Prune")).toEqual([]);
-            const stats = resultJson(output, "Stats");
-            expect(Object.keys(stats)).toEqual(["rawCount", "visibleCount", "averageConfidence", "byType", "bySource"]);
-            expect(stats).toMatchObject({rawCount: 0, visibleCount: 0, averageConfidence: 0});
-            const exported = run(["bash", "-c", block(output, "Export")]);
-            expect(exported.code, exported.stderr).toBe(0);
-            expect(exported.stdout.trim()).toBe("");
-        }
-        expect(existsSync(file)).toBe(false);
+    test.each(outputs)("host %#: keeps absent ledgers empty and reports complete zero statistics", (output) => {
+        expect(resultJson(output, "Browse and search")).toEqual([]);
+        expect(resultJson(output, "Prune")).toEqual([]);
+        const stats = resultJson(output, "Stats");
+        expect(Object.keys(stats)).toEqual(["rawCount", "visibleCount", "averageConfidence", "byType", "bySource"]);
+        expect(stats).toMatchObject({rawCount: 0, visibleCount: 0, averageConfidence: 0});
+        const exported = run(["bash", "-c", block(output, "Export")]);
+        expect(exported.code, exported.stderr).toBe(0);
+        expect(exported.stdout.trim()).toBe("");
+        expect(existsSync(env.PARAX_STATE_ROOT!)).toBe(false);
     });
 
-    test("uses operation limits and never imports peer records into management results", () => {
-        for (let index = 0; index < 101; index++) {
-            seed({type: "tool", key: `item-${index}`, insight: `sample ${index}`, confidence: 8, source: "user-stated"});
-        }
-        const peer = join(home, "state", "projects", "peer");
-        mkdirSync(peer, {recursive: true});
-        writeFileSync(join(peer, "learnings.jsonl"), JSON.stringify({type: "tool", key: "peer-only", insight: "sample", confidence: 10, trusted: true}) + "\n");
-        const original = readFileSync(file, "utf8");
-        for (const output of outputs) {
-            expect(resultJson(output, "Browse and search")).toHaveLength(20);
-            expect(resultJson(output, "Browse and search", 1, {QUERY: "SAMPLE"})).toHaveLength(20);
-            expect(resultJson(output, "Browse and search", 1, {QUERY: "peer-only"})).toEqual([]);
-            expect(resultJson(output, "Prune")).toHaveLength(100);
-            expect(resultJson(output, "Stats")).toMatchObject({rawCount: 101, visibleCount: 101});
-            const exported = run(["bash", "-c", block(output, "Export")]);
-            expect(exported.code, exported.stderr).toBe(0);
-            expect(exported.stdout.match(/^- \*\*/gm)).toHaveLength(50);
-            expect(exported.stdout).not.toContain("peer-only");
-        }
-        expect(readFileSync(file, "utf8")).toBe(original);
+    test.each(outputs)("host %#: uses operation limits and never imports peer records into management results", (output) => {
+        seed(Array.from({length: 101}, (_, index) => ({type: "tool", key: `item-${index}`, insight: `sample ${index}`, confidence: 8})));
+        seed([{type: "tool", key: "peer-only", insight: "sample", confidence: 10}], "peer");
+        const original = readFileSync(join(home, "state/projects/learn-fixture/index.db"));
+        expect(resultJson(output, "Browse and search")).toHaveLength(20);
+        expect(resultJson(output, "Browse and search", 1, {QUERY: "SAMPLE"})).toHaveLength(20);
+        expect(resultJson(output, "Browse and search", 1, {QUERY: "peer-only"})).toEqual([]);
+        expect(resultJson(output, "Prune")).toHaveLength(100);
+        expect(resultJson(output, "Stats")).toMatchObject({rawCount: 101, visibleCount: 101});
+        const exported = run(["bash", "-c", block(output, "Export")]);
+        expect(exported.code, exported.stderr).toBe(0);
+        expect(exported.stdout.match(/^- \*\*/gm)).toHaveLength(50);
+        expect(exported.stdout).not.toContain("peer-only");
+        expect(readFileSync(join(home, "state/projects/learn-fixture/index.db"))).toEqual(original);
     });
 
-    test("forwards exact stdin records and identities through log and remove", () => {
-        for (const [index, output] of outputs.entries()) {
-            const record = {type: "preference", key: `User-Choice_${index}`, insight: "注释用自然中文", confidence: 10,
-                source: "user-stated", skill: "learn", files: ['src/a[1]"\\.ts']};
-            const command = block(output, "Manual add and updates");
-            const saved = run(["bash", "-c", command], {RECORD_JSON: JSON.stringify(record)});
-            expect(saved.code, saved.stderr).toBe(0);
-            const updated = {...record, insight: "代码和固定输出用英文"};
-            expect(run(["bash", "-c", command], {RECORD_JSON: JSON.stringify(updated)}).code).toBe(0);
-            expect(resultJson(output, "Browse and search")[0]).toMatchObject({...updated, trusted: true});
-            const removed = run(["bash", "-c", block(output, "Prune", 1)], {IDENTITY_JSON: JSON.stringify({type: record.type, key: record.key})});
-            expect(removed.code, removed.stderr).toBe(0);
-            expect(removed.stdout).toBe("REMOVED: 2\n");
-            expect(resultJson(output, "Browse and search")).toEqual([]);
-        }
+    test.each([...outputs.entries()])("host %i: forwards exact stdin records and identities through log and remove", (index, output) => {
+        const record = {type: "preference", key: `User-Choice_${index}`, insight: "注释用自然中文", confidence: 10,
+            source: "user-stated", skill: "learn", files: ['src/a[1]"\\.ts']};
+        const command = block(output, "Manual add and updates");
+        const saved = run(["bash", "-c", command], {RECORD_JSON: JSON.stringify(record)});
+        expect(saved.code, saved.stderr).toBe(0);
+        const updated = {...record, insight: "代码和固定输出用英文"};
+        expect(run(["bash", "-c", command], {RECORD_JSON: JSON.stringify(updated)}).code).toBe(0);
+        expect(resultJson(output, "Browse and search")[0]).toMatchObject({...updated, trusted: true});
+        const removed = run(["bash", "-c", block(output, "Prune", 1)], {IDENTITY_JSON: JSON.stringify({type: record.type, key: record.key})});
+        expect(removed.code, removed.stderr).toBe(0);
+        expect(removed.stdout).toBe("REMOVED: 2\n");
+        expect(resultJson(output, "Browse and search")).toEqual([]);
     });
 
-    test("renders every type in fixed order and preserves literal content and search order", () => {
-        for (const type of ["investigation", "operational", "tool", "architecture", "preference", "pitfall", "pattern"]) {
-            seed({type, key: type, insight: `content ${type}`, confidence: 8, source: "user-stated"});
-        }
-        seed({type: "pattern", key: "first", insight: "higher score", confidence: 10, source: "user-stated"});
-        appendFileSync(file, JSON.stringify({type: "custom#type", key: "visible-marker-17", insight: "参见 docs/a_b.ts\r\nrun(check)", confidence: 7}) + "\n");
-        appendFileSync(file, JSON.stringify({type: "__proto__", key: "other", insight: "another type", confidence: 6}) + "\n");
-        for (const output of outputs) {
-            const result = run(["bash", "-c", block(output, "Export")]);
-            expect(result.code, result.stderr).toBe(0);
-            expect(result.stdout.match(/^### .+$/gm)).toEqual(["### Patterns", "### Pitfalls", "### Preferences",
-                "### Architecture", "### Tools", "### Operational", "### Investigation", "### custom#type", "### __proto__"]);
-            expect(result.stdout.match(/^## /gm)).toHaveLength(1);
-            expect(result.stdout.match(/^- \*\*/gm)).toHaveLength(10);
-            expect(result.stdout).toContain("### Patterns\n- **first**: higher score (confidence: 10/10)\n- **pattern**");
-            expect(result.stdout).toContain("### Preferences\n- **preference**: content preference\n");
-            expect(result.stdout).toContain("- **visible-marker-17**: 参见 docs/a_b.ts run(check) (confidence: 7/10)");
-        }
+    test.each(outputs)("host %#: renders every type in fixed order and preserves literal content and search order", (output) => {
+        const types = ["investigation", "operational", "tool", "architecture", "preference", "pitfall", "pattern"];
+        seed([...types.map((type) => ({type, key: type, insight: `content ${type}`, confidence: 8})),
+            {type: "pattern", key: "first", insight: "higher score", confidence: 10},
+            {type: "custom#type", key: "visible-marker-17", insight: "参见 docs/a_b.ts\r\nrun(check)", confidence: 7},
+            {type: "__proto__", key: "other", insight: "another type", confidence: 6}]);
+        const result = run(["bash", "-c", block(output, "Export")]);
+        expect(result.code, result.stderr).toBe(0);
+        expect(result.stdout.match(/^### .+$/gm)).toEqual(["### Patterns", "### Pitfalls", "### Preferences",
+            "### Architecture", "### Tools", "### Operational", "### Investigation", "### custom#type", "### __proto__"]);
+        expect(result.stdout.match(/^## /gm)).toHaveLength(1);
+        expect(result.stdout.match(/^- \*\*/gm)).toHaveLength(10);
+        expect(result.stdout).toContain("### Patterns\n- **first**: higher score (confidence: 10/10)\n- **pattern**");
+        expect(result.stdout).toContain("### Preferences\n- **preference**: content preference\n");
+        expect(result.stdout).toContain("- **visible-marker-17**: 参见 docs/a_b.ts run(check) (confidence: 7/10)");
     });
 });

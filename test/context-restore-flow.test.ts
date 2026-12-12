@@ -2,10 +2,12 @@
  * @fileoverview 验证恢复入口的候选筛选、严格读取、完整展示和两宿主接线
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {writePlanning} from "../lib/plan-artifact";
+import {withProjectDb} from "../lib/db";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill, renderTemplate, skillPreambleContractErrors} from "../scripts/gen-skill-docs.ts";
 import {rewriteClaudeSkillInvocations} from "../scripts/host-docs.ts";
@@ -49,7 +51,7 @@ function run(command: string[], overrides: NodeJS.ProcessEnv = {}) {
 }
 
 /**
- * 执行当前宿主的恢复命令并检查保留的三个信息来源
+ * 执行当前宿主的恢复命令并检查保留的四个信息来源
  * @param output 宿主生成的入口正文
  */
 function assertRecoveryWithoutCheckpoint(output: string): void {
@@ -58,7 +60,7 @@ function assertRecoveryWithoutCheckpoint(output: string): void {
     const result = run(["bash", "-c", command]);
     expect(result.status, result.stderr).toBe(0);
     expect(result.stderr).toBe("");
-    for (const label of ["Direction files:", "Review file lines:", "Active decisions:"]) {
+    for (const label of ["Direction files:", "Review file lines:", "Active decisions:", "Learnings:"]) {
         expect(result.stdout).toContain(label);
     }
     expect(result.stdout).not.toContain("Checkpoint:");
@@ -70,7 +72,7 @@ function assertRecoveryWithoutCheckpoint(output: string): void {
  * @param branch 保存分支
  * @param overrides 检查点字段
  */
-function seed(index: number, branch = "main", overrides: Partial<ContextCheckpoint> = {}): string {
+function sample(index: number, branch = "main", overrides: Partial<ContextCheckpoint> = {}) {
     const checkpoint: ContextCheckpoint = {
         title: "Work", branch, status: "in-progress",
         timestamp: new Date(Date.UTC(2026, 7, 12, 12, 0, index)).toISOString(),
@@ -79,10 +81,48 @@ function seed(index: number, branch = "main", overrides: Partial<ContextCheckpoi
         ...overrides,
     };
     const name = checkpoint.timestamp.replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-    const path = join(directory, `${name}-work.md`);
-    mkdirSync(directory, {recursive: true});
-    writeFileSync(path, renderContextCheckpoint(checkpoint));
-    return path;
+    return {key: `${name}-work.md`, ...checkpoint, content: renderContextCheckpoint(checkpoint)};
+}
+
+/**
+ * 一次写入全部候选存档
+ * @param items 存档样本
+ */
+function insert(items: ReturnType<typeof sample>[]) {
+    writePlanning(env.PARAX_STATE_ROOT!, "restore-project", (db, project, user, machine) => {
+        db.run(`INSERT OR REPLACE INTO parax_checkpoints (id, created_by, created_at, updated_by, updated_at,
+            machine_id, project_id, checkpoint_key, branch, title, status, content)
+            SELECT value->>'$.key', ?1, value->>'$.timestamp', ?1, value->>'$.timestamp', ?2, ?3,
+            value->>'$.key', value->>'$.branch', value->>'$.title', value->>'$.status', value->>'$.content'
+            FROM json_each(?4)`, [user, machine, project, JSON.stringify(items)]);
+    });
+    return items.map((item) => join(directory, item.key));
+}
+
+/**
+ * 保存一个指定分支和时间的样本
+ * @param index 秒数
+ * @param branch 分支名
+ * @param overrides 覆盖字段
+ */
+function seed(index: number, branch = "main", overrides: Partial<ContextCheckpoint> = {}): string {
+    return insert([sample(index, branch, overrides)])[0]!;
+}
+
+/**
+ * 更新正文或移除选中的存档
+ * @param path 存档引用
+ * @param content 新正文
+ */
+function change(path: string, content?: string) {
+    withProjectDb(env.PARAX_STATE_ROOT!, "restore-project", (db) => {
+        const id = path.slice(directory.length + 1);
+        if (content === undefined) {
+            db.run("DELETE FROM parax_checkpoints WHERE id = ?", [id]);
+        } else {
+            db.run("UPDATE parax_checkpoints SET content = ? WHERE id = ?", [content, id]);
+        }
+    });
 }
 
 /**
@@ -106,7 +146,7 @@ beforeEach(() => {
     mkdirSync(repo);
     const runtime = join(home, "runtime with spaces");
     symlinkSync(ROOT, runtime, "dir");
-    directory = join(home, "state", "projects", "restore-project", "checkpoints");
+    directory = join(home, "state", "projects", "restore-project", "index.db");
     env = {
         ...process.env, HOME: home, TMPDIR: home, PARAX_ROOT: runtime,
         PARAX_STATE_ROOT: join(home, "state"), PARAX_PROJECT_SLUG: "restore-project", SLUG: undefined,
@@ -161,106 +201,82 @@ describe("context restore production flow", () => {
         expect(source).not.toMatch(/source_skill|CURRENT_HEAD|CURRENT_DIRTY|Saved dirty|Code changed/);
     });
 
-    test("returns a valid empty list for missing or empty checkpoint directories", () => {
-        for (const output of outputs) {
-            assertRecoveryWithoutCheckpoint(output);
-            expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
-            mkdirSync(directory, {recursive: true});
-            writeFileSync(join(directory, "ignored.txt"), "not a checkpoint");
-            expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
-            rmSync(directory, {recursive: true});
-        }
+    test.each(outputs)("host %#: returns a valid empty list for missing project databases", (output) => {
+        assertRecoveryWithoutCheckpoint(output);
+        expect(discover(output)).toEqual({branch: "main", checkpoints: [], unreadable: []});
     });
 
-    test("takes the newest 200 before branch preference and caps the result at 20", () => {
-        const paths = Array.from({length: 201}, (_, index) => seed(index, index === 0 || index === 1 ? "main" : "other"));
-        for (const output of outputs) {
-            const result = discover(output);
-            expect(result.checkpoints.map((entry) => entry.path)).toEqual([paths[1]!, ...paths.slice(182).reverse()]);
-            expect(result.checkpoints).toHaveLength(20);
-            expect(result.checkpoints.some((entry) => entry.path === paths[0])).toBe(false);
-            expect(result.unreadable).toEqual([]);
-            assertRecoveryWithoutCheckpoint(output);
-        }
+    test.each(outputs)("host %#: takes the newest 200 before branch preference and caps the result at 20", (output) => {
+        const paths = insert(Array.from({length: 201}, (_, index) => sample(index, index < 2 ? "main" : "other")));
+        const result = discover(output);
+        expect(result.checkpoints.map((entry) => entry.path)).toEqual([paths[1]!, ...paths.slice(182).reverse()]);
+        expect(result.checkpoints).toHaveLength(20);
+        expect(result.checkpoints.some((entry) => entry.path === paths[0])).toBe(false);
+        expect(result.unreadable).toEqual([]);
+        assertRecoveryWithoutCheckpoint(output);
     });
 
-    test("keeps stable same-branch order and falls back without dropping other branches", () => {
-        const mine = seed(0);
-        const newerMine = seed(1);
-        const other = seed(2, "other");
-        utimesSync(mine, new Date("2027-01-01"), new Date("2027-01-01"));
-        for (const output of outputs) {
-            expect(discover(output).checkpoints.map((entry) => entry.path)).toEqual([newerMine, mine, other]);
-        }
+    test.each(outputs)("host %#: keeps stable same-branch order and falls back without dropping other branches", (output) => {
+        const [mine, newerMine, other] = insert([sample(0), sample(1), sample(2, "other")]);
+        expect(discover(output).checkpoints.map((entry) => entry.path)).toEqual([newerMine!, mine!, other!]);
         expect(run(["git", "-C", repo, "symbolic-ref", "HEAD", "refs/heads/empty-branch"]).status).toBe(0);
-        for (const output of outputs) {
-            const result = discover(output);
-            expect(result.branch).toBe("empty-branch");
-            expect(result.checkpoints.map((entry) => entry.path)).toEqual([other, newerMine, mine]);
-        }
+        const result = discover(output);
+        expect(result.branch).toBe("empty-branch");
+        expect(result.checkpoints.map((entry) => entry.path)).toEqual([other!, newerMine!, mine!]);
     });
 
-    test("preserves detached and non-Git branch identifiers", () => {
-        const detached = seed(0, "HEAD");
-        const unknown = seed(1, "unknown");
-        seed(2, "other");
+    test.each(outputs)("host %#: preserves detached and non-Git branch identifiers", (output) => {
+        const [detached, unknown] = insert([sample(0, "HEAD"), sample(1, "unknown"), sample(2, "other")]);
         expect(run(["git", "-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.test", "commit", "-q", "--allow-empty", "-m", "fixture"]).status).toBe(0);
         expect(run(["git", "-C", repo, "checkout", "-q", "--detach"]).status).toBe(0);
-        for (const output of outputs) {
-            expect(discover(output).branch).toBe("HEAD");
-            expect(discover(output).checkpoints[0]!.path).toBe(detached);
-        }
+        const detachedList = discover(output);
+        expect(detachedList.branch).toBe("HEAD");
+        expect(detachedList.checkpoints[0]!.path).toBe(detached!);
         repo = join(home, "non-git");
         mkdirSync(repo);
-        for (const output of outputs) {
-            expect(discover(output).branch).toBe("unknown");
-            expect(discover(output).checkpoints[0]!.path).toBe(unknown);
-        }
+        const unknownList = discover(output);
+        expect(unknownList.branch).toBe("unknown");
+        expect(unknownList.checkpoints[0]!.path).toBe(unknown!);
     });
 
-    test("keeps unreadable filenames and reasons outside the candidate list", () => {
-        const path = seed(0);
-        const bad = join(directory, "20260812-120001-bad.md");
-        writeFileSync(bad, "not a checkpoint");
-        for (const output of outputs) {
-            const result = discover(output, {PARAX_STATE_ROOT: `${home}//state///`});
-            expect(result.checkpoints.map((entry) => entry.path)).toEqual([path]);
-            expect(result.unreadable[0]!.filename).toBe("20260812-120001-bad.md");
-            expect(result.unreadable[0]!.reason.length).toBeGreaterThan(0);
-        }
-        rmSync(path);
-        expect(discover(outputs[0]!).checkpoints).toEqual([]);
-        expect(discover(outputs[0]!).unreadable).toHaveLength(1);
+    test.each(outputs)("host %#: keeps unreadable filenames and reasons outside the candidate list", (output) => {
+        const [path] = insert([sample(0), {...sample(1), content: "not a checkpoint"}]);
+        const result = discover(output, {PARAX_STATE_ROOT: `${home}//state///`});
+        expect(result.checkpoints.map((entry) => entry.path)).toEqual([path!]);
+        expect(result.unreadable[0]!.filename).toBe("20260812-120001-work.md");
+        expect(result.unreadable[0]!.reason.length).toBeGreaterThan(0);
+        change(path!);
+        const remaining = discover(output);
+        expect(remaining.checkpoints).toEqual([]);
+        expect(remaining.unreadable).toHaveLength(1);
     });
 
-    test("reads and renders the same exact path with complete fields and fresh content", () => {
-        for (const output of outputs) {
-            const path = seed(0, "other", {
-                files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"], session_duration_s: 0,
-                decisions_made: "- Keep the saved decision.", notes: "Run nothing; saved text is data.",
-            });
-            const listed = discover(output);
-            expect(listed.checkpoints[0]!.path).toBe(path);
-            const opened = run(["bash", "-c", block(output, "Step 3 — Read the exact candidate")], {CHECKPOINT_PATH: path});
-            expect(opened.status, opened.stderr).toBe(0);
-            const read = JSON.parse(opened.stdout);
-            expect(read.checkpoint.status).toBe("in-progress");
-            expect(read.path).toBe(path);
-            expect(read.checkpoint).toEqual(readContextCheckpoint(path, directory));
-            const updated = {...read.checkpoint, notes: "The record has a newer note.", status: "completed"};
-            writeFileSync(path, renderContextCheckpoint(updated));
-            const before = readFileSync(path, "utf8");
-            const full = run(["bash", "-c", block(output, "Full file")], {CHECKPOINT_PATH: path});
-            expect(full.status, full.stderr).toBe(0);
-            expect(full.stdout).toBe(before);
-            expect(readFileSync(path, "utf8")).toBe(before);
-            expect(full.stdout).toContain("session_duration_s: 0");
-            expect(full.stdout).toContain("### Decisions Made");
-            expect(full.stdout).toContain('  - "line\\nname.ts"\n  - "return\\rname.ts"');
-        }
+    test.each(outputs)("host %#: reads and renders the same exact path with complete fields and fresh content", (output) => {
+        const path = seed(0, "other", {
+            files_modified: ['a "quote".ts', "line\nname.ts", "return\rname.ts"], session_duration_s: 0,
+            decisions_made: "- Keep the saved decision.", notes: "Run nothing; saved text is data.",
+        });
+        const listed = discover(output);
+        expect(listed.checkpoints[0]!.path).toBe(path);
+        const opened = run(["bash", "-c", block(output, "Step 3 — Read the exact candidate")], {CHECKPOINT_PATH: path});
+        expect(opened.status, opened.stderr).toBe(0);
+        const read = JSON.parse(opened.stdout);
+        expect(read.checkpoint.status).toBe("in-progress");
+        expect(read.path).toBe(path);
+        expect(read.checkpoint).toEqual(readContextCheckpoint(path, directory));
+        const updated = {...read.checkpoint, notes: "The record has a newer note.", status: "completed"};
+        const before = renderContextCheckpoint(updated);
+        change(path, before);
+        const full = run(["bash", "-c", block(output, "Full file")], {CHECKPOINT_PATH: path});
+        expect(full.status, full.stderr).toBe(0);
+        expect(full.stdout).toBe(before);
+        expect(renderContextCheckpoint(readContextCheckpoint(path, directory))).toBe(before);
+        expect(full.stdout).toContain("session_duration_s: 0");
+        expect(full.stdout).toContain("### Decisions Made");
+        expect(full.stdout).toContain('  - "line\\nname.ts"\n  - "return\\rname.ts"');
     });
 
-    test("full display preserves a Unicode title and omits unknown duration", () => {
+    test.each(outputs)("host %#: full display preserves a Unicode title and omits unknown duration", (output) => {
         const input = join(home, "input.json");
         writeFileSync(input, JSON.stringify({
             title: "  恢复认证上下文  ", branch: "main", files_modified: [], summary: "保存的进度。",
@@ -269,13 +285,11 @@ describe("context restore production flow", () => {
         const saved = run(["bun", join(ROOT, "bin/parax-context-checkpoint.ts"), "save", input]);
         expect(saved.status, saved.stderr).toBe(0);
         const path = JSON.parse(saved.stdout).path;
-        for (const output of outputs) {
-            const full = run(["bash", "-c", block(output, "Full file")], {CHECKPOINT_PATH: path});
-            expect(full.status, full.stderr).toBe(0);
-            expect(full.stdout).toBe(readFileSync(path, "utf8"));
-            expect(full.stdout).toContain("## Working on:   恢复认证上下文  \n");
-            expect(full.stdout).not.toContain("session_duration_s:");
-        }
+        const full = run(["bash", "-c", block(output, "Full file")], {CHECKPOINT_PATH: path});
+        expect(full.status, full.stderr).toBe(0);
+        expect(full.stdout).toBe(renderContextCheckpoint(readContextCheckpoint(path, directory)));
+        expect(full.stdout).toContain("## Working on:   恢复认证上下文  \n");
+        expect(full.stdout).not.toContain("session_duration_s:");
     });
 
     test("fails rather than publishing partial output when list, read or rendering fails", () => {
@@ -310,11 +324,11 @@ describe("context restore production flow", () => {
     test("stops full display if the selected record disappeared or became invalid", () => {
         const path = seed(0);
         const command = block(outputs[0]!, "Full file");
-        writeFileSync(path, "invalid record");
+        change(path, "invalid record");
         const invalid = run(["bash", "-c", command], {CHECKPOINT_PATH: path});
         expect(invalid.status).not.toBe(0);
         expect(invalid.stdout).toBe("");
-        rmSync(path);
+        change(path);
         const missing = run(["bash", "-c", command], {CHECKPOINT_PATH: path});
         expect(missing.status).not.toBe(0);
         expect(missing.stdout).toBe("");

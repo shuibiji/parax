@@ -6,11 +6,12 @@
 import {statSync, readFileSync} from "node:fs";
 
 import {
-    contextCheckpointDirectory,
     listContextCheckpoints,
     readContextCheckpoint,
     writeContextCheckpoint,
 } from "../lib/context-checkpoint.ts";
+import {projectDbPath} from "../lib/db";
+import {paraxStateRoot} from "../lib/project-settings";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 
 /**
@@ -101,7 +102,7 @@ function list(args: string[]): void {
     if (args.length > 1 || (args.length === 1 && args[0] !== "--all")) {
         throw new Error("Usage: parax-context-checkpoint list [--all]");
     }
-    const directory = contextCheckpointDirectory(currentSlug());
+    const directory = projectDbPath(paraxStateRoot(), currentSlug());
     const branch = currentBranch();
     const {checkpoints, unreadable} = listContextCheckpoints(directory);
     printJson({
@@ -121,7 +122,7 @@ function read(args: string[]): void {
     if (args.length !== 1) {
         throw new Error("Usage: parax-context-checkpoint read <exact-path>");
     }
-    const directory = contextCheckpointDirectory(currentSlug());
+    const directory = projectDbPath(paraxStateRoot(), currentSlug());
     const path = args[0]!;
     printJson({path, checkpoint: readContextCheckpoint(path, directory)});
 }

@@ -1,55 +1,16 @@
 /**
- * @fileoverview 恢复当前项目的检查点、方向文档、分支评审行数和有效决定
+ * @fileoverview 恢复当前项目的检查点、方向文档、分支评审行数、有效决定和经验
  */
 import {spawnSync} from "node:child_process";
-import {readdirSync} from "node:fs";
-import {join} from "node:path";
-import {contextCheckpointDirectory, readContextCheckpoint} from "../lib/context-checkpoint.ts";
-import {decisionPaths, filterByScope, readActive} from "../lib/decision-log.ts";
+import {listContextCheckpoints} from "../lib/context-checkpoint";
+import {projectDbPath} from "../lib/db";
+import {searchLearnings} from "./parax-learning";
+import {filterByScope, readActive} from "../lib/decision-log";
 import {paraxStateRoot} from "../lib/project-settings.ts";
 import {countBranchReviews} from "./parax-review-log.ts";
 import {listRecentPlanDirections} from "./parax-plan-direction.ts";
 import {datamarkRows} from "./parax-decision.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
-
-/**
- * 列出直属项，目录缺席时按空目录处理
- * @param directory 资料目录
- */
-function entries(directory: string) {
-    try {
-        return readdirSync(directory, {withFileTypes: true});
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return [];
-        }
-        throw error;
-    }
-}
-
-/**
- * 读取第一份有效检查点，保留坏档诊断
- * @param slug 项目标识
- */
-function checkpoint(slug: string): number {
-    const dir = contextCheckpointDirectory(slug);
-    const names = entries(dir).filter((entry) => !entry.isDirectory() && entry.name.endsWith(".md"))
-        .map((entry) => entry.name).sort().reverse();
-    let code = 0;
-    for (const name of names) {
-        const path = join(dir, name);
-        try {
-            console.log(`Checkpoint: ${JSON.stringify({path, checkpoint: readContextCheckpoint(path, dir)})}`);
-            break;
-        } catch (error) {
-            console.error((error as Error).message);
-            if ((error as NodeJS.ErrnoException).code) {
-                code = 1;
-            }
-        }
-    }
-    return code;
-}
 
 /**
  * 输出最近三份方向的编号
@@ -83,7 +44,7 @@ function main(): number {
     }
     assertAbsoluteStateRoot();
     const slug = supplied ?? deriveSlug();
-    if (!/^[A-Za-z0-9._-]+$/.test(slug) || slug === "." || slug === "..") {
+    if (!/^[A-Za-z0-9._-]+$/.test(slug) || /^\.+$/.test(slug)) {
         throw new Error(`invalid project slug: ${slug}`);
     }
     if (supplied === undefined) {
@@ -92,7 +53,13 @@ function main(): number {
     let code = 0;
     if (!skip) {
         try {
-            code = checkpoint(slug);
+            const {latest, unreadable} = listContextCheckpoints(projectDbPath(paraxStateRoot(), slug), true);
+            for (const item of unreadable) {
+                console.error(item.reason);
+            }
+            if (latest) {
+                console.log(`Checkpoint: ${JSON.stringify(latest)}`);
+            }
         } catch (error) {
             console.error((error as Error).message);
             code = 1;
@@ -116,9 +83,15 @@ function main(): number {
         gitCode = git.status ?? 1;
     }
     try {
-        const rows = filterByScope(readActive(decisionPaths(paraxStateRoot(), slug)), {branch})
+        const rows = filterByScope(readActive(paraxStateRoot(), slug), {branch})
             .sort((left, right) => right.date.localeCompare(left.date)).slice(0, 5);
         console.log(`Active decisions: ${JSON.stringify(datamarkRows(rows))}`);
+    } catch (error) {
+        console.error((error as Error).message);
+        code = 1;
+    }
+    try {
+        console.log(`Learnings: ${JSON.stringify(searchLearnings(slug, {limit: 5}))}`);
     } catch (error) {
         console.error((error as Error).message);
         code = 1;

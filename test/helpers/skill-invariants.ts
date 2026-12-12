@@ -82,6 +82,8 @@ export function deadCommands(binNames: string[], skillContents: string[]): strin
         "parax-config",
         "parax-claude-recovery",
         "parax-doctor",
+        "parax-search",
+        "parax-export",
         "parax-platform-detect",
         "parax-uninstall",
     ]);

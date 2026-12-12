@@ -3,17 +3,11 @@
  */
 
 import {randomInt} from "node:crypto";
-import {
-    lstatSync,
-    mkdirSync,
-    readFileSync,
-    readdirSync,
-    statSync,
-} from "node:fs";
-import {homedir} from "node:os";
-import {basename, dirname, isAbsolute, join, resolve} from "node:path";
-
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import type {Database} from "bun:sqlite";
+import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
+import {assertProjectSlug, newId, projectDbPath, refreshFts, withAccountDbReadOnly, withProjectDbReadOnly, type CheckpointRow} from "./db";
+import {writePlanning} from "./plan-artifact";
+import {paraxStateRoot} from "./project-settings";
 
 // 检查点正文的固定节点顺序
 const CONTEXT_CHECKPOINT_SECTIONS = [
@@ -23,8 +17,6 @@ const CONTEXT_CHECKPOINT_SECTIONS = [
     "Notes",
 ] as const;
 
-// 项目标识允许的字符
-const PROJECT_SLUG = /^[A-Za-z0-9._-]+$/;
 // 检查点允许的最大字节数
 const MAX_CHECKPOINT_BYTES = 256 * 1024;
 // 标题允许的最大字符数
@@ -35,7 +27,7 @@ const MAX_SECTION_LENGTH = 64 * 1024;
 /**
  * 保存检查点所需的内容和已采集状态
  */
-export interface ContextCheckpointInput {
+interface ContextCheckpointInput {
     title: string;
     branch: string;
     files_modified: string[];
@@ -265,11 +257,11 @@ function parseFrontmatter(lines: string[]): {fields: Record<string, unknown>; en
 }
 
 /**
- * 解析固定 Markdown 并核对正式文件名
+ * 解析固定 Markdown 并核对完整存档键
  * @param content 待解析内容
- * @param expectedPath 正式文件路径
+ * @param filename 数据库中的原始存档键
  */
-function parseContextCheckpoint(content: string, expectedPath: string): ContextCheckpoint {
+function parseContextCheckpoint(content: string, filename: string): ContextCheckpoint {
     if (content.includes("\0") || content.includes("\r")
         || !content.endsWith("\n") || content.endsWith("\n\n")) {
         throw new Error("Context checkpoint must use LF without NUL and exactly one final newline");
@@ -316,7 +308,6 @@ function parseContextCheckpoint(content: string, expectedPath: string): ContextC
         timestamp,
     };
     const base = `${checkpointTimestamp(timestamp)}-${titleSlug(checkpoint.title)}`;
-    const filename = basename(expectedPath);
     if (filename !== `${base}.md`
         && !(filename.startsWith(`${base}-`) && /^[a-z0-9]{4}\.md$/.test(filename.slice(base.length + 1)))) {
         throw new Error(`Context checkpoint filename does not match its timestamp and title: ${filename}`);
@@ -325,124 +316,86 @@ function parseContextCheckpoint(content: string, expectedPath: string): ContextC
 }
 
 /**
- * 返回项目检查点的固定目录
- * @param slug 项目标识
- * @param env 环境变量
- * @returns 检查点目录
+ * 只读查询项目和当前用户，供私有存档和全文检索使用
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param read 项目查询
  */
-export function contextCheckpointDirectory(
-    slug: string,
-    env: Readonly<NodeJS.ProcessEnv> = process.env,
-): string {
-    if (!PROJECT_SLUG.test(slug) || /^\.+$/.test(slug)) {
-        throw new Error(`Invalid project slug: ${slug}`);
-    }
-    const rawRoot = env.PARAX_STATE_ROOT ?? join(env.HOME ?? homedir(), ".parax");
-    if (!isAbsolute(rawRoot)) {
-        throw new Error("Context checkpoint state root must be absolute");
-    }
-    return join(resolve(rawRoot), "projects", slug, "checkpoints");
+export function readUserProject<T>(root: string, slug: string,
+    read: (db: Database, projectId: string, userId: string | null) => T): T | null {
+    assertProjectSlug(slug);
+    const project = withAccountDbReadOnly(root, (db) => db.query<{id: string; userId: string | null}, [string]>(`
+        SELECT id, (SELECT state_value FROM parax_sync_state WHERE state_key = 'current_user_id') AS userId
+        FROM parax_projects WHERE slug = ? AND deleted_at IS NULL`).get(slug));
+    return project && withProjectDbReadOnly(root, slug, (db) => read(db, project.id, project.userId));
+}
+
+// 解析存档所需的原始字段
+type CheckpointContent = Pick<CheckpointRow, "checkpoint_key" | "content">;
+
+/**
+ * 在只读连接内按存档键倒序读取本人的存档
+ * @param directory 存档引用中的项目库路径
+ * @param key 精确存档键，传入空值时查询全部
+ * @param read 按需读取查询结果的回调
+ */
+function withCheckpointRows<T>(directory: string, key: string | null, read: (rows: Iterable<CheckpointContent>) => T) {
+    const root = dirname(dirname(dirname(directory)));
+    const slug = basename(dirname(directory));
+    return readUserProject(root, slug, (db, projectId, user) => {
+        const query = db.query<CheckpointContent, [string, string | null, string | null]>(`
+            SELECT checkpoint_key, content FROM parax_checkpoints
+            WHERE project_id = ?1 AND created_by = ?2 AND deleted_at IS NULL AND (?3 IS NULL OR checkpoint_key = ?3)
+            ORDER BY checkpoint_key DESC`);
+        return read(query.iterate(projectId, user, key));
+    });
 }
 
 /**
- * 严格解码 UTF-8 文件内容
- * @param path 文件路径
- * @returns 解码后的文本
- */
-function readUtf8(path: string): string {
-    const bytes = readFileSync(path);
-    if (bytes.byteLength > MAX_CHECKPOINT_BYTES) {
-        throw new Error(`Context checkpoint exceeds the 256 KiB limit: ${path}`);
-    }
-    try {
-        return new TextDecoder("utf-8", {fatal: true, ignoreBOM: true}).decode(bytes);
-    } catch {
-        throw new Error(`Context checkpoint is not valid UTF-8: ${path}`);
-    }
-}
-
-/**
- * 确认项目和检查点目录可用，目录链接按其目标检查
- * @param directory 检查点目录
- */
-function assertCheckpointDirectory(directory: string): boolean {
-    for (const path of [dirname(directory), directory]) {
-        const entry = lstatSync(path, {throwIfNoEntry: false});
-        if (!entry) {
-            return false;
-        }
-        if (!(entry.isSymbolicLink() ? statSync(path) : entry).isDirectory()) {
-            throw new Error(`Context checkpoint path is not a directory: ${path}`);
-        }
-    }
-    return true;
-}
-
-/**
- * 严格读取正式检查点文件
- * @param path 正式文件路径
- * @param directory 当前项目检查点目录
- * @returns 严格解析后的检查点
+ * 按当前项目的精确引用读取本人存档
+ * @param path 项目库路径和存档键组成的引用
+ * @param directory 项目库路径
  */
 export function readContextCheckpoint(
     path: string,
     directory: string,
 ): ContextCheckpoint {
-    if (
-        !isAbsolute(path)
-        || resolve(path) !== path
-        || dirname(path) !== directory
-    ) {
+    if (!isAbsolute(path) || resolve(path) !== path || dirname(path) !== directory) {
         throw new Error(`Context checkpoint path is outside the current project directory: ${path}`);
     }
-    assertCheckpointDirectory(directory);
-    return readCheckpointFile(path);
+    const row = withCheckpointRows(directory, basename(path), ([first]) => first);
+    if (!row) {
+        throw new Error(`Context checkpoint not found: ${path}`);
+    }
+    return parseContextCheckpoint(row.content, row.checkpoint_key);
 }
 
 /**
- * 读取目录内的普通文件并解析检查点
- * @param path 正式文件路径
+ * 按存档键倒序列出本人的有效存档，单列解析失败的记录
+ * @param directory 项目库路径
+ * @param latest 是否在找到第一条有效存档后停止
  */
-function readCheckpointFile(path: string): ContextCheckpoint {
-    const stat = lstatSync(path);
-    if (!stat.isFile()) {
-        throw new Error(`Context checkpoint is not a regular file: ${path}`);
-    }
-    const content = readUtf8(path);
-    try {
-        return parseContextCheckpoint(content, path);
-    } catch (error) {
-        throw new Error(`${path}: ${(error as Error).message}`);
-    }
-}
-
-/**
- * 按文件名倒序列出可读检查点，并单列读不了的文件
- * @param directory 当前项目检查点目录
- */
-export function listContextCheckpoints(directory: string): {
-    checkpoints: ContextCheckpointSummary[];
-    unreadable: Array<{filename: string; reason: string}>;
-} {
+export function listContextCheckpoints(directory: string, latest = false) {
     const checkpoints: ContextCheckpointSummary[] = [];
     const unreadable: Array<{filename: string; reason: string}> = [];
-    if (!assertCheckpointDirectory(directory)) {
-        return {checkpoints, unreadable};
-    }
-    const names = readdirSync(directory).filter((name) => name.endsWith(".md")).sort().reverse();
-    for (const filename of names) {
-        const path = join(directory, filename);
-        try {
-            const checkpoint = readCheckpointFile(path);
-            checkpoints.push({
-                path, filename, timestamp: checkpoint.timestamp, title: checkpoint.title,
-                branch: checkpoint.branch, status: checkpoint.status,
-            });
-        } catch (error) {
-            unreadable.push({filename, reason: (error as Error).message});
+    const found = withCheckpointRows(directory, null, (rows) => {
+        for (const {checkpoint_key: filename, content} of rows) {
+            const path = `${directory}${sep}${filename}`;
+            try {
+                const checkpoint = parseContextCheckpoint(content, filename);
+                checkpoints.push({
+                    path, filename, timestamp: checkpoint.timestamp, title: checkpoint.title,
+                    branch: checkpoint.branch, status: checkpoint.status,
+                });
+                if (latest) {
+                    return {path, checkpoint};
+                }
+            } catch (error) {
+                unreadable.push({filename, reason: `${path}: ${(error as Error).message}`});
+            }
         }
-    }
-    return {checkpoints, unreadable};
+    });
+    return found ? {checkpoints, unreadable, latest: found} : {checkpoints, unreadable};
 }
 
 /**
@@ -473,7 +426,8 @@ export function writeContextCheckpoint(
     input: unknown,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ContextCheckpointWriteResult {
-    const directory = contextCheckpointDirectory(slug, env);
+    const root = env.PARAX_STATE_ROOT ?? paraxStateRoot(env);
+    const directory = projectDbPath(root, slug);
     const checkpoint: ContextCheckpoint = {
         ...parseContextCheckpointInput(input),
         status: "in-progress",
@@ -491,18 +445,23 @@ export function writeContextCheckpoint(
     if (Buffer.byteLength(content, "utf8") > MAX_CHECKPOINT_BYTES) {
         throw new Error("Context checkpoint exceeds the 256 KiB limit");
     }
-    if (!assertCheckpointDirectory(directory)) {
-        mkdirSync(directory, {recursive: true, mode: 0o700});
-    }
-    return withFileLock(join(directory, ".checkpoint-write"), "context checkpoint", () => {
-        const occupied = new Set(readdirSync(directory));
+    return writePlanning(root, slug, (db, projectId, user, machine) => {
         const base = `${checkpointTimestamp(checkpoint.timestamp)}-${titleSlug(checkpoint.title)}`;
+        const occupied = new Set(db.query<{checkpoint_key: string}, [string, string, string]>(`SELECT checkpoint_key
+            FROM parax_checkpoints WHERE project_id = ? AND created_by = ? AND deleted_at IS NULL
+            AND checkpoint_key GLOB ?`).all(projectId, user, `${base}*.md`).map((row) => row.checkpoint_key));
         let filename = `${base}.md`;
         while (occupied.has(filename)) {
             filename = `${base}-${randomInt(36 ** 4).toString(36).padStart(4, "0")}.md`;
         }
-        const path = join(directory, filename);
-        writeFileAtomic(path, content, 0o600);
-        return {changed: true, path, checkpoint};
+        const id = newId();
+        db.run(`INSERT INTO parax_checkpoints (id, created_by, created_at, updated_by, updated_at, machine_id,
+            project_id, checkpoint_key, branch, title, status, files_modified_json, session_duration_s, content)
+            VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)`,
+        [id, user, checkpoint.timestamp, machine, projectId, filename, checkpoint.branch, checkpoint.title,
+            checkpoint.status, JSON.stringify(checkpoint.files_modified), checkpoint.session_duration_s ?? null, content]);
+        refreshFts(db, {source_table: "parax_checkpoints", source_id: id, title: checkpoint.title,
+            content, tags: checkpoint.branch});
+        return {changed: true, path: join(directory, filename), checkpoint};
     });
 }

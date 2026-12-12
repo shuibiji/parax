@@ -1,18 +1,17 @@
 /**
- * @fileoverview 验证项目决定日志的事件、快照、作用域和敏感信息合同
+ * @fileoverview 验证项目决定日志的事件、归档、作用域和敏感信息合同
  */
 
 import {afterEach, describe, expect, test} from "bun:test";
 import {
-    appendFileSync,
     existsSync,
     mkdirSync,
     mkdtempSync,
-    readFileSync,
     rmSync,
-    unlinkSync,
     writeFileSync,
 } from "node:fs";
+import {withProjectDbReadOnly, type DecisionRow} from "../lib/db";
+import {appendEvent, readActive} from "../lib/decision-log";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -132,30 +131,20 @@ function decision(overrides: Record<string, unknown> = {}): Record<string, unkno
 }
 
 /**
- * 读取事件日志中的合法 JSON 行
- * @param fx 隔离的测试环境
- * @returns 事件记录
+ * 读取项目决定及引用事件
+ * @param fx 测试环境
  */
-function events(fx: Fixture): Array<Record<string, unknown>> {
-    const text = readFileSync(join(fx.project, "decisions.jsonl"), "utf8");
-    return text.trimEnd().split("\n").flatMap((line) => {
-        try {
-            return [JSON.parse(line) as Record<string, unknown>];
-        } catch {
-            return [];
-        }
-    });
+function events(fx: Fixture) {
+    return withProjectDbReadOnly(fx.stateRoot, "acme-decision-fixture", (db) =>
+        db.query<DecisionRow, []>("SELECT * FROM parax_decisions ORDER BY rowid").all())!;
 }
 
 /**
- * 读取有效决定快照
- * @param fx 隔离的测试环境
- * @returns 有效决定
+ * 读取仍有效的决定
+ * @param fx 测试环境
  */
-function active(fx: Fixture): Array<Record<string, unknown>> {
-    return JSON.parse(
-        readFileSync(join(fx.project, "decisions.active.json"), "utf8"),
-    ) as Array<Record<string, unknown>>;
+function active(fx: Fixture) {
+    return readActive(fx.stateRoot, "acme-decision-fixture");
 }
 
 afterEach(() => {
@@ -165,15 +154,15 @@ afterEach(() => {
 });
 
 describe("Decision Log event lifecycle", () => {
-    test("writes a decide event and rebuilds the active snapshot", () => {
+    test("writes a decide event and exposes the active decision", () => {
         const fx = fixture();
         const result = run(fx, "write", decisionJson(decision()));
 
         expect(result.status, result.stderr).toBe(0);
-        const written = JSON.parse(result.stdout) as Record<string, unknown>;
+        const written = JSON.parse(result.stdout);
         expect(written).toMatchObject({kind: "decide", scope: "repo", source: "user"});
         expect(written.id).toMatch(/^[0-9a-f-]{36}$/);
-        expect(events(fx)).toEqual([written]);
+        expect(events(fx)[0]).toMatchObject({id: written.id, action: "decide", decided_at: written.date});
         expect(active(fx)).toEqual([written]);
     });
 
@@ -213,11 +202,13 @@ describe("Decision Log event lifecycle", () => {
 
         const compacted = run(fx, "compact");
         expect(compacted.status, compacted.stderr).toBe(0);
-        expect(events(fx).map((row) => row.decision)).toEqual([
-            "Use PostgreSQL for shared metadata",
-        ]);
-        const archive = readFileSync(join(fx.project, "decisions.archive.jsonl"), "utf8");
-        expect(archive).toContain("Use SQLite for local metadata");
+        expect(JSON.parse(compacted.stdout)).toEqual({activeCount: 1, archivedCount: 1, expungedCount: 0});
+        const rows = events(fx);
+        expect(rows[0]).toMatchObject({decision: "Use SQLite for local metadata", archived_at: expect.any(String),
+            deleted_at: expect.any(String)});
+        expect(rows[1]).toMatchObject({action: "decide", supersedes_id: original.id});
+        expect(rows[2]).toMatchObject({action: "supersede", supersedes_id: original.id});
+        expect(JSON.parse(run(fx, "compact").stdout).archivedCount).toBe(0);
     });
 
     test("redacts immediately from reads and expunges during compact", () => {
@@ -229,14 +220,13 @@ describe("Decision Log event lifecycle", () => {
         const redacted = run(fx, "redact", String(original.id));
         expect(redacted.status, redacted.stderr).toBe(0);
         expect(active(fx)).toEqual([]);
-        expect(readFileSync(join(fx.project, "decisions.jsonl"), "utf8"))
-            .toContain("Use SQLite for local metadata");
-
+        expect(events(fx)[0]?.decision).toBe("Use SQLite for local metadata");
+        expect(events(fx)[1]).toMatchObject({action: "redact", supersedes_id: original.id});
         const compacted = run(fx, "compact");
         expect(compacted.status, compacted.stderr).toBe(0);
-        expect(readFileSync(join(fx.project, "decisions.jsonl"), "utf8"))
-            .not.toContain("Use SQLite for local metadata");
-        expect(existsSync(join(fx.project, "decisions.archive.jsonl"))).toBe(false);
+        expect(JSON.parse(compacted.stdout)).toEqual({activeCount: 0, archivedCount: 0, expungedCount: 1});
+        expect(events(fx)[0]).toMatchObject({decision: null, rationale: null, alternatives: null, archived_at: null});
+        expect(JSON.parse(run(fx, "compact").stdout).expungedCount).toBe(0);
     });
 });
 
@@ -297,7 +287,7 @@ describe("Decision Log reads and scope", () => {
             .map((row) => row.decision)).toEqual(["Keep the detached release gate"]);
     });
 
-    test("datamarks stored text on every model-facing read without changing the snapshot", () => {
+    test("datamarks stored text on every model-facing read without changing the stored row", () => {
         const fx = fixture();
         const stored = {
             id: crypto.randomUUID(),
@@ -310,12 +300,8 @@ describe("Decision Log reads and scope", () => {
             issue: "<|issue|>",
             date: new Date().toISOString(),
             source: "user",
-        };
-        mkdirSync(fx.project, {recursive: true});
-        writeFileSync(
-            join(fx.project, "decisions.jsonl"),
-            `${JSON.stringify(stored)}\n`,
-        );
+        } as const;
+        appendEvent(fx.stateRoot, "acme-decision-fixture", stored);
 
         const recent = run(fx, "recent");
         const search = run(fx, "search", "system:");
@@ -333,7 +319,7 @@ describe("Decision Log reads and scope", () => {
         expect(active(fx)).toEqual([stored]);
     });
 
-    test("searches active decision text and exposes the active snapshot command", () => {
+    test("searches active decision text and exposes the active set command", () => {
         const fx = fixture();
         expect(run(fx, "write", decisionJson(decision())).status).toBe(0);
         expect(run(fx, "write", decisionJson(decision({
@@ -351,39 +337,31 @@ describe("Decision Log reads and scope", () => {
         expect(JSON.parse(readActive.stdout)).toHaveLength(2);
     });
 
-    test("rebuilds a missing or malformed snapshot and skips malformed event lines", () => {
+    test("ignores legacy snapshots and events without creating databases", () => {
         const fx = fixture();
-        expect(run(fx, "write", decisionJson(decision())).status).toBe(0);
-        const snapshot = join(fx.project, "decisions.active.json");
-        unlinkSync(snapshot);
-        appendFileSync(join(fx.project, "decisions.jsonl"), "{partial\n");
-
-        const missing = run(fx, "recent");
-        expect(missing.status, missing.stderr).toBe(0);
-        expect(JSON.parse(missing.stdout)).toHaveLength(1);
-        expect(active(fx)).toHaveLength(1);
-
-        writeFileSync(snapshot, "{invalid\n");
-        const malformed = run(fx, "recent");
-        expect(malformed.status, malformed.stderr).toBe(0);
-        expect(JSON.parse(malformed.stdout)).toHaveLength(1);
-        expect(active(fx)).toHaveLength(1);
+        mkdirSync(fx.project, {recursive: true});
+        const old = {...decision(), id: "legacy", kind: "decide"};
+        writeFileSync(join(fx.project, "decisions.active.json"), JSON.stringify([old]));
+        writeFileSync(join(fx.project, "decisions.jsonl"), JSON.stringify(old));
+        const result = run(fx, "read-active");
+        expect(result.status, result.stderr).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual([]);
+        expect(existsSync(join(fx.stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(join(fx.project, "index.db"))).toBe(false);
     });
 });
 
 describe("Decision Log validation and sensitive data", () => {
-    test("empty supersede targets leave the event log and active snapshot unchanged", () => {
+    test.each(["", "   "])("empty supersede target %j leaves the event log and active set unchanged", (target) => {
         const fx = fixture();
         const saved = run(fx, "write", decisionJson(decision()));
         expect(saved.status, saved.stderr).toBe(0);
         const original = JSON.parse(saved.stdout);
-        for (const target of ["", "   "]) {
-            const result = run(fx, "supersede", target, decisionJson(decision({decision: "Replacement"})));
-            expect(result.status).toBe(1);
-            expect(result.stderr).toContain("target decision id is required");
-            expect(events(fx)).toEqual([original]);
-            expect(active(fx)).toEqual([original]);
-        }
+        const result = run(fx, "supersede", target, decisionJson(decision({decision: "Replacement"})));
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("target decision id is required");
+        expect(events(fx)).toHaveLength(1);
+        expect(active(fx)).toEqual([original]);
     });
 
     test.each(["", "relative"])("rejects state root %j before writing into the repository", (root) => {
@@ -401,7 +379,15 @@ describe("Decision Log validation and sensitive data", () => {
 
         expect(invalidScope.status).not.toBe(0);
         expect(invalidScope.stderr).toContain("scope must be repo, branch, or issue");
-        expect(existsSync(join(fx.project, "decisions.jsonl"))).toBe(false);
+        expect(existsSync(fx.stateRoot)).toBe(false);
+    });
+
+    test("rejects structured values before opening either database", () => {
+        const fx = fixture();
+        const result = run(fx, "write", decisionJson(decision({rationale: {invalid: 1}})));
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("rationale must be a scalar");
+        expect(existsSync(fx.stateRoot)).toBe(false);
     });
 
     test("accepts fields the decision writer contract does not validate", () => {
@@ -432,7 +418,7 @@ describe("Decision Log validation and sensitive data", () => {
         expect(medium.status).not.toBe(0);
         expect(medium.stderr).toContain("sensitive content rejected: HIGH=0, MEDIUM=1");
         expect(medium.stderr).not.toContain(mediumValue);
-        expect(existsSync(join(fx.project, "decisions.jsonl"))).toBe(false);
+        expect(existsSync(fx.stateRoot)).toBe(false);
     });
 
     test("rejects instruction-like text but allows low-severity local paths", () => {

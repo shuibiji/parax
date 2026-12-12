@@ -28,7 +28,7 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" search --limit 10
 
 ## Search Interface
 
-`bin/parax-learning.ts search` 查询当前项目的 `learnings.jsonl`。`--query`、`--type`、`--limit`、可见记录的归并和排序见[项目经验记录](../../learn-doc.md#append-visibility-and-confidence)。本节在入口需要参考本项目经验时查询前 10 条。
+`bin/parax-learning.ts search` 查询当前项目的 `index.db` 中的 `parax_learnings`。`--query`、`--type`、`--limit`、可见记录的归并和排序见[项目经验记录](../../learn-doc.md#append-visibility-and-confidence)。本节在入口需要参考本项目经验时查询前 10 条。
 
 ## Tests
 

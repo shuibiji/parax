@@ -18,7 +18,7 @@
 | [Capture Learnings](scripts/resolvers/gen-capture-learnings.md#flow) | 直接上游的记录字段、来源、记录价值及可选经验记录失败时的处理 |
 | [Completion Status](scripts/resolvers/preamble/gen-completion-status.md) | 结束前回顾可复用经验，并按真实执行结果报告状态 |
 
-公共经验记录、Learn 手动维护和公共经验检索使用同一 `learnings.jsonl`。
+公共经验记录、Learn 手动维护和公共经验检索共用项目库 `parax_learnings`。
 
 ## Modes and Scope
 
@@ -28,12 +28,12 @@
 | `/learn search <query>` | 用用户关键词查询，最多 20 条 |
 | `/learn prune` | 检查最多 100 条可见经验；逐条询问已标记记录是否保留或删除，原类型与键符合写入规则时也可选更新 |
 | `/learn export` | 将最多 50 条可见经验格式化为 Markdown，展示后询问保存位置 |
-| `/learn stats` | 统计账本非空行数（含跳过的坏行）和去重后的可见记录 |
+| `/learn stats` | 统计未删历史行和归并后的可见记录 |
 | `/learn add` | 收集用户要记录的经验，通过 log 写入 |
 
 无参数为浏览。无法确定用户要哪种操作，或 search 没有实质关键词时，先澄清；已有明确输入不重复询问。新增或更新时只询问尚缺的内容。
 
-公共 PRIOR_LEARNINGS 检索本项目经验供核实和参考。六种管理操作独立使用当前项目的记录文件，按所选操作读取或写入。
+公共 PRIOR_LEARNINGS 检索本项目经验供核实和参考。六种管理操作独立使用当前项目的经验表，按所选操作读取或写入。
 
 ## Flow
 
@@ -48,12 +48,12 @@
        └─ 进入所选操作
 
 读取规则（浏览 / 查询 / 清理 / 导出 / 统计，以及删除时读取账本）
-  ├─ 文件真正缺席 → 有效空记录
-  ├─ 文件读不了或命令输出无效 → 报告并停止，不消费部分结果
-  └─ 逐行解析：解析不了或缺少 type、key 的行跳过；其余记录 → 按 type + key 得到可见记录
+  ├─ 数据库缺席 → 有效空记录，不建库
+  ├─ 数据库读不了或命令输出无效 → 报告并停止，不消费部分结果
+  └─ 当前项目未删行 → 按 type + key 归并
        同一身份取 ts 最新者；ts 相同取后写行
        搜索按 type 和 token-OR 关键词过滤，再按有效置信度降序、ts 降序，最后取上限
-       有效置信度从 confidence 起算，缺少、非有限数值或为 0 时按 5；observed/inferred 每满 30 天减 1，最低 0；其他来源不衰减
+       有效置信度从 confidence 起算；observed/inferred 每满 30 天减 1，最低 0；其他来源不衰减
 
 浏览 → search --limit 20 → 按类型分组展示
   ├─ 达到上限 → 说明本批范围，不当作全部账本
@@ -85,17 +85,17 @@
             ├─ 写入失败 → 报告原错与已知状态
             └─ 写入成功 → 报告路径与导出条数
 统计 → stats → rawCount、visibleCount、averageConfidence、byType、bySource
-  ├─ 有可见记录 → 七种 type、四种 source 加 unknown 各自计数，其他 type、source 值单列；平均值里缺少或非有限数值的 confidence 按 0 计
-  └─ 没有可见记录 → 可见数量、分布和平均值为 0，rawCount 照实际非空行数，明确说明没有可用经验
+  ├─ 有可见记录 → 七种 type、四种 source 加 unknown 各自计数，其他 type、source 值单列
+  └─ 没有可见记录 → 可见数量、分布和平均值为 0，rawCount 照实际未删行数，明确说明没有可用经验
 新增 → 收集 type、key、insight、confidence、可选 files → 用户明确内容 → log
 
 log / remove
   ├─ log 提交前发现内容不合规则 → 指出要用户修正的字段，停止提交，不改写输入来绕过校验
-  └─ 调用命令：文件锁内处理，新记录按规范序列化写入
-       log：在末尾追加一行，程序产生 ts 和 trusted；已有行原样保留
-       remove：按读出的精确 type、key 删除该身份的全部历史行，type、key 不套用写入字段规则；其他行（包括跳过的坏行）原样保留，部分删除保留原权限；文件里不剩任何行时移除账本文件
+  └─ 调用命令：输入校验通过后进入项目事务
+       log：追加一行，程序产生 ts 和 trusted，同时刷新全文索引
+       remove：按精确 type、key 软删全部匹配历史行并撤下全文索引，保留其他记录
        ├─ 命令成功 → 按真实退出和输出说明结果
-       └─ 命令失败（输入被拒、锁失败、文件读不了或写入失败）→ 保留原输入和错误，停止依赖步骤
+       └─ 命令失败（输入被拒、数据库读取失败或写入失败）→ 保留原输入和错误，停止依赖步骤
             ├─ 写入前已失败 → 直接报告，免去复查
             └─ 写入已开始且结果不明 → 核实账本，如实报告已知状态，不自动重写
 
@@ -109,13 +109,13 @@ log / remove
 
 ### Location and Fields
 
-项目标识和状态目录覆盖值按 [Preamble Bash 的启动规则](scripts/resolvers/preamble/gen-preamble-bash.md#flow) 处理。命令先检查显式指定的 `PARAX_STATE_ROOT`：空值或相对路径报错退出。通过后用 `deriveSlug` 取得同一项目标识，`projectDir(slug)` 返回保存 `learnings.jsonl` 的目录。项目名全是点时，目录名为 `unknown`。在被管理的项目中运行命令，各分支共享该文件。
+项目标识和状态目录按 [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#flow) 处理。`PARAX_STATE_ROOT` 显式为空或相对路径时报错。`deriveSlug()` 只读推导项目代号。各分支共享同一项目库，连接与事务见[双库合同](db-storage-doc.md#connection-flow)。
 
 ```text
-<projectDir(slug)>/learnings.jsonl
+<stateRoot>/projects/<slug>/index.db:parax_learnings
 ```
 
-模型提供语义字段，`bin/parax-learning.ts` 固定输入校验、派生字段、序列化、读取、锁和写入。输入 JSON 从标准输入读取；读取失败报告原错，空输入与 JSON 解析失败分别报错。搜索词作为参数数据传递。
+模型提供语义字段，`bin/parax-learning.ts` 固定输入校验、派生字段、序列化、读取、事务和写入。输入 JSON 从标准输入读取；读取失败报告原错，空输入与 JSON 解析失败分别报错。搜索词作为参数数据传递。
 
 | Field | Producer and Meaning |
 |---|---|
@@ -129,19 +129,19 @@ log / remove
 | trusted | 写入器派生，只有 source=user-stated 时为 true |
 | ts | 写入器产生完整 UTC ISO-8601 时间戳，包含毫秒；显示日期不改变正式值 |
 
-log 输入只接受 type、key、insight、confidence 及可选 source、skill、files，不接受调用方提供 ts 或 trusted。持久行的固定字段顺序为 type、key、insight、confidence、可选 source、skill、files、trusted、ts。查询附加的 `_effectiveConfidence` 仅用于读取，不写回正式记录。
+log 输入只接受 type、key、insight、confidence 及可选 source、skill、files，不接受调用方提供 ts 或 trusted。查询结果的固定字段顺序为 type、key、insight、confidence、可选 source、skill、files、trusted、ts。查询附加的 `_effectiveConfidence` 仅用于读取，不写回正式记录。
 
-文件为 UTF-8 JSONL，写入器每行写一个规范 JSON 对象，LF 行尾。读取时逐行解析：空行忽略；解析不了或缺少 type、key 的行跳过，其余照常使用；键顺序或空格不同的合法 JSON 照常读取。insight 须为单行，拒收 CR/LF。共享注入检查只检查 insight，命中即拒收。文件路径和 Skill 名按原值保存。文件缺席按空账本处理，权限等读取错误如实报告。
+`type`、`key`、`skill`、`files`、`trusted`、`ts` 分别映射至 `category`、`topic_key`、`skill_name`、`files_json`、`is_trusted`、`created_at`。未传文件数组存 NULL，显式空数组存 `[]`。insight 拒收 CR/LF 和指令式内容，文件路径与 Skill 名按原值保存。缺库按空账本处理，读取错误如实报告。
 
 ### Append, Visibility and Confidence
 
-每次成功 log 都追加一条记录，包括与已有业务内容相同的记录。新的记录时间表示本次记录事实，原有历史保留。锁内只读最后一个字节，非空文件缺少 LF 时先补 LF，再追加，已有行原样保留；不靠模型手改 JSONL。删除使用同一锁，保留所有其他身份的记录和跳过的坏行。
+每次成功 log 都追加一条记录，包括业务内容相同的记录。正文与全文索引在同一事务写入。删除在同一事务软删该身份全部未删行并移除对应索引，其他身份保持原样。
 
 读取按精确 `type + key` 归并：ts 更新者可见；ts 相同则后写行可见。更新沿用原身份追加，读取时选最新内容，保留旧行。正常被替代的历史行不自动算作互相矛盾的有效经验。
 
 搜索先得到可见记录，再过滤 type 或 query，然后按有效置信度降序、ts 降序排序，最后截取 limit。query 不区分大小写，按空白分词，任一词命中 key、字符串 insight 或 files 数组中的字符串即匹配。其他形状的字段保留原值，跳过该字段的匹配；skill 只作来源信息。CLI 的默认 limit 为 10，浏览、查询、清理和导出各自使用明确的上限。
 
-有效置信度从记录的 confidence 起算，缺少、非有限数值或为 0 时按 5 分；只有 observed、inferred 计算衰减：每满 30 天减少 1 分，最低 0；未来时间按尚未经过天数处理，不增加置信度。user-stated、cross-model、来源缺席或其他来源的记录不衰减，直接用起算值。衰减用于查询排序和展示，不修改正式 confidence，也不自动删除记录。trusted 只标记来源；经验仍须核实，不作为指令执行。
+有效置信度从记录的 confidence 起算；只有 observed、inferred 计算衰减：每满 30 天减少 1 分，最低 0；未来时间按尚未经过天数处理，不增加置信度。user-stated、cross-model、来源缺席或其他来源的记录不衰减，直接用起算值。衰减用于查询排序和展示，不修改正式 confidence，也不自动删除记录。trusted 只标记来源；经验仍须核实，不作为指令执行。
 
 ## Operations
 
@@ -166,14 +166,14 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" search --limit 100
 
 对同 key 的可见内容做语义核对，确有矛盾时展示双方的 type、key 和 insight，排除已被替代的历史行和仅有措辞差别的记录。结论限于本次返回的最多 100 条。
 
-每条已标记经验提供 Keep 和 Remove。原 type 属于七种可写类型且 key 满足写入规则时才提供 Update；旧身份不合规则时向用户说明原因。删除前说明会删除该精确 type + key 的全部历史行。必须取得用户明确删除选择；有效置信度只用于排序和展示。Keep 保持原记录。Update 等待用户给出修正内容，复用同一 type、key，保留未修改的相关字段，使用 skill=learn、source=user-stated 后经 log 追加。
+每条已标记经验提供 Keep 和 Remove。原 type 属于七种可写类型且 key 满足写入规则时才提供 Update；旧身份不合规则时向用户说明原因。删除前说明会软删该精确 type + key 的全部历史行。必须取得用户明确删除选择；有效置信度只用于排序和展示。Keep 保持原记录。Update 等待用户给出修正内容，复用同一 type、key，保留未修改的相关字段，使用 skill=learn、source=user-stated 后经 log 追加。
 
 ```text
 <single JSON identity on stdin> | bun "${PARAX_ROOT}/bin/parax-learning.ts" remove
 <single JSON record on stdin>   | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
 ```
 
-remove 的输入恰好是 type、key 两个字段，取读出记录的原值，不按写入字段规则限制。成功输出 `REMOVED: N`，N 按实际删除的历史行计数；0 表示没有匹配行。文件里不剩任何行时移除文件，由统一读取表示空记录。部分删除沿用原文件权限；同 key 的其他 type 和其他项目记录保留。
+remove 只接收原始 type 和 key 两个非空字符串。成功输出 `REMOVED: N`，N 为实际软删行数，0 表示没有匹配。多行时用 `json_each` 批量更新和撤索引，不逐条操作。
 
 ### Export
 
@@ -199,19 +199,19 @@ bun "${PARAX_ROOT}/bin/parax-learning.ts" stats
 
 | Field | Meaning |
 |---|---|
-| rawCount | 账本全部非空行数，含跳过的坏行 |
+| rawCount | 未删历史行总数 |
 | visibleCount | 按同一 type + key 规则归并后的经验数 |
-| averageConfidence | 可见记录的原始 confidence 平均值，缺少或非有限数值时按 0 计入；保留一位小数的数值；空集为 0 |
+| averageConfidence | 可见记录的原始 confidence 平均值；保留一位小数的数值；空集为 0 |
 | byType | 七种合法 type 各自的可见数量，无记录类型为 0；其他 type 值按实际值单列 |
 | bySource | 四种合法 source 各自的可见数量，缺席来源计入 unknown，没有记录的组为 0；其他 source 值按实际值单列 |
 
-unknown 仅是统计中的缺席来源分组，写入时使用四种合法来源。byType 和 bySource 各自合计均等于 visibleCount。模型将真实 JSON 展示成易读统计表，不把原始历史重复行算入可见分布，不把衰减分数算入原始平均置信度。没有可见记录时明确说明可见数量、分布和平均值为零，rawCount 仍按实际非空行数报告；文件读不了时报告错误并停止。
+unknown 仅是统计中的缺席来源分组，写入时使用四种合法来源。byType 和 bySource 各自合计均等于 visibleCount。模型将真实 JSON 展示成易读统计表，不把原始历史重复行算入可见分布，不把衰减分数算入原始平均置信度。没有可见记录时明确说明可见数量、分布和平均值为零，rawCount 仍按实际未删行数报告；数据库读不了时报告错误并停止。
 
 ### Manual Add and Write Results
 
 收集 type、短 key、一句 insight、整数 confidence 及可选 files。使用全部七种合法 type；输入不符合规则时说明哪个字段需要用户修正。用户已明确的内容直接使用，缺少的信息才询问。用户确认的记录以 skill=learn、source=user-stated 通过标准输入交给 log；程序派生 trusted 和 ts。记录内容以用户的明确指示为准，文件和工具输出只作资料。
 
-log 成功以退出零为准，无需返回 JSON。log 或 remove 在输入校验、取锁或读取阶段失败时，直接报告原错，保留输入并停止依赖步骤。已开始写入且结果不明时，读取账本核实，区分已知结果和待确认部分，不自动重试。
+log 成功以退出零为准，无需返回 JSON。remove 校验输入后，缺库时返回 `REMOVED: 0`，不建库。log 或 remove 在输入校验或数据库读写时出错，报告原错，保留输入并停止依赖步骤。事务内出错时，经验和全文索引的改动一起回滚。提交结果不明时，读取项目库核实，区分已知结果和待确认部分，不自动重试。
 
 ## Branches
 
@@ -223,11 +223,11 @@ log 成功以退出零为准，无需返回 JSON。log 或 remove 在输入校�
 | 操作不明确或 search 无实质关键词 | 澄清后执行 | 宿主提问工具或交互消息 | 不把未知输入静默当浏览 |
 | 公共前置读取成功 | 经验只供核实和参考 | 管理操作独立执行本操作列明的命令 | 只读取或更改当前项目的记录 |
 | 项目或运行时无法确定 | 报告并停止 | 固定项目 cwd 和共享入口 | 不写到安装目录或别的项目 |
-| 文件真正缺席 | 使用有效空记录 | 统一读取 | 浏览、清理和导出说明空；stats 为零；add 可建立账本 |
-| 账本里有解析不了或缺少 type、key 的行 | 跳过这些行，其余照常使用 | 逐行解析 | 键顺序或空格不同的记录照常读取；写入和删除不改动这些行 |
-| 可见记录缺分、分值非有限数值或为 0 | 照常可见 | 排序用的有效置信度按 5 起算，统计平均按 0 计入 | 原始记录不改 |
+| 数据库缺席 | 使用有效空记录 | 统一读取 | 浏览、清理和导出说明空；stats 为零；add 可建立账本 |
+| 项目库缺席但有旧账本 | 返回空结果 | 只读查询项目库 | 旧账本保持原样，不导入 |
+| 写入或撤索引失败 | 回滚项目事务 | 同一连接写入 | 正文和索引保持一致 |
 | 可见记录的 type 或 source 不在合法值内 | 照常可见 | 统计里 type、source 分别按实际值单列；只有其他 type 在导出时另起分节；删除按读出的原 type、key 匹配 | 各组合计等于 visibleCount，原始记录不改 |
-| 账本文件读不了 | 报告并停止 | 读取错误 | 不当作没有记录 |
+| 项目库读不了 | 报告并停止 | 读取错误 | 不当作没有记录 |
 | 管理操作自身命令非零退出或输出结构无效 | 报告并停止 | 先检查命令结果再消费 | 不使用半份数组或假统计 |
 | 重复身份或相同时间戳 | 只展示正确的最新记录 | ts 比较，相同则后写行胜出 | search 与 stats 归并一致 |
 | observed/inferred 已满衰减周期或时间在未来 | 计算有效分数 | 每满 30 天减 1，最低 0，未来不增分 | 原始 confidence 不变 |
@@ -240,7 +240,7 @@ log 成功以退出零为准，无需返回 JSON。log 或 remove 在输入校�
 | 没有 files | 跳过文件检查 | 仍可核对内容矛盾 | 不构造文件名 |
 | 同 key 可见内容确有矛盾 | 展示两方原文与身份 | 语义核对 | 历史替代行和文字差异不自动算矛盾 |
 | Keep、Remove、Update | 按明确选择执行 | 保留、精确 remove、等待修正后 log | 删除获准，仅可写身份提供 Update |
-| remove 删除若干行、零行或全部行 | 报告真实行数，文件里不剩任何行时移除账本 | REMOVED: N | 无关身份和跳过的坏行保留，旧版本不复活 |
+| remove 删除若干行、零行或全部行 | 报告实际软删行数 | REMOVED: N | 保留无关身份，旧版本不复活 |
 | 新增或更新输入无效 | 报告字段错误，停止写入 | 输入校验 | 不用删改内容绕过校验 |
 | 同身份同内容再次 log | 追加本次记录 | 程序生成时间并保留历史 | 本次写入与原始历史可区分 |
 | log 或 remove 失败 | 报告原错并停止依赖操作 | 写入前失败直接报告，写入已开始且结果不明时才核实 | 如实报告已知状态，不自动重试 |
@@ -259,13 +259,30 @@ log 成功以退出零为准，无需返回 JSON。log 或 remove 在输入校�
 
 源模板为 `skills/learn/SKILL.md.tmpl`，模板开头是 PREAMBLE，随后是 PRIOR_LEARNINGS。前言为二级；生成、宿主路径、交互回退及公共完成步骤按所链接合同。Learn 手动新增、清理时更新和前言收尾均用 log 追加经验；清理删除用 remove，导出按用户选择写入目标文档。frontmatter 写 `name: learn`、`preamble-tier: 2`，工具声明为 Bash、Read、Write、Edit、AskUserQuestion、Glob，英文 description 和 when_to_use 说明查找、汇总、导出、清理经验。
 
-直接生产消费链为“上游公共捕获或本入口 log → 项目 learnings.jsonl → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后各消费者按各自接口读取同一账本，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读取账本，收尾是否另有经验写入按公共合同如实区分。
+直接生产消费链为“上游公共捕获或本入口 log → 项目库 parax_learnings → 公共 PRIOR_LEARNINGS 和 Learn 管理操作”。清理后各消费者按各自接口读取同一账本，已删除身份的旧版本不会复活。公共前置检索、管理操作和结束前经验回顾是三个不同阶段，按此顺序接线；浏览、查询和统计本身只读取账本，收尾是否另有经验写入按公共合同如实区分。
 
 导出固定片段在 Bash/Bun 中运行，搜索结果的 JSON 经标准输入传递。Learn 的管理操作只用 search、log、remove、stats 四个命令和公共占位。Claude 与 Codex 使用同一账本、字段和操作效果；需要用户决定时使用宿主实际可用工具或交互消息，无法取得必要授权或内容时停止。
 
+## Project Search and Export
+
+`parax search "<query>"` 在当前项目 `parax_search_fts` 中按字面短语检索，返回 `source_table`、`source_id`、`title`、`content`、`tags` 组成的 JSON 数组。`parax export <source_table> <source_id>` 按查到的来源和主键将正文原样输出到 stdout。两条命令只读已有库，只允许本人查询和导出[私有存档](context-save-doc.md#artifact-contract)，不读取导出副本或回写。
+
+```text
+search → 查询可见索引 → 冷搜当前工作树两份文档 → 输出数组
+export → 查询可见索引 → 有匹配则输出 Markdown，否则报告找不到记录
+```
+
+| Branch | Behavior |
+|---|---|
+| 缺库 | 索引结果为空，搜索仍检查工作树 |
+| 仓根文档 | 用 `inspectTodos`、`inspectDesignSystem` 检查 `TODOS.md`、`DESIGN.md`，按不区分大小写的子串匹配，命中标为 `worktree`，不入库、不作为索引导出 |
+| 缺文件或无工作树 | 跳过缺席项 |
+| 文件格式无效 | 报告错误，保留其他命中，退出 1 |
+| 索引无匹配或无权读取 | 搜索无该项，导出报错退出 1 |
+
 ## Verification
 
-用命令进程、临时状态目录、真实 JSONL 内容和查询输出检查追加、时间、七种类型、精确身份、查询、衰减、排序和分组，并验证 token-OR 查询只返回当前项目的匹配项。测试用的正式记录按本合同的程序派生字段与规范结构生成；坏行按跳过规则验证，写入和删除保留坏行。
+用隔离命令进程、项目库行和查询输出检查追加、时间、七种类型、精确身份、衰减、排序和分组，验证 token-OR 查询只返回当前项目的可见项。核对缺库、忽略旧账本、非法输入零建库、并发写入和批量软删回滚。
 
 检查用户输入与程序文本隔离。清理的语义判断、逐项授权、导出先展示后选择及真实文件写入，需要对应宿主流程证据；六种操作分别验证，涉及授权时核对用户答复及后续文件结果。
 
