@@ -429,14 +429,14 @@ describe("gen-design-runtime", () => {
 describe("generated design runtime commands", () => {
     test.each(["plan-design-review", "design-consultation", "design-review"])("%s stops on malformed review settings without probing Codex", (skillName) => {
         const fx = fixture();
-        writeFileSync(join(fx.env.PARAX_STATE_ROOT!, "config.json"), "{broken");
+        writeFileSync(join(fx.env.PARAX_STATE_ROOT!, "account.db"), "{broken");
         const called = join(fx.root, "codex-called");
         writeFileSync(join(fx.bin, "codex"), `#!/bin/sh
 printf 'called' > "${called}"
 `, {mode: 0o755});
         const result = run(fx, block(genDesignOutsideVoices({...ctx, skillName}), "get codex_reviews"));
         expect(result.status).not.toBe(0);
-        expect(result.stderr).toContain("not valid JSON");
+        expect(result.stderr).toContain("file is not a database");
         expect(result.stdout).toBe("");
         expect(existsSync(called)).toBe(false);
     });

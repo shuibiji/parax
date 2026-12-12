@@ -33,24 +33,24 @@
 |---|---|---|---|
 | 生成期宿主与等级分支 | `hostName === "codex"` 传 `--host codex`，其他值回退 `--host claude`；`tier === 1` 只跳过升级和路由提示，其余跳过升级、路由、恢复与历史决定 | `genPreambleBash(binDir, hostName, tier)` | `test/gen-preamble-bash.test.ts`：核对宿主参数回退与两级失败说明差异 |
 | 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；模型按 `PARAX_SESSION_KIND=spawned` 保留子会话身份，其余按交互会话处理。参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/gen-preamble-bash.test.ts` 核对缺入口时的会话指引；`test/preamble-bash-execution.test.ts` 核对缺入口时的退出码 0 和两路输出；`test/upgrade-check.test.ts` 核对宿主参数错误时的退出码 1 和两路输出 |
-| 状态根覆盖值为相对路径，或取项目标识失败 | 打印 `ERROR: unable to derive the ParaX project slug.` 和实际错误并退出 1；余项跳过，模型报告两路输出后继续独立授权工作 | `assertAbsoluteStateRoot()` 后才调用 `deriveSlug()` | 相对目录无缓存，默认目录也无写入 |
+| 状态根覆盖值为相对路径，或取项目标识失败 | 打印 `ERROR: unable to derive the ParaX project slug.` 和实际错误并退出 1；余项跳过，模型报告两路输出后继续独立授权工作 | `assertAbsoluteStateRoot()` 后才调用 `deriveSlug(process.cwd(), false)` | 相对目录无缓存，默认目录也无写入 |
 | 身份 | `PARAX_SESSION_KIND=spawned` 表示子会话，其他值及未设均为 `interactive`。`BRANCH` 取 `git branch --show-current`，查不到或结果为空时显示 `unknown` | 该分支名供提问简报展示 | 核对三行顺序、具名分支和游离分支 |
 | 子会话 | 打印身份后返回，宿主说明文件、偏好、升级标记和暂缓文件保持原样 | `parax-preamble-start.ts` | 子会话只输出三行；下一次交互启动才消费升级标记 |
 | 交互会话查路由 | 项目根取 `git rev-parse --show-toplevel`，失败取当前目录，再解析实际路径。先查全局说明文件，再查项目文件 | `inspectRoutingInstructions(host, root)` | 两宿主、项目子目录和带空格的宿主目录 |
 | 路由存在或干净缺席 | `HAS_ROUTING: yes` 或 `no`；`ROUTING_STATUS:` 后是返回对象的单行 JSON。全局读错但项目有效时仍报告原错 | 启动命令 | 分开核对 stdout 的 JSON 与 stderr 的诊断 |
 | 路由检查抛错 | `HAS_ROUTING: error`，不输出 `ROUTING_STATUS:`，继续读取偏好 | 同上 | 损坏的说明文件且无有效来源 |
-| 读取偏好 | `getConfigValue("routing_declined")` 成功时输出 `ROUTING_DECLINED: true` 或 `false`，失败时留空。提议条件见[路由设置](gen-routing-injection.md#flow) | 同上 | 损坏的配置保留原错，其余步骤继续 |
+| 读取偏好 | `getConfigValue("routing_declined")` 按[账号配置](../../../config-doc.md#commands-and-storage)只读当前用户偏好，缺库或未设置时取 `false`。成功时输出 `ROUTING_DECLINED: true` 或 `false`，失败时留空。提议条件见[路由设置](gen-routing-injection.md#flow) | 同上 | 损坏的配置保留原错，其余步骤继续 |
 | 后台升级 | 在 `try` 内 `await runUpgradeCheck(false, () => {})`，按[升级检查合同](../../../upgrade-doc.md#version-notifications)静默略过后台诊断；有通知时依次保留 `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 原行，无通知时不加文字 | 启动命令直接调用升级模块 | 检查标记、缓存和本地发布源收到的查询次数，额外 Bun 调用为零 |
 
 ## Project Slug
 
 1. `PARAX_PROJECT_SLUG` 清理后还有内容，就用清理后的值；为空则按下面的顺序推导。
 2. 把当前目录绝对路径里的 `/` 换成 `_`，用作状态目录下 `slug-cache` 中的文件名。文件里有可用的标识就沿用。有两种记录要重新算：记的是当前目录名，但往上能找到更外层的项目目录；记的是项目最外层的目录名，那里有 `.git` 但没有 origin，而当前目录往上另有带 origin 的仓库。
-3. 从当前目录往上找最外层那个带 origin 的 Git 仓库。去掉地址末尾的 `.git`；结尾符合 `/owner/repo` 或 `:owner/repo` 时，把最后两段拼成 `owner-repo`，否则清理剩下的整串地址。清理后的结果为空、`.` 或 `..` 时继续下一步。
+3. 从当前目录往上找最外层那个带 origin 的 Git 仓库。用规范化的完整地址只读查询 `account.db` 中 `parax_projects` 的未删主仓和镜像，匹配时使用已登记的 `slug`。无匹配、缺库或账号库读取失败时，沿用远端名称推导：去掉地址末尾的 `.git`；结尾符合 `/owner/repo` 或 `:owner/repo` 时，把最后两段拼成 `owner-repo`，否则清理剩下的整串地址。清理后的结果为空、`.` 或 `..` 时继续下一步。
 4. 没有得到可用的 origin 标识，就用项目最外层的目录名。项目最外层是当前目录往上，最外层那个带 `.git`、`.project.yaml`、`package.json`、`pyproject.toml`、`Cargo.toml`、`Gemfile` 或 `go.mod` 的目录；这些都没有时，取最外层那个带 `README`、`README.md`、`README.rst`、`LICENSE` 或 `LICENSE.md` 的目录。
 5. 前面几步都没得到非空的标识（找不到项目最外层，或最外层的目录名清理后为空），就用当前目录名；当前目录名清理后也为空，就用 `unknown`。
 
-所有来源的标识都只保留英文字母、数字、点、下划线和连字符。只要 `PARAX_PROJECT_SLUG` 的原值非空，这次就不写记录，包括清理后为空、转而推导标识的情况。原值为空或未设置时，算出的标识和当前目录的记录不同就更新；最后采用的 `unknown` 不写入。记录写不进去时照常返回算出的标识。
+所有来源的标识都只保留英文字母、数字、点、下划线和连字符。`deriveSlug` 默认纯读，启动与恢复均不建库、不写缓存。独立 Slug 命令和分支 `configure` 可显式开启缓存写入。开启后，只要 `PARAX_PROJECT_SLUG` 的原值非空，这次就不写记录，包括清理后为空、转而推导标识的情况。原值为空或未设置时，算出的标识和当前目录的记录不同就更新；最后采用的 `unknown` 不写入。记录写不进去时照常返回算出的标识。
 
 ## Dependencies
 

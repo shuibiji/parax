@@ -17,6 +17,7 @@ import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync, type SpawnSyncReturns} from "node:child_process";
 
+import {applyConfigChanges} from "../../bin/parax-config.ts";
 import {publishCasePlan} from "./plan-case-fixture.ts";
 
 export type CompleteShipMode = "pipeline" | "standalone";
@@ -523,10 +524,12 @@ export function setupCompleteShipFixture(options: {
             toolRoot,
             tmpRoot,
         });
-        const config = '{"codex_reviews":"disabled","update_check":"false"}\n';
-        writeFileSync(join(stateRoot, "config.json"), config);
-        mkdirSync(join(homeRoot, ".parax"), {recursive: true});
-        writeFileSync(join(homeRoot, ".parax", "config.json"), config);
+        const config = [
+            {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+            {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+        ] as const;
+        applyConfigChanges(config, env);
+        applyConfigChanges(config, {HOME: homeRoot});
         writeFileSync(join(repoRoot, "VERSION"), `${BASE_VERSION}\n`);
         writeFileSync(join(repoRoot, "package.json"), `${JSON.stringify({
             name: "complete-ship-fixture",

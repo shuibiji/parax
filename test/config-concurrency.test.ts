@@ -2,10 +2,11 @@
  * @fileoverview 验证全局配置的多进程写入和持久化行为
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
+import {withAccountDbReadOnly} from "../lib/db";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -13,7 +14,6 @@ const SOURCE = join(ROOT, "bin", "parax-config.ts");
 let sandbox = UNINITIALIZED_DIR;
 let home = "";
 let stateRoot = "";
-let configFile = "";
 
 interface RunResult {
   exitCode: number;
@@ -79,15 +79,15 @@ function runBatch(changes: readonly Record<string, unknown>[]): RunResult {
  * 读取已存配置
  * @returns 配置键值
  */
-function stored(): Record<string, string> {
-  return JSON.parse(readFileSync(configFile, "utf8")) as Record<string, string>;
+function stored() {
+  return withAccountDbReadOnly(stateRoot, (db) => db.query(`SELECT * FROM parax_user_configs
+    WHERE user_id = (SELECT state_value FROM parax_sync_state WHERE state_key = 'current_user_id') AND deleted_at IS NULL`).get());
 }
 
 beforeEach(() => {
   sandbox = mkdtempSync(join(tmpdir(), "parax-config-concurrency-"));
   home = join(sandbox, "home");
   stateRoot = join(sandbox, "state-root");
-  configFile = join(stateRoot, "config.json");
   mkdirSync(home, {recursive: true});
   mkdirSync(stateRoot, {recursive: true});
 });
@@ -97,7 +97,7 @@ afterEach(() => {
 });
 
 describe("parax-config real CLI persistence", () => {
-  test("set persists; get, list, and is-set read the same file", () => {
+  test("set persists; get, list, and is-set read the same row", () => {
     expect(run(["is-set", "codex_reviews"])).toEqual({
       exitCode: 0,
       stdout: "false",
@@ -109,20 +109,20 @@ describe("parax-config real CLI persistence", () => {
     expect(run(["is-set", "codex_reviews"]).stdout).toBe("true");
     const list = JSON.parse(run(["list"]).stdout) as Array<Record<string, string>>;
     expect(list).toContainEqual({key: "codex_reviews", value: "disabled", source: "set"});
-    expect(existsSync(join(home, ".parax", "config.json"))).toBe(false);
+    expect(existsSync(join(home, ".parax", "account.db"))).toBe(false);
   });
 
   test("a second setting preserves the first; invalid input changes nothing", () => {
     expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
-    expect(stored()).toMatchObject({codex_reviews: "disabled", update_check: "false"});
+    expect(stored()).toMatchObject({external_reviews: "disabled", update_check: 0});
 
-    const before = readFileSync(configFile, "utf8");
+    const before = stored();
     const invalid = run(["set", "update_check", "not-a-boolean"]);
     expect(invalid.exitCode).toBe(1);
-    expect(readFileSync(configFile, "utf8")).toBe(before);
+    expect(stored()).toEqual(before);
   });
-  test("applies selected set and reset actions in one locked write", () => {
+  test("applies selected set and reset actions in one transaction", () => {
     expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
     expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
 
@@ -132,22 +132,25 @@ describe("parax-config real CLI persistence", () => {
       {key: "branch_naming_default", label: "Branch creation", action: "set", value: "smart", previous: "ask"},
     ]);
     expect(result.exitCode, result.stderr).toBe(0);
-    expect(stored()).toEqual({
-      codex_reviews: "disabled",
-      skip_eng_review: "true",
+    expect(stored()).toMatchObject({
+      external_reviews: "disabled",
+      skip_eng_review: 1,
+      update_check: null,
       branch_naming_default: "smart",
+      routing_declined: null,
+      api_recovery_enabled: null,
     });
   });
 
   test("rejects an invalid batch before changing any stored value", () => {
     expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
-    const before = readFileSync(configFile, "utf8");
+    const before = stored();
     const result = runBatch([
       {key: "skip_eng_review", label: "Skip engineering review", action: "set", value: "true", previous: "false"},
       {key: "unknown", label: "Unknown", action: "reset", previous: "false"},
     ]);
     expect(result.exitCode).not.toBe(0);
-    expect(readFileSync(configFile, "utf8")).toBe(before);
+    expect(stored()).toEqual(before);
   });
 
   test("five real writers preserve five independent settings", async () => {
@@ -165,6 +168,11 @@ describe("parax-config real CLI persistence", () => {
       stderr: "inherit",
     }));
     expect(await Promise.all(writers.map((writer) => writer.exited))).toEqual(settings.map(() => 0));
-    expect(stored()).toEqual(Object.fromEntries(settings));
+    expect(stored()).toMatchObject({
+      branch_naming_default: "smart", routing_declined: 1, update_check: 0, external_reviews: "disabled", skip_eng_review: 1,
+    });
+    const list = JSON.parse(run(["list"]).stdout) as Array<{key: string; value: string; source: string}>;
+    expect(Object.fromEntries(list.filter((item) => item.source === "set").map(({key, value}) => [key, value])))
+      .toEqual(Object.fromEntries(settings));
   });
 });

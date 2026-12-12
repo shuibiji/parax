@@ -2,7 +2,7 @@
  * @fileoverview 检测并缓存 ParaX 的发布版本
  */
 import {DEFAULT_RELEASE_BASE_URL, readRuntimeOwnership} from "../lib/runtime-ownership.ts";
-import {accessSync, constants, existsSync, readFileSync, rmSync} from "node:fs";
+import {existsSync, readFileSync, rmSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve} from "node:path";
 import {fileURLToPath} from "node:url";
@@ -18,7 +18,7 @@ const PKG_PATH = join(SCRIPT_DIR, "..", "package.json");
 // 更新检查使用的状态目录
 const STATE_DIR = resolve(
     process.env["PARAX_STATE_ROOT"]
-        ?? join(process.env.HOME ?? homedir(), ".parax"),
+        || join(process.env.HOME ?? homedir(), ".parax"),
 );
 // 最近一次检查的缓存文件
 const CACHE_FILE = join(STATE_DIR, "last-update-check");
@@ -385,11 +385,9 @@ function cacheMinutesOld(entry: CacheEntry): number {
  */
 function updateCheckEnabled(): boolean {
     try {
-        // 配置读取器将不可达路径视为缺席，后台检查需要区分两者
-        accessSync(join(STATE_DIR, "config.json"), constants.R_OK);
-        return getConfigValue("update_check") !== "false";
-    } catch (error) {
-        return (error as NodeJS.ErrnoException).code === "ENOENT";
+        return getConfigValue("update_check") === "true";
+    } catch {
+        return false;
     }
 }
 

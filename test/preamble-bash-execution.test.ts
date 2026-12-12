@@ -64,7 +64,8 @@ function prepareGit(directory: string, ...args: string[]): void {
 beforeAll(() => {
     home = mkdtempSync(join(tmpdir(), "parax-preamble-home-"));
     mkdirSync(join(home, ".parax"));
-    writeFileSync(join(home, ".parax", "config.json"), JSON.stringify({update_check: "false"}));
+    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "update_check", "false"], {env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")}});
+    expect(set.exitCode, set.stderr.toString()).toBe(0);
     repo = join(home, "repo ");
     mkdirSync(repo);
     prepareGit(repo, "init", "-q");
@@ -121,6 +122,7 @@ describe("preamble Bash execution", () => {
         expect(slug).toBeDefined();
         expect(generatedPreambleBash()).not.toContain("mkdir -p ~/.parax/projects");
         expect(existsSync(join(home, ".parax", "projects", slug!))).toBe(false);
+        expect(existsSync(join(home, ".parax", "slug-cache"))).toBe(false);
     });
 
     test("degrades and continues when the ParaX runtime is missing", () => {
@@ -323,7 +325,7 @@ describe("startup session boundaries", () => {
             mkdirSync(join(stateHome, ".claude"));
             const instructions = join(stateHome, ".claude", "CLAUDE.md");
             writeFileSync(instructions, Buffer.from([0xff]));
-            writeFileSync(join(state, "config.json"), "{broken");
+            writeFileSync(join(state, "account.db"), "broken");
             const snooze = join(state, "update-snoozed");
             writeFileSync(snooze, "9.9.9 1 1\n");
             const spawned = runPreamble(ROOT, stateHome, {PARAX_SESSION_KIND: "spawned"});
@@ -332,7 +334,7 @@ describe("startup session boundaries", () => {
             expect(spawned.stdout).toMatch(/^SLUG: \S+\nBRANCH: .+\nSESSION_KIND: spawned\n$/);
             expect(readFileSync(marker, "utf8")).toBe("0.1.0\n");
             expect(readFileSync(snooze, "utf8")).toBe("9.9.9 1 1\n");
-            writeFileSync(join(state, "config.json"), "{}");
+            rmSync(join(state, "account.db"));
             const interactive = runPreamble(ROOT, stateHome, {PARAX_SESSION_KIND: "other"});
             expect(interactive.status).toBe(0);
             expect(interactive.stdout).toContain("SESSION_KIND: interactive\n");

@@ -28,7 +28,10 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
         tier: "gate",
         runtimePaths: [
             "bin/parax-learning.ts",
+            "lib/branch-policy.ts",
+            "lib/project-settings.ts",
             "bin/parax-slug.ts",
+            "lib/db",
             "lib/file-transaction.ts",
             "lib/jsonl-store.ts",
         ],
@@ -45,6 +48,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "bin/parax-upgrade-check.ts",
             "bin/parax-config.ts",
             "bin/parax-slug.ts",
+            "lib/db",
             "lib/branch-policy.ts",
             "lib/file-transaction.ts",
             "lib/project-settings.ts",
@@ -65,6 +69,7 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
         runtimePaths: [
             "bin/parax-codex.ts",
             "bin/parax-slug.ts",
+            "lib/db",
             "bin/parax-config.ts",
             "lib/branch-policy.ts",
             "lib/file-transaction.ts",

@@ -29,7 +29,7 @@ async function main(): Promise<number> {
     const kind = process.env["PARAX_SESSION_KIND"] === "spawned" ? "spawned" : "interactive";
     try {
         assertAbsoluteStateRoot();
-        console.log(`SLUG: ${deriveSlug()}`);
+        console.log(`SLUG: ${deriveSlug(process.cwd(), false)}`);
     } catch (error) {
         console.error((error as Error).message);
         console.log("ERROR: unable to derive the ParaX project slug.");

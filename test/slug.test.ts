@@ -5,6 +5,7 @@ import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {ensureProject, withAccountDb} from "../lib/db";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {projectDir, sanitizeBranch, slugify} from "../bin/parax-slug.ts";
 
@@ -119,6 +120,26 @@ function seedCache(state: string, dir: string, slug: string): void {
 }
 
 describe("project slug from the Git remote", () => {
+    test("cold reads recognize the primary remote and mirrors without persisting a cache", () => {
+        const fx = sandbox();
+        const repo = makeRepo(join(fx.fixtures, "clone"), "git@EXAMPLE.com:team/Core.git");
+        const read = [process.execPath, "-e", `import {deriveSlug} from ${JSON.stringify(BIN)}; process.stdout.write(deriveSlug())`];
+        expect(run(repo, fx, read)).toEqual({code: 0, out: "team-Core", err: ""});
+        expect(existsSync(fx.state)).toBe(false);
+        withAccountDb(fx.state, (db) => ensureProject(db, {
+            slug: "custom", gitRemote: "https://example.com/team/Core", mirrorRemotes: ["git@mirror.test:alias/project.git"],
+        }));
+        expect(run(repo, fx, read)).toEqual({code: 0, out: "custom", err: ""});
+        git(["-C", repo, "remote", "set-url", "origin", "https://mirror.test/alias/project.git"]);
+        expect(run(repo, fx, read)).toEqual({code: 0, out: "custom", err: ""});
+        expect(existsSync(join(fx.state, "slug-cache"))).toBe(false);
+        withAccountDb(fx.state, (db) => db.exec("UPDATE parax_projects SET deleted_at = updated_at"));
+        expect(run(repo, fx, read)).toEqual({code: 0, out: "alias-project", err: ""});
+        writeFileSync(join(fx.state, "account.db"), "broken");
+        expect(run(repo, fx, read)).toEqual({code: 0, out: "alias-project", err: ""});
+        expect(readFileSync(join(fx.state, "account.db"), "utf8")).toBe("broken");
+    });
+
     test("https and ssh remotes with or without .git give owner-repo", () => {
         const fx = sandbox();
         for (const [name, origin] of [

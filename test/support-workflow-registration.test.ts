@@ -125,8 +125,15 @@ describe("support workflow runtime execution", () => {
             const state = join(home, ".parax");
             mkdirSync(state, {recursive: true});
             writeFileSync(join(site, "VERSION"), "9.9.9");
-            for (const enabled of [false, true]) {
-                writeFileSync(join(state, "config.json"), JSON.stringify({update_check: String(enabled)}));
+            /**
+             * 按指定升级偏好检查发布源请求
+             * @param enabled 是否开启后台检查
+             */
+            function check(enabled: boolean) {
+                const set = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-config.ts"), "set", "update_check", String(enabled)], {
+                    cwd: fx.root, env: {HOME: home, PARAX_STATE_ROOT: state},
+                });
+                expect(set.exitCode, set.stderr.toString()).toBe(0);
                 const result = Bun.spawnSync([process.execPath, join(fx.root, "bin/parax-upgrade-check.ts")], {
                     cwd: fx.root, env: {HOME: home, PARAX_STATE_ROOT: state, PARAX_RELEASE_BASE_URL: server.baseUrl},
                 });
@@ -136,6 +143,8 @@ describe("support workflow runtime execution", () => {
                 const requests = join(site, "requests");
                 expect(existsSync(requests) ? readFileSync(requests, "utf8") : "").toBe(enabled ? "/latest/download/VERSION\n" : "");
             }
+            check(false);
+            check(true);
         } finally {
             server.stop();
             fx.cleanup();

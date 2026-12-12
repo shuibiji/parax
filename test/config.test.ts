@@ -5,13 +5,13 @@ import {describe, expect, test} from "bun:test";
 import {
     existsSync,
     mkdtempSync,
-    readFileSync,
     rmSync,
     statSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {withAccountDbReadOnly} from "../lib/db";
 import {
     resolveGet,
     resolveInteractiveConfigSpecs,
@@ -64,7 +64,7 @@ describe("parax-config state root", () => {
     test.each(["unreachable", "malformed"])("reports a single storage error for %s input", (kind) => {
         const root = mkdtempSync(join(tmpdir(), "parax-config-error-"));
         try {
-            const path = join(root, "config.json");
+            const path = join(root, "account.db");
             writeFileSync(path, "{broken");
             const state = kind === "unreachable" ? path : root;
             const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "get", "update_check"], {
@@ -74,7 +74,7 @@ describe("parax-config state root", () => {
             expect(result.stdout.toString()).toBe("");
             const message = result.stderr.toString().trimEnd();
             expect(message.split("\n")).toHaveLength(1);
-            expect(message).toContain(kind === "unreachable" ? "ENOTDIR" : "not valid JSON");
+            expect(message).toContain(kind === "unreachable" ? "ENOTDIR" : "file is not a database");
         } finally {
             rmSync(root, {recursive: true, force: true});
         }
@@ -98,11 +98,11 @@ describe("parax-config state root", () => {
                 stderr: "pipe",
             });
             expect(set.exitCode, set.stderr.toString()).toBe(0);
-            const path = join(stateRoot, "config.json");
+            const path = join(stateRoot, "account.db");
             expect(existsSync(path)).toBe(true);
-            const before = readFileSync(path, "utf8");
+            const before = withAccountDbReadOnly(stateRoot, (db) => db.query("SELECT * FROM parax_user_configs").get());
             const inode = statSync(path).ino;
-            expect(JSON.parse(before)).toMatchObject({branch_naming_default: "smart"});
+            expect(before).toMatchObject({branch_naming_default: "smart"});
             const repeated = Bun.spawnSync([
                 process.execPath,
                 join(ROOT, "bin", "parax-config.ts"),
@@ -116,9 +116,9 @@ describe("parax-config state root", () => {
                 stderr: "pipe",
             });
             expect(repeated.exitCode, repeated.stderr.toString()).toBe(0);
-            expect(readFileSync(path, "utf8")).toBe(before);
+            expect(withAccountDbReadOnly(stateRoot, (db) => db.query("SELECT * FROM parax_user_configs").get())).toEqual(before);
             expect(statSync(path).ino).toBe(inode);
-            expect(existsSync(join(home, ".parax", "config.json"))).toBe(false);
+            expect(existsSync(join(home, ".parax", "account.db"))).toBe(false);
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
         }

@@ -4,7 +4,7 @@
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {rewriteClaudeSkill} from "../setup.ts";
@@ -101,15 +101,13 @@ function repository(defaultBranch = "main", currentBranch = "feature"): void {
 
 /**
  * 写入当前夹具的附加模式
- * @param content 模式文件内容
- * @param project 是否使用项目文件
+ * @param content 规则原文
+ * @param project 是否写入项目规则
  */
 function patterns(content: string, project = false): void {
-    const directory = project
-        ? join(env.PARAX_STATE_ROOT!, "projects", "fixture")
-        : env.PARAX_STATE_ROOT!;
-    mkdirSync(directory, {recursive: true});
-    writeFileSync(join(directory, "careful-patterns.txt"), content);
+    const result = spawnSync(process.execPath, [join(ROOT, "bin/parax-config.ts"), "careful-patterns", "set",
+        project ? "--project" : "--global"], {cwd: sandbox, env, input: content, encoding: "utf8"});
+    expect(result.status, result.stderr).toBe(0);
 }
 
 describe("Claude Careful input and wiring", () => {
@@ -340,9 +338,7 @@ describe("Careful additive patterns", () => {
         expect(commandResult("git status")).toEqual({});
         const state = join(sandbox, ".parax");
         expect(existsSync(state)).toBe(false);
-        const project = join(state, "projects", basename(sandbox));
-        mkdirSync(project, {recursive: true});
-        writeFileSync(join(project, "careful-patterns.txt"), "custom command\n");
+        patterns("custom command\n", true);
         for (const cwd of [sandbox, "", 42]) {
             expect(commandResult("custom command", cwd).hookSpecificOutput?.permissionDecisionReason)
                 .toContain("Project rule matched: custom command");
@@ -385,8 +381,8 @@ describe("Careful additive patterns", () => {
         expect(result?.permissionDecisionReason).toContain("ENOTDIR");
     });
 
-    test("asks if a present rules file cannot be read", () => {
-        mkdirSync(join(env.PARAX_STATE_ROOT!, "careful-patterns.txt"), {recursive: true});
+    test("asks if a present account database cannot be read", () => {
+        mkdirSync(join(env.PARAX_STATE_ROOT!, "account.db"), {recursive: true});
         const result = commandResult("ls -la").hookSpecificOutput!;
         expect(result.permissionDecision).toBe("ask");
         expect(result.permissionDecisionReason).toContain("could not complete");
@@ -401,7 +397,7 @@ describe("Careful additive patterns", () => {
         expect(result.permissionDecisionReason).toContain("could not complete");
     });
 
-    test("treats pattern-file content only as data", () => {
+    test("treats pattern text only as data", () => {
         const sentinel = join(sandbox, "must-not-exist");
         patterns(`$(touch ${sentinel})\nterraform\n`);
         expect(commandResult("terraform destroy").hookSpecificOutput?.permissionDecision).toBe("ask");

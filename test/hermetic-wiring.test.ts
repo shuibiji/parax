@@ -74,24 +74,22 @@ describe("hermetic runner wiring", () => {
         }
     });
 
-    test("defaults spawned child sessions and preserves explicit interactive overrides", () => {
-        for (const [overrides, expected] of [
-            [undefined, "spawned"],
-            [{PARAX_SESSION_KIND: "interactive"}, "interactive"],
-        ] as const) {
-            const env = hermeticChildEnv(ROOT, overrides, {credentials: "none"});
-            expect(env.PARAX_SESSION_KIND).toBe(expected);
-            const state = mkdtempSync(join(tmpdir(), "parax-session-kind-"));
-            try {
-                writeFileSync(join(state, "config.json"), JSON.stringify({update_check: "false"}));
-                const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-preamble-start.ts"), "--host", "claude"], {
-                    cwd: ROOT, env: {...env, PARAX_STATE_ROOT: state}, stdout: "pipe", stderr: "pipe",
-                });
-                expect(result.exitCode, result.stderr.toString()).toBe(0);
-                expect(result.stdout.toString().split("\n")).toContain(`SESSION_KIND: ${expected}`);
-            } finally {
-                rmSync(state, {recursive: true, force: true});
-            }
+    test.each([
+        [undefined, "spawned"],
+        [{PARAX_SESSION_KIND: "interactive"}, "interactive"],
+    ] as const)("starts a child with overrides %j as %s", (overrides, expected) => {
+        const env = hermeticChildEnv(ROOT, overrides, {credentials: "none"});
+        expect(env.PARAX_SESSION_KIND).toBe(expected);
+        const state = mkdtempSync(join(tmpdir(), "parax-session-kind-"));
+        try {
+            const options = {cwd: ROOT, env: {...env, PARAX_STATE_ROOT: state}};
+            const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "update_check", "false"], options);
+            expect(set.exitCode, set.stderr.toString()).toBe(0);
+            const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-preamble-start.ts"), "--host", "claude"], options);
+            expect(result.exitCode, result.stderr.toString()).toBe(0);
+            expect(result.stdout.toString().split("\n")).toContain(`SESSION_KIND: ${expected}`);
+        } finally {
+            rmSync(state, {recursive: true, force: true});
         }
     });
 

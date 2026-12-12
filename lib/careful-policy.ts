@@ -1,12 +1,10 @@
 /**
  * @fileoverview 按完整 Bash 命令判定 Careful 风险和具体原因
  */
-import {readFileSync, statSync} from "node:fs";
-import {homedir} from "node:os";
-import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {deriveSlug} from "../bin/parax-slug.ts";
+import {readProjectCarefulPatterns, readUserConfig} from "./project-settings.ts";
 
 // Careful 命令判定结果
 export const CAREFUL_VERDICT = {
@@ -115,20 +113,11 @@ function highRisk(command: string, cwd: string): string | null {
 }
 
 /**
- * 读取一份规则文件并返回首个有效匹配
+ * 返回规则原文中首个有效匹配
  * @param command 完整 Bash 命令
- * @param file 规则文件路径
+ * @param text 规则原文
  */
-function patternReason(command: string, file: string): string | null {
-    let text: string;
-    try {
-        text = readFileSync(file, "utf8");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return null;
-        }
-        throw error;
-    }
+function patternReason(command: string, text: string): string | null {
     for (const pattern of text.split(/\r?\n/)) {
         if (!pattern.trim() || pattern.startsWith("#")) {
             continue;
@@ -153,18 +142,9 @@ function patternReason(command: string, file: string): string | null {
  * @param cwd 命令工作目录
  */
 function additiveReason(command: string, cwd: string): string | null {
-    const stateRoot = process.env.PARAX_STATE_ROOT || join(process.env.HOME ?? homedir(), ".parax");
-    const global = patternReason(command, join(stateRoot, "careful-patterns.txt"));
+    const global = patternReason(command, readUserConfig()?.careful_patterns ?? "");
     if (global) {
         return global;
-    }
-    try {
-        statSync(join(stateRoot, "projects"));
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return null;
-        }
-        throw error;
     }
     let slug: string;
     try {
@@ -175,7 +155,7 @@ function additiveReason(command: string, cwd: string): string | null {
     if (slug === "unknown" || /^\.+$/.test(slug)) {
         return null;
     }
-    return patternReason(command, join(stateRoot, "projects", slug, "careful-patterns.txt"));
+    return patternReason(command, readProjectCarefulPatterns(slug));
 }
 
 /**

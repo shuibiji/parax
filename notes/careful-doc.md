@@ -24,7 +24,7 @@
 | 启用请求 | Claude 的 `/parax:careful` 或 Codex 的 `$parax-careful` | Claude：宿主加载本 Skill 并挂载 Hook；Codex：已安装的会话 Hook | 只启用当前会话；重复启用保持已激活状态 |
 | Hook 事件 | 宿主的 `hook_event_name`、`session_id`、`tool_name`、`tool_input`、`cwd` | 宿主适配与命令判定 | 解析真实 JSON；命令只取 `tool_input.command` 的完整字符串 |
 | Git 上下文 | 本次命令工作目录中的本地 Git 引用 | 默认分支强推判定 | 只读查询；保留完整分支名；无法确定时按普通危险命令处理 |
-| 附加规则 | 全局及当前项目的 `careful-patterns.txt` | 内置规则之后的匹配步骤 | 一行一条 POSIX ERE；文件内容只作模式数据 |
+| 附加规则 | 账号与项目配置的 `careful_patterns` | 内置规则之后的匹配步骤 | 一行一条 POSIX ERE；规则原文只作模式数据 |
 | 权限结果 | 共享命令规则和宿主适配 | Claude 或 Codex | `PASS`、`MEDIUM`、`HIGH` 按下文转换成宿主真正识别的输出 |
 | 会话范围 | Claude 由宿主管理本 Skill 挂载的会话作用域；Codex 由会话 Hook 记录 | 同一宿主、同一会话的后续事件 | 启用后持续生效；会话结束时 Claude 由宿主结束挂载，Codex 在 `SessionEnd` 清理当前会话状态 |
 
@@ -72,7 +72,7 @@ Claude 的空原始输入返回 PASS，非空损坏输入进入 MEDIUM。Codex �
                                ├─ 按表中顺序命中任一内置规则 → MEDIUM
                                └─ 八类都未命中 → 全局附加规则 → 当前项目附加规则
                                     ├─ 项目不可识别或无项目规则 → 只用适用的全局规则
-                                    ├─ 文件缺席、空行、注释或无效正则 → 跳过对应项
+                                    ├─ 规则缺席、空行、注释或无效正则 → 跳过对应项
                                     ├─ 规则无法正常读取或检查 → MEDIUM
                                     ├─ 第一条有效规则命中 → MEDIUM
                                     └─ 全部未命中 → PASS
@@ -123,7 +123,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 ### Obfuscated Shell Text
 
-`${IFS}`、完整变量名 `$IFS`（如 `$IFS_FOO` 属于其他变量）、含 base64 解码的命令替换，以及 `base64 -d` / `--decode` 后管道交给 `sh` 或 `bash` 的形态，进入 `MEDIUM`。检查只识别文本并说明原因，不执行命令替换、解码结果或模式文件内容。
+`${IFS}`、完整变量名 `$IFS`（如 `$IFS_FOO` 属于其他变量）、含 base64 解码的命令替换，以及 `base64 -d` / `--decode` 后管道交给 `sh` 或 `bash` 的形态，进入 `MEDIUM`。检查只识别文本并说明原因，不执行命令替换、解码结果或模式文本。
 
 ### High Risk
 
@@ -161,16 +161,9 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-enable
 
 ### Additive Patterns
 
-`STATE_ROOT` 是 ParaX 的状态目录，默认 `~/.parax`；`PARAX_STATE_ROOT` 非空时使用它的值。附加规则的正式位置为：
+`STATE_ROOT` 使用非空 `PARAX_STATE_ROOT`，否则使用 `~/.parax`。两级规则由用户通过 [parax config careful-patterns](config-doc.md#commands-and-storage) 查看、替换或清空。Hook 按需只读当前用户和当前项目的 `careful_patterns`。项目按[工作目录](scripts/resolvers/preamble/gen-preamble-bash.md#project-slug)识别，不写缓存。缺库、缺行或空串表示没有附加规则；项目身份未知时只使用全局规则。
 
-- 全局：`${STATE_ROOT}/careful-patterns.txt`。
-- 当前项目：`${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`；`SLUG` 按项目识别规则从本次工作目录定位。
-
-每行一条 POSIX ERE。先全局、后当前项目，第一条有效匹配结束检查并进入 `MEDIUM`。空行、以 `#` 开头的注释和无效正则行跳过。缺席的文件跳过；项目目录缺席或身份未知时只使用全局文件。项目识别不写缓存。
-
-这些文件在内置危险规则没有命中时才参与匹配。它们用于追加警告，原有 `HIGH` 和内置警告仍生效；已命中的生成目录清理例外按前面的顺序结束判断。文件存在但无法正常读取或匹配过程失败时，说明检查不完整并进入 `MEDIUM`。
-
-模式按 POSIX ERE（`grep -E`）语义匹配，退出码 1 或 2 时继续下一条。读取模式文件不执行其中的文本，也不自动创建或修改用户规则。
+内置规则未命中时才匹配附加规则。先全局、后当前项目，第一条有效匹配进入 `MEDIUM`。每行一条 POSIX ERE，跳过空行、以 `#` 开头的注释和无效表达式。`grep -E` 退出码 1 或 2 时继续下一条。读取或匹配失败时说明检查不完整并进入 `MEDIUM`。启用和检查均不执行规则文本，也不创建或修改规则。`HIGH`、内置警告和生成目录清理例外仍优先生效。
 
 ## Host Decisions
 
@@ -211,7 +204,7 @@ bun ${PARAX_ROOT}/bin/parax-codex-safety.ts careful-approve <token>
 | `${STATE_ROOT}/codex-hooks/sessions/<session-key>/careful` | `active` 和末尾换行 | Codex 启用控制事件 | 同会话后续 Bash；SessionEnd 清理当前会话目录 |
 | 同一 Codex 会话目录的 `pending.json` | JSON 字段 `command`、`token`，保留完整准确命令 | 首次需要批准的 MEDIUM 检查 | 批准控制读取；相符的获批命令通过本次 Careful 检查时移除 |
 | 同一 Codex 会话目录的 `approved` | 准确 token 和末尾换行 | 已获用户批准的控制事件 | 相符的获批命令通过本次 Careful 检查时消费一次；SessionEnd 清理 |
-| 两处 `careful-patterns.txt` | 一行一条模式 | 用户维护 | 检查时按全局、当前项目顺序只读消费 |
+| 两级配置的 `careful_patterns` | 一行一条模式 | 用户维护 | 检查时按全局、当前项目顺序只读消费 |
 
 `session-key` 由当前会话编号转换为可安全用作目录名的字符串。每条待批准记录保存准确命令和本次请求的 token；批准时匹配当前 pending 的 token，命令未变且尚未批准时沿用原记录。重试时逐字比较命令原文，相符时才读取批准。
 
@@ -246,9 +239,9 @@ TS 负责以原子方式写入会话文件。模型不拼造另一个会话的�
 | 单条生成目录清理完整匹配 | PASS | 固定八类目录及完整命令形态 | 多目标、大写 R、路径前缀；混入危险目标不适用 |
 | 未命中清理例外 | 继续 MEDIUM | 按完整文本匹配八类内置规则 | 第一条匹配返回具体风险 |
 | 内置规则未命中 | 检查附加规则 | 全局在前，当前项目在后 | 首条有效匹配追加 MEDIUM |
-| 附加文件缺席、空行、注释或无效正则 | 跳过对应项 | 继续后续有效模式 | 不抑制内置结果，不因无效行终止其他规则 |
+| 附加规则缺席、空行、注释或无效正则 | 跳过对应项 | 继续后续有效模式 | 不抑制内置结果，不因无效行终止其他规则 |
 | 项目不可识别或没有项目规则 | 只用适用的全局规则 | 按项目识别规则 | 不读取其他项目 |
-| 规则文件无法读取或匹配失败 | MEDIUM | 说明检查不完整 | 不伪装没有规则或没有命中 |
+| 规则读取失败或匹配失败 | MEDIUM | 说明检查不完整 | 不伪装没有规则或没有命中 |
 | 全部规则未命中 | PASS | 返回 `{}` | 宿主自己的权限仍生效 |
 | Claude MEDIUM 获批 | 宿主处理本次命令 | `ask` 包装输出 | 不形成后续通用批准 |
 | MEDIUM 被拒或未回答 | 保持未批准和会话保护 | 不执行命令、不自动重试 | 不伪记批准或解除 |

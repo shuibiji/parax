@@ -2,7 +2,7 @@
  * @fileoverview 验证路由提议的跳过条件、两个选项、宿主差异和生成命令执行
  */
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -92,8 +92,8 @@ describe("genRoutingInjection", () => {
 });
 
 describe("generated routing commands", () => {
-    test("the extracted commands work from runtime paths containing spaces", () => {
-        for (const host of ["claude", "codex"] as const) {
+    test.each(["claude", "codex"] as const)(
+        "%s routing commands work from runtime paths containing spaces", (host) => {
             const sandbox = mkdtempSync(join(tmpdir(), "parax-routing-run-"));
             try {
                 const home = join(sandbox, "home");
@@ -113,34 +113,48 @@ describe("generated routing commands", () => {
                     ? join(env.CODEX_HOME.trim(), "AGENTS.md")
                     : join(env.CLAUDE_CONFIG_DIR.trim(), "CLAUDE.md");
                 mkdirSync(env.PARAX_STATE_ROOT);
-                writeFileSync(join(env.PARAX_STATE_ROOT, "config.json"), JSON.stringify({update_check: "false"}));
+                const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "update_check", "false"], {env});
+                expect(set.exitCode, set.stderr.toString()).toBe(0);
                 const startup = Bun.spawnSync([process.execPath, `${runtime}/bin/parax-preamble-start.ts`, "--host", host], {cwd: sandbox, env});
                 expect(startup.exitCode, startup.stderr.toString()).toBe(0);
                 const shown = JSON.parse(startup.stdout.toString().match(/^ROUTING_STATUS: (.+)$/m)![1]!).global.path;
                 expect(shown).toBe(expectedPath);
-                for (const [index, binDir] of [`${runtime}/bin/`, "${PARAX_ROOT}/bin/"].entries()) {
+                /**
+                 * 按生成的命令写入路由并验证两种拒绝偏好
+                 * @param binDir 运行时命令目录
+                 * @param changed 本次是否首次追加路由
+                 */
+                function checkRouting(binDir: string, changed: boolean) {
                     const output = genRoutingInjection(binDir, host, 2);
                     const write = output.split("\n").find((line) => line.startsWith("bun ") && line.includes("parax-routing-write.ts"))!;
                     expect(write).toBeDefined();
                     const written = Bun.spawnSync(["bash", "-c", write], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
                     expect(written.exitCode, written.stderr.toString()).toBe(0);
                     const result = JSON.parse(written.stdout.toString());
-                    expect(result).toMatchObject({path: shown, changed: index === 0});
+                    expect(result).toMatchObject({path: shown, changed});
                     expect(readFileSync(expectedPath, "utf8")).toContain(routingBlockForHost(host));
 
                     const choices = [...output.matchAll(/`(bun [^`]*parax-config\.ts"? set routing_declined (true|false))`/g)];
                     expect(choices).toHaveLength(2);
-                    for (const [, command, value] of choices) {
-                        const changed = Bun.spawnSync(["bash", "-c", command!], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
-                        expect(changed.exitCode, changed.stderr.toString()).toBe(0);
-                        const read = Bun.spawnSync(["bun", `${ROOT}/bin/parax-config.ts`, "get", "routing_declined"], {cwd: sandbox, env, stdout: "pipe", stderr: "pipe"});
+                    /**
+                     * 运行一次偏好写入并核对读回值
+                     * @param choice 生成的命令和开关值
+                     */
+                    function checkChoice(choice: RegExpMatchArray) {
+                        const saved = Bun.spawnSync(["bash", "-c", choice[1]!], {cwd: sandbox, env});
+                        expect(saved.exitCode, saved.stderr.toString()).toBe(0);
+                        const read = Bun.spawnSync(["bun", `${ROOT}/bin/parax-config.ts`, "get", "routing_declined"], {cwd: sandbox, env});
                         expect(read.exitCode, read.stderr.toString()).toBe(0);
-                        expect(read.stdout.toString().trim()).toBe(value!);
+                        expect(read.stdout.toString().trim()).toBe(choice[2]!);
                     }
+                    checkChoice(choices[0]!);
+                    checkChoice(choices[1]!);
                 }
+                checkRouting(`${runtime}/bin/`, true);
+                checkRouting("${PARAX_ROOT}/bin/", false);
             } finally {
                 rmSync(sandbox, {recursive: true, force: true});
             }
-        }
-    });
+        },
+    );
 });

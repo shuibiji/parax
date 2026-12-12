@@ -883,12 +883,17 @@ test.each(["ok", "no-content", "failed-content"])("resume rejects a different th
     expect(calls()).toHaveLength(1);
 });
 
-test.each(['{"codex_reviews":"disabled"}', "{"])("explicit consult bypasses the automatic config: %s", (config) => {
-    mkdirSync(join(home, ".parax"));
-    writeFileSync(join(home, ".parax/config.json"), config);
+test.each(["disabled", "broken"])("explicit consult bypasses the automatic config: %s", (config) => {
+    if (config === "disabled") {
+        const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "codex_reviews", config], {env: env()});
+        expect(set.exitCode, set.stderr.toString()).toBe(0);
+    } else {
+        mkdirSync(join(home, ".parax"));
+        writeFileSync(join(home, ".parax/account.db"), "broken");
+    }
     const automatic = runCli(["run", "--model", "fixture", "review"], "", {PARAX_CODEX_EXPLICIT: "0"});
     expect(automatic.exitCode).toBe(1);
-    if (config.includes("disabled")) {
+    if (config === "disabled") {
         expect(automatic.json).toMatchObject({mode: "review", reason: expect.stringContaining("bin/parax-config.ts")});
     }
     expect(calls()).toHaveLength(0);

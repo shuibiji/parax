@@ -43,7 +43,7 @@ The Hook parses JSON and uses the complete `tool_input.command` string. It check
 in order: session scope, command presence, obfuscated shell text, HIGH rules,
 standalone generated-directory cleanup, the eight MEDIUM families, global extra
 patterns, and current-project extra patterns. The first applicable result wins.
-The command and pattern-file contents are inspected, never executed by the checker.
+The command and extra patterns are inspected, never executed by the checker.
 
 `${IFS}`, `$IFS`, base64 decoding inside command substitution, and decoded data piped
 to `sh` or `bash` produce MEDIUM before the remaining checks.
@@ -94,18 +94,17 @@ Match the first family in this order against the full command; SQL is case-insen
 
 ### Extra patterns
 
-Read `${STATE_ROOT}/careful-patterns.txt`, then
-`${STATE_ROOT}/projects/${SLUG}/careful-patterns.txt`. `STATE_ROOT` is
-`PARAX_STATE_ROOT` when nonempty, otherwise `~/.parax`; identify the current project from
-the command's working directory using the shared project rules. If its identity is
-unknown, use only global rules, never another project's file.
+The Hook reads global rules first, then rules for the project identified from the
+command's working directory. If the project is unknown, only global rules apply.
+Use `parax config careful-patterns get --global` or `parax config careful-patterns get --project`
+to view one scope. For an explicit edit, use `set` with the complete replacement on
+stdin or `clear` to remove all rules in that scope. Do not edit rules during activation.
 
-Each line is a POSIX ERE, matched with `grep -E`. Skip missing files, blank lines,
+Each line is a POSIX ERE, matched with `grep -E`. Skip absent rules, blank lines,
 `#` comments and invalid expressions. The first valid match adds a MEDIUM warning.
-These files are used only after no earlier rule matched: they cannot override HIGH,
-built-in warnings or an already accepted cleanup exception. Read or matching failure
-is MEDIUM with the actual limitation. The user maintains these files; do not create
-or modify them as part of activation.
+Extra rules run only after all earlier checks and cannot override HIGH, built-in
+warnings or an accepted cleanup exception. Report a read or matching failure as
+MEDIUM with the actual limitation.
 
 ## Host decisions
 

@@ -44,6 +44,7 @@ beforeEach(() => {
     PATH: `${binDir}${delimiter}${process.env.PATH ?? ""}`,
   });
   copyFileSync(SOURCE, join(fixtureRoot, "bin", "parax-upgrade-check.ts"));
+  symlinkSync(join(ROOT, "lib/db"), join(fixtureRoot, "lib/db"));
   symlinkSync(join(ROOT, "bin/parax-config.ts"), join(fixtureRoot, "bin/parax-config.ts"));
   symlinkSync(join(ROOT, "lib/file-transaction.ts"), join(fixtureRoot, "lib/file-transaction.ts"));
   writeFileSync(
@@ -147,7 +148,8 @@ function cacheContent(entry: Record<string, unknown>): string {
 
 describe("parax-upgrade-check with local release source and local fixture", () => {
   test("respects update_check=false without invoking the release source", () => {
-    writeHomeState("config.json", JSON.stringify({update_check: "false"}));
+    const set = Bun.spawnSync([process.execPath, join(fixtureRoot, "bin/parax-config.ts"), "set", "update_check", "false"], {env});
+    expect(set.exitCode, set.stderr.toString()).toBe(0);
     const r = run([], {RELEASE_VERSION: "9.9.9"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout).toBe("");
@@ -156,11 +158,11 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     expect(existsSync(join(home, ".parax"))).toBe(false);
   });
 
-  test.each(["invalid JSON", "unreadable file"])("background skips %s config while force checks the release", (fault) => {
-    if (fault === "invalid JSON") {
-      writeHomeState("config.json", "{");
+  test.each(["invalid SQLite", "unreadable file"])("background skips %s config while force checks the release", (fault) => {
+    if (fault === "invalid SQLite") {
+      writeHomeState("account.db", "{");
     } else {
-      mkdirSync(homeState("config.json"));
+      mkdirSync(homeState("account.db"));
     }
     expect(run()).toEqual({exitCode: 0, stdout: "", stderr: ""});
     const cache = cacheContent({token: "UPGRADE_AVAILABLE", local: "1.2.3", remote: "1.4.0", ts: Date.now()});
@@ -211,7 +213,8 @@ describe("parax-upgrade-check with local release source and local fixture", () =
 
   test("--force overrides update_check=false as an explicit user request", () => {
     // 显式强制检查不受自动检查偏好限制
-    writeHomeState("config.json", JSON.stringify({update_check: "false"}));
+    const set = Bun.spawnSync([process.execPath, join(fixtureRoot, "bin/parax-config.ts"), "set", "update_check", "false"], {env});
+    expect(set.exitCode, set.stderr.toString()).toBe(0);
     const r = run(["--force"], {RELEASE_VERSION: "9.9.9"});
     expect(r.exitCode).toBe(0);
     expect(r.stdout, "Manual --force was blocked by update_check=false").toBe(

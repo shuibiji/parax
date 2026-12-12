@@ -6,6 +6,7 @@ import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {withAccountDbReadOnly, withProjectDbReadOnly} from "../lib/db";
 import {resolveInteractiveConfigSpecs} from "../bin/parax-config.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
@@ -95,8 +96,8 @@ describe("session configuration entry", () => {
         }
     });
 
-    test("both installed hosts display read-only menu inputs and preserve global command results", () => {
-        for (const host of ["claude", "codex"] as const) {
+    test.each(["claude", "codex"] as const)(
+        "%s displays read-only menu inputs and preserves global command results", (host) => {
             const fx = fixture(host);
             const menu = block(fx.product, "currentInteractiveConfigSpecs");
             const lines = block(fx.product, 'parax-config.ts" list').split("\n");
@@ -128,31 +129,40 @@ describe("session configuration entry", () => {
             expect(global("is-set", [hidden]).stdout).toBe("false");
             expect(existsSync(fx.state)).toBe(false);
 
-            mkdirSync(fx.state);
-            const path = join(fx.state, "config.json");
-            const original = '{ "update_check": "false", "old-key": "keep on read" }\n';
-            writeFileSync(path, original);
+            expect(global("set", ["update_check", "false"]).stdout).toBe("");
+            /**
+             * 读取夹具的唯一用户配置
+             * @param columns 读取的配置列，默认保留整行供只读比对
+             */
+            function account(columns = "*") {
+                return withAccountDbReadOnly(fx.state, (db) => db.query(`SELECT ${columns} FROM parax_user_configs`).get());
+            }
+            const original = account();
             const read = fx.run(menu);
             expect(read.status, read.stderr).toBe(0);
             expect(JSON.parse(read.stdout)).toEqual(resolveInteractiveConfigSpecs({update_check: "false"}));
-            expect(readFileSync(path, "utf8")).toBe(original);
+            expect(account()).toEqual(original);
             const bad = `invalid 'quoted' * $(touch unexpected)`;
             expect(global("get", [bad], 1).stderr).toContain(`unknown key "${bad}"`);
             expect(global("set", [hidden, bad], 1).stderr).toContain(`illegal value "${bad}"`);
-            expect(readFileSync(path, "utf8")).toBe(original);
+            expect(account()).toEqual(original);
             expect(existsSync(join(fx.root, "unexpected"))).toBe(false);
             expect(global("set", [hidden, "true", "ignored extra"]).stdout).toBe("");
             expect(global("get", [hidden]).stdout).toBe("true");
             expect(global("is-set", [hidden]).stdout).toBe("true");
-            expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({update_check: "false", [hidden]: "true"});
+            expect(account(`routing_declined, branch_naming_default, update_check, api_recovery_enabled,
+                external_reviews, skip_eng_review, careful_patterns`)).toEqual({
+                routing_declined: 1, branch_naming_default: null, update_check: 0, api_recovery_enabled: null,
+                external_reviews: null, skip_eng_review: null, careful_patterns: "",
+            });
             expect(global("reset", [hidden]).stdout).toBe("");
             expect(global("get", [hidden]).stdout).toBe("false");
             expect(global("is-set", [hidden]).stdout).toBe("false");
-        }
-    });
+        },
+    );
 
-    test("both installed hosts guard the project writer and return the applied patch", () => {
-        for (const host of ["claude", "codex"] as const) {
+    test.each(["claude", "codex"] as const)(
+        "%s guards the project writer and returns the applied patch", (host) => {
             const fx = fixture(host);
             const configure = block(fx.product, 'parax-branch-policy.ts" configure');
             const status = block(fx.product, 'parax-branch-policy.ts" status');
@@ -173,15 +183,28 @@ describe("session configuration entry", () => {
                 {cwd: fx.cwd, args: ["status"], input: ""}, {cwd: fx.cwd, args: ["configure"], input: patch},
             ]);
             const receipt = JSON.parse(inside.stdout);
-            expect(receipt).toEqual({changed: true, path: join(fx.state, "projects/fixtures-project/config.json"), settings: {version: 1, ...settings}});
-            const saved = readFileSync(receipt.path, "utf8");
-            expect(JSON.parse(saved)).toEqual(receipt.settings);
+            expect(receipt).toEqual({changed: true, path: join(fx.state, "projects/fixtures-project/index.db"), settings: {version: 1, ...settings}});
+            /**
+             * 读取此次配置命令写入的项目行
+             * @param columns 读取的配置列，默认保留整行供只读比对
+             */
+            function project(columns = "*") {
+                return withProjectDbReadOnly(fx.state, "fixtures-project", (db) => db.query(`SELECT ${columns} FROM parax_project_configs`).get());
+            }
+            const saved = project();
+            const columns = `base_branch, branch_naming_mode, branch_naming_pattern, protected_branches_json,
+                careful_patterns, no_test_bootstrap`;
+            const expected = {
+                base_branch: "trunk", branch_naming_mode: null, branch_naming_pattern: null,
+                protected_branches_json: JSON.stringify(settings.protected_branches), careful_patterns: "", no_test_bootstrap: 0,
+            };
+            expect(project(columns)).toEqual(expected);
             const cache = join(fx.state, "slug-cache", fx.cwd.replaceAll("/", "_"));
             writeFileSync(cache, "src");
             const effective = fx.run(status);
             expect(effective.status, effective.stderr).toBe(0);
             expect(JSON.parse(effective.stdout)).toMatchObject({base: "trunk", protectedPatterns: expect.arrayContaining(settings.protected_branches)});
-            expect(readFileSync(receipt.path, "utf8")).toBe(saved);
+            expect(project()).toEqual(saved);
             expect(readFileSync(cache, "utf8")).toBe("src");
             const same = fx.run(configure, fx.cwd, [], patch);
             expect(same.status, same.stderr).toBe(0);
@@ -193,8 +216,8 @@ describe("session configuration entry", () => {
             expect(cleared.status, cleared.stderr).toBe(0);
             const reset = JSON.parse(cleared.stdout);
             expect(reset).toEqual({changed: true, path: receipt.path, settings: {version: 1, protected_branches: settings.protected_branches}});
-            expect(JSON.parse(readFileSync(receipt.path, "utf8"))).toEqual(reset.settings);
+            expect(project(columns)).toEqual({...expected, base_branch: null});
             expect(existsSync(join(fx.cwd, "unexpected"))).toBe(false);
-        }
-    });
+        },
+    );
 });

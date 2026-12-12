@@ -3,8 +3,10 @@
  */
 
 import {existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync} from "node:fs";
-import {homedir} from "node:os";
 import {basename, dirname, isAbsolute, join} from "node:path";
+
+import {normalizeGitRemote, withAccountDbReadOnly} from "../lib/db";
+import {originUrl, outermostRemoteRepo, paraxStateRoot} from "../lib/project-settings.ts";
 
 // ParaX 默认数据根目录
 export const DATA_ROOT = "~/.parax";
@@ -39,19 +41,6 @@ function isFile(path: string): boolean {
 }
 
 /**
- * 读取目录所在仓库的 origin 地址
- * @param dir 仓库目录
- * @returns origin 地址，没有时为空字符串
- */
-function originUrl(dir: string): string {
-    const result = Bun.spawnSync(["git", "-C", dir, "remote", "get-url", "origin"], {
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return result.exitCode === 0 ? result.stdout.toString().trim() : "";
-}
-
-/**
  * 从目录往上找项目最外层
  * @param start 开始的目录
  * @returns 项目最外层目录，找不到时为空字符串
@@ -76,30 +65,6 @@ function outermostProjectRoot(start: string): string {
 }
 
 /**
- * 从目录往上找最外层那个带 origin 的 Git 仓库
- * @param start 开始的目录
- * @returns 仓库目录和 origin 地址，找不到时都为空字符串
- */
-function outermostRemoteRepo(start: string): {root: string; url: string} {
-    let found = {root: "", url: ""};
-    let dir = start;
-    for (let depth = 0; dir !== "" && dir !== "/" && depth < MAX_DEPTH; depth += 1) {
-        if (existsSync(join(dir, ".git"))) {
-            const url = originUrl(dir);
-            if (url) {
-                found = {root: dir, url};
-            }
-        }
-        const parent = dirname(dir);
-        if (parent === dir) {
-            break;
-        }
-        dir = parent;
-    }
-    return found;
-}
-
-/**
  * 用 origin 地址的最后两段拼成 owner-repo
  * @param url origin 地址
  * @returns 项目代号，拼不出时为空字符串
@@ -112,13 +77,18 @@ function remoteSlug(url: string): string {
 }
 
 /**
- * 返回状态目录里记录某个目录项目代号的文件
- * @param dir 当前目录
- * @returns 记录文件路径
+ * 按主仓和镜像匹配已登记的项目，账号库不可用时沿用远端名称
+ * @param root 状态根目录
+ * @param url 最外层仓库的远端地址
  */
-function slugCacheFile(dir: string): string {
-    const stateRoot = process.env.PARAX_STATE_ROOT || join(process.env.HOME ?? homedir(), ".parax");
-    return join(stateRoot, "slug-cache", dir.replace(/\//g, "_"));
+function registeredSlug(root: string, url: string): string | undefined {
+    try {
+        return withAccountDbReadOnly(root, (db) => db.query<{slug: string}, [string]>(`SELECT slug FROM parax_projects
+            WHERE deleted_at IS NULL AND (git_remote = ?1 OR ?1 IN (SELECT value FROM json_each(mirror_remotes_json)))`)
+            .get(normalizeGitRemote(url)))?.slug;
+    } catch {
+        return undefined;
+    }
 }
 
 /**
@@ -198,11 +168,12 @@ export function sanitizeBranch(raw: string): string {
  * @param persistCache 是否把算出的项目代号写入缓存
  * @returns 当前项目代号
  */
-export function deriveSlug(cwd: string = process.cwd(), persistCache = true): string {
+export function deriveSlug(cwd: string = process.cwd(), persistCache = false): string {
     const fromEnv = (process.env.PARAX_PROJECT_SLUG ?? "") !== "";
     let slug = keepSlugCharacters(process.env.PARAX_PROJECT_SLUG ?? "");
     const projectRoot = slug === "" ? outermostProjectRoot(cwd) : "";
-    const cacheFile = slugCacheFile(cwd);
+    const root = paraxStateRoot();
+    const cacheFile = join(root, "slug-cache", cwd.replaceAll("/", "_"));
     if (slug === "") {
         const cached = keepSlugCharacters(readCache(cacheFile));
         if (cached !== "") {
@@ -228,7 +199,7 @@ export function deriveSlug(cwd: string = process.cwd(), persistCache = true): st
     }
     if (slug === "") {
         const remote = outermostRemoteRepo(cwd);
-        slug = remote.url ? remoteSlug(remote.url) : "";
+        slug = remote.url ? registeredSlug(root, remote.url) ?? remoteSlug(remote.url) : "";
     }
     if (slug === "" && projectRoot !== "") {
         slug = keepSlugCharacters(basename(projectRoot));
@@ -272,7 +243,7 @@ function main(): void {
         process.exitCode = 1;
         return;
     }
-    process.stdout.write(deriveSlug());
+    process.stdout.write(deriveSlug(process.cwd(), true));
 }
 
 if (import.meta.main) {

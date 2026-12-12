@@ -7,17 +7,17 @@ import {
     copyFileSync,
     cpSync,
     existsSync,
-    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
     symlinkSync,
-    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {join} from "node:path";
 import {chromium} from "playwright";
 
+import {applyConfigChanges} from "../bin/parax-config.ts";
+import {readUserConfig} from "../lib/project-settings.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -34,6 +34,8 @@ let env: LifecycleEnvironment;
 let setupResult: Result = {exitCode: -1, stdout: "", stderr: "setup did not run"};
 let rerunResult: Result = {exitCode: -1, stdout: "", stderr: "setup rerun did not run"};
 let repairResult: Result = {exitCode: -1, stdout: "", stderr: "repair did not run"};
+let configBeforeRerun: ReturnType<typeof readUserConfig>;
+let configRowAfterRerun: ReturnType<typeof readUserConfig>;
 let configAfterRerun = "";
 let beforeHead = "";
 let beforeRefs = "";
@@ -101,11 +103,17 @@ beforeAll(() => {
 
     setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--quiet"], source);
     if (setupResult.exitCode === 0) {
-        const configPath = join(env.HOME,".parax","config.json");
-        mkdirSync(dirname(configPath),{recursive: true});
-        writeFileSync(configPath,'{"branch_naming_default":"ask","routing_declined":"true"}\n',"utf8");
+        const config = [process.execPath, join(source, "bin/parax-config.ts")];
+        applyConfigChanges([
+            {action: "set", key: "branch_naming_default", value: "ask", label: "Branch creation", previous: "ask"},
+            {action: "set", key: "routing_declined", value: "true", label: "Routing", previous: "false"},
+        ], env);
+        configBeforeRerun = readUserConfig(env);
         rerunResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--quiet"], source);
-        configAfterRerun = readFileSync(configPath,"utf8");
+        configRowAfterRerun = readUserConfig(env);
+        const list = run([...config, "list"], source);
+        expect(list.exitCode, list.stderr).toBe(0);
+        configAfterRerun = list.stdout;
     }
     if (rerunResult.exitCode === 0) {
         repairResult = run([process.execPath, join(source, "setup.ts"), "--repair", "--quiet"], source);
@@ -208,7 +216,11 @@ describe("Git source installation", () => {
     });
 
     test("normal rerun preserves explicit user configuration",() => {
-        expect(configAfterRerun).toBe('{"branch_naming_default":"ask","routing_declined":"true"}\n');
+        expect(JSON.parse(configAfterRerun).filter((row: {source: string}) => row.source === "set")).toEqual([
+            {key: "routing_declined", value: "true", source: "set"},
+            {key: "branch_naming_default", value: "ask", source: "set"},
+        ]);
+        expect(configRowAfterRerun).toEqual(configBeforeRerun);
     });
 
     test("ownership records the verified Git source instead of guessing from the runtime path", () => {

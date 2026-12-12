@@ -2,14 +2,14 @@
  * @fileoverview 读写并校验全局用户配置
  */
 import {readFileSync} from "node:fs";
-import {join} from "node:path";
 
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
+import {ensureLocalIdentity, newId, utcNow, withAccountDb, withTransaction, type UserConfigRow} from "../lib/db";
 import type {
     InteractiveConfigChange,
     InteractiveConfigSpec,
 } from "../lib/interactive-prompts.ts";
-import {paraxStateRoot} from "../lib/project-settings.ts";
+import {paraxStateRoot, readProjectCarefulPatterns, readUserConfig, writeProjectCarefulPatterns} from "../lib/project-settings.ts";
+import {deriveSlug} from "./parax-slug.ts";
 
 /**
  * 仅在终端编辑时加载提示库
@@ -18,6 +18,7 @@ const loadEditor = () => import("../lib/interactive-prompts.ts");
 
 // 单个配置键的默认值、取值范围和菜单标签
 interface KeySpec {
+    column: keyof UserConfigRow;
     default: string;
     values: readonly string[];
     label?: string;
@@ -26,30 +27,36 @@ interface KeySpec {
 // 配置键及其默认值、闭集和菜单标签
 const CONFIG_KEYS: Record<string, KeySpec> = {
     routing_declined: {
+        column: "routing_declined",
         default: "false",
         values: ["true", "false"],
     },
     branch_naming_default: {
+        column: "branch_naming_default",
         default: "ask",
         values: ["ask", "smart"],
         label: "Branch creation",
     },
     update_check: {
+        column: "update_check",
         default: "true",
         values: ["true", "false"],
         label: "Automatic update checks",
     },
     claude_api_recovery: {
+        column: "api_recovery_enabled",
         default: "true",
         values: ["true", "false"],
         label: "Claude API failure recovery",
     },
     codex_reviews: {
+        column: "external_reviews",
         default: "enabled",
         values: ["enabled", "disabled"],
         label: "Codex second-opinion reviews",
     },
     skip_eng_review: {
+        column: "skip_eng_review",
         default: "false",
         values: ["true", "false"],
         label: "Skip manual engineering review recommendations and waive the Dashboard engineering review requirement",
@@ -60,18 +67,26 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
  * 读取配置值并应用默认回落
  *
  * @param key 配置键
+ * @param env 路径环境变量
  * @returns 当前配置值；未知键返回 null
  */
-export function getConfigValue(key: string): string | null {
-    return resolveGet(loadStored().stored, key);
+export function getConfigValue(key: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string | null {
+    if (!isKnownKey(key)) {
+        return null;
+    }
+    return validatedSettings(readUserConfig(env))[key] ?? CONFIG_KEYS[key]!.default;
 }
 
 /**
  * 在一次写入中应用多项配置变更
  *
  * @param changes 配置变更
+ * @param env 路径环境变量
  */
-export function applyConfigChanges(changes: readonly InteractiveConfigChange[]): void {
+export function applyConfigChanges(
+    changes: readonly InteractiveConfigChange[],
+    env: Readonly<NodeJS.ProcessEnv> = process.env,
+): void {
     for (const change of changes) {
         if (!isKnownKey(change.key)) {
             throw new Error(`config: unknown key "${change.key}"`);
@@ -83,7 +98,7 @@ export function applyConfigChanges(changes: readonly InteractiveConfigChange[]):
             }
         }
     }
-    saveChanges(changes);
+    saveChanges(changes, env);
 }
 
 /**
@@ -177,7 +192,7 @@ export function resolveInteractiveConfigSpecs(
  * @returns 当前配置规范列表
  */
 export function currentInteractiveConfigSpecs(): InteractiveConfigSpec[] {
-    return resolveInteractiveConfigSpecs(loadStored().stored);
+    return resolveInteractiveConfigSpecs(validatedSettings(readUserConfig()));
 }
 
 /**
@@ -193,76 +208,81 @@ function resolveDefaults(): Array<{key: string; value: string}> {
 }
 
 /**
- * 获取配置文件路径
- *
- * @returns 配置文件路径
+ * 将指定列还原为命令值，保留未设置和显式默认值的区别
+ * @param row 用户配置行
+ * @param key 已知配置键
  */
-function configPath(): string {
-    return join(paraxStateRoot(), "config.json");
+function storedValue(row: UserConfigRow | null, key: string): string | undefined {
+    const spec = CONFIG_KEYS[key]!;
+    const raw = row?.[spec.column];
+    if (raw == null) {
+        return undefined;
+    }
+    if (spec.values.includes("true") && raw !== 0 && raw !== 1) {
+        throw new Error(`config: invalid stored flag for "${key}"`);
+    }
+    const value = typeof raw === "number" ? String(raw === 1) : raw;
+    const error = validateSet(key, value);
+    if (error) {
+        throw new Error(`config: ${error}`);
+    }
+    return value;
 }
 
 /**
- * 读取原文并筛出已知配置键
- * @param target 配置文件路径
+ * 校验六个已知配置项并返回显式设置的值
+ * @param row 已读取的用户配置行
  */
-function loadStored(target = configPath()): {stored: Record<string, string>; raw?: string} {
-    let raw: string;
-    try {
-        raw = readFileSync(target, "utf8");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return {stored: {}};
-        }
-        throw new Error(`config: cannot read ${target}: ${(error as Error).message}`);
-    }
-    let parsed: unknown;
-    try {
-        parsed = JSON.parse(raw) as unknown;
-    } catch (error) {
-        throw new Error(
-            `config: ${target} is not valid JSON: ${(error as Error).message}`,
-        );
-    }
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-        throw new Error(`config: ${target} must contain one JSON object`);
-    }
+function validatedSettings(row: UserConfigRow | null): Record<string, string> {
     const stored: Record<string, string> = {};
-    for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
-        if (!isKnownKey(key)) {
-            continue;
+    for (const key of Object.keys(CONFIG_KEYS)) {
+        const value = storedValue(row, key);
+        if (value !== undefined) {
+            stored[key] = value;
         }
-        if (typeof value !== "string") {
-            throw new Error(`config: stored value for "${key}" must be a string`);
-        }
-        const error = validateSet(key, value);
-        if (error) {
-            throw new Error(`config: ${error}`);
-        }
-        stored[key] = value;
     }
-    return {stored, raw};
+    return stored;
 }
 
 /**
- * 在同一把锁内合并配置，仅在保存内容变化时替换文件
- * @param changes 已校验的配置变更
+ * 合并本次选择的列，在同一事务内一次写入
+ * @param changes 已校验的配置变更或附加规则原文
+ * @param env 路径环境变量
  */
-function saveChanges(changes: readonly ({key: string; action: "reset"} | {key: string; action: "set"; value: string})[]): void {
-    const target = configPath();
-    withFileLock(target, "config", () => {
-        const {stored, raw} = loadStored(target);
+function saveChanges(
+    changes: readonly ({key: string; action: "reset"} | {key: string; action: "set"; value: string})[],
+    env: Readonly<NodeJS.ProcessEnv> = process.env,
+): void {
+    withAccountDb(paraxStateRoot(env), (db) => withTransaction(db, () => {
+        const {userId, machineId} = ensureLocalIdentity(db);
+        const now = utcNow();
+        const row = db.query<UserConfigRow, [string]>("SELECT * FROM parax_user_configs WHERE user_id = ? AND deleted_at IS NULL").get(userId);
+        validatedSettings(row);
+        const patch = new Map<keyof UserConfigRow, string | number | null>();
         for (const change of changes) {
-            if (change.action === "reset") {
-                delete stored[change.key];
-            } else {
-                stored[change.key] = change.value;
+            if (change.key === "careful_patterns" && change.action === "set") {
+                patch.set("careful_patterns", change.value);
+                continue;
             }
+            const spec = CONFIG_KEYS[change.key]!;
+            const value = change.action === "reset" ? null
+                : spec.values.includes("true") ? Number(change.value === "true") : change.value;
+            patch.set(spec.column, value);
         }
-        const content = `${JSON.stringify(stored, null, 2)}\n`;
-        if (content !== raw) {
-            writeFileAtomic(target, content);
+        const columns = [...patch.keys()];
+        if (columns.every((column) => (row?.[column] ?? null) === patch.get(column))) {
+            return;
         }
-    });
+        if (row) {
+            const assignments = columns.map((column) => `${column} = ?`).join(", ");
+            db.run(`UPDATE parax_user_configs SET ${assignments}, updated_by = ?, updated_at = ? WHERE id = ?`,
+                [...patch.values(), userId, now, row.id]);
+        } else {
+            db.run(`INSERT INTO parax_user_configs (id, created_by, created_at, updated_by, updated_at, machine_id, user_id, ${columns.join(", ")})
+                VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?2, ${columns.map(() => "?").join(", ")})`,
+            [newId(), userId, now, machineId, ...patch.values()]);
+        }
+    }));
 }
 
 // CLI 接受的配置子命令
@@ -273,10 +293,11 @@ export const CONFIG_SUBCOMMANDS = [
     "list",
     "defaults",
     "is-set",
+    "careful-patterns",
 ] as const;
 // 配置命令帮助文本
 const CONFIG_USAGE = [
-    "Usage: parax config [get|set|reset|list|defaults|is-set] [arguments]",
+    "Usage: parax config [get|set|reset|list|defaults|is-set|careful-patterns] [arguments]",
     "",
     "  parax config                         interactive editor (TTY only)",
     "  parax config list                    show effective values and sources",
@@ -285,12 +306,14 @@ const CONFIG_USAGE = [
     "  parax config set <key> <value>       store an explicit value",
     "  parax config reset <key>             remove the explicit value",
     "  parax config is-set <key>            report whether a value is explicit",
+    "  parax config careful-patterns <get|set|clear> <--project|--global>  set reads stdin",
 ].join("\n");
 // 配置子命令
 type ConfigSubcommand = (typeof CONFIG_SUBCOMMANDS)[number];
 
 // 已解析的配置命令参数
 type ConfigArgs =
+    | {cmd: "careful-patterns"; action: "get" | "set" | "clear"; scope: "--global" | "--project"; ignoredArgs: string[]}
     | {cmd: "get" | "is-set" | "reset"; key: string; ignoredArgs: string[]}
     | {cmd: "set"; key: string; value: string; ignoredArgs: string[]}
     | {cmd: "list" | "defaults"; ignoredArgs: string[]};
@@ -337,6 +360,14 @@ export function parseConfigArgv(
             ok: false,
             error: `unknown subcommand (${CONFIG_SUBCOMMANDS.join(" | ")})`,
         };
+    }
+    if (rawCommand === "careful-patterns") {
+        const [action, scope] = args;
+        if (args.length !== 2 || (action !== "get" && action !== "set" && action !== "clear")
+            || (scope !== "--global" && scope !== "--project")) {
+            return {ok: false, error: "expected careful-patterns <get|set|clear> <--project|--global>"};
+        }
+        return {ok: true, value: {cmd: rawCommand, action, scope, ignoredArgs: []}};
     }
     if (rawCommand === "list" || rawCommand === "defaults") {
         return {
@@ -398,8 +429,25 @@ function dispatch(argv: readonly string[]): number {
     }
     const args = parsed.value;
     switch (args.cmd) {
+        case "careful-patterns": {
+            const slug = args.scope === "--project" ? deriveSlug() : null;
+            if (slug === "unknown") {
+                throw new Error("config: cannot identify the current project");
+            }
+            if (args.action === "get") {
+                process.stdout.write(slug ? readProjectCarefulPatterns(slug) : readUserConfig()?.careful_patterns ?? "");
+                return 0;
+            }
+            const text = args.action === "set" ? readFileSync(0, "utf8") : "";
+            if (slug) {
+                writeProjectCarefulPatterns(slug, text, process.env, process.cwd());
+            } else {
+                saveChanges([{action: "set", key: "careful_patterns", value: text}]);
+            }
+            return 0;
+        }
         case "get": {
-            process.stdout.write(resolveGet(loadStored().stored, args.key)!);
+            process.stdout.write(getConfigValue(args.key)!);
             return 0;
         }
         case "set": {
@@ -411,7 +459,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "list": {
-            process.stdout.write(JSON.stringify(resolveList(loadStored().stored)));
+            process.stdout.write(JSON.stringify(resolveList(validatedSettings(readUserConfig()))));
             return 0;
         }
         case "defaults": {
@@ -419,7 +467,7 @@ function dispatch(argv: readonly string[]): number {
             return 0;
         }
         case "is-set": {
-            const isSet = Object.prototype.hasOwnProperty.call(loadStored().stored, args.key);
+            const isSet = validatedSettings(readUserConfig())[args.key] !== undefined;
             process.stdout.write(isSet ? "true" : "false");
             return 0;
         }

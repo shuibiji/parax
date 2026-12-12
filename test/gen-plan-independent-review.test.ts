@@ -54,27 +54,28 @@ describe("genPlanIndependentReview", () => {
             writeFileSync(join(dir, "codex"), '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\necho "codex-cli 1.0.0"\n', {mode: 0o755});
             const env = {HOME: dir, PATH: `${dir}:${process.env.PATH}`, PARAX_ROOT: join(import.meta.dir, ".."), PARAX_STATE_ROOT: dir,
                 CODEX_HOME: dir, CODEX_API_KEY: "fixture", CALLS: log};
-            for (const stored of ['{"codex_reviews":"disabled"}', "{broken", '{"codex_reviews":"enabled"}']) {
-                writeFileSync(join(dir, "config.json"), stored);
+            /**
+             * 设置外审偏好并执行生成的探测命令
+             * @param value 外审开关
+             */
+            function probe(value: string) {
+                const set = Bun.spawnSync([process.execPath, join(env.PARAX_ROOT, "bin/parax-config.ts"), "set", "codex_reviews", value], {env});
+                expect(set.exitCode, set.stderr.toString()).toBe(0);
                 const result = Bun.spawnSync(["bash", "-c", command], {env, cwd: dir});
-                if (stored === "{broken") {
-                    expect(result.exitCode, result.stderr.toString()).toBe(1);
-                } else {
-                    expect(result.exitCode, result.stderr.toString()).toBe(0);
-                }
-                if (stored.includes("enabled")) {
-                    expect(JSON.parse(result.stdout.toString()).exitCode).toBe(0);
-                    expect(readFileSync(log, "utf8").trim()).toBe("--version");
-                } else {
-                    expect(existsSync(log)).toBe(false);
-                    if (stored.includes("disabled")) {
-                        expect(result.stdout.toString().trim()).toBe("CODEX_DISABLED");
-                    } else {
-                        expect(result.stdout.toString()).toBe("");
-                        expect(result.stderr.toString()).toContain("not valid JSON");
-                    }
-                }
+                expect(result.exitCode, result.stderr.toString()).toBe(0);
+                return result.stdout.toString();
             }
+            expect(probe("disabled").trim()).toBe("CODEX_DISABLED");
+            expect(existsSync(log)).toBe(false);
+            writeFileSync(join(dir, "account.db"), "broken");
+            const broken = Bun.spawnSync(["bash", "-c", command], {env, cwd: dir});
+            expect(broken.exitCode).toBe(1);
+            expect(broken.stdout.toString()).toBe("");
+            expect(broken.stderr.toString()).toContain("file is not a database");
+            expect(existsSync(log)).toBe(false);
+            rmSync(join(dir, "account.db"));
+            expect(JSON.parse(probe("enabled")).exitCode).toBe(0);
+            expect(readFileSync(log, "utf8").trim()).toBe("--version");
             const unavailable = Bun.spawnSync(["bash", "-c", command], {
                 cwd: dir, env: {...env, CODEX_API_KEY: "", OPENAI_API_KEY: ""},
             });

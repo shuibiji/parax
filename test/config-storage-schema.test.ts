@@ -1,144 +1,140 @@
 /**
- * @fileoverview 验证全局配置的闭集字段、固定值和损坏保护
+ * @fileoverview 验证账号配置的字段映射、作用域和损坏保护
  */
-
-import {afterEach, describe, expect, test} from "bun:test";
-import {
-    mkdtempSync,
-    readFileSync,
-    rmSync,
-    writeFileSync,
-} from "node:fs";
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
+import {getConfigValue} from "../bin/parax-config.ts";
+import {withAccountDb, withAccountDbReadOnly, type UserConfigRow} from "../lib/db";
+import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 
-const ROOT = join(import.meta.dir, "..");
-const CLI = join(ROOT, "bin", "parax-config.ts");
-const roots: string[] = [];
+const CLI = join(import.meta.dir, "../bin/parax-config.ts");
+let root = UNINITIALIZED_DIR;
+let state: string;
 
-type CommandResult = {
-    exitCode: number;
-    stdout: string;
-    stderr: string;
-    configPath: string;
-};
-
-/**
- * 在临时目录保存待测配置
- * @param initial 初始配置正文或对象
- * @returns 隔离状态根
- */
-function storeConfig(initial: string | Record<string, unknown>): string {
-    const stateRoot = mkdtempSync(join(tmpdir(), "parax-config-schema-"));
-    roots.push(stateRoot);
-    const content = typeof initial === "string" ? initial : `${JSON.stringify(initial, null, 2)}\n`;
-    writeFileSync(join(stateRoot, "config.json"), content);
-    return stateRoot;
-}
-
-/**
- * 在隔离状态根运行全局配置命令
- * @param stateRoot 配置所在的临时目录
- * @param args 配置命令参数
- * @returns 命令结果和配置路径
- */
-function runConfig(stateRoot: string, args: string[]): CommandResult {
-    const child = Bun.spawnSync([process.execPath, CLI, ...args], {
-        cwd: ROOT,
-        env: {
-            ...process.env,
-            HOME: stateRoot,
-            PARAX_STATE_ROOT: stateRoot,
-        },
-        stdin: "ignore",
-        stdout: "pipe",
-        stderr: "pipe",
-    });
-    return {
-        configPath: join(stateRoot, "config.json"),
-        exitCode: child.exitCode,
-        stdout: child.stdout.toString(),
-        stderr: child.stderr.toString(),
-    };
-}
-
-afterEach(() => {
-    for (const root of roots.splice(0)) {
-        rmSync(root, {recursive: true, force: true});
-    }
+beforeEach(() => {
+    root = mkdtempSync(join(tmpdir(), "parax-config-schema-"));
+    state = join(root, ".parax");
 });
 
-describe("global config storage schema", () => {
-    test("reads only known string keys with valid values", () => {
-        const valid = runConfig(storeConfig({
-            codex_reviews: "disabled",
-            routing_declined: "false",
-        }), ["list"]);
-        expect(valid.exitCode, valid.stderr).toBe(0);
-        const listed = JSON.parse(valid.stdout) as Array<{
-            key: string;
-            value: string;
-            source: string;
-        }>;
-        expect(listed).toContainEqual({
-            key: "codex_reviews",
-            value: "disabled",
-            source: "set",
-        });
+afterEach(() => {
+    rmSync(root, {recursive: true, force: true});
+});
+
+/**
+ * 在隔离目录执行配置命令
+ * @param args 命令参数
+ * @param input 规则原文
+ */
+function run(args: string[], input = "") {
+    const child = Bun.spawnSync([process.execPath, CLI, ...args], {
+        cwd: root, env: {...process.env, HOME: root, PARAX_STATE_ROOT: "", PARAX_PROJECT_SLUG: "demo"},
+        stdin: Buffer.from(input),
+    });
+    return {exitCode: child.exitCode, stdout: child.stdout.toString(), stderr: child.stderr.toString()};
+}
+
+/**
+ * 查当前用户的有效配置行
+ */
+function stored() {
+    return withAccountDbReadOnly(state, (db) => db.query<UserConfigRow, []>(`SELECT * FROM parax_user_configs
+        WHERE deleted_at IS NULL AND user_id = (SELECT state_value FROM parax_sync_state WHERE state_key = 'current_user_id')`).get());
+}
+
+describe("account config storage", () => {
+    test("resetting an unset key leaves the user config row absent", () => {
+        expect(run(["reset", "update_check"]).exitCode).toBe(0);
+        expect(stored()).toBeNull();
     });
 
-    test("preserves unknown keys on read and filters them even when setting the same value", () => {
-        const initial = JSON.stringify({unknown_key: 42, codex_reviews: "disabled"}, null, 2) + "\n";
-        const root = storeConfig(initial);
-        const get = runConfig(root, ["get", "codex_reviews"]);
-        expect(get.exitCode, get.stderr).toBe(0);
-        expect(get.stderr).toBe("");
-        expect(get.stdout).toBe("disabled");
-        const list = runConfig(root, ["list"]);
-        expect(list.exitCode, list.stderr).toBe(0);
-        expect(list.stderr).toBe("");
-        expect(JSON.parse(list.stdout).filter((row: {source: string}) => row.source === "set")).toEqual([
-            {key: "codex_reviews", value: "disabled", source: "set"},
-        ]);
-        expect(readFileSync(list.configPath, "utf8")).toBe(initial);
-
-        const saved = runConfig(root, ["set", "codex_reviews", "disabled"]);
-        expect(saved.exitCode, saved.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(saved.configPath, "utf8"))).toEqual({codex_reviews: "disabled"});
+    test("maps explicit defaults, aliases and resets to the current user's columns", () => {
+        expect(run(["set", "claude_api_recovery", "false"]).exitCode).toBe(0);
+        expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+        expect(run(["set", "routing_declined", "false"]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({api_recovery_enabled: 0, external_reviews: "disabled", routing_declined: 0});
+        expect(getConfigValue("claude_api_recovery", {HOME: root, PARAX_STATE_ROOT: ""})).toBe("false");
+        expect(JSON.parse(run(["list"]).stdout)).toContainEqual({key: "routing_declined", value: "false", source: "set"});
+        expect(run(["reset", "routing_declined"]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({routing_declined: null, external_reviews: "disabled", api_recovery_enabled: 0});
+        expect(run(["is-set", "routing_declined"]).stdout).toBe("false");
+        expect(() => getConfigValue("update_check", {PARAX_STATE_ROOT: "relative"})).toThrow("ParaX state root must be absolute");
     });
 
-    test("reset saves only remaining known keys", () => {
-        const root = storeConfig({unknown_key: "value", update_check: "false", codex_reviews: "disabled"});
-        const result = runConfig(root, ["reset", "update_check"]);
-        expect(result.exitCode, result.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(result.configPath, "utf8"))).toEqual({codex_reviews: "disabled"});
+    test("ignores other users and deleted rows without changing them", () => {
+        expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
+        const user = stored()!.user_id;
+        withAccountDb(state, (db) => db.run("UPDATE parax_user_configs SET user_id = 'other'"));
+        expect(run(["get", "update_check"]).stdout).toBe("true");
+        expect(run(["set", "codex_reviews", "disabled"]).exitCode).toBe(0);
+        withAccountDb(state, (db) => db.run("UPDATE parax_user_configs SET deleted_at = updated_at WHERE user_id = ?", [user]));
+        expect(run(["get", "codex_reviews"]).stdout).toBe("enabled");
+        expect(run(["set", "update_check", "true"]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({user_id: user, update_check: 1, external_reviews: null});
+        expect(withAccountDbReadOnly(state, (db) => db.query("SELECT COUNT(*) AS n FROM parax_user_configs").get())).toEqual({n: 3});
+    });
+
+    test("keeps multiline rules separate from switches and the other scope", () => {
+        const rules = "# data\r\n^echo 'quoted'$\n\n";
+        expect(run(["careful-patterns", "get", "--global"])).toEqual({exitCode: 0, stdout: "", stderr: ""});
+        expect(run(["careful-patterns", "get", "--project"])).toEqual({exitCode: 0, stdout: "", stderr: ""});
+        expect(existsSync(state)).toBe(false);
+        expect(run(["careful-patterns", "set", "--global"], rules).exitCode).toBe(0);
+        expect(run(["careful-patterns", "set", "--project"], "local").exitCode).toBe(0);
+        expect(run(["set", "update_check", "false"]).exitCode).toBe(0);
+        expect(run(["careful-patterns", "get", "--global"]).stdout).toBe(rules);
+        expect(run(["careful-patterns", "get", "--project"]).stdout).toBe("local");
+        expect(run(["careful-patterns", "clear", "--project"]).exitCode).toBe(0);
+        expect(run(["careful-patterns", "get", "--project"]).stdout).toBe("");
+        expect(stored()).toMatchObject({careful_patterns: rules, update_check: 0});
+        expect(run(["careful-patterns", "clear", "--global"]).exitCode).toBe(0);
+        expect(stored()).toMatchObject({careful_patterns: "", update_check: 0});
+        expect(run(["careful-patterns", "set", "--global", "--project"]).exitCode).toBe(1);
     });
 
     test.each([
-        ['{"update_check":false}', 'stored value for "update_check" must be a string'],
-        ['{"codex_reviews":"sometimes"}', 'illegal value "sometimes"'],
-        ["{broken\n", "not valid JSON"],
-        ["[]", "must contain one JSON object"],
-    ])("rejects invalid storage without overwriting it: %s", (initial, message) => {
-        const root = storeConfig(initial);
-        for (const args of [["get", "codex_reviews"], ["set", "codex_reviews", "disabled"]]) {
-            const result = runConfig(root, args);
-            expect(result.exitCode).not.toBe(0);
-            expect(result.stderr).toContain(message);
-            expect(readFileSync(result.configPath, "utf8")).toBe(initial);
-        }
+        ["update_check", "update_check", 2, 'invalid stored flag for "update_check"'],
+        ["codex_reviews", "external_reviews", "sometimes", 'illegal value "sometimes"'],
+    ] as const)(
+        "rejects invalid stored %s without overwriting it", (key, column, value, expectedError) => {
+            expect(run(["set", "update_check", "true"]).exitCode).toBe(0);
+            withAccountDb(state, (db) => db.run(`UPDATE parax_user_configs SET ${column} = ?`, [value]));
+            const before = stored();
+            const results = [
+                run(["get", "update_check"]),
+                run(["get", "codex_reviews"]),
+                run(["is-set", "codex_reviews"]),
+                run(["set", "codex_reviews", "disabled"]),
+                run(["reset", key]),
+                run(["list"]),
+            ];
+            for (const result of results) {
+                expect(result.exitCode).toBe(1);
+                expect(result.stderr).toContain(key);
+                expect(result.stderr).toContain(expectedError);
+            }
+            expect(stored()).toEqual(before);
+        },
+    );
+
+    test.each(["get", "set"])("rejects damaged SQLite on %s without replacing the file", (command) => {
+        const path = join(root, "account.db");
+        writeFileSync(path, "broken");
+        const args = command === "get" ? [command, "codex_reviews"] : [command, "codex_reviews", "disabled"];
+        const result = Bun.spawnSync([process.execPath, CLI, ...args], {env: {...process.env, PARAX_STATE_ROOT: root}});
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("file is not a database");
+        expect(readFileSync(path, "utf8")).toBe("broken");
     });
 
-    test("rejects an unknown CLI key even when it exists on disk", () => {
-        const key = "unknown_key";
-        const value = "sample";
-        const initial = JSON.stringify({[key]: value, codex_reviews: "disabled"});
-        const root = storeConfig(initial);
-        for (const args of [["get", key], ["is-set", key], ["set", key, value], ["reset", key]]) {
-            const result = runConfig(root, args);
+    test("rejects keys outside the CLI set even when they name a real column", () => {
+        const key = "careful_patterns";
+        for (const args of [["get", key], ["is-set", key], ["set", key, "text"], ["reset", key]]) {
+            const result = run(args);
             expect(result.exitCode).toBe(1);
             expect(result.stderr).toContain(`unknown key "${key}"`);
-            expect(readFileSync(result.configPath, "utf8")).toBe(initial);
         }
+        expect(existsSync(state)).toBe(false);
     });
 });

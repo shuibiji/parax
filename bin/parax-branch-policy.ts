@@ -319,7 +319,7 @@ function projectSettingsPatch(): ProjectSettings {
  */
 function dispatch(args: BranchArgs): number {
     if (args.action === "configure") {
-        const result = writeProjectSettings(args.slug, projectSettingsPatch());
+        const result = writeProjectSettings(args.slug, projectSettingsPatch(), process.env, args.projectRoot);
         process.stdout.write(`${JSON.stringify(result)}\n`);
         return 0;
     }

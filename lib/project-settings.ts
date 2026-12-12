@@ -1,13 +1,18 @@
 /**
  * @fileoverview 管理项目设置和固定产物路径
  */
-import {mkdirSync, readFileSync} from "node:fs";
+import type {Database} from "bun:sqlite";
+import {existsSync} from "node:fs";
 import {homedir} from "node:os";
-import {dirname, join, resolve} from "node:path";
+import {dirname, isAbsolute, join, resolve} from "node:path";
 import {isDeepStrictEqual} from "node:util";
 
 import {DEFAULT_PROTECTED_BRANCHES, validateBranchName} from "./branch-policy.ts";
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
+import {
+    ensureLocalIdentity, ensureProject, findProject, newId, projectDbPath, utcNow,
+    withAccountDb, withAccountDbReadOnly, withProjectDb, withProjectDbReadOnly, withTransaction,
+    type ProjectConfigRow, type UserConfigRow,
+} from "./db";
 
 // 支持的分支命名模式
 type BranchNamingMode = "ask" | "smart";
@@ -37,7 +42,7 @@ export interface BranchNamingSettings {
 }
 
 /**
- * 项目设置文件支持的字段
+ * 项目分支设置支持的字段
  */
 export interface ProjectSettings {
     version?: 1;
@@ -72,7 +77,48 @@ export interface CollaborationPaths {
  * @returns 状态根目录
  */
 export function paraxStateRoot(env: Readonly<NodeJS.ProcessEnv> = process.env): string {
-    return resolve(env.PARAX_STATE_ROOT ?? join(env.HOME ?? homedir(), ".parax"));
+    const root = env.PARAX_STATE_ROOT || join(env.HOME ?? homedir(), ".parax");
+    if (!isAbsolute(root)) {
+        throw new Error("ParaX state root must be absolute");
+    }
+    return root;
+}
+
+/**
+ * 读取目录所在仓库的 origin 地址
+ * @param dir 仓库目录
+ * @returns origin 地址，没有时为空字符串
+ */
+export function originUrl(dir: string): string {
+    const result = Bun.spawnSync(["git", "-C", dir, "remote", "get-url", "origin"], {
+        stdout: "pipe",
+        stderr: "pipe",
+    });
+    return result.exitCode === 0 ? result.stdout.toString().trim() : "";
+}
+
+/**
+ * 从目录往上找最外层那个带 origin 的 Git 仓库
+ * @param start 开始的目录
+ * @returns 仓库目录和 origin 地址，找不到时都为空字符串
+ */
+export function outermostRemoteRepo(start: string): {root: string; url: string} {
+    let found = {root: "", url: ""};
+    let dir = start;
+    for (let depth = 0; dir !== "" && dir !== "/" && depth < 64; depth += 1) {
+        if (existsSync(join(dir, ".git"))) {
+            const url = originUrl(dir);
+            if (url) {
+                found = {root: dir, url};
+            }
+        }
+        const parent = dirname(dir);
+        if (parent === dir) {
+            break;
+        }
+        dir = parent;
+    }
+    return found;
 }
 
 /**
@@ -88,7 +134,7 @@ export function safeSlug(slug: string): string {
 }
 
 /**
- * 返回项目设置文件路径
+ * 返回项目库路径
  * @param slug 项目标识
  * @param env 路径环境变量
  * @returns slug 状态目录中的配置路径
@@ -97,7 +143,7 @@ export function projectConfigPath(
     slug: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): string {
-    return join(paraxStateRoot(env), "projects", safeSlug(slug), "config.json");
+    return projectDbPath(paraxStateRoot(env), safeSlug(slug));
 }
 
 /**
@@ -176,84 +222,190 @@ function parseProjectSettings(value: unknown, source: string, checkedBase?: stri
         version: 1,
         ...(branchNaming ? {branch_naming: branchNaming} : {}),
         ...(baseBranch ? {base_branch: baseBranch} : {}),
-        ...(protectedBranches
+        ...(protectedBranches?.length
             ? {protected_branches: protectedBranches}
             : {}),
     };
 }
 
 /**
- * 读取设置文件，缺席时返回空值，解析失败时标出来源
- * @param path 设置文件路径
- * @param label 设置类别
+ * 只读当前用户的有效配置
+ * @param env 路径环境变量
  */
-function readSettingsJson(path: string, label: string): unknown {
-    try {
-        return JSON.parse(readFileSync(path, "utf8")) as unknown;
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return undefined;
-        }
-        if (error instanceof SyntaxError) {
-            throw new Error(`invalid ${label} in ${path}: ${error.message}`);
-        }
-        throw error;
+export function readUserConfig(env: Readonly<NodeJS.ProcessEnv> = process.env): UserConfigRow | null {
+    return withAccountDbReadOnly(paraxStateRoot(env), (db) => db.query<UserConfigRow, []>(`SELECT * FROM parax_user_configs
+        WHERE deleted_at IS NULL AND user_id = (SELECT state_value FROM parax_sync_state WHERE state_key = 'current_user_id')`).get());
+}
+
+/**
+ * 从项目库读取指定项目的有效配置
+ * @param db 项目库连接
+ * @param projectId 账号库中的项目标识
+ */
+function projectConfig(db: Database, projectId: string): ProjectConfigRow | null {
+    return db.query<ProjectConfigRow, [string]>(`SELECT * FROM parax_project_configs
+        WHERE project_id = ? AND deleted_at IS NULL`).get(projectId);
+}
+
+/**
+ * 按代号查找项目配置，缺席时保持两库原状
+ * @param slug 项目代号
+ * @param env 路径环境变量
+ */
+function readProjectConfig(slug: string, env: Readonly<NodeJS.ProcessEnv>): ProjectConfigRow | null {
+    const root = paraxStateRoot(env);
+    return withProjectDbReadOnly(root, safeSlug(slug), (db) => {
+        const project = withAccountDbReadOnly(root, (account) => findProject(account, slug));
+        return project ? projectConfig(db, project.id) : null;
+    });
+}
+
+/**
+ * 首写登记项目，在项目事务中更新选定的配置项
+ * @param slug 项目代号
+ * @param env 路径环境变量
+ * @param cwd 用于首次登记远端的工作目录
+ * @param update 本次写入操作
+ */
+function updateProjectConfig<T>(
+    slug: string,
+    env: Readonly<NodeJS.ProcessEnv>,
+    cwd: string | undefined,
+    update: (row: ProjectConfigRow | null, save: (patch: Partial<ProjectConfigRow>) => void) => T,
+): T {
+    const root = paraxStateRoot(env);
+    const {project, userId, machineId} = withAccountDb(root, (db) => withTransaction(db, () => {
+        const project = findProject(db, slug) ?? ensureProject(db, {slug, gitRemote: cwd && outermostRemoteRepo(cwd).url});
+        return {project, ...ensureLocalIdentity(db)};
+    }));
+    return withProjectDb(root, slug, (db) => withTransaction(db, () => {
+        const row = projectConfig(db, project.id);
+        return update(row, (patch) => {
+            const columns = Object.keys(patch);
+            const values = Object.values(patch);
+            const now = utcNow();
+            if (row === null) {
+                db.run(`INSERT INTO parax_project_configs (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, ${columns.join(", ")})
+                    VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ${columns.map(() => "?").join(", ")})`,
+                [newId(), userId, now, machineId, project.id, ...values]);
+            } else {
+                const assignments = columns.map((column) => `${column} = ?`).join(", ");
+                db.run(`UPDATE parax_project_configs SET ${assignments}, updated_by = ?, updated_at = ? WHERE id = ?`,
+                    [...values, userId, now, row.id]);
+            }
+        });
+    }));
+}
+
+/**
+ * 还原分支设置供策略解析和命令回执使用
+ * @param row 项目配置行
+ * @param path 项目库路径
+ */
+function branchSettings(row: ProjectConfigRow | null, path: string): ProjectSettings {
+    if (!row) {
+        return {version: 1};
     }
+    return parseProjectSettings({
+        version: 1,
+        branch_naming: row.branch_naming_mode === null && row.branch_naming_pattern === null ? undefined : {
+            mode: row.branch_naming_mode, pattern: row.branch_naming_pattern ?? undefined,
+        },
+        base_branch: row.base_branch ?? undefined,
+        protected_branches: JSON.parse(row.protected_branches_json),
+    }, path);
 }
 
 /**
- * 读取项目设置，保留明确配置的字段
- * @param path 项目设置路径
- */
-function readProjectSettings(path: string): ProjectSettings {
-    const value = readSettingsJson(path, "project settings");
-    return value === undefined ? {} : parseProjectSettings(value, path);
-}
-
-/**
- * 原子合并项目设置
- * @param slug 项目标识
+ * 原子合并项目分支设置
+ * @param slug 项目代号
  * @param patch 待合并字段
  * @param env 路径环境变量
- * @returns 本次合并的路径、设置和变更状态
+ * @param cwd 选定的工作目录
  */
 export function writeProjectSettings(
     slug: string,
     patch: ProjectSettings,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
+    cwd?: string,
 ): {changed: boolean; path: string; settings: ProjectSettings} {
     const path = projectConfigPath(slug, env);
-    mkdirSync(dirname(path), {recursive: true, mode: 0o700});
-    return withFileLock(path, "project settings", () => {
-        const current = readProjectSettings(path);
-        const next = parseProjectSettings({...current, ...patch, version: 1}, path, current.base_branch);
+    const precheckedBase = existsSync(path)
+        ? undefined
+        : parseProjectSettings({...patch, version: 1}, path).base_branch;
+    return updateProjectConfig(slug, env, cwd, (row, save) => {
+        const current = branchSettings(row, path);
+        const next = parseProjectSettings({...current, ...patch, version: 1}, path, precheckedBase ?? current.base_branch);
         const changed = !isDeepStrictEqual(current, next);
         if (changed) {
-            writeFileAtomic(path, `${JSON.stringify(next, null, 2)}\n`, 0o600);
+            save({
+                base_branch: next.base_branch ?? null,
+                branch_naming_mode: next.branch_naming?.mode ?? null,
+                branch_naming_pattern: next.branch_naming?.pattern ?? null,
+                protected_branches_json: JSON.stringify(next.protected_branches ?? []),
+            });
         }
         return {changed, path, settings: next};
     });
 }
 
 /**
- * 读取继承的命名模式，缺少文件或键时使用 ask
+ * 读取项目附加规则
+ * @param slug 项目代号
+ * @param env 路径环境变量
+ */
+export function readProjectCarefulPatterns(slug: string, env: Readonly<NodeJS.ProcessEnv> = process.env): string {
+    return readProjectConfig(slug, env)?.careful_patterns ?? "";
+}
+
+/**
+ * 替换项目附加规则
+ * @param slug 项目代号
+ * @param text 规则原文
+ * @param env 路径环境变量
+ * @param cwd 选定的工作目录
+ */
+export function writeProjectCarefulPatterns(slug: string, text: string, env: Readonly<NodeJS.ProcessEnv> = process.env, cwd?: string): void {
+    updateProjectConfig(slug, env, cwd, (row, save) => {
+        if ((row?.careful_patterns ?? "") !== text) {
+            save({careful_patterns: text});
+        }
+    });
+}
+
+/**
+ * 查询项目是否已拒绝初始化测试
+ * @param slug 项目代号
+ * @param env 路径环境变量
+ */
+export function readProjectNoTestBootstrap(slug: string, env: Readonly<NodeJS.ProcessEnv> = process.env): boolean {
+    return readProjectConfig(slug, env)?.no_test_bootstrap === 1;
+}
+
+/**
+ * 记录或撤销项目对测试初始化的拒绝
+ * @param slug 项目代号
+ * @param declined 是否拒绝
+ * @param env 路径环境变量
+ * @param cwd 选定的工作目录
+ */
+export function setProjectNoTestBootstrap(slug: string, declined: boolean, env: Readonly<NodeJS.ProcessEnv> = process.env, cwd?: string): void {
+    updateProjectConfig(slug, env, cwd, (row, save) => {
+        const value = declined ? 1 : 0;
+        if ((row?.no_test_bootstrap ?? 0) !== value) {
+            save({no_test_bootstrap: value});
+        }
+    });
+}
+
+/**
+ * 读取继承的命名模式，未显式设置时使用 ask
  * @param env 路径环境变量
  */
 function inheritedNamingMode(env: Readonly<NodeJS.ProcessEnv>): BranchNamingMode {
-    const path = join(paraxStateRoot(env), "config.json");
-    const value = readSettingsJson(path, "global config");
-    if (value === undefined) {
-        return "ask";
-    }
-    if (!isRecord(value)) {
-        throw new Error(`invalid global config in ${path}: expected an object`);
-    }
-    if (value.branch_naming_default === undefined) {
-        return "ask";
-    }
-    const mode = normalizeBranchNamingMode(value.branch_naming_default);
+    const mode = normalizeBranchNamingMode(readUserConfig(env)?.branch_naming_default ?? "ask");
     if (!mode) {
-        throw new Error(`invalid global config in ${path}: invalid branch_naming_default`);
+        throw new Error("invalid global config: invalid branch_naming_default");
     }
     return mode;
 }
@@ -268,7 +420,7 @@ export function resolveBranchSettings(
     slug: string,
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): ResolvedBranchSettings {
-    const project = readProjectSettings(projectConfigPath(slug, env));
+    const project = branchSettings(readProjectConfig(slug, env), projectConfigPath(slug, env));
     return {
         naming: project.branch_naming ?? {mode: inheritedNamingMode(env)},
         ...(project.base_branch ? {baseBranch: project.base_branch} : {}),

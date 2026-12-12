@@ -6,6 +6,7 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, 
 import {tmpdir} from "node:os";
 import {basename, join} from "node:path";
 
+import {findProject, normalizeGitRemote, withAccountDbReadOnly, withProjectDb, withProjectDbReadOnly} from "../lib/db";
 import {writeProjectSettings} from "../lib/project-settings.ts";
 import {UNINITIALIZED_DIR} from "./helpers/fixture-dirs.ts";
 import {
@@ -50,12 +51,15 @@ function git(cwd: string, ...args: string[]): string {
  * @param mode ask 或 smart
  */
 function configureGlobalMode(mode: "ask" | "smart"): void {
-    const stateRoot = env.PARAX_STATE_ROOT!;
-    mkdirSync(stateRoot, {recursive: true});
-    writeFileSync(
-        join(stateRoot, "config.json"),
-        `${JSON.stringify({branch_naming_default: mode})}\n`,
-    );
+    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "branch_naming_default", mode], {env});
+    expect(set.exitCode, set.stderr.toString()).toBe(0);
+}
+
+/**
+ * 查询测试仓库的分支配置行
+ */
+function stored() {
+    return withProjectDbReadOnly(env.PARAX_STATE_ROOT!, "owner-repo", (db) => db.query("SELECT * FROM parax_project_configs").get());
 }
 
 /**
@@ -151,7 +155,8 @@ describe("branch policy CLI", () => {
         const slug = `${basename(sandbox)}-origin`;
         const root = env.PARAX_STATE_ROOT!;
         expect(JSON.parse(result.stdout)).toEqual({changed: true,
-            path: join(root, "projects", slug, "config.json"), settings: {version: 1, ...patch}});
+            path: join(root, "projects", slug, "index.db"), settings: {version: 1, ...patch}});
+        expect(withAccountDbReadOnly(root, (db) => findProject(db, slug))?.git_remote).toBe(normalizeGitRemote(remote));
         expect(readFileSync(join(root, "slug-cache", repo.replaceAll("/", "_")), "utf8")).toBe(slug);
         expect(existsSync(join(root, "slug-cache", sandbox.replaceAll("/", "_")))).toBe(false);
         const status = invoke(["status", ...args], sandbox);
@@ -326,11 +331,11 @@ describe("branch policy CLI", () => {
         const reset = configure({protected_branches: null});
         expect(reset.exitCode, reset.stderr).toBe(0);
         expect(JSON.parse(reset.stdout).settings).toEqual({version: 1});
-        const before = readFileSync(JSON.parse(reset.stdout).path, "utf8");
+        const before = stored();
         const invalid = configure({unexpected: true});
         expect(invalid.exitCode).not.toBe(0);
         expect(invalid.stdout).toBe("");
-        expect(readFileSync(JSON.parse(reset.stdout).path, "utf8")).toBe(before);
+        expect(stored()).toEqual(before);
     });
 
     test("honors a configured smart pattern and all configured protections", () => {
@@ -390,7 +395,7 @@ describe("branch policy CLI", () => {
         const result = run("status");
         expect(result.exitCode).not.toBe(0);
         expect(result.stdout).toBe("");
-        expect(result.stderr).toContain("invalid project settings");
+        expect(result.stderr).toContain("file is not a database");
     });
 
     test("infers a convention from live remote branches without tracking refs", () => {
@@ -497,13 +502,12 @@ describe("branch policy CLI", () => {
         const checks = [...readFileSync(trace, "utf8").matchAll(/check-ref-format --branch (\S+)/g)];
         expect(checks.map((match) => match[1])).toEqual(["trunk", "trunk", "integration"]);
 
-        const path = JSON.parse(seed.stdout).path;
-        const invalid = '{"version":1,"base_branch":"bad name"}';
-        writeFileSync(path, invalid);
+        withProjectDb(env.PARAX_STATE_ROOT!, "owner-repo", (db) => db.exec("UPDATE parax_project_configs SET base_branch = 'bad name'"));
+        const invalid = stored();
         const repair = configure({base_branch: "trunk"});
         expect(repair.exitCode).toBe(2);
         expect(repair.stderr).toContain("invalid base_branch");
-        expect(readFileSync(path, "utf8")).toBe(invalid);
+        expect(stored()).toEqual(invalid);
     });
 
     test("rejects invalid literal base and candidate names even with a previous checkout", () => {

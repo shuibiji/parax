@@ -14,6 +14,7 @@ import {
 import {tmpdir} from "node:os";
 import {basename, delimiter, dirname, join} from "node:path";
 import {spawnSync} from "node:child_process";
+import {applyConfigChanges} from "../bin/parax-config.ts";
 import {setupSkillFixture} from "./helpers/e2e-fixture.ts";
 import {publishDivisionPlan, writeFakeGh} from "./helpers/complete-ship-fixture.ts";
 
@@ -47,10 +48,10 @@ const FIXTURES: Record<string, string> = {
 function prepareStateRoot(harnessRoot: string): string {
     const stateRoot = join(harnessRoot, "state");
     mkdirSync(stateRoot, {recursive: true});
-    writeFileSync(
-        join(stateRoot, "config.json"),
-        '{"codex_reviews":"disabled","update_check":"false"}\n',
-    );
+    applyConfigChanges([
+        {action: "set", key: "codex_reviews", value: "disabled", label: "Reviews", previous: "enabled"},
+        {action: "set", key: "update_check", value: "false", label: "Updates", previous: "true"},
+    ], {PARAX_STATE_ROOT: stateRoot});
     return stateRoot;
 }
 

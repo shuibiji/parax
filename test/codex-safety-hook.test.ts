@@ -5,7 +5,7 @@ import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
-import {basename, join} from "node:path";
+import {join} from "node:path";
 
 import {
     freezeStatePath,
@@ -21,6 +21,18 @@ const SLUG = "fixture";
 
 let sandbox = UNINITIALIZED_DIR;
 let stateRoot = UNINITIALIZED_DIR;
+
+/**
+ * 按当前夹具的工作目录设置或清除附加规则
+ * @param text 规则原文，空串表示清除
+ * @param scope 规则作用域
+ */
+function patterns(text: string, scope = "--global"): void {
+    const result = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "careful-patterns", text ? "set" : "clear", scope], {
+        cwd: sandbox, env: {...process.env, PARAX_STATE_ROOT: stateRoot, PARAX_PROJECT_SLUG: ""}, stdin: Buffer.from(text),
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+}
 
 /**
  * 返回当前项目的 Freeze 状态路径
@@ -316,17 +328,16 @@ describe("Codex careful hook", () => {
     });
 
     test("consumes matching approval when the command becomes PASS", () => {
-        const path = join(stateRoot, "careful-patterns.txt");
-        writeFileSync(path, "custom destroy\n");
+        patterns("custom destroy\n");
         enable();
         const command = "custom destroy";
         const record = pending(command);
         approve(record.token);
-        rmSync(path);
+        patterns("");
         expect(output(preTool("session-a", "Bash", command))).toEqual({});
         expect(existsSync(join(sessionDirectory(), "approved"))).toBe(false);
         expect(existsSync(join(sessionDirectory(), "pending.json"))).toBe(false);
-        writeFileSync(path, "custom destroy\n");
+        patterns("custom destroy\n");
         expect(pending(command).token).not.toBe(record.token);
     });
 
@@ -346,7 +357,7 @@ describe("Codex careful hook", () => {
 
     test("records a check failure honestly when the exact command is available", () => {
         enable();
-        mkdirSync(join(stateRoot, "careful-patterns.txt"));
+        mkdirSync(join(stateRoot, "account.db"));
         const command = "custom command";
         const result = output(preTool("session-a", "Bash", command));
         expect(result).toMatchObject({decision: "block"});
@@ -400,9 +411,7 @@ describe("Codex careful hook", () => {
 
     test("uses the hook directory for an empty or non-string Careful cwd", () => {
         enable();
-        const project = join(stateRoot, "projects", basename(sandbox));
-        mkdirSync(project, {recursive: true});
-        writeFileSync(join(project, "careful-patterns.txt"), "custom command\n");
+        patterns("custom command\n", "--project");
         for (const cwd of [42, ""]) {
             const result = output({...preTool("session-a", "Bash", "custom command"), cwd}, {PARAX_PROJECT_SLUG: ""});
             expect(result.decision).toBe("block");

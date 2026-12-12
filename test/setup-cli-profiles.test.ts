@@ -4,6 +4,7 @@
 
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawn} from "node:child_process";
+import {applyConfigChanges} from "../bin/parax-config.ts";
 import {
     chmodSync,
     existsSync,
@@ -22,6 +23,7 @@ import {
     readClaudeRecoverySession,
     writeClaudeRecoverySession,
 } from "../lib/claude-recovery.ts";
+import {readUserConfig} from "../lib/project-settings.ts";
 import {lifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
 
 const ROOT = join(import.meta.dir, "..");
@@ -370,15 +372,15 @@ describe("non-interactive Setup", () => {
     test("preserves explicit Config values during installation", () => {
         const fx = fixture();
         const configDir = join(fx.home, ".parax");
-        const configPath = join(configDir, "config.json");
-        mkdirSync(configDir, {recursive: true});
-        const initial = JSON.stringify({
-            branch_naming_default: "smart",
-            codex_reviews: "disabled",
-            claude_api_recovery: "false",
-            question_tuning: "true",
-        });
-        writeFileSync(configPath, initial);
+        const config = join(ROOT, "bin/parax-config.ts");
+        const env = {...process.env, HOME: fx.home, PARAX_STATE_ROOT: configDir};
+        const initial = [
+            {key: "branch_naming_default", value: "smart", source: "set"},
+            {key: "claude_api_recovery", value: "false", source: "set"},
+            {key: "codex_reviews", value: "disabled", source: "set"},
+        ];
+        applyConfigChanges(initial.map(({key, value}) => ({action: "set", key, value, label: key, previous: ""})), env);
+        const before = readUserConfig(env);
         const child = Bun.spawnSync([
             process.execPath,
             SETUP,
@@ -402,7 +404,10 @@ describe("non-interactive Setup", () => {
             stderr: "pipe",
         });
         expect(child.exitCode, `${child.stdout}\n${child.stderr}`).toBe(0);
-        expect(readFileSync(configPath, "utf8")).toBe(initial);
+        expect(readUserConfig(env)).toEqual(before);
+        const list = Bun.spawnSync([process.execPath, config, "list"], {env});
+        expect(list.exitCode, list.stderr.toString()).toBe(0);
+        expect(JSON.parse(list.stdout.toString()).filter((row: {source: string}) => row.source === "set")).toEqual(initial);
         expect(child.stdout.toString()).not.toContain("Branch creation:");
         expect(child.stdout.toString()).not.toContain("Codex second-opinion reviews:");
         expect(child.stdout.toString()).not.toContain("Claude API failure recovery:");

@@ -163,7 +163,7 @@ describe("generated Bash execution", () => {
         expect(blocks).toHaveLength(1);
         for (const value of ["false", "true", "unreadable"]) {
             if (value === "unreadable") {
-                writeFileSync(join(state, "config.json"), "{broken");
+                writeFileSync(join(state, "account.db"), "{broken");
             } else {
                 execFileSync(process.execPath, [join(ROOT, "bin/parax-config.ts"), "set", "skip_eng_review", value], {cwd: repo, env});
             }
@@ -171,7 +171,7 @@ describe("generated Bash execution", () => {
             expect(result.exitCode).toBe(0);
             expect(/engineering review/i.test(result.stdout.toString())).toBe(value === "false");
             if (value === "unreadable") {
-                expect(result.stderr.toString()).toContain("not valid JSON");
+                expect(result.stderr.toString()).toContain("file is not a database");
                 expect(execFileSync(process.execPath, reader, {cwd: repo, env, encoding: "utf8"})).toBe(snapshot);
             }
         }

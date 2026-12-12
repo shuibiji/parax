@@ -57,11 +57,8 @@ async function waitFor(predicate: () => boolean, label: string): Promise<void> {
  * @param enabled 是否开启
  */
 function writeConfig(enabled: boolean): void {
-    mkdirSync(join(home, ".parax"), {recursive: true});
-    writeFileSync(
-        join(home, ".parax", "config.json"),
-        `${JSON.stringify({claude_api_recovery: String(enabled)}, null, 2)}\n`,
-    );
+    const set = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "claude_api_recovery", String(enabled)], {env});
+    expect(set.exitCode, set.stderr.toString()).toBe(0);
 }
 
 /**
@@ -266,7 +263,7 @@ describe("Claude recovery Skill lifetime", () => {
     });
 
     test("defaults on without a config and fails closed for malformed config", () => {
-        rmSync(join(home, ".parax", "config.json"), {force: true});
+        rmSync(join(home, ".parax", "account.db"), {force: true});
         arm();
         expect(state()).toMatchObject({status: "active", failures: 0});
         runHook(payload({
@@ -274,7 +271,7 @@ describe("Claude recovery Skill lifetime", () => {
             last_assistant_message: "**DONE**",
         }));
 
-        writeFileSync(join(home, ".parax", "config.json"), "{broken\n");
+        writeFileSync(join(home, ".parax", "account.db"), "{broken\n");
         arm();
         expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
     });
@@ -425,6 +422,25 @@ describe("Claude recovery Skill lifetime", () => {
         expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
         await Bun.sleep(2_100);
         expect(calls()).toEqual([]);
+    });
+
+    test("turning recovery off while resuming prevents a delayed failure from starting another attempt", async () => {
+        arm();
+        runHook(payload({hook_event_name: "StopFailure", error: "server_error"}), {
+            PARAX_FAKE_CLAUDE_DELAY_MS: "800",
+            PARAX_FAKE_CLAUDE_EXIT: "1",
+        });
+        await waitFor(() => calls().length === 1 && state().status === "resuming", "first recovery attempt");
+        writeConfig(false);
+        // 模拟已获准的失败事件在关闭开关后才写回等待状态
+        await Bun.sleep(200);
+        const current = state();
+        expect(current.status).toBe("resuming");
+        writeClaudeRecoverySession({...current, status: "waiting", failures: current.failures + 1}, env);
+        const lock = recoveryPaths(env, SESSION_ID).lockFile!;
+        await waitFor(() => !existsSync(lock), "disabled worker exit");
+        expect(calls()).toHaveLength(1);
+        expect(readClaudeRecoverySession(SESSION_ID, env)).toBeNull();
     });
 
     test("turning recovery off stops recovered Claude before allowing a prompt", async () => {

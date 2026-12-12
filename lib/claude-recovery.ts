@@ -8,16 +8,19 @@ import {
     chmodSync,
     closeSync,
     existsSync,
+    type FSWatcher,
     mkdirSync,
     openSync,
     readFileSync,
     readdirSync,
     rmSync,
     statSync,
+    watch,
     writeFileSync,
 } from "node:fs";
 import {isAbsolute, join, resolve} from "node:path";
 
+import {getConfigValue} from "../bin/parax-config.ts";
 import {writeFileAtomic} from "./file-transaction.ts";
 import {paraxStateRoot} from "./project-settings.ts";
 
@@ -412,18 +415,8 @@ export function removeClaudeRecoverySession(
  * @returns 是否明确开启
  */
 function recoveryEnabled(env: Readonly<NodeJS.ProcessEnv>): boolean {
-    const path = join(paraxStateRoot(env), "config.json");
-    if (!existsSync(path)) {
-        return true;
-    }
     try {
-        const value = JSON.parse(readFileSync(path, "utf8")) as unknown;
-        const config = record(value);
-        if (!config) {
-            return false;
-        }
-        return config.claude_api_recovery === undefined
-            || config.claude_api_recovery === "true";
+        return getConfigValue("claude_api_recovery", env) === "true";
     } catch {
         return false;
     }
@@ -1089,10 +1082,6 @@ async function waitForRecovery(
 ): Promise<boolean> {
     const deadline = Date.now() + delayMs;
     while (Date.now() < deadline) {
-        if (!recoveryEnabled(env)) {
-            removeClaudeRecoverySession(sessionId, env);
-            return false;
-        }
         const state = readClaudeRecoverySession(sessionId, env);
         if (!state?.worker || state.worker.token !== token || state.status !== "waiting") {
             return false;
@@ -1221,13 +1210,25 @@ export async function runClaudeRecoveryWorker(
     if (!await waitForWorkerOwnership(sessionId, token, env)) {
         return 3;
     }
+    // 恢复期间也要记住开关变化，供下一次重试判断
+    let disabled = false;
+    let watcher: FSWatcher | undefined;
     try {
+        watcher = watch(paraxStateRoot(env), (_, file) => {
+            if (file !== null && file !== "account.db" && file !== "account.db-wal") {
+                return;
+            }
+            disabled = !recoveryEnabled(env);
+            if (disabled) {
+                const state = readClaudeRecoverySession(sessionId, env);
+                if (state?.status === "waiting" && state.worker?.token === token) {
+                    removeClaudeRecoverySession(sessionId, env);
+                }
+            }
+        });
+        disabled = !recoveryEnabled(env);
         while (true) {
             const before = readClaudeRecoverySession(sessionId, env);
-            if (!recoveryEnabled(env)) {
-                removeClaudeRecoverySession(sessionId, env);
-                return 0;
-            }
             if (
                 !before
                 || before.worker?.token !== token
@@ -1235,6 +1236,10 @@ export async function runClaudeRecoveryWorker(
                 || before.failures < 1
                 || before.failures > MAX_FAILURES
             ) {
+                return 0;
+            }
+            if (disabled) {
+                removeClaudeRecoverySession(sessionId, env);
                 return 0;
             }
             if (!await waitForRecovery(
@@ -1296,6 +1301,7 @@ export async function runClaudeRecoveryWorker(
             return exitCode === 0 ? 0 : 1;
         }
     } finally {
+        watcher?.close();
         releaseWorker(sessionId, token, env);
     }
 }

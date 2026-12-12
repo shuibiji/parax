@@ -56,7 +56,7 @@ J 结果 → 报来源、版本与警告。仅向前读 CHANGELOG；同版报修
 
 `bin/parax-upgrade-check.ts` 用异步 `fetch` 读取 `<BASE>/latest/download/VERSION`，超时 10 秒。release 使用安装记录的 `baseUrl`；Git 或无 release 记录时，发布提示取 `PARAX_RELEASE_BASE_URL` 或公开默认值，实际升级目标仍取 Git upstream。`bin/parax-preamble-start.ts` 在现有 `try` 内 `await runUpgradeCheck(false, () => {})`，两个 CLI 入口都等待异步检查完成。后台失败按决定 19 静默略过，继续原任务，不透传诊断；主动操作报告真实错误。
 
-缺配置沿默认开启，配置读取或解析失败时后台静默返回。默认调用服从 `update_check=false`、缓存和暂缓。清理或消费通知和缓存前，检查器读取一次本地包清单，核对包名 `parax-skills` 与三段版本；失败时后台静默，主动检查报本地原因，不写失败缓存。`--force` 绕过三者，清理缓存和暂缓；清理失败时说明错误，继续查发布基址的 VERSION，不回用残留状态，也不改持久偏好。合法通知先输出 `JUST_UPGRADED <old> <current>`，消费后清标记与暂缓，再检查发布。远端版本合法且数值更高才输出 `UPGRADE_AVAILABLE <old> <new>`。两行可以共存，各自处理；静默时内联不安装，独立调用仍核实来源。
+后台通过[全局配置入口](config-doc.md#commands-and-storage)只读 `account.db` 中当前用户的 `update_check`。缺库、缺行或列值为 `NULL` 时默认开启，读取失败或值非法时静默返回。默认调用服从 `update_check=false`、缓存和暂缓。清理或消费通知和缓存前，检查器读取一次本地包清单，核对包名 `parax-skills` 与三段版本；失败时后台静默，主动检查报本地原因，不写失败缓存。`--force` 绕过三者，清理缓存和暂缓；清理失败时说明错误，继续查发布基址的 VERSION，不回用残留状态，也不改持久偏好。合法通知先输出 `JUST_UPGRADED <old> <current>`，消费后清标记与暂缓，再检查发布。远端版本合法且数值更高才输出 `UPGRADE_AVAILABLE <old> <new>`。两行可以共存，各自处理；静默时内联不安装，独立调用仍核实来源。
 
 | File | Shape and use |
 |---|---|

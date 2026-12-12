@@ -414,9 +414,10 @@ describe("Unfreeze state removal", () => {
 describe("Freeze context and input", () => {
     test("runs the Unfreeze command without a preset slug from an installation with spaces", () => {
         const installation = join(home, "installed runtime");
-        for (const file of ["bin/parax-freeze.ts", "bin/parax-slug.ts", "lib/freeze-policy.ts", "lib/file-transaction.ts"]) {
+        for (const file of ["bin/parax-freeze.ts", "bin/parax-slug.ts", "lib/freeze-policy.ts", "lib/file-transaction.ts",
+            "lib/project-settings.ts", "lib/branch-policy.ts", "lib/db"]) {
             mkdirSync(join(installation, file, ".."), {recursive: true});
-            cpSync(join(ROOT, file), join(installation, file));
+            cpSync(join(ROOT, file), join(installation, file), {recursive: true});
         }
         writeFileSync(join(workdir, "package.json"), '{"name":"standalone"}\n');
         const template = readFileSync(join(ROOT, "skills/unfreeze/SKILL.md.tmpl"), "utf8");

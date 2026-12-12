@@ -67,15 +67,16 @@ function writeRouting(file: string, host: RoutingHost): void {
 }
 
 /**
- * 写入路由拒绝配置
+ * 写入路由测试的全局开关
+ * @param key 开关键名
  * @param value 是否拒绝路由提议
  */
-function setRoutingDeclined(value: "true" | "false"): void {
+function setFlag(key: string, value: "true" | "false"): void {
     const result = Bun.spawnSync([
         process.execPath,
         join(ROOT, "bin", "parax-config.ts"),
         "set",
-        "routing_declined",
+        key,
         value,
     ], {
         cwd: sandbox,
@@ -94,7 +95,7 @@ beforeEach(() => {
     sandbox = mkdtempSync(join(tmpdir(), "parax-routing-probe-"));
     home = join(sandbox, "home with spaces");
     mkdirSync(join(home, ".parax"), {recursive: true});
-    writeFileSync(join(home, ".parax", "config.json"), JSON.stringify({update_check: "false"}));
+    setFlag("update_check", "false");
 });
 
 afterEach(() => {
@@ -130,9 +131,9 @@ describe("routing probe", () => {
     test.each(["claude", "codex"] as const)(
         "preserves and resets the routing_declined config gate for %s",
         (host) => {
-            setRoutingDeclined("true");
+            setFlag("routing_declined", "true");
             expect(runProbe(host)).toMatchObject({routing: "no", declined: "true"});
-            setRoutingDeclined("false");
+            setFlag("routing_declined", "false");
             expect(runProbe(host)).toMatchObject({routing: "no", declined: "false"});
         },
     );
@@ -176,12 +177,12 @@ describe("routing probe", () => {
         expect(JSON.parse(mixed.stdout.match(/^ROUTING_STATUS: (.+)$/m)![1]!)).toMatchObject({effective: "project"});
     });
 
-    test("skips the optional offer when the config file is corrupt", () => {
-        const config = join(home, ".parax", "config.json");
+    test("skips the optional offer when the account database is corrupt", () => {
+        const config = join(home, ".parax", "account.db");
         mkdirSync(dirname(config), {recursive: true});
         writeFileSync(config, "{broken\n", "utf8");
         const result = runProbe("claude");
         expect(result).toMatchObject({routing: "no", declined: ""});
-        expect(result.stderr).toContain(`config: ${config} is not valid JSON:`);
+        expect(result.stderr).toContain("file is not a database");
     });
 });
