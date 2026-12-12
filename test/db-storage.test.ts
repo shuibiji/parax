@@ -1,8 +1,8 @@
 /**
  * @fileoverview 用隔离的 SQLite 文件验证双库初始化、读写隔离与公共操作
  */
-import type {Database} from "bun:sqlite";
-import {afterEach, beforeEach, expect, test} from "bun:test";
+import type {Database, SQLQueryBindings, Statement} from "bun:sqlite";
+import {afterEach, beforeEach, expect, spyOn, test} from "bun:test";
 import {chmodSync, cpSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join, posix, win32} from "node:path";
@@ -262,6 +262,28 @@ test("project identity is stable and remote ownership includes both primary and 
         db.run("UPDATE parax_projects SET deleted_at = ? WHERE id = ?", [utcNow(), app.id]);
         expect(findProject(db, "app")).toBeNull();
         expect(ensureProject(db, {slug: "app", gitRemote: linked.git_remote}).id).not.toBe(app.id);
+    });
+});
+
+test("project registration reports the first conflicting mirror in one ownership query", () => {
+    withAccountDb(root, db => {
+        ensureProject(db, {slug: "app", gitRemote: "example.org/App", mirrorRemotes: ["mirror.org/App"]});
+        const query = db.query.bind(db);
+        const checks: Statement[] = [];
+        db.query = <Row, Params extends SQLQueryBindings | SQLQueryBindings[]>(sql: string) => {
+            const statement = query<Row, Params>(sql);
+            if (sql.includes("mirror_remotes_json")) {
+                spyOn(statement, "get");
+                checks.push(statement);
+            }
+            return statement;
+        };
+        expect(() => ensureProject(db, {
+            slug: "other", gitRemote: "example.org/Other",
+            mirrorRemotes: ["mirror.org/Other", "git@MIRROR.org:App.git", "example.org/App"],
+        })).toThrow(/^Git remote belongs to another project: mirror\.org\/App$/);
+        expect(checks).toHaveLength(1);
+        expect(checks[0]!.get).toHaveBeenCalledTimes(1);
     });
 });
 

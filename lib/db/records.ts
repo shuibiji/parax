@@ -160,12 +160,15 @@ export function ensureProject(accountDb: Database, input: ProjectInput): Project
         if (existing && existing.git_remote === remote && existing.mirror_remotes_json === mirrorJson) {
             return existing;
         }
-        const owner = accountDb.query<{slug: string}, [string, string]>(`SELECT slug FROM parax_projects
-            WHERE deleted_at IS NULL AND slug <> ?1 AND (git_remote = ?2
-                OR ?2 IN (SELECT value FROM json_each(mirror_remotes_json)))`);
-        for (const address of [remote, ...mirrors]) {
-            if (address && owner.get(slug, address)) {
-                throw new Error(`Git remote belongs to another project: ${address}`);
+        const addresses = [...new Set([remote, ...mirrors].filter(Boolean))];
+        if (addresses.length) {
+            const conflict = accountDb.query<{address: string}, [string, string]>(`SELECT a.value AS address
+                FROM json_each(?2) AS a WHERE EXISTS (
+                    SELECT 1 FROM parax_projects p WHERE p.deleted_at IS NULL AND p.slug <> ?1
+                        AND (p.git_remote = a.value OR a.value IN (SELECT value FROM json_each(p.mirror_remotes_json)))
+                ) ORDER BY a.rowid LIMIT 1`).get(slug, JSON.stringify(addresses));
+            if (conflict) {
+                throw new Error(`Git remote belongs to another project: ${conflict.address}`);
             }
         }
         const {userId, machineId} = ensureLocalIdentity(accountDb);
