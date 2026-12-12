@@ -450,7 +450,7 @@ describe("Context checkpoint writer", () => {
 
     test("rolls back a save when indexing fails", () => {
         const first = save();
-        withProjectDb(stateRoot, SLUG, (db) => db.exec("DROP TABLE parax_search_fts"));
+        withProjectDb(stateRoot, SLUG, (db) => db.run("DROP TABLE parax_search_fts"));
         const result = run(["save"], input());
         expect(result.status).toBe(2);
         expect(result.stdout).toBe("");

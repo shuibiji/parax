@@ -448,13 +448,13 @@ describe("Plan Direction artifact", () => {
         // 在归档申请项目写锁前，让当前分支覆写同日同名的方向
         writeFileSync(probe, `import {Database} from "bun:sqlite";
 import {execFileSync} from "node:child_process";
-const exec = Database.prototype.exec;
-Database.prototype.exec = function(sql, ...args) {
+const run = Database.prototype.run;
+Database.prototype.run = function(sql, ...args) {
     if (sql === "BEGIN IMMEDIATE" && this.filename.endsWith("index.db")) {
-        Database.prototype.exec = exec;
+        Database.prototype.run = run;
         execFileSync(process.execPath, ${JSON.stringify(write)});
     }
-    return exec.call(this, sql, ...args);
+    return run.call(this, sql, ...args);
 };`);
         const result = run(value, ["bun", "--preload", probe, CLI, "archive", id]);
         expect(result.exitCode).toBe(1);

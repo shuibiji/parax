@@ -306,13 +306,13 @@ describe("phase task artifact publication", () => {
         const probe = join(fx.root, "revise-plan.ts");
         // 在首次申请项目写锁前提交另一份任务，固定两次读取之间的变更时机
         writeFileSync(probe, `import {Database} from "bun:sqlite";
-const exec = Database.prototype.exec;
-Database.prototype.exec = function(sql, ...args) {
+const run = Database.prototype.run;
+Database.prototype.run = function(sql, ...args) {
     if (sql === "BEGIN IMMEDIATE" && this.filename.endsWith("index.db")) {
-        Database.prototype.exec = exec;
-        exec.call(this, "UPDATE parax_plans SET implementation_tasks_json = json_set(implementation_tasks_json, '$[0].title', 'Revised task')");
+        Database.prototype.run = run;
+        run.call(this, "UPDATE parax_plans SET implementation_tasks_json = json_set(implementation_tasks_json, '$[0].title', 'Revised task')");
     }
-    return exec.call(this, sql, ...args);
+    return run.call(this, sql, ...args);
 };`);
         const result = Bun.spawnSync([process.execPath, "--preload", probe, CLI, "publish", "plan-eng-review", fx.plan, fx.plan], {
             cwd: fx.repo, env: fx.env,

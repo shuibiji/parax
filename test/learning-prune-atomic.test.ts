@@ -60,7 +60,7 @@ test("rejects malformed identities before creating either database", async () =>
 test("rolls back the whole removal when index deletion fails", async () => {
     expect((await run("log", sample)).status).toBe(0);
     expect((await run("log", sample)).status).toBe(0);
-    withProjectDb(root, "project", (db) => db.exec("DROP TABLE parax_search_fts"));
+    withProjectDb(root, "project", (db) => db.run("DROP TABLE parax_search_fts"));
     const result = await run("remove", target);
     expect(result.status).toBe(1);
     expect(result.stderr).toContain("parax_search_fts");

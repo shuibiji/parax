@@ -3,6 +3,7 @@
  */
 import type {Database} from "bun:sqlite";
 
+// 每个连接的事务嵌套层数决定保存点名称
 const depths = new WeakMap<Database, number>();
 
 /**
@@ -13,17 +14,17 @@ const depths = new WeakMap<Database, number>();
 export function withTransaction<T>(db: Database, fn: (db: Database) => T): T {
     const depth = depths.get(db) ?? 0;
     const point = `parax_${depth}`;
-    db.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${point}`);
+    db.run(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${point}`);
     depths.set(db, depth + 1);
     try {
         const result = fn(db);
-        db.exec(depth === 0 ? "COMMIT" : `RELEASE ${point}`);
+        db.run(depth === 0 ? "COMMIT" : `RELEASE ${point}`);
         return result;
     } catch (error) {
         if (depth === 0) {
-            db.exec("ROLLBACK");
+            db.run("ROLLBACK");
         } else {
-            db.exec(`ROLLBACK TO ${point}; RELEASE ${point}`);
+            db.run(`ROLLBACK TO ${point}; RELEASE ${point}`);
         }
         throw error;
     } finally {

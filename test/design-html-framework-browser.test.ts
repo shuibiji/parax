@@ -75,7 +75,7 @@ test("React TSX/JSX and Svelte/Vue TS/JS compile and render in the real Browser"
     const home = join(root, "home");
     mkdirSync(home);
     const env = {...process.env, HOME: home, TMPDIR: browserTmp,
-        PARAX_STATE_ROOT: join(home, ".parax"), SLUG: "fixture"} as Record<string, string>;
+        PARAX_STATE_ROOT: join(home, ".parax"), SLUG: "fixture", PARAX_PROJECT_SLUG: "fixture"} as Record<string, string>;
     writeFileSync(join(root, "package.json"), JSON.stringify({private: true, type: "module", dependencies: {
         "@chenglou/pretext": "0.0.8", react: "19.2.0", "react-dom": "19.2.0",
         svelte: "5.44.0", vue: "3.5.22", vite: "7.1.9",

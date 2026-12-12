@@ -10,7 +10,7 @@ import {
     DESIGN_SYSTEM_HEADINGS,
     parseDesignSystem,
 } from "../lib/design-system-artifact.ts";
-import {appendJsonl, readJsonl} from "../lib/jsonl-store.ts";
+import {writeJson} from "../lib/jsonl-store.ts";
 import {
     addTodo,
     TODO_OPTIONAL_FIELDS,
@@ -145,17 +145,17 @@ describe("artifact language contract", () => {
         }
     });
 
-    test("preserves Chinese JSONL values under fixed English keys", () => {
-        const root = mkdtempSync(join(tmpdir(), "parax-artifact-jsonl-"));
-        const target = join(root, "records.jsonl");
+    test("preserves Chinese JSON values under fixed English keys", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-artifact-json-"));
+        const target = join(root, "record.json");
         try {
-            appendJsonl(target, {
+            writeJson(target, {
                 type: "plan",
                 status: "open",
                 summary: "支持批量退款",
             });
-            const [record] = readJsonl(target) as Array<Record<string, unknown>>;
-            expect(Object.keys(record!).sort()).toEqual(["status", "summary", "type"]);
+            const record = JSON.parse(readFileSync(target, "utf8"));
+            expect(Object.keys(record).sort()).toEqual(["status", "summary", "type"]);
             expect(record).toEqual({
                 type: "plan",
                 status: "open",

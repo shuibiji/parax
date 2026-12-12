@@ -128,14 +128,18 @@ test("both verdicts persist the presented semantic row and keep optional evidenc
         {...record, status: "clean", issues_found: 0, informational: 0, qa_run_id: "not_attached", qa_result: "NOT_APPLICABLE", qa_current: false,
             cases: [{id: "S1", implemented: true, asserted: false}], findings: [{action: "skipped", file: "basket.ts", confidence: 9}]},
     ];
-    const written = [];
-    for (const row of rows) {
+    /**
+     * 写入一条评审结论并核对回执
+     * @param row 本次展示的评审记录
+     */
+    function writeVerdict(row: typeof rows[number]) {
         fx.env.REVIEW_RECORD = JSON.stringify(row);
         const receipt = JSON.parse(output(run(fx, write)));
         expect(receipt.records).toHaveLength(1);
         expect(receipt.records[0]).toMatchObject(row);
-        written.push(receipt.records[0]);
+        return receipt.records[0];
     }
+    const written = [writeVerdict(rows[0]!), writeVerdict(rows[1]!)];
     const stored = reviewDetails(fx.project).trim().split("\n").map((line) => JSON.parse(line));
     expect(stored).toEqual(written);
     const [records, head] = output(run(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read')).split("\n---HEAD---\n");

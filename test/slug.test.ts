@@ -134,7 +134,7 @@ describe("project slug from the Git remote", () => {
         git(["-C", repo, "remote", "set-url", "origin", "https://mirror.test/alias/project.git"]);
         expect(run(repo, fx, read)).toEqual({code: 0, out: "custom", err: ""});
         expect(existsSync(join(fx.state, "slug-cache"))).toBe(false);
-        withAccountDb(fx.state, (db) => db.exec("UPDATE parax_projects SET deleted_at = updated_at"));
+        withAccountDb(fx.state, (db) => db.run("UPDATE parax_projects SET deleted_at = updated_at"));
         expect(run(repo, fx, read)).toEqual({code: 0, out: "alias-project", err: ""});
         writeFileSync(join(fx.state, "account.db"), "broken");
         expect(run(repo, fx, read)).toEqual({code: 0, out: "alias-project", err: ""});

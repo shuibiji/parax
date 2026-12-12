@@ -23,7 +23,7 @@
 | /parax:plan-design-review | [/parax:design-html](design-html-doc.md#html-3-1)、可选参考的 [/parax:design-review](design-review-doc.md#review-3-1) | Plan 的四列 Approved Mockups；严格 Plan reader 后另读准确 PNG | 下游按自己的来源选择规则读取；不以目录当前批准替换 Plan 图片，不声称同路径保留了旧像素 |
 | /parax:plan-design-review | 可选的 [Plan Case Review](plan-case-review-doc.md#upstream-consumption) | 同一 Plan 中已确认的流程、交互状态、验收要求与 Approved Mockups；完整 Plan reader，适用图片另读 | 手动链由用户选做产品行为用例评审；Autoplan 固定交 Case；没有图片不编造像素，设计记录不当作用例完成记录 |
 | /parax:plan-design-review | [Plan Eng Review](plan-eng-review-doc.md#contract-relations) | 同一 Plan 已确认的设计文字、约束和图片引用；完整 Plan reader | 工程根据已确认设计分析实现与测试；不再读 Board、图片或项目最上层的 DESIGN.md，不要求 PDR 必须先跑 |
-| /parax:plan-design-review | 用户或后续明确选择的流程 | 正式 Plan、独立阶段任务、Dashboard 和 Review Report；任务用公共单文件 reader | 正式 Plan 发布回读后才发布本阶段任务；完整收尾后交准确路径和推荐 |
+| /parax:plan-design-review | 用户或后续明确选择的流程 | 正式 Plan、独立阶段任务、Dashboard 和 Review Report；任务按 `run_id` 从 `index.db:parax_phase_tasks` 读取 | 正式 Plan 发布回读后才发布本阶段任务；完整收尾后交付 Plan 引用、任务 `run_id` 和推荐 |
 
 <a id="dynamic-contracts"></a>
 
@@ -50,7 +50,7 @@
 | [gen-anti-shortcut](scripts/resolvers/gen-anti-shortcut.md) | plan-design-review | 主模板进入 Review Section 前、Learning 之前 | 七项检查的公共交付约束 |
 | [gen-prior-learnings](scripts/resolvers/gen-prior-learnings.md) | 当前任务关键词 | 主模板反捷径条款之后、进入 Review Section 前 | 实际相关经验 |
 | [gen-design-runtime](scripts/resolvers/gen-design-runtime.md) | PDR 上下文、target brief、准确设计目录与图片列表；Autoplan 外审另带父级已有预检及需求阶段实际发现 | UI gate 后只检查能力；Phase 3 输入就绪后生成和逐图检查，视觉结束后按调用方式执行独立意见 | 批准目录、准确 PNG、实际反馈或自动决定说明，以及独立意见、设计对照表和来源 |
-| [gen-tasks-section](scripts/resolvers/gen-tasks-section.md) | plan-design-review | Phase 5 暂存任务及正式 Plan 发布后的阶段发布 | 严格任务产物和准确路径 |
+| [gen-tasks-section](scripts/resolvers/gen-tasks-section.md) | plan-design-review | Phase 5 暂存任务及正式 Plan 发布后的阶段发布 | 经严格校验的阶段任务记录及 `run_id` |
 | [gen-parax-review-log](scripts/resolvers/gen-parax-review-log.md) | plan-design-review | Completion Summary 后 | 四个冻结数字对应的真实记录 |
 | [gen-review-dashboard](scripts/resolvers/gen-review-dashboard.md) | plan-design-review / PLAN_FILE、本轮逐条未决及适用的双路发现比对 | Review Log 成功后 | REVIEW_OUTPUT.dashboard 和 reportPath |
 | [gen-plan-file-review-report](scripts/resolvers/gen-plan-file-review-report.md) | 同一 REVIEW_OUTPUT | Dashboard 显示后 | 正式 Plan 内的报告 |
@@ -463,7 +463,7 @@ Pass 7 不打分：逐项列出未决定的设计问题，每项按第十二节�
 
 本轮走视觉路径且 Pass 1 至 6 中某项低于 7/10 时，使用一次 AskUserQuestion 询问是否生成一个“达到 10/10”的视觉示例。用户同意后，图片后端和宿主调用方式引用 [Design Runtime](scripts/resolvers/gen-design-runtime.md)；本阶段提供当前维度达到 10/10 的 brief，输出为 `${TMPDIR:-/tmp}/parax-ideal-<dimension>.png`，其中 `<dimension>` 使用当前检查名称的 kebab-case。
 
-明确 text-only 或后端不可用时只用文字说明改进，不询问生图。视觉路径中，当前宿主通过 Read 向用户展示实际图片。这张图片只说明该检查达到 10/10 时的视觉结果，属于临时文件，不写入 `designs/`、Approved Mockups 或 `approved.json`。用户接受其中的设计方向时，把确认的要求写入 Plan；正式图片仍通过 A/B/C、Comparison Board 和批准流程产生。
+明确 text-only 或后端不可用时只用文字说明改进，不询问生图。视觉路径中，当前宿主通过 Read 向用户展示实际图片。这张图片只说明该检查达到 10/10 时的视觉结果，属于临时文件，不写入 `designs/`、Approved Mockups 或 `index.db:parax_designs` 的批准记录（`kind=approval`）。用户接受其中的设计方向时，把确认的要求写入 Plan；正式图片仍通过 A/B/C、Comparison Board 和批准流程产生。
 
 ---
 
@@ -727,7 +727,7 @@ TypeScript 严格解析 JSON，根据完整最终列表生成 heading、四列�
 
 只有可实施 finding 才成为阶段任务，拒绝与纯图片/Board/日志工作不编造成实施任务。P1/P2/P3 保持既有实施优先级。
 
-引用 [Phase Tasks](scripts/resolvers/gen-tasks-section.md) 的 `plan-design-review` emit/publish 分支。模型提供本轮完整语义任务列表，Plan 节点的固定格式见 [Implementation Tasks Format](plan-doc.md#implementation-tasks-format)；语义输入与阶段批次由公共合同定义，不在本合同重复 节点和批次结构。
+引用 [Phase Tasks](scripts/resolvers/gen-tasks-section.md) 的 `plan-design-review` emit/publish 分支。模型提供本轮完整语义任务列表，Plan 节点的固定格式见 [Implementation Tasks Format](plan-doc.md#implementation-tasks-format)；语义输入与阶段批次由公共合同定义，不在本合同重复节点和批次结构。
 
 本 Skill 在正式 Plan 发布前暂存完整任务节点；正式 Plan 发布并严格回读后，才发布本阶段任务并保留返回的批次号。严格读回并核对任务与本轮接受的 finding 一致，交付用户；零任务仍按公共合同留下真实完成结果。
 
@@ -776,7 +776,7 @@ Build in the current Plan
 4. 再次严格读取完整 `PLAN_TEMP`；
 5. 原子发布到同一个 `PLAN_FILE`；
 6. 使用 `read-published` 读取完整正式 Plan；
-7. 使用正式 Plan 发布前保留的同一份任务输入，发布本阶段任务文件，保留返回的准确路径并通过 `parax-phase-tasks.ts read` 严格回读；
+7. 使用正式 Plan 发布前保留的同一份任务输入，发布本阶段任务记录，保留返回的 `run_id` 并通过 `parax-phase-tasks.ts read <run_id>` 严格回读；
 8. 按[第十七节](#pdr-17)处理批准的 TODO，受限待写、单项失败或未确认均按实际情况进入摘要；
 9. 生成 Completion Summary；
 10. 写 Review Log；
@@ -878,7 +878,7 @@ Review Log 成功后，引用 [Review Dashboard](scripts/resolvers/gen-review-da
 | 选定 Plan、准备修订或处理 finding | 沿用选定路径、已有 `PLAN_TEMP` 和最新严格快照；修订或变更已写成时只补缺失的读回。回到未完的 Focus、当前 pass、反馈或 post-pass，不重问、不重复已接受的变更。 |
 | 已生成部分图片、已发布 Board 或已有重画请求 | 沿原 target 中首个未完成组的 brief、标签和准确路径只完成缺少的图或检查；已发布的 Board 沿原 ID 和 URL 处理反馈、当前请求和未完成的 reload。聊天出口沿原对话继续，不另发 Board。 |
 | 已批准图片或外审已发出 | 使用本轮批准回执与准确 PNG；确认写成只缺回执时按 Design Runtime 补读，再续首个未完成组。同屏多组已各自选完、只差最终采用组时，独立调用只在原反馈对话中补该决定，内联由原编排按父级 Taste 续做；已有决定直接沿用，不重开 Board 或重做组内批准。已在途的外审等原调用结束后综合，不重复派发或记账。 |
-| 任务已暂存、业务 Plan 或阶段文件已发布 | 业务发布前沿同一修订和任务输入继续；已发布的 Plan 只补 `read-published`，不重建业务稿。阶段文件已发布则按回执路径补读核对；无 UI 的仅引用更新读回后按第五节结束。 |
+| 任务已暂存、业务 Plan 或阶段任务记录已发布 | 业务发布前沿同一修订和任务输入继续；已发布的 Plan 只补 `read-published`，不重建业务稿。阶段任务记录已发布则按回执中的 `run_id` 补读核对；无 UI 的仅引用更新读回后按第五节结束。 |
 | TODO 已有决定、部分回执或受限待写 | 沿第十七节从首个可处理的未完项继续；已保存的不再写，受限项待实际退出后保存，失败或未明仅影响该项。 |
 | 摘要、日志、看板或报告已完成一部分 | 沿用已冻结数字和已确认的日志。已有 `REVIEW_OUTPUT` 就继续未完的 Dashboard 展示或同一 `reportPath` 发布；报告修订使用自身路径，已发布只补末次严格快照，不复活旧业务稿。 |
 | 报告已读回、已有下一步选择或已实际退出 | 继续未完的 Learning、Handoff、self-check、退出检查或退出后的 TODO；不重复成功记录或重问已有选择。 |
@@ -899,7 +899,7 @@ Focus、finding、段末反馈、TODO、mockup 更新和下一步推荐使用 [Q
 
 内联调用将本阶段实际的 `status`、`unresolved`、`issuesFound`、`visualStatus` 和保留的任务输入交给[父级](autoplan-doc.md#publication-and-handoff)；`status` 取 `clean` 或 `issues_found`，`visualStatus` 取 `pass`、`fail`、`unchecked` 或 `unavailable`，依据本轮实际检查填写。计数来自本轮实际发现，`unresolved` 不超过 `issuesFound`。`clean` 要求 `unresolved` 为 0，`visualStatus=fail` 要求 `status=issues_found`。无 UI 沿其 `designReview=null` 和 `DESIGN_REVIEW_TASKS_INPUT=none`，不做独立交付。
 
-独立调用向用户交付准确 `PLAN_FILE`、严格回读的 Approved Mockups 和独立阶段任务路径。再次评审时，仍通过 `read-published` 和 `read-revision` 取得当前 Plan 的字段、图片路径、方向与约束。
+独立调用向用户交付准确 `PLAN_FILE`、严格回读的 Approved Mockups 和独立阶段任务的 `run_id`。再次评审时，仍通过 `read-published` 和 `read-revision` 取得当前 Plan 的字段、图片路径、方向与约束。
 
 Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation Intake](design-consultation-doc.md#consultation-workflow) 和 [Shotgun Inputs](design-shotgun-doc.md#shotgun-workflow)；Shotgun 的可选 Plan 写回见 [Plan Writeback](design-shotgun-doc.md#shotgun-publication)。
 
@@ -909,7 +909,7 @@ Design Consultation 和 Design Shotgun 的背景读取分别见 [Consultation In
 
 ## 24. Handoff and Exit
 
-先显示第二十三节的准确路径，再读取 Dashboard 和 `skip_eng_review`，按公共 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md) 完成下一步选择，只列适用项。手动顺序引用 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow)，保留用户结束或跳过的选择：
+先显示第二十三节交付的 `PLAN_FILE`、Approved Mockups 和阶段任务 `run_id`，再读取 Dashboard 和 `skip_eng_review`，按公共 [Question Format](scripts/resolvers/preamble/gen-ask-user-format.md) 完成下一步选择，只列适用项。手动顺序引用 [Recommended Manual Flow](plan-doc.md#recommended-manual-flow)，保留用户结束或跳过的选择：
 
 - 尚无适用 CASE，或本次设计改变了需要表达的行为，且用户本轮没有明确跳过时，询问是否运行 `/parax:plan-case-review`。这是采用 BDD 表达产品／业务行为用例的可选评审，为实现和验收提供依据，不表示测试已经实现或执行；用户选做时推荐放在工程评审前，已有明确选择不重复问。
 - `skip_eng_review=false` 时强烈推荐 `/parax:plan-eng-review`。用户可以先做 Case，也可以直接选择工程评审；`skip_eng_review=true` 时省略工程建议。

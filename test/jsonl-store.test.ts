@@ -1,19 +1,17 @@
 /**
- * @fileoverview 验证 JSONL 存储的追加、容错、路径展开和原子替换
+ * @fileoverview 验证指令注入检测、主目录展开和 JSON 原子替换
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
-    mkdirSync,
     mkdtempSync,
     readFileSync,
     rmSync,
     statSync,
-    writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {appendJsonl, hasInjection, readJsonl, writeJson} from "../lib/jsonl-store.ts";
+import {hasInjection, writeJson} from "../lib/jsonl-store.ts";
 
 let sandbox = "";
 
@@ -56,128 +54,23 @@ describe("jsonl-store injection detection", () => {
     });
 });
 
-describe("appendJsonl and readJsonl", () => {
-    test("creates parent directories and appends exactly one JSON line per record", () => {
-        const file = join(sandbox, "nested", "store.jsonl");
-        appendJsonl(file, {id: 1, text: "line one\nline two"});
-        appendJsonl(file, {id: 2, future: {enabled: true}});
-
-        const lines = readFileSync(file, "utf8").trim().split("\n");
-        expect(lines).toHaveLength(2);
-        expect(JSON.parse(lines[0]!)).toEqual({id: 1, text: "line one\nline two"});
-        expect(readJsonl(file)).toEqual([
-            {id: 1, text: "line one\nline two"},
-            {id: 2, future: {enabled: true}},
-        ]);
-    });
-
-    test("returns empty for a missing path and reports a path that cannot be read", () => {
-        expect(readJsonl(join(sandbox, "missing.jsonl"))).toEqual([]);
-        const directory = join(sandbox, "not-a-file");
-        mkdirSync(directory);
-        expect(() => readJsonl(directory)).toThrow("cannot read");
-    });
-
-    test("skips malformed lines and partial tails while preserving valid records", () => {
-        const file = join(sandbox, "mixed.jsonl");
-        writeFileSync(file, [
-            JSON.stringify({id: 1}),
-            "not-json",
-            "",
-            JSON.stringify({id: 2, extra: "kept"}),
-            '{"id":3,"partial":',
-        ].join("\n"));
-        const warnings: string[] = [];
-        const originalWarn = console.warn;
-        console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
-        try {
-            expect(readJsonl(file)).toEqual([{id: 1}, {id: 2, extra: "kept"}]);
-        } finally {
-            console.warn = originalWarn;
-        }
-        expect(warnings).toHaveLength(2);
-        expect(warnings[0]).toContain("line 2: malformed JSON");
-        expect(warnings[1]).toContain("line 5: malformed JSON");
-    });
-
-    test("preserves the next append after an interrupted partial tail", () => {
-        const file = join(sandbox, "interrupted.jsonl");
-        writeFileSync(file, `${JSON.stringify({id: 1})}\n{"id":2,"partial":`);
-        appendJsonl(file, {id: 3});
-
-        const warnings: string[] = [];
-        const originalWarn = console.warn;
-        console.warn = (...args: unknown[]) => warnings.push(args.join(" "));
-        try {
-            expect(readJsonl(file)).toEqual([{id: 1}, {id: 3}]);
-        } finally {
-            console.warn = originalWarn;
-        }
-        expect(warnings).toHaveLength(1);
-        expect(warnings[0]).toContain("line 2: malformed JSON");
-    });
-
-    test("serializes append and interrupted-tail repair across processes", async () => {
-        const file = join(sandbox, "concurrent.jsonl");
-        const lockPath = `${file}.lock`;
-        mkdirSync(lockPath);
-        writeFileSync(join(lockPath, "owner.json"), `${JSON.stringify({
-            pid: process.pid,
-            token: "jsonl-store-test",
-            createdAt: Date.now(),
-        })}\n`);
-        const runner = join(sandbox, "append-jsonl.ts");
-        writeFileSync(
-            runner,
-            `import {appendJsonl} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "jsonl-store.ts"))};\n` +
-                `appendJsonl(${JSON.stringify(file)}, {id: 1, text: "concurrent"});\n`,
-        );
-        const child = Bun.spawn([process.execPath, runner], {
-            stdin: "ignore",
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-        const error = new Response(child.stderr).text();
-        try {
-            const state = await Promise.race([
-                child.exited.then(() => "exited" as const),
-                Bun.sleep(100).then(() => "waiting" as const),
-            ]);
-            expect(state).toBe("waiting");
-        } finally {
-            rmSync(lockPath, {recursive: true, force: true});
-        }
-        expect(await child.exited, await error).toBe(0);
-        expect(readJsonl(file)).toEqual([{id: 1, text: "concurrent"}]);
-    });
-
-    test("rejects values JSON.stringify cannot serialize as a record", () => {
-        for (const value of [undefined, () => undefined, Symbol("x")]) {
-            expect(() => appendJsonl(join(sandbox, "bad.jsonl"), value)).toThrow(TypeError);
-        }
-        expect(existsSync(join(sandbox, "bad.jsonl"))).toBe(false);
-    });
-
-    test("expands ~/ against the subprocess HOME for reads and writes", () => {
-        const script = join(sandbox, "tilde-check.ts");
-        writeFileSync(
-            script,
-            `import {appendJsonl, readJsonl} from ${JSON.stringify(join(import.meta.dir, "..", "lib", "jsonl-store.ts"))};\n` +
-                'appendJsonl("~/.parax/logs/events.jsonl", {id: 1});\n' +
-                'process.stdout.write(JSON.stringify(readJsonl("~/.parax/logs/events.jsonl")));\n',
-        );
-        const result = Bun.spawnSync([process.execPath, script], {
-            env: {...process.env, HOME: sandbox, PARAX_STATE_ROOT: join(sandbox, "state")},
-            stdout: "pipe",
-            stderr: "pipe",
-        });
-        expect(result.exitCode).toBe(0);
-        expect(JSON.parse(result.stdout.toString())).toEqual([{id: 1}]);
-        expect(existsSync(join(sandbox, ".parax", "logs", "events.jsonl"))).toBe(true);
-    });
-});
-
 describe("writeJson", () => {
+    test("expands ~/ against the subprocess HOME when writing JSON", () => {
+        const code = `
+            import {expandTilde, writeJson} from "./lib/jsonl-store.ts";
+            writeJson("~/.parax/state.json", {id: 1});
+            process.stdout.write(expandTilde("~/.parax/state.json"));
+        `;
+        const result = Bun.spawnSync([process.execPath, "-e", code], {
+            cwd: join(import.meta.dir, ".."),
+            env: {...process.env, HOME: sandbox, PARAX_STATE_ROOT: join(sandbox, "state")},
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        const path = join(sandbox, ".parax", "state.json");
+        expect(result.stdout.toString()).toBe(path);
+        expect(JSON.parse(readFileSync(path, "utf8"))).toEqual({id: 1});
+    });
+
     test("overwrites a single JSON value and creates its parent directory", () => {
         const file = join(sandbox, "state", "current.json");
         writeJson(file, {version: 1});

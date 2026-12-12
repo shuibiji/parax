@@ -420,7 +420,7 @@ test.each(["invalid JSON", "database write failure"] as const)("keeps prior lear
             const input = command.match(/^({.+})$/m)![1]!;
             failedCommand = command.replace(input, input.slice(0, -1));
         } else {
-            withProjectDb(state, slug, (db) => db.exec(`CREATE TRIGGER reject_learning BEFORE INSERT
+            withProjectDb(state, slug, (db) => db.run(`CREATE TRIGGER reject_learning BEFORE INSERT
                 ON parax_learnings BEGIN SELECT RAISE(ABORT, 'learning insert failed'); END`));
         }
         const result = spawnSync("bash", ["-c", `${failedCommand}\nlog_status=$?\nprintf '%s\\n' INDEPENDENT_STEP\nexit "$log_status"`], {cwd: home, env, encoding: "utf8"});

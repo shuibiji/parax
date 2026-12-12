@@ -495,14 +495,14 @@ describe("branch policy CLI", () => {
         expect(seed.exitCode, seed.stderr).toBe(0);
         const trace = join(sandbox, "base-check.trace");
         env.GIT_TRACE = trace;
-        for (const patch of [{protected_branches: ["release/*"]}, {base_branch: "integration"}]) {
-            const result = configure(patch);
-            expect(result.exitCode, result.stderr).toBe(0);
-        }
+        const protection = configure({protected_branches: ["release/*"]});
+        expect(protection.exitCode, protection.stderr).toBe(0);
+        const base = configure({base_branch: "integration"});
+        expect(base.exitCode, base.stderr).toBe(0);
         const checks = [...readFileSync(trace, "utf8").matchAll(/check-ref-format --branch (\S+)/g)];
         expect(checks.map((match) => match[1])).toEqual(["trunk", "trunk", "integration"]);
 
-        withProjectDb(env.PARAX_STATE_ROOT!, "owner-repo", (db) => db.exec("UPDATE parax_project_configs SET base_branch = 'bad name'"));
+        withProjectDb(env.PARAX_STATE_ROOT!, "owner-repo", (db) => db.run("UPDATE parax_project_configs SET base_branch = 'bad name'"));
         const invalid = stored();
         const repair = configure({base_branch: "trunk"});
         expect(repair.exitCode).toBe(2);

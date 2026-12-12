@@ -166,7 +166,7 @@ test("rolls back the replacement and both indexes when retiring the original fai
     try {
         const original = createDecision({decision: "First"}, {});
         appendEvent(root, "project", original);
-        withProjectDb(root, "project", (db) => db.exec(`CREATE TRIGGER fail_retirement BEFORE UPDATE OF deleted_at
+        withProjectDb(root, "project", (db) => db.run(`CREATE TRIGGER fail_retirement BEFORE UPDATE OF deleted_at
             ON parax_decisions BEGIN SELECT RAISE(ABORT, 'retirement failed'); END`));
         expect(() => appendEvent(root, "project", createDecision({decision: "Second"}, {}), original.id))
             .toThrow("retirement failed");

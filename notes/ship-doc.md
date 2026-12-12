@@ -39,9 +39,9 @@
 |---|---|---|
 | Repository scope | 当前仓库、准确分支、实际 base、提交及工作树改动 | 分支安全、合并、测试、完整差异、最终验证和交付 |
 | Test run records | `index.db:parax_test_evidence` 及 `logs/` | `parax-evidence.ts run/check`；测试阶段记录，最终验证检查准确命令和内容是否仍适用 |
-| Formal Plan | `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md` | 同一次严格快照的完整正文和结构字段 |
-| Independent CASE | 同一正式文件名只将末尾产物类型 `plan` 替换为 `case` | 完整场景及每个 Then，存放在独立文件 |
-| Phase tasks | 可选的 `projects/<slug>/tasks-<phase>-<YYYYMMDD>-<HHMMSS>.jsonl`，见[阶段产物](autoplan-doc.md#artifact-ownership) | 需要追溯任务时使用交接的准确路径及 `parax-phase-tasks.ts read` 快照，核对 `metadata.plan`、`metadata.phase`、`tasks`、相关文件与 Verify；不发布或重新聚合 |
+| Formal Plan | `index.db:parax_plans`，以 `parax-plan://<slug>/<plan_key>` 引用 | 同一次严格快照的完整正文和结构字段 |
+| Independent CASE | `index.db:parax_cases` 按 `plan_id` 关联正式方案，以 `parax-case://<slug>/<plan_key>` 引用 | 独立保存完整场景及每个 Then |
+| Phase tasks | 可选的 `index.db:parax_phase_tasks` 记录，见[阶段产物](autoplan-doc.md#artifact-ownership) | 需要追溯任务时使用交接的 `run_id` 及 `parax-phase-tasks.ts read <run_id>` 快照，核对 `metadata.plan`、`metadata.phase`、`tasks`、相关文件与 Verify；不发布或重新聚合 |
 | Engineering test plan | `index.db:parax_test_plans` 中 `source=eng-review` 的清单 ID | 完整四节内容只作相关依据，不改名成 Ship 产物 |
 | Design evidence | 选定报告、索引所指报告、baseline、PNG 或明确选用的 HTML | 各自 reader 和实际内容，核对范围及适用性 |
 | Coverage audit | 本轮私有临时 JSON 的 `coverage_pct/gaps/diagram/tests_added` | 真实覆盖、实际新增测试和 PR 原样插入 |
@@ -79,7 +79,7 @@
       ├─ CASE 真缺席 → 仍审完整 Plan
       ├─ CASE 存在 → 复用本轮完整 CASE 正文及对同一 Plan 完整批准列表的关联校验结果，只补缺项；按场景和 Then 审代码及断言
       ├─ 可选清单／设计／历史 QA 缺席 → 略过；选定来源读取失败报原错，只停受影响的核对
-      ├─ 部分上游／未收尾报告／旧证据 → 消费仍适用内容；有阶段任务交接时按需读准确文件，设计按每屏最终采用行
+      ├─ 部分上游／未收尾报告／旧证据 → 消费仍适用内容；有阶段任务交接时按需用 `run_id` 读取该批记录，设计按每屏最终采用行
       └─ 选定输入坏了／悬空引用／reader 不足 → 停依赖
     → 分发流水线
       ├─ 已有或不适用 → 继续
@@ -235,13 +235,13 @@ Ship 的交付是代码托管平台 PR/MR。商店上架和第三方网站代办
 
 沿用选定 Plan 时 `parax-plan.ts read-published` 返回的[完整快照](plan-doc.md#formal-plan)，读取正文、完整需求、约束、验收和实际节点，分别处理 `failureModes` 与 `engFailureModes`。`implementationTasks` 与已交接的阶段任务仅辅助定位；CASE 和清单独立消费。
 
-已发布的需求、设计及工程修改按实际内容使用，不因推荐链未跑完一律拒绝，也不以中途文件存在宣布上游完成。工程问题、失败模式和限制进入实际发布判断，Implement的准入不机械复制成Ship入口门。Autoplan只交接实际正式路径，不用工作稿或候选替代。
+已发布的需求、设计及工程修改按实际内容使用，不因推荐链未跑完一律拒绝，也不以中途记录存在宣布上游完成。工程问题、失败模式和限制进入实际发布判断，Implement的准入不机械复制成Ship入口门。Autoplan只交接实际正式路径，不用工作稿或候选替代。
 
-工程清单从显式 ID、准确交接或经确认相关的候选取得，用 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 的正式read消费完整四节。按正式 Plan 路径确认归属。真缺席可据其他材料检查，选定记录有误或读取失败就停依赖，不改名、不代写。
+工程清单从显式 ID、准确交接或经确认相关的候选取得，用 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 的 `read <id>` 读取。按交接的清单 ID、完整四节正文及当前需求核对适用性，不按时间或分支推断 Plan 归属。真缺席可据其他材料检查，选定记录有误或读取失败就停依赖，不改名、不代写。
 
 ### Independent CASE
 
-按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确正式 Plan 推出独立 CASE 的准确文件名，同时核对 Plan 报告中的普通链接。文件和引用均无才按缺席；有文件即使报告没有链接也使用它。沿用本轮 Dashboard 已取得的同一 CASE 全文及对该 Plan 完整 `approvedMockups` 的关联校验结果。缺全文才读准确文件，缺关联结果才按[正式关联校验](plan-case-review-doc.md#case-preparation-and-independent-review)使用 `parax-case-validate.ts`；摘要不代全文，不筛图放行。错链、悬空引用、坏结构或不可读只停相关依赖，工作稿不冒充正式文件。
+按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 通过正式 Plan 的 `plan_id` 定位 `index.db:parax_cases` 记录，核对报告中的普通链接是否指向 `parax-case://<slug>/<plan_key>`。记录和引用均无才按缺席；有记录时即使报告没有链接也使用它。沿用本轮 Dashboard 已取得的同一 CASE 全文及对该 Plan 完整 `approvedMockups` 的关联校验结果。缺全文才读该条记录，缺关联结果才按[正式关联校验](plan-case-review-doc.md#case-preparation-and-independent-review)使用 `parax-case-validate.ts`；摘要不代全文，不筛图放行。错链、悬空引用、坏结构或不可读只停相关依赖，工作稿不冒充正式记录。
 
 每场景和每个Then分别核实现与真实断言，保存 `id/implemented/asserted`；false保留为发现，不抄历史true。CASE之外的要求仍由完整Plan完成度承担。
 
@@ -357,11 +357,11 @@ Step 8.1 验证同一 `PLAN_PATH`，按[计划验证的入口规则](scripts/res
 
 随后执行 `REVIEW_PARALLEL_CHECKLISTS`，共享清单及评审专用材料引用 [Checklists Contract](checklists-doc.md)；选择、强制项、小差异、统计、宿主派发、失败降级、质量分和本轮发现合并沿公共合同，不把失败派发记成功。按实际普通发现输出分级汇总，简化建议单列。
 
-按主清单AUTO-FIX/ASK区分机械修复与真实决定；行为、安全、并发、设计、删除或test_stub先问，未获答复时暂停相关修复。获准修复最小实现并验证，不削弱测试。需求、CASE或批准设计错误按 [Planning Problems and Return](review-doc.md#planning-problems-and-return) 返回生产者，不由Ship直接改正式文件。
+按主清单AUTO-FIX/ASK区分机械修复与真实决定；行为、安全、并发、设计、删除或test_stub先问，未获答复时暂停相关修复。获准修复最小实现并验证，不削弱测试。需求、CASE或批准设计错误按 [Planning Problems and Return](review-doc.md#planning-problems-and-return) 返回生产者，不由 Ship 直接改正式记录。
 
 有修复时按准确文件提交，然后同次调用重新做发布前评审；修复本身要求的验证按原授权经同一 run 执行。适用Plan验收、只读QA和build仍按各自规则更新。最多三轮修复；第三轮仍有修复停止并报告未收敛，不要求用户重新输入Ship。无新增修复且必要处置完成才继续。本次调用内已确认且仍适用的决定继续沿用。
 
-上游返回成功按实际路径重读：原地修订读原路径，新Plan读实际新路径，重新核CASE、设计、工程清单、Ship清单及QA；不由目录最新或Supersedes换目标。失败、取消或无正式交付保留未决和成功结果，不假装跨文件回滚。
+上游成功交付后按实际引用重读：修订原记录时沿用原引用，发布新 Plan 时使用返回的新引用，重新核对 CASE、设计、工程清单、Ship 清单及 QA；不按最新记录或 `Supersedes` 换目标。失败、取消或无正式交付时保留未决事项和已成功的结果，不假装跨产物回滚。
 
 ### Records and Independent Review
 
@@ -408,7 +408,7 @@ push 前核对分支政策、base 和待推提交；远端准确 ref 已指向�
 
 文档同步在 push 后、PR 创建前，已授权且有完整入口才执行；不可用或失败报实际限制并继续。有文档改动时，父流程按回执的 `files_updated` 报告实际改动的文档，使用 `commit_sha` 对应的新提交核对受影响的验证和 QA。依 `pushed` 衔接既有推送：已推到目标远端就沿用结果，不重复推送；尚未推送则完成必要验证及普通 push，确认远端后再交付 PR。无改动的回执为 `files_updated=[]`、`commit_sha=null`、`pushed=false`、`documentation_section=null`，直接继续 PR，不为文档另行提交、推送或生成文档节。
 
-Step 19 沿用 Step 1 的平台和基线。按目标仓库、目标基线及来源仓库和分支筛选开放条目。查询成功且无匹配时才创建，已有则更新；认证、网络、命令或 JSON 失败停平台写入，不变成 NO_PR。正文不加固定署名，以本轮结果重建，覆盖所有实质提交，按适用性保留 Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确 Ship 清单 ID在交接中提供，私有本地路径不伪装成可公开访问的附件。适用时一并列出设计、项目评测、TODO 汇总，以及文档同步返回的 `documentation_section` 原文；无变化省略对应文档节。
+Step 19 沿用 Step 1 的平台和基线。按目标仓库、目标基线及来源仓库和分支筛选开放条目。查询成功且无匹配时才创建，已有则更新；认证、网络、命令或 JSON 失败停平台写入，不变成 NO_PR。正文不加固定署名，以本轮结果重建，覆盖所有实质提交，按适用性保留 Summary、Test Coverage、Pre-Landing Review、Adversarial Review、Scope Drift、Plan Completion、Verification Results、QA Evidence、Test plan；准确 Ship 清单 ID 在交接中提供，私有本地路径不伪装成可公开访问的附件。适用时一并列出设计、项目评测、TODO 汇总，以及文档同步返回的 `documentation_section` 原文；无变化省略对应文档节。
 
 覆盖图从 `STEP7_AUDIT_FILE` 的 `diagram` 原样插入；纯测试差异等合法跳过覆盖审计的情形说明实际原因，部分审计保留实际范围。`## Plan Completion` 沿用 [Step 8 的决定](#completion-verification-and-bounded-qa)。成功时在正文放一个 `__PARAX_STEP8_SUMMARY__`，逐字保留摘要中的完成清单、无条目说明或部分审计范围，另附适用的手工确认证据；双失败选 A 时，组装正文的命令从 `STEP8_AUDIT_FILE` 读取 `reason` 写入本节；standalone 写 `No project plan selected — standalone ship.`。后两种正文均不放摘要占位符。
 

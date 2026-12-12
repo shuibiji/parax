@@ -56,7 +56,7 @@ function enableWal(db: Database): void {
     const deadline = Date.now() + 5000;
     while (true) {
         try {
-            db.exec("PRAGMA journal_mode = WAL");
+            db.run("PRAGMA journal_mode = WAL");
             return;
         } catch (error) {
             if (!(error instanceof SQLiteError) || error.code !== "SQLITE_BUSY" || Date.now() >= deadline) {
@@ -82,14 +82,14 @@ function withWritableDb<T>(path: string, ddl: string, version: number, fn: (db: 
         if (fresh) {
             chmodSync(path, 0o600);
         }
-        db.exec("PRAGMA busy_timeout = 5000");
+        db.run("PRAGMA busy_timeout = 5000");
         enableWal(db);
-        db.exec("PRAGMA foreign_keys = ON");
+        db.run("PRAGMA foreign_keys = ON");
         withTransaction(db, () => {
             const row = db.query<{user_version: number}, []>("PRAGMA user_version").get()!;
             if (row.user_version === 0) {
-                db.exec(ddl);
-                db.exec(`PRAGMA user_version = ${version}`);
+                db.run(ddl);
+                db.run(`PRAGMA user_version = ${version}`);
             }
         });
         return fn(db);
@@ -117,7 +117,7 @@ function withReadOnlyDb<T>(path: string, fn: (db: Database) => T): T | null {
         ? new Database(path, {readonly: true})
         : new Database(`${pathToFileURL(path).href}?immutable=1`, constants.SQLITE_OPEN_READONLY | constants.SQLITE_OPEN_URI);
     try {
-        db.exec("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
+        db.run("PRAGMA busy_timeout = 5000; PRAGMA foreign_keys = ON");
         return fn(db);
     } finally {
         db.close();

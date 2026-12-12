@@ -37,13 +37,13 @@ Review 的结论和机器记录针对本次实际目标；技术清单、规划�
 
 | Artifact | Location and identity | Read or write |
 |---|---|---|
-| Formal Plan | `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`；命名、选择和快照以 Plan 合同为准 | 通过严格 reader 读取；不直接编辑 |
-| CASE | 同一项目状态目录的 `<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`；各部分按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确 Plan 文件名取得 | 读全文，核对已有报告链接、结构和图片关联；不写 |
+| Formal Plan | `index.db:parax_plans`，以 `parax-plan://<slug>/<plan_key>` 引用；命名、选择和快照以 Plan 合同为准 | 通过严格 reader 读取；不直接编辑 |
+| CASE | `index.db:parax_cases` 按 `plan_id` 关联正式方案；按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 使用 `parax-case://<slug>/<plan_key>` | 读全文，核对已有报告链接、结构和图片关联；不写 |
 | Engineering and implementation constraints | 同一 Plan 的 `failureModes`、`engFailureModes`、`implementationTasks` 及完整正文 | 分别消费，不混用所属职责 |
-| 阶段任务 | 项目状态目录的 `tasks-<phase>-YYYYMMDD-HHMMSS.jsonl`，仅使用上游交付且本次核查需要的准确文件 | 沿用有效读回，缺时用 `parax-phase-tasks.ts read <file>`；不生成或聚合任务 |
+| 阶段任务 | `index.db:parax_phase_tasks`，仅使用上游交付且本次核查需要的 `run_id` | 沿用有效读回，缺时用 `parax-phase-tasks.ts read <run_id>`；不生成或聚合任务 |
 | Design system | 仓库根目录 `DESIGN.md` | `DESIGN_SYSTEM_POLICY:consumer`；不创建、不补写 |
-| Approved images and prototypes | Plan 的准确图片引用、已选目录批准、用户选定的 finalized 成品 | 使用生产者的读取接口；不按最新文件替换所选参考 |
-| Design audit | slug 状态目录下 `designs/design-audit-YYYYMMDD/design-audit-<domain>.md`、同目录 baseline/截图，以及项目索引 | 读取准确选定报告及实际证据；不写 |
+| Approved images and prototypes | Plan 的准确图片引用、`index.db:parax_designs` 中对应的批准记录和用户选定的 finalized 成品记录 | 使用生产者的读取接口；不按最新记录替换所选参考 |
+| Design audit | `index.db:parax_designs` 中的 `audit`、`baseline` 和 `audit_index` 记录及对应的截图文件 | 读取准确选定报告及实际证据；不写 |
 | QA run | `index.db:parax_qa_runs` 的运行行和 `report` | 读取选定运行；引用报告证据时按需读同一报告，按 [QA](#qa) 核对当前性；不运行 QA 补记录，不写 [Ship 测试账本](ship-doc.md#test-run-records) |
 | Project TODOs | 仓库根目录 `TODOS.md` | 只经既有 check/add/annotate-fixed；不直接拼改 Markdown，不 complete |
 | Review result | 会话结论；项目库 `index.db:parax_reviews` | 模型提供语义 JSON，`parax-review-log.ts write` 补齐身份，按固定格式原子保存，返回路径和已校验的记录 |
@@ -80,8 +80,8 @@ Entry
       ├─ 目标不可完整读取 → review-integrity；结论为 BLOCKED
       └─ 完整目标 → 核对本轮输入
           ├─ 有 Implement 交接 → 对照准确目标、实际测试命令、退出结果及覆盖范围，保留未完成项
-          ├─ 有 Plan → 完整需求；分别核对两类失败模式及本轮任务，需核对阶段来源才读交付的准确 JSONL
-          │   ├─ CASE 文件与引用都无 → 省场景检查，不省完整需求
+          ├─ 有 Plan → 完整需求；分别核对两类失败模式及本轮任务，需核对阶段来源才按交付的 run_id 读取阶段任务
+          │   ├─ CASE 记录与引用都无 → 省场景检查，不省完整需求
           │   ├─ CASE 存在 → 全文、归属、结构、完整批准图关联
           │   └─ CASE 错引用/缺目标/不可读/坏结构 → 保留实际问题，停依赖它的检查，其余代码照审
           ├─ 无工程记录/可选规划阶段未跑 → 略过相应背景，不新增前置门
@@ -169,11 +169,11 @@ Entry
 
 读取既有 `parax-review-log.ts read` 的严格数组和同次 HEAD trailer，保存这一读取结果供本阶段使用；允许准确 Plan 绑定的跨存储分支记录，不按文件所在分支排除它。工程 `clean | issues_open`、`FULL_REVIEW | SCOPE_REDUCED` 及状态含义遵守工程与公共 Ledger 合同。记录说明实际评审结果，不替代 Plan 正文或代码证据。
 
-没有工程记录或阶段任务来源时略过该背景；实际读取失败只停依赖该结果的核对，报告原错。需要核对任务来源时，按上游交付的准确路径使用严格读回中的 `metadata.phase`、`metadata.plan` 和完整 `tasks`，结合 `files`、`verify` 查当前范围内的实现与验证。P3 后续项不作本次漏项；任务清单不缩小完整需求，Review 不发布任务。
+没有工程记录或阶段任务来源时略过该背景；实际读取失败只停依赖该结果的核对，报告原错。需要核对任务来源时，按上游交付的 `run_id` 读取阶段任务记录，使用严格读回结果中的 `metadata.phase`、`metadata.plan` 和完整 `tasks`，结合 `files`、`verify` 查当前范围内的实现与验证。P3 后续项不作本次漏项；任务清单不缩小完整需求，Review 不发布任务。
 
 ### CASE
 
-按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确 Plan 文件名取得同一用例路径并读取，并核对统一 Plan 报告中的已有普通链接；不搜索最新 CASE，不把另一个 Plan 的文件带入本轮。只有文件和引用都不存在才是可选缺席；文件已存在而报告尚未收尾，也必须读取。
+按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从 `index.db:parax_cases` 读取与选定 Plan 的 `plan_id` 关联的记录，核对统一 Plan 报告中的已有普通链接是否指向 `parax-case://<slug>/<plan_key>`。不搜索最新 CASE，不使用其他 Plan 的记录。只有记录和引用都不存在才是可选缺席；记录已存在但报告尚未收尾时也必须读取。
 
 存在 CASE 时，取得完整正文，执行既有结构检查和 `checkCaseVisualTargets` 所代表的图片关联校验。图片集合来自当前完整 `approvedMockups`，逐项核对所有路径。错链接、缺目标、不可读、坏结构和残留错误视觉关联均如实报告，不降级为缺席或用部分场景继续。
 
@@ -321,9 +321,9 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | More than 50 completion items | 说明审计不完整 | 公共顺序与上限 | 不将未列需求视为豁免 |
 | Core checklist missing | 停依赖检查，已开始的审查报告 BLOCKED 并按实际结果收尾 | 读取准确主清单 | 不派发一轮清单冒充主审完成 |
 | Optional planning record absent | 无记录直接继续；已给任务来源时按需严格读取 | 精确 Plan 范围的严格 Ledger | 不强制补 Case/工程/设计或时间顺序门 |
-| CASE truly absent | 只省场景核对 | 文件与报告引用共同检查 | 完整需求仍全部审查 |
-| CASE present | 全文、结构、图片和逐场景检查 | 固定路径及既有校验 | 每个 ID 都有真实实现/断言结果 |
-| CASE broken reference, missing target or invalid body | 停止依赖，交生产者 | 不宽松解析或改换文件 | 不省略错误、不按缺席继续 |
+| CASE truly absent | 只省场景核对 | 核对 CASE 记录与报告引用均缺席 | 完整需求仍全部审查 |
+| CASE present | 全文、结构、图片和逐场景检查 | 核对选定 Plan 的 CASE 记录与已有引用，执行既有校验 | 每个 ID 都有真实实现/断言结果 |
+| CASE broken reference, missing target or invalid body | 停止依赖，交生产者 | 不宽松解析或改用其他记录 | 不省略错误、不按缺席继续 |
 | Design reference absent or unselected | 不补造 | 正式可选输入规则 | 必要视觉要求缺证据仍未验证 |
 | Selected design reference valid / invalid / stale | 消费实际证据 / 停止读取 / 说明限制 | Plan 最终行准确图及同行方向、备注；选定独立图与成品、报告用相应 reader | 核对实际报告与图片，不伪称浏览器操作 |
 | QA unselected | 零候选或未选择直接略过；记未附加 | 三个既有未附加值 | 不冒称全项目无 QA |
@@ -434,12 +434,12 @@ Claude 到达分段指针就读取完整生成文件；Codex 使用已内联的�
 |---|---|
 | Build and sequence | 同一模板源的两宿主产物；索引在分支检查前，三个 Section 在准确位置；经验、反证、置信度、修复后证据复查、TODO 和外审先后；没有新生成器/占位类型或手改生成文档 |
 | Entry and effective target | 独立隔离仓库中的保护分支、分支提交、暂存、未暂存、未跟踪、真实空差异及读取失败；不操作真实仓库分支 |
-| Plan and CASE | 准确 Plan、完整快照、两类失败模式；独立 CASE 真缺席、文件存在但报告未收尾、错引用、缺目标、坏结构、完整图片关联与逐场景覆盖 |
+| Plan and CASE | 准确 Plan、完整快照、两类失败模式；独立 CASE 真缺席、记录存在但报告未收尾、错引用、缺目标、坏结构、完整图片关联与逐场景覆盖 |
 | Design and QA | 消费真实报告/截图/元数据；无可选材料仍可审代码；错误和旧证据不当缺席；独立 CASE 变化及修复后 QA 的实际 currentness |
 | Optional inputs | 队列离线/有效信号；slop 缺席/诊断不阻断 |
 | Core and shared checks | 主清单真实读取、完整需求不被 CASE 缩小；公共派发/评分/去重输出进入正确位置；失败不伪报成功或零发现 |
 | Fix-First | AUTO-FIX 的实际验证，ASK 的真实决定，test_stub 不冒充测试；预期 RED 继续 GREEN 且不触发分流，执行错误不算有效 RED；非预期失败的归属与明确接受分开；获准修复既有失败后重测，不执行提交 |
-| Planning return | 正确生产者、现在/稍后、同文件修订与新文件发布、取消和部分失败；准确返回重读；无旧身份转移、无整链强制重跑 |
+| Planning return | 正确生产者、现在/稍后、原记录修订与新记录发布、取消和部分失败；按返回的准确引用重读；无旧身份转移、无整链强制重跑 |
 | TODO and documents | check 返回结果、missing/invalid、准确 id、只标 fixed、不 complete；文档缺席与过时分别处理 |
 | Verdict and persistence | 全部评审与处置后先展示结论，再由同一份结果真实落盘，最后经验及交接；外审记录与最终 review 行分开；剩余计数、分数来源、checklists、findings、cases 和 QA 一致；写入回读失败不宣称记录成功；APPROVE 不冒充下游 CLEARED |
 | Reachability and cleanup | 变更引起的代码、脚本、散文、生成文件及测试 helper 均有真实使用方；生产可达性以真实生产调用点为据；不顺带清理无关模块 |

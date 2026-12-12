@@ -83,13 +83,17 @@ test("cold reads return null only for missing files and leave the directory unto
 
 test("read-only connections create no sidecars in writable or 0555 directories", () => {
     const project = withAccountDb(root, db => ensureProject(db, {slug: "demo"}));
-    for (const mode of [0o700, 0o555]) {
+    /**
+     * 验证指定目录权限下的只读连接
+     * @param mode 状态目录权限
+     */
+    function checkMode(mode: number) {
         chmodSync(root, mode);
         try {
             expect(withAccountDbReadOnly(root, db => {
                 expect(db.query("PRAGMA busy_timeout").get()).toEqual({timeout: 5000});
                 expect(db.query("PRAGMA foreign_keys").get()).toEqual({foreign_keys: 1});
-                expect(() => db.exec("DELETE FROM parax_projects")).toThrow(/readonly/);
+                expect(() => db.run("DELETE FROM parax_projects")).toThrow(/readonly/);
                 return findProject(db, "demo");
             })).toEqual(project);
             expect(readdirSync(root)).toEqual(["account.db"]);
@@ -97,11 +101,13 @@ test("read-only connections create no sidecars in writable or 0555 directories",
             chmodSync(root, 0o700);
         }
     }
+    checkMode(0o700);
+    checkMode(0o555);
 });
 
 test("a second connection reads committed WAL pages and ignores uncommitted writes", () => {
     withAccountDb(root, writer => {
-        writer.exec("PRAGMA wal_autocheckpoint = 0");
+        writer.run("PRAGMA wal_autocheckpoint = 0");
         ensureProject(writer, {slug: "first"});
         expect(statSync(`${accountDbPath(root)}-wal`).size).toBeGreaterThan(0);
         const observed = withAccountDbReadOnly(root, reader => {
@@ -146,7 +152,7 @@ test("callbacks close their connections on return and error without replaying ve
     let connection: Database;
     withAccountDb(root, db => {
         connection = db;
-        db.exec("DROP INDEX idx_projects_git_remote");
+        db.run("DROP INDEX idx_projects_git_remote");
     });
     expect(() => connection.query("SELECT 1")).toThrow(/closed/i);
     expect(withAccountDb(root, db => db.query("SELECT name FROM sqlite_schema WHERE name = 'idx_projects_git_remote'").get())).toBeNull();
@@ -159,18 +165,18 @@ test("callbacks close their connections on return and error without replaying ve
 
 test("nested commits and caught savepoint errors leave the outer transaction usable", () => {
     withAccountDb(root, db => {
-        db.exec("CREATE TEMP TABLE events(value TEXT)");
+        db.run("CREATE TEMP TABLE events(value TEXT)");
         expect(withTransaction(db, () => {
-            db.exec("INSERT INTO events VALUES ('outer')");
+            db.run("INSERT INTO events VALUES ('outer')");
             expect(() => withTransaction(db, () => {
-                db.exec("INSERT INTO events VALUES ('discard')");
+                db.run("INSERT INTO events VALUES ('discard')");
                 throw new Error("inner failure");
             })).toThrow("inner failure");
             return withTransaction(db, () => db.run("INSERT INTO events VALUES ('inner')").changes);
         })).toBe(1);
         expect(db.query("SELECT * FROM events").values()).toEqual([["outer"], ["inner"]]);
         expect(() => withTransaction(db, () => {
-            db.exec("DELETE FROM events");
+            db.run("DELETE FROM events");
             withTransaction(db, () => {
                 throw new Error("uncaught failure");
             });
@@ -208,7 +214,11 @@ test("local identity uses fallback names in a runtime without VERSION", () => {
         import {ensureLocalIdentity, withAccountDb} from "./lib/db";
         withAccountDb(process.env.DB_ROOT, ensureLocalIdentity);
     `;
-    for (const username of ["alice", ""]) {
+    /**
+     * 验证缺少 USER 时登记的用户名和版本
+     * @param username 备用环境变量 USERNAME 的值
+     */
+    function checkIdentity(username: string) {
         const state = join(root, username || "local");
         const child = Bun.spawnSync([process.execPath, "-e", code], {
             cwd: sandbox, env: {...process.env, DB_ROOT: state, USER: "", USERNAME: username}, stderr: "inherit",
@@ -217,6 +227,8 @@ test("local identity uses fallback names in a runtime without VERSION", () => {
         expect(withAccountDbReadOnly(state, db => db.query(`SELECT username, parax_version FROM parax_users u
             JOIN parax_machines m ON m.user_id = u.id`).values())).toEqual([[username || "local", "unknown"]]);
     }
+    checkIdentity("alice");
+    checkIdentity("");
 });
 
 test("project registration rejects invalid slugs before claiming a remote", () => {
@@ -348,7 +360,7 @@ test("FTS replacement and soft deletion commit and roll back with the source row
         deleteFts(db, "parax_plans", "a");
         expect(matches.values("original")).toEqual([]);
         db.run(INSERT_CASE, ["b"]);
-        db.exec("DROP TABLE parax_search_fts");
+        db.run("DROP TABLE parax_search_fts");
         expect(() => softDeleteRow(db, "parax_cases", "b", "bob")).toThrow(/no such table/);
         expect(findActiveById<CaseRow>(db, "parax_cases", "b")?.deleted_at).toBeNull();
     });
@@ -378,7 +390,7 @@ test("unique indexes, task order, design targets, QA flags and connection foreig
         qa.run("c", "commit", 0);
         const run = db.query<Pick<QaRunRow, "state" | "report">, []>("SELECT state, report FROM parax_qa_runs").get();
         expect(run).toEqual({state: "open", report: null});
-        db.exec("CREATE TEMP TABLE parent (id INTEGER PRIMARY KEY); CREATE TEMP TABLE child (id INTEGER REFERENCES parent(id))");
-        expect(() => db.exec("INSERT INTO child VALUES (1)")).toThrow(/FOREIGN KEY/);
+        db.run("CREATE TEMP TABLE parent (id INTEGER PRIMARY KEY); CREATE TEMP TABLE child (id INTEGER REFERENCES parent(id))");
+        expect(() => db.run("INSERT INTO child VALUES (1)")).toThrow(/FOREIGN KEY/);
     });
 });

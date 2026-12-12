@@ -2,9 +2,12 @@
  * @fileoverview 定义账号库与项目库的版本、表和索引
  */
 
+// 账号库初始化后写入的结构版本
 export const ACCOUNT_SCHEMA_VERSION = 1;
+// 项目库初始化后写入的结构版本
 export const PROJECT_SCHEMA_VERSION = 1;
 
+// 业务记录的主键和创建、修改、软删信息
 const AUDIT_COLUMNS = `
     id TEXT PRIMARY KEY NOT NULL,
     created_by TEXT NOT NULL,
@@ -14,10 +17,12 @@ const AUDIT_COLUMNS = `
     deleted_by TEXT,
     deleted_at TEXT`;
 
+// 记录的同步状态和服务端序号
 const SYNC_COLUMNS = `
     sync_status TEXT NOT NULL DEFAULT 'pending',
     server_seq INTEGER NOT NULL DEFAULT 0`;
 
+// 带来源设备的账号业务表共用列
 const ACCOUNT_COLUMNS = `${AUDIT_COLUMNS},
     machine_id TEXT NOT NULL,${SYNC_COLUMNS}`;
 
@@ -25,6 +30,7 @@ const ACCOUNT_COLUMNS = `${AUDIT_COLUMNS},
 const PROJECT_COLUMNS = `${ACCOUNT_COLUMNS},
     project_id TEXT NOT NULL`;
 
+// 初始化本机身份、用户配置和项目登记表及索引
 export const ACCOUNT_DDL = `
 CREATE TABLE IF NOT EXISTS parax_projects (${ACCOUNT_COLUMNS},
     slug TEXT NOT NULL,
@@ -73,6 +79,7 @@ CREATE TABLE IF NOT EXISTS parax_sync_state (
 );
 `;
 
+// 初始化项目业务表、约束和全文索引
 export const PROJECT_DDL = `
 CREATE TABLE IF NOT EXISTS parax_plans (${PROJECT_COLUMNS},
     plan_key TEXT NOT NULL,

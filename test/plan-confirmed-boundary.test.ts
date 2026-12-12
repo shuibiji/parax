@@ -131,7 +131,7 @@ describe("confirmed Plan workflow", () => {
         expect(allowedTools).toContain("- Write");
         expect(allowedTools).not.toMatch(/^[ \t]+- Edit$/m);
         expect(PLAN_TEMPLATE).toContain(
-            '"/*--*-plan-*.md',
+            'parax-plan.ts" list',
         );
         expect(PLAN_TEMPLATE).toContain(
             "If the command fails, show its actual error and\ncontinue the current investigation without using prior Plans",

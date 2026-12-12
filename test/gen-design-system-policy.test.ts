@@ -7,7 +7,6 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, w
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {renderDesignSystemInput} from "../lib/design-system-artifact.ts";
-import {replaceApprovedDesignDirection, replaceProposedDesign} from "../lib/plan-artifact.ts";
 import {genDesignSystemPolicy} from "../scripts/resolvers/gen-design-system-policy.ts";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
@@ -55,6 +54,7 @@ function fixture(withImageApproval = false) {
     const git = spawnSync("bash", ["-c", "git init -q -b main && git add README.md && git commit -qm seed"], {cwd: repo, env, encoding: "utf8"});
     expect(git.status, git.stderr).toBe(0);
     env.SLUG = spawnSync("bun", [join(ROOT, "bin/parax-slug.ts")], {cwd: repo, env, encoding: "utf8"}).stdout.trim();
+    env.PARAX_PROJECT_SLUG = env.SLUG;
     const project = join(state, "projects", env.SLUG);
     const design = join(project, "designs", "sample-queue-20260910");
     mkdirSync(withImageApproval ? design : project, {recursive: true});
@@ -213,34 +213,46 @@ describe("generated design system commands", () => {
     test.each(["text", "text with history", "image"])("consultation Plan output with %s approval stages, reads back, then publishes only the selected Plan", (approval) => {
         const fx = fixture(approval === "image");
         const output = genDesignSystemPolicy("consultation");
-        const prior = approval === "text with history" ? renderDesignSystemInput({
-            ...SYSTEM, decision: {...SYSTEM.decision, decision: "Keep Plan history"},
-        }) : null;
+        const history = {...SYSTEM, decision: {...SYSTEM.decision, decision: "Keep Plan history"}};
+        const prior = approval === "text with history" ? renderDesignSystemInput(history) : null;
         const rootSystem = renderDesignSystemInput({...SYSTEM, decision: {...SYSTEM.decision, decision: "Keep root history"}});
         const rootFile = join(fx.repo, "DESIGN.md");
         const originalDirection = prior ? "Keep the earlier approved direction.\n" : null;
+        const env: Record<string, string> = {PLAN_FILE: fx.plan,
+            DESIGN_PROPOSAL_INPUT: join(fx.state, "tmp", "proposal.json"),
+            DESIGN_DIRECTION_INPUT: join(fx.state, "tmp", "direction.txt")};
+        const read = 'bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE"';
+        /**
+         * 从当前正式方案准备独立工作稿
+         */
+        function prepare() {
+            const prepared = ok(fx, block(output, 'parax-plan.ts" prepare-revision'), env);
+            env.PLAN_TEMP = prepared.match(/^PLAN_TEMP=(.+)$/m)![1]!;
+        }
         if (prior && originalDirection) {
             writeFileSync(rootFile, rootSystem.content);
-            writeFileSync(fx.plan, replaceApprovedDesignDirection(replaceProposedDesign(readFileSync(fx.plan, "utf8"), prior.content), originalDirection));
+            prepare();
+            writeFileSync(env.DESIGN_PROPOSAL_INPUT!, JSON.stringify(history));
+            writeFileSync(env.DESIGN_DIRECTION_INPUT!, originalDirection);
+            ok(fx, block(output, 'parax-plan.ts" replace-design-proposal'), env);
+            ok(fx, block(output, 'parax-plan.ts" replace-design-direction'), env);
+            expect(last(ok(fx, block(output, 'parax-plan.ts" publish-revision'), env)))
+                .toMatchObject({planPath: fx.plan, proposedDesign: prior.content, approvedDesignDirection: originalDirection});
         }
-        const originalPlan = readFileSync(fx.plan, "utf8");
-        const env: Record<string, string> = {PLAN_FILE: fx.plan};
-        const prepared = ok(fx, block(output, 'parax-plan.ts" prepare-revision'), env);
-        env.PLAN_TEMP = prepared.split("\n").find((line) => line.startsWith("PLAN_TEMP="))!.slice("PLAN_TEMP=".length);
-        env.DESIGN_PROPOSAL_INPUT = join(fx.state, "tmp", "proposal.json");
-        writeFileSync(env.DESIGN_PROPOSAL_INPUT, JSON.stringify(SYSTEM));
+        const originalPlan = ok(fx, read, env);
+        prepare();
+        writeFileSync(env.DESIGN_PROPOSAL_INPUT!, JSON.stringify(SYSTEM));
         expect(ok(fx, block(output, 'parax-plan.ts" replace-design-proposal'), env)).toBe("DESIGN_PROPOSAL_REPLACED\n");
         let direction = originalDirection;
         if (approval === "image") {
             direction = [fx.design, join(fx.design, "variant-A.png"), "Keep the compact recovery action.",
                 SYSTEM.typography, SYSTEM.color, SYSTEM.spacing, "Keep keyboard navigation."].join("\n") + "\n";
-            env.DESIGN_DIRECTION_INPUT = join(fx.state, "tmp", "direction.txt");
-            writeFileSync(env.DESIGN_DIRECTION_INPUT, direction);
+            writeFileSync(env.DESIGN_DIRECTION_INPUT!, direction);
             expect(ok(fx, block(output, 'parax-plan.ts" replace-design-direction'), env)).toBe("DESIGN_DIRECTION_REPLACED\n");
         }
         const expected = {proposedDesign: renderDesignSystemInput(SYSTEM, prior).content, approvedDesignDirection: direction};
         expect(JSON.parse(ok(fx, block(output, 'parax-plan.ts" read-revision'), env))).toMatchObject(expected);
-        expect(readFileSync(fx.plan, "utf8")).toBe(originalPlan);
+        expect(ok(fx, read, env)).toBe(originalPlan);
         const published = last(ok(fx, block(output, 'parax-plan.ts" publish-revision'), env));
         expect(published).toMatchObject({planPath: fx.plan, ...expected});
         if (prior) {

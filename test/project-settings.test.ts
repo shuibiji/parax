@@ -193,7 +193,7 @@ writeProjectSettings("owner-repo", patch, process.env);
         ["branch_naming_mode = 'unknown'", "invalid branch naming mode"],
     ] as const)("rejects malformed persisted settings: %s", (values, message) => {
         writeProjectSettings("owner-repo", {base_branch: "trunk"}, env);
-        withProjectDb(paraxStateRoot(env), "owner-repo", (db) => db.exec(`UPDATE parax_project_configs SET ${values}`));
+        withProjectDb(paraxStateRoot(env), "owner-repo", (db) => db.run(`UPDATE parax_project_configs SET ${values}`));
         const before = stored();
         expect(() => resolveBranchSettings("owner-repo", env)).toThrow(message);
         expect(() => writeProjectSettings("owner-repo", {base_branch: "main"}, env)).toThrow(message);
@@ -236,7 +236,7 @@ describe("branch setting resolution", () => {
 
     test("reports invalid inherited settings but uses an explicit project mode", () => {
         setGlobal("branch_naming_default", "ask");
-        withAccountDb(paraxStateRoot(env), (db) => db.exec("UPDATE parax_user_configs SET branch_naming_default = 'invalid'"));
+        withAccountDb(paraxStateRoot(env), (db) => db.run("UPDATE parax_user_configs SET branch_naming_default = 'invalid'"));
         expect(() => resolveBranchSettings("owner-repo", env)).toThrow("branch_naming_default");
         writeProjectSettings("owner-repo", {branch_naming: {mode: "smart"}}, env);
         expect(resolveBranchSettings("owner-repo", env).naming).toEqual({mode: "smart"});

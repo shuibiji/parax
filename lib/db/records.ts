@@ -9,7 +9,9 @@ import {assertProjectSlug} from "./connection";
 import {withTransaction} from "./transaction";
 import type {AuditFields, ProjectRow, SearchFtsRow, SyncStateRow} from "./types";
 
+// 支持按主键查询的账号业务表
 const ACCOUNT_TABLES = new Set(["parax_projects", "parax_users", "parax_machines", "parax_user_configs"]);
+// 支持按主键查询的项目业务表，不含全文索引
 const PROJECT_TABLES = new Set([
     "parax_plans", "parax_plan_restores", "parax_plan_directions", "parax_cases", "parax_phase_tasks",
     "parax_learnings", "parax_decisions", "parax_reviews", "parax_test_plans", "parax_test_evidence",
@@ -132,6 +134,7 @@ export function findProject(accountDb: Database, slug: string): ProjectRow | nul
     ).get(slug);
 }
 
+// 登记项目时省略的远端地址沿用已有记录
 interface ProjectInput {
     slug: string;
     name?: string;

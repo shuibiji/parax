@@ -856,7 +856,7 @@ export const SKILL_BEHAVIOR_COVERAGE: readonly SkillBehaviorCoverage[] = [
     {
         skill: "config", kind: "cli-integration",
         testFile: "test/config-skill-contract.test.ts",
-        testName: "both installed hosts guard the project writer and return the applied patch",
+        testName: "%s guards the project writer and returns the applied patch",
         observable: "The emitted Git check avoids the writer outside a worktree; inside, the same block passes the original stdin to configure and returns the current project's readable settings.",
     },
     {
@@ -1141,8 +1141,10 @@ function testBlock(
     registrationSource = source,
 ): string | undefined {
     const escaped = testName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    // 同时识别原生测试函数和分档别名
-    let start = new RegExp(`(?:\\w*(?:test|Test)|it)(?:\\.(?:only|skip|todo))?\\(\\s*([\"'])${escaped}\\1\\s*,`).exec(source);
+    // 同时识别原生测试函数、分档别名和按宿主展开的用例
+    let start = new RegExp(
+        `(?:\\w*(?:test|Test)|it)(?:\\.(?:only|skip|todo|each\\(\\[[^\\]\\n]+\\] as const\\)))?\\(\\s*(["'])${escaped}\\1\\s*,`,
+    ).exec(source);
     const escapedSkill = skill.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     if (!start && testName.startsWith(skill) && new RegExp(`skill:\\s*["']${escapedSkill}["']`).test(registrationSource)) {
         const suffix = testName.slice(skill.length).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1197,10 +1199,11 @@ function sourceWithLocalImports(absoluteTest: string, source: string): string {
         /(?:from\s+|import\s+)(["'])(\.[^"']+)\1/g,
     )) {
         const imported = resolve(dirname(absoluteTest), match[2]!);
-        if (!existsSync(imported)) {
-            continue;
+        const file = [imported, `${imported}.ts`, join(imported, "index.ts")]
+            .find((candidate) => statSync(candidate, {throwIfNoEntry: false})?.isFile());
+        if (file) {
+            linked.push(readFileSync(file, "utf8"));
         }
-        linked.push(readFileSync(imported, "utf8"));
     }
     return linked.join("\n");
 }
