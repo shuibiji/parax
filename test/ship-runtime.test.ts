@@ -6,6 +6,8 @@ import {chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync,
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
+import {withProjectDb, withProjectDbReadOnly, type TestEvidenceRow} from "../lib/db";
+
 const bin = join(import.meta.dir, "../bin");
 let root: string;
 let repo: string;
@@ -36,7 +38,9 @@ function cli(name: string, ...args: string[]) {
  * 读取最新的测试记录
  */
 function latest() {
-    return JSON.parse(readFileSync(ledger, "utf8").trim().split("\n").at(-1)!);
+    return withProjectDbReadOnly(join(home, ".parax"), "fixture", (db) => db.query<TestEvidenceRow, []>(
+        "SELECT * FROM parax_test_evidence ORDER BY rowid DESC LIMIT 1",
+    ).get())!;
 }
 
 beforeEach(() => {
@@ -45,7 +49,7 @@ beforeEach(() => {
     home = join(root, "home");
     mkdirSync(repo);
     mkdirSync(home);
-    ledger = join(home, ".parax/projects/fixture/main-evidence.jsonl");
+    ledger = join(home, ".parax/projects/fixture/index.db");
     expect(exec(["git", "init", "-qb", "main"]).rc).toBe(0);
     writeFileSync(join(repo, "file.txt"), "tested\n");
     writeFileSync(join(repo, "package.json"), '{"name":"local","version":"0.1.0"}\n');
@@ -85,14 +89,36 @@ test("runs the exact shell command and keeps separate results for a failing suit
     expect(pass).toMatchObject({rc: 0, out: "passed"});
     expect(pass.err).toContain("diagnostic");
     const row = latest();
-    expect(row).toMatchObject({label: "unit", command, exit: 0, dirty: false, redacted: false});
-    expect([ledger, row.log_path].map((p) => statSync(p).mode & 0o777)).toEqual([0o600, 0o600]);
-    expect(readFileSync(row.log_path, "utf8")).toContain("diagnostic");
+    expect(row).toMatchObject({label: "unit", command, exit_code: 0, is_dirty: 0, is_redacted: 0});
+    const log = join(dirname(ledger), row.log_rel_path!);
+    expect(pass.err).toContain(`ledger=${ledger} log=${log}`);
+    expect([ledger, log].map((p) => statSync(p).mode & 0o777)).toEqual([0o600, 0o600]);
+    expect(readFileSync(log, "utf8")).toContain("diagnostic");
     expect(cli("evidence", "run", "--label", "integration", "--", "sh", "-c", "exit 2").rc).toBe(2);
-    expect(latest().exit).toBe(2);
+    expect(latest().exit_code).toBe(2);
     const checked = cli("evidence", "check", "--label", "unit", "--expect-cmd", command, "--label", "integration", "--expect-cmd", "sh -c 'exit 2'");
     expect(checked.rc).toBe(1);
     expect(checked.out.split("\n").map((line) => JSON.parse(line))).toMatchObject([{status: "FRESH", exit: 0}, {status: "STALE", exit: 2, reason: "test exited 2"}]);
+});
+
+test("last appended failure supersedes a newer dated success for the same branch and label", () => {
+    const check = ["check", "--label", "unit", "--expect-cmd", "true"];
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("MISSING");
+    expect(existsSync(join(home, ".parax"))).toBe(false);
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    expect(cli("evidence", "run", "--label", "unit", "--", "exit 9").rc).toBe(9);
+    withProjectDb(join(home, ".parax"), "fixture", (db) => {
+        db.run("UPDATE parax_test_evidence SET created_at = '2020-01-01T00:00:00.000Z' WHERE exit_code = 9");
+    });
+    chmodSync(dirname(ledger), 0o555);
+    try {
+        expect(JSON.parse(cli("evidence", ...check).out)).toMatchObject({status: "STALE", exit: 9, reason: "test exited 9"});
+        expect(JSON.parse(cli("evidence", "check", "--all").out).exit).toBe(9);
+    } finally {
+        chmodSync(dirname(ledger), 0o755);
+    }
+    expect(exec(["git", "switch", "-qc", "other"]).rc).toBe(0);
+    expect(JSON.parse(cli("evidence", ...check).out).status).toBe("MISSING");
 });
 
 test("grades real staged, unstaged, untracked and release-only changes", () => {
@@ -132,17 +158,30 @@ test("separates missing, stale, malformed, launch and usage results", () => {
     const check = ["check", "--label", "unit", "--expect-cmd", "true"];
     expect(JSON.parse(cli("evidence", ...check).out).status).toBe("MISSING");
     expect(cli("evidence", "run", "--label", "unit", "--", "missing-fixture-program", "arg").rc).toBe(127);
-    expect(latest().exit).toBe(127);
+    expect(latest().exit_code).toBe(127);
     expect(cli("evidence", "check", "--expect-cmd", "true").rc).toBe(2);
     expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
     expect(cli("evidence", "check", "--label", "unit", "--expect-cmd", "false").rc).toBe(1);
-    writeFileSync(ledger, `${JSON.stringify({...latest(), ts: new Date(Date.now() - 25 * 3600000).toISOString()})}\n`);
+    withProjectDb(join(home, ".parax"), "fixture", (db) => {
+        db.run("UPDATE parax_test_evidence SET created_at = ?", [new Date(Date.now() - 25 * 3600000).toISOString()]);
+    });
     expect(JSON.parse(cli("evidence", ...check).out).reason).toBe("outside time window");
     writeFileSync(ledger, "bad record\n");
     const broken = cli("evidence", ...check);
     expect(broken.rc).toBe(1);
     expect(broken.err).toContain("parax-evidence:");
     expect(broken.out).toBe("");
+});
+
+test("rejects an invalid evidence timestamp without emitting a stale result", () => {
+    expect(cli("evidence", "run", "--label", "unit", "--", "true").rc).toBe(0);
+    withProjectDb(join(home, ".parax"), "fixture", (db) => {
+        db.run("UPDATE parax_test_evidence SET created_at = 'invalid'");
+    });
+    const checked = cli("evidence", "check", "--label", "unit");
+    expect(checked.rc).toBe(1);
+    expect(checked.err).toContain("invalid test record");
+    expect(checked.out).toBe("");
 });
 
 test("retains command exit when storage fails and limits only saved test logs", () => {
@@ -158,7 +197,7 @@ test("retains command exit when storage fails and limits only saved test logs", 
     const result = cli("evidence", "run", "--label", "unit", "--", "head -c 2200000 /dev/zero");
     expect(result.rc).toBe(0);
     expect(result.err).toContain("truncated");
-    expect(statSync(latest().log_path).size).toBe(2 * 1024 * 1024);
+    expect(statSync(join(dirname(ledger), latest().log_rel_path!)).size).toBe(2 * 1024 * 1024);
     expect(existsSync(old)).toBe(false);
     expect(existsSync(other)).toBe(true);
     rmSync(ledger);
@@ -174,8 +213,9 @@ test("marks changed checkout or masked command unverified", () => {
     expect(JSON.parse(cli("evidence", "check", "--all").out).status).toBe("STALE");
     const cmd = `true # ghp_${"Z".repeat(36)}`;
     expect(cli("evidence", "run", "--label", "unit", "--", cmd).rc).toBe(0);
-    expect(latest()).toMatchObject({command: "[REDACTED]", redacted: true});
-    expect(readFileSync(ledger, "utf8")).not.toContain(cmd);
+    const row = latest();
+    expect(row).toMatchObject({command: "[REDACTED]", is_redacted: 1});
+    expect(JSON.stringify(row)).not.toContain(cmd);
     expect(JSON.parse(cli("evidence", "check", "--label", "unit", "--expect-cmd", cmd).out).reason).toBe("command redacted");
 });
 

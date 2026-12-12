@@ -19,6 +19,7 @@ import {
     finalizeVisualComparisonArtifact,
     readVisualComparisonArtifact,
     recordVisualComparison,
+    recordVisualComparisons,
     type VisualComparisonAnalysis,
     type VisualComparisonContext,
     type VisualComparisonStatus,
@@ -250,6 +251,12 @@ function exitFor(status: VisualComparisonStatus): number {
  */
 function compare(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
+    const batch = optionalEnv("VISUAL_COMPARISON_INPUTS");
+    if (batch) {
+        const results = recordVisualComparisons(runDir, JSON.parse(batch), codexAnalysis);
+        process.stdout.write(`${JSON.stringify(results)}\n`);
+        return results.some((item) => item.status === "FAIL") ? 2 : results.some((item) => item.status === "UNVERIFIED") ? 3 : 0;
+    }
     const scenarioId = requiredEnv("VISUAL_COMPARISON_SCENARIO_ID").toUpperCase();
     const sourcePath = requiredEnv("VISUAL_COMPARISON_TARGET_PATH");
     const screenshotPath = requiredEnv("VISUAL_COMPARISON_SCREENSHOT");

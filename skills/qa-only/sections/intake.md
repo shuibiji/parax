@@ -175,13 +175,13 @@ bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"
 
 Require exit 0 and `VALID_CASE`; the validator checks the independent structure and the complete set of `approvedMockups`. Report each scenario and each Then with its actual assertion and evidence. Implementation-only constraints go to code Review. Treat functional descriptions supplied without a Plan as direct requirements.
 
-For an engineering or Ship checklist prefer the explicitly selected path, then the exact handoff. Reuse its full current reader result when available. Otherwise set `TEST_PLAN_FILE` to the exact candidate and run:
+For an engineering or Ship checklist prefer the explicitly selected ID, then the exact handoff. Reuse its full current reader result when available. Otherwise set `TEST_PLAN_FILE` to the exact `path` ID and run:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$TEST_PLAN_FILE"
 ```
 
-Only discover this project's `*-eng-review-test-plan-*.md` and `*-ship-test-plan-*.md` when there is no selection or handoff. Use the verified filename, `generatedBy`, repository, affected entries and expectations to identify relevance; report a bad discovery candidate and continue, ask once for multiple relevant candidates, skip genuine absence. A broken required selection stops its dependents. Turn Affected Pages/Routes into actual entry points, Key Interactions to Verify into actions, Edge Cases into boundary assertions, and Critical Paths into end-to-end checks, including ordinary non-page entries. The checklist is input, not an execution. Return a needed correction to its `generatedBy` producer; a Ship checklist correction hands back the precise problem without starting Ship. A full Ship invocation requires a separate explicit request. On return, read the exact published result; changed inputs require a new run.
+Only discover this project’s candidates with `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" list` when there is no selection or handoff. Use the verified ID, `generatedBy`, repository, affected entries and expectations to identify relevance; report a bad discovery candidate and continue, ask once for multiple relevant candidates, skip genuine absence. A broken required selection stops its dependents. Turn Affected Pages/Routes into actual entry points, Key Interactions to Verify into actions, Edge Cases into boundary assertions, and Critical Paths into end-to-end checks, including ordinary non-page entries. The checklist is input, not an execution. Return a needed correction to its `generatedBy` producer; a Ship checklist correction hands back the precise problem without starting Ship. A full Ship invocation requires a separate explicit request. On return, read the exact published result; changed inputs require a new run.
 
 For relevant design input apply the following consumer policy:
 

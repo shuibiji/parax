@@ -1,9 +1,6 @@
 /**
  * @fileoverview 编排和解析工程评审与发布阶段共用的四节 QA 清单
  */
-import {basename} from "node:path";
-import {sanitizeBranch, slugify} from "../bin/parax-slug.ts";
-
 // 清单中的仓库名采用至少两段的远端路径
 export const TEST_PLAN_REPO = /^[^\s/:@]+(?:\/[^\s/:@]+)+$/;
 
@@ -20,7 +17,7 @@ type Input = Record<keyof typeof headings, string[]>;
 
 /**
  * 读取四组语义条目，拒绝缺节、空条目和额外的 Markdown 结构
- * @param input 写入命令的输入或从文件读取的四组条目
+ * @param input 写入命令的输入或从正文读取的四组条目
  */
 export function parseTestPlanInput(input: unknown): Input {
     if (!input || typeof input !== "object" || Array.isArray(input) || Object.keys(input).length !== keys.length) {
@@ -51,9 +48,9 @@ export function renderTestPlan(source: TestPlanSource, generatedOn: string, bran
 }
 
 /**
- * 从清单原文读取元数据和各节条目，并核对它们与文件名的对应关系
- * @param path 清单的准确路径
- * @param body 文件原文
+ * 从清单原文读取元数据和各节条目
+ * @param path 清单的主键
+ * @param body 清单正文
  */
 export function parseTestPlan(path: string, body: string) {
     const [header, ...blocks] = body.replace(/\n$/, "").split("\n\n");
@@ -65,13 +62,6 @@ export function parseTestPlan(path: string, body: string) {
     const generatedOn = meta[2]!;
     const branch = meta[3]!;
     const repo = meta[4]!;
-    const source = generatedBy === producers.ship ? "ship" : "eng-review";
-    const file = basename(path);
-    const suffix = `-${sanitizeBranch(branch)}-${source}-test-plan-${generatedOn.replaceAll("-", "")}-`;
-    const user = file.slice(0, -(suffix.length + "HHMMSS.md".length));
-    if (!user || slugify(user) !== user || !file.startsWith(user + suffix) || !/\d{6}\.md$/.test(file)) {
-        throw new Error("Test Plan filename does not match its metadata");
-    }
     const fields = Object.fromEntries(keys.map((key, index) => {
         const [heading, ...lines] = blocks[index]!.split("\n");
         if (heading !== `## ${headings[key]}` || lines.some((line) => !line.startsWith("- "))) {

@@ -2,7 +2,7 @@
  * @fileoverview 校验并执行质量验证记录，保存可追溯证据
  */
 import {spawnSync} from "node:child_process";
-import {existsSync, realpathSync, statSync} from "node:fs";
+import {existsSync, realpathSync} from "node:fs";
 import path, {basename, dirname, isAbsolute, join} from "node:path";
 
 import {validateBrowserNavigationUrl} from "./browser-commands.ts";
@@ -18,7 +18,7 @@ import {
 import {
     readOptionalVisualComparisonArtifact,
     readVisualComparisonArtifact,
-    visualComparisonArtifactPath,
+    visualReference,
 } from "./design-visual-comparison.ts";
 
 // 单次执行可声明的预期结果
@@ -86,7 +86,7 @@ interface QaExecutionContext {
 }
 
 // 外部进程的标准化执行结果
-export interface QaProcessResult {
+interface QaProcessResult {
     started: boolean;
     exitCode: number | null;
     stdout: string;
@@ -582,14 +582,15 @@ async function processRecord(
  * @param spec 视觉比较规格
  * @param context 执行上下文
  * @param deps 可替换依赖
+ * @param run 当前运行
  * @returns 完整的视觉执行记录
  */
 async function visualRecord(
     spec: Extract<QaExecutionSpec, {kind: "visual"}>,
     context: QaExecutionContext,
     deps: QaExecutionDependencies,
+    run: QaRun,
 ): Promise<QaExecutionRecord> {
-    const run = readQaRun(context.runDir);
     if (!run.plan || run.caseEvidence.status !== "VALID" || run.designEvidence.paths.length === 0) {
         throw new Error("QA visual execution requires exact Plan, CASE, and Design evidence");
     }
@@ -608,7 +609,7 @@ async function visualRecord(
             throw new Error("QA visual screenshot must stay inside the run visual screenshots directory");
         }
         pairs.add(pair);
-        return {...comparison, screenshotPath: screenshot};
+        return {scenarioId: comparison.scenarioId.toUpperCase(), sourcePath: comparison.sourcePath, screenshotPath: screenshot};
     });
 
     const qaRunsDir = dirname(resolvedRunDir);
@@ -625,11 +626,8 @@ async function visualRecord(
         VISUAL_COMPARISON_OWNER_TYPE: "qa",
         VISUAL_COMPARISON_OWNER_ID: run.runId,
     });
-    const options = {
-        cwd: safeCwd(context.repoRoot, context.repoRoot),
-        timeoutMs: timeout(spec.timeoutMs),
-        env: baseEnv,
-    };
+    const cwd = safeCwd(context.repoRoot, context.repoRoot);
+    const timeoutMs = timeout(spec.timeoutMs);
     const binary = join(context.runtimeRoot, "bin", "parax-visual-compare.ts");
     const runner = deps.runProcess ?? defaultRunProcess;
     const steps: Array<{command: string; result: QaProcessResult}> = [];
@@ -637,14 +635,17 @@ async function visualRecord(
      * 调用视觉比较子命令并记录结果
      * @param command 视觉比较子命令
      * @param extraEnv 本次调用附加的环境变量
+     * @param processTimeoutMs 子进程的总超时预算
      * @returns 标准化的进程结果
      */
     const invoke = async (
         command: string,
         extraEnv: Record<string, string> = {},
+        processTimeoutMs = timeoutMs,
     ): Promise<QaProcessResult> => {
         const rawResult = await runner([process.execPath, binary, command], {
-            ...options,
+            cwd,
+            timeoutMs: processTimeoutMs,
             env: {...baseEnv, ...extraEnv},
         });
         const result = {
@@ -656,7 +657,7 @@ async function visualRecord(
         return result;
     };
     const startedAt = timestamp(deps.now ?? (() => new Date()));
-    const artifactPath = visualComparisonArtifactPath(visualDir);
+    const artifactPath = visualReference(run.runId);
     let artifact = readOptionalVisualComparisonArtifact(visualDir);
     if (artifact?.status === "finalized" && !existsSync(join(context.runDir, "evidence", "executions", spec.id, "result.json"))) {
         return {...qaUnverifiedRecord(spec.id, "visual", spec.scope, "The fixed visual evidence is already sealed; this execution has no independent comparison"), required: spec.required};
@@ -695,20 +696,20 @@ async function visualRecord(
     }
     if (artifact.status === "open") {
         const completed = new Map(artifact.results.map((item) => [`${item.scenarioId}:${item.sourcePath}`, item]));
-        for (const comparison of comparisons) {
+        const pending = comparisons.filter((comparison) => {
             const pair = `${comparison.scenarioId.toUpperCase()}:${comparison.sourcePath}`;
             const existing = completed.get(pair);
-            if (existing) {
-                if (realpathSync(existing.screenshotPath) !== comparison.screenshotPath) {
-                    throw new Error(`QA visual recovery screenshot does not match ${pair}`);
-                }
-                continue;
+            if (existing && realpathSync(existing.screenshotPath) !== comparison.screenshotPath) {
+                throw new Error(`QA visual recovery screenshot does not match ${pair}`);
             }
+            return !existing;
+        });
+        if (pending.length) {
+            // 逐张比较后统一写回，给进程启动和写回另留 5 秒
             const compared = await invoke("compare", {
-                VISUAL_COMPARISON_SCENARIO_ID: comparison.scenarioId.toUpperCase(),
-                VISUAL_COMPARISON_TARGET_PATH: comparison.sourcePath,
-                VISUAL_COMPARISON_SCREENSHOT: comparison.screenshotPath,
-            });
+                VISUAL_COMPARISON_INPUTS: JSON.stringify(pending),
+                CODEX_TIMEOUT_MS: String(timeoutMs),
+            }, pending.length * timeoutMs + 5_000);
             const unavailable = processUnverifiedReason(compared);
             if (unavailable || ![0, 2, 3].includes(compared.exitCode ?? -1) || (compared.exitCode === 3 && !compared.stdout.trim())) {
                 const finishedAt = timestamp(deps.now ?? (() => new Date()));
@@ -725,7 +726,7 @@ async function visualRecord(
                     exitCode: compared.exitCode,
                     assertions: [],
                     evidence: [evidence],
-                    unverifiedReason: redactText(unavailable ?? (compared.stderr.trim() || `visual comparison failed for ${pair}`)),
+                    unverifiedReason: redactText(unavailable ?? (compared.stderr.trim() || "visual comparison failed")),
                 };
             }
         }
@@ -759,11 +760,7 @@ async function visualRecord(
         overall: artifact.overall,
         visualArtifact: artifactPath,
     });
-    const path = realpathSync(artifactPath);
-    if (!inside(visualDir, path)) {
-        throw new Error("QA visual evidence must stay inside the run visual directory");
-    }
-    const visual = {kind: "visual" as const, path, bytes: statSync(path).size};
+    const visual = {kind: "visual" as const, path: artifactPath, bytes: Buffer.byteLength(JSON.stringify(artifact))};
     if (artifact.overall === "UNVERIFIED") {
         return {
             id: spec.id,
@@ -917,7 +914,7 @@ export async function executeQaRecord(
         return httpRecord(spec, context, deps);
     }
     if (spec.kind === "visual") {
-        return visualRecord(spec, context, deps);
+        return visualRecord(spec, context, deps, run);
     }
     return processRecord(spec, context, deps);
 }

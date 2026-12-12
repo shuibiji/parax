@@ -4,16 +4,15 @@
  */
 import {execFileSync, spawn} from "node:child_process";
 import {randomUUID} from "node:crypto";
-import {appendFileSync, closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync} from "node:fs";
-import {join} from "node:path";
+import {closeSync, mkdirSync, openSync, readFileSync, readdirSync, statSync, unlinkSync, writeSync} from "node:fs";
+import {dirname, join, relative} from "node:path";
 import {constants} from "node:os";
-import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch} from "./parax-slug";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug";
 import {paraxStateRoot, safeSlug} from "../lib/project-settings";
 import {scanSensitive} from "../lib/sensitive-scan";
 import {resolveVersionArtifactPath} from "../lib/version-artifact";
-
-type Row = {ts: string; label: string; command: string; redacted: boolean; exit: number; duration_s: number;
-    commit: string | null; dirty: boolean | null; log_path: string | null};
+import {newId, projectDbPath, utcNow, type TestEvidenceRow} from "../lib/db";
+import {readPlanning, writePlanning} from "../lib/plan-artifact";
 
 /**
  * 执行只读 Git 查询，保留失败诊断
@@ -28,8 +27,10 @@ function git(...args: string[]): string {
  */
 function paths() {
     const branch = git("symbolic-ref", "--short", "HEAD").trim();
-    const project = join(paraxStateRoot(), "projects", safeSlug(deriveSlug()));
-    return {ledger: join(project, `${sanitizeBranch(branch)}-evidence.jsonl`), logs: join(project, "logs")};
+    const root = paraxStateRoot();
+    const slug = safeSlug(deriveSlug(process.cwd(), false));
+    const ledger = projectDbPath(root, slug);
+    return {root, slug, branch, ledger, logs: join(dirname(ledger), "logs")};
 }
 
 /**
@@ -70,15 +71,14 @@ async function run(label: string, args: string[]) {
     } catch {
         // 扫描未完成时用遮蔽文本入账
     }
-    let ledger: string | undefined;
+    let dest: ReturnType<typeof paths> | undefined;
     let log: string | null = null;
     let fd: number | undefined;
     let remaining = 2 * 1024 * 1024;
     let truncated = false;
     let before: ReturnType<typeof checkout> | undefined;
     try {
-        const dest = paths();
-        ledger = dest.ledger;
+        dest = paths();
         mkdirSync(dest.logs, {recursive: true});
         for (const name of readdirSync(dest.logs)) {
             const path = join(dest.logs, name);
@@ -149,11 +149,17 @@ async function run(label: string, args: string[]) {
         dirty = null;
         warn(error);
     }
-    const row: Row = {ts: new Date().toISOString(), label, command: redacted ? "[REDACTED]" : command,
-        redacted, exit, duration_s: (Date.now() - start) / 1000, commit: before?.commit ?? null, dirty, log_path: log};
-    if (ledger) {
+    const duration = (Date.now() - start) / 1000;
+    if (dest) {
+        const {root, slug, branch, ledger} = dest;
         try {
-            appendFileSync(ledger, `${JSON.stringify(row)}\n`, {mode: 0o600});
+            writePlanning(root, slug, (db, project, user, machine) => {
+                db.run(`INSERT INTO parax_test_evidence (id, created_by, created_at, updated_by, updated_at,
+                    machine_id, project_id, branch, label, command, is_redacted, exit_code, duration_s, commit_sha, is_dirty, log_rel_path)
+                    VALUES (?1, ?2, ?3, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)`,
+                [newId(), user, utcNow(), machine, project, branch, label, redacted ? "[REDACTED]" : command, Number(redacted),
+                    exit, duration, before?.commit ?? null, dirty === null ? null : Number(dirty), log && relative(dirname(ledger), log)]);
+            });
             console.error(`parax-evidence: recorded label=${label} exit=${exit} ledger=${ledger} log=${log ?? "-"}`);
         } catch (error) {
             warn(error);
@@ -216,34 +222,6 @@ function changed(commit: string, allow: string[]): boolean {
 }
 
 /**
- * 读取分支上每个标签的最后一次运行
- */
-function records(): Map<string, Row> {
-    const path = paths().ledger;
-    const latest = new Map<string, Row>();
-    let raw: string;
-    try {
-        raw = readFileSync(path, "utf8");
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return latest;
-        }
-        throw error;
-    }
-    for (const line of raw.trimEnd().split("\n").filter(Boolean)) {
-        const r: Row = JSON.parse(line);
-        if (typeof r?.label !== "string" || typeof r.command !== "string" || typeof r.redacted !== "boolean"
-            || typeof r.ts !== "string" || !Number.isFinite(Date.parse(r.ts)) || !Number.isInteger(r.exit)
-            || !Number.isFinite(r.duration_s) || !(typeof r.commit === "string" || r.commit === null)
-            || !(typeof r.dirty === "boolean" || r.dirty === null) || !(typeof r.log_path === "string" || r.log_path === null)) {
-            throw new Error(`invalid test record in ${path}`);
-        }
-        latest.set(r.label, r);
-    }
-    return latest;
-}
-
-/**
  * 读取记录并逐项报告当前结果，不执行测试
  * @param argv 检查参数
  */
@@ -280,7 +258,24 @@ function check(argv: string[]) {
         return usage();
     }
     assertAbsoluteStateRoot();
-    const latest = records();
+    const {root, slug, branch, ledger} = paths();
+    // 每个标签先取最后追加的一条，再判断能否复用
+    const rows = readPlanning(root, slug, (db, project) => db.query<TestEvidenceRow, [string, string, string | null]>(`
+        WITH labels(label) AS (
+            SELECT value FROM json_each(?3)
+            UNION ALL
+            SELECT DISTINCT label FROM parax_test_evidence WHERE ?3 IS NULL AND project_id = ?1 AND branch = ?2 AND deleted_at IS NULL
+        )
+        SELECT e.* FROM labels JOIN parax_test_evidence e ON e.rowid = (
+            SELECT rowid FROM parax_test_evidence WHERE project_id = ?1 AND branch = ?2 AND label = labels.label AND deleted_at IS NULL
+            ORDER BY rowid DESC LIMIT 1
+        )`).all(project, branch, all ? null : JSON.stringify([...pairs.keys()]))) ?? [];
+    const latest = new Map(rows.map((row) => {
+        if (!Number.isFinite(Date.parse(row.created_at))) {
+            throw new Error("invalid test record");
+        }
+        return [row.label, row];
+    }));
     if (all) {
         for (const key of latest.keys()) {
             pairs.set(key, undefined);
@@ -289,12 +284,13 @@ function check(argv: string[]) {
     let ok = pairs.size > 0;
     for (const [key, expected] of pairs) {
         const row = latest.get(key);
-        const age = row ? (Date.now() - Date.parse(row.ts)) / 3600000 : 0;
-        const reason = !row ? "no run" : row.exit !== 0 ? `test exited ${row.exit}` : row.redacted ? "command redacted"
+        const age = row ? (Date.now() - Date.parse(row.created_at)) / 3600000 : 0;
+        const reason = !row ? "no run" : row.exit_code !== 0 ? `test exited ${row.exit_code}` : row.is_redacted ? "command redacted"
             : expected !== undefined && expected !== row.command ? "command changed" : age < 0 || age > maxAge ? "outside time window"
-            : !row.commit || row.dirty !== false ? "tested content is unverified" : changed(row.commit, allow) ? "content changed" : "";
+            : !row.commit_sha || row.is_dirty !== 0 ? "tested content is unverified" : changed(row.commit_sha, allow) ? "content changed" : "";
         const status = !row ? "MISSING" : reason ? "STALE" : "FRESH";
-        console.log(JSON.stringify({label: key, status, reason, exit: row?.exit ?? null, ts: row?.ts ?? null, log_path: row?.log_path ?? null}));
+        console.log(JSON.stringify({label: key, status, reason, exit: row?.exit_code ?? null, ts: row?.created_at ?? null,
+            log_path: row?.log_rel_path ? join(dirname(ledger), row.log_rel_path) : null}));
         if (reason) {
             ok = false;
         }
@@ -313,7 +309,7 @@ function usage() {
 const [cmd, ...args] = process.argv.slice(2);
 try {
     process.exitCode = cmd === "check" ? check(args) : cmd === "run" && args[0] === "--label" && args[1]
-        && args[2] === "--" && args.length > 3 ? await run(args[1], args.slice(3)) : usage();
+        && args[2] === "--" && args.slice(3).join(" ").trim().length > 0 ? await run(args[1], args.slice(3)) : usage();
 } catch (error) {
     console.error(`parax-evidence: ${(error as Error).message}`);
     process.exitCode = 1;

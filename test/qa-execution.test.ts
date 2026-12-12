@@ -3,7 +3,7 @@
  */
 import {seedPlan, seedCase, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, spyOn, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import path, {basename, dirname, join, win32} from "node:path";
 
@@ -21,12 +21,12 @@ import {
     finalizeVisualComparisonArtifact,
     readVisualComparisonArtifact,
     recordVisualComparison,
+    recordVisualComparisons,
 } from "../lib/design-visual-comparison.ts";
 import {
     executeQaRecord,
     qaNotApplicableRecord,
     qaUnverifiedRecord,
-    type QaProcessResult,
 } from "../lib/qa-execution.ts";
 
 const PNG = Buffer.from(
@@ -94,7 +94,7 @@ describe("QA typed execution", () => {
          * 记录是否启动了命令执行器
          * @returns 可断言的成功进程结果
          */
-        const runProcess = async (): Promise<QaProcessResult> => {
+        const runProcess = async () => {
             starts += 1;
             return {started: true, exitCode: 0, stdout: "", stderr: "", timedOut: false, error: null};
         };
@@ -111,15 +111,33 @@ describe("QA typed execution", () => {
         const context = {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir};
         const command = {id: "invalid", kind: "command" as const, scope: "cli", required: true,
             argv: ["true"], cwd: fx.root, effect: "read" as const};
-        for (const expected of [{stdoutIncludes: [""]}, {stderrIncludes: [""]}, {exitCode: 0, httpStatus: 200}]) {
-            await expect(executeQaRecord({...command, expected}, context, {runProcess})).rejects.toThrow(/expected/);
-        }
         await expect(executeQaRecord({...command, terminal: false, expected: {exitCode: 0}}, context, {runProcess}))
             .rejects.toThrow(/spec identity/);
-        for (const expected of [{bodyIncludes: [""]}, {httpStatus: 200, stdoutIncludes: ["ok"]}]) {
-            await expect(executeQaRecord({id: "invalid", kind: "http", scope: "http", required: true,
-                url: "http://localhost", expected}, context)).rejects.toThrow(/expected/);
-        }
+        expect(starts).toBe(0);
+    });
+
+    const invalidExpectations = [
+        {kind: "command", expected: {stdoutIncludes: [""]}},
+        {kind: "command", expected: {stderrIncludes: [""]}},
+        {kind: "command", expected: {exitCode: 0, httpStatus: 200}},
+        {kind: "http", expected: {bodyIncludes: [""]}},
+        {kind: "http", expected: {httpStatus: 200, stdoutIncludes: ["ok"]}},
+    ];
+    test.each(invalidExpectations)("rejects invalid expectations before execution: %j", async ({kind, expected}) => {
+        const fx = fixture();
+        const context = {repoRoot: fx.root, runtimeRoot: fx.root, runDir: fx.runDir};
+        let starts = 0;
+        /**
+         * 记录意外启动的命令或请求
+         */
+        const start = async (): Promise<never> => {
+            starts += 1;
+            throw new Error("Executor started");
+        };
+        await expect(executeQaRecord(kind === "command"
+            ? {id: "invalid", kind, scope: "cli", required: true, argv: ["true"], cwd: fx.root, effect: "read", expected}
+            : {id: "invalid", kind: "http", scope: "http", required: true, url: "http://localhost", expected},
+        context, {runProcess: start, fetch: Object.assign(start, {preconnect: fetch.preconnect})})).rejects.toThrow(/expected/);
         expect(starts).toBe(0);
     });
 
@@ -324,7 +342,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
             recordQaExecution(fx.runDir, passed);
             expect(JSON.stringify(passed)).not.toContain("private-body");
             expect(readFileSync(passed.evidence[0]!.path, "utf8")).not.toContain("private-body");
-            expect(readFileSync(join(fx.runDir, "run.json"), "utf8")).not.toContain("private-body");
+            expect(JSON.stringify(readQaRun(fx.runDir))).not.toContain("private-body");
             expect(JSON.stringify(passed)).not.toContain("private-session");
             expect(readFileSync(passed.evidence[0]!.path, "utf8")).not.toContain("private-session");
 
@@ -381,7 +399,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
          * @param argv 命令参数
          * @returns 固定成功结果
          */
-        const runProcess = async (argv: string[]): Promise<QaProcessResult> => {
+        const runProcess = async (argv: string[]) => {
             calls.push(argv);
             return {started: true, exitCode: 0, stdout: "ok", stderr: "", timedOut: false, error: null};
         };
@@ -436,9 +454,12 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         }
     });
 
-    test("routes Browser through its CLI and owns the complete visual comparison lifecycle", async () => {
+    /**
+     * 准备两个视觉目标并记录各阶段的进程参数
+     */
+    function visualFixture() {
         const fx = fixture(true);
-        const calls: Array<{argv: string[]; env: Record<string, string>}> = [];
+        const calls: Array<{argv: string[]; timeoutMs: number; env: Record<string, string>}> = [];
         const run = readQaRun(fx.runDir);
         const visualDir = join(fx.runDir, "evidence", "visual");
         const target = run.designEvidence.paths[0]!;
@@ -446,6 +467,12 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         writeFileSync(target, PNG);
         mkdirSync(join(visualDir, "screenshots"), {recursive: true});
         writeFileSync(screenshot, PNG);
+        const second = join(visualDir, "screenshots", "S2.png");
+        writeFileSync(second, PNG);
+        const comparisons = [
+            {scenarioId: "S1", sourcePath: target, screenshotPath: screenshot},
+            {scenarioId: "S2", sourcePath: target, screenshotPath: second},
+        ];
         /**
          * 模拟浏览器和视觉比较命令生命周期
          * @param argv 命令参数
@@ -454,9 +481,9 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
          */
         const runProcess = async (
             argv: string[],
-            options: {env: Record<string, string>},
-        ): Promise<QaProcessResult> => {
-            calls.push({argv, env: options.env});
+            options: {timeoutMs: number; env: Record<string, string>},
+        ) => {
+            calls.push({argv, ...options});
             const command = argv.at(-1);
             if (argv.some((item) => item.endsWith("parax-browser.ts"))) {
                 return {started: true, exitCode: 0, stdout: "snapshot", stderr: "", timedOut: false, error: null};
@@ -471,17 +498,12 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
                         commit: run.source.commit,
                         dirty: false,
                     },
-                    requirements: [{
-                        scenarioId: "S1",
-                        sourcePath: target, width: 1, height: 1,
-                    }],
+                    requirements: comparisons.map(({scenarioId, sourcePath}) => ({scenarioId, sourcePath, width: 1, height: 1})),
                 });
                 return {started: true, exitCode: 0, stdout: "initialized", stderr: "", timedOut: false, error: null};
             }
             if (command === "compare") {
-                recordVisualComparison(visualDir, {
-                    scenarioId: "S1", sourcePath: target, screenshotPath: screenshot,
-                });
+                recordVisualComparisons(visualDir, JSON.parse(options.env.VISUAL_COMPARISON_INPUTS!));
                 return {started: true, exitCode: 0, stdout: "compared", stderr: "", timedOut: false, error: null};
             }
             const artifact = finalizeVisualComparisonArtifact(visualDir);
@@ -492,6 +514,21 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
             };
         };
         const context = {repoRoot: fx.root, runtimeRoot: "/runtime", runDir: fx.runDir};
+        return {fx, run, visualDir, screenshot, comparisons, calls, runProcess, context};
+    }
+
+    test("budgets visual compare per pending target and keeps init and finalize at the single timeout", async () => {
+        const {comparisons, calls, runProcess, context} = visualFixture();
+        await executeQaRecord({
+            id: "visual-budget", kind: "visual", scope: "visual", required: true, timeoutMs: 12_000, comparisons,
+        }, context, {runProcess});
+        expect(calls.map(({argv, timeoutMs, env}) => [argv.at(-1), timeoutMs, env.CODEX_TIMEOUT_MS])).toEqual([
+            ["init", 12_000, undefined], ["compare", 29_000, "12000"], ["finalize", 12_000, undefined],
+        ]);
+    });
+
+    test("routes Browser through its CLI and owns the complete visual comparison lifecycle", async () => {
+        const {fx, run, visualDir, screenshot, comparisons, calls, runProcess, context} = visualFixture();
         const browserEnv = {PARAX_BROWSER_CDP_ENDPOINT: "http://127.0.0.1:9222", PARAX_BROWSER_HEADLESS: "1",
             PARAX_BROWSER_REPO_ROOT: fx.root, XDG_RUNTIME_DIR: fx.root};
         const previous = Object.entries(browserEnv).map(([key]) => [key, process.env[key]] as const);
@@ -514,7 +551,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         }
         const visual = await executeQaRecord({
             id: "visual-compare", kind: "visual", scope: "visual", required: true,
-            comparisons: [{scenarioId: "S1", sourcePath: readQaRun(fx.runDir).designEvidence.paths[0]!, screenshotPath: screenshot}],
+            comparisons,
         }, context, {runProcess});
 
         expect(calls.map((item) => item.argv)).toEqual([
@@ -529,17 +566,14 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
             VISUAL_COMPARISON_OWNER_TYPE: "qa",
             VISUAL_COMPARISON_OWNER_ID: run.runId,
         });
-        expect(calls[2]!.env).toMatchObject({
-            VISUAL_COMPARISON_SCENARIO_ID: "S1",
-            VISUAL_COMPARISON_TARGET_PATH: target,
-            VISUAL_COMPARISON_SCREENSHOT: screenshot,
-        });
+        expect(JSON.parse(calls[2]!.env.VISUAL_COMPARISON_INPUTS!)).toEqual(comparisons);
+        expect(readVisualComparisonArtifact(visualDir).results.map((item) => item.scenarioId)).toEqual(["S1", "S2"]);
         expect(visual.status).toBe("PASS");
         expect(visual.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
-        expect(visual.evidence[1]!.path).toBe(join(visualDir, "visual-comparisons.json"));
+        expect(visual.evidence[1]!.path).toBe(`parax-qa://${run.runId}/visual`);
         const retest = await executeQaRecord({
             id: "visual-retest", kind: "visual", scope: "visual", required: true,
-            comparisons: [{scenarioId: "S1", sourcePath: target, screenshotPath: screenshot}],
+            comparisons,
         }, context, {runProcess});
         expect(retest).toMatchObject({status: "UNVERIFIED", evidence: [], unverifiedReason: expect.stringContaining("already sealed")});
         expect(calls).toHaveLength(4);
@@ -624,7 +658,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
             scenarioId: "S1", sourcePath: target, screenshotPath: screenshot,
         });
         finalizeVisualComparisonArtifact(visualDir);
-        const artifactPath = join(visualDir, "visual-comparisons.json");
+        const artifactPath = `parax-qa://${run.runId}/visual`;
         writeQaEvidence(fx.runDir, "visual-finalized-resume", "result.json", {
             overall: "PASS",
             visualArtifact: artifactPath,
@@ -642,7 +676,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         });
 
         expect(record.status).toBe("PASS");
-        expect(record.evidence[1]).toEqual({kind: "visual", path: realpathSync(artifactPath), bytes: statSync(artifactPath).size});
+        expect(record.evidence[1]).toEqual({kind: "visual", path: artifactPath, bytes: Buffer.byteLength(JSON.stringify(readVisualComparisonArtifact(visualDir)))});
     });
 
     test("keeps an error-only visual compare receipt unverified without finalizing the open artifact", async () => {
@@ -725,15 +759,14 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
             id: "dashboard-visual", kind: "visual", scope: "visual", required: true, comparisons,
         }, {repoRoot: fx.root, runtimeRoot, runDir});
         expect(comparisons[0]!.screenshotPath).toBe(screenshotPath);
-        for (const ref of record.evidence) {
-            expect(ref.path).toBe(realpathSync(ref.path));
-        }
+        expect(record.evidence[0]!.path).toBe(realpathSync(record.evidence[0]!.path));
+        expect(record.evidence[1]!.path).toBe(`parax-qa://${run.runId}/visual`);
         recordQaExecution(runDir, record);
         expect(readQaRun(runDir).executions).toEqual([record]);
         expect(readQaRun(join(stateRoot, path.relative(alias, runDir))).executions).toEqual([record]);
         expect(record.status).toBe("PASS");
         expect(record.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
-        const visual = readVisualComparisonArtifact(dirname(record.evidence[1]!.path));
+        const visual = readVisualComparisonArtifact(visualDir);
         expect(visual.requirements[0]!.sourcePath).toBe(sourcePath);
         expect(visual.results[0]!.sourcePath).toBe(sourcePath);
         expect(visual.overall).toBe("PASS");

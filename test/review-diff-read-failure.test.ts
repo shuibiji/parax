@@ -107,7 +107,7 @@ test.each(["diff", "ls-files"])("a failed %s command does not produce an empty r
 
 test("the target and three section pointers precede their consuming steps", () => {
     const source = readFileSync(file, "utf8");
-    const order = ["## Section index", "## Step 0", "inventory=partial", "Read `${PARAX_ROOT}/skills/review/sections/plan-completion.md`", "## Step 1", "### Optional PR feedback: prepare", "### Advisory checks", "### 2.3 Critical pass", "## Confidence Calibration", "Read `${PARAX_ROOT}/skills/review/sections/quality-checks.md`", "### 2.5 Fix-First", "### 2.6 Evidence gate", "### Optional PR feedback: disposition", "### 2.7 TODOs", "### 2.8 Documentation", "Read `${PARAX_ROOT}/skills/review/sections/adversarial.md`", "## Step 3", "## Step 4", '"$REVIEW_RECORD"', "## Step 5"];
+    const order = ["## Section index", "## Step 0", "inventory=partial", "Read `${PARAX_ROOT}/skills/review/sections/plan-completion.md`", "## Step 1", "### Advisory checks", "### 2.3 Critical pass", "## Confidence Calibration", "Read `${PARAX_ROOT}/skills/review/sections/quality-checks.md`", "### 2.5 Fix-First", "### 2.6 Evidence gate", "### 2.7 TODOs", "### 2.8 Documentation", "Read `${PARAX_ROOT}/skills/review/sections/adversarial.md`", "## Step 3", "## Step 4", '"$REVIEW_RECORD"', "## Step 5"];
     let previous = -1;
     for (const marker of order) {
         const at = source.indexOf(marker, previous + 1);

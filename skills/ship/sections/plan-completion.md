@@ -354,7 +354,7 @@ If the candidate is unconfirmed or belongs elsewhere, skip only its dependent ch
 Add a `## Verification Results` section to the PR body.
 If verification ran, write `Verification: N PASS, M FAIL, K SKIPPED`.
 Count each unverified Plan item once in K, including QA UNVERIFIED items and skipped checks, even when another check failed.
-Give the reason for each skip and leave QA's own records unchanged.
+Give the reason for each skip and leave QA's own records unchanged. Cite sealed report evidence from `report.body` in the selected QA run receipt.
 If the whole step was skipped, report why.
 Record `verification_result` for the Step 20 ledger record:
 
@@ -404,7 +404,7 @@ If the init outcome is uncertain and continuing this invocation requires its ide
 needed, read. Use actual creation or selection evidence, owner and frozen inputs, not similarity or time.
 If nothing depends on the result, leave it unconfirmed without a lookup.
 Retry init only when this run was not created. If its identity remains uncertain, report the diagnostic and
-pause dependent work. If the exact run is finalized, keep it sealed; if open, continue only unfinished work. Freeze `SHIP_QA_RUN_DIR` and its run ID. Never read run.json directly.
+pause dependent work. If the exact run is finalized, keep it sealed; if open, continue only unfinished work. Freeze `SHIP_QA_RUN_DIR` and its run ID. Use the QA CLI to read the project database.
 For the new run create `$SHIP_QA_RUN_DIR/report.md` from `${PARAX_ROOT}/skills/qa/templates/qa-report-template.md`.
 Fill in the known run identity, requirements and scope. Make clear which checks are unfinished.
 
@@ -446,7 +446,7 @@ submit a subset, resize or substitute the approved image.
 each CASE marker. Save each screenshot at `$SHIP_QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png`
 with the exact scenario ID and case. Use the marker's frozen approved image as `sourcePath`. Submit the
 complete mapping in one visual spec. Only reference a finalized comparison when the actual result confirms
-that `evidence/visual/visual-comparisons.json` was sealed. If comparison already started, use its actual result or,
+that `parax_qa_runs.visual_comparison_json` was sealed. If comparison already started, use its actual result or,
 if uncertain and needed for recovery or delivery, follow the original record; do not create a second record for that attempt. Record each boundary:
 
 ```bash
@@ -481,7 +481,7 @@ matching the finalize exit: 0/PASS, 2/FAIL or 3/UNVERIFIED. If the command was r
 write, retain the diagnostic and independent results without inferring the run's state. A missing, invalid
 or mismatched reply does not establish a sealed result. Read the exact run only if the outcome is uncertain
 and delivery or a retry depends on it. Retain the original run directory and report path, the report, evidence and any diagnostic.
-Confirmed finalized stays sealed; deliver its actual result. Confirmed open means complete only unfinished
+Confirmed finalized stays sealed; use its `report.body` from the project database and deliver its actual result. Confirmed open means complete only unfinished
 steps. If the state is unreadable or uncertain, leave dependent delivery unconfirmed. Never reopen the run
 or create another report.
 

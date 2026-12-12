@@ -412,7 +412,7 @@ If the candidate is unconfirmed or belongs elsewhere, skip only its dependent ch
 Add a \`## Verification Results\` section to the PR body.
 If verification ran, write \`Verification: N PASS, M FAIL, K SKIPPED\`.
 Count each unverified Plan item once in K, including QA UNVERIFIED items and skipped checks, even when another check failed.
-Give the reason for each skip and leave QA's own records unchanged.
+Give the reason for each skip and leave QA's own records unchanged. Cite sealed report evidence from \`report.body\` in the selected QA run receipt.
 If the whole step was skipped, report why.
 Record \`verification_result\` for the Step 20 ledger record:
 

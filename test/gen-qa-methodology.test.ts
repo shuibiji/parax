@@ -135,7 +135,7 @@ describe("gen-qa-methodology", () => {
             screenshotPath: "/exact/qa-run/evidence/visual/screenshots/S1.png",
         }]);
         expect(text).toContain("$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png");
-        expect(text).toContain("evidence/visual/visual-comparisons.json");
+        expect(text).toContain("parax_qa_runs.visual_comparison_json");
         expect(text).toMatch(/2000px[^.]*UNVERIFIED/);
     });
     test("baseline requires the exact independent CASE and distinguishes absence from invalid input", () => {
@@ -188,7 +188,7 @@ describe("gen-qa-methodology", () => {
         const reportRead = recovery.match(/[^.]*\b(?:same|original) (?:path|report)\b[^.]*/i);
         expect(reportRead?.[0]).toMatch(/\bonly (?:if|when)\b[^,;.]*\b(?:needs|you (?:still )?need|is missing)\b/i);
         expect(recovery).toMatch(/report is missing, damaged or unreadable[^.]*diagnostic[^.]*available results[^.]*only work that needs the report/i);
-        expect(text).toContain("Never read run.json directly");
+        expect(text).toContain("Use the QA CLI to read the project database");
     });
     test("baseline keeps each observation and separates confirmation from retry", () => {
         const text = genQaMethodology("baseline").replace(/\s+/g, " ");
@@ -260,7 +260,7 @@ describe("gen-qa-methodology", () => {
         expect(text).toMatch(/partial or uncertain fix[^.]*TODO unchanged/i);
         expect(text).toMatch(/exact retest is blocked[^.]*UNVERIFIED[^.]*reason/i);
         expect(text).toMatch(/retest screenshot[^.]*this execution[^.]*without overwriting[^.]*sealed comparison/i);
-        expect(text).toContain("If a required new formal comparison is blocked by the occupied path, record UNVERIFIED for that check; keep the earlier result");
+        expect(text).toContain("If a required new formal comparison is blocked by the sealed comparison, record UNVERIFIED for that check; keep the earlier result");
         expect(text).toMatch(/original FAIL and evidence[^.]*do not mark the issue fixed/i);
     });
     test("only an explicit prior run contributes a regression comparison before sealing", () => {

@@ -12,7 +12,7 @@ import {
     annotateQaRun,
     qaSourceCommit,
     qaSourceDirty,
-    checkQaRunCurrent,
+    checkQaRunSnapshot,
     createQaRun,
     discardQaRun,
     finalizeQaRun,
@@ -171,7 +171,7 @@ type QaRunArgvResult = {ok: true; command: QaRunCommand} | {ok: false; error: st
  * @param argv CLI 参数
  * @returns 参数解析结果
  */
-export function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
+function parseQaRunArgv(argv: readonly string[]): QaRunArgvResult {
     if (argv.length === 1 && (argv[0] === "--help" || argv[0] === "-h")) {
         return {ok: true, command: "help"};
     }
@@ -190,11 +190,10 @@ function repositoryRoot(): string {
 
 /**
  * 返回当前项目标识
- * @param persistCache 是否保存推导出的项目标识
  * @returns 项目标识
  */
-function slug(persistCache: boolean): string {
-    return process.env["SLUG"]?.trim() || deriveSlug(process.cwd(), persistCache);
+function slug(): string {
+    return process.env["SLUG"]?.trim() || deriveSlug(process.cwd(), false);
 }
 
 /**
@@ -305,7 +304,7 @@ function initRun(input: unknown) {
     const identity = planEvidence(nullableString(input.planPath, "planPath"));
     return createQaRun({
         stateRoot: paraxStateRoot(),
-        slug: slug(true),
+        slug: slug(),
         owner: input.owner as QaOwner,
         ...identity,
         source: {
@@ -413,7 +412,7 @@ function current(runDir: string) {
         };
     }
     const repoRoot = repositoryRoot();
-    return checkQaRunCurrent(runDir, {
+    return checkQaRunSnapshot(run, {
         repoRoot,
         casePath: identities.caseEvidence.path,
         designPaths: identities.designEvidence.paths,
@@ -475,7 +474,7 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             process.stdout.write(`${JSON.stringify(readQaRun(requiredEnv("QA_RUN_DIR")))}\n`);
             return 0;
         case "list":
-            process.stdout.write(`${JSON.stringify({runs: listQaRuns(paraxStateRoot(), slug(false))})}\n`);
+            process.stdout.write(`${JSON.stringify({runs: listQaRuns(paraxStateRoot(), slug())})}\n`);
             return 0;
         case "check-current": {
             const result = current(requiredEnv("QA_RUN_DIR"));

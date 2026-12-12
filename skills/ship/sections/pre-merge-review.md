@@ -483,7 +483,7 @@ If the reviewer reports a checklist read error, fails, or times out, report the 
 ### Record hit rates (for future runs)
 
 After merging, assemble the `checklists` object for this round's ledger record
-(written when the review record is appended to {branch}-reviews.jsonl). Include the gap sweep when it activates, even if its checklist could not be read.
+(written when the review record is appended to `index.db:parax_reviews`). Include the gap sweep when it activates, even if its checklist could not be read.
 - Each completed checklist (including a completed gap sweep) →
   `{ "dispatched": true, "findings": N, "critical": N, "informational": N }`
 - Each SKIPped checklist → `{ "dispatched": false, "reason": "scope" }` (failed scope selection)
@@ -548,6 +548,6 @@ Use actual unresolved counts. For a selected QA run reuse its applicable `check-
   Each entry records `action` and `confidence`; a skipped entry also requires `file`:
   `{"action":"auto-fixed|fixed|skipped","file":"path","confidence":N}`
 
-Save the review output for the PR. Then use the optional PR feedback procedure of `${PARAX_ROOT}/skills/review/SKILL.md`: filter and protect feedback before use, carry actual dispositions, authorized replies and history receipts. No PR or applicable feedback skips this path; on read or protection failure report the error and continue independently. Verify fixes and refresh affected evidence before adversarial review.
+Save the review output for the PR. Verify fixes and refresh affected evidence before adversarial review.
 
 ---

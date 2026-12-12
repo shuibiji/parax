@@ -154,7 +154,7 @@ Codex 为每份可派发的领域清单调用一次 `spawn_agent`，同一批全
 | 简化处置 | 一律先 ASK | 获准后修改验证；接受不改记为 skipped；未回答不伪造 action | 机械建议也不自动修改，真实缺陷不降级 |
 | 漏项复查 | 根目录和基点都非空，且差异超过 200 行、任一清单报 CRITICAL 或行数统计失败时触发一次 | 按本宿主的派发和收集规则交接材料路径、同一差异和已合并的结果，保留建议属性；在 Fix-First 前并入有效发现，不回算质量分 | 核对触发条件、次数和先后顺序；复查失败保留领域轮结果并记 `error`，未触发省略该键 |
 | 命中统计 | 全项目所有分支，账本持有 | 每份实际完成的清单（含已完成的漏项复查）记 dispatched:true 和实际数量；scope/gated/small-diff/error 记 dispatched:false，不算真实派发，只返回完整性失败的清单记 error；漏项复查没触发不记；简化检查记它的全部建议，建议算 informational | 建议不扣分但不丢命中，零发现和失败分别处理，完整性失败记 error |
-| 正式记录 | 有尝试或有应记错误时保留完整 `checklists`；小差异强制项在派发前读目标或材料失败也记 `error` | 无尝试且无错误才按无轮次取 10.0 并省略字段；Review 无目标不写记录，Ship 到达记账步骤时写 `via:ship`。writer 保存实际结果，reader 按分支读回；未决定的建议不写已处置 | 区分全失败、成功零发现及无轮次；核对 Ship writer 回执、同分支的 `quality_score` 和 `checklists` |
+| 正式记录 | 有尝试或有应记错误时保留完整 `checklists`；小差异强制项在派发前读目标或材料失败也记 `error` | 无尝试且无错误才按无轮次取 10.0 并省略字段；Review 无目标不写记录，Ship 到达记账步骤时写 `via:ship`。writer 将实际结果写入 `index.db:parax_reviews`，reader 按分支读回；未决定的建议不写已处置 | 区分全失败、成功零发现及无轮次；核对 Ship writer 回执、同分支的 `quality_score` 和 `checklists` |
 
 ## Dependencies
 

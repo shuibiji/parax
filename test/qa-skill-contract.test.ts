@@ -72,6 +72,8 @@ describe("QA generated contracts", () => {
                 const entry = body.indexOf(skill === "qa" ? "\n## Setup\n" : "\n## Report-only inspection\n");
                 expect(entry).toBeGreaterThan(-1);
                 const workflow = body.slice(entry);
+                expect(workflow).toContain('parax-test-plan.ts" list');
+                expect(workflow).toContain("`report.body`");
                 expect(workflow).toContain("A missing Plan is valid");
                 expect(workflow).toMatch(/parax-qa-run\.ts"? help/);
                 expect(workflow).toContain("evidence/visual/screenshots/<scenarioId>.png");

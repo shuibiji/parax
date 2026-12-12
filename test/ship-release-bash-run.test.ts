@@ -187,15 +187,21 @@ describe("version queue exit classification", () => {
 test("reruns missing and stale evidence once and reuses fresh success", () => {
     const gate = extractBlock("CHECK_ARGS=(--label");
     const invocation = `LABEL=unit\nTEST_COMMAND='printf x >> "$HOME/runs"'\n${gate}`;
-    for (const [status, runs] of [["MISSING", "x"], ["FRESH", "x"], ["STALE", "xx"]] as const) {
-        if (status === "STALE") {
-            writeFileSync(join(repo, "f.txt"), "changed\n");
-        }
+    /**
+     * 核对凭证状态和累计执行痕迹
+     * @param status 预期凭证状态
+     * @param runs 预期的执行痕迹
+     */
+    function check(status: string, runs: string) {
         const result = shell(invocation);
         expect(result.code, result.err).toBe(0);
         expect(result.out).toContain(`"status":"${status}"`);
         expect(readFileSync(join(home, "runs"), "utf8")).toBe(runs);
     }
+    check("MISSING", "x");
+    check("FRESH", "x");
+    writeFileSync(join(repo, "f.txt"), "changed\n");
+    check("STALE", "xx");
 });
 
 test("blocks a failed rerun and keeps its recorded failure without another run", () => {
@@ -227,7 +233,7 @@ export SUITE_EXIT=7
 rc=0
 bun "$PARAX_ROOT/bin/parax-evidence.ts" run --label "$LABEL" -- "$TEST_COMMAND" || rc=$?
 [ "$rc" -eq 7 ]
-files=("$PARAX_STATE_ROOT"/projects/*/main-evidence.jsonl)
+files=("$PARAX_STATE_ROOT"/projects/*/index.db)
 ledger="\${files[0]}"
 mv "$ledger" "$HOME/older-row"
 mkdir "$ledger"
@@ -247,7 +253,7 @@ rmdir "$ledger"
 (${gate})
 mv "$HOME/older-row" "$ledger"
 (${gate})`);
-    expect(result.err).toContain("EISDIR");
+    expect(result.err).toContain("parax-evidence: warning: unable to open database file");
     expect(result.code).toBe(0);
     expect(result.out).toContain('"status":"MISSING"');
     expect(result.out).toContain('"exit":7');

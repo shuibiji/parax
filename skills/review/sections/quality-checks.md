@@ -365,7 +365,7 @@ If the reviewer reports a checklist read error, fails, or times out, report the 
 ### Record hit rates (for future runs)
 
 After merging, assemble the `checklists` object for this round's ledger record
-(written when the review record is appended to {branch}-reviews.jsonl). Include the gap sweep when it activates, even if its checklist could not be read.
+(written when the review record is appended to `index.db:parax_reviews`). Include the gap sweep when it activates, even if its checklist could not be read.
 - Each completed checklist (including a completed gap sweep) →
   `{ "dispatched": true, "findings": N, "critical": N, "informational": N }`
 - Each SKIPped checklist → `{ "dispatched": false, "reason": "scope" }` (failed scope selection)

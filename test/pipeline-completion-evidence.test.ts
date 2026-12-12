@@ -2,6 +2,9 @@
  * @fileoverview 验证流水线缺失阶段提示和实现完成证据
  */
 import {describe, expect, test} from "bun:test";
+import {existsSync, mkdtempSync, rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {
     confirmedImplementationEvidence,
     recommendsRunningStage,
@@ -35,6 +38,20 @@ describe("pipeline completion evidence", () => {
     const tdd = `${root}/skills/tdd/SKILL.md`;
     const engineering =
         `${root}/skills/checklists/references/engineering.md`;
+
+    test("rejects a whitespace-only evidence command before creating databases", () => {
+        const stateRoot = mkdtempSync(join(tmpdir(), "parax-evidence-"));
+        try {
+            const result = Bun.spawnSync([
+                process.execPath, join(import.meta.dir, "../bin/parax-evidence.ts"), "run", "--label", "unit", "--", " \t ",
+            ], {env: {...process.env, PARAX_STATE_ROOT: stateRoot}});
+            expect(result.exitCode).toBe(2);
+            expect(existsSync(join(stateRoot, "account.db"))).toBe(false);
+            expect(existsSync(join(stateRoot, "projects"))).toBe(false);
+        } finally {
+            rmSync(stateRoot, {recursive: true, force: true});
+        }
+    });
 
     test("a single missing stage report names that stage", () => {
         const missingReview = [

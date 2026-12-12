@@ -58,18 +58,18 @@ QA 与 QA-only 在各自的既有分段中完整承接下表的检查正文，�
 | 直接需求、目标和权限 | 当前请求及本轮已明确的决定 | 必需；说明验证什么、预期结果、环境和允许的副作用 |
 | 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 的规范路径及文件名 | 可选；沿用本轮准确 PLAN_FILE 与完整 PLAN_SNAPSHOT，尚无快照才 `parax-plan.ts read-published <PLAN_FILE>` |
 | CASE | `projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`；命名各部分取自准确 Plan | 可选；与 Plan 报告的普通链接核对，完整校验并映射实际断言 |
-| 工程 QA 清单 | `projects/<slug>/<user>-<branch>-eng-review-test-plan-<datetime>.md` | 可选；按生产者的 `parax-test-plan.ts read <file.md>` 消费，与正式 Plan 分开选择 |
-| Ship QA 清单 | `projects/<slug>/<user>-<branch>-ship-test-plan-<datetime>.md` | 可选；同一 reader 读取准确来源的完整内容，不当工程清单或执行结果 |
+| 工程 QA 清单 | `index.db:parax_test_plans`，`source=eng-review` | 可选；按生产者的 `parax-test-plan.ts read <id>` 消费，与正式 Plan 分开选择 |
+| Ship QA 清单 | `index.db:parax_test_plans`，`source=ship` | 可选；同一 reader 读取准确来源的完整内容，不当工程清单或执行结果 |
 | 设计材料 | 根 DESIGN.md、同一 Plan 的设计节点、选定图片或成品 | 只读适用内容；有批准图时按每屏最终采用行的路径、方向和约束使用 |
 | 代码、配置和项目测试 | 当前仓库、工作树及对应运行环境 | 确定入口、启动方式、断言和修复；源码不充当运行结果 |
 | 旧 QA 基线 | 本项目准确的 finalized run ID | Regression 使用；严格读取并核对，不按 mtime 代选 |
-| 本轮运行 | `projects/<slug>/qa-runs/<uuid>/run.json` | 由 `parax-qa-run.ts` 创建、记录、注释、封存和读回；owner 为 `qa` |
-| 本轮 QA 报告 | 同一 run 的 `report.md` | 初始化时按模板建立，观察及处置发生时更新；使用写入回执，编辑、恢复或展示缺少所需正文时才读原报告，finalize 校验同一报告 |
+| 本轮运行 | `index.db:parax_qa_runs` | 由 `parax-qa-run.ts` 创建、记录、注释、封存和读回；owner 为 `qa` |
+| 本轮 QA 报告 | 运行目录内的 `report.md` 工作稿与同行 `report` 正文 | 初始化时按模板建立，观察及处置发生时更新；使用写入回执，编辑、恢复或展示缺少所需正文时才读原报告，finalize 校验并保存同一报告，后续使用 `report.body` |
 | 执行与视觉证据 | 同一 run 的 `evidence/executions/<record-id>/`、`evidence/visual/` | 消费执行回执与实际证据；Browser、HTTP、项目命令和正式视觉结果分别记录 |
-| QA Ledger | `projects/<slug>/<branch-key>-reviews.jsonl` | 封存并取得合法 currentness 后，`parax-review-log.ts write` 保存并严格读回 `type:"qa"` 行，供 Review 定位运行 |
-| 待办、经验、初始化标记 | 根 TODOS.md；既有经验库；项目 `no-test-bootstrap` | 各用既有接口，不建 QA 专用版本、索引或配置项 |
+| QA Ledger | `index.db:parax_reviews` | 封存并取得合法 currentness 后，`parax-review-log.ts write` 保存并严格读回 `type:"qa"` 行，供 Review 定位运行 |
+| 待办、经验、初始化标记 | 根 TODOS.md；既有经验库；项目配置 `no_test_bootstrap`，恢复提示用 `parax-design.ts audit bootstrap-clear` | 各用既有接口，不建 QA 专用版本、索引或配置项 |
 
-QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行器保存实际命令、退出、断言和证据；Browser 结果单独记录。`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<branch>-evidence.jsonl` 与 `logs/` 属 [Ship Test Run Records](ship-doc.md#test-run-records)：Ship 在自己的项目测试阶段用 `parax-evidence.ts run` 执行并登记，最终验证用 `check` 消费。QA 不读写这份账本；两种记录互不代替。
+QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行器保存实际命令、退出、断言和证据；Browser 结果单独记录。`index.db:parax_test_evidence` 与 `logs/` 属 [Ship Test Run Records](ship-doc.md#test-run-records)：Ship 在自己的项目测试阶段用 `parax-evidence.ts run` 执行并登记，最终验证用 `check` 消费。QA 不读写这份账本；两种记录互不代替。
 
 ## Execution Flow
 
@@ -102,7 +102,7 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
        ├─ 已有适用 TODO check 则沿用；missing 正常略过，读取错误只影响相关待办输入
        ├─ 恢复指定运行 → 先匹配原 run ID、qa owner 及 open 状态，沿用原 Plan 或 null
        ├─ 明确只按直接需求或指定非 Plan 来源运行 → 不发现 Plan，使用 null；已有主要 Plan 时补充材料仍受该 Plan 约束
-       ├─ 工程或 Ship 测试清单 → 同一 read 校验文件名、来源和四节 → 真缺席继续，坏文件停依赖，不自动执行生产者
+       ├─ 工程或 Ship 测试清单 → 用 list 发现候选，按 ID 用 read 校验来源和四节 → 真缺席继续，坏记录停依赖，不自动执行生产者
        ├─ Plan 尚需用户选择／测试清单有多个适用候选 → 按所属规则取得决定；未决定停选择依赖，不覆盖公共 Plan 选择
        ├─ 有准确 Plan → 沿用完整快照 → 独立 CASE／测试清单／每屏最终采用图及文字约束
        │    ├─ CASE 文件和引用都无 → NOT_PROVIDED，按已有要求检查
@@ -235,7 +235,7 @@ QA 执行项目测试时，由本轮 `parax-qa-run.ts record` 的 command 执行
 
 测试准备采用 [Browser and Test Preparation](design-review-doc.md#browser-and-test-preparation) 的检测顺序、内置方案、初始化、验证、CI、文档和独立提交。QA 沿用本项目已知命令；已有测试且命令不明时才确认，确认后当轮使用，仅在获准且可写时记入项目 CLAUDE.md 的 `## Testing`。邻近项目测试用于理解回归证明的习惯，不充当执行结果。
 
-确实没有测试基础时，`parax-design.ts audit bootstrap-status` 查询项目的 `no-test-bootstrap`；已拒绝就跳过初始化。未知运行时明确答复本项目无需测试，或选 Skip，都用同一 `audit bootstrap-decline`；尚未决定保留停点，不跳过其他获准 QA。初始化只在单独批准的范围和宿主允许下执行；失败保留实际测试、诊断和已采取的撤回措施，不计作产品修复或测试通过。
+确实没有测试基础时，`parax-design.ts audit bootstrap-status` 查询项目配置 `no_test_bootstrap`；已拒绝就跳过初始化。用户要恢复提示时运行 `parax-design.ts audit bootstrap-clear`，只清除该标记。未知运行时明确答复本项目无需测试，或选 Skip，都用同一 `audit bootstrap-decline`；尚未决定保留停点，不跳过其他获准 QA。初始化只在单独批准的范围和宿主允许下执行；失败保留实际测试、诊断和已采取的撤回措施，不计作产品修复或测试通过。
 
 Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)；正常无结果略过，实际错误保留原诊断及此前成功结果。随后按下文只读检查 TODO，再选择本轮输入。
 
@@ -274,9 +274,9 @@ Browser 与测试准备完成后执行 [Prior Learnings](scripts/resolvers/gen-p
 
 ### Test Plan Context
 
-测试清单回答到哪里、检查什么、应观察到什么，不代替 Plan、CASE、测试代码或执行结果。工程来源引用 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact)，Ship 来源引用 [Ship Test Plan Artifact](ship-doc.md#ship-test-plan-artifact)。两种来源共用同一正式 reader 和四节结构，不在 QA 再定义 schema；reader 校验规范文件名与 generatedBy 一致，保留原文件名和来源。
+测试清单回答到哪里、检查什么、应观察到什么，不代替 Plan、CASE、测试代码或执行结果。工程来源引用 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact)，Ship 来源引用 [Ship Test Plan Artifact](ship-doc.md#ship-test-plan-artifact)。两种来源共用同一正式 reader 和四节结构，不在 QA 再定义 schema；reader 校验来源、分支、仓库、生成日期与正文一致，保留清单 ID 和来源。
 
-显式选定的准确路径优先，其次用本轮工程评审、Autoplan 或 Ship 已交付的路径；已有同一清单仍适用的完整 reader 结果就沿用。只有没有指定或携带来源时才发现本项目两类候选，用同一 reader 结合仓库、入口、预期和当前任务判断。唯一相关才采用；多个相关由用户选择。某个可选候选读错就报原错并继续其余候选，选定的必需清单读错只停依赖项。
+显式选定的 ID 优先，其次用本轮工程评审、Autoplan 或 Ship 已交付的 `path` 主键；已有同一清单仍适用的完整 reader 结果就沿用。只有没有指定或携带来源时才用 `parax-test-plan.ts list` 发现本项目两类候选，用同一 reader 结合仓库、入口、预期和当前任务判断。唯一相关才采用；多个相关由用户选择。某个可选候选读错就报原错并继续其余候选，选定的必需清单读错只停依赖项。
 
 结合完整 Plan 消费 Affected Pages/Routes、Key Interactions to Verify、Edge Cases、Critical Paths。API、CLI、后台任务和库使用真实入口，不虚构点击和页面。旧内容与当前要求不符时指出具体条目，不让旧清单覆盖新需求。
 
@@ -296,7 +296,7 @@ HTML 成品只有用户指定或明确选择后，才用 finalized read 消费�
 
 ## Initialize and Execute
 
-首次使用 QA runtime 时读 help 一次。使用既有命令提供的字段、回执和运行目录，不手写 run.json；操作真失败报原错，只停依赖该结果的步骤。
+首次使用 QA runtime 时读 help 一次。使用既有命令提供的字段、回执和运行目录，不直接写库；操作真失败报原错，只停依赖该结果的步骤。
 
 冻结本次选定范围、断言、依赖、目标、版本、基线和许可；按 [Inputs and Recovery](scripts/resolvers/gen-qa-methodology.md#inputs-and-recovery) 沿用已选 owner=qa 的 open run 与当前执行记录，未选时用仍适用的有效列表，没有才 list。列表或所需读取失败保留诊断，只停依赖，不作无候选；成功且无匹配项才 init；用 `init.runDir`、`init.run.runId` 在同一目录建立报告。创建结果不明且续做、交付或重试需要时才依原依据核实。确认未创建才重试 init。工作输入放仓库外私有位置。
 
@@ -411,7 +411,7 @@ Console 无错误为 100 分，1 至 3 条为 70 分，4 至 10 条为 40 分，
 
 ### Fixed Report
 
-初始化时使用同一固定模板建立 `# QA Report` 和以下八个二级章节。报告内容随检查和处置更新到对应正文、表格或三级标题；open 阶段只写已知事实和未完成事项，最终状态按实际封存结果填写。run.json 仍使用既有字段和状态。
+初始化时使用同一固定模板建立 `# QA Report` 和以下八个二级章节。报告内容随检查和处置更新到对应正文、表格或三级标题；open 阶段只写已知事实和未完成事项，最终状态按实际封存结果填写。`report.md` 供编辑和恢复使用，正式报告取自已封存行。
 
 | Fixed section | Required content |
 |---|---|
@@ -424,7 +424,7 @@ Console 无错误为 100 分，1 至 3 条为 70 分，4 至 10 条为 40 分，
 | Deferred Work | deferred 问题数量、延期原因、真实 TODO ID、Add/Skip 或尚未完成处置；没加就说明没加 |
 | Final Status | open 阶段说明停点、未完成事项和当前结果，不宣告整轮通过；封存前按必需终态准备首个正文值，封存后与回执核对： PASS/FAIL/UNVERIFIED，随后解释剩余问题、限制和适用页面分数变化，给可供 PR 使用的一句真实摘要但不创建 PR |
 
-read/list 只读，不创建锁或目录。run.json 使用无 NUL 的 UTF-8 JSON，按字段闭集和关联关系校验，键序和排版自由。报告使用非空、无 NUL 的 UTF-8 常规文件，接受 LF、CRLF 和末尾空行或无末尾换行。写接口加锁并原子替换；恢复时不同路径的暂存报告须与已安装内容一致。读取时核对附件和报告字节数。
+`read/list` 只读，缺库时不建库。`parax_qa_runs.id` 取 runId，初始化必填 `commit_sha` 和 `source_dirty`，`details_json` 保存脱敏目标、执行和处置等结构化明细。`report` 初始为 `NULL`。工作稿为非空、无 NUL 的 UTF-8 常规文件，接受 LF、CRLF 和末尾空行或无末尾换行。封存事务同时写入报告正文、最终来源、结果和时间；重复封存核对原正文。视觉比较取同行 `visual_comparison_json`，截图与 `result.json` 留在 `projects/<slug>/qa-runs/<uuid>/evidence/`。
 
 固定结构和机器终态由 TS 校验，模型负责正文语义。open 报告记录实际进度；封存时八节齐全，Final Status 与真实终态一致。展示实际结果和证据，不用路径代替正文。
 
@@ -444,7 +444,7 @@ stash 后失败、中断或取消时保留准确停点、已有结果及工作�
 
 current=false 保留原因，不作为当前通过；代码或输入改变后重新核对。补充输入是否仍适用还要核对内容，不新增身份字段。调用成功和本次实际状态分别保留，如实登记返回值。
 
-通过现有 `parax-review-log.ts write` 写真实 type=qa 行：owner=qa，run_id 来自本轮命令，qa_result 为实际终态，status 按 PASS→clean、FAIL→issues、UNVERIFIED→unverified 映射；unverified 从必需且仍为终态的 UNVERIFIED 记录计算，current 用实际结果。有 Plan 只给准确 basename，没有 Plan 省略整个 plan 字段，不写 plan:none。时间和提交由 writer 取得，不让模型编写正式 JSONL。
+通过现有 `parax-review-log.ts write` 写真实 type=qa 行：owner=qa，run_id 来自本轮命令，qa_result 为实际终态，status 按 PASS→clean、FAIL→issues、UNVERIFIED→unverified 映射；unverified 从必需且仍为终态的 UNVERIFIED 记录计算，current 用实际结果。有 Plan 只给准确 basename，没有 Plan 省略整个 plan 字段，不写 plan:none。时间和提交由 writer 取得，不让模型编写正式评审记录。
 
 writer 在写入时严格读回，QA 沿用回执核对准确 run_id 与实际业务字段。保存未明且后续需要时，依 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 在原分支用 `parax-review-log.ts read --branch` 核对本次运行、原提交、Plan（如有）及完整字段；保留原错和正式产物，只补确认未完成的消费。经验保存错误按 [Capture Learnings](scripts/resolvers/gen-capture-learnings.md) 报错，跳过该条并继续交接。
 
@@ -480,12 +480,12 @@ Ship 自己发起 owner=ship 的有界验证，不把本轮 owner=qa 改名复�
 | 材料损坏／冲突／预期未定 | 停相关依赖 | 报准确错误，交回所属方或等待决定 | 不当缺席、不换最新、不造 reader |
 | CASE 真缺席 | 继续已有要求 | 文件及引用都无，NOT_PROVIDED | 不声称正式 CASE 覆盖 |
 | CASE 存在／报告未收尾／引用错误 | 文件存在就读取，坏引用或内容停止 | 独立文件、准确链接、完整批准图集合；报告未收尾不忽略已存文件 | 每场景每个 Then 对应实际断言，不把读取错误当缺席 |
-| 工程或 Ship 测试清单缺席／存在／坏文件或来源不符 | 从已有要求检查／消费／停依赖 | 同一 read 校验准确来源、路径、四节内容并核对相关性 | 不误当 Plan 或执行结果，不代写、改名、加绑定字段或强制执行生产者 |
+| 工程或 Ship 测试清单缺席／存在／坏记录或来源不符 | 从已有要求检查／消费／停依赖 | 同一 read 校验准确来源、ID、四节内容并核对相关性 | 不误当 Plan 或执行结果，不代写、改名、加绑定字段或强制执行生产者 |
 | 测试清单需要修订 | 按generatedBy交实际生产者 | 工程来源交工程评审；Ship来源先交接，完整Ship另需明确请求 | 返回准确新路径后核对输入并按运行规则恢复 |
 | 每屏有多组批准图／设计缺席／缺图 | 用正式 Plan 每屏最终采用行，保留准确 PNG、方向与备注 | 选定图缺失只影响依赖图片的检查，不用同屏其他组替代 | 不造批准、截图或视觉通过 |
 | 选定成品／历史报告 | 只作适用来源及线索 | 严格 reader 和实际源码／正文 | 不当本轮运行证据 |
 | 认证可达／受阻 | 用真实会话或等待 | handoff/resume 和实际落点 | 不读凭证，不假定成功 |
-| 浏览器及项目测试已执行／适用但未运行 | 各边界按本轮证据分别记录 | 实际断言成立 PASS、不成立 FAIL，未执行保留原因 UNVERIFIED | `record` 成功指已保存；Ship 的 `<branch>-evidence.jsonl` 不参与 QA 判定 |
+| 浏览器及项目测试已执行／适用但未运行 | 各边界按本轮证据分别记录 | 实际断言成立 PASS、不成立 FAIL，未执行保留原因 UNVERIFIED | `record` 成功指已保存；Ship 的 `parax_test_evidence` 不参与 QA 判定 |
 | 不可执行／不适用 | UNVERIFIED／NOT_APPLICABLE 分开 | 实际原因和 scope | 不用不适用掩盖必需未执行 |
 | Full 逐页检查／Quick／不适用或受阻 | 完整逐项操作／核心冒烟／说明真实范围与限制 | Page Exploration Checklist 的表单边界、导航、状态、响应式和认证等实际动作 | 已获准范围内执行，适用但受阻为未验证，不用正常流程代表边界覆盖 |
 | 实际页面交互／console 读取失败 | 所有阶段每次交互后检查；失败保留限制 | 用既有 Browser console 读取，保存本次新增错误及对应动作；读取失败按已有证据规则处理 | 初测、复现确认、修复复测都执行，不等阶段结束，不因页面未显示错误就忽略 JS 错误，不把读取失败当无错误 |

@@ -2,6 +2,7 @@
  * @fileoverview 验证视觉对比 CLI 的初始化、比较和定稿
  */
 import {seedPlan, seedCase} from "./helpers/artifact-handoff.ts";
+import {createQaRun} from "../lib/qa-artifact";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -48,6 +49,12 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
     mkdirSync(join(root, "tmp"));
     writeFileSync(imagePath, PNG_A);
     writePlan(stateRoot, planPath, imagePath, "Then the summary cards are visible");
+    createQaRun({
+        stateRoot, slug: "owner-repo", runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
+        plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []},
+        source: {commit: "c".repeat(40), dirty: false, targetRevision: null},
+        requestedTarget: "dashboard", scopeLabels: ["visual"], baselineRunId: null,
+    });
     return {root, stateRoot, planPath, imagePath};
 }
 
@@ -98,7 +105,7 @@ function command(
             VISUAL_COMPARISON_RUN_DIR: runDir,
             VISUAL_COMPARISON_PLAN_FILE: fx.planPath,
             VISUAL_COMPARISON_OWNER_TYPE: "qa",
-            VISUAL_COMPARISON_OWNER_ID: "dashboard-run",
+            VISUAL_COMPARISON_OWNER_ID: "10000000-0000-4000-8000-000000000001",
             VISUAL_COMPARISON_COMMIT: "c".repeat(40),
             VISUAL_COMPARISON_DIRTY: "false",
             ...extra,
@@ -159,7 +166,7 @@ describe("visual comparison CLI", () => {
 
     test("rejects a Design Review owner while keeping QA initialization", () => {
         const fx = fixture();
-        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/dashboard-run/evidence/visual");
+        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
         const rejected = command(fx, "init", runDir, {VISUAL_COMPARISON_OWNER_TYPE: "design-review"});
         expect(rejected.exitCode).not.toBe(0);
         expect(rejected.stderr?.toString() ?? "").toContain("VISUAL_COMPARISON_OWNER_TYPE must be qa");
@@ -170,7 +177,7 @@ describe("visual comparison CLI", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
-            "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
+            "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
         );
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");
@@ -186,27 +193,38 @@ describe("visual comparison CLI", () => {
         expect(command(fx, "finalize", runDir).exitCode).toBe(0);
     });
 
-    test("checks screenshot ownership, format, bounds and viewport before calling Codex", () => {
+    /**
+     * 准备独立的截图目录和 Codex 调用记录
+     */
+    function screenshotFixture() {
         const fx = fixture();
-        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/dashboard-run/evidence/visual");
+        const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");
         mkdirSync(join(runDir, "screenshots"));
         const fake = fakeCodex(fx.root, "", 9);
         const env = {PATH: fake.bin, FAKE_CODEX_ARGS: fake.argsPath, VISUAL_COMPARISON_SCENARIO_ID: "S1",
             VISUAL_COMPARISON_TARGET_PATH: fx.imagePath, VISUAL_COMPARISON_SCREENSHOT: screenshot};
-        const oversized = Buffer.from(PNG_B);
-        oversized.writeUInt32BE(2001, 16);
-        for (const [path, data] of [[join(fx.root, "outside.png"), PNG_B], [screenshot, Buffer.from("invalid image")],
-            [screenshot, oversized]] as const) {
-            writeFileSync(path, data);
-            const invalid = command(fx, "compare", runDir, {...env, VISUAL_COMPARISON_SCREENSHOT: path});
-            expect(invalid.exitCode).toBe(3);
-            expect(invalid.stdout!.toString()).toBe("");
-            expect(invalid.stderr!.toString()).not.toBe("");
-            expect(existsSync(fake.argsPath)).toBe(false);
+        return {fx, runDir, screenshot, fake, env};
+    }
+
+    test.each(["outside", "invalid", "oversized"])("rejects an %s screenshot before calling Codex", (kind) => {
+        const {fx, runDir, screenshot, fake, env} = screenshotFixture();
+        const path = kind === "outside" ? join(fx.root, "outside.png") : screenshot;
+        const data = kind === "invalid" ? Buffer.from("invalid image") : Buffer.from(PNG_B);
+        if (kind === "oversized") {
+            data.writeUInt32BE(2001, 16);
         }
-        rmSync(screenshot);
+        writeFileSync(path, data);
+        const invalid = command(fx, "compare", runDir, {...env, VISUAL_COMPARISON_SCREENSHOT: path});
+        expect(invalid.exitCode).toBe(3);
+        expect(invalid.stdout!.toString()).toBe("");
+        expect(invalid.stderr!.toString()).not.toBe("");
+        expect(existsSync(fake.argsPath)).toBe(false);
+    });
+
+    test("checks screenshot links and viewport before calling Codex", () => {
+        const {fx, runDir, screenshot, fake, env} = screenshotFixture();
         symlinkSync(join(runDir, "targets", "S1.png"), screenshot);
         const linked = command(fx, "compare", runDir, env);
         expect(linked.exitCode).toBe(3);
@@ -227,7 +245,7 @@ describe("visual comparison CLI", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
-            "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
+            "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
         );
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");
@@ -259,7 +277,7 @@ describe("visual comparison CLI", () => {
         const fx = fixture();
         const runDir = join(
             fx.stateRoot,
-            "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
+            "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
         );
         init(fx, runDir);
         const screenshot = join(runDir, "screenshots", "S1.png");

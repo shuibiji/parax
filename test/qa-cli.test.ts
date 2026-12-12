@@ -7,7 +7,9 @@ import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync}
 import {tmpdir} from "node:os";
 import {basename, dirname, join} from "node:path";
 
-import {parseQaRunArgv} from "../bin/parax-qa-run.ts";
+import {readQaRun} from "../lib/qa-artifact";
+import {readVisualComparisonArtifact} from "../lib/design-visual-comparison";
+import {withProjectDb} from "../lib/db";
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 
@@ -123,19 +125,17 @@ function formalInputs(fx: ReturnType<typeof fixture>) {
 
 describe("QA run CLI", () => {
     test("parses only the closed command surface", () => {
-        expect(parseQaRunArgv(["help"])).toEqual({ok: true, command: "help"});
-        expect(parseQaRunArgv(["--help"])).toEqual({ok: true, command: "help"});
-        expect(parseQaRunArgv(["-h"])).toEqual({ok: true, command: "help"});
-        expect(parseQaRunArgv(["init"])).toEqual({ok: true, command: "init"});
-        expect(parseQaRunArgv(["record"])).toEqual({ok: true, command: "record"});
-        expect(parseQaRunArgv(["annotate"])).toEqual({ok: true, command: "annotate"});
-        expect(parseQaRunArgv(["finalize"])).toEqual({ok: true, command: "finalize"});
-        expect(parseQaRunArgv(["read"])).toEqual({ok: true, command: "read"});
-        expect(parseQaRunArgv(["list"])).toEqual({ok: true, command: "list"});
-        expect(parseQaRunArgv(["check-current"])).toEqual({ok: true, command: "check-current"});
-        expect(parseQaRunArgv(["discard"])).toEqual({ok: true, command: "discard"});
-        expect(parseQaRunArgv(["unknown"])).toMatchObject({ok: false});
-        expect(parseQaRunArgv(["init", "extra"])).toMatchObject({ok: false});
+        const fx = fixture();
+        const help = cli(fx, ["help"]);
+        expect(help.exitCode).toBe(0);
+        expect(cli(fx, ["-h"]).stdout!.toString()).toBe(help.stdout!.toString());
+        expect(cli(fx, ["--help"]).stdout!.toString()).toBe(help.stdout!.toString());
+        expect(Object.keys(JSON.parse(help.stdout!.toString()).commands)).toEqual([
+            "help", "init", "record", "annotate", "finalize", "read", "list", "check-current", "discard",
+        ]);
+        expect(cli(fx, ["unknown"]).exitCode).toBe(2);
+        expect(cli(fx, ["init", "extra"]).exitCode).toBe(2);
+        expect(existsSync(fx.stateRoot)).toBe(false);
     });
 
     test("prints exact machine-readable input contracts without run state", () => {
@@ -184,7 +184,7 @@ describe("QA run CLI", () => {
         expect(initialized.exitCode, initialized.stderr?.toString() ?? "").toBe(0);
         const created = JSON.parse(initialized.stdout?.toString() ?? "") as {runDir: string};
         expect(created.runDir).toContain("/qa-runs/");
-        expect(readFileSync(join(created.runDir, "run.json"), "utf8")).not.toContain("secret");
+        expect(JSON.stringify(readQaRun(created.runDir))).not.toContain("secret");
 
         const recorded = cli(fx, ["record"], {
             type: "execute",
@@ -242,7 +242,7 @@ describe("QA run CLI", () => {
         expect(first.exitCode, first.stderr!.toString()).toBe(0);
         expect(JSON.parse(first.stdout!.toString()).status).toBe("PASS");
         expect(first.stdout!.toString()).not.toContain("fixture-secret");
-        const stored = readFileSync(join(runDir, "run.json"), "utf8");
+        const stored = JSON.stringify(readQaRun(runDir));
         expect(stored).not.toContain("fixture-secret");
         expect(JSON.parse(stored).source.dirty).toBe(true);
         const retry = cli(sub, ["record"], {type: "execute", spec}, env);
@@ -263,7 +263,7 @@ describe("QA run CLI", () => {
         }}, {QA_RUN_DIR: runDir});
         expect(result.exitCode).toBe(1);
         expect(result.stderr!.toString()).toContain("checkout mutation detected");
-        expect(JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")).executions).toEqual([]);
+        expect(readQaRun(runDir).executions).toEqual([]);
     });
 
     test("records an advisory failure without granting repair or sealing an optional-only run", () => {
@@ -376,11 +376,11 @@ describe("QA run CLI", () => {
         writeFileSync(report, qaReport(status));
         const finalized = cli(fx, ["finalize"], undefined, {QA_RUN_DIR: created.runDir, QA_REPORT: report});
         expect(finalized.exitCode, finalized.stderr?.toString() ?? "").toBe(exitCode);
-        expect(JSON.parse(finalized.stdout?.toString() ?? "")).toMatchObject({state: "finalized", overall: status, report: {path: report}});
+        expect(JSON.parse(finalized.stdout?.toString() ?? "")).toMatchObject({state: "finalized", overall: status, report: {path: `parax-qa://${basename(created.runDir)}/report`, body: qaReport(status)}});
         const read = cli(fx, ["read"], undefined, {QA_RUN_DIR: created.runDir});
         expect(read.exitCode, read.stderr?.toString() ?? "").toBe(0);
         expect(JSON.parse(read.stdout?.toString() ?? "")).toMatchObject({state: "finalized", overall: status});
-        expect(readFileSync(report, "utf8")).toBe(qaReport(status));
+        expect(JSON.parse(read.stdout!.toString()).report.body).toBe(qaReport(status));
     });
 
     test("derives and validates exact Plan, CASE, and Design identities", () => {
@@ -559,10 +559,8 @@ Then the approved dashboard is visible
         };
         expect(record.status).toBe("PASS");
         expect(record.evidence.map((item) => item.kind)).toEqual(["execution", "visual"]);
-        expect(record.evidence[1]!.path).toBe(join(
-            created.runDir, "evidence", "visual", "visual-comparisons.json",
-        ));
-        expect(JSON.parse(readFileSync(record.evidence[1]!.path, "utf8"))).toMatchObject({
+        expect(record.evidence[1]!.path).toBe(`parax-qa://${basename(created.runDir)}/visual`);
+        expect(readVisualComparisonArtifact(join(created.runDir, "evidence", "visual"))).toMatchObject({
             owner: {type: "qa"},
             status: "finalized",
             overall: "PASS",
@@ -667,18 +665,20 @@ Then the approved dashboard is visible
         }, {QA_RUN_DIR: created.runDir});
         expect(recorded.exitCode, recorded.stderr?.toString() ?? "").toBe(0);
 
-        const annotations = [
-            {kind: "supersede", value: {executionId: "service-red"}},
-            {kind: "issue", value: {id: "wrong-result", executionId: "service-red", summary: "Wrong result", disposition: "fixed"}},
-            {kind: "fix", value: {issueId: "wrong-result", summary: "Correct result", files: ["src/service.ts"]}},
-            {kind: "regression", value: {issueId: "wrong-result", command: "bun test service", status: "RED", executionId: "service-red"}},
-            {kind: "todo", value: {issueId: "wrong-result", id: "todo-1", status: "pending-ship"}},
-            {kind: "commit", value: {issueId: "wrong-result", commit: "d".repeat(40)}},
-        ];
-        for (const annotation of annotations) {
+        /**
+         * 提交一条注记并核对写入结果
+         * @param annotation 注记内容
+         */
+        function annotate(annotation: unknown) {
             const result = cli(fx, ["annotate"], annotation, {QA_RUN_DIR: created.runDir});
             expect(result.exitCode, result.stderr?.toString() ?? "").toBe(0);
         }
+        annotate({kind: "supersede", value: {executionId: "service-red"}});
+        annotate({kind: "issue", value: {id: "wrong-result", executionId: "service-red", summary: "Wrong result", disposition: "fixed"}});
+        annotate({kind: "fix", value: {issueId: "wrong-result", summary: "Correct result", files: ["src/service.ts"]}});
+        annotate({kind: "regression", value: {issueId: "wrong-result", command: "bun test service", status: "RED", executionId: "service-red"}});
+        annotate({kind: "todo", value: {issueId: "wrong-result", id: "todo-1", status: "pending-ship"}});
+        annotate({kind: "commit", value: {issueId: "wrong-result", commit: "d".repeat(40)}});
         const unknown = cli(fx, ["annotate"], {kind: "unknown", value: {}}, {QA_RUN_DIR: created.runDir});
         expect(unknown.exitCode).not.toBe(0);
         expect(unknown.stderr?.toString() ?? "").toMatch(/annotation|unknown/i);
@@ -693,40 +693,36 @@ Then the approved dashboard is visible
         });
     });
 
-    test("fails closed for incomplete or malformed QA run candidates", () => {
+    test("rejects invalid scope labels before creating storage", () => {
         const fx = fixture();
         const empty = cli(fx, ["list"], undefined, {SLUG: "", PARAX_PROJECT_SLUG: ""});
         expect(empty.exitCode, empty.stderr?.toString() ?? "").toBe(0);
         expect(JSON.parse(empty.stdout?.toString() ?? "")).toEqual({runs: []});
         expect(existsSync(fx.stateRoot)).toBe(false);
 
-        const runDir = join(
-            fx.stateRoot,
-            "projects",
-            "owner-repo",
-            "qa-runs",
-            crypto.randomUUID(),
-        );
-        mkdirSync(runDir, {recursive: true});
-        const incomplete = cli(fx, ["list"]);
-        expect(incomplete.exitCode).not.toBe(0);
-        expect(incomplete.stdout?.toString() ?? "").toBe("");
-        expect(incomplete.stderr?.toString() ?? "").toMatch(/incomplete|run\.json/i);
+        const invalid = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["bad scope"]});
+        expect(invalid.exitCode).toBe(1);
+        expect(existsSync(fx.stateRoot)).toBe(false);
+    });
 
-        writeFileSync(join(runDir, "run.json"), "{}\n");
-        for (const command of ["list", "read", "check-current", "finalize"]) {
-            const env: Record<string, string> = command === "list"
-                ? {}
-                : {
-                    QA_RUN_DIR: runDir,
-                    QA_REPORT: join(fx.stateRoot, "staged-report.md"),
-                };
-            const result = cli(fx, [command], undefined, env);
-            expect(result.exitCode).not.toBe(0);
-            expect(result.stdout?.toString() ?? "").toBe("");
-            expect(result.stderr?.toString() ?? "").toMatch(/QA run|schema|run\.json/i);
-        }
-        expect(readFileSync(join(runDir, "run.json"), "utf8")).toBe("{}\n");
+    test.each(["list", "read", "check-current", "finalize"])("%s rejects a malformed QA row", (command) => {
+        const fx = fixture();
+        const init = cli(fx, ["init"], {owner: "qa", requestedTarget: "check", scopeLabels: ["cli"]});
+        const {runDir} = JSON.parse(init.stdout!.toString());
+        withProjectDb(fx.stateRoot, "owner-repo", (db) => {
+            db.run("UPDATE parax_qa_runs SET details_json = '{}' WHERE id = ?", [basename(runDir)]);
+        });
+        const env: Record<string, string> = command === "list"
+            ? {}
+            : {
+                QA_RUN_DIR: runDir,
+                QA_REPORT: join(fx.stateRoot, "staged-report.md"),
+            };
+        const result = cli(fx, [command], undefined, env);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.stdout?.toString() ?? "").toBe("");
+        expect(result.stderr?.toString() ?? "").toMatch(/QA run|schema/i);
+        expect(() => readQaRun(runDir)).toThrow(/invalid QA run/);
     });
 
     test("lists open recovery candidates and discards only the exact open run", () => {

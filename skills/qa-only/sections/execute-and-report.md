@@ -77,7 +77,7 @@ bun "${PARAX_ROOT}/bin/parax-qa-run.ts" list
 
 The list command must exit zero before its JSON is used. A validated empty runs array means no QA run exists.
 If list fails or its response is invalid, report the original diagnostic and pause dependent selection and
-initialization; do not treat the result as empty. Never read run.json directly or recover partial fields.
+initialization; do not treat the result as empty. Use the QA CLI to read the project database; never recover partial fields.
 
 Multiple recoverable candidates require exact selection if none has been chosen; never choose by recency or mtime.
 Resume only the selected open run for this owner and its frozen inputs. If none matches, follow the new-run steps below.
@@ -165,7 +165,7 @@ submit a subset, resize or substitute the approved image.
 each CASE marker. Save each screenshot at `$QA_RUN_DIR/evidence/visual/screenshots/<scenarioId>.png`
 with the exact scenario ID and case. Use the marker's frozen approved image as `sourcePath`. Submit the
 complete mapping in one visual spec. Only reference a finalized comparison when the actual result confirms
-that `evidence/visual/visual-comparisons.json` was sealed. If comparison already started, use its actual result or,
+that `parax_qa_runs.visual_comparison_json` was sealed. If comparison already started, use its actual result or,
 if uncertain and needed for recovery or delivery, follow the original record; do not create a second record for that attempt.
 For example, if init selected `dashboard` in `scopeLabels` and the CASE names one target:
 
@@ -214,7 +214,7 @@ Use the original report for edits, recovery and display. QA-only reports its obs
 
 After all selected checks and authorized dispositions, complete the same report.md: identity and actual
 ending commit, target, Plan/CASE, coverage, executions, evidence, findings, fixes and deferred work.
-If a baselineRunId was selected, use the selected finalized run from list or read and its report as needed.
+If a baselineRunId was selected, use the selected finalized run from list or read and its `report.body` as needed.
 Compare the same requirements and comparable boundaries by content and evidence. Put fixed, new, persistent
 and unverified findings and any comparable page score change in this report's Fixes and Regression section.
 Reuse available results; with no selected baseline skip the comparison. If the selected baseline cannot be
@@ -239,7 +239,7 @@ matching the finalize exit: 0/PASS, 2/FAIL or 3/UNVERIFIED. If the command was r
 write, retain the diagnostic and independent results without inferring the run's state. A missing, invalid
 or mismatched reply does not establish a sealed result. Read the exact run only if the outcome is uncertain
 and delivery or a retry depends on it. Retain the original run directory and report path, the report, evidence and any diagnostic.
-Confirmed finalized stays sealed; deliver its actual result. Confirmed open means complete only unfinished
+Confirmed finalized stays sealed; use its `report.body` from the project database and deliver its actual result. Confirmed open means complete only unfinished
 steps. If the state is unreadable or uncertain, leave dependent delivery unconfirmed. Never reopen the run
 or create another report.
 

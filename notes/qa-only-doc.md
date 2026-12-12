@@ -37,13 +37,13 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | 直接需求、目标、范围和许可 | 当前请求与本轮准确决定 | 必需；确定实际预期、环境及副作用边界 |
 | 正式 Plan | 生产者的规范项目路径与文件名 | 可选；`parax-plan.ts read-published` 返回完整九字段 |
 | 独立 CASE | `projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md` | 从准确 Plan 文件名取得身份，核对普通链接及完整 approvedMockups |
-| 工程 QA 清单 | `projects/<slug>/<user>-<branch>-eng-review-test-plan-<datetime>.md` | 经生产者 `parax-test-plan.ts read <file.md>` 读取四节内容 |
-| Ship QA 清单 | `projects/<slug>/<user>-<branch>-ship-test-plan-<datetime>.md` | 同一 read 校验来源、规范文件名及完整四节；实际结果取自本轮执行 |
+| 工程 QA 清单 | `index.db:parax_test_plans`，`source=eng-review` | 经生产者 `parax-test-plan.ts read <id>` 读取四节内容 |
+| Ship QA 清单 | `index.db:parax_test_plans`，`source=ship` | 同一 read 校验来源、元数据及完整四节；实际结果取自本轮执行 |
 | 设计与选定历史材料 | 根 DESIGN.md、Plan 图片、成品、报告、旧 QA run | 各用所属 reader，按实际相关性消费 |
 | 当前 checkout | 实际仓库、HEAD、工作树和 Git 状态 | 读取现有工作作为本轮起点，并保持该状态 |
-| 本轮运行与报告 | `projects/<slug>/qa-runs/<uuid>/run.json`、同目录 `report.md` | owner=qa-only；初始化创建报告、持续更新、最后封存同一路径 |
+| 本轮运行与报告 | `index.db:parax_qa_runs` 的 `report` 与运行目录下的 `report.md` 工作稿 | owner=qa-only；初始化创建报告、持续更新、封存后用 `read` 回执的 `report.body` |
 | 永久证据 | 同一 run 的 `evidence/executions/`、`evidence/visual/` | 实际结果、脱敏输出和本轮图片 |
-| QA Ledger | 项目目录的 `<branch-key>-reviews.jsonl` | 封存且有合法 currentness 后用现有 writer 写 type=qa、owner=qa-only |
+| QA Ledger | `index.db:parax_reviews` | 封存且有合法 currentness 后用现有 writer 写 type=qa、owner=qa-only |
 | TODO 与经验 | 根 TODOS.md 的 check 返回；既有经验接口 | TODO 只读，经验按既有规则检索和保存 |
 
 ## Execution Flow
@@ -170,7 +170,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 | 独立 CASE 文件与引用都无 | NOT_PROVIDED，继续验证已有要求，不声称正式 CASE 覆盖 |
 | 独立 CASE 存在／报告未收尾 | 从准确 Plan 推出对应 CASE 路径，使用已有完整正文和核对结果，缺少则读全；核对普通链接、结构和同一 Plan 的完整 approvedMockups，每个场景、每个 Then 对应真实断言 |
 | 绑定 Plan 的 CASE 错链、引用目标丢失、不可读或校验失败 | `parax-qa-run.ts init` 报告原错，不创建正式 QA 运行目录。保留所选 Plan；主会话只报告无需正式运行目录的独立检查结果。核对图片关联时使用完整批准图集合 |
-| 工程或 Ship 清单存在／多候选／缺席 | 指定路径或本轮交接优先，沿用该清单有效完整 reader 结果。reader 校验规范文件名和 generatedBy，并核对实际相关性；发现中的坏候选报原错再看其余；多个相关候选尚未选定才问，选定必需清单读错只停依赖项；没有相关清单则继续 |
+| 工程或 Ship 清单存在／多候选／缺席 | 指定 ID 或本轮交接优先，缺席才用 `parax-test-plan.ts list` 发现候选，沿用该清单有效完整 reader 结果。reader 核对来源列和 generatedBy，并核对实际相关性；发现中的坏候选报原错再看其余；多个相关候选尚未选定才问，选定必需清单读错只停依赖项；没有相关清单则继续 |
 | 根设计系统／Plan 设计 | `DESIGN_SYSTEM_POLICY:consumer` 只读适用根文件与同一 Plan 节点；根文件真缺席可继续，坏文件停相关依赖 |
 | Plan 批准图缺失 | 无正式 CASE 时跳过正式比较，缺图屏的视觉要求记 `UNVERIFIED`；正式 CASE 缺必需映射时整组视觉比较记 `UNVERIFIED`，无必需映射则略过正式比较。文字和行为照常检查 |
 | 明确选定 HTML／Design Review 报告 | 经 finalized read／audit report-read 读取真实源码或正文，只作预期材料或问题线索 |
@@ -186,7 +186,7 @@ QA 与 QA-only 都可以独立运行，可以没有 Plan。只报告请求使用
 
 首次 runtime 调用前读一次 help，使用真实命令和字段。按 [Inputs and Recovery](scripts/resolvers/gen-qa-methodology.md#inputs-and-recovery) 沿用本次已选的准确 open run 与当前记录，未选则使用已有有效列表，缺列表才 list。多项匹配且尚未决定才选；列表失败保留原错，不当空列表。只恢复同 owner、需求、Plan／CASE／Design、目标及版本、基线、范围和 checkout 均匹配的运行。指定 open run 的 Plan 来源在输入阶段已沿用，不重新选择；从原停点继续，只补缺少的记录或原报告内容。新检查无匹配 open 时建 owner=qa-only 的新运行；同轮已封存且只余收尾直接续未完成的消费。
 
-新建使用 `init.runDir`、`init.run.runId`，按 [Fixed Report](qa-doc.md#fixed-report) 在同一目录建八节 report.md。创建结果未明且后续需要运行身份时，按本次准确输入核对已有列表，必要时读准确记录；确认未创建才重试。已创建且尚未执行，首次报告还没开始写或写入确认未保存时仅在原目录补建。其他恢复缺所需正文时读原报告，损坏、缺失或读错保留诊断，不覆盖。临时输入放仓库外私有位置，run.json 由既有命令维护。
+新建使用 `init.runDir`、`init.run.runId`，按 [Fixed Report](qa-doc.md#fixed-report) 在同一目录建八节 report.md。创建结果未明且后续需要运行身份时，按本次准确输入核对已有列表，必要时读准确记录；确认未创建才重试。已创建且尚未执行，首次报告还没开始写或写入确认未保存时仅在原目录补建。其他恢复缺所需正文时读原报告，损坏、缺失或读错保留诊断，不覆盖。临时输入放仓库外私有位置，运行行由 QA 命令维护。
 
 ### Phase 2 Authenticate
 

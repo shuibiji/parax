@@ -42,15 +42,15 @@ describe("QA consumers", () => {
             expect(body).toContain("The list command must exit zero before its JSON is used");
             expect(body).toContain("A validated empty runs array means no QA run exists");
             expect(body.replace(/\s+/g, " ")).toContain("report the original diagnostic and pause dependent selection and initialization; do not treat the result as empty");
-            expect(body).toContain("Never read run.json directly");
+            expect(body).toContain("Use the QA CLI to read the project database");
         }
     });
 
     test("Review checks exact finalized QA currentness without replacing code gates", () => {
         const review = read("skills/review/SKILL.md");
         const qa = review.match(/^### QA evidence\n([\s\S]*?)(?=^###? )/m)?.[1] ?? "";
-        expect(qa).toContain("Read the same directory's `report.md` when citing report evidence.");
-        expect(qa.replace(/(?:Never|Do not) read `?run\.json`? directly\b/gi, "")).not.toMatch(/\brun\.json\b/i);
+        expect(qa).toContain("Use `report.body` from the same run when citing report evidence.");
+        expect(qa).not.toMatch(/\brun\.json\b/i);
         expect(qa).toContain('parax-qa-run.ts" list');
         expect(qa).toContain("no candidate means not attached");
         expect(qa).toContain('QA_RUN_DIR="$QA_RUN_DIR" bun "${PARAX_ROOT}/bin/parax-qa-run.ts" read');
@@ -78,7 +78,7 @@ describe("QA consumers", () => {
         expect(ship).toContain("each new Ship invocation creates a fresh owner=ship report-only run after Plan Verify");
         expect(ship).toContain('parax-qa-run.ts" init < "$SHIP_QA_INIT_INPUT"');
         expect(ship).toContain("On exit 0 with a usable reply, take the directory from `init.runDir` and the ID from `init.run.runId`");
-        expect(ship).toContain("Never read run.json directly");
+        expect(ship).toContain("Use the QA CLI to read the project database");
         expect(ship).toContain('parax-qa-run.ts" record < "$SHIP_QA_RECORD_INPUT"');
         expect(ship).toContain('parax-qa-run.ts" finalize');
         const flat = ship.replace(/\s+/g, " ");

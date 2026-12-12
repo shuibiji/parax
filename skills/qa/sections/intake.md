@@ -160,13 +160,13 @@ console.log(JSON.stringify(readPlanCase(basename(plan), snapshot.body, basename(
 
 Use its exact `path` and full `body`, even if the report is unfinished. For a present CASE, if not yet validated, run `parax-case-validate.ts` on the **formal Plan** to check structure and visual references against all approved mockup paths. A wrong link, missing referenced file or invalid content stops CASE-dependent work. Only absence of both file and link yields NOT_PROVIDED. Without a Plan, user examples remain direct requirements.
 
-For an engineering or Ship checklist use the explicitly selected path, otherwise this invocation's delivered path. Only without either discover both `*-eng-review-test-plan-*.md` and `*-ship-test-plan-*.md` in this project's state directory. Reuse a current complete readback or run:
+For an engineering or Ship checklist use the explicitly selected ID, otherwise this invocation’s delivered `path` ID. Only without either, discover both sources with `bun "${PARAX_ROOT}/bin/parax-test-plan.ts" list`. Set `TEST_PLAN_FILE` to the selected `path`. Reuse a current complete readback or run:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-test-plan.ts" read "$TEST_PLAN_FILE"
 ```
 
-Use the reader's source and all four sections: Affected Pages/Routes, Key Interactions to Verify, Edge Cases, Critical Paths. Match actual entries, expected behavior and task; multiple applicable candidates need a choice. Bad optional candidates keep their errors while others proceed; a broken selected checklist stops only its dependent checks. When absent, continue with existing requirements. A written item supplies an expected check, never a PASS. Return a conflicting entry and exact path to its producer. Running full Ship requires a separate explicit request; don't produce a checklist here.
+Use the reader's source and all four sections: Affected Pages/Routes, Key Interactions to Verify, Edge Cases, Critical Paths. Match actual entries, expected behavior and task; multiple applicable candidates need a choice. Bad optional candidates keep their errors while others proceed; a broken selected checklist stops only its dependent checks. When absent, continue with existing requirements. A written item supplies an expected check, never a PASS. Return a conflicting entry and exact ID to its producer. Running full Ship requires a separate explicit request; don't produce a checklist here.
 
 ## Design System Artifact Policy
 

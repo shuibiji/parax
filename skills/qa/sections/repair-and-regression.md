@@ -34,7 +34,7 @@ use the same `supersede` procedure for its execution ID and link that ID in the 
 Make the smallest production fix. Run GREEN, the exact failing boundary
 and affected adjacent checks. For a page retest, compare the original screenshot with the retest screenshot from the same page state.
 Save the retest screenshot with this execution's evidence without overwriting an image used by the sealed comparison.
-If a required new formal comparison is blocked by the occupied path, record UNVERIFIED for that check; keep the earlier result.
+If a required new formal comparison is blocked by the sealed comparison, record UNVERIFIED for that check; keep the earlier result.
 Check for new console errors and record what changed in the report. Use the baseline's retry rule without replaying an uncertain business action.
 If this fix introduces a regression, withdraw only this issue's changes. If committed, revert the exact issue
 commit. In either case, rerun the original failing check and the check that exposed the regression against the restored code.

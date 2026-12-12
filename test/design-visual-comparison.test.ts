@@ -1,6 +1,8 @@
 /**
  * @fileoverview 验证视觉比较的来源、评分、封存和证据回读
  */
+import {withProjectDb} from "../lib/db";
+import {createQaRun} from "../lib/qa-artifact";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -8,7 +10,6 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
-    statSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
@@ -18,6 +19,7 @@ import {pathToFileURL} from "node:url";
 import {
     createVisualComparisonArtifact,
     finalizeVisualComparisonArtifact,
+    parseVisualComparison,
     readOptionalVisualComparisonArtifact,
     readVisualComparisonArtifact,
     recordVisualComparison,
@@ -44,11 +46,17 @@ function fixture(): {root: string; runDir: string; target: string} {
     roots.push(root);
     const runDir = join(
         root,
-        "projects/owner-repo/qa-runs/dashboard-run/evidence/visual",
+        "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual",
     );
     mkdirSync(runDir, {recursive: true});
     const target = join(root, "approved image\\part|target.png");
     writeFileSync(target, PNG_A);
+    createQaRun({
+        stateRoot: root, slug: "owner-repo", runId: "10000000-0000-4000-8000-000000000001", owner: "qa",
+        plan: null, caseEvidence: {status: "NOT_PROVIDED", path: null}, designEvidence: {paths: []},
+        source: {commit: "c".repeat(40), dirty: false, targetRevision: null},
+        requestedTarget: "dashboard", scopeLabels: ["visual"], baselineRunId: null,
+    });
     return {root, runDir, target};
 }
 
@@ -66,7 +74,7 @@ function create(fx: ReturnType<typeof fixture>, requirements = [{
 }]): ReturnType<typeof createVisualComparisonArtifact> {
     return createVisualComparisonArtifact({
         runDir: fx.runDir,
-        owner: {type: "qa", id: "dashboard-run"},
+        owner: {type: "qa", id: "10000000-0000-4000-8000-000000000001"},
         context: {
             plan: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
             casePath: "parax-case://owner-repo/tester--main-plan-20260825-100000.md",
@@ -102,10 +110,11 @@ function mutateArtifact(
     fx: ReturnType<typeof fixture>,
     mutate: (value: Record<string, unknown>) => void,
 ): void {
-    const path = join(fx.runDir, "visual-comparisons.json");
-    const value = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
+    const value = JSON.parse(JSON.stringify(readVisualComparisonArtifact(fx.runDir)));
     mutate(value);
-    writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
+    withProjectDb(fx.root, "owner-repo", (db) => {
+        db.run("UPDATE parax_qa_runs SET visual_comparison_json = ? WHERE id = ?", [JSON.stringify(value), value.owner.id]);
+    });
 }
 
 afterEach(() => {
@@ -121,7 +130,7 @@ describe("visual comparison artifact", () => {
         const artifact = readVisualComparisonArtifact(fx.runDir);
         expect(artifact).toMatchObject({
             version: 1,
-            owner: {type: "qa", id: "dashboard-run"},
+            owner: {type: "qa", id: "10000000-0000-4000-8000-000000000001"},
             status: "open",
             overall: null,
             requirements: [{scenarioId: "S1", sourcePath: fx.target, width: 1, height: 1}],
@@ -129,8 +138,6 @@ describe("visual comparison artifact", () => {
         });
         expect(existsSync(artifact.requirements[0]!.targetPath)).toBe(true);
 
-        const artifactPath = join(fx.runDir, "visual-comparisons.json");
-        const initialInode = statSync(artifactPath).ino;
         const actual = screenshot(fx,"S1.png",PNG_A);
         const result = recordVisualComparison(fx.runDir, {
             scenarioId: "S1",
@@ -139,7 +146,7 @@ describe("visual comparison artifact", () => {
             comparedAt: "2026-08-25T10:01:00.000Z",
         });
         expect(result).toMatchObject({status: "PASS", matchScore: 100, differences: []});
-        expect(statSync(artifactPath).ino).not.toBe(initialInode);
+        expect(readVisualComparisonArtifact(fx.runDir).results).toEqual([result]);
         expect(recordVisualComparison(fx.runDir,{
             scenarioId: "S1",
             sourcePath: fx.target,
@@ -215,41 +222,36 @@ describe("visual comparison artifact", () => {
                 },
             },
         ];
-        const accepted: string[] = [];
+        const fx = fixture();
+        create(fx);
+        recordVisualComparison(fx.runDir, {
+            scenarioId: "S1",
+            sourcePath: fx.target,
+            screenshotPath: screenshot(fx, "S1.png", PNG_B),
+            analysis: {
+                matchScore: 50,
+                differences: [{
+                    area: "header",
+                    description: "Header geometry differs",
+                    severity: "medium",
+                }],
+                summary: "Visible drift",
+            },
+            comparedAt: "2026-08-25T10:01:00.000Z",
+        });
+        const original = JSON.stringify(readVisualComparisonArtifact(fx.runDir));
         for (const mutation of mutations) {
-            const fx = fixture();
-            create(fx);
-            recordVisualComparison(fx.runDir, {
-                scenarioId: "S1",
-                sourcePath: fx.target,
-                screenshotPath: screenshot(fx, "S1.png", PNG_B),
-                analysis: {
-                    matchScore: 50,
-                    differences: [{
-                        area: "header",
-                        description: "Header geometry differs",
-                        severity: "medium",
-                    }],
-                    summary: "Visible drift",
-                },
-                comparedAt: "2026-08-25T10:01:00.000Z",
-            });
-            mutateArtifact(fx, mutation.mutate);
-            try {
-                readVisualComparisonArtifact(fx.runDir);
-                accepted.push(mutation.label);
-            } catch {
-                // 无效边界被拒绝即符合预期
-            }
+            const value = JSON.parse(original);
+            mutation.mutate(value);
+            expect(() => parseVisualComparison(fx.runDir, JSON.stringify(value)), mutation.label).toThrow("invalid visual comparison evidence");
         }
-        expect(accepted).toEqual([]);
     });
 
     test("rejects open writer inputs before publishing an invalid artifact", () => {
         const fx = fixture();
         expect(() => createVisualComparisonArtifact({
             runDir: fx.runDir,
-            owner: {type: "qa", id: "dashboard-run"},
+            owner: {type: "qa", id: "10000000-0000-4000-8000-000000000001"},
             context: {
                 plan: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
                 casePath: "parax-case://owner-repo/tester--main-plan-20260825-100000.md",
@@ -264,14 +266,14 @@ describe("visual comparison artifact", () => {
                 height: 1,
             }],
         })).toThrow(/context|field|invalid/i);
-        expect(existsSync(join(fx.runDir, "visual-comparisons.json"))).toBe(false);
+        expect(readOptionalVisualComparisonArtifact(fx.runDir)).toBeNull();
     });
 
     test("requires canonical Plan names and absolute approved image paths", () => {
         const invalidPlan = fixture();
         expect(() => createVisualComparisonArtifact({
             runDir: invalidPlan.runDir,
-            owner: {type: "qa", id: "dashboard-run"},
+            owner: {type: "qa", id: "10000000-0000-4000-8000-000000000001"},
             context: {
                 plan: join(invalidPlan.root, "plan.md"),
                 casePath: join(invalidPlan.root, "case.md"),
@@ -288,7 +290,7 @@ describe("visual comparison artifact", () => {
 
         expect(() => createVisualComparisonArtifact({
             runDir: invalidPlan.runDir,
-            owner: {type: "qa", id: "dashboard-run"},
+            owner: {type: "qa", id: "10000000-0000-4000-8000-000000000001"},
             context: {
                 plan: "parax-plan://../tester--main-plan-20260825-100000.md",
                 casePath: "parax-case://../tester--main-plan-20260825-100000.md",
@@ -299,7 +301,7 @@ describe("visual comparison artifact", () => {
 
         expect(() => createVisualComparisonArtifact({
             runDir: invalidPlan.runDir,
-            owner: {type: "qa", id: "dashboard-run"},
+            owner: {type: "qa", id: "10000000-0000-4000-8000-000000000001"},
             context: {
                 plan: "parax-plan://owner-repo/tester-main-plan-20260825-100000.md",
                 casePath: "parax-case://owner-repo/tester-main-plan-20260825-100000.md",
@@ -368,28 +370,20 @@ describe("visual comparison artifact", () => {
                 },
             },
         ];
-        const accepted: string[] = [];
+        const fx = fixture();
+        create(fx);
+        recordVisualComparison(fx.runDir, {
+            scenarioId: "S1",
+            sourcePath: fx.target,
+            screenshotPath: screenshot(fx, "S1.png", PNG_A),
+            comparedAt: "2026-08-25T10:01:00.000Z",
+        });
+        const original = JSON.stringify(readVisualComparisonArtifact(fx.runDir));
         for (const contradiction of contradictions) {
-            const fx = fixture();
-            create(fx);
-            recordVisualComparison(fx.runDir, {
-                scenarioId: "S1",
-                sourcePath: fx.target,
-                screenshotPath: screenshot(fx, "S1.png", PNG_A),
-                comparedAt: "2026-08-25T10:01:00.000Z",
-            });
-            mutateArtifact(fx, (value) => {
-                const [result] = value.results as Array<Record<string, unknown>>;
-                contradiction.mutate(result!);
-            });
-            try {
-                readVisualComparisonArtifact(fx.runDir);
-                accepted.push(contradiction.label);
-            } catch {
-                // 自相矛盾的结果被拒绝即符合预期
-            }
+            const value = JSON.parse(original);
+            contradiction.mutate(value.results[0]);
+            expect(() => parseVisualComparison(fx.runDir, JSON.stringify(value)), contradiction.label).toThrow("invalid visual comparison evidence");
         }
-        expect(accepted).toEqual([]);
 
         const backwardResult = fixture();
         create(backwardResult);
@@ -557,11 +551,13 @@ describe("visual comparison artifact", () => {
         })).toThrow(/finalized/i);
     });
 
-    test("reads equivalent JSON without requiring writer formatting", () => {
+    test("requires an existing QA row before copying approved images", () => {
         const fx = fixture();
-        const artifact = create(fx);
-        writeFileSync(join(fx.runDir, "visual-comparisons.json"), JSON.stringify(artifact));
-        expect(readVisualComparisonArtifact(fx.runDir)).toEqual(artifact);
+        withProjectDb(fx.root, "owner-repo", (db) => {
+            db.run("UPDATE parax_qa_runs SET deleted_at = created_at");
+        });
+        expect(() => create(fx)).toThrow("missing QA run");
+        expect(existsSync(join(fx.runDir, "targets"))).toBe(false);
     });
 
     test("recovers target copies left before first metadata publication", () => {
@@ -575,10 +571,16 @@ describe("visual comparison artifact", () => {
         expect(existsSync(orphan)).toBe(false);
         expect(artifact.requirements).toHaveLength(1);
         expect(existsSync(artifact.requirements[0]!.targetPath)).toBe(true);
-        const missing = join(fx.root, "missing");
-        expect(() => readVisualComparisonArtifact(missing))
-            .toThrow(/missing|cannot read/i);
-        expect(existsSync(missing)).toBe(false);
+    });
+
+    test("reads missing visual comparisons without creating databases", () => {
+        const root = mkdtempSync(join(tmpdir(), "parax-visual-comparison-"));
+        roots.push(root);
+        const runDir = join(root, "projects/owner-repo/qa-runs/10000000-0000-4000-8000-000000000001/evidence/visual");
+        expect(() => readVisualComparisonArtifact(runDir)).toThrow("is missing");
+        expect(readOptionalVisualComparisonArtifact(runDir)).toBeNull();
+        expect(existsSync(join(root, "account.db"))).toBe(false);
+        expect(existsSync(join(root, "projects"))).toBe(false);
     });
 
     test("rejects unknown creation and record fields before publication", () => {
@@ -590,10 +592,10 @@ describe("visual comparison artifact", () => {
             height: 1,
             unexpected: true,
         }] as never)).toThrow(/field|schema|requirement/i);
-        expect(existsSync(join(creation.runDir, "visual-comparisons.json"))).toBe(false);
+        expect(readOptionalVisualComparisonArtifact(creation.runDir)).toBeNull();
         expect(() => createVisualComparisonArtifact({
             runDir: join(creation.root, "wrong-location"),
-            owner: {type: "qa", id: "dashboard-run"},
+            owner: {type: "qa", id: "10000000-0000-4000-8000-000000000001"},
             context: {
                 plan: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
                 casePath: "parax-case://owner-repo/tester--main-plan-20260825-100000.md",
@@ -650,7 +652,7 @@ describe("visual comparison artifact", () => {
             VISUAL_COMPARISON_RUN_DIR: fx.runDir,
             VISUAL_COMPARISON_PLAN_FILE: plan,
             VISUAL_COMPARISON_OWNER_TYPE: "qa",
-            VISUAL_COMPARISON_OWNER_ID: "dashboard-run",
+            VISUAL_COMPARISON_OWNER_ID: "10000000-0000-4000-8000-000000000001",
             VISUAL_COMPARISON_COMMIT: "c".repeat(40),
             VISUAL_COMPARISON_DIRTY: "false",
             VISUAL_COMPARISON_SCENARIO_ID: "S1",
@@ -736,6 +738,5 @@ describe("visual comparison artifact", () => {
             .toEqual([0, 0]);
         expect(readVisualComparisonArtifact(fx.runDir).results.map((item) => item.scenarioId))
             .toEqual(["S1", "S2"]);
-        expect(statSync(join(fx.runDir, "visual-comparisons.json")).isFile()).toBe(true);
     }, 20_000);
 });

@@ -97,7 +97,7 @@ Plan 读不了 ─▶ 不输出计数，报告原因，由父流程走 audit_fai
    确认候选属于当前项目且有相应许可 ─▶ 才用该地址解析相对路径、导航或取页面证据；归属未确认或属于其他项目 ─▶ 只跳过依赖该候选的项，继续独立命令和另有明确地址的检查
 4. 处理结果：有 FAIL ─▶ 展示失败和证据，页面检查附已有截图或其位置。沿用同一失败仍适用的决定；仍待决定才问 A 先修再发布（功能问题推荐）或 B 在 PR 列明已知问题后发布（外观问题推荐）；两种选择都保留本轮 FAIL
    全部适用项 PASS ─▶ 继续；无 FAIL 但有未验证项 ─▶ 披露跳过项并继续
-5. 填 PR 和台账：执行过验证，在 PR 的 ## Verification Results 写 Verification: N PASS, M FAIL, K SKIPPED；每个未验证项在 K 中只计一次并注明原因，包括 QA 的 UNVERIFIED 和已跳过的依赖项。保留 QA 原记录；整步跳过就写实际原因
+5. 填 PR 和台账：执行过验证，在 PR 的 ## Verification Results 写 Verification: N PASS, M FAIL, K SKIPPED；每个未验证项在 K 中只计一次并注明原因，包括 QA 的 UNVERIFIED 和已跳过的依赖项。保留 QA 原记录，引用已封存报告时取所选运行回执的 `report.body`；整步跳过就写实际原因
    verification_result：有真实 FAIL ─▶ fail；否则有未验证项或全未执行 ─▶ skipped；其余全部适用项通过 ─▶ pass
 ```
 

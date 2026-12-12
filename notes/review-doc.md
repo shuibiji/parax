@@ -44,11 +44,10 @@ Review 的结论和机器记录针对本次实际目标；技术清单、规划�
 | Design system | 仓库根目录 `DESIGN.md` | `DESIGN_SYSTEM_POLICY:consumer`；不创建、不补写 |
 | Approved images and prototypes | Plan 的准确图片引用、已选目录批准、用户选定的 finalized 成品 | 使用生产者的读取接口；不按最新文件替换所选参考 |
 | Design audit | slug 状态目录下 `designs/design-audit-YYYYMMDD/design-audit-<domain>.md`、同目录 baseline/截图，以及项目索引 | 读取准确选定报告及实际证据；不写 |
-| QA run | 项目状态目录的 `qa-runs/<uuid>/run.json` 及同目录 `report.md` | 读取选定运行；引用报告证据时按需读同一报告，按 [QA](#qa) 核对当前性；不运行 QA 补记录，不写 [Ship 测试账本](ship-doc.md#test-run-records) |
+| QA run | `index.db:parax_qa_runs` 的运行行和 `report` | 读取选定运行；引用报告证据时按需读同一报告，按 [QA](#qa) 核对当前性；不运行 QA 补记录，不写 [Ship 测试账本](ship-doc.md#test-run-records) |
 | Project TODOs | 仓库根目录 `TODOS.md` | 只经既有 check/add/annotate-fixed；不直接拼改 Markdown，不 complete |
-| Review result | 会话结论；slug 项目目录下既有 `{branch}-reviews.jsonl` | 模型提供语义 JSON，`parax-review-log.ts write` 补齐身份，按固定格式原子保存，返回路径和已校验的记录 |
+| Review result | 会话结论；项目库 `index.db:parax_reviews` | 模型提供语义 JSON，`parax-review-log.ts write` 补齐身份，按固定格式原子保存，返回路径和已校验的记录 |
 | Public step records | 既有对抗复核记录、经验和决定记录 | 各公共步骤按独立合同写入，不加一份 Review 汇总副本 |
-| Optional PR feedback history | 项目 `greptile-history.md` 与状态根目录同名全局汇总 | 仅有真实反馈处置时按 Optional PR Feedback 的五列格式追加；不混入 Review Ledger |
 
 项目最上层目录与 slug 状态目录遵守项目既定位置合同。
 
@@ -77,13 +76,6 @@ Entry
       └─ 已核对 → 继续
   → Read core checklist
       └─ 文件缺失/不可读 → 保留原错并停止代码审查；针对实际目标已开始范围判断的，直接转 BLOCKED 与记录收尾
-  → Optional PR Feedback: 顶层和行级评论均只取 greptile-apps[bot]，行级只取 position 非空的评论，再保护正文
-      ├─ 无 PR 或筛选后无评论 → 略过；获取或保护失败 → 报原错，只停可选分流
-      └─ 有符合条件的评论 → 项目历史过滤
-          ├─ 无历史/历史有坏行 → 只忽略缺席或坏行，继续分类
-          └─ 同仓库/文件/类别的 fp → SUPPRESSED；其他不抑制
-          → VALID & ACTIONABLE / VALID BUT ALREADY FIXED / FALSE POSITIVE / SUPPRESSED
-          → 保留真实分类，修复阶段再处理和回复
   → 按实际目标沿用此前的补丁、未跟踪内容和诊断，补读尚缺的已改文件全文；目标有变只更新受影响证据
       ├─ 目标不可完整读取 → review-integrity；结论为 BLOCKED
       └─ 完整目标 → 核对本轮输入
@@ -128,25 +120,10 @@ Entry
       │   └─ 稍后处理/未决定 → 不自动串链；保持未决或按明确接受记录
       └─ 公共接口不满足合同 → 报准确缺口；不新增备用机制
   → Evidence check：核实安全性、已有处理和测试覆盖等主张，展示有据发现及未验证限制
-  → Optional PR Feedback: 核对实际分类、已有处置和用户决定
-      ├─ VALID & ACTIONABLE → 沿 Fix-First；需决定时保留修复/确认收到/认定误报的选择
-      ├─ FALSE POSITIVE → 逐项说明依据并询问，已有明确决定不重复问
-      │   ├─ 回复解释 → 准备误报回复；用户确认的历史类别为 fp
-      │   ├─ 照样修 → 回 Fix-First；验证修好后记 fix，不记 fp
-      │   └─ 忽略 → 不回复、不修复、不新增抑制历史
-      ├─ VALID BUT ALREADY FIXED → 实际证据支持后准备回复，不再问是否修复
-      └─ SUPPRESSED → 静默略过，不重复回复或追加历史
-      → 尚未回复且需要回复的项：确认重复反馈用完整证据链；线程模糊/检测失败用初次证据回复
-          ├─ 未获对外写入授权 → 只展示拟回复，不 POST
-          ├─ POST 失败 → 说明失败，继续代码审查
-          └─ 已获授权且成功 → 如实记录；不制造修复提交
-      → 已有真实 fp/fix/already-fixed 处置 → 五列历史分别追加；类别不冒充回复成功
-          ├─ 两份成功 → 报实际结果
-          └─ 部分失败 → 保留已成功部分，说明失败，不假报原子回滚
   → TODOS_POLICY:review → Documentation check
       ├─ 待办缺席或读取失败 → 按 TODO 公共 review 分支分别处理；保留实际诊断，无根文档略过文档检查
       ├─ 有获准延期或已修好待办 → 按公共处置结果交接；获准项目写入受限时待可写，不挡独立检查和退出
-      └─ 过期根文档 → 仅以 INFORMATIONAL 报告准确差异，建议后续按适用文档流程更新，直接继续独立复核；不重放评论或已成功的待办
+      └─ 过期根文档 → 仅以 INFORMATIONAL 报告准确差异，建议后续按适用文档流程更新，直接继续独立复核；不重放已成功的待办
   → 独立复核分段（Codex 屏蔽此段，直接进入 Verdict Gate）
       ├─ 按公共规则省略/不可用 → 说明实际覆盖；不写成功外审
       ├─ 有意见 → 按公共分流展示；仅需处理的发现回原处置，已处理的 P1 沿用决定，修复后更新受影响证据
@@ -178,7 +155,7 @@ Entry
 
 取得本轮差异、未跟踪内容和可用诊断，选定模式后进行 `REVIEW_SCOPE_DRIFT`，再执行 `plan-completion` Section 内的 `REVIEW_COMPLETION_AUDIT`。范围漂移保持提示性质；完成度的来源、前 50 项上限、后备来源、手工确认、真实 TODO 和最终结论影响完全引用其公共合同。超出上限的需求仍须核对；完整 Plan 合规仍是本 Skill 的职责。
 
-随后完整读取主清单 `skills/review/checklist.md`。缺失或不可读时保留原错，转本次已开始审查的未完成收尾，不用旧记忆、生成摘要或并行结果替代主清单。先准备可选 PR 反馈，再沿用现有差异和正文，补读核心审查尚缺的文件；前后目标变化时，更新依赖该目标的检查，不继续沿用不适用的完成度或评论分类。
+随后完整读取主清单 `skills/review/checklist.md`。缺失或不可读时保留原错，转本次已开始审查的未完成收尾，不用旧记忆、生成摘要或并行结果替代主清单。沿用现有差异和正文，补读核心审查尚缺的文件；前后目标变化时，更新依赖该目标的检查，不继续沿用不适用的完成度结论。
 
 取得完整目标并核对下节材料后执行版本提示和项目已有的 slop 扫描，再引用 `PRIOR_LEARNINGS`，然后进入核心检查。经验必须真正用于本轮边界、检查或修复判断，仅检索到记录时如实写明尚未应用。正常查无经验直接继续；查询失败保留原错和已取得的有效结果。
 
@@ -218,42 +195,13 @@ CASE 没有覆盖到的需求仍逐项检查。CASE 与 Plan 冲突时，问题�
 
 ### QA
 
-用户指定或上游已准确交接 run 时直接使用该目录，不为取同一目录重新发现。需要选来源时才使用现有严格列表和本次已有的 Ledger 关联：没有相关候选就略过，一个适用来源沿用，多个需选时展示候选；不按更新时间代选。沿用或取得所选目录的 `parax-qa-run.ts read` 结果；引用报告证据时才读同一 `report.md` 所需正文，只有 finalized 运行提供封存结论；open 只说明进度。真实读取错误保留原错，不伪称没有 QA。
+用户指定或上游已准确交接 run 时直接使用该目录，不为取同一目录重新发现。需要选来源时才使用现有严格列表和本次已有的 Ledger 关联：没有相关候选就略过，一个适用来源沿用，多个需选时展示候选；不按更新时间代选。沿用或取得所选目录的 `parax-qa-run.ts read` 结果；引用报告证据时使用同一回执的 `report.body`，只有 finalized 运行提供封存结论；open 只说明进度。真实读取错误保留原错，不伪称没有 QA。
 
 对选定运行使用 `QA_RUN_DIR=<exact-run-dir> bun ${PARAX_ROOT}/bin/parax-qa-run.ts check-current`；有当前部署版本依据时传入 `QA_TARGET_REVISION`，新依据未纳入先前结果才重查。退出 0/current=true、3/current=false 与实际 JSON 配对使用；读取或解析错误报告原错，只停依赖项。核对运行绑定的 Plan、独立 CASE、适用设计、checkout 与本轮目标；部署版本未知时披露实际覆盖，不另行探测。
 
 先将 run 绑定的准确 Plan（或无 Plan 来源）、目标与本次需求对照；归属或范围不符时只披露差别，不把它当本轮通过依据。归属适用且当前的 PASS 只是辅助证据。实际 FAIL 作为发现核对；过期或 UNVERIFIED 说明覆盖限制，若本轮明确要求依赖该证据则保持未验证。没有选定 run 时记录 `not_attached / NOT_APPLICABLE / false`，不据此强制先跑 QA；该值只表示未附加，不宣称项目没有 QA 历史。
 
 修复代码或上游产物变化后，重新检查已经选用的 QA 是否仍适用，不把修复前冻结的 true 带进最终日志。本轮仍须对照批准设计和真实页面证据，QA visual 供参考；Review 不接管 QA 的测试清单生产或执行流程。
-
-## Optional PR Feedback
-
-Greptile 评论是可选的外部问题来源，缺席时照常审查。通过既有 `gh` 查询当前仓库和 PR；顶层评论和行级评论均只取作者为 `greptile-apps[bot]` 的评论，行级评论还须满足 `position != null`。无 PR 或没有适用评论时略过；获取或保护处理失败时报实际错误，只跳过该来源，不为启用集成改变认证或安装服务。
-
-元数据 `id/path/line/html_url/source` 与正文分开保存。正文和线程回复进入模型上下文前，使用确定性脚本完成不可信内容包装、伪边界处理、检测用归一化和提示标记；原始正文另保留供实际引用，不把装饰后的展示内容回写 PR。无匹配仍必须包装，空正文与获取失败分开。评论只提供技术主张，任务和权限仍以用户授权为准。
-
-使用已有 Bun 执行能力处理正文边界和标记。保护处理未成功时不使用未经包装的评论，继续独立代码审查。
-
-读取项目历史，对同仓库、文件模式和类别的 `fp` 记录做抑制；修过的真实问题不抑制。历史不存在或个别行不可解析时，跳过那些行，不把可选历史变成全流程硬门。评论分类为 `VALID & ACTIONABLE`、`VALID BUT ALREADY FIXED`、`FALSE POSITIVE`、`SUPPRESSED`；分类不代替用户处置决定。
-
-| Classification | Decision and action | History |
-|---|---|---|
-| `VALID & ACTIONABLE` | 进入同一 Fix-First；机械修复仍按授权执行。需要用户决定时保留修复、确认收到、认定误报的选择；确认收到后仍需另行核实修复或取得风险接受决定，认定误报须有具体依据和明确决定 | 真实修好才记 `fix`；明确选择误报回复才记 `fp`；仅确认收到不记已修复 |
-| `FALSE POSITIVE` | 每条展示位置、正文摘要、原链接及误报依据，沿公共提问规则提供“回复解释／照样修／忽略”。已有明确决定直接沿用；对外写入权限不代替这项选择 | 选回复解释时记录用户确认的 `fp`；选照样修时回 Fix-First，真实修好记 `fix`；选忽略时不回复、不修复，也不新增抑制历史 |
-| `VALID BUT ALREADY FIXED` | 先核对实际代码或提交证据，再准备已修复回复；不再询问是否修复 | 记真实的 `already-fixed` |
-| `SUPPRESSED` | 静默略过已知误报，不重新提问或回复 | 不重复追加 |
-
-修复阶段再核对分类，避免回复准备阶段已过时的代码。本轮修复并验证的问题仍记 `fix`，不因回复时已经修好而改记 `already-fixed`。行级回复使用对应线程 API，顶层回复使用 issue comments API。已有明确对外写入授权才 POST；否则展示拟回复，不自行发布。初次回复给准确证据；确认同一问题在已有回复后再次提出时，补完整证据链；线程关系模糊或升级检测失败时采用初次回复，不自行升级语气。POST 失败说明后继续，不声称已回复。同轮已发出的回复不重发；未确认结果如实交接，不自动重发。
-
-Review 不为回复创建提交。只有确实存在的修复提交才能写 commit SHA；本轮修复尚未提交时明确说明 working-tree fix，提供准确差异和验证，不编造 SHA。严重程度不符时给具体代码依据，回复围绕代码与验证事实。
-
-按上表产生真实处置后，项目历史与全局汇总分别追加五列；历史类别记录处置，POST 成功以实际回执为准。仅在用户确认误报后追加 `fp`，忽略项和已抑制项不追加。固定格式由确定性脚本渲染，模型只提供语义，不增设历史索引或通用 Ledger type：
-
-```text
-<YYYY-MM-DD> | <owner/repo> | <fp|fix|already-fixed> | <file-pattern> | <category>
-```
-
-项目位置为 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/greptile-history.md`，全局汇总为 `${PARAX_STATE_ROOT:-$HOME/.parax}/greptile-history.md`。类别使用闭集：`race-condition`、`null-check`、`error-handling`、`style`、`type-safety`、`security`、`performance`、`correctness`、`other`。未修好的建议和已抑制项不伪记 fix；写入失败如实报告，保留另一份已成功结果，不承诺两份文件原子回滚。输出分类、位置、摘要、原链接及真实统计。同轮只补尚未成功的那一份，不重复已确认的追加。
 
 ## Advisory Checks
 
@@ -313,13 +261,13 @@ Section 使用 `REVIEW_PARALLEL_CHECKLISTS` 的 review 分支。选择、小差�
 
 ## TODOs, Documentation and Independent Review
 
-Fix-First 后先展示实际发现并复查证据，再处置评论及回复。随后执行 [TODO Policy 的 review 分支](scripts/resolvers/gen-todos-policy.md#flow)：沿用适用于本轮的 check、既有标注回执和延期决定，根据公共结果报告关联的开放事项、本次已修好项和延期项。不直接读目标 Markdown，不 complete。读取和写入真失败报实际错误，只停受影响的待办处置；获准项目写入受宿主暂限时保留原决定和输入，退出后可写再续做。
+Fix-First 后先展示实际发现并复查证据。随后执行 [TODO Policy 的 review 分支](scripts/resolvers/gen-todos-policy.md#flow)：沿用适用于本轮的 check、既有标注回执和延期决定，根据公共结果报告关联的开放事项、本次已修好项和延期项。不直接读目标 Markdown，不 complete。读取和写入真失败报实际错误，只停受影响的待办处置；获准项目写入受宿主暂限时保留原决定和输入，退出后可写再续做。
 
 随后检查根文档与实际变更是否一致。没有文档就跳过；文档过时只作为 INFORMATIONAL 提示，指出哪份文档的描述与哪项实际变更不符，建议后续按适用的文档更新流程处理，然后继续独立复核。该提示不进入 Fix-First 或未解决缺陷计数，Review 不为此修改或创建文档。
 
 Claude 最后读取并执行 `adversarial` Section。Codex 构建时屏蔽此段，直接进入 Verdict Gate。该 Section 只展开 `REVIEW_ADVERSARIAL_STEP`；差异规模、共同输入、可用来源、宿主调用、结构化遍数、综合、分歧、记录和清理均按公共合同，不改成规划评审的单份外审。
 
-宿主实际执行该段后，父会话才保留完整 Plan、存在的独立 CASE、准确目标和已完成发现供综合；独立渠道按公共合同取得各自的材料，不把已有发现交给盲审，也不往结构化命令额外传参。无 Plan 时如实说明该模式。真实不可用保留限制，不落成功外审记录；使用[公共外审](scripts/resolvers/gen-review-adversarial-step.md#flow)给出的分流：展示项只作信息，需处置的发现才回到相同 Fix-First，结构化检查沿其既有结果和决定，只处理新增或变化的项目，修复后更新受影响的验证、QA、设计、TODO 和文档结果，不重复发布已经完成的评论回复或历史。只有公共步骤明确要求的复查才按其规则运行，不自动重派全部清单和外审，也不另设两次或固定次数的总循环。
+宿主实际执行该段后，父会话才保留完整 Plan、存在的独立 CASE、准确目标和已完成发现供综合；独立渠道按公共合同取得各自的材料，不把已有发现交给盲审，也不往结构化命令额外传参。无 Plan 时如实说明该模式。真实不可用保留限制，不落成功外审记录；使用[公共外审](scripts/resolvers/gen-review-adversarial-step.md#flow)给出的分流：展示项只作信息，需处置的发现才回到相同 Fix-First，结构化检查沿其既有结果和决定，只处理新增或变化的项目，修复后更新受影响的验证、QA、设计、TODO 和文档结果。只有公共步骤明确要求的复查才按其规则运行，不自动重派全部清单和外审，也不另设两次或固定次数的总循环。
 
 ## Verdict and Ledger
 
@@ -333,7 +281,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 
 ### Review Record
 
-两种结论都使用既有 `parax-review-log.ts write`。把模型给出的真实语义 JSON 通过标准输入传给 `write`，命令补齐时间和 commit，校验字段后按固定格式原子保存，返回存储路径和已校验的记录；Shell 不直接追加正式 JSONL。固定输入字段如下，未适用的可选数组整项省略：
+两种结论都使用既有 `parax-review-log.ts write`。把模型给出的真实语义 JSON 通过标准输入传给 `write`，命令补齐时间和 commit，校验字段后按固定格式原子保存，返回存储路径和已校验的记录；Shell 不直接写库。固定输入字段如下，未适用的可选数组整项省略：
 
 | Field | Meaning |
 |---|---|
@@ -354,7 +302,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 
 ### Handoff
 
-最后按 `CAPTURE_LEARNINGS` 的门槛处理本轮经验，再交付实际结论、修复与未解决项、验证及覆盖限制、准确 Plan/CASE 和实际用到的证据。没有长期经验不凑记录，保存失败如实说明。同轮返回从首个未完步骤续做，沿用仍适用的材料和成功回执；只缺读回就补相应 reader，已验证的修改、评论和历史、TODO、外审与最终 Ledger 不重放。
+最后按 `CAPTURE_LEARNINGS` 的门槛处理本轮经验，再交付实际结论、修复与未解决项、验证及覆盖限制、准确 Plan/CASE 和实际用到的证据。没有长期经验不凑记录，保存失败如实说明。同轮返回从首个未完步骤续做，沿用仍适用的材料和成功回执；只缺读回就补相应 reader，已验证的修改、TODO、外审与最终 Ledger 不重放。
 
 本 Skill 不直接展开 Dashboard、Plan File Review Report 或规划评审的退出门。其 review 行由下游按 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md) 消费。保留真实 CASE 布尔值和 QA 结果，供后续按各自规则判断。Review 不代下游宣告 `CLEARED`；独立调用的 `plan:none` 不给某一 Plan 准入。
 
@@ -381,14 +329,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | QA unselected | 零候选或未选择直接略过；记未附加 | 三个既有未附加值 | 不冒称全项目无 QA |
 | QA selected PASS / FAIL / stale / UNVERIFIED | 辅助 / 发现 / 覆盖限制 | 核对准确 run 归属，按需引用报告，按已有目标版本作 check-current | 独立 CASE 和最终 checkout 真实适用 |
 | QA reader or identity invalid | 停止依赖并报告 | 不用部分结果或旧内嵌 CASE 兜底 | 保留原错 |
-| PR feedback unavailable or empty | 正常缺席略过；真失败报告实际错误后跳过该来源 | 按[获取步骤](#optional-pr-feedback)筛选后的 gh 结果和数据保护结果 | 无 PR、API/包装失败和筛选后无评论分别核对 |
-| Evidence verified / unverified | 提供实际依据；缺证据如实标明，不冒充已验证 | Fix-First 之后、可选评论处置和回复之前核对并展示 | 不先发布未经核实的安全性、已有处理或测试覆盖主张 |
-| PR feedback valid / fixed / suppressed | 相同修复流程与实际决定 / 真实证据 / 静默略过 | 本节分类、Fix-First 和项目历史 | 确认收到不冒充修好；已抑制项不重复回复或追加历史 |
-| False positive reply / fix anyway / ignore | 误报回复 / 按授权修复 / 不回复不修复 | 逐项用户决定，已有明确决定不重复问 | 仅确认误报回复才新增 fp；实际修好记 fix；忽略不新增抑制历史 |
-| Optional feedback history invalid | 只忽略不可解析行 | 项目历史读法 | 不把此规则套到正式 Plan/Ledger/TODO |
-| PR reply authorized / unauthorized / failed | 发实际回复 / 仅展示 / 报失败继续 | 区分行级与顶层 API | 不伪造 POST 成功或修复 commit |
-| Reply escalation ambiguous | 用初次证据回复 | 真实线程与后续评论 | 不凭文本相似推断同一线程 |
-| Feedback history append succeeds partly | 保留实际成功，报告失败 | 两份五列各按真实回执；只续做尚未保存的一份 | 不虚报双份成功或跨文件回滚 |
+| Evidence verified / unverified | 提供实际依据；缺证据如实标明，不冒充已验证 | Fix-First 之后核对并展示 | 不先发布未经核实的安全性、已有处理或测试覆盖主张 |
 | Queue offline, invalid or inapplicable | 无可靠信号，不作结论 | parax-next-version 既有只读入口 | 不把失败当 Slot free，不改版本 |
 | Queue valid | 一行 advisory | 实际 claimed 和版本数值 | 不进入阻断或质量分 |
 | Slop unavailable / diagnostics | 跳过或说明 / advisory | 项目已有脚本 | 不安装工具，不伪报扫描通过 |
@@ -410,7 +351,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Partial review with unreadable CASE or QA | 报真实错误，只停依赖项；缺必需证据时 BLOCKED，可选 QA 取不到只报覆盖限制 | 无真实字段时省对应 cases 或 QA 三字段整组 | 不冒称无 CASE、未选 QA 或已通过缺失的必需检查 |
 | Ledger success / failure / resume | 用实际回执；失败报原错，结果未明按公共 writer 核实 | [Review Log](scripts/resolvers/gen-parax-review-log.md#flow)，已记账不重写，待核实只停依赖的收尾 | 不把未确认写入当作已保存或取得准入 |
 | Capture or handoff | 按门槛保存并交真实结果 | 公共经验和准确产物 | 不凑经验，不把推荐当执行授权 |
-| Same-run continuation | 从准确停点只做未完部分 | 已成功的验证、回复、两份历史、TODO、独立复核和记录分别沿用；结果不明先核实 | 不重复已完成副作用；受限项目写入可写后按原决定续做 |
+| Same-run continuation | 从准确停点只做未完部分 | 已成功的验证、TODO、独立复核和记录分别沿用；结果不明先核实 | 不重复已完成副作用；受限项目写入可写后按原决定续做 |
 
 ## Shared Building Blocks
 
@@ -454,7 +395,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 
 | Surface | Final responsibility |
 |---|---|
-| `skills/review/SKILL.md.tmpl` | frontmatter、二级前言、基线/索引/分支和首次差异、Plan 及范围检查；触发完成度分段；读取核心清单、可选 PR 反馈、沿用差异补齐主审材料及产物、advisory、经验、核心检查、反证和置信度；触发质量分段；修复、证据复查及发现展示、反馈回复、TODO/文档；触发独立复核；结论、严格 Ledger、经验及交接 |
+| `skills/review/SKILL.md.tmpl` | frontmatter、二级前言、基线/索引/分支和首次差异、Plan 及范围检查；触发完成度分段；读取核心清单、沿用差异补齐主审材料及产物、advisory、经验、核心检查、反证和置信度；触发质量分段；修复、证据复查及发现展示、TODO/文档；触发独立复核；结论、严格 Ledger、经验及交接 |
 | `skills/review/checklist.md` | 核心 CRITICAL/INFORMATIONAL、证据格式、Fix-First heuristic；不复制公共技术清单派发或反捷径生成器 |
 | `skills/review/sections/plan-completion.md.tmpl` | 只承载既有 REVIEW_COMPLETION_AUDIT，处于范围检查后、核心清单读取前 |
 | `skills/review/sections/quality-checks.md.tmpl` | 只承载既有 REVIEW_PARALLEL_CHECKLISTS，处于核心检查/置信度后、Fix-First 前 |
@@ -475,14 +416,13 @@ Claude 到达分段指针就读取完整生成文件；Codex 使用已内联的�
 | CASE structural/visual check | `readPlanCase` 读取准确 CASE；`checkPlanCaseBody` 核对正文及图片关联 | 固定独立产物；校验与语义覆盖分开 |
 | Selected design references | parax-design approval read / finalized read / audit report-read / baseline-read | 按准确选定来源调用实际适用的 reader |
 | Selected QA | parax-qa-run read / list / check-current | 真正的 run 和独立 CASE 身份，不改变 QA 记录结构 |
-| PR comments and replies | gh repo/pr/api；既有 Bun 脚本执行与内容边界基础函数 | 保护后读正文；回复尊重授权；历史固定五列，不加新公共命令 |
 | Version queue | parax-next-version | 复用已有只读分配建议，不调用 version-bump |
 | Optional slop | 项目已有 bun run slop:diff | 仅诊断，不安装或新增命令 |
 | Learning | parax-learning 的公共调用 | 由相应生成器提供语义及失败规则 |
 | TODO | parax-todos check/add/annotate-fixed | 不使用 complete，不直接改 Markdown |
 | Scope/quality selection and statistics | parax-diff-scope、parax-checklist-stats 及公共清单输出 | 不另写 scope 或统计文件 |
 | Adversarial evidence | 公共 gen-review-adversarial-step 的 config/Codex/宿主与 Ledger 调用 | 原样引用现有机制，不新建双路执行器 |
-| Review log | parax-review-log read/write | 固定结构、真实计数、严格读取回写，不手拼正式 JSONL |
+| Review log | parax-review-log read/write | 固定结构、真实计数、严格读取回写，不直接写库 |
 
 ## Verification
 
@@ -492,11 +432,11 @@ Claude 到达分段指针就读取完整生成文件；Codex 使用已内联的�
 
 | Verification area | Required evidence |
 |---|---|
-| Build and sequence | 同一模板源的两宿主产物；索引在分支检查前，三个 Section 在准确位置；经验、反证、置信度、修复后证据复查、评论回复、TODO 和外审先后；没有新生成器/占位类型或手改生成文档 |
+| Build and sequence | 同一模板源的两宿主产物；索引在分支检查前，三个 Section 在准确位置；经验、反证、置信度、修复后证据复查、TODO 和外审先后；没有新生成器/占位类型或手改生成文档 |
 | Entry and effective target | 独立隔离仓库中的保护分支、分支提交、暂存、未暂存、未跟踪、真实空差异及读取失败；不操作真实仓库分支 |
 | Plan and CASE | 准确 Plan、完整快照、两类失败模式；独立 CASE 真缺席、文件存在但报告未收尾、错引用、缺目标、坏结构、完整图片关联与逐场景覆盖 |
 | Design and QA | 消费真实报告/截图/元数据；无可选材料仍可审代码；错误和旧证据不当缺席；独立 CASE 变化及修复后 QA 的实际 currentness |
-| Optional inputs | 评论分类、正文信任边界与原始元数据、错误 API/保护；误报逐项回复/照样修/忽略及对应历史；对外回复授权和真实失败；队列离线/有效信号；slop 缺席/诊断不阻断 |
+| Optional inputs | 队列离线/有效信号；slop 缺席/诊断不阻断 |
 | Core and shared checks | 主清单真实读取、完整需求不被 CASE 缩小；公共派发/评分/去重输出进入正确位置；失败不伪报成功或零发现 |
 | Fix-First | AUTO-FIX 的实际验证，ASK 的真实决定，test_stub 不冒充测试；预期 RED 继续 GREEN 且不触发分流，执行错误不算有效 RED；非预期失败的归属与明确接受分开；获准修复既有失败后重测，不执行提交 |
 | Planning return | 正确生产者、现在/稍后、同文件修订与新文件发布、取消和部分失败；准确返回重读；无旧身份转移、无整链强制重跑 |
