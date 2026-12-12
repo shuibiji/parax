@@ -10,12 +10,13 @@ import {dirname, join} from "node:path";
 import {stopDesignDaemon} from "../lib/design-daemon-client.ts";
 import {readDesignDaemonState} from "../lib/design-daemon-state.ts";
 import {parseDesignSystem, renderDesignSystemInput} from "../lib/design-system-artifact.ts";
+import {planBody, seedPlan} from "./helpers/artifact-handoff.ts";
 import {replaceApprovedDesignDirection, replaceApprovedMockups, replaceFailureModes, replaceProposedDesign} from "../lib/plan-artifact.ts";
 import {codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
-const BASE = "# Plan: Sample queue\n\n## Problem Statement\nImprove the sample queue.\n\n## Constraints\nKeep keyboard navigation.\n";
+const BASE = "# Plan: Sample queue\n\n## Problem Statement\n\nImprove the sample queue.\n\n## Constraints\n\nKeep keyboard navigation.\n";
 const roots: {root: string; project: string}[] = [];
 const SYSTEM = {
     project: "Sample Queue", product_context: "Lab operators recover blocked samples.",
@@ -243,10 +244,9 @@ describe("generated design entry command consumption", () => {
         const fx = fixture();
         const visual = product("design-shotgun", host);
         const image = approve(fx, visual, "C", "design-shotgun");
-        const plan = join(fx.project, "fixture--main-plan-20260910-000000.md");
         const original = replaceApprovedMockups(BASE, {mockups: [{screen: "Profile",
             path: join(fx.design, "variant-A.png"), direction: "Existing", notes: "Keep keyboard support"}]});
-        writeFileSync(plan, original);
+        const plan = seedPlan(fx.project, "fixture--main-plan-20260910-000000.md", original);
         const env: Record<string, string> = {PLAN_FILE: plan};
         const explicitRead = visual.slice(visual.indexOf("# PARAX_PLAN_CANDIDATE_LIST_END", visual.indexOf("## Optional Plan Writeback")));
         const before = JSON.parse(ok(fx, block(explicitRead, 'read-published "$PLAN_FILE")'), env));
@@ -256,14 +256,14 @@ describe("generated design entry command consumption", () => {
         expect(current.approvedMockups).toEqual(before.approvedMockups);
         env.APPROVED_MOCKUPS_INPUT = marker(ok(fx, block(visual, "approved-mockups.XXXXXXXX.json")), "APPROVED_MOCKUPS_INPUT");
         const mockups = [...current.approvedMockups, {screen: "Sample queue", path: image, direction: "Compact workbench", notes: "Keep keyboard recovery"}];
-        writeFileSync(env.APPROVED_MOCKUPS_INPUT, JSON.stringify({mockups: [{...mockups[1], path: "relative.png"}]}));
+        writeFileSync(env.APPROVED_MOCKUPS_INPUT, JSON.stringify({mockups: [{...mockups[1], path: "../relative.png"}]}));
         const revisionBytes = readFileSync(env.PLAN_TEMP);
         expect(run(fx, block(visual, "parax-plan.ts replace-mockups"), env).status).not.toBe(0);
         expect(readFileSync(env.PLAN_TEMP)).toEqual(revisionBytes);
-        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(planBody(fx.project, plan)).toBe(original);
         writeFileSync(env.APPROVED_MOCKUPS_INPUT, JSON.stringify({mockups}));
         expect(last(ok(fx, block(visual, "parax-plan.ts replace-mockups"), env)).approvedMockups).toEqual(mockups);
-        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(planBody(fx.project, plan)).toBe(original);
         const saved = last(ok(fx, block(visual, "parax-plan.ts publish-revision"), env));
         expect(saved).toMatchObject({planPath: plan, approvedMockups: mockups, proposedDesign: null});
         expect(saved.body).toContain("Keep keyboard navigation.");
@@ -334,8 +334,7 @@ describe("generated design entry command consumption", () => {
                 screen: "Queue", path: join(fx.design, "variant-A.png"),
                 direction: "Existing direction", notes: "Keep keyboard recovery",
             }]});
-            const plan = join(fx.project, "fixture--main-plan-20260910-000000.md");
-            writeFileSync(plan, original);
+            const plan = seedPlan(fx.project, "fixture--main-plan-20260910-000000.md", original);
             const reader = intake.match(/`(bun [^`\n]+ read-published "<exact-plan-path>")`/);
             expect(reader).not.toBeNull();
             const before = JSON.parse(ok(fx, reader![1]!.replace("<exact-plan-path>", "$PLAN_FILE"), {PLAN_FILE: plan}));
@@ -355,7 +354,7 @@ describe("generated design entry command consumption", () => {
             writeFileSync(input, JSON.stringify(incomplete) + "\n");
             expect(run(fx, proposalBlock, env).status).not.toBe(0);
             expect(readFileSync(env.PLAN_TEMP)).toEqual(revisionBytes);
-            expect(readFileSync(plan, "utf8")).toBe(original);
+            expect(planBody(fx.project, plan)).toBe(original);
             writeFileSync(input, JSON.stringify(confirmedSystem) + "\n");
             ok(fx, proposalBlock, env);
             let expectedDirection = before.approvedDesignDirection;
@@ -370,7 +369,7 @@ describe("generated design entry command consumption", () => {
             const staged = JSON.parse(ok(fx, readRevision, env));
             assertSystemContent(staged.proposedDesign, confirmedSystem, [...priorDecisions, confirmedSystem.decision]);
             expect(staged.approvedDesignDirection).toBe(expectedDirection);
-            expect(readFileSync(plan, "utf8")).toBe(original);
+            expect(planBody(fx.project, plan)).toBe(original);
             const published = last(ok(fx, block(visual, "parax-plan.ts publish-revision"), env));
             expect(published).toMatchObject({planPath: before.planPath, proposedDesign: staged.proposedDesign,
                 approvedDesignDirection: staged.approvedDesignDirection});

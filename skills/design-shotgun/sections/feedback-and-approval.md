@@ -241,60 +241,25 @@ but did not name the target, use the candidate-listing branch below and ask only
 A background path, carried input or default/newest candidate does not authorize that target. Use
 only the exact authorized path or the candidate the user selects; skip default selection for C.
 
+Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
+
 Use the exact target explicitly authorized for writeback. If none was named, list the candidates below and ask which Plan to use. Never use a carried path without authorization.
 
 `NO_PLAN` → keep the approved images and skip Plan writeback.
 
-When no target was authorized, run this block once. It strictly parses every canonical project Plan before
-displaying choices:
+When no target was authorized, run this block once. It lists only project references, titles and Problem Statements in descending key timestamp order:
 
 ```bash
 # PARAX_PLAN_CANDIDATE_LIST_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-_PLAN_FOUND=false
-_PLAN_READ_EXIT=""
-if [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  while IFS= read -r _PLAN_CANDIDATE; do
-    _PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-      read-published "$_PLAN_CANDIDATE") || {
-      _PLAN_READ_EXIT="${_PLAN_READ_EXIT:-$?}"
-      printf 'Plan read failed: %s\n' "$_PLAN_CANDIDATE" >&2
-      continue
-    }
-    _PLAN_FOUND=true
-    printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
-    bun -e '
-      const {planPath, planBase: {sections: {problemStatement}}} = await Bun.stdin.json();
-      console.log(JSON.stringify({planPath, planBase: {sections: {problemStatement}}}));
-    ' <<< "$_PLAN_SNAPSHOT" || exit $?
-  done < <(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      while IFS= read -r _PLAN_CANDIDATE; do
-        _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
-        printf '%s\t%s\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
-      done |
-      LC_ALL=C sort -r |
-      cut -f2-
-  )
-fi
-if [ "$_PLAN_FOUND" = false ]; then
-  if [ -n "$_PLAN_READ_EXIT" ]; then
-    exit "$_PLAN_READ_EXIT"
-  fi
-  printf 'NO_PLAN\n'
-fi
+_PLAN_LIST=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" list) || exit $?
+printf '%s\n' "$_PLAN_LIST"
 # PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-Report the path and diagnostic for each Plan that failed to read. If other Plans were read successfully,
-show those choices even when there were read errors. If directory enumeration fails or every candidate
-fails to read, follow the failure handling below. If the block returns `NO_PLAN`, follow this mode's
-no-plan action above.
+If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact path with its parsed `planBase.sections.problemStatement`
-and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.
+For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
 For the authorized path or the chosen candidate, strictly read that path with the block below.
@@ -311,7 +276,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 **Handle query and read failures by the current task's dependency on the Plan.**
 A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed directory scan and malformed content. Do not relabel errors
+the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
@@ -327,7 +292,7 @@ diagnostic only; it is not a usable Plan binding.
 Only retain a snapshot for the Plan this task adopts.
 Each successful `read-published` call returns one canonical JSON snapshot. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
-fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable file, call a
+fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable Plan, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining stage and downstream handoff.
 

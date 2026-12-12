@@ -29,8 +29,8 @@ describe("shared project Plan selection prose", () => {
         expect(common.size).toBe(1);
     });
 
-    test("checks relevance before announcing the selected filename and parsed goal", () => {
-        expect(prose).toMatch(/Confirm that the parsed Problem Statement and goal.*tell the user the exact filename and its parsed `planBase\.sections\.problemStatement`/);
+    test("checks relevance before announcing the selected reference and parsed goal", () => {
+        expect(prose).toMatch(/Confirm that the parsed Problem Statement and goal.*tell the user the exact reference and its parsed `planBase\.sections\.problemStatement`/);
     });
 
     test("describes the strict snapshot and its empty optional fields", () => {
@@ -43,7 +43,7 @@ describe("shared project Plan selection prose", () => {
         expect(prose).toContain("from direct requirements or an exact non-Plan source");
         expect(prose).toContain("use that consumer's existing standalone branch and inputs");
         expect(prose).toContain("For work that needs Plan selection, apply this precedence in order");
-        expect(prose).toMatch(/Do not run Plan discovery for that choice.*1\. If the user explicitly names a Plan path/);
+        expect(prose).toMatch(/Do not run Plan discovery for that choice.*1\. If the user explicitly names a Plan reference/);
         expect(prose).toContain("An already adopted primary Plan remains binding for its task");
         expect(prose).toContain("supplementary non-Plan material");
         expect(prose).toContain("follow the consumer's existing source-change rules");
@@ -54,7 +54,7 @@ describe("shared project Plan selection prose", () => {
         expect(prose).toContain("A non-zero exit ends that query or read");
         expect(prose).toContain("Report the actual diagnostic and failing path");
         expect(prose).toContain("preserve the non-zero result");
-        expect(prose).toContain("Discard partial paths from a failed directory scan and malformed content");
+        expect(prose).toContain("Discard partial paths from a failed project query and malformed content");
         expect(prose).toContain("Do not relabel errors as `NO_PLAN` or automatically select another Plan");
         expect(prose).toContain("If the Plan is optional material, skip it and continue the consumer's existing independent work");
         expect(prose).toContain("Ask only for missing information needed to carry out the direct request");
@@ -76,8 +76,9 @@ describe("shared project Plan selection prose", () => {
     });
 
     test("asks for a choice only when the listing succeeds and returns candidates", () => {
-        expect(prose).toContain("If other Plans were read successfully, show those choices even when there were read errors.");
-        expect(prose).toContain("If directory enumeration fails or every candidate fails to read, follow the failure handling below. If the block returns `NO_PLAN`, follow this mode's no-plan action above.");
-        expect(prose).toContain("For a successful, nonempty list, show each exact path");
+        expect(prose).toContain("It lists only project references, titles and Problem Statements in descending key timestamp order");
+        expect(prose).toContain("Discard partial paths from a failed project query and malformed content.");
+        expect(prose).toContain("If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.");
+        expect(prose).toContain("For a successful, nonempty list, show each exact reference");
     });
 });

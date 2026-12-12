@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 QA CLI 在隔离仓库中的运行、恢复和证据合同
  */
+import {seedPlan, seedCase, planBody, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -116,8 +117,8 @@ function cli(
  */
 function formalInputs(fx: ReturnType<typeof fixture>) {
     const plan = publishCasePlan(ROOT, fx.root, fx.env, "Return the requested result.", "The result is ready.");
-    const body = readFileSync(plan, "utf8");
-    return {plan, body, casePath: plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1")};
+    const body = planBody(join(fx.stateRoot, "projects", "owner-repo"), plan);
+    return {plan, body, casePath: plan.replace("parax-plan:", "parax-case:")};
 }
 
 describe("QA run CLI", () => {
@@ -384,17 +385,16 @@ describe("QA run CLI", () => {
 
     test("derives and validates exact Plan, CASE, and Design identities", () => {
         const fx = fixture();
-        const {plan, body, casePath} = formalInputs(fx);
+        const {plan, body} = formalInputs(fx);
         const imagePath = join(fx.root, "approved image\\part|health.png");
         writeFileSync(imagePath, PNG);
-        writeFileSync(plan, replaceApprovedMockups(body, {mockups: [{
+        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, replaceApprovedMockups(body, {mockups: [{
             screen: "Health",
             path: imagePath,
             direction: "Compact status",
             notes: "Show the result clearly",
         }]}));
-        mkdirSync(dirname(casePath), {recursive: true});
-        writeFileSync(casePath, [
+        seedCase(join(fx.stateRoot, "projects", "owner-repo"), plan, [
             "### S1: Health contract",
             `<!-- parax-visual-target: ${imagePath} -->`,
             "Given the API is running",
@@ -421,7 +421,7 @@ describe("QA run CLI", () => {
             designEvidence: {paths: [imagePath]},
         });
 
-        writeFileSync(casePath, [
+        seedCase(join(fx.stateRoot, "projects", "owner-repo"), plan, [
             "### S1: Health contract",
             `<!-- parax-visual-target: ${imagePath} -->`,
             "Given the API is running",
@@ -479,23 +479,23 @@ describe("QA run CLI", () => {
         expect(absent.exitCode, absent.stderr?.toString() ?? "").toBe(0);
         expect(JSON.parse(absent.stdout?.toString() ?? "").run.caseEvidence).toMatchObject({status: "NOT_PROVIDED"});
 
-        writeFileSync(casePath, scenario);
+        seedCase(join(fx.stateRoot, "projects", "owner-repo"), plan, scenario);
         const unlinked = init();
         expect(unlinked.exitCode, unlinked.stderr?.toString() ?? "").toBe(0);
         expect(JSON.parse(unlinked.stdout?.toString() ?? "").run.caseEvidence.status).toBe("VALID");
 
-        writeFileSync(plan, `${body}\n${report(join(fx.root, "other-case.md"))}`);
+        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, `${body}\n${report(join(fx.root, "other-case.md"))}`);
         const wrongLink = init();
         expect(wrongLink.exitCode).not.toBe(0);
         expect(wrongLink.stderr?.toString() ?? "").toContain("Plan Case Review link does not match the selected Plan CASE path");
 
-        writeFileSync(casePath, `### S1: Service result\n<!-- parax-visual-target: ${join(fx.root, "unknown.png")} -->\nGiven the service is available\nWhen the result is requested\nThen the result is ready\n`);
-        writeFileSync(plan, `${body}\n${report(casePath)}`);
+        seedCase(join(fx.stateRoot, "projects", "owner-repo"), plan, `### S1: Service result\n<!-- parax-visual-target: ${join(fx.root, "unknown.png")} -->\nGiven the service is available\nWhen the result is requested\nThen the result is ready\n`);
+        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, `${body}\n${report(casePath)}`);
         const unknownTarget = init();
         expect(unknownTarget.exitCode).not.toBe(0);
         expect(unknownTarget.stderr?.toString() ?? "").toContain("INVALID_CASE_VISUAL_TARGET");
 
-        rmSync(casePath);
+        projectRows(join(fx.stateRoot, "projects", "owner-repo"), "DELETE FROM parax_cases");
         const missing = init();
         expect(missing.exitCode).not.toBe(0);
         expect(missing.stderr?.toString() ?? "").toContain("referenced CASE file is missing");
@@ -503,17 +503,16 @@ describe("QA run CLI", () => {
 
     test("owns an exact visual init, compare, finalize, and QA evidence reference", () => {
         const fx = fixture();
-        const {plan, body, casePath} = formalInputs(fx);
+        const {plan, body} = formalInputs(fx);
         const sourcePath = join(fx.root, "approved image\\part|dashboard.png");
         writeFileSync(sourcePath, PNG);
-        writeFileSync(plan, replaceApprovedMockups(body, {mockups: [{
+        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, replaceApprovedMockups(body, {mockups: [{
             screen: "Dashboard",
             path: sourcePath,
             direction: "Approved dashboard",
             notes: "Keep the summary visible",
         }]}));
-        mkdirSync(dirname(casePath), {recursive: true});
-        writeFileSync(casePath, `### S1: Dashboard ready
+        seedCase(join(fx.stateRoot, "projects", "owner-repo"), plan, `### S1: Dashboard ready
 <!-- parax-visual-target: ${sourcePath} -->
 Given the dashboard is open
 When data loads
@@ -608,25 +607,25 @@ Then the approved dashboard is visible
             },
         };
 
-        writeFileSync(plan, "invalid draft\n");
+        projectRows(join(fx.stateRoot, "projects", "owner-repo"), "UPDATE parax_plans SET title = ''");
         const stale = cli(fx, ["record"], recordInput, {QA_RUN_DIR: first.runDir});
         expect(stale.exitCode).not.toBe(0);
         expect(stale.stderr?.toString() ?? "").toMatch(/Plan|CASE|identity|current/i);
 
-        writeFileSync(plan, original.replace("The result is ready.", "The updated result is ready."));
+        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, original.replace("The result is ready.", "The updated result is ready."));
         const restarted = JSON.parse(cli(fx, ["init"], initInput).stdout?.toString() ?? "") as {
             run: {runId: string};
         };
         expect(restarted.run.runId).not.toBe(first.run.runId);
 
-        writeFileSync(plan, original);
+        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, original);
         const resumed = cli(fx, ["record"], recordInput, {QA_RUN_DIR: first.runDir});
         expect(resumed.exitCode, resumed.stderr?.toString() ?? "").toBe(0);
         expect(JSON.parse(resumed.stdout?.toString() ?? "")).toMatchObject({status: "PASS"});
 
         const report = join(fx.stateRoot, "resume-report.md");
         writeFileSync(report, qaReport("PASS"));
-        writeFileSync(plan, "invalid draft\n");
+        projectRows(join(fx.stateRoot, "projects", "owner-repo"), "UPDATE parax_plans SET title = ''");
         const staleFinalize = cli(fx, ["finalize"], undefined, {
             QA_RUN_DIR: first.runDir,
             QA_REPORT: report,
@@ -634,7 +633,7 @@ Then the approved dashboard is visible
         expect(staleFinalize.exitCode).not.toBe(0);
         expect(staleFinalize.stderr?.toString() ?? "").toMatch(/Plan|CASE|identity|current/i);
 
-        writeFileSync(plan, original);
+        seedPlan(join(fx.stateRoot, "projects", "owner-repo"), plan, original);
         const finalized = cli(fx, ["finalize"], undefined, {
             QA_RUN_DIR: first.runDir,
             QA_REPORT: report,

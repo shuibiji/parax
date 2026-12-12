@@ -134,7 +134,7 @@ In Autoplan, use the parent’s exact `PLAN_FILE`, shared `PLAN_TEMP`, and lates
 Immediately prepare the one complete business revision:
 
 ```bash
-: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
@@ -209,7 +209,7 @@ For no UI scope, say:
 This Plan has no UI scope. Plan Design Review is not applicable.
 ```
 
-Inline: leave the shared draft intact, return `designReview=null` and `DESIGN_REVIEW_TASKS_INPUT=none` plus actual reference changes. Standalone with approved changes: show the final list, run only **Publish the Business Plan**, compare the published list, and show the exact Plan path. Explain which CASE needs revision and which earlier engineering conclusions or QA checklist may be stale. Stop this path on publication/readback failure with its actual diagnostic. Standalone with no changes, discard only this entry’s unpublished business revision:
+Inline: leave the shared draft intact, return `designReview=null` and `DESIGN_REVIEW_TASKS_INPUT=none` plus actual reference changes. Standalone with approved changes: show the final list, run only **Publish the Business Plan**, compare the published list, and show the exact Plan reference. Explain which CASE needs revision and which earlier engineering conclusions or QA checklist may be stale. Stop this path on publication/readback failure with its actual diagnostic. Standalone with no changes, discard only this entry’s unpublished business revision:
 
 ```bash
 rm -f -- "$PLAN_TEMP"
@@ -330,5 +330,5 @@ Resume the first unfinished step for the same project, branch and Plan; inline r
 
 1. **Business revision:** use the original `PLAN_TEMP` and strict snapshot. After a successful writer, finish its readback before continuing the current pass. Keep answered decisions; required design changes and final approvals need explicit confirmation in standalone mode.
 2. **Final group choice:** use each group's retained approval and PNG. If only the final group is undecided, settle it in the original feedback conversation (inline: parent Taste), without regenerating or approving again.
-3. **No-UI reference publication:** finish `read-published`, compare the complete mockup list, show the Plan path and explain CASE and engineering/QA impacts. Stop without design completion artifacts.
+3. **No-UI reference publication:** finish `read-published`, compare the complete mockup list, show the Plan reference and explain CASE and engineering/QA impacts. Stop without design completion artifacts.
 4. **Permission-deferred TODO:** after actual exit, resume the original Add with its `sourceKey`; keep successful receipts and report the outcome of each remaining item.

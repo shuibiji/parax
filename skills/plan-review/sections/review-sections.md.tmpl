@@ -101,7 +101,7 @@ A failed publish stops downstream writes. If publication succeeded and only stri
 
 {{PHASE_TASKS_PUBLISH:plan-review}}
 
-Retain the exact path in `PHASE_TASKS_PUBLISHED` for handoff to Case. Preserve the published Plan and final input on a phase publication error.
+Retain the exact run ID in `PHASE_TASKS_PUBLISHED` for handoff to Case. Preserve the published Plan and final input on a phase publication error.
 
 ### Persist approved TODOs
 
@@ -125,7 +125,7 @@ Use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:pl
 
 Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Unless `skip_eng_review=true`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case; allow a direct engineering choice. When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
 
-In one AskUserQuestion present only applicable choices in manual order (Design, Case, Engineering), plus finish here. Retain the selection. Finish Learning, section self-check, exit gate and any deferred TODO write first. Then load and execute only the selected complete generated Skill by the host's normal invocation or loading mechanism. Pass the exact `PLAN_FILE` and `REPORT_PLAN_SNAPSHOT` from the report publication, plus the path from `PHASE_TASKS_PUBLISHED` when handing directly to Case. If the user chose to stop, finish here.
+In one AskUserQuestion present only applicable choices in manual order (Design, Case, Engineering), plus finish here. Retain the selection. Finish Learning, section self-check, exit gate and any deferred TODO write first. Then load and execute only the selected complete generated Skill by the host's normal invocation or loading mechanism. Pass the exact `PLAN_FILE` and `REPORT_PLAN_SNAPSHOT` from the report publication, plus the run ID from `PHASE_TASKS_PUBLISHED` when handing directly to Case. If the user chose to stop, finish here.
 
 {{CAPTURE_LEARNINGS}}
 

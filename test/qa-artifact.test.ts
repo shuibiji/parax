@@ -241,6 +241,8 @@ describe("QA run artifact", () => {
             designEvidence: {paths: ["relative.png"]},
         })).toThrow(/Design/i);
 
+        const path = "parax-plan://owner-repo/tester-main-plan-20260825-100000.md";
+        expect(() => createQaRun({...input, plan: {path, basename: basename(path)}})).toThrow("invalid QA Plan identity");
         expect(() => createQaRun({...input, designEvidence: {paths: [fx.repo, fx.repo]}})).toThrow(/Design/);
         const absent = join(fx.stateRoot, "projects", input.slug, "qa-runs", crypto.randomUUID());
         expect(listQaRuns(fx.stateRoot, input.slug)).toEqual([]);
@@ -289,14 +291,13 @@ describe("QA run artifact", () => {
     test("rejects open fields and contradictory stored identities", () => {
         const fx = fixture();
         const commit = qaSourceCommit(fx.repo);
-        const planPath = join(fx.root, "tester-main-plan-20260825-100000.md");
-        writeFileSync(planPath, "# Plan\n");
+        const planPath = "parax-plan://owner-repo/tester--main-plan-20260825-100000.md";
         const created = createQaRun({
             stateRoot: fx.stateRoot,
             slug: "owner-repo",
             owner: "qa",
             plan: {path: planPath, basename: basename(planPath)},
-            caseEvidence: {status: "VALID", path: join(fx.root, "case.md")},
+            caseEvidence: {status: "VALID", path: "parax-case://owner-repo/tester--main-plan-20260825-100000.md"},
             designEvidence: {paths: [join(fx.root, "approved image\\part|home.png")]},
             source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "service target",
@@ -410,6 +411,10 @@ describe("QA run artifact", () => {
             }},
             {label: "source-commit", mutate: (value) => {
                 (value.source as Record<string, unknown>).commit = "invalid-commit";
+            }},
+            {label: "plan-dot-segment", mutate: (value) => {
+                (value.plan as Record<string, unknown>).path = planPath.replace("owner-repo", "..");
+                (value.caseEvidence as Record<string, unknown>).path = planPath.replace("owner-repo", "..").replace("parax-plan:", "parax-case:");
             }},
             {label: "plan-name", mutate: (value) => {
                 const plan = value.plan as Record<string, unknown>;
@@ -873,10 +878,10 @@ describe("QA run artifact", () => {
             slug: "owner-repo",
             owner: "ship" as const,
             plan: {
-                path: join(fx.root, "tester-main-plan-20260825-100000.md"),
-                basename: "tester-main-plan-20260825-100000.md",
+                path: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
+                basename: "tester--main-plan-20260825-100000.md",
             },
-            caseEvidence: {status: "VALID" as const, path: join(fx.root, "case.md")},
+            caseEvidence: {status: "VALID" as const, path: "parax-case://owner-repo/tester--main-plan-20260825-100000.md"},
             designEvidence: {paths: [join(fx.root, "approved image\\part|home.png")]},
             source: {commit, dirty: false, targetRevision: "deploy-7"},
             requestedTarget: "release checks",
@@ -1122,8 +1127,8 @@ describe("QA run artifact", () => {
         const fx = fixture();
         const commit = qaSourceCommit(fx.repo);
         const plan = {
-            path: join(fx.root, "tester-main-plan-20260825-100000.md"),
-            basename: "tester-main-plan-20260825-100000.md",
+            path: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
+            basename: "tester--main-plan-20260825-100000.md",
 
         };
         const created = createQaRun({
@@ -1131,7 +1136,7 @@ describe("QA run artifact", () => {
             slug: "owner-repo",
             owner: "qa",
             plan,
-            caseEvidence: {status: "VALID", path: join(fx.root, "case.md")},
+            caseEvidence: {status: "VALID", path: "parax-case://owner-repo/tester--main-plan-20260825-100000.md"},
             designEvidence: {paths: [join(fx.root, "target.png")]},
             source: {commit, dirty: false, targetRevision: null},
             requestedTarget: "dashboard visual",

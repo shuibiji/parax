@@ -85,17 +85,17 @@ describe("gen-plan-direction", () => {
         expect(output).toContain("Run this section only in `SCOPE_EXPANSION` or `SELECTIVE_EXPANSION`, after the user has decided which expansion proposals to accept, defer, or skip.");
         expect(output).toContain("`HOLD_SCOPE` and `SCOPE_REDUCTION` never create, update, read, or archive a Plan Direction during this phase.");
     });
-    test("history instructions read a supplied path directly and use latest only for discovery", () => {
+    test("history instructions read a supplied direction ID directly and use latest only for discovery", () => {
         const output = genPlanDirection(ctx).replace(/\s+/g, " ");
-        expect(output).toMatch(/exact path.*including.*PLAN_DIRECTION_ARCHIVED.*read <path>.*directly/);
-        expect(output).toMatch(/no path.*latest.*PLAN_DIRECTION=<path>.*read <path>.*PLAN_DIRECTION=none.*continue without a direction document/);
+        expect(output).toMatch(/by ID.*including.*PLAN_DIRECTION_ARCHIVED.*read <id>.*directly/);
+        expect(output).toMatch(/no ID.*latest.*PLAN_DIRECTION=<id>.*read <id>.*PLAN_DIRECTION=none.*continue without a direction document/);
     });
-    test("the generated write block uses the returned path and preserves failed input", () => {
+    test("the generated write block uses the returned direction ID and preserves failed input", () => {
         expect(genPlanDirection(ctx).replace(/\s+/g, " ")).toContain("If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps that depend on that result. Keep existing inputs and diagnostics.");
         const body = "# Plan Direction: Cache\n\nCache repeated reads.\n";
         runDirectionBlock('parax-plan-direction.ts" write', {
             "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
-    process.stdout.write("PLAN_DIRECTION=" + process.env.PARAX_ROOT + "/plan-directions/2026-10-24-cache.md\\n");
+    process.stdout.write("PLAN_DIRECTION=direction-1\\n");
 } else if (process.argv[2] === "read") {
     process.stdout.write(${JSON.stringify(body)});
 }
@@ -104,14 +104,14 @@ describe("gen-plan-direction", () => {
             expect(result.status, result.stderr).toBe(0);
             expect(result.calls).toEqual([
                 ["write", join(dir, "input.json")],
-                ["read", join(dir, "plan-directions", "2026-10-24-cache.md")],
+                ["read", "direction-1"],
             ]);
             expect(result.stdout).toContain(body);
         });
         for (const failurePoint of ["write", "read"]) {
             runDirectionBlock('parax-plan-direction.ts" write', {
                 "parax-plan-direction.ts": `${RECORD_IMPORTS}${RECORD}if (process.argv[2] === "write") {
-    process.stdout.write("PLAN_DIRECTION=/state/plan-directions/2026-10-24-cache.md\\n");
+    process.stdout.write("PLAN_DIRECTION=direction-1\\n");
 }
 if (process.argv[2] === "${failurePoint}") {
     process.stderr.write("direction readback failed");
@@ -193,7 +193,7 @@ process.stdout.write("recorded");
             expect(output).toContain("For each dimension, ask for `PASS` or numbered issues with a specific correction.");
             expect(output).toContain("Ask the user about each new scope or direction change through one AskUserQuestion per issue.");
             expect(output).toContain("A failed, timed-out, unavailable, or empty reviewer response does not block Plan Review: show `Spec Review unavailable`");
-            expect(output).toMatch(/no accepted correction changes the document.*two consecutive rounds report the same unresolved issue.*third round.*remaining issues in `reviewerConcerns`.*strictly read the returned path.*Dispatch another reviewer only if the loop continues/);
+            expect(output).toMatch(/no accepted correction changes the document.*two consecutive rounds report the same unresolved issue.*third round.*remaining issues in `reviewerConcerns`.*strictly read the returned direction ID.*Dispatch another reviewer only if the loop continues/);
             expect(output).toContain("keep the last strictly read Plan Direction and the results of the usable rounds so far");
             expect(output).toContain("Keep usable findings even when a round has no score.");
             expect(output).toContain("Use the most recent integer score from 1 to 10 for `quality_score`. If none was given, skip the statistic.");

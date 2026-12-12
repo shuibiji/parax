@@ -28,7 +28,7 @@ describe("Plan Skill publication wiring", () => {
         const text = template().replace(/\s+/g, " ");
         expect(text).toContain("parax-plan.ts\" find-related");
         expect(text).toContain("parax-plan.ts\" publish");
-        expect(text).toContain("Retain that exact path as `PLAN_FILE`");
+        expect(text).toContain("Retain that exact `parax-plan://<slug>/<plan_key>` reference as `PLAN_FILE`");
         expect(text).toContain("use the returned snapshot");
         expect(text).toContain("Return the canonical `PLAN_FILE` and `PLAN_SNAPSHOT`");
     });

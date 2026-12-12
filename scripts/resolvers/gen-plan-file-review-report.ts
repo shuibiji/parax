@@ -40,7 +40,7 @@ TypeScript renders the full report table (including branch-scoped Codex Review a
 Set \`REVIEW_REPORT_TEMP\` to the exact \`REVIEW_OUTPUT.reportPath\`, then prepare a new complete revision:
 
 \`\`\`bash
-: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 : "\${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP to REVIEW_OUTPUT.reportPath}"
 bun "\${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 \`\`\`
@@ -61,7 +61,7 @@ rm -f -- "$REVIEW_REPORT_TEMP" || printf 'Report published; temporary file clean
 
 The existing Plan writer owns the unique terminal \`## PARAX REVIEW REPORT\` heading. Do not retain a
 \`## PARAX CASE REPORT\` node. The Plan Case Review row uses actual same-Plan records and keeps the exact
-independent CASE file link in its Findings cell, labeled with its actual filename. The link alone is not review or implementation evidence.
+independent CASE link in its Findings cell, labeled with its Plan key. The link alone is not review or implementation evidence.
 Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict \`REPORT_PLAN_SNAPSHOT\`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.
 
@@ -99,7 +99,7 @@ Each review type logs different fields:
 
 All fields needed for the Findings column are present in the ledger records.
 For the review you just completed, you may use richer details from your own findings
-in this conversation. For prior reviews, use the JSONL fields directly — they contain
+in this conversation. For prior reviews, use the ledger fields directly — they contain
 all required data.
 
 For each row, first apply the Plan or branch scope described below and discard records older than seven days.
@@ -130,14 +130,11 @@ paired external reviews run during orchestration. Count both phases together wit
 and show Status and Findings from the latest qualifying record. If none qualify, mark the row as not run.
 **Plan Case Review row** — use actual \`type:"plan-case-review"\` records bound to this exact Plan.
 Use the selected \`PLAN_SNAPSHOT.body\` to check the existing report reference against the exact CASE path.
-If both the file and its reference are absent, omit the link.
-Read an existing CASE before including its link. Report a mismatched reference, a missing referenced file,
+If both the row and its reference are absent, omit the link.
+Read an existing CASE before including its link. Report a mismatched reference, a missing referenced CASE,
 or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.
-For an existing readable CASE, preserve or regenerate the ordinary Markdown link to its actual absolute path
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md\` in Findings.
-Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
-\`-plan-\` with \`-case-\`, not occurrences in the user or branch name; retain its date and time.
-Display the actual filename as the link text.
+Use \`readPlanCase\` from \`lib/case-artifact.ts\` with the selected Plan key, complete body and project slug.
+Use the returned \`parax-case://<slug>/<plan_key>\` reference verbatim and the Plan key as the link label.
 Missing review records do not mean the review ran; a file link proves neither review success nor application
 implementation. Do not duplicate BDD or create a Case report node.
 **Eng Review row** — aggregate \`type:"plan-eng-review"\` entries for the current plan
@@ -180,7 +177,7 @@ so report content is never interpreted by the shell. Keep all second-level headi
 Prepare a complete revision from the selected Plan:
 
 \`\`\`bash
-: "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan path}"
+: "\${PLAN_FILE:?set PLAN_FILE to the exact selected plan reference}"
 : "\${REPORT_TEMP:?set REPORT_TEMP to the staged report-body path}"
 bun "\${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 \`\`\`

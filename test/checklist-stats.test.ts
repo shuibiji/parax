@@ -1,8 +1,9 @@
 /**
  * @fileoverview 验证清单统计只消费严格解析的跨分支评审台账
  */
+import {seedReviews} from "./helpers/artifact-handoff.ts";
 import {afterAll, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 
@@ -64,8 +65,7 @@ function review(checklists: Record<string, unknown>): Record<string, unknown> {
  */
 function writeLedger(branch: string, records: Record<string, unknown>[]): void {
     mkdirSync(DIR, {recursive: true});
-    const body = `${records.map((record) => JSON.stringify(record)).join("\n")}\n`;
-    writeFileSync(join(DIR, `${branch}-reviews.jsonl`), body);
+    seedReviews(DIR, branch, records.map((record) => JSON.stringify(record)));
 }
 
 /**
@@ -179,14 +179,13 @@ describe("checklist hit-rate statistics", () => {
 
     test("malformed ledger records stop statistics instead of producing partial counts", () => {
         mkdirSync(DIR, {recursive: true});
-        const file = join(DIR, "branch-a-reviews.jsonl");
-        writeFileSync(file, `${JSON.stringify(review({testing: dispatched(5)}))}\nnot-json\n`);
+        seedReviews(DIR, "branch-a", [JSON.stringify(review({testing: dispatched(5)})), "not-json"]);
 
         const result = runFull();
         expect(result.exitCode).toBe(1);
         expect(result.stdout).toBe("");
         expect(result.stderr).toContain("invalid JSON");
-        expect(result.stderr).toContain(file);
+        expect(result.stderr).toContain("review ledger");
     });
 
 

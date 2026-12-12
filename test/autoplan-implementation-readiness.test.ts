@@ -33,8 +33,8 @@ for (const [host, path] of [
         expect(design).toContain(host === "Claude" ? "Claude runs the Design Runtime Autoplan outside review once"
             : "Codex proceeds directly to the seven checks without a separate design outside review");
         const casePhase = doc.slice(positions[2], positions[3]);
-        expect(casePhase).toContain("including unchanged text with the original CASE path as input");
-        expect(casePhase).toContain("Reread and recheck the actual same-path file against the returned body");
+        expect(casePhase).toContain("including unchanged text staged as `CASE_INPUT`");
+        expect(casePhase).toContain("Reread the same record with `readPlanCase` and compare the returned body");
         expect(doc.slice(positions[3], positions[4])).toContain("complete exact CASE delivered above");
         expect(doc.slice(positions[10])).toContain("Recommend implementation using the published artifacts");
     });

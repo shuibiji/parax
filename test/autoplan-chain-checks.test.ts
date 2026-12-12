@@ -12,6 +12,7 @@ import {
     autoplanLedgerComplete,
     readAutoplanLedgerRecords,
 } from "./helpers/autoplan-chain.ts";
+import {planProject, projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {checkPlanCaseBody} from "../lib/case-artifact.ts";
 import {publishExistingCase, publishCaseReviewPlan} from "./helpers/case-review-fixture.ts";
 import {phaseMarkerObserver} from "./helpers/transcript-analysis.ts";
@@ -64,8 +65,8 @@ describe("autoplan chain checks", () => {
             expect(init.status).toBe(0);
             const plan = publishCaseReviewPlan(repo, env);
             const saved = publishExistingCase(repo, env, plan);
-            expect(saved.path).toBe(plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1"));
-            const actual = readFileSync(saved.path, "utf8");
+            expect(saved.path).toBe(plan.replace("parax-plan:", "parax-case:"));
+            const actual = String(projectRows(planProject(env, plan), "SELECT content FROM parax_cases")[0]!.content);
             expect(actual).toBe(saved.body);
             checkPlanCaseBody(actual, []);
         } finally {
@@ -142,14 +143,14 @@ describe("autoplan chain checks", () => {
             const plan = "parax--main-plan-20260727-000000.md";
             const projectDir = join(home, ".parax", "projects", slugResult.stdout.trim());
             mkdirSync(projectDir, {recursive: true});
-            writeFileSync(join(projectDir, plan), "# Plan: Read a requirement\n\n## Problem Statement\n\nFixture.\n");
+            const ref = seedPlan(projectDir, plan, "# Plan: Read a requirement\n\n## Problem Statement\n\nFixture.\n");
 
             const skill = readFileSync(join(REPO, "skills/autoplan/SKILL.md"), "utf8");
             const input = join(home, "batch.json");
             writeFileSync(input, skill.slice(skill.indexOf("### 4.4 Record real phase results")).match(/```json\n([\s\S]*?)\n```/)![1]!);
             const cli = join(REPO, "bin/parax-review-log.ts");
             const options = {cwd: home, encoding: "utf8" as const, env};
-            const batch = spawnSync("bun", [cli, "write-autoplan", join(projectDir, plan), input], options);
+            const batch = spawnSync("bun", [cli, "write-autoplan", ref, input], options);
             expect(batch.status, batch.stderr).toBe(0);
             const before = readAutoplanLedgerRecords(home, REPO);
             expect(before.map(row => [row.type, row.phase])).toEqual([

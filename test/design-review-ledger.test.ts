@@ -160,7 +160,7 @@ describe("Design review ledger producers", () => {
         expect(read.exitCode, read.stderr.toString()).toBe(0);
         const records = JSON.parse(read.stdout.toString().split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
         for (const [index, receipt] of receipts.entries()) {
-            expect(receipt.ledgerPath).toBe(join(fx.home, ".parax", "projects", "repo", "main-reviews.jsonl"));
+            expect(receipt.ledgerPath).toBe(join(fx.home, ".parax", "projects", "repo", "index.db"));
             expect(receipt.records).toEqual([records[index]]);
         }
         expect(records.map((record) => record.type)).toEqual(["design-outside-voices", "design-review-lite"]);

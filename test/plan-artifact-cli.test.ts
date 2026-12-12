@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证计划产物 CLI 的替换、读取和完整性检查
  */
+import {seedPlan, projectRows, planBody, handoffCase} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -76,7 +77,7 @@ function fixture(fields: Record<string, string> = {}): PlanFixture {
     });
     expect(published.exitCode, published.stderr.toString()).toBe(0);
     const plan = published.stdout.toString().split("\n")[0]!.slice("PLAN_PUBLISHED=".length);
-    const created = {root, repo, home, dir: dirname(plan), plan};
+    const created = {root, repo, home, dir: join(home, ".parax", "projects", basename(dirname(plan))), plan};
     fixtures.push(created);
     return created;
 }
@@ -87,9 +88,8 @@ function fixture(fields: Record<string, string> = {}): PlanFixture {
  * @returns 子进程结果
  */
 function run(...args: string[]): {status: number; stdout: string; stderr: string} {
-    const fx = fixtures.find((candidate) =>
-        args.some((argument) => argument.startsWith(`${candidate.root}/`))
-    );
+    const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}/`)))
+        ?? fixtures.findLast((candidate) => args.includes(candidate.plan));
     const result = Bun.spawnSync(["bun", CLI, ...args], {
         cwd: fx?.repo ?? ROOT,
         env: fx
@@ -115,9 +115,8 @@ function runWithInput(
     input: string,
     ...args: string[]
 ): {status: number; stdout: string; stderr: string} {
-    const fx = fixtures.find((candidate) =>
-        args.some((argument) => argument.startsWith(`${candidate.root}/`))
-    );
+    const fx = fixtures.findLast((candidate) => args.some((arg) => arg.startsWith(`${candidate.root}/`)))
+        ?? fixtures.findLast((candidate) => args.includes(candidate.plan));
     const result = Bun.spawnSync(["bun", CLI, ...args], {
         cwd: fx?.repo ?? ROOT,
         env: fx
@@ -140,7 +139,7 @@ function runWithInput(
  * @returns 恢复点路径
  */
 function captureRestore(plan: string): string {
-    const fx = fixtures.find((candidate) => candidate.plan === plan)!;
+    const fx = fixtures.findLast((candidate) => candidate.plan === plan)!;
     const result = Bun.spawnSync([process.execPath, RESTORE_CLI, "capture", plan], {
         cwd: fx.repo,
         env: {...process.env, HOME: fx.home, PARAX_STATE_ROOT: join(fx.home, ".parax")},
@@ -220,7 +219,16 @@ function writeDesignInput(
     );
 }
 
+/**
+ * 从当前夹具的项目库读取正式正文
+ * @param plan 方案引用
+ */
+function durableBody(plan: string): string {
+    return planBody(fixtures.findLast((fx) => fx.plan === plan)!.dir, plan);
+}
+
 afterEach(() => {
+    fixtures.length = 0;
     for (const dir of dirs.splice(0)) {
         rmSync(dir, {recursive: true, force: true});
     }
@@ -229,11 +237,12 @@ afterEach(() => {
 describe("plan artifact CLI", () => {
     test("atomically replaces a complete validated plan", () => {
         const {dir, plan} = fixture();
-        const before = statSync(plan).ino;
+        const before = projectRows(dir, "SELECT id FROM parax_plans");
         const text = [
             "# Plan: Build it",
             "",
             "## Problem Statement",
+            "",
             "Build the corrected requirement.",
             "",
             "## PARAX REVIEW REPORT",
@@ -248,36 +257,40 @@ describe("plan artifact CLI", () => {
             stdout: "PLAN_REVISION_PUBLISHED\n",
             stderr: "",
         });
-        expect(readFileSync(plan, "utf8")).toBe(text);
+        expect(durableBody(plan)).toBe(text);
         expect(existsSync(staged.body)).toBe(false);
-        expect(statSync(plan).ino).not.toBe(before);
-        expect(readdirSync(dir).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
-            .toBe(false);
+        expect(projectRows(dir, "SELECT id FROM parax_plans")).toEqual(before);
+        const revisionDir = dirname(staged.body);
+        if (existsSync(revisionDir)) {
+            expect(readdirSync(revisionDir).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
+                .toBe(false);
+        }
     });
 
     test("preserves the durable mode and creates private revision staging files", () => {
-        const {plan} = fixture();
-        chmodSync(plan, 0o640);
-        const revised = "# Plan: Build it\n\n## Problem Statement\nPreserve the file mode.\n";
+        const {plan, dir} = fixture();
+        const db = join(dir, "index.db");
+        chmodSync(db, 0o640);
+        const revised = "# Plan: Build it\n\n## Problem Statement\n\nPreserve the file mode.\n";
         const staged = stageRevision(plan, revised);
 
         expect(statSync(staged.body).mode & 0o777).toBe(0o600);
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
-        expect(statSync(plan).mode & 0o777).toBe(0o640);
-        expect(readFileSync(plan, "utf8")).toBe(revised);
+        expect(statSync(db).mode & 0o777).toBe(0o640);
+        expect(durableBody(plan)).toBe(revised);
     });
 
     test("rejects a revision paired with another Plan and preserves both copies", () => {
         const {dir, plan} = fixture();
-        const other = join(dir, "other--main-plan-20260101-120000.md");
+        const other = `parax-plan://${basename(dir)}/other--main-plan-20260101-120000.md`;
         const original = "# Plan: Another requirement\n";
-        writeFileSync(other, original);
+        seedPlan(dir, other, original);
         const staged = stageRevision(plan);
         const before = readFileSync(staged.body, "utf8");
         const result = run("publish-revision", other, staged.body);
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
-        expect(readFileSync(other, "utf8")).toBe(original);
+        expect(planBody(dir, other)).toBe(original);
         expect(readFileSync(staged.body, "utf8")).toBe(before);
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
     });
@@ -287,9 +300,9 @@ describe("plan artifact CLI", () => {
         const {body} = stageRevision(plan);
         const otherDir = join(dirname(dir), "other-project");
         mkdirSync(otherDir);
-        const other = join(otherDir, basename(plan));
+        const other = `parax-plan://other-project/${basename(plan)}`;
         const original = "# Plan: Other project\n";
-        writeFileSync(other, original);
+        seedPlan(otherDir, other, original);
         const before = readFileSync(body, "utf8");
         const result = Bun.spawnSync([process.execPath, CLI, "publish-revision", other, body], {
             cwd: repo,
@@ -297,14 +310,14 @@ describe("plan artifact CLI", () => {
         });
         expect(result.exitCode).toBe(2);
         expect(result.stderr.toString()).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
-        expect(readFileSync(other, "utf8")).toBe(original);
+        expect(planBody(dir, other)).toBe(original);
         expect(readFileSync(body, "utf8")).toBe(before);
     });
 
     test("phase publication accepts the source draft and rejects a cross-Plan pair", () => {
         const {dir, plan, home, repo} = fixture();
-        const other = join(dir, "other--main-plan-20260101-120000.md");
-        writeFileSync(other, "# Plan: Other\n");
+        const other = `parax-plan://${basename(dir)}/other--main-plan-20260101-120000.md`;
+        seedPlan(dir, other, "# Plan: Other\n");
         const {body} = stageRevision(plan, "# Plan: Build it\n\n## Implementation Tasks\n\n_No tasks._\n");
         const cli = join(ROOT, "bin", "parax-phase-tasks.ts");
         const options = {cwd: repo, env: {...process.env, HOME: home, PARAX_STATE_ROOT: join(home, ".parax")}};
@@ -317,21 +330,21 @@ describe("plan artifact CLI", () => {
     });
 
     test("reports permission errors from reading a regular Plan", () => {
-        const {plan} = fixture();
-        chmodSync(plan, 0);
+        const {plan, dir} = fixture();
+        const db = join(dir, "index.db");
+        chmodSync(db, 0);
         try {
             const result = run("read-published", plan);
             expect(result.status).toBe(2);
-            expect(result.stderr).toMatch(/EACCES|permission denied/i);
+            expect(result.stderr).toMatch(/EACCES|permission denied|unable to open database file/i);
         } finally {
-            chmodSync(plan, 0o600);
+            chmodSync(db, 0o600);
         }
     });
 
     test("serializes staged writers with final publication without losing successful edits", async () => {
         const fx = fixture();
-        writeFileSync(
-            fx.plan,
+        seedPlan(fx.dir, fx.plan,
             `# Plan: Build it\n\n## Problem Statement\n${"x".repeat(2 * 1024 * 1024)}\n`,
         );
         const report = join(fx.dir, "review.md");
@@ -373,7 +386,7 @@ describe("plan artifact CLI", () => {
 
         expect(publisherResult[0], publisherResult[2]).toBe(0);
         expect(publisherResult[1]).toBe("PLAN_REVISION_PUBLISHED\n");
-        const persisted = readFileSync(fx.plan, "utf8");
+        const persisted = planBody(fx.dir, fx.plan);
         if (writerResult[0] === 0) {
             expect(writerResult[1]).toBe("REVIEW_REPORT_REPLACED\n");
             expect(persisted).toContain("## PARAX REVIEW REPORT");
@@ -391,8 +404,7 @@ describe("plan artifact CLI", () => {
         const review = join(dir, "review.md");
         const proposal = join(dir, "proposal.json");
         const direction = join(dir, "direction.md");
-        writeFileSync(
-            plan,
+        seedPlan(fx.dir, plan,
             `# Plan: Build it\n\n## Problem Statement\n${"x".repeat(8 * 1024 * 1024)}\n`,
         );
         writeFileSync(review, "NO UNRESOLVED DECISIONS\n");
@@ -429,13 +441,13 @@ describe("plan artifact CLI", () => {
         expect(revised.body).toContain("NO UNRESOLVED DECISIONS");
         expect(revised.body).toContain("# Design System — Concurrent Fixture");
         expect(revised.approvedDesignDirection).toBe(`${join(dir, "designs/design-system-20260910/variant-A.png")}\nPreserve every section\n`);
-        expect(readdirSync(dir).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
+        expect(readdirSync(dirname(staged.body)).some((name) => name.includes(".tmp") || name.endsWith(".lock")))
             .toBe(false);
     });
 
     test("keeps the current plan visible after a failed staged revision and accepts a corrected rerun", () => {
         const {plan} = fixture();
-        const before = readFileSync(plan, "utf8");
+        const before = durableBody(plan);
         const invalid = [
             "# Plan: Build it",
             "",
@@ -449,7 +461,7 @@ describe("plan artifact CLI", () => {
         const rejected = run("publish-revision", plan, staged.body);
         expect(rejected.status).toBe(2);
         expect(rejected.stderr).toContain("INVALID_PLAN_ARTIFACT");
-        expect(readFileSync(plan, "utf8")).toBe(before);
+        expect(durableBody(plan)).toBe(before);
         expect(readFileSync(staged.body, "utf8")).toBe(invalid);
         expect(JSON.parse(run("read-published", plan).stdout).planPath).toBe(plan);
 
@@ -457,6 +469,7 @@ describe("plan artifact CLI", () => {
             "# Plan: Build it",
             "",
             "## Problem Statement",
+            "",
             "Build the corrected requirement.",
             "",
         ].join("\n");
@@ -466,7 +479,7 @@ describe("plan artifact CLI", () => {
             stdout: "PLAN_REVISION_PUBLISHED\n",
             stderr: "",
         });
-        expect(readFileSync(plan, "utf8")).toBe(corrected);
+        expect(durableBody(plan)).toBe(corrected);
         expect(existsSync(staged.body)).toBe(false);
         expect(JSON.parse(run("read-published", plan).stdout).planPath).toBe(plan);
     });
@@ -493,7 +506,7 @@ describe("plan artifact CLI", () => {
         const snapshot = JSON.parse(readback.stdout);
         expect(snapshot.approvedMockups).toEqual(mockups);
         expect(snapshot.body).toContain("| Screen/Section | Mockup Path | Direction | Notes |");
-        expect(readFileSync(plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
+        expect(durableBody(plan)).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
         const published = run("read-published", plan);
         expect(published.status, published.stderr).toBe(0);
@@ -503,14 +516,14 @@ describe("plan artifact CLI", () => {
     test("keeps durable and staged writer targets separate", () => {
         const {dir, plan} = fixture();
         const proposal = join(dir, "proposal.json");
-        const current = readFileSync(plan, "utf8");
+        const current = durableBody(plan);
         writeDesignInput(proposal, "Staged Fixture", "Staged context.");
         const staged = stageRevision(plan);
 
         const stagedAgainstDurable = run("replace-design-proposal", plan, proposal);
         expect(stagedAgainstDurable.status).toBe(2);
         expect(stagedAgainstDurable.stderr).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
-        expect(readFileSync(plan, "utf8")).toBe(current);
+        expect(durableBody(plan)).toBe(current);
         expect(readFileSync(staged.body, "utf8")).toBe(current);
 
         expect(run("replace-design-proposal", staged.body, proposal)).toEqual({
@@ -518,10 +531,10 @@ describe("plan artifact CLI", () => {
             stdout: "DESIGN_PROPOSAL_REPLACED\n",
             stderr: "",
         });
-        expect(readFileSync(plan, "utf8")).toBe(current);
+        expect(durableBody(plan)).toBe(current);
         expect(readFileSync(staged.body, "utf8")).toContain("# Design System — Staged Fixture");
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
-        expect(readFileSync(plan, "utf8")).toContain("# Design System — Staged Fixture");
+        expect(durableBody(plan)).toContain("# Design System — Staged Fixture");
     });
 
     test("renders the fixed Plan base and restore metadata from closed semantic input", () => {
@@ -530,7 +543,7 @@ describe("plan artifact CLI", () => {
             independentReviewEvidence: "The outside review challenged the failure path.",
             reviewerConcerns: "Keep the deployment concern.",
         });
-        const original = readFileSync(plan, "utf8");
+        const original = durableBody(plan);
         const staged = stageRevision(plan);
         const input = join(root, "plan-base.json");
         const restore = captureRestore(plan);
@@ -582,7 +595,7 @@ describe("plan artifact CLI", () => {
             reviewerConcerns: "Keep the deployment concern.",
         });
 
-        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(durableBody(plan)).toBe(original);
         const rendered = readFileSync(staged.body, "utf8");
         expect(rendered).not.toContain("## Constraints");
         expect(rendered).toContain(
@@ -596,7 +609,7 @@ describe("plan artifact CLI", () => {
         );
         expect(run("read-revision", staged.body).status).toBe(0);
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
-        expect(readFileSync(plan, "utf8")).toBe(rendered);
+        expect(durableBody(plan)).toBe(rendered);
     });
 
     test("removes the last section without treating a field terminator as content", () => {
@@ -620,7 +633,7 @@ describe("plan artifact CLI", () => {
             problemStatement: "Build the original behavior.",
             motivation: "Preserve this motivation.",
         });
-        const original = readFileSync(plan, "utf8");
+        const original = durableBody(plan);
         const staged = stageRevision(plan);
         const tasks = join(root, "tasks.json");
         writeFileSync(tasks, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-review."}));
@@ -640,7 +653,7 @@ describe("plan artifact CLI", () => {
             stdout: "PLAN_BASE_UPDATED\n",
             stderr: "",
         });
-        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(durableBody(plan)).toBe(original);
         const revised = JSON.parse(run("read-revision", staged.body).stdout);
         expect(revised.planPath).toBe(staged.body);
         expect(revised.planBase.title).toBe("Build it");
@@ -664,7 +677,7 @@ describe("plan artifact CLI", () => {
             "## PARAX REVIEW REPORT\n\nNO UNRESOLVED DECISIONS",
         );
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
-        expect(readFileSync(plan, "utf8")).toBe(revised.body);
+        expect(durableBody(plan)).toBe(revised.body);
         const published = run("read-published", plan);
         expect(published.status, published.stderr).toBe(0);
         expect(JSON.parse(published.stdout)).toEqual({...revised, planPath: plan});
@@ -672,7 +685,7 @@ describe("plan artifact CLI", () => {
 
     test("rejects invalid partial Plan base input without changing either Plan copy", () => {
         const {plan} = fixture();
-        const original = readFileSync(plan, "utf8");
+        const original = durableBody(plan);
         const staged = stageRevision(plan);
         const cases = [
             {input: "{}", error: "requires at least one field"},
@@ -694,8 +707,8 @@ describe("plan artifact CLI", () => {
             expect(result.status, entry.input).toBe(2);
             expect(result.stderr, entry.input).toContain(entry.error);
             expect(readFileSync(staged.body, "utf8"), entry.input).toBe(original);
-            expect(readFileSync(plan, "utf8"), entry.input).toBe(original);
         }
+        expect(durableBody(plan)).toBe(original);
 
         const durableTarget = runWithInput(
             JSON.stringify({motivation: "Valid body."}),
@@ -704,7 +717,7 @@ describe("plan artifact CLI", () => {
         );
         expect(durableTarget.status).toBe(2);
         expect(durableTarget.stderr).toContain("PLAN: INVALID_STAGED_PLAN_PATH");
-        expect(readFileSync(plan, "utf8")).toBe(original);
+        expect(durableBody(plan)).toBe(original);
         expect(readFileSync(staged.body, "utf8")).toBe(original);
     });
 
@@ -716,29 +729,26 @@ describe("plan artifact CLI", () => {
         const missing = join(dir, "tester-main-autoplan-restore-20260820-000002.md");
         writeFileSync(outside, "restore\n");
         writeFileSync(wrongName, "restore\n");
-        const durableBefore = readFileSync(plan, "utf8");
+        const durableBefore = durableBody(plan);
         const stagedBefore = readFileSync(staged.body, "utf8");
 
         for (const restore of [outside, wrongName, missing]) {
             const result = run("set-restore-point", staged.body, restore);
             expect(result.status, restore).toBe(2);
             expect(result.stderr, restore).toContain("PLAN: INVALID_RESTORE_POINT_PATH");
-            expect(readFileSync(plan, "utf8"), restore).toBe(durableBefore);
             expect(readFileSync(staged.body, "utf8"), restore).toBe(stagedBefore);
         }
+        expect(durableBody(plan)).toBe(durableBefore);
     });
 
     test("rejects malformed or stale restore metadata without changing the staged Plan", () => {
         const malformedFixture = fixture();
         const malformedStage = stageRevision(
             malformedFixture.plan,
-            readFileSync(malformedFixture.plan, "utf8"),
+            planBody(malformedFixture.dir, malformedFixture.plan),
         );
         const malformedRestore = captureRestore(malformedFixture.plan);
-        writeFileSync(
-            malformedRestore,
-            readFileSync(malformedRestore, "utf8").replace("## Re-run Instructions", "## Notes"),
-        );
+        projectRows(malformedFixture.dir, "UPDATE parax_plan_restores SET original_plan = '' WHERE id = ?", malformedRestore);
         const malformedBefore = readFileSync(malformedStage.body, "utf8");
         const malformed = run(
             "set-restore-point",
@@ -746,12 +756,12 @@ describe("plan artifact CLI", () => {
             malformedRestore,
         );
         expect(malformed.status).toBe(2);
-        expect(malformed.stderr).toContain("Plan restore fixed nodes are invalid");
+        expect(malformed.stderr).toContain("Plan artifact cannot be empty");
         expect(readFileSync(malformedStage.body, "utf8")).toBe(malformedBefore);
 
         const staleFixture = fixture();
-        const staleStage = stageRevision(staleFixture.plan, readFileSync(staleFixture.plan, "utf8"));
-        writeFileSync(staleFixture.plan, "# Plan: Build it\n\n## Problem Statement\nChanged concurrently.\n");
+        const staleStage = stageRevision(staleFixture.plan, planBody(staleFixture.dir, staleFixture.plan));
+        seedPlan(staleFixture.dir, staleFixture.plan, "# Plan: Build it\n\n## Problem Statement\nChanged concurrently.\n");
         const staleRestore = captureRestore(staleFixture.plan);
         const staleBefore = readFileSync(staleStage.body, "utf8");
         const stale = run("set-restore-point", staleStage.body, staleRestore);
@@ -799,7 +809,7 @@ describe("plan artifact CLI", () => {
             stdout: "IMPLEMENTATION_TASKS_REPLACED\n",
             stderr: "",
         });
-        expect(readFileSync(plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
+        expect(durableBody(plan)).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
         const rendered = readFileSync(staged.body, "utf8");
         expect(rendered.match(/^## Failure Modes$/gm)).toHaveLength(1);
         expect(rendered.match(/^## Implementation Tasks$/gm)).toHaveLength(1);
@@ -823,7 +833,7 @@ describe("plan artifact CLI", () => {
         expect(run("read-revision", staged.body).status).toBe(0);
 
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
-        expect(readFileSync(plan, "utf8")).toBe(rendered);
+        expect(durableBody(plan)).toBe(rendered);
 
         const snapshotResult = run("read-published", plan);
         expect(snapshotResult.status, snapshotResult.stderr).toBe(0);
@@ -912,7 +922,7 @@ describe("plan artifact CLI", () => {
         const removed = JSON.parse(run("read-revision", staged.body).stdout);
         expect(removed.engFailureModes).toBeNull();
         expect(removed.body).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
-        expect(readFileSync(plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
+        expect(durableBody(plan)).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
     });
 
     test("removes the failure-mode node when the input array is empty", () => {
@@ -1197,7 +1207,7 @@ describe("plan artifact CLI", () => {
                 error: "requires tasks or one placeholder",
             },
         ];
-        const durableBefore = readFileSync(plan, "utf8");
+        const durableBefore = durableBody(plan);
         for (const entry of cases) {
             writeFileSync(input, `${JSON.stringify(entry.value)}\n`);
             const stagedBefore = readFileSync(staged.body, "utf8");
@@ -1205,8 +1215,8 @@ describe("plan artifact CLI", () => {
             expect(result.status, entry.command).toBe(2);
             expect(result.stderr, entry.command).toContain(entry.error);
             expect(readFileSync(staged.body, "utf8"), entry.command).toBe(stagedBefore);
-            expect(readFileSync(plan, "utf8"), entry.command).toBe(durableBefore);
         }
+        expect(durableBody(plan)).toBe(durableBefore);
     });
 
     test("preserves concurrent base and tail staged writes", async () => {
@@ -1277,15 +1287,15 @@ describe("plan artifact CLI", () => {
         });
         expect(concurrentSnapshot.failureModes).toHaveLength(1);
         expect(run("read-revision", staged.body).status).toBe(0);
-        expect(readFileSync(fx.plan, "utf8")).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
+        expect(planBody(fx.dir, fx.plan)).toBe("# Plan: Build it\n\n## Problem Statement\n\nBuild it.\n");
     });
 
     test("publishes the report last and leaves the independent CASE outside the Plan", () => {
-        const {dir, plan} = fixture();
-        const casePath = plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1");
+        const {dir, plan, repo, home} = fixture();
+        const casePath = plan.replace("parax-plan:", "parax-case:");
         const scenario = "### S1: Build it\nGiven valid input\nWhen it runs\nThen it returns HTTP 200\n";
-        writeFileSync(casePath, scenario);
-        const current = readFileSync(plan, "utf8");
+        expect(handoffCase(repo, plan, scenario, home)?.path).toBe(casePath);
+        const current = durableBody(plan);
         const report = join(dir, "review.md");
         writeFileSync(report, `Case artifact: ${casePath}\n`);
         const staged = stageRevision(plan);
@@ -1295,7 +1305,7 @@ describe("plan artifact CLI", () => {
             stdout: "REVIEW_REPORT_REPLACED\n",
             stderr: "",
         });
-        expect(readFileSync(plan, "utf8")).toBe(current);
+        expect(durableBody(plan)).toBe(current);
         expect(readFileSync(staged.body, "utf8")).not.toContain("## PARAX CASE REPORT");
 
         expect(run("publish-revision", plan, staged.body).status).toBe(0);
@@ -1306,25 +1316,25 @@ describe("plan artifact CLI", () => {
         expect(snapshot).not.toHaveProperty("caseReport");
         expect(snapshot.body).toContain(`Case artifact: ${casePath}`);
         expect(snapshot.body).not.toContain("### S1: Build it");
-        expect(readFileSync(casePath, "utf8")).toBe(scenario);
+        expect(handoffCase(repo, plan, undefined, home)?.body).toBe(scenario);
     });
 
     test("rejects an empty staged Plan revision without changing the selected Plan", () => {
         const {plan} = fixture();
-        const before = readFileSync(plan, "utf8");
+        const before = durableBody(plan);
         const staged = stageRevision(plan, "  \n\t\n");
 
         const result = run("publish-revision", plan, staged.body);
 
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("Plan artifact cannot be empty");
-        expect(readFileSync(plan, "utf8")).toBe(before);
+        expect(durableBody(plan)).toBe(before);
         expect(readFileSync(staged.body, "utf8")).toBe("  \n\t\n");
     });
 
     test("rejects an empty review report without changing the revision", () => {
         const {dir, plan} = fixture();
-        const before = readFileSync(plan, "utf8");
+        const before = durableBody(plan);
         const revision = stageRevision(plan, before);
         const report = join(dir, "empty-report.md");
         writeFileSync(report, "  \n");
@@ -1333,7 +1343,7 @@ describe("plan artifact CLI", () => {
 
         expect(result.status).toBe(2);
         expect(result.stderr).toContain("PARAX REVIEW REPORT cannot be empty");
-        expect(readFileSync(plan, "utf8")).toBe(before);
+        expect(durableBody(plan)).toBe(before);
         expect(readFileSync(revision.body, "utf8")).toBe(before);
     });
 });

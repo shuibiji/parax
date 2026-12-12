@@ -11,7 +11,7 @@ import {
     rmSync,
     writeFileSync,
 } from "node:fs";
-import {basename, join, resolve} from "node:path";
+import {join} from "node:path";
 
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {
@@ -25,7 +25,7 @@ import {
 } from "../lib/design-visual-comparison.ts";
 import {extractCaseVisualTargets} from "../lib/case-visual-target.ts";
 import {paraxStateRoot} from "../lib/project-settings.ts";
-import {extractApprovedMockups} from "../lib/plan-artifact.ts";
+import {mockupPaths, projectPlanRef, readStoredPlan} from "../lib/plan-artifact.ts";
 import {readPlanCase} from "./parax-review-log.ts";
 import {deriveSlug} from "./parax-slug.ts";
 
@@ -54,12 +54,13 @@ function optionalEnv(name: string): string | null {
 
 /**
  * 读取所选计划对应的独立 CASE 正文
- * @param planPath 计划文件路径
+ * @param planKey 方案编号
  * @param plan 计划正文
- * @returns 独立 CASE 的路径和正文
+ * @param slug 已核对的项目代号
+ * @returns 独立 CASE 的正式引用和正文
  */
-function selectedPlanCase(planPath: string, plan: string): {path: string; body: string} {
-    const found = readPlanCase(basename(planPath), plan, optionalEnv("SLUG") ?? deriveSlug());
+function selectedPlanCase(planKey: string, plan: string, slug: string): {path: string; body: string} {
+    const found = readPlanCase(planKey, plan, slug);
     if (found === null) {
         throw new Error("selected Plan has no CASE");
     }
@@ -99,7 +100,7 @@ function contextForPlan(planPath: string, casePath: string): VisualComparisonCon
         throw new Error("VISUAL_COMPARISON_DIRTY must be true or false");
     }
     return {
-        plan: resolve(planPath),
+        plan: planPath,
         casePath,
         commit,
         dirty,
@@ -113,23 +114,27 @@ function contextForPlan(planPath: string, casePath: string): VisualComparisonCon
 function initArtifact(): number {
     const runDir = requiredEnv("VISUAL_COMPARISON_RUN_DIR");
     const planPath = requiredEnv("VISUAL_COMPARISON_PLAN_FILE");
-    const plan = readFileSync(planPath, "utf8");
-    const selectedCase = selectedPlanCase(planPath, plan);
-    const design = extractApprovedMockups(plan);
+    const ref = projectPlanRef(planPath, optionalEnv("SLUG") ?? deriveSlug(process.cwd(), false));
+    if (!ref) {
+        throw new Error("PLAN: INVALID_PLAN_PATH");
+    }
+    const {body: plan, approvedMockups: design} = readStoredPlan(paraxStateRoot(), planPath);
+    const selectedCase = selectedPlanCase(ref.planKey, plan, ref.slug);
     const targets = extractCaseVisualTargets(selectedCase.body);
     if (targets.length === 0) {
         throw new Error("selected Plan CASE has no approved visual targets");
     }
-    const rows = new Map(design.map((row) => [row.path, row]));
+    const paths = mockupPaths(paraxStateRoot(), ref.slug, design.map((row) => row.path));
+    const rows = new Map(design.map((row, i) => [row.path, paths[i]!]));
     const requirements = targets.map((target) => {
-        const row = rows.get(target.path);
-        if (!row) {
+        const sourcePath = rows.get(target.path);
+        if (!sourcePath) {
             throw new Error(`${target.scenarioId} references an image outside the selected Plan: ${target.path}`);
         }
-        const image = readImageMetadata(row.path);
+        const image = readImageMetadata(sourcePath);
         return {
             scenarioId: target.scenarioId,
-            sourcePath: row.path,
+            sourcePath,
             width: image.width,
             height: image.height,
         };

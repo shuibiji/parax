@@ -1,6 +1,7 @@
 /**
  * @fileoverview 从设计评审正文提取命令并验证真实产物发布链
  */
+import {planProject, planBody, seedPlan, projectRows, reviewDetails, seedReviews} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -15,7 +16,7 @@ const MAIN = readFileSync(join(ROOT, "skills/plan-design-review/SKILL.md.tmpl"),
 const SECTION = renderTemplate(readFileSync(join(ROOT, "skills/plan-design-review/sections/review-sections.md.tmpl"), "utf8"), "plan-design-review");
 const DESIGN = renderTemplate(MAIN, "plan-design-review");
 const PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkAAIAAAoAAv/lxKUAAAAASUVORK5CYII=", "base64");
-const BASE_PLAN = "# Plan: Checkout\n\n## Problem Statement\nComplete checkout states.\n\n## Constraints\nPreserve keyboard navigation.\n\n## Implementation Tasks\n_No new tasks from plan-eng-review._\n";
+const BASE_PLAN = "# Plan: Checkout\n\n## Problem Statement\n\nComplete checkout states.\n\n## Constraints\n\nPreserve keyboard navigation.\n\n## Implementation Tasks\n\n_No new tasks from plan-eng-review._\n";
 const roots: string[] = [];
 
 interface Fixture {
@@ -103,12 +104,10 @@ function fixture(): Fixture {
     fx.env.SLUG = slug;
     const project = join(state, "projects", slug);
     mkdirSync(project, {recursive: true});
-    fx.plan = join(project, "fixture--main-plan-20260910-000000.md");
-    fx.otherPlan = join(project, "fixture--main-plan-20260910-000001.md");
+    fx.plan = seedPlan(project, "fixture--main-plan-20260910-000000.md", BASE_PLAN);
+    fx.otherPlan = seedPlan(project, "fixture--main-plan-20260910-000001.md", BASE_PLAN.replace("checkout", "profile"));
     fx.design = join(project, "designs", "checkout-20260910");
     mkdirSync(fx.design, {recursive: true});
-    writeFileSync(fx.plan, BASE_PLAN);
-    writeFileSync(fx.otherPlan, BASE_PLAN.replace("checkout", "profile"));
     for (const label of ["A", "B", "C"]) {
         writeFileSync(join(fx.design, `variant-${label}.png`), PNG);
     }
@@ -186,7 +185,7 @@ describe("plan-design-review executable production prose", () => {
         const staged = prepare(fx);
         ok(fx, block(MAIN, 'rm -f -- "$PLAN_TEMP"'));
         expect(existsSync(staged)).toBe(false);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
     });
 
     test.each([false, true])("no-UI reference removal publishes only the Plan and preserves the PNG (broken history: %s)", (brokenHistory) => {
@@ -194,11 +193,10 @@ describe("plan-design-review executable production prose", () => {
         const original = approve(fx, "A", "Original");
         const backend = BASE_PLAN.replace("Complete checkout states.", "Remove the checkout screen and its Plan reference; only internal logging remains.")
             .replace("Preserve keyboard navigation.", "Keep log fields stable.");
-        writeFileSync(fx.plan, replaceApprovedMockups(backend, {mockups: [original]}));
-        const project = dirname(fx.plan);
-        const ledger = join(project, "other-reviews.jsonl");
+        seedPlan(planProject(fx.env, fx.plan), fx.plan, replaceApprovedMockups(backend, {mockups: [original]}));
+        const project = planProject(fx.env, fx.plan);
         if (brokenHistory) {
-            writeFileSync(ledger, "invalid ledger\n");
+            seedReviews(project, "other", ["invalid ledger"]);
         }
         prepare(fx);
         const history = run(fx, block(MAIN, "parax-review-log.ts read"));
@@ -213,9 +211,13 @@ describe("plan-design-review executable production prose", () => {
             expect(JSON.parse(history.stdout.split("---HEAD---")[0]!)).toEqual([]);
         }
         const before = readdirSync(project).sort();
+        const countSql = `SELECT (SELECT count(*) FROM parax_phase_tasks) AS tasks,
+            (SELECT count(*) FROM parax_reviews WHERE branch = 'main') AS reviews`;
+        const counts = projectRows(project, countSql);
         const approval = readFileSync(join(fx.design, "approved.json"), "utf8");
         merge(fx, []);
         publish(fx);
+        expect(projectRows(project, countSql)).toEqual(counts);
         const snapshot = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-plan.ts" read-published "$PLAN_FILE"'));
         expect(snapshot.approvedMockups).toEqual([]);
         expect(snapshot.body).toBe(backend);
@@ -223,7 +225,7 @@ describe("plan-design-review executable production prose", () => {
         expect(readFileSync(join(fx.design, "approved.json"), "utf8")).toBe(approval);
         expect(readdirSync(project).sort()).toEqual(before);
         if (brokenHistory) {
-            expect(readFileSync(ledger, "utf8")).toBe("invalid ledger\n");
+            expect(reviewDetails(project, "other")).toBe("invalid ledger\n");
         }
         expect(existsSync(join(fx.repo, "TODOS.md"))).toBe(false);
         const publication = SECTION.split("### Publish the Business Plan")[1]!.split("### Publish Independent Phase Tasks")[0]!;
@@ -257,8 +259,8 @@ describe("plan-design-review executable production prose", () => {
         const group = block(MAIN, "DESIGN_DIR: %s").replace("<screen-name>", "checkout")
             .replace("<group-number>", "1").replace("<space-separated reserved group names>", "").replace("<known-same-day-group-or-empty>", "");
         const input = block(SECTION, "approved-mockups.XXXXXXXX.json");
-        for (const result of [run(fx, group, {SLUG: ""}), run(fx, group, {PARAX_STATE_ROOT: fx.plan}),
-            run(fx, input, {PARAX_STATE_ROOT: fx.plan}), run(fx, `mktemp() { return 23; }\n${input}`)]) {
+        for (const result of [run(fx, group, {SLUG: ""}), run(fx, group, {PARAX_STATE_ROOT: join(fx.repo, "README.md")}),
+            run(fx, input, {PARAX_STATE_ROOT: join(fx.repo, "README.md")}), run(fx, `mktemp() { return 23; }\n${input}`)]) {
             expect(result.status).not.toBe(0);
             expect(result.stdout).toBe("");
         }
@@ -280,11 +282,11 @@ describe("plan-design-review executable production prose", () => {
         );
         const snapshot = JSON.parse(ok(fx, update).trim().split("\n").at(-1)!);
         expect(snapshot.planBase.sections).toMatchObject(input);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
         expect(readFileSync(staged, "utf8")).toContain("Preserve keyboard navigation.");
         publish(fx);
-        expect(readFileSync(fx.plan, "utf8")).toContain("Don't hide loading, empty, error, success, or partial states.");
-        expect(extractImplementationTasks(readFileSync(fx.plan, "utf8"))).toEqual(extractImplementationTasks(BASE_PLAN));
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toContain("Don't hide loading, empty, error, success, or partial states.");
+        expect(extractImplementationTasks(planBody(planProject(fx.env, fx.plan), fx.plan))).toEqual(extractImplementationTasks(BASE_PLAN));
     });
 
     test("a sections-wrapped base update is rejected without changing either Plan", () => {
@@ -303,20 +305,20 @@ describe("plan-design-review executable production prose", () => {
         expect(result.stderr).toContain("INVALID_PLAN_BASE_UPDATE: expected only");
         expect(result.stdout).toBe("");
         expect(readFileSync(staged, "utf8")).toBe(before);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
     });
 
     test.each([["A", "Original"], ["B", "Bold"], ["C", "Calm"]])("direct confirmed %s feedback uses strict approval and four-column mockup publication", (label, direction) => {
         const fx = fixture();
         prepare(fx);
-        const other = readFileSync(fx.otherPlan, "utf8");
+        const other = planBody(planProject(fx.env, fx.plan), fx.otherPlan);
         merge(fx, [approve(fx, label, direction)]);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
         publish(fx);
-        expect(extractApprovedMockups(readFileSync(fx.plan, "utf8"))).toEqual([
+        expect(extractApprovedMockups(planBody(planProject(fx.env, fx.plan), fx.plan))).toEqual([
             {screen: "Checkout", path: join(fx.design, `variant-${label}.png`), direction, notes: "Keep inline validation"},
         ]);
-        expect(readFileSync(fx.otherPlan, "utf8")).toBe(other);
+        expect(planBody(planProject(fx.env, fx.plan), fx.otherPlan)).toBe(other);
         expect(Object.keys(JSON.parse(readFileSync(join(fx.design, "approved.json"), "utf8")))).toEqual([
             "approved_variant", "feedback", "date", "screen", "branch",
         ]);
@@ -344,11 +346,11 @@ describe("plan-design-review executable production prose", () => {
         const fx = fixture();
         prepare(fx);
         const input = join(fx.inputDir, "invalid.json");
-        writeFileSync(input, JSON.stringify({mockups: [{screen: "Checkout", path: "relative.png", direction: "Bold", notes: "Keep errors"}]}));
+        writeFileSync(input, JSON.stringify({mockups: [{screen: "Checkout", path: "../relative.png", direction: "Bold", notes: "Keep errors"}]}));
         const result = run(fx, block(SECTION, "parax-plan.ts replace-mockups"), {APPROVED_MOCKUPS_INPUT: input});
         expect(result.status).not.toBe(0);
         expect(existsSync(input)).toBe(true);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
     });
 
     test("publishes zero tasks and the report while the root TODO awaits permission, then saves it", () => {
@@ -360,17 +362,17 @@ describe("plan-design-review executable production prose", () => {
         const tasksInput = marker(ok(fx, block(SECTION, "implementation-tasks.XXXXXXXX.json")), "IMPLEMENTATION_TASKS_INPUT");
         writeFileSync(tasksInput, JSON.stringify({tasks: [], placeholder: "No new tasks from plan-design-review."}));
         ok(fx, block(SECTION, "parax-plan.ts replace-tasks"), {IMPLEMENTATION_TASKS_INPUT: tasksInput});
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
         publish(fx);
-        const publishedPlan = readFileSync(fx.plan, "utf8");
+        const publishedPlan = planBody(planProject(fx.env, fx.plan), fx.plan);
         const publishedTasks = {tasks: [], placeholder: "No new tasks from plan-design-review."};
         expect(extractImplementationTasks(publishedPlan)).toEqual(publishedTasks);
         const tasks = ok(fx, block(SECTION, "PHASE_TASKS_PUBLISHED=$(bun"), {IMPLEMENTATION_TASKS_INPUT: tasksInput});
         const taskPath = marker(tasks, "PHASE_TASKS_PUBLISHED");
-        const phase = JSON.parse(readFileSync(taskPath, "utf8"));
+        const phase = JSON.parse(ok(fx, `bun "$PARAX_ROOT/bin/parax-phase-tasks.ts" read "${taskPath}"`)).metadata;
         expect(phase).toMatchObject({kind: "phase-complete", phase: "plan-design-review", plan: basename(fx.plan), task_count: 0});
         expect(phase.commit).toMatch(/^[a-f0-9]{40}$/);
-        expect(readFileSync(fx.plan, "utf8")).toBe(publishedPlan);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(publishedPlan);
         rmSync(tasksInput);
         const log = block(SECTION, 'write-plan-design-review "$PLAN_FILE"')
             .replace('"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N', '"initial_score":4,"overall_score":9,"unresolved":0,"decisions_made":2');
@@ -379,23 +381,23 @@ describe("plan-design-review executable production prose", () => {
         expect(review.dashboard).toContain("score 4 → 9; 0 unresolved; 2 decisions");
         expect(existsSync(review.reportPath)).toBe(true);
         const retainedReport = readFileSync(review.reportPath, "utf8");
-        const ledger = readFileSync(logged.ledgerPath, "utf8");
+        const ledger = reviewDetails(dirname(logged.ledgerPath));
         const todo = join(fx.repo, "TODOS.md");
         expect(existsSync(todo)).toBe(false);
         const prepared = ok(fx, block(SECTION, 'parax-plan.ts prepare-revision "$PLAN_FILE"'), {REVIEW_REPORT_TEMP: review.reportPath});
         const reportRevision = marker(prepared, "PLAN_TEMP");
         ok(fx, block(SECTION, 'replace-review-report \\\n'), {REPORT_PLAN_TEMP: reportRevision, REVIEW_REPORT_TEMP: review.reportPath});
-        expect(readFileSync(fx.plan, "utf8")).toBe(`${publishedPlan.trimEnd()}\n\n## PARAX REVIEW REPORT\n\n${retainedReport.trim()}\n`);
-        expect(readFileSync(logged.ledgerPath, "utf8")).toBe(ledger);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(`${publishedPlan.trimEnd()}\n\n## PARAX REVIEW REPORT\n\n${retainedReport.trim()}\n`);
+        expect(reviewDetails(dirname(logged.ledgerPath))).toBe(ledger);
         expect(existsSync(todo)).toBe(false);
         const receipt = JSON.parse(ok(fx, block(SECTION, 'parax-todos.ts add'), {TODO_INPUT: input}));
         expect(receipt).toMatchObject({state: "open", changed: true});
         expect(JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-todos.ts" check')).open[0]).toMatchObject({id: receipt.id, title: proposal.title});
-        expect(readFileSync(logged.ledgerPath, "utf8")).toBe(ledger);
+        expect(reviewDetails(dirname(logged.ledgerPath))).toBe(ledger);
         expect(retainedReport).toContain("score: 4/10 → 9/10, 2 decisions");
         expect(retainedReport.trimEnd().endsWith("NO UNRESOLVED DECISIONS")).toBe(true);
         expect(existsSync(review.reportPath)).toBe(false);
-        expect(extractImplementationTasks(readFileSync(fx.plan, "utf8"))).toEqual(publishedTasks);
+        expect(extractImplementationTasks(planBody(planProject(fx.env, fx.plan), fx.plan))).toEqual(publishedTasks);
     });
 
     test("Decision failure preserves published evidence and permits the retained report to publish", () => {
@@ -405,23 +407,23 @@ describe("plan-design-review executable production prose", () => {
         const log = block(SECTION, 'write-plan-design-review "$PLAN_FILE"')
             .replace('"initial_score":N,"overall_score":N,"unresolved":N,"decisions_made":N', '"initial_score":4,"overall_score":9,"unresolved":0,"decisions_made":2');
         const logged = JSON.parse(ok(fx, log));
-        const before = readFileSync(logged.ledgerPath, "utf8");
+        const before = reviewDetails(dirname(logged.ledgerPath));
         const decision = run(fx, block(DESIGN.slice(DESIGN.indexOf("## Capture Decisions")), "parax-decision.ts write"), {
             DECISION_JSON: JSON.stringify({decision: "Keep the confirmed design", rationale: "User confirmation", alternatives_considered: "New layout", scope: "invalid", source: "user", confidence: 8}),
         });
         expect(decision.status).not.toBe(0);
         expect(decision.stderr).toContain("scope must be repo, branch, or issue");
         expect(JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-decision.ts" read-active'))).toEqual([]);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
-        expect(readFileSync(logged.ledgerPath, "utf8")).toBe(before);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
+        expect(reviewDetails(dirname(logged.ledgerPath))).toBe(before);
         const review = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
         expect(review.dashboard).toContain("score 4 → 9");
         const retainedReport = readFileSync(review.reportPath, "utf8");
         const reportRevision = marker(ok(fx, block(SECTION, 'parax-plan.ts prepare-revision "$PLAN_FILE"'), {REVIEW_REPORT_TEMP: review.reportPath}), "PLAN_TEMP");
         ok(fx, block(SECTION, "replace-review-report"), {REPORT_PLAN_TEMP: reportRevision, REVIEW_REPORT_TEMP: review.reportPath});
-        expect(readFileSync(fx.plan, "utf8")).toBe(`${BASE_PLAN.trimEnd()}\n\n## PARAX REVIEW REPORT\n\n${retainedReport.trim()}\n`);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(`${BASE_PLAN.trimEnd()}\n\n## PARAX REVIEW REPORT\n\n${retainedReport.trim()}\n`);
         expect(retainedReport).toContain("score: 4/10 → 9/10");
-        expect(readFileSync(logged.ledgerPath, "utf8")).toBe(before);
+        expect(reviewDetails(dirname(logged.ledgerPath))).toBe(before);
     });
 
     test("Learning rejects invalid capture without changing the published Plan", () => {
@@ -431,7 +433,7 @@ describe("plan-design-review executable production prose", () => {
         const result = run(fx, learning);
         expect(result.status).not.toBe(0);
         expect(result.stderr).toMatch(/type/i);
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
         expect(SECTION).toContain("skip this optional record");
     });
 
@@ -471,10 +473,10 @@ describe("plan-design-review executable production prose", () => {
         const input = {initial_score: 4, overall_score: 9, unresolved: 0, decisions_made: 2};
         const command = 'printf %s "$INPUT" | bun "$PARAX_ROOT/bin/parax-review-log.ts" write-plan-design-review "$PLAN_FILE"';
         const written = JSON.parse(ok(fx, command, {INPUT: JSON.stringify({planDesignReview: input})}));
-        const before = readFileSync(written.ledgerPath, "utf8");
+        const before = reviewDetails(dirname(written.ledgerPath));
         const result = run(fx, command, {INPUT: JSON.stringify({planDesignReview: {...input, ...change}})});
         expect(result.status).not.toBe(0);
-        expect(readFileSync(written.ledgerPath, "utf8")).toBe(before);
+        expect(reviewDetails(dirname(written.ledgerPath))).toBe(before);
     });
 
     test.each(["write-plan-design-review", "write-design-outside-voices"])("%s rejects malformed closed inputs and preserves invalid artifacts", (command) => {
@@ -486,7 +488,7 @@ describe("plan-design-review executable production prose", () => {
         const script = `printf %s "$INPUT" | bun "$PARAX_ROOT/bin/parax-review-log.ts" ${command} "$PLAN_FILE"`;
         const good = JSON.stringify({[key]: value});
         const written = JSON.parse(ok(fx, script, {INPUT: good}));
-        const ledger = readFileSync(written.ledgerPath, "utf8");
+        const ledger = reviewDetails(dirname(written.ledgerPath));
         const invalid = ["not-json", "null", "[]", "{}", JSON.stringify({[key]: null}),
             JSON.stringify({[key]: value, extra: true}), JSON.stringify({[key]: {...value, extra: true}})];
         for (const field of Object.keys(value)) {
@@ -501,15 +503,15 @@ describe("plan-design-review executable production prose", () => {
             const result = run(fx, script, {INPUT: input});
             expect(result.status, input).toBe(1);
             expect(result.stderr).not.toBe("");
-            expect(readFileSync(written.ledgerPath, "utf8")).toBe(ledger);
         }
-        writeFileSync(fx.plan, "invalid Plan\n");
+        expect(reviewDetails(dirname(written.ledgerPath))).toBe(ledger);
+        projectRows(planProject(fx.env, fx.plan), "UPDATE parax_plans SET title = ''");
         expect(run(fx, script, {INPUT: good}).status).toBe(1);
-        expect(readFileSync(written.ledgerPath, "utf8")).toBe(ledger);
-        writeFileSync(fx.plan, BASE_PLAN);
-        writeFileSync(written.ledgerPath, "invalid ledger\n");
+        expect(reviewDetails(dirname(written.ledgerPath))).toBe(ledger);
+        seedPlan(planProject(fx.env, fx.plan), fx.plan, BASE_PLAN);
+        projectRows(dirname(written.ledgerPath), "UPDATE parax_reviews SET details_json = 'invalid ledger'");
         expect(run(fx, script, {INPUT: good}).status).toBe(1);
-        expect(readFileSync(written.ledgerPath, "utf8")).toBe("invalid ledger\n");
+        expect(reviewDetails(dirname(written.ledgerPath))).toBe("invalid ledger\n");
     });
 
     test("a clean design score preserves other review decisions and exact Plan filtering", () => {
@@ -530,13 +532,13 @@ describe("plan-design-review executable production prose", () => {
         const report = readFileSync(output.reportPath, "utf8");
         expect(report).toContain("score: 7/10 → 9/10, 3 decisions");
         expect(report.trimEnd()).toEndWith("+ 3 unresolved from prior reviews");
-        const rows = readFileSync(first.ledgerPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+        const rows = reviewDetails(dirname(first.ledgerPath)).trim().split("\n").map((line) => JSON.parse(line));
         for (const row of rows) {
             if (row.type === "plan-design-review" && row.plan === basename(fx.plan)) {
                 row.ts = "2020-01-01T00:00:00.000Z";
             }
         }
-        writeFileSync(first.ledgerPath, rows.map((row) => JSON.stringify(row)).join("\n") + "\n");
+        projectRows(dirname(first.ledgerPath), "UPDATE parax_reviews SET details_json = json_extract(?, '$[' || (rowid - 1) || ']')", JSON.stringify(rows));
         const expired = JSON.parse(ok(fx, block(SECTION, 'parax-review-log.ts render-report "$PLAN_FILE"')));
         expect(expired.dashboard).toContain("| Plan Design Review | 0 | — | not run |");
         expect(readFileSync(expired.reportPath, "utf8").trimEnd()).toEndWith("+ 3 unresolved from prior reviews");

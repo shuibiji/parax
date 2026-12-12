@@ -2,6 +2,8 @@
  * @fileoverview 校验视觉比较分析并管理 QA 视觉证据
  */
 
+import {parsePlanRef} from "./db";
+import {PLAN_FILE_PATTERN} from "./plan-artifact.ts";
 import {randomUUID} from "node:crypto";
 import {
     chmodSync,
@@ -13,7 +15,7 @@ import {
     renameSync,
     rmSync,
 } from "node:fs";
-import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from "node:path";
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from "node:path";
 
 import {MAX_SCREENSHOT_DIMENSION} from "./browser-commands.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
@@ -109,8 +111,6 @@ const ID = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const COMMIT = /^[a-f0-9]{40}$/;
 // 视觉比较产物的固定文件名
 const ARTIFACT_NAME = "visual-comparisons.json";
-// 规范计划文件名
-const PLAN_BASENAME = /^.+-plan-\d{8}-\d{6}\.md$/;
 // 持久化对象的固定字段
 const ARTIFACT_FIELDS = [
     "version",
@@ -277,16 +277,21 @@ function validateRunDirectory(
  * @returns 值是否符合上下文结构
  */
 function validContext(value: unknown): value is VisualComparisonContext {
-    return isRecord(value)
-        && exactFields(value, CONTEXT_FIELDS)
-        && typeof value.plan === "string"
-        && isAbsolute(value.plan)
-        && PLAN_BASENAME.test(basename(value.plan))
-        && typeof value.casePath === "string"
-        && isAbsolute(value.casePath)
-        && typeof value.commit === "string"
-        && COMMIT.test(value.commit)
-        && typeof value.dirty === "boolean";
+    if (!isRecord(value) || typeof value.plan !== "string") {
+        return false;
+    }
+    try {
+        const {planKey} = parsePlanRef(value.plan);
+        return exactFields(value, CONTEXT_FIELDS)
+            && PLAN_FILE_PATTERN.test(planKey)
+            && typeof value.casePath === "string"
+            && value.casePath === value.plan.replace("parax-plan:", "parax-case:")
+            && typeof value.commit === "string"
+            && COMMIT.test(value.commit)
+            && typeof value.dirty === "boolean";
+    } catch {
+        return false;
+    }
 }
 
 /**

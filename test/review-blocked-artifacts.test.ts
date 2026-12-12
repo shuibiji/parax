@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证代码评审读取独立用例、保护评论并保存实际结论
  */
+import {planProject, planBody, seedPlan, seedCase, projectRows, reviewDetails} from "./helpers/artifact-handoff.ts";
 import {afterEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
@@ -34,7 +35,7 @@ function fixture() {
     }
     const plan = publishCaseReviewPlan(repo, env);
     env.PLAN_FILE = plan;
-    return {repo, env, plan};
+    return {repo, env, plan, project: planProject(env, plan)};
 }
 
 /**
@@ -75,14 +76,14 @@ test("reads an existing CASE before report publication and preserves bad referen
     expect(JSON.parse(output(readCase(fx)))).toBeNull();
     const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
     expect(JSON.parse(output(readCase(fx)))).toEqual(saved);
-    const before = readFileSync(fx.plan, "utf8");
+    const before = planBody(planProject(fx.env, fx.plan), fx.plan);
     const report = `| Plan Case Review | Manual | Review | 1 | clean | [CASE](<${saved.path}>) |\n\nNO UNRESOLVED DECISIONS`;
-    writeFileSync(fx.plan, replaceReviewReport(before, report.replace(saved.path, `${saved.path}.other`)));
+    seedPlan(planProject(fx.env, fx.plan), fx.plan, replaceReviewReport(before, report.replace(saved.path, `${saved.path}.other`)));
     const wrong = readCase(fx);
     expect(wrong.status).not.toBe(0);
     expect(wrong.stderr).toContain("link does not match");
-    writeFileSync(fx.plan, replaceReviewReport(before, report));
-    rmSync(saved.path);
+    seedPlan(planProject(fx.env, fx.plan), fx.plan, replaceReviewReport(before, report));
+    projectRows(fx.project, "DELETE FROM parax_cases");
     const missing = readCase(fx);
     expect(missing.status).not.toBe(0);
     expect(missing.stderr).toContain("referenced CASE file is missing");
@@ -106,10 +107,10 @@ test.each(["claude", "codex"] as const)("%s consumes the same published CASE thr
 
 test("an invalid scenario or missing approved visual association returns no partial CASE", () => {
     const fx = fixture();
-    const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
+    publishExistingCase(fx.repo, fx.env, fx.plan);
     const path = join(fx.repo, "checkout.png");
-    writeFileSync(fx.plan, replaceApprovedMockups(readFileSync(fx.plan, "utf8"), {mockups: [{screen: "Checkout", path, direction: "Retry payment", notes: "Keep the basket"}]}));
-    writeFileSync(saved.path, "### S1: Payment retry\nGiven a basket\nWhen payment fails\n");
+    seedPlan(planProject(fx.env, fx.plan), fx.plan, replaceApprovedMockups(planBody(planProject(fx.env, fx.plan), fx.plan), {mockups: [{screen: "Checkout", path, direction: "Retry payment", notes: "Keep the basket"}]}));
+    seedCase(fx.project, fx.plan, "### S1: Payment retry\nGiven a basket\nWhen payment fails\n");
     const invalid = readCase(fx);
     expect(invalid.status).not.toBe(0);
     expect(invalid.stdout).toBe("");
@@ -119,7 +120,7 @@ test("an invalid scenario or missing approved visual association returns no part
 
 test("both verdicts persist the presented semantic row and keep optional evidence distinct", () => {
     const fx = fixture();
-    const body = readFileSync(fx.plan, "utf8");
+    const body = planBody(planProject(fx.env, fx.plan), fx.plan);
     const record = {type: "review", plan: basename(fx.plan), critical: 0, quality_score: 10};
     const write = caseReviewBlock(skill, '"$REVIEW_RECORD"');
     const rows = [
@@ -127,14 +128,16 @@ test("both verdicts persist the presented semantic row and keep optional evidenc
         {...record, status: "clean", issues_found: 0, informational: 0, qa_run_id: "not_attached", qa_result: "NOT_APPLICABLE", qa_current: false,
             cases: [{id: "S1", implemented: true, asserted: false}], findings: [{action: "skipped", file: "basket.ts", confidence: 9}]},
     ];
+    const written = [];
     for (const row of rows) {
         fx.env.REVIEW_RECORD = JSON.stringify(row);
         const receipt = JSON.parse(output(run(fx, write)));
         expect(receipt.records).toHaveLength(1);
         expect(receipt.records[0]).toMatchObject(row);
-        const actual = readFileSync(receipt.ledgerPath, "utf8").trim().split("\n").map((line) => JSON.parse(line));
-        expect(actual.at(-1)).toEqual(receipt.records[0]);
+        written.push(receipt.records[0]);
     }
+    const stored = reviewDetails(fx.project).trim().split("\n").map((line) => JSON.parse(line));
+    expect(stored).toEqual(written);
     const [records, head] = output(run(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read')).split("\n---HEAD---\n");
     expect(head).toBe(output(run(fx, "git rev-parse --short HEAD")));
     const actual = JSON.parse(records!);
@@ -145,7 +148,7 @@ test("both verdicts persist the presented semantic row and keep optional evidenc
     for (const field of ["qa_run_id", "qa_result", "qa_current", "cases", "checklists"]) {
         expect(blocked).not.toHaveProperty(field);
     }
-    expect(readFileSync(fx.plan, "utf8")).toBe(body);
+    expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(body);
 });
 
 test("a failed line-comment read leaves top-level feedback available", () => {

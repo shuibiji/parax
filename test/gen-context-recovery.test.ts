@@ -265,14 +265,16 @@ describe("generated recovery commands", () => {
         const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-dots-"));
         try {
             const state = join(sandbox, "state");
-            const dir = join(state, "projects", "...", "plan-directions");
-            mkdirSync(dir, {recursive: true});
-            const file = join(dir, "direction.md");
-            writeFileSync(file, "Direction");
+            const dir = join(state, "projects", "owner.repo");
+            const {seedPlan, projectRows} = require("./helpers/artifact-handoff.ts");
+            seedPlan(dir, "tester--main-plan-20261010-000000.md", "# Plan: Context\n");
+            projectRows(dir, `INSERT INTO parax_plan_directions
+                (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, feature_name, feature_slug, mode, branch, direction_date, content)
+                SELECT 'direction', created_by, created_at, updated_by, updated_at, machine_id, project_id, 'Test', 'test', 'SCOPE_EXPANSION', branch, '2026-10-01', 'Direction' FROM parax_plans`);
             const env = {...process.env, HOME: sandbox, PARAX_STATE_ROOT: state};
-            const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-context-recovery.ts"), "--slug", "...", "--skip-checkpoint"], {cwd: sandbox, env});
+            const result = Bun.spawnSync([process.execPath, join(import.meta.dir, "../bin/parax-context-recovery.ts"), "--slug", "owner.repo", "--skip-checkpoint"], {cwd: sandbox, env});
             expect(result.exitCode, result.stderr.toString()).toBe(0);
-            expect(field(result.stdout.toString(), "Direction files")).toEqual([file]);
+            expect(field(result.stdout.toString(), "Direction files")).toEqual(["direction"]);
         } finally {
             rmSync(sandbox, {recursive: true, force: true});
         }
@@ -297,8 +299,8 @@ describe("generated recovery commands", () => {
                     expect(Bun.spawnSync(["git", "-c", "user.name=T", "-c", "user.email=t@t", "commit", "-qm", "init", "--allow-empty"], {cwd: sandbox, env}).exitCode).toBe(0);
                     expect(Bun.spawnSync(["git", "checkout", "-q", "--detach"], {cwd: sandbox, env}).exitCode).toBe(0);
                 }
-                const text = scenario === "empty ledger" ? "" : 'x\n\nlast';
-                writeFileSync(join(directory, "feat-count-reviews.jsonl"), text);
+                const {seedReviews} = require("./helpers/artifact-handoff.ts");
+                seedReviews(directory, "feat/count", scenario === "empty ledger" ? [] : ["x", "last", '{"type":"spec-review"}']);
                 const scoped = [{id: "repo", scope: "repo"}, {id: "head", scope: "branch", branch: "HEAD"}, {id: "named", scope: "branch", branch: "feat/count"}];
                 writeFileSync(join(directory, "decisions.active.json"), JSON.stringify(scoped.map((row) => ({...row, date: "2026-10-01", kind: "decide"}))));
                 if (scenario === "read-only directory") {
@@ -320,7 +322,7 @@ describe("generated recovery commands", () => {
         });
     }
 
-    for (const [file, language] of [["checkpoints", "C"], ["main-reviews.jsonl", "C"], ["missing-git-dir", "C"], ["missing-git-dir", "zh_CN"], ["decisions.jsonl", "C"]] as const) {
+    for (const [file, language] of [["checkpoints", "C"], ["index.db", "C"], ["missing-git-dir", "C"], ["missing-git-dir", "zh_CN"], ["decisions.jsonl", "C"]] as const) {
         test(`reports the actual read failure without parsing empty output for ${file} in ${language}`, () => {
             const root = join(import.meta.dir, "..");
             const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-read-error-"));
@@ -336,6 +338,11 @@ describe("generated recovery commands", () => {
                 } else if (file === "checkpoints") {
                     writeFileSync(join(directory, file), "not a directory\n");
                 } else {
+                    if (file === "index.db") {
+                        const {seedReviews} = require("./helpers/artifact-handoff.ts");
+                        seedReviews(directory, "main", []);
+                        renameSync(join(directory, file), join(directory, "backup.db"));
+                    }
                     mkdirSync(join(directory, file!));
                 }
                 const command = genContextRecovery(root, "implement").match(/```bash\n([\s\S]*?)```/)?.[1];
@@ -356,7 +363,7 @@ describe("generated recovery commands", () => {
                     expect(field(result.stdout.toString(), file === "checkpoints" ? "Checkpoint" : "Review file lines")).toBeUndefined();
                     expect(field(result.stdout.toString(), "Active decisions")).toEqual([]);
                 }
-                expect(result.stderr.toString()).toContain(file!);
+                expect(result.stderr.toString()).toContain(file === "index.db" ? "disk I/O error" : file!);
                 expect(result.stderr.toString()).not.toContain("SyntaxError");
                 if (file === "missing-git-dir") {
                     expect(result.stderr.toString()).toContain(`fatal: not a git repository: '${join(sandbox, file)}'`);
@@ -370,21 +377,23 @@ describe("generated recovery commands", () => {
 
     for (const [scenario, error] of [
         ["unreadable directory", "EACCES: permission denied"],
-        ["unreadable archive", "EACCES: permission denied"],
+        ["unreadable archive", ""],
         ["non-directory parent", "ENOTDIR"],
         ["failed project slug", "ParaX state root must be absolute"],
     ]) {
-        test.skipIf(error === "EACCES: permission denied" && !canRevokeReads())(`direction listing reports ${scenario}`, () => {
+        test.skipIf(scenario!.startsWith("unreadable") && !canRevokeReads())(`direction listing reports ${scenario}`, () => {
             const root = join(import.meta.dir, "..");
             const sandbox = mkdtempSync(join(tmpdir(), "parax-recovery-direction-error-"));
-            const directions = join(sandbox, "state", "projects", "recovery-errors", "plan-directions");
+            const directions = join(sandbox, "state", "projects", "recovery-errors");
             const denied = scenario === "unreadable archive" ? join(directions, "archive") : directions;
             const directionPath = join(directions, "2026-10-01-readable-direction.md");
             let directionDocument = "";
             try {
                 mkdirSync(join(sandbox, "home"));
-                mkdirSync(scenario === "non-directory parent" ? dirname(dirname(directions)) : dirname(directions), {recursive: true});
+                const {seedReviews} = require("./helpers/artifact-handoff.ts");
+                seedReviews(directions, "main", ["{}"]);
                 if (scenario === "non-directory parent") {
+                    rmSync(dirname(directions), {recursive: true});
                     writeFileSync(dirname(directions), "not a directory\n");
                 } else {
                     mkdirSync(denied, {recursive: true});
@@ -394,9 +403,13 @@ describe("generated recovery commands", () => {
                         scopeDecisions: [{proposal: "Read saved direction", effort: "S", decision: "ACCEPTED", reasoning: "Available context"}],
                         reviewerConcerns: [],
                     }, {date: "2026-10-01", branch: "main", repo: "owner/recovery"});
-                    writeFileSync(directionPath, directionDocument);
+                    const {projectRows} = require("./helpers/artifact-handoff.ts");
+                    projectRows(directions, `INSERT INTO parax_plan_directions
+                        (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, feature_name, feature_slug, mode, branch, direction_date, content)
+                        SELECT ?, created_by, created_at, updated_by, updated_at, machine_id, project_id, 'Readable direction', 'readable-direction',
+                        'SCOPE_EXPANSION', 'main', '2026-10-01', ? FROM parax_reviews`, directionPath, directionDocument);
                 }
-                if (error === "EACCES: permission denied") {
+                if (scenario!.startsWith("unreadable")) {
                     chmodSync(denied, 0);
                 }
                 const block = genContextRecovery(root, "implement").match(/```bash\n([\s\S]*?)```/)?.[1];
@@ -405,9 +418,16 @@ describe("generated recovery commands", () => {
                     PARAX_STATE_ROOT: scenario === "failed project slug" ? "relative" : join(sandbox, "state"),
                     PARAX_PROJECT_SLUG: "recovery-errors"};
                 const result = Bun.spawnSync(["bash", "-c", block!], {cwd: sandbox, env, stdin: "ignore", stdout: "pipe", stderr: "pipe"});
-                expect(result.exitCode).toBe(1);
+                if (scenario === "unreadable archive") {
+                    chmodSync(denied, 0o700);
+                }
+                expect(result.exitCode).toBe(scenario === "unreadable archive" ? 0 : 1);
                 expect(field(result.stdout.toString(), "Direction files")).toEqual(scenario === "unreadable archive" ? [directionPath] : undefined);
-                expect(result.stderr.toString()).toContain(error!);
+                if (scenario === "unreadable archive") {
+                    expect(result.stderr.toString()).toBe("");
+                } else {
+                    expect(result.stderr.toString()).toContain(error!);
+                }
                 if (error === "EACCES: permission denied") {
                     expect(result.stderr.toString()).toContain(denied);
                 }
@@ -472,33 +492,33 @@ describe("generated recovery commands", () => {
             expect(field(empty.out, "Direction files")).toEqual([]);
             expect(empty.err).toBe("");
 
-            const written: string[] = [];
-            for (const [index, slug] of ["first-direction", "second-direction", "third-direction", "fourth-direction"].entries()) {
-                const input = join(sandbox, `${slug}.json`);
-                writeFileSync(input, `${JSON.stringify({
-                    featureName: slug,
-                    featureSlug: slug,
-                    mode: "SCOPE_EXPANSION",
-                    vision: {tenXCheck: "Recover context automatically.", platonicIdeal: "Every session resumes cleanly."},
-                    scopeDecisions: [{proposal: "List direction documents", effort: "S", decision: "ACCEPTED", reasoning: "Needed for recovery"}],
-                    reviewerConcerns: [],
-                })}\n`);
-                const result = run(["bun", `${root}/bin/parax-plan-direction.ts`, "write", input]);
-                expect(result.code, result.err).toBe(0);
-                const path = result.out.trim().replace("PLAN_DIRECTION=", "");
-                const time = new Date(Date.UTC(2026, 9, 1, 12, index));
-                utimesSync(path, time, time);
-                written.push(path);
-            }
-            const archived = join(dirname(written[3]!), "archive", basename(written[3]!));
-            mkdirSync(dirname(archived));
-            renameSync(written[3]!, archived);
-            mkdirSync(join(dirname(archived), "nested"));
-            writeFileSync(join(dirname(archived), "nested", "newer.md"), "deep");
-            symlinkSync(archived, join(dirname(archived), "link.md"));
+            const project = join(env.PARAX_STATE_ROOT, "projects", slug.out.trim());
+            const input = join(sandbox, "direction.json");
+            writeFileSync(input, JSON.stringify({
+                featureName: "fourth-direction", featureSlug: "fourth-direction", mode: "SCOPE_EXPANSION",
+                vision: {tenXCheck: "Recover context automatically.", platonicIdeal: "Every session resumes cleanly."},
+                scopeDecisions: [{proposal: "List direction documents", effort: "S", decision: "ACCEPTED", reasoning: "Needed for recovery"}],
+                reviewerConcerns: [],
+            }));
+            const result = run(["bun", `${root}/bin/parax-plan-direction.ts`, "write", input]);
+            expect(result.code, result.err).toBe(0);
+            const archived = result.out.trim().replace("PLAN_DIRECTION=", "");
+            const {projectRows} = require("./helpers/artifact-handoff.ts");
+            projectRows(project, `INSERT INTO parax_plan_directions
+                (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, feature_name,
+                 feature_slug, mode, branch, direction_date, content)
+                SELECT j.value, created_by, created_at, updated_by, printf('2026-10-01T12:%02d:00.000Z', j.key),
+                    machine_id, project_id, j.value, j.value, mode, branch, direction_date, replace(content, feature_name, j.value)
+                FROM parax_plan_directions d, json_each(?) j WHERE d.id = ?`,
+            JSON.stringify(["first-direction", "second-direction", "third-direction"]), archived);
+            projectRows(project, `UPDATE parax_plan_directions SET updated_at = '2026-10-01T12:03:00.000Z',
+                status = 'archived', archived_at = '2026-10-01T12:03:00.000Z' WHERE id = ?`, archived);
+            const unrelated = join(project, "plan-directions", "newer.md");
+            writeFileSync(unrelated, "Not a direction document.");
+            utimesSync(unrelated, new Date(2030, 0), new Date(2030, 0));
             const listed = run(["bash", "-c", block!]);
             expect(listed.code, listed.err).toBe(0);
-            expect(field(listed.out, "Direction files")).toEqual([archived, written[2]!, written[1]!]);
+            expect(field(listed.out, "Direction files")).toEqual([archived, "third-direction", "second-direction"]);
             const readCommand = genContextRecovery(runtime, "implement").split("\n").find((line) => line.includes("parax-plan-direction.ts\" read"));
             const opened = run(["bash", "-c", readCommand!.replace("<exact path>", archived)]);
             expect(opened.code, opened.err).toBe(0);

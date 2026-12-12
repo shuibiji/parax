@@ -1,5 +1,7 @@
 # gen-exit-plan-mode-gate
 
+评审回执中的 `ledgerPath` 指向项目库。以返回的 `records` 核对批次，见 [Review Log](gen-parax-review-log.md)。
+
 `scripts/resolvers/gen-exit-plan-mode-gate.ts`
 
 ## Purpose

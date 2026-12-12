@@ -1,8 +1,9 @@
 /**
  * @fileoverview 验证规划评审账本生成器的事务、字段和失败分支
  */
+import {seedPlan} from "./helpers/artifact-handoff.ts";
 import {describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genParaxReviewLog} from "../scripts/resolvers/gen-parax-review-log.ts";
@@ -36,8 +37,7 @@ function ledgerRepo(): {directory: string; env: Record<string, string>; plan: st
     const project = join(env.PARAX_STATE_ROOT!, "projects", slug.stdout.toString().trim());
     mkdirSync(project, {recursive: true});
     const plan = "tester--main-plan-20261005-120000.md";
-    const planPath = join(project, plan);
-    writeFileSync(planPath, "# Plan: Review ledger fixture\n\n## Problem Statement\nRecord the review.\n");
+    const planPath = seedPlan(project, plan, "# Plan: Review ledger fixture\n\n## Problem Statement\nRecord the review.\n");
     return {directory, env, plan, planPath};
 }
 

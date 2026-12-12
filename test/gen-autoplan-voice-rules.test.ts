@@ -31,12 +31,12 @@ describe("Autoplan voice fragments", () => {
         expect(genAutoplanVoiceRules(own, "classification")).toContain("Every decision is classified:");
         const verification = genAutoplanVoiceRules(own, "verification");
         expect(verification).toContain("text-only or unavailable");
-        expect(verification).toContain("verify the complete saved and reviewed CASE at its exact `CASE_FILE` path, its coverage of the current Plan and any applicable visual associations");
+        expect(verification).toContain("verify the complete saved and reviewed CASE at its exact `CASE_FILE` reference, its coverage of the current Plan and any applicable visual associations");
         const summary = genAutoplanVoiceRules(own, "final-summary");
         expect(summary).toContain("### Decisions: N total (M mechanical · K taste · J user challenges)");
         expect(summary).toContain("### Auto-Decided: A decisions");
         expect(summary).toContain("If there was no UI scope, report only that the design phase was skipped.");
-        expect(summary).toContain("plan-case-review: <summary> · CASE <exact path of the saved and reviewed CASE> · actual review source and limits");
+        expect(summary).toContain("plan-case-review: <summary> · CASE <exact reference of the saved and reviewed CASE> · actual review source and limits");
         expect(summary).toContain("If another viable option was found, describe its downstream impact. Otherwise, mention any known limitation of the original approach.");
         const gates = genAutoplanVoiceRules(own, "important-gates").replace(/\s+/g, " ");
         expect(gates).toContain("One final business approval gate");

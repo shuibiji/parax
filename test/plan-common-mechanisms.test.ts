@@ -80,7 +80,7 @@ describe("Plan common mechanism wiring", () => {
             "{{PRIOR_DECISIONS}}",
             "## Phase 1: Context Gathering",
             "{{TODOS_POLICY:read}}",
-            "ls -t",
+            'parax-plan.ts" list || exit $?',
             "{{PRIOR_LEARNINGS}}",
             "{{SECTION_INDEX:plan}}",
             "## Phase 2: Requirement Clarification",

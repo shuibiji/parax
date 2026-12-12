@@ -3,8 +3,9 @@
  */
 import {execFileSync} from "node:child_process";
 import {writeFileSync} from "node:fs";
-import {dirname, join, resolve} from "node:path";
-import {PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/plan-artifact.ts";
+import {basename, dirname, join, resolve} from "node:path";
+import {formatPlanRef, withProjectDb} from "../../lib/db";
+import {parsePlanArtifact, readStoredPlan, storePlan, writePlanning, PLAN_BASE_SECTION_FIELDS, type FailureMode, type ImplementationTaskDraft, type PlanBaseSectionField} from "../../lib/plan-artifact.ts";
 import {mainSessionCalls} from "./transcript-analysis.ts";
 import type {SkillRunResult, ToolCall} from "./session-runner.ts";
 
@@ -41,6 +42,8 @@ export function successfulArtifactHandoffRead(
 
 // 夹具通过仓库的正式命令发布和读取产物
 const ROOT = resolve(import.meta.dir, "../..");
+// 同一仓库的不同方案可由各自的隔离目录发布
+const handoffHomes = new Map<string, string>();
 
 /**
  * 在隔离仓库发布需求并通过同一份修订写入测试用的任务和失败模式
@@ -68,6 +71,7 @@ export function publishHandoffPlan(cwd: string, home: string, fields: Partial<Re
     writeFileSync(semantic, JSON.stringify({tasks, placeholder: null}));
     execFileSync(process.execPath, [cli, "replace-tasks", staged, semantic], {cwd, env});
     execFileSync(process.execPath, [cli, "publish-revision", path, staged], {cwd, env});
+    handoffHomes.set(`${resolve(cwd)}\0${path}`, home);
     return path;
 }
 
@@ -83,6 +87,7 @@ export function seedHandoffPlanReview(cwd: string, home: string, planPath: strin
         input: JSON.stringify({planReview: {unresolved: 0, critical_gaps: 0, issues_found: 0, mode: "HOLD_SCOPE",
             scope_proposed: 0, scope_accepted: 0, scope_deferred: 0}, outsideVoice: null}),
     });
+    handoffHomes.set(`${resolve(cwd)}\0${planPath}`, home);
 }
 
 /**
@@ -90,9 +95,11 @@ export function seedHandoffPlanReview(cwd: string, home: string, planPath: strin
  * @param cwd 夹具仓库
  * @param planPath 已发布计划的准确路径
  * @param body 准备场景时要保存的用例全文
+ * @param home 夹具用户目录
  */
-export function handoffCase(cwd: string, planPath: string, body?: string): {path: string; body: string} | null {
-    const state = resolve(dirname(planPath), "../..");
+export function handoffCase(cwd: string, planPath: string, body?: string, home?: string): {path: string; body: string} | null {
+    const fixtureHome = home ?? handoffHomes.get(`${resolve(cwd)}\0${planPath}`);
+    const state = fixtureHome ? join(fixtureHome, ".parax") : process.env.PARAX_STATE_ROOT ?? join(process.env.HOME!, ".parax");
     const script = `
         import {basename, dirname} from "node:path";
         import {snapshotDurablePlan} from "${ROOT}/bin/parax-plan.ts";
@@ -199,5 +206,98 @@ export function successfulPlanSnapshot(result: SkillRunResult, planPath: string)
                 return false;
             }
         });
+    });
+}
+
+/**
+ * 按项目目录和固定编号写入测试方案
+ * @param project 夹具项目目录
+ * @param key 方案编号或引用
+ * @param body 完整正文
+ * @param branch 真实分支名
+ */
+export function seedPlan(project: string, key: string, body: string, branch = "main"): string {
+    const slug = basename(project);
+    const name = basename(key);
+    writePlanning(resolve(project, "../.."), slug, (db, id, user, machine) => {
+        const fields = parsePlanArtifact(body);
+        const supersedes = fields.planBase.supersedes;
+        const plans = db.query<{id: string; plan_key: string}, string[]>(`SELECT id, plan_key FROM parax_plans
+            WHERE project_id = ? AND deleted_at IS NULL AND plan_key IN (?, ?)`)
+            .all(id, name, supersedes ?? name);
+        const prior = plans.find((plan) => plan.plan_key === name);
+        storePlan(db, id, user, machine, {
+            key: name, branch, body, fields, id: prior?.id,
+            supersedesId: supersedes ? plans.find((plan) => plan.plan_key === supersedes)!.id : null,
+        });
+    });
+    return formatPlanRef(slug, name);
+}
+
+/**
+ * 读回测试方案正文
+ * @param project 项目目录
+ * @param ref 正式引用
+ */
+export function planBody(project: string, ref: string): string {
+    return readStoredPlan(resolve(project, "../.."), ref).body;
+}
+
+/**
+ * 直接查看或设置项目库夹具记录
+ * @param project 夹具项目目录
+ * @param sql 夹具语句
+ * @param args 绑定值
+ */
+export function projectRows(project: string, sql: string, ...args: (string | number)[]) {
+    return withProjectDb(resolve(project, "../.."), basename(project), (db) => db.query<Record<string, string | number | null>, (string | number)[]>(sql).all(...args));
+}
+
+/**
+ * 读取本分支写入的原始评审明细
+ * @param project 项目目录
+ * @param branch 真实分支
+ */
+export function reviewDetails(project: string, branch = "main"): string {
+    return projectRows(project, "SELECT details_json FROM parax_reviews WHERE branch = ? ORDER BY rowid", branch)
+        .map((row) => `${row.details_json}\n`).join("");
+}
+
+/**
+ * 根据正式引用定位隔离项目目录
+ * @param env 夹具环境
+ * @param plan 方案引用
+ */
+export function planProject(env: NodeJS.ProcessEnv, plan: string): string {
+    return join(env.PARAX_STATE_ROOT ?? join(env.HOME!, ".parax"), "projects", basename(dirname(plan)));
+}
+
+/**
+ * 写入待复审的用例，允许构造有缺陷的用户输入
+ * @param project 夹具项目目录
+ * @param plan 所属方案
+ * @param body 用例正文
+ */
+export function seedCase(project: string, plan: string, body: string): void {
+    projectRows(project, `INSERT INTO parax_cases (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, plan_id, content)
+        SELECT ?, created_by, created_at, updated_by, updated_at, machine_id, project_id, id, ? FROM parax_plans
+        WHERE plan_key = ? AND deleted_at IS NULL ON CONFLICT(plan_id) WHERE deleted_at IS NULL DO UPDATE SET content = excluded.content`,
+    crypto.randomUUID(), body, basename(plan));
+}
+
+/**
+ * 用单批评审明细设置指定分支的台账夹具
+ * @param project 项目目录
+ * @param branch 真实分支
+ * @param details 各行的原始明细
+ */
+export function seedReviews(project: string, branch: string, details: string[]): void {
+    writePlanning(resolve(project, "../.."), basename(project), (db, id, user, machine) => {
+        db.run("DELETE FROM parax_reviews WHERE branch = ?", [branch]);
+        db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, machine_id, project_id,
+            kind, branch, details_json)
+            SELECT ? || key, ?, ?, ?, ?, ?, ?, CASE WHEN json_valid(value) THEN coalesce(json_extract(value, '$.type'), 'review')
+                ELSE 'review' END, ?, value FROM json_each(?)`,
+        [crypto.randomUUID(), user, new Date().toISOString(), user, new Date().toISOString(), machine, id, branch, JSON.stringify(details)]);
     });
 }

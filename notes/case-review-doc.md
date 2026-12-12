@@ -12,9 +12,9 @@
 
 | Subject | Owner | Consumption |
 |---|---|---|
-| 正式 Plan 及快照 | [Formal Plan](plan-doc.md#formal-plan) | 使用准确路径和完整实际内容 |
+| 正式 Plan 及快照 | [Formal Plan](plan-doc.md#formal-plan) | 使用准确引用和完整实际内容 |
 | 上游任务、失败模式及图片的消费 | [Primary Inputs](plan-case-review-doc.md#upstream-consumption) | 复用同一读取方式，不另写选择算法 |
-| CASE 正文、命名与唯一产物 | [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) | 由准确 Plan 名称取得同一用例文件及实际链接，不生成第二份 |
+| CASE 正文、命名与唯一产物 | [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) | 由正式 Plan 主键取得同一有效记录及实际链接，不生成第二份 |
 | 行为检查对象 | [Behavior Review](plan-case-review-doc.md#behavior-review) | 共用结构、来源、覆盖、语义和视觉关联标准 |
 | 完成状态与经验 | [Preamble](scripts/resolvers/gen-preamble.md)、[Capture Learnings](scripts/resolvers/gen-capture-learnings.md) | 使用既有规则，不另定成功状态 |
 

@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 QA 命令、HTTP、浏览器和视觉执行边界
  */
+import {seedPlan, seedCase, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, spyOn, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -56,15 +57,14 @@ function fixture(withPlan = false, owner: "qa" | "qa-only" | "ship" = "qa"): {ro
     ], {cwd: root}).exitCode).toBe(0);
     const env = {...process.env, PARAX_STATE_ROOT: join(root, "state"), PARAX_PROJECT_SLUG: "owner-repo"};
     const planPath = withPlan ? publishCasePlan(join(import.meta.dir, ".."), repo, env, "Show the dashboard.", "The summary is visible.") : null;
-    const casePath = planPath?.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1") ?? null;
+    const casePath = planPath?.replace("parax-plan:", "parax-case:") ?? null;
     const imagePath = join(repo, process.platform === "win32" ? "approved image #target.png" : "approved image\\part|target.png");
     const caseBody = `### S1: Dashboard ready\n<!-- parax-visual-target: ${imagePath} -->\nGiven the dashboard is open\nWhen data loads\nThen the summary is visible\n`;
     const design = [{screen: "Dashboard", path: imagePath, direction: "Calm", notes: "Keep the primary action visible"}];
     if (planPath && casePath) {
         writeFileSync(imagePath, PNG);
-        writeFileSync(planPath, replaceApprovedMockups(readFileSync(planPath, "utf8"), {mockups: design}));
-        mkdirSync(dirname(casePath), {recursive: true});
-        writeFileSync(casePath, caseBody);
+        seedPlan(join(env.PARAX_STATE_ROOT, "projects", "owner-repo"), planPath, replaceApprovedMockups(planBody(join(env.PARAX_STATE_ROOT, "projects", "owner-repo"), planPath), {mockups: design}));
+        seedCase(join(env.PARAX_STATE_ROOT, "projects", "owner-repo"), planPath, caseBody);
     }
     const created = createQaRun({
         stateRoot: join(root, "state"),
@@ -699,7 +699,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         const stateRoot = join(dirname(fx.root), "state");
         const alias = join(dirname(fx.root), "linked-state");
         symlinkSync(stateRoot, alias, "junction");
-        const planPath = join(alias, path.relative(stateRoot, initial.plan!.path));
+        const planPath = initial.plan!.path;
         const initialized = Bun.spawnSync([process.execPath, join(runtimeRoot, "bin/parax-qa-run.ts"), "init"], {
             cwd: fx.root,
             env: {...process.env, PARAX_STATE_ROOT: alias, PARAX_PROJECT_SLUG: "owner-repo"},
@@ -713,7 +713,7 @@ console.log(JSON.stringify(parseBrowserArgv(process.argv.slice(2)).request));`);
         const created = JSON.parse(initialized.stdout.toString());
         const run = readQaRun(created.runDir);
         expect(run.designEvidence.paths).toEqual(initial.designEvidence.paths);
-        expect(run.caseEvidence.path).toBe(join(alias, path.relative(stateRoot, initial.caseEvidence.path!)));
+        expect(run.caseEvidence.path).toBe(initial.caseEvidence.path);
         const sourcePath = run.designEvidence.paths[0]!;
         const runDir = created.runDir;
         const visualDir = join(runDir, "evidence", "visual");

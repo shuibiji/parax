@@ -1,10 +1,11 @@
 /**
  * @fileoverview 验证规划评审台账在写入中断后的恢复能力
  */
+import {planProject, planBody, reviewDetails} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
-import {appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
+import {appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, dirname, join} from "node:path";
+import {basename, join} from "node:path";
 import {getHostConfig} from "../hosts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 
@@ -84,7 +85,7 @@ function fixture(): Fixture {
     expect(run(bare, ["git", "add", "README.md"]).status).toBe(0);
     expect(run(bare, ["git", "commit", "-qm", "fixture"]).status).toBe(0);
     const plan = publishCasePlan(ROOT, repo, bare.env, "Keep evidence tied to this requirement.", "A branch switch retains the selected Plan's review.");
-    return {...bare, plan, project: dirname(plan)};
+    return {...bare, plan, project: planProject(bare.env, plan)};
 }
 
 /**
@@ -142,7 +143,7 @@ afterEach(() => {
 });
 
 describe("planning-review interruption recovery", () => {
-    test("a partial trailing JSONL write preserves the completed row but blocks strict reads", () => {
+    test("a stale disk ledger leaves the committed review intact", () => {
         const fx = fixture();
         const written = writeReview(fx);
         expect(written.status, written.stderr).toBe(0);
@@ -150,10 +151,10 @@ describe("planning-review interruption recovery", () => {
         appendFileSync(ledger, '{"type":"plan-review","status":"clean"');
 
         const read = run(fx, ["bun", join(ROOT, "bin", "parax-review-log.ts"), "read"]);
-        expect(read.status).not.toBe(0);
-        expect(read.stderr).toContain("review ledger must use LF and exactly one final newline");
+        expect(read.status).toBe(0);
+        expect(records(fx)).toHaveLength(1);
 
-        const completed = JSON.parse(readFileSync(ledger, "utf8").split("\n")[0]!) as Record<string, unknown>;
+        const completed = JSON.parse(reviewDetails(fx.project).split("\n")[0]!) as Record<string, unknown>;
         expect(completed.plan).toBe(basename(fx.plan));
     });
 
@@ -169,7 +170,7 @@ describe("planning-review interruption recovery", () => {
     test("retains the revision on a rejected clarification and resumes after publication by reading the same Plan", () => {
         const fx = fixture();
         const cli = ["bun", join(ROOT, "bin", "parax-plan.ts")];
-        const original = readFileSync(fx.plan, "utf8");
+        const original = planBody(planProject(fx.env, fx.plan), fx.plan);
         const prepared = run(fx, [...cli, "prepare-revision", fx.plan]);
         expect(prepared.status, prepared.stderr).toBe(0);
         const revision = /^PLAN_TEMP=(.+)$/m.exec(prepared.stdout)![1]!;
@@ -182,12 +183,12 @@ describe("planning-review interruption recovery", () => {
         const snapshot = run(fx, [...cli, "read-revision", revision]);
         expect(snapshot.status, snapshot.stderr).toBe(0);
         expect(JSON.parse(snapshot.stdout).planBase.sections.problemStatement).toBe(accepted);
-        expect(readFileSync(fx.plan, "utf8")).toBe(original);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(original);
         expect(run(fx, [...cli, "publish-revision", fx.plan, revision]).status).toBe(0);
         const resumed = run(fx, [...cli, "read-published", fx.plan]);
         expect(resumed.status, resumed.stderr).toBe(0);
         expect(JSON.parse(resumed.stdout)).toMatchObject({planPath: fx.plan, body: JSON.parse(snapshot.stdout).body});
-        expect(existsSync(join(fx.project, "main-reviews.jsonl"))).toBe(false);
+        expect(records(fx)).toEqual([]);
         const section = readFileSync(join(ROOT, "skills/plan-review/sections/review-sections.md.tmpl"), "utf8");
         expect(section).toContain("retry only `read-published` on that same `PLAN_FILE`");
     });

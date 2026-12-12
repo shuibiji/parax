@@ -133,7 +133,7 @@ describe("complete Ship split-root fixture", () => {
     test("stores pipeline plans and ledgers in isolated state while standalone has no plan", () => {
         const pipeline = fixture("pipeline");
         expect(pipeline.planPath).not.toBeNull();
-        expect(pipeline.planPath!.startsWith(join(pipeline.stateRoot, "projects"))).toBe(true);
+        expect(pipeline.planPath!.startsWith("parax-plan://")).toBe(true);
         expect(pipeline.planPath!.startsWith(pipeline.repoRoot)).toBe(false);
         const pipelineSnapshot = runCompleteShipCommand(
             pipeline,

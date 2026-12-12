@@ -8,7 +8,7 @@ import {mkdtempSync, readFileSync, rmSync} from "node:fs";
 import {join} from "node:path";
 
 import {
-    fullArtifactHandoffSurface as fullSurface, handoffCase, publishHandoffPlan,
+    fullArtifactHandoffSurface as fullSurface, handoffCase, publishHandoffPlan, planBody, planProject,
     successfulArtifactHandoffRead as successfulReadOf,
 } from "./helpers/artifact-handoff.ts";
 import type {SkillRunResult} from "./helpers/session-runner.ts";
@@ -29,13 +29,13 @@ describe("artifact handoff prerequisites", () => {
                 {checked: false, priority: "P1", component: "math", title: "Add multiply", surfacedBy: "plan — missing product",
                     effortHuman: "~1h", effortCc: "~15min", files: ["math.ts"], verify: "bun test"},
             ]);
-            const original = readFileSync(plan, "utf8");
+            const original = planBody(planProject(env, plan), plan);
             expect(handoffCase(cwd, plan)).toBeNull();
             const body = "### S1: multiply returns the product\nGiven two numbers\nWhen 3 and 4 are multiplied\nThen the result is 12\n";
             const saved = handoffCase(cwd, plan, body)!;
-            expect(saved).toEqual({path: plan.replace(/-plan-(\d{8}-\d{6}\.md)$/, "-case-$1"), body});
+            expect(saved).toEqual({path: plan.replace("parax-plan:", "parax-case:"), body});
             expect(handoffCase(cwd, plan)).toEqual(saved);
-            expect(readFileSync(plan, "utf8")).toBe(original);
+            expect(planBody(planProject(env, plan), plan)).toBe(original);
         } finally {
             rmSync(cwd, {recursive: true, force: true});
         }

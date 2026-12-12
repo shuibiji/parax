@@ -12,7 +12,7 @@ export function genPlanSections(): string {
     return `### Plan Fields
 
 The Skill assigns the accepted requirement content to the semantic fields below. TypeScript owns the
-formal path, filename, metadata, Markdown headings, heading order, and publication transaction.
+formal reference, readable key, metadata, Markdown headings, heading order, and publication transaction.
 
 | # | Field | Fixed heading | Content source |
 |---|-------|---------------|----------------|

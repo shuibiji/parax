@@ -1,5 +1,7 @@
 # gen-autoplan-voice-rules
 
+`CASE_FILE` 保存[用例引用](../../plan-case-review-doc.md#case-artifact-and-publication)，工程按同一方案回读。
+
 ## Purpose
 
 `scripts/resolvers/gen-autoplan-voice-rules.ts`：生成 Autoplan 分类、复核和汇总片段。

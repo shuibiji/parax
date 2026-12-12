@@ -379,7 +379,7 @@ describe("planning outside-voice protocol", () => {
             const output = renderFile("skills/autoplan/SKILL.md.tmpl", "autoplan", host);
             const phase = between(output, "## Phase 2.5 — plan-case-review", "## Phase 3 — plan-eng-review");
             expect(phase).toContain("Run the complete Plan Case Review in its inline mode");
-            expect(phase).toContain("Case handed the verified file, findings, task input and review limits to Engineering");
+            expect(phase).toContain("Case handed the verified CASE, findings, task input and review limits to Engineering");
         });
     }
 });

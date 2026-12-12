@@ -19,7 +19,7 @@ describe("typed Plan consumer contract", () => {
         expect(rules).toContain('read-published "$PLAN_FILE"');
         expect(rules).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(rules).toContain("use only its `body` and typed fields for this run");
-        expect(rules).toContain("Do not reopen the durable file, call a second node parser, rescan after selection");
+        expect(rules).toContain("Do not reopen the durable Plan, call a second node parser, rescan after selection");
     });
 
     for (const [skill, read, optional] of CONSUMERS) {
@@ -30,7 +30,7 @@ describe("typed Plan consumer contract", () => {
                 expect(product).toMatch(new RegExp("`(?:PLAN_SNAPSHOT\\.)?" + field + "`"));
             }
             expect(product).toContain(optional);
-            expect(product.replace(/\s+/g, " ")).toContain("Discard partial paths from a failed directory scan and malformed content. Do not relabel errors as `NO_PLAN`");
+            expect(product.replace(/\s+/g, " ")).toContain("Discard partial paths from a failed project query and malformed content. Do not relabel errors as `NO_PLAN`");
             expect(product).not.toMatch(/\b(?:grep|awk|sed)\b[^\n]*(?:Failure Modes|Implementation Tasks)/);
             expect(product).not.toContain("NO_FAILURE_MODES");
             expect(product).not.toContain("NO_IMPLEMENTATION_TASKS");

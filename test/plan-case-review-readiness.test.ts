@@ -27,7 +27,7 @@ test("Claude prepares the actual artifact and completes outside review before lo
     const main = readFileSync(join(directory, "SKILL.md"), "utf8");
     ordered(main, ["## Select and prepare the Plan", "prepare-revision", "## System audit", "parax-review-log.ts\" read", "const {readPlanCase}", "skills/bdd/SKILL.md", "### Apply the authorized change", "update-base", "const {savePlanCase}", "## Independent review", "Run this Case challenge", "sections/review-sections.md", "## Section self-check"]);
     expect(main).toContain("  - WebSearch");
-    expect(main).toContain("For an unchanged, still applicable CASE, use its actual `path` as `CASE_INPUT`");
+    expect(main).toContain("For unchanged text, stage the full saved body too.");
     expect(main).toContain("Formal Plan owner to remove the empty `openQuestions` section");
     const section = readFileSync(join(directory, "sections/review-sections.md"), "utf8");
     expect(main).toContain("remains unresolved after Keep or Defer");

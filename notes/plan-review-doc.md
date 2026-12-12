@@ -93,8 +93,8 @@ Autoplan inline → 按 Invocation Modes 执行完整业务核心，不执行独
 修订准备或首次严格回读失败 → 停止，不写后续产物和记录，保留已有修订及诊断
 Plan 内容单薄 → 把缺失内容列为评审问题
 Plan 带 Supersedes → 说明它是修订过的 Plan
-历史方向存在 → 严格读取返回的准确路径，仅作为适用历史证据
-没有历史方向 → 继续评审，不补造方向文件
+历史方向存在 → 按返回的方向编号严格读取，仅作为适用历史证据
+没有历史方向 → 继续评审，不补造方向记录
 历史方向查询或读取失败 → 报告实际错误，略过依赖该证据的判断，继续其余评审
 发现 UI 范围 → 记录 UI_SCOPE=yes
 没有 UI 范围 → 记录 UI_SCOPE=no，说明 Section 11 不适用
@@ -158,8 +158,8 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | 修订准备或首次严格回读失败 | 停止，不写后续产物和记录 | Phase 1 的 prepare-revision / read-revision | 保留已有修订及诊断，不当作无 Plan |
 | Plan 内容单薄 | 把缺失内容列为评审问题 | Phase 1 | 不编内容，不新增完整性入口门禁 |
 | Plan 带 Supersedes | 说明它是修订过的 Plan | Phase 1 | 不换成旧 Plan 评审 |
-| 历史方向存在 | 严格读取返回的准确路径，仅作为适用历史证据 | Phase 1；既有 latest 后 read | 不与选定 Plan 一对一绑定，不替代当前需求或本轮批准 |
-| 没有历史方向 | 继续评审，不补造方向文件 | Phase 1；latest 返回 none | 正常缺席，不要求先运行扩展评审 |
+| 历史方向存在 | 按返回的方向编号严格读取，仅作为适用历史证据 | Phase 1；既有 latest 后 read | 不与选定 Plan 一对一绑定，不替代当前需求或本轮批准 |
+| 没有历史方向 | 继续评审，不补造方向记录 | Phase 1；latest 返回 none | 正常缺席，不要求先运行扩展评审 |
 | 历史方向查询或读取失败 | 报告实际错误，略过依赖该证据的判断，继续其余评审 | Phase 1；latest/read 的真实退出和结果 | 不消费部分结果，不改选相似文件 |
 | 发现 UI 范围 | 记录 UI_SCOPE=yes | Phase 1 及接受范围修改后的严格回读 | 按最新界面范围及模式深度表安排 Section 11 |
 | 没有 UI 范围 | 记录 UI_SCOPE=no，说明 Section 11 不适用 | Phase 1 及接受范围修改后的严格回读；Phase 4 | 依据最新工作稿判断，不做像素级设计检查 |
@@ -182,7 +182,7 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | 扩展提案 ACCEPTED / DEFERRED / SKIPPED | 分别进入当前 Plan、已决定 TODO、NOT in scope | Phase 3 | 每项独立决定；延期写入时不再问 |
 | 缩减提案未获接受 | 保留原有范围 | Phase 3 的逐项范围决定 | 不把拒绝删除反写为功能不在范围内 |
 | 扩展类模式 | 引用 Plan Direction，消费严格结果 | Phase 3 | 结果进入 Phase 4 和外部意见 |
-| 非扩展类模式 | 不生成 Plan Direction | Phase 3 | 没有多余方向文件 |
+| 非扩展类模式 | 不生成 Plan Direction | Phase 3 | 没有多余方向记录 |
 | 本轮已有 Plan Direction 且后续决定改变愿景或范围 | 更新同一方向产物再继续 | Phase 4 至 6；Plan Direction | 非扩展模式不执行本轮方向产物的生成、更新或归档；Phase 1 的历史只读输入保留 |
 | 检查项没有问题 | 说明 No issues 后继续 | Phase 4 | 确实检查过，不压缩其他项 |
 | 检查项有实质问题 | 沿用已有适用决定；仍需取舍的逐项提问，按用户决定修改 Plan | Phase 4 | 主审计数包含已修正问题，不含外部意见 |
@@ -314,7 +314,7 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
    再读 `CLAUDE.md` 和现有的架构文档，结合前面通过公共 TODO 读取步骤得到的内容。说清系统现状、在途工作（其他打开的 PR、分支和 stash）、相关痛点，以及要动的文件中有没有 FIXME 或 TODO 注释。
 
-   通过既有 `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest` 查询当前 Repo、Branch 最新的历史方向。返回准确路径时保留该路径，再执行 `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact-returned-path>"`，把严格结果中与当前需求有关的内容用于 Foundation Analysis。返回 `none` 时继续；查询或读取非零时报告实际错误，略过依赖该历史证据的判断，继续其余评审，不使用部分结果。历史方向只是证据，不与选定 Plan 一对一绑定，不代替当前确认的需求、范围或本轮批准。所有模式都保留这项只读输入；它不展开 Phase 3 的 Plan Direction 生成步骤，不触发写入、归档或 Spec Review。
+   通过既有 `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest` 查询当前 Repo、Branch 最新的历史方向。返回方向编号时保留该编号，再执行 `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<direction-id>"`，把严格结果中与当前需求有关的内容用于 Foundation Analysis。返回 `none` 时继续；查询或读取非零时报告实际错误，略过依赖该历史证据的判断，继续其余评审，不使用部分结果。历史方向只是证据，不与选定 Plan 一对一绑定，不代替当前确认的需求、范围或本轮批准。所有模式都保留这项只读输入；它不展开 Phase 3 的 Plan Direction 生成步骤，不触发写入、归档或 Spec Review。
 
 6. 回顾检查：查看本分支的提交历史。以前因为评审而重构或回滚过的地方，本 Plan 再次涉及时检查得更严；反复出问题的区域作为架构问题提出。
 
@@ -585,7 +585,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 
 ### Plan Direction
 
-本 Skill 在 Phase 1 通过既有 latest/read 取得适用历史方向，只作证据；在 Phase 3 的扩展模式中调用 [Plan Direction](scripts/resolvers/gen-plan-direction.md)，提供已经确认的愿景、范围提案及其决定，保留本轮实际返回的准确路径和严格内容。路径、封闭输入、固定节点、取值、归档、Spec Review 和统计只由该动态合同及其正式接口定义。
+本 Skill 在 Phase 1 通过既有 latest/read 取得适用历史方向，只作证据；在 Phase 3 的扩展模式中调用 [Plan Direction](scripts/resolvers/gen-plan-direction.md)，提供已经确认的愿景、范围提案及其决定，保留本轮实际返回的方向编号和严格内容。编号、封闭输入、固定节点、取值、归档、Spec Review 和统计只由该动态合同及其正式接口定义。
 
 本轮 Phase 4 和外部意见使用这一实际结果。[Design HTML](design-html-doc.md#html-3-1) 按其来源规则读取适用方向，不通过本节继承一份重复的格式说明。
 

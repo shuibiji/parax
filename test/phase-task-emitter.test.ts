@@ -23,7 +23,7 @@ function product(relative: string): string {
 
 describe("phase task producer wiring", () => {
     for (const phase of PRODUCERS) {
-        test(`${phase} publishes JSONL only after the complete Plan`, () => {
+        test(`${phase} publishes a task batch only after the complete Plan`, () => {
             const text = product(`skills/${phase}/sections/review-sections.md`);
             const taskStaging = text.search(/parax-plan\.ts"? replace-tasks/);
             const planPublication = text.search(/parax-plan\.ts"? publish-revision/);

@@ -247,7 +247,7 @@ ${command}`], {
         expect(flat(output)).toContain("If the blind reviewer reports a prompt read error, report that error and continue to step 5.");
         expect(flat(output)).toContain("If saving or opening this prompt for input fails, report the error and keep any usable blind result.");
         expect(output).toContain("latest strict Plan revision");
-        expect(output).toContain("same independent CASE candidate body");
+        expect(output).toContain("same saved independent CASE body");
         expect(output).toContain("never obtain CASE from an embedded Plan node");
         expect(flat(output)).toContain("Check the happy path and any applicable boundary, failure, or invalid-input cases. Cite the plan evidence for every finding. For each finding, state what is wrong, its severity, and a concrete fix.");
         expect(output).toContain("blind and contextual outside voices");

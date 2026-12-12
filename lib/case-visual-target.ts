@@ -63,8 +63,8 @@ function parseTargets(text: string): ParsedTargets {
             continue;
         }
         const path = marker[1]!;
-        if (!isAbsolute(path)) {
-            problems.push(`Visual target path must be absolute: ${path}`);
+        if (!isVisualTarget(path)) {
+            problems.push(`Invalid visual target: ${path}`);
             continue;
         }
         if (currentScenario === null) {
@@ -124,4 +124,12 @@ export function checkCaseVisualTargets(text: string, approvedPaths?: readonly st
         }
     }
     return problems;
+}
+
+/**
+ * 允许绝对图路径、项目相对路径或资产编号
+ * @param path 视觉标记值
+ */
+export function isVisualTarget(path: string): boolean {
+    return isAbsolute(path) || (!path.includes("\\") && path.split("/").every((part) => part && part !== ".." && part !== "."));
 }

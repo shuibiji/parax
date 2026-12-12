@@ -380,9 +380,9 @@ console.log(JSON.stringify({plan, case: found}));' "${PARAX_ROOT}" "$PLAN_FILE" 
 
 Use the returned `case.path` as `CASE_FILE` and its full `body` as the current review input,
 including when the Plan review report has no CASE link
-yet. The lookup keeps the Plan's user, branch and timestamp; any supplied CASE path and existing
-Plan Case Review report link must point to that same file. Wrong link, missing linked file, or I/O
-failure: report the actual error and stop dependent work. If both the derived file and link are
+yet. The lookup uses the exact project and Plan ID; any supplied CASE reference and existing
+Plan Case Review report link must point to that same record. Wrong link, missing linked record, or I/O
+failure: report the actual error and stop dependent work. If both the record and link are
 absent, explain that there is no existing CASE and stop. Never generate a replacement. A saved file
 does not establish that primary review finished. Keep readable malformed text for review.
 
@@ -391,7 +391,7 @@ approved mockups and actual tasks. Risks and current failures do not prescribe a
 Read available approved images. When an image is unavailable, use confirmed textual constraints,
 report the missing visual evidence, and leave its path in the association check.
 
-For an exact phase-task file from the handoff, read its metadata and tasks. Compare `metadata.plan`
+For an exact phase-task run ID from the handoff, read its metadata and tasks. Compare `metadata.plan`
 with the exact `PLAN_FILE` basename; report a mismatch and stop using that input:
 
 ```bash
@@ -474,7 +474,7 @@ CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
-Use the shared writer for the selected formal Plan. Under the same-path lock it checks the complete
+Use the shared writer for the selected formal Plan. In one project transaction it checks the complete
 input and all approved image associations, saves atomically and returns the CASE path and body:
 
 ```bash
@@ -486,7 +486,7 @@ const plan = snapshotDurablePlan(file);
 console.log(JSON.stringify(savePlanCase(plan.planPath, plan.body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
 ```
 
-Read the file at the returned `path` and compare its full text with the `body` retained from the
+Call `readPlanCase` again for the same Plan and compare its full text with the `body` retained from the
 successful save receipt. Recheck its structure, all image associations and the affected semantics against the confirmed source. After
 these checks pass, report the correction and remove only the temporary `CASE_INPUT` created for
 this save. Keep the formal CASE, pending inputs and failure diagnostics. Do not maintain a

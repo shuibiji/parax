@@ -46,9 +46,11 @@ describe("CASE visual target binding", () => {
         expect(checkCaseVisualTargets(body, [path, EMPTY])).toEqual([]);
     });
 
-    test("rejects relative image paths", () => {
-        const body = WITH_TARGETS.replace(READY, "relative.png");
-        expect(() => extractCaseVisualTargets(body)).toThrow("Visual target path must be absolute: relative.png");
+    test("accepts approved relative targets and asset IDs and rejects parent segments", () => {
+        const paths = ["designs/relative.png", "a34343e9-16eb-4a68-933d-7cf445903d1d"];
+        const body = WITH_TARGETS.replace(READY, paths[0]!).replace(EMPTY, paths[1]!);
+        expect(checkCaseVisualTargets(body, paths)).toEqual([]);
+        expect(() => extractCaseVisualTargets(body.replace(paths[0]!, "../relative.png"))).toThrow("Invalid visual target");
     });
 
     test("rejects duplicate markers in one scenario and markers outside a scenario", () => {

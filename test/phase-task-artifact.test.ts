@@ -3,6 +3,7 @@
  * @fileoverview 验证规划阶段任务 JSONL 的发布、严格读取和并发合同
  */
 
+import {seedPlan, projectRows, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -10,14 +11,13 @@ import {
     mkdirSync,
     mkdtempSync,
     readFileSync,
-    readdirSync,
     rmSync,
     statSync,
     symlinkSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 import {genPhaseTasksPublish, genTasksSectionAggregate, genTasksSectionEmit} from "../scripts/resolvers/gen-tasks-section.ts";
 
@@ -85,7 +85,7 @@ function fixture(): Fixture {
     }).stdout.toString().trim();
     const directory = join(stateRoot, "projects", slug);
     mkdirSync(directory, {recursive: true});
-    const plan = join(directory, "tester--main-plan-20260829-010203.md");
+    const plan = `parax-plan://${slug}/tester--main-plan-20260829-010203.md`;
     const created = {root, repo, home, stateRoot, directory, plan, env};
     writePlan(created, "plan-eng-review", [{
         priority: "P1",
@@ -107,7 +107,7 @@ function fixture(): Fixture {
  * @param tasks 任务语义值
  */
 function writePlan(
-    fx: Pick<Fixture, "plan">,
+    fx: Pick<Fixture, "plan" | "directory">,
     phase: "plan-review" | "plan-design-review" | "plan-case-review" | "plan-eng-review",
     tasks: Array<{
         priority: "P1" | "P2" | "P3";
@@ -136,7 +136,12 @@ function writePlan(
             );
         });
     }
-    writeFileSync(fx.plan, `${lines.join("\n")}\n`);
+    const body = `${lines.join("\n")}\n`;
+    if (fx.plan.startsWith("parax-plan://")) {
+        seedPlan(fx.directory, fx.plan, body);
+    } else {
+        writeFileSync(fx.plan, body);
+    }
 }
 
 /**
@@ -184,10 +189,8 @@ function runPlan(fx: Fixture, ...args: string[]): {status: number; stdout: strin
  * @param fx 隔离的测试环境
  * @returns 排序后的文件名
  */
-function taskFiles(fx: Fixture): string[] {
-    return readdirSync(fx.directory)
-        .filter((name) => /^tasks-.*\.jsonl$/.test(name))
-        .sort();
+function taskRuns(fx: Fixture): string[] {
+    return projectRows(fx.directory, "SELECT DISTINCT run_id FROM parax_phase_tasks ORDER BY run_id").map((row) => String(row.run_id));
 }
 
 /**
@@ -216,24 +219,18 @@ describe("phase task artifact publication", () => {
         const result = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
 
         expect(result.status, result.stderr).toBe(0);
-        const files = taskFiles(fx);
+        const files = taskRuns(fx);
         expect(files).toHaveLength(1);
-        expect(files[0]).toMatch(/^tasks-plan-eng-review-\d{8}-\d{6}\.jsonl$/);
-        const path = join(fx.directory, files[0]!);
-        const bytes = readFileSync(path, "utf8");
-        expect(statSync(path).mode & 0o777).toBe(0o600);
-        expect(bytes).not.toContain("\r");
-        expect(bytes.endsWith("\n")).toBe(true);
-        expect(bytes.endsWith("\n\n")).toBe(false);
-        const lines = bytes.trimEnd().split("\n");
-        expect(Object.keys(JSON.parse(lines[0]!))).toEqual([
-            "kind", "phase", "plan", "commit", "branch", "task_count",
-        ]);
-        expect(Object.keys(JSON.parse(lines[1]!))).toEqual([
-            "kind", "priority", "component", "files", "effort_human", "effort_cc",
-            "title", "source_finding", "verify",
-        ]);
+        const path = files[0]!;
+        expect(result.stdout.trim()).toBe(`PHASE_TASKS_PUBLISHED=${path}`);
+        expect(statSync(join(fx.directory, "index.db")).mode & 0o777).toBe(0o600);
+        expect(projectRows(fx.directory, "SELECT record_kind, task_order FROM parax_phase_tasks"))
+            .toEqual([{record_kind: "task", task_order: 1}]);
         const parsed = JSON.parse(run(fx, "read", path).stdout);
+        expect(Object.keys(parsed.metadata)).toEqual(["kind", "phase", "plan", "commit", "branch", "task_count"]);
+        expect(Object.keys(parsed.tasks[0])).toEqual([
+            "kind", "priority", "component", "files", "effort_human", "effort_cc", "title", "source_finding", "verify",
+        ]);
         expect(parsed.metadata).toMatchObject({
             kind: "phase-complete",
             phase: "plan-eng-review",
@@ -256,7 +253,7 @@ describe("phase task artifact publication", () => {
     test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const)("publishes staged %s tasks under the selected durable Plan identity", (phase) => {
         const fx = fixture();
         const staged = stagePlan(fx);
-        writePlan({plan: staged}, phase, [{
+        writePlan({...fx, plan: staged}, phase, [{
             priority: "P2",
             component: "product",
             title: "Clarify the requirement",
@@ -270,7 +267,7 @@ describe("phase task artifact publication", () => {
         const result = run(fx, "publish", phase, fx.plan, staged);
 
         expect(result.status, result.stderr).toBe(0);
-        const path = join(fx.directory, taskFiles(fx)[0]!);
+        const path = taskRuns(fx)[0]!;
         const artifact = JSON.parse(run(fx, "read", path).stdout);
         expect(artifact.metadata).toMatchObject({
             phase,
@@ -293,6 +290,37 @@ describe("phase task artifact publication", () => {
         expect(artifact.tasks[0]).not.toHaveProperty("source_id");
     });
 
+    test("rejects a missing task target without creating either database", () => {
+        const fx = fixture();
+        const state = join(fx.root, "cold");
+        fx.env.PARAX_STATE_ROOT = state;
+        const result = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("UNREADABLE_PLAN");
+        expect(existsSync(join(state, "account.db"))).toBe(false);
+        expect(existsSync(join(state, "projects", basename(fx.directory), "index.db"))).toBe(false);
+    });
+
+    test("publishes the formal tasks current at the start of the write transaction", () => {
+        const fx = fixture();
+        const probe = join(fx.root, "revise-plan.ts");
+        // 在首次申请项目写锁前提交另一份任务，固定两次读取之间的变更时机
+        writeFileSync(probe, `import {Database} from "bun:sqlite";
+const exec = Database.prototype.exec;
+Database.prototype.exec = function(sql, ...args) {
+    if (sql === "BEGIN IMMEDIATE" && this.filename.endsWith("index.db")) {
+        Database.prototype.exec = exec;
+        exec.call(this, "UPDATE parax_plans SET implementation_tasks_json = json_set(implementation_tasks_json, '$[0].title', 'Revised task')");
+    }
+    return exec.call(this, sql, ...args);
+};`);
+        const result = Bun.spawnSync([process.execPath, "--preload", probe, CLI, "publish", "plan-eng-review", fx.plan, fx.plan], {
+            cwd: fx.repo, env: fx.env,
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(projectRows(fx.directory, "SELECT title FROM parax_phase_tasks")).toEqual([{title: "Revised task"}]);
+    });
+
     test("publishes one explicit zero-task record", () => {
         const fx = fixture();
         writePlan(fx, "plan-eng-review", []);
@@ -300,15 +328,14 @@ describe("phase task artifact publication", () => {
         const result = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
 
         expect(result.status, result.stderr).toBe(0);
-        const lines = readFileSync(join(fx.directory, taskFiles(fx)[0]!), "utf8")
-            .trimEnd().split("\n");
-        expect(lines).toHaveLength(1);
-        expect(JSON.parse(lines[0]!)).toMatchObject({kind: "phase-complete", task_count: 0});
+        expect(projectRows(fx.directory, "SELECT record_kind, task_order FROM parax_phase_tasks WHERE run_id = ?", taskRuns(fx)[0]!))
+            .toEqual([{record_kind: "empty-run", task_order: 0}]);
+        expect(JSON.parse(run(fx, "read", taskRuns(fx)[0]!).stdout).metadata).toMatchObject({kind: "phase-complete", task_count: 0});
     });
 
-    test("publishes each phase from its task source and deduplicates exact retries", () => {
+    test.each(["plan-review", "plan-design-review", "plan-eng-review"])("publishes %s from its task source and deduplicates exact retries", (phase) => {
         const fx = fixture();
-        writeFileSync(fx.plan, [
+        seedPlan(fx.directory, fx.plan, [
             "# Plan: Local storage",
             "",
             "## Problem Statement",
@@ -337,28 +364,24 @@ describe("phase task artifact publication", () => {
             "  - Verify: bun test test/checkout.test.ts",
             "",
         ].join("\n"));
-        for (const phase of ["plan-review", "plan-design-review", "plan-eng-review"] as const) {
-            const first = run(fx, "publish", phase, fx.plan, fx.plan);
-            expect(first.status, first.stderr).toBe(0);
-            const repeated = run(fx, "publish", phase, fx.plan, fx.plan);
-            expect(repeated.status, repeated.stderr).toBe(0);
-            expect(repeated.stdout).toBe(first.stdout);
-        }
-        const files = taskFiles(fx);
-        expect(files).toHaveLength(3);
-        for (const file of files) {
-            const artifact = JSON.parse(run(fx, "read", join(fx.directory, file)).stdout);
-            expect(artifact.metadata.task_count).toBe(1);
-            expect(artifact.tasks[0]).not.toHaveProperty("source_id");
-        }
+        const first = run(fx, "publish", phase, fx.plan, fx.plan);
+        expect(first.status, first.stderr).toBe(0);
+        const repeated = run(fx, "publish", phase, fx.plan, fx.plan);
+        expect(repeated.status, repeated.stderr).toBe(0);
+        expect(repeated.stdout).toBe(first.stdout);
+        const files = taskRuns(fx);
+        expect(files).toHaveLength(1);
+        const artifact = JSON.parse(run(fx, "read", files[0]!).stdout);
+        expect(artifact.metadata.phase).toBe(phase);
+        expect(artifact.metadata.task_count).toBe(1);
+        expect(artifact.tasks[0]).not.toHaveProperty("source_id");
     });
 
     test("scopes publication retries by Plan, phase, current commit, and branch", () => {
         const fx = fixture();
         const first = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(first.status, first.stderr).toBe(0);
-        const otherPlan = join(fx.directory, "other--main-plan-20260829-010203.md");
-        writeFileSync(otherPlan, readFileSync(fx.plan));
+        const otherPlan = seedPlan(fx.directory, "other--main-plan-20260829-010203.md", planBody(fx.directory, fx.plan));
         const other = run(fx, "publish", "plan-eng-review", otherPlan, otherPlan);
         expect(other.status, other.stderr).toBe(0);
         const phase = run(fx, "publish", "plan-review", fx.plan, fx.plan);
@@ -366,7 +389,7 @@ describe("phase task artifact publication", () => {
         const retry = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(retry.status, retry.stderr).toBe(0);
         expect(retry.stdout).toBe(first.stdout);
-        expect(taskFiles(fx)).toHaveLength(3);
+        expect(taskRuns(fx)).toHaveLength(3);
 
         git(fx.repo, "commit", "--allow-empty", "-qm", "Next fixture commit");
         const changed = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
@@ -381,7 +404,7 @@ describe("phase task artifact publication", () => {
         const repeated = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(repeated.stdout).toBe(changed.stdout);
-        expect(taskFiles(fx)).toHaveLength(4);
+        expect(taskRuns(fx)).toHaveLength(4);
 
         git(fx.repo, "checkout", "-qb", "other");
         const branched = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
@@ -389,7 +412,7 @@ describe("phase task artifact publication", () => {
         expect(branched.stdout).not.toBe(changed.stdout);
         const branchedRead = run(fx, "read", branched.stdout.trim().replace("PHASE_TASKS_PUBLISHED=", ""));
         expect(JSON.parse(branchedRead.stdout).metadata.branch).toBe("other");
-        expect(taskFiles(fx)).toHaveLength(5);
+        expect(taskRuns(fx)).toHaveLength(5);
     });
 
     test("publishes a new artifact when only an effort value changes", () => {
@@ -409,7 +432,7 @@ describe("phase task artifact publication", () => {
         const repeated = run(fx, "publish", "plan-review", fx.plan, fx.plan);
         expect(repeated.status, repeated.stderr).toBe(0);
         expect(repeated.stdout).toBe(first.stdout);
-        expect(taskFiles(fx)).toHaveLength(1);
+        expect(taskRuns(fx)).toHaveLength(1);
 
         writePlan(fx, "plan-review", [{
             priority: "P1",
@@ -425,13 +448,13 @@ describe("phase task artifact publication", () => {
 
         expect(changed.status, changed.stderr).toBe(0);
         expect(changed.stdout).not.toBe(first.stdout);
-        expect(taskFiles(fx)).toHaveLength(2);
+        expect(taskRuns(fx)).toHaveLength(2);
     });
 
     test("rejects invalid Plan identity and phase lineage without publishing", () => {
         const fx = fixture();
         const outside = join(fx.root, "tester--main-plan-20260829-010203.md");
-        writeFileSync(outside, readFileSync(fx.plan, "utf8"));
+        writeFileSync(outside, planBody(fx.directory, fx.plan));
         expect(run(fx, "publish", "plan-eng-review", outside, outside).status).toBe(1);
 
         writePlan(fx, "plan-review", [{
@@ -444,9 +467,8 @@ describe("phase task artifact publication", () => {
             files: ["src/storage.ts"],
             verify: "bun test",
         }]);
-        writeFileSync(
-            fx.plan,
-            readFileSync(fx.plan, "utf8").replace(
+        seedPlan(fx.directory, fx.plan,
+            planBody(fx.directory, fx.plan).replace(
                 "plan-review — Storage can fail",
                 "unknown-review — Storage can fail",
             ),
@@ -455,11 +477,12 @@ describe("phase task artifact publication", () => {
         expect(wrongPhase.status).toBe(1);
         expect(wrongPhase.stderr).toContain("invalid planning review source");
 
-        writeFileSync(fx.plan, "# Plan: Local storage\n\n## Unknown\nBroken.\n");
+        projectRows(fx.directory, "UPDATE parax_plans SET title = ''");
         const malformed = run(fx, "publish", "plan-eng-review", fx.plan, fx.plan);
         expect(malformed.status).toBe(1);
-        expect(malformed.stderr).toContain("unknown Plan section");
-        expect(taskFiles(fx)).toEqual([]);
+        expect(malformed.stderr).toContain("INVALID_PLAN_ARTIFACT:");
+        expect(malformed.stderr).toContain("Plan title must be");
+        expect(taskRuns(fx)).toEqual([]);
     });
 
     test("deduplicates concurrent publishers with the same phase identity and content", async () => {
@@ -483,9 +506,9 @@ describe("phase task artifact publication", () => {
         })));
 
         expect(results).toEqual(Array.from({length: 3}, () => ({exitCode: 0, stderr: ""})));
-        const files = taskFiles(fx);
+        const files = taskRuns(fx);
         expect(files).toHaveLength(1);
-        expect(run(fx, "read", join(fx.directory, files[0]!)).status).toBe(0);
+        expect(run(fx, "read", files[0]!).status).toBe(0);
     });
 });
 
@@ -520,9 +543,9 @@ describe("standalone design Plan task publication", () => {
     test.each([true, false])("replaces staged tasks before publishing Plan and phase artifacts with existing tasks=%s", (hasTasks) => {
         const fx = fixture();
         if (!hasTasks) {
-            writeFileSync(fx.plan, "# Plan: Local storage\n\n## Problem Statement\n\nBuild it.\n");
+            seedPlan(fx.directory, fx.plan, "# Plan: Local storage\n\n## Problem Statement\n\nBuild it.\n");
         }
-        const before = readFileSync(fx.plan, "utf8");
+        const before = planBody(fx.directory, fx.plan);
         const staged = stagePlan(fx);
         const input = designTaskInput(fx, {tasks: [DESIGN_TASK], placeholder: null});
         const written = runPlan(fx, "replace-tasks", staged, input);
@@ -531,8 +554,8 @@ describe("standalone design Plan task publication", () => {
         expect(revision.status, revision.stderr).toBe(0);
         const snapshot = JSON.parse(revision.stdout);
         expect(snapshot.implementationTasks).toEqual({tasks: [{id: "T1", ...DESIGN_TASK}], placeholder: null});
-        expect(readFileSync(fx.plan, "utf8")).toBe(before);
-        expect(taskFiles(fx)).toEqual([]);
+        expect(planBody(fx.directory, fx.plan)).toBe(before);
+        expect(taskRuns(fx)).toEqual([]);
         const published = runPlan(fx, "publish-revision", fx.plan, staged);
         expect(published.status, published.stderr).toBe(0);
         const planRead = runPlan(fx, "read-published", fx.plan);
@@ -564,8 +587,8 @@ describe("standalone design Plan task publication", () => {
         const retry = run(fx, "publish", "plan-design-review", fx.plan, fx.plan);
         expect(retry.status, retry.stderr).toBe(0);
         expect(retry.stdout).toBe(result.stdout);
-        expect(taskFiles(fx)).toHaveLength(1);
-        expect(readFileSync(fx.plan, "utf8")).toBe(snapshot.body);
+        expect(taskRuns(fx)).toHaveLength(1);
+        expect(planBody(fx.directory, fx.plan)).toBe(snapshot.body);
         expect(existsSync(input)).toBe(true);
     });
 
@@ -583,46 +606,44 @@ describe("standalone design Plan task publication", () => {
         expect(JSON.parse(planRead.stdout).implementationTasks).toEqual({
             tasks: [], placeholder: "No new tasks from plan-design-review.",
         });
-        const before = readFileSync(fx.plan, "utf8");
+        const before = planBody(fx.directory, fx.plan);
         const result = run(fx, "publish", "plan-design-review", fx.plan, fx.plan);
         expect(result.status, result.stderr).toBe(0);
         const path = result.stdout.trim().replace("PHASE_TASKS_PUBLISHED=", "");
-        const lines = readFileSync(path, "utf8").trimEnd().split("\n");
-        expect(lines).toHaveLength(1);
-        expect(JSON.parse(lines[0]!)).toMatchObject({kind: "phase-complete", task_count: 0});
-        expect(readFileSync(fx.plan, "utf8")).toBe(before);
+        expect(projectRows(fx.directory, "SELECT record_kind, task_order FROM parax_phase_tasks WHERE run_id = ?", path))
+            .toEqual([{record_kind: "empty-run", task_order: 0}]);
+        expect(JSON.parse(run(fx, "read", path).stdout).metadata).toMatchObject({kind: "phase-complete", task_count: 0});
+        expect(planBody(fx.directory, fx.plan)).toBe(before);
     });
 
-    test("rejects closed input and task field violations before publication", () => {
+    const missingEffort = {...DESIGN_TASK} as Record<string, unknown>;
+    delete missingEffort["effortCc"];
+    const invalidInputs = [
+        {tasks: [DESIGN_TASK], placeholder: null, extra: true},
+        {tasks: [missingEffort], placeholder: null},
+        {tasks: [{...DESIGN_TASK, extra: true}], placeholder: null},
+        ...[
+            {checked: true}, {priority: "P0"}, {component: ""}, {title: ""},
+            {surfacedBy: "unknown-review — Other finding"}, {surfacedBy: "plan-design-review — "},
+            {effortHuman: "S"}, {effortCc: "~0h"}, {files: []}, {verify: ""},
+        ].map((change) => ({tasks: [{...DESIGN_TASK, ...change}], placeholder: null})),
+        {tasks: [], placeholder: null},
+        {tasks: [], placeholder: ""},
+        {tasks: [DESIGN_TASK], placeholder: "No new tasks from plan-design-review."},
+    ];
+    test.each(invalidInputs)("rejects closed input and task field violations before publication: %j", (value) => {
         const fx = fixture();
-        const before = readFileSync(fx.plan, "utf8");
-        const missingEffort = {...DESIGN_TASK} as Record<string, unknown>;
-        delete missingEffort["effortCc"];
-        const values = [
-            {tasks: [DESIGN_TASK], placeholder: null, extra: true},
-            {tasks: [missingEffort], placeholder: null},
-            {tasks: [{...DESIGN_TASK, extra: true}], placeholder: null},
-            ...[
-                {checked: true}, {priority: "P0"}, {component: ""}, {title: ""},
-                {surfacedBy: "unknown-review — Other finding"}, {surfacedBy: "plan-design-review — "},
-                {effortHuman: "S"}, {effortCc: "~0h"}, {files: []}, {verify: ""},
-            ].map((change) => ({tasks: [{...DESIGN_TASK, ...change}], placeholder: null})),
-            {tasks: [], placeholder: null},
-            {tasks: [], placeholder: ""},
-            {tasks: [DESIGN_TASK], placeholder: "No new tasks from plan-design-review."},
-        ];
+        const before = planBody(fx.directory, fx.plan);
         const staged = stagePlan(fx);
-        for (const value of values) {
-            const input = designTaskInput(fx, value);
-            const written = runPlan(fx, "replace-tasks", staged, input);
-            const result = written.status === 0
-                ? run(fx, "publish", "plan-design-review", fx.plan, staged)
-                : written;
-            expect(result.status, JSON.stringify(value)).not.toBe(0);
-            expect(result.stderr).toMatch(/IMPLEMENTATION_TASKS|PHASE_TASKS|Implementation Tasks|Plan task/);
-            expect(taskFiles(fx)).toEqual([]);
-            expect(readFileSync(fx.plan, "utf8")).toBe(before);
-        }
+        const input = designTaskInput(fx, value);
+        const written = runPlan(fx, "replace-tasks", staged, input);
+        const result = written.status === 0
+            ? run(fx, "publish", "plan-design-review", fx.plan, staged)
+            : written;
+        expect(result.status, JSON.stringify(value)).not.toBe(0);
+        expect(result.stderr).toMatch(/IMPLEMENTATION_TASKS|PHASE_TASKS|Implementation Tasks|Plan task/);
+        expect(taskRuns(fx)).toEqual([]);
+        expect(planBody(fx.directory, fx.plan)).toBe(before);
     });
 
     test("requires a strict Plan task source rather than an independent JSON input", () => {
@@ -640,11 +661,12 @@ describe("standalone design Plan task publication", () => {
         const linked = run(fx, "publish", "plan-design-review", fx.plan, staged);
         expect(linked.status).toBe(1);
         expect(linked.stderr).toContain("Plan must be a regular file");
-        writeFileSync(fx.plan, "# Plan: Local storage\n\n## Unknown\n\nBroken.\n");
+        projectRows(fx.directory, "UPDATE parax_plans SET title = ''");
         const result = run(fx, "publish", "plan-design-review", fx.plan, fx.plan);
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain("INVALID_PLAN_ARTIFACT");
-        expect(taskFiles(fx)).toEqual([]);
+        expect(result.stderr).toContain("INVALID_PLAN_ARTIFACT:");
+        expect(result.stderr).toContain("Plan title must be");
+        expect(taskRuns(fx)).toEqual([]);
     });
 });
 
@@ -652,14 +674,20 @@ describe("phase task aggregation", () => {
     test("filters current applicability without deleting history or changing default aggregation", () => {
         const fx = fixture();
         const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"] as const;
-        for (const phase of phases) {
-            writePlan(fx, phase, [{priority: "P2", component: "shared", title: phase,
-                finding: "Confirmed implementation work", effortHuman: "~1h", effortCc: "~15min",
-                files: ["src/shared.ts"], verify: "bun test"}]);
-            const published = run(fx, "publish", phase, fx.plan, fx.plan);
-            expect(published.status, published.stderr).toBe(0);
-        }
-        const history = taskFiles(fx).map((name) => [name, readFileSync(join(fx.directory, name), "utf8")]);
+        writePlan(fx, "plan-review", [{priority: "P2", component: "shared", title: "plan-review",
+            finding: "Confirmed implementation work", effortHuman: "~1h", effortCc: "~15min",
+            files: ["src/shared.ts"], verify: "bun test"}]);
+        const published = run(fx, "publish", "plan-review", fx.plan, fx.plan);
+        expect(published.status, published.stderr).toBe(0);
+        projectRows(fx.directory, `INSERT INTO parax_phase_tasks
+            (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, run_id, record_kind, task_order,
+             phase, plan_id, branch, commit_sha, priority, component, files_json, effort_human, effort_cc, title, source_finding, verify)
+            SELECT j.value, t.created_by, t.created_at, t.updated_by, t.updated_at, t.machine_id, t.project_id, j.value,
+                t.record_kind, t.task_order, j.value, t.plan_id, t.branch, t.commit_sha, t.priority, t.component, t.files_json,
+                t.effort_human, t.effort_cc, j.value, t.source_finding, t.verify
+            FROM parax_phase_tasks t, json_each(?) j WHERE t.phase = 'plan-review'`, JSON.stringify(phases.slice(1)));
+        const history = projectRows(fx.directory, "SELECT * FROM parax_phase_tasks ORDER BY rowid");
+        expect(history.map((row) => row.phase)).toEqual([...phases]);
         const staged = stagePlan(fx);
         const noUi = run(fx, "aggregate-staged", fx.plan, staged,
             "plan-review", "plan-case-review", "plan-eng-review");
@@ -670,7 +698,7 @@ describe("phase task aggregation", () => {
         expect(full.status, full.stderr).toBe(0);
         expect(JSON.parse(runPlan(fx, "read-revision", staged).stdout).implementationTasks.tasks
             .map((task: {title: string}) => task.title)).toEqual([...phases]);
-        expect(taskFiles(fx).map((name) => [name, readFileSync(join(fx.directory, name), "utf8")])).toEqual(history);
+        expect(projectRows(fx.directory, "SELECT * FROM parax_phase_tasks ORDER BY rowid")).toEqual(history);
     });
 
     test("rejects an unknown applicability phase before changing the staged Plan", () => {
@@ -871,8 +899,8 @@ describe("phase task aggregation", () => {
         writePlan(fx, "plan-design-review", task("Other branch task"));
         expect(run(fx, "publish", "plan-design-review", fx.plan, fx.plan).status).toBe(0);
         git(fx.repo, "checkout", "-q", "main");
-        const otherPlan = join(fx.directory, "tester--main-plan-20260830-010203.md");
-        writePlan({plan: otherPlan}, "plan-eng-review", task("Other plan task"));
+        const otherPlan = fx.plan.replace("0829", "0830");
+        writePlan({...fx, plan: otherPlan}, "plan-eng-review", task("Other plan task"));
         expect(run(fx, "publish", "plan-eng-review", otherPlan, otherPlan).status).toBe(0);
         const staged = stagePlan(fx);
 
@@ -904,25 +932,14 @@ describe("phase task aggregation", () => {
 });
 
 describe("phase task artifact strict reads", () => {
-    test("rejects reordered fields and blocks aggregation", () => {
+    test("rejects a gap in task order and blocks aggregation", () => {
         const fx = fixture();
         expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
-        const path = join(fx.directory, taskFiles(fx)[0]!);
-        const rows = readFileSync(path, "utf8").trimEnd().split("\n").map((line) => JSON.parse(line));
-        const metadata = rows[0];
-        rows[0] = {
-            phase: metadata.phase,
-            kind: metadata.kind,
-            plan: metadata.plan,
-            commit: metadata.commit,
-            branch: metadata.branch,
-            task_count: metadata.task_count,
-        };
-        writeFileSync(path, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
-
+        const path = taskRuns(fx)[0]!;
+        projectRows(fx.directory, "UPDATE parax_phase_tasks SET task_order = 2");
         const read = run(fx, "read", path);
         expect(read.status).toBe(1);
-        expect(read.stderr).toContain("fields must appear exactly in this order");
+        expect(read.stderr).toContain("Phase task order must be sequential");
         const staged = stagePlan(fx);
         const before = readFileSync(staged, "utf8");
         const aggregate = run(fx, "aggregate-staged", fx.plan, staged);
@@ -943,12 +960,8 @@ describe("phase task artifact strict reads", () => {
             verify: "bun test test/storage.test.ts",
         }]);
         expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
-        const path = join(fx.directory, taskFiles(fx)[0]!);
-        const rows = readFileSync(path, "utf8").trimEnd().split("\n")
-            .map((line) => JSON.parse(line) as Record<string, unknown>);
-        rows[1]!["effort_human"] = "~0h";
-        writeFileSync(path, `${rows.map((row) => JSON.stringify(row)).join("\n")}\n`);
-
+        const path = taskRuns(fx)[0]!;
+        projectRows(fx.directory, "UPDATE parax_phase_tasks SET effort_human = '~0h'");
         const read = run(fx, "read", path);
         expect(read.status).toBe(1);
         expect(read.stderr).toContain(
@@ -956,28 +969,20 @@ describe("phase task artifact strict reads", () => {
         );
     });
 
-    test("rejects invalid UTF-8 and linked formal inputs", () => {
-        const invalid = fixture();
-        expect(run(invalid, "publish", "plan-eng-review", invalid.plan, invalid.plan).status).toBe(0);
-        const invalidArtifact = join(invalid.directory, taskFiles(invalid)[0]!);
-        writeFileSync(invalidArtifact, Buffer.from([0xc3, 0x28]));
-        const invalidRead = run(invalid, "read", invalidArtifact);
-        expect(invalidRead.status).toBe(1);
-        expect(invalidRead.stderr).toContain("must be valid UTF-8");
-
-        const linked = fixture();
-        const source = join(linked.root, "linked-plan.md");
-        writeFileSync(source, readFileSync(linked.plan, "utf8"));
-        rmSync(linked.plan);
-        symlinkSync(source, linked.plan);
-        const linkedPublish = run(linked, "publish", "plan-eng-review", linked.plan, linked.plan);
-        expect(linkedPublish.status).toBe(1);
-        expect(linkedPublish.stderr).toContain("Plan must be a regular file");
+    test("enforces run order uniqueness and the empty-run constraint", () => {
+        const fx = fixture();
+        expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
+        expect(() => projectRows(fx.directory, "UPDATE parax_phase_tasks SET task_order = 0")).toThrow("CHECK");
+        expect(() => projectRows(fx.directory, "UPDATE parax_phase_tasks SET record_kind = 'empty-run'")).toThrow("CHECK");
+        expect(run(fx, "publish", "plan-review", fx.plan, fx.plan).status).toBe(0);
+        expect(() => projectRows(fx.directory, `UPDATE parax_phase_tasks SET record_kind = 'task', task_order = 1,
+            run_id = (SELECT run_id FROM parax_phase_tasks WHERE record_kind = 'task') WHERE task_order = 0`)).toThrow("UNIQUE");
+        expect(taskRuns(fx)).toHaveLength(2);
     });
 
     test("rejects a different Plan's revision without changing either revision", () => {
         const fx = fixture();
-        const other = {...fx, plan: join(fx.directory, "tester--main-plan-20260829-010204.md")};
+        const other = {...fx, plan: fx.plan.replace("010203", "010204")};
         writePlan(other, "plan-review", []);
         const first = stagePlan(fx);
         const second = stagePlan(other);
@@ -998,7 +1003,7 @@ describe("phase task artifact strict reads", () => {
     test("reads a published artifact in a read-only directory", () => {
         const fx = fixture();
         expect(run(fx, "publish", "plan-eng-review", fx.plan, fx.plan).status).toBe(0);
-        const path = join(fx.directory, taskFiles(fx)[0]!);
+        const path = taskRuns(fx)[0]!;
         chmodSync(fx.directory, 0o555);
         try {
             const read = run(fx, "read", path);
@@ -1009,13 +1014,13 @@ describe("phase task artifact strict reads", () => {
         }
     });
 
-    test("rejects malformed JSONL candidate names", () => {
+    test("ignores unrelated disk artifacts", () => {
         const fx = fixture();
         const staged = stagePlan(fx);
         writeFileSync(join(fx.directory, "tasks-broken.jsonl"), "broken\n");
         const rejected = run(fx, "aggregate-staged", fx.plan, staged);
-        expect(rejected.status).toBe(1);
-        expect(rejected.stderr).toContain("invalid phase task candidate");
+        expect(rejected.status).toBe(0);
+        expect(rejected.stdout).toContain("PHASE_TASKS_AGGREGATED=empty");
     });
 });
 
@@ -1027,7 +1032,7 @@ describe("emitted phase aggregation commands", () => {
     ] as const)("previews %s without publishing", (_scenario, titles) => {
         const fx = fixture();
         const staged = stagePlan(fx);
-        const original = readFileSync(fx.plan, "utf8");
+        const original = planBody(fx.directory, fx.plan);
         const inputs: Record<string, string> = {};
         for (const phase of ["plan-review", "plan-case-review", "plan-eng-review"]) {
             const input = join(fx.stateRoot, "tmp", `${phase}.json`);
@@ -1063,15 +1068,15 @@ describe("emitted phase aggregation commands", () => {
             const combined = JSON.parse(revision.stdout).implementationTasks;
             expect(combined.tasks).toEqual(tasks.map((task) => ({id: "T1", ...task})));
             expect(combined.placeholder).toBe(title === null ? "No tasks emitted from any review phase for this Plan." : null);
-            expect(taskFiles(fx)).toEqual([]);
-            expect(readFileSync(fx.plan, "utf8")).toBe(original);
         }
+        expect(taskRuns(fx)).toEqual([]);
+        expect(planBody(fx.directory, fx.plan)).toBe(original);
     });
 
     test.each(["yes", "no"])("executes current stage inputs for UI_SCOPE=%s", (uiScope) => {
         const fx = fixture();
         const staged = stagePlan(fx);
-        const original = readFileSync(fx.plan, "utf8");
+        const original = planBody(fx.directory, fx.plan);
         const inputs: Record<string, string> = {};
         const phases = ["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"];
         for (const phase of phases) {
@@ -1103,19 +1108,19 @@ describe("emitted phase aggregation commands", () => {
         expect(missing.exitCode).toBe(1);
         expect(missing.stderr.toString().trim()).toBe(`phase-tasks: UNREADABLE_IMPLEMENTATION_TASKS_INPUT: ${missingPath}`);
         expect(readFileSync(staged, "utf8")).toBe(beforeMissing);
-        expect(taskFiles(fx)).toEqual([]);
+        expect(taskRuns(fx)).toEqual([]);
         const result = Bun.spawnSync(["bash", "-eu", "-c", script], {
             cwd: fx.repo, env, stdout: "pipe", stderr: "pipe",
         });
         expect(result.exitCode, result.stderr.toString()).toBe(0);
         const expected = phases.filter((phase) => uiScope === "yes" || phase !== "plan-design-review");
-        expect(taskFiles(fx)).toEqual([]);
+        expect(taskRuns(fx)).toEqual([]);
         const combined = readFileSync(staged, "utf8");
         for (const phase of expected.filter((phase) => phase !== "plan-eng-review")) {
             expect(combined).toContain(`${phase} task`);
         }
         expect(combined.includes("plan-design-review task")).toBe(uiScope === "yes");
-        expect(readFileSync(fx.plan, "utf8")).toBe(original);
+        expect(planBody(fx.directory, fx.plan)).toBe(original);
         expect(Object.values(inputs).every((input) => existsSync(input))).toBe(true);
 
         const invalid = join(fx.stateRoot, "tmp", "invalid-case.json");
@@ -1124,14 +1129,14 @@ describe("emitted phase aggregation commands", () => {
             surfacedBy: "plan-review — actual finding", effortHuman: "~2h", effortCc: "~45min",
             files: ["src/storage.ts"], verify: "bun test test/storage.test.ts",
         }], placeholder: null}));
-        const before = taskFiles(fx);
+        const before = taskRuns(fx);
         const failed = Bun.spawnSync(["bash", "-c", script], {
             cwd: fx.repo, env: {...env, PLAN_CASE_REVIEW_TASKS_INPUT: invalid}, stdout: "pipe", stderr: "pipe",
         });
         expect(failed.exitCode).not.toBe(0);
         expect(failed.stderr.toString()).toContain("invalid planning review source");
         expect(failed.stdout.toString()).not.toContain("PHASE_TASKS_AGGREGATED=");
-        expect(taskFiles(fx)).toEqual(before);
+        expect(taskRuns(fx)).toEqual(before);
         expect(readFileSync(staged, "utf8")).toBe(combined);
         expect(existsSync(invalid)).toBe(true);
         expect(Object.values(inputs).every((input) => existsSync(input))).toBe(true);
@@ -1163,14 +1168,14 @@ describe("emitted phase aggregation commands", () => {
             cwd: fx.repo, env: {...env, IMPLEMENTATION_TASKS_INPUT: input}, stdout: "pipe", stderr: "pipe",
         });
         expect(published.exitCode, published.stderr.toString()).toBe(0);
-        const artifact = JSON.parse(run(fx, "read", join(fx.directory, taskFiles(fx)[0]!)).stdout);
+        const artifact = JSON.parse(run(fx, "read", taskRuns(fx)[0]!).stdout);
         expect(artifact.tasks.map((item: {title: string}) => item.title)).toEqual(["Emitted task"]);
         expect(existsSync(input)).toBe(false);
 
         const retained = join(fx.stateRoot, "tmp", "retained.json");
         writeFileSync(retained, "{}\n");
         const outside = join(fx.root, "outside-plan.md");
-        writeFileSync(outside, readFileSync(fx.plan));
+        writeFileSync(outside, planBody(fx.directory, fx.plan));
         const failed = Bun.spawnSync(["bash", "-c", publishBlock], {
             cwd: fx.repo, env: {...env, PLAN_FILE: outside, IMPLEMENTATION_TASKS_INPUT: retained}, stdout: "pipe", stderr: "pipe",
         });

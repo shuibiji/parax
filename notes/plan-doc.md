@@ -176,7 +176,7 @@ spawned 交接 → 只推荐 autoplan 后结束
 | 用户选择 Restart | 放弃草稿和方向，回到 Phase 2 | Phase 5 | 不发布、不写统计、不记录发布后决定 |
 | 发布输入或既有 Plan 结构不合法 | 拒绝发布并报告错误 | Formal Plan | 没有半份文件或伪造快照 |
 | 不在 Git 仓库中发布 | 报告 NOT_GIT_REPOSITORY | publish | 没有正式 Plan |
-| 同分支已有正式 Plan | 写入 Supersedes，旧 Plan 不改 | publish | 选择文件名时间最新的同分支 Plan |
+| 同分支已有正式 Plan | 写入 Supersedes，旧 Plan 不改 | publish | 选择编号时间最新的同分支 Plan |
 | 同秒文件名冲突 | 按发布器规则顺延；耗尽时报错 | publish | 最多 60 次；不覆盖旧文件 |
 | 发布成功 | 保留准确路径和严格快照，写有效复核统计，再记录决定 | Phase 5 → Capture Decisions | 两项成功输出来自同一次发布；没有有效复核结果则不写统计；恢复成功沿 Publication Recovery |
 | 发布失败 | 报告原始错误并区分实际写入状态，原因解决前不重试 | Phase 5；Publication Recovery | 发布尚未确认时不写统计、不执行发布后决定或交接，不承诺文件未落盘 |
@@ -241,11 +241,10 @@ Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 Codex 适配器；Rea
 4. 列出本项目已有的正式 Plan：
 
    ```bash
-   setopt +o nomatch 2>/dev/null || true
-   ls -t "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$(bun "${PARAX_ROOT}/bin/parax-slug.ts")"/*--*-plan-*.md 2>/dev/null | LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' || true
+   bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?
    ```
 
-   只列符合 [Formal Plan](#formal-plan) 完整命名规则的正式 Plan，按修改时间从新到旧展示；没有就不显示。这里仅列历史，不替用户选择评审对象；公共选择的排序仍按其合同。要看其中一份时用 `parax-plan.ts read-published` 严格读取，不把同目录的工程清单等其他产物当作 Plan。
+   按编号时间倒序展示 [正式 Plan](#formal-plan) 的 `PLAN_CANDIDATE` 引用、标题和问题陈述。`NO_PLAN` 时略过，查询失败保留诊断。此处只列历史，不替用户选定评审对象。查看某份方案时用 `parax-plan.ts read-published "<exact-plan-ref>"` 严格读取。
 5. 列出已有 Plan 后引用 [Prior Learnings](scripts/resolvers/gen-prior-learnings.md)，将本项目中经仓库证据核实、与当前任务相关的经验用于调查。
 6. 说明对项目和要改的部分的理解。
 
@@ -263,7 +262,7 @@ Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 Codex 适配器；Rea
 bun "${PARAX_ROOT}/bin/parax-plan.ts" find-related '<keyword1>' '<keyword2>' '<keyword3>'
 ```
 
-TypeScript 保证：关键词 1 至 5 个，每个非空、首尾不带空白、忽略大小写后不重复；先按 [Formal Plan](#formal-plan) 的完整命名规则筛出本项目所有分支的正式 Plan，再逐份严格解析；其他产物不参与匹配，任何一份正式 Plan 结构不合法都让命令失败；在标题、十四个基础字段、`independentReviewEvidence` 和 `reviewerConcerns` 中做不区分大小写的子串匹配；返回 `{"plans":[<完整快照>...]}`，按文件名排序。
+TypeScript 保证：关键词 1 至 5 个，每个非空、首尾不带空白、忽略大小写后不重复；一次查询本项目所有分支的有效 [Formal Plan](#formal-plan) 及其前件，再逐份严格解析；其他产物不参与匹配，任何一份正式 Plan 结构不合法都让命令失败；在标题、十四个基础字段、`independentReviewEvidence` 和 `reviewerConcerns` 中做不区分大小写的子串匹配；返回 `{"plans":[<完整快照>...]}`，按文件名排序。
 
 没有匹配时继续。有匹配时，显示每个文件名和一句重叠说明，问用户基于其中哪一份继续，还是重新开始；选中的旧 Plan 是证据和延续，不自动成为本次范围。命令失败时显示实际错误，说明本次未取得相关 Plan，继续调查本轮需求，不使用未成功读取的旧 Plan 内容。
 
@@ -357,7 +356,7 @@ Spec Review 在第一次展示草稿之前运行：
    ```
 
    输入是一个扁平的封闭对象，恰好包含 `title` 和十六个字段，不含 `supersedes` 和 `restorePoint`；不写中间文件。发布失败时报告原始错误，原因解决前不重试；中断或输出不完整时，按 [Publication Recovery](#publication-recovery) 核实实际写入结果。
-6. 正常调用只有同时返回 `PLAN_PUBLISHED=<path>` 和从已校验正文生成的 `PLAN_SNAPSHOT=<json>` 才算发布成功。把这个路径保留为 `PLAN_FILE`，使用返回的快照；不另选 Plan，不从 Markdown 重建快照。发布时的目录、文件名、`Supersedes:`、同秒顺延和失败情况见第五节。
+6. 正常调用只有同时返回 `PLAN_PUBLISHED=<ref>` 和从已校验正文生成的 `PLAN_SNAPSHOT=<json>` 才算发布成功。把这个引用保留为 `PLAN_FILE`，使用返回的快照；不另选 Plan，不从 Markdown 重建快照。发布时的目录、文件名、`Supersedes:`、同秒顺延和失败情况见第五节。
 7. 至少一轮 Spec Review 有可用结果时，使用上述返回的 `PLAN_FILE` 写一条统计。用 Write 把本轮真实的 `{"iterations":2,"issues_found":4,"issues_fixed":3,"remaining":1,"quality_score":8}` 这样的封闭对象写进 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/` 下的 `SPEC_REVIEW_INPUT`。输入键顺序不限；`iterations` 为 1 至 3，三个问题数是非负整数，`quality_score` 为 1 至 10。暂存失败时报告原错，跳过统计并继续交接；暂存成功后运行：
 
    ```bash
@@ -365,7 +364,7 @@ Spec Review 在第一次展示草稿之前运行：
      rm -f -- "$SPEC_REVIEW_INPUT"
    ```
 
-   TypeScript 校验当前项目的正式 Plan 路径、规范文件名和普通文件身份，以固定键序追加一行至 `${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl`（权限 0600），返回 `analyticsPath` 和 `record`。统计失败时保留输入，报告原错；清理失败时保留成功回执并单独报告清理错误。两种情况都继续使用已发布的 Plan。没有有效复核结果或发布尚未确认时不写统计。
+   TypeScript 按当前项目正式引用读取完整 Plan，把统计连同 `plan_id` 写入 `parax_reviews`，类型为 `spec-review`，返回 `{record}`。统计失败保留输入并报告原错；清理失败保留成功回执并单独报告。没有有效复核结果或发布尚未确认时不写统计。
 
 
 ### Publication Recovery
@@ -438,25 +437,25 @@ Section self-check 后引用 [Capture Learnings](scripts/resolvers/gen-capture-l
 
 正式 Plan 由 `/parax:plan` 产出，也是所有规划评审、设计 Skill、plan-case-review 和下游 Skill 共用的读写对象。结构由 `lib/plan-artifact.ts` 和 `bin/parax-plan.ts` 保证，模型只提供语义内容。本节拥有整份 Plan 的容器、节点顺序和通用修订接口；基础字段及其标题映射引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md) 对应的现有定义，扩展节点的内容结构引用下表所列生产者合同，不在消费者合同重复定义。
 
-目录和文件名：
+正式引用和可读编号：
 
 ```text
-${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
+parax-plan://<slug>/{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md
 ```
 
-项目身份使用 [启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) 提供的 `$SLUG`。`{user}` 是清理后的系统登录名，取不到时为 `unknown`。`{branch}` 是清理后的当前分支名，不在任何分支上时为 `head`。作者与分支之间用 `--` 分隔；两段清理后均不含连续连字符，自动发现和 `Supersedes` 选择据此匹配完整分支段，不从歧义文件名推断分支。显式选择的既有 Plan 仍按准确路径严格读取。时间戳用本地时间。不在 git 仓库中运行 `publish` 时报 `PLAN: NOT_GIT_REPOSITORY`。
+项目身份使用 [启动前言](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) 提供的 `$SLUG`。`{user}` 是清理后的系统登录名，取不到时为 `unknown`。`{branch}` 是清理后的当前分支名，不在任何分支上时为 `head`。作者与分支之间用 `--` 分隔；两段清理后均不含连续连字符，默认选择和 `Supersedes` 均按 `branch` 列匹配原分支名。显式选择按正式引用严格读取。时间戳用本地时间。不在 git 仓库中运行 `publish` 时报 `PLAN: NOT_GIT_REPOSITORY`。
 
-上述完整命名同时是正式 Plan 的发现边界。Phase 1 的历史列表、`find-related`、`Supersedes` 查找和 [Plan Selection Policy](scripts/resolvers/gen-plan-selection-policy.md) 的分支、全项目及候选列表都只发现这一类文件，再按各自已有规则排序、选择和读取。宽泛的 `*-plan-*.md` 会混入其他产物；工程 Test Plan Artifact 等其他产物即使放在同一项目目录也按各自类型处理。命中正式 Plan 命名但正文损坏时，仍报告对应严格读取错误，不跳过后伪称没有 Plan。显式或已交接路径仍直接严格读取，不重新查找。
+正式方案只取 [项目库](db-storage-doc.md#storage-layout) 的 `parax_plans` 未删行。`plan_key` 是可读编号，内部用 `id` 关联。`list` 只展示摘要；[选择规则](scripts/resolvers/gen-plan-selection-policy.md) 确定目标后取完整快照。工作稿、导出文件和工程清单都不参与发现。
 
-文件第一行是 `# Plan: <title>`，接着是可选的 `Supersedes:`。用户、分支和时间在 TypeScript 生成的文件名里，仓库对应项目目录；只有 Accept 之后才发布，所以文件里没有状态行。
+正文第一行是 `# Plan: <title>`，接着是可选的 `Supersedes:`。40 列包含 11 个公共字段、编号、原分支、标题、前件和恢复点主键、任务占位说明及 23 个结构段。四个结构化数组分别存批准图、两类失败模式和任务；末段单存 `review_report`，不另存 Markdown 副本。
 
 发布（`publish`）：
 
-- 在 `<planDir>/.parax-plan-create` 上加锁分配文件名。
-- 同一分支已有规范 Plan 时，取文件名时间最新的一份，严格读取后写入 `Supersedes: <文件名>`；那份 Plan 结构不合法时发布失败。旧 Plan 本身不改。
-- 同一秒的文件名已存在时顺延一秒，最多 60 次，用尽时报 `PLAN: NAME_ALLOCATION_EXHAUSTED`。
-- 校验正文后原子写入，权限 0600，成功回执使用本次写入的正文及其解析字段。
-- 输出 `PLAN_PUBLISHED=<path>` 和 `PLAN_SNAPSHOT=<json>`。
+- 在项目写事务内一次查找可用编号，同事务更新正式行和全文索引。
+- 当前分支按编号时间及编号倒序取第一份，严格读取并关联 `supersedes_id`，正文显示 `Supersedes: <plan_key>`。
+- 同一秒的编号已存在时顺延一秒，最多 60 次，用尽时报 `PLAN: NAME_ALLOCATION_EXHAUSTED`。
+- 校验正文并提交，成功回执使用本次写入的正文及解析字段。
+- 输出 `PLAN_PUBLISHED=<ref>` 和 `PLAN_SNAPSHOT=<json>`。
 
 文件结构，从上到下：
 
@@ -464,7 +463,7 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/{user}--{branch}-plan-{YYYYMMD
 |---|---|---|---|
 | 1 | `# Plan: <title>` | `/parax:plan` | `publish` |
 | 2 | `Supersedes: <canonical filename>`，可选 | `/parax:plan` | `publish` |
-| 3 | `<!-- /autoplan restore point: <path> -->`，可选 | Autoplan | `set-restore-point` |
+| 3 | `<!-- /autoplan restore point: <restore_id> -->`，可选 | Autoplan | `set-restore-point` |
 | 4 | 字段 1 至 6：`## Problem Statement` 到 `## Premises` | `/parax:plan`；各评审修订 | `publish`、`update-base`、`replace-base` |
 | 5 | `## Independent Review Evidence` | `/parax:plan`；各评审修订 | `publish`、`update-base`、`replace-base` |
 | 6 | 字段 8 至 15：`## Approaches Considered` 到 `## Next Steps` | `/parax:plan`；各评审修订 | `publish`、`update-base`、`replace-base` |
@@ -480,11 +479,11 @@ ${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/{user}--{branch}-plan-{YYYYMMD
 字节和结构规则：
 
 - UTF-8，只用 LF，不含 NUL，恰好一个结尾换行。
-- 只允许上表中的二级标题；未知标题、重复节点、顺序错误都被拒绝。已出现的语义节点必须有非空正文；正文中的代码围栏必须闭合，围栏内的标题式文本按代码保留，围栏外的一级或二级标题被拒绝。
+- 只允许上表中的二级标题；未知标题、重复节点、顺序错误都被拒绝。文本段缺席用 `NULL`，显式空正文用空串，结构化节点按各自语法校验；正文中的代码围栏必须闭合，围栏内的标题式文本按代码保留，围栏外的一级或二级标题被拒绝。
 - 扩展节点的列、字段、取值、空结果和整节更新规则按上表链接执行；本 Plan reader 按这些既有结构校验，不另立第二份 schema。
 - `## PARAX REVIEW REPORT` 须有正文，存在时是最后一节。独立 CASE 的位置和归属引用 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication)；用例评审结果和准确产物链接由统一 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md) 表达。
 
-严格读取（`read-published <PLAN_FILE>`）只接受当前项目规范目录下符合文件名规则的 Plan，读取普通文件并完成全部结构检查。独立 CASE 的正文和视觉目标由 Case 的消费与校验步骤检查；Plan 读取成功不代替读取外部文件。成功时输出一个 JSON 快照，字段顺序固定：
+严格读取（`read-published <PLAN_FILE>`）只接受当前项目的正式引用，按项目主键和编号读取未删行，拼回完整正文并执行结构检查。独立 CASE 的正文和视觉目标由 Case 的消费与校验步骤检查；Plan 读取成功不代替读取外部文件。成功时输出一个 JSON 快照，字段顺序固定：
 
 ```text
 planPath, body, planBase, failureModes, engFailureModes, implementationTasks,
@@ -498,7 +497,7 @@ approvedMockups, proposedDesign, approvedDesignDirection
 1. `prepare-revision <PLAN_FILE>`：检查结构后把正文复制到 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/plan-revisions/<slug>/<plan-basename>/<uuid>.md`（权限 0600），输出 `PLAN_PUBLICATION_MODE=revise`、`PLAN_FILE=` 和 `PLAN_TEMP=`。
 2. 各节点写入命令只接受当前项目内符合上述命名的工作稿；在锁内检查原文和修订结果，随后原子写回。
 3. `read-revision <PLAN_TEMP>` 返回与 `read-published` 同样形状的快照。
-4. `publish-revision <PLAN_FILE> <PLAN_TEMP>`：先核对项目与源 Plan，错配即报错，保留两份文件。配对后检查两份正文，按需原子写回正式 Plan，再删除工作稿。阶段任务发布也核对这对路径。
+4. `publish-revision <PLAN_FILE> <PLAN_TEMP>`：先核对项目与源 Plan，错配即报错，保留正式记录和工作稿。配对后按原主键、编号、前件更新正式记录，事务成功再删除工作稿。阶段任务发布也核对这对引用与工作稿。
 
 `update-base <PLAN_TEMP>` 从标准输入读取局部修改：至少一个字段，只允许十四个基础字段、`independentReviewEvidence` 和 `reviewerConcerns`，每个值是非空字符串；给出的字段整体替换，缺失的节点插回固定位置，其他字段不变。`replace-base` 整节替换基础正文；输入的 `supersedes`、`restorePoint` 须与持锁工作稿一致，否则报错并保留原文。
 

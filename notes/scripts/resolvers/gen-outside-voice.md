@@ -1,5 +1,7 @@
 # gen-outside-voice
 
+外审使用工作稿的准确文件路径，正式引用只供 [Plan 接口](../../plan-doc.md#formal-plan) 读取。
+
 ## Purpose
 
 `scripts/resolvers/gen-outside-voice.ts`：装配规划主审后的外部复核说明。

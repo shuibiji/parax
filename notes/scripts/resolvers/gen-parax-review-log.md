@@ -6,7 +6,7 @@
 
 输入 Skill 名。Plan Review 和 Plan Design Review 的批量 JSON 中，每层对象都须保留示例键序。Plan Review 用一次事务保存只含约定字段的主审和可选外部复核记录；Plan Design Review 只写完成摘要中已核实、后续直接沿用的四个数字；design-complete 按 [Completion Summary](../../plan-deisgn-review-doc.md#pdr-19) 判断，与账本 clean 分开；工程评审使用单行记录，提供计划名、状态、实际发现计数和 mode。mode 为 FULL_REVIEW 或 SCOPE_REDUCED；unresolved 与 critical_gaps 均为零时 clean，否则 issues_open。plan-case-review 使用通用单行 write：准确 plan、type、status、unresolved、issues_found；没有未决且没有阻塞发现才 clean，否则 issues_found。计数含本轮已修正的问题。Case 主审独立运行时省略 `via`；由 Autoplan 编排时，父流程在这条通用写入的语义输入中传入 `via:"autoplan"`，写入器校验、保存并读回；`via` 出现时只接受 `autoplan`。有效外部意见按 outside-voice 字段绑定同一 Plan 与 phase=plan-case-review；外审发现数为零时记 clean，有发现时记 issues_found。单路共识为零，不可用不写。生成器只提供指令，构建成功仅表示模板生成完成，账本写入由实际执行命令完成。
 
-评审记录由 `parax-review-log.ts` 写入 `<state>/projects/<slug>/<branch-key>-reviews.jsonl`。状态目录使用 `PARAX_STATE_ROOT`，未设置时为 `$HOME/.parax`；分支名按现有安全命名规则生成。默认 `read` 返回当前分支的全部记录，以及本项目其他分支绑定 Plan 的记录；调用方按所选 Plan 和所需的评审类型或阶段取用记录。
+评审记录由 `parax-review-log.ts` 写入 `<state>/projects/<slug>/index.db` 的 `parax_reviews`。状态目录使用 `PARAX_STATE_ROOT`，未设置时为 `$HOME/.parax`；分支使用 Git 原名。写入回执依次为 `ledgerPath`（项目库路径）与 `records`。明细在 `details_json` 保留原始 `plan`，对应正式方案时关联 `plan_id`。常规查询、统计和恢复计数排除已删行和 `spec-review`。多条写入共用一个事务，合并为多值 INSERT，每块参数总数至多 32766。默认 `read` 返回当前分支的全部记录，以及本项目其他分支绑定 Plan 的记录；调用方按所选 Plan 和所需的评审类型或阶段取用记录。
 
 Plan Review 和工程评审的 issues_found 只统计主审发现，包含本轮已经修正的主审问题，不计外部意见；unresolved 统计本轮仍未解决的决定，critical_gaps 统计仍存在的关键缺口，两者均须计入外部复核带来的未决项。因此 unresolved、critical_gaps 不以 issues_found 为上限；主审零发现而外部问题仍未解决是合法输入。各计数仍为非负整数，状态根据各自的规则派生，外部发现仍单独记录，不重复计数。Plan Review 的三个范围计数里，接受数加延期数须小于等于提出数；范围模式是 HOLD_SCOPE 或 SCOPE_REDUCTION 时，三个范围计数都必须是 0。
 

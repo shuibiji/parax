@@ -33,6 +33,6 @@ describe("genPlanSections", () => {
         expect(flat).toContain("Give each confirmed decision its own bullet and include the reason if one was given in the discussion.");
         expect(OUTPUT).toContain("Do not invent content, emit empty sections, or use placeholders such as `None.`.");
         expect(flat).toContain("TypeScript omits `null` fields and renders every present section in the fixed order, including fields that gain content in a later revision.");
-        expect(flat).toContain("TypeScript owns the formal path, filename, metadata, Markdown headings, heading order, and publication transaction.");
+        expect(flat).toContain("TypeScript owns the formal reference, readable key, metadata, Markdown headings, heading order, and publication transaction.");
     });
 });

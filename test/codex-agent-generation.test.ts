@@ -246,7 +246,7 @@ describe("Codex generated skills use the native agent protocol", () => {
             const written = Bun.spawnSync(["bash", "-c", writer!], {cwd, env, stdin: Buffer.from(JSON.stringify(row))});
             expect(written.exitCode, written.stderr.toString()).toBe(0);
             const receipt = JSON.parse(written.stdout.toString());
-            expect(receipt.ledgerPath).toBe(join(env.PARAX_STATE_ROOT, "projects/fixture/topic-reviews.jsonl"));
+            expect(receipt.ledgerPath).toBe(join(env.PARAX_STATE_ROOT, "projects/fixture/index.db"));
             expect(receipt.records).toEqual([expect.objectContaining(row)]);
             const read = Bun.spawnSync([process.execPath, join(runtime, "bin/parax-review-log.ts"), "read", "--branch"], {cwd, env});
             expect(read.exitCode, read.stderr.toString()).toBe(0);

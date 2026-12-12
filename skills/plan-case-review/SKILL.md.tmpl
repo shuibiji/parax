@@ -73,7 +73,7 @@ Use relevant records for this exact Plan under the dashboard's seven-day window.
 
 Use the latest **complete** `read-revision` result, including `planBase`, `failureModes`, `engFailureModes`, `implementationTasks`, design text and `approvedMockups`. Absent optional sources contribute nothing. Distinguish present risks (including `TEST?=no`) from target behavior. Use a task's Verify only for confirmed observable behavior; build, file, commit and review constraints stay in the Plan. Never infer requirements from a QA checklist.
 
-With an exact upstream task path, run `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$TASKS_FILE"`; compare its Plan identity and consume complete metadata and tasks. For cross-phase inputs in standalone mode only, run `prepare-revision "$PLAN_FILE"` separately. Retain just its printed `PLAN_TEMP` value as `SOURCE_PLAN_TEMP`, leaving the business `PLAN_TEMP` intact:
+With an exact upstream task run ID, run `bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" read "$TASKS_FILE"`; compare its Plan identity and consume complete metadata and tasks. For cross-phase inputs in standalone mode only, run `prepare-revision "$PLAN_FILE"` separately. Retain just its printed `PLAN_TEMP` value as `SOURCE_PLAN_TEMP`, leaving the business `PLAN_TEMP` intact:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" aggregate-staged "$PLAN_FILE" "$SOURCE_PLAN_TEMP" || exit $?
@@ -94,7 +94,7 @@ const {readPlanCase} = await import(`${root}/bin/parax-review-log.ts`);
 console.log(JSON.stringify(readPlanCase(basename(plan), (await Bun.stdin.json()).body, basename(dirname(plan)))));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
-The reader returns `{path,body}` or `null` only when the derived file and its report link are both absent. A wrong link, missing referenced file, wrong ownership or unreadable required file stops dependent work. A readable malformed or outdated CASE is review input: preserve valid passages and user edits, identify the exact problems, and resolve blocking findings under their existing authority. Never select another file by time or title.
+The reader returns `{path,body}` or `null` only when the stored record and its report link are both absent. A wrong link, missing referenced record, wrong ownership or unreadable required file stops dependent work. A readable malformed or outdated CASE is review input: preserve valid passages and user edits, identify the exact problems, and resolve blocking findings under their existing authority. Never select another file by time or title.
 
 ## Prepare and save scenarios
 
@@ -114,7 +114,7 @@ PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" read-revision "$PLAN_TEMP"
 printf '%s\n' "$PLAN_SNAPSHOT"
 ```
 
-Compare the returned fields before changing the CASE. For a scenario-only change skip the Plan write. For an unchanged, still applicable CASE, use its actual `path` as `CASE_INPUT` for the check below; the writer checks the complete body and all image associations and returns it without writing. For a new or changed body, use the host's Write tool for the complete authorized semantic input, never for the formal CASE:
+Compare the returned fields before changing the CASE. For a scenario-only change skip the Plan write. For unchanged text, stage the full saved body too. The writer checks all approved images and reuses an unchanged row. For every save, use the host's Write tool for the complete authorized semantic input, never for the formal CASE:
 
 ```bash
 CASE_TMP_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"
@@ -123,7 +123,7 @@ CASE_INPUT=$(mktemp "$CASE_TMP_DIR/case-input.XXXXXXXX.md") || exit $?
 printf 'CASE_INPUT=%s\n' "$CASE_INPUT"
 ```
 
-Use the retained exact paths and latest complete strict snapshot. Under the same-path lock, the writer checks shape and all approved paths before saving atomically. It returns the CASE path and body:
+Use the retained exact paths and latest complete strict snapshot. In one project transaction, the writer checks shape and all approved paths before saving atomically. It returns the CASE path and body:
 
 ```bash
 printf '%s\n' "$PLAN_SNAPSHOT" | bun -e '
@@ -132,7 +132,7 @@ const {savePlanCase} = await import(`${root}/lib/case-artifact.ts`);
 console.log(JSON.stringify(savePlanCase(plan, (await Bun.stdin.json()).body, await Bun.file(input).text())));' "${PARAX_ROOT}" "$PLAN_FILE" "$CASE_INPUT" || exit $?
 ```
 
-Read the returned `path` as `CASE_FILE`, compare the full file with the retained `body` from the save receipt (including when `CASE_INPUT` was the formal CASE), and recheck its structure, all image associations and the affected semantics against the confirmed decisions. After these checks pass, remove only the temporary `CASE_INPUT` created for this save. Keep the formal CASE, pending inputs and failure diagnostics. The canonical CASE lives alongside the formal Plan; only the final `-plan-YYYYMMDD-HHMMSS.md` changes to `-case-YYYYMMDD-HHMMSS.md`. The external reviews and Engineering read that actual file. On any save or readback failure, report the actual error and stop dependent work. Preparation alone does not establish full behavior coverage.
+Retain the returned `path` as `CASE_FILE`. This `parax-case://<slug>/<plan_key>` reference identifies the CASE for the selected Plan. Repeat the `readPlanCase` intake above and compare its full `body` with the save receipt. Recheck structure, all image associations and the affected semantics against confirmed decisions. Remove only the temporary `CASE_INPUT` after verification. Use the verified body for external review and Engineering. On any save or readback failure, report the actual error and stop dependent work. Preparation alone does not establish full behavior coverage.
 
 ## Independent review
 

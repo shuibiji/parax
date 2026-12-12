@@ -22,6 +22,7 @@ import {
     readVisualComparisonArtifact,
     recordVisualComparison,
 } from "../lib/design-visual-comparison.ts";
+import {seedCase, seedPlan} from "./helpers/artifact-handoff.ts";
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 
 const PNG_A = Buffer.from(
@@ -67,8 +68,8 @@ function create(fx: ReturnType<typeof fixture>, requirements = [{
         runDir: fx.runDir,
         owner: {type: "qa", id: "dashboard-run"},
         context: {
-            plan: join(fx.root, "tester--main-plan-20260825-100000.md"),
-            casePath: join(fx.root, "tester--main-case-20260825-100000.md"),
+            plan: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
+            casePath: "parax-case://owner-repo/tester--main-plan-20260825-100000.md",
             commit: "c".repeat(40),
             dirty: false,
         },
@@ -250,8 +251,8 @@ describe("visual comparison artifact", () => {
             runDir: fx.runDir,
             owner: {type: "qa", id: "dashboard-run"},
             context: {
-                plan: join(fx.root, "tester--main-plan-20260825-100000.md"),
-                casePath: join(fx.root, "tester--main-case-20260825-100000.md"),
+                plan: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
+                casePath: "parax-case://owner-repo/tester--main-plan-20260825-100000.md",
                 commit: "c".repeat(40),
                 dirty: false,
                 unexpected: true,
@@ -284,6 +285,28 @@ describe("visual comparison artifact", () => {
                 height: 1,
             }],
         })).toThrow(/Plan|canonical|context/i);
+
+        expect(() => createVisualComparisonArtifact({
+            runDir: invalidPlan.runDir,
+            owner: {type: "qa", id: "dashboard-run"},
+            context: {
+                plan: "parax-plan://../tester--main-plan-20260825-100000.md",
+                casePath: "parax-case://../tester--main-plan-20260825-100000.md",
+                commit: "c".repeat(40), dirty: false,
+            },
+            requirements: [{scenarioId: "S1", sourcePath: invalidPlan.target, width: 1, height: 1}],
+        })).toThrow(/invalid visual comparison context/);
+
+        expect(() => createVisualComparisonArtifact({
+            runDir: invalidPlan.runDir,
+            owner: {type: "qa", id: "dashboard-run"},
+            context: {
+                plan: "parax-plan://owner-repo/tester-main-plan-20260825-100000.md",
+                casePath: "parax-case://owner-repo/tester-main-plan-20260825-100000.md",
+                commit: "c".repeat(40), dirty: false,
+            },
+            requirements: [{scenarioId: "S1", sourcePath: invalidPlan.target, width: 1, height: 1}],
+        })).toThrow(/invalid visual comparison context/);
 
         const invalidPath = fixture();
         expect(() => create(invalidPath, [{
@@ -572,8 +595,8 @@ describe("visual comparison artifact", () => {
             runDir: join(creation.root, "wrong-location"),
             owner: {type: "qa", id: "dashboard-run"},
             context: {
-                plan: join(creation.root, "tester--main-plan-20260825-100000.md"),
-                casePath: join(creation.root, "tester--main-case-20260825-100000.md"),
+                plan: "parax-plan://owner-repo/tester--main-plan-20260825-100000.md",
+                casePath: "parax-case://owner-repo/tester--main-plan-20260825-100000.md",
                 commit: "c".repeat(40),
                 dirty: false,
             },
@@ -611,12 +634,11 @@ describe("visual comparison artifact", () => {
 
     test("initializes and compares the exact Plan image through the CLI", () => {
         const fx = fixture();
-        const plan = join(fx.root, "tester-main-plan-20260908-100000.md");
-        writeFileSync(plan, replaceApprovedMockups("# Plan\n", {
+        const project = join(fx.root, "projects", "owner-repo");
+        const plan = seedPlan(project, "tester--main-plan-20260908-100000.md", replaceApprovedMockups("# Plan: Dashboard\n", {
             mockups: [{screen: "Dashboard", path: fx.target, direction: "Calm", notes: "Keep the primary action visible"}],
         }));
-        writeFileSync(
-            join(fx.root, "projects", "owner-repo", "tester-main-case-20260908-100000.md"),
+        seedCase(project, plan,
             `### S1: Dashboard ready\n<!-- parax-visual-target: ${fx.target} -->\nGiven the user opens the dashboard\nWhen the page loads\nThen the primary action is visible\n`,
         );
         const env = {

@@ -446,6 +446,8 @@ Intake → outside-voice preflight → plan-review → conditional plan-design-r
 
 ## Phase 0 — Intake
 
+Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
+
 If the consumer allows standalone work and the user has explicitly chosen to complete this task
 from direct requirements or an exact non-Plan source, use that consumer's existing standalone branch
 and inputs. Do not run Plan discovery for that choice. An already adopted primary Plan remains
@@ -456,78 +458,32 @@ require a formal Plan.
 
 **Select the exact project Plan once.** For work that needs Plan selection, apply this precedence in order:
 
-1. If the user explicitly names a Plan path for this invocation, set `PLAN_FILE` to that exact path.
+1. If the user explicitly names a Plan reference for this invocation, set `PLAN_FILE` to that exact reference.
 2. Otherwise, if the user asks to list Plans, says the selected or carried Plan is not the right one, or
    asks for an older Plan, use the candidate-listing block below, even when this workflow already
-   carries a path.
+   carries a reference.
 3. Otherwise, if this workflow already carries an exact `PLAN_FILE` from an upstream step or the
    current session, keep it. Do not scan again.
 4. Otherwise run the deterministic default-selection block. It selects the most recently modified
    canonical Plan for the current branch; when the branch has none, the most recently modified
-   canonical Plan in the whole project. Equal modification times go to the later full path. It then
-   strictly reads that exact path.
+   canonical Plan in the whole project. Equal update times go to the later Plan key. It then
+   strictly reads that exact reference.
 
-Published filenames separate the author and branch with `--`:
-`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. The branch search matches the complete branch
-segment after that separator; never infer a branch from an ambiguous author/branch boundary.
+The readable key keeps the form
+`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. Use the recorded branch, not a substring of the key.
+Keep `PLAN_FILE` as this exact reference. It is not a filesystem path. A working `PLAN_TEMP` is a local file.
 
 An explicit or carried path that cannot be read is an error. Follow the failure handling below;
 silently replacing it would act on a different requirement.
 
 ```bash
 # PARAX_PLAN_DEFAULT_SELECTION_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-PLAN_BRANCH="${_BRANCH:-}"
-if [ -z "$PLAN_BRANCH" ] && PLAN_BRANCH=$(git branch --show-current 2>/dev/null); then
-  PLAN_BRANCH="${PLAN_BRANCH:-HEAD}"
-fi
-PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
-  PLAN_BRANCH_KEY=$(bun "${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ]; then
-  printf 'NO_PLAN\n'
-else
-  PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-    read-published "$PLAN_FILE") || {
-    _PLAN_READ_EXIT=$?
-    printf 'Plan read failed: %s\n' "$PLAN_FILE" >&2
-    exit "$_PLAN_READ_EXIT"
-  }
-  printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
-  printf '%s\n' "$PLAN_SNAPSHOT"
+_PLAN_RESULT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" select-default "${_BRANCH:-}") || exit $?
+printf '%s\n' "$_PLAN_RESULT"
+if [ "$_PLAN_RESULT" != NO_PLAN ]; then
+  PLAN_FILE=${_PLAN_RESULT%%$'\n'*}
+  PLAN_FILE=${PLAN_FILE#PLAN_SELECTED=}
+  PLAN_SNAPSHOT=${_PLAN_RESULT#*$'\n'}
 fi
 # PARAX_PLAN_DEFAULT_SELECTION_END
 ```
@@ -540,61 +496,24 @@ available, stop only its Plan-dependent steps. Continue other independent work.
 
 When the default selects a Plan, check it before telling the user about it.
 Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact filename
+branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact reference
 and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
 approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
 above; do not open the candidate list.
 
-When step 2 applies, run this block once. It strictly parses every canonical project Plan before
-displaying choices:
+When step 2 applies, run this block once. It lists only project references, titles and Problem Statements in descending key timestamp order:
 
 ```bash
 # PARAX_PLAN_CANDIDATE_LIST_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-_PLAN_FOUND=false
-_PLAN_READ_EXIT=""
-if [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  while IFS= read -r _PLAN_CANDIDATE; do
-    _PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-      read-published "$_PLAN_CANDIDATE") || {
-      _PLAN_READ_EXIT="${_PLAN_READ_EXIT:-$?}"
-      printf 'Plan read failed: %s\n' "$_PLAN_CANDIDATE" >&2
-      continue
-    }
-    _PLAN_FOUND=true
-    printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
-    bun -e '
-      const {planPath, planBase: {sections: {problemStatement}}} = await Bun.stdin.json();
-      console.log(JSON.stringify({planPath, planBase: {sections: {problemStatement}}}));
-    ' <<< "$_PLAN_SNAPSHOT" || exit $?
-  done < <(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      while IFS= read -r _PLAN_CANDIDATE; do
-        _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
-        printf '%s\t%s\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
-      done |
-      LC_ALL=C sort -r |
-      cut -f2-
-  )
-fi
-if [ "$_PLAN_FOUND" = false ]; then
-  if [ -n "$_PLAN_READ_EXIT" ]; then
-    exit "$_PLAN_READ_EXIT"
-  fi
-  printf 'NO_PLAN\n'
-fi
+_PLAN_LIST=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" list) || exit $?
+printf '%s\n' "$_PLAN_LIST"
 # PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-Report the path and diagnostic for each Plan that failed to read. If other Plans were read successfully,
-show those choices even when there were read errors. If directory enumeration fails or every candidate
-fails to read, follow the failure handling below. If the block returns `NO_PLAN`, follow this mode's
-no-plan action above.
+If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact path with its parsed `planBase.sections.problemStatement`
-and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.
+For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
 For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
@@ -613,7 +532,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 **Handle query and read failures by the current task's dependency on the Plan.**
 A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed directory scan and malformed content. Do not relabel errors
+the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
@@ -629,7 +548,7 @@ diagnostic only; it is not a usable Plan binding.
 Only retain a snapshot for the Plan this task adopts.
 Each successful `read-published` call returns one canonical JSON snapshot. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
-fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable file, call a
+fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable Plan, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining stage and downstream handoff.
 
@@ -664,11 +583,11 @@ produce the plan — skip plan's Preamble block (already in your context) and
 its Phase 6: Handoff section (that's /parax:plan's hand-off to its own next stage; you're
 only borrowing /parax:plan here, so resume this skill's work instead).
 
-If /parax:plan fails to load or does not return the exact path to the Plan it published for this request,
+If /parax:plan fails to load or does not return the exact reference to the Plan it published for this request,
 explain what happened and stop the work that depends on that Plan.
 
 Use the returned `PLAN_FILE` even if the accompanying snapshot is missing or incomplete.
-Do not re-run default selection or scan the Plan directory.
+Do not re-run default selection or list other Plans.
 Continue the plan check above through its carried exact-path branch: run
 `read-published` against that same `PLAN_FILE`. If the read succeeds, set `PLAN_SNAPSHOT` to
 the complete returned object and continue this skill from the step after the
@@ -694,7 +613,7 @@ bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" capture "$PLAN_FILE" || exit $?
 # PARAX_AUTOPLAN_RESTORE_CAPTURE_END
 ```
 
-Keep the actual `RESTORE_FILE`. This immutable manual-recovery record preserves the original Plan only; it does not undo CASE, image, task or ledger changes. Verify the returned path, branch and original Plan, then bind the restore point to this revision:
+Keep the exact restore ID in `RESTORE_FILE`. This immutable manual-recovery record preserves the original Plan only; it does not undo CASE, image, task or ledger changes. Verify the returned path, branch and original Plan, then bind the restore point to this revision:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" read "$RESTORE_FILE" || exit $?
@@ -729,7 +648,7 @@ Read project instructions, recent commits, changes against `BASE_BRANCH`, releva
 
 Read the full generated `${PARAX_ROOT}/skills/plan-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-design-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-case-review/SKILL.md` and `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` for their inline steps. Follow the generated section index and read each applicable Section in full at its step, or execute its inline body on the other host. For no UI, use the Phase 2 reference route below. Do not run optional Case Review, Consultation, Shotgun or downstream implementation.
 
-Keep the phase investigation, counter-evidence, substantive decisions, checks, node writers, required outputs and task staging. Each phase returns its own `IMPLEMENTATION_TASKS_INPUT`, including a genuine zero-task result. Save each path separately before the next phase overwrites the shared task node. Do not repeat standalone preambles, Plan selection/preparation/publication, phase JSONL publication, TODO adds, final records, dashboard/report, next-skill handoff or exit.
+Keep the phase investigation, counter-evidence, substantive decisions, checks, node writers, required outputs and task staging. Each phase returns its own `IMPLEMENTATION_TASKS_INPUT`, including a genuine zero-task result. Save each path separately before the next phase overwrites the shared task node. Do not repeat standalone preambles, Plan selection/preparation/publication, phase task publication, TODO adds, final records, dashboard/report, next-skill handoff or exit.
 
 Skip `## Phase 5: Outside Voice` in standalone plan-review and `## Outside Voice — Independent Challenge` in standalone plan-eng-review.
 Autoplan runs its own outside review in each phase — use only the results available in that phase.
@@ -882,11 +801,11 @@ With UI, run Focus and PDR's visual workflow. Choose within each group from the 
 
 ## Phase 2.5 — plan-case-review (inline)
 
-Run the complete Plan Case Review in its inline mode, using the latest shared Plan and this run's retained requirement and applicable design inputs. Use their contents, not the standalone historical aggregation. Read the actual CASE for this exact formal Plan. Reuse unchanged, applicable text after checking it. Only a missing file with no report link starts a new CASE; a broken link, wrong ownership or unreadable file stops dependent work. A readable malformed file goes through the preparation decisions. Use the complete BDD Skill. No defined behavior means no placeholder and no dependent Engineering or publication.
+Run the complete Plan Case Review in its inline mode, using the latest shared Plan and this run's retained requirement and applicable design inputs. Use their contents, not the standalone historical aggregation. Read the actual CASE for this exact formal Plan. Reuse unchanged, applicable text after checking it. Only a missing CASE record with no report link starts a new CASE; a broken link, wrong ownership or unreadable file stops dependent work. A readable malformed file goes through the preparation decisions. Use the complete BDD Skill. No defined behavior means no placeholder and no dependent Engineering or publication.
 
-Apply authorized changes to Case-owned Plan fields first and strictly read them back. Use `savePlanCase` for every applicable CASE, including unchanged text with the original CASE path as input. Reread and recheck the actual same-path file against the returned body. Check the complete approved image list against its actual visual targets. Run counter-evidence and the Case independent review on that actual file, followed by the entire review Section, including Anti Shortcut, Learning, structure, coverage, semantics and all usable findings. Apply authorized corrections by the same save/readback path. Retain exact `CASE_FILE`, complete body, real review result/limitations and `PLAN_CASE_REVIEW_TASKS_INPUT`. No separate CASE candidate or independent closeout. Present the Case handoff before Engineering; an existing file by itself does not complete the phase.
+Apply authorized changes to Case-owned Plan fields first and strictly read them back. Use `savePlanCase` for every applicable CASE, including unchanged text staged as `CASE_INPUT`. Reread the same record with `readPlanCase` and compare the returned body. Check the complete approved image list against its actual visual targets. Run counter-evidence and the Case independent review on that exact saved body, followed by the entire review Section, including Anti Shortcut, Learning, structure, coverage, semantics and all usable findings. Apply authorized corrections by the same save/readback path. Retain exact `CASE_FILE`, complete body, real review result/limitations and `PLAN_CASE_REVIEW_TASKS_INPUT`. No separate CASE candidate or independent closeout. Present the Case handoff before Engineering; an existing record by itself does not complete the phase.
 
-**Phase 2.5 complete.** Case handed the verified file, findings, task input and review limits to Engineering.
+**Phase 2.5 complete.** Case handed the verified CASE, findings, task input and review limits to Engineering.
 
 ## Phase 3 — plan-eng-review (inline + auto-decide)
 
@@ -1000,7 +919,7 @@ Perform Architecture, Code Quality, Tests and Performance in order. Assess actua
 - [ ] plan-review: verify the actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
 - [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 - [ ] plan-design-review when applicable: seven-check scorecard with actual source and degradation
-- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact `CASE_FILE` path, its coverage of the current Plan and any applicable visual associations
+- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact `CASE_FILE` reference, its coverage of the current Plan and any applicable visual associations
 - [ ] plan-eng-review: verify the architecture findings, test-gap decisions, actual outside-review source, any usable feedback and any limitations; verify the consensus table only if both voices were usable
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
 - [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree
@@ -1009,13 +928,13 @@ Check the latest complete Plan, actual CASE, designs, architecture and coverage 
 
 Before presenting the final approval gate, preview only this run's completed phases from their
 retained semantic inputs. Match each phase's input to its final decisions. Keep a real zero-task input;
-exclude a skipped phase and its old files. A missing required input stops the preview. Historical tasks
-cannot fill the gap. This step changes only the working Plan, never the durable Plan or phase JSONL.
+exclude a skipped phase and its old batches. A missing required input stops the preview. Historical tasks
+cannot fill the gap. This step changes only the working Plan, never the durable Plan or published phase batches.
 
 Run the following in one Bash call:
 
 ```bash
-: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 : "${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
 : "${PLAN_REVIEW_TASKS_INPUT:?retain the plan-review task input}"
 : "${PLAN_CASE_REVIEW_TASKS_INPUT:?retain the plan-case-review task input}"
@@ -1058,7 +977,7 @@ Present the latest Plan summary and audit location, actually saved CASE and its 
 ### Review Scores
 - plan-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/5 confirmed with both voices, otherwise N/A>
 - plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · design scorecard <actual results> · source <actual source> · limits <actual limits>
-- plan-case-review: <summary> · CASE <exact path of the saved and reviewed CASE> · actual review source and limits
+- plan-case-review: <summary> · CASE <exact reference of the saved and reviewed CASE> · actual review source and limits
 - plan-eng-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/6 confirmed with both voices, otherwise N/A>
 
 Name concerns independently raised by outside voices in two or more phases and their actual sources. Do not count repeated context as independent evidence. Omit empty challenge/Taste lists; show one to seven directly and group eight or more by phase, calling out high ambiguity. Use the preamble's Ask User format and wait here for an explicit answer:
@@ -1068,7 +987,7 @@ Name concerns independently raised by outside voices in two or more phases and t
 - **B2) Challenge responses** — handle each challenge individually. Rejection retains the original direction. Acceptance follows the affected rechecks. Return to the gate; a challenge answer is not final approval.
 - **C) Interrogate** — answer with source evidence and tradeoffs, then return here.
 - **D) Revise** — recheck the changed content, then return here. Do not publish.
-- **E) Reject** — end this run. Leave the formal Plan, phase task JSONL and final ledger unchanged. Discard only this run's unapproved draft; preserve the actual saved CASE, images, checklist, history and restore point. State what changed and what was not published.
+- **E) Reject** — end this run. Leave the formal Plan, phase task batches and final ledger unchanged. Discard only this run's unapproved draft; preserve the actual saved CASE, images, checklist, history and restore point. State what changed and what was not published.
 
 On E only, discard the unapproved draft and end here:
 
@@ -1131,7 +1050,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 # PARAX_AUTOPLAN_PLAN_PUBLISH_END
 ```
 
-Compare the complete published snapshot with the accepted state. On failure keep the inputs, actual earlier successes and diagnostic; only resume the unfinished operation. After successful readback remove the consumed applicable phase task inputs, not the JSONL files. Report cleanup errors separately.
+Compare the complete published snapshot with the accepted state. On failure keep the inputs, actual earlier successes and diagnostic; only resume the unfinished operation. After successful readback remove the consumed applicable phase task inputs, not the published batches. Report cleanup errors separately.
 
 ### 4.3 Save approved TODOs
 
@@ -1257,7 +1176,7 @@ Before leaving plan mode, check the results from this run. If a required item is
 - Check the report's final non-whitespace line. It must be the exact unbolded `NO UNRESOLVED DECISIONS`,
   or the last line of the final `**UNRESOLVED DECISIONS:**` block: a bullet for a current open item or
   `+ N unresolved from prior reviews` with N > 0. A bolded sentinel, trailing report prose, or a missing status fails this gate.
-- Use the `ledgerPath` and `records` returned by `parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"` to confirm this Plan's batch was saved. Separately confirm the Case `parax-review-log.ts write` saved the `plan-case-review` record with `via:"autoplan"` and any applicable Case outside-voice record. If the Case record is missing, do not repeat the batch. Check the report's exact independent CASE link in the published snapshot.
+- Use the `ledgerPath` and `records` returned by `parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"` to confirm this Plan's batch was saved. `ledgerPath` identifies the project index.db, not a text file. Separately confirm the Case `parax-review-log.ts write` saved the `plan-case-review` record with `via:"autoplan"` and any applicable Case outside-voice record. If the Case record is missing, do not repeat the batch. Check the report's exact independent CASE link in the published snapshot.
   Reuse this run's `REVIEW_OUTPUT`: confirm that `REVIEW_OUTPUT.dashboard` was displayed before the report at `REVIEW_OUTPUT.reportPath` was published. Do not repeat a confirmed write or render a second report.
 
 A malformed, ambiguous, or unreadable ledger blocks exit. Report its error; do not treat it as empty history.

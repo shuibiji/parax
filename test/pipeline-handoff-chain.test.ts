@@ -120,7 +120,7 @@ describe("project-plan pipeline handoffs", () => {
             type: "design-outside-voices", status: "clean", source: "unavailable",
         });
 
-        const saved = handoffCase(repo, plan, CASE_BODY)!;
+        const saved = handoffCase(repo, plan, CASE_BODY, home)!;
         expect(saved.body).toBe(CASE_BODY);
         writeLedger({type: "plan-case-review", plan: planName, status: "clean", unresolved: 0, issues_found: 0});
 
@@ -137,7 +137,7 @@ describe("project-plan pipeline handoffs", () => {
         expect(afterSwitch.records.some((record) => record.type === "design-outside-voices")).toBe(false);
 
         expect(selected.body).not.toContain(CASE_BODY);
-        expect(handoffCase(repo, plan)).toEqual({path: saved.path, body: CASE_BODY});
+        expect(handoffCase(repo, plan, undefined, home)).toEqual({path: saved.path, body: CASE_BODY});
         const validation = run(["bun", VALIDATE, plan]);
         expect(validation.status, validation.stderr).toBe(0);
         expect(validation.stdout.trim()).toBe("VALID_CASE");

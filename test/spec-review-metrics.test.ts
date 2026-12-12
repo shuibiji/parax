@@ -2,6 +2,7 @@
  * @fileoverview 验证 Plan 和 Plan Review 的 Spec Review 统计合同
  */
 
+import {planProject, projectRows, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     existsSync,
@@ -127,6 +128,15 @@ function input(fixture: Fixture, overrides: Record<string, unknown> = {}): strin
     return path;
 }
 
+/**
+ * 统计当前项目已写入的规格评审指标
+ * @param value 已发布方案的夹具
+ */
+function metricCount(value: Fixture) {
+    const project = planProject({PARAX_STATE_ROOT: value.state}, value.plan);
+    return projectRows(project, "SELECT count(*) AS total FROM parax_reviews WHERE kind = 'spec-review'")[0]!.total;
+}
+
 afterEach(() => {
     for (const root of roots.splice(0)) {
         rmSync(root, {recursive: true, force: true});
@@ -134,15 +144,25 @@ afterEach(() => {
 });
 
 describe("Spec Review analytics", () => {
-    test("generates identity fields and appends canonical private JSONL", () => {
+    test("rejects a missing metrics target without creating either database", () => {
+        const value = fixture();
+        value.state = join(value.root, "cold");
+        const result = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("UNREADABLE_PLAN");
+        expect(existsSync(join(value.state, "account.db"))).toBe(false);
+        expect(existsSync(join(planProject({PARAX_STATE_ROOT: value.state}, value.plan), "index.db"))).toBe(false);
+    });
+
+    test("binds both metric rows to the Plan and excludes them from completed reviews", () => {
         const value = fixture();
         const first = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
         expect(first.exitCode, first.stderr.toString()).toBe(0);
         const output = JSON.parse(first.stdout.toString()) as {
-            analyticsPath: string;
             record: Record<string, unknown>;
         };
-        expect(output.analyticsPath).toBe(value.analytics);
+        const project = planProject({PARAX_STATE_ROOT: value.state}, value.plan);
+        expect(existsSync(value.analytics)).toBe(false);
         expect(output.record).toMatchObject({
             skill: "plan-review",
             plan: basename(value.plan),
@@ -154,7 +174,7 @@ describe("Spec Review analytics", () => {
         });
         expect(output.record["ts"]).toMatch(/^\d{4}-\d{2}-\d{2}T/);
         expect(Object.hasOwn(output.record, "via")).toBe(false);
-        expect(statSync(value.analytics).mode & 0o777).toBe(0o600);
+        expect(statSync(join(project, "index.db")).mode & 0o777).toBe(0o600);
 
         const second = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, {
             iterations: 1,
@@ -164,7 +184,12 @@ describe("Spec Review analytics", () => {
             quality_score: 10,
         })]);
         expect(second.exitCode, second.stderr.toString()).toBe(0);
-        const lines = readFileSync(value.analytics, "utf8").trimEnd().split("\n");
+        const lines = projectRows(project, `SELECT details_json FROM parax_reviews r JOIN parax_plans p ON p.id = r.plan_id
+            WHERE kind = 'spec-review' AND status IS NULL AND p.plan_key = ? ORDER BY r.rowid`, basename(value.plan))
+            .map((row) => String(row.details_json));
+        const read = run(value, ["bun", join(ROOT, "bin/parax-review-log.ts"), "read"]);
+        expect(read.exitCode).toBe(0);
+        expect(JSON.parse(read.stdout.toString().split("\n---HEAD---")[0]!)).toEqual([]);
         expect(lines).toHaveLength(2);
         const records = lines.map((line) => JSON.parse(line) as Record<string, unknown>);
         expect(Object.keys(records[0]!)).toEqual([
@@ -198,7 +223,7 @@ describe("Spec Review analytics", () => {
         const result = run(value, ["bun", CLI, "write", "plan-eng-review", value.plan, input(value)]);
         expect(result.exitCode).toBe(1);
         expect(result.stderr.toString()).toContain("Usage: parax-spec-review.ts write <plan|plan-review>");
-        expect(existsSync(value.analytics)).toBe(false);
+        expect(metricCount(value)).toBe(0);
     });
 
     test("accepts unordered fields and rejects a relative state root", () => {
@@ -231,7 +256,7 @@ describe("Spec Review analytics", () => {
             const result = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value, overrides)]);
             expect(result.exitCode, JSON.stringify(overrides)).toBe(1);
         }
-        expect(existsSync(value.analytics)).toBe(false);
+        expect(metricCount(value)).toBe(0);
     });
 
     test("appends without rewriting history and rejects plans outside the project state directory", () => {
@@ -241,13 +266,13 @@ describe("Spec Review analytics", () => {
         const before = readFileSync(value.analytics, "utf8");
         const malformed = run(value, ["bun", CLI, "write", "plan-review", value.plan, input(value)]);
         expect(malformed.exitCode).toBe(0);
-        expect(readFileSync(value.analytics, "utf8")).toBe(`${before}${JSON.stringify(JSON.parse(malformed.stdout.toString()).record)}\n`);
+        expect(readFileSync(value.analytics, "utf8")).toBe(before);
 
         rmSync(value.analytics);
         const outside = join(value.tmp, basename(value.plan));
-        writeFileSync(outside, readFileSync(value.plan));
+        writeFileSync(outside, planBody(planProject({PARAX_STATE_ROOT: value.state}, value.plan), value.plan));
         const rejected = run(value, ["bun", CLI, "write", "plan-review", outside, input(value)]);
         expect(rejected.exitCode).toBe(1);
-        expect(existsSync(value.analytics)).toBe(false);
+        expect(metricCount(value)).toBe(1);
     });
 });

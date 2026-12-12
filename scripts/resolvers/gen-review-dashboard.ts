@@ -27,7 +27,7 @@ before \`|| exit $?\`; omit the option when nothing is open. TypeScript lists th
 together with the unresolved count from the other review types; the Dashboard does not show them.
 
 \`\`\`bash
-: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 bun "\${PARAX_ROOT}/bin/parax-review-log.ts" render-report "$PLAN_FILE" --review ${skillName} \\
   --cross-model "\${CROSS_MODEL:-}" || exit $?
 \`\`\`
@@ -39,7 +39,7 @@ Display \`REVIEW_OUTPUT.dashboard\` verbatim before the Plan File Review Report 
 the Report also includes fresh branch-scoped Codex evidence. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
-TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective \`skip_eng_review\` value, and writes the report file. Audit-only records (\`autoplan-voices\`, \`design-outside-voices\`) do not feed the Dashboard, Report, or gates. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
+TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective \`skip_eng_review\` value, and writes the report file. Audit-only records (\`autoplan-voices\`, \`design-outside-voices\`) do not feed the Dashboard, Report, or gates. Do not query the database directly, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
 
 A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
 hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.`;
@@ -112,14 +112,12 @@ cross-voice data). They get no table row and no consumer gates on them.
 +===========================================================================+
 \`\`\`
 
-**Independent CASE evidence.** With a current Plan, use the strict \`PLAN_SNAPSHOT\` retained when that Plan was selected. Read the exact independent CASE at
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md\`.
-Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
-\`-plan-\` with \`-case-\`, not occurrences in the user or branch name; retain its date and time.
-If the Plan Case Review report row links to the CASE, check the target and the filename used as its label.
+**Independent CASE evidence.** With a current Plan, use the strict \`PLAN_SNAPSHOT\` retained when that Plan was selected. Use \`readPlanCase\` from \`lib/case-artifact.ts\` with the selected Plan key, complete body and project slug.
+Use the returned \`parax-case://<slug>/<plan_key>\` reference verbatim and the Plan key as the link label.
+If the Plan Case Review report row links to the CASE, check the target and the Plan key used as its label.
 Use an existing CASE even if the report does not link to it yet.
-Do not select the latest file or read CASE from a Plan snapshot field. Only both file and reference absent
-means no CASE. A wrong reference, missing referenced file, unreadable body or malformed content is an error,
+Do not select the latest CASE or read CASE from a Plan snapshot field. Only both record and reference absent
+means no CASE. A wrong reference, missing referenced CASE, unreadable body or malformed content is an error,
 not absence. Validate the actual full body with the existing \`checkCaseShape\` and \`checkCaseVisualTargets\`,
 using the complete current snapshot's approved mockup paths, and show the validated evidence. A Plan read
 failure or a CASE error is reported on its own; neither CASE evidence nor a CASE error changes the verdict.

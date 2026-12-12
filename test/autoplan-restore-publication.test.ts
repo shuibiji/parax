@@ -2,20 +2,21 @@
  * @fileoverview 验证 Autoplan 恢复点由 TypeScript 原子捕获并严格读取
  */
 
+import {seedPlan, projectRows, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
+    existsSync,
     mkdirSync,
     mkdtempSync,
     readFileSync,
-    readdirSync,
     rmSync,
     statSync,
     utimesSync,
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {basename, join} from "node:path";
 
 const ROOT = join(import.meta.dir, "..");
 const CLI = join(ROOT, "bin", "parax-plan-restore.ts");
@@ -79,8 +80,7 @@ function fixture(): Fixture {
     }).stdout.toString().trim();
     const directory = join(home, ".parax", "projects", slug);
     mkdirSync(directory, {recursive: true});
-    const plan = join(directory, "tester--main-plan-20260829-010203.md");
-    writeFileSync(plan, "# Plan: Preserve the saved requirement\n\n## Problem Statement\n\nKeep the saved requirement.\n");
+    const plan = seedPlan(directory, "tester--main-plan-20260829-010203.md", "# Plan: Preserve the saved requirement\n\n## Problem Statement\n\nKeep the saved requirement.\n");
     return {root, repo, home, directory, plan, env};
 }
 
@@ -109,10 +109,8 @@ function run(fx: Fixture, ...args: string[]): {status: number; stdout: string; s
  * @param fx 隔离夹具
  * @returns 排序后的文件名
  */
-function restoreFiles(fx: Fixture): string[] {
-    return readdirSync(fx.directory)
-        .filter((name) => name.includes("-autoplan-restore-") && name.endsWith(".md"))
-        .sort();
+function restoreIds(fx: Fixture): string[] {
+    return projectRows(fx.directory, "SELECT id FROM parax_plan_restores").map((row) => String(row.id));
 }
 
 afterEach(() => {
@@ -137,39 +135,36 @@ describe("autoplan restore publication", () => {
 
     test("captures canonical bytes without modifying the Plan", () => {
         const fx = fixture();
-        const before = readFileSync(fx.plan, "utf8");
+        const before = planBody(fx.directory, fx.plan);
 
         const captured = run(fx, "capture", fx.plan);
 
         expect(captured.status, captured.stderr).toBe(0);
         const path = captured.stdout.trim().slice("RESTORE_FILE=".length);
-        expect(path).toBe(join(fx.directory, restoreFiles(fx)[0]!));
-        expect(path).toMatch(/main-autoplan-restore-\d{8}-\d{6}\.md$/);
-        const bytes = readFileSync(path, "utf8");
-        expect(bytes).toContain("# /autoplan Restore Point\nCaptured: ");
-        expect(bytes).toContain("\n\n## Re-run Instructions\n");
-        expect(bytes).toContain(`\n\n## Original Plan State\n${before}`);
-        expect(bytes.endsWith("\n")).toBe(true);
-        expect(bytes.endsWith("\n\n")).toBe(false);
-        expect(readFileSync(fx.plan, "utf8")).toBe(before);
+        expect(restoreIds(fx)).toEqual([path]);
+        expect(projectRows(fx.directory, `SELECT r.original_plan, p.plan_key FROM parax_plan_restores r
+            JOIN parax_plans p ON p.id = r.plan_id WHERE r.id = ?`, path))
+            .toEqual([{original_plan: before, plan_key: "tester--main-plan-20260829-010203.md"}]);
+        expect(planBody(fx.directory, fx.plan)).toBe(before);
         const parsed = JSON.parse(run(fx, "read", path).stdout);
         expect(parsed).toMatchObject({
             restorePath: path,
             branch: "main",
             originalPlan: before,
         });
+        expect(parsed.captured).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
         expect(parsed.commit).toMatch(/^[a-f0-9]{40}$/);
     });
 
     test("round-trips a Plan containing a restore example on a pipe-named branch", () => {
         const fx = fixture();
         git(fx.repo, "checkout", "-qb", "topic|docs");
-        const before = readFileSync(fx.plan, "utf8") + [
+        const before = planBody(fx.directory, fx.plan) + [
             "", "```text", "# /autoplan Restore Point", "Captured: example", "",
             "## Re-run Instructions", '1. Copy "Original Plan State" below back to your plan file',
             "2. Invoke /autoplan", "", "## Original Plan State", "# Plan: Example", "```", "",
         ].join("\n");
-        writeFileSync(fx.plan, before);
+        seedPlan(fx.directory, fx.plan, before);
         const capture = run(fx, "capture", fx.plan);
         expect(capture.status, capture.stderr).toBe(0);
         const path = capture.stdout.trim().slice("RESTORE_FILE=".length);
@@ -205,7 +200,7 @@ describe("autoplan restore publication", () => {
         }
     });
 
-    test("concurrent captures allocate distinct immutable restore files", async () => {
+    test("concurrent captures allocate distinct immutable restore records", async () => {
         const fx = fixture();
         const children = Array.from({length: 3}, () => Bun.spawn([
             process.execPath,
@@ -224,36 +219,48 @@ describe("autoplan restore publication", () => {
         })));
 
         expect(results).toEqual(Array.from({length: 3}, () => ({exitCode: 0, stderr: ""})));
-        const files = restoreFiles(fx);
-        expect(files).toHaveLength(3);
-        expect(new Set(files).size).toBe(3);
-        for (const file of files) {
-            expect(run(fx, "read", join(fx.directory, file)).status).toBe(0);
-        }
+        const rows = projectRows(fx.directory, `SELECT r.id, r.original_plan FROM parax_plan_restores r
+            JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
+            WHERE p.plan_key = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL`, basename(fx.plan));
+        expect(rows).toHaveLength(3);
+        expect(new Set(rows.map((row) => row.id)).size).toBe(3);
+        const original = planBody(fx.directory, fx.plan);
+        expect(rows.map((row) => row.original_plan)).toEqual([original, original, original]);
     });
 
-    test("rejects malformed and noncanonical restore files", () => {
+    test("rejects a missing restore target without creating either database", () => {
+        const fx = fixture();
+        const state = join(fx.root, "cold");
+        fx.env.PARAX_STATE_ROOT = state;
+        const result = run(fx, "capture", fx.plan);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain("UNREADABLE_PLAN");
+        expect(existsSync(join(state, "account.db"))).toBe(false);
+        expect(existsSync(join(state, "projects", basename(fx.directory), "index.db"))).toBe(false);
+    });
+
+    test("rejects malformed and noncanonical restore records", () => {
         const fx = fixture();
         const captured = run(fx, "capture", fx.plan);
         expect(captured.status, captured.stderr).toBe(0);
         const path = captured.stdout.trim().slice("RESTORE_FILE=".length);
-        writeFileSync(path, readFileSync(path, "utf8").replace("## Re-run Instructions", "## Notes"));
+        projectRows(fx.directory, "UPDATE parax_plan_restores SET original_plan = '' WHERE id = ?", path);
 
         const result = run(fx, "read", path);
 
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain("fixed nodes are invalid");
+        expect(result.stderr).toContain("Plan artifact cannot be empty");
     });
 
     test("rejects a Plan outside the current SLUG directory", () => {
         const fx = fixture();
         const outside = join(fx.root, "tester--main-plan-20260829-010203.md");
-        writeFileSync(outside, readFileSync(fx.plan, "utf8"));
+        writeFileSync(outside, planBody(fx.directory, fx.plan));
 
         const result = run(fx, "capture", outside);
 
         expect(result.status).toBe(1);
-        expect(result.stderr).toContain("AUTOPLAN_RESTORE: INVALID_PLAN_PATH");
-        expect(restoreFiles(fx)).toEqual([]);
+        expect(result.stderr).toContain("PLAN: INVALID_PLAN_PATH");
+        expect(restoreIds(fx)).toEqual([]);
     });
 });

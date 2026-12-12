@@ -26,7 +26,7 @@ describe("genPlanCaseAdversarialReview", () => {
             expect(preflightAt).toBeGreaterThan(-1);
             const entry = output.slice(0, preflightAt).replace(/\s+/g, " ");
             expect(entry).toContain("after CASE preparation, save checks, and counter-evidence, before the complete behavioral primary review");
-            expect(entry).toContain("the latest complete strict Plan revision and the same complete saved independent CASE at their exact paths");
+            expect(entry).toContain("the latest complete strict Plan revision and the same complete saved independent CASE from `readPlanCase`");
             expect(entry).toContain("do not use an embedded Plan CASE node");
             expect(entry).toContain("Under Autoplan, reuse this run's preflight result and go directly to the phase challenge.");
             expect(entry).toContain("For a standalone Case review, run the preflight below.");

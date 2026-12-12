@@ -91,9 +91,9 @@ describe("formal Plan structure", () => {
         }
     });
 
-    test("rejects empty nodes, embedded CASE, and invalid document titles", () => {
+    test("distinguishes empty text nodes and rejects embedded CASE and invalid titles", () => {
         for (const heading of ["## Open Questions", "## Independent Review Evidence", "## Reviewer Concerns", REVIEW_REPORT_HEADING]) {
-            expect(checkPlanArtifactShape(`# Plan: Read records\n\n${heading}\n`).length).toBeGreaterThan(0);
+            expect(checkPlanArtifactShape(`# Plan: Read records\n\n${heading}\n`)).toEqual([]);
         }
         expect(checkPlanArtifactShape(`${PLAN}\n## PARAX CASE REPORT\n\nStandalone cases.\n`)).toContain("unknown Plan section: ## PARAX CASE REPORT");
         for (const heading of ["# Plan", "# Plan: ", "# Plan:  Leading", "# Plan: Trailing "]) {
@@ -365,6 +365,13 @@ describe("review-owned Plan node bodies", () => {
             expect(mutation, "Plan node mutation did not change the fixture").not.toBe(body);
             expect(checkPlanArtifactShape(mutation).length).toBeGreaterThan(0);
         }
+    });
+
+    test("rejects placeholders that cannot be rebuilt and trims valid text", () => {
+        const prefix = `${IMPLEMENTATION_TASKS_HEADING}\n`;
+        expect(() => extractImplementationTasks(`${prefix}_no_tasks_`)).toThrow("one italic placeholder");
+        expect(() => extractImplementationTasks(`${prefix}_   _`)).toThrow("one italic placeholder");
+        expect(extractImplementationTasks(`${prefix}_  No tasks.  _`)).toEqual({tasks: [], placeholder: "No tasks."});
     });
 
     test("accepts one explicit no-task placeholder but rejects arbitrary task prose", () => {

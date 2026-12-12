@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证批准设计稿的四列计划结构、受管发布和正式消费接线
  */
+import {planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -32,9 +33,11 @@ const BASE_PLAN = [
     "# Plan: Checkout",
     "",
     "## Problem Statement",
+    "",
     "Improve checkout.",
     "",
     "## Implementation Tasks",
+    "",
     "- [ ] **T1 (P1)** — checkout — Build checkout",
     "  - Surfaced by: plan-eng-review — Checkout requires implementation",
     "  - Human effort: ~2h",
@@ -95,8 +98,7 @@ function fixture(): PlanFixture {
     expect(slug.exitCode, slug.stderr.toString()).toBe(0);
     const directory = join(state, "projects", slug.stdout.toString().trim());
     mkdirSync(directory, {recursive: true});
-    const plan = join(directory, "tester--main-plan-20260908-000000.md");
-    writeFileSync(plan, BASE_PLAN);
+    const plan = seedPlan(directory, "tester--main-plan-20260908-000000.md", BASE_PLAN);
     return {root, repo, plan, input: join(state, "tmp", "approved-mockups.json"), env};
 }
 
@@ -203,7 +205,7 @@ describe("Approved Mockups plan artifact", () => {
             {}, {mockups: null}, {mockups: [CHECKOUT], extra: true},
             {mockups: [missing]}, {mockups: [{...CHECKOUT, extra: true}]},
             {mockups: [CHECKOUT, {...CHECKOUT, screen: "checkout"}]},
-            ...[{path: "relative.png"}, {screen: ""}, {path: ""}, {direction: ""}, {notes: ""}]
+            ...[{path: "../relative.png"}, {screen: ""}, {path: ""}, {direction: ""}, {notes: ""}]
                 .map((change) => ({mockups: [{...CHECKOUT, ...change}]})),
         ];
         for (const input of inputs) {
@@ -215,7 +217,7 @@ describe("Approved Mockups plan artifact", () => {
         const valid = replaceApprovedMockups(BASE_PLAN, {mockups: [CHECKOUT]});
         expect(checkPlanArtifactShape(`${valid}\n${APPROVED_MOCKUPS_HEADING}\n`)).toContain("Approved Mockups appears 2 times");
         expect(() => extractApprovedMockups(valid.replace("| Checkout |", "| broken | row |"))).toThrow();
-        expect(() => extractApprovedMockups(valid.replace(CHECKOUT.path, "relative.png"))).toThrow();
+        expect(() => extractApprovedMockups(valid.replace(CHECKOUT.path, "../relative.png"))).toThrow();
         expect(() => extractApprovedMockups(valid.replace("Keep errors inline", ""))).toThrow();
     });
 
@@ -225,7 +227,7 @@ describe("Approved Mockups plan artifact", () => {
         writeFileSync(fx.input, JSON.stringify({mockups: [CHECKOUT, PROFILE]}));
         const result = runCli(fx, "replace-mockups", staged, fx.input);
         expect(result).toEqual({status: 0, stdout: "APPROVED_MOCKUPS_REPLACED\n", stderr: ""});
-        expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
         const revision = runCli(fx, "read-revision", staged);
         expect(revision.status, revision.stderr).toBe(0);
         expect(JSON.parse(revision.stdout).approvedMockups).toEqual([CHECKOUT, PROFILE]);
@@ -242,9 +244,9 @@ describe("Approved Mockups plan artifact", () => {
 
     test("publishes design changes without rewriting or requiring downstream CASE coverage", () => {
         const fx = fixture();
-        const casePath = fx.plan.replace("-plan-", "-case-");
+        const project = planProject(fx.env, fx.plan);
         const scenario = "### S1: Checkout ready\nGiven the user opens checkout\nWhen the form loads\nThen the payment fields are visible\n";
-        writeFileSync(casePath, scenario);
+        seedCase(project, fx.plan, scenario);
         const staged = stagePlan(fx);
         writeFileSync(fx.input, JSON.stringify({mockups: [CHECKOUT, PROFILE]}));
         const replaced = runCli(fx, "replace-mockups", staged, fx.input);
@@ -256,7 +258,7 @@ describe("Approved Mockups plan artifact", () => {
         const read = runCli(fx, "read-published", fx.plan);
         expect(read.status, read.stderr).toBe(0);
         expect(JSON.parse(read.stdout).approvedMockups).toEqual([CHECKOUT, PROFILE]);
-        expect(readFileSync(casePath, "utf8")).toBe(scenario);
+        expect(projectRows(project, "SELECT content FROM parax_cases")[0]!.content).toBe(scenario);
         expect(JSON.parse(read.stdout).body).toBe(JSON.parse(revision.stdout).body);
         const validation = Bun.spawnSync([process.execPath, join(ROOT, "bin", "parax-case-validate.ts"), fx.plan], {
             cwd: fx.repo, env: fx.env, stdout: "pipe", stderr: "pipe",
@@ -265,23 +267,22 @@ describe("Approved Mockups plan artifact", () => {
         expect(validation.stderr.toString()).toContain(`Approved visual target has no CASE scenario: ${PROFILE.path}`);
     });
 
-    test("rejects linked or invalid input and preserves the staged and formal Plan", () => {
-        const fx = fixture();
-        const staged = stagePlan(fx);
-        const before = readFileSync(staged, "utf8");
-        const outside = join(fx.root, "mockups.json");
-        writeFileSync(outside, JSON.stringify({mockups: [CHECKOUT]}));
-        symlinkSync(outside, fx.input);
-        expect(runCli(fx, "replace-mockups", staged, fx.input).status).not.toBe(0);
-        rmSync(fx.input);
-        for (const content of ["{", JSON.stringify({mockups: [{...CHECKOUT, path: "relative.png"}]})]) {
+    test.each(["{", JSON.stringify({mockups: [{...CHECKOUT, path: "../relative.png"}]})])(
+        "rejects linked or invalid input %s and preserves the staged and formal Plan", (content) => {
+            const fx = fixture();
+            const staged = stagePlan(fx);
+            const before = readFileSync(staged, "utf8");
+            const outside = join(fx.root, "mockups.json");
+            writeFileSync(outside, JSON.stringify({mockups: [CHECKOUT]}));
+            symlinkSync(outside, fx.input);
+            expect(runCli(fx, "replace-mockups", staged, fx.input).status).not.toBe(0);
+            rmSync(fx.input);
             writeFileSync(fx.input, content);
             expect(runCli(fx, "replace-mockups", staged, fx.input).status).not.toBe(0);
             expect(readFileSync(staged, "utf8")).toBe(before);
-            expect(readFileSync(fx.plan, "utf8")).toBe(BASE_PLAN);
+            expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(BASE_PLAN);
             expect(existsSync(fx.input)).toBe(true);
-        }
-    });
+        });
 });
 
 describe("Approved Mockups publication wiring", () => {

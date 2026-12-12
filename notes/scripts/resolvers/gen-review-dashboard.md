@@ -8,6 +8,8 @@
 
 ## Artifacts
 
+[常规评审](gen-parax-review-log.md)排除规格统计。CASE 由 `readPlanCase` 按选中方案读取，使用回执引用及正文。
+
 规划评审的 render-report 返回 `REVIEW_OUTPUT`，只含两个字符串字段：`dashboard` 是完整状态表，`reportPath` 是同次生成的报告临时文件的准确路径。状态表标题为 `REVIEW STATUS`，五列依次是 `Review`、`Runs`、`Last Run`、`Status`、`Commit Drift`；五行依次是 Plan Review、Outside Voice、Plan Eng Review、Plan Design Review、Plan Case Review，表后列出 `Mode` 和 `Skip Eng Review` 的实际值。主会话原样展示工具生成的文字。
 
 报告正文由同次 render-report 生成并写入 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/review-report-<unique>.md`，工具原子写入成功后返回 reportPath。主会话展示 dashboard 后，把同一个 reportPath 交给 [Plan File Review Report](gen-plan-file-review-report.md#flow) 消费，报告正文、发布读回、失败处理和成功后的临时文件清理由该合同规定。生成或写入失败时停止，不使用部分结果；输入变化时按本次准确 Plan 和评审输入重新生成。
@@ -39,7 +41,7 @@
 | 规划 Outside Voice | 同一 Plan 的需求评审和工程评审外部记录合并显示 | 只取 plan-review / plan-eng-review，排除 Case 外审、其他 Plan、过期和分支审计记录 | 真实写入与 render-report 验证只取这两个阶段 |
 | 通用 Outside Voice | 必须绑定准确 Plan | 排除别的 Plan；无 Plan 时不展示外审记录 | 归属规则反例 |
 | 通用状态表的行 | 六行：工程评审、Plan Review、设计评审、Plan Case Review、对抗复核、Outside Voice；只有工程评审必须 | 工程评审取 review 和 plan-eng-review 中较新的并标 DIFF／PLAN；设计评审取 plan-design-review 和 design-review-lite 中较新的并标 FULL／LITE；对抗复核取 adversarial-review 和 codex-review 中较新的 | 行名、合并规则和是否必须的文字断言 |
-| 其他记录归属 | 独立 review 的 `plan: "none"` 表示未绑定；只在无选定 Plan 时使用本分支的这类记录。选定 Plan 时只用匹配其文件名的记录 | 分支类只用本分支 | 规则断言 |
+| 其他记录归属 | 独立 review 的 `plan: "none"` 表示未绑定；只在无选定 Plan 时使用本分支的这类记录。选定 Plan 时只用匹配其方案编号的记录 | 分支类只用本分支 | 规则断言 |
 | CASE 来源 | 引用 [Case Artifact](../../plan-case-review-doc.md#case-artifact-and-publication) 的准确 Plan 归属及独立位置，不消费 caseReport | 复用选定 Plan 的严格快照；文件存在时即使报告尚无链接也读取真实 CASE，校验结构、与已批准设计稿的对应关系；读取或校验失败时报告具体错误 | 无 CASE、坏引用、缺文件和实际内容变化 |
 | 准入 | 只看工程评审：七天内 review 或 plan-eng-review 有 clean 记录，或 skip_eng_review 为 true，才 CLEARED；设计、Case、Codex 记录只展示 | 按准确 Plan 或分支归属筛选后判断；skip 时显示 SKIPPED (global)；提交距离只作过期提示 | 准入规则 |
 | 配置读取失败 | 报告退出状态和实际错误，保留账本行 | 有有效 clean 仍可得出 CLEARED；否则暂不下准入结论，不把配置当成 false | 配置错误与两种证据条件 |

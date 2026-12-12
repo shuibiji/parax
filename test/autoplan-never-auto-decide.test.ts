@@ -26,7 +26,7 @@ for (const [host, path] of [
         expect(gate.match(/^- \*\*([A-E]2?)\)/gm)).toEqual(["- **A)", "- **B)", "- **B2)", "- **C)", "- **D)", "- **E)"]);
         expect(gate).toContain("re-present the updated version and wait for explicit acceptance");
         expect(gate).toContain("a challenge answer is not final approval");
-        expect(gate).toContain("Leave the formal Plan, phase task JSONL and final ledger unchanged");
+        expect(gate).toContain("Leave the formal Plan, phase task batches and final ledger unchanged");
         expect(gate).toContain("preserve the actual saved CASE, images, checklist, history and restore point");
         expect(gate).toContain("three revision cycles");
         expect(doc).toContain("at most two attempts to complete missing review outputs");

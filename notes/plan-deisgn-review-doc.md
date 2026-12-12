@@ -634,7 +634,7 @@ ParaX 正式 Plan 使用已有字段承载这些内容：
 | Unresolved Design Decisions | `openQuestions` |
 | Measurable design acceptance | `successCriteria` |
 | Approved images | `## Approved Mockups` |
-| Build work | `## Implementation Tasks` and standalone `tasks-plan-design-review-*.jsonl` |
+| Build work | `## Implementation Tasks` and standalone `parax_phase_tasks` run ID |
 
 每个 `Apply to this Plan` 决定都使用只包含本次实际变化字段的 closed JSON。每个字段的值是该固定章节合入本次决定后的完整正文：
 
@@ -727,9 +727,9 @@ TypeScript 严格解析 JSON，根据完整最终列表生成 heading、四列�
 
 只有可实施 finding 才成为阶段任务，拒绝与纯图片/Board/日志工作不编造成实施任务。P1/P2/P3 保持既有实施优先级。
 
-引用 [Phase Tasks](scripts/resolvers/gen-tasks-section.md) 的 `plan-design-review` emit/publish 分支。模型提供本轮完整语义任务列表，Plan 节点的固定格式见 [Implementation Tasks Format](plan-doc.md#implementation-tasks-format)；语义输入与阶段文件由公共合同定义，不在本合同重复 Markdown/JSONL schema。
+引用 [Phase Tasks](scripts/resolvers/gen-tasks-section.md) 的 `plan-design-review` emit/publish 分支。模型提供本轮完整语义任务列表，Plan 节点的固定格式见 [Implementation Tasks Format](plan-doc.md#implementation-tasks-format)；语义输入与阶段批次由公共合同定义，不在本合同重复 节点和批次结构。
 
-本 Skill 在正式 Plan 发布前暂存完整任务节点；正式 Plan 发布并严格回读后，才发布本阶段任务并保留准确返回路径。严格读回并核对任务与本轮接受的 finding 一致，交付用户；零任务仍按公共合同留下真实完成结果。
+本 Skill 在正式 Plan 发布前暂存完整任务节点；正式 Plan 发布并严格回读后，才发布本阶段任务并保留返回的批次号。严格读回并核对任务与本轮接受的 finding 一致，交付用户；零任务仍按公共合同留下真实完成结果。
 
 <a id="pdr-17"></a>
 

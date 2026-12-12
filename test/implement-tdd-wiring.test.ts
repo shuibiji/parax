@@ -71,7 +71,7 @@ describe("implement to tdd wiring", () => {
     test("missing CASE preserves the earlier choice or uses classic TDD after engineering readiness", () => {
         for (const body of [claude(), codex()]) {
             const input = body.slice(body.indexOf("**Independent CASE**"), body.indexOf("**Design artifact handoff**"));
-            expect(input).toContain("`null` means both file and link are absent");
+            expect(input).toContain("`null` means both CASE record and link are absent");
             expect(input).toContain("If the user already chose Case first, hand back");
             expect(input).toContain("with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking");
             expect(input).toContain("no previous Case/TDD choice");

@@ -47,8 +47,8 @@ function flat(text: string): string {
 describe("shared project Plan discovery", () => {
     test("an explicit or carried exact path precedes default selection", () => {
         const text = flat(genPlanSelectionPolicy("required"));
-        const explicit = text.indexOf("user explicitly names a Plan path");
-        const listing = text.indexOf("if the user asks to list Plans, says the selected or carried Plan is not the right one, or asks for an older Plan, use the candidate-listing block below, even when this workflow already carries a path");
+        const explicit = text.indexOf("user explicitly names a Plan reference");
+        const listing = text.indexOf("if the user asks to list Plans, says the selected or carried Plan is not the right one, or asks for an older Plan, use the candidate-listing block below, even when this workflow already carries a reference");
         const carried = text.indexOf("already carries an exact `PLAN_FILE`");
         const selection = text.indexOf("PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
 
@@ -62,21 +62,21 @@ describe("shared project Plan discovery", () => {
 
     test("the default is the most recently modified canonical Plan on the branch, then in the project", () => {
         const text = genPlanSelectionPolicy("required");
-        expect(flat(text)).toContain("It selects the most recently modified canonical Plan for the current branch; when the branch has none, the most recently modified canonical Plan in the whole project. Equal modification times go to the later full path.");
-        expect(text).toContain('parax-slug.ts" branch');
+        expect(flat(text)).toContain("It selects the most recently modified canonical Plan for the current branch; when the branch has none, the most recently modified canonical Plan in the whole project. Equal update times go to the later Plan key.");
+        expect(text).toContain('parax-plan.ts" select-default');
         expect(text).toContain("read-published \"$PLAN_FILE\"");
-        expect(text).toContain("PLAN_SELECTED=%s");
+        expect(text).toContain("PLAN_SNAPSHOT=${_PLAN_RESULT");
     });
 
     test("a goal mismatch takes the no-plan exit instead of the candidate list", () => {
         expect(flat(genPlanSelectionPolicy("required"))).toContain("If they do not match, treat the result as `NO_PLAN` and follow the no-plan action above; do not open the candidate list.");
     });
 
-    test("listing requests show every parsed Plan and let the user choose", () => {
+    test("listing requests show every Plan summary and let the user choose", () => {
         const text = flat(genPlanSelectionPolicy("required"));
         expect(text).toContain("When step 2 applies, run this block once.");
-        expect(text).toContain("PLAN_CANDIDATE=%s");
-        expect(text).toContain("show each exact path with its parsed `planBase.sections.problemStatement` and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.");
+        expect(text).toContain('parax-plan.ts" list');
+        expect(text).toContain("show each exact reference with its parsed `planBase.sections.problemStatement` and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.");
         expect(text).toContain("Never choose a candidate by position, modification time, or `Supersedes`.");
     });
 
@@ -86,7 +86,7 @@ describe("shared project Plan discovery", () => {
         expect(text).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
         expect(text).toContain("set `PLAN_FILE` from its exact `planPath`");
         expect(text).toContain("use only its `body` and typed fields for this run");
-        expect(text).toContain("Do not reopen the durable file");
+        expect(text).toContain("Do not reopen the durable Plan");
         expect(text).toContain("rescan after selection");
         expect(text).toContain("use `Supersedes` to choose a Plan");
     });

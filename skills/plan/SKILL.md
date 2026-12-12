@@ -337,7 +337,7 @@ inform the discussion, but they are not Plan content by themselves.
 When a parent workflow borrows Plan, follow the scope it gave you:
 
 - **New Plan:** skip the already-run preamble and Phase 6. Confirm and publish the new Plan, then use its validated snapshot
-  for the applicable statistics, decision and learning steps. Return its exact path and full snapshot to the caller without selecting another Plan.
+  for the applicable statistics, decision and learning steps. Return its exact reference and full snapshot to the caller without selecting another Plan.
 - **Requirement clarification inside Plan Review or Autoplan:** keep the parent's `PLAN_FILE`, single
   `PLAN_TEMP` and latest strict snapshot. Use its clarification instructions for permissions, optional
   review, statistics and the complete candidate decision. Adoption updates that same revision with strict
@@ -394,12 +394,11 @@ the relevant code and inspect uncommitted changes. Establish, with direct eviden
 List the existing formal Plans for this project:
 
 ```bash
-setopt +o nomatch 2>/dev/null || true
-ls -t "${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$(bun "${PARAX_ROOT}/bin/parax-slug.ts")"/*--*-plan-*.md 2>/dev/null | LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' || true
+bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?
 ```
 
-When Plans exist, list their filenames from newest to oldest; each filename carries its branch and time.
-Show nothing when there are none. To inspect one, use `parax-plan.ts read-published "<exact-plan-path>"`.
+Show each `PLAN_CANDIDATE` reference, title and Problem Statement in the returned order, newest key first.
+Show nothing for `NO_PLAN`. To inspect one, use `parax-plan.ts read-published "<exact-plan-ref>"`.
 Report an invalid formal Plan; do not treat it as absent.
 
 _Prior learnings_: search this project's learnings:
@@ -624,7 +623,7 @@ verification condition to assemble the complete Plan content.
 ### Plan Fields
 
 The Skill assigns the accepted requirement content to the semantic fields below. TypeScript owns the
-formal path, filename, metadata, Markdown headings, heading order, and publication transaction.
+formal reference, readable key, metadata, Markdown headings, heading order, and publication transaction.
 
 | # | Field | Fixed heading | Content source |
 |---|-------|---------------|----------------|

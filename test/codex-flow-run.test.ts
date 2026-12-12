@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 Codex 正文的范围、门禁、账本和失败收尾命令
  */
+import {reviewDetails, projectRows, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -225,14 +226,14 @@ describe("Codex generated state commands", () => {
         const script = block(ENTRY, "## Ledger and Plan report").replace("<one JSON object containing type, status, gate, findings, findings_fixed>", input);
         const result = run(["bash", "-c", script]);
         expect(result.code, result.stderr).toBe(0);
-        const file = join(state, "projects", "codex-flow", "main-reviews.jsonl");
-        const record = JSON.parse(readFileSync(file, "utf8"));
+        const project = join(state, "projects", "codex-flow");
+        const record = JSON.parse(reviewDetails(project));
         expect(Object.keys(record)).toEqual(["type", "ts", "status", "commit", "gate", "findings", "findings_fixed"]);
         expect(record).toMatchObject(JSON.parse(input));
         const read = execute(ENTRY, "## Ledger and Plan report", {}, 1);
         expect(read.code, read.stderr).toBe(0);
         expect(JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!)).toEqual([record]);
-        writeFileSync(file, "broken\n");
+        projectRows(project, "UPDATE parax_reviews SET details_json = 'broken'");
         const broken = execute(ENTRY, "## Ledger and Plan report", {}, 1);
         expect(broken.code).not.toBe(0);
         expect(broken.stdout).toBe("");
@@ -266,7 +267,7 @@ describe("Codex Plan publication", () => {
         expect(empty.stdout).toBe("NO_PLAN\n");
         const snapshot = publishPlan();
         expect(basename(snapshot.planPath)).toMatch(/--main-plan-\d{8}-\d{6}\.md$/);
-        expect(snapshot.planPath).toStartWith(join(state, "projects", "codex-flow") + "/");
+        expect(snapshot.planPath).toStartWith("parax-plan://codex-flow/");
         expect(snapshot.body).not.toContain("## Approved Mockups");
         const selected = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main"});
         expect(selected.code, selected.stderr).toBe(0);
@@ -275,7 +276,7 @@ describe("Codex Plan publication", () => {
         expect(selectedSnapshot).toEqual(snapshot);
         expect(selectedSnapshot).toMatchObject({planBase: {title: "Review this task"}, failureModes: null,
             engFailureModes: null, implementationTasks: null, approvedMockups: []});
-        writeFileSync(snapshot.planPath, "invalid Plan\n");
+        projectRows(join(state, "projects", "codex-flow"), "UPDATE parax_plans SET title = ''");
         const broken = run(["bash", "-c", selection], {SLUG: "codex-flow", _BRANCH: "main"});
         expect(broken.code).not.toBe(0);
         expect(broken.stdout).not.toContain("PLAN_SELECTED=");
@@ -286,7 +287,11 @@ describe("Codex Plan publication", () => {
             const snapshot = publishPlan();
             const saved = withCase ? publishExistingCase(repo, env, snapshot.planPath) : null;
             const report = join(home, "report's body.md");
-            for (const finding of ["Initial advice", "Updated advice"]) {
+            /**
+             * 发布一版报告并核对独立用例
+             * @param finding 本轮评审意见
+             */
+            function publishReport(finding: string) {
                 const body = [
                     "| Review | Trigger | Why | Runs | Status | Findings |",
                     "|---|---|---|---|---|---|",
@@ -316,9 +321,11 @@ describe("Codex Plan publication", () => {
                 expect(current.body).toContain(finding);
                 if (saved) {
                     expect(current.body).toContain(`[${basename(saved.path)}](${saved.path})`);
-                    expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
+                    expect(projectRows(join(state, "projects", "codex-flow"), "SELECT content FROM parax_cases")[0]!.content).toBe(saved.body);
                 }
             }
+            publishReport("Initial advice");
+            publishReport("Updated advice");
         });
     }
 
@@ -333,7 +340,7 @@ describe("Codex Plan publication", () => {
         const result = execute(ENTRY, "### Write to the plan file", {...values, PLAN_TEMP: revision}, 1);
         expect(result.code).not.toBe(0);
         expect(result.stdout).not.toContain("REVIEW_REPORT_PUBLISHED=");
-        expect(readFileSync(snapshot.planPath, "utf8")).toBe(snapshot.body);
+        expect(planBody(join(state, "projects", "codex-flow"), snapshot.planPath)).toBe(snapshot.body);
         expect(existsSync(report)).toBe(true);
         expect(existsSync(revision)).toBe(true);
     });

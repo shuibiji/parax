@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证设计成品的十字段结构、源码回读和本轮迭代
  */
+import {projectRows, seedPlan} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, setSystemTime, spyOn, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -101,8 +102,7 @@ describe("finalized design", () => {
         const fx = fixture();
         const png = join(fx.root, "selected.png");
         writeFileSync(png, PNG);
-        const plan = join(fx.root, "selected-plan.md");
-        writeFileSync(plan, "# Selected Plan\n\nActual task\n");
+        const plan = seedPlan(join(fx.stateRoot, "projects", "owner-repo"), "tester--main-plan-20260822-120000.md", "# Plan: Actual task\n");
         for (const sources of [
             {mode: "approved-mockup", source_mockup: png, source_plan: null},
             {mode: "approved-mockup", source_mockup: png, source_plan: plan},
@@ -118,12 +118,12 @@ describe("finalized design", () => {
     test("reads and evolves the saved source after its historical references are removed", () => {
         const fx = fixture();
         const png = join(fx.root, "reference.png");
-        const plan = join(fx.root, "plan.md");
+        const project = join(fx.stateRoot, "projects", "owner-repo");
+        const plan = seedPlan(project, "tester--main-plan-20260822-120000.md", "# Plan: Selected\n");
         writeFileSync(png, PNG);
-        writeFileSync(plan, "# Selected Plan\n");
         const initial = writeFinalizedDesign({...fx, input: {...fx.input, mode: "approved-mockup", source_mockup: png, source_plan: plan}});
         rmSync(png);
-        rmSync(plan);
+        projectRows(project, "UPDATE parax_plans SET deleted_at = updated_at");
         writeFileSync(initial.metadata.html_file, "<main>User edit</main>");
         const prior = readFinalizedDesign(fx.designDir);
         expect(prior).toEqual({...initial, content: "<main>User edit</main>"});
@@ -155,6 +155,9 @@ describe("finalized design", () => {
 
     test("rejects invalid fields, source modes and mismatched formats before writing", () => {
         const fx = fixture("dashboard-wide");
+        expect(() => writeFinalizedDesign({...fx, input: {
+            ...fx.input, mode: "plan-driven", source_plan: "parax-plan://owner-repo/tester-main-plan-20260825-100000.md",
+        }})).toThrow("invalid finalized source_plan");
         for (const patch of [
             {mode: "approved-mockup"}, {mode: "plan-driven"}, {iterations: -1}, {iterations: 0.5},
             {framework: "constructor"}, {framework: "react"}, {screen: "dashboard"},

@@ -2,13 +2,15 @@
  * @fileoverview 恢复当前项目的检查点、方向文档、分支评审行数和有效决定
  */
 import {spawnSync} from "node:child_process";
-import {readdirSync, readFileSync, statSync} from "node:fs";
+import {readdirSync} from "node:fs";
 import {join} from "node:path";
 import {contextCheckpointDirectory, readContextCheckpoint} from "../lib/context-checkpoint.ts";
 import {decisionPaths, filterByScope, readActive} from "../lib/decision-log.ts";
-import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
+import {countBranchReviews} from "./parax-review-log.ts";
+import {listRecentPlanDirections} from "./parax-plan-direction.ts";
 import {datamarkRows} from "./parax-decision.ts";
-import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch} from "./parax-slug.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 /**
  * 列出直属项，目录缺席时按空目录处理
@@ -50,54 +52,16 @@ function checkpoint(slug: string): number {
 }
 
 /**
- * 输出主目录和归档目录中最近的三份方向文档
- * @param slug 项目标识
+ * 输出最近三份方向的编号
+ * @param slug 项目代号
  */
 function directions(slug: string): number {
-    const root = join(paraxStateRoot(), "projects", slug, "plan-directions");
-    const files: {path: string; time: number}[] = [];
-    let failed = false;
-    for (const dir of [root, join(root, "archive")]) {
-        try {
-            for (const entry of entries(dir)) {
-                if (entry.isFile() && entry.name.endsWith(".md")) {
-                    const path = join(dir, entry.name);
-                    try {
-                        files.push({path, time: statSync(path).mtimeMs});
-                    } catch (error) {
-                        failed = true;
-                        console.error((error as Error).message);
-                    }
-                }
-            }
-        } catch (error) {
-            failed = true;
-            console.error((error as Error).message);
-        }
-    }
-    if (files.length || !failed) {
-        console.log(`Direction files: ${JSON.stringify(files.sort((a, b) => b.time - a.time).slice(0, 3).map((file) => file.path))}`);
-    }
-    return failed ? 1 : 0;
-}
-
-/**
- * 数出当前具名分支评审文件中的换行符
- * @param slug 项目标识
- * @param branch 具名分支，游离或无仓库时为空
- */
-function reviewLines(slug: string, branch: string): number {
-    if (!branch) {
-        return 0;
-    }
-    const path = join(collaborationPaths(process.cwd(), slug).reviewDir, `${sanitizeBranch(branch)}-reviews.jsonl`);
     try {
-        return readFileSync(path).reduce((count, byte) => count + Number(byte === 0x0a), 0);
+        console.log(`Direction files: ${JSON.stringify(listRecentPlanDirections(slug))}`);
+        return 0;
     } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return 0;
-        }
-        throw new Error(`${path}: ${(error as Error).message}`);
+        console.error((error as Error).message);
+        return 1;
     }
 }
 
@@ -142,7 +106,7 @@ function main(): number {
         const named = git.status === 0 ? git.stdout.trim() : "";
         branch = git.status === 0 ? named || "HEAD" : undefined;
         try {
-            console.log(`Review file lines: ${reviewLines(slug, named)}`);
+            console.log(`Review file lines: ${countBranchReviews(slug, named)}`);
         } catch (error) {
             console.error((error as Error).message);
             code = 1;

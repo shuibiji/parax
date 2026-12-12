@@ -51,12 +51,12 @@ Show actual paths, confirmed requirement changes, checked coverage, this phase's
 
 {{PLAN_FILE_REVIEW_REPORT}}
 
-Check the strictly read-back Plan's final `## PARAX REVIEW REPORT` and its `Plan Case Review` row: Findings includes the actual CASE filename linked to the exact absolute path. Show the dashboard from that same render, never generate a second one for the report.
+Check the strictly read-back Plan's final `## PARAX REVIEW REPORT` and its `Plan Case Review` row: Findings includes the Plan key linked to its exact CASE reference. Show the dashboard from that same render, never generate a second one for the report.
 
 {{CAPTURE_LEARNINGS}}
 
 ### Handoff
 
-Give the exact published Plan, verified CASE and phase tasks paths, findings, unresolved behavior and independent-review limits. If a learning write fails, state its error and continue handoff. Implement consumes the behavior contract; Engineering reads the entire existing CASE, validates it with `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"`, then uses applicable behaviors. `/parax:case-review` is an optional recheck after handoff. This review did not implement the application, run its tests, approve images or change shipping gates.
+Give the exact published Plan, verified CASE reference and phase task run ID, findings, unresolved behavior and independent-review limits. If a learning write fails, state its error and continue handoff. Implement consumes the behavior contract; Engineering reads the entire existing CASE, validates it with `bun "${PARAX_ROOT}/bin/parax-case-validate.ts" "$PLAN_FILE"`, then uses applicable behaviors. `/parax:case-review` is an optional recheck after handoff. This review did not implement the application, run its tests, approve images or change shipping gates.
 
 If an earlier Engineering review and its QA checklist predate a material behavior or scope change, explain what now needs review. Formatting alone does not warrant a rerun. With `skip_eng_review=false`, ask whether to run `/parax:plan-eng-review` with the exact inputs or finish here; wait for an answer. With `skip_eng_review=true`, omit Engineering. Honor an existing explicit choice without asking again; with no remaining choice, explain completion. Return to the section self-check and exit check before giving the chosen command.

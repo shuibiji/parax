@@ -33,7 +33,7 @@ Run at most three review rounds. After each usable response:
    two consecutive rounds report the same unresolved issue, or this is the third round. Apply accepted corrections to the
    fields they affect. If the loop ends, also list any remaining issues in \`reviewerConcerns\`.
 4. If the content changed, use the host's file editor to update the complete semantic JSON once, run the same
-   \`parax-plan-direction.ts write\` command, and strictly read the returned path. Otherwise keep the
+   \`parax-plan-direction.ts write\` command, and strictly read the returned direction ID. Otherwise keep the
    last strict readback. Dispatch another reviewer only if the loop continues, using the updated content.
 
 \`## Reviewer Concerns\` appears only when the final issue list is non-empty. A failed, timed-out,
@@ -72,8 +72,7 @@ else
 fi
 \`\`\`
 
-TypeScript generates \`skill\`, \`ts\`, and the Plan basename, appends a private JSONL record to
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl\`, and strictly reads it back.
+TypeScript generates \`skill\`, \`ts\`, and the Plan basename, adds one \`spec-review\` row to the project \`parax_reviews\` table and returns its \`record\`.
 This statistic never includes \`via\`. This write is best-effort. If the writer fails, report its error,
 keep the input, and continue without automatically retrying the write.`;
 }
@@ -100,9 +99,8 @@ bun "\${PARAX_ROOT}/bin/parax-plan-direction.ts" archive-candidates || exit $?
 
 A candidate is eligible only when it is older than 30 days or its recorded branch is merged or deleted.
 The command only lists candidates. Present each candidate and its reasons through a separate
-AskUserQuestion. Run \`parax-plan-direction.ts archive "<exact-path>"\` only after the user explicitly
-approves that exact move. Never archive automatically, delete an artifact, or overwrite an existing
-same-name file in \`archive/\`.
+AskUserQuestion. Run \`parax-plan-direction.ts archive "<direction-id>"\` only after the user explicitly
+approves that direction ID. Never archive automatically, delete a direction, or overwrite an archived direction.
 
 Derive \`featureSlug\` from the feature in the Plan under review. Reuse that slug when updating the same feature.
 Create one complete semantic JSON object with the host's file editor in a unique file under
@@ -147,16 +145,15 @@ PLAN_DIRECTION=\${PLAN_DIRECTION_LINE#PLAN_DIRECTION=}
 bun "\${PARAX_ROOT}/bin/parax-plan-direction.ts" read "$PLAN_DIRECTION" || exit $?
 \`\`\`
 
-TypeScript generates the date, current Branch, Repo, Mode display, fixed Markdown, and exact path under
-\`\${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/plan-directions/\`. Rewriting the same feature slug
-on the same day atomically replaces that active file; a later date creates a new file and preserves
-history. Retain the writer's exact \`PLAN_DIRECTION\` path for this run. To read a previous direction
-at an exact path, including an archive path returned by \`PLAN_DIRECTION_ARCHIVED\`, run
-\`parax-plan-direction.ts read <path>\` directly for the full Markdown. If no path was supplied, use
+TypeScript generates the date, current Branch, Repo, Mode display, fixed Markdown, and a direction ID in \`parax_plan_directions\`. Rewriting the same feature slug
+on the same day updates that active row; a later date creates a new row and preserves
+history. Retain the writer's exact \`PLAN_DIRECTION\` ID for this run. To read a previous direction
+by ID, including an archive ID returned by \`PLAN_DIRECTION_ARCHIVED\`, run
+\`parax-plan-direction.ts read <id>\` directly for the full Markdown. If no ID was supplied, use
 \`parax-plan-direction.ts latest\` to find the newest active direction matching the current Repo and
-Branch. For \`PLAN_DIRECTION=<path>\`, run \`parax-plan-direction.ts read <path>\` on that path. For
+Branch. For \`PLAN_DIRECTION=<id>\`, run \`parax-plan-direction.ts read <id>\` with that ID. For
 \`PLAN_DIRECTION=none\`, continue without a direction document.
-Do not reconstruct the path, add a Plan field, bind the artifact one-to-one to \`PLAN_FILE\`, or copy it
+Do not reconstruct the ID, add a Plan field, bind the artifact one-to-one to \`PLAN_FILE\`, or copy it
 to the repository. Remove \`PLAN_DIRECTION_INPUT\` only after the final write and strict read succeed.
 
 If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps

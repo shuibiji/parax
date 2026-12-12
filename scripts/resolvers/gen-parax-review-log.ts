@@ -134,8 +134,7 @@ the ParaX state root (\`\${PARAX_STATE_ROOT:-$HOME/.parax}/\`, user state, not p
 the preamble's own state writes. The Review Status dashboard and downstream steps that check
 whether this review ran use this record.
 
-${caseReview ? `After publishing the independent CASE, Plan and phase tasks, use this existing single-row writer. ${todoTiming} Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.\n\n` : ""}Persist the review record before the dashboard and report. The write lands in the current
-branch's JSONL file; \`read\` later merges plan-bound rows from every branch log so this evidence
+${caseReview ? `After publishing the independent CASE, Plan and phase tasks, use this existing single-row writer. ${todoTiming} Case evidence does not grant Ship clearance and has no design score, engineering mode or nested batch object. Under Autoplan, the parent performs this separate write after final approval; it is not a sixth write-autoplan object.\n\n` : ""}Persist the review record before the dashboard and report. The write records the current branch in \`parax_reviews\` in the project \`index.db\`. \`read\` excludes \`spec-review\` metrics and merges plan-bound rows from every branch so this evidence
 continues to match the selected project plan after a branch switch.
 
 \`\`\`bash

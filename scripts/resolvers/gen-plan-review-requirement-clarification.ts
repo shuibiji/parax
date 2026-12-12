@@ -53,7 +53,7 @@ was reviewed. Report the actual limitation and retain outstanding concerns.
 
 When this Spec Review loop ends, before the candidate decision, record its results once if at least one
 round was usable and all five metrics are known. Use the loaded Plan's \`parax-spec-review.ts write plan\`
-step with the exact current \`PLAN_FILE\`; the record stores its filename. Use the actual number of usable
+step with the exact current \`PLAN_FILE\`; the record stores its Plan key. Use the actual number of usable
 rounds and distinct issues found, fixed and remaining, and the most recent integer score from 1 to 10.
 If a required value is missing, skip the statistic without requesting another review. If staging or writing
 fails, report the actual error, keep any available input and diagnostic, and continue without an automatic retry.

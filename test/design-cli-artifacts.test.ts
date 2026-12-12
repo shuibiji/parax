@@ -79,13 +79,13 @@ describe("design artifact CLI", () => {
         const input = join(fx.root, "source.json");
         const staged = join(fx.root, "page.html");
         writeFileSync(staged, "<main>Queue</main>");
-        const project = dirname(dirname(designDir));
         const name = "tester--main-plan-20260822-120000.md";
-        for (const source of [join(fx.root, name), join(project, "notes.md"), join(project, name)]) {
+        const selected = `parax-plan://owner-repo/${name}`;
+        for (const source of [join(fx.root, name), `parax-plan://other/${name}`, "parax-plan://owner-repo/notes.md", selected]) {
             writeFileSync(input, JSON.stringify({source_plan: source, source_mockup: null, mode: "plan-driven",
                 framework: "vanilla", iterations: 0, pretext_tier: "Simple layout", screen: "queue"}));
             const child = Bun.spawnSync([process.execPath, CLI, "finalized", "write", designDir, input, staged], {cwd: fx.root, env: fx.env});
-            if (source === join(project, name)) {
+            if (source === selected) {
                 expect(child.exitCode, child.stderr.toString()).toBe(0);
                 expect(JSON.parse(child.stdout.toString()).metadata.source_plan).toBe(source);
             } else {

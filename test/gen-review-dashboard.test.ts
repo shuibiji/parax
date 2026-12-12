@@ -11,12 +11,12 @@ import {genReviewDashboard} from "../scripts/resolvers/gen-review-dashboard.ts";
 describe("gen-review-dashboard", () => {
     test("generic CASE checks use the actual independent body and current visual targets", () => {
         const output = genReviewDashboard("ship");
-        expect(output).toContain("<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md");
-        expect(output).toContain("Replace only the trailing Plan artifact type");
-        expect(output).toContain("not occurrences in the user or branch name");
+        expect(output).toContain("parax-case://<slug>/<plan_key>");
+        expect(output).toContain("with the selected Plan key, complete body and project slug");
+        expect(output).toContain("Use the returned `parax-case://<slug>/<plan_key>` reference verbatim");
         expect(output).not.toContain("cases/<plan-stem>/CASE.md");
         expect(output).toContain("Use an existing CASE even if the report does not link to it yet.");
-        expect(output).toContain("both file and reference absent");
+        expect(output).toContain("both record and reference absent");
         expect(output).toContain("Validate the actual full body");
         expect(output).toContain("checkCaseShape");
         expect(output).toContain("checkCaseVisualTargets");
@@ -38,7 +38,7 @@ describe("gen-review-dashboard", () => {
         expect(output).toMatch(/filters out[^.]*older than seven days/);
         expect(output).toMatch(/five-column Dashboard[^.]*`skip_eng_review`/);
         expect(output).toMatch(/`autoplan-voices`[^.]*`design-outside-voices`[^.]*do not feed[^.]*Dashboard[^.]*Report[^.]*gates/);
-        expect(output).toMatch(/Do not parse JSONL[^.]*counts[^.]*another HEAD[^.]*rebuild the Dashboard/);
+        expect(output).toMatch(/Do not query the database directly[^.]*counts[^.]*another HEAD[^.]*rebuild the Dashboard/);
     });
     test("planning output regenerates when the inputs change", () => {
         const output = genReviewDashboard("plan-review").replace(/\s+/g, " ");

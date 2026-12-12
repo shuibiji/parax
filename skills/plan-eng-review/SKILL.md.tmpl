@@ -87,7 +87,7 @@ if (found) {
 console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE"
 ```
 
-Only `null` means both file and report link are absent: proceed without BDD. Otherwise retain the returned `path` as `CASE_FILE` and read the full validated `body` before deciding applicability.
+Only `null` means both record and report link are absent: proceed without BDD. Otherwise retain the returned `path` as `CASE_FILE` and read the full validated `body` before deciding applicability.
 
 For a broken link, unreadable or invalid CASE, report the actual diagnostic, stop the dependent analysis and continue independent checks. Use applicable validated behavior in Architecture, Tests and the checklist. If it conflicts with the Plan, surface the specific discrepancy; do not infer completion, modify CASE or count scenarios as implemented tests. For an uncontracted business conflict, stop and ask the user. If `planBase.supersedes` names an earlier Plan, strictly `read-published` that sibling for background only. Report its actual read error and continue with the current Plan.
 

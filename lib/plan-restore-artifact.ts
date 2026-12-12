@@ -1,11 +1,53 @@
 /**
- * @fileoverview 定义 Autoplan 恢复点 Markdown 的固定结构和严格解析
+ * @fileoverview 保存和读取绑定正式方案的自动规划恢复点
  */
+import {newId, parsePlanRef, utcNow, type PlanRestoreRow} from "./db";
+import {checkPlanArtifactShape, parsePlanArtifact, planRow, readPlanning, readPlanRow, storedSnapshot, writePlanning} from "./plan-artifact.ts";
 
-import {checkPlanArtifactShape} from "./plan-artifact.ts";
+/**
+ * 在同一事务内捕获当前正式正文
+ * @param root 状态根目录
+ * @param ref 正式方案引用
+ * @param branch 当前分支
+ * @param commit 完整提交号或未知标志
+ */
+export function captureRestore(root: string, ref: string, branch: string, commit: string): string {
+    const {slug, planKey} = parsePlanRef(ref);
+    readPlanRow(root, slug, planKey);
+    return writePlanning(root, slug, (db, projectId, user, machine) => {
+        const plan = planRow(db, projectId, planKey);
+        const id = newId();
+        const now = utcNow();
+        db.run(`INSERT INTO parax_plan_restores
+            (id, created_by, created_at, updated_by, updated_at, machine_id, project_id,
+             plan_id, branch, commit_sha, captured_at, original_plan) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [id, user, now, user, now, machine, projectId, plan.id, branch, commit, now, storedSnapshot(slug, plan).body]);
+        return id;
+    });
+}
 
-// Autoplan 恢复点固定文件名
-const PLAN_RESTORE_FILE_PATTERN = /^(.+)-autoplan-restore-(\d{8})-(\d{6})\.md$/;
+/**
+ * 按恢复点主键读回原文并核对所属方案
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param id 恢复点主键
+ * @param key 暂存方案的编号
+ */
+export function readRestore(root: string, slug: string, id: string, key?: string) {
+    const row = readPlanning(root, slug, (db, projectId) => db.query<PlanRestoreRow & {plan_key: string}, [string, string]>(`
+        SELECT r.*, p.plan_key FROM parax_plan_restores r JOIN parax_plans p ON p.id = r.plan_id AND p.project_id = r.project_id
+        WHERE r.project_id = ? AND r.id = ? AND r.deleted_at IS NULL AND p.deleted_at IS NULL`).get(projectId, id));
+    if (!row) {
+        throw new Error("PLAN: INVALID_RESTORE_POINT_PATH");
+    }
+    if (key && key !== row.plan_key) {
+        throw new Error("PLAN: RESTORE_POINT_MISMATCH");
+    }
+    parsePlanArtifact(row.original_plan);
+    return {restorePath: id, captured: row.captured_at.replace(/\.\d{3}Z$/, "Z"), branch: row.branch,
+        commit: row.commit_sha, originalPlan: row.original_plan};
+}
+
 // 恢复点固定重跑说明
 const RERUN_INSTRUCTIONS = [
     "## Re-run Instructions",
@@ -23,42 +65,6 @@ export interface PlanRestoreArtifact {
     branch: string;
     commit: string;
     originalPlan: string;
-}
-
-/**
- * 严格解析恢复点文件名
- * @param filename 文件名
- * @returns 安全分支或空值
- */
-export function parsePlanRestoreFilename(
-    filename: string,
-): {branch: string} | null {
-    const match = PLAN_RESTORE_FILE_PATTERN.exec(filename);
-    if (!match) {
-        return null;
-    }
-    const date = match[2]!;
-    const time = match[3]!;
-    const parsed = new Date(
-        Number(date.slice(0, 4)),
-        Number(date.slice(4, 6)) - 1,
-        Number(date.slice(6, 8)),
-        Number(time.slice(0, 2)),
-        Number(time.slice(2, 4)),
-        Number(time.slice(4, 6)),
-    );
-    const canonical = [
-        String(parsed.getFullYear()).padStart(4, "0"),
-        String(parsed.getMonth() + 1).padStart(2, "0"),
-        String(parsed.getDate()).padStart(2, "0"),
-        "-",
-        String(parsed.getHours()).padStart(2, "0"),
-        String(parsed.getMinutes()).padStart(2, "0"),
-        String(parsed.getSeconds()).padStart(2, "0"),
-    ].join("");
-    return canonical === `${date}-${time}`
-        ? {branch: match[1]!}
-        : null;
 }
 
 /**
@@ -103,30 +109,6 @@ function checkOriginalPlan(body: string): void {
     if (problems.length > 0) {
         throw new Error(`Plan restore original Plan is invalid: ${problems.join("; ")}`);
     }
-}
-
-/**
- * 渲染规范 Autoplan 恢复点
- * @param artifact 恢复点语义和原始计划
- * @returns LF 结尾的固定 Markdown
- */
-export function renderPlanRestoreArtifact(artifact: PlanRestoreArtifact): string {
-    const captured = capturedTimestamp(artifact.captured);
-    const branch = metadataValue(artifact.branch, "branch");
-    const commit = metadataValue(artifact.commit, "commit");
-    if (commit !== "unknown" && !/^[a-f0-9]{40}$/.test(commit)) {
-        throw new Error("Plan restore commit must be a full commit or unknown");
-    }
-    checkOriginalPlan(artifact.originalPlan);
-    return [
-        "# /autoplan Restore Point",
-        `Captured: ${captured} | Branch: ${branch} | Commit: ${commit}`,
-        "",
-        RERUN_INSTRUCTIONS,
-        "",
-        "## Original Plan State",
-        artifact.originalPlan,
-    ].join("\n");
 }
 
 /**

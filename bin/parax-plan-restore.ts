@@ -3,21 +3,11 @@
  * @fileoverview 捕获并严格读取 Autoplan 恢复点 Markdown
  */
 
-import {existsSync, readFileSync} from "node:fs";
-import {basename, dirname, join, resolve} from "node:path";
-
-import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
-import {PLAN_FILE_PATTERN} from "../lib/plan-artifact.ts";
-import {
-    parsePlanRestoreArtifact,
-    parsePlanRestoreFilename,
-    renderPlanRestoreArtifact,
-} from "../lib/plan-restore-artifact.ts";
-import {collaborationPaths} from "../lib/project-settings.ts";
-import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch} from "./parax-slug.ts";
-
-// 同一秒发生文件名冲突时的最大分配次数
-const ALLOCATION_ATTEMPTS = 60;
+import {resolve} from "node:path";
+import {captureRestore, readRestore} from "../lib/plan-restore-artifact.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
+import {validateExistingPlanPath} from "./parax-plan.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 /**
  * 读取 Git 命令输出
@@ -50,126 +40,6 @@ function repositoryRoot(): string {
 }
 
 /**
- * 返回当前项目的规范产物目录
- * @param root 仓库根目录
- * @returns SLUG 项目目录
- */
-function projectDirectory(root: string): string {
-    assertAbsoluteStateRoot();
-    return resolve(collaborationPaths(root, deriveSlug()).planDir);
-}
-
-/**
- * 校验计划路径属于当前项目
- * @param rawPath 待检查路径
- * @param directory 当前项目目录
- * @returns 规范计划路径
- */
-function validatePlanPath(rawPath: string, directory: string): string {
-    const planPath = resolve(rawPath);
-    if (
-        dirname(planPath) !== directory
-        || !PLAN_FILE_PATTERN.test(basename(planPath))
-        || !existsSync(planPath)
-    ) {
-        throw new Error("AUTOPLAN_RESTORE: INVALID_PLAN_PATH");
-    }
-    return planPath;
-}
-
-/**
- * 将时间转换为恢复点文件名使用的本地时间戳
- * @param value 时间值
- * @returns 十四位时间戳
- */
-function localTimestamp(value: Date): string {
-    const year = String(value.getFullYear()).padStart(4, "0");
-    const month = String(value.getMonth() + 1).padStart(2, "0");
-    const day = String(value.getDate()).padStart(2, "0");
-    const hours = String(value.getHours()).padStart(2, "0");
-    const minutes = String(value.getMinutes()).padStart(2, "0");
-    const seconds = String(value.getSeconds()).padStart(2, "0");
-    return `${year}${month}${day}-${hours}${minutes}${seconds}`;
-}
-
-/**
- * 返回秒级 UTC 时间
- * @param value 时间值
- * @returns ISO 8601 时间
- */
-function capturedTimestamp(value: Date): string {
-    return value.toISOString().replace(/\.\d{3}Z$/, "Z");
-}
-
-/**
- * 严格读取规范恢复点
- * @param rawPath 恢复点路径
- * @param directory 当前项目目录
- * @returns 解析结果和规范路径
- */
-function readRestore(rawPath: string, directory: string) {
-    const path = resolve(rawPath);
-    if (dirname(path) !== directory) {
-        throw new Error("AUTOPLAN_RESTORE: INVALID_RESTORE_PATH");
-    }
-    const filename = parsePlanRestoreFilename(basename(path));
-    if (!filename) {
-        throw new Error("AUTOPLAN_RESTORE: INVALID_RESTORE_FILENAME");
-    }
-    const artifact = parsePlanRestoreArtifact(readFileSync(path, "utf8"));
-    if (sanitizeBranch(artifact.branch) !== filename.branch) {
-        throw new Error("AUTOPLAN_RESTORE: BRANCH_FILENAME_MISMATCH");
-    }
-    return {path, ...artifact};
-}
-
-/**
- * 分配未占用的恢复点文件名
- * @param directory 当前项目目录
- * @param branchSafe 安全分支名
- * @param now 当前时间
- * @returns 恢复点路径
- */
-function allocateRestore(directory: string, branchSafe: string, now: Date): string {
-    for (let attempt = 0; attempt < ALLOCATION_ATTEMPTS; attempt++) {
-        const stamp = localTimestamp(new Date(now.getTime() + attempt * 1_000));
-        const path = join(directory, `${branchSafe}-autoplan-restore-${stamp}.md`);
-        if (!existsSync(path)) {
-            return path;
-        }
-    }
-    throw new Error("AUTOPLAN_RESTORE: FILENAME_COLLISION");
-}
-
-/**
- * 捕获一个不可变恢复点
- * @param planPath 规范计划路径
- * @param root 仓库根目录
- * @param directory 当前项目目录
- * @returns 已发布恢复点路径
- */
-function captureRestore(planPath: string, root: string, directory: string): string {
-    const branch = gitOutput(["branch", "--show-current"], root);
-    if (!branch) {
-        throw new Error("AUTOPLAN_RESTORE: DETACHED_HEAD");
-    }
-    const commitValue = gitOutput(["rev-parse", "HEAD"], root) || "";
-    const commit = /^[a-f0-9]{40}$/.test(commitValue) ? commitValue : "unknown";
-    const now = new Date();
-    const content = renderPlanRestoreArtifact({
-        captured: capturedTimestamp(now),
-        branch,
-        commit,
-        originalPlan: readFileSync(planPath, "utf8"),
-    });
-    return withFileLock(join(directory, ".autoplan-restore"), "parax autoplan restore capture", () => {
-        const path = allocateRestore(directory, sanitizeBranch(branch), now);
-        writeFileAtomic(path, content);
-        return path;
-    });
-}
-
-/**
  * 执行恢复点命令
  * @param argv 命令参数
  * @returns 进程退出码
@@ -177,25 +47,23 @@ function captureRestore(planPath: string, root: string, directory: string): stri
 function dispatch(argv: readonly string[]): number {
     try {
         const root = repositoryRoot();
-        const directory = projectDirectory(root);
+        assertAbsoluteStateRoot();
         if (argv[0] === "capture" && argv.length === 2) {
-            const planPath = validatePlanPath(argv[1]!, directory);
-            const restorePath = captureRestore(planPath, root, directory);
-            process.stdout.write(`RESTORE_FILE=${restorePath}\n`);
+            const plan = validateExistingPlanPath(argv[1]!);
+            const branch = gitOutput(["branch", "--show-current"], root);
+            if (!branch) {
+                throw new Error("AUTOPLAN_RESTORE: DETACHED_HEAD");
+            }
+            const commit = gitOutput(["rev-parse", "--verify", "HEAD"], root) || "unknown";
+            process.stdout.write(`RESTORE_FILE=${captureRestore(paraxStateRoot(), plan, branch, commit)}\n`);
             return 0;
         }
         if (argv[0] === "read" && argv.length === 2) {
-            const restored = readRestore(argv[1]!, directory);
-            process.stdout.write(`${JSON.stringify({
-                restorePath: restored.path,
-                captured: restored.captured,
-                branch: restored.branch,
-                commit: restored.commit,
-                originalPlan: restored.originalPlan,
-            })}\n`);
+            const restored = readRestore(paraxStateRoot(), deriveSlug(process.cwd(), false), argv[1]!);
+            process.stdout.write(`${JSON.stringify(restored)}\n`);
             return 0;
         }
-        process.stderr.write("Usage: parax-plan-restore <capture <plan.md> | read <restore.md>>\n");
+        process.stderr.write("Usage: parax-plan-restore <capture <plan-ref> | read <restore-id>>\n");
         return 1;
     } catch (error) {
         process.stderr.write(`parax-plan-restore: ${(error as Error).message}\n`);

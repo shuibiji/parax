@@ -105,7 +105,7 @@ console.log(JSON.stringify(found));' "${PARAX_ROOT}" "$PLAN_FILE" || exit $?
 ```
 
    - On a reader error (wrong link, missing linked file, unreadable file), report the original diagnostic and stop dependent implementation. Do not substitute another file or treat the error as absence.
-   - `null` means both file and link are absent. If the user already chose Case first, hand back to `/parax-plan-case-review`. Otherwise, with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking, including the first independent invocation with a selected Plan and no previous Case/TDD choice.
+   - `null` means both CASE record and link are absent. If the user already chose Case first, hand back to `/parax-plan-case-review`. Otherwise, with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking, including the first independent invocation with a selected Plan and no previous Case/TDD choice.
    - For a found CASE, run this single-argument validator on the **formal Plan**, so it checks the full CASE against every approved image in that Plan, including unavailable images:
 
 ```bash

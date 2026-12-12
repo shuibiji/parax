@@ -79,7 +79,7 @@ bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" capture "$PLAN_FILE" || exit $?
 # PARAX_AUTOPLAN_RESTORE_CAPTURE_END
 ```
 
-Keep the actual `RESTORE_FILE`. This immutable manual-recovery record preserves the original Plan only; it does not undo CASE, image, task or ledger changes. Verify the returned path, branch and original Plan, then bind the restore point to this revision:
+Keep the exact restore ID in `RESTORE_FILE`. This immutable manual-recovery record preserves the original Plan only; it does not undo CASE, image, task or ledger changes. Verify the returned path, branch and original Plan, then bind the restore point to this revision:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-plan-restore.ts" read "$RESTORE_FILE" || exit $?
@@ -98,7 +98,7 @@ Read project instructions, recent commits, changes against `BASE_BRANCH`, releva
 
 Read the full generated `${PARAX_ROOT}/skills/plan-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-design-review/SKILL.md`, `${PARAX_ROOT}/skills/plan-case-review/SKILL.md` and `${PARAX_ROOT}/skills/plan-eng-review/SKILL.md` for their inline steps. Follow the generated section index and read each applicable Section in full at its step, or execute its inline body on the other host. For no UI, use the Phase 2 reference route below. Do not run optional Case Review, Consultation, Shotgun or downstream implementation.
 
-Keep the phase investigation, counter-evidence, substantive decisions, checks, node writers, required outputs and task staging. Each phase returns its own `IMPLEMENTATION_TASKS_INPUT`, including a genuine zero-task result. Save each path separately before the next phase overwrites the shared task node. Do not repeat standalone preambles, Plan selection/preparation/publication, phase JSONL publication, TODO adds, final records, dashboard/report, next-skill handoff or exit.
+Keep the phase investigation, counter-evidence, substantive decisions, checks, node writers, required outputs and task staging. Each phase returns its own `IMPLEMENTATION_TASKS_INPUT`, including a genuine zero-task result. Save each path separately before the next phase overwrites the shared task node. Do not repeat standalone preambles, Plan selection/preparation/publication, phase task publication, TODO adds, final records, dashboard/report, next-skill handoff or exit.
 
 {{AUTOPLAN_VOICE_RULES:outside-skip}}
 
@@ -130,11 +130,11 @@ With UI, run Focus and PDR's visual workflow. Choose within each group from the 
 
 ## Phase 2.5 — plan-case-review (inline)
 
-Run the complete Plan Case Review in its inline mode, using the latest shared Plan and this run's retained requirement and applicable design inputs. Use their contents, not the standalone historical aggregation. Read the actual CASE for this exact formal Plan. Reuse unchanged, applicable text after checking it. Only a missing file with no report link starts a new CASE; a broken link, wrong ownership or unreadable file stops dependent work. A readable malformed file goes through the preparation decisions. Use the complete BDD Skill. No defined behavior means no placeholder and no dependent Engineering or publication.
+Run the complete Plan Case Review in its inline mode, using the latest shared Plan and this run's retained requirement and applicable design inputs. Use their contents, not the standalone historical aggregation. Read the actual CASE for this exact formal Plan. Reuse unchanged, applicable text after checking it. Only a missing CASE record with no report link starts a new CASE; a broken link, wrong ownership or unreadable file stops dependent work. A readable malformed file goes through the preparation decisions. Use the complete BDD Skill. No defined behavior means no placeholder and no dependent Engineering or publication.
 
-Apply authorized changes to Case-owned Plan fields first and strictly read them back. Use `savePlanCase` for every applicable CASE, including unchanged text with the original CASE path as input. Reread and recheck the actual same-path file against the returned body. Check the complete approved image list against its actual visual targets. Run counter-evidence and the Case independent review on that actual file, followed by the entire review Section, including Anti Shortcut, Learning, structure, coverage, semantics and all usable findings. Apply authorized corrections by the same save/readback path. Retain exact `CASE_FILE`, complete body, real review result/limitations and `PLAN_CASE_REVIEW_TASKS_INPUT`. No separate CASE candidate or independent closeout. Present the Case handoff before Engineering; an existing file by itself does not complete the phase.
+Apply authorized changes to Case-owned Plan fields first and strictly read them back. Use `savePlanCase` for every applicable CASE, including unchanged text staged as `CASE_INPUT`. Reread the same record with `readPlanCase` and compare the returned body. Check the complete approved image list against its actual visual targets. Run counter-evidence and the Case independent review on that exact saved body, followed by the entire review Section, including Anti Shortcut, Learning, structure, coverage, semantics and all usable findings. Apply authorized corrections by the same save/readback path. Retain exact `CASE_FILE`, complete body, real review result/limitations and `PLAN_CASE_REVIEW_TASKS_INPUT`. No separate CASE candidate or independent closeout. Present the Case handoff before Engineering; an existing record by itself does not complete the phase.
 
-**Phase 2.5 complete.** Case handed the verified file, findings, task input and review limits to Engineering.
+**Phase 2.5 complete.** Case handed the verified CASE, findings, task input and review limits to Engineering.
 
 ## Phase 3 — plan-eng-review (inline + auto-decide)
 
@@ -169,7 +169,7 @@ Name concerns independently raised by outside voices in two or more phases and t
 - **B2) Challenge responses** — handle each challenge individually. Rejection retains the original direction. Acceptance follows the affected rechecks. Return to the gate; a challenge answer is not final approval.
 - **C) Interrogate** — answer with source evidence and tradeoffs, then return here.
 - **D) Revise** — recheck the changed content, then return here. Do not publish.
-- **E) Reject** — end this run. Leave the formal Plan, phase task JSONL and final ledger unchanged. Discard only this run's unapproved draft; preserve the actual saved CASE, images, checklist, history and restore point. State what changed and what was not published.
+- **E) Reject** — end this run. Leave the formal Plan, phase task batches and final ledger unchanged. Discard only this run's unapproved draft; preserve the actual saved CASE, images, checklist, history and restore point. State what changed and what was not published.
 
 On E only, discard the unapproved draft and end here:
 
@@ -232,7 +232,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" read-published "$PLAN_FILE" || exit $?
 # PARAX_AUTOPLAN_PLAN_PUBLISH_END
 ```
 
-Compare the complete published snapshot with the accepted state. On failure keep the inputs, actual earlier successes and diagnostic; only resume the unfinished operation. After successful readback remove the consumed applicable phase task inputs, not the JSONL files. Report cleanup errors separately.
+Compare the complete published snapshot with the accepted state. On failure keep the inputs, actual earlier successes and diagnostic; only resume the unfinished operation. After successful readback remove the consumed applicable phase task inputs, not the published batches. Report cleanup errors separately.
 
 ### 4.3 Save approved TODOs
 

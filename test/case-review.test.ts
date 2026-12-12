@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证独立用例复审读取正式来源并按授权保存原文件
  */
+import {planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
@@ -31,7 +32,7 @@ function fixture() {
     }
     const plan = publishCaseReviewPlan(repo, env);
     env.PLAN_FILE = plan;
-    return {repo, plan, env};
+    return {repo, plan, env, project: planProject(env, plan)};
 }
 
 /**
@@ -64,14 +65,14 @@ test("reads the published CASE and saves an authorized correction to the same fi
     const fx = fixture();
     const intake = block(PRODUCT, "const {readPlanCase}");
     const validate = block(PRODUCT, 'parax-case-validate.ts" "$PLAN_FILE"');
-    const before = readFileSync(fx.plan, "utf8");
+    const before = planBody(planProject(fx.env, fx.plan), fx.plan);
     expect(JSON.parse(output(run(fx, intake))).case).toBeNull();
     const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
     const current = JSON.parse(output(run(fx, intake)));
     expect(current.plan.body).toBe(before);
     expect(current.case).toEqual(saved);
     expect(output(run(fx, validate))).toBe("VALID_CASE");
-    expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
+    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(saved.body);
     const input = output(run(fx, block(PRODUCT, "CASE_INPUT=$(mktemp"))).slice("CASE_INPUT=".length);
     fx.env.CASE_INPUT = input;
     const save = block(PRODUCT, "const {savePlanCase}");
@@ -79,15 +80,15 @@ test("reads the published CASE and saves an authorized correction to the same fi
     const invalid = run(fx, save);
     expect(invalid.status).not.toBe(0);
     expect(invalid.stderr).toContain("Missing Then");
-    expect(readFileSync(saved.path, "utf8")).toBe(saved.body);
+    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(saved.body);
     const revised = saved.body.replace("the basket is emptied", "both items remain in the basket");
     writeFileSync(input, revised);
     const result = JSON.parse(output(run(fx, save)));
     expect(result).toEqual({path: saved.path, body: revised});
     expect(JSON.parse(output(run(fx, intake))).case).toEqual(result);
     expect(output(run(fx, validate))).toBe("VALID_CASE");
-    expect(readFileSync(saved.path, "utf8")).toBe(readFileSync(input, "utf8"));
-    expect(readFileSync(fx.plan, "utf8")).toBe(before);
+    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(readFileSync(input, "utf8"));
+    expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(before);
 });
 
 test.each(["claude", "codex"] as const)("%s reads and repairs the existing CASE without a runtime override", (host) => {
@@ -109,37 +110,37 @@ test.each(["claude", "codex"] as const)("%s reads and repairs the existing CASE 
     const revised = saved.body.replace("the basket is emptied", "both items remain in the basket");
     writeFileSync(fx.env.CASE_INPUT, revised);
     expect(JSON.parse(output(run(fx, rewrite(block(PRODUCT, "const {savePlanCase}")))))).toEqual({path: saved.path, body: revised});
-    expect(readFileSync(saved.path, "utf8")).toBe(revised);
+    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(revised);
 });
 
 test("distinguishes wrong report links and missing linked targets from an absent CASE", () => {
     const fx = fixture();
     const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
     const intake = block(PRODUCT, "const {readPlanCase}");
-    const original = readFileSync(fx.plan, "utf8");
+    const original = planBody(planProject(fx.env, fx.plan), fx.plan);
     const report = `| Plan Case Review | Manual | Review | 1 | clean | [CASE](<${saved.path}>) |\n\nNO UNRESOLVED DECISIONS`;
-    writeFileSync(fx.plan, replaceReviewReport(original, report.replace(saved.path, `${saved.path}.other`)));
+    seedPlan(planProject(fx.env, fx.plan), fx.plan, replaceReviewReport(original, report.replace(saved.path, `${saved.path}.other`)));
     const wrong = run(fx, intake);
     expect(wrong.status).not.toBe(0);
     expect(wrong.stderr).toContain("link does not match");
-    writeFileSync(fx.plan, replaceReviewReport(original, report));
+    seedPlan(planProject(fx.env, fx.plan), fx.plan, replaceReviewReport(original, report));
     expect(JSON.parse(output(run(fx, intake))).case).toEqual(saved);
-    rmSync(saved.path);
+    projectRows(fx.project, "DELETE FROM parax_cases");
     const missing = run(fx, intake);
     expect(missing.status).not.toBe(0);
     expect(missing.stderr).toContain("referenced CASE file is missing");
-    expect(existsSync(saved.path)).toBe(false);
+    expect(projectRows(fx.project, "SELECT id FROM parax_cases")).toEqual([]);
 });
 
 test("retains readable malformed scenarios and reports associations for the complete Plan", () => {
     const fx = fixture();
-    const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
-    const mockup = join(dirname(fx.plan), "checkout.png");
-    writeFileSync(fx.plan, replaceApprovedMockups(readFileSync(fx.plan, "utf8"), {mockups: [{
+    publishExistingCase(fx.repo, fx.env, fx.plan);
+    const mockup = join(planProject(fx.env, fx.plan), "checkout.png");
+    seedPlan(planProject(fx.env, fx.plan), fx.plan, replaceApprovedMockups(planBody(planProject(fx.env, fx.plan), fx.plan), {mockups: [{
         screen: "Checkout", path: mockup, direction: "Show Retry payment", notes: "Keep both items visible",
     }]}));
     const malformed = "### S1: Retry payment\r\nGiven the basket has two items\r\nWhen payment fails\r\n";
-    writeFileSync(saved.path, malformed);
+    seedCase(fx.project, fx.plan, malformed);
     const current = JSON.parse(output(run(fx, block(PRODUCT, "const {readPlanCase}"))));
     expect(current.case.body).toBe(malformed);
     expect(current.plan.approvedMockups[0].path).toBe(mockup);
@@ -147,12 +148,12 @@ test("retains readable malformed scenarios and reports associations for the comp
     expect(invalid.status).toBe(2);
     expect(invalid.stderr).toContain("Missing Then");
     expect(invalid.stderr).toContain(`Approved visual target has no CASE scenario: ${mockup}`);
-    expect(readFileSync(saved.path, "utf8")).toBe(malformed);
+    expect(projectRows(fx.project, "SELECT content FROM parax_cases")[0]!.content).toBe(malformed);
 });
 
 test("reads handed-off tasks and aggregates a separate source view without publishing it", () => {
     const fx = fixture();
-    const before = readFileSync(fx.plan, "utf8");
+    const before = planBody(planProject(fx.env, fx.plan), fx.plan);
     const prepare = block(PRODUCT, 'prepare-revision "$PLAN_FILE"');
     const source = output(run(fx, prepare)).match(/^PLAN_TEMP=(.+)$/m)![1]!;
     fx.env.SOURCE_PLAN_TEMP = source;
@@ -174,5 +175,5 @@ test("reads handed-off tasks and aggregates a separate source view without publi
     output(run(fx, block(PRODUCT, 'rm -- "$SOURCE_PLAN_TEMP"')));
     expect(existsSync(source)).toBe(false);
     expect(existsSync(draft)).toBe(true);
-    expect(readFileSync(fx.plan, "utf8")).toBe(before);
+    expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(before);
 });

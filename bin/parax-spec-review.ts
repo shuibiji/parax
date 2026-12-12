@@ -4,15 +4,14 @@
  */
 
 import {
-    appendFileSync,
-    chmodSync,
     lstatSync,
-    mkdirSync,
     readFileSync,
 } from "node:fs";
-import {basename, dirname, join, resolve} from "node:path";
+import {resolve} from "node:path";
 
 import {paraxStateRoot} from "../lib/project-settings.ts";
+import {newId, parsePlanRef, utcNow} from "../lib/db";
+import {readPlanRow, storedSnapshot, writePlanning} from "../lib/plan-artifact.ts";
 import {validateExistingPlanPath} from "./parax-plan.ts";
 
 // 可以写入 Spec Review 统计的 Skill
@@ -143,69 +142,29 @@ function readInput(path: string): SpecReviewInput {
 }
 
 /**
- * 校验并返回正式 Plan 文件名
- * @param rawPath 正式 Plan 路径
- * @returns Plan basename
- */
-function planBasename(rawPath: string): string {
-    const path = validateExistingPlanPath(rawPath);
-    if (!lstatSync(path).isFile()) {
-        throw new Error(`Spec Review Plan must be a regular file: ${path}`);
-    }
-    return basename(path);
-}
-
-/**
- * 按固定字段顺序序列化统计记录
- * @param record 规范统计记录
- * @returns 单行 JSON
- */
-function serializeRecord(record: SpecReviewRecord): string {
-    return JSON.stringify({
-        skill: record.skill,
-        ts: record.ts,
-        plan: record.plan,
-        iterations: record.iterations,
-        issues_found: record.issues_found,
-        issues_fixed: record.issues_fixed,
-        remaining: record.remaining,
-        quality_score: record.quality_score,
-    });
-}
-
-/**
  * 写入一条 Spec Review 统计记录
  * @param skill 写入统计的 Skill
  * @param rawPlanPath 正式 Plan 路径
  * @param inputPath 统计输入路径
- * @returns 写入路径和规范记录
+ * @returns 本次写入的统计记录
  */
 function writeMetrics(
     skill: SpecReviewRecord["skill"],
     rawPlanPath: string,
     inputPath: string,
-): {analyticsPath: string; record: SpecReviewRecord} {
-    const plan = planBasename(rawPlanPath);
+) {
+    const {slug, planKey} = parsePlanRef(validateExistingPlanPath(rawPlanPath));
     const input = readInput(inputPath);
-    const record: SpecReviewRecord = {
-        skill,
-        ts: new Date().toISOString(),
-        plan,
-        ...input,
-    };
-    const path = join(paraxStateRoot(), "analytics", "spec-review.jsonl");
-    mkdirSync(dirname(path), {recursive: true});
-    const stats = lstatSync(path, {throwIfNoEntry: false});
-    if (stats) {
-        if (!stats.isFile()) {
-            throw new Error(`Spec Review analytics must be a regular file: ${path}`);
-        }
-        if ((stats.mode & 0o777) !== 0o600) {
-            chmodSync(path, 0o600);
-        }
-    }
-    appendFileSync(path, `${serializeRecord(record)}\n`, {mode: 0o600});
-    return {analyticsPath: path, record};
+    const plan = readPlanRow(paraxStateRoot(), slug, planKey);
+    storedSnapshot(slug, plan);
+    return writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
+        const ts = utcNow();
+        const record = {skill, ts, plan: planKey, ...input};
+        db.run(`INSERT INTO parax_reviews (id, created_by, created_at, updated_by, updated_at, machine_id, project_id,
+            kind, plan_id, details_json) VALUES (?, ?, ?, ?, ?, ?, ?, 'spec-review', ?, ?)`,
+        [newId(), user, ts, user, ts, machine, projectId, plan.id, JSON.stringify(record)]);
+        return {record};
+    });
 }
 
 /**
@@ -218,7 +177,7 @@ function dispatch(argv: readonly string[]): number {
         process.stdout.write(`${JSON.stringify(writeMetrics(argv[1], argv[2]!, argv[3]!))}\n`);
         return 0;
     }
-    throw new Error("Usage: parax-spec-review.ts write <plan|plan-review> <plan.md> <input.json>");
+    throw new Error("Usage: parax-spec-review.ts write <plan|plan-review> <plan-ref> <input.json>");
 }
 
 if (import.meta.main) {

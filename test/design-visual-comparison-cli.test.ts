@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证视觉对比 CLI 的初始化、比较和定稿
  */
+import {seedPlan, seedCase} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -15,7 +16,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {join} from "node:path";
 
 import {replaceApprovedMockups} from "../lib/plan-artifact.ts";
 import {readVisualComparisonArtifact} from "../lib/design-visual-comparison.ts";
@@ -40,7 +41,7 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
     const root = mkdtempSync(join(tmpdir(), "parax-visual-cli-"));
     roots.push(root);
     const stateRoot = join(root, "state");
-    const planPath = join(root, "tester-main-plan-20260825-100000.md");
+    const planPath = "parax-plan://owner-repo/tester--main-plan-20260825-100000.md";
     const imagePath = join(stateRoot, "projects", "owner-repo", "designs", "dashboard-20260908", "variant-A.png");
     mkdirSync(join(stateRoot, "projects", "owner-repo", "designs", "dashboard-20260908"), {recursive: true});
     mkdirSync(join(root, "home"));
@@ -58,10 +59,11 @@ function fixture(): {root: string; stateRoot: string; planPath: string; imagePat
  * @param outcome 场景结果正文
  */
 function writePlan(stateRoot: string, planPath: string, imagePath: string, outcome: string): void {
-    writeFileSync(planPath, replaceApprovedMockups("# Plan\n", {
+    const project = join(stateRoot, "projects", "owner-repo");
+    seedPlan(project, planPath, replaceApprovedMockups("# Plan: Dashboard\n", {
         mockups: [{screen: "Dashboard", path: imagePath, direction: "Compact dashboard", notes: "Approved"}],
     }));
-    writeFileSync(join(stateRoot, "projects", "owner-repo", basename(planPath).replace("-plan-", "-case-")), `### S1: Dashboard ready
+    seedCase(project, planPath, `### S1: Dashboard ready
 <!-- parax-visual-target: ${imagePath} -->
 Given the user opens the dashboard
 When the data finishes loading
@@ -146,6 +148,15 @@ afterEach(() => {
 });
 
 describe("visual comparison CLI", () => {
+    test("rejects a noncanonical Plan reference before reading the selected Plan", () => {
+        const fx = fixture();
+        const rejected = command(fx, "init", join(fx.root, "run"), {
+            VISUAL_COMPARISON_PLAN_FILE: fx.planPath.replace("--main", "-main"),
+        });
+        expect(rejected.exitCode).not.toBe(0);
+        expect(rejected.stderr?.toString()).toContain("PLAN: INVALID_PLAN_PATH");
+    });
+
     test("rejects a Design Review owner while keeping QA initialization", () => {
         const fx = fixture();
         const runDir = join(fx.stateRoot, "projects/owner-repo/qa-runs/dashboard-run/evidence/visual");

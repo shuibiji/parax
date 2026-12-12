@@ -55,11 +55,11 @@ printf '%s' "$PLAN_JSON" | bun "${PARAX_ROOT}/bin/parax-plan.ts" publish
 ```
 
 Do not write an intermediate semantic file. Normal publication succeeds only when the same successful
-call returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT` for the validated content. Retain that exact path as
+call returns both `PLAN_PUBLISHED` and `PLAN_SNAPSHOT` for the validated content. Retain that exact `parax-plan://<slug>/<plan_key>` reference as
 `PLAN_FILE` and use the returned snapshot; do not select another Plan or reconstruct it from Markdown.
 
-**Publication recovery.** On failure or an incomplete receipt, report the actual error and keep the accepted content and any known path.
-If this attempt's exact path is known, use `read-published` to match its title and fields against the accepted Plan; on a match, use its `planPath` as `PLAN_FILE` and its full result as `PLAN_SNAPSHOT` to resume unfinished steps.
+**Publication recovery.** On failure or an incomplete receipt, report the actual error and keep the accepted content and any known reference.
+If this attempt's exact reference is known, use `read-published` to match its title and fields against the accepted Plan; on a match, use its `planPath` as `PLAN_FILE` and its full result as `PLAN_SNAPSHOT` to resume unfinished steps.
 If publication remains unconfirmed, stop without guessing the newest Plan or repeating the write. Retry only after confirming nothing was written and resolving the cause.
 
 **Spec Review statistic.** When at least one review round returned a usable result, write one statistic after

@@ -7,7 +7,7 @@ import {execFileSync} from "node:child_process";
 import {readFileSync} from "node:fs";
 import {basename, dirname, join} from "node:path";
 
-import {checkPlanCaseBody} from "../lib/case-artifact.ts";
+import {checkPlanCaseBody, readPlanCase} from "../lib/case-artifact.ts";
 import {
     annotateQaRun,
     qaSourceCommit,
@@ -30,7 +30,7 @@ import {
     type QaExecutionSpec,
 } from "../lib/qa-execution.ts";
 import {snapshotDurablePlan} from "./parax-plan.ts";
-import {readPlanCase} from "./parax-review-log.ts";
+import {mockupPaths} from "../lib/plan-artifact.ts";
 import {paraxStateRoot} from "../lib/project-settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
@@ -48,7 +48,7 @@ const QA_RUN_HELP = {
                 owner: "qa | qa-only | ship",
                 requestedTarget: "<target>",
                 scopeLabels: ["<scope-id>"],
-                planPath: "<absolute-plan-path> | null",
+                planPath: "<plan-ref> | null",
                 targetRevision: "<revision> | null",
                 baselineRunId: "<run-id> | null",
             },
@@ -282,7 +282,7 @@ function planEvidence(pathValue: string | null): Pick<QaRun, "plan" | "caseEvide
     return {
         plan: {path, basename: basename(path)},
         caseEvidence: found ? {status: "VALID", path: found.path} : {status: "NOT_PROVIDED", path: null},
-        designEvidence: {paths: [...new Set(paths)]},
+        designEvidence: {paths: [...new Set(mockupPaths(paraxStateRoot(), basename(dirname(path)), paths))]},
     };
 }
 

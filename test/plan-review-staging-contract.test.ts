@@ -152,7 +152,7 @@ describe("Autoplan Plan revision staging", () => {
         expect(skill).not.toContain("DECISION_AUDIT_INPUT");
         expect(skill).toContain("Record every business decision as it forms");
         expect(skill).toContain("recheck the changed content, then return here. Do not publish.");
-        expect(skill).toContain("Leave the formal Plan, phase task JSONL and final ledger unchanged");
+        expect(skill).toContain("Leave the formal Plan, phase task batches and final ledger unchanged");
         expect(skill).not.toContain("plan.md is the living design doc — reviews edit it directly");
     });
 
@@ -166,10 +166,10 @@ describe("Autoplan Plan revision staging", () => {
 });
 
 describe("phase task publication ordering", () => {
-    test("lets the calling review defer JSONL until its Plan publication succeeds", () => {
+    test("lets the calling review defer phase publication until its Plan publication succeeds", () => {
         const resolver = text("scripts/resolvers/gen-tasks-section.ts");
 
-        expect(resolver).toContain("This step never writes\nJSONL");
+        expect(resolver).toContain("This step never writes\na phase batch");
         expect(resolver).toContain('parax-plan.ts" replace-tasks');
         expect(resolver).toContain("standalone reviews publish the phase artifact\nafter the complete Plan succeeds");
     });

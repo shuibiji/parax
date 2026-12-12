@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 Plan 相关搜索先严格解析全部候选再筛选
  */
+import {projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, describe, expect, test} from "bun:test";
 import {
     mkdirSync,
@@ -9,7 +10,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 
 import {PLAN_BASE_SECTION_FIELDS} from "../lib/plan-artifact.ts";
@@ -119,7 +120,7 @@ describe("related published Plan discovery", () => {
         const branch = spawnSync("git", ["switch", "--orphan", "accessibility"], {cwd: fx.repo, encoding: "utf8"});
         expect(branch.status, branch.stderr).toBe(0);
         const other = publish(fx, {title: "Control layout", reviewerConcerns: "Check contrast in sunlight."});
-        const planDir = dirname(current.planPath);
+        const planDir = join(fx.state, "projects", "repo");
         writeFileSync(join(planDir, "tester-main-eng-review-test-plan-20260830-120002.md"), "# Engineering checklist\n");
         writeFileSync(join(planDir, "tester-main-plan-20260830-120003.md"), "# Ambiguous filename\n");
         for (const [keywords, expected] of [
@@ -138,11 +139,12 @@ describe("related published Plan discovery", () => {
 
     test("rejects a damaged formal Plan even when its content would not match", () => {
         const fx = fixture();
-        const current = publish(fx, {title: "Button layout"});
-        writeFileSync(join(dirname(current.planPath), "tester--other-plan-20260830-120002.md"), "# Damaged\n");
+        publish(fx, {title: "Button layout"});
+        projectRows(join(fx.state, "projects", "repo"), "UPDATE parax_plans SET title = ''");
         const result = run(fx);
         expect(result.status).toBe(2);
-        expect(result.stderr).toContain("INVALID_PLAN_ARTIFACT");
+        expect(result.stderr).toContain("INVALID_PLAN_ARTIFACT:");
+        expect(result.stderr).toContain("Plan title must be");
         expect(result.stdout).toBe("");
     });
 

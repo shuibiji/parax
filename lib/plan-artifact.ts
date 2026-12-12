@@ -2,7 +2,14 @@
  * @fileoverview 读取并改写同一份计划产物里的生成段落
  */
 
-import {isAbsolute} from "node:path";
+import {isAbsolute, join} from "node:path";
+import type {Database} from "bun:sqlite";
+import {isVisualTarget} from "./case-visual-target.ts";
+import {
+    assertProjectSlug, ensureLocalIdentity, ensureProject, findProject, formatPlanRef, newAuditFields, parsePlanRef, refreshFts,
+    utcNow, withAccountDb, withAccountDbReadOnly, withProjectDb, withProjectDbReadOnly, withTransaction,
+    type PlanRow,
+} from "./db";
 import {parseDesignSystem} from "./design-system-artifact.ts";
 
 // 规范计划文件名及其时间戳
@@ -353,7 +360,7 @@ function hasUnexpectedHeadings(text: string, expected: number): boolean {
  * @returns 校验后的原文
  */
 function semanticSectionBody(value: string, label: string): string {
-    if (!value.trim()) {
+    if (value !== "" && !value.trim()) {
         throw new Error(`${label} cannot be empty`);
     }
     if (/[\r\0]/.test(value)) {
@@ -419,7 +426,7 @@ export function replacePlanBase(text: string, draft: PlanBaseDraft): string {
     if (tailStart !== undefined) {
         blocks.push(text.slice(tailStart.start).replace(/\n$/, ""));
     }
-    return `${blocks.join("\n\n")}\n`;
+    return `${blocks.map((block) => block.replace(/\n+$/, "")).join("\n\n")}\n`;
 }
 
 /**
@@ -580,8 +587,11 @@ export function extractImplementationTasks(text: string, sections = secondLevelS
         return null;
     }
     const content = body.trim();
-    if (/^_[^\r\n]+_$/.test(content)) {
-        return {tasks: [], placeholder: content.slice(1, -1)};
+    if (/^_[^\r\n_]+_$/.test(content)) {
+        const placeholder = content.slice(1, -1).trim();
+        if (placeholder !== "") {
+            return {tasks: [], placeholder};
+        }
     }
     const lines = content.split("\n");
     const taskStart = lines.findIndex((line) => line.startsWith("- ["));
@@ -845,7 +855,7 @@ function removeSection(text: string, heading: string): string {
  * @returns 追加段落后的计划文本
  */
 function appendSection(text: string, heading: string, body: string): string {
-    return `${text.replace(/\n$/, "")}\n\n${heading}\n\n${body}\n`;
+    return `${text.replace(/\n$/, "")}\n\n${heading}${body ? `\n\n${body}` : ""}\n`;
 }
 
 /**
@@ -870,7 +880,7 @@ function insertSectionBefore(
     if (anchor === undefined) {
         return appendSection(text, heading, body);
     }
-    return `${text.slice(0, anchor.start)}${heading}\n\n${body}\n\n${text.slice(anchor.start)}`;
+    return `${text.slice(0, anchor.start)}${heading}${body ? `\n\n${body}` : ""}\n\n${text.slice(anchor.start)}`;
 }
 
 /**
@@ -976,8 +986,8 @@ function parseApprovedMockupsInput(input: unknown): ApprovedMockup[] {
             }
             return [field, value.trim()];
         })) as unknown as ApprovedMockup;
-        if (!isAbsolute(row.path)) {
-            throw new Error(`Approved Mockups row ${index + 1} path must be absolute`);
+        if (!isVisualTarget(row.path)) {
+            throw new Error(`Approved Mockups row ${index + 1} has an invalid visual target`);
         }
         const screen = row.screen.toLowerCase();
         if (screens.has(screen)) {
@@ -1137,7 +1147,7 @@ export function parsePlanArtifact(text: string) {
         const body = text.slice(section.bodyStart, section.end);
         if (!knownHeadings.has(section.heading)) {
             problems.push(`unknown Plan section: ${section.heading}`);
-        } else if (!body.trim()) {
+        } else if (!body.trim() && /[^\n]/.test(body)) {
             problems.push(`${section.heading.slice(3)} cannot be empty`);
         }
     }
@@ -1177,5 +1187,215 @@ export function checkPlanArtifactShape(text: string): string[] {
         return [];
     } catch (error) {
         return (error as Error).message.split("\n");
+    }
+}
+
+/**
+ * 在同一项目事务中写入规划记录和索引
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param write 使用当前身份和项目主键的写入操作
+ */
+export function writePlanning<T>(root: string, slug: string,
+    write: (db: Database, projectId: string, userId: string, machineId: string) => T): T {
+    assertProjectSlug(slug);
+    const {projectId, userId, machineId} = withAccountDb(root, (account) => ({
+        projectId: ensureProject(account, {slug}).id, ...ensureLocalIdentity(account),
+    }));
+    return withProjectDb(root, slug, (db) => withTransaction(db, () => write(db, projectId, userId, machineId)));
+}
+
+/**
+ * 只读打开已登记的规划项目
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param read 项目查询
+ */
+export function readPlanning<T>(root: string, slug: string, read: (db: Database, projectId: string) => T): T | null {
+    assertProjectSlug(slug);
+    const project = withAccountDbReadOnly(root, (account) => findProject(account, slug));
+    return project && withProjectDbReadOnly(root, slug, (db) => read(db, project.id));
+}
+
+// 需求字段和库列按固定章节顺序对应
+const BASE_COLUMNS = [
+    "problem_statement", "motivation", "constraints", "narrowest_wedge", "non_goals", "premises",
+    "approaches_considered", "recommended_approach", "risks_and_drawbacks", "dependencies", "open_questions",
+    "success_criteria", "distribution_plan", "next_steps",
+] as const;
+
+/**
+ * 按项目和编号取正式方案，关联前件编号供正文展示
+ * @param db 项目库
+ * @param projectId 项目主键
+ * @param key 方案编号
+ */
+export function planRow(db: Database, projectId: string, key: string) {
+    const row = db.query<PlanRow & {prior: string | null}, [string, string]>(`
+        SELECT p.*, prior.plan_key AS prior FROM parax_plans p
+        LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
+        WHERE p.project_id = ? AND p.plan_key = ? AND p.deleted_at IS NULL`).get(projectId, key);
+    if (!row) {
+        throw new Error(`UNREADABLE_PLAN: ${key}`);
+    }
+    return row;
+}
+
+/**
+ * 解析当前项目的正式方案引用
+ * @param ref 方案引用
+ * @param slug 当前项目代号
+ */
+export function projectPlanRef(ref: string, slug: string) {
+    try {
+        const plan = parsePlanRef(ref);
+        return plan.slug === slug && PLAN_FILE_PATTERN.test(plan.planKey) ? plan : null;
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 只读查找已登记项目的正式方案
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param key 方案编号
+ */
+export function readPlanRow(root: string, slug: string, key: string) {
+    const row = readPlanning(root, slug, (db, projectId) => planRow(db, projectId, key));
+    if (!row) {
+        throw new Error(`UNREADABLE_PLAN: ${formatPlanRef(slug, key)}`);
+    }
+    return row;
+}
+
+/**
+ * 依正式段序重建正文并返回严格快照
+ * @param slug 项目代号
+ * @param row 方案及前件编号
+ */
+export function storedSnapshot(slug: string, row: ReturnType<typeof planRow>) {
+    const planPath = formatPlanRef(slug, row.plan_key);
+    try {
+        const sections = Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field], i) => [field, row[BASE_COLUMNS[i]!]]));
+        let body = replacePlanBase("", {
+            title: row.title, supersedes: row.prior, restorePoint: row.restore_point_id,
+            sections: sections as PlanBaseDraft["sections"], independentReviewEvidence: row.independent_review_evidence,
+            reviewerConcerns: row.reviewer_concerns,
+        });
+        if (row.proposed_design !== null) {
+            body = replaceProposedDesign(body, row.proposed_design);
+        }
+        if (row.approved_design_direction !== null) {
+            body = replaceApprovedDesignDirection(body, row.approved_design_direction);
+        }
+        if (row.approved_mockups_json !== null) {
+            body = replaceApprovedMockups(body, {mockups: JSON.parse(row.approved_mockups_json)});
+        }
+        if (row.failure_modes_json !== null) {
+            body = replaceFailureModes(body, JSON.parse(row.failure_modes_json));
+        }
+        if (row.eng_failure_modes_json !== null) {
+            body = replaceEngFailureModes(body, JSON.parse(row.eng_failure_modes_json));
+        }
+        if (row.implementation_tasks_json !== null) {
+            body = replaceImplementationTasks(body, JSON.parse(row.implementation_tasks_json), row.implementation_tasks_placeholder);
+        }
+        if (row.review_report !== null) {
+            body = replaceReviewReport(body, row.review_report);
+        }
+        return {planPath, body, ...parsePlanArtifact(body)};
+    } catch (error) {
+        throw new Error(`INVALID_PLAN_ARTIFACT: ${planPath}: ${(error as Error).message}`);
+    }
+}
+
+/**
+ * 读取指定状态根下的正式方案
+ * @param root 状态根目录
+ * @param ref 正式引用
+ */
+export function readStoredPlan(root: string, ref: string) {
+    const {slug, planKey} = parsePlanRef(ref);
+    return storedSnapshot(slug, readPlanRow(root, slug, planKey));
+}
+
+/**
+ * 写入整份方案，修订沿用原主键和创建信息
+ * @param db 项目库
+ * @param projectId 项目主键
+ * @param userId 当前用户
+ * @param machineId 设备主键
+ * @param plan 已校验的方案正文、解析字段和关联主键
+ */
+export function storePlan(db: Database, projectId: string, userId: string, machineId: string, plan: {
+    key: string;
+    branch: string;
+    body: string;
+    fields: ReturnType<typeof parsePlanArtifact>;
+    supersedesId: string | null;
+    id?: string;
+}): void {
+    const {key, branch, body, fields, supersedesId, id} = plan;
+    const base = fields.planBase;
+    const now = utcNow();
+    const data = {
+        updated_by: userId, updated_at: now, title: base.title, supersedes_id: supersedesId, restore_point_id: base.restorePoint,
+        ...Object.fromEntries(PLAN_BASE_SECTION_FIELDS.map(([field], i) => [BASE_COLUMNS[i], base.sections[field]])),
+        independent_review_evidence: base.independentReviewEvidence, reviewer_concerns: base.reviewerConcerns,
+        proposed_design: fields.proposedDesign, approved_design_direction: fields.approvedDesignDirection,
+        approved_mockups_json: fields.approvedMockups.length ? JSON.stringify(fields.approvedMockups) : null,
+        failure_modes_json: fields.failureModes && JSON.stringify(fields.failureModes),
+        eng_failure_modes_json: fields.engFailureModes && JSON.stringify(fields.engFailureModes),
+        implementation_tasks_json: fields.implementationTasks && JSON.stringify(fields.implementationTasks.tasks),
+        implementation_tasks_placeholder: fields.implementationTasks?.placeholder ?? null, review_report: extractReviewReport(body),
+    };
+    const row = id ? {...data, id} : {
+        ...newAuditFields(userId, now), machine_id: machineId, project_id: projectId, plan_key: key, branch, ...data,
+    };
+    const columns = Object.keys(row);
+    const sql = id
+        ? `UPDATE parax_plans SET ${Object.keys(data).map((name) => `${name} = ?`).join(", ")} WHERE id = ?`
+        : `INSERT INTO parax_plans (${columns.join(", ")}) VALUES (${columns.map(() => "?").join(", ")})`;
+    db.run(sql, Object.values(row) as (string | null)[]);
+    refreshFts(db, {source_table: "parax_plans", source_id: row.id, title: base.title, content: body, tags: branch});
+}
+
+/**
+ * 一次解析一组获批图的本地路径
+ * @param root 状态根目录
+ * @param slug 项目代号
+ * @param targets 方案中的视觉标记
+ */
+export function mockupPaths(root: string, slug: string, targets: string[]): string[] {
+    const ids = targets.filter((target) => !isAbsolute(target));
+    if (!ids.length) {
+        return targets;
+    }
+    const rows = readPlanning(root, slug, (db, projectId) => db.query<{id: string; rel_path: string}, string[]>(`
+        SELECT id, rel_path FROM parax_assets WHERE project_id = ? AND deleted_at IS NULL
+        AND id IN (SELECT value FROM json_each(?))`).all(projectId, JSON.stringify(ids))) ?? [];
+    const paths = new Map(rows.map((row) => [row.id, row.rel_path]));
+    return targets.map((target) => isAbsolute(target) ? target : join(root, "projects", slug, paths.get(target) ?? target));
+}
+
+/**
+ * 按每行参数数目拆分超出 SQLite 上限的批次
+ * @param db 当前事务的项目库
+ * @param sql 插入语句的固定部分
+ * @param tuple 单行占位符
+ * @param rows 待写入的各行参数
+ * @param offset 本块首行下标
+ */
+export function insertPlanningRows(db: Database, sql: string, tuple: string,
+    rows: (string | number | null)[][], offset = 0): void {
+    if (!rows.length) {
+        return;
+    }
+    const end = offset + Math.floor(32766 / rows[0]!.length);
+    const chunk = rows.slice(offset, end);
+    db.run(`${sql} VALUES ${chunk.map(() => tuple).join(", ")}`, chunk.flat());
+    if (end < rows.length) {
+        insertPlanningRows(db, sql, tuple, rows, end);
     }
 }

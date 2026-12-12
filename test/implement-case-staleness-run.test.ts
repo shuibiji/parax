@@ -1,11 +1,12 @@
 /**
  * @fileoverview 验证实施入口读取独立 CASE、校验全部批准图并沿用正式计划
  */
+import {planProject, planBody, seedPlan, seedCase, projectRows} from "./helpers/artifact-handoff.ts";
 import {afterEach, expect, test} from "bun:test";
 import {spawnSync} from "node:child_process";
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
+import {mkdirSync, mkdtempSync, rmSync, symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {dirname, join} from "node:path";
+import {join} from "node:path";
 import {replaceApprovedMockups, replaceReviewReport} from "../lib/plan-artifact.ts";
 import {rewriteClaudeSkill} from "../setup.ts";
 import {caseReviewBlock, publishCaseReviewPlan, publishExistingCase} from "./helpers/case-review-fixture.ts";
@@ -32,7 +33,7 @@ function fixture() {
     }
     const plan = publishCaseReviewPlan(repo, env);
     env.PLAN_FILE = plan;
-    return {repo, env, plan};
+    return {repo, env, plan, project: planProject(env, plan)};
 }
 
 /**
@@ -72,44 +73,44 @@ for (const host of ["claude", "codex"] as const) {
         const valid = validate();
         expect(valid.status, valid.stderr).toBe(0);
         expect(valid.stdout.trim()).toBe("VALID_CASE");
-        const image = join(dirname(fx.plan), "checkout.png");
-        const revisedPlan = replaceApprovedMockups(readFileSync(fx.plan, "utf8"), {mockups: [{screen: "Checkout", path: image, direction: "Keep Retry visible", notes: "Preserve both items"}]});
-        writeFileSync(fx.plan, revisedPlan);
+        const image = join(planProject(fx.env, fx.plan), "checkout.png");
+        const revisedPlan = replaceApprovedMockups(planBody(planProject(fx.env, fx.plan), fx.plan), {mockups: [{screen: "Checkout", path: image, direction: "Keep Retry visible", notes: "Preserve both items"}]});
+        seedPlan(planProject(fx.env, fx.plan), fx.plan, revisedPlan);
         const unlinked = validate();
         expect(unlinked.status).toBe(2);
         expect(unlinked.stderr).toContain(`Approved visual target has no CASE scenario: ${image}`);
-        writeFileSync(saved.path, "### S1: Retry\nGiven a basket\nWhen retrying\n");
+        seedCase(fx.project, fx.plan, "### S1: Retry\nGiven a basket\nWhen retrying\n");
         const broken = validate();
         expect(broken.status).toBe(2);
         expect(broken.stderr).toContain("Missing Then");
         const corrected = saved.body.replace("the basket is emptied", "both items remain in the basket").replace("### S1: Payment failure\n", `### S1: Payment failure\n<!-- parax-visual-target: ${image} -->\n`);
-        writeFileSync(saved.path, corrected);
+        seedCase(fx.project, fx.plan, corrected);
         const restored = lookup();
         expect(restored.status, restored.stderr).toBe(0);
         expect(JSON.parse(restored.stdout)).toEqual({path: saved.path, body: corrected});
         const checked = validate();
         expect(checked.status, checked.stderr).toBe(0);
         expect(checked.stdout.trim()).toBe("VALID_CASE");
-        expect(readFileSync(fx.plan, "utf8")).toBe(revisedPlan);
+        expect(planBody(planProject(fx.env, fx.plan), fx.plan)).toBe(revisedPlan);
     });
 }
 
 test("a missing or wrong report target and an unreadable CASE stay errors", () => {
     const fx = fixture();
     const saved = publishExistingCase(fx.repo, fx.env, fx.plan);
-    const before = readFileSync(fx.plan, "utf8");
+    const before = planBody(planProject(fx.env, fx.plan), fx.plan);
     const report = `| Plan Case Review | Manual | Review | 1 | clean | [CASE](<${saved.path}>) |\n\nNO UNRESOLVED DECISIONS`;
-    for (const [target, error] of [[`${saved.path}.other`, "link does not match"], [saved.path, "referenced CASE file is missing"]] as const) {
-        writeFileSync(fx.plan, replaceReviewReport(before, report.replace(saved.path, target)));
-        if (target === saved.path) {
-            rmSync(saved.path);
-        }
-        const failed = run(fx, "claude", "const {readPlanCase}");
-        expect(failed.status).not.toBe(0);
-        expect(failed.stderr).toContain(error);
-    }
-    mkdirSync(saved.path);
+    seedPlan(fx.project, fx.plan, replaceReviewReport(before, report.replace(saved.path, `${saved.path}.other`)));
+    const wrong = run(fx, "claude", "const {readPlanCase}");
+    expect(wrong.status).not.toBe(0);
+    expect(wrong.stderr).toContain("link does not match");
+    seedPlan(fx.project, fx.plan, replaceReviewReport(before, report));
+    projectRows(fx.project, "DELETE FROM parax_cases");
+    const missing = run(fx, "claude", "const {readPlanCase}");
+    expect(missing.status).not.toBe(0);
+    expect(missing.stderr).toContain("referenced CASE file is missing");
+    seedCase(fx.project, fx.plan, "\0");
     const unreadable = run(fx, "claude", "const {readPlanCase}");
     expect(unreadable.status).not.toBe(0);
-    expect(unreadable.stderr).toContain("CASE must be a regular file");
+    expect(unreadable.stderr).toContain("CASE contains NUL");
 });

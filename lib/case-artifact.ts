@@ -2,13 +2,12 @@
  * @fileoverview 校验并保存正式计划对应的独立用例
  */
 
-import {basename, dirname} from "node:path";
-import {validateExistingPlanPath} from "../bin/parax-plan.ts";
-import {planCasePath, readPlanCase} from "../bin/parax-review-log.ts";
+import {assertAbsoluteStateRoot, deriveSlug} from "../bin/parax-slug.ts";
+import {newId, refreshFts, utcNow} from "./db";
+import {paraxStateRoot} from "./project-settings.ts";
 import {checkCaseShape} from "./bdd-case-shape.ts";
 import {checkCaseVisualTargets} from "./case-visual-target.ts";
-import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
-import {extractApprovedMockups} from "./plan-artifact.ts";
+import {extractReviewReport, parsePlanArtifact, projectPlanRef, readPlanning, readPlanRow, writePlanning} from "./plan-artifact.ts";
 
 /**
  * 检查完整用例的结构和批准图关联
@@ -26,27 +25,79 @@ export function checkPlanCaseBody(body: string, approvedPaths?: readonly string[
 }
 
 /**
- * 在同一用例文件中保存已确认的行为
- * @param planPath 经严格读取的正式计划路径
- * @param planBody 最新严格计划快照的完整正文
+ * 校验报告中的用例引用和存储记录一致
+ * @param planBody 选中方案正文
+ * @param path 用例引用
+ * @param body 库内用例正文
+ */
+function caseReceipt(planBody: string, path: string, body?: string) {
+    const rows = (extractReviewReport(planBody) ?? "").split("\n").filter((line) => /^\|\s*Plan Case Review\s*\|/.test(line));
+    const links = rows.flatMap((row) => [...row.matchAll(/\[[^\]]+\]\((?:<([^>]+)>|([^\s)]+))\)/g)]
+        .map((match) => match[1] ?? match[2]));
+    if (links.some((link) => link !== path)) {
+        throw new Error("Plan Case Review link does not match the selected Plan CASE path");
+    }
+    if (body === undefined) {
+        if (links.length) {
+            throw new Error(`referenced CASE file is missing: ${path}`);
+        }
+        return null;
+    }
+    if (body.includes("\0")) {
+        throw new Error(`CASE contains NUL: ${path}`);
+    }
+    return {path, body};
+}
+
+/**
+ * 读取项目内正式方案唯一的有效用例
+ * @param planBasename 方案编号
+ * @param planBody 当前方案正文
+ * @param slug 项目代号
+ * @param root 状态根目录
+ */
+export function readPlanCase(planBasename: string, planBody: string, slug: string, root = paraxStateRoot()) {
+    assertAbsoluteStateRoot();
+    const body = readPlanning(root, slug, (db, projectId) => db.query<{content: string}, string[]>(`
+        SELECT c.content FROM parax_cases c JOIN parax_plans p ON p.id = c.plan_id AND p.project_id = c.project_id
+        WHERE p.project_id = ? AND p.plan_key = ? AND p.deleted_at IS NULL AND c.deleted_at IS NULL`)
+        .get(projectId, planBasename)?.content);
+    return caseReceipt(planBody, `parax-case://${slug}/${planBasename}`, body ?? undefined);
+}
+
+/**
+ * 保存已确认的行为并沿用现有用例主键
+ * @param planPath 正式方案引用
+ * @param planBody 最新严格方案快照的完整正文
  * @param body 获准保存的完整用例正文
  */
 export function savePlanCase(planPath: string, planBody: string, body: string): {path: string; body: string} {
-    const formalPath = validateExistingPlanPath(planPath);
-    const name = basename(formalPath);
-    const slug = basename(dirname(formalPath));
-    const path = planCasePath(name, slug);
-    const approvedPaths = extractApprovedMockups(planBody).map((mockup) => mockup.path);
-    return withFileLock(path, "CASE", () => {
-        const existing = readPlanCase(name, planBody, slug);
-        checkPlanCaseBody(body, approvedPaths);
-        if (body.includes("\0")) {
-            throw new Error("CASE contains NUL");
+    assertAbsoluteStateRoot();
+    const ref = projectPlanRef(planPath, deriveSlug(process.cwd(), false));
+    if (!ref) {
+        throw new Error("PLAN: INVALID_PLAN_PATH");
+    }
+    const {slug, planKey} = ref;
+    const path = `parax-case://${slug}/${planKey}`;
+    checkPlanCaseBody(body, parsePlanArtifact(planBody).approvedMockups.map((mockup) => mockup.path));
+    if (body.includes("\0")) {
+        throw new Error("CASE contains NUL");
+    }
+    const plan = readPlanRow(paraxStateRoot(), slug, planKey);
+    return writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
+        const existing = db.query<{id: string; content: string}, [string]>(
+            "SELECT id, content FROM parax_cases WHERE plan_id = ? AND deleted_at IS NULL").get(plan.id);
+        const receipt = caseReceipt(planBody, path, existing?.content);
+        if (receipt?.body === body) {
+            return receipt;
         }
-        if (existing?.body === body) {
-            return existing;
-        }
-        writeFileAtomic(path, body, 0o600);
+        const id = existing?.id ?? newId();
+        const now = utcNow();
+        db.run(`INSERT INTO parax_cases (id, created_by, created_at, updated_by, updated_at, machine_id, project_id, plan_id, content)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET
+            content = excluded.content, updated_by = excluded.updated_by, updated_at = excluded.updated_at`,
+        [id, user, now, user, now, machine, projectId, plan.id, body]);
+        refreshFts(db, {source_table: "parax_cases", source_id: id, title: plan.title, content: body, tags: planKey});
         return {path, body};
     });
 }

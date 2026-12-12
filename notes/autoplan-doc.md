@@ -67,7 +67,7 @@ New review → Entry → required Plan Selection → exact formal Plan
         → preview applicable phase inputs in the working Plan → check the merged implementationTasks against the final decisions
         → present final state → ask for explicit decision at Final Approval Gate
              A or explicitly accepted B → reread the actual CASE and checklist against the accepted working Plan
-                     → publish and read each applicable phase's task JSONL → merge the published tasks and compare with the approved preview
+                     → publish and read each applicable phase's task batch → merge the published tasks and compare with the approved preview
                      → publish and read the Plan; keep the saved CASE in place
                      → approved TODO: add if permitted; otherwise retain pending input → parent writes real phase records; Case via=autoplan
                      → one report render: current Engineering items / cross-model line; other phase counts from the ledger
@@ -76,7 +76,7 @@ New review → Entry → required Plan Selection → exact formal Plan
                                                    or wording/format only: check affected content and structure → gate
              Interrogate → explain evidence → same gate
              rejected challenge → keep user's direction → same gate
-             Reject → leave the formal Plan, phase task JSONL and final review records unchanged; retain the saved CASE and other completed outputs
+             Reject → leave the formal Plan, phase task batch and final review records unchanged; retain the saved CASE and other completed outputs
 Phase handoff missing an output → complete the original phase; unavailable required input stops dependent phases
 Image choice → parent decision rules for each group and final group per screen; proposed direction changes wait for explicit acceptance
 At any stage: privacy / external-action permissions follow their owning public rules
@@ -127,7 +127,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | Approve | 只接受最终展示并核对的版本 | 重读实际 CASE 与最终共享稿核对，再按 Publication 依次发布阶段任务及正式 Plan；Case 主审按公共记账规则传入 Autoplan 来源；不再次复制 CASE | 如实记录未决事项；结构校验失败就停止发布 |
 | Override or revision | 改了实质内容就重做受影响检查 | 按 Revisions 表；实质改动重评时工程最后，仅格式或说明核对直接变化 | 不只改摘要或沿用旧 CASE/清单，最多三个修订循环 |
 | Interrogate | 只解释，不代替批准 | 给准确证据后重新展示关口 | 不写最终主审记录 |
-| Reject | 正式 Plan、阶段任务 JSONL 和最终主审记录保持不变 | 保留已经保存的 CASE 和其他真实产物，说明已改内容和未完成项；临时输入按原规则处理 | 保留已保存的 CASE；用户只说“继续”时，仍须取得明确批准再发布 |
+| Reject | 正式 Plan、阶段任务批次和最终主审记录保持不变 | 保留已经保存的 CASE 和其他真实产物，说明已改内容和未完成项；临时输入按原规则处理 | 保留已保存的 CASE；用户只说“继续”时，仍须取得明确批准再发布 |
 | Durable decision | 内联阶段的即时规则贯穿本轮 | 真正形成长期决定时按 Capture Decisions 处理，随后回到当前步骤 | 暂定自动选择不写成长期决定；不等 Plan 或报告发布，不重复已保存决定 |
 | Public record failure | 不扩大公共失败规则 | 决定、Learning、工具统计分别按所属合同继续或停止 | 不把辅助记录失败说成业务产物被回滚 |
 | Partial publication | 保留实际成功结果，不承诺整体回滚 | 停止后续依赖写入并说明准确停点 | 不重放已确认成功的写入，不宣称完整交接 |
@@ -145,7 +145,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 前言使用本项目 tier 2。随后使用已有 Base Branch Detect、Prior Decisions、required Plan Selection；沿 [Plan Selection](scripts/resolvers/gen-plan-selection-policy.md#flow) 使用指定或已交接路径；要求列出或更换时沿公共选取分支，只有返回 `NO_PLAN` 才进入 Benefits From。新一轮取得准确 `PLAN_FILE` 后创建本轮唯一完整 `PLAN_TEMP`，严格读取其快照；身份和最终发布目标始终是 `PLAN_FILE`，评审语义始终来自最新 `PLAN_TEMP`，不拿正式文件中的旧正文覆盖工作稿。 同轮返回先执行 Same-run Continuation，不重复入口或重新准备已有共享稿。
 
-在首次内容修改之前使用 `parax-plan-restore.ts capture "$PLAN_FILE"`。恢复点位于 `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<branch>-autoplan-restore-<YYYYMMDD>-<HHMMSS>.md`，保留命令实际返回的准确路径。固定结构为 `/autoplan Restore Point`、Captured/Branch/Commit、Re-run Instructions、Original Plan State；`capture` 只在分配文件名和原子保存完整原文时持目录锁。随后显式调用 `parax-plan-restore.ts read`，无锁核对返回路径、分支和原 Plan。使用 `parax-plan.ts set-restore-point` 把准确路径放入工作稿已有元数据位置。 同轮 capture 已成功时保留原恢复点，只补尚未完成的元数据写入或严格读回，不以当前中途内容重建原 Plan 备份。
+首次修改前执行 `parax-plan-restore.ts capture "$PLAN_FILE"`，在 `parax_plan_restores` 绑定正式 `plan_id`，保存不可变原文、分支、完整提交号或 `unknown` 和 UTC 捕获时间。`RESTORE_FILE` 保存恢复点主键。按该主键 `read`，核对原文和分支，`captured` 精确到秒。`set-restore-point` 核对所属方案与原文后才写入工作稿，发布时关联 `restore_point_id`。同轮已捕获就沿用原记录。
 
 恢复点是原 Plan 的人工恢复依据，不包含 CASE、图片、任务或账本的完整备份，不声称可以回滚整条流程。恢复指令按用户明确决定执行。
 
@@ -202,7 +202,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 本阶段位于设计之后、工程之前。消费最新严格 Plan 工作稿、当前已确认需求、适用设计和已有来源，并实际读取本轮保留的需求及适用设计任务语义输入；没有工程记录或五列工程表是正常情况，不为运行 Case 先跑工程，不从 QA 清单反推 BDD。前序任务按 Case 的 [Upstream Consumption](plan-case-review-doc.md#upstream-consumption) 读取；尚未发布阶段文件时不从旧正式 Plan 和历史任务聚合假定取得本轮结果。
 
-按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确正式 Plan 文件名取得唯一用例名，使用同一用户、分支、日期和时间，直接存于项目状态目录；不以本轮编排时间另起文件。仅文件与引用均无才起草；有引用却找不到文件、引用错指或读取失败时保留原错，只停依赖步骤。已有正文先完整读取，未变且仍适用时用原文件路径作为 `savePlanCase` 输入，按返回路径实读并与回执正文核对，不重写原文；主模板按已确认要求准备实际用例；首次合法正文和每次获准修正都沿同一完整保存检查、同路径写入、实际读回及复查步骤执行。结构及视觉关联使用现有校验，图片来自最新共享稿的完整列表。准备就绪后反证和独立复核，再进入完整 Section，先反捷径和经验，再完成完整行为覆盖、语义与外部发现检查；不存在贯穿整轮的第二份 CASE。
+按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 读取本方案的唯一有效用例，核对已有报告链接。只在记录和链接都缺席时起草。沿用同一 `savePlanCase` 和 `readPlanCase`，以最新共享稿的全部获批图检查实际正文。反证和独立复核使用同一份已保存正文，工程读取同一引用。
 
 需求修改按允许字段先进入 `PLAN_TEMP` 并严格读回，再保存受影响 CASE。中间决定沿 Mechanical／Taste／User Challenge，尚未接受的挑战保留为提案，不另加 CASE 保存确认关口。工程读取本轮主审交付的准确实际 CASE 及完整正文，不重新发现旧文件。没有明确行为、归属错误或没有本轮合法且完成应做复核的 CASE 时，说明未完成并停止依赖它的工程和发布；不造占位场景，不拿文件存在或旧主审结果冒充本轮完成。需要上游更新时由父级回到同一共享稿的所属阶段，不另开独立流程发布正式 Plan 后续旧稿。
 
@@ -220,7 +220,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 
 四种阶段沿既有 emit 输入，保留各自准确路径；PDR 未运行时保留既有 `DESIGN_REVIEW_TASKS_INPUT=none`。Case 是本轮阶段，不把它的任务放进工程输入，不让当前 Plan 任务节点冒充四阶段合计。
 
-最终关口前，`TASKS_SECTION_AGGREGATE` 将本轮适用阶段的名称和保留的任务输入交给 `aggregate-staged`，只更新 Plan 工作稿，用于预览。命令返回 `tasks` 或 `empty`；向用户展示的任务取自合并后的严格快照 `implementationTasks`，没有这份快照时用 `read-revision` 读取。此时正式 Plan、阶段任务 JSONL 和最终评审记录均保持原状。
+最终关口前，`TASKS_SECTION_AGGREGATE` 将本轮适用阶段的名称和保留的任务输入交给 `aggregate-staged`，只更新 Plan 工作稿，用于预览。命令返回 `tasks` 或 `empty`；向用户展示的任务取自合并后的严格快照 `implementationTasks`，没有这份快照时用 `read-revision` 读取。此时正式 Plan、阶段任务批次和最终评审记录均保持原状。
 
 编排的阶段适用性同时用于运行阶段和选取本轮汇总任务。Autoplan 把已经确定的本轮适用阶段交给现有聚合选取；不让聚合器重新猜 UI 范围，也不以历史文件存在推断本轮需要该阶段。本轮无 UI 时，设计阶段不运行，其历史任务不进入本轮汇总，历史文件保持不变。这个限制属于本轮 Autoplan 调用，不改变独立 Case 按既有规则读取历史任务的用途。阶段适用性只在当前调用中使用。
 
@@ -241,7 +241,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | Challenge responses | 对每项挑战明确接受或拒绝 | 拒绝保留原方向；接受改变内容后按下表重评 | 处理挑战后重新展示并等待明确批准 |
 | Interrogate | 回答具体问题 | 给原始依据、理由和影响，再展示 | 不产生最终记录 |
 | Revise | 修改 Plan 本身 | 实质修改从最早受影响阶段处理，工程最后；仅格式或措辞按下表直接核对 | 最多三个修订循环，不无限自动重跑 |
-| Reject | 结束本轮评审 | 正式 Plan、阶段任务 JSONL 和最终评审记录均保持不变 | 保留已保存的 CASE、图片、工程清单和恢复点，说明哪些内容已保存、哪些未发布 |
+| Reject | 结束本轮评审 | 正式 Plan、阶段任务批次和最终评审记录均保持不变 | 保留已保存的 CASE、图片、工程清单和恢复点，说明哪些内容已保存、哪些未发布 |
 
 | Accepted change | Review again | Required synchronization |
 |---|---|---|
@@ -258,9 +258,9 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 只有用户选择 A，或在选择 B 后明确接受重新展示的最终版本，且拟发布内容合法，才执行：
 
 1. 重读实际 CASE 和工程清单，对照用户接受的工作稿与任务预览核对内容。CASE 沿用 Case 阶段保存的文件，不另行复制。
-2. 按需求、适用的设计、Case、工程的顺序，用各阶段保留的输入更新工作稿任务节点，逐阶段调用 `publish` 发布正式任务 JSONL，按回执路径 `read` 核对归属、任务数量和顺序。用同一组适用阶段调用 `aggregate-staged` 重新汇总，读回工作稿；`implementationTasks` 与用户批准的预览一致后，再发布并严格读回正式 Plan。各产物分别保存。需求重梳的复核统计由原步骤处理，这里不重复写。
+2. 按需求、适用的设计、Case、工程的顺序，用各阶段保留的输入更新工作稿任务节点，逐阶段调用 `publish` 发布正式任务批次，按回执批次号 `read` 核对归属、任务数量和顺序。用同一组适用阶段调用 `aggregate-staged` 重新汇总，读回工作稿；`implementationTasks` 与用户批准的预览一致后，再发布并严格读回正式 Plan。各产物分别保存。需求重梳的复核统计由原步骤处理，这里不重复写。
 3. 业务 Plan 成功发布后清理已消费的临时任务输入。汇集各阶段获准延期的 TODO，Skip 不写。当前宿主允许写仓库根目录 `TODOS.md` 时按[公共 add](scripts/resolvers/gen-todos-policy.md#flow)逐条保存，按实际回执报告。若[实际 Plan Mode 禁写非 Plan 项目文件](scripts/resolvers/preamble/gen-plan-mode.md#flow)，保留原决定、语义输入及已有回执，标明尚未写入，继续独立的评审记录、看板、报告、自查与退出；实际退出且可写后只补原 add，不重问、不重写。add 真失败按公共规则处理，只停依赖该结果的事项。
-4. 保留现有 `parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"` 批量入口，提交需求、适用设计、工程及需求/工程双路结果。已有 `planReview`、`planReviewVoice`、`designReview`、`engineeringReview`、`engineeringReviewVoice` 五个对象保持各自职责；无 UI 时 designReview 为 null。需求结果的 mode、范围计数、实际发现及状态按需求评审合同表达完整，不以编排来源为由丢掉已定义字段；工程按下方 Batch Review Input 提交 `engineeringReview`；设计按公共合同的 Autoplan 字段，不制造 standalone 分数。保留既有批内校验、准确 Plan 绑定、原子写入和严格回读，不退回模型手写 JSONL。Case 主审按[公共记账规则](scripts/resolvers/gen-parax-review-log.md)另经标准输入交给通用 `write`，传入 `via:"autoplan"`，不扩成第六个嵌套 Case 输入对象。两个保存步骤分别报告真实结果，不伪称它们属于同一原子事务。
+4. 保留现有 `parax-review-log.ts write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"` 批量入口，提交需求、适用设计、工程及需求/工程双路结果。已有 `planReview`、`planReviewVoice`、`designReview`、`engineeringReview`、`engineeringReviewVoice` 五个对象保持各自职责；无 UI 时 designReview 为 null。需求结果的 mode、范围计数、实际发现及状态按需求评审合同表达完整，不以编排来源为由丢掉已定义字段；工程按下方 Batch Review Input 提交 `engineeringReview`；设计按公共合同的 Autoplan 字段，不制造 standalone 分数。保留既有批内校验、准确 Plan 绑定、原子写入和严格回读，由命令写入项目库。Case 主审按[公共记账规则](scripts/resolvers/gen-parax-review-log.md)另经标准输入交给通用 `write`，传入 `via:"autoplan"`，不扩成第六个嵌套 Case 输入对象。两个保存步骤分别报告真实结果，不伪称它们属于同一原子事务。
 5. 需求和工程的既有 `autoplan-voices` 行由上一步同一批量入口写入，不重复单写；Case 外部结果使用其既定 `outside-voice` 归属和有效性规则。没有有效结果不制造共识或 Case 外部记录。设计工具自身的真实调用记录不替代设计主审结果；统一报告不把编排双声混成 standalone Outside Voice。
 6. 全部应写主审结果成功后，使用本轮最后完成的工程阶段作为报告的当前评审，调用已有 TS 接口 `parax-review-log.ts render-report "$PLAN_FILE" --review plan-eng-review --cross-model "$CROSS_MODEL"`。只把本轮工程阶段实际未决逐项作为 `--unresolved "<item>"` 参数传给这次调用；需求、设计和 Case 的未决由已有账本汇总，不把全阶段未决重复塞进工程输入。`CROSS_MODEL` 按公共报告规则提供该工程阶段实际可见的一行对照，不满足条件时传空值。保留完整 REVIEW_OUTPUT，原样展示 dashboard，再把同次返回的 reportPath 通过既有 Plan report 修订链写入同一 Plan 并严格回读。报告仍覆盖同一 Plan 的各阶段真实结果和准确 CASE 链接，不在 Autoplan 下展开通用 Ship 准入块，不由模型另算报告，也不等下一次独立评审补报告。这是已发布业务 Plan 的报告更新，不声称整轮只能发生一次文件写入。
 7. 按公共规则完成适用经验和各阶段已有的收尾摘要；长期决定仍按已载入的即时规则处理，收尾不重复写入已经保存的决定。执行阶段 Section self-check，交付准确 Plan、CASE、阶段任务和工程清单路径、恢复点位置、实际未决与限制。推荐后续实施，不再把 Case 当作必跑的下一独立阶段，也不自动运行 Implement、Review、QA 或 Ship。
@@ -297,14 +297,14 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 
 | Artifact | Location / identity | Producer and consumer |
 |---|---|---|
-| 正式 Plan | `{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`，仍是选中的同一文件 | Plan 定义容器；四阶段用各自节点 writer；后续 strict reader |
+| 正式 Plan | [正式引用](plan-doc.md#formal-plan) | 始终更新选中方案 |
 | Plan 工作稿 | 状态根 `tmp/plan-revisions/<slug>/<正式 Plan 文件名>/` 下 `prepare-revision` 返回的准确路径 | 四阶段共同更新；最终 Plan publisher 消费 |
-| 恢复点 | 项目目录 `<branch>-autoplan-restore-<YYYYMMDD>-<HHMMSS>.md` | 现有 restore writer；Plan 元数据和用户人工恢复 |
-| CASE | 项目目录 `<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`，各部分沿准确正式 Plan 文件名 | Case 主审保存；Case 阶段同路径保存读回；工程读本轮准确实际文件，最终 Implement 按正式归属消费 |
+| 恢复点 | `parax_plan_restores.id` | 按主键读回原文 |
+| CASE | `parax_cases.plan_id` | 主审和工程按同一方案读取实际正文 |
 | 工程清单 | 项目目录 `<user>-<branch>-eng-review-test-plan-<datetime>.md` | 工程 Tests 的 eng-review writer 写前校验四节并原子保存；Autoplan 交最后成功路径给 QA／QA-only |
-| 阶段任务 | 项目目录 `tasks-<phase>-<YYYYMMDD>-<HHMMSS>.jsonl` | 当前四阶段输入；现有 publisher、reader、aggregator |
+| 阶段任务 | `parax_phase_tasks.run_id` | 按阶段发布、读取和聚合 |
 | 决定审计 | 当前 Plan 的 Reviewer Concerns 语义正文 | 本轮逐条记录；最终关口和后续读 Plan，不另建日志文件 |
-| 评审账本 | 项目目录 `<branch>-reviews.jsonl` | 现有 Review Log writer/read；记录身份和字段归所属合同 |
+| 评审账本 | `parax_reviews` | 按[评审合同](scripts/resolvers/gen-parax-review-log.md)读写 |
 | 统一报告 | 同一 Plan 最后的 `## PARAX REVIEW REPORT` | 同一次 render-report 和 Plan report writer；含准确 CASE 普通链接 |
 | 设计图片、方向文档、临时清单 | 各已有生产者返回的准确路径 | 不因文件已生成就视为最终 Plan 已批准，不建 Autoplan 副本 |
 | DESIGN.md / TODOS.md | 项目根目录 | 系统只按实际需要读；待办按已确认 Add 及宿主实际权限写，待写与成功分开报告 |
@@ -368,7 +368,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | 外部复核 | 既有配置、Codex 适配器和公共协议 | 各阶段提供准确材料，消费实际终态和来源 |
 | 阶段任务和聚合 | `parax-phase-tasks.ts publish / read / aggregate-staged`、`replace-tasks` | 四阶段输入及最终汇总 |
 | 工程清单 | `parax-test-plan.ts write --source eng-review`、`read <file.md>` | 工程 Tests 生产，Autoplan 交付最后准确路径 |
-| BDD 主审及保存 | 既有 Case 校验、文件锁和原子保存 | Case 主模板准备并保存读回，外部意见后完成主审，获准修正同路径保存 |
+| BDD 主审及保存 | 既有 Case 校验、项目事务和原子保存 | Case 主模板准备并保存读回，外部意见后完成主审，获准修正同路径保存 |
 | 评审记录 | `write-autoplan "$PLAN_FILE" "$AUTOPLAN_REVIEW_INPUT"`、通用 `write`（stdin）及 `read` | 五对象批量结果及独立 Case 记录 |
 | 最终报告 | `render-report`，当前评审为本轮工程阶段；`replace-review-report` 及既有修订发布链 | 同次 REVIEW_OUTPUT 的 dashboard/reportPath，同一正式 Plan |
 | TODO 延期 | 既有 `check / add` | 公共 TODO 接口及已确认 Add 的条目 |
@@ -396,7 +396,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | 预检关闭、不可用、单路失败、两路失败及不同宿主 | 四阶段均消费父级已有预检；Claude 设计经原入口走公共 Autoplan 分支，Codex 跳过设计外审，前序需求发现只交规定的上下文一侧；真实次数、完整输入、等待终态、来源和降级，不重复外审或制造共识 |
 | 清单生成及后续范围变化 | Tests 用 eng-review 来源在写前校验四节并原子保存，批准后显式读回，最终成功路径交 QA／QA-only；关口的汇总任务取合并后的最新快照 |
 | CASE / Plan / TODO / 日志 / 报告中途失败 | 实际 Plan Mode 禁写根 TODO 时保留原决定与输入，日志和报告继续；退出后只补原 add。真失败保留真实成功、未完成写入及诊断；不伪造整体事务 |
-| 取消、最终拒绝或尚未最终批准 | 已存 CASE 和其他实际产物保留；正式 Plan、阶段任务 JSONL 和最终主审记录均保持原状 |
+| 取消、最终拒绝或尚未最终批准 | 已存 CASE 和其他实际产物保留；正式 Plan、阶段任务批次和最终主审记录均保持原状 |
 | 同轮续做与新评审 | 逐个停点核对原共享稿、恢复点、答案、次数、任务输入和原调用终态；成功 writer 只补 reader，已成功阶段、批量日志、Case write 与报告不整体重放；明确 Reject 后同轮结束；缺证据停止，已清理成功输入不重造；新评审重新检查当前内容 |
 | 正常收尾 | 正式 Plan、CASE、阶段任务、清单、主审记录和报告的实际生产消费证据；报告使用真实最后工程阶段、只传工程逐项未决及适用对照，其他阶段未决由账本汇总，同次 dashboard/reportPath 消费且无重复计数 |
 | 生成与孤儿检查 | 模板、宿主、公共 fragment 和 CLI 的生产调用；不保留只被测试调用的旧入口来假装有消费者 |

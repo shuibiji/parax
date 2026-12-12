@@ -190,7 +190,7 @@ describe("review ledger write contract", () => {
             expect(dashboard).toContain('parax-review-log.ts" render-report "$PLAN_FILE"');
             expect(dashboard).toContain("`REVIEW_OUTPUT`");
             expect(dashboard).toContain("Display `REVIEW_OUTPUT.dashboard` verbatim");
-            expect(dashboard).toContain("Do not parse JSONL, calculate counts");
+            expect(dashboard).toContain("Do not query the database directly, calculate counts");
             expect(report).toContain("`REVIEW_OUTPUT.reportPath`");
             expect(report).toContain("Do not read the Ledger again or regenerate the report");
             expect(report).toContain('"$REPORT_PLAN_TEMP" "$REVIEW_REPORT_TEMP"');
@@ -259,7 +259,7 @@ describe("review report replacement keeps CASE independent", () => {
     });
 
     test("historical rows come only from the ledger", () => {
-        expect(output).toContain("For prior reviews, use the JSONL fields directly");
+        expect(output).toContain("For prior reviews, use the ledger fields directly");
     });
 
     test("the carry-over decisions line is mandatory and literal", () => {

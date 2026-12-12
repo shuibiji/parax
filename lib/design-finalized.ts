@@ -2,6 +2,8 @@
  * @fileoverview 按界面和日期保存、读取与列出设计成品
  */
 
+import {parsePlanRef} from "./db";
+import {PLAN_FILE_PATTERN} from "./plan-artifact.ts";
 import {lstatSync, mkdirSync, readFileSync, rmSync} from "node:fs";
 import {basename, dirname, extname, isAbsolute, join, resolve} from "node:path";
 
@@ -94,6 +96,13 @@ function parseInput(value: unknown): FinalizedDesignInput {
     for (const key of ["source_mockup", "source_plan"] as const) {
         const source = input[key];
         if (source === null) {
+            continue;
+        }
+        if (key === "source_plan" && typeof source === "string") {
+            const {planKey} = parsePlanRef(source);
+            if (!PLAN_FILE_PATTERN.test(planKey)) {
+                throw new Error("invalid finalized source_plan");
+            }
             continue;
         }
         if (typeof source !== "string" || !isAbsolute(source) || source !== resolve(source)) {

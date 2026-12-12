@@ -73,7 +73,7 @@ bun "\${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \\
 \`\`\`
 
 If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
-JSONL or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
+a phase batch or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
 after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
@@ -111,16 +111,16 @@ ${publication}
 \`\`\`
 
 The publisher strictly reads the supplied complete Plan task source and binds the result to the
-selected durable Plan. Keep the returned \`PHASE_TASKS_PUBLISHED=<path>\`. If publication is unconfirmed,
+selected durable Plan. Keep the returned \`PHASE_TASKS_PUBLISHED=<run_id>\`. If publication is unconfirmed,
 keep the input and diagnostic; do not claim success. Resolve the write's status before any needed retry.
-${strictReadback ? `A failed delivery read leaves the published Plan and phase artifact intact. Keep the exact path, input and
-read error. Resume the read at that path without publishing again. Match the returned path to the publish receipt, the phase to ${phase}, and the Plan basename to the selected Plan.
+${strictReadback ? `A failed delivery read leaves the published Plan and phase artifact intact. Keep the exact run ID, input and
+read error. Resume the read by that ID without publishing again. Match the returned \`path\` (run ID) to the publish receipt, the phase to ${phase}, and the Plan basename to the selected Plan.
 Compare \`task_count\` and the ordered rows with this phase's retained tasks: priority, component, title, finding,
-both effort values, files and verification. The phase prefix of \`Surfaced by\` matches the file header; its finding
-text becomes \`source_finding\`. Task IDs and checkboxes belong to the Plan, not the JSONL rows.
+both effort values, files and verification. The phase prefix of \`Surfaced by\` matches the phase metadata; its finding
+text becomes \`source_finding\`. Task IDs and checkboxes belong to the Plan, not the task rows.
 The publisher records its checkout's commit and branch. Compare them only with independent evidence from the time of publication;
 otherwise report the values as recorded. A later HEAD is not that evidence. Keep the input and pause the affected handoff on a mismatch.
-${phase === "plan-design-review" ? "Display the exact task artifact path and confirmed task list. No separate Git check is required for design delivery." : "Case requires the commit comparison. If its publication-time evidence is missing, report that the commit comparison is pending. Keep the path, readback and input; pause only the handoff that requires it. Once confirmed, retain the path and tasks for the caller's completion summary after its approved TODOs."}
+${phase === "plan-design-review" ? "Display the exact task run ID and confirmed task list. No separate Git check is required for design delivery." : "Case requires the commit comparison. If its publication-time evidence is missing, report that the commit comparison is pending. Keep the run ID, readback and input; pause only the handoff that requires it. Once confirmed, retain the run ID and tasks for the caller's completion summary after its approved TODOs."}
 ` : ""}
 After ${strictReadback ? "the delivery read and required comparisons succeed" : "publication succeeds"}, clean up in a separate step. Set \`IMPLEMENTATION_TASKS_INPUT\` to the retained path in that shell:
 
@@ -129,8 +129,7 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 \`\`\`
 
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
-The project directory holds \`tasks-${phase}-{YYYYMMDD}-{HHMMSS}.jsonl\`. Use the returned path whether the publisher
-creates a file or reuses one. A zero-task file contains just the \`phase-complete\` record with \`task_count:0\`.`;
+The project stores one ordered batch in \`parax_phase_tasks\`. Use the returned run ID for new and reused batches. A zero-task run stores only \`empty-run\` at order 0 and returns \`phase-complete\` with \`task_count:0\`.`;
 }
 
 /**
@@ -142,13 +141,13 @@ creates a file or reuses one. A zero-task file contains just the \`phase-complet
 export function genTasksSectionAggregate(): string {
     return `Before presenting the final approval gate, preview only this run's completed phases from their
 retained semantic inputs. Match each phase's input to its final decisions. Keep a real zero-task input;
-exclude a skipped phase and its old files. A missing required input stops the preview. Historical tasks
-cannot fill the gap. This step changes only the working Plan, never the durable Plan or phase JSONL.
+exclude a skipped phase and its old batches. A missing required input stops the preview. Historical tasks
+cannot fill the gap. This step changes only the working Plan, never the durable Plan or published phase batches.
 
 Run the following in one Bash call:
 
 \`\`\`bash
-: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "\${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 : "\${PLAN_TEMP:?set PLAN_TEMP to the complete staged Plan path}"
 : "\${PLAN_REVIEW_TASKS_INPUT:?retain the plan-review task input}"
 : "\${PLAN_CASE_REVIEW_TASKS_INPUT:?retain the plan-case-review task input}"

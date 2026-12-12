@@ -56,7 +56,7 @@ Security threats covered? · Error paths handled? · Deployment risk manageable?
     },
     "plan-case-review": {
         label: "plan case review",
-        baseInputs: `the complete latest strict Plan revision and the same independent CASE candidate body, both exact absolute paths, and the repository root; never obtain CASE from an embedded Plan node`,
+        baseInputs: `the complete latest strict Plan revision and the same saved independent CASE body, with absolute paths to the working revision and temporary CASE copy, and the repository root; never obtain CASE from an embedded Plan node`,
         contextualInputs: `only preparation observations, actual decisions, and open questions already available after CASE preparation, save checks, and counter-evidence;
 do not invent conclusions from the complete behavioral primary review that follows this pass`,
         challenge: `Does every Then make a testable claim? Does every scenario faithfully express
@@ -90,7 +90,7 @@ this section, do not probe, invoke either reviewer, or write an outside record.`
         promptFile: "planning-voice-plan-review-closed-<unique>.md",
         inputs: `the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
 the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
-its exact absolute path; the repository root; and the complete current Plan Direction when one exists`,
+its exact absolute path; the repository root; and the complete current Plan Direction when one exists, read by ID. Pass the content or a temporary copy, never the ID as a path`,
         exclude: "primary-review conclusions or another reviewer's output",
     },
     "plan-eng-review": {

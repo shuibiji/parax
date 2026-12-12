@@ -599,7 +599,7 @@ console.log(JSON.stringify({status: "ok", agent_text: "Synthetic design result"}
         const source = block(genDesignOutsideVoices({...ctx, skillName}), command)
             .replace('<clean|issues_found>', "issues_found").replace("<source>", "codex-only");
         const receipt = JSON.parse(ok(fx, source, {PLAN_FILE: plan}));
-        expect(receipt.ledgerPath).toBe(join(fx.project, "main-reviews.jsonl"));
+        expect(receipt.ledgerPath).toBe(join(fx.project, "index.db"));
         const records = JSON.parse(ok(fx, 'bun "$PARAX_ROOT/bin/parax-review-log.ts" read').split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
         expect(receipt.records).toEqual(records);
         expect(records).toHaveLength(1);

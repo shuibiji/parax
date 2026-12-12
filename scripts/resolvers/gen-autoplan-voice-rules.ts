@@ -47,7 +47,7 @@ function verificationChecklist(planReviewTable: string, designReviewTable: strin
 ${planReviewTable}
 - [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 ${designReviewTable}
-- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact \`CASE_FILE\` path, its coverage of the current Plan and any applicable visual associations${caseReviewNote}
+- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact \`CASE_FILE\` reference, its coverage of the current Plan and any applicable visual associations${caseReviewNote}
 ${engReviewTable}
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
 - [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree`;
@@ -74,7 +74,7 @@ function finalSummary(planReviewScore: string, designReviewScore: string, engRev
 ### Review Scores
 ${planReviewScore}
 - plan-design-review: If there was no UI scope, report only that the design phase was skipped. Otherwise: <summary> · visual status <actual outcome> · ${designReviewScore}
-- plan-case-review: <summary> · CASE <exact path of the saved and reviewed CASE> · actual review source and limits
+- plan-case-review: <summary> · CASE <exact reference of the saved and reviewed CASE> · actual review source and limits
 ${engReviewScore}`;
 }
 

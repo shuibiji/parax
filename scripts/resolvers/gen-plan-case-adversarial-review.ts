@@ -18,7 +18,7 @@ import {
 export function genPlanCaseAdversarialReview(ctx: BuildContext): string {
     return `Run this Case challenge after CASE preparation, save checks, and counter-evidence, before the
 complete behavioral primary review. Use the latest complete strict Plan revision and the same complete
-saved independent CASE at their exact paths; do not use an embedded Plan CASE node.
+saved independent CASE from \`readPlanCase\`; do not use an embedded Plan CASE node. Pass \`PLAN_TEMP\` and the exact saved CASE body. If the reviewer needs a file, write that body once under this run's temporary directory and use the same absolute path for both reviews. Remove that temporary copy after both reads; keep \`CASE_FILE\` as the durable reference.
 
 Under Autoplan, reuse this run's preflight result and go directly to the phase challenge.
 For a standalone Case review, run the preflight below.

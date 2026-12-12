@@ -9,7 +9,7 @@ import {basename, dirname, isAbsolute, join, resolve, sep} from "node:path";
 
 import {collaborationPaths, paraxStateRoot, safeSlug} from "../lib/project-settings.ts";
 
-import {PLAN_FILE_PATTERN} from "../lib/plan-artifact.ts";
+import {projectPlanRef} from "../lib/plan-artifact.ts";
 import {deriveSlug} from "./parax-slug.ts";
 import {readImageMetadata} from "../lib/image-metadata.ts";
 import {execCodexImagegenToStdout} from "./parax-codex.ts";
@@ -563,9 +563,10 @@ async function dispatch(argv: readonly string[]): Promise<number> {
             return 0;
         }
         const input: unknown = JSON.parse(new TextDecoder("utf-8", {fatal: true}).decode(readFileSync(resolve(args.input))));
-        if (typeof input === "object" && input !== null && "source_plan" in input && typeof input.source_plan === "string"
-            && (dirname(input.source_plan) !== dirname(dirname(args.designDir)) || !PLAN_FILE_PATTERN.test(basename(input.source_plan)))) {
-            throw new Error("finalized source_plan must name a formal Plan in the current project");
+        if (typeof input === "object" && input !== null && "source_plan" in input && typeof input.source_plan === "string") {
+            if (!projectPlanRef(input.source_plan, slug())) {
+                throw new Error("finalized source_plan must name a formal Plan in the current project");
+            }
         }
         const branch = Bun.spawnSync(["git", "branch", "--show-current"], {cwd: repositoryRoot(), stdout: "pipe", stderr: "pipe"});
         if (branch.exitCode !== 0) {

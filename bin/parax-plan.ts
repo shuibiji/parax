@@ -9,7 +9,6 @@ import {
     existsSync,
     lstatSync,
     readFileSync,
-    readdirSync,
     rmSync,
 } from "node:fs";
 import {userInfo} from "node:os";
@@ -20,12 +19,11 @@ import {
     readDesignSystemInputFile,
     renderDesignSystemInput,
 } from "../lib/design-system-artifact.ts";
+import {readRestore} from "../lib/plan-restore-artifact.ts";
+import {formatPlanRef, parsePlanRef, type PlanRow} from "../lib/db";
+import {paraxStateRoot} from "../lib/project-settings.ts";
 import {
-    parsePlanRestoreArtifact,
-    parsePlanRestoreFilename,
-} from "../lib/plan-restore-artifact.ts";
-import {collaborationPaths, paraxStateRoot} from "../lib/project-settings.ts";
-import {
+    planRow, projectPlanRef, readPlanning, readPlanRow, readStoredPlan, storedSnapshot, storePlan, writePlanning,
     type EngFailureMode,
     type FailureMode,
     type ImplementationTaskDraft,
@@ -51,7 +49,7 @@ import {
 } from "../lib/plan-artifact.ts";
 import {assertAbsoluteStateRoot, deriveSlug, sanitizeBranch, slugify} from "./parax-slug.ts";
 
-// 同一秒内分配计划文件名的最大尝试次数
+// 同一秒内分配计划编号的最大尝试次数
 const PLAN_ALLOCATION_ATTEMPTS = 60;
 /**
  * 计划修订的正式路径和临时正文路径
@@ -97,7 +95,7 @@ function repositoryRoot(): string {
 }
 
 /**
- * 生成计划文件名使用的本地时间戳
+ * 生成计划编号使用的本地时间戳
  * @param value 时间值
  * @returns 十四位计划时间戳
  */
@@ -112,17 +110,15 @@ function planTimestamp(value: Date): string {
 }
 
 /**
- * 解析当前项目的规范计划目录
- * @param root 仓库最上层目录
- * @returns 项目计划目录
+ * 获取当前规划项目代号
  */
-function projectPlanDir(root: string): string {
+function projectSlug(): string {
     assertAbsoluteStateRoot();
-    return resolve(collaborationPaths(root, deriveSlug()).planDir);
+    return deriveSlug(process.cwd(), false);
 }
 
 /**
- * 读取计划文件名使用的系统登录名
+ * 读取计划编号使用的系统登录名
  * @returns 清理后的登录名，取不到时为 unknown
  */
 function loginName(): string {
@@ -134,47 +130,16 @@ function loginName(): string {
 }
 
 /**
- * 校验现有计划位于当前项目的规范目录
- * @param rawPlanPath 待校验的计划路径
- * @returns 规范计划路径
+ * 核对正式引用所属的当前项目
+ * @param rawPlanPath 待选方案引用
  */
 export function validateExistingPlanPath(rawPlanPath: string): string {
-    const root = repositoryRoot();
-    const planPath = resolve(rawPlanPath);
-    if (
-        dirname(planPath) !== projectPlanDir(root)
-        || !PLAN_FILE_PATTERN.test(basename(planPath))
-    ) {
+    repositoryRoot();
+    const slug = projectSlug();
+    if (!projectPlanRef(rawPlanPath, slug)) {
         throw new Error("PLAN: INVALID_PLAN_PATH");
     }
-    return planPath;
-}
-
-/**
- * 校验 Autoplan 恢复点位于当前项目且保存了指定计划
- * @param rawRestorePath 待校验的恢复点路径
- * @param expectedPlan 恢复点应保存的完整计划正文
- * @returns 规范恢复点路径
- */
-function validateRestorePointPath(rawRestorePath: string, expectedPlan: string): string {
-    const root = repositoryRoot();
-    const restorePath = resolve(rawRestorePath);
-    const filename = parsePlanRestoreFilename(basename(restorePath));
-    if (
-        dirname(restorePath) !== projectPlanDir(root)
-        || !filename
-        || !existsSync(restorePath)
-    ) {
-        throw new Error("PLAN: INVALID_RESTORE_POINT_PATH");
-    }
-    const restore = parsePlanRestoreArtifact(read(restorePath, "RESTORE_POINT"));
-    if (
-        sanitizeBranch(restore.branch) !== filename.branch
-        || restore.originalPlan !== expectedPlan
-    ) {
-        throw new Error("PLAN: RESTORE_POINT_MISMATCH");
-    }
-    return restorePath;
+    return rawPlanPath;
 }
 
 /**
@@ -204,7 +169,7 @@ export function isPlanRevisionFor(stagedPath: string, planPath: string): boolean
 function validateStagedPlanPath(rawPath: string, source?: string): string {
     const path = resolve(rawPath);
     const name = basename(dirname(path));
-    if (!PLAN_FILE_PATTERN.test(name) || !isPlanRevisionFor(path, source ?? join(projectPlanDir(repositoryRoot()), name))) {
+    if (!PLAN_FILE_PATTERN.test(name) || !isPlanRevisionFor(path, source ?? formatPlanRef(projectSlug(), name))) {
         throw new Error("PLAN: INVALID_STAGED_PLAN_PATH");
     }
     return path;
@@ -216,41 +181,13 @@ function validateStagedPlanPath(rawPath: string, source?: string): string {
  */
 function preparePlanRevision(rawPlanPath: string): PlanRevisionPaths {
     const planPath = validateExistingPlanPath(rawPlanPath);
-    const current = read(planPath, "PLAN");
-    validatedFields(current);
+    const current = readStoredPlan(paraxStateRoot(), planPath).body;
     const bodyPath = join(revisionDirectory(planPath), `${randomUUID()}.md`);
     writeFileAtomic(bodyPath, current, 0o600);
     return {planPath, bodyPath};
 }
 
-/**
- * 查找当前分支文件名时间戳最新的规范计划
- * @param planDir 当前项目的计划目录
- * @param branchKey 文件名中的分支片段
- * @returns 最近计划的文件名或空值
- */
-function latestBranchPlanFilename(planDir: string, branchKey: string): string | null {
-    const candidates = readdirSync(planDir).flatMap((name) => {
-        const matched = PLAN_FILE_PATTERN.exec(name);
-        if (!matched) {
-            return [];
-        }
-        const suffix = `-plan-${matched[1]}.md`;
-        if (!name.slice(0, -suffix.length).endsWith(`--${branchKey}`)) {
-            return [];
-        }
-        return [{name, stamp: matched[1]!}];
-    }).sort((left, right) => (
-        right.stamp.localeCompare(left.stamp)
-        || right.name.localeCompare(left.name)
-    ));
-    const prior = candidates[0];
-    if (!prior) {
-        return null;
-    }
-    validatedFields(read(join(planDir, prior.name), "PLAN", "PLAN: INVALID_PRIOR_PLAN"));
-    return prior.name;
-}
+
 
 /**
  * 根据用户接受的语义内容发布正式计划
@@ -259,29 +196,39 @@ function latestBranchPlanFilename(planDir: string, branchKey: string): string | 
  */
 function publishPlan(input: string): PlanSnapshot {
     const draft = parseAcceptedPlanInput(parseJsonText(input, "PLAN_INPUT"));
+    const initialBody = replacePlanBase("", draft);
+    const initialFields = parsePlanArtifact(initialBody);
     const root = repositoryRoot();
     // 不在任何分支上时按 HEAD 处理
     const branch = gitOutput(["branch", "--show-current"], root) || "HEAD";
     const user = loginName();
     const branchKey = sanitizeBranch(branch);
-    const planDir = projectPlanDir(root);
-    const allocationLock = join(planDir, ".parax-plan-create");
-
-    return withFileLock(allocationLock, "parax plan allocation", () => {
-        const supersedes = latestBranchPlanFilename(planDir, branchKey);
-        const content = replacePlanBase("", {...draft, supersedes});
-        const now = Date.now();
-        for (let offset = 0; offset < PLAN_ALLOCATION_ATTEMPTS; offset++) {
-            const stamp = planTimestamp(new Date(now + offset * 1_000));
-            const planPath = join(planDir, `${user}--${branchKey}-plan-${stamp}.md`);
-            if (existsSync(planPath)) {
-                continue;
-            }
-            const snapshot = planSnapshotFromBody(planPath, content);
-            writeFileAtomic(planPath, content, 0o600);
-            return snapshot;
+    const slug = projectSlug();
+    return writePlanning(paraxStateRoot(), slug, (db, projectId, actor, machine) => {
+        const prior = db.query<ReturnType<typeof planRow>, [string, string]>(`
+            SELECT p.*, prior.plan_key AS prior FROM parax_plans p
+            LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
+            WHERE p.project_id = ? AND p.branch = ? AND p.deleted_at IS NULL
+            ORDER BY substr(p.plan_key, -18) DESC, p.plan_key DESC LIMIT 1`).get(projectId, branch);
+        if (prior) {
+            storedSnapshot(slug, prior);
         }
-        throw new Error("PLAN: NAME_ALLOCATION_EXHAUSTED");
+        const supersedes = prior?.plan_key ?? null;
+        const content = prior ? replacePlanBase("", {...draft, supersedes}) : initialBody;
+        const now = Date.now();
+        const keys = Array.from({length: PLAN_ALLOCATION_ATTEMPTS}, (_, offset) =>
+            `${user}--${branchKey}-plan-${planTimestamp(new Date(now + offset * 1_000))}.md`);
+        const available = db.query<{value: string}, string[]>(`SELECT value FROM json_each(?)
+            WHERE value NOT IN (SELECT plan_key FROM parax_plans WHERE project_id = ? AND deleted_at IS NULL)
+            ORDER BY key LIMIT 1`).get(JSON.stringify(keys), projectId);
+        if (!available) {
+            throw new Error("PLAN: NAME_ALLOCATION_EXHAUSTED");
+        }
+        const fields = prior ? parsePlanArtifact(content) : initialFields;
+        storePlan(db, projectId, actor, machine, {
+            key: available.value, branch, body: content, fields, supersedesId: prior?.id ?? null,
+        });
+        return {planPath: formatPlanRef(slug, available.value), body: content, ...fields};
     });
 }
 
@@ -487,7 +434,7 @@ function parseNullablePlanSection(value: unknown, field: string): string | null 
     if (value === null) {
         return null;
     }
-    if (typeof value !== "string" || value.trim() === "") {
+    if (typeof value !== "string" || (value !== "" && value.trim() === "")) {
         throw new Error(`INVALID_PLAN_INPUT: ${field} must be a non-empty string or null`);
     }
     return value;
@@ -634,7 +581,7 @@ function snapshotPlan(planPath: string): PlanSnapshot {
  * @returns 固定字段顺序的计划快照
  */
 export function snapshotDurablePlan(rawPlanPath: string): PlanSnapshot {
-    return snapshotPlan(validateExistingPlanPath(rawPlanPath));
+    return readStoredPlan(paraxStateRoot(), validateExistingPlanPath(rawPlanPath));
 }
 
 /**
@@ -661,28 +608,19 @@ function relatedPlanPatterns(values: readonly string[]): RegExp[] {
 }
 
 /**
- * 严格解析当前项目中的全部计划候选
- * @returns 按文件名排序的完整计划快照
+ * 按发布时间列出候选摘要，默认选择优先当前分支的最近修订
+ * @param branch 默认选择时的分支名
  */
-function listDurablePlanSnapshots(): PlanSnapshot[] {
-    const root = repositoryRoot();
-    const planDir = projectPlanDir(root);
-    let stats;
-    try {
-        stats = lstatSync(planDir);
-    } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            return [];
-        }
-        throw new Error(`PLAN: UNREADABLE_PLAN_DIRECTORY: ${planDir}`);
-    }
-    if (!stats.isDirectory()) {
-        throw new Error("PLAN: INVALID_PLAN_DIRECTORY");
-    }
-    return readdirSync(planDir)
-        .filter((name) => PLAN_FILE_PATTERN.test(name))
-        .sort()
-        .map((name) => snapshotPlan(join(planDir, name)));
+function candidates(branch?: string) {
+    const slug = projectSlug();
+    return readPlanning(paraxStateRoot(), slug, (db, projectId) => {
+        const order = branch ? "(branch = ?) DESC, updated_at DESC, plan_key DESC LIMIT 1" : "substr(plan_key, -18) DESC, plan_key DESC";
+        return db.query<Pick<PlanRow, "plan_key" | "problem_statement" | "title">, string[]>(`
+            SELECT plan_key, title, problem_statement FROM parax_plans
+            WHERE project_id = ? AND deleted_at IS NULL ORDER BY ${order}`)
+            .all(projectId, ...branch ? [branch] : []).map((row) => ({planPath: formatPlanRef(slug, row.plan_key),
+                planBase: {title: row.title, sections: {problemStatement: row.problem_statement}}}));
+    }) ?? [];
 }
 
 /**
@@ -692,7 +630,12 @@ function listDurablePlanSnapshots(): PlanSnapshot[] {
  */
 function relatedPlans(values: readonly string[]): PlanSnapshot[] {
     const patterns = relatedPlanPatterns(values);
-    const plans = listDurablePlanSnapshots();
+    const slug = projectSlug();
+    const plans = readPlanning(paraxStateRoot(), slug, (db, id) => db.query<ReturnType<typeof planRow>, [string]>(`
+        SELECT p.*, prior.plan_key AS prior FROM parax_plans p
+        LEFT JOIN parax_plans prior ON prior.id = p.supersedes_id AND prior.project_id = p.project_id
+        WHERE p.project_id = ? AND p.deleted_at IS NULL ORDER BY p.plan_key`).all(id)
+        .map((row) => storedSnapshot(slug, row))) ?? [];
     return plans.filter(({planBase}) => {
         const values = [planBase.title, ...Object.values(planBase.sections),
             planBase.independentReviewEvidence, planBase.reviewerConcerns];
@@ -753,15 +696,29 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
     const canonicalBody = validateStagedPlanPath(bodyPath, canonicalPlan);
     withFileLock(canonicalBody, "parax staged plan publication", () => {
         const revised = read(canonicalBody, "PLAN_REVISION");
-        validatedFields(revised);
-        withFileLock(canonicalPlan, "parax plan revision", () => {
-            const current = read(canonicalPlan, "PLAN");
-            validatedFields(current);
-            if (current !== revised) {
-                writeFileAtomic(canonicalPlan, revised, lstatSync(canonicalPlan).mode & 0o777);
+        const fields = validatedFields(revised);
+        const {slug, planKey} = parsePlanRef(canonicalPlan);
+        readPlanRow(paraxStateRoot(), slug, planKey);
+        writePlanning(paraxStateRoot(), slug, (db, projectId, user, machine) => {
+            const row = planRow(db, projectId, planKey);
+            const current = storedSnapshot(slug, row);
+            if (current.body === revised) {
+                return;
             }
-            rmSync(canonicalBody, {force: true});
+            const base = fields.planBase;
+            if (base.supersedes !== row.prior) {
+                throw new Error("PLAN: BASE_METADATA_MISMATCH");
+            }
+            if (base.restorePoint !== row.restore_point_id && !db.query(`SELECT id FROM parax_plan_restores
+                WHERE id = ? AND plan_id = ? AND original_plan = ? AND deleted_at IS NULL`)
+                .get(base.restorePoint, row.id, current.body)) {
+                throw new Error("PLAN: RESTORE_POINT_MISMATCH");
+            }
+            storePlan(db, projectId, user, machine, {
+                key: planKey, branch: row.branch, body: revised, fields, supersedesId: row.supersedes_id, id: row.id,
+            });
         });
+        rmSync(canonicalBody, {force: true});
     });
 }
 
@@ -771,7 +728,24 @@ function publishPlanRevision(planPath: string, bodyPath: string): void {
  */
 async function main(): Promise<number> {
     const command = process.argv[2] ?? "";
-    // 发布用户确认的新计划
+    // 列表只给摘要，默认选定后读完整快照
+    if (command === "list" || command === "select-default") {
+        const branch = command === "list" ? undefined : process.argv[3] || gitOutput(["branch", "--show-current"], repositoryRoot()) || "HEAD";
+        const rows = candidates(branch);
+        if (rows.length === 0) {
+            console.log("NO_PLAN");
+        } else if (command === "list") {
+            for (const candidate of rows) {
+                console.log(`PLAN_CANDIDATE=${candidate.planPath}`);
+                console.log(JSON.stringify(candidate));
+            }
+        } else {
+            const snapshot = snapshotDurablePlan(rows[0]!.planPath);
+            console.log(`PLAN_SELECTED=${snapshot.planPath}`);
+            console.log(JSON.stringify(snapshot));
+        }
+        return 0;
+    }
     if (command === "publish") {
         if (process.argv.length !== 3) {
             throw new Error(
@@ -788,7 +762,7 @@ async function main(): Promise<number> {
     if (command === "prepare-revision") {
         if (process.argv.length !== 4) {
             throw new Error(
-                "usage: parax-plan.ts prepare-revision <plan.md>",
+                "usage: parax-plan.ts prepare-revision <plan-ref>",
             );
         }
         const prepared = preparePlanRevision(process.argv[3]!);
@@ -806,7 +780,7 @@ async function main(): Promise<number> {
     const planPath = process.argv[3] ?? "";
     if (planPath === "") {
         throw new Error(
-            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan.md> [input-file]",
+            "usage: parax-plan.ts <publish | find-related <keyword> [keyword...] | read-published|read-revision|prepare-revision|publish-revision|set-restore-point|update-base|replace-base|replace-failure-modes|replace-eng-failure-modes|replace-tasks|replace-review-report|replace-design-proposal|replace-design-direction|replace-mockups> <plan-ref> [input-file]",
         );
     }
     // 读取并校验已发布计划
@@ -844,7 +818,11 @@ async function main(): Promise<number> {
     ) {
         const target = validateStagedPlanPath(planPath);
         rewritePlan(target, (plan) => {
-            const restorePoint = validateRestorePointPath(bodyPath, plan);
+            const restore = readRestore(paraxStateRoot(), projectSlug(), bodyPath, basename(dirname(target)));
+            if (restore.originalPlan !== plan) {
+                throw new Error("PLAN: RESTORE_POINT_MISMATCH");
+            }
+            const restorePoint = restore.restorePath;
             return replacePlanRestorePoint(plan, restorePoint);
         });
         process.stdout.write("PLAN_RESTORE_POINT_SET\n");
@@ -915,7 +893,7 @@ async function main(): Promise<number> {
     if (command === "publish-revision") {
         if (bodyPath === "" || process.argv.length !== 5) {
             throw new Error(
-                "usage: parax-plan.ts publish-revision <published-plan.md> <revision.md>",
+                "usage: parax-plan.ts publish-revision <plan-ref> <revision.md>",
             );
         }
         publishPlanRevision(planPath, bodyPath);

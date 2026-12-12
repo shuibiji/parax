@@ -25,7 +25,7 @@ function prerequisiteProblems(text: string): string[] {
     return [
         "NO_PLAN → go to the Prerequisite Skill Offer", "## Prerequisite Skill Offer",
         "A) Run /parax:plan now", "B) Stop for now", "If they choose A:",
-        "Do not re-run default selection or scan the Plan directory.", "read-published against that same PLAN_FILE",
+        "Do not re-run default selection or list other Plans.", "read-published against that same PLAN_FILE",
         STOP_ON_DECLINE, "Do not re-offer later in the session.",
     ].filter((part) => !text.includes(part));
 }
@@ -102,7 +102,7 @@ describe("pipeline evidence", () => {
     test("CASE absence, read errors, validation failures and same-path changes have separate exits", () => {
         const text = skill("implement");
         expect(text).toContain("On a reader error (wrong link, missing linked file, unreadable file), report the original diagnostic and stop dependent implementation");
-        expect(text).toContain("null means both file and link are absent. If the user already chose Case first");
+        expect(text).toContain("null means both CASE record and link are absent. If the user already chose Case first");
         expect(text).toContain("with implementation authorized and engineering and other prerequisites satisfied, use classic TDD against the full Plan without asking");
         expect(text).toContain("Require exit 0 and VALID_CASE");
         expect(text).toContain("Compare the complete CASE with the complete Plan");
@@ -126,6 +126,6 @@ describe("pipeline evidence", () => {
             previous = index;
         }
         expect(text).toContain("Phase 2 skipped — no UI scope; no design review record.");
-        expect(text).toContain("E) Reject — end this run. Leave the formal Plan, phase task JSONL and final ledger unchanged.");
+        expect(text).toContain("E) Reject — end this run. Leave the formal Plan, phase task batches and final ledger unchanged.");
     });
 });

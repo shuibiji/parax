@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证分支评审台账的规范字节、严格候选读取和并发发布
  */
+import {projectRows, reviewDetails, seedReviews} from "./helpers/artifact-handoff.ts";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -15,7 +16,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import {tmpdir} from "node:os";
-import {basename, join} from "node:path";
+import {basename, dirname, join} from "node:path";
 
 import {publishCasePlan} from "./helpers/plan-case-fixture.ts";
 
@@ -187,7 +188,7 @@ function parseRead(output: string): {records: Array<Record<string, unknown>>; he
  * @returns 台账路径
  */
 function ledgerFile(): string {
-    return join(stateRoot, "projects", slug, "main-reviews.jsonl");
+    return join(stateRoot, "projects", slug, "index.db");
 }
 
 beforeEach(() => {
@@ -219,6 +220,25 @@ afterEach(() => {
 });
 
 describe("Review Ledger artifact", () => {
+    test("reads an empty ledger without creating either database", () => {
+        stateRoot = join(sandbox, "cold");
+        const result = readReviews();
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(parseRead(result.stdout.toString()).records).toEqual([]);
+        expect(existsSync(join(stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(ledgerFile())).toBe(false);
+    });
+
+    test("rejects invalid input without creating either database or the slug cache", () => {
+        stateRoot = join(sandbox, "cold");
+        const result = writeReview(reviewInput({quality_score: -1}));
+        expect(result.exitCode).toBe(1);
+        expect(result.stderr.toString()).toContain("quality_score");
+        expect(existsSync(join(stateRoot, "account.db"))).toBe(false);
+        expect(existsSync(ledgerFile())).toBe(false);
+        expect(existsSync(join(stateRoot, "slug-cache"))).toBe(false);
+    });
+
     test("writes fixed top-level and nested field order with writer-owned common fields", () => {
         const result = writeReview(reviewInput({
             cases: [{asserted: true, id: "S1", implemented: true}],
@@ -229,11 +249,10 @@ describe("Review Ledger artifact", () => {
         }));
         expect(result.exitCode, result.stderr.toString()).toBe(0);
 
-        const content = readFileSync(ledgerFile(), "utf8");
+        const content = reviewDetails(dirname(ledgerFile()));
         if (process.platform !== "win32") {
             expect(statSync(ledgerFile()).mode & 0o777).toBe(0o600);
         }
-        expect(content.endsWith("\n")).toBe(true);
         expect(content.endsWith("\n\n")).toBe(false);
         expect(content).not.toContain("\r");
         const record = JSON.parse(content.trim()) as Record<string, unknown>;
@@ -251,13 +270,13 @@ describe("Review Ledger artifact", () => {
         expect(String(record.ts)).toMatch(/^\d{4}-\d{2}-\d{2}T/);
     });
 
-    test("atomically replaces the ledger while preserving every append event", () => {
+    test("appends in the same database while preserving every append event", () => {
         expect(writeReview().exitCode).toBe(0);
         const file = ledgerFile();
         const firstInode = statSync(file).ino;
         expect(writeReview(reviewInput({quality_score: 9})).exitCode).toBe(0);
 
-        expect(statSync(file).ino).not.toBe(firstInode);
+        expect(statSync(file).ino).toBe(firstInode);
         expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(2);
     });
 
@@ -350,7 +369,7 @@ describe("Review Ledger artifact", () => {
             "plan-eng-review status must be issues_open",
         );
         expect(existsSync(inputPath)).toBe(true);
-        expect(existsSync(ledgerFile())).toBe(false);
+        expect(reviewDetails(dirname(ledgerFile()))).toBe("");
     });
 
     test("preserves an existing ledger mode on batch replacement", () => {
@@ -364,75 +383,40 @@ describe("Review Ledger artifact", () => {
         expect(statSync(ledgerFile()).mode & 0o777).toBe(mode);
     });
 
-    test("malformed persisted bytes block reads writes and checklist consumption", () => {
+    test.each(["{not-json", "null", "[]", "{}", "unknown field"])("malformed ledger %s blocks reads writes and checklist consumption", (mutation) => {
         expect(writeReview().exitCode).toBe(0);
         const file = ledgerFile();
-        const valid = readFileSync(file, "utf8");
-        const parsed = JSON.parse(valid.trim()) as Record<string, unknown>;
-        const mutations = [
-            "{not-json\n",
-            valid.slice(0, -1),
-            `${valid}\n`,
-            valid.replaceAll("\n", "\r\n"),
-            `${JSON.stringify({...parsed, unknown: true})}\n`,
-        ];
-
-        for (const malformed of mutations) {
-            expect(malformed, "Review Ledger mutation did not change the fixture").not.toBe(valid);
-            writeFileSync(file, malformed);
-            const read = readReviews();
-            expect(read.exitCode).toBe(1);
-            expect(read.stderr.toString()).toMatch(/review ledger|unknown field/);
-            const write = writeReview();
-            expect(write.exitCode).toBe(1);
-            expect(write.stderr.toString()).toMatch(/review ledger|unknown field/);
-            const stats = Bun.spawnSync([process.execPath, CHECKLIST_STATS], {
-                cwd: repo,
-                env: childEnv(),
-                stdout: "pipe",
-                stderr: "pipe",
-            });
-            expect(stats.exitCode).toBe(1);
-            expect(readFileSync(file, "utf8")).toBe(malformed);
-        }
+        const valid = reviewDetails(dirname(file));
+        const malformed = mutation === "unknown field"
+            ? `${JSON.stringify({...JSON.parse(valid), unknown: true})}\n`
+            : `${mutation}\n`;
+        expect(malformed, "Review Ledger mutation did not change the fixture").not.toBe(valid);
+        projectRows(dirname(file), "UPDATE parax_reviews SET details_json = ?", malformed.trimEnd());
+        const read = readReviews();
+        expect(read.exitCode).toBe(1);
+        expect(read.stderr.toString()).toMatch(/review ledger|unknown field/);
+        const write = writeReview();
+        expect(write.exitCode).toBe(1);
+        expect(write.stderr.toString()).toMatch(/review ledger|unknown field/);
+        const stats = Bun.spawnSync([process.execPath, CHECKLIST_STATS], {
+            cwd: repo,
+            env: childEnv(),
+            stdout: "pipe",
+            stderr: "pipe",
+        });
+        expect(stats.exitCode).toBe(1);
+        expect(reviewDetails(dirname(file))).toBe(malformed);
     });
 
-    test("rejects invalid UTF-8 and linked ledger files", () => {
+    test("does not read stale or linked branch ledgers", () => {
+        const project = dirname(ledgerFile());
+        const stale = join(project, "main-reviews.jsonl");
+        writeFileSync(stale, Buffer.from([0xc3, 0x28]));
+        symlinkSync(join(project, "missing"), join(project, "other-reviews.jsonl"));
         expect(writeReview().exitCode).toBe(0);
-        const file = ledgerFile();
-        const valid = readFileSync(file, "utf8");
-
-        writeFileSync(file, Buffer.from([0xc3, 0x28]));
-        const invalid = readReviews();
-        expect(invalid.exitCode).toBe(1);
-        expect(invalid.stderr.toString()).toContain("must be valid UTF-8");
-
-        const source = join(sandbox, "link-target");
-        if (process.platform === "win32") {
-            mkdirSync(source);
-        } else {
-            writeFileSync(source, valid);
-        }
-        rmSync(file);
-        symlinkSync(source, file, process.platform === "win32" ? "junction" : "file");
-        const linkedRead = readReviews();
-        expect(linkedRead.exitCode).toBe(1);
-        expect(linkedRead.stderr.toString()).toContain("must be a regular file");
-        const linkedWrite = writeReview();
-        expect(linkedWrite.exitCode).toBe(1);
-        expect(linkedWrite.stderr.toString()).toContain("must be a regular file");
-    });
-
-    test("keeps a dangling ledger link intact on reads and writes", () => {
-        const target = join(sandbox, "missing");
-        mkdirSync(target);
-        symlinkSync(target, ledgerFile(), process.platform === "win32" ? "junction" : "dir");
-        rmSync(target, {recursive: true});
-        for (const result of [readReviews(), readReviews("--branch"), writeReview()]) {
-            expect(result.exitCode).toBe(1);
-            expect(result.stderr.toString()).toContain("must be a regular file");
-        }
-        expect(lstatSync(ledgerFile()).isSymbolicLink()).toBe(true);
+        expect(parseRead(readReviews().stdout.toString()).records).toHaveLength(1);
+        expect(readFileSync(stale)).toEqual(Buffer.from([0xc3, 0x28]));
+        expect(lstatSync(join(project, "other-reviews.jsonl")).isSymbolicLink()).toBe(true);
     });
 
     test("reads reordered ledger and batch keys without changing stored bytes on read", () => {
@@ -443,9 +427,9 @@ describe("Review Ledger artifact", () => {
         const records = JSON.parse(result.stdout.toString()).records;
         const reordered = records.map((row: Record<string, unknown>) =>
             JSON.stringify(Object.fromEntries(Object.entries(row).reverse()))).join("\n") + "\n";
-        writeFileSync(ledgerFile(), reordered);
+        seedReviews(dirname(ledgerFile()), "main", reordered.trimEnd().split("\n"));
         expect(parseRead(readReviews().stdout.toString()).records).toEqual(records);
-        expect(readFileSync(ledgerFile(), "utf8")).toBe(reordered);
+        expect(reviewDetails(dirname(ledgerFile()))).toBe(reordered);
     });
 
     test("reads a read-only project without locks, temp cleanup or slug cache writes", () => {
@@ -477,29 +461,29 @@ describe("Review Ledger artifact", () => {
 
     test("rejects relative state roots at the CLI and exported readers before creating state", () => {
         stateRoot = "relative";
-        const module = `const {readAllProjectReviewRecords, planCasePath, readPlanCase} = await import(${JSON.stringify(REVIEW_LOG)});`;
+        const module = `const {readAllProjectReviewRecords, readPlanCase} = await import(${JSON.stringify(REVIEW_LOG)});`;
         for (const args of [[REVIEW_LOG, "read"], [REVIEW_LOG, "write"],
-            ...["readAllProjectReviewRecords()", 'planCasePath("p", "slug")', 'readPlanCase("p", "", "slug")']
+            ...["readAllProjectReviewRecords()", 'readPlanCase("p", "", "slug")']
                 .map((call) => ["-e", module + call])]) {
             const result = Bun.spawnSync([process.execPath, ...args], {cwd: repo, env: childEnv()});
             expect(result.exitCode).toBe(1);
             expect(result.stderr.toString()).toContain("state root must be absolute");
         }
         expect(existsSync(join(repo, stateRoot))).toBe(false);
-        const invalid = Bun.spawnSync([process.execPath, "-e", module + 'planCasePath("p", "../other")'], {
+        const invalid = Bun.spawnSync([process.execPath, "-e", module + 'readAllProjectReviewRecords("../other")'], {
             cwd: repo, env: {...childEnv(), PARAX_STATE_ROOT: home},
         });
         expect(invalid.exitCode).toBe(1);
-        expect(invalid.stderr.toString()).toContain("invalid project slug");
+        expect(invalid.stderr.toString()).toContain("Invalid project slug");
     });
 
     test("strictly parses every formal branch candidate before selecting visible rows", () => {
         expect(writeReview().exitCode).toBe(0);
         const project = join(stateRoot, "projects", slug);
-        const other = join(project, "feature-reviews.jsonl");
-        writeFileSync(other, "not-json\n");
+        const other = "review ledger has invalid JSON";
+        seedReviews(project, "feature", ["not-json"]);
 
-        const before = readFileSync(ledgerFile(), "utf8");
+        const before = reviewDetails(dirname(ledgerFile()));
         const read = readReviews();
         expect(read.exitCode).toBe(1);
         expect(read.stderr.toString()).toContain(other);
@@ -507,46 +491,17 @@ describe("Review Ledger artifact", () => {
         const write = writeReview();
         expect(write.exitCode).toBe(1);
         expect(write.stderr.toString()).toContain(other);
-        expect(readFileSync(ledgerFile(), "utf8")).toBe(before);
+        expect(reviewDetails(dirname(ledgerFile()))).toBe(before);
     });
 
-    test("rejects invalid task-looking candidate names and ignores atomic temporary files", () => {
+    test("keeps branches with colliding sanitized names separate", () => {
+        git("switch", "-c", "feature/a");
         expect(writeReview().exitCode).toBe(0);
-        const project = join(stateRoot, "projects", slug);
-        const temp = `${ledgerFile()}.123.11111111-1111-4111-8111-111111111111.tmp`;
-        writeFileSync(temp, "interrupted\n");
-        expect(readReviews().exitCode).toBe(0);
-
-        const invalid = join(project, "Feature-reviews.jsonl");
-        writeFileSync(invalid, readFileSync(ledgerFile(), "utf8"));
-        const read = readReviews();
-        expect(read.exitCode).toBe(1);
-        expect(read.stderr.toString()).toContain("invalid review ledger filename");
-        const write = writeReview();
-        expect(write.exitCode).toBe(1);
-        expect(write.stderr.toString()).toContain("invalid review ledger filename");
-    });
-
-    test("rejects colliding sanitized branch filenames before reading or writing", () => {
+        git("switch", "-c", "feature-a");
+        expect(parseRead(readReviews("--branch").stdout.toString()).records).toEqual([]);
         expect(writeReview().exitCode).toBe(0);
-        git("branch", "feature/a");
-        git("branch", "feature-a");
-        const project = join(stateRoot, "projects", slug);
-        const collisionFile = join(project, "feature-a-reviews.jsonl");
-        writeFileSync(collisionFile, readFileSync(ledgerFile(), "utf8"));
-
-        const read = readReviews();
-        expect(read.exitCode).toBe(1);
-        expect(read.stderr.toString()).toContain(
-            "review ledger branch key collision: feature-a <- feature-a, feature/a",
-        );
-
-        git("switch", "feature/a");
-        const before = readFileSync(collisionFile, "utf8");
-        const write = writeReview();
-        expect(write.exitCode).toBe(1);
-        expect(write.stderr.toString()).toContain("review ledger branch key collision");
-        expect(readFileSync(collisionFile, "utf8")).toBe(before);
+        expect(projectRows(dirname(ledgerFile()), "SELECT branch FROM parax_reviews ORDER BY rowid"))
+            .toEqual([{branch: "feature/a"}, {branch: "feature-a"}]);
     });
 
     test("serializes concurrent writers without losing a record", async () => {
@@ -580,8 +535,7 @@ describe("Review Ledger artifact", () => {
         const write = writeReview();
         expect(write.exitCode).toBe(1);
         expect(write.stderr.toString()).toContain("cannot resolve current branch");
-        expect(existsSync(join(stateRoot, "projects", slug, "unknown-reviews.jsonl")))
-            .toBe(false);
+        expect(projectRows(dirname(ledgerFile()), "SELECT id FROM parax_reviews")).toEqual([]);
 
         const read = readReviews();
         expect(read.exitCode).toBe(1);
@@ -594,6 +548,6 @@ describe("Review Ledger artifact", () => {
         const output = parseRead(result.stdout.toString());
         expect(output.records).toEqual([]);
         expect(output.head).toMatch(/^[a-f0-9]{7,40}$/);
-        expect(existsSync(ledgerFile())).toBe(false);
+        expect(reviewDetails(dirname(ledgerFile()))).toBe("");
     });
 });

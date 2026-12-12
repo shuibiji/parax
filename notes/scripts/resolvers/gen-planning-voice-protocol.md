@@ -1,5 +1,7 @@
 # gen-planning-voice-protocol
 
+外审使用 `PLAN_TEMP` 和实际已保存的用例正文，需要文件时双方共用本轮临时副本。方向按编号取全文，复核结束清理临时读物。
+
 ## Purpose
 
 `scripts/resolvers/gen-planning-voice-protocol.ts`：生成规划复核的输入边界、次序与结果解释。

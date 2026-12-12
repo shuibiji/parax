@@ -92,7 +92,7 @@ describe("resolver registry matches template consumers", () => {
             expect(normalized).toContain("Retain that complete object as `PLAN_SNAPSHOT`");
             expect(normalized).toContain("set `PLAN_FILE` from its exact `planPath`");
             expect(normalized).toContain(
-                "Do not reopen the durable file, call a second node parser, rescan after selection",
+                "Do not reopen the durable Plan, call a second node parser, rescan after selection",
             );
         }
     });

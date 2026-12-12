@@ -67,8 +67,8 @@ switch branches or resume automatically. Do not remove a valid old pointer when 
 user selects a new conversation; replace it only after successful publication.
 
 For a Plan review, use the entry's shared selection policy BEFORE either a new or resumed call.
-Supply the current task and any existing exact Plan path, then consume its returned inputs.
-New sessions embed the full snapshot body, including existing
+Supply the current task and any existing exact Plan reference, then consume its returned inputs.
+Never pass the reference as a filesystem path. New sessions embed the full snapshot body, including existing
 failure modes, engineering failure modes, tasks, and approved design information.
 List actual repository source paths referenced by the Plan. A full Plan does not
 mean linked artifacts have been read.

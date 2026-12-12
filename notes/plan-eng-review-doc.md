@@ -166,7 +166,7 @@ Plan 内容单薄 → 缺失内容可以成为评审问题
 旧版 Plan 缺失或读不了 → 报告实际错误，继续当前 Plan
 准备修订失败 → 停止，正式 Plan 不变
 已有 CASE → 全文读取，校验结构、归属与完整 approvedMockups 关联，再判断内容适用性
-可选前序结果或 CASE 真缺席 → 不补造、不强制补跑，依据实际已有内容继续；CASE 文件与引用都无才算缺席
+可选前序结果或 CASE 真缺席 → 不补造、不强制补跑，依据实际已有内容继续；CASE 记录与引用都无才算缺席
 可选材料存在但不可读或不合法 → 报实际错误，只停依赖该材料的部分，其余检查继续；不将错误记作缺席或检查完成
 复杂度超阈值 → 先问缩范围还是原样继续
 用户接受缩范围 → 写入确认范围，mode 为 SCOPE_REDUCED
@@ -230,7 +230,7 @@ Required Outputs 的 TODO 选择 Add / Skip / Build → 分别按第十一节在
 | 旧版 Plan 缺失或读不了 | 报告实际错误，继续当前 Plan | Entry | 不修改旧版或当前 Plan 身份 |
 | 准备修订失败 | 停止，正式 Plan 不变 | prepare-revision | 没有后续写入 |
 | 已有 CASE | 先读全并校验，再采用适用内容 | 按准确 Plan 定位；校验结构、归属与完整 approvedMockups 关联 | 主审报告未收尾仍读实际文件；错误停相关依赖，不先以不适用跳过 |
-| 可选前序结果或 CASE 真缺席 | 不补造、不强制补跑 | 第三节的完整快照；CASE 文件与引用都无才算缺席 | Plan 仍是必需输入；没有 BDD 也完成工程与测试分析 |
+| 可选前序结果或 CASE 真缺席 | 不补造、不强制补跑 | 第三节的完整快照；CASE 记录与引用都无才算缺席 | Plan 仍是必需输入；没有 BDD 也完成工程与测试分析 |
 | 可选材料存在但不可读或不合法 | 报告实际错误，只停依赖该材料的部分，继续独立检查 | 对应严格 reader 或 CASE 校验 | 不当作缺席；Supersedes 背景例外仍按已有独立分支处理 |
 | 复杂度超阈值 | 先问缩范围还是原样继续 | Step 0 | 回答前不进入 Section 1、不写 Plan |
 | 用户接受缩范围 | 写入确认范围，mode 为 SCOPE_REDUCED | Step 0；update-base | 回读后才进入评审 |
@@ -304,7 +304,7 @@ Required Outputs 的 TODO 选择 Add / Skip / Build → 分别按第十一节在
 选择成功后立即创建本轮唯一的完整修订：
 
 ```bash
-: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
 
@@ -319,7 +319,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 固定运行值：
 
 ```text
-PLAN_FILE      selected durable Plan absolute path
+PLAN_FILE      selected durable Plan reference
 PLAN_TEMP      complete staged revision returned by prepare-revision
 PLAN_SNAPSHOT  latest strict read-revision result
 ```
@@ -349,7 +349,7 @@ PLAN_SNAPSHOT  latest strict read-revision result
 
 当前 Plan 带 `Supersedes` 时，查看旧版，了解改了什么、为什么。旧版只作为背景，不用来选择 Plan，也不修改它；旧版不存在或读取失败时，报告实际错误，继续评审当前 Plan。
 
-工程分析和外审材料不读取 [Plan Review](plan-review-doc.md) 的 Plan Direction、其他评审的阶段任务 JSONL、根目录 `DESIGN.md` 或设计图片。只使用正式 Plan 严格解析出的设计文字和图片引用作为约束；跨评审的任务汇总属于 Autoplan，不在工程评审中补做。
+工程分析和外审材料不读取 [Plan Review](plan-review-doc.md) 的 Plan Direction、其他评审的阶段任务批次、根目录 `DESIGN.md` 或设计图片。只使用正式 Plan 严格解析出的设计文字和图片引用作为约束；跨评审的任务汇总属于 Autoplan，不在工程评审中补做。
 
 正式业务发布前，Plan 的读取和修改都针对这一个 `PLAN_TEMP`；发布后严格读取 `PLAN_FILE`，最后的 Review Report 按第十五节使用公共报告修订链。不直接编辑、复制、重定向或重命名 `PLAN_FILE`。`prepare-revision` 非零退出时停止，不修改 `PLAN_FILE`。
 
@@ -622,7 +622,7 @@ Repo: <owner/repo>
 | 未解决决定 | 5.7 | `openQuestions`，计入 Ledger 的 `unresolved` |
 | Failure modes | 见下文 | `## Eng Review Failure Modes`；critical gap 数量进入 Completion Summary 和 Ledger |
 | TODO proposals | 见下文 | 批准的写入 TODOS.md；Build 进入当前 Plan 和 Implementation Tasks |
-| Implementation Tasks | 第十节 | 正式 Plan 和阶段任务 JSONL |
+| Implementation Tasks | 第十节 | 正式 Plan 和阶段任务批次 |
 | 覆盖图、并行拆分、Completion Summary | 无 | 只在会话中展示 |
 | 最终状态 | 无 | Ledger、Dashboard 和 Review Report |
 

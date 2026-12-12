@@ -618,7 +618,7 @@ async function visualRecord(
         throw new Error("QA run directory has an invalid project layout");
     }
     const baseEnv = explicitEnv({
-        PARAX_STATE_ROOT: dirname(dirname(dirname(run.plan.path))),
+        PARAX_STATE_ROOT: dirname(projectsDir),
         SLUG: basename(projectDir),
         VISUAL_COMPARISON_RUN_DIR: visualDir,
         VISUAL_COMPARISON_PLAN_FILE: run.plan.path,

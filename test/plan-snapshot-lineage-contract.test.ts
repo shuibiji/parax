@@ -40,7 +40,7 @@ describe("Plan snapshot lineage", () => {
             expect(snapshot).toContain(field);
         }
         expect(snapshot).not.toContain("caseReport");
-        expect(resolver).toContain("Do not reopen the durable file, call");
+        expect(resolver).toContain("Do not reopen the durable Plan, call");
     });
 
     test("Plan Case publishes one complete typed revision", () => {

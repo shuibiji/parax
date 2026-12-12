@@ -11,7 +11,7 @@ describe("gen-plan-file-review-report", () => {
         expect(output).toContain("REVIEW_OUTPUT.reportPath");
         expect(output).toContain("Do not read the Ledger again");
         expect(output).toContain("Plan-scoped planning Outside Voice");
-        expect(output.replace(/\s+/g, " ")).toContain("keeps the exact independent CASE file link in its Findings cell, labeled with its actual filename");
+        expect(output.replace(/\s+/g, " ")).toContain("keeps the exact independent CASE link in its Findings cell, labeled with its Plan key");
         expect(output).toContain("unique terminal `## PARAX REVIEW REPORT`");
     });
     test.each(["plan-review", "codex"])("%s reads the revision before publishing and reads the Plan before cleanup", (skill) => {
@@ -39,14 +39,14 @@ describe("gen-plan-file-review-report", () => {
     });
     test("generic reporting omits the CASE link when both the file and reference are absent", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
-        expect(output).toContain("If both the file and its reference are absent, omit the link.");
+        expect(output).toContain("If both the row and its reference are absent, omit the link.");
     });
     test("generic reporting reads existing CASE files and reports reference or read errors", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
-        expect(output).toContain("Read an existing CASE before including its link. Report a mismatched reference, a missing referenced file, or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.");
+        expect(output).toContain("Read an existing CASE before including its link. Report a mismatched reference, a missing referenced CASE, or an actual read failure. Leave the Plan unchanged rather than dropping the reference or choosing another CASE.");
         expect(output).toContain("Use the selected `PLAN_SNAPSHOT.body` to check the existing report reference");
-        expect(output).toContain("preserve or regenerate the ordinary Markdown link to its actual absolute path");
-        expect(output).toContain("Display the actual filename as the link text.");
+        expect(output).toContain("Use the returned `parax-case://<slug>/<plan_key>` reference verbatim");
+        expect(output).toContain("the Plan key as the link label.");
     });
     test("generic verdict selects clean ledger records", () => {
         const output = genPlanFileReviewReport("codex").replace(/\s+/g, " ");
@@ -82,9 +82,9 @@ describe("gen-plan-file-review-report", () => {
         expect(autoplan).toContain('"{issues_found} issues, {unresolved} unresolved"');
         expect(autoplan).toContain("Do not invent scores or decision counts for Autoplan records");
         expect(output).toContain("use the matching standalone or Autoplan field set above");
-        expect(output).toContain("<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md");
-        expect(output).toContain("Replace only the trailing Plan artifact type");
-        expect(output).toContain("not occurrences in the user or branch name");
+        expect(output).toContain("parax-case://<slug>/<plan_key>");
+        expect(output).toContain("with the selected Plan key, complete body and project slug");
+        expect(output).toContain("Use the returned `parax-case://<slug>/<plan_key>` reference verbatim");
         expect(output).not.toContain("cases/<plan-stem>/CASE.md");
     });
     test.each(["plan-review", "codex"])("%s recovers only unfinished publication work", (skill) => {

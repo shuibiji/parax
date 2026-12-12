@@ -136,7 +136,7 @@ describe("standalone plan design review contract", () => {
         expect(body).not.toContain("{{");
         expect(body).toContain("write-plan-design-review");
         expect(body).toContain("REPORT_PLAN_TEMP");
-        expect(body).toContain("exact absolute `PLAN_FILE` value for the published Plan");
+        expect(body).toContain("exact `PLAN_FILE` reference for the published Plan");
         if (hostName === "claude") {
             expect(main).toContain("sections/review-sections.md");
         } else {

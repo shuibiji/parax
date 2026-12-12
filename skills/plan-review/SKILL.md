@@ -419,6 +419,8 @@ Tie recommendations to engineering preferences: flag repetition, demand sufficie
 
 ### Select and stage the formal Plan
 
+Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
+
 If the consumer allows standalone work and the user has explicitly chosen to complete this task
 from direct requirements or an exact non-Plan source, use that consumer's existing standalone branch
 and inputs. Do not run Plan discovery for that choice. An already adopted primary Plan remains
@@ -429,78 +431,32 @@ require a formal Plan.
 
 **Select the exact project Plan once.** For work that needs Plan selection, apply this precedence in order:
 
-1. If the user explicitly names a Plan path for this invocation, set `PLAN_FILE` to that exact path.
+1. If the user explicitly names a Plan reference for this invocation, set `PLAN_FILE` to that exact reference.
 2. Otherwise, if the user asks to list Plans, says the selected or carried Plan is not the right one, or
    asks for an older Plan, use the candidate-listing block below, even when this workflow already
-   carries a path.
+   carries a reference.
 3. Otherwise, if this workflow already carries an exact `PLAN_FILE` from an upstream step or the
    current session, keep it. Do not scan again.
 4. Otherwise run the deterministic default-selection block. It selects the most recently modified
    canonical Plan for the current branch; when the branch has none, the most recently modified
-   canonical Plan in the whole project. Equal modification times go to the later full path. It then
-   strictly reads that exact path.
+   canonical Plan in the whole project. Equal update times go to the later Plan key. It then
+   strictly reads that exact reference.
 
-Published filenames separate the author and branch with `--`:
-`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. The branch search matches the complete branch
-segment after that separator; never infer a branch from an ambiguous author/branch boundary.
+The readable key keeps the form
+`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. Use the recorded branch, not a substring of the key.
+Keep `PLAN_FILE` as this exact reference. It is not a filesystem path. A working `PLAN_TEMP` is a local file.
 
 An explicit or carried path that cannot be read is an error. Follow the failure handling below;
 silently replacing it would act on a different requirement.
 
 ```bash
 # PARAX_PLAN_DEFAULT_SELECTION_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-PLAN_BRANCH="${_BRANCH:-}"
-if [ -z "$PLAN_BRANCH" ] && PLAN_BRANCH=$(git branch --show-current 2>/dev/null); then
-  PLAN_BRANCH="${PLAN_BRANCH:-HEAD}"
-fi
-PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
-  PLAN_BRANCH_KEY=$(bun "${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ]; then
-  printf 'NO_PLAN\n'
-else
-  PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-    read-published "$PLAN_FILE") || {
-    _PLAN_READ_EXIT=$?
-    printf 'Plan read failed: %s\n' "$PLAN_FILE" >&2
-    exit "$_PLAN_READ_EXIT"
-  }
-  printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
-  printf '%s\n' "$PLAN_SNAPSHOT"
+_PLAN_RESULT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" select-default "${_BRANCH:-}") || exit $?
+printf '%s\n' "$_PLAN_RESULT"
+if [ "$_PLAN_RESULT" != NO_PLAN ]; then
+  PLAN_FILE=${_PLAN_RESULT%%$'\n'*}
+  PLAN_FILE=${PLAN_FILE#PLAN_SELECTED=}
+  PLAN_SNAPSHOT=${_PLAN_RESULT#*$'\n'}
 fi
 # PARAX_PLAN_DEFAULT_SELECTION_END
 ```
@@ -513,61 +469,24 @@ available, stop only its Plan-dependent steps. Continue other independent work.
 
 When the default selects a Plan, check it before telling the user about it.
 Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact filename
+branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact reference
 and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
 approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
 above; do not open the candidate list.
 
-When step 2 applies, run this block once. It strictly parses every canonical project Plan before
-displaying choices:
+When step 2 applies, run this block once. It lists only project references, titles and Problem Statements in descending key timestamp order:
 
 ```bash
 # PARAX_PLAN_CANDIDATE_LIST_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-_PLAN_FOUND=false
-_PLAN_READ_EXIT=""
-if [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  while IFS= read -r _PLAN_CANDIDATE; do
-    _PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-      read-published "$_PLAN_CANDIDATE") || {
-      _PLAN_READ_EXIT="${_PLAN_READ_EXIT:-$?}"
-      printf 'Plan read failed: %s\n' "$_PLAN_CANDIDATE" >&2
-      continue
-    }
-    _PLAN_FOUND=true
-    printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
-    bun -e '
-      const {planPath, planBase: {sections: {problemStatement}}} = await Bun.stdin.json();
-      console.log(JSON.stringify({planPath, planBase: {sections: {problemStatement}}}));
-    ' <<< "$_PLAN_SNAPSHOT" || exit $?
-  done < <(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      while IFS= read -r _PLAN_CANDIDATE; do
-        _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
-        printf '%s\t%s\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
-      done |
-      LC_ALL=C sort -r |
-      cut -f2-
-  )
-fi
-if [ "$_PLAN_FOUND" = false ]; then
-  if [ -n "$_PLAN_READ_EXIT" ]; then
-    exit "$_PLAN_READ_EXIT"
-  fi
-  printf 'NO_PLAN\n'
-fi
+_PLAN_LIST=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" list) || exit $?
+printf '%s\n' "$_PLAN_LIST"
 # PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-Report the path and diagnostic for each Plan that failed to read. If other Plans were read successfully,
-show those choices even when there were read errors. If directory enumeration fails or every candidate
-fails to read, follow the failure handling below. If the block returns `NO_PLAN`, follow this mode's
-no-plan action above.
+If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact path with its parsed `planBase.sections.problemStatement`
-and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.
+For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
 For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
@@ -586,7 +505,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 **Handle query and read failures by the current task's dependency on the Plan.**
 A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed directory scan and malformed content. Do not relabel errors
+the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
@@ -602,7 +521,7 @@ diagnostic only; it is not a usable Plan binding.
 Only retain a snapshot for the Plan this task adopts.
 Each successful `read-published` call returns one canonical JSON snapshot. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
-fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable file, call a
+fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable Plan, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining phase.
 
@@ -651,7 +570,7 @@ git log --since=30.days --name-only --format="" | sort | uniq -c | sort -rn | he
 
 Read repository instructions, `CLAUDE.md` and existing architecture documents. Report current behavior, work in flight (branches, PRs, stashes), pain points and TODOs in affected files. Revisit areas previously reverted or refactored after review; surface recurring problems as architecture findings.
 
-In every mode, query `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest`. On `PLAN_DIRECTION=none`, continue without historical direction. For a returned path, use `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact returned path>"`. On either error report the diagnostic and skip judgments that depend on that evidence. Use successful relevant history in Foundation Analysis, not as approval, current requirements or a one-to-one Plan binding. This historical lookup never writes or archives a direction.
+In every mode, query `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" latest`. On `PLAN_DIRECTION=none`, continue without historical direction. For a returned direction ID, use `bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "<exact returned direction ID>"`. On either error report the diagnostic and skip judgments that depend on that evidence. Use successful relevant history in Foundation Analysis, not as approval, current requirements or a one-to-one Plan binding. This historical lookup never writes or archives a direction.
 
 Set `UI_SCOPE=yes` if the latest strict revision changes screens, components, user flows, frontend frameworks, visible states, mobile/responsive behavior or the design system; otherwise set `UI_SCOPE=no`. Recompute after a scope-changing decision. If expansion or selective expansion was explicitly chosen before this audit, identify two or three good repository patterns and one or two counterexamples; report them before Phase 2. If the mode is undecided defer that investigation; skip it for Hold and Reduction.
 
@@ -732,7 +651,7 @@ was reviewed. Report the actual limitation and retain outstanding concerns.
 
 When this Spec Review loop ends, before the candidate decision, record its results once if at least one
 round was usable and all five metrics are known. Use the loaded Plan's `parax-spec-review.ts write plan`
-step with the exact current `PLAN_FILE`; the record stores its filename. Use the actual number of usable
+step with the exact current `PLAN_FILE`; the record stores its Plan key. Use the actual number of usable
 rounds and distinct issues found, fixed and remaining, and the most recent integer score from 1 to 10.
 If a required value is missing, skip the statistic without requesting another review. If staging or writing
 fails, report the actual error, keep any available input and diagnostic, and continue without an automatic retry.
@@ -940,9 +859,8 @@ bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" archive-candidates || exit $?
 
 A candidate is eligible only when it is older than 30 days or its recorded branch is merged or deleted.
 The command only lists candidates. Present each candidate and its reasons through a separate
-AskUserQuestion. Run `parax-plan-direction.ts archive "<exact-path>"` only after the user explicitly
-approves that exact move. Never archive automatically, delete an artifact, or overwrite an existing
-same-name file in `archive/`.
+AskUserQuestion. Run `parax-plan-direction.ts archive "<direction-id>"` only after the user explicitly
+approves that direction ID. Never archive automatically, delete a direction, or overwrite an archived direction.
 
 Derive `featureSlug` from the feature in the Plan under review. Reuse that slug when updating the same feature.
 Create one complete semantic JSON object with the host's file editor in a unique file under
@@ -987,16 +905,15 @@ PLAN_DIRECTION=${PLAN_DIRECTION_LINE#PLAN_DIRECTION=}
 bun "${PARAX_ROOT}/bin/parax-plan-direction.ts" read "$PLAN_DIRECTION" || exit $?
 ```
 
-TypeScript generates the date, current Branch, Repo, Mode display, fixed Markdown, and exact path under
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/plan-directions/`. Rewriting the same feature slug
-on the same day atomically replaces that active file; a later date creates a new file and preserves
-history. Retain the writer's exact `PLAN_DIRECTION` path for this run. To read a previous direction
-at an exact path, including an archive path returned by `PLAN_DIRECTION_ARCHIVED`, run
-`parax-plan-direction.ts read <path>` directly for the full Markdown. If no path was supplied, use
+TypeScript generates the date, current Branch, Repo, Mode display, fixed Markdown, and a direction ID in `parax_plan_directions`. Rewriting the same feature slug
+on the same day updates that active row; a later date creates a new row and preserves
+history. Retain the writer's exact `PLAN_DIRECTION` ID for this run. To read a previous direction
+by ID, including an archive ID returned by `PLAN_DIRECTION_ARCHIVED`, run
+`parax-plan-direction.ts read <id>` directly for the full Markdown. If no ID was supplied, use
 `parax-plan-direction.ts latest` to find the newest active direction matching the current Repo and
-Branch. For `PLAN_DIRECTION=<path>`, run `parax-plan-direction.ts read <path>` on that path. For
+Branch. For `PLAN_DIRECTION=<id>`, run `parax-plan-direction.ts read <id>` with that ID. For
 `PLAN_DIRECTION=none`, continue without a direction document.
-Do not reconstruct the path, add a Plan field, bind the artifact one-to-one to `PLAN_FILE`, or copy it
+Do not reconstruct the ID, add a Plan field, bind the artifact one-to-one to `PLAN_FILE`, or copy it
 to the repository. Remove `PLAN_DIRECTION_INPUT` only after the final write and strict read succeed.
 
 If a Plan Direction query, archive, write, or strict read fails, report the actual error and stop steps
@@ -1020,7 +937,7 @@ Run at most three review rounds. After each usable response:
    two consecutive rounds report the same unresolved issue, or this is the third round. Apply accepted corrections to the
    fields they affect. If the loop ends, also list any remaining issues in `reviewerConcerns`.
 4. If the content changed, use the host's file editor to update the complete semantic JSON once, run the same
-   `parax-plan-direction.ts write` command, and strictly read the returned path. Otherwise keep the
+   `parax-plan-direction.ts write` command, and strictly read the returned direction ID. Otherwise keep the
    last strict readback. Dispatch another reviewer only if the loop continues, using the updated content.
 
 `## Reviewer Concerns` appears only when the final issue list is non-empty. A failed, timed-out,
@@ -1059,8 +976,7 @@ else
 fi
 ```
 
-TypeScript generates `skill`, `ts`, and the Plan basename, appends a private JSONL record to
-`${PARAX_STATE_ROOT:-$HOME/.parax}/analytics/spec-review.jsonl`, and strictly reads it back.
+TypeScript generates `skill`, `ts`, and the Plan basename, adds one `spec-review` row to the project `parax_reviews` table and returns its `record`.
 This statistic never includes `via`. This write is best-effort. If the writer fails, report its error,
 keep the input, and continue without automatically retrying the write.
 

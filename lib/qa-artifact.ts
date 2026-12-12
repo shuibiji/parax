@@ -2,6 +2,8 @@
  * @fileoverview 创建、校验并维护质量验证运行产物
  */
 import {spawnSync} from "node:child_process";
+import {parsePlanRef} from "./db";
+import {PLAN_FILE_PATTERN} from "./plan-artifact.ts";
 import {randomUUID} from "node:crypto";
 import {fileURLToPath} from "node:url";
 import {
@@ -196,8 +198,6 @@ const QA_REGRESSION_FIELDS = ["issueId", "command", "status", "executionId"] as 
 const QA_TODO_FIELDS = ["issueId", "id", "status"] as const;
 const QA_COMMIT_FIELDS = ["issueId", "commit"] as const;
 const QA_REPORT_FIELDS = ["path", "bytes"] as const;
-// 计划文件名的固定格式
-const PLAN_BASENAME = /^.+-plan-\d{8}-\d{6}\.md$/;
 
 /**
  * 校验并规范化 QA 运行目录
@@ -432,11 +432,17 @@ function validPlan(value: unknown): value is QaPlanIdentity | null {
     if (value === null) {
         return true;
     }
-    return isRecord(value)
-        && exactFields(value, QA_PLAN_FIELDS)
-        && typeof value.path === "string" && isAbsolute(value.path)
-        && typeof value.basename === "string" && value.basename === basename(value.path)
-        && PLAN_BASENAME.test(value.basename);
+    if (!isRecord(value) || typeof value.path !== "string") {
+        return false;
+    }
+    try {
+        const {planKey} = parsePlanRef(value.path);
+        return exactFields(value, QA_PLAN_FIELDS)
+            && typeof value.basename === "string" && value.basename === planKey
+            && PLAN_FILE_PATTERN.test(value.basename);
+    } catch {
+        return false;
+    }
 }
 
 /**
@@ -673,7 +679,7 @@ function parseQaRun(value: unknown, runDir: string): QaRun | null {
         || !exactFields(value.caseEvidence, QA_CASE_FIELDS)
         || !["VALID", "NOT_PROVIDED"].includes(value.caseEvidence.status as string)
         || (value.caseEvidence.status === "VALID"
-            ? typeof value.caseEvidence.path !== "string" || !isAbsolute(value.caseEvidence.path)
+            ? typeof value.caseEvidence.path !== "string" || !value.plan || value.caseEvidence.path !== value.plan.path.replace("parax-plan:", "parax-case:")
             : value.caseEvidence.path !== null)
     ) {
         return null;
@@ -857,7 +863,7 @@ export function createQaRun(options: {
     if (!UUID.test(runId)) {
         throw new Error("invalid QA run ID");
     }
-    if (!validPlan(options.plan)) {
+    if (!validPlan(options.plan) || (options.plan && parsePlanRef(options.plan.path).slug !== options.slug)) {
         throw new Error("invalid QA Plan identity");
     }
     if (
@@ -871,7 +877,7 @@ export function createQaRun(options: {
         throw new Error("invalid QA source or checkout identity");
     }
     if (options.caseEvidence.status === "VALID"
-        ? !options.caseEvidence.path || !isAbsolute(options.caseEvidence.path)
+        ? !options.caseEvidence.path || !options.plan || options.caseEvidence.path !== options.plan.path.replace("parax-plan:", "parax-case:")
         : options.caseEvidence.path !== null) {
         throw new Error("invalid QA CASE path");
     }

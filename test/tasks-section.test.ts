@@ -59,8 +59,8 @@ describe("TASKS_SECTION_EMIT generator", () => {
         expect(output).toMatch(/new shell[^.]*printed path/i);
     });
 
-    test("leaves JSONL publication to TypeScript", () => {
-        expect(publication).toContain("tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl");
+    test("leaves batch publication to TypeScript", () => {
+        expect(publication).toContain("one ordered batch in `parax_phase_tasks`");
         expect(publication).toContain("strictly reads the supplied complete Plan task source");
     });
 
@@ -82,40 +82,40 @@ describe("TASKS_SECTION_EMIT generator", () => {
         const text = genPhaseTasksPublish(phase).replace(/\s+/g, " ");
         expect(text).toContain(`publish '${phase}' "$PLAN_FILE" "$PLAN_FILE"`);
         expect(text).toContain('read "$PHASE_TASKS_FILE"');
-        expect(text).toMatch(/path (?:to|against) the publish receipt/i);
+        expect(text).toMatch(/`path` \(run ID\) to the publish receipt/i);
         expect(text).toContain("`source_finding`");
         expect(text).toContain("evidence from the time of publication");
         if (phase === "plan-design-review") {
-            expect(text).toContain("Display the exact task artifact path");
+            expect(text).toContain("Display the exact task run ID");
         } else {
             expect(text).toContain("commit comparison is pending");
             expect(text).toContain("only the handoff that requires it");
         }
     });
 
-    test.each(["plan-design-review", "plan-case-review"])("keeps the %s publication path when the delivery read fails", (phase) => {
+    test.each(["plan-design-review", "plan-case-review"])("keeps the %s publication run ID when the delivery read fails", (phase) => {
         const block = genPhaseTasksPublish(phase).match(/```bash\n([\s\S]*?)```/)![1]!;
         const stub = `bun() {
   if [ "$2" = publish ]; then
-    echo 'PHASE_TASKS_PUBLISHED=/fixture/phase tasks.jsonl'
+    echo 'PHASE_TASKS_PUBLISHED=353f588b-d1ca-4276-b7c7-d890024355a0'
   else
     echo 'fixture read error' >&2
     return 7
   fi
 }`;
         const result = spawnSync("bash", ["-c", `${stub}\n${block}`], {
-            env: {...process.env, PLAN_FILE: "formal plan.md", PARAX_ROOT: "/fixture"}, encoding: "utf8",
+            env: {...process.env, PLAN_FILE: "parax-plan://repo/dev--main-plan-20261001-120000.md", PARAX_ROOT: "/fixture"}, encoding: "utf8",
         });
         expect(result.status).toBe(7);
         expect(result.stderr).toContain("fixture read error");
-        expect(result.stdout.trim()).toBe("PHASE_TASKS_PUBLISHED=/fixture/phase tasks.jsonl");
+        expect(result.stdout.trim()).toBe("PHASE_TASKS_PUBLISHED=353f588b-d1ca-4276-b7c7-d890024355a0");
     });
 
     test.each(["plan-review", "plan-design-review", "plan-case-review", "plan-eng-review"])("publishes confirmed %s tasks and retains the receipt", (phase) => {
         const [before, after] = genPhaseTasksPublish(phase).split("```bash");
         expect(before).toContain(`The selected ${phase} tasks must match this phase's final decisions.`);
         expect(before!.replace(/\s+/g, " ")).toContain("Publish zero tasks only if this phase completed with none.");
-        expect(after).toContain("PHASE_TASKS_PUBLISHED=<path>");
+        expect(after).toContain("PHASE_TASKS_PUBLISHED=<run_id>");
     });
 
     test("supports the four planning review phases", () => {
@@ -190,16 +190,16 @@ describe("generated task commands", () => {
     test.each(cases)("%s %s preserves arguments for ordinary and spaced installation paths", (kind, phase, output) => {
         const root = mkdtempSync(join(tmpdir(), "parax-task-command-"));
         try {
-            const plan = join(root, "selected plan.md");
+            const plan = "parax-plan://repo/dev--main-plan-20261001-120000.md";
             const staged = join(root, "staged plan.md");
             const input = join(root, "task input.json");
-            const artifact = join(root, "task artifact.jsonl");
+            const artifact = "353f588b-d1ca-4276-b7c7-d890024355a0";
             const calls = join(root, "calls.jsonl");
             const inputs = Object.fromEntries(phases.map((name) => [name, join(root, `${name} input.json`)]));
             const blocks = [...output.matchAll(/```bash\n([\s\S]*?)```/g)].map((match) => match[1]!);
             expect(blocks.length).toBeGreaterThan(0);
             const recorder = `/**
- * @fileoverview 记录任务命令参数并返回模拟产物路径
+ * @fileoverview 记录任务命令参数并返回模拟批次号
  */
 import {appendFileSync} from "node:fs";
 import {basename} from "node:path";
@@ -217,7 +217,7 @@ if (args[0] === "publish") {
                 for (const tool of ["parax-plan.ts", "parax-phase-tasks.ts"]) {
                     writeFileSync(join(runtime, "bin", tool), recorder);
                 }
-                for (const path of [plan, staged, input]) {
+                for (const path of [staged, input]) {
                     writeFileSync(path, "{}\n");
                 }
                 writeFileSync(calls, "");

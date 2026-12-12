@@ -150,7 +150,7 @@ bun "${PARAX_ROOT}/bin/parax-plan.ts" replace-tasks \
 ```
 
 If parsing or staging fails, keep the input, working Plan and diagnostic. This step never writes
-JSONL or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
+a phase batch or changes the durable Plan. Retain the input: standalone reviews publish the phase artifact
 after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate aggregation.
 
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
@@ -159,6 +159,8 @@ this branch, and P3 is a follow-up TODO. If a finding produced no actionable tas
 Immediately after each node write, `parax-plan.ts read-revision "$PLAN_TEMP"` replaces `PLAN_SNAPSHOT`. Preserve inputs and stop on a node-write or readback error. In Autoplan retain the exact phase input for the parent; do not run standalone Phase 5 or publication and handoff.
 
 ## Phase 5: Outside Voice
+
+Share the strict working revision, never a database reference as a file path.
 
 Run this phase only after all accepted Phase 2-4 changes reached the same `PLAN_TEMP` and its
 latest strict readback is retained as `PLAN_SNAPSHOT`. Outside Voice is advisory and an unavailable
@@ -188,7 +190,7 @@ installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ 
 at the repository root. Review the repository's own source, including its skills/ directory."
    Then include the latest strict PLAN_TEMP body, complete when its UTF-8 length is at most 30KB or
 the same first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger;
-its exact absolute path; the repository root; and the complete current Plan Direction when one exists. Do not include primary-review conclusions or another reviewer's output.
+its exact absolute path; the repository root; and the complete current Plan Direction when one exists, read by ID. Pass the content or a temporary copy, never the ID as a path. Do not include primary-review conclusions or another reviewer's output.
    Require one direct answer to: "Premises stated or assumed? Right problem? Alternatives dismissed too fast?
 6-month regret? For each finding, state what is wrong, its severity, and a concrete fix." Focus on what the primary review
    missed: omitted assumptions, logical gaps, unnecessary complexity, unverified feasibility, missing
@@ -285,7 +287,7 @@ bun "${PARAX_ROOT}/bin/parax-phase-tasks.ts" publish 'plan-review' "$PLAN_FILE" 
 ```
 
 The publisher strictly reads the supplied complete Plan task source and binds the result to the
-selected durable Plan. Keep the returned `PHASE_TASKS_PUBLISHED=<path>`. If publication is unconfirmed,
+selected durable Plan. Keep the returned `PHASE_TASKS_PUBLISHED=<run_id>`. If publication is unconfirmed,
 keep the input and diagnostic; do not claim success. Resolve the write's status before any needed retry.
 
 After publication succeeds, clean up in a separate step. Set `IMPLEMENTATION_TASKS_INPUT` to the retained path in that shell:
@@ -295,10 +297,9 @@ rm -f -- "$IMPLEMENTATION_TASKS_INPUT"
 ```
 
 Report a cleanup error as such and continue with the confirmed result; do not repeat the publication.
-The project directory holds `tasks-plan-review-{YYYYMMDD}-{HHMMSS}.jsonl`. Use the returned path whether the publisher
-creates a file or reuses one. A zero-task file contains just the `phase-complete` record with `task_count:0`.
+The project stores one ordered batch in `parax_phase_tasks`. Use the returned run ID for new and reused batches. A zero-task run stores only `empty-run` at order 0 and returns `phase-complete` with `task_count:0`.
 
-Retain the exact path in `PHASE_TASKS_PUBLISHED` for handoff to Case. Preserve the published Plan and final input on a phase publication error.
+Retain the exact run ID in `PHASE_TASKS_PUBLISHED` for handoff to Case. Preserve the published Plan and final input on a phase publication error.
 
 ### Persist approved TODOs
 
@@ -383,7 +384,7 @@ before `|| exit $?`; omit the option when nothing is open. TypeScript lists thes
 together with the unresolved count from the other review types; the Dashboard does not show them.
 
 ```bash
-: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 bun "${PARAX_ROOT}/bin/parax-review-log.ts" render-report "$PLAN_FILE" --review plan-review \
   --cross-model "${CROSS_MODEL:-}" || exit $?
 ```
@@ -395,7 +396,7 @@ Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report st
 the Report also includes fresh branch-scoped Codex evidence. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
-TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file. Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates. Do not parse JSONL, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
+TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file. Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates. Do not query the database directly, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
 
 A missing Ledger family is a valid empty history. A malformed, ambiguous, or unreadable Ledger is a
 hard failure: STOP and report the concrete error. Never turn malformed history into an empty table.
@@ -411,7 +412,7 @@ TypeScript renders the full report table (including branch-scoped Codex Review a
 Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 
 ```bash
-: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan path}"
+: "${PLAN_FILE:?set PLAN_FILE to the selected durable Plan reference}"
 : "${REVIEW_REPORT_TEMP:?set REVIEW_REPORT_TEMP to REVIEW_OUTPUT.reportPath}"
 bun "${PARAX_ROOT}/bin/parax-plan.ts" prepare-revision "$PLAN_FILE" || exit $?
 ```
@@ -432,7 +433,7 @@ rm -f -- "$REVIEW_REPORT_TEMP" || printf 'Report published; temporary file clean
 
 The existing Plan writer owns the unique terminal `## PARAX REVIEW REPORT` heading. Do not retain a
 `## PARAX CASE REPORT` node. The Plan Case Review row uses actual same-Plan records and keeps the exact
-independent CASE file link in its Findings cell, labeled with its actual filename. The link alone is not review or implementation evidence.
+independent CASE link in its Findings cell, labeled with its Plan key. The link alone is not review or implementation evidence.
 Other review updates preserve or regenerate that same correct link without copying BDD into the Plan. Retain the strict `REPORT_PLAN_SNAPSHOT`. A revision failure preserves the report input
 for diagnosis; do not remove it before publication and strict readback succeed.
 
@@ -454,7 +455,7 @@ Use the Dashboard for this exact Plan. When UI is in scope, recommend `/parax:pl
 
 Offer optional `/parax:plan-case-review` for BDD behavior cases used by implementation and acceptance when there is no applicable completed Case result and the user has not already decided. Honor prior choices without asking again. Cases are specifications, not executed tests. Unless `skip_eng_review=true`, strongly recommend `/parax:plan-eng-review` after applicable design and optional Case; allow a direct engineering choice. When this run changed scope, canceled UI or changed architecture, identify affected old CASE, design findings, engineering conclusions or QA checklists for reassessment; do not rewrite them or rerun another skill automatically.
 
-In one AskUserQuestion present only applicable choices in manual order (Design, Case, Engineering), plus finish here. Retain the selection. Finish Learning, section self-check, exit gate and any deferred TODO write first. Then load and execute only the selected complete generated Skill by the host's normal invocation or loading mechanism. Pass the exact `PLAN_FILE` and `REPORT_PLAN_SNAPSHOT` from the report publication, plus the path from `PHASE_TASKS_PUBLISHED` when handing directly to Case. If the user chose to stop, finish here.
+In one AskUserQuestion present only applicable choices in manual order (Design, Case, Engineering), plus finish here. Retain the selection. Finish Learning, section self-check, exit gate and any deferred TODO write first. Then load and execute only the selected complete generated Skill by the host's normal invocation or loading mechanism. Pass the exact `PLAN_FILE` and `REPORT_PLAN_SNAPSHOT` from the report publication, plus the run ID from `PHASE_TASKS_PUBLISHED` when handing directly to Case. If the user chose to stop, finish here.
 
 _Capture learnings_: if you found something this session that will save time in a future session, record it. Choose the source and confidence that fit the evidence; the values below are examples. Pass the completed record to the command as one line of JSON:
 

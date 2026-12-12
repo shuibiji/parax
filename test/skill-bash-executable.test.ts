@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证核心阶段产物中的 Bash 语法和可执行命令
  */
+import {Database} from "bun:sqlite";
 import {afterAll, beforeAll, describe, expect, test} from "bun:test";
 import {execFileSync} from "node:child_process";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
@@ -163,7 +164,12 @@ describe("generated Bash execution", () => {
         expect(blocks).toHaveLength(1);
         for (const value of ["false", "true", "unreadable"]) {
             if (value === "unreadable") {
-                writeFileSync(join(state, "account.db"), "{broken");
+                const db = new Database(join(state, "account.db"));
+                try {
+                    db.run("UPDATE parax_user_configs SET skip_eng_review = 2");
+                } finally {
+                    db.close();
+                }
             } else {
                 execFileSync(process.execPath, [join(ROOT, "bin/parax-config.ts"), "set", "skip_eng_review", value], {cwd: repo, env});
             }
@@ -171,7 +177,7 @@ describe("generated Bash execution", () => {
             expect(result.exitCode).toBe(0);
             expect(/engineering review/i.test(result.stdout.toString())).toBe(value === "false");
             if (value === "unreadable") {
-                expect(result.stderr.toString()).toContain("file is not a database");
+                expect(result.stderr.toString()).toContain('invalid stored flag for "skip_eng_review"');
                 expect(execFileSync(process.execPath, reader, {cwd: repo, env, encoding: "utf8"})).toBe(snapshot);
             }
         }
@@ -182,7 +188,7 @@ describe("generated Bash execution", () => {
             checked: false, priority: "P1", component: "storage", title: "Read saved item", surfacedBy: "plan-eng-review — Read the saved item",
             effortHuman: "~1h", effortCc: "~10min", files: ["storage.ts"], verify: "Read the saved item",
         }]);
-        const cases = handoffCase(repo, plan, "### S1: Show saved item\nGiven an item is saved\nWhen it is requested\nThen the saved item is shown\n");
+        const cases = handoffCase(repo, plan, "### S1: Show saved item\nGiven an item is saved\nWhen it is requested\nThen the saved item is shown\n", home);
         const env: Record<string, string> = {PATH: process.env.PATH!, HOME: home, TMPDIR: join(home, ".parax/tmp"), PARAX_ROOT: ROOT,
             BASE_BRANCH: "main", SLUG: basename(dirname(plan)), PLAN_FILE: plan, PLAN_PATH: plan, LABEL: "fixture", TEST_COMMAND: "test -s TODOS.md",
             HISTORY_DIR: join(home, ".parax/projects", basename(dirname(plan))), REPO: "local/fixture", DISPOSITION: "fix", FILE_PATTERN: "storage.ts", CATEGORY: "correctness",
@@ -212,7 +218,9 @@ describe("generated Bash execution", () => {
                 }
                 const cli = /^bun "\$\{PARAX_ROOT\}\/bin\/parax-([\w-]+)\.ts" ([^\n]+)$/.exec(block.trim());
                 const localCli = cli && LOCAL_CLI.has(`${cli[1]} ${cli[2]}`);
-                const localStep = ["# PARAX_PLAN_CANDIDATE_LIST_BEGIN", "setopt +o nomatch", 'parax-config.ts" get codex_reviews',
+                const listPlans = block.trim() === 'bun "${PARAX_ROOT}/bin/parax-plan.ts" list || exit $?';
+                const selectPlan = block.startsWith("# PARAX_PLAN_DEFAULT_SELECTION_BEGIN");
+                const localStep = listPlans || selectPlan || ["# PARAX_PLAN_CANDIDATE_LIST_BEGIN", 'parax-config.ts" get codex_reviews',
                     "if DIFF_BASE=$(git merge-base", "_INPUT=$(mktemp", '"$DECISION_JSON" | bun', 'REVIEW_RECORD" | bun',
                     'QA_RUN_DIR="$QA_RUN_DIR" bun', 'mkdir -p "$HISTORY_DIR"', 'CHECK_ARGS=(--label'].some((marker) => block.includes(marker));
                 if (!local && !localCli && !localStep) {
@@ -237,7 +245,9 @@ describe("generated Bash execution", () => {
                     expect(JSON.parse(out), name).toMatchObject(JSON.parse(env.DECISION_JSON));
                 } else if (block.includes("parax-case-validate.ts")) {
                     expect(out, name).toContain("VALID_CASE");
-                } else if (block.includes("PARAX_PLAN_CANDIDATE_LIST_BEGIN")) {
+                } else if (selectPlan) {
+                    expect(out.split("\n")[0], name).toBe(`PLAN_SELECTED=${plan}`);
+                } else if (listPlans || block.includes("PARAX_PLAN_CANDIDATE_LIST_BEGIN")) {
                     expect(out.split("\n"), name).toContain(`PLAN_CANDIDATE=${plan}`);
                 } else if (block.includes('"$TASK_FILE"')) {
                     expect(out, name).toContain("Read saved item");

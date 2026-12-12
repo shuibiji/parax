@@ -361,6 +361,8 @@ A repository Ship authorizes ordinary named commits, branch push and PR/MR deliv
 
 An explicit direct requirement or independent non-Plan source goes straight to standalone. Otherwise select the primary Plan now, before reading the review ledger. Supplemental material does not displace it.
 
+Use formal Plan references of the form `parax-plan://<slug>/<plan_key>` for `PLAN_FILE` and `PLAN_PUBLISHED`. Never open a reference as a file.
+
 If the consumer allows standalone work and the user has explicitly chosen to complete this task
 from direct requirements or an exact non-Plan source, use that consumer's existing standalone branch
 and inputs. Do not run Plan discovery for that choice. An already adopted primary Plan remains
@@ -371,78 +373,32 @@ require a formal Plan.
 
 **Select the exact project Plan once.** For work that needs Plan selection, apply this precedence in order:
 
-1. If the user explicitly names a Plan path for this invocation, set `PLAN_FILE` to that exact path.
+1. If the user explicitly names a Plan reference for this invocation, set `PLAN_FILE` to that exact reference.
 2. Otherwise, if the user asks to list Plans, says the selected or carried Plan is not the right one, or
    asks for an older Plan, use the candidate-listing block below, even when this workflow already
-   carries a path.
+   carries a reference.
 3. Otherwise, if this workflow already carries an exact `PLAN_FILE` from an upstream step or the
    current session, keep it. Do not scan again.
 4. Otherwise run the deterministic default-selection block. It selects the most recently modified
    canonical Plan for the current branch; when the branch has none, the most recently modified
-   canonical Plan in the whole project. Equal modification times go to the later full path. It then
-   strictly reads that exact path.
+   canonical Plan in the whole project. Equal update times go to the later Plan key. It then
+   strictly reads that exact reference.
 
-Published filenames separate the author and branch with `--`:
-`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. The branch search matches the complete branch
-segment after that separator; never infer a branch from an ambiguous author/branch boundary.
+The readable key keeps the form
+`{user}--{branch}-plan-{YYYYMMDD}-{HHMMSS}.md`. Use the recorded branch, not a substring of the key.
+Keep `PLAN_FILE` as this exact reference. It is not a filesystem path. A working `PLAN_TEMP` is a local file.
 
 An explicit or carried path that cannot be read is an error. Follow the failure handling below;
 silently replacing it would act on a different requirement.
 
 ```bash
 # PARAX_PLAN_DEFAULT_SELECTION_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-PLAN_BRANCH="${_BRANCH:-}"
-if [ -z "$PLAN_BRANCH" ] && PLAN_BRANCH=$(git branch --show-current 2>/dev/null); then
-  PLAN_BRANCH="${PLAN_BRANCH:-HEAD}"
-fi
-PLAN_FILE=""
-if [ -n "$PLAN_BRANCH" ] && [ -e "$PLAN_DIR" ]; then
-  PLAN_BRANCH_KEY=$(bun "${PARAX_ROOT}/bin/parax-slug.ts" branch "$PLAN_BRANCH") || exit $?
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name "*--$PLAN_BRANCH_KEY-plan-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]-[0-9][0-9][0-9][0-9][0-9][0-9].md" -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ] && [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  PLAN_FILE=$(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      LC_ALL=C sort -r |
-      {
-        _PLAN_NEWEST=""
-        while IFS= read -r _PLAN_CANDIDATE; do
-          if [ -z "$_PLAN_NEWEST" ] || [ "$_PLAN_CANDIDATE" -nt "$_PLAN_NEWEST" ]; then
-            _PLAN_NEWEST="$_PLAN_CANDIDATE"
-          fi
-        done
-        printf '%s\n' "$_PLAN_NEWEST"
-      }
-  )
-fi
-if [ -z "$PLAN_FILE" ]; then
-  printf 'NO_PLAN\n'
-else
-  PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-    read-published "$PLAN_FILE") || {
-    _PLAN_READ_EXIT=$?
-    printf 'Plan read failed: %s\n' "$PLAN_FILE" >&2
-    exit "$_PLAN_READ_EXIT"
-  }
-  printf 'PLAN_SELECTED=%s\n' "$PLAN_FILE"
-  printf '%s\n' "$PLAN_SNAPSHOT"
+_PLAN_RESULT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" select-default "${_BRANCH:-}") || exit $?
+printf '%s\n' "$_PLAN_RESULT"
+if [ "$_PLAN_RESULT" != NO_PLAN ]; then
+  PLAN_FILE=${_PLAN_RESULT%%$'\n'*}
+  PLAN_FILE=${PLAN_FILE#PLAN_SELECTED=}
+  PLAN_SNAPSHOT=${_PLAN_RESULT#*$'\n'}
 fi
 # PARAX_PLAN_DEFAULT_SELECTION_END
 ```
@@ -455,61 +411,24 @@ available, stop only its Plan-dependent steps. Continue other independent work.
 
 When the default selects a Plan, check it before telling the user about it.
 Confirm that the parsed Problem Statement and goal match the current request or work. A filename,
-branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact filename
+branch, timestamp, or mtime is not proof of relevance. If they match, tell the user the exact reference
 and its parsed `planBase.sections.problemStatement` before continuing. This is a notice, not another
 approval gate. If they do not match, treat the result as `NO_PLAN` and follow the no-plan action
 above; do not open the candidate list.
 
-When step 2 applies, run this block once. It strictly parses every canonical project Plan before
-displaying choices:
+When step 2 applies, run this block once. It lists only project references, titles and Problem Statements in descending key timestamp order:
 
 ```bash
 # PARAX_PLAN_CANDIDATE_LIST_BEGIN
-PLAN_DIR="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG"
-_PLAN_FOUND=false
-_PLAN_READ_EXIT=""
-if [ -e "$PLAN_DIR" ]; then
-  _PLAN_CANDIDATES=$(find "$PLAN_DIR/" -maxdepth 1 -type f -name '*--*-plan-*.md' -print) || exit $?
-  while IFS= read -r _PLAN_CANDIDATE; do
-    _PLAN_SNAPSHOT=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" \
-      read-published "$_PLAN_CANDIDATE") || {
-      _PLAN_READ_EXIT="${_PLAN_READ_EXIT:-$?}"
-      printf 'Plan read failed: %s\n' "$_PLAN_CANDIDATE" >&2
-      continue
-    }
-    _PLAN_FOUND=true
-    printf 'PLAN_CANDIDATE=%s\n' "$_PLAN_CANDIDATE"
-    bun -e '
-      const {planPath, planBase: {sections: {problemStatement}}} = await Bun.stdin.json();
-      console.log(JSON.stringify({planPath, planBase: {sections: {problemStatement}}}));
-    ' <<< "$_PLAN_SNAPSHOT" || exit $?
-  done < <(
-    printf '%s\n' "$_PLAN_CANDIDATES" |
-      LC_ALL=C grep -E '/[A-Za-z0-9._]+(-[A-Za-z0-9._]+)*--[a-z0-9]+(-[a-z0-9]+)*-plan-[0-9]{8}-[0-9]{6}\.md$' |
-      while IFS= read -r _PLAN_CANDIDATE; do
-        _PLAN_STAMP="${_PLAN_CANDIDATE##*-plan-}"
-        printf '%s\t%s\n' "$_PLAN_STAMP" "$_PLAN_CANDIDATE"
-      done |
-      LC_ALL=C sort -r |
-      cut -f2-
-  )
-fi
-if [ "$_PLAN_FOUND" = false ]; then
-  if [ -n "$_PLAN_READ_EXIT" ]; then
-    exit "$_PLAN_READ_EXIT"
-  fi
-  printf 'NO_PLAN\n'
-fi
+_PLAN_LIST=$(bun "${PARAX_ROOT}/bin/parax-plan.ts" list) || exit $?
+printf '%s\n' "$_PLAN_LIST"
 # PARAX_PLAN_CANDIDATE_LIST_END
 ```
 
-Report the path and diagnostic for each Plan that failed to read. If other Plans were read successfully,
-show those choices even when there were read errors. If directory enumeration fails or every candidate
-fails to read, follow the failure handling below. If the block returns `NO_PLAN`, follow this mode's
-no-plan action above.
+If the block returns `NO_PLAN`, follow this mode's no-plan action above. A list is not a selected snapshot.
 
-For a successful, nonempty list, show each exact path with its parsed `planBase.sections.problemStatement`
-and ask the user which Plan to use. Set `PLAN_FILE` to the path they choose.
+For a successful, nonempty list, show each exact reference with its parsed `planBase.sections.problemStatement`
+and ask the user which Plan to use. Set `PLAN_FILE` to the reference they choose.
 Never choose a candidate by position, modification time, or `Supersedes`.
 
 For an explicit path, a carried path, or a path chosen from the candidate list, strictly read that path
@@ -528,7 +447,7 @@ printf '%s\n' "$PLAN_SNAPSHOT"
 
 **Handle query and read failures by the current task's dependency on the Plan.**
 A non-zero exit ends that query or read. Report the actual diagnostic and failing path; preserve
-the non-zero result. Discard partial paths from a failed directory scan and malformed content. Do not relabel errors
+the non-zero result. Discard partial paths from a failed project query and malformed content. Do not relabel errors
 as `NO_PLAN` or automatically select another Plan.
 - If the Plan is optional material, skip it and continue the consumer's existing independent work.
   Ask only for missing information needed to carry out the direct request.
@@ -544,7 +463,7 @@ diagnostic only; it is not a usable Plan binding.
 Only retain a snapshot for the Plan this task adopts.
 Each successful `read-published` call returns one canonical JSON snapshot. Retain that complete object as
 `PLAN_SNAPSHOT`, set `PLAN_FILE` from its exact `planPath`, and use only its `body` and typed
-fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable file, call a
+fields for this run. If an optional field is `null`, it has no content. Do not reopen the durable Plan, call a
 second node parser, rescan after selection, or use `Supersedes` to choose a Plan. Pass the same exact
 `PLAN_FILE` through every remaining stage and downstream handoff.
 
@@ -715,14 +634,12 @@ cross-voice data). They get no table row and no consumer gates on them.
 +===========================================================================+
 ```
 
-**Independent CASE evidence.** With a current Plan, use the strict `PLAN_SNAPSHOT` retained when that Plan was selected. Read the exact independent CASE at
-`${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`.
-Derive this filename from the selected Plan. Replace only the trailing Plan artifact type
-`-plan-` with `-case-`, not occurrences in the user or branch name; retain its date and time.
-If the Plan Case Review report row links to the CASE, check the target and the filename used as its label.
+**Independent CASE evidence.** With a current Plan, use the strict `PLAN_SNAPSHOT` retained when that Plan was selected. Use `readPlanCase` from `lib/case-artifact.ts` with the selected Plan key, complete body and project slug.
+Use the returned `parax-case://<slug>/<plan_key>` reference verbatim and the Plan key as the link label.
+If the Plan Case Review report row links to the CASE, check the target and the Plan key used as its label.
 Use an existing CASE even if the report does not link to it yet.
-Do not select the latest file or read CASE from a Plan snapshot field. Only both file and reference absent
-means no CASE. A wrong reference, missing referenced file, unreadable body or malformed content is an error,
+Do not select the latest CASE or read CASE from a Plan snapshot field. Only both record and reference absent
+means no CASE. A wrong reference, missing referenced CASE, unreadable body or malformed content is an error,
 not absence. Validate the actual full body with the existing `checkCaseShape` and `checkCaseVisualTargets`,
 using the complete current snapshot's approved mockup paths, and show the validated evidence. A Plan read
 failure or a CASE error is reported on its own; neither CASE evidence nor a CASE error changes the verdict.

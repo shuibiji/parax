@@ -14,7 +14,7 @@
 | Plan Case Review 的已确认要求 | 主流程提供最新完整要求及实际 CASE，准备前加载规则，主审时核对所有适用行为 |
 | Case Review 的已有 CASE | 读取同一规则，按[复审范围](case-review-doc.md#intake-and-review)核对已确认需求；默认报告，获准后才修正 |
 | 表达问题与未决行为 | 按已确认要求整理表达；预期未决时记录发现项，交回调用方按所属合同处理用户决定，不猜 Then |
-| 正式 CASE | 正文格式按本文；目录、文件名、Plan 身份、实际读取、图片关联、保存与回读按 [Case Artifact and Publication](plan-case-review-doc.md#case-artifact-and-publication) |
+| 正式 CASE | 正文格式按本文；正式引用、Plan 身份、实际读取、图片关联、保存与回读按 [Case Artifact and Publication](plan-case-review-doc.md#case-artifact-and-publication) |
 
 ## Flow
 

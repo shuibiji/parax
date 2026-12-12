@@ -38,11 +38,11 @@ produce the plan — skip plan's Preamble block (already in your context) and
 its Phase 6: Handoff section (that's /parax-plan's hand-off to its own next stage; you're
 only borrowing /parax-plan here, so resume this skill's work instead).
 
-If /parax-plan fails to load or does not return the exact path to the Plan it published for this request,
+If /parax-plan fails to load or does not return the exact reference to the Plan it published for this request,
 explain what happened and stop the work that depends on that Plan.
 
 Use the returned \`PLAN_FILE\` even if the accompanying snapshot is missing or incomplete.
-Do not re-run default selection or scan the Plan directory.
+Do not re-run default selection or list other Plans.
 Continue the plan check above through its carried exact-path branch: run
 \`read-published\` against that same \`PLAN_FILE\`. If the read succeeds, set \`PLAN_SNAPSHOT\` to
 the complete returned object and continue this skill from the step after the

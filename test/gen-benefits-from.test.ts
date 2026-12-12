@@ -25,12 +25,12 @@ describe("genBenefitsFrom", () => {
         expect(OUTPUT).toContain("Read `${PARAX_ROOT}/skills/plan/SKILL.md` and follow it inline");
         expect(OUTPUT).toContain("skip plan's Preamble block (already in your context) and its Phase 6: Handoff section");
         expect(OUTPUT).toContain("Use the returned `PLAN_FILE` even if the accompanying snapshot is missing or incomplete.");
-        expect(OUTPUT).toContain("Do not re-run default selection or scan the Plan directory.");
+        expect(OUTPUT).toContain("Do not re-run default selection or list other Plans.");
         expect(OUTPUT).toContain("run `read-published` against that same `PLAN_FILE`. If the read succeeds, set `PLAN_SNAPSHOT` to the complete returned object and continue this skill from the step after the plan check above.");
     });
 
     test("stops Plan-dependent work when the skill fails to load or returns no exact path", () => {
-        expect(OUTPUT).toMatch(/fails to load or does not return the exact path to the Plan it published for this request, .*?stop the work that depends on that Plan\..*?`read-published`/);
+        expect(OUTPUT).toMatch(/fails to load or does not return the exact reference to the Plan it published for this request, .*?stop the work that depends on that Plan\..*?`read-published`/);
     });
 
     test("stops at once after a decline and does not offer again", () => {

@@ -27,6 +27,8 @@ export function genOutsideVoice(ctx: BuildContext): string {
     if (ctx.skillName === "plan-review") {
         return `## Phase 5: Outside Voice
 
+Share the strict working revision, never a database reference as a file path.
+
 Run this phase only after all accepted Phase 2-4 changes reached the same \`PLAN_TEMP\` and its
 latest strict readback is retained as \`PLAN_SNAPSHOT\`. Outside Voice is advisory and an unavailable
 output does not block Phase 6.

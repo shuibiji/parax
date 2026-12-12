@@ -40,12 +40,12 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 
 | Artifact | Location or identity | Read | Write |
 |---|---|---|---|
-| 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 定义的准确项目路径与文件名 | `read-published` 返回的完整 `PLAN_SNAPSHOT` | 不写，不勾选任务，不追加报告 |
-| 工程证据 | 项目状态目录 `<branch>-reviews.jsonl` 中绑定本 Plan 的工程记录 | `parax-review-log.ts read` 的严格数组与同次 `---HEAD---` 后的 HEAD；选 `type=plan-eng-review` | 不写工程通过记录，不生成 Dashboard 或改写 Plan 末尾报告 |
+| 正式 Plan | [Formal Plan](plan-doc.md#formal-plan) 定义的项目引用与可读编号 | `read-published` 返回的完整 `PLAN_SNAPSHOT` | 不写，不勾选任务，不追加报告 |
+| 工程证据 | 项目库 `parax_reviews` 中绑定本 Plan 的工程记录 | `parax-review-log.ts read` 的严格数组与同次 `---HEAD---` 后的 HEAD；选 `type=plan-eng-review` | 不写工程通过记录，不生成 Dashboard 或改写 Plan 末尾报告 |
 | 工程失败模式 | Plan 的 `## Eng Review Failure Modes` | `PLAN_SNAPSHOT.engFailureModes` | 不写；不拿需求评审的失败模式冒充工程输出 |
-| 实施任务 | Plan 的 `## Implementation Tasks` | `PLAN_SNAPSHOT.implementationTasks`，结合完整需求理解 | 不替换 Plan 节点，不改写阶段 JSONL |
-| 阶段任务来源 | 项目状态目录的 `tasks-<phase>-YYYYMMDD-HHMMSS.jsonl`，使用上游实际交付的准确路径 | 需要核对时用 `parax-phase-tasks.ts read <tasks.jsonl>`，核对返回的 `path`、`metadata.phase`、`metadata.plan`（Plan 文件名）及完整 `tasks` | 不重新发布或聚合，不从历史文件猜本轮批准 |
-| CASE | `${PARAX_STATE_ROOT:-$HOME/.parax}/projects/<slug>/<user>--<branch>-case-<YYYYMMDD>-<HHMMSS>.md`；各部分按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确 Plan 文件名取得 | 按准确 Plan 的固定归属取得完整正文，执行已有校验 | 不改 CASE，不创建替代用例文件 |
+| 实施任务 | Plan 的 `## Implementation Tasks` | `PLAN_SNAPSHOT.implementationTasks`，结合完整需求理解 | 不替换 Plan 节点，不改写阶段任务批次 |
+| 阶段任务来源 | `parax_phase_tasks`，使用上游交付的批次号 | 需要核对时用 `parax-phase-tasks.ts read <run_id>`，核对返回的 `path`、`metadata.phase`、`metadata.plan`（Plan 文件名）及完整 `tasks` | 不重新发布或聚合，不从历史文件猜本轮批准 |
+| CASE | `parax-case://<slug>/<plan_key>`；各部分按 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication) 从准确 Plan 文件名取得 | 按准确 Plan 的固定归属取得完整正文，执行已有校验 | 不改 CASE，不创建替代用例文件 |
 | 根设计系统 | 项目根 `DESIGN.md` | `parax-design.ts system check` 的完整结果 | 不写 |
 | Plan 设计与批准图 | 同一正式快照的 `proposedDesign`、`approvedDesignDirection` 与 `approvedMockups` | 取适用设计文字、每屏最终采用行及其准确 PNG | 不写批准、Taste 或图片引用 |
 | 独立设计图 | 用户明确选定的 [Shotgun 交付图](design-shotgun-doc.md#shotgun-publication) | 读取准确 PNG，采用随图交付的适用约束 | 不写回 Plan 或更改批准 |
@@ -57,7 +57,7 @@ Plan 是有计划实施的主要需求依据；CASE 是可选的补充行为约�
 | 测试失败待办 | 项目根 `TODOS.md`，格式归 [TODO Policy](scripts/resolvers/gen-todos-policy.md) | 不新增入口预读；只执行 failure 模式原有步骤 | 确认是既有失败且用户选择 Add 后写；Skip 不写，不代替 Ship 完成条目 |
 | 公共设置与恢复信息 | [Preamble](scripts/resolvers/gen-preamble.md) 管理的原配置与项目存储 | 按当前会话和公共恢复规则读取 | 只执行公共规则已授权的设置动作；不由 Implement 自动写检查点或另建恢复文件 |
 
-CASE 文件名取自准确正式 Plan 的用户、分支、日期和时间，不根据标题、当前分支或重跑时间另造身份。CASE 归属、已有报告链接的一致性及批准图关联均引用 Case 的生产者合同。
+CASE 归属、报告链接和批准图关联见 [Case Artifact](plan-case-review-doc.md#case-artifact-and-publication)。
 
 公共记录不改变 Plan、CASE 和设计原件的只读边界。其路径、格式、确认条件和失败处理由对应公共合同拥有，不复制一套 writer，不把一次实施授权扩展成任意记录或配置写入授权。
 
@@ -274,7 +274,7 @@ Plan 查询、读取失败和相关性结果按 [Plan Selection Policy](scripts/
 
 完整 CASE 与完整 Plan 一起指导实施。结构校验后，还须核对场景语义、测试内容和执行记录。图像关联或行为约定与 Plan 冲突时报告准确冲突，交回 Case 或相应规划生产者处理，不选择一份覆盖另一份。
 
-CASE 文件与引用都无时，已有明确的先做 `/parax:plan-case-review` 决定就交回该入口；否则在工程等实施条件已满足且已有实施授权时，按完整 Plan 走经典 TDD，包括首次独立调用且从未选择 Case 或 TDD 的情况。不为缺席再次提问。无 Plan 路径按明确直接需求走经典 TDD，不造 Plan 或 CASE。
+CASE 记录与引用都无时，已有明确的先做 `/parax:plan-case-review` 决定就交回该入口；否则在工程等实施条件已满足且已有实施授权时，按完整 Plan 走经典 TDD，包括首次独立调用且从未选择 Case 或 TDD 的情况。不为缺席再次提问。无 Plan 路径按明确直接需求走经典 TDD，不造 Plan 或 CASE。
 
 ### Design
 
@@ -387,10 +387,10 @@ Skill 或必需 Section 不可读取、用户取消、业务执行失败、所�
 | 最新适用工程 clean／issues_open | 核对适用性／回工程处理 | 同 Plan、七天内最新适用记录 | 不以其他评审、旧状态或错误归属代替工程结论 |
 | 工程证据缺失／可能过期／内容缺口 | 说明影响，先评审或仅本轮明确继续 | 提交距离、真实内容、公共提问 | 命令失败时报告原错，不填零距离；不虚构修改历史或通过记录 |
 | 工程问题选择重评／本轮继续／无决定 | 停止生产写入／带限制继续／等待或 BLOCKED | 复用已有明确决定 | 不按评审时间先后另设顺序门禁 |
-| CASE 文件存在 | 完整读取并核对已有引用、结构、图像与行为 | 准确 Plan 归属及已有校验 | 正式 Plan 输入同时校验结构和批准图关联；独立正文只校结构和标记格式，场景语义按完整 Plan 核对 |
+| CASE 记录存在 | 完整读取并核对已有引用、结构、图像与行为 | 准确 Plan 归属及已有校验 | 正式 Plan 输入同时校验结构和批准图关联；独立正文只校结构和标记格式，场景语义按完整 Plan 核对 |
 | Autoplan 所需最终交付未完成 | 不以中途已存 CASE 认定整轮完成 | 核对正式 Plan、实际交接结果与未完成事项，停止相关实施 | 已存文件仍读取，不改为缺席；独立 Implement 不增 Case clean 或 Autoplan 必跑门槛 |
 | CASE 引用错／目标丢失／不可读／校验或语义冲突 | 停止相关实施，回所属生产者 | 报准确文件与问题 | 不当正常缺席，不换目标、不自行改 CASE |
-| CASE 文件和引用都无 | 已明确先做 Case 则交回；其余在已有实施授权且工程等条件满足时按完整 Plan 走经典 TDD | 首次独立调用尚无 Case/TDD 决定也沿用此默认项 | 不因可选文件缺席发问，不把坏引用降为缺席 |
+| CASE 记录和引用都无 | 已明确先做 Case 则交回；其余在已有实施授权且工程等条件满足时按完整 Plan 走经典 TDD | 首次独立调用尚无 Case/TDD 决定也沿用此默认项 | 不因可选文件缺席发问，不把坏引用降为缺席 |
 | 设计不适用／可选来源正常缺席 | 按需求继续 | 只消费本次适用来源 | 不把设计材料设成全部实施的前置条件 |
 | 根系统损坏／选定成品不可读／来源冲突 | 停止相应消费，先解决 | consumer、准确成品 reader 及实际来源 | 不改根 DESIGN，不造批准，不静默替换来源 |
 | Plan 图片缺失或不可读 | 明示未完成读图，按确认文字继续 | 对应 screen 最终采用行的准确 PNG、direction、notes 与 MISSING_MOCKUP | 不声称看过、视觉通过或取得新批准 |
