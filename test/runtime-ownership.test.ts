@@ -60,6 +60,12 @@ describe("runtime ownership marker", () => {
             installation: {method: "release", baseUrl: "https://example.test/releases"},
         }))).toBe(true);
         expect(isOwnedRuntimeRoot(runtime({
+            package: "parax-skills",
+            version: "1.0.0",
+            host: "agy",
+            installation: {method: "release", baseUrl: "https://example.test/releases"},
+        }))).toBe(true);
+        expect(isOwnedRuntimeRoot(runtime({
             package: "parax",
             version: "1.0.0",
             host: "codex",

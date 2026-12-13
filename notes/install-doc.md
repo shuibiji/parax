@@ -10,7 +10,7 @@ ParaX 从 GitHub Releases 分发一份可在 Linux、macOS、WSL2 和原生 Wind
 |---|---|
 | [Upgrade](upgrade-doc.md#installation-and-repair) | 已安装宿主的只前进升级、显式换版、Repair 与失败恢复 |
 | [Ship](ship-doc.md#version-changelog-and-commits) | ParaX 首次正式发布的版本和最终批准 |
-| [Host Configuration](scripts/host-config.md#purpose) | 两种宿主的 Runtime 位置和运行文件清单 |
+| [Host Configuration](scripts/host-config.md#purpose) | 三家宿主的 Runtime 位置和运行文件清单 |
 | [Models](scripts/models.md#purpose) | 安装或修复 Codex 时选择模型类别 |
 
 ## Release Assets
@@ -42,10 +42,10 @@ irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
 
 带参时先将脚本下载到本地 `.ps1` 文件 `$f`，再执行 `& $f -TargetHost claude -Version 1.0.0 -BaseUrl $Base`。`-TargetHost` 避开 PowerShell 的自动变量 `$Host`。安装器使用 `[CmdletBinding()]`，由 PowerShell 在执行前拒绝已退役的命名参数。
 
-1. **宿主预检。** 裸装（未指定宿主，也未请求 Repair）先查本机的 `claude` 和 `codex`。零命中直接报错退出 1，不安装 Bun、不创建目录。WSL2 查宿主或 Bun 时沿 `PATH` 逐个候选运行 `wslpath -w`，跳过结果以 `[A-Za-z]:\\` 开头的 Windows 盘命令，继续找 Linux 命令。安装器只透传用户的 Setup 选项，不补 `--host`。
+1. **宿主预检。** 裸装（未指定宿主，也未请求 Repair）先查本机的 `claude`、`codex` 和 `agy`。零命中直接报错退出 1，不安装 Bun、不创建目录。WSL2 查宿主或 Bun 时沿 `PATH` 逐个候选运行 `wslpath -w`，跳过结果以 `[A-Za-z]:\\` 开头的 Windows 盘命令，继续找 Linux 命令。安装器只透传用户的 Setup 选项，不补 `--host`。
 2. **准备 Bun。** 本机原生 Bun 达到 `>=1.3.8` 就复用；缺失或过旧时，POSIX 运行官方 `https://bun.sh/install`，Windows 运行 `https://bun.sh/install.ps1`，让当前进程能找到合格的 Bun 后继续。
 3. **准备版本目录。** 显式版本直接作为目标，否则从 `latest/download/VERSION` 读取。两者都要求规范的三段数字。安装根默认是 `~/.parax/install`（Windows：`%USERPROFILE%\.parax\install`）。已有匹配的 `releases/<ver>` 直接复用；缺包才下载该版本的归档，解入 `releases/.staging.<ver>.<pid>`。Windows 用 `"$env:SystemRoot\System32\tar.exe"` 解包。确认 `package.json` 的 `name` 为 `parax-skills`、`version` 等于目标，再原子改名为 `releases/<ver>`；准备失败报错，不切换当前版本。
-4. **安装宿主。** 安装器设 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`，用已定位的 Bun 运行 `releases/<ver>/setup.ts`。显式指定版本时附 `--allow-downgrade`，只放行降级，保留所有权检查。普通 Setup 自己默认 `--host auto`，只装探测到的本机宿主，零命中退出 1 且零写入。普通安装先探测 Chromium，按需用包内 Playwright 安装并复测；安装或复测失败报出诊断并退出 1。显式 `--host claude|codex|both` 直接铺设所选集成，缺 CLI 时提示手动安装，集成成功仍退出 0。Codex CLI 只探测，不代装。`--repair` 与 `--host` 互斥，只修复受管宿主，跳过 Chromium 下载。归属冲突、降级拒绝或构建失败均退出 1。设置由 `parax config` 编辑。
+4. **安装宿主。** 安装器设 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`，用已定位的 Bun 运行 `releases/<ver>/setup.ts`。显式指定版本时附 `--allow-downgrade`，只放行降级，保留所有权检查。普通 Setup 自己默认 `--host auto`，只装探测到的本机宿主，零命中退出 1 且零写入。普通安装先探测 Chromium，按需用包内 Playwright 安装并复测；安装或复测失败报出诊断并退出 1。显式 `--host claude|codex|agy|both|all` 直接铺设所选集成，`both` 选 Claude 和 Codex，`all` 选三家，缺 CLI 时提示手动安装，集成成功仍退出 0。宿主 CLI 只探测，不代装。`--repair` 与 `--host` 互斥，只修复受管宿主，跳过 Chromium 下载。归属冲突、降级拒绝或构建失败均退出 1。设置由 `parax config` 编辑。
 5. **激活入口。** 仅当 `setup.ts` 退出 0，安装器才原子替换一行版本号的 `current-version`，写入带标记的启动器；Windows 在 Bun 返回后立即检查 `$LASTEXITCODE`。首装失败不产生入口，换版失败保留原指针。已有同名第三方启动器不覆盖。
 
 | Platform | Launcher |
@@ -59,7 +59,13 @@ irm https://github.com/shuibiji/parax/releases/latest/download/install.ps1 | iex
 
 Setup 和 CLI 启动 Bun 子进程时使用 `process.execPath`。浏览器安装从包内运行 `node_modules/playwright/cli.js install chromium`；Windows 浏览器探针缺 Node 时照实报错。Setup、Doctor、Uninstall 判断受管路径时采用本机路径分隔符；Codex 的 Skills 和 Hooks 共用 `$CODEX_HOME`。写 Claude `hooks.json` 时先解析再序列化，保留 Windows 路径的含义。
 
-`parax --version` 和 `parax -v` 打印当前运行的包版本。`parax doctor` 检查宿主归属、Runtime、技能、钩子和运行能力，区分未安装、健康和实际故障，可修复的故障提示 `parax setup --repair`。`parax uninstall` 沿用预览与确认，`--force` 跳过确认。清理受管 Runtime、技能和钩子时，另行移除安装目录与带所有权标记的启动器；普通卸载清理业务状态，`--keep-state` 留下业务状态，两者都移除 `~/.parax/install`，都保留无标记的启动器、Git 源码和共享 Bun。Windows 文件被占用时报告原路径和错误，退出非零。
+三家分别在 `~/.parax/runtime`、`~/.codex/parax` 和 `~/.parax/agy-runtime` 安装持久运行时，各交付 29 个技能。AGY 插件目录为 `${GEMINI_HOME:-$HOME/.gemini}/config/plugins/parax`。显式设置 `GEMINI_HOME` 时须用绝对路径。Setup 把最终运行时目录和插件的 `skills` 目录以绝对路径传给 `gen-skill-docs.ts`（`PARAX_AGY_INSTALL_RUNTIME_ROOT`、`PARAX_AGY_INSTALL_SKILLS_ROOT`），按[生成合同](scripts/gen-skill-docs.md#purpose)先替换再分块。入口正文最多 24,000 字节，整份入口和每个分块各至多 46,080 字节、800 行。
+
+AGY 运行时带原生 Hook 包装器。Setup 直接铺设 `plugin.json`、`hooks.json`、`rules/AGENTS.md` 和 `skills/`，保留宿主的插件启用设置，不写 `GEMINI.md`。插件与运行时分别以 `.parax-owned.json` 核验归属，已有同名外来目录时拒绝覆盖。旧 Codex 本地市场与插件仅在确认归属后移除。
+
+Doctor 逐家检查运行时和技能，AGY 还要检查入口引用的正文分块。Codex 配置按登记表匹配条数和总数报告，当前为 8 种事件、9 条命令；信任状态另由用户在 `/hooks` 查看。AGY 检查插件清单、4 组原生 Hook、路由文件及 CLI，缺 CLI 给出提醒。`parax recovery status`、`parax recovery cancel <session-id>` 默认管理 Claude 恢复任务，附 `--host codex` 则查询或撤销 Codex 会话诊断。
+
+`parax --version` 和 `parax -v` 打印当前运行的包版本。`parax doctor` 检查宿主归属、Runtime、技能、钩子和运行能力，区分未安装、健康和实际故障，可修复的故障提示 `parax setup --repair`。`parax uninstall` 沿用预览与确认，`--force` 跳过确认。`--host agy` 只移除归属已核实的 AGY 插件和运行时，保留其他宿主、启动器、安装目录和业务状态。状态目录包含 Gemini 配置时，拒绝整目录删除，提示 `--keep-state`。全卸载清理三家受管 Runtime、技能和钩子时，另行移除安装目录与带所有权标记的启动器；普通卸载清理业务状态，`--keep-state` 留下业务状态，两者都移除 `~/.parax/install`，都保留无标记的启动器、Git 源码和共享 Bun。Windows 文件被占用时报告原路径和错误，退出非零。
 
 ## Flow
 
@@ -68,13 +74,14 @@ A 打包 → 四个静态文件 → 批准后发布
 B 入口 ┬ 帮助 → 显示帮助并返回
        ├ Git 源码 → bun setup.ts → F（不写 release 指针）
        └ 发布安装器 → C
-C 裸装预检：零宿主 → 零写入退出；命中、显式宿主或 Repair → D
+C 裸装预检 Claude、Codex 和 AGY：零宿主 → 零写入退出；命中、显式宿主或 Repair → D
 D 原生 Bun：合格 → E；缺失或过旧 → 官方安装并接入 PATH → E
 E 显式版本或最新 VERSION → 三段版本 → 命中目录则复用，缺包则解包并核实身份；失败即停
 F Setup：显式版本附 --allow-downgrade；auto 零命中 → 零写入退出 1；普通安装准备 Chromium 后铺设宿主，显式宿主缺 CLI → 提示后退出 0；Repair 只修复受管宿主，跳过下载；安装失败 → 退出 1
+  AGY → 核实运行时与插件归属，外来同名则停；传绝对路径生成并铺设插件，保留禁用态
 G release Setup 成功 → 提交指针 → 写本平台启动器，保留第三方同名文件
-H 使用 → --version/-v 查版本；doctor 读宿主集成并报告状态
-I 卸载 → 确认或 --force → 移除受管安装；--keep-state 留业务状态；占用报原错
+H 使用 → --version/-v 查版本；doctor 分开报告配置与信任提示；recovery 默认 Claude，可选 Codex
+I 卸载 → 确认或 --force → --host agy 只删受管 AGY 插件和运行时，否则移除三家受管安装；状态目录包含 Gemini 配置则要求 --keep-state；--keep-state 留业务状态；占用报原错
 ```
 
 ## Branches
@@ -87,9 +94,11 @@ I 卸载 → 确认或 --force → 移除受管安装；--keep-state 留业务�
 | D | 已有合格 Bun / 缺失或过旧 | 复用或运行本平台官方安装脚本；WSL2 跳过 Windows 盘候选 |
 | E | 指定版本 / 未指定；已缓存 / 缺包 | 显式版本传 `--allow-downgrade`，只在未指定版本时查询 VERSION；复用匹配目录或由 staging 改名，版本或包身份错误不激活 |
 | F | 默认或显式 auto / 点名宿主 / Repair | auto 零命中退出 1 且零写入；普通安装准备 Chromium，失败报原错并退出 1；点名宿主缺 CLI 照常安装并提示，成功退出 0；Repair 跳过下载 |
+| F | `both` / `all` / AGY | 前两家 / 三家；AGY 同名外来目录拒绝覆盖，受管目录先替路径再分块，保留禁用态和用户指令文件 |
 | G | release Setup 退出 0 / 非零 | 成功才提交指针、写受管启动器（POSIX 四行、Windows 三行），保留无标记的同名入口；非零保留原入口 |
-| H | 查看版本 / 体检 | 输出运行版本；Doctor 只报告实际状态和适用的修复命令 |
-| I | 普通卸载 / 保留状态 / Windows 文件占用 | 按所有权移除安装文件，按选项处理业务状态；占用报错，保留源码、共享 Bun 和第三方文件 |
+| H | 查看版本 / 体检 / 恢复 | 输出运行版本；Doctor 分列 Codex 配置数量和信任提示，检查 AGY 插件、路由、技能、Hook 与 CLI；恢复默认 Claude，指定 Codex 时管理会话诊断 |
+| I | `--host agy` | 只删已确认归属的 AGY 插件和运行时，保留共享资源、外来目录及 `GEMINI.md` |
+| I | 普通卸载 / 保留状态 / Windows 文件占用 | 按所有权移除安装文件，状态目录包含 Gemini 配置则要求 `--keep-state`，按选项处理业务状态；占用报错，保留源码、共享 Bun 和第三方文件 |
 
 ## Verification
 

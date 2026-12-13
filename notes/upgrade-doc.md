@@ -9,14 +9,14 @@
 | Contract | Responsibility |
 |---|---|
 | [Installation](install-doc.md#release-assets) | 发布基址、VERSION 与归档布局；[版本目录和指针](install-doc.md#install-and-activate)、[安装来源](install-doc.md#ownership-and-commands) |
-| [Skill Build](scripts/gen-skill-docs.md#purpose) | 无前言等级、模板展开与两宿主生成 |
+| [Skill Build](scripts/gen-skill-docs.md#purpose) | 无前言等级、模板展开与三家宿主生成 |
 | [Host Configuration](scripts/host-config.md#purpose) / [Host Documents](scripts/host-docs.md#purpose) | Runtime 位置和资源交付；各宿主文本中的名称、调用写法与路径 |
 | [Preamble Bash](scripts/resolvers/preamble/gen-preamble-bash.md#purpose) | 公共启动命令、项目标识与升级通知行 |
 | [Upgrade Check](scripts/resolvers/preamble/gen-upgrade-check.md#flow) | 公共前言消费刚升级通知；有新版本时转入 Inline upgrade flow，处理后返回原任务 |
 
 ## Entry and State
 
-用户直接调用 `/parax:upgrade` 或 `$parax-upgrade` 时，未指定版本先 `--force` 检查一次；指定 `--version` 跳过最新检查，直接运行生产升级器，不重复问是否升级。只要求查看或禁止安装写入时，说明可读状态和限制。`parax upgrade [--version X.Y.Z] [--base-url <url>]` 直接运行升级器，不经过 Skill 提问。其他 Skill 的前言只在收到 `UPGRADE_AVAILABLE` 时进入生成后的 `skills/upgrade/SKILL.md` 的 Inline upgrade flow；spawned 通知沿用公共 Upgrade Check。
+用户直接调用 `/parax:upgrade`、`$parax-upgrade` 或 `/parax-upgrade` 时，未指定版本先 `--force` 检查一次；指定 `--version` 跳过最新检查，直接运行生产升级器，不重复问是否升级。只要求查看或禁止安装写入时，说明可读状态和限制。`parax upgrade [--version X.Y.Z] [--base-url <url>]` 直接运行升级器，不经过 Skill 提问。其他 Skill 的前言只在收到 `UPGRADE_AVAILABLE` 时进入生成后的 `skills/upgrade/SKILL.md` 的 Inline upgrade flow；spawned 通知沿用公共 Upgrade Check。
 
 通知状态位于 `${PARAX_STATE_ROOT:-$HOME/.parax}`。安装来源取自受管 Runtime 的 `.parax-owned.json`，本地版本取自实际安装包。通知中的版本只供提示，升级器自行核实目标。
 
@@ -33,15 +33,15 @@ C 缓存匹配 → 用其结果；缺失、失效、换源或强制 → 异步�
 D 内联 ┬ 已选则沿用；未选则给三项；未答或取消 → 不安装、不保存；不可交互则返回
        ├ Upgrade now → 无参 parax upgrade → E
        └ 暂不 / 不再询问 → 保存本版本暂缓 / 关闭自动检查；报告保存结果并返回
-E 收集当前和受管旧目录，略过外来旧目录 → 核对归属、包、来源与版本，冲突或必需读取失败则停
+E 收集三家当前和受管旧目录，略过外来旧目录 → 核对归属、包、来源与版本，冲突或必需读取失败则停
 F 目标 ┬ release 基址取显式 --base-url 或归属记录；未指定版本 → 读最新 VERSION → 只前进
        ├ release 指定版本 → 记下切换前的 current-version，使用指定目标，不查最新 VERSION
        ├ git 指定基址 → 拒绝；指定版本 → 报手动 checkout 与 Setup 命令，退出
        └ git 无参 → 干净树、upstream、fetch、核实快进目标；失败则停
   无参无需换版 → 报当前状态；无参目标高于一个受管 Runtime 且低于另一个 → 停；无参须更新或显式指定 release 版本 → G
-G 备份 Runtime → release 复用缓存或下载固定归档 / git 快进到准确提交 → 目标版 Setup Repair
-  → 复核各 Runtime 及旧目录迁移 → release 原子提交 current-version
-  备份失败 → 不更新；更新或核验失败 → 恢复 Runtime，报告实际恢复结果
+G 核对 AGY 插件归属，备份受管插件和 Runtime → release 复用缓存或下载固定归档 / git 快进到准确提交 → 目标版 Setup Repair
+  → 复核各 Runtime、AGY 插件版本及旧目录迁移 → release 原子提交 current-version
+  备份失败 → 不更新；更新或核验失败 → 恢复 Runtime 和 AGY 插件，报告实际恢复结果
 H 浏览器 ┬ staleRecovered:true → 警告后进入 I；其余无登记或同版 → 略过；异版、身份确认、运行中、空闲且未在停止 → 普通 stop 并确认
          └ 忙碌、正在停止、无响应或停止失败 → 警告，不强杀
 I 通知（显式 release 比切换前的 current-version，无参比最低 Runtime 版本）→ 向前写旧版本，降级清旧通知；换版后清缓存和暂缓
@@ -76,7 +76,7 @@ J 结果 → 报来源、版本与警告。仅向前读 CHANGELOG；同版报修
 
 ### Resolve the Owned Installation
 
-`bin/parax-upgrade.ts` 收集当前宿主目录及 Setup Repair 支持的 `$HOME/.codex/skills/parax`。旧目录缺席或归属不符时略过；归 ParaX 所有时纳入核验和备份，当前与旧目录并存时两份都纳入。所有受管 Runtime 的包名须为 `parax-skills`，来源须相同（release 比对 `baseUrl`，Git 比对绝对 `source`），版本可以不同；无参升级以最低实际版本为旧版本。显式 release 换版优先取切换前的 `current-version`，缺指针时取最低实际版本，用于通知和结果。无安装、无效标记、来源或包身份冲突、必需读写失败都报告实际原因，不猜目录或覆盖外来文件。
+`bin/parax-upgrade.ts` 收集[三家宿主的受管运行时](install-doc.md#ownership-and-commands)及 Setup Repair 支持的 `$HOME/.codex/skills/parax`。旧目录缺席或归属不符时略过；归 ParaX 所有时纳入核验和备份，当前与旧目录并存时两份都纳入。所有受管 Runtime 的包名须为 `parax-skills`，来源须相同（release 比对 `baseUrl`，Git 比对绝对 `source`），版本可以不同；无参升级以最低实际版本为旧版本。显式 release 换版优先取切换前的 `current-version`，缺指针时取最低实际版本，用于通知和结果。无安装、无效标记、来源或包身份冲突、必需读写失败都报告实际原因，不猜目录或覆盖外来文件。
 
 ### Update the Verified Target
 
@@ -91,11 +91,11 @@ J 结果 → 报来源、版本与警告。仅向前读 CHANGELOG；同版报修
 
 无参时，目标不高于所有 Runtime 就报告来源当前状态，不重装；目标高于最低版本却低于另一 Runtime 时，停止并说明会降级。指定 release 版本单独按显式目标处理。Git 无 upstream、工作树不干净或提交无法快进时保留现场；不 stash、reset 或改分支配置。Git 命令沿用已配置的认证环境；失败照实报，不读取凭证或代为登录。
 
-Repair 只修复已受管宿主，跳过 Chromium 下载，可离线执行。release 传 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`；Git 传 `PARAX_INSTALL_METHOD=git`、`PARAX_INSTALL_SOURCE=<source>`。所有平台（含 Windows）对 Git 使用 `[process.execPath, join(source, "setup.ts"), "--repair", "--quiet"]`，直接调用当前 Bun。Setup 退出 0 后核对每个当前 Runtime 的包身份、目标版本和来源，确认本次纳入的旧 Codex 目录已移除。release 到此才原子提交 `current-version`；失败保留原指针。
+Repair 只修复已受管宿主，跳过 Chromium 下载，可离线执行。release 传 `PARAX_INSTALL_METHOD=release`、`PARAX_INSTALL_SOURCE=<BASE>`；Git 传 `PARAX_INSTALL_METHOD=git`、`PARAX_INSTALL_SOURCE=<source>`。所有平台（含 Windows）对 Git 使用 `[process.execPath, join(source, "setup.ts"), "--repair", "--quiet"]`，直接调用当前 Bun。Setup 退出 0 后核对每个当前 Runtime 的包身份、目标版本和来源，确认本次纳入的旧 Codex 目录已移除。安装了 AGY 时，同步刷新插件树，核对归属、插件名和目标版本，保留禁用态。release 到此才原子提交 `current-version`；失败保留原指针。
 
 ### Backup and Failure
 
-沿用 `withRuntimeRollback`：修改前在每个受管 Runtime 的同一父目录做本次备份，并记住原先缺席的当前目的目录。备份失败不开始更新。更新、Repair 或最终核验失败时恢复各原位置，移除本次新建的当前 Runtime；恢复失败列出实际错误、受影响路径与保留的备份。恢复范围限于 Runtime；Git 提交、版本缓存和宿主注册的状态按实际结果说明。安装已核实后的通知或备份清理错误单独警告，不重试、不回滚成功安装。
+沿用 `withRuntimeRollback`：已安装 AGY 时先核对插件归属，同名外来插件阻止更新。修改前在各受管 Runtime 和 AGY 插件的同一父目录做本次备份，并记住原先缺席的当前目的目录。备份失败不开始更新。更新、Repair 或最终核验失败时恢复各原位置，移除本次新建的当前 Runtime 或 AGY 插件；恢复失败列出实际错误、受影响路径与保留的备份。恢复范围限于 Runtime 和 AGY 插件目录；Git 提交、版本缓存和其他宿主注册的状态按实际结果说明。安装已核实后的通知或备份清理错误单独警告，不重试、不回滚成功安装。
 
 ## Completion
 
@@ -129,18 +129,18 @@ Repair 只修复已受管宿主，跳过 Chromium 下载，可离线执行。rel
 | F | release 无参 / 显式版本 | 查询最新 / 跳过 VERSION，只接受合法目标。前者只向前，后者可回滚 |
 | F | git 无参 / 显式版本 | 核实干净树与快进关系，认证、读取或快进失败就停 / 直接报错并给出手动 checkout 与 Setup 命令 |
 | F | 无参目标不高于最低版本 / 无参目标高于一个受管 Runtime 且低于另一个 / 显式 release 版本 | 不重装 / 停止 / 同版也按显式目标执行 Repair |
-| G | 备份失败 / 已备份 | 不开始更新 / release 复用或拉取目标，Git 只做 FF-only（HEAD 已到目标仍修旧 Runtime） |
-| G | 更新、Repair 或核验失败 / 成功 | 恢复 Runtime 并清本次新建目录，恢复失败保留备份 / 所有当前 Runtime 达到目标、受管旧目录已移除，release 才提交指针 |
+| G | AGY 有同名外来插件或备份失败 / 已备份 | 不开始更新 / release 复用或拉取目标，Git 只做 FF-only（HEAD 已到目标仍修旧 Runtime） |
+| G | 更新、Repair 或核验失败 / 成功 | 恢复 Runtime 和 AGY 插件并清本次新建目录，恢复失败保留备份 / 所有当前 Runtime 及 AGY 插件达到目标、受管旧目录已移除，release 才提交指针 |
 | H | 无失效登记且无进程或同版 / 异版、身份确认、运行中、空闲且未在停止 / `staleRecovered:true` 或状态异常 | 不启动 / 普通 stop 并确认 / 按实际状态警告，不强杀；仅对仍有效的忙碌登记提示稍后 stop |
 | I | 向前升级 / 显式降级 / 同版 Repair；状态写入或备份清理失败 | 显式换版以切换前指针为旧版本。向前写一次性通知 / 降级清旧通知且不写新标记 / 同版，保留通知、缓存和暂缓；换版后清缓存和暂缓，清理失败保留警告和实际安装结果 |
 | J | 成功 / 无需更新 / 失败；内联 / 独立 | 报实际版本、来源与警告；仅向前读发布说明，同版报修复，降级报切换前后版本 / 报当前状态 / 报原错；内联返回原任务或指出阻塞，独立结束 |
 
 ## Build and Runtime Wiring
 
-`skills/upgrade/SKILL.md.tmpl` 不带公共前言；frontmatter 保留 `name: upgrade`、`metadata.version`、Bash、Read、AskUserQuestion，以及说明升级对象和来源的英文 description、when_to_use。两宿主共用状态文件、ownership 与生产升级器。TS 负责固定读写、版本比较、备份和结果，模型负责取得用户选择并解释实际结果。
+`skills/upgrade/SKILL.md.tmpl` 不带公共前言；frontmatter 保留 `name: upgrade`、`metadata.version`、Bash、Read、AskUserQuestion，以及说明升级对象和来源的英文 description、when_to_use。三家宿主共用状态文件、ownership 与生产升级器。TS 负责固定读写、版本比较、备份和结果，模型负责取得用户选择并解释实际结果。
 
 ## Verification
 
 静态核对独立入口与内联三选一，确认 Upgrade now 始终无参。使用隔离 HOME、TMPDIR、状态目录和本地 HTTP 发布源核对默认只前进、显式升降、命中缓存时离线复用、包身份、Setup 失败保留原指针及降级清旧通知。用本地 Git upstream 核对脏树、非快进、源码已新而 Runtime 较旧、Windows 的 Bun 调用与来源环境、Git 拒绝指定版本。
 
-`test/upgrade-modes.test.ts`、`test/upgrade-identity-run.test.ts`、`test/upgrade-install-repair.test.ts` 验证受管新旧目录、失败恢复、结果与 CHANGELOG 交付。`test/upgrade-check.test.ts` 核对异步失败静默、缓存换源、强制检查、两条通知共存和原格式暂缓。浏览器用受控 status/stop 响应覆盖同版、两个方向的异版空闲、忙碌、失效登记及停止失败，不使用真实用户会话。
+`test/agy-lifecycle.test.ts` 验证 AGY 插件刷新和失败回滚。`test/upgrade-modes.test.ts`、`test/upgrade-identity-run.test.ts`、`test/upgrade-install-repair.test.ts` 验证受管新旧目录、失败恢复、结果与 CHANGELOG 交付。`test/upgrade-check.test.ts` 核对异步失败静默、缓存换源、强制检查、两条通知共存和原格式暂缓。浏览器用受控 status/stop 响应覆盖同版、两个方向的异版空闲、忙碌、失效登记及停止失败，不使用真实用户会话。

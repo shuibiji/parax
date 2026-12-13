@@ -67,8 +67,8 @@ done
 if [ "$(id -u)" = 0 ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != root ]; then
     fail 'Run this installer as your own user, without sudo.'
 fi
-if [ "$probe" = 1 ] && ! find_native_cmd claude >/dev/null && ! find_native_cmd codex >/dev/null; then
-    fail 'No native Claude Code or Codex CLI found. Install one or pass --host explicitly.'
+if [ "$probe" = 1 ] && ! find_native_cmd claude >/dev/null && ! find_native_cmd codex >/dev/null && ! find_native_cmd agy >/dev/null; then
+    fail 'No native Claude Code, Codex or AGY CLI found. Install one or pass --host explicitly.'
 fi
 INSTALL_ROOT=${PARAX_INSTALL_ROOT:-$HOME/.parax/install}
 BIN_DIR=${PARAX_BIN_DIR:-$HOME/.local/bin}

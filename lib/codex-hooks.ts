@@ -29,6 +29,7 @@ export interface CodexHooksInspection {
     path: string;
     owned: number;
     expected: number;
+    total: number;
 }
 
 /**
@@ -195,13 +196,15 @@ function countOwnedHooks(
  * @param config Codex Hook 配置
  * @param runtimeRoot 当前 Codex ParaX 运行时目录
  */
-function countExpectedHooks(config: CodexHooksConfig, runtimeRoot: string): number {
-    let count = 0;
+function countExpectedHooks(config: CodexHooksConfig, runtimeRoot: string) {
+    let expected = 0;
+    let total = 0;
     for (const [event, entries] of Object.entries(paraxHookEntries(runtimeRoot))) {
         const actual = config.hooks?.[event] ?? [];
-        count += entries.filter((entry) => actual.some((item) => isDeepStrictEqual(item, entry))).length;
+        total += entries.length;
+        expected += entries.filter((entry) => actual.some((item) => isDeepStrictEqual(item, entry))).length;
     }
-    return count;
+    return {expected, total};
 }
 
 /**
@@ -221,7 +224,7 @@ export function inspectCodexHooks(
     return {
         path,
         owned: countOwnedHooks(config, [runtimeRoot, ...legacyRuntimeRoots]),
-        expected: countExpectedHooks(config, runtimeRoot),
+        ...countExpectedHooks(config, runtimeRoot),
     };
 }
 

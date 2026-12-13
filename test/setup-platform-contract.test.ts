@@ -27,6 +27,8 @@ describe("Setup platform contract", () => {
         expect(pkg.files).not.toContain("setup.ps1");
         expect(source("install.sh")).toContain("/setup.ts");
         expect(source("install.ps1")).toContain("setup.ts");
+        expect(source("install.sh")).toContain("find_native_cmd agy");
+        expect(source("install.ps1")).toContain("Get-Command agy");
     });
 
     if (process.platform === "win32") {
@@ -62,7 +64,7 @@ describe("Setup platform contract", () => {
         expect(setup).not.toContain("shouldOfferSetupLanguage");
     });
 
-    test("checks ownership before installing either host and gates legacy Codex cleanup on its CLI", () => {
+    test("checks ownership before installing each host and gates legacy Codex cleanup on its CLI", () => {
         const setup = source("setup.ts");
         const targets = setup.slice(setup.indexOf("async function installTargets("));
         expect(targets).toMatch(/assertRuntimeAvailable\(host\);\s+assertSkillsAvailable\(host\);\s+installFor\(host\);/);
@@ -72,7 +74,11 @@ describe("Setup platform contract", () => {
     test("uses Windows junctions and avoids Unix device paths in Codex", () => {
         expect(source("setup.ts")).toContain('process.platform === "win32" ? "junction"');
         const codex = source("bin/parax-codex.ts");
-        expect(codex).toContain('readFileSync(0, "utf8")');
+        const agent = source("bin/parax-agent.ts");
+        expect(codex).toContain("agentMain(process.argv.slice(2), true)");
+        expect(agent).toContain('readFileSync(0, "utf8")');
+        expect(agent).not.toContain("/dev/stdin");
+        expect(agent).not.toContain("/dev/null");
         expect(codex).not.toContain("/dev/stdin");
         expect(codex).not.toContain("/dev/null");
     });

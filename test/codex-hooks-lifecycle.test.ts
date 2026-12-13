@@ -105,6 +105,7 @@ describe("Codex Hook lifecycle", () => {
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
             owned: 9,
             expected: 9,
+            total: 9,
         });
     });
 
@@ -149,6 +150,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
             owned: 9,
             expected: 9,
+            total: 9,
         });
     });
 
@@ -241,7 +243,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
                 `${JSON.stringify(config, null, 2)}\n`,
             );
             const inspection = inspectCodexHooks(runtimeRoot, codexHome);
-            expect(inspection).toMatchObject({owned: 9, expected: 8});
+            expect(inspection).toMatchObject({owned: 9, expected: 8, total: 9});
         }
     });
 

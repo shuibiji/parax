@@ -27,7 +27,7 @@ const BROWSER_EXECUTABLE = process.env.PARAX_BROWSER_EXECUTABLE_PATH
     ?? Bun.which("chromium")
     ?? Bun.which("chromium-browser")
     ?? chromium.executablePath();
-const EXPECTED_CODEX_SKILL_COUNT = 28;
+const EXPECTED_CODEX_SKILL_COUNT = 29;
 const RETIRED_ASSETS = [
     "lib/retired-capability.ts",
     "skills/retired/SKILL.md",
@@ -292,7 +292,7 @@ describe("release archive installation selects Codex", () => {
         expect(namesBeforeRepair).not.toContain("ship");
     });
 
-    test("repeated setup keeps exactly one user-level Codex Hook per safety event", () => {
+    test("repeated setup keeps all nine Codex registrations across eight events", () => {
         const hooksFile = join(env.CODEX_HOME, "hooks.json");
         expect(existsSync(hooksFile)).toBe(true);
         const config = JSON.parse(readFileSync(hooksFile, "utf8")) as {
@@ -304,23 +304,18 @@ describe("release archive installation selects Codex", () => {
         const rows = Object.entries(config.hooks ?? {}).flatMap(([event, entries]) => (
             entries.map((entry) => ({event, entry}))
         ));
-        expect(rows.map(({event, entry}) => `${event}:${entry.matcher ?? ""}`).sort()).toEqual([
-            "PreToolUse:Bash|apply_patch",
-            "SessionEnd:",
-        ]);
-        const expectedCommand = JSON.stringify(join(
-            home,
-            ".codex",
-            "parax",
-            "hosts",
-            "codex",
-            "hooks",
-            "safety-hook",
-        ));
-        for (const {entry} of rows) {
+        const hooks = join(home, ".codex/parax/hosts/codex/hooks");
+        expect(rows.map(({event, entry}) => {
             expect(entry.hooks).toHaveLength(1);
-            expect(entry.hooks?.[0]?.command).toBe(expectedCommand);
-        }
+            return [event, entry.matcher, entry.hooks?.[0]?.command];
+        })).toEqual([
+            ["PreToolUse", "Bash|apply_patch", JSON.stringify(join(hooks, "safety-hook"))],
+            ["PostToolUse", "request_user_input", JSON.stringify(join(hooks, "question-fallback-hook"))],
+            ...["UserPromptSubmit", "PreModelRequest", "PostModelRequest", "Stop", "Interrupt"]
+                .map(event => [event, undefined, JSON.stringify(join(hooks, "recovery-hook"))]),
+            ["SessionEnd", undefined, JSON.stringify(join(hooks, "safety-hook"))],
+            ["SessionEnd", undefined, JSON.stringify(join(hooks, "recovery-hook"))],
+        ]);
     });
 
     test("Setup leaves Codex routing onboarding to the Skill preamble", () => {
@@ -347,7 +342,7 @@ describe("release archive installation selects Codex", () => {
         expect(repairDoctorResult.exitCode, `${repairDoctorResult.stdout}\n${repairDoctorResult.stderr}`)
             .toBe(0);
         expect(repairDoctorResult.stdout).toContain("Codex legacy plugin registration absent");
-        expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI safety hooks 2/2");
+        expect(repairDoctorResult.stdout).toContain("OpenAI Codex CLI hooks configured 9/9");
         expect(repairDoctorResult.stdout).toContain("HEALTHY");
     });
 
@@ -382,7 +377,7 @@ describe("release archive installation selects Codex", () => {
         expect(skills).toContain("parax-careful");
         expect(skills).toContain("parax-freeze");
         expect(skills).toContain("parax-unfreeze");
-        expect(skills).not.toContain("parax-codex");
+        expect(skills).toContain("parax-codex");
         for (const skill of skills) {
             const exposed = join(exposedRoot, skill);
             expect(lstatSync(exposed).isSymbolicLink(), `${skill} is not a discovery link`).toBe(true);

@@ -301,9 +301,10 @@ describe("release archive parax doctor", () => {
         expect(result.stdout).toContain("Codex legacy recursive runtime absent");
         expect(result.stdout).toContain("Codex legacy plugin registration absent");
         expect(result.stdout).toContain("Codex unprefixed and stale skill registrations absent");
-        expect(result.stdout).toContain("skills 28/28");
-        expect(result.stdout).toContain("generated artifacts 28/28");
-        expect(result.stdout).toContain("OpenAI Codex CLI safety hooks 2/2");
+        expect(result.stdout).toContain("skills 29/29");
+        expect(result.stdout).toContain("generated artifacts 29/29");
+        expect(result.stdout).toContain("OpenAI Codex CLI hooks configured 9/9");
+        expect(result.stdout).toContain("Codex hook trust: review the ParaX definitions in /hooks");
         expect(result.stdout).toContain("HEALTHY");
     });
 
@@ -411,7 +412,7 @@ describe("release archive parax doctor", () => {
         expect(text).toContain("exposed skill link is missing or stale: parax-plan");
         expect(text).toContain("Codex unprefixed skill registration remains: plan");
         expect(text).toContain("plugin hook missing or stale");
-        expect(text).toContain("OpenAI Codex CLI safety hooks 1/2");
+        expect(text).toContain("OpenAI Codex CLI hooks configured 8/9 (8 ParaX entries)");
         expect(text).toContain("settings contain 1 legacy ParaX hooks");
         expect(text).toContain("Repair: parax setup --repair");
         expect(text).toContain("UNHEALTHY");

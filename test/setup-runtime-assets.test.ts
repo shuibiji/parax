@@ -43,9 +43,9 @@ function runtimeProblems(setup: string, hosts: readonly HostConfig[]): string[] 
 }
 
 describe("declarative host runtime assets", () => {
-    test("Claude and Codex setup consume their HostConfig runtime declarations", () => {
+    test("All three hosts consume their HostConfig runtime declarations", () => {
         const setup = readFileSync(join(ROOT, "setup.ts"), "utf8");
-        expect(runtimeProblems(setup, [getHostConfig("claude"), getHostConfig("codex")])).toEqual([]);
+        expect(runtimeProblems(setup, [getHostConfig("claude"), getHostConfig("codex"), getHostConfig("agy")])).toEqual([]);
     });
 
     test("the doctor checks the committed Pretext assets instead of a Pretext runtime dependency", () => {

@@ -613,7 +613,8 @@ describe("release archive uninstall reverses self-managed Claude setup", () => {
         expect(afterFirstSetup.claudeRuntime).toBe(true);
         expect(afterFirstSetup.codexRuntime).toBe(true);
         expect(afterFirstSetup.claudeSkills).toEqual(["parax"]);
-        expect(afterFirstSetup.codexSkills).toHaveLength(28);
+        expect(afterFirstSetup.codexSkills).toHaveLength(29);
+        expect(afterFirstSetup.codexSkills).toContain("parax-codex");
         expect(afterFirstSetup.codexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
         expect(afterFirstSetup.codexSkills).toContain("parax-plan");
         expect(afterFirstSetup.codexSkills).toContain("parax-review");

@@ -19,6 +19,8 @@ import {basename, dirname, join, resolve} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
+    agyPluginRoot,
+    assertAgyPluginAvailable,
     readRuntimeOwnership,
     releaseBaseUrl,
     runtimeRoot,
@@ -284,6 +286,10 @@ function backupRuntimes(hosts: readonly OwnedHost[]): RuntimeBackup[] {
     const backups: RuntimeBackup[] = [];
     try {
         const roots = new Set(hosts.flatMap(({host, root}) => [root, runtimeRoot(host)]));
+        if (hosts.some(({host}) => host.name === "agy")) {
+            assertAgyPluginAvailable();
+            roots.add(agyPluginRoot());
+        }
         for (const root of roots) {
             if (!existsSync(root)) {
                 backups.push({root, backup: null});
@@ -366,6 +372,13 @@ function verifyRepairedRuntimes(
         if (!repaired || repaired.version !== version) {
             throw new Error(`${host.name} runtime did not reach the verified version ${version}`);
         }
+        if (host.name === "agy") {
+            const plugin = agyPluginRoot();
+            const manifest = JSON.parse(readFileSync(join(plugin, "plugin.json"), "utf8"));
+            if (readRuntimeOwnership(plugin)?.host !== "agy" || manifest.name !== "parax" || manifest.version !== version) {
+                throw new Error(`AGY plugin did not reach the verified version ${version}`);
+            }
+        }
         const key = sourceKey(repaired.installation);
         if (key !== expected) {
             throw new Error(`${host.name} runtime changed installation mode to ${key}`);
@@ -416,7 +429,8 @@ async function withRuntimeRollback(hosts: readonly OwnedHost[], action: () => vo
         } catch (restoreError) {
             throw new Error(`${(error as Error).message}; ${(restoreError as Error).message}; package/source changes were not rolled back`);
         }
-        throw new Error(`${(error as Error).message}; only Runtime copies were restored; package/source changes were not rolled back`);
+        const restored = hosts.some(({host}) => host.name === "agy") ? "Runtime copies and the AGY plugin" : "Runtime copies";
+        throw new Error(`${(error as Error).message}; only ${restored} were restored; package/source changes were not rolled back`);
     }
     return backups;
 }
@@ -682,7 +696,7 @@ async function main(): Promise<void> {
             const installations = [ownedHost(host)];
             if (host.name === "codex") {
                 const legacy = readRuntimeOwnership(LEGACY_CODEX_RUNTIME_ROOT);
-                if (legacy) {
+                if (legacy?.host === "codex") {
                     installations.push(ownedHost(host, LEGACY_CODEX_RUNTIME_ROOT, legacy));
                 }
             }

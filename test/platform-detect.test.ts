@@ -44,7 +44,6 @@ function fixture(): Fixture {
     const home = join(root, "home");
     mkdirSync(bin);
     mkdirSync(home);
-    symlinkSync("/bin/sh", join(bin, "sh"));
     return {bin, home, root};
 }
 
@@ -54,7 +53,7 @@ function fixture(): Fixture {
  * @param name 宿主名称
  * @param body Shell 脚本正文
  */
-function fakeCli(fx: Fixture, name: "claude" | "codex", body: string): void {
+function fakeCli(fx: Fixture, name: "claude" | "codex" | "agy", body: string): void {
     const file = join(fx.bin, name);
     writeFileSync(file, `#!/bin/sh\n${body}\n`);
     chmodSync(file, 0o755);
@@ -136,6 +135,7 @@ function installCodexSkillFixture(fx: Fixture): void {
         package: "parax-skills",
         version: PACKAGE_VERSION,
         host: "codex",
+        installation: {method: "release", baseUrl: "https://example.test/releases"},
     }) + "\n");
     writeFileSync(join(canonical, "SKILL.md"), "---\nname: parax-plan\n---\n");
     symlinkSync(canonical, join(exposedRoot, "parax-plan"), "dir");
@@ -251,22 +251,26 @@ describe("parax-platform-detect", () => {
         expect(rows).toHaveLength(1);
         expect(rows[0]).toContain("codex");
         expect(rows[0]).toContain(join(fx.home, ".codex", "skills"));
-        expect(rows[0]).toContain("INSTALLED");
+        expect(rows[0]).toMatch(/skills +INSTALLED$/);
     });
 
     test("prints one independently evaluated row for each available host", () => {
         const fx = fixture();
         fakeCli(fx, "claude", "printf 'claude-5\\n'");
+        fakeCli(fx, "agy", "echo agy-1.5");
         installCodexSkillFixture(fx);
 
         const result = run(fx);
         expect(result.exitCode).toBe(0);
         expect(result.stderr).toBe("");
         const rows = dataRows(result.stdout);
-        expect(rows).toHaveLength(2);
+        expect(rows).toHaveLength(3);
         expect(rows[0]).toContain("claude");
         expect(rows[0]).toContain("NOT INSTALLED");
         expect(rows[1]).toContain("codex");
-        expect(rows[1]).toContain("INSTALLED");
+        expect(rows[1]).toMatch(/skills +INSTALLED$/);
+        expect(rows[2]).toContain("agy-1.5");
+        expect(rows[2]).toContain(join(fx.home, ".gemini/config/plugins/parax/skills"));
+        expect(rows[2]).toContain("NOT INSTALLED");
     });
 });

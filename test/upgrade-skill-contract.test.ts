@@ -129,11 +129,15 @@ describe("Upgrade entry contract", () => {
         expect(text.indexOf("Handle every output line separately.")).toBeLessThan(text.indexOf("## Inline upgrade flow"));
     });
 
-    test("both hosts retain the exact inline entry used by the shared generator", async () => {
+    test("all hosts retain the exact inline entry used by the shared generator", async () => {
         const generated = buildExternalSkill(getHostConfig("codex"), "upgrade", TEMPLATE, ROOT, "/tmp/parax-upgrade-render-only");
         expect(generated.files[0]!.content).toContain("name: parax-upgrade");
         expect(generated.files[0]!.content).toContain("${PARAX_ROOT:-$HOME/.codex/parax}/bin/parax-upgrade.ts");
-        for (const text of [PRODUCT, generated.files[0]!.content]) {
+        const agy = buildExternalSkill(getHostConfig("agy"), "upgrade", TEMPLATE, ROOT).files[0]!.content;
+        expect(agy).toContain("${PARAX_ROOT:-$HOME/.parax/agy-runtime}/bin/parax-upgrade.ts");
+        expect(agy).toContain("backs up the owned plugin directory");
+        expect(agy).toContain("directories and the AGY plugin, not cached releases");
+        for (const text of [PRODUCT, generated.files[0]!.content, agy]) {
             const prose = text.replace(/\s+/g, " ");
             expect(prose).toContain("ask once with the host's native question tool");
             expect(text.split("## Inline upgrade flow")[1]).not.toContain("AskUserQuestion");

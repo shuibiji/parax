@@ -45,6 +45,9 @@ import {
 } from "../lib/codex-plugin.ts";
 import {withFileLock, writeFileAtomic} from "../lib/file-transaction.ts";
 import {
+    agyPluginRoot,
+    pathEntryExists,
+    runtimeRoot,
     isOwnedRuntime,
     isOwnedRuntimeRoot,
     readParaxPackageName,
@@ -61,6 +64,11 @@ const PACKAGE_VERSION = (JSON.parse(
 const UNINSTALL_FLAGS = ["--force", "--keep-state", "--help", "-h"] as const;
 // 当前命令行参数
 const ARGS = process.argv.slice(2);
+const hostIndex = ARGS.indexOf("--host");
+const AGY_ONLY = hostIndex !== -1 && ARGS[hostIndex + 1] === "agy";
+if (AGY_ONLY) {
+    ARGS.splice(hostIndex, 2);
+}
 // 不在参数闭集中的命令行参数
 const UNKNOWN_ARGS = ARGS.filter(
     (argument) => !(UNINSTALL_FLAGS as readonly string[]).includes(argument),
@@ -74,8 +82,9 @@ if (UNKNOWN_ARGS.length > 0) {
 }
 if (ARGS.includes("--help") || ARGS.includes("-h")) {
     process.stdout.write([
-        "Usage: parax uninstall [--force] [--keep-state]",
+        "Usage: parax uninstall [--host agy] [--force] [--keep-state]",
         "",
+        "  --host agy    remove only the AGY runtime and plugin",
         "  --force       delete without the confirmation preview",
         "  --keep-state  preserve parax plans, ledgers, learnings, and preferences",
         "",
@@ -368,6 +377,7 @@ function assertSafeStateRoot(): void {
     const protectedPaths = [
         resolve(HOME),
         resolve(CLAUDE_CONFIG_DIR),
+        agyPluginRoot(),
         resolve(process.cwd()),
     ];
     if (
@@ -517,17 +527,26 @@ async function stopDaemons(daemons: readonly DaemonShutdown[]): Promise<number> 
  * @returns 去重后的删除目标路径
  */
 function collectTargets(): string[] {
-    const targets = [
-        ...ownedClaudeSkills(),
-        ...ownedCodexSkills(),
-    ];
+    const targets: string[] = [];
+    const agy = getHostConfig("agy");
+    const plugin = agyPluginRoot();
+    if (isOwnedRuntimeRoot(plugin, "agy")) {
+        targets.push(plugin);
+    }
+    if (isOwnedRuntime(agy)) {
+        targets.push(runtimeRoot(agy));
+    }
+    if (AGY_ONLY) {
+        return targets;
+    }
+    targets.push(...ownedClaudeSkills(), ...ownedCodexSkills());
     if (isOwnedRuntime(CLAUDE_HOST)) {
         targets.push(CLAUDE_RUNTIME);
     }
     if (isOwnedRuntime(CODEX_HOST)) {
         targets.push(CODEX_RUNTIME);
     }
-    if (isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME)) {
+    if (isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME, "codex")) {
         targets.push(LEGACY_CODEX_RUNTIME);
     }
     const installRoot = join(HOME, ".parax", "install");
@@ -542,11 +561,47 @@ function collectTargets(): string[] {
     }
     if (!KEEP_STATE && existsSync(STATE_DIR)) {
         assertSafeStateRoot();
-        targets.push(STATE_DIR);
+        // 整体删除状态目录时也要保留其中的外来运行时
+        const foreign = [CLAUDE_RUNTIME, runtimeRoot(agy)].filter(root =>
+            dirname(root) === resolve(STATE_DIR) && pathEntryExists(root) && !targets.includes(root)
+        );
+        if (foreign.length) {
+            targets.push(...readdirSync(STATE_DIR).map(name => resolve(STATE_DIR, name)).filter(path => !foreign.includes(path)));
+        } else {
+            targets.push(STATE_DIR);
+        }
     } else if (KEEP_STATE && existsSync(recoveryPaths().root)) {
         targets.push(recoveryPaths().root);
     }
     return [...new Set(targets)];
+}
+
+/**
+ * 停止 Claude 恢复进程并确认卸载可以继续
+ */
+function stopRecoveryWorkers(): boolean {
+    const currentRecovery = inspectClaudeRecovery();
+    if (currentRecovery.stale > 0 || currentRecovery.malformed > 0) {
+        console.error(`Claude recovery state is malformed or points to an unverified process (stale: ${currentRecovery.stale}, malformed: ${currentRecovery.malformed}). Nothing was removed.`);
+        return false;
+    }
+    const recoveryStop = stopAllClaudeRecoveryWorkers();
+    const remainingRecovery = inspectClaudeRecovery();
+    if (
+        recoveryStop.refused > 0
+        || recoveryStop.stale > 0
+        || remainingRecovery.waiting > 0
+        || remainingRecovery.resuming > 0
+        || remainingRecovery.stale > 0
+        || remainingRecovery.malformed > 0
+    ) {
+        const unsafe = recoveryStop.stale + remainingRecovery.waiting + remainingRecovery.resuming
+            + remainingRecovery.stale + remainingRecovery.malformed;
+        console.error(`Claude recovery workers could not be stopped safely (refused processes: ${recoveryStop.refused}, unsafe states: ${unsafe}). Nothing was removed.`);
+        return false;
+    }
+
+    return true;
 }
 
 /**
@@ -564,26 +619,20 @@ async function main(): Promise<void> {
         return;
     }
 
-    const daemons = collectDaemons();
-    const recovery = inspectClaudeRecovery();
-    const legacyCodexOwned = isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME);
+    const daemons = AGY_ONLY ? [] : collectDaemons();
+    const legacyCodexOwned = !AGY_ONLY && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME, "codex");
     const targets = collectTargets();
-    let codexHooksPath = join(CODEX_HOME, "hooks.json");
-    let codexHookCount = 0;
-    try {
-        const inspection = inspectCodexHooks(
-            CODEX_RUNTIME,
-            CODEX_HOME,
-            [LEGACY_CODEX_RUNTIME],
-        );
-        codexHooksPath = inspection.path;
-        codexHookCount = inspection.owned;
-    } catch {
-        // 配置损坏时仍继续移除能够确认所有权的其他目标
+    let hookCount = 0;
+    if (!AGY_ONLY) {
+        hookCount = ownedHookCount();
+        try {
+            hookCount += inspectCodexHooks(CODEX_RUNTIME, CODEX_HOME, [LEGACY_CODEX_RUNTIME]).owned;
+        } catch {
+            // 配置损坏时仍继续移除能够确认所有权的其他目标
+        }
     }
-    const hookCount = ownedHookCount() + codexHookCount;
     if (targets.length === 0 && hookCount === 0 && daemons.length === 0) {
-        console.log("Nothing to remove — ParaX is not installed.");
+        console.log(AGY_ONLY ? "Nothing to remove. AGY integration is not installed." : "Nothing to remove — ParaX is not installed.");
         return;
     }
 
@@ -595,15 +644,16 @@ async function main(): Promise<void> {
     if (hookCount > 0) {
         preview.push(`${hookCount} ParaX-managed host hook entries`);
     }
-    if (existsSync(recoveryPaths().root)) {
+    if (!AGY_ONLY && existsSync(recoveryPaths().root)) {
+        const recovery = inspectClaudeRecovery();
         preview.push(`Claude recovery workers and local state (${recovery.sessions} sessions)`);
     }
     const interactive = !FORCE && Boolean(process.stdin.isTTY && process.stdout.isTTY);
     if (interactive) {
-        intro("Remove ParaX");
+        intro(AGY_ONLY ? "Remove ParaX from AGY" : "Remove ParaX");
         note(preview.join("\n"), "Items to remove");
     } else {
-        console.log("This will remove ParaX from your system:");
+        console.log(AGY_ONLY ? "This will remove ParaX from AGY:" : "This will remove ParaX from your system:");
         for (const line of preview) {
             console.log(`  ${line}`);
         }
@@ -628,29 +678,10 @@ async function main(): Promise<void> {
         }
     }
 
-    const currentRecovery = inspectClaudeRecovery();
-    if (currentRecovery.stale > 0 || currentRecovery.malformed > 0) {
-        console.error(`Claude recovery state is malformed or points to an unverified process (stale: ${currentRecovery.stale}, malformed: ${currentRecovery.malformed}). Nothing was removed.`);
+    if (!AGY_ONLY && !stopRecoveryWorkers()) {
         process.exitCode = 1;
         return;
     }
-    const recoveryStop = stopAllClaudeRecoveryWorkers();
-    const remainingRecovery = inspectClaudeRecovery();
-    if (
-        recoveryStop.refused > 0
-        || recoveryStop.stale > 0
-        || remainingRecovery.waiting > 0
-        || remainingRecovery.resuming > 0
-        || remainingRecovery.stale > 0
-        || remainingRecovery.malformed > 0
-    ) {
-        const unsafe = recoveryStop.stale + remainingRecovery.waiting + remainingRecovery.resuming
-            + remainingRecovery.stale + remainingRecovery.malformed;
-        console.error(`Claude recovery workers could not be stopped safely (refused processes: ${recoveryStop.refused}, unsafe states: ${unsafe}). Nothing was removed.`);
-        process.exitCode = 1;
-        return;
-    }
-
     const daemonFailures = await stopDaemons(daemons);
     if (daemonFailures > 0) {
         console.error(`No files were removed because ${daemonFailures} verified daemon(s) did not stop.`);
@@ -680,20 +711,22 @@ async function main(): Promise<void> {
             return;
         }
     }
-    try {
-        removed += removeOwnedHooks();
-    } catch (error) {
-        failed++;
-        console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
-    }
-    try {
-        removed += removeCodexHooks(
-            [CODEX_RUNTIME, LEGACY_CODEX_RUNTIME],
-            CODEX_HOME,
-        ).removed;
-    } catch (error) {
-        failed++;
-        console.error(`  warning: could not update ${codexHooksPath}: ${(error as Error).message}`);
+    if (!AGY_ONLY) {
+        try {
+            removed += removeOwnedHooks();
+        } catch (error) {
+            failed++;
+            console.error(`  warning: could not update ${CLAUDE_SETTINGS}: ${(error as Error).message}`);
+        }
+        try {
+            removed += removeCodexHooks(
+                [CODEX_RUNTIME, LEGACY_CODEX_RUNTIME],
+                CODEX_HOME,
+            ).removed;
+        } catch (error) {
+            failed++;
+            console.error(`  warning: could not update ${join(CODEX_HOME, "hooks.json")}: ${(error as Error).message}`);
+        }
     }
     for (const target of targets) {
         try {
@@ -709,7 +742,8 @@ async function main(): Promise<void> {
         process.exitCode = 1;
         return;
     }
-    const complete = `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX runtime integration uninstalled.`;
+    const complete = AGY_ONLY ? "ParaX AGY integration uninstalled."
+        : `Stopped: ${daemons.length} daemons. Removed: ${removed} owned entries. ParaX runtime integration uninstalled.`;
     const sourceKept = "The Git source checkout and shared Bun installation were not removed.";
     if (interactive) {
         outro(`${complete}\n${sourceKept}`);

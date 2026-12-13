@@ -78,6 +78,7 @@ beforeAll(() => {
     source = join(sandbox, "source");
     env = lifecycleEnvironment(sandbox, {
         PARAX_BROWSER_EXECUTABLE_PATH: BROWSER_EXECUTABLE,
+        GEMINI_HOME: join(sandbox, "home/.gemini"),
         CODEX_API_KEY: "test-only-key",
     });
     beforeHead = realGit("rev-parse", "HEAD");
@@ -101,7 +102,7 @@ beforeAll(() => {
     chmodSync(join(source, "hosts", "codex", "hooks", "safety-hook"), 0o755);
     symlinkSync(join(ROOT, "node_modules"), join(source, "node_modules"));
 
-    setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--quiet"], source);
+    setupResult = run([process.execPath, join(source, "setup.ts"), "--host", "all", "--quiet"], source);
     if (setupResult.exitCode === 0) {
         const config = [process.execPath, join(source, "bin/parax-config.ts")];
         applyConfigChanges([
@@ -109,7 +110,7 @@ beforeAll(() => {
             {action: "set", key: "routing_declined", value: "true", label: "Routing", previous: "false"},
         ], env);
         configBeforeRerun = readUserConfig(env);
-        rerunResult = run([process.execPath, join(source, "setup.ts"), "--host", "both", "--quiet"], source);
+        rerunResult = run([process.execPath, join(source, "setup.ts"), "--host", "all", "--quiet"], source);
         configRowAfterRerun = readUserConfig(env);
         const list = run([...config, "list"], source);
         expect(list.exitCode, list.stderr).toBe(0);
@@ -132,7 +133,7 @@ afterAll(() => {
 });
 
 describe("Git source installation", () => {
-    test("the production source entry installs, reruns, and repairs both selected hosts", () => {
+    test("the production source entry installs, reruns, and repairs all three hosts", () => {
         expect(setupResult.exitCode, `${setupResult.stdout}\n${setupResult.stderr}`).toBe(0);
         expect(rerunResult.exitCode, `${rerunResult.stdout}\n${rerunResult.stderr}`).toBe(0);
         expect(repairResult.exitCode, `${repairResult.stdout}\n${repairResult.stderr}`).toBe(0);
@@ -212,6 +213,10 @@ describe("Git source installation", () => {
         expect(claudeHooks.match(/hosts\/claude\/hooks\/recovery-hook/g)).toHaveLength(5);
         const codexHooks = readFileSync(join(env.CODEX_HOME, "hooks.json"), "utf8");
         expect(codexHooks.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(2);
+        expect(codexHooks.match(/hosts\/codex\/hooks\/recovery-hook/g)).toHaveLength(6);
+        expect(codexHooks.match(/hosts\/codex\/hooks\/question-fallback-hook/g)).toHaveLength(1);
+        expect(existsSync(join(env.HOME, ".parax/agy-runtime/bin/parax.ts"))).toBe(true);
+        expect(existsSync(join(env.HOME, ".gemini/config/plugins/parax/skills/parax-plan/SKILL.md"))).toBe(true);
         expect(existsSync(join(source, ".agents"))).toBe(false);
     });
 
@@ -227,6 +232,8 @@ describe("Git source installation", () => {
         for (const marker of [
             join(env.HOME, ".parax", "runtime", ".parax-owned.json"),
             join(env.CODEX_HOME, "parax", ".parax-owned.json"),
+            join(env.HOME, ".parax/agy-runtime/.parax-owned.json"),
+            join(env.HOME, ".gemini/config/plugins/parax/.parax-owned.json"),
         ]) {
             const value = JSON.parse(readFileSync(marker, "utf8")) as Record<string, unknown>;
             expect(value.installation).toEqual({method: "git", source});

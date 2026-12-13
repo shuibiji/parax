@@ -8,6 +8,7 @@ import {
     readFileSync,
     readdirSync,
     readlinkSync,
+    statSync,
 } from "node:fs";
 import {homedir} from "node:os";
 import {dirname, join, resolve, sep} from "node:path";
@@ -15,7 +16,8 @@ import {ALL_HOST_CONFIGS} from "../hosts";
 import {probeBrowserChromiumDetailed} from "../lib/browser-setup.ts";
 import {inspectClaudeRecovery} from "../lib/claude-recovery.ts";
 import {inspectCodexHooks} from "../lib/codex-hooks.ts";
-import {probeCodexSecondVoice} from "../lib/codex-setup.ts";
+import {codexChildEnv} from "../lib/agents/codex.ts";
+import {readRoutingInstructions, routingInstructionPath} from "../lib/routing-write.ts";
 import {
     codexPluginId,
     codexPluginPaths,
@@ -26,7 +28,9 @@ import {
     type CodexPluginIdentity,
 } from "../lib/codex-plugin.ts";
 import {
+    agyPluginRoot,
     isOwnedRuntime,
+    isOwnedRuntimeRoot,
     isParaxPackageName,
     pathEntryExists,
     runtimeRoot,
@@ -270,6 +274,9 @@ function canonicalRoot(state: HostState): string {
     if (state.host.name === "claude") {
         return join(state.root, "claude-plugin", "skills");
     }
+    if (state.host.name === "agy") {
+        return join(agyPluginRoot(), "skills");
+    }
     return join(state.root, "codex-skills");
 }
 
@@ -432,9 +439,11 @@ function inspectLegacyCodexInstallation(): boolean {
     const legacyRoot = join(homedir(), ".codex", "skills", "parax");
     const paths = codexPluginPaths(legacyRoot, identity);
     let healthy = true;
-    if (pathEntryExists(legacyRoot)) {
+    if (isOwnedRuntimeRoot(legacyRoot, "codex")) {
         fail(`Codex legacy recursive runtime remains: ${legacyRoot}`, true);
         healthy = false;
+    } else if (pathEntryExists(legacyRoot)) {
+        warn(`Unmanaged directory at ${legacyRoot} was preserved`);
     } else {
         pass("Codex legacy recursive runtime absent");
     }
@@ -477,11 +486,11 @@ function inspectSkills(state: HostState): void {
     let healthyArtifacts = 0;
     const checksMetadata = state.host.generation.generateMetadata
         && typeof state.host.generation.metadataFormat === "string";
-    let integrationHealthy: boolean;
+    let integrationHealthy = true;
     let codexExposedRoot: string | null = null;
     if (state.host.name === "claude") {
         integrationHealthy = inspectClaudePlugin(state);
-    } else {
+    } else if (state.host.name === "codex") {
         integrationHealthy = inspectLegacyCodexInstallation();
         codexExposedRoot = codexSkillsRoot(state.host);
     }
@@ -496,6 +505,20 @@ function inspectSkills(state: HostState): void {
                 true,
             );
             canonicalHealthy = false;
+        } else if (state.host.name === "agy") {
+            let entry: string;
+            try {
+                entry = readFileSync(canonicalSkillFile, "utf8");
+            } catch (error) {
+                fail(`AGY skill unreadable: ${skill.externalName}/SKILL.md: ${(error as Error).message}`, true);
+                continue;
+            }
+            for (const [, part] of entry.matchAll(/\]\((references\/part-\d+\.md)\)/g)) {
+                if (!existsSync(join(canonical, part!))) {
+                    fail(`AGY skill part missing: ${skill.externalName}/${part}`, true);
+                    canonicalHealthy = false;
+                }
+            }
         }
 
         if (state.host.name === "claude") {
@@ -525,7 +548,7 @@ function inspectSkills(state: HostState): void {
                     canonicalHealthy = false;
                 }
             }
-        } else {
+        } else if (state.host.name === "codex") {
             const exposed = join(codexExposedRoot!, skill.externalName);
             if (linkedSource(exposed) !== canonical) {
                 fail(
@@ -567,7 +590,7 @@ function inspectSkills(state: HostState): void {
                 fail(`Claude Code legacy flat skill registration remains: ${name}`, true);
             }
         }
-    } else {
+    } else if (state.host.name === "codex") {
         const exposedRoot = codexSkillsRoot(state.host);
         const unprefixed = state.expectedSkills
             .filter(({name, externalName}) => name !== externalName)
@@ -765,10 +788,10 @@ function inspectClaudeRecoveryState(): void {
 }
 
 /**
- * 检查 Codex 用户级安全 Hook 是否完整且无重复
+ * 检查 Codex 用户级 Hook 是否完整且无重复
  * @param state Codex 宿主状态
  */
-function inspectCodexSafetyHooks(state: HostState): void {
+function inspectCodexHookConfiguration(state: HostState): void {
     const legacyRuntime = join(homedir(), ".codex", "skills", "parax");
     try {
         const inspection = inspectCodexHooks(
@@ -776,17 +799,87 @@ function inspectCodexSafetyHooks(state: HostState): void {
             CODEX_HOME,
             [legacyRuntime],
         );
-        if (inspection.expected === 2 && inspection.owned === 2) {
-            pass("OpenAI Codex CLI safety hooks 2/2");
+        const summary = `OpenAI Codex CLI hooks configured ${inspection.expected}/${inspection.total}`;
+        if (inspection.expected === inspection.total && inspection.owned === inspection.total) {
+            pass(summary);
         } else {
-            fail(
-                `OpenAI Codex CLI safety hooks ${inspection.expected}/2 `
-                + `(${inspection.owned} ParaX entries)`,
-                true,
-            );
+            fail(`${summary} (${inspection.owned} ParaX entries)`, true);
         }
+        warn("Codex hook trust: review the ParaX definitions in /hooks");
     } catch (error) {
         fail(`Codex hooks are invalid: ${(error as Error).message}`, true);
+    }
+}
+
+/**
+ * 核对 AGY 插件清单、原生钩子和路由
+ * @param state AGY 宿主状态
+ * @param start 此宿主首条诊断的位置
+ */
+function inspectAgyPlugin(state: HostState, start: number): void {
+    const plugin = agyPluginRoot();
+    if (Bun.which("agy")) {
+        pass("AGY CLI available");
+    } else {
+        warn("AGY CLI not detected; install agy manually");
+    }
+    if (!isOwnedRuntimeRoot(plugin, "agy")) {
+        if (pathEntryExists(plugin)) {
+            // 同名冲突会阻止本宿主修复，保留诊断和其他宿主的修复建议
+            for (const finding of findings.slice(start)) {
+                finding.repairable = false;
+            }
+            fail(`foreign AGY plugin at ${plugin}`);
+        } else {
+            fail(`AGY plugin missing at ${plugin}`, true);
+        }
+        return;
+    }
+    inspectSkills(state);
+    try {
+        const manifest = JSON.parse(readFileSync(join(plugin, "plugin.json"), "utf8"));
+        if (manifest.name === "parax" && manifest.version === packageVersion) {
+            pass(`AGY plugin ${plugin}`);
+        } else {
+            fail("AGY plugin manifest is stale", true);
+        }
+    } catch {
+        fail("AGY plugin manifest is missing or invalid", true);
+    }
+    try {
+        const hooks = JSON.parse(readFileSync(join(plugin, "hooks.json"), "utf8"));
+        let matched = 0;
+        for (const [name, event, matcher] of [
+            ["careful", "PreToolUse", "run_command"],
+            ["freeze", "PreToolUse", "write_file|edit_file"],
+            ["question-fallback", "PostToolUse", "ask_question"],
+            ["recovery", "Stop", ""],
+        ] as const) {
+            const path = `${state.root}/hosts/agy/hooks/${name}-hook`;
+            const commands = [{type: "command", command: `"${path}"`, timeout: 10}];
+            const expected = matcher ? {[event]: [{matcher, hooks: commands}]} : {Stop: commands, SessionStart: commands};
+            if (existsSync(path) && canonicalJson(hooks[`parax-${name}`]) === canonicalJson(expected)) {
+                matched++;
+            }
+        }
+        if (matched === 4 && Object.keys(hooks).length === 4) {
+            pass("AGY plugin hooks 4/4");
+        } else {
+            fail(`AGY plugin hooks ${matched}/4 matched`, true);
+        }
+    } catch {
+        fail("AGY plugin hooks are missing or invalid", true);
+    }
+    const path = routingInstructionPath("agy");
+    try {
+        const routing = readRoutingInstructions(path, "agy");
+        if (routing.routing === "valid" && !routing.missing?.length) {
+            pass(`AGY plugin routing ${path}`);
+        } else {
+            fail(`AGY plugin routing is missing or incomplete at ${path}`, true);
+        }
+    } catch (error) {
+        fail(`AGY plugin routing unreadable at ${path}: ${(error as Error).message}`, true);
     }
 }
 
@@ -796,6 +889,7 @@ function inspectCodexSafetyHooks(state: HostState): void {
  * @param state 宿主状态
  */
 function inspectOwnedHost(state: HostState): void {
+    const start = findings.length;
     const version = inspectMarker(state);
     const markerHealthy = state.marker.kind === "valid"
         && typeof state.marker.marker?.version === "string"
@@ -808,11 +902,15 @@ function inspectOwnedHost(state: HostState): void {
         fail(`${state.host.displayName} runtime ${version}`, true);
     }
     inspectRuntimeAssets(state);
+    if (state.host.name === "agy") {
+        inspectAgyPlugin(state, start);
+        return;
+    }
     inspectSkills(state);
     if (state.host.name === "claude") {
         inspectClaudeHooks(state);
     } else {
-        inspectCodexSafetyHooks(state);
+        inspectCodexHookConfiguration(state);
     }
 }
 
@@ -831,6 +929,17 @@ function inspectUnownedHost(state: HostState): void {
         }
     }
 
+    if (state.host.name === "agy") {
+        const plugin = agyPluginRoot();
+        if (isOwnedRuntimeRoot(plugin, "agy")) {
+            fail("partial Google Antigravity installation: plugin without an owned runtime");
+        } else if (pathEntryExists(plugin)) {
+            fail(`foreign AGY plugin at ${plugin}`);
+        } else if (!state.rootExists) {
+            pass(`${state.host.displayName} not installed`);
+        }
+        return;
+    }
     let remnants = 0;
     let conflicts = 0;
     if (state.host.name === "claude") {
@@ -973,23 +1082,24 @@ function inspectRuntimeCapabilities(installedHosts: readonly string[]): void {
         fail(`Playwright Chromium cannot launch${details}`);
     }
 
-    if (installedHosts.includes("claude")) {
-        const secondVoice = probeCodexSecondVoice(ROOT);
-        if (secondVoice.state === "ready") {
-            pass(`Codex second voice ${secondVoice.version || "ready"}`);
-        } else if (secondVoice.state === "auth-required") {
-            warn("Codex second voice requires sign-in — run `codex login`");
-        } else if (secondVoice.state === "missing") {
+    if (installedHosts.includes("claude") || installedHosts.includes("agy")) {
+        // 版本命令会写入 Codex 临时目录，体检只查命令和登录凭据是否存在
+        const env = codexChildEnv();
+        if (!Bun.which("codex", {PATH: env.PATH})) {
             warn("Codex second voice is not installed; install the Codex CLI manually");
-        } else {
-            let reason = "";
-            if (secondVoice.reason) {
-                reason = `: ${secondVoice.reason}`;
+            return;
+        }
+        const home = env.CODEX_HOME?.trim() || join(homedir(), ".codex");
+        try {
+            if (env.CODEX_API_KEY || statSync(join(home, "auth.json"), {throwIfNoEntry: false})?.isFile()) {
+                pass("Codex second voice CLI and credentials detected");
+            } else {
+                warn("Codex second voice requires sign-in; run `codex login`");
             }
-            warn(`Codex second voice is not ready${reason}`);
+        } catch (error) {
+            warn(`Codex sign-in status unavailable: ${(error as Error).message}`);
         }
     }
-
 }
 
 /**
@@ -1007,7 +1117,7 @@ function main(): void {
     }
 
     const configNames = ALL_HOST_CONFIGS.map(({name}) => name);
-    if (!configNames.includes("claude") || !configNames.includes("codex")) {
+    if (!configNames.includes("claude") || !configNames.includes("codex") || !configNames.includes("agy")) {
         throw new Error("registered host configuration is incomplete");
     }
 
@@ -1033,10 +1143,14 @@ function main(): void {
     console.log();
 
     for (const state of states) {
-        if (state.owned) {
-            inspectOwnedHost(state);
-        } else {
-            inspectUnownedHost(state);
+        try {
+            if (state.owned) {
+                inspectOwnedHost(state);
+            } else {
+                inspectUnownedHost(state);
+            }
+        } catch (error) {
+            fail(`${state.host.displayName} inspection failed: ${(error as Error).message}`);
         }
     }
     inspectClaudeRecoveryState();
@@ -1059,7 +1173,7 @@ function main(): void {
     }
     if (installedHosts.length === 0) {
         console.log("NOT INSTALLED");
-        console.log("Run: parax setup --host claude|codex|both");
+        console.log("Run: parax setup --host claude|codex|agy|both|all|auto");
         return;
     }
     console.log("HEALTHY");

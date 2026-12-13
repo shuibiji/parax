@@ -4,8 +4,9 @@
 
 import {lstatSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
-import {isAbsolute, join, resolve} from "node:path";
+import {dirname, isAbsolute, join, resolve} from "node:path";
 import type {HostConfig} from "../scripts/host-config.ts";
+import {routingInstructionPath} from "./routing-write.ts";
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
 // 默认发布地址
@@ -20,7 +21,7 @@ export type RuntimeInstallation =
 interface RuntimeOwnershipMarker {
     package: string;
     version: string;
-    host: "claude" | "codex";
+    host: "claude" | "codex" | "agy";
     installation: RuntimeInstallation;
 }
 
@@ -80,7 +81,7 @@ function parseRuntimeOwnership(value: unknown): RuntimeOwnershipMarker | null {
         || !isParaxPackageName(marker.package)
         || typeof marker.version !== "string"
         || !RUNTIME_VERSION.test(marker.version)
-        || (marker.host !== "claude" && marker.host !== "codex")
+        || (marker.host !== "claude" && marker.host !== "codex" && marker.host !== "agy")
     ) {
         return null;
     }
@@ -174,11 +175,13 @@ export function readRuntimeOwnership(root: string): RuntimeOwnershipMarker | nul
 }
 
 /**
- * 判断运行时目录是否包含受管标记
+ * 判断运行时目录是否归指定宿主管理
  * @param root 运行时目录
+ * @param host 指定宿主，省略时只检查标记
  */
-export function isOwnedRuntimeRoot(root: string): boolean {
-    return readRuntimeOwnership(root) !== null;
+export function isOwnedRuntimeRoot(root: string, host?: string): boolean {
+    const marker = readRuntimeOwnership(root);
+    return marker !== null && (host === undefined || marker.host === host);
 }
 
 /**
@@ -187,7 +190,24 @@ export function isOwnedRuntimeRoot(root: string): boolean {
  * @returns 运行时是否归 ParaX 所有
  */
 export function isOwnedRuntime(host: HostConfig): boolean {
-    return isOwnedRuntimeRoot(runtimeRoot(host));
+    return isOwnedRuntimeRoot(runtimeRoot(host), host.name);
+}
+
+/**
+ * 返回 AGY 发现 ParaX 插件的目录
+ */
+export function agyPluginRoot(): string {
+    return dirname(dirname(routingInstructionPath("agy")));
+}
+
+/**
+ * 拒绝覆盖同名的第三方插件
+ */
+export function assertAgyPluginAvailable(): void {
+    const root = agyPluginRoot();
+    if (pathEntryExists(root) && !isOwnedRuntimeRoot(root, "agy")) {
+        throw new Error(`refusing to replace foreign AGY plugin at ${root}; move it before setup`);
+    }
 }
 
 /**

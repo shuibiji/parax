@@ -178,6 +178,11 @@ beforeAll(() => {
         chain = codexSetup;
         return;
     }
+    const agySetup = run([cli, "setup", "--host", "agy", "--quiet"], cwd, env(fakeBin));
+    if (agySetup.exitCode !== 0) {
+        chain = agySetup;
+        return;
+    }
     const nextRoot = join(home, ".parax", "install", "releases", REMOTE_VERSION);
     cpSync(packageRoot, nextRoot, {recursive: true});
     copyFileSync(newSkill, join(nextRoot, "skills", "plan", "SKILL.md"));
@@ -271,7 +276,7 @@ describe("release upgrade repairs every installed host", () => {
             "codex-skills",
         ));
         expect(claudeSkills).toHaveLength(29);
-        expect(codexSkills).toHaveLength(28);
+        expect(codexSkills).toHaveLength(29);
         expect(claudeSkills).toContain("qa");
         expect(codexSkills).toContain("parax-qa-only");
         expect(claudeSkills).toContain("plan-design-review");
@@ -279,7 +284,8 @@ describe("release upgrade repairs every installed host", () => {
         expect(codexSkills).toContain("parax-careful");
         expect(codexSkills).toContain("parax-freeze");
         expect(codexSkills).toContain("parax-unfreeze");
-        expect(codexSkills).not.toContain("parax-codex");
+        expect(codexSkills).toContain("parax-codex");
+        expect(existsSync(join(bothHome, ".parax/agy-runtime"))).toBe(false);
         expect(
             readFileSync(join(bothHome, ".codex", "hooks.json"), "utf8")
                 .match(/hosts\/codex\/hooks\/safety-hook/g),
@@ -324,7 +330,7 @@ describe("release upgrade repairs every installed host", () => {
     test("the extracted production chain installs, locates the new package, and repairs successfully", () => {
         expect(chain.exitCode, `${chain.stdout}\n${chain.stderr}`).toBe(0);
         expect(chain.stdout).toContain("PARAX_UPGRADE_OK");
-        expect(upgradedCodexSkills).toHaveLength(28);
+        expect(upgradedCodexSkills).toHaveLength(29);
         expect(upgradedCodexSkills).toContain("parax-plan");
         expect(upgradedCodexSkills).toContain("parax-careful");
         expect(upgradedCodexSkills.every((name) => name.startsWith("parax-"))).toBe(true);
@@ -405,10 +411,20 @@ describe("release upgrade repairs every installed host", () => {
         expect(codexPlan()).not.toContain(OLD);
     });
 
-    test("both repaired runtimes receive the package changelog", () => {
+    test("upgrades the AGY plugin and its generated Plan sections", () => {
+        const plugin = join(home, ".gemini/config/plugins/parax");
+        expect(JSON.parse(readFileSync(join(plugin, "plugin.json"), "utf8")).version).toBe(REMOTE_VERSION);
+        const plan = join(plugin, "skills/parax-plan");
+        const text = [...new Bun.Glob("**/*.md").scanSync({cwd: plan})]
+            .map(file => readFileSync(join(plan, file), "utf8")).join("\n");
+        expect(text).toContain(NEW);
+        expect(text).not.toContain(OLD);
+    });
+
+    test("all three repaired runtimes receive the package changelog", () => {
         const changelog = readFileSync(join(packageRoot, "CHANGELOG.md"), "utf8");
         expect(changelog).toContain(`## ${REMOTE_VERSION}\n\n- ${NEW}`);
-        for (const runtime of [join(home, ".parax", "runtime"), join(home, ".codex", "parax")]) {
+        for (const runtime of [join(home, ".parax", "runtime"), join(home, ".codex", "parax"), join(home, ".parax/agy-runtime")]) {
             expect(existsSync(join(runtime, "CHANGELOG.md"))).toBe(true);
             expect(readFileSync(join(runtime, "CHANGELOG.md"), "utf8")).toBe(changelog);
         }

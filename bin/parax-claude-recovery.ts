@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 /**
- * @fileoverview 运行、查看和取消 Claude API 中断恢复
+ * @fileoverview 管理 Claude API 中断恢复和 Codex 会话诊断
  */
 
+import {cancelCodexRecovery, inspectCodexRecovery} from "../lib/codex-recovery.ts";
 import {
     cancelClaudeRecovery,
     inspectClaudeRecovery,
@@ -16,8 +17,8 @@ import {
  */
 function usage(exitCode: number): never {
     process.stdout.write(
-        "Usage: parax recovery status\n"
-        + "       parax recovery cancel <session-id>\n",
+        "Usage: parax recovery status [--host codex]\n"
+        + "       parax recovery cancel <session-id> [--host codex]\n",
     );
     process.exit(exitCode);
 }
@@ -27,20 +28,26 @@ function usage(exitCode: number): never {
  * @returns 命令完成后的 Promise
  */
 async function main(): Promise<void> {
-    const [command, ...args] = process.argv.slice(2);
+    const argv = process.argv.slice(2);
+    const host = argv.indexOf("--host");
+    const codex = host !== -1;
+    if (codex && argv.splice(host, 2)[1] !== "codex") {
+        usage(2);
+    }
+    const [command, ...args] = argv;
     if (command === "status" && args.length === 0) {
-        const result = inspectClaudeRecovery();
+        const result = codex ? inspectCodexRecovery() : inspectClaudeRecovery();
         process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
         return;
     }
     if (command === "cancel" && args.length === 1) {
         const sessionId = args[0]!;
-        const result = cancelClaudeRecovery(sessionId);
+        const result = codex ? cancelCodexRecovery(sessionId) : cancelClaudeRecovery(sessionId);
         process.stdout.write(`${JSON.stringify(result)}\n`);
         process.exitCode = result.cancelled ? 0 : 1;
         return;
     }
-    if (command === "worker" && args.length === 3) {
+    if (!codex && command === "worker" && args.length === 3) {
         const [sessionId = "", token = "", marker = ""] = args;
         if (marker !== CLAUDE_RECOVERY_WORKER_MARKER) {
             process.exitCode = 2;

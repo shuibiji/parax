@@ -31,17 +31,17 @@ const [command, ...args] = process.argv.slice(2);
 function usage(exitCode: number): never {
     process.stdout.write(
         "Usage: parax <setup|config|branch|doctor|upgrade|uninstall|recovery|search|export> [options]\n\n" +
-        "  setup [--host claude|codex|both|auto] [--model <model>] [--quiet]\n" +
+        "  setup [--host claude|codex|agy|both|all|auto] [--model <model>] [--quiet]\n" +
         "  setup --repair [--model <model>] [--quiet]\n" +
         "  config [list|defaults|get <key>|set <key> <value>|reset <key>|is-set <key>]\n" +
         "  branch <status|suggest|validate|configure> [options]\n" +
         "  doctor\n" +
         "  upgrade [--version <X.Y.Z>] [--base-url <url>]\n  --version, -v\n" +
-        "  uninstall [--force] [--keep-state]\n" +
+        "  uninstall [--host agy] [--force] [--keep-state]\n" +
         "  search <query>\n" +
         "  export <source_table> <source_id>\n" +
-        "  recovery status\n" +
-        "  recovery cancel <session-id>\n",
+        "  recovery status [--host codex]\n" +
+        "  recovery cancel <session-id> [--host codex]\n",
     );
     process.exit(exitCode);
 }

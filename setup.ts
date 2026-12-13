@@ -22,6 +22,8 @@ import {delimiter, dirname, isAbsolute, join, relative, resolve, sep} from "node
 import {withFileLock, withFileLockAsync, writeFileAtomic} from "./lib/file-transaction.ts";
 import {ensureBrowserChromium} from "./lib/browser-setup.ts";
 import {
+    agyPluginRoot,
+    assertAgyPluginAvailable,
     DEFAULT_RELEASE_BASE_URL,
     readRuntimeOwnership,
     releaseBaseUrl,
@@ -94,10 +96,10 @@ const SETUP_TRANSACTION_TARGET = join(homedir(), ".parax", "setup");
 const SETUP_TRANSACTION_TIMEOUT_MS = 30 * 60_000;
 // Setup 命令帮助文本
 const SETUP_USAGE = [
-    "Usage: parax setup [--host claude|codex|both|auto] [--model <model>] [--quiet]",
+    "Usage: parax setup [--host claude|codex|agy|both|all|auto] [--model <model>] [--quiet]",
     "       parax setup --repair [--model <model>] [--quiet]",
     "",
-    "  --host <host>  install Claude Code, Codex, both, or every detected host",
+    "  --host <host>  install one host, Claude and Codex (both), all three, or detected hosts (auto)",
     "  --model <name> model rules for the Codex skills in this setup only",
     "  --repair       repair every existing parax-owned host installation",
     "  --allow-downgrade  allow installing an older version",
@@ -139,9 +141,9 @@ function installationForHost(target: HostConfig): RuntimeInstallation {
     for (const host of [target, ...ALL_HOST_CONFIGS.filter(host => host !== target)]) {
         const roots = host.name === "codex" ? [runtimeRoot(host), LEGACY_CODEX_RUNTIME_ROOT] : [runtimeRoot(host)];
         for (const root of roots) {
-            const installation = readRuntimeOwnership(root)?.installation;
-            if (installation?.method === "release") {
-                return installation;
+            const marker = readRuntimeOwnership(root);
+            if (marker?.host === host.name && marker.installation.method === "release") {
+                return marker.installation;
             }
         }
     }
@@ -442,7 +444,7 @@ function compareReleaseVersions(left: string, right: string): number {
  */
 function installedRuntimeVersions(host: HostConfig): string[] {
     const roots = [runtimeRoot(host)];
-    if (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT)) {
+    if (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex")) {
         roots.push(LEGACY_CODEX_RUNTIME_ROOT);
     }
     const versions: string[] = [];
@@ -473,7 +475,7 @@ function installedRuntimeVersions(host: HostConfig): string[] {
  */
 function hasOwnedHostInstallation(host: HostConfig): boolean {
     return isOwnedRuntime(host)
-        || (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT));
+        || (host.name === "codex" && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex"));
 }
 
 /**
@@ -709,6 +711,10 @@ function linkOwnedCodexSkill(src: string, dst: string, host: HostConfig): void {
  * @param host 宿主配置
  */
 function assertSkillsAvailable(host: HostConfig): void {
+    if (host.name === "agy") {
+        assertAgyPluginAvailable();
+        return;
+    }
     if (host.name === "claude") {
         if (
             pathEntryExists(CLAUDE_PLUGIN_ROOT)
@@ -996,20 +1002,26 @@ function removeOwnedCodexBuildOutput(host: HostConfig): void {
 }
 
 /**
- * 构建并安装 Codex 运行时和带前缀的 Skill
- * @param host Codex 宿主配置
+ * 构建并安装 Codex 技能或 AGY 插件及其运行时
+ * @param host 目标宿主配置
  */
-function installCodex(host: HostConfig): void {
+function installGeneratedHost(host: HostConfig): void {
     const installation = installationForHost(host);
-    const buildRoot = mkdtempSync(join(tmpdir(), "parax-codex-build-"));
+    const root = runtimeRoot(host);
+    const agy = host.name === "agy";
+    const buildRoot = mkdtempSync(join(tmpdir(), `parax-${host.name}-build-`));
     try {
         log(`parax: building ${host.name} skills...`);
-        const build = spawnSync(process.execPath, [join(REPO_ROOT, "scripts", "gen-skill-docs.ts"), "--model", CODEX_MODEL.model], {
+        const build = spawnSync(process.execPath, [join(REPO_ROOT, "scripts", "gen-skill-docs.ts"), "--model", agy ? host.defaultModel : CODEX_MODEL.model], {
             cwd: REPO_ROOT,
             env: {
                 ...process.env,
                 PARAX_GENERATED_ROOT: buildRoot,
                 PARAX_HOST: host.name,
+                ...(agy && {
+                    PARAX_AGY_INSTALL_RUNTIME_ROOT: root,
+                    PARAX_AGY_INSTALL_SKILLS_ROOT: join(agyPluginRoot(), "skills"),
+                }),
             },
             encoding: "utf8",
             stdio: QUIET ? ["ignore", "pipe", "pipe"] : "inherit",
@@ -1029,13 +1041,21 @@ function installCodex(host: HostConfig): void {
             writeRuntimeOwnership(host, REPO_ROOT, installation);
         }
 
-        const root = runtimeRoot(host);
         mkdirSync(root, {recursive: true});
         copyHostRuntimeAssets(host, root);
         copyRuntimeDependencies(root);
         writeRuntimeOwnership(host, REPO_ROOT, installation);
 
-        const generatedDir = join(buildRoot, host.hostSubdir, "skills");
+        const generated = join(buildRoot, host.hostSubdir);
+        if (agy) {
+            const plugin = agyPluginRoot();
+            copyFileSync(join(root, ".parax-owned.json"), join(generated, ".parax-owned.json"));
+            copyForce(generated, plugin);
+            log(`parax: installed AGY plugin at ${plugin}`);
+            log(`  runtime root: ${root}`);
+            return;
+        }
+        const generatedDir = join(generated, "skills");
         const canonicalRoot = join(root, "codex-skills");
         rmSync(canonicalRoot, {recursive: true, force: true});
         mkdirSync(canonicalRoot, {recursive: true});
@@ -1077,7 +1097,7 @@ function installCodex(host: HostConfig): void {
         }
         if (
             resolve(LEGACY_CODEX_RUNTIME_ROOT) !== resolve(root)
-            && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT)
+            && isOwnedRuntimeRoot(LEGACY_CODEX_RUNTIME_ROOT, "codex")
         ) {
             rmSync(LEGACY_CODEX_RUNTIME_ROOT, {recursive: true, force: true});
         }
@@ -1103,11 +1123,8 @@ function installCodex(host: HostConfig): void {
 function installFor(host: HostConfig): void {
     if (host.name === "claude") {
         installClaude(host);
-    } else if (host.name === "codex") {
-        installCodex(host);
     } else {
-        console.error(`parax setup: no installer for host '${host.name}' yet`);
-        process.exit(1);
+        installGeneratedHost(host);
     }
 }
 
@@ -1247,8 +1264,10 @@ async function main(): Promise<void> {
         wslpath = process.platform === "linux" ? Bun.which("wslpath") : null;
         targets = ALL_HOST_CONFIGS.filter(hostCliAvailable);
         if (targets.length === 0) {
-            throw new Error("--host auto found no supported host CLI; choose --host claude, codex, or both");
+            throw new Error("--host auto found no supported host CLI; choose --host claude, codex, agy, both, or all");
         }
+    } else if (hostArg === "all") {
+        targets = ALL_HOST_CONFIGS;
     } else if (hostArg === "both") {
         targets = [getHostConfig("claude"), getHostConfig("codex")];
     } else {

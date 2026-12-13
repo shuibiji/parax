@@ -198,8 +198,8 @@ describe("parax-upgrade-check with local release source and local fixture", () =
 
   test("reports usage before reading state for invalid startup or recovery arguments", () => {
     for (const [command, usage, ...args] of [
-      ["parax-preamble-start.ts", "--host claude|codex"],
-      ["parax-preamble-start.ts", "--host claude|codex", "--host", "unknown"],
+      ["parax-preamble-start.ts", "--host claude|codex|agy"],
+      ["parax-preamble-start.ts", "--host claude|codex|agy", "--host", "unknown"],
       ["parax-context-recovery.ts", "[--slug <slug>] [--skip-checkpoint]", "--slug"],
     ] as const) {
       const result = Bun.spawnSync([process.execPath, join(ROOT, "bin", command), ...args], {cwd: fixtureRoot, env: childEnvironment()});
@@ -305,8 +305,9 @@ describe("parax-upgrade-check with local release source and local fixture", () =
     for (const [local, ts] of [["1.2.3", Date.now() - (minutes + 1) * 60_000], ["1.2.2", Date.now()]] as const) {
       writeHomeState("last-update-check", cacheContent({token, local, ...(token === "UPGRADE_AVAILABLE" ? {remote: "1.3.0"} : {}), ts}));
       rmSync(requestLog, {force: true});
-      expect(run([], {RELEASE_VERSION: "1.4.0"}).stdout).toBe("UPGRADE_AVAILABLE 1.2.3 1.4.0\n");
-      expect(invocations(requestLog)).toEqual(["/latest/download/VERSION"]);
+      const result = run([], {RELEASE_VERSION: "1.4.0"});
+      expect(invocations(requestLog), `${server.baseUrl} ${local}: ${result.stderr}`).toEqual(["/latest/download/VERSION"]);
+      expect(result).toEqual({exitCode: 0, stdout: "UPGRADE_AVAILABLE 1.2.3 1.4.0\n", stderr: ""});
     }
   });
 

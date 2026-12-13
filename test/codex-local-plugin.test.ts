@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证旧版 Codex 本地插件的状态恢复、外来注册保护与精确配置写入
+ * @fileoverview 验证旧版 Codex 本地插件的卸载与外来注册保护
  */
 
 import {describe, expect, test} from "bun:test";
@@ -21,8 +21,6 @@ import {
     marketplaceMatches,
     pluginMatches,
     removeCodexPlugin,
-    setCodexPluginEnabled,
-    syncCodexPlugin,
     type CodexPluginIdentity,
 } from "../lib/codex-plugin.ts";
 import {lifecycleEnvironment, type LifecycleEnvironment} from "./helpers/lifecycle-isolation.ts";
@@ -128,105 +126,6 @@ function codex(args: string[], root: string, env: LifecycleEnvironment): void {
 }
 
 describe("legacy Codex local plugin lifecycle", () => {
-    test("plugin state editing changes only the target value", () => {
-        const value = sandbox("parax-codex-plugin-config-");
-        try {
-            const config = join(value.root, "config.toml");
-            const before = [
-                "# leading comment",
-                "[plugins.\"other@market\"]",
-                "enabled = true",
-                "",
-                "[plugins.\"parax@parax-local\"]",
-                "  enabled   =   true # preserve this comment",
-                "setting = \"keep\"",
-                "",
-                "[features]",
-                "plugins = true",
-                "",
-            ].join("\n");
-            writeFileSync(config, before);
-
-            setCodexPluginEnabled(config, "parax@parax-local", false);
-
-            const after = before.replace(
-                "  enabled   =   true # preserve this comment",
-                "  enabled   =   false # preserve this comment",
-            );
-            expect(readFileSync(config, "utf8")).toBe(after);
-            setCodexPluginEnabled(config, "parax@parax-local", false);
-            expect(readFileSync(config, "utf8")).toBe(after);
-        } finally {
-            rmSync(value.root, {recursive: true, force: true});
-        }
-    });
-
-    test("rejects ambiguous plugin config nodes without changing bytes", () => {
-        const value = sandbox("parax-codex-plugin-config-invalid-");
-        try {
-            const config = join(value.root, "config.toml");
-            const cases = [
-                {
-                    name: "duplicate section",
-                    content: [
-                        "[plugins.\"parax@parax-local\"]",
-                        "enabled = true",
-                        "",
-                        "[plugins.\"parax@parax-local\"]",
-                        "enabled = false",
-                        "",
-                    ].join("\n"),
-                    error: "exactly one",
-                },
-                {
-                    name: "duplicate enabled field",
-                    content: [
-                        "[plugins.\"parax@parax-local\"]",
-                        "enabled = true",
-                        "enabled = false",
-                        "",
-                    ].join("\n"),
-                    error: "exactly one enabled",
-                },
-                {
-                    name: "multiline string false section",
-                    content: [
-                        "message = \"\"\"",
-                        "[plugins.\"parax@parax-local\"]",
-                        "enabled = true",
-                        "\"\"\"",
-                        "",
-                        "[features]",
-                        "plugins = true",
-                        "",
-                    ].join("\n"),
-                    error: "exactly one",
-                },
-                {
-                    name: "non-boolean enabled field",
-                    content: [
-                        "[plugins.\"parax@parax-local\"]",
-                        "enabled = \"yes\"",
-                        "",
-                    ].join("\n"),
-                    error: "invalid enabled value",
-                },
-            ];
-
-            for (const item of cases) {
-                writeFileSync(config, item.content);
-                expect(readFileSync(config, "utf8"), item.name).toBe(item.content);
-                expect(
-                    () => setCodexPluginEnabled(config, "parax@parax-local", false),
-                    item.name,
-                ).toThrow(item.error);
-                expect(readFileSync(config, "utf8"), item.name).toBe(item.content);
-            }
-        } finally {
-            rmSync(value.root, {recursive: true, force: true});
-        }
-    });
-
     test("rejects unsafe identities and noncanonical registry paths", () => {
         const value = sandbox("parax-codex-plugin-paths-");
         try {
@@ -263,7 +162,7 @@ describe("legacy Codex local plugin lifecycle", () => {
         }
     });
 
-    test("foreign marketplace registration is preserved and blocks synchronization", () => {
+    test("foreign marketplace registration is preserved during removal", () => {
         const value = sandbox("parax-codex-plugin-foreign-market-");
         try {
             const foreignMarketplace = join(value.root, "foreign-marketplace");
@@ -271,8 +170,6 @@ describe("legacy Codex local plugin lifecycle", () => {
             codex(["plugin", "marketplace", "add", foreignMarketplace, "--json"], value.root, value.env);
 
             const runtime = join(value.env.HOME, ".codex", "skills", "parax");
-            expect(() => syncCodexPlugin(runtime, IDENTITY, ROOT, pluginEnvironment(value.env)))
-                .toThrow(/already points outside ParaX/);
             const removal = removeCodexPlugin(runtime, IDENTITY, ROOT, pluginEnvironment(value.env));
             expect(removal).toEqual({
                 foreignRegistration: true,
@@ -307,8 +204,6 @@ describe("legacy Codex local plugin lifecycle", () => {
                 installation: {method: "release", baseUrl: "https://example.test/releases"},
             }, null, 2) + "\n");
 
-            expect(() => syncCodexPlugin(runtime, IDENTITY, ROOT, pluginEnvironment(value.env)))
-                .toThrow(/installed from a foreign source/);
             const removal = removeCodexPlugin(runtime, IDENTITY, ROOT, pluginEnvironment(value.env));
             expect(removal).toEqual({
                 foreignRegistration: true,

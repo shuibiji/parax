@@ -151,13 +151,16 @@ bun "${PARAX_ROOT}/bin/parax-upgrade.ts" --version "$REQUESTED_VERSION"
 ```
 
 Before mutation it backs up every owned Runtime directory and records any absent
-current destination. Setup Repair moves an owned legacy Codex installation to the
+current destination. For AGY, it also backs up the owned plugin directory and
+refuses to overwrite a foreign plugin. Repair refreshes the plugin without
+changing its enablement. Verify the plugin name, ownership, and version. Setup Repair moves an owned legacy Codex installation to the
 current directory. Verify each host's current identity/version/source and removal
 of the owned legacy directory. Installation, Repair, or final verification failure
 restores each original Runtime location and removes a current Runtime created by
-this attempt at an originally absent location. Report whether restoration actually
-succeeded; its promise covers only those Runtime directories, not cached releases,
-the Git source commit, or host registrations.
+this attempt at an originally absent location. The same applies to the AGY plugin.
+Report whether restoration actually succeeded. Rollback covers only those Runtime
+directories and the AGY plugin, not cached releases, the Git source commit, or
+other host registrations.
 Keep the original error and any retained backup paths. Do not retry automatically.
 
 After installation verification, the command checks the current project's browser
@@ -197,8 +200,8 @@ Consume the real exit code and exact result, not an incidental word like "succes
 For same-version Repair, report the version and skip the change interval.
 On downgrade, report the switch from old to new. Only after a forward PARAX_UPGRADE_OK,
 read CHANGELOG.md from the verified new installed Runtime, not an old package or Git checkout.
-Prefer the updated calling host, otherwise the other updated host
-(Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`).
+Prefer the updated calling host, otherwise another updated host
+(Claude: `$HOME/.parax/runtime`; Codex: `$HOME/.codex/parax`; AGY: `$HOME/.parax/agy-runtime`).
 
 Summarize only real entries in `(old, new]`. Prefer 5 to 7 user-visible changes grouped
 by theme, but do not invent extra bullets when there is less material or dress up

@@ -8,7 +8,7 @@ import {existsSync} from "node:fs";
 import {homedir} from "node:os";
 import {join} from "node:path";
 import {ALL_HOST_CONFIGS} from "../hosts";
-import {isOwnedRuntime} from "../lib/runtime-ownership.ts";
+import {agyPluginRoot, isOwnedRuntime, isOwnedRuntimeRoot} from "../lib/runtime-ownership.ts";
 import {validateAllConfigs, type HostConfig} from "../scripts/host-config.ts";
 import {generatedSkillName} from "../scripts/host-docs.ts";
 
@@ -18,8 +18,7 @@ import {generatedSkillName} from "../scripts/host-docs.ts";
  * @returns 首行版本信息或空值
  */
 function cliVersion(cmd: string): string | null {
-    const which = spawnSync("sh", ["-c", `command -v ${cmd}`], {stdio: "ignore"});
-    if (which.status !== 0) {
+    if (!Bun.which(cmd)) {
         return null;
     }
     const version = spawnSync(cmd, ["--version"], {encoding: "utf8", timeout: 5000});
@@ -35,6 +34,9 @@ function cliVersion(cmd: string): string | null {
 function skillPath(host: HostConfig): string {
     if (host.name === "claude") {
         return join(process.env["CLAUDE_CONFIG_DIR"] ?? join(homedir(), ".claude"), "skills");
+    }
+    if (host.name === "agy") {
+        return join(agyPluginRoot(), "skills");
     }
     const root = host.install.globalSkillRoot;
     if (!root) {
@@ -53,6 +55,7 @@ function paraxInstalled(host: HostConfig): boolean {
         return existsSync(join(skillPath(host), "parax", ".claude-plugin", "plugin.json"));
     }
     return isOwnedRuntime(host)
+        && (host.name !== "agy" || isOwnedRuntimeRoot(agyPluginRoot(), "agy"))
         && existsSync(join(skillPath(host), generatedSkillName("plan", host), "SKILL.md"));
 }
 
@@ -91,7 +94,7 @@ function main(): void {
         }
         const installedPath = skillPath(host);
         const installed = paraxInstalled(host) ? "INSTALLED" : "NOT INSTALLED";
-        console.log(`${column(host.name, 10)}${column(version ?? "unknown", 24)}${column(installedPath, 40)}${installed}`);
+        console.log(`${column(host.name, 10)}${column(version ?? "unknown", 24)}${column(installedPath, 40)} ${installed}`);
     }
 }
 

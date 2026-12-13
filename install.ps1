@@ -12,8 +12,9 @@ if ($Help) {
 }
 if (-not $TargetHost -and -not $Repair -and
     -not (Get-Command claude -ErrorAction SilentlyContinue) -and
-    -not (Get-Command codex -ErrorAction SilentlyContinue)) {
-    [Console]::Error.WriteLine('Error: No Claude Code or Codex CLI found. Install one or pass -TargetHost explicitly.')
+    -not (Get-Command codex -ErrorAction SilentlyContinue) -and
+    -not (Get-Command agy -ErrorAction SilentlyContinue)) {
+    [Console]::Error.WriteLine('Error: No Claude Code, Codex or AGY CLI found. Install one or pass -TargetHost explicitly.')
     exit 1
 }
 $Base = if ($BaseUrl) { $BaseUrl.TrimEnd('/') } else { 'https://github.com/shuibiji/parax/releases' }
