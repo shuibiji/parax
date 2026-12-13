@@ -66,7 +66,7 @@ Under Design Review, report the total and the counts for AUTO-FIX, ASK, and visu
 Then show each finding with its `file:line`, the problem, and its disposition.
 Count each finding once. State any coverage limit; report no issues only for a completed pass.
 
-Before any optional Codex opinion, record this static pass on the current branch:
+Before any optional external opinion, record this static pass on the current branch:
 
 ```bash
 echo '{"type":"design-review-lite","status":"<clean|issues_found>","frontend_files":N,"findings":N,"mechanical_issues":N,"unresolved_visual_recommendations":N}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
@@ -79,15 +79,16 @@ actually fixed when the row is written; the fixes run later in Fix-First, so def
 not count. `unresolved_visual_recommendations` counts the visual recommendations. With known scope
 and actual findings, write `issues_found` even if some checks remain open. Write `clean` only when
 all applicable checks are complete and `findings` is zero; omit the row if coverage is incomplete and
-there are no findings. The row omits `plan`. It records only this static pass: later Codex findings
+there are no findings. The row omits `plan`. It records only this static pass: later external findings
 go to the same disposition and are never written back into it.
 
 On success, use the returned `ledgerPath` and `records`. On a write error, report the diagnostic,
 keep the findings for disposition and continue the independent design check if applicable.
 
-### Codex design check (automatic when available)
+### External design check (codex)
 
-Run one read-only check through the adapter, which uses reasoning effort `high` and `web_search="cached"`.
+The adapter honors `codex_reviews`. If disabled, skip the opinion and keep the static findings.
+Run one read-only check at reasoning effort `high` with `web_search="cached"`. Never try a third agent.
 Use Ship's exact comparison base. Pass the frontend paths and their untracked subset as compact,
 single-line JSON arrays of repository-relative strings, using [] for an empty list. The adapter
 checks availability as part of the call. Fill the design-system line from the check already run:
@@ -95,7 +96,7 @@ use its status and full content when canonical, its status when missing, or the 
 as a JSON string on failure. Use single-line JSON so line breaks in the content are preserved.
 
 ```bash
-CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run consult high <<'PARAX_DESIGN_LITE'
+CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run consult high <<'PARAX_DESIGN_LITE'
 Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
 at the repository root. Review the repository's own source, including its skills/ directory.

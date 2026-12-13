@@ -78,8 +78,8 @@ describe("gen-llms-txt: shape and completeness", () => {
         expect(generated.content.match(/^# parax$/gm)).toHaveLength(1);
         const headings = generated.content.split("\n").filter((line) => line === "Conventions:" || line.startsWith("## "));
         expect(headings).toEqual(["Conventions:", "## Skills", "## More"]);
-        expect(generated.content).toContain("- Invoke a skill with `/parax:<name>` in Claude Code or `$parax-<name>` in Codex (Codex has no codex skill).");
-        expect(generated.content).toContain("- Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex.");
+        expect(generated.content).toContain("- Invoke a skill with `/parax:<name>` in Claude Code, `$parax-<name>` in Codex or `/parax-<name>` in Antigravity.");
+        expect(generated.content).toContain("- Read the project instructions before using a skill: `CLAUDE.md` in Claude Code, `AGENTS.md` in Codex and Antigravity.");
         expect(generated.content.split("\n## More\n")[1]!.trim().split("\n")).toEqual([
             "- Core philosophy: [PARAX.md](PARAX.md)",
             "- Releases: https://github.com/shuibiji/parax/releases",

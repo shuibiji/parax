@@ -71,27 +71,28 @@ In both cases with changes, run Pass 1 and, when available, Pass 2.
 For either state with changes, request Pass 3 only for `diffLines >= 200` or the user override below.
 
 **User override:** if the user explicitly requested "full review", "structured
-review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex
+review", or "P1 gate", run Pass 3 regardless of diff size (still requires Codex as the selected external agent and requires it
 to be available per the Pass 2 probe). The override applies only when a review
 diff exists — `no-diff` remains unforceable (nothing to review).
 
 ### Codex switch and availability (read before any pass)
 
+Use Codex as the only external target. Never cascade to a third provider. For a selected Claude or AGY target, run the full Pass 2 challenge when available and record `gate: skipped` for Pass 3 regardless of size or override.
 Read the master switch first; it gates Pass 2 AND Pass 3:
 `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews`.
 
-- `disabled` → skip BOTH Codex passes. Pass 1 remains the only outside review.
+- `disabled` → skip external calls. Pass 1 remains the only outside review.
   Tag `[codex-disabled]`, and print "Codex off (codex_reviews disabled). Re-enable:
   `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
-- If the switch read fails, report its diagnostic, skip the probe and both Codex passes, and continue with Claude.
+- If the switch read fails, report its diagnostic, skip the probe and external calls, and continue with Claude.
   Tag `[codex-unavailable]`. A missing config file already gets the default from the config command.
-- Probe only after a successful `enabled` read: `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe`.
+- Probe only after a successful `enabled` read: `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight`.
   Exit 0 is available. On any other exit, report the exit code and the reason from the probe or its stderr,
   tag `[codex-unavailable]`, and continue with Claude.
 
 ### Shared review material
 
-Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash, then use the Write tool, NOT an
+Run `mkdir -p "${PARAX_STATE_ROOT:-$HOME/.parax}/tmp"` in Bash, then use the native file writer, NOT an
 inline heredoc, to save one prompt as `adversarial-review-<unique>.md` in that directory, so the
 shell never interpolates repository content. Retain its absolute path; each Bash call below that reads
 the file first sets `ADVERSARIAL_PROMPT_FILE` to that path.
@@ -127,7 +128,7 @@ results from the current review of that target.
 
 Invoke the Claude subagent via the Agent tool, foreground. Its instruction must name only the
 absolute `ADVERSARIAL_PROMPT_FILE` path and require it to read that file in full, then execute the
-review described there. Do not paste or restate any prompt content in the Agent instruction.
+review described there. Do not paste or restate any prompt content in the subagent instruction.
 
 Present its findings under `ADVERSARIAL REVIEW (Claude subagent):`. FIXABLE findings flow into the
 same Fix-First pipeline as the structured review; INVESTIGATE findings are informational. A failed
@@ -138,7 +139,7 @@ results.
 
 In this Bash call, set `ADVERSARIAL_PROMPT_FILE` to the exact prompt path and `_REPO_ROOT` to
 this probe's printed `REPO_ROOT` (empty if unavailable). Feed the same material to Codex:
-`REPO_ROOT="$_REPO_ROOT" bun "${PARAX_ROOT}/bin/parax-codex.ts" run challenge high < "$ADVERSARIAL_PROMPT_FILE"`.
+`REPO_ROOT="$_REPO_ROOT" bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run challenge high < "$ADVERSARIAL_PROMPT_FILE"`.
 Use Bash timeout 360000, above the adapter's internal 300000ms clock. Parse the JSON:
 a successful command with `status:"ok"` and non-empty `agent_text` returned a response. Count it as a review source only if it reviewed changes.
 Present usable output verbatim under `CODEX ADVERSARIAL REVIEW:`; it is informational.
@@ -147,7 +148,8 @@ Tag `[codex-unavailable]` and continue with the other results.
 
 ### Pass 3 — Codex Structured Review (large diff or review target unresolved)
 
-When the size or user override calls for Pass 3 (including unknown size), run it only if the switch read returned `enabled` and the probe succeeded.
+When the size or user override calls for Pass 3 (including unknown size), run it only if the selected external agent is `codex`, the switch read returned `enabled` and the probe succeeded.
+If Pass 2 returned `auth_failed` or `unavailable`, do not invoke Codex again; record `gate: informational` when Pass 3 was required.
 In this shell, set `_REPO_ROOT` to this review target's reported `REPO_ROOT` (empty if unavailable) and `DIFF_BASE_REF` to the exact reference printed by the probe.
 
 ```bash
@@ -166,6 +168,7 @@ mkdir -p "$_review_tmp" && CODEX_REVIEW_OUT=$(mktemp "$_review_tmp/codex-review-
   exit "$_setup_exit"
 }
 CODEX_REVIEW_ERR="$CODEX_REVIEW_OUT.err"
+export PATH="$HOME/.local/bin:$HOME/.codex/bin:$PATH"
 _CODEX_REVIEW=(codex review --base "$DIFF_BASE_REF" -c 'model_reasoning_effort="high"' -c 'web_search="cached"' -c 'sandbox_mode="read-only"')
 _review_limit=540
 _TIMEOUT_BIN=$(command -v gtimeout || command -v timeout)
@@ -226,7 +229,7 @@ then remove it. A cleanup failure must be reported but does not erase completed 
 
 ### Cross-model synthesis
 
-After all passes complete, count model sources, not pass count. Pass 2 and Pass 3 are the
+After all passes complete, count model sources, not pass count. When both apply, Pass 2 and Pass 3 are the
 same Codex source and cannot confirm each other.
 Keep read failures as review-integrity diagnostics. They do not count as code findings or cross-model agreement.
 A reply that only reports a read failure does not count as a source. Count actual review evidence from any other pass that read its target.
@@ -266,7 +269,7 @@ Carry existing decisions into Fix-First. Agreement does not authorize a fix or r
 If there is usable review evidence, write the adversarial result to the review ledger for the dashboard:
 
 ```bash
-echo '{"type":"adversarial-review","status":"<clean|issues_found>","source":"<codex+subagent|subagent-only|codex-only>","consensus_confirmed":<N>,"consensus_disagree":<N>,"gate":"<pass|fail|skipped|informational>"}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
+echo '{"type":"adversarial-review","status":"<clean|issues_found>","host":"claude","agent":"codex","source":"<codex+subagent|subagent-only|codex-only>","consensus_confirmed":<N>,"consensus_disagree":<N>,"gate":"<pass|fail|skipped|informational>"}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
 Check the write command's exit status before using its result. On success, use the returned

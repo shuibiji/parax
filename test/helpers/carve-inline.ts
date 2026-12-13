@@ -62,14 +62,14 @@ export function inlineSectionPlaceholders(tmpl: string, skill: string): string {
 function inlineReadInstructions(text: string): string {
     return text
         .replace(" (in `sections/plan-writing.md` when not inline)", "")
-        .replace("Claude read both indexed Sections or Codex executed their complete inline content", "you executed both inline Sections in full")
+        .replace("Claude read both indexed Sections or that Codex or AGY executed their complete inline content", "you executed both inline Sections in full")
         .replace("Read linked sections when supplied, or use\ntheir inline content", "use their inline content")
-        .replace("on Claude, read the section at the generated\npointer; on Codex, use the full inline text", "use the full inline text")
+        .replace("on Claude, read the section at the generated\npointer; on Codex and AGY, use the full inline text", "use the full inline text")
         .replace("the indexed `sections/review-sections.md` was read in full (or executed inline)", "the full inline review section was executed")
-        .replace("(Claude: read the generated Section named by the Section index; Codex: use the inline heading)", "(use the inline heading)")
-        .replace("Claude read the generated `sections/review-sections.md`\npointed to by the index, or Codex fully executed the same inline Section", "you fully executed the inline review Section")
-        .replace("On Claude confirm you read the generated `sections/review-sections.md` from the index; on Codex execute the same section inline.", "Confirm you executed the full inline review section.")
-        .replace("(read the pointed-to file on Claude; use the inline text on Codex)", "(use the inline text)")
+        .replace("(Claude: read the generated Section named by the Section index; Codex and AGY: use the inline heading)", "(use the inline heading)")
+        .replace("Claude read the generated `sections/review-sections.md`\npointed to by the index, or that Codex or AGY executed the same inline Section", "you fully executed the inline review Section")
+        .replace("On Claude confirm you read the generated `sections/review-sections.md` from the index; on Codex and AGY execute the same section inline.", "Confirm you executed the full inline review section.")
+        .replace("(read the pointed-to file on Claude; use the inline text on Codex and AGY)", "(use the inline text)")
         .replace("sections named by the Section index were read at their triggers and applied", "inline sections were read at their triggers and applied");
 }
 

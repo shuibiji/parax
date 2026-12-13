@@ -31,6 +31,22 @@ the host's own permissions still apply. <!-- parax-decision:careful:activation -
 
 ## Activation
 
+On AGY, use the installed `PreToolUse(run_command)` Hook instead of the frontmatter
+mount below. Substitute the literal absolute runtime path and issue one standalone
+`bun "${PARAX_ROOT}/bin/parax-agy-safety.ts" careful-enable` call. Only the Hook
+may append `--confirmed-session <conversationId>` via `overwrite.CommandLine`.
+Require exit zero and this call's disk-verified `mode=careful`, `active=true` and
+current `conversationId`. A request alone, a previous receipt or a missing Hook
+leaves activation unconfirmed. Explain the limit and preserve the original task.
+
+AGY checks `toolCall.args.CommandLine` with the same policy. PASS returns `allow`
+under normal host permissions. HIGH or an unreadable active event returns `deny`.
+MEDIUM, failed policy checks and wrapper failures return `force_ask` for this
+command only. Rejection or silence leaves it unexecuted. `SessionStart` removes
+other sessions inactive for over seven days, preserving project boundaries.
+
+For the other hosts, follow their activation instructions:
+
 The host mounts this Skill's frontmatter `PreToolUse(Bash)` hook for the current
 conversation, including Bash calls after this Skill returns. It runs
 `${PARAX_ROOT}/hosts/claude/hooks/careful-hook`, whose TypeScript entry calls the shared

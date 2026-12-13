@@ -44,7 +44,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -72,6 +72,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -90,6 +92,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -479,7 +482,7 @@ For a continuation resume at the first unfinished step, keeping successful recei
 
 **Re-run behavior (idempotency):**
 Re-running `/ship` means "run the whole checklist again." Every applicable verification step
-(tests, coverage audit, plan completion, pre-landing review, host-supported adversarial review,
+(tests, coverage audit, plan completion, pre-landing review, adversarial review on every host,
 VERSION/CHANGELOG check) runs on every invocation. Only outward actions are idempotent:
 - Step 12: If VERSION already bumped, skip the bump but still read the version
 - Step 17: If already pushed, skip the push command
@@ -605,7 +608,7 @@ check), and append "(FULL)" or "(LITE)". The Plan Case Review row shows `plan-ca
 whichever is more recent between `adversarial-review` and `codex-review`. The Outside Voice row
 shows `outside-voice`. Runs counts the fresh scoped records of the row's types.
 
-Only Eng Review is required. The other rows are informational planning, Design, Codex, or outside
+Only Eng Review is required. The other rows are informational planning, Design, external review, or outside
 evidence. None grants ship clearance, replaces `plan-eng-review`, or replaces the plan-scoped code
 `review` record.
 
@@ -613,8 +616,11 @@ evidence. None grants ship clearance, replaces `plan-eng-review`, or replaces th
 append it to the status label in parentheses. Example: `plan-review` with
 `via:"autoplan"` shows as "clean (via autoplan)", and `plan-eng-review` with `via:"autoplan"`
 in the Eng Review row shows as "clean (PLAN via autoplan)". Records without a `via` field
-are standalone runs: show the status with no source, keeping the row's type label, for example
+are standalone runs: show the status without a via tag, keeping the row's type label, for example
 "clean (DIFF)".
+
+Show the recorded `source`, `host` and `agent` when present, independently of `via`.
+For `codex-review` only, display a missing agent as Codex. Never infer a missing host.
 
 Note: `autoplan-voices` and `design-outside-voices` records are audit-trail-only (forensic
 cross-voice data). They get no table row and no consumer gates on them.
@@ -662,7 +668,7 @@ Judge from the scoped raw records you parsed above — no derived fields, no pre
 - **NOT CLEARED** — with the global skip disabled, say why: no scoped engineering record, all such records are older than seven days, or none of the fresh ones is clean.
   List what is still needed (plan-eng-review at the plan stage, or review).
 
-Design, Case, Codex and Outside Voice records are displayed only; none of them grants or blocks clearance.
+Design, Case, external review and Outside Voice records are displayed only; none of them grants or blocks clearance.
 
 **Staleness notes** (shown after the table; they never change the verdict):
 - For each row with a review record, compare its `commit` against the HEAD read from the `---HEAD---` trailer. Run `git rev-list --count <stored-commit>..<returned-head>` only if the returned HEAD is known and differs from the stored commit.

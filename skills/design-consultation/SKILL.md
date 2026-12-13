@@ -44,7 +44,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -72,6 +72,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -90,6 +92,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -388,13 +391,12 @@ sections. Read a section in full before doing its step; do not work from memory.
 
 ## Step 2: Complete proposal
 
-After research, Codex skips independent suggestions and goes directly to the complete proposal.
-On Claude, offer the optional check below and use any suggestions it returns.
+After optional research, offer the independent check below before preparing the complete proposal.
 
 ### Optional Independent Design Suggestions
 
 After context and optional research, before the complete proposal, offer independent design
-suggestions with one AskUserQuestion. Supply both calls with complete task context, the confirmed
+suggestions with one AskUserQuestion in the shared question format. Supply both calls with complete task context, the confirmed
 memorable characteristic, system constraints, Taste, and actual research evidence. In Plan-output
 mode also supply the exact Plan path and applicable constraints. Each call proposes a concrete visual
 direction, specific fonts, hex colors, CSS variables, layout, and at least two deliberate departures
@@ -404,35 +406,35 @@ subagent what its design should make the user feel in the first three seconds. I
 context independently, without the main proposal or Codex's output.
 
 If declined, continue to the proposal without a call or a check log. If
-accepted, use the standalone review preflight below. When Codex is unavailable, report the reason,
-dispatch neither call, and record source `unavailable` below.
+accepted, use the standalone review preflight below.
+
+Use a fresh Claude subagent for the local check. Send text reviews only to Codex. The adapter uses `web_search="cached"`. Never try a third agent. Keep image generation and visual comparison on Codex.
 
 For this standalone check only, read the setting before probing or dispatching either voice:
 
 ```bash
 REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
-  bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+  bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight
 else
-  echo CODEX_DISABLED
+  echo REVIEWS_DISABLED
 fi
 ```
 
-On CODEX_DISABLED or a setting read error, skip both calls, report the reason (including the original
-error if present), and follow the unavailable path through synthesis and audit. Only a successful probe
-with JSON exitCode 0 enables dispatch. A failed probe follows the same unavailable path.
-
-When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
-simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
-Agent call first with `run_in_background:true`, then the Codex Bash call with
-`run_in_background:false`. Both use the current repository root and read-only access. Assign the
-fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and allow 300000ms for the adapter and set the outer Bash timeout to `360000ms`.
+On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason (including the original
+error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
+inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
+report the reason and run only the local check. On exit zero with `status:"ok"`, dispatch both calls in parallel:
+submit the local call first and the external command in the same turn with `run_in_background:false`.
+For the local check use the Agent tool with `run_in_background:true`.
+Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
+and set the outer Bash timeout to `360000ms`.
 
 ```bash
 rc=0
 DESIGN_RESULT=$(printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
-at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review medium) || rc=$?
+at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review medium) || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
@@ -443,11 +445,11 @@ printf 'CODEX SAYS:\n'
 printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 ```
 
-Wait for the Agent's native completion notification; its launch receipt is not a check result.
+Wait for the local subagent's final answer; its launch receipt is not a check result.
 Use only the final quoted answer under `CODEX SAYS:` from a successful call. Other output is diagnostic;
 without a quoted answer, no Codex opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
-and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
+and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
 it as a single voice. Failures of these calls do not block the main proposal.
@@ -512,8 +514,8 @@ engineering conclusions and suggest the applicable manual reviews. After publica
 
 ## Section self-check
 
-Confirm Claude read both indexed Sections or Codex executed their complete inline content. Verify
+Confirm Claude read both indexed Sections or that Codex or AGY executed their complete inline content. Verify
 the selected output, strict inputs, context and memorable characteristic, Taste, opted-in research,
-the host-specific step before the full proposal, adjustments, three previews or established text
+the optional check before the full proposal, adjustments, three previews or established text
 path, approved-image values, final document confirmation, publication/readback, Learning, and handoff.
 Report the actual unfinished boundary instead of calling a partially published workflow complete.

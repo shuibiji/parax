@@ -10,6 +10,7 @@ const ENGLISH = readFileSync(join(ROOT, "README.md"), "utf8");
 const CHINESE = readFileSync(join(ROOT, "README.zh-CN.md"), "utf8");
 const PACKAGE = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")) as {
     files?: string[];
+    description: string;
 };
 const HERO_LIGHT = join(ROOT, "assets", "readme", "parax-hero-light.svg");
 const HERO_DARK = join(ROOT, "assets", "readme", "parax-hero-dark.svg");
@@ -90,9 +91,14 @@ describe("split bilingual README contract", () => {
         expect(tableSkills(chinese)).toEqual(expected);
     });
 
-    test("host counts, discovery paths, and Codex Hook facts stay accurate", () => {
+    test("host counts, discovery paths, and native Hook facts stay accurate", () => {
         for (const text of DOCUMENTS) {
             expect(text).toContain("parax@skills-dir");
+            for (const fact of ["/parax:<name>", "$parax-<name>", "/parax-<name>", "/parax-plan", "/parax:codex", "$parax-codex", "/parax-codex",
+                "~/.claude/skills/parax/", "~/.gemini/config/plugins/parax/skills/parax-*", "~/.parax/agy-runtime", "rules/AGENTS.md",
+                "`hooks.json`", "`PreToolUse`", "`PostToolUse`", "`Stop`", "`SessionStart`", "~/.gemini/GEMINI.md"]) {
+                expect(text).toContain(fact);
+            }
             expect(text).not.toContain("parax@parax-local");
             expect(text).toContain("~/.codex/parax/codex-skills/parax-*");
             expect(text).toContain("$CODEX_HOME/skills/parax-*");
@@ -111,10 +117,13 @@ describe("split bilingual README contract", () => {
             expect(text).not.toContain("hooks/hooks.json");
             expect(text).not.toContain("Codex Freeze Hook");
         }
-        expect(ENGLISH).toContain("Claude Code | 29 Skills");
-        expect(ENGLISH).toContain("Codex | 28 Skills");
-        expect(CHINESE).toContain("Claude Code | 29 个 Skill");
-        expect(CHINESE).toContain("Codex | 28 个 Skill");
+        expect(PACKAGE.description).toContain("Claude Code, Codex, and Antigravity");
+        for (const host of ["Claude Code", "Codex", "Antigravity"]) {
+            expect(ENGLISH).toContain(`${host} | 29 Skills`);
+            expect(CHINESE).toContain(`${host} | 29 个 Skill`);
+        }
+        expect(ENGLISH).toContain("Setup leaves `~/.gemini/GEMINI.md` untouched");
+        expect(CHINESE).toContain("Setup 不改写 `~/.gemini/GEMINI.md`");
     });
 
     test("both documents retain the supported installation and lifecycle commands", () => {
@@ -130,6 +139,8 @@ describe("split bilingual README contract", () => {
                 "& $f -TargetHost claude -Version 1.0.0",
                 "git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.ts",
                 "parax setup --host both",
+                "parax setup --host agy",
+                "parax setup --host all",
                 "parax config set routing_declined false",
                 "parax upgrade",
                 "parax uninstall",
@@ -138,7 +149,7 @@ describe("split bilingual README contract", () => {
             ]) {
                 expect(lines, command).toContain(command);
             }
-            for (const fact of ["`Git`", "`Bun 1.3.8+`", "`bun setup.ts --host claude`", "`bun bin/parax.ts upgrade`", "`--host auto`", "`--host claude`", "`--host codex`", "`--host both`", "`--quiet`", "`parax upgrade --version <X.Y.Z>`", "`~/.parax/install`", "| `--keep-state` |", "| `--force` | "]) {
+            for (const fact of ["`Git`", "`Bun 1.3.8+`", "`bun setup.ts --host claude`", "`bun bin/parax.ts upgrade`", "`--host auto`", "`--host claude`", "`--host codex`", "`--host agy`", "`--host both`", "`--host all`", "`parax recovery --host codex status`", "`parax recovery --host codex cancel <session-id>`", "`parax uninstall --host agy`", "`--quiet`", "`parax upgrade --version <X.Y.Z>`", "`~/.parax/install`", "| `--keep-state` |", "| `--force` | "]) {
                 expect(text).toContain(fact);
             }
             expect(text).not.toMatch(/npm (?:install|uninstall) --global parax-skills|npx --yes parax-skills|npm\/npx|^\.\/setup$|^\.\\setup\.ps1$/im);
@@ -148,15 +159,15 @@ describe("split bilingual README contract", () => {
         }
     });
 
-    test("automatic host detection fails explicitly when neither host is installed", () => {
+    test("automatic host detection fails explicitly when none of the three hosts is installed", () => {
         const en = ENGLISH.split("\n").find((line) => line.includes("`--host auto`"));
         const zh = CHINESE.split("\n").find((line) => line.includes("`--host auto`"));
         expect(en).toMatch(/default,? `--host auto`/i);
         expect(en).toMatch(/only for (?:locally installed hosts|hosts installed locally)/);
-        expect(en).toMatch(/neither host is found, installation exits with an error instead of defaulting to Claude Code/);
+        expect(en).toContain("none of the three CLIs (`claude`, `codex`, `agy`) is found, installation exits with an error instead of defaulting to Claude Code");
         expect(zh).toContain("默认的 `--host auto`");
         expect(zh).toContain("只为本机已安装的宿主");
-        expect(zh).toContain("两个宿主都没找到，安装会报错退出，不会默认选择 Claude Code");
+        expect(zh).toContain("`claude`、`codex`、`agy` 三个宿主命令都没找到，安装会报错退出，不会默认选择 Claude Code");
     });
 
     test("both documents identify the release installer for each supported platform", () => {

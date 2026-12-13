@@ -122,7 +122,7 @@ test("bare install without a native host exits before writes or downloads", asyn
     rmSync(join(bin, "bun"));
     const result = await install();
     expect(result.status).toBe(1);
-    expect(result.err).toContain("Claude Code or Codex");
+    expect(result.err).toContain("No native Claude Code, Codex or AGY CLI found. Install one or pass --host explicitly.");
     expect(readdirSync(home)).toEqual([]);
     expect(readdirSync(tmp)).toEqual([]);
     expect(requests).toEqual([]);

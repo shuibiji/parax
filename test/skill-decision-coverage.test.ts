@@ -14,7 +14,7 @@ import {
     extractDecisionMarkers,
     validateDecisionDiscovery,
 } from "./helpers/skill-decision-discovery.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 
@@ -46,28 +46,33 @@ describe("production decision coverage", () => {
         }
     });
 
-    test("Claude and Codex planning host branches are separate production decisions", () => {
-        const claude = discoverRenderedDecisionMarkers(ROOT, "claude")
-            .map(({marker}) => marker);
-        const codex = discoverRenderedDecisionMarkers(ROOT, "codex")
-            .map(({marker}) => marker);
+    test("each host declares only its own planning decision", () => {
         const decisions = discoverProductionDecisionKeys();
-
-        expect(claude).toContain("planning-host:claude");
-        expect(claude).not.toContain("planning-host:codex");
-        expect(codex).toContain("planning-host:codex");
-        expect(codex).not.toContain("planning-host:claude");
-        expect(decisions).toContain("planning-host:claude");
-        expect(decisions).toContain("planning-host:codex");
+        for (const host of ["claude", "codex", "agy"]) {
+            const markers = discoverRenderedDecisionMarkers(ROOT, host).map(({marker}) => marker);
+            const hosts = markers.filter(marker => marker.startsWith("planning-host:"));
+            expect([...new Set(hosts)]).toEqual([`planning-host:${host}`]);
+            expect(decisions).toContain(`planning-host:${host}`);
+            const reviewer = host === "codex" ? "claude" : "codex";
+            const sources = markers.filter(marker => marker.startsWith("planning-source:"));
+            expect(new Set(sources)).toEqual(new Set([
+                `planning-source:${reviewer}-only`, `planning-source:${reviewer}+subagent`,
+                "planning-source:subagent-only", "planning-source:unavailable",
+            ]));
+        }
     });
 
-    test("rendered decision markers are present in both generated host products", () => {
-        const markers = ["claude", "codex"].flatMap((hostName) =>
+    test("rendered decision markers are present in all three generated host products", () => {
+        const markers = ["claude", "codex", "agy"].flatMap((hostName) =>
             discoverRenderedDecisionMarkers(ROOT, hostName)
         );
         expect(markers.length).toBeGreaterThan(0);
 
         for (const {hostName, skill, marker, sourceFile} of markers) {
+            if (hostName === "agy") {
+                expect(extractDecisionMarkers(agySkillText(skill)), skill).toContain(marker);
+                continue;
+            }
             const product = hostName === "claude"
                 ? join(ROOT, sourceFile.replace(/\.tmpl$/, ""))
                 : codexSkillPath(skill);

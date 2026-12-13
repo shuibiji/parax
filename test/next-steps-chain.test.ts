@@ -29,7 +29,7 @@ describe("next-step recommendation chain", () => {
     const autoplan = handoff("autoplan/SKILL", "## Next Steps");
     const implement = handoff("implement/SKILL", "## Next Steps");
     const review = handoff("review/SKILL", "## Step 5 — Exit");
-    const codex = handoff("codex/SKILL", "## Presenting Codex output (every mode)");
+    const codex = handoff("codex/SKILL", "## Presenting external output (every mode)");
 
     test("Plan recommends manual reviews in order without turning them into prerequisites", () => {
         expect(plan).toMatch(/Manual review order.*?Plan Review.*?Plan Design Review.*?Plan Case Review.*?engineering review.*?`skip_eng_review=true`/i);

@@ -42,7 +42,7 @@ export function releaseServer(root: string) {
     mkdirSync(root, {recursive: true});
     const ready = join(root, "server-url");
     const child = Bun.spawn([process.execPath, "-e", `
-        import {appendFileSync, writeFileSync} from "node:fs";
+        import {appendFileSync, renameSync, writeFileSync} from "node:fs";
         import {join, basename} from "node:path";
         const server = Bun.serve({hostname: "127.0.0.1", port: 0, async fetch(request) {
             const path = new URL(request.url).pathname;
@@ -50,7 +50,8 @@ export function releaseServer(root: string) {
             const file = Bun.file(join(process.cwd(), basename(path)));
             return await file.exists() ? new Response(file) : new Response(null, {status: 404});
         }});
-        writeFileSync("server-url", server.url.origin);
+        writeFileSync("server-url.tmp", server.url.origin);
+        renameSync("server-url.tmp", "server-url");
     `], {cwd: root, stderr: "inherit"});
     const deadline = Date.now() + 5000;
     while (!existsSync(ready) && Date.now() < deadline) {

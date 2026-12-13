@@ -34,6 +34,23 @@ other write tools are outside its scope. Never switch tools to bypass a refusal.
 
 ## Setup
 
+On AGY, use the installed `PreToolUse(run_command)` Hook before choosing a directory.
+Substitute the literal absolute runtime path in `bun "${PARAX_ROOT}/bin/parax-freeze.ts" activate`
+and run it alone. Only the Hook may append `--confirmed-session <conversationId>` via
+`overwrite.CommandLine`. Require exit zero and this call's disk-verified `mode=freeze`,
+`active=true`, current `conversationId`, `slug` and absolute `state_root`. Stop before
+asking or setting if the Hook is missing, the receipt is absent or the context differs.
+`requested=true` alone is insufficient. Use the confirmed project and state root for
+set and read. Use `ask_question` for a missing directory and stop on cancellation,
+failure or no answer. Skip the other hosts' mount and slug instructions.
+
+AGY checks `write_file` and `edit_file` using `toolCall.args.Path` or `TargetFile`.
+`allow` preserves host permissions. Outside or unverifiable edits and wrapper failures
+return `deny`. Shell writes are outside this boundary. `SessionStart` removes other
+sessions inactive for over seven days and preserves shared project boundaries.
+
+For the other hosts, follow their activation instructions:
+
 Confirm that the host mounted this Skill's Edit and Write Hooks before asking for a
 directory. If the mount is missing, untrusted or failed, stop and report it. A saved
 project boundary alone does not activate a conversation.

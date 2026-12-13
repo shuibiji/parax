@@ -70,7 +70,7 @@ const HEADINGS = [
  * @param hostName 宿主名称
  * @returns Plan 构建上下文
  */
-function context(hostName: "claude" | "codex"): BuildContext {
+function context(hostName: "claude" | "codex" | "agy"): BuildContext {
     return {
         skillName: "plan",
         tier: 2,
@@ -197,29 +197,31 @@ describe("confirmed Plan workflow", () => {
         }]);
     });
 
-    test("generates the Codex-first independent review only for the Claude host", () => {
+    test.each([
+        ["claude", "AskUserQuestion", "Claude", "Codex"],
+        ["codex", "request_user_input", "Codex", "Claude"],
+        ["agy", "ask_question", "AGY", "Codex"],
+    ] as const)("%s tries one external reviewer before a fresh local fallback", (host, ask, local, external) => {
         expect(Object.hasOwn(RESOLVERS, "PLAN_INDEPENDENT_REVIEW")).toBe(true);
-
-        const resolver = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!;
-        const claude = resolver(context("claude"));
-        expectOrder(claude, [
+        const output = RESOLVERS["PLAN_INDEPENDENT_REVIEW"]!(context(host));
+        expectOrder(output, [
             'parax-config.ts" get codex_reviews',
-            "use AskUserQuestion",
-            'parax-codex.ts" run review high',
-            "dispatch one fresh Claude subagent",
-            "SECOND OPINION (Codex):",
+            `parax-agent.ts" --host ${host} preflight`,
+            `use ${ask}`,
+            `parax-agent.ts" --host ${host} run review high`,
+            `dispatch one fresh ${local} subagent`,
+            `SECOND OPINION (${external}):`,
         ]);
-        expect(claude).toContain("CODEX_TIMEOUT_MS=300000");
-        expect(claude).toContain("Use the adapter's `status`:");
-        expect(claude).toContain("`auth_failed` means authentication failed");
-        expect(claude).toContain("`timeout` means the call timed out");
-        expect(claude).toContain("`no_content` means it returned no review text");
-        expect(claude).toContain("Use `reason` and `stderr_tail` for diagnostics");
-        expect(claude).toContain("If there is no adapter JSON, report the original prompt or Bash error");
-        expect(claude).toContain("SECOND OPINION (Claude subagent):");
-        expect(claude).toContain("Keep at most one usable result");
-        expect(claude).toContain("never treat the reviewer's opinion as the user's decision");
-        expect(resolver(context("codex"))).toBe("");
+        expect(output).toContain("CODEX_TIMEOUT_MS=300000");
+        expect(output).toContain("Use the adapter's `status`:");
+        expect(output).toContain("`auth_failed` means authentication failed");
+        expect(output).toContain("`timeout` means the call timed out");
+        expect(output).toContain("`no_content` means it returned no review text");
+        expect(output).toContain("Use `reason` and `stderr_tail` for diagnostics");
+        expect(output).toContain("If there is no adapter JSON, report the original prompt or Bash error");
+        expect(output).toContain(`SECOND OPINION (${local} subagent):`);
+        expect(output).toContain("Keep at most one usable result");
+        expect(output).toContain("never treat the reviewer's opinion as the user's decision");
     });
 
     test("renders the same ordered workflow and semantic fields for both hosts", () => {

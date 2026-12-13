@@ -36,7 +36,9 @@ describe("Codex host runtime layout", () => {
                 `Codex host build failed: ${(build.stderr ?? "").slice(0, 400)}`,
             ).toBe(0);
 
-            expect(existsSync(join(outputRoot, ".agents", "skills", "parax-codex"))).toBe(false);
+            const review = join(outputRoot, ".agents", "skills", "parax-codex", "SKILL.md");
+            expect(existsSync(review)).toBe(true);
+            expect(readFileSync(review, "utf8")).toContain('parax-agent.ts" --host codex preflight');
 
             const runtimeRoot = join(home, ".codex", "parax");
             mkdirSync(runtimeRoot, {recursive: true});

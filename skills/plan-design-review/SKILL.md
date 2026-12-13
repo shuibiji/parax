@@ -43,7 +43,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -71,6 +71,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -89,6 +91,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -718,7 +721,7 @@ no UI scope. Cite the Plan passages, production files, and visible behavior befo
 
 Compare the confirmed scope in this snapshot with `PLAN_SNAPSHOT.approvedMockups`. For affected records, reuse the explicit decision to keep, change Notes, or remove; if it does not settle an affected reference, resolve it under this invocation’s decision rules. If cancellation is unconfirmed or the Plan still conflicts, return the specific conflict to its requirement owner. Do not publish conflicting references or pass them to Case as synchronized.
 
-Apply approved reference changes now using **Merge Approved Mockups** in the Review Section (Claude: read the generated Section named by the Section index; Codex: use the inline heading). Execute only its writer and strictly read the whole final list. Keep unaffected records and valid portions of a screen; keep the exact PNG and direction for Notes-only changes. Never delete a PNG, revoke approval, or restore a removed reference from a directory. With UI, carry this updated snapshot into assessment.
+Apply approved reference changes now using **Merge Approved Mockups** in the Review Section (Claude: read the generated Section named by the Section index; Codex and AGY: use the inline heading). Execute only its writer and strictly read the whole final list. Keep unaffected records and valid portions of a screen; keep the exact PNG and direction for Notes-only changes. Never delete a PNG, revoke approval, or restore a removed reference from a directory. With UI, carry this updated snapshot into assessment.
 
 For no UI scope, say:
 
@@ -759,7 +762,7 @@ AskUserQuestion: "This Plan is {N}/10. The key review targets are {targets}.
 I recommend all seven checks. Do you want that focus, or extra emphasis
 on specific areas?"
 
-Use the shared question format for one tool call. Focus preferences change emphasis,
+Use the shared question format for one tool call. On AGY, use `ask_question` for choices throughout this review. Focus preferences change emphasis,
 not the requirement to execute all seven passes.
 
 STOP until this call returns the user's answer.
@@ -983,7 +986,7 @@ unverified approval.
 
 Run the shared flow separately for every group, with its own A/B/C list, Board or shared fallback, feedback and strict approval receipt. Match its actual `approved_variant` to the retained successful PNG in that group. For one group use its approved choice directly. For multiple groups of the same screen, finish every group first. Reuse the final group named in this round’s feedback; if undecided, settle only that choice in the same feedback conversation (inline: parent Taste). Do not generate again, open another Board, or repeat approval. Retain the selected group’s actual PNG, direction, and constraints under the original screen name.
 
-After the visual choices or text exit, Codex proceeds directly to the seven passes without outside checks. On Claude, offer the standalone check; if declined, continue without a call, result or audit. For an accepted standalone check or the automatic inline check, supply the current complete Plan. Inline also supplies the parent's preflight and actual requirement-stage findings. Use the actual comparison and sources in the passes and, when inline, the parent summary.
+After the visual choices or text exit, offer the standalone text check on every host; if declined, continue without a call, result or audit. For an accepted standalone check or the automatic inline check, supply the current complete Plan. Inline also supplies the parent's preflight and actual requirement-stage findings. Use the actual comparison and sources in the passes and, when inline, the parent summary.
 
 ### Independent Design Checks
 
@@ -996,9 +999,10 @@ conclusions, and checks hierarchy, loading/empty/error/success/partial states, t
 specific design choices, and ambiguity affecting implementation. Ask for issue, impact, severity,
 and correction.
 
-For standalone PDR, offer the check with one AskUserQuestion. If declined, continue to Phase 4 without a call or a check log. If
-accepted, use the standalone review preflight below. When Codex is unavailable, report the reason,
-dispatch neither call, and record source `unavailable` below. PDR inside Autoplan instead uses the automatic branch below.
+For standalone PDR, offer the check with one AskUserQuestion in the shared question format. If declined, continue to Phase 4 without a call or a check log. If
+accepted, use the standalone review preflight below. PDR inside Autoplan instead uses the automatic branch below.
+
+Use a fresh Claude subagent for the local check. Send text reviews only to Codex. The adapter uses `web_search="cached"`. Never try a third agent. Keep image generation and visual comparison on Codex.
 
 ### PDR Inside Autoplan
 
@@ -1006,7 +1010,7 @@ Reuse the parent's retained `codex_reviews` switch and probe result. Do not repe
 question, binary check, or parallel dispatch. Both calls use this repository's read-only boundary and
 the same complete current Plan and design questions above.
 
-1. Dispatch a fresh Claude blind review with the Agent tool and `run_in_background:false`.
+1. Dispatch a fresh Claude blind review using the Agent tool with `run_in_background:false`.
    Give it the complete current Plan and the Claude design questions above, without main-session
    analysis, preceding summaries, or another answer. Wait for its actual return or failure;
    only a complete, non-empty answer is usable.
@@ -1018,10 +1022,10 @@ the same complete current Plan and design questions above.
 ```bash
 printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
-at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high
+at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high
 ```
 
-The adapter uses cached search and allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
+The adapter allows ten minutes. If Bash supports a 720000ms foreground timeout, use it.
 Otherwise start the command in the background and wait for the same call to finish. Read its terminal JSON; only
 `status:"ok"` with non-empty `agent_text` is usable. When Codex is disabled or unavailable, still run
 the blind review and skip the contextual call. A failed, timed-out, empty, or partial answer is not a
@@ -1036,27 +1040,26 @@ For this standalone check only, read the setting before probing or dispatching e
 ```bash
 REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
-  bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+  bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight
 else
-  echo CODEX_DISABLED
+  echo REVIEWS_DISABLED
 fi
 ```
 
-On CODEX_DISABLED or a setting read error, skip both calls, report the reason (including the original
-error if present), and follow the unavailable path through synthesis and audit. Only a successful probe
-with JSON exitCode 0 enables dispatch. A failed probe follows the same unavailable path.
-
-When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
-simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
-Agent call first with `run_in_background:true`, then the Codex Bash call with
-`run_in_background:false`. Both use the current repository root and read-only access. Assign the
-fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and allow 300000ms for the adapter and set the outer Bash timeout to `360000ms`.
+On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason (including the original
+error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
+inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
+report the reason and run only the local check. On exit zero with `status:"ok"`, dispatch both calls in parallel:
+submit the local call first and the external command in the same turn with `run_in_background:false`.
+For the local check use the Agent tool with `run_in_background:true`.
+Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
+and set the outer Bash timeout to `360000ms`.
 
 ```bash
 rc=0
 DESIGN_RESULT=$(printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
-at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high) || rc=$?
+at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high) || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
@@ -1067,11 +1070,11 @@ printf 'CODEX SAYS:\n'
 printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 ```
 
-Wait for the Agent's native completion notification; its launch receipt is not a check result.
+Wait for the local subagent's final answer; its launch receipt is not a check result.
 Use only the final quoted answer under `CODEX SAYS:` from a successful call. Other output is diagnostic;
 without a quoted answer, no Codex opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
-and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
+and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
 it as a single voice. Failures of these calls do not block the main review.
@@ -1086,7 +1089,7 @@ missing voice or an unanswered check is not consensus or a pass:
 ```text
 INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
 
-Check                                         Claude  Codex  Consensus
+Check                                         Local   External  Consensus
 App/service/screen purpose clear above the fold —       —      —
 One strong visual anchor                      —       —      —
 Scannable by headlines only                    —       —      —
@@ -1153,7 +1156,7 @@ At Phase 1, read the entire Section but execute only its Phase 1 route. Full exe
 ## Section self-check
 
 After the Section's Handoff, confirm that Claude read the generated `sections/review-sections.md`
-pointed to by the index, or Codex fully executed the same inline Section. Verify Phase 4–6 ran in
+pointed to by the index, or that Codex or AGY executed the same inline Section. Verify Phase 4–6 ran in
 order; every pass has current evidence, Passes 1–6 have initial/final scores and Pass 7 has resolved/deferred counts; each finding had its own question;
 applicable TODO decisions finished inside the corresponding pass; and the post-pass ran only once
 after all seven passes. Accepted changes must be in the same business revision. The business Plan

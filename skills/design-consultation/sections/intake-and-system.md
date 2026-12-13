@@ -150,8 +150,8 @@ choice. Reuse the selected snapshot and already gathered preferences. Name the a
 and exact target. Do not create a revision during intake or proposal.
 
 If the project is empty and its purpose unclear, suggest `/parax:plan` first or let the user continue.
-Now check only the image capability used by Design Setup: on Claude use `command -v codex`; on Codex
-check the built-in `$imagegen` skill. Retain the result without generating. Obtain browser status once:
+Now check only the image capability used by Design Setup: Run `command -v codex` and retain its result for image generation.
+Do not generate images yet. Obtain browser status once:
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-browser.ts" status

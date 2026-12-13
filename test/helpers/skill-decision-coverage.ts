@@ -306,7 +306,19 @@ const NON_ROUTE_DECISION_COVERAGE: readonly DecisionCoverage[] = [
     ),
     missing(
         "planning-host:codex",
-        "The approved five-scenario standalone Plan Review suite exercises the Claude host runner boundaries; the free generated-product contract covers the Codex-host downgrade without adding another paid scenario.",
+        "Generated commands select Claude on Codex, but the planning scenarios do not exercise the Codex host runner.",
+    ),
+    missing(
+        "planning-host:agy",
+        "Generated commands select Codex on AGY, but the planning scenarios do not exercise the AGY host runner.",
+    ),
+    missing(
+        "planning-source:claude-only",
+        "The Codex planning protocol names Claude as the sole usable reviewer, but no host run observes this result.",
+    ),
+    missing(
+        "planning-source:claude+subagent",
+        "No Codex planning run observes both a usable local blind pass and a contextual Claude result.",
     ),
     covered(
         "planning-source:codex+subagent",

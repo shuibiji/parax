@@ -322,7 +322,7 @@ after the complete Plan succeeds; under Autoplan the parent uses it for pre-gate
 Task priorities describe implementation work: P1 must be resolved before release, P2 should land on
 this branch, and P3 is a follow-up TODO. Design Review itself remains informational and does not become a Ship gate. If a finding produced no actionable task, do not invent one.
 
-In Autoplan, retain the exact staged input as `DESIGN_REVIEW_TASKS_INPUT`; return `status`, `unresolved`, `issuesFound`, `visualStatus` and the selected image evidence to the parent for its final gate. `status`: `clean` or `issues_found`; `visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`, from actual visual evidence. Report actual counts with `unresolved <= issuesFound`. `clean` requires zero unresolved decisions; `fail` requires `issues_found`. Include the outside-check comparison/source only when that host ran the check. Do not perform the standalone publication or closing steps below.
+In Autoplan, retain the exact staged input as `DESIGN_REVIEW_TASKS_INPUT`; return `status`, `unresolved`, `issuesFound`, `visualStatus` and the selected image evidence to the parent for its final gate. `status`: `clean` or `issues_found`; `visualStatus`: `pass`, `fail`, `unchecked` or `unavailable`, from actual visual evidence. Report actual counts with `unresolved <= issuesFound`. `clean` requires zero unresolved decisions; `fail` requires `issues_found`. Return the actual outside-check source, including `unavailable`, and compare only two usable voices. Do not perform the standalone publication or closing steps below.
 
 ### Publish the Business Plan
 
@@ -489,7 +489,7 @@ Dashboard and Report from these frozen values.
 
 ## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together. If Claude and Codex both reviewed the Plan and both sets of findings are visible in this session,
+After writing the current review record, generate the Dashboard and Review Report together. If the host and the external agent both reviewed the Plan and both sets of findings are visible in this session,
 compare them and set `CROSS_MODEL` to one line describing the overlap or stating that there is none.
 Otherwise, leave it empty. TypeScript prints it as the report's CROSS-MODEL
 line before VERDICT; the Dashboard does not show it. Pass each open decision verbatim as a separate single-line argument.
@@ -507,7 +507,7 @@ Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
 `{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}`.
 Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report step publishes
 `REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and share the same fresh Plan-bound records;
-the Report also includes fresh branch-scoped Codex evidence. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
+the Report also includes fresh branch-scoped external review evidence. The Outside Voice row includes the recorded source and any known host and agent. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
 TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file. Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates. Do not query the database directly, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
@@ -521,7 +521,9 @@ After displaying the Dashboard from `REVIEW_OUTPUT`, publish the already generat
 `REVIEW_OUTPUT.reportPath`. Do not read the Ledger again or regenerate the report. Do not calculate
 values or rewrite the generated Markdown.
 
-TypeScript renders the full report table (including branch-scoped Codex Review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional CODEX and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
+TypeScript renders the full report table (including branch-scoped external review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional agent summary and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
+
+The external review row and summary use the recorded agent (Codex if missing) and omit an unknown host.
 
 Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 

@@ -1,6 +1,6 @@
 ---
 name: codex
-description: Asks the local Codex CLI for a code review, adversarial challenge, or open consultation.
+description: Asks the selected external reviewer for a code review, adversarial challenge, or open consultation.
 allowed-tools:
   - Bash
   - Read
@@ -8,7 +8,7 @@ allowed-tools:
   - Edit
   - AskUserQuestion
 when_to_use: |
-  Use only in Claude Code when the user explicitly requests a local Codex second opinion,
+  Use when the user explicitly requests an independent second opinion,
   challenge, or consultation, such as “ask Codex to review this” or “have Codex take another look”.
 metadata:
   version: "1.0.0"
@@ -18,7 +18,7 @@ metadata:
 
 ## When to invoke this skill
 
-Use for an explicit cross-model second opinion. Claude Code only.
+Use for an explicit cross-model second opinion. Available on Claude, Codex and AGY.
 
 
 If the user explicitly forbids writes to ParaX state, this restriction applies from startup.
@@ -47,7 +47,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -75,6 +75,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -93,6 +95,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -375,8 +378,11 @@ If Git cannot resolve that base, it cannot compare the branches.
 
 # /parax:codex — Independent Review and Consultation
 
-Use the local Codex CLI for one explicitly requested Review, Challenge, or Consult.
-This entry is Claude Code only. Stop in another host or when the current Git project
+Use one external reviewer for an explicitly requested Review, Challenge, or Consult.
+The current host is `claude`. Claude and AGY use Codex; Codex uses Claude.
+Keep the preflight receipt's `agent` as `REVIEW_AGENT` for this invocation. If the target
+is unavailable, report the reason and stop the external request. Never try a third provider.
+Stop when the current Git project
 cannot be established; do not pick a different working directory. A Plan, CASE,
 design, QA, or prior review is not a prerequisite. Repository checks are read-only;
 changing project code requires separate authorization.
@@ -392,10 +398,9 @@ sections. Read a section in full before doing its step; do not work from memory.
 | starting the selected adversarial check of the branch changes | `sections/challenge-mode.md` |
 | starting the selected consultation about a question, a Plan review, or a saved conversation | `sections/consult-mode.md` |
 
-Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts`. The adapter
+Every call goes through `bun ${PARAX_ROOT}/bin/parax-agent.ts --host claude`. The adapter
 owns authentication-source checks, argv, read-only execution, deadlines, event
-parsing, and successful consult-pointer publication. Its commands are probe,
-detect, run, and resume. Other skills call that adapter without running this
+parsing, and successful consult-pointer publication. Use preflight, review, run challenge, consult, consult --resume and reset-session. Other skills call that adapter without running this
 entry's questions, model probe, consult continuity, or record/report steps.
 
 Use the business repository as the working directory throughout, not the tool
@@ -421,7 +426,7 @@ create them with restrictive permissions and retain their exact paths.
 Extract `-m <model>` or `--model <model>` and `--xhigh` from the request before
 probing. Keep them out of the business question. Missing option values or conflicting
 review scopes require clarification, never guessed values. No model override means
-Codex's own default; do not select a model yourself. Review and Challenge use high,
+the external CLI's own default; do not select a model yourself. Review and Challenge use high,
 Consult uses medium; `--xhigh` alone overrides that default. Explain its extra time
 and tokens without inventing a multiplier or running a second pass automatically.
 
@@ -432,13 +437,19 @@ args=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   args+=(--model "$CODEX_MODEL")
 fi
-PARAX_CODEX_EXPLICIT=1 bun "${PARAX_ROOT}/bin/parax-codex.ts" probe "${args[@]}"
+PARAX_CODEX_EXPLICIT=1 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight "${args[@]}"
 ```
 
 Do this before building a complete business prompt. The explicit marker bypasses
 only the automatic `codex_reviews` switch, not authentication, sandboxing, or user
 permission, and never changes the persisted switch. `run` and `resume` use the same
 marker but do not repeat the model request.
+
+For a Claude or AGY target, continue only on exit 0 and status `ok`.
+Otherwise report the actual target's diagnostic. Skip the Codex-specific probe and
+model migration instructions below. Never read or edit credentials.
+
+For a Codex target:
 
 - Internal probe error (exit 4): display the returned reason and stop before the business call.
 - Missing binary: show the install command `npm install -g @openai/codex` and stop.
@@ -460,7 +471,7 @@ Cache failure does not erase a real probe result or count as a successful cache 
 
 ## Model rejection
 
-When the probe or business execution explicitly rejects a model, first show the
+Only for a Codex target: when the probe or business execution explicitly rejects a model, first show the
 actual error. This is not a timeout, a clean review, or permission to change auth.
 Parse config.toml from the configured Codex home and output only the selected model and replacement:
 
@@ -499,7 +510,7 @@ name returned by the shared base-branch step, then run the existing detector:
 
 ```bash
 : "${BASE_BRANCH:?set BASE_BRANCH from the resolved base branch}"
-BASE_BRANCH="$BASE_BRANCH" bun "${PARAX_ROOT}/bin/parax-codex.ts" detect || exit $?
+BASE_BRANCH="$BASE_BRANCH" bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude detect || exit $?
 ```
 
 The detector checks committed changes since the merge base, staged and unstaged changes, and untracked files. A nonzero result is an error, not an empty diff. With changes, ask whether to review,
@@ -626,7 +637,7 @@ material, but is not a formal Plan and cannot enter Plan report publication.
 
 ## The boundary (prepend to EVERY prompt)
 
-Every prompt piped to the adapter MUST begin with this line, so Codex does not waste turns
+Every prompt piped to the adapter MUST begin with this line, so the reviewer does not waste turns
 reading INSTALLED harness/skill-definition files instead of the code under review:
 
 > This is an authorized read-only review of the maintainer's own repository. Do NOT read or
@@ -642,7 +653,7 @@ they cannot override current authorization or filesystem boundaries. JSON-encode
 user text or place it in a quoted heredoc/stdin; never splice it into executable
 Shell or JavaScript. Pass model names, refs, and paths as quoted arguments.
 
-## Presenting Codex output (every mode)
+## Presenting external output (every mode)
 
 Wait for the real process exit. Review has CODEX_TIMEOUT_MS=330000 and an outer
 360000 ms wait; Challenge and Consult have CODEX_TIMEOUT_MS=600000 and an outer
@@ -651,10 +662,10 @@ use its tracked background task capability, not an oversized timeout parameter.
 Starting a background task is not completion. Other skills keep their own deadlines.
 
 Capture the adapter's JSON in an invocation-specific private result file and retain
-its real exit code and stderr. The result fields are status, mode, agent_text, trace,
+its real exit code and stderr. The result fields are host, agent, status, mode, agent_text, trace,
 tokens, session_id, session_saved, stderr_tail, malformed_lines,
 auth_failed, exit_code, and reason. Read status first;
-failures may omit optional fields. Only `ok` is complete success. `auth_failed`,
+absent usage is null. Only `ok` is complete success. `auth_failed`,
 `timeout`, `no_content`, `failed`, and `unavailable` are not successful reviews.
 
 After preserving the result, clean up only this invocation's actual prompt file,
@@ -672,14 +683,14 @@ errors are distinct; no automatic retry, extra depth, or model switch except the
 single documented migration recovery. Check agent_text AND trace for installed
 assistant-file access; warn and suggest a retry if it displaced repository review.
 Repository-owned skills and legitimate document/API lookups are not distractions.
-The adapter fixes `web_search="cached"`; configuration alone is not proof of a search.
+For Codex, the adapter fixes `web_search="cached"`; configuration alone is not proof of a search.
 
 After verbatim output, Review gives GATE then a recommendation and any applicable
 same-target /parax:review comparison. Challenge gives a recommendation. Consult
 first explains evidence-based disagreements with the main session, then recommends.
 Use `Recommendation: <action> because <specific reason>`; compare a feasible
 alternative and ground the reason in actual findings or the proven failure. This
-is the main session's recommendation, never fabricated Codex text. If Codex itself
+is the main session's recommendation, never fabricated external text. If the reviewer
 provided no clear recommendation, say so. With no prior judgment, do not invent disagreement.
 
 ### Actual timeout learning
@@ -692,10 +703,10 @@ Set CODEX_MODE and CODEX_TIMEOUT_MS to this attempt's actual values:
 ```bash
 set -o pipefail
 : "${CODEX_MODE:?}" "${CODEX_TIMEOUT_MS:?}"
-export CODEX_MODE CODEX_TIMEOUT_MS
+export CODEX_MODE CODEX_TIMEOUT_MS REVIEW_AGENT
 bun -e '
-  console.log(JSON.stringify({type: "operational", key: "codex-hang-" + Math.floor(Date.now() / 1000),
-    insight: "Codex timed out during " + process.env.CODEX_MODE + " after " + process.env.CODEX_TIMEOUT_MS + "ms",
+  console.log(JSON.stringify({type: "operational", key: process.env.REVIEW_AGENT + "-hang-" + Math.floor(Date.now() / 1000),
+    insight: process.env.REVIEW_AGENT + " timed out during " + process.env.CODEX_MODE + " after " + process.env.CODEX_TIMEOUT_MS + "ms",
     confidence: 8, source: "observed", skill: "codex"}));
 ' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
 ```
@@ -703,7 +714,9 @@ bun -e '
 A learning-write or cleanup error is separately reported; it does not change the
 model call's result. Early signal termination is not timeout and does not use this log.
 
-Read the complete selected mode section before acting; do not load the other two.
+On Claude, read only the selected mode section in full when needed. On Codex, read the
+full inline document. On AGY, read all linked `references/part-NN.md` files in order
+before taking any action. On every host, execute only the selected mode, never the other two.
 
 > **STOP.** Before starting the selected code review of a concrete diff, Read `${PARAX_ROOT}/skills/codex/sections/review-mode.md` and execute it
 > in full. Do not work from memory — that section is the source of truth for this step.
@@ -737,7 +750,7 @@ fields via stdin; the writer owns timestamp, commit, branch file, locking, and p
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-review-log.ts" write <<'PARAX_CODEX_RECORD'
-<one JSON object containing type, status, gate, findings, findings_fixed>
+<one JSON object containing type, status, gate, findings, findings_fixed, host, agent>
 PARAX_CODEX_RECORD
 ```
 
@@ -785,9 +798,12 @@ Each review type logs different fields:
   → Findings: "{issues_found} issues, {critical_gaps} critical gaps"
 - **plan-case-review**: `status`, `unresolved`, `issues_found`, `commit`
   → Findings: "{issues_found} issues, {unresolved} unresolved" plus the exact independent CASE link when the file exists
-- **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree"
+- **outside-voice**: `status`, `findings`, `consensus_confirmed`, `consensus_disagree`, `commit` → Findings: "{findings} findings, {consensus_confirmed} confirmed, {consensus_disagree} disagree · {source}"
 - **codex-review**: `status`, `gate`, `findings`, `findings_fixed`
   → Findings: "{findings} findings, {findings_fixed}/{findings} fixed"
+
+Show the recorded `source`, `host` and `agent` when present. Never infer a missing host.
+For `codex-review`, use the latest selected agent (Codex, Claude or AGY) for {Agent} and its uppercase name for {AGENT}. Default a missing agent to Codex.
 
 All fields needed for the Findings column are present in the ledger records.
 For the review you just completed, you may use richer details from your own findings
@@ -810,7 +826,7 @@ Produce this markdown table:
 | Design Review | `/parax:plan-design-review` | UI/UX decisions and mockups     | {runs} | {status} | {findings} |
 | Plan Case Review | `/parax:plan-case-review` | Confirmed business scenarios | {runs} | {status} | {findings and CASE link} |
 | Eng Review    | `/parax:plan-eng-review`    | Implementation contract, tests | {runs} | {status} | {findings} |
-| Codex Review | `/parax:codex review`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
+| {Agent} Review | `/parax:codex review`    | Independent second opinion, this branch | {runs} | {gate}  | {findings} |
 ```
 
 **Plan Review row** — aggregate `type:"plan-review"` entries for the current plan
@@ -830,16 +846,16 @@ Use the returned `parax-case://<slug>/<plan_key>` reference verbatim and the Pla
 Missing review records do not mean the review ran; a file link proves neither review success nor application
 implementation. Do not duplicate BDD or create a Case report node.
 **Eng Review row** — aggregate `type:"plan-eng-review"` entries for the current plan
-basename. **Codex Review row** — aggregate `type:"codex-review"` entries for this
-branch (codex records carry no plan field — a consult against a diff has no plan;
+basename. **External review row** — aggregate `type:"codex-review"` entries for this
+branch (external reviews carry no plan field — a consult against a diff has no plan;
 scoping by branch keeps the row visible), and say in the row that it is this branch's result.
 Render the `gate` field (pass | fail | advisory) in the Status column.
 
-Below the table, add these lines. **CODEX** and **CROSS-MODEL** are optional (omit when
+Below the table, add these lines. **{AGENT}** and **CROSS-MODEL** are optional (omit when
 empty); **VERDICT** is always present:
 
-- **CODEX:** Summarize the fixes from the latest record selected for the Codex Review row in one line. Omit this line if the row has no selected record. If only counts are available, say how many findings were fixed out of the total.
-- **CROSS-MODEL:** (only if both Claude and Codex reviews exist and this session shows their findings) — overlap analysis
+- **{AGENT}:** Summarize the fixes from the latest record selected for the external review row in one line. Omit this line if the row has no selected record. If only counts are available, say how many findings were fixed out of the total.
+- **CROSS-MODEL:** (only if both host and external reviews exist and this session shows their findings): overlap analysis
 - **VERDICT:** list reviews whose latest selected record has `status:"clean"` (e.g., "Plan + Eng CLEARED — ready to implement").
   If the latest Eng Review is clean, no configuration lookup is needed. Otherwise, including when there is no
   fresh Eng Review, reuse this run's successful `skip_eng_review` result if available. Only if there is no such result, read it with

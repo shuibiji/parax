@@ -61,13 +61,13 @@ describe("explicit full-review override", () => {
 describe("Codex review switch", () => {
     test("gates both Codex passes", () => {
         expect(output).toContain("gates Pass 2 AND Pass 3");
-        expect(output).toMatch(/skip BOTH Codex passes/);
+        expect(output).toContain("`disabled` → skip external calls. Pass 1 remains the only outside review.");
     });
 
     test("keeps the Claude pass as a single-voice fallback", () => {
         expect(output).toContain("Pass 1 remains the only outside review.");
         const text = output.replace(/\s+/g, " ");
-        expect(text).toContain("If the switch read fails, report its diagnostic, skip the probe and both Codex passes, and continue with Claude.");
+        expect(text).toContain("If the switch read fails, report its diagnostic, skip the probe and external calls, and continue with Claude.");
         expect(text).toContain("Probe only after a successful `enabled` read");
         expect(text).toContain("For an unusable result, report the actual exit status and the returned reason or relevant diagnostic");
     });

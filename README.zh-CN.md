@@ -131,7 +131,7 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 | `/parax:bdd` | 使用 Given/When/Then 编写行为场景 |
 | `/parax:tdd` | 执行 RED → GREEN → REFACTOR |
 | `/parax:checklists` | 让实现和评审共用同一套工程标准 |
-| `/parax:codex` | 请求 Codex 做评审、挑战或咨询 |
+| `/parax:codex` | 请当前宿主的外部评审方做评审、对抗检查或咨询 |
 | `/parax:context-save` | 保存一份精简的项目工作进度 |
 | `/parax:context-restore` | 恢复进度、决定和下一步 |
 | `/parax:learn` | 搜索、汇总、导出或整理项目经验 |
@@ -153,20 +153,21 @@ Ship 会检查产物、测试、仓库状态、提交和远端结果。只有这
 
 | 宿主 | 安装数量 | 使用方式 |
 |---|---:|---|
-| Claude Code | 29 个 Skill | 通过 `parax@skills-dir` 安装完整集合，使用 `/parax:plan`、`/parax:review` 等 `/parax:*` 名称 |
-| Codex | 28 个 Skill | 在 `$CODEX_HOME/skills` 下提供顶层 `$parax-*` 链接；只不安装会在 Codex 内再次调用 Codex 的 `codex` |
+| Claude Code | 29 个 Skill | 用 `/parax:<name>`，如 `/parax:plan`，通过 `~/.claude/skills/parax/` 下的 `parax@skills-dir` 插件发现 |
+| Codex | 29 个 Skill | 用 `$parax-<name>`，如 `$parax-plan`，通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 |
+| Antigravity | 29 个 Skill | 用 `/parax-<name>`，如 `/parax-plan`，从 `~/.gemini/config/plugins/parax/skills/parax-*` 加载 |
 
-在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`。不带参数时，先显示五项公开全局设置的当前值和来源；如果在 Git 仓库里，还会显示当前项目的分支策略。选好要改的内容后才会保存。在终端里用 `parax config` 管理全局设置。
+在 Claude Code 会话里用 `/parax:config`，在 Codex 会话里用 `$parax-config`，在 Antigravity（AGY）会话里用 `/parax-config`。不带参数时，先显示五项公开全局设置的当前值和来源；如果在 Git 仓库里，还会显示当前项目的分支策略。选好要改的内容后才会保存。在终端里用 `parax config` 管理全局设置。
 
-两个宿主都可以直接带参数调用，跳过菜单。例如，`/parax:config list` 列出全部六项全局设置，`$parax-config branch configure {"base_branch":"trunk"}` 把当前项目的基础分支设为 `trunk`。
+三个宿主都可以直接带参数调用，跳过菜单。例如，`/parax:config list` 列出全部六项全局设置，`$parax-config branch configure {"base_branch":"trunk"}` 把当前项目的基础分支设为 `trunk`。
 
-Codex 现在可以使用 `$parax-careful`、`$parax-freeze` 和 `$parax-unfreeze`。Setup 会把这些安全 Skill 需要的用户级 Hook 安装到 `$CODEX_HOME/hooks.json`。Codex 只少 `$parax-codex`，因为它的用途是在另一个宿主里请求 Codex。Codex 无法取得外部 Claude 评审时，ParaX 会完成一轮完整的单宿主评审，并明确标记跨模型评审不可用；不会再起一个本地 Codex 冒充第二种模型。
+需要独立意见时，Claude Code 的 `/parax:codex` 和 Antigravity 的 `/parax-codex` 默认请 Codex 复核，Codex 的 `$parax-codex` 默认请 Claude 复核。目标不可用时，这个 Skill 会说明原因并停止，不再尝试第三家。
 
 ## 安装
 
 ### 环境要求
 
-`Git` · `Bun 1.3.8+` · 使用自动检测时，需已安装 Claude Code 或 Codex CLI
+`Git` · `Bun 1.3.8+` · 自动检测要求本机已安装 Claude Code、Codex、Antigravity 中至少一家的 CLI
 
 发布版安装脚本会在 Bun 缺失或版本过低时自动安装所需版本。
 
@@ -204,22 +205,26 @@ git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.t
 
 从源码安装后，在源码目录中用 `bun bin/parax.ts` 代替下文命令中的 `parax`。例如，用 `bun setup.ts --host claude` 选择 Claude Code，用 `bun bin/parax.ts upgrade` 从 Git 上游升级。
 
-Setup 直接安装，不弹出菜单。默认的 `--host auto` 只为本机已安装的宿主配置 ParaX。如果两个宿主都没找到，安装会报错退出，不会默认选择 Claude Code。用 `--host claude`、`--host codex` 或 `--host both` 指定宿主后，即使本机缺少对应的 CLI，也会安装所选的集成。例如，要安装两个宿主的集成：
+Setup 直接安装，不弹出菜单。默认的 `--host auto` 只为本机已安装的宿主配置 ParaX。若 `claude`、`codex`、`agy` 三个宿主命令都没找到，安装会报错退出，不会默认选择 Claude Code。
+
+用 `--host claude`、`--host codex` 或 `--host agy` 选择一家，`--host both` 选择 Claude Code 和 Codex，`--host all` 选择全部三家。显式指定后，即使缺少对应的 CLI，也会安装所选的集成。例如：
 
 ```bash
 parax setup --host both
+parax setup --host agy
+parax setup --host all
 ```
 
-加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。Setup 不会下载 Codex CLI；如果要在其他宿主里请 Codex 复核，可以单独安装 Codex CLI。
+加上 `--quiet` 可隐藏安装过程日志。常规安装还会检查 Playwright Chromium，需要时自动补装。宿主 CLI 由你单独安装，Setup 只检查是否装好。
 
-五项公开设置都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config` 查看或修改这些设置。
+五项公开设置都有内置默认值，安装时不会写入 ParaX 偏好配置文件。安装后可在终端用 `parax config`、在 Claude Code 里用 `/parax:config`、在 Codex 里用 `$parax-config`、在 Antigravity 里用 `/parax-config` 查看或修改这些设置。
 
 | 设置 | 默认值 |
 |---|---|
 | 分支创建方式 | 每次询问完整分支名 |
 | 自动检查更新 | 开启 |
-| Codex 自动外部复核 | 启用 |
-| Claude API 中断恢复 | 开启 |
+| 自动外部复核（`codex_reviews`） | 启用 |
+| API 中断恢复（`claude_api_recovery`） | 开启 |
 | 跳过手动工程评审建议（`skip_eng_review`） | 关闭 |
 
 将 `skip_eng_review` 设为 `true` 后，手动流程会略过工程评审建议。Dashboard 会将工程评审标为 `SKIPPED (global)`，其余条件满足时即可放行。跳过评审不会生成通过记录。你仍可主动要求工程评审，Autoplan 的流程也保持不变。
@@ -236,13 +241,21 @@ ParaX 的终端提示和菜单固定使用英文。这个变化只影响终端�
 
 `main`、`master`、`develop`、`developer`、`uat` 和 `test` 按完整名称保护；检测出的基础分支和项目配置的保护项会加入这份列表。保护 `test` 不会连带保护 `test/login`。ParaX 在报告名称可用前会直接查询真实远端；网络、权限或远端异常只会得到“无法确认”，并阻止自动创建分支或继续 Ship，不会被当成“远端不存在”。
 
-Claude Code 使用本地插件 `parax@skills-dir`，并保持本 README 使用的 `/parax:*` 调用方式。Codex 的已安装 Runtime 位于 `~/.codex/parax`，生成后的 Skill 保存在 `~/.codex/parax/codex-skills/parax-*`。每个 Skill 再通过 `$CODEX_HOME/skills/parax-*` 中的顶层链接提供给 Codex（默认路径是 `~/.codex/skills/parax-*`），调用名称为 `$parax-plan`、`$parax-review`、`$parax-ship` 等 `$parax-*`。Setup 只创建已选择的宿主集成；Codex 不使用 ParaX marketplace 或 plugin 注册。
+### Skill 发现路径与原生 Hook
 
-安装 Codex 集成时，Setup 会把 Careful 和 Freeze 需要的条目合并进 `$CODEX_HOME/hooks.json`，不会覆盖其他 Hook。重复运行 Setup 只更新 ParaX 自己的那一组，不会越装越多；Uninstall 也只移除这一组。Codex 会要求用户审核并信任新增或变更的非托管 Hook，因此 Setup 完成后需要打开 `/hooks`，确认并信任 ParaX 的定义，再依赖这些安全 Skill。
+Claude Code 从 `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/` 加载 `parax@skills-dir` 插件。该链接指向 `~/.parax/runtime` 下的插件目录。
+
+Codex 通过 `$CODEX_HOME/skills/parax-*` 顶层链接发现 `$parax-*`。默认情况下，链接位于 `~/.codex/skills/parax-*`，指向 `~/.codex/parax/codex-skills/parax-*`，无需注册 marketplace 或 plugin。
+
+Setup 在 `$CODEX_HOME/hooks.json` 中合并 ParaX 的 9 条命令，覆盖 8 种事件，用于 `$parax-careful`、`$parax-freeze`、`$parax-unfreeze`、答复缺漏时的提问回退和中断诊断。重复安装只更新这些条目，保留其他 Hook。Doctor 检查登记情况，新增或变更的定义还需在 `/hooks` 中审核并信任。
+
+Antigravity 从 `~/.gemini/config/plugins/parax/` 加载插件。可用绝对路径 `GEMINI_HOME` 替换 `~/.gemini`。运行时位于 `~/.parax/agy-runtime`。插件的 `hooks.json` 定义四组原生 Hook：Careful 和 Freeze（`PreToolUse`）、提问回退（`PostToolUse`）、中断恢复（`Stop` 和 `SessionStart`）。已禁用的插件在重新安装后仍保持禁用。
 
 ### Skill 路由
 
-生成后的 Skill 启动时，前言会先检查所选宿主的全局指令文件，再检查项目指令文件：
+Antigravity 使用插件自带的 `rules/AGENTS.md`，Setup 不改写 `~/.gemini/GEMINI.md`。禁用或卸载插件后，这些路由规则随之停用。
+
+Claude Code 和 Codex 的 Skill 前言会先检查全局指令文件，再检查项目指令文件：
 
 | 宿主 | 全局文件 | 项目文件 |
 |---|---|---|
@@ -271,9 +284,9 @@ Codex：
 parax config set routing_declined false
 ```
 
-### Claude API 中断恢复
+### API 中断恢复
 
-这个功能只支持 Claude Code，新安装默认开启。重复运行 Setup 会保留你已有的选择。可随时用 `parax config` 切换这个选项，`/parax:*` 的用法保持不变：
+Claude API 中断恢复：新安装默认开启。三个宿主共用 `claude_api_recovery` 开关。重复运行 Setup 会保留你的选择。
 
 ```bash
 parax config set claude_api_recovery true
@@ -284,17 +297,21 @@ Claude Code 会先完成自己的 API 重试。如果正在执行 ParaX Skill �
 
 `Waiting for API response` 本身不会触发恢复。如果 Claude 一直卡住，连 `StopFailure` 都没有发出，这一版无法发现中断，需要手动恢复会话。恢复结果会写回原 Claude 会话记录；如果原终端没有刷新，重新打开或恢复该会话即可查看。可以运行 `parax recovery status` 查看本地状态，或用 `parax recovery cancel <session-id>` 取消待执行的恢复。
 
+Codex 记录瞬时错误供诊断，不会自动启动续跑。用 `parax recovery --host codex status` 查看记录，用 `parax recovery --host codex cancel <session-id>` 取消对该会话的跟踪。
+
+Antigravity 的 `Stop` 收到可恢复的瞬时错误时，可在活跃的 ParaX 主会话中就地续跑一次。子会话、等待答复或正在续跑的回合都跳过。
+
 ## 升级
 
 ```bash
 parax upgrade
 ```
 
-在 Claude Code 中使用 `/parax:upgrade`；在 Codex 中使用 `$parax-upgrade`。
+在 Claude Code 中使用 `/parax:upgrade`，在 Codex 中使用 `$parax-upgrade`，在 Antigravity 中使用 `/parax-upgrade`。
 
 对于发布版安装，有更新时，`parax upgrade` 会升级到最新发布版；无参升级不会降级。用 `parax upgrade --version <X.Y.Z>` 可切换到指定版本，包括回退到旧版。Git 源码安装要求工作树干净，且只接受上游分支的快进更新。
 
-修复所选宿主前，ParaX 会先备份已安装的 Runtime；Repair 失败时恢复旧 Runtime，并以错误状态退出。升级 Codex 时会重新生成并安装 `$parax-*` Skill，更新它们的顶层链接，只清理能够证明归 ParaX 所有的旧版注册。
+修复所选宿主前，ParaX 会先备份已安装的 Runtime；Repair 失败时恢复旧 Runtime，并以错误状态退出。升级 Codex 时会重新生成并安装 `$parax-*` Skill，更新它们的顶层链接，只清理能够证明归 ParaX 所有的旧版注册。升级 Antigravity 时会同时更新运行时和插件。
 
 ## 卸载
 
@@ -309,7 +326,7 @@ parax uninstall
 
 Uninstall 只删除能够证明归 ParaX 所有的目录、Skill 链接和 Hook 条目；不属于 ParaX 的 Hook、同名 Skill、marketplace 或 plugin 都会保留。
 
-卸载会删除 `~/.parax/install` 和 ParaX 自己的启动器，即使指定 `--keep-state` 也会清理这两处。共享的 Bun 和 Git 源码目录都会保留。
+用 `parax uninstall --host agy` 只移除受管的 Antigravity 插件和运行时，保留其他宿主与共享状态。完整卸载会删除 `~/.parax/install` 和 ParaX 自己的启动器，即使指定 `--keep-state` 也会清理这两处。共享的 Bun 和 Git 源码目录都会保留。
 
 ## 检查与修复
 

@@ -129,8 +129,8 @@ describe("repeatability mutation guards", () => {
         );
         expectMutationFailure(
             "lib/routing-write.ts",
-            "    if (existing !== null && existing.includes(ROUTING_HEADING)) {",
-            "        if (false) {",
+            "    if (missing !== null) {",
+            "    if (false) {",
             ["test/routing-write.test.ts"],
         );
         expectMutationFailure(

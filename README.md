@@ -131,7 +131,7 @@ Not sure where to start?
 | `/parax:bdd` | Applies Given/When/Then scenario-writing rules |
 | `/parax:tdd` | Applies RED → GREEN → REFACTOR discipline |
 | `/parax:checklists` | Uses shared engineering standards during implementation and review |
-| `/parax:codex` | Requests a Codex review, challenge, or consultation |
+| `/parax:codex` | Requests a review, challenge, or consultation from the host's external reviewer |
 | `/parax:context-save` | Saves a compact project checkpoint |
 | `/parax:context-restore` | Restores a checkpoint, decisions, and next steps |
 | `/parax:learn` | Searches, summarizes, exports, or prunes project learnings |
@@ -153,20 +153,21 @@ Not sure where to start?
 
 | Host | Installed set | How Skills are exposed |
 |---|---:|---|
-| Claude Code | 29 Skills | Full Skill set through `parax@skills-dir`; invoke as `/parax:plan`, `/parax:review`, and the other `/parax:*` names |
-| Codex | 28 Skills | Top-level `$parax-*` links under `$CODEX_HOME/skills`; excludes only `codex`, which would call Codex from inside Codex |
+| Claude Code | 29 Skills | `/parax:<name>`, e.g. `/parax:plan`, via `parax@skills-dir` in `~/.claude/skills/parax/` |
+| Codex | 29 Skills | `$parax-<name>`, e.g. `$parax-plan`, via links in `$CODEX_HOME/skills/parax-*` |
+| Antigravity | 29 Skills | `/parax-<name>`, e.g. `/parax-plan`, via `~/.gemini/config/plugins/parax/skills/parax-*` |
 
-In Claude Code, use `/parax:config`; in Codex, use `$parax-config`. With no arguments, the Skill shows the five public global settings and their sources, plus the branch policy if you're in a Git repository. It waits for your choice before changing anything. In a terminal, use `parax config` for global settings.
+Use `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity (AGY). With no arguments, the Skill shows the five public global settings and their sources, plus the branch policy if you're in a Git repository. It waits for your choice before changing anything. In a terminal, use `parax config` for global settings.
 
-To skip the menu, pass arguments in the session: `/parax:config list` shows all six global settings, and `$parax-config branch configure {"base_branch":"trunk"}` sets the base branch for the current project. Both hosts accept the same arguments.
+To skip the menu, pass arguments in the session: `/parax:config list` shows all six global settings, and `$parax-config branch configure {"base_branch":"trunk"}` sets the base branch for the current project. All three hosts accept the same arguments.
 
-Codex includes `$parax-careful`, `$parax-freeze`, and `$parax-unfreeze`. Setup installs their user-level lifecycle Hooks in `$CODEX_HOME/hooks.json`. The only omitted Skill is `$parax-codex`, because its job is to request Codex from another host. When Codex cannot obtain an external Claude review, ParaX completes the full single-host review and marks cross-model review unavailable. It never substitutes a second local Codex process and calls it another model.
+For an explicit second opinion, `/parax:codex` and `/parax-codex` ask Codex by default. In Codex, `$parax-codex` asks Claude. If the reviewer is unavailable, the Skill reports the reason and stops. It never tries a third provider.
 
 ## Installation
 
 ### Requirements
 
-`Git` · `Bun 1.3.8+` · at least one host CLI (Claude Code or Codex) for automatic host detection
+`Git` · `Bun 1.3.8+` · at least one host CLI (Claude Code, Codex, or Antigravity) for automatic host detection
 
 The release installers set up Bun automatically if it is missing or too old.
 
@@ -204,22 +205,26 @@ git clone https://github.com/shuibiji/parax.git parax && cd parax && bun setup.t
 
 In the checkout, use `bun bin/parax.ts` in place of `parax` in the commands below. For example, use `bun setup.ts --host claude` to select Claude Code or `bun bin/parax.ts upgrade` to update from Git.
 
-Setup runs without a menu. The default, `--host auto`, configures ParaX only for locally installed hosts. If neither host is found, installation exits with an error instead of defaulting to Claude Code. Use `--host claude`, `--host codex`, or `--host both` to install the selected integrations even if a host CLI is missing. For example:
+Setup runs without a menu. The default, `--host auto`, configures ParaX only for locally installed hosts. If none of the three CLIs (`claude`, `codex`, `agy`) is found, installation exits with an error instead of defaulting to Claude Code.
+
+Choose `--host claude`, `--host codex`, or `--host agy` for one host, `--host both` for Claude Code and Codex, or `--host all` for all three. Explicit selections install the integrations even if a CLI is missing. For example:
 
 ```bash
 parax setup --host both
+parax setup --host agy
+parax setup --host all
 ```
 
-Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed. Setup does not download the Codex CLI; install it separately if you want Codex to review work from another host.
+Add `--quiet` to suppress progress messages. A normal install also checks Playwright Chromium and installs it if needed. Install host CLIs separately; Setup checks for them without downloading them.
 
-The five public settings have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, or `$parax-config` in Codex.
+The five public settings have built-in defaults. Setup does not write a ParaX preferences file. After installation, view or change these settings with `parax config` in a terminal, `/parax:config` in Claude Code, `$parax-config` in Codex, or `/parax-config` in Antigravity.
 
 | Setting | Default |
 |---|---|
 | Branch creation | Ask for the complete name each time |
 | Automatic update checks | On |
-| Codex second-opinion reviews | Enabled |
-| Claude API recovery | On |
+| Automatic external reviews (`codex_reviews`) | Enabled |
+| API recovery (`claude_api_recovery`) | On |
 | Skip manual engineering review recommendations (`skip_eng_review`) | Off |
 
 Set `skip_eng_review` to `true` to omit manual engineering review recommendations. The Dashboard then shows `SKIPPED (global)` for engineering and can clear the work when its other requirements are met. This creates no clean review record. You can still request an engineering review, and Autoplan runs as usual.
@@ -236,13 +241,21 @@ For branch name suggestions, choose `smart` in `parax config` or run `parax conf
 
 `main`, `master`, `develop`, `developer`, `uat`, and `test` are protected by exact name. The detected base branch and project-configured protection entries are added to that set. For example, protecting `test` does not also protect `test/login`. Before reporting a candidate as available, ParaX queries the real remote. A failed remote query is reported as unknown and blocks automatic branch creation or shipping.
 
-Claude Code receives the local `parax@skills-dir` plugin and keeps the `/parax:*` invocation syntax used throughout this README. Codex keeps its installed Runtime at `~/.codex/parax` and stores generated Skills under `~/.codex/parax/codex-skills/parax-*`. Each Skill is exposed through a top-level link in `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`) and invoked as `$parax-plan`, `$parax-review`, `$parax-ship`, or another `$parax-*` name. Setup creates only the selected host integrations; Codex does not use a ParaX marketplace or plugin registration.
+### Skill discovery and native Hooks
 
-For Codex, Setup merges the Careful and Freeze safety entries into `$CODEX_HOME/hooks.json` without replacing unrelated Hooks. Re-running Setup updates one ParaX-owned set instead of appending duplicates; Uninstall removes only that set. Codex requires review and trust for new or changed non-managed Hooks, so open `/hooks` after Setup and trust the ParaX definitions before relying on the safety Skills.
+Claude Code loads `parax@skills-dir` from `${CLAUDE_CONFIG_DIR:-$HOME/.claude}/skills/parax/`. The plugin links to the installed runtime under `~/.parax/runtime`.
+
+Codex discovers `$parax-*` through top-level links in `$CODEX_HOME/skills/parax-*` (normally `~/.codex/skills/parax-*`). These point to `~/.codex/parax/codex-skills/parax-*` by default. No marketplace or plugin registration is needed.
+
+Setup merges nine ParaX commands across eight events in `$CODEX_HOME/hooks.json`, preserving unrelated Hooks. They handle `$parax-careful`, `$parax-freeze`, `$parax-unfreeze`, incomplete answers, and recovery diagnostics. Re-running Setup updates the same entries. Review and trust new or changed definitions in `/hooks`; Doctor checks registration separately from trust.
+
+Antigravity loads the plugin from `~/.gemini/config/plugins/parax/`. An absolute `GEMINI_HOME` replaces `~/.gemini`. The runtime lives in `~/.parax/agy-runtime`. The plugin's `hooks.json` defines four native Hook groups: Careful and Freeze (`PreToolUse`), question fallback (`PostToolUse`), and recovery (`Stop` and `SessionStart`). Setup preserves a disabled plugin's setting.
 
 ### Skill routing
 
-When a generated Skill starts, its preamble checks the selected host's global instruction file first, then the project instruction file:
+Antigravity uses the plugin's `rules/AGENTS.md`. Setup leaves `~/.gemini/GEMINI.md` untouched. Disabling or removing the plugin removes its routing from the session configuration.
+
+In Claude Code and Codex, the Skill preamble checks the global instruction file first, then the project file:
 
 | Host | Global file | Project file |
 |---|---|---|
@@ -271,9 +284,9 @@ Declining the offer records one user-level preference. Re-enable the offer at an
 parax config set routing_declined false
 ```
 
-### Claude API recovery
+### API recovery
 
-Claude API recovery is available only in Claude Code and is enabled by default for new installations. Rerunning Setup preserves your choice. Use `parax config` to change it at any time without changing any `/parax:*` commands:
+Claude API recovery is enabled by default on new installations. Codex and Antigravity share the `claude_api_recovery` setting. Setup preserves your choice.
 
 ```bash
 parax config set claude_api_recovery true
@@ -284,17 +297,21 @@ Claude Code performs its own API retries first. If an active ParaX turn still en
 
 `Waiting for API response` alone does not start recovery. If Claude hangs without emitting `StopFailure`, this version cannot detect the interruption; resume the session manually. Recovery writes its result to the same Claude transcript, so reopen or resume the session if the original terminal does not refresh. Use `parax recovery status` to inspect local state or `parax recovery cancel <session-id>` to cancel a pending recovery.
 
+Codex records transient failures for diagnosis without launching an automatic resume. Use `parax recovery --host codex status` to inspect records or `parax recovery --host codex cancel <session-id>` to cancel tracking for a session.
+
+Antigravity can continue an active ParaX main session in place once after a transient `Stop` error. It leaves child sessions, pending questions, and turns already continuing alone.
+
 ## Upgrade
 
 ```bash
 parax upgrade
 ```
 
-Inside Claude Code, use `/parax:upgrade`. Inside Codex, use `$parax-upgrade`.
+Use `/parax:upgrade` in Claude Code, `$parax-upgrade` in Codex, or `/parax-upgrade` in Antigravity.
 
 For a release install, `parax upgrade` moves forward to the latest release. Use `parax upgrade --version <X.Y.Z>` to switch to a specific release, including an older one. A Git install requires a clean checkout and accepts only fast-forward updates from its upstream branch.
 
-Before repairing the selected hosts, ParaX backs up their installed Runtimes. If Repair fails, it restores the previous Runtime and exits with an error. Codex upgrades regenerate the installed `$parax-*` Skills and their top-level links, then remove only legacy registrations that ParaX can prove it owns.
+Before repairing the selected hosts, ParaX backs up their installed Runtimes. If Repair fails, it restores the previous Runtime and exits with an error. Codex upgrades regenerate the installed `$parax-*` Skills and their top-level links, then remove only legacy registrations that ParaX can prove it owns. Antigravity upgrades refresh the runtime and plugin together.
 
 ## Uninstall
 
@@ -309,7 +326,7 @@ parax uninstall
 
 Uninstall removes only locations, Skill links, and Hook entries that ParaX can prove it owns. Foreign Hooks, same-name Skills, marketplaces, and plugins are left alone.
 
-Uninstall removes `~/.parax/install` and the ParaX-managed launcher, even with `--keep-state`. It leaves the shared Bun installation and any Git checkout in place.
+Use `parax uninstall --host agy` to remove only the managed Antigravity plugin and runtime, keeping the other hosts and shared state. A full uninstall removes `~/.parax/install` and the ParaX-managed launcher, even with `--keep-state`. It leaves the shared Bun installation and any Git checkout in place.
 
 ## Diagnose and repair
 

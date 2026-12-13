@@ -44,7 +44,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -72,6 +72,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -90,6 +92,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -637,7 +640,7 @@ evidence for this Plan; do not ask the user to choose a different Plan or start 
 if it would change the proposed solution. In Autoplan, route that choice through the parent. Keep the
 existing permission rules for external research and Independent Review.
 
-Before Phase 5, use the complete plan-writing instructions. On Codex, use the Phase 5 text already included
+Before Phase 5, use the complete plan-writing instructions. On Codex and AGY, use the Phase 5 text already included
 in the loaded Skill. On Claude, read the referenced writing Section if it has not already been loaded. If
 that read fails, use the same unavailable exit as for the Skill. Apply the loaded Skill's self-check only to
 the steps borrowed here. Independent Review keeps its existing optionality, permission, host and unavailable
@@ -993,7 +996,7 @@ For expansion modes, walk through foundations, core logic, integration, polish a
 
 ## Section self-check
 
-Confirm the full review section was obtained (read the pointed-to file on Claude; use the inline text on Codex) and the eleven checks, Required Outputs and Review Report followed it. If the summary or report was produced without the full section, stop, obtain it and redo the review from it.
+Confirm the full review section was obtained (read the pointed-to file on Claude; use the inline text on Codex and AGY) and the eleven checks, Required Outputs and Review Report followed it. If the summary or report was produced without the full section, stop, obtain it and redo the review from it.
 
 ## EXIT PLAN MODE GATE (BLOCKING)
 

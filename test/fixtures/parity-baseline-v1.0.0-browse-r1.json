@@ -2,7 +2,7 @@
   "tag": "v1.0.0-browse-r1",
   "capturedAt": "2026-12-02T07:33:30.597Z",
   "totalSkills": 29,
-  "totalCorpusBytes": 1853573,
+  "totalCorpusBytes": 1854748,
   "skills": {
     "autoplan": {
       "skill": "autoplan",
@@ -230,10 +230,10 @@
     },
     "upgrade": {
       "skill": "upgrade",
-      "skeletonBytes": 10327,
-      "unionBytes": 10327,
-      "lines": 202,
-      "descriptionBytes": 87,
+      "skeletonBytes": 11502,
+      "unionBytes": 11502,
+      "lines": 220,
+      "descriptionBytes": 78,
       "sectioned": false
     }
   }

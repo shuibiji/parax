@@ -133,35 +133,35 @@ apply the matching design rules, and judge the first check on the first screen. 
 Check seven hard rejections separately: a generic SaaS card-grid first screen; beautiful imagery with weak identity; a strong headline without a clear action; busy imagery behind text; sections repeating the same mood or promotional claim; a carousel without a narrative purpose; app UI that stacks cards instead of providing a layout. Answer from actual source and baseline evidence;
 mark what cannot be established rather than guessing from source alone.
 
-Use the standalone review preflight below first. When Codex is unavailable, report the reason,
-dispatch neither call, record source `unavailable` below, and continue the primary audit.
+Use the standalone review preflight below first.
+
+Use a fresh Claude subagent for the local check. Send text reviews only to Codex. The adapter uses `web_search="cached"`. Never try a third agent. Keep image generation and visual comparison on Codex.
 
 For this standalone check only, read the setting before probing or dispatching either voice:
 
 ```bash
 REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
-  bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+  bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight
 else
-  echo CODEX_DISABLED
+  echo REVIEWS_DISABLED
 fi
 ```
 
-On CODEX_DISABLED or a setting read error, skip both calls, report the reason (including the original
-error if present), and follow the unavailable path through synthesis and audit. Only a successful probe
-with JSON exitCode 0 enables dispatch. A failed probe follows the same unavailable path.
-
-When available, dispatch Codex through Bash and the Claude subagent through the Agent tool
-simultaneously. Prepare both complete inputs before dispatch. In one assistant turn, submit the
-Agent call first with `run_in_background:true`, then the Codex Bash call with
-`run_in_background:false`. Both use the current repository root and read-only access. Assign the
-fully serialized Codex input to `DESIGN_CHECK_PROMPT`, and allow 300000ms for the adapter and set the outer Bash timeout to `360000ms`.
+On REVIEWS_DISABLED or a setting read error, skip both calls, report the reason (including the original
+error if present), and follow the unavailable path through synthesis and audit. When enabled, prepare both complete
+inputs before dispatch. Both use the current repository root and read-only access. If preflight fails,
+report the reason and run only the local check. On exit zero with `status:"ok"`, dispatch both calls in parallel:
+submit the local call first and the external command in the same turn with `run_in_background:false`.
+For the local check use the Agent tool with `run_in_background:true`.
+Assign the fully serialized Codex input to `DESIGN_CHECK_PROMPT`, allow 300000ms for the adapter
+and set the outer Bash timeout to `360000ms`.
 
 ```bash
 rc=0
 DESIGN_RESULT=$(printf '%s\n\n%s' "Review the maintainer's repository in read-only mode. Do not read or execute
 installed assistant files under ~/.claude/ or ~/.agents/, or at .claude/skills/ or agents/openai.yaml
-at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high) || rc=$?
+at the repository root. Review the repository's own source, including its skills/ directory." "$DESIGN_CHECK_PROMPT" | CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high) || rc=$?
 printf '%s' "$DESIGN_RESULT" | jq -r '.stderr_tail // empty' >&2
 if [ "$rc" -ne 0 ]; then
   printf '%s' "$DESIGN_RESULT" | jq -r '.reason // .status' >&2
@@ -172,11 +172,11 @@ printf 'CODEX SAYS:\n'
 printf '%s\n' "$DESIGN_ANSWER" | sed 's/^/> /'
 ```
 
-Wait for the Agent's native completion notification; its launch receipt is not a check result.
+Wait for the local subagent's final answer; its launch receipt is not a check result.
 Use only the final quoted answer under `CODEX SAYS:` from a successful call. Other output is diagnostic;
 without a quoted answer, no Codex opinion is available. Report
 authentication failures, timeouts, and empty responses separately. Keep the existing model, provider,
-and authentication boundary. Wait for both dispatched calls to reach success, failure, timeout, or
+and authentication boundary. Wait for all dispatched calls to reach success, failure, timeout, or
 empty response before synthesizing. Missing results are not findings. A dispatched Codex that fails
 authentication, times out, or returns empty output is unavailable: keep a usable Claude result and mark
 it as a single voice. Failures of these calls do not block the main audit.
@@ -191,7 +191,7 @@ missing voice or an unanswered check is not consensus or a pass:
 ```text
 INDEPENDENT DESIGN CHECKS — LITMUS SCORECARD
 
-Check                                         Claude  Codex  Consensus
+Check                                         Local   External  Consensus
 App/service/screen purpose clear above the fold —       —      —
 One strong visual anchor                      —       —      —
 Scannable by headlines only                    —       —      —
@@ -207,7 +207,7 @@ browser evidence before merging a source issue into triage; an unverified source
 screenshot finding. This Phase 6 handoff runs before triage, not after publication.
 
 Use `codex+subagent` for two usable outputs, `codex-only` or `subagent-only` for one, and
-`unavailable` for none. Once both calls finish, or Codex is unavailable, write exactly one
+`unavailable` for none. After the source check, write exactly one
 audit row. Set `issues_found` when any usable output raised a design issue, otherwise `clean`:
 
 ```bash
@@ -233,7 +233,7 @@ items deferred with reasons. Report-only skips only the fix loop, not final publ
 For each authorized fix, preserve the actual before and reproduction steps. For nontrivial
 layout, hierarchy or spacing, if generation is authorized and the single-image backend is
 available, describe the corrected component and applicable DESIGN.md constraints in a complete
-brief. On Claude use `bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen --brief '<complete brief>' --output "<exact target PNG>"`;
+brief. On Claude and AGY use `bun "${PARAX_ROOT}/bin/parax-design.ts" imagegen --brief '<complete brief>' --output "<exact target PNG>"`;
 on Codex use `$imagegen` and save the selected result at that path. Use one unused
 `screenshots/finding-NNN-target.png` path per issue (choose an unused name on collision).
 Read and show the generated target with the actual before. Skip trivial changes and unavailable

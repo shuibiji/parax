@@ -70,7 +70,7 @@ describe("genPlanIndependentReview", () => {
                 expect(result.exitCode, result.stderr.toString()).toBe(0);
                 return result.stdout.toString();
             }
-            expect(probe("disabled").trim()).toBe("CODEX_DISABLED");
+            expect(probe("disabled").trim()).toBe(skillName === "plan" ? "CODEX_DISABLED" : "REVIEWS_DISABLED");
             expect(existsSync(log)).toBe(false);
             writeFileSync(join(dir, "account.db"), "broken");
             const broken = Bun.spawnSync(["bash", "-c", command], {env, cwd: dir});

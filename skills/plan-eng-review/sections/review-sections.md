@@ -133,7 +133,7 @@ Check the `Prompt/LLM changes` patterns in CLAUDE.md. If touched, identify requi
 
 Check N+1 queries and database access patterns, memory use, caching opportunities, slow paths and high computational complexity. Use the same decision and feedback rules, rechecking affected Tests as necessary.
 
-Autoplan uses its parent’s review after Step 0. Codex proceeds to Required Outputs without a single outside opinion or record. For standalone Claude, stage accepted outside changes and recheck the affected sections.
+Autoplan uses its parent’s review after Step 0. For standalone Engineering on every host, stage accepted outside changes and recheck the affected sections.
 
 ## Outside Voice — Independent Challenge
 
@@ -143,13 +143,15 @@ usable external result: Codex first, a fresh Claude only when Codex cannot retur
 
 ### Planning outside-voice preflight
 
+Use Codex as the sole external target for Claude. Never try a third provider.
+
 Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` once for this review.
 If `disabled`, skip this entire Outside Voice section. Do not probe, dispatch Claude, or write an outside record.
 Print "Outside voice skipped (codex_reviews disabled). Re-enable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`." and continue with the primary review's outputs.
 If the configuration read fails, report the diagnostic and skip this entire Outside Voice section.
 Continue with the primary review without probing, dispatching a reviewer, or writing an outside record.
 If the command returns `enabled`, print: "Running the outside voice automatically (standard step). Disable: `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews disabled`." Then run
-`bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON `exitCode`.
+`bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight` once and parse its JSON `exitCode`.
 Exit 0 makes Codex available; any other result makes it unavailable. Never infer availability from
 `available` alone. Keep the concrete result for the single external attempt below.
 
@@ -176,19 +178,19 @@ Hidden complexity? For each finding, state what is wrong, its severity, and a co
    the no-result path in step 5. Both reviewers need that same input.
 3. If Codex is available, invoke it exactly once; in that same Bash call, first set
    `OUTSIDE_VOICE_PROMPT_FILE` to the exact prompt path:
-   `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
+   `CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$OUTSIDE_VOICE_PROMPT_FILE"`.
    Give this attempt at most 300000ms; use the existing adapter's timeout and a 360000ms Bash
    timeout to wait for its terminal JSON. Only `status:"ok"` with non-empty `agent_text`
    is usable and gives `source: codex-only`. Do not dispatch Claude after a usable Codex result.
 4. Only if Codex is unavailable or its attempt fails, times out, or returns empty output, dispatch one
-   fresh Claude subagent with the Agent tool. Set `run_in_background: false`. Give Claude the absolute path
+   fresh Claude subagent with the Agent tool, foreground. Set `run_in_background: false`. Give Claude the absolute path
    of the same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full before reviewing the Plan.
    Give this attempt a 300000ms timeout and wait for its actual terminal result. A complete non-empty
    direct answer gives `source: subagent-only`. Partial or failed results are not usable. Do not retry
    either reviewer or request a third attempt.
 5. Show the complete usable answer and name the reviewer who supplied it. If Claude supplied it and
    the fallback has not already been explained, give the reason from the original Codex probe or call.
-   Retain the actual source and distinct findings. Do not drop substantive findings. There is at most one usable Outside Voice;
+   Retain the actual source and distinct findings. Include `host: claude` and `agent: codex` in the record. Do not drop substantive findings. There is at most one usable Outside Voice;
    both consensus counts are zero. If neither attempt is usable, report the concrete failures and
    `source: unavailable`, continue with the primary review's outputs, and write no Outside Voice
    record. Do not invent evidence.
@@ -224,7 +226,7 @@ If no outside result is usable, do not write this record. Substitute the actual 
 the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 ```bash
-echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"plan-eng-review","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"plan-eng-review","host":"claude","agent":"codex","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "${PARAX_ROOT}/bin/parax-review-log.ts" write
 ```
 
 `plan` is the exact durable `PLAN_FILE` basename. `status` is `clean` when
@@ -391,7 +393,7 @@ If the write result is unclear and a dependent step or retry needs it, pass `che
 
 ## Completion Summary
 
-Display and freeze these figures; count each proposed TODO once. Only in standalone Claude, append the `Outside voice` result to this summary: name the reviewer used or report the skip or unavailability.
+Display and freeze these figures; count each proposed TODO once. Only in standalone Engineering, append the `Outside voice` result to this summary: name the reviewer used or report the skip or unavailability.
 
 ```text
 - Step 0: Scope Challenge: ___ (scope accepted as-is / scope reduced per recommendation)
@@ -416,6 +418,8 @@ Now read this branch's `git log`, identify prior review-driven changes or revers
 the ParaX state root (`${PARAX_STATE_ROOT:-$HOME/.parax}/`, user state, not project files) — the same place as
 the preamble's own state writes. The Review Status dashboard and downstream steps that check
 whether this review ran use this record.
+
+For a separate usable Outside Voice, use subagent-only, codex-only, claude-only or agy-only and zero for both consensus counts. For outside evidence, append optional `host` (current host) and `agent` (selected external agent) when known, in that order. Use codex, claude or agy. Never guess a missing host. The agent must differ from the host and match the external source.
 
 Persist the review record before the dashboard and report. The write records the current branch in `parax_reviews` in the project `index.db`. `read` excludes `spec-review` metrics and merges plan-bound rows from every branch so this evidence
 continues to match the selected project plan after a branch switch.
@@ -465,7 +469,7 @@ Report the actual result; on error continue with the published Plan and Ledger. 
 
 ## Review Status
 
-After writing the current review record, generate the Dashboard and Review Report together. If Claude and Codex both reviewed the Plan and both sets of findings are visible in this session,
+After writing the current review record, generate the Dashboard and Review Report together. If the host and the external agent both reviewed the Plan and both sets of findings are visible in this session,
 compare them and set `CROSS_MODEL` to one line describing the overlap or stating that there is none.
 Otherwise, leave it empty. TypeScript prints it as the report's CROSS-MODEL
 line before VERDICT; the Dashboard does not show it. Pass each open decision verbatim as a separate single-line argument.
@@ -483,7 +487,7 @@ Retain the complete returned object as `REVIEW_OUTPUT`. Its closed shape is
 `{"dashboard":"<complete generated text>","reportPath":"<exact managed report path>"}`.
 Display `REVIEW_OUTPUT.dashboard` verbatim before the Plan File Review Report step publishes
 `REVIEW_OUTPUT.reportPath`. Both outputs come from one strict Ledger read and share the same fresh Plan-bound records;
-the Report also includes fresh branch-scoped Codex evidence. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
+the Report also includes fresh branch-scoped external review evidence. The Outside Voice row includes the recorded source and any known host and agent. The returned path is the atomic write receipt for the temporary report. A failure stops both outputs; never use a partial result. If the inputs change, regenerate
 using the current exact Plan and review inputs.
 
 TypeScript strictly reads the Review Ledger for this exact Plan, filters out records older than seven days, renders the five-column Dashboard with the effective `skip_eng_review` value, and writes the report file. Audit-only records (`autoplan-voices`, `design-outside-voices`) do not feed the Dashboard, Report, or gates. Do not query the database directly, calculate counts, shell out for another HEAD, or rebuild the Dashboard in model output.
@@ -497,7 +501,9 @@ After displaying the Dashboard from `REVIEW_OUTPUT`, publish the already generat
 `REVIEW_OUTPUT.reportPath`. Do not read the Ledger again or regenerate the report. Do not calculate
 values or rewrite the generated Markdown.
 
-TypeScript renders the full report table (including branch-scoped Codex Review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional CODEX and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
+TypeScript renders the full report table (including branch-scoped external review and Plan-scoped planning Outside Voice), VERDICT, MODE, SCOPE, optional agent summary and CROSS-MODEL lines, and the final unresolved-decisions status using the strict Ledger read and the inputs from this review.
+
+The external review row and summary use the recorded agent (Codex if missing) and omit an unknown host.
 
 Set `REVIEW_REPORT_TEMP` to the exact `REVIEW_OUTPUT.reportPath`, then prepare a new complete revision:
 

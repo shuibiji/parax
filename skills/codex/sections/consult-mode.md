@@ -14,7 +14,7 @@ if [ "${CODEX_SAVE_SESSION:-1}" != 0 ]; then
 else
   : "${SLUG:?set the read-only project slug}"
 fi
-SESSION_FILE="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/codex-session.json"
+SESSION_FILE="${PARAX_STATE_ROOT:-$HOME/.parax}/projects/$SLUG/${REVIEW_AGENT:?set the preflight agent}-session.json"
 export SESSION_FILE
 bun -e '
   const fs = require("node:fs");
@@ -96,7 +96,7 @@ model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run consult "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude consult "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -109,7 +109,7 @@ model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" resume "$SESSION_ID" "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+CODEX_SAVE_SESSION="${CODEX_SAVE_SESSION:-1}" PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude consult --resume "$SESSION_ID" "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -121,7 +121,7 @@ Only a complete successful explicit Consult with a real valid UUID and
 CODEX_SAVE_SESSION=1 saves the three-field pointer atomically. On resume the returned session_id must match the requested ID.
 A different returned ID leaves the old pointer intact: report unverified continuity,
 show any partial answer, and do not start a new session. When no ID is returned,
-follow the stale-session rule below only if Codex explicitly identifies the requested
+follow the stale-session rule below only if the selected agent explicitly identifies the requested
 session as missing or invalid. Otherwise retain the pointer and stop the resume.
 A valid answer with saving disabled, without a valid session_id, or with a save failure
 is still an answer. Explain the actual reason and that continuation was not saved. Other skills' run/resume calls
@@ -129,7 +129,8 @@ do not set the save flag and must not overwrite this independent conversation.
 
 After preserving each returned result, clean the actual prompt file. An explicitly
 invalid or missing saved session <!-- parax-decision:codex-continuity:stale-session-restart -->
-when state writes are authorized allows clearing only the inspected pointer and starting fresh once with COMPLETE
+when state writes are authorized allows clearing only the inspected pointer with
+`bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude reset-session` and starting fresh once with COMPLETE
 confirmed context. If state writes are forbidden, retain the stale pointer and stop the
 failed resume. A separate new consultation needs explicit authorization and complete input.
 If that full context cannot be recovered, explain what is missing

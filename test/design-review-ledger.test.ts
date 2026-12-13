@@ -7,7 +7,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {genDesignReviewLite} from "../scripts/resolvers/gen-design-review-lite.ts";
 import {genDesignOutsideVoices} from "../scripts/resolvers/gen-design-runtime.ts";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 
 const ROOT = join(import.meta.dir, "..");
 const dirs: string[] = [];
@@ -70,9 +70,10 @@ afterEach(() => {
 });
 
 describe("Design review ledger producers", () => {
-    test("independent source check uses ordinary records with optional exact Plan", () => {
+    test.each(["claude", "codex", "agy"] as const)("%s source check uses ordinary records with optional exact Plan", (hostName) => {
         const policy = genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "claude"});
+            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName});
+        expect(policy).toContain(`parax-agent.ts" --host ${hostName} run review high`);
         const commands = [...policy.matchAll(/```bash\n([\s\S]*?)\n```/g)]
             .map((match) => match[1]!)
             .filter((block) => block.includes("write-design-outside-voices"));
@@ -90,11 +91,9 @@ describe("Design review ledger producers", () => {
         }
         expect(policy).not.toContain("shown above");
         expect(policy).not.toMatch(/"type":"design-review"|"audit_id"|"report_path"/);
-        expect(genDesignOutsideVoices({skillName: "design-review", tier: null,
-            runtimeRootVar: "${PARAX_ROOT}", binDir: "${PARAX_ROOT}/bin", hostName: "codex"})).toBe("");
     });
 
-    test("generated hosts place the source check between baseline and triage only on Claude", () => {
+    test("all hosts place the source check between baseline and triage", () => {
         const claudeSkill = readFileSync(join(ROOT, "skills/design-review/SKILL.md"), "utf8");
         const claudeSection = readFileSync(join(ROOT, "skills/design-review/sections/audit-and-fix.md"), "utf8");
         const codexSkill = readFileSync(codexSkillPath("design-review"), "utf8");
@@ -102,14 +101,13 @@ describe("Design review ledger producers", () => {
         const check = "### Independent Frontend Source Check";
         const triage = "Triage high, medium and polish";
         expect(claudeSkill.match(/^---\n([\s\S]*?)\n---/)?.[1]).toContain("\n  - Agent\n");
-        expect(claudeSection.indexOf(baseline)).toBeGreaterThan(-1);
-        expect(claudeSection.indexOf(check)).toBeGreaterThan(claudeSection.indexOf(baseline));
-        expect(claudeSection.indexOf(triage)).toBeGreaterThan(claudeSection.indexOf(check));
-        expect(codexSkill).toContain(baseline);
-        expect(codexSkill).toContain(triage);
-        expect(codexSkill).not.toContain(check);
-        expect(codexSkill).not.toContain("write-design-outside-voices");
-        expect(codexSkill).not.toContain("independent read-only frontend source check");
+        for (const body of [claudeSection, codexSkill, agySkillText("design-review")]) {
+            expect(body.indexOf(baseline)).toBeGreaterThan(-1);
+            expect(body.indexOf(check)).toBeGreaterThan(body.indexOf(baseline));
+            expect(body.indexOf(triage)).toBeGreaterThan(body.indexOf(check));
+            expect(body.slice(body.indexOf(check), body.indexOf(triage))).toContain("write-design-outside-voices");
+            expect(body).toContain("run a read-only check of\nrelevant frontend source");
+        }
     });
 
     test("lite review emits one branch-only static record", () => {

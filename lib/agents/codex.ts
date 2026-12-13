@@ -32,9 +32,8 @@ export function codexChildEnv() {
  */
 function probe(): AgentCheck {
     const env = codexChildEnv();
-    const check = probeCli("codex", env);
-    if (!check.available) {
-        return check;
+    if (!Bun.which("codex", {PATH: env.PATH})) {
+        return {available: false, exitCode: AGENT_CHECK_EXIT.NOT_INSTALLED, reason: "codex CLI not found on PATH"};
     }
     if (!env.CODEX_API_KEY) {
         const home = env.CODEX_HOME?.trim() || join(homedir(), ".codex");
@@ -45,6 +44,10 @@ function probe(): AgentCheck {
         } catch (error) {
             return {available: false, exitCode: AGENT_CHECK_EXIT.AUTH_FAILED, reason: (error as Error).message};
         }
+    }
+    const check = probeCli("codex", env);
+    if (!check.available) {
+        return check;
     }
     if (!check.version) {
         check.reason = "could not determine version";

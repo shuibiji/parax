@@ -53,6 +53,8 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
             "lib/file-transaction.ts",
             "lib/project-settings.ts",
             "lib/runtime-ownership.ts",
+            "lib/routing-write.ts",
+            "lib/routing-rules.ts",
         ],
         expectedCommands: ["parax-upgrade-check"],
         forbiddenCommandFragments: [
@@ -68,6 +70,8 @@ export const SUPPORT_E2E_CASES: readonly SupportE2ECase[] = Object.freeze([
         tier: "periodic",
         runtimePaths: [
             "bin/parax-codex.ts",
+            "bin/parax-agent.ts",
+            "lib/agents",
             "bin/parax-slug.ts",
             "lib/db",
             "bin/parax-config.ts",

@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
-import {codexSkillPath} from "./helpers/generated-host-products.ts";
+import {agySkillText, codexSkillPath} from "./helpers/generated-host-products.ts";
 import {RESOLVERS, type BuildContext} from "../scripts/resolvers";
 import {ALL_HOST_CONFIGS, getHostConfig} from "../hosts";
 import {genCoAuthorTrailer} from "../scripts/resolvers/gen-co-author-trailer.ts";
@@ -80,9 +80,10 @@ describe("plan-eng-review outside-voice availability and independence", () => {
         expect(output).toContain("Then include the latest strictly read `PLAN_TEMP` body, complete when its UTF-8 length is at most 30KB or the first 30KB at a valid UTF-8 boundary followed by [PLAN TRUNCATED TO FIRST 30KB] when larger");
         expect(output).toContain("Do not include Plan Direction, primary-review conclusions");
         expect(output).toContain("same prompt file (`OUTSIDE_VOICE_PROMPT_FILE`) and instruct it to read the file in full");
-        const adapter = 'bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$OUTSIDE_VOICE_PROMPT_FILE"';
+        const adapter = 'bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$OUTSIDE_VOICE_PROMPT_FILE"';
         expect(output).toContain(adapter);
-        expect(output.match(/parax-codex\.ts["']?\s+run\b/g)).toHaveLength(1);
+        expect(output.match(/parax-agent\.ts["']?\s+--host\s+\w+\s+run\b/g)).toHaveLength(1);
+        expect(output).not.toMatch(/parax-codex\.ts["']?\s+run\b/);
         expect(output.indexOf(adapter))
             .toBeLessThan(output.indexOf("Only if Codex is unavailable or its attempt fails"));
         expect(output).toContain("Do not dispatch Claude after a usable Codex result");
@@ -128,14 +129,14 @@ describe("Plan Review nested Plan clarification", () => {
         expect(output).not.toContain("clarification-only");
     });
 
-    test("both hosts render the installed Plan path and their Phase 5 reading instructions", () => {
-        for (const [product, plan, writing] of [
-            [join(import.meta.dir, "../skills/plan-review/SKILL.md"), "${PARAX_ROOT}/skills/plan/SKILL.md",
+    test("all three hosts render the installed Plan path and their Phase 5 reading instructions", () => {
+        const inline = "On Codex and AGY, use the Phase 5 text already included in the loaded Skill.";
+        for (const [body, plan, writing] of [
+            [readFileSync(join(import.meta.dir, "../skills/plan-review/SKILL.md"), "utf8"), "${PARAX_ROOT}/skills/plan/SKILL.md",
                 "On Claude, read the referenced writing Section if it has not already been loaded."],
-            [codexSkillPath("plan-review"), "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md",
-                "On Codex, use the Phase 5 text already included in the loaded Skill."],
+            [readFileSync(codexSkillPath("plan-review"), "utf8"), "${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md", inline],
+            [agySkillText("plan-review"), "${PARAX_SKILLS_ROOT:-$HOME/.gemini/config/plugins/parax/skills}/parax-plan/SKILL.md", inline],
         ] as const) {
-            const body = readFileSync(product, "utf8");
             const start = body.indexOf("### Revisit requirements that need clarification");
             const section = flat(body.slice(start, body.indexOf("### Existing Code Leverage", start)));
             expect(section).toContain(`read the complete \`${plan}\``);
@@ -173,7 +174,7 @@ describe("review ledger write contract", () => {
         expect(planReview).toContain('"planReview":{"unresolved":N');
         expect(planReview).toContain('"outsideVoice":null');
         expect(planReview).toContain(
-            '`{"source":"<subagent-only|codex-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}`',
+            '`{"source":"<subagent-only|codex-only|claude-only|agy-only>","findings":N,"consensus_confirmed":0,"consensus_disagree":0}`',
         );
         expect(planReview).toContain("otherwise it is `issues_open`");
         expect(planReview).toContain("optional Plan-bound `outside-voice` record in one transaction");
@@ -275,9 +276,8 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(RESOLVERS["PLAN_REVIEW_REQUIREMENT_CLARIFICATION"]).toBeDefined();
     });
 
-    test("Claude obtains one closed-evidence outside result and Codex omits the phase", () => {
+    test("Claude obtains one closed-evidence outside result", () => {
         const claude = flat(genOutsideVoice(context({skillName: "plan-review", hostName: "claude"})));
-        const codex = genOutsideVoice(context({skillName: "plan-review", hostName: "codex"}));
         expect(claude).toContain("## Phase 5: Outside Voice");
         expect(claude).toContain("The current session performs the primary review and is not an Outside Voice");
         expect(claude).toMatch(/invoke it exactly once.*dispatch one fresh Claude/);
@@ -300,7 +300,18 @@ describe("Plan Review Plan Direction and Outside Voice", () => {
         expect(claude).not.toContain("parax-plan-review-voices.ts");
         expect(claude).not.toContain("perspective: blind");
         expect(claude).not.toContain("perspective: contextual");
-        expect(codex).toBe("");
+    });
+
+    test.each([
+        ["codex", "Claude", "Codex", "spawn_agent"],
+        ["agy", "Codex", "AGY", "invoke_subagent"],
+    ] as const)("%s includes one external opinion and a native fallback", (hostName, external, local, tool) => {
+        const text = flat(genOutsideVoice(context({skillName: "plan-review", hostName})));
+        expect(text).toContain("## Phase 5: Outside Voice");
+        expect(text).toContain(`parax-agent.ts" --host ${hostName} run review high`);
+        expect(text).toContain(`Do not dispatch ${local} after a usable ${external} result`);
+        expect(text).toContain(`fresh ${local} subagent with the ${tool}`);
+        expect(text).toContain(`source: ${external.toLowerCase()}-only`);
     });
 
     test("historical report rows are scoped by current plan basename", () => {

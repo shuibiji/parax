@@ -44,7 +44,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -72,6 +72,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -90,6 +92,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -530,12 +533,12 @@ premises are confirmed.
 
 ## Independent Review (optional)
 
-Read the review setting before probing Codex:
+Use only Codex as the external target. Read the review setting before probing Codex:
 
 ```bash
 REVIEW_SETTING=$(bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
-  bun "${PARAX_ROOT}/bin/parax-codex.ts" probe
+  bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight
 else
   echo CODEX_DISABLED
 fi
@@ -563,14 +566,14 @@ important missed evidence, the confirmed premise it challenges and what evidence
 challenge (or `none` if it challenges no premise), and what to build first, what to defer, and how that
 changes the approach comparison.
 
-**When Codex is available,** write the prompt with the Write tool to a new unique file under
+**When Codex is available,** write the prompt with the native file writer to a new unique file under
 `${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/`. In one Bash call with a 6-minute outer timeout (`timeout: 360000`), set
 `PROMPT_FILE` to that exact path and run the adapter with a 5-minute budget. Only a successful result with `status:"ok"` and non-empty
 `agent_text` supplies review text:
 
 ```bash
 : "${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
-CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$PROMPT_FILE"
+CODEX_TIMEOUT_MS=300000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$PROMPT_FILE"
 ```
 
 If this attempt created a prompt file, remove it after the call finishes, times out, or fails to start.
@@ -588,7 +591,7 @@ Report the actual preparation or execution error before switching reviewers. Use
 Use `reason` and `stderr_tail` for diagnostics. If there is no adapter JSON, report the original prompt or Bash error.
 
 After acceptance, if Codex was skipped or unavailable, its prompt file could not be written or read,
-or its call fails, times out, or returns no usable text, dispatch one fresh Claude subagent with the Agent tool. Give the subagent
+or its call fails, times out, or returns no usable text, dispatch one fresh Claude subagent with the Agent tool, foreground. Give the subagent
 the same complete prompt already in this session. If the subagent fails, times out,
 or returns no usable text, say that the independent review is unavailable, set `independentReviewEvidence`
 to `null`, and continue to Phase 4. Keep at most one usable result.
@@ -665,7 +668,7 @@ where a question is genuinely open. Phase 5 supplies `reviewerConcerns` in addit
 ## Section self-check (before you finish)
 
 Confirm that you used the complete plan-writing section: on Claude, read the section at the generated
-pointer; on Codex, use the full inline text. If missing, obtain it before doing any dependent work. If
+pointer; on Codex and AGY, use the full inline text. If missing, obtain it before doing any dependent work. If
 unavailable, report the failure and stop or return under the caller's rules. Do not work from memory.
 Check only the steps owned by this invocation:
 

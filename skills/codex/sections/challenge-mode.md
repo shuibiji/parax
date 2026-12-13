@@ -7,8 +7,7 @@ acceptable when the local ref is confirmed. A missing base or failed diff stops;
 do not substitute `git diff HEAD` or say there were no changes.
 
 Build one prompt beginning with the full filesystem boundary from the entry. Name
-the current repository and verified baseline, ask Codex to inspect the actual
-changes against that ref, then cover edge cases, races, security, resource leaks,
+the current repository and verified baseline, include the actual diff and untracked changes for read-only tools, ask the reviewer to inspect them against that ref, then cover edge cases, races, security, resource leaks,
 failure handling, and silent data corruption. Preserve the user's optional focus.
 Send the prompt as data in PROMPT_FILE; do not interpolate user text into
 executable shell. Set CODEX_EFFORT to high or explicit xhigh, CODEX_MODEL to the
@@ -23,7 +22,7 @@ model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run challenge "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run challenge "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"

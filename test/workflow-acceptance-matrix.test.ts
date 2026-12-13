@@ -4,7 +4,7 @@
 import {describe, expect, test} from "bun:test";
 import {existsSync, readFileSync, readdirSync} from "node:fs";
 import {join} from "node:path";
-import {codexSkillNames} from "./helpers/generated-host-products.ts";
+import {agySkillsRoot, codexSkillNames} from "./helpers/generated-host-products.ts";
 
 // 生产验收矩阵
 const ROOT = join(import.meta.dir, "..");
@@ -48,7 +48,11 @@ describe("workflow acceptance matrix", () => {
             "Pipeline CASE conflicts with an approved image",
             "Pipeline CASE corrected at the same path",
             "Review runs before implementation and there is no diff",
-            "Codex omits the `codex` Skill because invoking it from Codex would recursively call the same host",
+            "All three hosts include the `codex` Skill for explicit external review",
+            "`/parax:codex` and `/parax-codex` default to Codex; `$parax-codex` defaults to Claude",
+            "Antigravity discovery and routing",
+            "Codex recovery",
+            "Antigravity recovery",
             "`bdd`, `checklists`, and `tdd`",
             "`careful`, `freeze`, and `unfreeze`",
             "Claude StopFailure recovery",
@@ -71,9 +75,13 @@ describe("workflow acceptance matrix", () => {
             .filter((entry) => entry.isDirectory() && existsSync(join(ROOT, "skills", entry.name, "SKILL.md")))
             .map((entry) => entry.name)
             .sort();
+        const expected = skills.map((skill) => `parax-${skill}`).sort();
         const codex = codexSkillNames();
-        expect(codex).toEqual(skills.filter((skill) => skill !== "codex").map((skill) => `parax-${skill}`).sort());
-        expect(text).toContain(`${skills.length} Claude Skills and ${codex.length} Codex Skills`);
+        const agy = readdirSync(agySkillsRoot()).sort();
+        expect(skills).toHaveLength(29);
+        expect(codex).toEqual(expected);
+        expect(agy).toEqual(expected);
+        expect(text).toContain(`${skills.length} Claude Skills, ${codex.length} Codex Skills and ${agy.length} Antigravity Skills`);
         expect(skills.filter((skill) => !text.includes(`\`${skill}\``))).toEqual([]);
     });
 

@@ -208,7 +208,7 @@ export function agentResult(child: ReturnType<typeof spawnWithTimeout>, output: 
     const stderr_tail = stderr.trim().slice(-500) || null;
     let reason: string = child.timedOut ? "timeout" : auth || (failed ? output.error_reason || stderr_tail || "incomplete response" : status);
     if (child.signal && !child.timedOut) {
-        reason = `${child.signal}: ${reason}`;
+        reason = `${child.signal} (not a timeout): ${reason}`;
     }
     if (wrongSession) {
         reason = failed ? `${reason}; resume session ID not verified` : "resume session ID not verified";

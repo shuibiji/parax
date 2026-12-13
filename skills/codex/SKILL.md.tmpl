@@ -254,7 +254,9 @@ bun -e '
 A learning-write or cleanup error is separately reported; it does not change the
 model call's result. Early signal termination is not timeout and does not use this log.
 
-Read the complete selected mode section before acting; do not load the other two.
+On Claude, read only the selected mode section in full when needed. On Codex, read the
+full inline document. On AGY, read all linked `references/part-NN.md` files in order
+before taking any action. On every host, execute only the selected mode, never the other two.
 
 {{SECTION:review-mode}}
 

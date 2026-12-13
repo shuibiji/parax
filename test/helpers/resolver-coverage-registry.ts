@@ -127,7 +127,7 @@ export const RESOLVER_COVERAGE: ResolverCoverage[] = [
     },
     {
         file: "scripts/resolvers/gen-planning-voice-protocol.ts",
-        exports: ["genPlanningVoicePreflight", "genPlanningVoicePass"],
+        exports: ["genPlanningVoicePreflight", "genPlanningVoicePass", "reviewParticipants"],
         guards: ["test/autoplan-dual-voice-checks.test.ts", "test/plan-case-voice-rules.test.ts", "test/gen-planning-voice-protocol.test.ts"],
         upstream: "compared",
     },

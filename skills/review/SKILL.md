@@ -46,7 +46,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -74,6 +74,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -92,6 +94,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -944,7 +947,7 @@ If **"Skip"**:
 - After a repair, recheck affected requirements, CASE scenarios, QA, design evidence and docs. Use each affected scenario's verified post-fix `implemented` and `asserted` values in the verdict and Ledger.
 - A verified fix is `fixed` or `auto-fixed`. Only explicit acceptance without repair is `skipped`; retain its path and reason. No answer, cancellation or mere deferral leaves an unresolved problem. No decision changes the real CASE booleans or test result.
 - If the code deviates from a correct Plan, fix code. If planning is wrong, present evidence, impact and the current stopping point. Offer running the owning workflow now and returning, or handling it later. Use `/parax:plan` for an insufficient direct requirement or explicit replanning; `/parax:plan-review` for scope or direction; `/parax:plan-eng-review` for engineering constraints, failure modes and tasks; `/parax:plan-case-review` for incorrect or missing CASE; `/parax:case-review` for selected independent CASE audit; the design producer for changed approval. Do not force the whole chain.
-- If selected now, load the full generated Skill in this session. On Claude, read each applicable Section at its pointer; on Codex, use its inlined content. Then pass the exact source, decisions and evidence, and skip only already completed public preamble steps. Inline `/parax:plan` skips its Phase 6 Handoff. Only the producer publishes. On success use `parax-plan.ts read-published` at the original path for in-place revision or the returned new path for a replacement. Recheck affected CASE (even on same-path revision), engineering, design, QA and code. Never transfer old clearance. If canceled, missing sections, failed or no formal result, preserve existing work and the unresolved issue; routing alone never resolves it. A missing public interface stops only its dependent check, without a substitute parser.
+- If selected now, load the full generated Skill in this session. On Claude, read each applicable Section at its pointer; on Codex and AGY, use its inlined content. Then pass the exact source, decisions and evidence, and skip only already completed public preamble steps. Inline `/parax:plan` skips its Phase 6 Handoff. Only the producer publishes. On success use `parax-plan.ts read-published` at the original path for in-place revision or the returned new path for a replacement. Recheck affected CASE (even on same-path revision), engineering, design, QA and code. Never transfer old clearance. If canceled, missing sections, failed or no formal result, preserve existing work and the unresolved issue; routing alone never resolves it. A missing public interface stops only its dependent check, without a substitute parser.
 
 ### 2.6 Evidence gate
 

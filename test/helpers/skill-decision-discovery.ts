@@ -20,16 +20,15 @@ const ROOT = join(import.meta.dir, "../..");
 // 生成产物中的决策标记格式
 const DECISION_MARKER = /<!-- parax-decision:([a-z0-9:+-]+) -->/g;
 
-// 复核协议使用产物中的阶段标题区分单双路和宿主
-const PLANNING_HEADINGS = new Map<string, [string, string]>([
-    ["Plan Review outside voice — one independent result", ["plan-review", "claude"]],
-    ["Engineering outside voice — one independent result", ["plan-eng-review", "claude"]],
-    ...Object.entries({"plan review": "plan-review", "engineering plan review": "plan-eng-review", "plan case review": "plan-case-review"})
-        .flatMap(([label, phase]): Array<[string, [string, string]]> => [
-            [`${label} — blind and contextual outside voices`, [phase, "claude"]],
-            [`${label} — single-host review`, [phase, "codex"]],
-        ]),
+// 三家宿主共用阶段标题，宿主名取自实际外审命令
+const PLANNING_HEADINGS = new Map([
+    ["Plan Review outside voice — one independent result", "plan-review"],
+    ["Engineering outside voice — one independent result", "plan-eng-review"],
+    ["plan review — blind and contextual outside voices", "plan-review"],
+    ["engineering plan review — blind and contextual outside voices", "plan-eng-review"],
+    ["plan case review — blind and contextual outside voices", "plan-case-review"],
 ]);
+const PLANNING_HOSTS = ["claude", "codex", "agy"];
 
 // Skill 路由决策模式
 export type SkillRouteMode =
@@ -68,9 +67,17 @@ function filesBelow(dir: string): string[] {
 export function extractDecisionMarkers(text: string): string[] {
     const markers = [...text.matchAll(DECISION_MARKER)].map((match) => match[1]!);
     for (const heading of text.matchAll(/^### (.+)$/gm)) {
-        const protocol = PLANNING_HEADINGS.get(heading[1]!);
-        if (protocol) {
-            markers.push(`planning-phase:${protocol[0]}`, `planning-host:${protocol[1]}`);
+        const phase = PLANNING_HEADINGS.get(heading[1]!);
+        if (phase) {
+            markers.push(`planning-phase:${phase}`);
+        }
+    }
+    for (const command of text.matchAll(/parax-agent\.ts" --host (\w+) run review high < "\$(?:OUTSIDE_VOICE|CONTEXTUAL)_PROMPT_FILE"/g)) {
+        markers.push(`planning-host:${command[1]}`);
+    }
+    if (markers.some(marker => marker.startsWith("planning-phase:"))) {
+        for (const source of text.matchAll(/`source: ([\w+-]+)`/g)) {
+            markers.push(`planning-source:${source[1]}`);
         }
     }
     return markers;
@@ -126,7 +133,7 @@ function markerDecisionKey(
  * @returns 去重排序后的决策键
  */
 export function discoverProductionDecisionKeys(root = ROOT): string[] {
-    const markerKeys = ["claude", "codex"].flatMap((hostName) =>
+    const markerKeys = PLANNING_HOSTS.flatMap((hostName) =>
         discoverRenderedDecisionMarkers(root, hostName).map(markerDecisionKey)
     );
     const taxonomyKeys = [
@@ -162,7 +169,7 @@ export function productionRouteSkills(
  */
 export function validateDecisionDiscovery(root = ROOT): string[] {
     const errors: string[] = [];
-    const markersByHost = ["claude", "codex"].map((hostName) => ({
+    const markersByHost = PLANNING_HOSTS.map((hostName) => ({
         hostName,
         markers: discoverRenderedDecisionMarkers(root, hostName),
     }));

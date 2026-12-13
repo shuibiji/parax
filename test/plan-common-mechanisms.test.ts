@@ -25,7 +25,7 @@ const PLAN_WRITING = readFileSync(
  * @param hostName 宿主名称
  * @returns 动态构建上下文
  */
-function context(hostName: "claude" | "codex"): BuildContext {
+function context(hostName: "claude" | "codex" | "agy"): BuildContext {
     return {
         skillName: "plan",
         tier: 2,
@@ -114,12 +114,12 @@ describe("Plan common mechanism wiring", () => {
         expect(search).toContain("Search unavailable — proceeding with in-distribution knowledge only.");
     });
 
-    test("generates the independent review only for the Claude Plan host", () => {
-        const claude = genPlanIndependentReview(context("claude"));
-        expect(claude).toContain("Keep at most one usable result");
-        expect(claude).toContain("set `independentReviewEvidence` to `null`");
-        expect(claude).toContain("never treat the reviewer's opinion as the user's decision");
-        expect(genPlanIndependentReview(context("codex"))).toBe("");
+    test.each(["claude", "codex", "agy"] as const)("%s offers one optional independent review", (host) => {
+        const output = genPlanIndependentReview(context(host));
+        expect(output).toContain(`parax-agent.ts" --host ${host} run review high`);
+        expect(output).toContain("Keep at most one usable result");
+        expect(output).toContain("set `independentReviewEvidence` to `null`");
+        expect(output).toContain("never treat the reviewer's opinion as the user's decision");
     });
 
     test("renders the current common mechanisms into Claude and Codex Plan products", () => {
@@ -137,9 +137,10 @@ describe("Plan common mechanism wiring", () => {
             expect(output).toContain('parax-learning.ts" search --limit 10');
             expect(output).toContain('parax-todos.ts" check');
             expect(output).toMatch(/\/bin\/parax-learning\.ts" log <<'JSON'\n\{[^\n]*"skill":"plan"/);
+            expect(output).toContain("Keep at most one usable result");
+            expect(output).toContain("## Independent Review (optional)");
+            expect(output).toContain(`parax-agent.ts" --host ${host} preflight`);
         }
-        expect(claude).toContain("Keep at most one usable result");
-        expect(codex).not.toContain("## Independent Review (optional)");
     });
 });
 

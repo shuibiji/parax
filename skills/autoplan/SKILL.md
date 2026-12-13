@@ -46,7 +46,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -74,6 +74,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -92,6 +94,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -411,7 +414,7 @@ auto-decide with a recommendation and surface it at the final gate. A change to 
 accepts it at the final gate; retain the original requirement meanwhile. Three natural sources:
 1. **Close approaches** — top two are both viable with different tradeoffs.
 2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.
-3. **Codex disagreements** — codex recommends differently and has a valid point.
+3. **External disagreements** — the external reviewer recommends differently and has a valid point.
 
 **User Challenge** — a proposed change to the user's stated direction (merge, split, add,
 remove a premise/scope/approach the user specified) that meets the user-challenge trigger: both
@@ -661,7 +664,7 @@ For plan-design-review, use the existing Design Runtime entry's Autoplan branch 
 ## Phase 0.5 — Planning outside-voice preflight
 
 The inline plan-review and plan-eng-review phases complete their preliminary investigation,
-then use the same blind-Agent/contextual-Codex participants before their main checks, byte-identical common-base block,
+then use the same blind-subagent/contextual-Codex participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
 result in all applicable phases, including the existing Design Runtime entry's Autoplan branch,
 and the existing Case review protocol. After visual work and before the seven design checks, pass
@@ -672,9 +675,11 @@ source, and degradation for verification and the final summary.
 Case uses its existing review protocol after actual CASE preparation, save checks, and counter-evidence,
 before the complete behavioral primary review. When contextual review runs, include only preparation observations,
 actual decisions, and open questions already available at that point, not invented primary conclusions.
-Keep the existing host downgrade and full primary review.
+Keep the full primary review even if either voice fails.
 
 ### Planning outside-voice preflight
+
+Use Codex as the sole external target for Claude. Never try a third provider.
 
 Run this once for the planning workflow and reuse the result in later planning review phases.
 Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
@@ -684,7 +689,7 @@ Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
   `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
 - If the configuration read fails, report the diagnostic and keep the blind Claude review. Skip the
   Codex probe and call; use `[codex-unavailable]`.
-- If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON
+- If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight` once and parse its JSON
   `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   `[codex-unavailable]`. Never infer availability from the `available` field alone.
 
@@ -740,14 +745,14 @@ to this phase, and explicit tensions; do not invent conclusions from the eleven 
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
    When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
-   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`.
+   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$CONTEXTUAL_PROMPT_FILE"`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
    background and wait for that same call to finish. Parse its terminal JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
 7. After the calls finish and their evidence has been recorded, remove only the prompt files created
    for this pass. Report any cleanup error and keep the evidence.
 
-Use exactly these result states:
+Retain `host: claude` and `agent: codex` with the source. Use exactly these result states:
 
 - Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
 - Codex disabled, with a usable blind Claude result: `[codex-disabled]`,
@@ -791,13 +796,13 @@ Bring actual findings into the eleven checks. Write accepted requirements and th
 
 ## Phase 2 — plan-design-review (conditional, inline + auto-decide)
 
-Run the PDR system audit and UI Scope Gate on the latest Plan and repository evidence. Set `UI_SCOPE=yes|no`. Check every existing approved mockup against confirmed scope. For a cancelled target, read `review-sections.md` in full from the PDR Section index on Claude (use the inline heading on Codex). Execute only the Phase 1 route, **Merge Approved Mockups**, using the complete-list writer and strict readback on this same `PLAN_TEMP`, preserving still-applicable rows. Do not delete the images, revoke approvals or publish/clean the draft. Return unresolved scope/reference conflicts to their owning decision before Case.
+Run the PDR system audit and UI Scope Gate on the latest Plan and repository evidence. Set `UI_SCOPE=yes|no`. Check every existing approved mockup against confirmed scope. For a cancelled target, read `review-sections.md` in full from the PDR Section index on Claude (use the inline heading on Codex and AGY). Execute only the Phase 1 route, **Merge Approved Mockups**, using the complete-list writer and strict readback on this same `PLAN_TEMP`, preserving still-applicable rows. Do not delete the images, revoke approvals or publish/clean the draft. Return unresolved scope/reference conflicts to their owning decision before Case.
 
 With no UI, retain `DESIGN_REVIEW_TASKS_INPUT=none`, use `designReview:null` and report the actual reference result. Skip Phases 4 through 6 of the Section. With no reference change, skip the entire Section. Do not run the seven checks, create a Board or pictures, emit tasks, or log a design review.
 
 > **Phase 2 complete.** Phase 2 skipped — no UI scope; no design review record.
 
-With UI, run Focus and PDR's visual workflow. Choose within each group from the actual images; then choose the final group for each screen. Use the original approval receipts. Board-only failure may still leave usable images. Choices that change the user's direction stay proposals until explicitly accepted. After visual selection or a text-only/unavailable exit, Claude runs the Design Runtime Autoplan outside review once, using parent preflight and preceding requirement findings with the prescribed context separation. Codex proceeds directly to the seven checks without a separate design outside review. Complete the seven checks and post-pass; stage the exact selected PNG, direction and Notes per screen, keeping unaffected rows. For text-only/unavailable results, retain confirmed semantics and report the limitation; do not require or manufacture a design-run marker, Board or image. Strictly read the shared revision and retain `DESIGN_REVIEW_TASKS_INPUT`.
+With UI, run Focus and PDR's visual workflow. Choose within each group from the actual images; then choose the final group for each screen. Use the original approval receipts. Board-only failure may still leave usable images. Choices that change the user's direction stay proposals until explicitly accepted. After visual selection or a text-only/unavailable exit, run the Design Runtime Autoplan outside review once on every host, using parent preflight and preceding requirement findings with the prescribed context separation. Complete the seven checks and post-pass; stage the exact selected PNG, direction and Notes per screen, keeping unaffected rows. For text-only/unavailable results, retain confirmed semantics and report the limitation; do not require or manufacture a design-run marker, Board or image. Strictly read the shared revision and retain `DESIGN_REVIEW_TASKS_INPUT`.
 
 > **Phase 2 complete.** Design checks, actual visual status and design task input verified.
 
@@ -813,7 +818,7 @@ Apply authorized changes to Case-owned Plan fields first and strictly read them 
 
 Always run Engineering last, even when standalone engineering review is configured to skip. Leave configuration unchanged. Strictly reread the latest Plan and the complete exact CASE delivered above. Use Engineering's inline structure and visual checks; stop dependent work on a missing or invalid handoff. Run Scope Challenge with current code evidence; a proposed reduction stays a recommendation until accepted and rechecked. Retain `FULL_REVIEW` for unchanged scope.
 
-- Architecture: explicit over clever (P5); codex disagrees with a valid reason without changing
+- Architecture: explicit over clever (P5); the external reviewer disagrees with a valid reason without changing
   the user's direction → TASTE; if both voices recommend the same change to the user's stated direction → USER CHALLENGE;
   if only one voice recommends that change → TASTE. A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile.
@@ -864,14 +869,14 @@ and explicit tensions; do not invent findings from the four engineering sections
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
    When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
-   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`.
+   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$CONTEXTUAL_PROMPT_FILE"`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
    background and wait for that same call to finish. Parse its terminal JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
 7. After the calls finish and their evidence has been recorded, remove only the prompt files created
    for this pass. Report any cleanup error and keep the evidence.
 
-Use exactly these result states:
+Retain `host: claude` and `agent: codex` with the source. Use exactly these result states:
 
 - Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
 - Codex disabled, with a usable blind Claude result: `[codex-disabled]`,
@@ -1080,7 +1085,7 @@ Do not publish separate voice rows. Fill the fixed `planReviewVoice` and
 `engineeringReviewVoice` objects in `AUTOPLAN_REVIEW_INPUT` from the completed phase results.
 Set `status` to that phase's real verdict (`clean` or `issues_found`) and `source` to the
 actual outside-review source (`codex+subagent`, `codex-only`, `subagent-only`, or `unavailable`).
-Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
+Include `host: claude` and `agent: codex` in each object. Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
 `write-autoplan` transaction validates and publishes both voice records with the review records.
 
 Create the transient batch input and retain the path:
@@ -1104,10 +1109,10 @@ Use the host editor to write this shape with the actual values. `designReview:nu
     "scope_accepted": 0,
     "scope_deferred": 0
   },
-  "planReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0},
+  "planReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"claude","agent":"codex"},
   "designReview": null,
   "engineeringReview": {"status":"clean","unresolved":0,"issuesFound":0,"criticalGaps":0,"mode":"FULL_REVIEW"},
-  "engineeringReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0}
+  "engineeringReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"claude","agent":"codex"}
 }
 ```
 

@@ -57,6 +57,13 @@ or delete files by hand. The former frozen directory and its contents are untouc
 
 ## Session scope
 
+On AGY, use `run_command` for the same clear and read operations, without `activate`
+or `--confirmed-session`. A denied or failed clear leaves removal unconfirmed.
+Keep the native Hook and any current Freeze activation. Subsequent `write_file` and
+`edit_file` checks use the shared project boundary, adding no directory restriction
+while it is absent. Check failures still deny edits. `SessionStart` cleanup affects
+only other sessions inactive for over seven days, never the project boundary.
+
 The current conversation keeps any Edit and Write Hooks mounted by Freeze.
 Clear never activates a session. Other enabled sessions in this project see the
 same removal or a later replacement. Other projects and Careful are unchanged.

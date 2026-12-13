@@ -45,7 +45,7 @@ If startup exits with `ERROR:`, report its stdout and stderr. Use interactive mo
 
 ## Plan Mode Safe Operations
 
-In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
+In plan mode, use the following operations only when the current skill calls for them and the user has authorized the work. You may run `parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`, and view or open generated artifacts as the skill directs.
 
 You may write to the ParaX state directory (`${PARAX_STATE_ROOT:-$HOME/.parax}/`), the host's own plan file, or temporary files the skill specifies outside the project repository. Only Routing Setup may update the host's global routing instructions file, and only with the user's explicit consent. Do not write anywhere else. The formal ParaX Plan belongs in `projects/<slug>/` under the state directory. Do not modify files in the project repository.
 
@@ -73,6 +73,8 @@ When the inline flow finishes, return to the current task and continue according
 
 If `SESSION_KIND` is `spawned`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when `HAS_ROUTING` is `no` and `ROUTING_DECLINED` is `false`. A blank preference skips the offer for this run.
 
+If the active section in `ROUTING_STATUS` or the writer's result lists `missing` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
+
 Before asking, show the exact `global.path` from `ROUTING_STATUS` and the full rules below.
 
 ```markdown
@@ -91,6 +93,7 @@ Key routing rules:
 - Inspect a page, take a screenshot, or check browser logs → invoke /parax:browse
 - Test a running site or feature → invoke /parax:qa or /parax:qa-only
 - Code review / check my diff → invoke /parax:review
+- Explicit external review → invoke /parax:codex
 - Visual polish of a page → invoke /parax:design-review
 - Ship / open a PR → invoke /parax:ship
 - Save progress → invoke /parax:context-save
@@ -677,6 +680,8 @@ For a standalone Case review, run the preflight below.
 
 ### Planning outside-voice preflight
 
+Use Codex as the sole external target for Claude. Never try a third provider.
+
 Run this once for the planning workflow and reuse the result in later planning review phases.
 Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
 
@@ -685,7 +690,7 @@ Check `bun "${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews` first.
   `bun "${PARAX_ROOT}/bin/parax-config.ts" set codex_reviews enabled`."
 - If the configuration read fails, report the diagnostic and keep the blind Claude review. Skip the
   Codex probe and call; use `[codex-unavailable]`.
-- If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-codex.ts" probe` once and parse its JSON
+- If the command returns `enabled`, run `bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude preflight` once and parse its JSON
   `exitCode`. Exit 0 makes Codex available; every other result makes it unavailable and requires
   `[codex-unavailable]`. Never infer availability from the `available` field alone.
 
@@ -733,14 +738,14 @@ do not invent conclusions from the complete behavioral primary review that follo
 6. If saving or opening this prompt for input fails, report the error and keep any usable blind result.
    When Codex is available and the prompt was saved, feed stdin from the contextual prompt; in that same Bash call,
    first set `CONTEXTUAL_PROMPT_FILE` to that exact path:
-   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$CONTEXTUAL_PROMPT_FILE"`.
+   `CODEX_TIMEOUT_MS=600000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host claude run review high < "$CONTEXTUAL_PROMPT_FILE"`.
    If the host supports a 720000ms foreground timeout, use it. Otherwise start this command in the
    background and wait for that same call to finish. Parse its terminal JSON: only
    `status:"ok"` with non-empty `agent_text` is a usable Codex result.
 7. After the calls finish and their evidence has been recorded, remove only the prompt files created
    for this pass. Report any cleanup error and keep the evidence.
 
-Use exactly these result states:
+Retain `host: claude` and `agent: codex` with the source. Use exactly these result states:
 
 - Both usable: `source: codex+subagent`. Only now perform dual-voice synthesis.
 - Codex disabled, with a usable blind Claude result: `[codex-disabled]`,
@@ -773,10 +778,10 @@ not a clean result. With fewer than two usable outside voices, consensus is N/A 
 
 Carry the observations and any usable outside opinions into the complete primary review for verification.
 Retain the actual source, distinct findings count, consensus counts, and any limitations. If no usable outside opinion was obtained,
-report that and continue the full review. At completion the owning workflow writes an outside-voice
+report that and continue the full review. Include the current host and selected agent with the source. At completion the owning workflow writes an outside-voice
 record only when a usable outside opinion was obtained.
 
-Retain the actual opinions, sources, consensus counts and limitations. Use the latest complete Plan revision and actual complete CASE, never an input draft. Verify opinions in the primary review; they grant no authority to change requirements.
+Retain the actual opinions, sources, host, selected agent, consensus counts and limitations. Use the latest complete Plan revision and actual complete CASE, never an input draft. Verify opinions in the primary review; they grant no authority to change requirements.
 
 ## Section index — Read each section when its situation applies
 
