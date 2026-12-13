@@ -1,0 +1,227 @@
+/**
+ * @fileoverview 验证 AGY 原生事件、会话回执、提问回退和单次续跑
+ */
+import {afterEach, beforeEach, describe, expect, test} from "bun:test";
+import {existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, utimesSync, writeFileSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {RECOVERY_PROMPT} from "../lib/api-recovery-common.ts";
+import {directiveFor} from "../lib/question-fallback.ts";
+
+const ROOT = join(import.meta.dir, "..");
+const HOOKS = join(ROOT, "hosts/agy/hooks");
+const CAREFUL = join(ROOT, "bin/parax-agy-safety.ts");
+const FREEZE = join(ROOT, "bin/parax-freeze.ts");
+const ALLOW = {decision: "allow"};
+let home: string;
+let env: NodeJS.ProcessEnv;
+let sessions: string;
+
+beforeEach(() => {
+    home = mkdtempSync(join(tmpdir(), "agy-"));
+    env = {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: undefined, SLUG: "demo"};
+    sessions = join(home, ".parax/agy-hooks/sessions");
+});
+
+afterEach(() => {
+    rmSync(home, {recursive: true, force: true});
+});
+
+/**
+ * 运行安装入口并读取实际的 JSON 输出
+ * @param name 包装器名称
+ * @param input 原生事件或原始输入
+ * @param overrides 本次进程的环境覆盖
+ */
+function hook(name: string, input: unknown, overrides: NodeJS.ProcessEnv = {}) {
+    const result = Bun.spawnSync([join(HOOKS, name)], {
+        cwd: home, env: {...env, ...overrides}, stdout: "pipe", stderr: "pipe",
+        stdin: Buffer.from(typeof input === "string" ? input : JSON.stringify(input)),
+    });
+    expect(result.exitCode, result.stderr.toString()).toBe(0);
+    return JSON.parse(result.stdout.toString());
+}
+
+/**
+ * 模拟宿主在指定会话执行工具
+ * @param name 工具名称
+ * @param args 工具参数
+ * @param id 当前会话
+ */
+function pre(name: string, args: unknown, id = "one") {
+    return hook(name === "run_command" ? "careful-hook" : "freeze-hook", {
+        hookEventName: "PreToolUse", conversationId: id, cwd: home, toolCall: {name, args},
+    });
+}
+
+/**
+ * 执行状态命令并检查退出状态
+ * @param args 脚本和参数
+ * @param status 预期退出码
+ */
+function cli(args: string[], status = 0) {
+    const result = Bun.spawnSync([process.execPath, ...args], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+    expect(result.exitCode, result.stderr.toString()).toBe(status);
+    if (status !== 0) {
+        expect(result.stdout.toString()).toBe("");
+        return;
+    }
+    return JSON.parse(result.stdout.toString());
+}
+
+/**
+ * 将 Hook 改写后的独立命令交给真实 CLI 核对会话
+ * @param mode 保护类型
+ */
+function activate(mode: "careful" | "freeze") {
+    const command = mode === "careful" ? `bun "${CAREFUL}" careful-enable` : `bun "${FREEZE}" activate`;
+    const result = pre("run_command", {CommandLine: command});
+    expect(result).toEqual({decision: "allow", overwrite: {CommandLine: `${command} --confirmed-session one`}});
+    const run = Bun.spawnSync(["/bin/sh", "-c", result.overwrite.CommandLine], {cwd: home, env, stdout: "pipe", stderr: "pipe"});
+    expect(run.exitCode, run.stderr.toString()).toBe(0);
+    expect(JSON.parse(run.stdout.toString())).toEqual({
+        mode, active: true, conversationId: "one",
+        ...(mode === "freeze" ? {slug: "demo", state_root: join(home, ".parax")} : {}),
+    });
+}
+
+describe("AGY native safety", () => {
+    test("requires the installed standalone command and matching on-disk session for each receipt", () => {
+        expect(cli([CAREFUL, "careful-enable"])).toEqual({requested: true});
+        expect(cli([FREEZE, "activate"])).toEqual({requested: true});
+        for (const command of [`echo bun ${CAREFUL} careful-enable`, `bun ${FREEZE} activate && true`, "bun other.ts activate"]) {
+            expect(pre("run_command", {CommandLine: command})).toEqual(ALLOW);
+        }
+        expect(existsSync(sessions)).toBe(false);
+        activate("careful");
+        cli([FREEZE, "activate", "--confirmed-session", "one"], 1);
+        cli([CAREFUL, "careful-enable", "--confirmed-session", "two"], 1);
+        activate("freeze");
+        cli([FREEZE, "activate", "--confirmed-session", "one", "extra"], 1);
+        cli([FREEZE, "clear", "--confirmed-session", "one"], 1);
+    });
+
+    test("denies HIGH and malformed active commands and forces a fresh decision for every MEDIUM", () => {
+        const high = {CommandLine: "rm -r /"};
+        expect(pre("run_command", high)).toEqual(ALLOW);
+        activate("careful");
+        expect(pre("run_command", high).decision).toBe("deny");
+        expect(pre("run_command", high, "two")).toEqual(ALLOW);
+        expect(pre("run_command", {CommandLine: "pwd"})).toEqual(ALLOW);
+        for (let i = 0; i < 2; i += 1) {
+            expect(pre("run_command", {CommandLine: "git reset --hard"}).decision).toBe("force_ask");
+        }
+        expect(pre("run_command", {CommandLine: 42}).decision).toBe("deny");
+        expect(hook("careful-hook", "{").decision).toBe("deny");
+        expect(hook("careful-hook", {hookEventName: "PreToolUse", conversationId: "one", toolCall: {name: []}}).decision).toBe("deny");
+        writeFileSync(join(sessions, "session-one/careful"), "invalid");
+        expect(pre("run_command", high).decision).toBe("deny");
+    });
+
+    test("forces confirmation when shared checks fail", () => {
+        activate("careful");
+        mkdirSync(join(home, ".parax/account.db"));
+        const result = pre("run_command", {CommandLine: "pwd"});
+        expect(result.decision).toBe("force_ask");
+        expect(result.reason).toContain("could not complete");
+    });
+
+    test("resolves both path fields, keeps the project boundary separate and denies uncheckable writes", () => {
+        const src = join(home, "src");
+        mkdirSync(src);
+        symlinkSync(home, join(src, "link"));
+        cli([FREEZE, "set", src]);
+        expect(pre("write_file", {Path: "other"})).toEqual(ALLOW);
+        activate("freeze");
+        expect(pre("edit_file", {Path: "src/nested/new"})).toEqual(ALLOW);
+        expect(pre("edit_file", {TargetFile: "src-old/file"}).decision).toBe("deny");
+        expect(pre("write_file", {Path: "src/link/out"}).decision).toBe("deny");
+        expect(pre("edit_file", {Path: "src/../out", TargetFile: "src/in"}).decision).toBe("deny");
+        expect(pre("write_file", {}).decision).toBe("deny");
+        expect(pre("write_file", {Path: "out"}, "two")).toEqual(ALLOW);
+        env.SLUG = "other";
+        expect(pre("write_file", {Path: "out"})).toEqual(ALLOW);
+        env.SLUG = "demo";
+        cli([FREEZE, "clear"]);
+        expect(pre("write_file", {Path: "out"})).toEqual(ALLOW);
+        cli([FREEZE, "set", src]);
+        expect(pre("write_file", {Path: "out"}).decision).toBe("deny");
+        writeFileSync(join(home, ".parax/projects/demo/freeze-dir.txt"), "bad");
+        expect(pre("write_file", {Path: "src/in"}).decision).toBe("deny");
+    });
+
+    test("both wrappers discard partial output on failure and fail closed without Bun", () => {
+        for (const [name, decision] of [["careful-hook", "force_ask"], ["freeze-hook", "deny"]] as const) {
+            expect(hook(name, {}, {PATH: home}).decision).toBe(decision);
+        }
+        writeFileSync(join(home, "bun"), "#!/bin/sh\necho partial\nexit 1\n", {mode: 0o755});
+        expect(hook("careful-hook", {}, {PATH: home}).decision).toBe("force_ask");
+        expect(hook("freeze-hook", {}, {PATH: home}).decision).toBe("deny");
+    });
+
+    for (const entry of ["careful-hook", "recovery-hook"]) {
+        test(`${entry} prunes only stale sessions on SessionStart`, () => {
+            const old = new Date(Date.now() - 8 * 86400000);
+            for (const name of ["session-one", "session-old", "session-new", "unrelated"]) {
+                const path = join(sessions, name);
+                mkdirSync(path, {recursive: true});
+                if (name !== "session-new") {
+                    utimesSync(path, old, old);
+                }
+            }
+            const boundary = cli([FREEZE, "set", home]).path;
+            expect(hook(entry, {hookEventName: "SessionStart", conversationId: "one"})).toEqual({});
+            expect(existsSync(join(sessions, "session-old"))).toBe(false);
+            expect(hook(entry, {hookEventName: "SessionStart", conversationId: "two"})).toEqual({});
+            for (const name of ["session-one", "session-new", "unrelated"]) {
+                expect(existsSync(join(sessions, name))).toBe(true);
+            }
+            expect(existsSync(boundary)).toBe(true);
+        });
+    }
+});
+
+test("AGY question fallback preserves answers and cancellation but replaces errors and skipped or missing answers", () => {
+    const event = {hookEventName: "PostToolUse", toolCall: {name: "ask_question"}, error: ""};
+    expect(hook("question-fallback-hook", {...event, result: "A1: Red"})).toEqual({});
+    expect(hook("question-fallback-hook", {...event, result: "A1: tool result missing"})).toEqual({});
+    expect(hook("question-fallback-hook", {...event, error: "user cancelled ask_question", result: ""})).toEqual({});
+    expect(hook("question-fallback-hook", {...event, toolCall: {name: "other"}})).toEqual({});
+    for (const result of [undefined, "", "  ", "User Skipped", "A1: User Skipped", "A1: Yes\nA2: User Skipped", "A1: Red\nA2:", "tool result missing"]) {
+        expect(hook("question-fallback-hook", {...event, result}, {PARAX_SESSION_KIND: "interactive"}))
+            .toEqual({overwriteResult: directiveFor("interactive")});
+    }
+    expect(hook("question-fallback-hook", {...event, error: "tool failed", result: "partial"}, {PARAX_SESSION_KIND: "spawned"}))
+        .toEqual({overwriteResult: directiveFor("spawned")});
+});
+
+test("Stop resumes only the interrupted active ParaX main turn once, never during a question", () => {
+    const transcriptPath = join(home, "transcript_full.jsonl");
+    const lastUserInput = "/parax:parax-careful test";
+    const user = {type: "USER_INPUT", source: "USER_EXPLICIT", content: `<USER_REQUEST>\n${lastUserInput}\n</USER_REQUEST>\n<ADDITIONAL_METADATA>\n/parax:parax-careful is a [Slash Command]:\n<SKILL>The user has explicitly invoked the (parax:parax-careful) skill.\n</SKILL>\n</ADDITIONAL_METADATA>`};
+    const event = {hookEventName: "Stop", conversationId: "one", rootConversationId: "one", lastUserInput,
+        transcriptPath, terminationReason: "ERROR", error: "request failed: HTTP 503", continuationActive: false, executionNum: 0};
+    expect(hook("recovery-hook", event)).toEqual({});
+    writeFileSync(transcriptPath, JSON.stringify(user));
+    expect(hook("recovery-hook", event)).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
+    expect(existsSync(join(home, ".parax"))).toBe(false);
+    for (const change of [{conversationId: "child"}, {rootConversationId: undefined}, {conversationId: "", rootConversationId: ""},
+        {hookEventName: "PreToolUse"}, {terminationReason: "NO_TOOL_CALL"}, {terminationReason: "USER_CANCELED"},
+        {error: "HTTP 401"}, {continuationActive: true}, {continuationActive: undefined}, {executionNum: 1},
+        {lastUserInput: "mention /parax-careful"}, {lastUserInput: "/parax-review other"}]) {
+        expect(hook("recovery-hook", {...event, ...change})).toEqual({});
+    }
+    const ask = {type: "PLANNER_RESPONSE", tool_calls: [{name: "ask_question"}]};
+    for (const steps of [[user, ask], [user, ask, {type: "GENERIC", status: "DONE", content: "A1: User Skipped"}],
+        [user, ask, {type: "GENERIC", status: "DONE", content: "A1: Red\nA2:"}],
+        [user, {...user, content: "unrelated"}], [{...user, content: lastUserInput}]]) {
+        writeFileSync(transcriptPath, steps.map((step) => JSON.stringify(step)).join("\n"));
+        expect(hook("recovery-hook", event)).toEqual({});
+    }
+    const answered = {type: "GENERIC", status: "DONE", content: "A1: Red"};
+    writeFileSync(transcriptPath, [user, ask, answered].map((step) => JSON.stringify(step)).join("\n"));
+    expect(hook("recovery-hook", event)).toEqual({decision: "continue", reason: RECOVERY_PROMPT});
+    const configured = Bun.spawnSync([process.execPath, join(ROOT, "bin/parax-config.ts"), "set", "claude_api_recovery", "false"], {env, cwd: home});
+    expect(configured.exitCode, configured.stderr.toString()).toBe(0);
+    expect(hook("recovery-hook", event)).toEqual({});
+});

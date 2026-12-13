@@ -1,0 +1,4 @@
+#!/bin/sh
+# @fileoverview 运行 AGY 提问结果检查
+bun "${0%/*}/question-fallback-hook.ts" || printf '{}\n'
+exit 0

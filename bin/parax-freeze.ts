@@ -9,6 +9,7 @@ import {
     readFreezeBoundary,
     writeFreezeBoundary,
 } from "../lib/freeze-policy.ts";
+import {paraxStateRoot} from "../lib/project-settings.ts";
 import {assertAbsoluteStateRoot, deriveSlug} from "./parax-slug.ts";
 
 // Freeze 命令支持的操作
@@ -27,7 +28,7 @@ interface FreezeArgs {
 const USAGE = [
     "Usage: parax-freeze <activate|set <directory>|read|clear>",
     "",
-    "  activate requests current-session activation from the native Codex Hook",
+    "  activate requests current-session activation from the native Codex or AGY Hook",
     "  set replaces the current project boundary after strict validation",
     "  read returns the validated current project boundary or an inactive state",
     "  clear removes valid or corrupt current project state and is idempotent",
@@ -95,13 +96,24 @@ function dispatch(args: FreezeArgs): void {
 /**
  * 执行 Freeze 命令入口
  */
-function main(): void {
+async function main(): Promise<void> {
     const argv = process.argv.slice(2);
     if (argv.length === 0 || argv[0] === "--help" || argv[0] === "-h") {
         process.stdout.write(`${USAGE}\n`);
         return;
     }
     try {
+        if (argv.length === 3 && argv[0] === "activate" && argv[1] === "--confirmed-session") {
+            const {agyActive, agySessionDir} = await import("./parax-agy-safety.ts");
+            const conversationId = argv[2]!;
+            if (!agyActive(agySessionDir(conversationId), "freeze")) {
+                throw new Error("AGY Freeze activation not confirmed");
+            }
+            const slug = currentSlug();
+            freezeStatePath(slug);
+            console.log(JSON.stringify({mode: "freeze", active: true, conversationId, slug, state_root: paraxStateRoot()}));
+            return;
+        }
         dispatch(parseArgs(argv));
     } catch (error) {
         process.stderr.write(`parax-freeze: ${(error as Error).message}\n`);
@@ -110,5 +122,5 @@ function main(): void {
 }
 
 if (import.meta.main) {
-    main();
+    await main();
 }

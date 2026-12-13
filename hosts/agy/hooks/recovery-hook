@@ -1,0 +1,4 @@
+#!/bin/sh
+# @fileoverview 运行 AGY 会话清理与断流恢复检查
+bun "${0%/*}/recovery-hook.ts" || printf '{}\n'
+exit 0

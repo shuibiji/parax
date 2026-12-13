@@ -1,0 +1,7 @@
+#!/bin/sh
+# @fileoverview 命令检查进程失败时要求逐次确认
+if ! output=$(bun "${0%/*}/safety-hook.ts") || [ -z "$output" ]; then
+  output='{"decision":"force_ask","reason":"[careful] Command checks could not run."}'
+fi
+printf '%s\n' "$output"
+exit 0
