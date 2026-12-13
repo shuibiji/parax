@@ -5,6 +5,7 @@
 import type {BuildContext} from ".";
 import {
     genPlanningVoicePass,
+    reviewParticipants,
     genPlanningVoicePreflight,
 } from "./gen-planning-voice-protocol.ts";
 
@@ -20,9 +21,7 @@ export function genOutsideVoice(ctx: BuildContext): string {
         throw new Error(`OUTSIDE_VOICE is not defined for skill "${ctx.skillName}"`);
     }
 
-    if ((ctx.hostName ?? "claude") === "codex") {
-        return "";
-    }
+    const {host, agent, local, external, ask} = reviewParticipants(ctx.hostName);
 
     if (ctx.skillName === "plan-review") {
         return `## Phase 5: Outside Voice
@@ -39,7 +38,7 @@ ${genPlanningVoicePass(ctx, ctx.skillName)}
 
 Show every substantive outside finding and any disagreement with the primary review. If the user has
 already settled an item, report their decision without asking again unless new evidence could change it.
-For each item that needs a decision, use AskUserQuestion with four options:
+For each item that needs a decision, use ${ask} with four options:
 A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then
 return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.
 When asking about a disagreement, include both claims and their evidence in the same question.
@@ -55,8 +54,8 @@ previously skipped section that now applies, following the Phase 4 rules for rev
 Carry the latest snapshot into Phase 6. Deferred findings join the Phase 6 TODO proposals; rejected
 findings do not change formal state.
 
-Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt is usable. Otherwise retain exactly the actual
-\`source\` (\`codex-only\` or \`subagent-only\`), distinct \`findings\` count, and
+Set \`outsideVoice\` to \`null\` when the pass is disabled or neither permitted attempt is usable. Otherwise retain host, agent, the actual
+\`source\` (\`${agent}-only\` or \`subagent-only\`), distinct \`findings\` count, and
 \`consensus_confirmed: 0\` and \`consensus_disagree: 0\` for the Phase 6 strict transaction. \`unavailable\` is display-only and must
 not be persisted as an Outside Voice record.
 
@@ -70,7 +69,7 @@ If no outside result is usable, do not write this record. Substitute the actual 
 the number of distinct substantive findings shown to the user; both consensus counts are zero.
 
 \`\`\`bash
-echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","source":"codex-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
+echo '{"type":"outside-voice","status":"clean|issues_found","plan":"<basename>","phase":"${ctx.skillName}","host":"${host}","agent":"${agent}","source":"${agent}-only|subagent-only","findings":N,"consensus_confirmed":0,"consensus_disagree":0}' | bun "\${PARAX_ROOT}/bin/parax-review-log.ts" write
 \`\`\`
 
 \`plan\` is the exact durable \`PLAN_FILE\` basename. \`status\` is \`clean\` when
@@ -81,7 +80,7 @@ If the write succeeds, use its receipt. If it fails, report the actual diagnosti
 
 Run this after the phase's complete primary work. The external reviewer receives the latest
 strictly read Plan and repository boundary, without primary-review conclusions. Use at most one
-usable external result: Codex first, a fresh Claude only when Codex cannot return a usable result.
+usable external result: ${external} first, a fresh ${local} only when ${external} cannot return a usable result.
 
 ${genPlanningVoicePreflight(ctx)}
 
@@ -99,7 +98,7 @@ REVIEW TENSION:
 Outside findings are advisory — do NOT auto-apply them, even when you agree. Show every substantive
 outside finding. If the user has already settled an item, report their decision without asking again
 unless new evidence could change it. For each finding or disagreement that needs a decision, use
-AskUserQuestion with your recommendation and reason:
+${ask} with your recommendation and reason:
 - A) Accept the outside finding and change the Plan
 - B) Keep the current approach without re-arguing
 - C) Investigate first, then return to the same question

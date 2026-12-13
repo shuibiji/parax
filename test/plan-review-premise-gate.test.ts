@@ -1,7 +1,8 @@
 /**
- * @fileoverview 验证需求评审在两种宿主上的流程、分段和关键交接
+ * @fileoverview 验证需求评审在不同宿主上的流程、分段和关键交接
  */
 
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -45,8 +46,8 @@ describe("standalone Plan Review", () => {
     });
 
     test("uses the real host section and one permitted outside result", () => {
-        const claude = readFileSync(join(dir, "SKILL.md"), "utf8");
-        const body = readFileSync(join(dir, "sections/review-sections.md"), "utf8");
+        const claude = readFileSync(join(claudeProductRoot(), "skills/plan-review/SKILL.md"), "utf8");
+        const body = readFileSync(join(claudeProductRoot(), "skills/plan-review/sections/review-sections.md"), "utf8");
         const codex = readFileSync(codexSkillPath("plan-review"), "utf8");
         const manifest = JSON.parse(readFileSync(join(dir, "sections/manifest.json"), "utf8"));
         expect(manifest.skill).toBe("plan-review");
@@ -56,9 +57,10 @@ describe("standalone Plan Review", () => {
         expect(claude).not.toContain("### 1. Architecture");
         expectOrder(body, "### 11. Design & UX", "## Phase 5: Outside Voice", "run review high",
             "Do not dispatch Claude after a usable Codex result", "fresh Claude subagent", "## Phase 6");
-        expectOrder(codex, "## Phase 3", "## Phase 4", "### 11. Design & UX", "## Phase 6", "outsideVoice:null",
+        expectOrder(codex, "## Phase 3", "## Phase 4", "### 11. Design & UX", "## Phase 5: Outside Voice",
+            "--host codex run review high", "Do not dispatch Codex after a usable Claude result", "fresh Codex subagent", "## Phase 6",
             "### Next review choice", "## Section self-check");
-        expect(codex).not.toContain("## Phase 5: Outside Voice");
+        expect(codex).toContain("On every host carry the single real result or null from Phase 5.");
         expect(codex).not.toContain("Use Write");
         expect(codex.replaceAll("`Claude Code effort: ~45min`", "")).not.toContain("Claude Code");
         expectOrder(codex, "### 11. Design & UX", "`$parax-plan-design-review`", "### Next review choice", "`$parax-plan-design-review`");

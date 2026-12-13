@@ -6,7 +6,7 @@
 
 ## Invocation Modes
 
-独立调用时执行本文完整流程，包括逐项用户决定、Claude 宿主在主体检查后的单份 Outside Voice，以及本入口自己的发布和交接。作为 Autoplan 阶段时，完整调查、范围判断、十一项检查、失败模式和任务职责不变；入口选择、修订准备、决定分类、发布与退出按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary)。只读取共用最新 `PLAN_TEMP`，保留本阶段准确任务语义输入；需求外部复核在前提、备选和范围判断之后、十一项检查之前执行 Autoplan 双路规则，不再执行独立入口末尾的单份复核。最终回到 Autoplan，不启动本入口的下一 Skill 选择。下面的独立入口顺序不在编排中重复执行。
+独立调用时执行本文完整流程，包括逐项用户决定、三家宿主在主体检查后的单份 Outside Voice，以及本入口自己的发布和交接。作为 Autoplan 阶段时，完整调查、范围判断、十一项检查、失败模式和任务职责不变；入口选择、修订准备、决定分类、发布与退出按 [Autoplan Inline Review Boundary](autoplan-doc.md#inline-review-boundary)。只读取共用最新 `PLAN_TEMP`，保留本阶段准确任务语义输入；需求外部复核在前提、备选和范围判断之后、十一项检查之前执行 Autoplan 双路规则，不再执行独立入口末尾的单份复核。最终回到 Autoplan，不启动本入口的下一 Skill 选择。下面的独立入口顺序不在编排中重复执行。
 
 <a id="contract-relations"></a>
 
@@ -45,7 +45,7 @@
 | [Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md) | Phase 2 问题定义需要重梳时；提供同一 Plan 和最新工作稿 | 完整梳理、适用独立复核、Spec Review 后采用真实改动；同一工作稿严格读回；重梳步骤按实际复核结果记录统计，父流程不重复写 |
 | [Counter Evidence](scripts/resolvers/gen-counter-evidence.md)、[Confidence Calibration](scripts/resolvers/gen-confidence-calibration.md) | Phase 2 的前提、复用、理想状态和方案结论，plan-review | 用实际反证和置信度说明发现；条件、隐私决定和展示分级只引用公共合同 |
 | [Plan Direction](scripts/resolvers/gen-plan-direction.md) | Phase 1 直接用既有 latest/read 读取历史；Phase 3 扩展提案决定后、实现决定前展开生成步骤 | 历史内容仅作适用证据；本轮传愿景和逐项决定，严格结果用于 Phase 4、Outside Voice 及 HTML 交接 |
-| [Sections](scripts/resolvers/gen-sections.md) | 索引；Phase 3 后按宿主方式取得完整 review-sections 正文 | Claude 读取分段指针目标，Codex 使用内联正文；完整执行十一项检查和收尾 |
+| [Sections](scripts/resolvers/gen-sections.md) | 索引；Phase 3 后按宿主方式取得完整 review-sections 正文 | Claude 读取分段指针目标，Codex 和 AGY 使用内联正文；完整执行十一项检查和收尾 |
 | [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) | Phase 4 开头，plan-review | 约束本轮评审交付，不另定公共正文 |
 | [Design System Policy](scripts/resolvers/gen-design-system-policy.md) | Section 11 适用时，在本项检查前引用 consumer；使用最新严格 PLAN_SNAPSHOT | 项目设计规范严格结果与同次 Plan 设计节点用于设计一致性检查，只读不写 |
 | [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 接受修改后 emit；正式 Plan 发布后 publish，均为 plan-review | 仅使用本轮接受的可实施工作，保留实际阶段任务产物 |
@@ -74,9 +74,9 @@ Preamble → Base Branch Detect → Prior Decisions → Capture Decisions（贯�
   → Phase 3 选择范围模式 → 此时才选扩展则补查并报告风格参考 → 逐项范围决定
       EXPANSION / SELECTIVE → Plan Direction → 实现决定
       HOLD / REDUCTION → 按模式深度表继续
-  → 取得完整 review-sections 正文（Claude 读取分段；Codex 使用内联）→ 按最新工作稿判断 UI 范围
+  → 取得完整 review-sections 正文（Claude 读取分段；Codex 和 AGY 使用内联）→ 按最新工作稿判断 UI 范围
   → Phase 4 十一项检查（Section 11 适用时先引用 Design System Policy:consumer）、逐项决定、写入并回读
-  → Phase 5 Claude 宿主按 Outside Voice 处理，Codex 宿主直接传 null
+  → Phase 5 三家宿主按 Outside Voice 处理，交一份结果或 null
   → Phase 6 Required Outputs、TODO 决定（选 Build 后更新受影响的展示）、Completion Summary
   → Plan 发布并回读 → 阶段任务 → TODO（受限计划模式保留提案，退出后写入）→ Ledger → 决定摘要
   → Dashboard → Review Report → 用户选择下一步 → Learning
@@ -127,7 +127,7 @@ SELECTIVE 或 HOLD 超过复杂度阈值 → 质疑是否能用更少部件达�
 Section 11 适用 → 检查前引用 Design System Policy:consumer，消费项目设计规范严格结果和同次 Plan 设计节点
 Section 11 不适用 → 不执行本项设计系统读取，按模式深度表继续
 失败模式为空或非空 → 移除本节或整节替换七列结果
-Claude 宿主按公共步骤处理外部意见 → 单份真实结果或 null 交给 Phase 6；Codex 宿主直接交 null
+三家宿主按公共步骤处理外部意见 → 单份真实结果或 null 交给 Phase 6
 外部意见导致用户接受新修改 → 写入后按最新范围补查或重查受影响检查项
 TODO 已经决定延期 → 直接交发布后的 TODO 写入步骤
 其他 TODO 候选 → 逐项选择 Add、Skip 或 Build
@@ -192,7 +192,7 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | Section 11 适用 | 检查前消费设计系统来源 | 引用 Design System Policy 的 consumer 模式；项目设计规范严格读取，Plan 设计节点用最新同次快照 | 只读，不改项目设计规范或 Plan 设计节点 |
 | Section 11 不适用 | 不执行本项设计系统读取 | 按最新 UI_SCOPE 和模式深度表继续 | 无 UI 或 SCOPE_REDUCTION 不触发本项读取 |
 | 失败模式为空或非空 | 移除本节或整节替换七列结果 | replace-failure-modes | 不改工程评审的五列表 |
-| 独立外部意见 | Claude 宿主按公共步骤处理，单份真实结果或 null 交给 Phase 6；Codex 宿主直接交 null | Outside Voice | 不把当前主审算作外部意见，不要求双份结果 |
+| 独立外部意见 | 三家宿主按公共步骤处理，单份真实结果或 null 交给 Phase 6 | Outside Voice | 不把当前主审算作外部意见，不要求双份结果 |
 | 外部意见导致用户接受新修改 | 写入后按最新范围补查或重查受影响检查项 | Phase 5 | 每次写后严格回读，覆盖原先跳过但现在适用的项目 |
 | TODO 已经决定延期 | 直接交发布后的 TODO 写入步骤 | Phase 6 | 不重复询问 |
 | 其他 TODO 候选 | 逐项选择 Add、Skip 或 Build | Phase 6 | 不合并问题，不静默丢弃候选 |
@@ -208,7 +208,7 @@ SCOPE_REDUCTION 的交接 → 不推荐完整设计评审；已确认取消影�
 | 已有评审早于本次改变 | 说明旧结论与 QA 清单可能未覆盖，按开关推荐适用重评 | Phase 6 | 依据本轮实际确认的变化；不把旧记录说成新证据，不自动重跑或改写清单 |
 | SCOPE_REDUCTION 的交接 | 不推荐完整设计评审；已确认取消影响旧批准图时提供 PDR 原引用更新选项 | Phase 6；按 PDR UI Scope 处理引用，不在本 Skill 改设计节点 | 无 UI 不生图或补做七项设计评审；旧引用只按已确认的较小范围更新 |
 | 交接选择评审或先不跑 | 完成本轮收尾后交接或结束 | Phase 6 选择；Exit Plan Mode Gate 后按当前宿主已有 Skill 调用或加载执行方式运行 | 传入准确 PLAN_FILE 和最新已发布快照，直交 Case 另传阶段任务回执路径；取得所选入口完整正文并执行；不跳过本轮收尾 |
-| 未完整取得分段正文就写总结 | 按宿主方式取得全文后据此重做评审 | Section self-check；Sections | Claude 读取分段指针目标，Codex 使用内联正文；不凭记忆完成 |
+| 未完整取得分段正文就写总结 | 按宿主方式取得全文后据此重做评审 | Section self-check；Sections | Claude 读取分段指针目标，Codex 和 AGY 使用内联正文；不凭记忆完成 |
 | 准备退出 | 记录经验并执行公共退出检查 | Capture Learnings / Exit Plan Mode Gate | 实际报告和记录已产生；统一评审报告保持最后 |
 
 ---
@@ -239,7 +239,7 @@ metadata:
 ---
 ```
 
-Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途要执行的 `/parax:plan`；宿主文件编辑器只写 TypeScript 写入命令需要的 JSON 输入和外部意见的 prompt 文件；WebSearch 用于 Landscape Check；Agent 用于 Spec Review 复核方和外部意见的 Claude 子代理；AskUserQuestion 用于全部用户决定。正式 Plan 由 TypeScript 修改，所以没有 Edit。
+Bash 运行共享 CLI 和 `parax-agent.ts --host <host>`；Read、Glob、Grep 读仓库和中途要执行的 `/parax:plan`；宿主文件编辑器只写 TypeScript 写入命令需要的 JSON 输入和外部意见的 prompt 文件；WebSearch 用于 Landscape Check；Agent 用于 Spec Review 复核方和外部意见的本家全新子代理；AskUserQuestion 用于全部用户决定。正式 Plan 由 TypeScript 修改，所以没有 Edit。
 
 ---
 
@@ -405,7 +405,7 @@ Bash 运行共享 CLI 和 Codex 脚本；Read、Glob、Grep 读仓库和中途�
 
 ### Phase 4: Eleven Checks
 
-按 [Sections](scripts/resolvers/gen-sections.md) 取得从这里开始的完整分段正文：Claude 读取分段指针目标，Codex 使用同一位置的内联正文。各检查按 Phase 3 的模式深度表执行，逐项检查 Plan 实际涉及的技术面，说明哪些细项不适用，不为缺席的技术引入额外工作；没有发现时说明 `No issues, moving on`，但必须检查过。开头引用 [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) 的 `plan-review` 输出。先依据最新严格工作稿确认 UI_SCOPE，再结合模式深度表判断 Section 11 的适用性；跳过时说明原因。本轮后续接受的修改使原先跳过的项目变得适用时，完整检查该项目；影响已完成的检查时，重查受影响内容。
+按 [Sections](scripts/resolvers/gen-sections.md) 取得从这里开始的完整分段正文：Claude 读取分段指针目标，Codex 和 AGY 使用同一位置的内联正文。各检查按 Phase 3 的模式深度表执行，逐项检查 Plan 实际涉及的技术面，说明哪些细项不适用，不为缺席的技术引入额外工作；没有发现时说明 `No issues, moving on`，但必须检查过。开头引用 [Anti Shortcut](scripts/resolvers/gen-anti-shortcut.md) 的 `plan-review` 输出。先依据最新严格工作稿确认 UI_SCOPE，再结合模式深度表判断 Section 11 的适用性；跳过时说明原因。本轮后续接受的修改使原先跳过的项目变得适用时，完整检查该项目；影响已完成的检查时，重查受影响内容。
 
 每一项结束时：已有适用决定的说明原决定；仍需用户取舍的实质问题各用一次 AskUserQuestion，等用户回答；没有问题就说明后继续；不改代码。问题格式：
 
@@ -443,7 +443,7 @@ Recommendation: <specific correction and reason>
 
 ### Phase 5: Outside Voice
 
-Codex 宿主跳过独立外审，直接向 Phase 6 传 `outsideVoice=null`。Claude 宿主引用 [Outside Voice](scripts/resolvers/gen-outside-voice.md) 和它依赖的 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md)，当前 Skill 为 `plan-review`。调用发生在全部检查完成、接受的修改写入并严格回读同一 `PLAN_TEMP` 之后、Phase 6 之前；输入最新修订正文和本轮 Plan Direction，当前会话主审不算外部意见。
+三家宿主均引用 [Outside Voice](scripts/resolvers/gen-outside-voice.md) 和它依赖的 [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md)，当前 Skill 为 `plan-review`。调用发生在全部检查完成、接受的修改写入并严格回读同一 `PLAN_TEMP` 之后、Phase 6 之前；输入最新修订正文和本轮 Plan Direction，当前会话主审不算外部意见。
 
 公共步骤处理完仍需决定的事项后，本 Skill 继续消费最新严格快照：接受的修改需要按最新范围补查或重查受影响的检查项，包括原先跳过但现在适用的项目；Section 11 仍按 Phase 4 的模式深度表执行；延期事项进入 Phase 6 的 TODO 候选；拒绝的不改 Plan。可用时仅将实际的一份外部结果及其计数交给 Phase 6 的 Ledger 事务，不自行补造证据或另外写一行。执行器、输入封闭边界、先后顺序、超时、等待、降级、重跑、清理和记录来源都直接引用公共合同。
 
@@ -535,7 +535,7 @@ Codex 宿主跳过独立外审，直接向 Phase 6 传 `outsideVoice=null`。Cla
 
 9. Ledger 成功后执行入口 [Capture Decisions](scripts/resolvers/gen-capture-decisions.md) 已规定的方向摘要，提供本轮模式、范围结果、结论和比较过的方案；它与流程中即时记录的长期决定分别保存。
 
-10. 引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md)，传入准确 `PLAN_FILE`、评审名 `plan-review` 和本轮逐项未决原文；Claude 与 Codex 都评审过且会话中可见双方发现时附一行比对，否则交空值。原样展示返回的 `dashboard`。
+10. 引用 [Review Dashboard](scripts/resolvers/gen-review-dashboard.md)，传入准确 `PLAN_FILE`、评审名 `plan-review` 和本轮逐项未决原文；当前宿主与所选外部目标都评审过且会话中可见双方发现时附一行比对，否则交空值。原样展示返回的 `dashboard`。
 
 11. 引用 [Plan File Review Report](scripts/resolvers/gen-plan-file-review-report.md)，使用同次看板调用返回的 `reportPath`，不让模型另写一份统计。以上各步的格式、命令和失败处理直接服从对应公共合同。
 
@@ -552,7 +552,7 @@ Codex 宿主跳过独立外审，直接向 Phase 6 传 `outsideVoice=null`。Cla
 
 ### Section Self-check
 
-位于 `{{SECTION:review-sections}}` 之后：按 [Sections](scripts/resolvers/gen-sections.md) 核对完整正文的取得和执行，Claude 读取分段指针目标，Codex 使用内联正文；十一项检查、Required Outputs 和 Review Report 都按完整正文执行，不凭记忆完成。没有取得完整正文就写出了 Completion Summary 或 Review Report 时，停下，先按本宿主方式取得全文，再据此重做评审。
+位于 `{{SECTION:review-sections}}` 之后：按 [Sections](scripts/resolvers/gen-sections.md) 核对完整正文的取得和执行，Claude 读取分段指针目标，Codex 和 AGY 使用内联正文；十一项检查、Required Outputs 和 Review Report 都按完整正文执行，不凭记忆完成。没有取得完整正文就写出了 Completion Summary 或 Review Report 时，停下，先按本宿主方式取得全文，再据此重做评审。
 
 ### Exit Plan Mode Gate
 
@@ -641,7 +641,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 
 | Scope | Verification |
 |---|---|
-| 模板与生成 | 基准分支检测在前言之后、Prior Decisions 之前；Capture Decisions 在 Prior Decisions 后展开一次，长期决定即时记录，Ledger 后另执行方向摘要；Learning 读取在 Landscape Check 之后、分段索引之前；Phase 2 至 3 在主模板，十一项检查到推荐下一步在分段文件；Plan Direction 在提案确认之后、实现决定之前；Claude 读取分段指针目标、Codex 使用完整内联正文；Section self-check 按宿主取得方式核对执行，和 Exit Plan Mode Gate 的位置正确；frontmatter 不含 Edit；生成文件与模板同步，没有未解析的占位 |
+| 模板与生成 | 基准分支检测在前言之后、Prior Decisions 之前；Capture Decisions 在 Prior Decisions 后展开一次，长期决定即时记录，Ledger 后另执行方向摘要；Learning 读取在 Landscape Check 之后、分段索引之前；Phase 2 至 3 在主模板，十一项检查到推荐下一步在分段文件；Plan Direction 在提案确认之后、实现决定之前；Claude 读取分段指针目标、Codex 和 AGY 使用完整内联正文；Section self-check 按宿主取得方式核对执行，和 Exit Plan Mode Gate 的位置正确；frontmatter 不含 Edit；生成文件与模板同步，没有未解析的占位 |
 | Business branches | 第二节每个分支与正文、流程一致 |
 | UI scope | 以最新严格工作稿判断；范围新增 UI、取消 UI 及后续修改使原先跳过的 Section 11 变得适用时，按已有模式深度表执行；SCOPE_REDUCTION 仍跳过 |
 | Design system input | 只在 Section 11 适用时引用既有 consumer，传入最新同次快照，将返回的项目设计规范和两项 Plan 设计内容用于一致性检查；核对调用位置、同次输入、结果用途及只读边界，读取状态和失败处理沿公共合同 |
@@ -651,7 +651,7 @@ Implementation Tasks 只承接本轮用户接受的可实施工作；Plan 节点
 | Clarification statistics | 重梳公共步骤按实际复核结果记录，不等待候选采用或父流程发布；父流程不重复调用，不混入方向或阶段外审记录 |
 | Plan Direction integration | 所有模式在 Phase 1 保留历史 latest/read：none 继续，查询或读取错误报原错，只略过依赖该历史证据的判断；生成步骤只在扩展模式、提案决定后和实现决定前调用；本轮严格结果用于主审和外部意见 |
 | Tasks and TODO integration | 输入本轮接受与延期的真实工作；阶段发布从正式 Plan 取任务，与保留的最终输入核对，成功后清理输入；非扩展模式不因 TODO 决定读写方向产物；已定事项不再问 |
-| Outside Voice integration | Claude 宿主在严格回读修订后调用，消费单份有效结果或 null；Codex 宿主直接传 null；完整展示实质意见，沿用已有适用决定，仍需取舍的才问；主审和外部计数分开 |
+| Outside Voice integration | 三家宿主在严格回读修订后调用，消费单份有效结果或 null；完整展示实质意见，沿用已有适用决定，仍需取舍的才问；主审和外部计数分开 |
 | Ledger and report integration | 传准确 Plan 和冻结语义值；Ledger 先于 Dashboard；报告来自同次看板调用；下一步按适用设计、可选 BDD、工程及跳过选择；无适用的已完成 Case 结果且本轮未决定时提供选项，已有结果或明确选择时不重复问；不跳过本轮收尾；范围缩小影响旧图时只交 PDR 引用更新，不擅改设计节点；旧 CASE、工程与清单按实际影响给建议，交接准确 Plan 与最新已发布快照 |
 
 付费 E2E 只验证确定性测试替代不了的真实模型行为，每个场景到目标边界即停止：

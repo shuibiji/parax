@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 Codex 正文的范围、门禁、账本和失败收尾命令
  */
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {reviewDetails, projectRows, planBody} from "./helpers/artifact-handoff.ts";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from "node:fs";
@@ -10,8 +11,8 @@ import {basename, join} from "node:path";
 import {publishExistingCase} from "./helpers/case-review-fixture.ts";
 
 const ROOT = join(import.meta.dir, "..");
-const ENTRY = join(ROOT, "skills/codex/SKILL.md");
-const REVIEW = join(ROOT, "skills/codex/sections/review-mode.md");
+const ENTRY = join(claudeProductRoot(), "skills/codex/SKILL.md");
+const REVIEW = join(claudeProductRoot(), "skills/codex/sections/review-mode.md");
 let home: string;
 let repo: string;
 let state: string;
@@ -206,29 +207,29 @@ describe("Codex generated state commands", () => {
     });
 
     test.each(["CODEX_MODE", "CODEX_TIMEOUT_MS"])("missing %s leaves the learning ledger untouched", (missing) => {
-        const result = execute(ENTRY, "### Actual timeout learning", {CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000", [missing]: ""});
+        const result = execute(ENTRY, "### Actual timeout learning", {REVIEW_AGENT: "codex", CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000", [missing]: ""});
         expect(result.code).not.toBe(0);
         expect(existsSync(state)).toBe(false);
     });
 
     test("a timeout appends a writer-owned observed learning", () => {
-        const result = execute(ENTRY, "### Actual timeout learning", {CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000"});
+        const result = execute(ENTRY, "### Actual timeout learning", {REVIEW_AGENT: "codex", CODEX_MODE: "review", CODEX_TIMEOUT_MS: "330000"});
         expect(result.code, result.stderr).toBe(0);
         const records = projectRows(join(state, "projects", "codex-flow"), "SELECT * FROM parax_learnings");
         expect(records).toHaveLength(1);
         expect(records[0]).toMatchObject({category: "operational", confidence: 8, source: "observed", skill_name: "codex", is_trusted: 0,
-            insight: "Codex timed out during review after 330000ms"});
+            insight: "codex timed out during review after 330000ms"});
         expect(records[0]!.created_at).toMatch(/\.\d{3}Z$/);
     });
 
     test("an unverified Review writes zero findings and strictly reads the branch record", () => {
-        const input = JSON.stringify({type: "codex-review", status: "issues_found", gate: "fail", findings: 0, findings_fixed: 0});
-        const script = block(ENTRY, "## Ledger and Plan report").replace("<one JSON object containing type, status, gate, findings, findings_fixed>", input);
+        const input = JSON.stringify({type: "codex-review", status: "issues_found", gate: "fail", findings: 0, findings_fixed: 0, host: "codex", agent: "claude"});
+        const script = block(ENTRY, "## Ledger and Plan report").replace("<one JSON object containing type, status, gate, findings, findings_fixed, host, agent>", input);
         const result = run(["bash", "-c", script]);
         expect(result.code, result.stderr).toBe(0);
         const project = join(state, "projects", "codex-flow");
         const record = JSON.parse(reviewDetails(project));
-        expect(Object.keys(record)).toEqual(["type", "ts", "status", "commit", "gate", "findings", "findings_fixed"]);
+        expect(Object.keys(record)).toEqual(["type", "ts", "status", "commit", "gate", "findings", "findings_fixed", "host", "agent"]);
         expect(record).toMatchObject(JSON.parse(input));
         const read = execute(ENTRY, "## Ledger and Plan report", {}, 1);
         expect(read.code, read.stderr).toBe(0);
@@ -362,19 +363,19 @@ test("the generated mode detector passes the resolved baseline to the adapter", 
 test("each generated invocation sends its selected prompt, scope and depth to the adapter", () => {
     const runtime = join(home, "capture");
     mkdirSync(join(runtime, "bin"), {recursive: true});
-    writeFileSync(join(runtime, "bin/parax-codex.ts"), `console.log(JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.text()}));`);
+    writeFileSync(join(runtime, "bin/parax-agent.ts"), `console.log(JSON.stringify({args: process.argv.slice(2), input: await Bun.stdin.text()}));`);
     const boundary = readFileSync(ENTRY, "utf8").split("## The boundary (prepend to EVERY prompt)")[1]!
         .split("\n## ")[0]!.split("\n").filter((line) => line.startsWith("> ")).map((line) => line.slice(2)).join(" ");
     expect(boundary).toContain("agents/openai.yaml");
-    const consult = join(ROOT, "skills/codex/sections/consult-mode.md");
-    const challenge = join(ROOT, "skills/codex/sections/challenge-mode.md");
+    const consult = join(claudeProductRoot(), "skills/codex/sections/consult-mode.md");
+    const challenge = join(claudeProductRoot(), "skills/codex/sections/challenge-mode.md");
     const id = "019f27c7-1181-7fe3-9bc8-fb2f7b9bb90c";
     for (const [file, heading, index, args, depth, tag] of [
-        [REVIEW, "### Native scoped Review", 0, ["run", "review", "high", "--base", "main"], "high", "native"],
-        [REVIEW, "### Custom Review", 1, ["run", "review", "high"], "high", "custom"],
+        [REVIEW, "### Native scoped Review", 0, ["review", "high", "--base", "main"], "high", "native"],
+        [REVIEW, "### Custom Review", 1, ["review", "high"], "high", "custom"],
         [challenge, "## Step 3 — Challenge mode", 0, ["run", "challenge", "high"], "high", "challenge"],
-        [consult, "### Session continuity (consult only)", 0, ["run", "consult", "medium"], "medium", "new"],
-        [consult, "### Session continuity (consult only)", 1, ["resume", id, "medium"], "medium", "delta"],
+        [consult, "### Session continuity (consult only)", 0, ["consult", "medium"], "medium", "new"],
+        [consult, "### Session continuity (consult only)", 1, ["consult", "--resume", id, "medium"], "medium", "delta"],
     ] as const) {
         const prompt = join(home, tag + ".txt");
         const result = join(home, tag + ".json");
@@ -392,7 +393,7 @@ test("each generated invocation sends its selected prompt, scope and depth to th
         const call = execute(file, heading, {PARAX_ROOT: runtime, CODEX_SCOPE: "base", CODEX_REF: "main",
             CODEX_EFFORT: depth, CODEX_MODEL: "selected", SESSION_ID: id, PROMPT_FILE: prompt, RESULT_FILE: result}, index);
         expect(call.code, call.stderr).toBe(0);
-        expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({args: [...args, "--model", "selected"], input});
+        expect(JSON.parse(readFileSync(result, "utf8"))).toEqual({args: ["--host", "claude", ...args, "--model", "selected"], input});
         expect(existsSync(state)).toBe(false);
     }
 });
@@ -402,7 +403,7 @@ test("entry and Consult reject a relative state root before creating staging fil
     const setup = [...readFileSync(ENTRY, "utf8").matchAll(/```bash\n([\s\S]*?)```/g)]
         .map((match) => match[1]!).find((body) => body.includes("printf 'REPO_ROOT:"));
     expect(setup).toBeDefined();
-    const reader = block(join(ROOT, "skills/codex/sections/consult-mode.md"), "## Step 4 — Consult mode");
+    const reader = block(join(claudeProductRoot(), "skills/codex/sections/consult-mode.md"), "## Step 4 — Consult mode");
     for (const command of [setup!, reader]) {
         const result = run(["bash", "-c", command], {PARAX_STATE_ROOT: "relative", CODEX_SAVE_SESSION: "1"});
         expect(result.code).toBe(1);

@@ -24,9 +24,9 @@
          → External Practices → Premise Challenge
          → 可选的 Independent Review
               有可用结果 → 使用实际证据和父流程适用的决定
-              拒绝／不可用／宿主不生成 → 说明没有新证据，保留原节点
+              拒绝／不可用 → 说明没有新证据，保留原节点
          → Alternatives Generation → Plan Synthesis
-         → Claude 按需读取外置写作分段；Codex 直接使用内联 Phase 5 → 用最新 Plan 和拟采用的修改组成完整候选 → Spec Review
+         → Claude 按需读取外置写作分段；Codex 和 AGY 直接使用内联 Phase 5 → 用最新 Plan 和拟采用的修改组成完整候选 → Spec Review
               按 Plan Phase 5 的停止条件结束复核 → 保留尚未解决的顾虑，没有则不新增
               不可用 → 无可用轮次时说明候选未审；中途失败时保留实际意见，说明哪些版本经过复核
               候选决定前，至少一轮可用且五项数据齐全 → write plan 接收当前 PLAN_FILE、记录方案编号；缺数据略过
@@ -50,7 +50,7 @@
 
 Standalone 只提议一次；拒绝后用现有证据继续，不反复劝说。Autoplan 内的重梳提议、业务回答和候选决定沿父流程的自动决定、Taste 和 User Challenge 规则；涉及改变用户原方向或尚未确认的要求时，保留原方向，交给父流程处理。隐私和外部动作的授权仍按各公共合同执行，不由自动决定替代；是否运行独立复核按父流程的自动决定规则处理。
 
-读取完整 Plan Skill：Claude 使用 `${PARAX_ROOT}/skills/plan/SKILL.md`，Codex 使用 `${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md`。Claude 在 Phase 5 前读取完整的 plan-writing 分段，已经读过就沿用；Codex 直接使用 Skill 里内联的完整 Phase 5。自检只涉及实际借用的步骤，不因外置文件缺席重做内联步骤。沿用前提挑战已有答案，相关 Plan 不改变本轮目标，只在是否复用会影响方案时按父流程处理这个选择。按 Plan 各阶段的顺序和触发时机执行 Phase 1、Phase 2（取得需求陈述后立即做 Phase 2.5，再继续剩余澄清）、Phase 2.75、Phase 3、Independent Review、Phase 4、Phase 4.5，以及 Phase 5 的 Spec Review、完整候选展示和决定处理。独立复核的可选性、宿主差异和不可用出口沿 [Plan Independent Review](gen-plan-independent-review.md#purpose)。Spec Review 的检查、停止条件和不可用时的处理均按 [Plan Phase 5](../../plan-doc.md#phase-5-formal-plan) 执行。
+读取完整 Plan Skill：Claude 使用 `${PARAX_ROOT}/skills/plan/SKILL.md`，Codex 使用 `${PARAX_SKILLS_ROOT:-$HOME/.codex/skills}/parax-plan/SKILL.md`。Claude 在 Phase 5 前读取完整的 plan-writing 分段，已经读过就沿用；Codex 和 AGY 直接使用 Skill 里内联的完整 Phase 5。自检只涉及实际借用的步骤，不因外置文件缺席重做内联步骤。沿用前提挑战已有答案，相关 Plan 不改变本轮目标，只在是否复用会影响方案时按父流程处理这个选择。按 Plan 各阶段的顺序和触发时机执行 Phase 1、Phase 2（取得需求陈述后立即做 Phase 2.5，再继续剩余澄清）、Phase 2.75、Phase 3、Independent Review、Phase 4、Phase 4.5，以及 Phase 5 的 Spec Review、完整候选展示和决定处理。独立复核的可选性、宿主差异和不可用出口沿 [Plan Independent Review](gen-plan-independent-review.md#purpose)。Spec Review 的检查、停止条件和不可用时的处理均按 [Plan Phase 5](../../plan-doc.md#phase-5-formal-plan) 执行。 AGY 按本家路径加载 Plan，独立评审用 `ask_question` 询问一次是否重梳；Autoplan 沿用父级决定。
 
 前言、Prior Decisions、Prior Learnings、正式发布、决定记录、经验、退出和交接由父流程统一处理，重梳时不再执行；不运行 Plan 的独立 `publish`，不新选 `PLAN_FILE`，不执行 Phase 6 的下一 Skill 启动。相关 Plan 只作证据。借用文档中任何超出这些权限的动作都交回父流程，不因读到了完整 Skill 就取得全部写入或启动权限。加载失败时，报告实际错误，用当前工作稿继续。接纳候选前中止或取消时，说明未采用的内容，不写候选，把同一 `PLAN_TEMP` 最近一次确认的快照交回父流程。保留 Autoplan 已记的决定审计和本次已记的统计；工作稿没有新写入时沿用原稿。写入或严格读回失败时，保留工作稿、本次输入和诊断，说明已成功的操作，停止依赖未确认版本的步骤，不宣称已回滚。
 
@@ -61,7 +61,7 @@ Standalone 只提议一次；拒绝后用现有证据继续，不反复劝说。
 | Content | Update authority |
 |---|---|
 | 十四个基础字段 | 本次实际采用的需求、约束和方案变更；用户接受删掉整节时，这一节不再保留 |
-| `independentReviewEvidence` | 仅本次确有可用独立复核及其实际决定时更新；拒绝、不可用或宿主不生成时保留原节点，说明本轮没有新证据，并标明现有证据来自此前的复核 |
+| `independentReviewEvidence` | 仅本次确有可用独立复核及其实际决定时更新；拒绝或不可用时保留原节点，说明本轮没有新证据，并标明现有证据来自此前的复核 |
 | `reviewerConcerns` | 仅本次 Spec Review 实际结果及接受的意见处理；保留其他仍有效顾虑和 Autoplan 的 Decision Audit Trail。旧顾虑已解决时如实说明；不可用时不编造结论或清空旧内容 |
 
 每个字段整体替换前先合并仍有效的原文。用 `update-base` 时只交有变化的字段，不给未变化字段、标题、`supersedes` 或 `restorePoint`；不改失败模式、任务、设计节点、评审报告或独立 CASE。复核意见要求修改这些不属于本步骤修改范围的内容时，保留实际顾虑并交回父流程处理，不计为本次已经修正。零问题不造顾虑；已有顾虑经真实复核得到解决时，可在同一语义正文如实说明。
@@ -87,7 +87,7 @@ Spec Review 没有可用轮次时，说明本次候选未审；先有有效轮�
 | Clarification not needed | 前提挑战未发现需求需要重梳 | 直接继续原 Plan Review | 不提议重梳，不加载 Plan Skill |
 | Standalone declined | 不重复提议 | 原 Plan Review 继续 | Plan 和复核证据未因拒绝而改写 |
 | Autoplan inline | 父流程接管业务决定，相应操作仍需取得的授权不变 | 父流程的自动决定、User Challenge 和唯一最终关口 | 不偷改用户方向，不增加中途业务确认 |
-| Skill or Section unavailable | 不编造 Plan 步骤 | 只在实际需要读取的正文加载失败时说明错误，用当前工作稿继续；Codex 有完整内联正文就照常执行 | 未采用候选不写回 |
+| Skill or Section unavailable | 不编造 Plan 步骤 | 只在实际需要读取的正文加载失败时说明错误，用当前工作稿继续；Codex 和 AGY 有完整内联正文就照常执行 | 未采用候选不写回 |
 | Full clarification | 完整执行 /plan 的规划业务及复核 | 按 /plan 的阶段顺序执行梳理、适用 Independent Review、Spec Review 和候选决定 | 不跳过复核后伪称完成 |
 | Independent review declined, unavailable or omitted | 保留原证据，不冒充本轮结果 | 沿当前许可、宿主及失败规则 | 不传 null 清空节点，不伪造新意见 |
 | Independent review usable | 使用真实结果和决定 | 写入候选的证据字段 | 不当作父评审的外部复核记录 |

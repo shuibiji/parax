@@ -124,7 +124,7 @@ Entry
       ├─ 待办缺席或读取失败 → 按 TODO 公共 review 分支分别处理；保留实际诊断，无根文档略过文档检查
       ├─ 有获准延期或已修好待办 → 按公共处置结果交接；获准项目写入受限时待可写，不挡独立检查和退出
       └─ 过期根文档 → 仅以 INFORMATIONAL 报告准确差异，建议后续按适用文档流程更新，直接继续独立复核；不重放已成功的待办
-  → 独立复核分段（Codex 屏蔽此段，直接进入 Verdict Gate）
+  → 独立复核分段（三家执行）
       ├─ 按公共规则省略/不可用 → 说明实际覆盖；不写成功外审
       ├─ 有意见 → 按公共分流展示；仅需处理的发现回原处置，已处理的 P1 沿用决定，修复后更新受影响证据
       └─ 已完成 → 保留真实结果
@@ -265,7 +265,7 @@ Fix-First 后先展示实际发现并复查证据。随后执行 [TODO Policy �
 
 随后检查根文档与实际变更是否一致。没有文档就跳过；文档过时只作为 INFORMATIONAL 提示，指出哪份文档的描述与哪项实际变更不符，建议后续按适用的文档更新流程处理，然后继续独立复核。该提示不进入 Fix-First 或未解决缺陷计数，Review 不为此修改或创建文档。
 
-Claude 最后读取并执行 `adversarial` Section。Codex 构建时屏蔽此段，直接进入 Verdict Gate。该 Section 只展开 `REVIEW_ADVERSARIAL_STEP`；差异规模、共同输入、可用来源、宿主调用、结构化遍数、综合、分歧、记录和清理均按公共合同，不改成规划评审的单份外审。
+三家宿主在 Verdict Gate 前执行 `adversarial` Section。本家全新子代理与 `parax-agent.ts --host <host>` 的唯一外部目标独立复核。仅选中且可用的 Codex 按条件执行 `codex review --base`；Claude 或 AGY 目标执行完整 challenge，结构化门禁记 `gate: skipped`。该 Section 只展开 `REVIEW_ADVERSARIAL_STEP`；差异规模、共同输入、可用来源、宿主调用、结构化遍数、综合、分歧、记录和清理均按公共合同，不改成规划评审的单份外审。
 
 宿主实际执行该段后，父会话才保留完整 Plan、存在的独立 CASE、准确目标和已完成发现供综合；独立渠道按公共合同取得各自的材料，不把已有发现交给盲审，也不往结构化命令额外传参。无 Plan 时如实说明该模式。真实不可用保留限制，不落成功外审记录；使用[公共外审](scripts/resolvers/gen-review-adversarial-step.md#flow)给出的分流：展示项只作信息，需处置的发现才回到相同 Fix-First，结构化检查沿其既有结果和决定，只处理新增或变化的项目，修复后更新受影响的验证、QA、设计、TODO 和文档结果。只有公共步骤明确要求的复查才按其规则运行，不自动重派全部清单和外审，也不另设两次或固定次数的总循环。
 
@@ -346,7 +346,7 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | Shared interface cannot satisfy contract | 报准确缺口，停止依赖 | 对应能力或生产者 | 不新增模式、生成器、旁路 reader |
 | TODO missing / invalid / fixed / deferred | 使用 [TODO Policy](scripts/resolvers/gen-todos-policy.md#flow) 的 review 结果，保留延期决定及实际标注 | 沿用仍适用的 check/写入回执，不绕过其分流 | 不直接读写目标，不 complete；获准但宿主暂限时只待办相应写入 |
 | Root docs missing / stale | 跳过 / 仅报 INFORMATIONAL 后继续独立复核 | 报准确差异，建议后续按适用文档流程更新 | 不进 Fix-First，不改或创建文档 |
-| Adversarial not run / unavailable / new findings | Codex 直接进入结论；实际执行该段的宿主按公共分流省略、展示、保持 gate 或处置；只把需修的发现交 Fix-First | adversarial Section | 不假记成功；修复后更新受影响证据 |
+| Adversarial not run / unavailable / new findings | 三家宿主按公共分流省略、展示、保持 gate 或处置；只把需修的发现交 Fix-First | adversarial Section | 不假记成功；修复后更新受影响证据 |
 | Verdict clean / unresolved or incomplete | APPROVE / BLOCKED；先展示结论及真实限制 | 全部评审和新增发现处置后汇总 | 展示在最终 review 行写入之前；不追加固定结束确认或两次重试 |
 | Partial review with unreadable CASE or QA | 报真实错误，只停依赖项；缺必需证据时 BLOCKED，可选 QA 取不到只报覆盖限制 | 无真实字段时省对应 cases 或 QA 三字段整组 | 不冒称无 CASE、未选 QA 或已通过缺失的必需检查 |
 | Ledger success / failure / resume | 用实际回执；失败报原错，结果未明按公共 writer 核实 | [Review Log](scripts/resolvers/gen-parax-review-log.md#flow)，已记账不重写，待核实只停依赖的收尾 | 不把未确认写入当作已保存或取得准入 |
@@ -399,13 +399,13 @@ Scope Drift、版本队列、slop 提示不直接阻断；公共完成度、核�
 | `skills/review/checklist.md` | 核心 CRITICAL/INFORMATIONAL、证据格式、Fix-First heuristic；不复制公共技术清单派发或反捷径生成器 |
 | `skills/review/sections/plan-completion.md.tmpl` | 只承载既有 REVIEW_COMPLETION_AUDIT，处于范围检查后、核心清单读取前 |
 | `skills/review/sections/quality-checks.md.tmpl` | 只承载既有 REVIEW_PARALLEL_CHECKLISTS，处于核心检查/置信度后、Fix-First 前 |
-| `skills/review/sections/adversarial.md.tmpl` | 只承载既有 REVIEW_ADVERSARIAL_STEP，Claude 在 TODO/文档后、结论前执行；Codex 屏蔽 |
+| `skills/review/sections/adversarial.md.tmpl` | 只承载既有 REVIEW_ADVERSARIAL_STEP，三家在 TODO/文档后、结论前执行 |
 | `skills/review/sections/manifest.json` | 登记三个准确 id/file 和自然语言读取触发条件；不承担自动分支决策，不加机器条件字段 |
-| Claude / Codex generated documents | 同一模板源；Claude 按指针完整 Read，Codex 执行内联正文并略过独立复核段；不维护第二套业务 |
+| Claude / Codex / AGY generated documents | 同一模板源；Claude 按指针完整 Read，Codex 和 AGY 执行内联正文；不维护第二套业务 |
 
 主流程与公共生成器已有步骤引用保持一致，包括 `Step 2.3` 核心检查、`Step 2.4` 技术清单、`Step 2.5` Fix-First 和 `Step 4` 记录。分段只改变正文承载位置，不为改编号修改公共生成器。核心、技术清单、修复、TODO/文档和独立复核的实际先后顺序以本合同为准。
 
-Claude 到达分段指针就读取完整生成文件；Codex 使用已内联的适用分段；返回后确认对应业务确已执行，不凭索引、摘要或记忆直接下结论。构建沿用 [Skill Build](scripts/gen-skill-docs.md)、[Host Config](scripts/host-config.md) 和 [Host Documents](scripts/host-docs.md)，工具声明覆盖实际 Read/Write/Edit/Bash、搜索、提问及公共宿主派发。新增分段使用既有 SECTION 参数机制，不新增占位类型、独立构建器或宿主协议。
+Claude 到达分段指针就读取完整生成文件；Codex 和 AGY 使用已内联的适用分段；返回后确认对应业务确已执行，不凭索引、摘要或记忆直接下结论。构建沿用 [Skill Build](scripts/gen-skill-docs.md)、[Host Config](scripts/host-config.md) 和 [Host Documents](scripts/host-docs.md)，工具声明覆盖实际 Read/Write/Edit/Bash、搜索、提问及公共宿主派发。新增分段使用既有 SECTION 参数机制，不新增占位类型、独立构建器或宿主协议。
 
 ## Commands and Existing Capabilities
 
@@ -421,7 +421,7 @@ Claude 到达分段指针就读取完整生成文件；Codex 使用已内联的�
 | Learning | parax-learning 的公共调用 | 由相应生成器提供语义及失败规则 |
 | TODO | parax-todos check/add/annotate-fixed | 不使用 complete，不直接改 Markdown |
 | Scope/quality selection and statistics | parax-diff-scope、parax-checklist-stats 及公共清单输出 | 不另写 scope 或统计文件 |
-| Adversarial evidence | 公共 gen-review-adversarial-step 的 config/Codex/宿主与 Ledger 调用 | 原样引用现有机制，不新建双路执行器 |
+| Adversarial evidence | 公共 gen-review-adversarial-step 的 config/外部目标/宿主与 Ledger 调用 | 原样引用现有机制，不新建双路执行器 |
 | Review log | parax-review-log read/write | 固定结构、真实计数、严格读取回写，不直接写库 |
 
 ## Verification
@@ -432,7 +432,7 @@ Claude 到达分段指针就读取完整生成文件；Codex 使用已内联的�
 
 | Verification area | Required evidence |
 |---|---|
-| Build and sequence | 同一模板源的两宿主产物；索引在分支检查前，三个 Section 在准确位置；经验、反证、置信度、修复后证据复查、TODO 和外审先后；没有新生成器/占位类型或手改生成文档 |
+| Build and sequence | 同一模板源的三家宿主产物；索引在分支检查前，三个 Section 在准确位置；经验、反证、置信度、修复后证据复查、TODO 和外审先后；没有新生成器/占位类型或手改生成文档 |
 | Entry and effective target | 独立隔离仓库中的保护分支、分支提交、暂存、未暂存、未跟踪、真实空差异及读取失败；不操作真实仓库分支 |
 | Plan and CASE | 准确 Plan、完整快照、两类失败模式；独立 CASE 真缺席、记录存在但报告未收尾、错引用、缺目标、坏结构、完整图片关联与逐场景覆盖 |
 | Design and QA | 消费真实报告/截图/元数据；无可选材料仍可审代码；错误和旧证据不当缺席；独立 CASE 变化及修复后 QA 的实际 currentness |

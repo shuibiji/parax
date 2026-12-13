@@ -2,6 +2,7 @@
  * @fileoverview 登记 Skill 模板占位符及其动态构建函数
  */
 
+import {resolveExternalAgent} from "../../lib/agents";
 import {genBrowserCapabilityProbe} from "./gen-browser-capability-probe.ts";
 import {genPreamble} from "./gen-preamble.ts";
 import {genBaseBranchDetect} from "./gen-base-branch-detect.ts";
@@ -84,12 +85,14 @@ export const RESOLVERS: Record<string, Resolver> = {
     BASE_BRANCH_DETECT: (ctx) => genBaseBranchDetect(ctx.skillName),
     PRIOR_LEARNINGS: genPriorLearnings,
     PRIOR_DECISIONS: genPriorDecisions,
+    REVIEW_HOST: (ctx) => ctx.hostName ?? "claude",
+    REVIEW_AGENT: (ctx) => resolveExternalAgent(ctx.hostName ?? "claude"),
     OUTSIDE_VOICE: genOutsideVoice,
     AUTOPLAN_VOICE_RULES: genAutoplanVoiceRules,
     PLAN_CASE_ADVERSARIAL_REVIEW: genPlanCaseAdversarialReview,
     PLAN_INDEPENDENT_REVIEW: genPlanIndependentReview,
     PLAN_DIRECTION: genPlanDirection,
-    PLAN_REVIEW_REQUIREMENT_CLARIFICATION: genPlanReviewRequirementClarification,
+    PLAN_REVIEW_REQUIREMENT_CLARIFICATION: (ctx) => genPlanReviewRequirementClarification(ctx.hostName),
     SHIP_SUBAGENT_PROTOCOL: genShipSubagentProtocol,
     IMPLEMENTATION_PARALLELISM_ADVISORY: genImplementationParallelismAdvisory,
     PLAN_SELECTION_POLICY: (_ctx, arg) => genPlanSelectionPolicy(arg),
@@ -104,7 +107,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     REVIEW_SCOPE_DRIFT: genReviewScopeDrift,
     REVIEW_SUPPRESSIONS: genReviewSuppressions,
     ANTI_SHORTCUT: (ctx) => genAntiShortcut(ctx.skillName),
-    REVIEW_ADVERSARIAL_STEP: genReviewAdversarialStep,
+    REVIEW_ADVERSARIAL_STEP: (ctx) => genReviewAdversarialStep(ctx.hostName),
     REVIEW_COMPLETION_AUDIT: () => genCompletionAudit("review"),
     SHIP_COMPLETION_AUDIT: () => genCompletionAudit("ship"),
     SHIP_PLAN_VERIFICATION: genShipPlanVerification,
@@ -113,7 +116,7 @@ export const RESOLVERS: Record<string, Resolver> = {
     REVIEW_PARALLEL_CHECKLISTS: (ctx) =>
         genReviewParallelChecklists(ctx.skillName, ctx.hostName ?? "claude"),
     CHECKLIST_SELECTION: genChecklistSelection,
-    EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName),
+    EXIT_PLAN_MODE_GATE: (ctx) => genExitPlanModeGate(ctx.skillName, ctx.hostName),
     PLAN_FILE_REVIEW_REPORT: (ctx) => genPlanFileReviewReport(ctx.skillName),
     SECTION: genSection,
     SECTION_INDEX: genSectionIndex,

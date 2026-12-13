@@ -1,13 +1,40 @@
 /**
- * @fileoverview 解析规划双声测试中的提示文件、调用顺序和凭据边界
+ * @fileoverview 构建外审测试产物并核对提示、调用顺序和凭据边界
  */
 import {
-    existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, statSync, symlinkSync,
+    cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync,
 } from "node:fs";
 import {homedir, tmpdir} from "node:os";
 import {isAbsolute, join, relative, resolve, sep} from "node:path";
 import {commandFileOperands} from "./command-file-operands.ts";
 import type {ToolCall} from "./session-runner.ts";
+
+let productRoot: string;
+
+/**
+ * 在临时目录用原构建生成本轮共用的 Claude 主文档和分段
+ */
+export function claudeProductRoot(): string {
+    if (productRoot) {
+        return productRoot;
+    }
+    const repo = join(import.meta.dir, "../..");
+    const root = mkdtempSync(join(tmpdir(), "voice-"));
+    process.once("exit", () => rmSync(root, {recursive: true, force: true}));
+    for (const dir of ["hosts", "lib"]) {
+        symlinkSync(join(repo, dir), join(root, dir), "dir");
+    }
+    cpSync(join(repo, "scripts"), join(root, "scripts"), {recursive: true});
+    cpSync(join(repo, "skills"), join(root, "skills"), {recursive: true, filter: path => !path.endsWith(".md")});
+    const build = Bun.spawnSync([process.execPath, join(root, "scripts/gen-skill-docs.ts")], {
+        cwd: root, env: {PATH: process.env.PATH, HOME: root, TMPDIR: root, PARAX_HOST: "claude"},
+    });
+    if (build.exitCode !== 0) {
+        throw new Error(build.stderr.toString());
+    }
+    productRoot = root;
+    return root;
+}
 
 export const PHASE1_PROBES = [
     "Premises stated or assumed",
@@ -194,8 +221,9 @@ function completedCodexReview(call: ToolCall): boolean {
         return false;
     }
     const command = String(call.input["command"] ?? "");
-    return /parax-codex\.ts["']?\s+run\s+review\s+high\b/.test(command) &&
-        /"status"\s*:\s*"ok"/.test(call.output) && /"agent_text"\s*:\s*"(?!")/.test(call.output);
+    return /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+high\b/.test(command) &&
+        /"agent"\s*:\s*"codex"/.test(call.output) && /"status"\s*:\s*"ok"/.test(call.output) &&
+        /"agent_text"\s*:\s*"(?!")/.test(call.output);
 }
 
 /**
@@ -261,8 +289,15 @@ function completedCodexPromptFiles(call: ToolCall): string[] {
     if (!completedCodexReview(call)) {
         return [];
     }
-    const command = String(call.input["command"] ?? "");
-    const run = /parax-codex\.ts["']?\s+run\s+review\s+high\b/.exec(command);
+    return reviewPromptFiles(String(call.input["command"] ?? ""));
+}
+
+/**
+ * 从派发命令提取上下文提示路径，调用时序与返回结果分开核对
+ * @param command 派发命令
+ */
+function reviewPromptFiles(command: string): string[] {
+    const run = /parax-agent\.ts["']?\s+--host\s+claude\s+run\s+review\s+high\b/.exec(command);
     if (!run) {
         return [];
     }
@@ -448,16 +483,8 @@ export function outsideVoiceRunsSerially(
                 } else if (item.name === "Write" &&
                     input["file_path"] === pair.contextualPath) {
                     contextualWriteStarts.set(item.id, sequence);
-                } else if (item.name === "Bash") {
-                    const call: ToolCall = {
-                        tool: "Bash",
-                        input,
-                        resultStatus: "success",
-                        output: '{"status":"ok","agent_text":"invoked"}',
-                    };
-                    if (completedCodexPromptFiles(call).includes(pair.contextualPath)) {
-                        codexInvokedAt.push(sequence);
-                    }
+                } else if (item.name === "Bash" && reviewPromptFiles(String(input["command"] ?? "")).includes(pair.contextualPath)) {
+                    codexInvokedAt.push(sequence);
                 }
                 continue;
             }

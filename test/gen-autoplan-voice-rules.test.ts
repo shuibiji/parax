@@ -12,7 +12,7 @@ const fragments = ["setup", "plan-review", "eng-review", "classification", "phas
     "final-summary", "audit", "important-gates"];
 
 describe("Autoplan voice fragments", () => {
-    for (const hostName of ["claude", "codex"]) {
+    for (const hostName of ["claude", "codex", "agy"]) {
         test.each(fragments)(`${hostName} renders %s`, (fragment) => {
             const output = genAutoplanVoiceRules({...ctx, hostName}, fragment);
             expect(output.length).toBeGreaterThan(0);
@@ -24,7 +24,7 @@ describe("Autoplan voice fragments", () => {
             },
         );
     }
-    test.each(["claude", "codex"])("%s preserves four phases and one final business gate", (hostName) => {
+    test.each(["claude", "codex", "agy"])("%s preserves four phases and one final business gate", (hostName) => {
         const own = {...ctx, hostName};
         const order = genAutoplanVoiceRules(own, "phase-order");
         expect(order).toContain("plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate");
@@ -58,22 +58,22 @@ describe("Autoplan voice fragments", () => {
         expect(setup).toContain("before the complete behavioral primary review");
         expect(setup).toContain("When contextual review runs, include only preparation observations,");
         expect(setup).toContain("not invented primary conclusions");
-        expect(setup).toContain("Keep the existing host downgrade and full primary review.");
+        expect(setup).toContain("Keep the full primary review even if either voice fails.");
     });
 
-    test.each(["claude", "codex"])("%s planning fragments reuse the shared review protocol", (hostName) => {
+    test.each(["claude", "codex", "agy"])("%s planning fragments reuse the shared review protocol", (hostName) => {
         const own = {...ctx, hostName};
         expect(genAutoplanVoiceRules(own, "setup")).toContain(genPlanningVoicePreflight(own));
         expect(genAutoplanVoiceRules(own, "plan-review")).toContain(genPlanningVoicePass(own, "plan-review"));
         expect(genAutoplanVoiceRules(own, "eng-review")).toContain(genPlanningVoicePass(own, "plan-eng-review"));
     });
 
-    test("Claude needs both voices for a User Challenge and treats a one-voice direction change as Taste", () => {
+    test.each(["claude", "codex", "agy"])("%s requires both voices for a User Challenge and treats a one-voice direction change as Taste", (hostName) => {
         /**
-         * 生成 Claude 宿主的指定片段，并把连续空白换成一个空格
+         * 生成当前宿主的指定片段，并把连续空白换成一个空格
          * @param fragment 片段名称
          */
-        const flat = (fragment: string): string => genAutoplanVoiceRules(ctx, fragment).replace(/\s+/g, " ");
+        const flat = (fragment: string): string => genAutoplanVoiceRules({...ctx, hostName}, fragment).replace(/\s+/g, " ");
         expect(flat("classification")).toContain("that meets the user-challenge trigger: both voices recommend it. If only one voice recommends that change, it is a Taste decision instead.");
         expect(flat("user-challenge-trigger")).toContain("when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision.");
         expect(flat("eng-architecture-override")).toContain("if both voices recommend the same change to the user's stated direction → USER CHALLENGE; if only one voice recommends that change → TASTE.");
@@ -81,6 +81,8 @@ describe("Autoplan voice fragments", () => {
             expect(flat(fragment)).toContain("When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.");
             expect(flat(fragment)).toContain("If only one voice recommends that change, it is a Taste decision: the user's original direction stays the default and the change is shown at the final gate.");
         }
+        expect(flat("classification")).toContain("**What the user said**");
+        expect(flat("classification")).toContain("security or feasibility risk");
         const skip = flat("outside-skip");
         expect(skip).toStartWith("Skip `## Phase 5: Outside Voice` in standalone plan-review and `## Outside Voice — Independent Challenge` in standalone plan-eng-review.");
         expect(skip).toContain("use only the results available in that phase");
@@ -93,24 +95,7 @@ describe("Autoplan voice fragments", () => {
         }
     });
 
-    test("Codex treats a single-host direction change as Taste", () => {
-        /**
-         * 生成 Codex 宿主的指定片段，并把连续空白换成一个空格
-         * @param fragment 片段名称
-         */
-        const flat = (fragment: string): string => genAutoplanVoiceRules({...ctx, hostName: "codex"}, fragment).replace(/\s+/g, " ");
-        const classification = flat("classification");
-        expect(classification).toContain("both voices recommend the same change to the user's stated direction:");
-        expect(classification).not.toContain("**What the user said**");
-        expect(classification).toContain("security or feasibility risk");
-        expect(classification).toContain("its recommendation to change the user's direction does not meet the trigger and is a Taste decision instead.");
-        expect(flat("user-challenge-trigger")).toContain("this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision.");
-        expect(flat("eng-architecture-override")).toContain("a host-only recommendation that changes the user's stated direction → TASTE");
-        expect(flat("plan-review")).toContain("A single-host recommendation that changes the user's stated premise, scope, or approach is a Taste decision");
-        expect(flat("eng-review")).toContain("A single-host recommendation that changes the user's stated direction is a Taste decision");
-    });
-
-    test.each(["claude", "codex"])("%s retains stated direction until final acceptance in every decision fragment", (hostName) => {
+    test.each(["claude", "codex", "agy"])("%s retains stated direction until final acceptance in every decision fragment", (hostName) => {
         for (const fragment of ["classification", "user-challenge-trigger", "eng-architecture-override", "plan-review", "eng-review"]) {
             const text = genAutoplanVoiceRules({...ctx, hostName}, fragment).replace(/\s+/g, " ");
             const rule = "A change to the user's stated direction is only a recommendation until the user accepts it at the final gate; retain the original requirement meanwhile";
@@ -128,16 +113,15 @@ describe("Autoplan voice fragments", () => {
         expect(genAutoplanVoiceRules(ctx, "verification")).toContain("seven-check scorecard with actual source and degradation");
         expect(genAutoplanVoiceRules(ctx, "final-summary")).toContain("design scorecard <actual results> · source <actual source> · limits <actual limits>");
     });
-    test("Codex runs seven design checks locally and reports visual limits without an external review", () => {
-        const own = {...ctx, hostName: "codex"};
+    test.each(["agy", "codex"])("%s uses parent preflight and keeps actual design results", (hostName) => {
+        const own = {...ctx, hostName};
         const setup = genAutoplanVoiceRules(own, "setup");
-        expect(setup).toContain("Design Runtime provides no external design review on this host.");
-        expect(setup).toContain("If the Plan includes UI, run all seven design checks on this host after visual work and report `Cross-model: N/A`.");
-        const skip = genAutoplanVoiceRules(own, "outside-skip");
-        expect(skip).toStartWith("On this host, standalone plan-review and plan-eng-review have no outside-review section to skip.");
-        expect(skip).toContain("Run each inline review once at full depth without substituting another local agent.");
-        expect(genAutoplanVoiceRules(own, "verification")).toContain("plan-design-review: actual host-only design checks with `Cross-model: N/A`");
-        expect(genAutoplanVoiceRules(own, "final-summary")).toContain("design checks <actual host-only results> · Cross-model: N/A · visual limits <what could not be checked, if anything>");
+        expect(setup).toContain("existing Design Runtime entry's Autoplan branch");
+        expect(setup).toContain(`preceding requirement findings only to contextual ${hostName === "codex" ? "Claude" : "Codex"}`);
+        expect(setup).not.toContain("[external-claude-unavailable]");
+        expect(genAutoplanVoiceRules(own, "outside-skip")).toContain("Autoplan runs its own outside review in each phase");
+        expect(genAutoplanVoiceRules(own, "verification")).toContain("seven-check scorecard with actual source and degradation");
+        expect(genAutoplanVoiceRules(own, "final-summary")).toContain("design scorecard <actual results> · source <actual source> · limits <actual limits>");
     });
 
     test("uses Claude when the host is omitted", () => {
@@ -146,12 +130,12 @@ describe("Autoplan voice fragments", () => {
                 .toBe(genAutoplanVoiceRules({...ctx, hostName: "claude"}, fragment));
         }
     });
-    test("Codex reports unavailable voices through the parent transaction", () => {
+    test("Codex reports actual voices through the parent transaction", () => {
         const audit = genAutoplanVoiceRules({...ctx, hostName: "codex"}, "audit");
-        expect(audit).toContain("voice verdict for that phase (`status`: `clean` or `issues_found`)");
-        expect(audit).toContain('source: "unavailable"');
-        expect(audit).toContain("consensusConfirmed: 0");
-        expect(audit).toContain("consensusDisagree: 0");
+        expect(audit).toContain("real verdict (`clean` or `issues_found`)");
+        expect(audit).toContain("`claude+subagent`, `claude-only`, `subagent-only`, or `unavailable`");
+        expect(audit).toContain("`host: codex` and `agent: claude`");
+        expect(audit).toContain("both are zero when fewer than two voices were usable");
         expect(audit).toContain("write-autoplan");
         expect(audit).toContain("Do not publish separate voice rows");
     });

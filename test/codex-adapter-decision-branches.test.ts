@@ -325,6 +325,8 @@ describe("Codex adapter production status branches", () => {
         expect(result.json["status"]).toBe("failed");
         expect(result.json["agent_text"]).toContain("usable evidence");
         expect(result.json["exit_code"]).toBe(9);
+        expect(result.json.reason).toContain("exit 9");
+        expect(result.json.reason).not.toContain("missing turn.completed");
         expect(result.json["session_saved"]).toBe(false);
         expect(readFileSync(sessionFile(), "utf8")).toBe(before);
     });
@@ -354,6 +356,18 @@ describe("Codex adapter production status branches", () => {
         expect(result.exitCode).toBe(1);
         expect(result.json["status"]).toBe("timeout");
         expect(result.json["reason"]).toContain("exceeded 100ms");
+    });
+
+    test("a timed out resume preserves the unverified session diagnostic and pointer", () => {
+        const before = seedSession();
+        const result = runCli(["resume", SESSION_ID], FOLLOW_UP, {
+            CODEX_API_KEY: "fixture", CODEX_SAVE_SESSION: "1", FAKE_CODEX_SCENARIO: "timeout", CODEX_TIMEOUT_MS: "100",
+        });
+        expect(result.exitCode).toBe(1);
+        expect(result.json).toMatchObject({status: "timeout", session_id: null, session_saved: false});
+        expect(result.json.reason).toContain("resume session ID not verified");
+        expect(result.json.reason).toContain("exceeded 100ms");
+        expect(readFileSync(sessionFile(), "utf8")).toBe(before);
     });
 
     test("a missing Codex binary emits unavailable", () => {
@@ -422,7 +436,7 @@ describe("Codex adapter production subcommand dispatch", () => {
         const result = runCli(["run", "consult", "high"], "question");
         expect(result.exitCode).toBe(0);
         expect(calls()[0]).toMatchObject({
-            args: ["exec", "-", "-C", repo, "-s", "read-only", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "--json"],
+            args: ["exec", "-", "-C", repo, "-s", "read-only", "-c", 'web_search="cached"', "--json", "-c", 'model_reasoning_effort="high"'],
             stdin: "question",
         });
     });

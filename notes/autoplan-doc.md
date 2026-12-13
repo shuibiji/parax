@@ -44,7 +44,7 @@ New review → Entry → required Plan Selection → exact formal Plan
         → PDR checks existing mockups against confirmed scope; necessary reference changes stay in the shared draft
               unresolved scope/reference conflict → owning decision handling; no inconsistent CASE publication
         → UI scope: yes → PDR scope / Focus → per-group choice and final group per screen, or text-only/unavailable
-                     → direction change stays a proposal → Claude: Design Runtime Autoplan outside review / Codex: no design outside review → seven passes / post-pass → adopted PNG, direction and Notes per screen / tasks
+                     → direction change stays a proposal → Design Runtime Autoplan outside review on all hosts → seven passes / post-pass → adopted PNG, direction and Notes per screen / tasks
                     no → cancelled reference: Phase 1 Merge Approved Mockups only; unchanged references: skip Section → retain shared draft; no visual review, design tasks or design completion record
         → phase handoff: verified design outputs or actual no-UI/reference-only result
         → Plan Case Review: latest Plan + applicable sources + exact existing CASE → prepare the actual case artifact
@@ -111,7 +111,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | User challenge or disputed premise | 原方向保持不变 | 排队到最终关口，不在阶段中另设前提确认关口 | 明确用户原话、理由、未知背景和判断错误的代价 |
 | Public permission | 不由自动决定替代授权 | 隐私和实际外部动作按公共合同 | 未取得本轮许可就跳过外部动作 |
 | Image choice and approval | 逐组选择后，依父级决定规则确定同屏最终采用组 | 沿 PDR 原批准回执取准确 PNG、方向与 Notes，每屏只交最终采用的一行 | 改既定方向的图仅作建议；接受后回 PDR，未接受不进采用列表、CASE 或工程输入 |
-| Outside voices | 同一基础材料，固定上下文差异 | 复用各自公共协议；Claude 设计外审经 Design Runtime 使用父级预检及前序需求发现；Codex 直接做七项检查；适用调用只做一次 | 真实终态、降级和来源；缺一方无双路共识 |
+| Outside voices | 三家均先由本家全新子代理盲审，外部目标再做带上下文复核，同一基础材料，固定上下文差异 | 复用各自公共协议；三家宿主的设计外审经 Design Runtime 使用父级预检及前序需求发现；适用调用只做一次 | 真实终态、降级和来源；缺一方无双路共识 |
 | No UI or no image | 不伪造视觉证据 | 无 UI 只保留实际需要的 PDR 原引用写回；有 UI 的 text-only/unavailable 沿 PDR 出口 | Case 使用同步后的完整图片目标和确认文字；不猜像素，不从旧图恢复取消功能 |
 | Existing CASE | 准确路径读取全文并检查当前适用性 | 未变且适用时以原文件作 savePlanCase 输入；获准修正时提交新正文；两者均读回原路径复查 | 两条路径都做反证、独立复核和完整主审；不重写未变正文或用旧结论代替本轮检查 |
 | Missing CASE | 准确文件与原报告引用均无时从确认行为起草 | 准备阶段完整检查、同路径保存并读回复查后再反证与独立复核 | 没有明确行为不造空文件；有引用却缺文件按断链报错 |
@@ -151,7 +151,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 读取项目说明、已有 TODO、最近提交、基线差异、当前准确 Plan 的相关评审历史及适用经验；代码取证使用当前仓库源码，相关调用者和直接依赖的证据供各内联阶段复用并按需补齐。历史是背景，不代替本轮分析。读取相关产物按各自 reader，不重新混选其他 Plan，不把工程清单识别成 Plan。
 
-完整读取适用 Skill 的生成文档及其 Section；Claude 读取索引指向的完整分段，Codex 执行同一模板内联内容。无 UI 且有已确认取消的旧图引用时，按 PDR 索引读取 `review-sections.md`，只执行 Phase 1 的 `Merge Approved Mockups`，跳过 Phase 4 至 6；引用未变时跳过整段。主审在当前会话串行完成，不把四个主审并行分派给代理。外部独立复核按自身公共协议执行，与主审串行顺序分开。
+完整读取适用 Skill 的生成文档及其 Section；Claude 读取索引指向的完整分段，Codex 和 AGY 执行同一模板内联内容。无 UI 且有已确认取消的旧图引用时，按 PDR 索引读取 `review-sections.md`，只执行 Phase 1 的 `Merge Approved Mockups`，跳过 Phase 4 至 6；引用未变时跳过整段。主审在当前会话串行完成，不把四个主审并行分派给代理。外部独立复核按自身公共协议执行，与主审串行顺序分开。
 
 每个适用阶段结束后、下一阶段开始前，核对该阶段按内联职责应当写入的最新共享稿内容、实际外部产物和保留任务输入，展示实际完成范围、未决、外部复核来源或降级，以及下一阶段。需要读回的产物沿所属 reader 核对，不用摘要、文件存在或历史结果代替。缺项先回原阶段补齐；无法补齐时沿既有缺项与依赖失败规则处理，不启动缺少必需输入的后续阶段。无 UI 时说明设计未运行及实际引用处理结果，不写设计完成结论。阶段交接不提前执行归父流程的正式 Plan 发布、阶段任务发布、TODO、主审日志、报告或退出。
 
@@ -176,7 +176,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 | 业务调查、检查、图表、失败模式、反证和 Required Outputs | 完整执行；不把整个 Step 0 或某个编号一概跳掉 |
 | Plan Review 内按需重梳需求 | 经既有 Requirement Clarification 完整执行 Plan 的梳理、适用 Independent Review 和 Spec Review；仍用同一工作稿。业务提问和候选确认按本流程决定规则，公共授权不被替代；不执行 Plan 独立发布、交接或下一 Skill 启动；实际复核统计由公共重梳步骤处理，父流程不重复写 |
 | 中间业务问题与段末反馈 | 自动决定或排队最终关口；记录依据，不跳过分析 |
-| 外部复核 | 需求在前提、备选和范围判断后、十一项检查前；工程在 Scope Challenge 后、四节检查前，使用 Autoplan 公共双路规则，跳过 standalone 末尾的 Outside Voice。Case 在实际用例准备及反证后、完整行为主审前复核；Claude 上的 PDR 在视觉步骤结束后、七项检查前，经 Design Runtime 的 Autoplan 分支消费父级已有预检和前序需求发现，替代独立 PDR 的并行外审；Codex 直接进入七项检查，不调用独立设计外审。按需重梳中的 Plan 独立复核和 Spec Review 有各自职责，沿其公共规则执行，不替代本阶段外审，不套用跳过 standalone Outside Voice 的规则省掉它们 |
+| 外部复核 | 需求在前提、备选和范围判断后、十一项检查前；工程在 Scope Challenge 后、四节检查前，使用 Autoplan 公共双路规则，跳过 standalone 末尾的 Outside Voice。Case 在实际用例准备及反证后、完整行为主审前复核；各宿主的 PDR 在视觉步骤结束后、七项检查前，经 Design Runtime 的 Autoplan 分支消费父级已有预检和前序需求发现，替代独立 PDR 的并行外审。按需重梳中的 Plan 独立复核和 Spec Review 有各自职责，沿其公共规则执行，不替代本阶段外审，不套用跳过 standalone Outside Voice 的规则省掉它们 |
 | 任务 emit 和 Case 的任务来源视图 | 各阶段只产生本阶段任务并保留准确语义输入；Case 读取本轮需求和适用设计输入，本轮使用阶段输入，保留历史来源。下一阶段覆盖 Plan 任务节点不丢掉前一阶段输入 |
 | Case 的产物保存、读回及同轮续做 | Case 阶段沿用已核对且未变的实际 CASE，新建或获准修正时走同一保存步骤，工程读取本轮交付的实际文件；父级持有续做停点，不新建独立业务稿或让 Case 独立收尾 |
 | standalone 任务 publish、TODO 写入、主审日志、Dashboard、Plan report、交接与退出 | 由本合同统一编排，不在每个阶段重复收尾；工具自身真实调用记录不冒充最终主审通过 |
@@ -194,7 +194,7 @@ Continuation never rebuilds an existing shared draft/restore point, resets limit
 
 依据最新 Plan 和仓库证据使用 PDR 的 UI 判据，并按 [PDR UI Scope](plan-deisgn-review-doc.md#pdr-05) 核对已有批准图是否仍属于当前确认范围。必要的原引用修改由 PDR 沿已有完整列表 writer 写入同一工作稿并严格回读；没有 UI 也不把过时引用直接交给 Case。无 UI 但有已确认的引用变更时，执行分段的 Phase 1 合并：移除已取消的引用，保留仍适用的图及已确认的 Notes，跳过 Phase 4 至 6；引用未变则跳过整段。不生成图片、Board、设计任务或设计主审记录，保留共享稿及实际引用修改，不执行独立 PDR 的发布或清理。仅引用更新不算设计阶段运行，`DESIGN_REVIEW_TASKS_INPUT=none`，最终 `designReview=null`。有 UI 时完整执行系统审计、Focus、适用视觉流程、按宿主处理外审、七项检查、post-pass 和 Required Outputs。
 
-各组选择及每屏最终采用决定完成，或视觉步骤按文本出口结束后，Codex 直接进入七项检查，不调用独立设计外审；Claude 的设计外审由 PDR 的 `DESIGN_OUTSIDE_VOICES` 接入 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Autoplan 分支，提供最新完整工作稿、准确正式 Plan 身份、父级保留的预检结果和需求阶段实际发现。消费返回的真实意见、七项检查对照表及来源，把问题带入后续检查，并在阶段交接和最终关口说明实际限制。
+各组选择及每屏最终采用决定完成，或视觉步骤按文本出口结束后，三家宿主的设计外审由 PDR 的 `DESIGN_OUTSIDE_VOICES` 接入 [Design Runtime](scripts/resolvers/gen-design-runtime.md) 的 Autoplan 分支，提供最新完整工作稿、准确正式 Plan 身份、父级保留的预检结果和需求阶段实际发现。消费返回的真实意见、七项检查对照表及来源，把问题带入后续检查，并在阶段交接和最终关口说明实际限制。
 
 真实图片、批准接口和不可用出口沿 Design Runtime；按 [PDR Board and Approval](plan-deisgn-review-doc.md#pdr-09) 逐组核对原批准回执；单组直接采用符合当前方向的批准图，同屏多组各自选完后按父级 Taste 确定最终采用组，不重开 Board、不另行出图或询问。仅 Board 渲染或发布失败时，沿 Design Runtime 用本轮有效图继续选择。选图或选组涉及改变用户既定方向时，仅在最终关口提出建议，未获接受前保留当前采用内容；接受后按修订流程回 PDR。仍适用目标变化时按 PDR 的 regenerate / keep Notes 分支处理；已确认取消的目标按 PDR 原引用移除规则写回，不删除原图片、撤销批准或新增状态。[Approved Mockups](plan-deisgn-review-doc.md#pdr-15) 在七项检查及 post-pass 后按 screen 合入最终采用组的准确批准 PNG、方向与 Notes，每屏最多一行，保留未受影响且仍有效的页面；已取消的引用保持移除。Case 使用最新工作稿中的完整列表核验关联，工程按当前要求消费适用设计文字和引用。
 
@@ -271,7 +271,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 
 `write-autoplan` 的批量根仍按既有次序包含 `planReview`、`planReviewVoice`、`designReview`、`engineeringReview`、`engineeringReviewVoice`。`planReview` 直接采用需求评审已经定义的七个语义字段及次序：`unresolved`、`critical_gaps`、`issues_found`、`mode`、`scope_proposed`、`scope_accepted`、`scope_deferred`；`mode` 取 `SCOPE_EXPANSION`、`SELECTIVE_EXPANSION`、`HOLD_SCOPE` 或 `SCOPE_REDUCTION`，后两者三项范围计数全为零。它不另收模型手填的 status，写入器按需求评审规则计算 clean / issues_open，写成同一完整需求主审记录，再附既有 via=autoplan。via 只表示编排来源，不另立缺少范围字段或沿用不同状态的主审格式。
 
-无 UI 时 `designReview` 为 null；有 UI 时按 `status`、`unresolved`、`issuesFound`、`visualStatus` 提交。状态取 `clean` 或 `issues_found`，视觉结果取 `pass`、`fail`、`unchecked` 或 `unavailable`；`unresolved <= issuesFound`，`clean` 要求零未决，`fail` 要求 `issues_found`。`engineeringReview` 用 `status`、`unresolved`、`issuesFound`、`criticalGaps`、`mode`，发现总数含已修项；未决和关键缺口都为零记 `clean`，否则记 `issues_open`。工程模式取 `FULL_REVIEW` 或 `SCOPE_REDUCED`。两个 voice 对象沿公共协议提供来源、状态和共识计数。准确 Plan、时间、提交绑定仍由现有 writer 负责；批内原子保存、严格回读和同一输入重试规则不变。`CASE_REVIEW_RECORD` 状态取 `clean` 或 `issues_found`；Case 主审和适用外部记录各用通用 `write`，不加入此批量输入。
+无 UI 时 `designReview` 为 null；有 UI 时按 `status`、`unresolved`、`issuesFound`、`visualStatus` 提交。状态取 `clean` 或 `issues_found`，视觉结果取 `pass`、`fail`、`unchecked` 或 `unavailable`；`unresolved <= issuesFound`，`clean` 要求零未决，`fail` 要求 `issues_found`。`engineeringReview` 用 `status`、`unresolved`、`issuesFound`、`criticalGaps`、`mode`，发现总数含已修项；未决和关键缺口都为零记 `clean`，否则记 `issues_open`。工程模式取 `FULL_REVIEW` 或 `SCOPE_REDUCED`。两个 voice 对象沿公共协议依次提供状态、来源、两个共识计数和本轮 `host`、`agent`。准确 Plan、时间、提交绑定仍由现有 writer 负责；批内原子保存、严格回读和同一输入重试规则不变。`CASE_REVIEW_RECORD` 状态取 `clean` 或 `issues_found`；Case 主审和适用外部记录各用通用 `write`，不加入此批量输入。
 
 ## Same-run Continuation
 
@@ -321,7 +321,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | [Planning Voice Protocol](scripts/resolvers/gen-planning-voice-protocol.md) | 最新完整基础材料；复用本轮 preflight | 保留盲审/上下文输入、固定次序、宿主降级和真实来源 |
 | [Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md) | 通过 Plan Review 的原占位按需调用，不额外展开 | 既有 Plan 梳理及复核返回同一工作稿；本入口接管业务决定和最终发布；统计由重梳步骤负责，本入口不重复写 |
 | [Case Independent Review](scripts/resolvers/gen-plan-case-adversarial-review.md) | 用例准备完成后的同一实际 CASE 和最新 Plan 完整正文，位于完整主审之前 | 复用既有 Case 复核，不借需求阶段名称运行 |
-| [Design Runtime](scripts/resolvers/gen-design-runtime.md) | PDR 原调用位置；图片决定按父流程规则；Claude 外审按其 Autoplan 分支，Codex 直接进入七项检查，提供父级预检和需求阶段实际发现 | 组内批准走原接口；每屏交最终采用图，改向建议待最终决定；外审真实结果、设计对照表和来源进入检查与汇总 |
+| [Design Runtime](scripts/resolvers/gen-design-runtime.md) | PDR 原调用位置；图片决定按父流程规则；各宿主外审按其 Autoplan 分支，提供父级预检和需求阶段实际发现 | 组内批准走原接口；每屏交最终采用图，改向建议待最终决定；外审真实结果、设计对照表和来源进入检查与汇总 |
 | [Tasks Section](scripts/resolvers/gen-tasks-section.md) | 各阶段 emit；展示最终关口前 aggregate | 四份适用输入与同一 Plan；零任务、严格发布/读取/聚合不变 |
 | [Review Log](scripts/resolvers/gen-parax-review-log.md) | 最终批准及业务产物保存后 | 保留 write-autoplan 及批内严格读写；阶段结果按所属合同完整表达；Case 沿现有通用 write，不另加批量对象 |
 | [Dashboard](scripts/resolvers/gen-review-dashboard.md)、[Plan Report](scripts/resolvers/gen-plan-file-review-report.md) | 最终记录后，同一准确 Plan | 以本轮最后工程阶段及其实际未决和适用对照调用 render-report；其他阶段未决沿账本汇总；直接消费同次 dashboard/reportPath 和既有修订 writer，不展开通用 Ship 准入块 |
@@ -333,7 +333,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 
 本入口复用已有工具的实际能力。正式 Plan、恢复点、阶段任务、批量日志、Case 校验及报告接口继续各自拥有格式与读写；Autoplan 只负责按正确顺序调用、传递准确输入并消费真实结果。
 
-`AUTOPLAN_VOICE_RULES` 中的阶段顺序、验证项目、汇总和业务确认说明必须描述本合同的四阶段；仍使用现有 fragment 名。需求及工程外部复核放在各自前置调查之后、主体检查之前；Case 的独立复核在实际用例准备及反证之后、完整行为主审之前；Claude 在设计视觉步骤结束后、七项检查前通过原 `DESIGN_OUTSIDE_VOICES` 消费 Design Runtime 的 Autoplan 分支；Codex 跳过设计外审。真实意见交后续检查，不追加另一套复核。最终业务确认集中一次，公共工具自身的真实授权不被覆盖。宿主、预检、调用、等待和降级由对应公共合同定义，本入口只提供调用位置、准确材料并消费结果。Plan Review 的按需重梳仅经其已有专用生成器复用 Plan 业务及复核；Autoplan 保持父流程的决定和发布责任，不新增 fragment，也不重定义通用复核、统计或产物读写接口。
+`AUTOPLAN_VOICE_RULES` 中的阶段顺序、验证项目、汇总和业务确认说明必须描述本合同的四阶段；仍使用现有 fragment 名。需求及工程外部复核放在各自前置调查之后、主体检查之前；Case 的独立复核在实际用例准备及反证之后、完整行为主审之前；各宿主在设计视觉步骤结束后、七项检查前通过原 `DESIGN_OUTSIDE_VOICES` 消费 Design Runtime 的 Autoplan 分支。真实意见交后续检查，不追加另一套复核。最终业务确认集中一次，公共工具自身的真实授权不被覆盖。宿主、预检、调用、等待和降级由对应公共合同定义，本入口只提供调用位置、准确材料并消费结果。Plan Review 的按需重梳仅经其已有专用生成器复用 Plan 业务及复核；Autoplan 保持父流程的决定和发布责任，不新增 fragment，也不重定义通用复核、统计或产物读写接口。
 
 `TASKS_SECTION_AGGREGATE` 消费本轮适用阶段的保留输入，并把同一阶段适用性用于现有 TS 聚合选取；未运行且不适用的阶段不进入本轮汇总，必跑未完成则停止。Case 与其他阶段使用同一任务字段、发布、读取和聚合规则。Case 的阶段身份、独立 CASE 路径、校验保存、日志类型和统一报告行均由 Case 及其公共合同定义，Autoplan 不再定义一份。 Case 保存发生在本轮 Case 阶段，续做依据原输入和成功结果，不修改聚合接口或另加恢复参数。
 
@@ -356,7 +356,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | `TASKS_SECTION_AGGREGATE` | 展示最终关口之前，消费本轮各适用阶段的保留任务输入 |
 | `TODOS_POLICY:add`、`CAPTURE_LEARNINGS` | 最终接受后，有权限才写获准待办；暂禁写不挡经验和退出，退出后沿用原输入 |
 | 内联阶段的 `CAPTURE_DECISIONS` | 沿各阶段已载入的即时规则处理真实长期决定，父流程不延后或重复记录 |
-| PDR 的 `DESIGN_OUTSIDE_VOICES` | Claude 在视觉步骤结束后、七项检查前沿公共 Autoplan 分支使用父级预检和前序需求发现，消费实际设计意见与来源；Codex 直接进入七项检查 |
+| PDR 的 `DESIGN_OUTSIDE_VOICES` | 各宿主在视觉步骤结束后、七项检查前沿公共 Autoplan 分支使用父级预检和前序需求发现，消费实际设计意见与来源 |
 | Case 的 `PLAN_CASE_ADVERSARIAL_REVIEW` | 经 Case 既有能力消费，位于实际用例准备和反证后、完整主审前 |
 | Plan Review 的 `PLAN_REVIEW_REQUIREMENT_CLARIFICATION` | 经需求阶段原占位间接消费，同一工作稿内重梳及复核；统计归重梳步骤 |
 | 内联 Skill 的 Section | 按各阶段实际加载规则取得完整正文，由公共分段机制处理宿主差异 |
@@ -365,7 +365,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 |---|---|---|
 | Plan 选择与修订 | `read-published / prepare-revision / read-revision / update-base` 及节点 writer | Plan 容器和各节点生产者；四阶段消费最新工作稿 |
 | 恢复点和元数据 | `parax-plan-restore.ts capture`、`set-restore-point` | 原 Plan 恢复点及工作稿中的准确引用 |
-| 外部复核 | 既有配置、Codex 适配器和公共协议 | 各阶段提供准确材料，消费实际终态和来源 |
+| 外部复核 | 既有配置、`parax-agent.ts --host <host>`和公共协议 | 各阶段提供准确材料，消费实际终态和来源 |
 | 阶段任务和聚合 | `parax-phase-tasks.ts publish / read / aggregate-staged`、`replace-tasks` | 四阶段输入及最终汇总 |
 | 工程清单 | `parax-test-plan.ts write --source eng-review`、`read <file.md>` | 工程 Tests 生产，Autoplan 交付最后准确路径 |
 | BDD 主审及保存 | 既有 Case 校验、项目事务和原子保存 | Case 主模板准备并保存读回，外部意见后完成主审，获准修正同路径保存 |
@@ -393,7 +393,7 @@ Tests 段按 [Test Plan Artifact](plan-eng-review-doc.md#test-plan-artifact) 在
 | Case 读取本轮阶段任务 | 最新工作稿与保留语义输入实际进入用例判断，旧独立阶段文件不冒充本轮结果 |
 | 图片选择与批准 | 逐组实际看图和批准，各组完成后每屏只有最终采用组的准确 PNG、方向与 Notes 进入共享稿和 CASE；涉及改向的图在最终接受前仅作建议；不伪造人工反馈、不另开 Board；覆盖时重评 |
 | 原方向挑战、偏好覆盖、询问、修改、拒绝、三轮上限 | 没有未经批准的方向变更；工程审的是最终修改后的要求 |
-| 预检关闭、不可用、单路失败、两路失败及不同宿主 | 四阶段均消费父级已有预检；Claude 设计经原入口走公共 Autoplan 分支，Codex 跳过设计外审，前序需求发现只交规定的上下文一侧；真实次数、完整输入、等待终态、来源和降级，不重复外审或制造共识 |
+| 预检关闭、不可用、单路失败、两路失败及不同宿主 | 四阶段均消费父级已有预检；三家宿主的设计经原入口走公共 Autoplan 分支，前序需求发现只交规定的上下文一侧；真实次数、完整输入、等待终态、来源和降级，不重复外审或制造共识 |
 | 清单生成及后续范围变化 | Tests 用 eng-review 来源在写前校验四节并原子保存，批准后显式读回，最终成功路径交 QA／QA-only；关口的汇总任务取合并后的最新快照 |
 | CASE / Plan / TODO / 日志 / 报告中途失败 | 实际 Plan Mode 禁写根 TODO 时保留原决定与输入，日志和报告继续；退出后只补原 add。真失败保留真实成功、未完成写入及诊断；不伪造整体事务 |
 | 取消、最终拒绝或尚未最终批准 | 已存 CASE 和其他实际产物保留；正式 Plan、阶段任务批次和最终主审记录均保持原状 |

@@ -39,6 +39,15 @@ describe("gen-review-adversarial-step", () => {
         expect(output).not.toContain("Contextual Review Context");
     });
 
+    test("the Codex host keeps the complete test patch out of the blind summary", () => {
+        const output = genReviewAdversarialStep("codex");
+        const pass = output.indexOf("### Pass 2");
+        expect(output.slice(0, pass)).toContain("Tests and fixtures (summary only)");
+        expect(output.indexOf("append the full tracked patch")).toBeGreaterThan(pass);
+        expect(output.slice(pass)).toContain("this supplement to Pass 1");
+        expect(output.slice(pass)).toContain("remove it after recording the result");
+    });
+
     test("asks for production failure modes and a closing Recommendation from both adversarial reviewers", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("edge cases, race conditions, security holes, resource leaks, failure paths, silent data corruption, logic that silently produces wrong results, error handling that swallows failures, and untrusted input used as trusted.");
@@ -54,6 +63,11 @@ describe("gen-review-adversarial-step", () => {
     test("keeps the structured check independent of missing or unreadable shared material", () => {
         const output = genReviewAdversarialStep().replace(/\s+/g, " ");
         expect(output).toContain("If the current material could not be written or read, mark only the affected pass as failed; do not use older material. Pass 3 still follows its own conditions.");
+    });
+
+    test("runtime unavailability overrides the earlier probe for a required structured pass", () => {
+        const output = genReviewAdversarialStep().replace(/\s+/g, " ");
+        expect(output).toContain("If Pass 2 returned `auth_failed` or `unavailable`, do not invoke Codex again; record `gate: informational` when Pass 3 was required.");
     });
 
     test("rechecks a P1 fix after authorized Ship tests", () => {
@@ -122,7 +136,9 @@ function runStructuredReview(
     if (watchSleep) {
         writeFileSync(join(fakeBin, "sleep"), `#!/bin/sh\necho $$ > "${sleepPid}"\nexec "${root}/tools/sleep" "$@"\n`, {mode: 0o755});
     }
-    writeFileSync(join(fakeBin, "codex"), [
+    const codexBin = mode === "known-root" ? join(home, ".codex/bin") : fakeBin;
+    mkdirSync(codexBin, {recursive: true});
+    writeFileSync(join(codexBin, "codex"), [
         "#!/usr/bin/env bash",
         `printf '%s\\0' "$@" > "${argsFile}"`,
         // 等计时进程登记 PID 后再让假 Codex 退出
@@ -142,7 +158,7 @@ function runStructuredReview(
         HOME: home,
         TMPDIR: join(home, "tmp"),
         PARAX_STATE_ROOT: join(home, ".parax"),
-        PATH: timeoutTools === "system" ? `${fakeBin}:${process.env["PATH"] ?? ""}` : `${fakeBin}:${toolBin(root)}`,
+        PATH: timeoutTools === "system" && mode !== "known-root" ? `${fakeBin}:${process.env["PATH"] ?? ""}` : `${fakeBin}:${toolBin(root)}`,
         FAKE_CODEX_MODE: mode,
         _REPO_ROOT: mode === "known-root" ? repo : "",
         EXPECTED_REPO: repo,
@@ -371,7 +387,7 @@ test("preserves generated command paths and input with a spaced runtime director
     try {
         const runtime = join(root, "runtime with spaces");
         mkdirSync(join(runtime, "bin"), {recursive: true});
-        for (const name of ["parax-config.ts", "parax-codex.ts", "parax-review-log.ts"]) {
+        for (const name of ["parax-config.ts", "parax-agent.ts", "parax-review-log.ts"]) {
             writeFileSync(join(runtime, "bin", name), "console.log(JSON.stringify({args:process.argv.slice(2),input:await Bun.stdin.text(),repoRoot:process.env.REPO_ROOT}));\n");
         }
         const prompt = join(root, "review material.md");
@@ -380,7 +396,7 @@ test("preserves generated command paths and input with a spaced runtime director
         const commands = [...output.matchAll(/`((?:REPO_ROOT="\$_REPO_ROOT" )?bun [^`\n]+)`/g)].map((match) => match[1]!);
         commands.push(...[...output.matchAll(/```bash\n([\s\S]*?)```/g)]
             .map((match) => match[1]!).filter((block) => block.includes("parax-review-log.ts")));
-        const args = [["get", "codex_reviews"], ["set", "codex_reviews", "enabled"], ["probe"], ["run", "challenge", "high"], ["write"]];
+        const args = [["get", "codex_reviews"], ["set", "codex_reviews", "enabled"], ["--host", "claude", "preflight"], ["--host", "claude", "run", "challenge", "high"], ["write"]];
         expect(commands).toHaveLength(args.length);
         for (const [index, command] of commands.entries()) {
             const runnable = command.replace("<clean|issues_found>", "issues_found")
@@ -401,7 +417,7 @@ test("preserves generated command paths and input with a spaced runtime director
             }
             if (index === 4) {
                 expect(JSON.parse(observed.input)).toEqual({
-                    type: "adversarial-review", status: "issues_found", source: "codex+subagent",
+                    type: "adversarial-review", host: "claude", agent: "codex", status: "issues_found", source: "codex+subagent",
                     consensus_confirmed: 2, consensus_disagree: 1, gate: "fail",
                 });
             } else {
@@ -463,4 +479,15 @@ test.each([
     } finally {
         rmSync(root, {recursive: true, force: true});
     }
+});
+
+test.each([["claude", "codex", "Agent tool"], ["agy", "codex", "invoke_subagent"], ["codex", "claude", "spawn_agent"]] as const)("%s challenges through %s and gates only with a selected Codex", (host, agent, tool) => {
+    const output = genReviewAdversarialStep(host);
+    expect(output).toContain(`--host ${host} preflight`);
+    expect(output).toContain(`--host ${host} run challenge high`);
+    expect(output).toContain(tool);
+    expect(output).toContain(`"host":"${host}","agent":"${agent}"`);
+    expect(output).toContain(`source: ${agent}+subagent`);
+    expect(output).toContain("For a selected Claude or AGY target, run the full Pass 2 challenge when available and record `gate: skipped`");
+    expect(output.includes("codex review --base")).toBe(agent === "codex");
 });

@@ -16,8 +16,8 @@ function context(hostName: string): BuildContext {
 }
 
 describe("genPlanCaseAdversarialReview", () => {
-    test("uses the prepared Case inputs and hands actual results to the primary review on both hosts", () => {
-        for (const host of ["claude", "codex"]) {
+    test("uses the prepared Case inputs and hands actual results to the primary review on all hosts", () => {
+        for (const host of ["claude", "codex", "agy"]) {
             const ctx = context(host);
             const output = genPlanCaseAdversarialReview(ctx);
             const preflight = genPlanningVoicePreflight(ctx);

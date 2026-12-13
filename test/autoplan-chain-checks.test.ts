@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 Autoplan 阶段、台账、恢复和固定夹具合同
  */
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {describe, expect, test} from "bun:test";
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -145,9 +146,12 @@ describe("autoplan chain checks", () => {
             mkdirSync(projectDir, {recursive: true});
             const ref = seedPlan(projectDir, plan, "# Plan: Read a requirement\n\n## Problem Statement\n\nFixture.\n");
 
-            const skill = readFileSync(join(REPO, "skills/autoplan/SKILL.md"), "utf8");
+            const skill = readFileSync(join(claudeProductRoot(), "skills/autoplan/SKILL.md"), "utf8");
             const input = join(home, "batch.json");
             writeFileSync(input, skill.slice(skill.indexOf("### 4.4 Record real phase results")).match(/```json\n([\s\S]*?)\n```/)![1]!);
+            const voices = JSON.parse(readFileSync(input, "utf8"));
+            expect(voices.planReviewVoice).toMatchObject({host: "claude", agent: "codex"});
+            expect(voices.engineeringReviewVoice).toMatchObject({host: "claude", agent: "codex"});
             const cli = join(REPO, "bin/parax-review-log.ts");
             const options = {cwd: home, encoding: "utf8" as const, env};
             const batch = spawnSync("bun", [cli, "write-autoplan", ref, input], options);

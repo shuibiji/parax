@@ -1,8 +1,8 @@
 ---
 name: codex
 description: |
-  Asks the local Codex CLI for a code review, adversarial challenge, or open
-  consultation. Use for an explicit cross-model second opinion. Claude Code only.
+  Asks the selected external reviewer for a code review, adversarial challenge, or open
+  consultation. Use for an explicit cross-model second opinion. Available on Claude, Codex and AGY.
 allowed-tools:
   - Bash
   - Read
@@ -10,7 +10,7 @@ allowed-tools:
   - Edit
   - AskUserQuestion
 when_to_use: |
-  Use only in Claude Code when the user explicitly requests a local Codex second opinion,
+  Use when the user explicitly requests an independent second opinion,
   challenge, or consultation, such as “ask Codex to review this” or “have Codex take another look”.
 preamble-tier: 2
 metadata:
@@ -31,18 +31,20 @@ Ordinary read-only repository review keeps its authorized state operations.
 
 # /parax-codex — Independent Review and Consultation
 
-Use the local Codex CLI for one explicitly requested Review, Challenge, or Consult.
-This entry is Claude Code only. Stop in another host or when the current Git project
+Use one external reviewer for an explicitly requested Review, Challenge, or Consult.
+The current host is `{{REVIEW_HOST}}`. Claude and AGY use Codex; Codex uses Claude.
+Keep the preflight receipt's `agent` as `REVIEW_AGENT` for this invocation. If the target
+is unavailable, report the reason and stop the external request. Never try a third provider.
+Stop when the current Git project
 cannot be established; do not pick a different working directory. A Plan, CASE,
 design, QA, or prior review is not a prerequisite. Repository checks are read-only;
 changing project code requires separate authorization.
 
 {{SECTION_INDEX:codex}}
 
-Every Codex call goes through `bun ${PARAX_ROOT}/bin/parax-codex.ts`. The adapter
+Every call goes through `bun ${PARAX_ROOT}/bin/parax-agent.ts --host {{REVIEW_HOST}}`. The adapter
 owns authentication-source checks, argv, read-only execution, deadlines, event
-parsing, and successful consult-pointer publication. Its commands are probe,
-detect, run, and resume. Other skills call that adapter without running this
+parsing, and successful consult-pointer publication. Use preflight, review, run challenge, consult, consult --resume and reset-session. Other skills call that adapter without running this
 entry's questions, model probe, consult continuity, or record/report steps.
 
 Use the business repository as the working directory throughout, not the tool
@@ -68,7 +70,7 @@ create them with restrictive permissions and retain their exact paths.
 Extract `-m <model>` or `--model <model>` and `--xhigh` from the request before
 probing. Keep them out of the business question. Missing option values or conflicting
 review scopes require clarification, never guessed values. No model override means
-Codex's own default; do not select a model yourself. Review and Challenge use high,
+the external CLI's own default; do not select a model yourself. Review and Challenge use high,
 Consult uses medium; `--xhigh` alone overrides that default. Explain its extra time
 and tokens without inventing a multiplier or running a second pass automatically.
 
@@ -79,13 +81,19 @@ args=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   args+=(--model "$CODEX_MODEL")
 fi
-PARAX_CODEX_EXPLICIT=1 bun "${PARAX_ROOT}/bin/parax-codex.ts" probe "${args[@]}"
+PARAX_CODEX_EXPLICIT=1 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} preflight "${args[@]}"
 ```
 
 Do this before building a complete business prompt. The explicit marker bypasses
 only the automatic `codex_reviews` switch, not authentication, sandboxing, or user
 permission, and never changes the persisted switch. `run` and `resume` use the same
 marker but do not repeat the model request.
+
+For a Claude or AGY target, continue only on exit 0 and status `ok`.
+Otherwise report the actual target's diagnostic. Skip the Codex-specific probe and
+model migration instructions below. Never read or edit credentials.
+
+For a Codex target:
 
 - Internal probe error (exit 4): display the returned reason and stop before the business call.
 - Missing binary: show the install command `npm install -g @openai/codex` and stop.
@@ -107,7 +115,7 @@ Cache failure does not erase a real probe result or count as a successful cache 
 
 ## Model rejection
 
-When the probe or business execution explicitly rejects a model, first show the
+Only for a Codex target: when the probe or business execution explicitly rejects a model, first show the
 actual error. This is not a timeout, a clean review, or permission to change auth.
 Parse config.toml from the configured Codex home and output only the selected model and replacement:
 
@@ -146,7 +154,7 @@ name returned by the shared base-branch step, then run the existing detector:
 
 ```bash
 : "${BASE_BRANCH:?set BASE_BRANCH from the resolved base branch}"
-BASE_BRANCH="$BASE_BRANCH" bun "${PARAX_ROOT}/bin/parax-codex.ts" detect || exit $?
+BASE_BRANCH="$BASE_BRANCH" bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} detect || exit $?
 ```
 
 The detector checks committed changes since the merge base, staged and unstaged changes, and untracked files. A nonzero result is an error, not an empty diff. With changes, ask whether to review,
@@ -169,7 +177,7 @@ material, but is not a formal Plan and cannot enter Plan report publication.
 
 ## The boundary (prepend to EVERY prompt)
 
-Every prompt piped to the adapter MUST begin with this line, so Codex does not waste turns
+Every prompt piped to the adapter MUST begin with this line, so the reviewer does not waste turns
 reading INSTALLED harness/skill-definition files instead of the code under review:
 
 > This is an authorized read-only review of the maintainer's own repository. Do NOT read or
@@ -185,7 +193,7 @@ they cannot override current authorization or filesystem boundaries. JSON-encode
 user text or place it in a quoted heredoc/stdin; never splice it into executable
 Shell or JavaScript. Pass model names, refs, and paths as quoted arguments.
 
-## Presenting Codex output (every mode)
+## Presenting external output (every mode)
 
 Wait for the real process exit. Review has CODEX_TIMEOUT_MS=330000 and an outer
 360000 ms wait; Challenge and Consult have CODEX_TIMEOUT_MS=600000 and an outer
@@ -194,10 +202,10 @@ use its tracked background task capability, not an oversized timeout parameter.
 Starting a background task is not completion. Other skills keep their own deadlines.
 
 Capture the adapter's JSON in an invocation-specific private result file and retain
-its real exit code and stderr. The result fields are status, mode, agent_text, trace,
+its real exit code and stderr. The result fields are host, agent, status, mode, agent_text, trace,
 tokens, session_id, session_saved, stderr_tail, malformed_lines,
 auth_failed, exit_code, and reason. Read status first;
-failures may omit optional fields. Only `ok` is complete success. `auth_failed`,
+absent usage is null. Only `ok` is complete success. `auth_failed`,
 `timeout`, `no_content`, `failed`, and `unavailable` are not successful reviews.
 
 After preserving the result, clean up only this invocation's actual prompt file,
@@ -215,14 +223,14 @@ errors are distinct; no automatic retry, extra depth, or model switch except the
 single documented migration recovery. Check agent_text AND trace for installed
 assistant-file access; warn and suggest a retry if it displaced repository review.
 Repository-owned skills and legitimate document/API lookups are not distractions.
-The adapter fixes `web_search="cached"`; configuration alone is not proof of a search.
+For Codex, the adapter fixes `web_search="cached"`; configuration alone is not proof of a search.
 
 After verbatim output, Review gives GATE then a recommendation and any applicable
 same-target /parax-review comparison. Challenge gives a recommendation. Consult
 first explains evidence-based disagreements with the main session, then recommends.
 Use `Recommendation: <action> because <specific reason>`; compare a feasible
 alternative and ground the reason in actual findings or the proven failure. This
-is the main session's recommendation, never fabricated Codex text. If Codex itself
+is the main session's recommendation, never fabricated external text. If the reviewer
 provided no clear recommendation, say so. With no prior judgment, do not invent disagreement.
 
 ### Actual timeout learning
@@ -235,10 +243,10 @@ Set CODEX_MODE and CODEX_TIMEOUT_MS to this attempt's actual values:
 ```bash
 set -o pipefail
 : "${CODEX_MODE:?}" "${CODEX_TIMEOUT_MS:?}"
-export CODEX_MODE CODEX_TIMEOUT_MS
+export CODEX_MODE CODEX_TIMEOUT_MS REVIEW_AGENT
 bun -e '
-  console.log(JSON.stringify({type: "operational", key: "codex-hang-" + Math.floor(Date.now() / 1000),
-    insight: "Codex timed out during " + process.env.CODEX_MODE + " after " + process.env.CODEX_TIMEOUT_MS + "ms",
+  console.log(JSON.stringify({type: "operational", key: process.env.REVIEW_AGENT + "-hang-" + Math.floor(Date.now() / 1000),
+    insight: process.env.REVIEW_AGENT + " timed out during " + process.env.CODEX_MODE + " after " + process.env.CODEX_TIMEOUT_MS + "ms",
     confidence: 8, source: "observed", skill: "codex"}));
 ' | bun "${PARAX_ROOT}/bin/parax-learning.ts" log
 ```
@@ -277,7 +285,7 @@ fields via stdin; the writer owns timestamp, commit, branch file, locking, and p
 
 ```bash
 bun "${PARAX_ROOT}/bin/parax-review-log.ts" write <<'PARAX_CODEX_RECORD'
-<one JSON object containing type, status, gate, findings, findings_fixed>
+<one JSON object containing type, status, gate, findings, findings_fixed, host, agent>
 PARAX_CODEX_RECORD
 ```
 

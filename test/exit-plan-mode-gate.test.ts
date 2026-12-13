@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证退出计划模式前的评审报告门禁接线
  */
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {describe, expect, test} from "bun:test";
 import {existsSync, readdirSync, readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -27,7 +28,7 @@ const REPORT_CONSUMERS: readonly {skill: string; file: string}[] = [
 describe("review report consumers require terminal unresolved status", () => {
     for (const {skill, file} of REPORT_CONSUMERS) {
         test(`${skill}: ${file} requires the unresolved status as final report content`, () => {
-            const path = join(ROOT, file);
+            const path = join(claudeProductRoot(), file);
             expect(existsSync(path), `${file} is missing`).toBe(true);
             const content = readFileSync(path, "utf8");
             expect(content).toContain(rewriteClaudeSkillInvocations(genPlanFileReviewReport(skill), SKILL_NAMES));
@@ -54,7 +55,7 @@ describe("generated Skills enforce the exit gate after the report or section sel
             : skill === "autoplan" ? "Complete the applicable phase Section self-checks." : "## Section self-check";
         for (const host of skill === "codex" ? ["claude"] : ["claude", "codex"]) {
             test(`${host} ${skill} places the complete blocking gate after its self-check or report`, () => {
-                const markdown = readFileSync(host === "claude" ? join(ROOT, "skills", skill, "SKILL.md") : codexSkillPath(skill), "utf8");
+                const markdown = readFileSync(host === "claude" ? join(claudeProductRoot(), "skills", skill, "SKILL.md") : codexSkillPath(skill), "utf8");
                 const gate = genExitPlanModeGate(skill);
                 const expected = host === "claude" ? rewriteClaudeSkillInvocations(gate, SKILL_NAMES)
                     : gate.replaceAll("${PARAX_ROOT}", "${PARAX_ROOT:-$HOME/.codex/parax}");

@@ -70,7 +70,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
   → Phase 2 / Phase 2.5（需求出现时立即查相关 Plan；按公共澄清结果继续或停下）
   → Phase 2.75（用户未要求跳过且允许搜索）
   → Phase 3 前提确认 → Plan Independent Review → Phase 4 方案选择
-  → Phase 4.5 综合 → 取得完整 plan-writing 正文（Claude 读取分段；Codex 使用内联）→ Phase 5 Spec Review
+  → Phase 4.5 综合 → 取得完整 plan-writing 正文（Claude 读取分段；Codex 和 AGY 使用内联）→ Phase 5 Spec Review
   → 展示完整草稿 → 按 Ask User Format 取得发布决定 → Accept / Revise / Restart
       Accept → publish → 正常返回两项成功输出 / Publication Recovery 确认已发布
              → 有有效复核结果才写统计 → Capture Decisions
@@ -102,7 +102,7 @@ Preamble → HARD GATE → Prior Decisions → Phase 1（按正式 Plan 命名�
 允许外部搜索 → 搜索后把证据送入前提挑战
 拒绝搜索或搜索不可用 → 说明并跳过整个搜索阶段
 常规做法适用或前提不成立 → 分别说明适用结论或失效假设
-前提得到确认 → 进入可选独立复核，再比较方案
+前提得到确认 → 三家宿主都可选一次独立复核，外部目标不可用时由用户选择本家全新子代理或跳过，再比较方案
 用户不同意前提 → 修订并重做受影响的调查澄清
 用户停止前提讨论 → 结束，不发布
 独立复核返回结果或没有结果 → 消费公共步骤的真实结果，进入 Phase 4
@@ -188,7 +188,7 @@ spawned 交接 → 只推荐 autoplan 后结束
 | spawned 交接 | 只推荐 autoplan 后结束 | Phase 6 | 不提问、不自动启动评审 |
 | 交互交接选择评审 | 按当前宿主已有调用方式启动所选评审 | Phase 6 | 传递刚发布的准确 Plan |
 | 交互交接选择先不跑 | 结束 | Phase 6 | 没有后续 Skill 调用 |
-| 分段正文未完整取得 | 先取得全文；无法取得时按独立或父流程合同处理 | Section self-check；Sections；Invocation Boundaries | Claude 读取分段指针目标，Codex 使用完整内联正文；只核对本次应执行步骤，不凭记忆完成或补跑父流程接管的步骤 |
+| 分段正文未完整取得 | 先取得全文；无法取得时按独立或父流程合同处理 | Section self-check；Sections；Invocation Boundaries | Claude 读取分段指针目标，Codex 和 AGY 使用完整内联正文；只核对本次应执行步骤，不凭记忆完成或补跑父流程接管的步骤 |
 | 结束 | 回顾经验并报告实际完成状态 | Capture Learnings；Important Rules | 已发布、有顾虑、未发布三种结果不混淆 |
 
 ---
@@ -219,7 +219,7 @@ metadata:
 ---
 ```
 
-Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 Codex 适配器；Read、Glob、Grep 读仓库；Write 写独立复核的 prompt 文件和 Spec Review 统计输入；WebSearch 用于 Phase 2.75；Agent 用于独立复核的 Claude 子代理和 Spec Review 复核方；AskUserQuestion 用于全部用户决定。Plan 由 TypeScript 发布，所以没有 Edit。
+Bash 运行共享 CLI、`parax-plan.ts` 和独立复核的 `parax-agent.ts --host <host>`；Read、Glob、Grep 读仓库；Write 写独立复核的 prompt 文件和 Spec Review 统计输入；WebSearch 用于 Phase 2.75；Agent 用于独立复核的本家全新子代理和 Spec Review 复核方；AskUserQuestion 用于全部用户决定。Plan 由 TypeScript 发布，所以没有 Edit。
 
 ---
 
@@ -332,11 +332,11 @@ Plan 记录决定，省略对话过程：每个决定写一条并附上理由；
 
 ### Phase 5: Formal Plan
 
-主 Skill 在 Phase 4.5 之后按 [Sections](scripts/resolvers/gen-sections.md) 取得完整 `plan-writing` 正文：Claude 完整读取分段指针指向的 `sections/plan-writing.md`；Codex 使用同一位置由现有构建内联的完整正文。独立调用执行完整 Phase 5 至 6，父流程借用按 Invocation Boundaries 执行其适用步骤。本节的发布和发布后统计针对新 Plan；仅借用需求重梳时，统计和候选决定直接按 [Plan Review Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md) 执行。
+主 Skill 在 Phase 4.5 之后按 [Sections](scripts/resolvers/gen-sections.md) 取得完整 `plan-writing` 正文：Claude 完整读取分段指针指向的 `sections/plan-writing.md`；Codex 和 AGY 使用同一位置由现有构建内联的完整正文。独立调用执行完整 Phase 5 至 6，父流程借用按 Invocation Boundaries 执行其适用步骤。本节的发布和发布后统计针对新 Plan；仅借用需求重梳时，统计和候选决定直接按 [Plan Review Requirement Clarification](scripts/resolvers/gen-plan-review-requirement-clarification.md) 执行。
 
 Spec Review 在第一次展示草稿之前运行：
 
-- 派一个看不到讨论过程的独立复核方，只给它完整的 Plan 草稿；新 Plan 在 Accept 之前不发布，草稿正文直接放进 prompt。两个宿主是同一段话，不点名派发用的工具。
+- 派一个看不到讨论过程的独立复核方，只给它完整的 Plan 草稿；新 Plan 在 Accept 之前不发布，草稿正文直接放进 prompt。三家宿主是同一段话，不点名派发用的工具。
 - 复核方按五个方面检查，每个方面写 PASS，或者列出编号的问题（方面、描述、修改建议），最后给出 1 至 10 的质量分：完整性（需求是否都覆盖，有没有漏掉边界情况）；一致性（有没有互相矛盾）；清晰度（实现的人能否不再提问就动手，有没有含糊的说法）；范围（有没有超出原问题，有没有用不上的东西）；可行性（按所写的方法能否做成，有没有隐藏的复杂度）。
 - 有问题时修改草稿，再派一次，总共最多三轮；没有未解决问题时结束复核。连续两轮出现同样的问题，或三轮结束仍有未解决问题时，停止复核，把当时剩余的每一项问题写进 `reviewerConcerns`，随完整草稿展示，不再派第四轮。
 - 复核方失败、超时或不可用时跳过，说明 `Spec Review unavailable — the draft below is unreviewed.`
@@ -414,7 +414,7 @@ Standalone reviews → follow the selected review's own contract
 
 ### Section Self-check
 
-位于 `{{SECTION:plan-writing}}` 之后：确认已经按 [Sections](scripts/resolvers/gen-sections.md) 取得完整正文，Claude 读取分段指针目标，Codex 使用内联正文；按 Invocation Boundaries 核对本次应执行的步骤。独立调用核对完整 Phase 5 至 6；借用新 Plan 核对确认、发布、严格快照和返回；需求重梳核对复核、候选决定及父流程的同稿更新。父流程明确跳过或接管的步骤不因自检而补跑。正文未完整取得时先按本宿主方式取得全文，无法取得则按所属调用合同返回或停止，不凭记忆完成。
+位于 `{{SECTION:plan-writing}}` 之后：确认已经按 [Sections](scripts/resolvers/gen-sections.md) 取得完整正文，Claude 读取分段指针目标，Codex 和 AGY 使用内联正文；按 Invocation Boundaries 核对本次应执行的步骤。独立调用核对完整 Phase 5 至 6；借用新 Plan 核对确认、发布、严格快照和返回；需求重梳核对复核、候选决定及父流程的同稿更新。父流程明确跳过或接管的步骤不因自检而补跑。正文未完整取得时先按本宿主方式取得全文，无法取得则按所属调用合同返回或停止，不凭记忆完成。
 
 ### Capture Learnings
 
@@ -544,14 +544,14 @@ approvedMockups, proposedDesign, approvedDesignDirection
 
 | Scope | Verification |
 |---|---|
-| 模板与生成 | 阶段顺序（Phase 2 在 Phase 2.5 之前）；Prior Decisions 在 HARD GATE 之后、Phase 1 之前；Learning 读取在 Phase 1 列出已有 Plan 之后；Capture Decisions 在发布之后、Phase 6 之前；分段边界及 Claude 指针读取、Codex 内联执行；Section self-check 按本宿主方式核对完整正文；Section self-check、Capture Learnings 和 Important Rules 的位置；frontmatter 不含 Edit、前言等级为 2；生成文件与模板同步，没有未解析的占位 |
+| 模板与生成 | 阶段顺序（Phase 2 在 Phase 2.5 之前）；Prior Decisions 在 HARD GATE 之后、Phase 1 之前；Learning 读取在 Phase 1 列出已有 Plan 之后；Capture Decisions 在发布之后、Phase 6 之前；分段边界及 Claude 指针读取、Codex 和 AGY 内联执行；Section self-check 按本宿主方式核对完整正文；Section self-check、Capture Learnings 和 Important Rules 的位置；frontmatter 不含 Edit、前言等级为 2；生成文件与模板同步，没有未解析的占位 |
 | Business branches | 第二节每个业务分支与正文一致；独立调用、借用新 Plan、仅借用重梳的确认、发布、记录、自检和返回边界一致；公共内部行为使用其独立合同的测试 |
 | Plan 字段 | 发布接口校验 title 的非空单行及无首尾空白要求、reviewerConcerns 的内容或 null，并拒绝缺字段、未知字段和空字符串；已接受的各字段内容与其严格回读结果逐项一致，正文不串入其他节点。公共十五字段的标题、顺序与空值规则引用 [Plan Sections](scripts/resolvers/gen-plan-sections.md#tests) |
 | 发布 | 目录和文件名（登录名、`head`）；选中上一版后严格读取；同秒顺延与分配耗尽；原子写入后返回准确路径与来自本次正文的快照；回执不全按 Publication Recovery 处理 |
 | Plan 发现与相关搜索 | 历史列表、相关搜索和公共候选使用同一正式 Plan 命名边界；同目录工程清单不混入，正式 Plan 坏正文不被跳过；关键词校验、全部正式 Plan 严格解析、匹配范围含标题和 `reviewerConcerns`、输出形状保持各自合同 |
 | 严格读取与修订 | 快照字段顺序；`planBase` 含 `title` 和 `reviewerConcerns`；未知标题、重复、乱序、空语义节点和表格格式错误被拒绝；闭合代码围栏中的标题式文本保留，未闭合围栏被拒绝；扩展节点按各自产物合同校验；`update-base` 的局部替换和固定位置插入；按两份生产者合同校验失败模式，并验证通用修订不破坏其他节点 |
 | Independent review integration | Phase 3 后、Phase 4 前调用；实际证据进入 independentReviewEvidence 和方案比较；工具内部行为见独立合同 |
-| Spec Review | 两个宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；新 Plan 至少一轮有效结果且发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写新 Plan 的统计；借用重梳的统计归属按其公共合同，不由父流程重复写 |
+| Spec Review | 三家宿主是同一段话；第一次展示草稿前运行；五个方面；最多三轮；连续重复或三轮上限后的剩余问题写进 `reviewerConcerns`；不可用时继续；新 Plan 至少一轮有效结果且发布成功后才写统计，`skill` 为 `plan`，记录绑定返回的 Plan 文件名；未接受、Restart 或发布尚未确认不写新 Plan 的统计；借用重梳的统计归属按其公共合同，不由父流程重复写 |
 | Handoff | 四个选项、推荐 `/parax:autoplan`、spawned 只推荐不提问；手动链的适用性、Case 用户选择及工程收尾不改成硬前置；Autoplan 选项准确说明需求、适用设计、Case、工程四阶段，不在本 Skill 执行下游验证 |
 | Decision integration | Capture Decisions 只在 Accept 发布成功后执行；独立调用进入 Handoff，借用新 Plan 返回父流程，仅借用重梳由父流程记录；公共记录格式和失败处理由独立合同验证 |
 | Project identity | 正式 Plan 和消费的公共产物使用同一入口返回的项目身份 |

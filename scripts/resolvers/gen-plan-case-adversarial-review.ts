@@ -29,6 +29,6 @@ ${genPlanningVoicePass(ctx, "plan-case-review")}
 
 Carry the observations and any usable outside opinions into the complete primary review for verification.
 Retain the actual source, distinct findings count, consensus counts, and any limitations. If no usable outside opinion was obtained,
-report that and continue the full review. At completion the owning workflow writes an outside-voice
+report that and continue the full review. Include the current host and selected agent with the source. At completion the owning workflow writes an outside-voice
 record only when a usable outside opinion was obtained.`;
 }

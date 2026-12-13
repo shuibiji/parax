@@ -1,6 +1,7 @@
 /**
  * @fileoverview 核对工程评审的范围决定、四段顺序和产物交接
  */
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
@@ -8,8 +9,8 @@ import {getHostConfig} from "../hosts";
 import {buildExternalSkill} from "../scripts/gen-skill-docs.ts";
 
 const directory = join(import.meta.dir, "../skills/plan-eng-review");
-const entry = readFileSync(join(directory, "SKILL.md"), "utf8");
-const section = readFileSync(join(directory, "sections/review-sections.md"), "utf8");
+const entry = readFileSync(join(claudeProductRoot(), "skills/plan-eng-review/SKILL.md"), "utf8");
+const section = readFileSync(join(claudeProductRoot(), "skills/plan-eng-review/sections/review-sections.md"), "utf8");
 
 /**
  * 检查标记是否依次出现在正文中
@@ -44,16 +45,18 @@ test("the checklist follows the coverage diagram before performance and the outs
     expectOrder(section, ["### 1. Architecture", "### 2. Code Quality", "### 3. Tests", "COVERAGE", "QUALITY", 'parax-test-plan.ts" write --source eng-review', "TEST_PLAN_FILE", "Prompt/LLM changes", "### 4. Performance", "## Required Outputs"]);
 });
 
-test("Codex inlines Tests without dispatching the standalone outside opinion", () => {
+test("Codex inlines Tests and requests one standalone outside opinion", () => {
     const output = buildExternalSkill(getHostConfig("codex"), "plan-eng-review", join(directory, "SKILL.md.tmpl"), join(directory, "../.."));
     const body = output.files.find((file) => file.rel.endsWith("/SKILL.md"))!.content;
     expectOrder(body, ["## Step 0: Scope Challenge", "more than 2 new classes or services",
         "**Counter-evidence — try to falsify the libraries / patterns / architecture chosen**", "Only if the complexity threshold triggers, stop and call AskUserQuestion", "### 1. Architecture", "### 3. Tests", 'parax-test-plan.ts" write --source eng-review', "### 4. Performance", "## Required Outputs"]);
-    expect(body).not.toContain("## Outside Voice — Independent Challenge");
+    expectOrder(body, ["## Outside Voice — Independent Challenge", "--host codex run review high", "fresh Codex subagent", "## Required Outputs"]);
     expect(body).not.toMatch(/(?:with|use) `?Write`?\b/i);
     expect(body).not.toContain("- Outside voice:");
+    expect(body).toContain("On every host account for the outside result, skip or unavailability and applicable record.");
+    expect(body).not.toContain("Codex has no standalone outside section");
     expect(section).toContain("## Outside Voice — Independent Challenge");
-    expect(section.slice(section.indexOf("## Completion Summary"))).toContain("Only in standalone Claude, append the `Outside voice` result to this summary");
+    expect(section.slice(section.indexOf("## Completion Summary"))).toContain("Only in standalone Engineering, append the `Outside voice` result to this summary");
 });
 
 test("publishes engineering findings separately from requirements and hands off the exact artifacts", () => {

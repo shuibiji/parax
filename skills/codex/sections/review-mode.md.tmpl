@@ -12,7 +12,7 @@ staged, unstaged, and untracked changes. An empty scope is not an automatic PASS
 
 ### Native scoped Review
 
-When there are no additional instructions, set CODEX_SCOPE to base, commit, or
+Only for a Codex target with no additional instructions, set CODEX_SCOPE to base, commit, or
 uncommitted and CODEX_REF to the verified ref when needed. Set CODEX_EFFORT to high
 or the explicit xhigh, and CODEX_MODEL to the explicit model or empty. Set RESULT_FILE
 to this invocation's private capture path. Use the 360000 ms outer wait:
@@ -31,7 +31,7 @@ model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review "$CODEX_EFFORT" "${scope[@]}" "${model[@]}" < /dev/null > "$RESULT_FILE"
+PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} review "$CODEX_EFFORT" "${scope[@]}" "${model[@]}" < /dev/null > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -43,7 +43,7 @@ into that native call, and do not drop the scope flag to make it parse.
 
 ### Custom Review
 
-Additional instructions use ordinary exec through the adapter. Set CODEX_SCOPE and
+For any other target or additional instructions, send the complete diff through the adapter. Use an empty focus when none was supplied. Set CODEX_SCOPE and
 CODEX_REF to the selected scope, CODEX_FOCUS to the user's exact focus, CODEX_BOUNDARY
 to the full boundary from the entry, and PROMPT_FILE to this invocation's private
 prompt path. The default custom branch scope is `<base>...HEAD`, committed changes
@@ -105,7 +105,7 @@ model=()
 if [ -n "${CODEX_MODEL:-}" ]; then
   model=(--model "$CODEX_MODEL")
 fi
-PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-codex.ts" run review "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
+PARAX_CODEX_EXPLICIT=1 CODEX_TIMEOUT_MS=330000 bun "${PARAX_ROOT}/bin/parax-agent.ts" --host {{REVIEW_HOST}} review "$CODEX_EFFORT" "${model[@]}" < "$PROMPT_FILE" > "$RESULT_FILE"
 rc=$?
 printf 'ADAPTER_EXIT: %s\n' "$rc"
 exit "$rc"
@@ -137,7 +137,7 @@ can PASS. Do not invent findings to justify a FAIL.
 
 Follow the entry's full display rules, then print GATE and a specific main-session
 Recommendation. If this conversation already completed /parax-review on the same
-target, compare by symptom and location: both found, only Codex, only the main
+target, compare by symptom and location: both found, only the external reviewer, only the main
 review. Agreement is intersection / distinct union; an empty union is not applicable.
 Without that completed same-target review, skip comparison; do not run one to fill it.
 No automatic fixes. Continue to the entry's one-record and optional Plan-report steps.

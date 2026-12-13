@@ -93,3 +93,9 @@ ${command}`], {
         ]);
     });
 });
+
+test("AGY uses native questions and exits only after the blocking checks", () => {
+    const gate = genExitPlanModeGate("codex", "agy");
+    expect(gate).toContain("Leave plan mode only after the applicable checks pass. Use ask_question");
+    expect(gate).not.toContain("ExitPlanMode");
+});

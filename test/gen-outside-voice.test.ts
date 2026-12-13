@@ -44,8 +44,8 @@ describe("outside voice generator", () => {
         expect(flat(output)).toContain("For each item that needs a decision, use AskUserQuestion with four options: A) accept it and change the Plan; B) keep the current Plan without re-arguing; C) investigate first, then return to the same question; D) add it to TODOS.md through the Phase 6 TODO proposals.");
         expect(flat(output)).toContain("If a usable outside result has no tension with the primary review, note: \"No review tension — both reviewers agree.\"");
     });
-    test("Plan Review omits the outside step on Codex", () => {
-        expect(genOutsideVoice({...ctx, hostName: "codex"})).toBe("");
+    test("Plan Review uses Claude from Codex", () => {
+        expect(genOutsideVoice({...ctx, hostName: "codex"})).toContain("Do not dispatch Codex after a usable Claude result");
     });
     test("engineering review records its real result", () => {
         const context = {...ctx, skillName: "plan-eng-review"} as const;
@@ -82,8 +82,8 @@ describe("outside voice generator", () => {
         expect(output).not.toContain("acquire the write lock");
         expect(output).not.toContain("read back once more");
     });
-    test("engineering Outside Voice is absent on the Codex host", () => {
-        expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toBe("");
+    test("engineering Outside Voice selects Claude on the Codex host", () => {
+        expect(genOutsideVoice({...ctx, skillName: "plan-eng-review", hostName: "codex"})).toContain("Do not dispatch Codex after a usable Claude result");
     });
     test.each(["claude", "codex"])("unsupported consumers fail construction on %s", (hostName) => {
         expect(() => genOutsideVoice({...ctx, skillName: "review", hostName})).toThrow("OUTSIDE_VOICE");
@@ -127,7 +127,7 @@ describe("generated engineering outside-voice ledger command", () => {
             const records = JSON.parse(read.stdout.split("\n---HEAD---\n")[0]!) as Array<Record<string, unknown>>;
             expect(records).toHaveLength(1);
             expect(records[0]).toMatchObject({type: "outside-voice", status: "issues_found", plan: basename(plan),
-                phase: "plan-eng-review", source: "codex-only", findings: 2, consensus_confirmed: 0, consensus_disagree: 0});
+                phase: "plan-eng-review", host: "claude", agent: "codex", source: "codex-only", findings: 2, consensus_confirmed: 0, consensus_disagree: 0});
         } finally {
             rmSync(root, {recursive: true, force: true});
         }

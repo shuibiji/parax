@@ -1,6 +1,7 @@
 /**
  * @fileoverview 验证 Codex 会话指针的生产、读取和损坏清理
  */
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
 import {
     chmodSync,
@@ -93,10 +94,10 @@ function sessionFile(): string {
  * @returns Bash 脚本
  */
 function sessionReaderBash(): string {
-    const skill = readFileSync(join(ROOT, "skills", "codex", "sections", "consult-mode.md"), "utf8");
+    const skill = readFileSync(join(claudeProductRoot(), "skills/codex/sections/consult-mode.md"), "utf8");
     const block = [...skill.matchAll(/```bash\n([\s\S]*?)\n```/g)]
         .map((match) => match[1]!)
-        .find((body) => body.includes("codex-session.json") && body.includes("parax-slug.ts"));
+        .find((body) => body.includes("REVIEW_AGENT") && body.includes("parax-slug.ts"));
     if (!block) {
         throw new Error("Cannot extract the Codex session continuity reader");
     }
@@ -112,7 +113,7 @@ function readThroughSkill(extra: NodeJS.ProcessEnv = {}): {status: number | null
     const result = spawnSync("bash", ["-c", sessionReaderBash()], {
         cwd: repo,
         encoding: "utf8",
-        env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"), CODEX_SAVE_SESSION: "1", ...extra},
+        env: {...process.env, HOME: home, TMPDIR: home, PARAX_STATE_ROOT: join(home, ".parax"), CODEX_SAVE_SESSION: "1", REVIEW_AGENT: "codex", ...extra},
     });
     return {status: result.status, stdout: result.stdout ?? "", stderr: result.stderr ?? ""};
 }
@@ -212,9 +213,9 @@ describe("Codex pointer read failures", () => {
             expect(read.status).not.toBe(0);
             expect(read.stderr).not.toBe("");
             expect(existsSync(sessionFile())).toBe(true);
-            const text = readFileSync(join(ROOT, "skills/codex/sections/consult-mode.md"), "utf8");
+            const text = readFileSync(join(claudeProductRoot(), "skills/codex/sections/consult-mode.md"), "utf8");
             const command = [...text.matchAll(/```bash\n([\s\S]*?)\n```/g)]
-                .map((match) => match[1]!).find((body) => body.includes("run consult"));
+                .map((match) => match[1]!).find((body) => body.includes('--host claude consult "$CODEX_EFFORT"'));
             expect(command).toBeDefined();
             const prompt = join(home, "prompt.txt");
             const output = join(home, "result.json");

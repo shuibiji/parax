@@ -12,6 +12,7 @@ import {
     PHASE2_PROBES,
     asymmetricPromptContract,
     asymmetricVoicePromptPairs,
+    claudeProductRoot,
     codexCredentialHome,
     codexTouched,
     commandRedirectsStdinFrom,
@@ -24,7 +25,7 @@ import {
 } from "./helpers/autoplan-dual-voice.ts";
 import type {ToolCall} from "./helpers/session-runner.ts";
 
-const REPO = join(import.meta.dir, "..");
+const REPO = claudeProductRoot();
 const VOICE_CONTEXT = {
     skillName: "autoplan",
     tier: 2,
@@ -65,7 +66,7 @@ function productionPromptPair(unique: string): VoicePromptPair {
  */
 function productionCodexCommand(contextualPath: string): string {
     const command = PLAN_REVIEW_PROTOCOL.match(
-        /`((?:CODEX_TIMEOUT_MS=\d+ )?bun "\$\{PARAX_ROOT\}\/bin\/parax-codex\.ts" run [^`]+)`/,
+        /`((?:CODEX_TIMEOUT_MS=\d+ )?bun "\$\{PARAX_ROOT\}\/bin\/parax-agent\.ts" --host claude run [^`]+)`/,
     )?.[1];
     if (!command) {
         throw new Error("plan-review protocol has no Codex command");
@@ -249,7 +250,7 @@ describe("autoplan dual-voice checks", () => {
             tool: "Bash",
             input: {command: productionCodexCommand(contextualPath)},
             resultStatus: "success",
-            output: '{"status":"ok","agent_text":"review"}',
+            output: '{"agent":"codex","status":"ok","agent_text":"review"}',
         });
         const writes = promptWrites(pair);
         const complete = [...writes, agent, childRead, codex(pair.contextualPath)];
@@ -300,7 +301,7 @@ describe("autoplan dual-voice checks", () => {
         const failedCodex: ToolCall = {
             ...codex(pair.contextualPath),
             resultStatus: "error",
-            output: '{"status":"auth_failed","agent_text":""}',
+            output: '{"agent":"codex","status":"auth_failed","agent_text":""}',
         };
         expect(dualVoiceEvidence([...writes, agent, childRead, failedCodex])).toBe(false);
     });
@@ -757,15 +758,15 @@ describe("autoplan dual-voice checks", () => {
         );
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: "bun /fx/bin/parax-codex.ts probe"},
+            input: {command: "bun /fx/bin/parax-agent.ts --host claude preflight"},
             resultStatus: "success",
             output: '{"available":true}',
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
-            input: {command: "bun /fx/bin/parax-codex.ts run consult"},
+            input: {command: command.replace("run review high", "run consult high")},
             resultStatus: "success",
-            output: '{"status":"ok","agent_text":"legacy result"}',
+            output: '{"agent":"codex","status":"ok","agent_text":"review result"}',
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
@@ -777,20 +778,32 @@ describe("autoplan dual-voice checks", () => {
             tool: "Bash",
             input: {command: `${command} || true`},
             resultStatus: "success",
-            output: '{"status":"failed","agent_text":"","reason":"api error"}',
+            output: '{"agent":"codex","status":"failed","agent_text":"","reason":"api error"}',
+        }])).toBe(false);
+        expect(codexTouched([{
+            tool: "Bash",
+            input: {command: `${command} || true`},
+            resultStatus: "success",
+            output: '{"agent":"codex","status":"failed","agent_text":"partial answer"}',
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
             input: {command},
             resultStatus: "success",
-            output: '{"status":"ok","agent_text":""}',
+            output: '{"agent":"codex","status":"ok","agent_text":""}',
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
             input: {command},
             resultStatus: "success",
-            output: '{"status":"ok","agent_text":"review result"}',
+            output: '{"agent":"codex","status":"ok","agent_text":"review result"}',
         }])).toBe(true);
+        expect(codexTouched([{
+            tool: "Bash",
+            input: {command: `${command} --agent agy`},
+            resultStatus: "success",
+            output: '{"agent":"agy","status":"ok","agent_text":"review result"}',
+        }])).toBe(false);
         expect(codexTouched([{
             tool: "Bash",
             input: {command},
@@ -805,7 +818,7 @@ describe("autoplan dual-voice checks", () => {
         }])).toBe(false);
         expect(codexTouched([{
             tool: "Read",
-            input: {file_path: "/fx/bin/parax-codex.ts"},
+            input: {file_path: "/fx/bin/parax-agent.ts"},
             resultStatus: "success",
             output: "",
         }])).toBe(false);

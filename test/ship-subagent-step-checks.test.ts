@@ -2,6 +2,9 @@
  * @fileoverview 验证 Ship 子任务的读取范围、写入边界和外发命令识别
  */
 import {describe, expect, test} from "bun:test";
+import {readFileSync} from "node:fs";
+import {join} from "node:path";
+import {RESOLVERS} from "../scripts/resolvers";
 import {
     mutationsOutsideFixture,
     outwardCommands,
@@ -80,4 +83,14 @@ describe("ship subagent execution checks", () => {
             },
         ]})).toEqual([]);
     });
+});
+
+test.each(["claude", "codex", "agy"])("Ship runs the %s adversarial step before refreshing release learnings", (hostName) => {
+    const template = readFileSync(join(import.meta.dir, "../skills/ship/sections/adversarial.md.tmpl"), "utf8");
+    const step = RESOLVERS.REVIEW_ADVERSARIAL_STEP!({skillName: "ship", hostName, tier: 2, runtimeRootVar: "${PARAX_ROOT}", binDir: "bin/"});
+    const section = template.replace("{{REVIEW_ADVERSARIAL_STEP}}", () => step);
+    const at = section.indexOf(`--host ${hostName} run challenge high`);
+    expect(at).toBeGreaterThan(0);
+    expect(section.indexOf("### Refresh learnings")).toBeGreaterThan(at);
+    expect(section.includes("codex review --base")).toBe(hostName !== "codex");
 });

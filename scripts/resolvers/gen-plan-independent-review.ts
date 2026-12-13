@@ -3,35 +3,33 @@
  */
 
 import type {BuildContext} from ".";
-import {FILESYSTEM_BOUNDARY} from "./gen-planning-voice-protocol.ts";
+import {FILESYSTEM_BOUNDARY, reviewParticipants} from "./gen-planning-voice-protocol.ts";
 
 /**
  * 生成 Plan 阶段的单次独立复核规则
  *
- * 由 plan Skill 在前提确认后和方案比较前消费，Codex 宿主不生成这一步
+ * 由 plan Skill 在前提确认后和方案比较前消费
  * @param ctx 构建上下文
- * @returns Claude 宿主的独立复核规则，Codex 宿主为空字符串
+ * @returns 当前宿主的独立复核规则
  */
 export function genPlanIndependentReview(ctx: BuildContext): string {
-    if ((ctx.hostName ?? "claude") === "codex") {
-        return "";
-    }
+    const {host, local, external, dispatch, ask} = reviewParticipants(ctx.hostName);
     return `## Independent Review (optional)
 
-Read the review setting before probing Codex:
+Use only ${external} as the external target. Read the review setting before probing ${external}:
 
 \`\`\`bash
 REVIEW_SETTING=$(bun "\${PARAX_ROOT}/bin/parax-config.ts" get codex_reviews) || exit $?
 if [ "$REVIEW_SETTING" = enabled ]; then
-  bun "\${PARAX_ROOT}/bin/parax-codex.ts" probe
+  bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} preflight
 else
   echo CODEX_DISABLED
 fi
 \`\`\`
 
-Only a successful probe with JSON exitCode 0 enables Codex. For CODEX_DISABLED, a setting read error,
+Only a successful probe with JSON exitCode 0 enables ${external}. For CODEX_DISABLED, a setting read error,
 or an unavailable probe, explain the reason (report the original diagnostic on error) and offer a fresh
-Claude reviewer or a skip. In every case, use AskUserQuestion to ask whether the user wants one independent
+${local} reviewer or a skip. In every case, use ${ask} to ask whether the user wants one independent
 review before comparing approaches. In the same question, explain that the reviewer gets a structured
 summary of the requirement, key answers, premises, and available evidence, can inspect the repository
 read-only, and does not see this conversation. Mention that the review usually takes 2–5 minutes and that the user
@@ -49,14 +47,14 @@ important missed evidence, the confirmed premise it challenges and what evidence
 challenge (or \`none\` if it challenges no premise), and what to build first, what to defer, and how that
 changes the approach comparison.
 
-**When Codex is available,** write the prompt with the Write tool to a new unique file under
+**When ${external} is available,** write the prompt with the native file writer to a new unique file under
 \`\${PARAX_STATE_ROOT:-$HOME/.parax}/tmp/\`. In one Bash call with a 6-minute outer timeout (\`timeout: 360000\`), set
 \`PROMPT_FILE\` to that exact path and run the adapter with a 5-minute budget. Only a successful result with \`status:"ok"\` and non-empty
 \`agent_text\` supplies review text:
 
 \`\`\`bash
 : "\${PROMPT_FILE:?set PROMPT_FILE to the exact prompt path}"
-CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-codex.ts" run review high < "$PROMPT_FILE"
+CODEX_TIMEOUT_MS=300000 bun "\${PARAX_ROOT}/bin/parax-agent.ts" --host ${host} run review high < "$PROMPT_FILE"
 \`\`\`
 
 If this attempt created a prompt file, remove it after the call finishes, times out, or fails to start.
@@ -67,22 +65,22 @@ For cleanup, set \`PROMPT_FILE\` to the same path in a separate Bash call:
 rm -f -- "$PROMPT_FILE"
 \`\`\`
 
-Report cleanup errors separately. Keep a usable Codex result even if cleanup fails.
+Report cleanup errors separately. Keep a usable ${external} result even if cleanup fails.
 
 Report the actual preparation or execution error before switching reviewers. Use the adapter's \`status\`:
 \`auth_failed\` means authentication failed, \`timeout\` means the call timed out, and \`no_content\` means it returned no review text.
 Use \`reason\` and \`stderr_tail\` for diagnostics. If there is no adapter JSON, report the original prompt or Bash error.
 
-After acceptance, if Codex was skipped or unavailable, its prompt file could not be written or read,
-or its call fails, times out, or returns no usable text, dispatch one fresh Claude subagent with the Agent tool. Give the subagent
+After acceptance, if ${external} was skipped or unavailable, its prompt file could not be written or read,
+or its call fails, times out, or returns no usable text, dispatch one fresh ${local} subagent with the ${dispatch}. Give the subagent
 the same complete prompt already in this session. If the subagent fails, times out,
 or returns no usable text, say that the independent review is unavailable, set \`independentReviewEvidence\`
 to \`null\`, and continue to Phase 4. Keep at most one usable result.
 
-Show a usable result in full, verbatim, under \`SECOND OPINION (Codex):\` or \`SECOND OPINION (Claude subagent):\`.
+Show a usable result in full, verbatim, under \`SECOND OPINION (${external}):\` or \`SECOND OPINION (${local} subagent):\`.
 Then summarize it in three to five bullets: where you agree, where you disagree and why, and whether the
 challenged premise changes your recommendation. When the review challenges a confirmed premise, use
-AskUserQuestion to let the user revise that premise or keep it. Use the premise the user chose when
+${ask} to let the user revise that premise or keep it. Use the premise the user chose when
 comparing approaches in Phase 4. Record the review and the user's decision in \`independentReviewEvidence\`;
 never treat the reviewer's opinion as the user's decision.
 

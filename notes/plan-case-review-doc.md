@@ -81,7 +81,7 @@ Invocation mode
 Standalone:
 Build-time: templates and manifest → shared build / host generation / freshness checks
   ├─ Claude → generated main document and complete Section with its read pointer
-  ├─ Codex → the same Section inlined and shared host metadata
+  ├─ Codex / AGY → the same Section inlined and shared host metadata
   └─ Invalid inputs or stale generated output → shared build / check failure
 Runtime entry → Preamble → Base Branch Detect → Prior Decisions → load Capture Decisions immediate rule → exact Plan selection (required)
   ├─ NO_PLAN → Benefits From
@@ -202,7 +202,7 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Deferred decision | 保留真实未决 | 实施前仍需决定的内容写入 openQuestions，说明缺少的行为决定 | 不填猜测的 Then，不称完整覆盖 |
 | Other-owner change | 停止依赖评审与发布，不越权 | 按 Plan Handoff 交准确正式 Plan、受影响原文、真实决定及未发布状态；最后一个未决问题解决后，由 Formal Plan 所有者移除空节 | 独立旧稿不再发布或自动合并；已存 CASE 保留并说明与正式来源的实际差异 |
 | Outside-Plan work | finding 内逐项取得独立 TODO 决定 | Add 延后写；Skip 不写；Build 合入 Plan 后复查 | 不自动实施，不重复问已经回答的决定 |
-| Counter-evidence and independent review | 用例准备及保存读回后、完整主审前调用 | 保留公共双路、隐私与降级规则；真实意见交给相应主审检查 | 保留既有次数；不伪造已完成主审结论，不拿旧 Plan 复核 |
+| Counter-evidence and independent review | 用例准备及保存读回后、完整主审前调用 | 三家宿主均先由本家全新子代理盲审，再用 `parax-agent.ts --host <host>` 做带上下文复核，依公共协议保留 `host`、`agent` 和实际来源；真实意见交给相应主审检查 | 保留既有次数；不伪造已完成主审结论，不拿旧 Plan 复核 |
 | Final consistency or stop | 主审结束核对实际用例、Plan、决定和任务；新变化回受影响检查 | 一致且合法才进入发布；用户停止则停后续写入 | 已存 CASE 保留，不假称回滚或完成 |
 | Deferred or retained finding | 只保存合法且有明确来源或决定的内容 | 逐项 Defer／Keep 的未决及理由进入 Plan 和实际结果 | 必需问题未答仍等待；不把保存当 clean |
 | CASE publication | 首次及后续每次获准修改均先检查完整正文，再保存同一有效记录 | Case Artifact 的校验、锁、原子写、实际读回与复查 | 保存后仍须完成主审；外审和工程读同一实际文件 |
@@ -223,7 +223,7 @@ Section or exit check incomplete → finish the missing work; no false completio
 | Next-step choice | 未关闭工程建议时给工程与结束选择；关闭时不列工程 | 按公共提问规则等待；已有明确选择不重问，没有适用下一步则说明结束 | 选择后才自查和退出；交付所选入口的准确命令 |
 | Earlier Engineering | 本轮确认的需求或行为变化未被旧工程结论和清单覆盖时提醒 | 未关闭工程建议时推荐重评，不代写其产物 | 仅格式或措辞变化不一律要求重跑 |
 | Section self-check and exit | 交接后自查分段，再执行公共退出检查 | 漏读或漏做先完成；按实际日志、报告和快照检查 | 实际读取分段并完成应做检查 |
-| Template and host generation | 使用公共构建，不手写生成版本 | manifest、指针或内联、名称与工具改写、元数据及新鲜度检查 | 两个宿主消费同一业务，公开入口统一为 plan-case-review |
+| Template and host generation | 使用公共构建，不手写生成版本 | manifest、指针或内联、名称与工具改写、元数据及新鲜度检查 | 三家宿主消费同一业务，公开入口统一为 plan-case-review |
 
 ## Revision Preparation
 
@@ -414,7 +414,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 | `skills/plan-case-review/sections/review-sections.md.tmpl` | `{{ANTI_SHORTCUT}}`；`{{PRIOR_LEARNINGS}}`；完整用例检查及对应外部发现核实；每项决定后的按同一主键保存复查；实际 CASE、最新 Plan、任务与未决的最终一致性核对；`{{TASKS_SECTION_EMIT:plan-case-review}}`；Plan 发布读回；`{{PHASE_TASKS_PUBLISH:plan-case-review}}`；`{{TODOS_POLICY:add}}`；完成摘要；`{{PARAX_REVIEW_LOG}}`；`{{REVIEW_DASHBOARD}}`；`{{PLAN_FILE_REVIEW_REPORT}}`；`{{CAPTURE_LEARNINGS}}`；准确路径交接及适用下一步提问和等待 |
 | `skills/plan-case-review/sections/manifest.json` | 登记同名 Skill 的 `review-sections`，指向 `review-sections.md`；自然语言触发条件为实际用例准备及反证、独立复核已按真实结果结束，即将进入完整行为主审 |
 
-分段、递归占位替换、前言等级校验、名称与工具改写、安装路径、frontmatter 和元数据直接遵守 Shared Building Blocks 中的构建合同。Claude 的主文档和分段由同一模板源生成；Codex 在主文档内联同一分段并由公共构建器生成自己的元数据，不手写第二份业务流程。源码模板、两宿主生成文件和索引同步，生成新鲜度由已有只读检查验证。清单或参数非法、分段缺失或生成内容过期时，按公共构建或只读检查报错，不跳过分段，也不手改生成文档掩盖错误。
+分段、递归占位替换、前言等级校验、名称与工具改写、安装路径、frontmatter 和元数据直接遵守 Shared Building Blocks 中的构建合同。Claude 的主文档和分段由同一模板源生成；Codex 和 AGY 在主文档内联同一分段并由公共构建器生成自己的元数据，不手写第二份业务流程。源码模板、三家宿主生成文件和索引同步，生成新鲜度由已有只读检查验证。清单或参数非法、分段缺失或生成内容过期时，按公共构建或只读检查报错，不跳过分段，也不手改生成文档掩盖错误。
 
 公开 Skill 名为 `plan-case-review`，内部 `PLAN_CASE_ADVERSARIAL_REVIEW` 沿用公共合同。消费者、阶段和宿主入口登记由既有构建规则管理；接口不足时报告准确缺口并停止相关依赖。
 
@@ -467,7 +467,7 @@ writer 已确认成功而 reader 未完成时只补读回；没有成功结果�
 | Same-run continuation | 逐个停点验证原稿不重建、writer 成功只补 reader、检查与外审不重放、已答不重问、成功日志不再追加；未确认写入不猜，缺必要证据用 NEEDS_CONTEXT，内容变化按原授权复查，成功清理输入不重造；新轮与来源交接不复活旧稿 |
 | Autoplan and optional review | 父级保留共享稿、原恢复点、阶段输入及原次数，Case 阶段保存、工程读实际文件，拒绝保留真实产物但不发 Plan／最终主审结果；可选复审只续做自身检查与授权保存，按该入口的实际输入和权限执行 |
 | Reporting and completion | 实际计数、即时决定规则及失败后继续原步骤、同次 Dashboard／Report、准确 CASE 链接、报告后经验；按开关推荐工程，实质变化提醒旧工程及清单可能过期；交接后分段与退出自查，部分保存失败不冒充回滚或完成 |
-| Template and host wiring | 与上表逐占位核对参数、调用者及位置；manifest 与触发；Claude 完整读取、Codex 同一正文内联；生成新鲜度及公开入口统一为 plan-case-review；公共分支按所属合同执行 |
+| Template and host wiring | 与上表逐占位核对参数、调用者及位置；manifest 与触发；Claude 完整读取、Codex 和 AGY 同一正文内联；生成新鲜度及公开入口统一为 plan-case-review；公共分支按所属合同执行 |
 
 正文、流程图、分支表、公共调用表和模板接线必须逐项对应；同时须与 Shared Alignment 所列相关流程及公共工具合同对照。目录、命名、固定节点和字段同时核对生产与消费；孤儿审计覆盖因本次重构断开的入口、模板、代码、脚本及测试，不用测试调用保活生产代码。
 

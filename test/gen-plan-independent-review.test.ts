@@ -28,8 +28,13 @@ const run = blocks.find((value) => value.includes("CODEX_TIMEOUT_MS=300000"))!;
 const cleanup = blocks.find((value) => value.includes('rm -f -- "$PROMPT_FILE"'))!;
 
 describe("genPlanIndependentReview", () => {
-    test("is empty on the Codex host", () => {
-        expect(genPlanIndependentReview(context("codex"))).toBe("");
+    test.each([["codex", "Claude", "spawn_agent"], ["agy", "Codex", "invoke_subagent"]] as const)("%s offers %s then a native fallback", (host, agent, tool) => {
+        const output = genPlanIndependentReview(context(host));
+        expect(output).toContain(`parax-agent.ts" --host ${host} preflight`);
+        expect(output).toContain(`parax-agent.ts" --host ${host} run review high`);
+        expect(output).toContain(`SECOND OPINION (${agent}):`);
+        expect(output).toContain(tool);
+        expect(output).toContain(host === "agy" ? "ask_question" : "request_user_input");
     });
 
     test("records null when the user declines", () => {
@@ -122,7 +127,7 @@ exit "$REVIEW_EXIT"
                     exit_code: status, agent_text: "Review body", stderr_tail: "fixture diagnostic"});
                 expect(readFileSync(`${prompt}.input`, "utf8")).toBe(readFileSync(prompt, "utf8"));
                 expect(readFileSync(`${prompt}.args`, "utf8").trim().split("\n")).toEqual(["exec", "-", "-C", realpathSync(repo),
-                    "-s", "read-only", "-c", 'model_reasoning_effort="high"', "-c", 'web_search="cached"', "--json"]);
+                    "-s", "read-only", "-c", 'web_search="cached"', "--json", "-c", 'model_reasoning_effort="high"']);
                 expect(existsSync(`${prompt}.err`)).toBe(false);
                 expect(Bun.spawnSync(["bash", "-c", cleanup], {cwd, env}).exitCode).toBe(0);
                 expect(existsSync(prompt)).toBe(false);

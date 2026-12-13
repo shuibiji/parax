@@ -90,7 +90,7 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(independent).toBeLessThan(OUTPUT.indexOf("Phase 4: Alternatives Generation"));
         expect(OUTPUT).toContain("five checks, at most three rounds");
         expect(FLAT).toContain("If a later round fails, keep the usable findings, identify the draft they covered, and say whether the current draft was reviewed.");
-        expect(FLAT).toContain("On Codex, use the Phase 5 text already included in the loaded Skill.");
+        expect(FLAT).toContain("On Codex and AGY, use the Phase 5 text already included in the loaded Skill.");
         expect(FLAT).toContain("With no usable round, say that this candidate was not reviewed and keep the existing concerns.");
     });
 
@@ -177,4 +177,10 @@ describe("genPlanReviewRequirementClarification", () => {
         expect(runWriteBlock("replace-base", "read-revision")).toEqual({status: 1, calls: [replaceCall, "read-revision plan-temp.md"], inputKept: true});
         expect(runWriteBlock("replace-base", "replace-base")).toEqual({status: 1, calls: [replaceCall], inputKept: true});
     });
+});
+
+test("AGY uses native questions in standalone clarification", () => {
+    const output = genPlanReviewRequirementClarification("agy");
+    expect(output).toContain("use ask_question to ask the user once");
+    expect(output).not.toContain("ExitPlanMode");
 });

@@ -5,6 +5,7 @@
 import type {BuildContext} from ".";
 import {
     genPlanningVoicePass,
+    reviewParticipants,
     genPlanningVoicePreflight,
 } from "./gen-planning-voice-protocol.ts";
 
@@ -12,7 +13,7 @@ import {
 const DIRECTION_CHANGE = `A change to the user's stated direction is only a recommendation until the user
 accepts it at the final gate; retain the original requirement meanwhile`;
 
-// 两个宿主共用的决策分类开头
+// 各宿主共用的决策分类开头
 const CLASSIFICATION_HEAD = `## Decision Classification
 
 Every decision is classified:
@@ -25,7 +26,7 @@ auto-decide with a recommendation and surface it at the final gate. ${DIRECTION_
 1. **Close approaches** — top two are both viable with different tradeoffs.
 2. **Borderline scope** — in blast radius but 3-5 files, or ambiguous radius.`;
 
-// 两个宿主共用的最终业务批准关口
+// 各宿主共用的最终业务批准关口
 const IMPORTANT_GATES = `- **One final business approval gate:** retain disputed premises and every User Challenge
   for the final gate. Do not add a premise-confirmation stop mid-run. Every other business question raised by
   a loaded Skill follows the three-way classification. If adopting a design image preserves the user's stated
@@ -34,27 +35,26 @@ const IMPORTANT_GATES = `- **One final business approval gate:** retain disputed
   follow their owning public permission rules, not this automatic business classification.`;
 
 /**
- * 拼出两个宿主共用的阶段产物检查清单
+ * 拼出各宿主共用的阶段产物检查清单
  * @param planReviewTable Plan Review 结果表的检查项
  * @param designReviewTable 设计复核结果表的检查项
  * @param engReviewTable 工程评审结果表的检查项
- * @param caseReviewNote 当前宿主需要核对的 Case 复核来源说明
  * @returns 完整检查清单
  */
-function verificationChecklist(planReviewTable: string, designReviewTable: string, engReviewTable: string, caseReviewNote = ""): string {
+function verificationChecklist(planReviewTable: string, designReviewTable: string, engReviewTable: string): string {
     return `- [ ] plan-review: verify the premise assessment and findings from the eleven checks. For each applicable check with no findings, verify that the review explains what it examined and why it flagged nothing.
 - [ ] plan-review: NOT-in-scope + What-already-exists written
 ${planReviewTable}
 - [ ] plan-design-review: if there is UI scope, verify the seven applicable checks and the actual visual status. Check the references and notes for adopted images. An image that would change the user's stated direction stays a proposal until the user accepts it at the final gate. If the result is text-only or unavailable, state the limitation. For no UI scope, record the skip.
 ${designReviewTable}
-- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact \`CASE_FILE\` reference, its coverage of the current Plan and any applicable visual associations${caseReviewNote}
+- [ ] plan-case-review: verify the complete saved and reviewed CASE at its exact \`CASE_FILE\` reference, its coverage of the current Plan and any applicable visual associations
 ${engReviewTable}
 - [ ] plan-eng-review: NOT-in-scope + What-already-exists written; actual Tests checklist path retained
 - [ ] final Plan, CASE, any approved images, applicable phase tasks and checklist agree`;
 }
 
 /**
- * 拼出两个宿主共用的最终汇总骨架
+ * 拼出各宿主共用的最终汇总骨架
  * @param planReviewScore Plan Review 的评分行
  * @param designReviewScore 设计复核的结果行
  * @param engReviewScore 工程评审的评分行
@@ -78,10 +78,10 @@ ${planReviewScore}
 ${engReviewScore}`;
 }
 
-// Claude 宿主使用的 Autoplan 决策和复核片段
-const CLAUDE_FRAGMENTS: Record<string, string> = {
+// 各宿主共用的 Autoplan 决策和复核片段
+const FRAGMENTS: Record<string, string> = {
     classification: `${CLASSIFICATION_HEAD}
-3. **Codex disagreements** — codex recommends differently and has a valid point.
+3. **External disagreements** — the external reviewer recommends differently and has a valid point.
 
 **User Challenge** — a proposed change to the user's stated direction (merge, split, add,
 remove a premise/scope/approach the user specified) that meets the user-challenge trigger: both
@@ -101,7 +101,7 @@ change, not the other way around.
 believe this is a security/feasibility risk, not just a preference."`,
     "phase-order": "Intake → outside-voice preflight → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
     "user-challenge-trigger": `when both voices recommend the same change to the user's stated direction; if only one voice recommends that change, it is a Taste decision. ${DIRECTION_CHANGE}`,
-    "eng-architecture-override": `- Architecture: explicit over clever (P5); codex disagrees with a valid reason without changing
+    "eng-architecture-override": `- Architecture: explicit over clever (P5); the external reviewer disagrees with a valid reason without changing
   the user's direction → TASTE; if both voices recommend the same change to the user's stated direction → USER CHALLENGE;
   if only one voice recommends that change → TASTE. ${DIRECTION_CHANGE}.`,
     "outside-skip": `Skip \`## Phase 5: Outside Voice\` in standalone plan-review and \`## Outside Voice — Independent Challenge\` in standalone plan-eng-review.
@@ -117,61 +117,6 @@ For plan-design-review, use the existing Design Runtime entry's Autoplan branch 
         "design scorecard <actual results> · source <actual source> · limits <actual limits>",
         "- plan-eng-review: <summary> · Outside review: <actual source and any limitation; summarize only usable opinions> · consensus <X/6 confirmed with both voices, otherwise N/A>",
     ),
-    audit: `### Dual-voice audit values for final publication
-
-Do not publish separate voice rows. Fill the fixed \`planReviewVoice\` and
-\`engineeringReviewVoice\` objects in \`AUTOPLAN_REVIEW_INPUT\` from the completed phase results.
-Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`) and \`source\` to the
-actual outside-review source (\`codex+subagent\`, \`codex-only\`, \`subagent-only\`, or \`unavailable\`).
-Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
-\`write-autoplan\` transaction validates and publishes both voice records with the review records.`,
-    "important-gates": IMPORTANT_GATES,
-};
-
-// Codex 宿主使用的 Autoplan 决策和复核片段
-const CODEX_FRAGMENTS: Record<string, string> = {
-    classification: `${CLASSIFICATION_HEAD}
-3. **Host uncertainty** — the single-host review has a plausible concern but no independent corroboration.
-
-**User Challenge** — both voices recommend the same change to the user's stated direction:
-merging, splitting, adding, or removing a premise, scope item, or approach the user specified.
-The user decides at the final gate.
-
-On this host only the single-host review runs, so its recommendation to change the user's
-direction does not meet the trigger and is a Taste decision instead.
-
-The user's original direction is the default. The single-host review must make the case
-for change, not the other way around.
-
-**Exception:** If the host review flags the change as a security or feasibility risk
-(not a preference), the final-gate framing says so explicitly. The user still decides.`,
-    "phase-order": "Intake → cross-model availability → plan-review → conditional plan-design-review → plan-case-review → plan-eng-review → Final Gate",
-    "user-challenge-trigger": `when both voices recommend the same change to the user's stated direction; this host has only the single-host review, so its recommendation to change direction is handled as a Taste decision. ${DIRECTION_CHANGE}`,
-    "eng-architecture-override": `- Architecture: explicit over clever (P5); a plausible host-only concern that does not
-  change the user's direction → TASTE; a host-only recommendation that changes the user's stated
-  direction → TASTE, because the single-host review cannot trigger a USER CHALLENGE. ${DIRECTION_CHANGE}.`,
-    "outside-skip": `On this host, standalone plan-review and plan-eng-review have no outside-review section to skip.
-Run each inline review once at full depth without substituting another local agent.`,
-    verification: verificationChecklist(
-        "- [ ] plan-review: host-only findings table produced with `Cross-model: N/A` and `[external-claude-unavailable]`",
-        "- [ ] plan-design-review: actual host-only design checks with `Cross-model: N/A` when applicable",
-        "- [ ] plan-eng-review: architecture findings + test-gap decisions + host-only findings table with the same tag",
-        "; verify that the Case findings identify the current host as their source and note that cross-model review was unavailable",
-    ),
-    "final-summary": finalSummary(
-        "- plan-review: <summary> · Voices: host-only · Cross-model: N/A `[external-claude-unavailable]`",
-        "design checks <actual host-only results> · Cross-model: N/A · visual limits <what could not be checked, if anything>",
-        "- plan-eng-review: <summary> · Voices: host-only · Cross-model: N/A",
-    ),
-    audit: `### Cross-model availability values for final publication
-
-Do not publish separate voice rows. Fill both fixed voice objects in \`AUTOPLAN_REVIEW_INPUT\`
-with the voice verdict for that phase (\`status\`: \`clean\` or \`issues_found\`), \`source: "unavailable"\`, \`consensusConfirmed: 0\`, and
-\`consensusDisagree: 0\`. The single \`write-autoplan\` transaction validates and publishes these
-voice records with the review records without inventing a second voice.
-
-Print \`[external-claude-unavailable]\` with the completion summary so the user sees why both
-consensus counts are zero.`,
     "important-gates": IMPORTANT_GATES,
 };
 
@@ -182,20 +127,24 @@ consensus counts are zero.`,
  * @returns 规划复核片段或空值
  */
 function planningFragment(ctx: BuildContext, fragment: string): string | undefined {
-    const isCodex = (ctx.hostName ?? "claude") === "codex";
+    const {external, host, agent} = reviewParticipants(ctx.hostName);
+    if (fragment === "audit") {
+        return `### Dual-voice audit values for final publication
+
+Do not publish separate voice rows. Fill the fixed \`planReviewVoice\` and
+\`engineeringReviewVoice\` objects in \`AUTOPLAN_REVIEW_INPUT\` from the completed phase results.
+Set \`status\` to that phase's real verdict (\`clean\` or \`issues_found\`) and \`source\` to the
+actual outside-review source (\`${agent}+subagent\`, \`${agent}-only\`, \`subagent-only\`, or \`unavailable\`).
+Include \`host: ${host}\` and \`agent: ${agent}\` in each object. Use the two counts returned for that phase; both are zero when fewer than two voices were usable. The single
+\`write-autoplan\` transaction validates and publishes both voice records with the review records.`;
+    }
     if (fragment === "setup") {
-        const reviewMode = isCodex
-            ? `The inline plan-review and plan-eng-review phases each complete one full single-host
-review. Run the availability preflight once and reuse its \`[external-claude-unavailable]\`
-downgrade status in all applicable phases. Design Runtime provides no external design review on this host.
-If the Plan includes UI, run all seven design checks on this host after visual work and report \`Cross-model: N/A\`.
-Never substitute another local agent or second local Codex.`
-            : `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
-then use the same blind-Agent/contextual-Codex participants before their main checks, byte-identical common-base block,
+        const reviewMode = `The inline plan-review and plan-eng-review phases complete their preliminary investigation,
+then use the same blind-subagent/contextual-${external} participants before their main checks, byte-identical common-base block,
 fixed context asymmetry, ordering, and degradation behavior. Run the preflight once and reuse its
 result in all applicable phases, including the existing Design Runtime entry's Autoplan branch,
 and the existing Case review protocol. After visual work and before the seven design checks, pass
-preceding requirement findings only to contextual Codex through that design entry; its blind review
+preceding requirement findings only to contextual ${external} through that design entry; its blind review
 receives the complete current Plan without preceding summaries. Retain the actual design scorecard,
 source, and degradation for verification and the final summary.`;
         return `## Phase 0.5 — Planning outside-voice preflight
@@ -205,16 +154,13 @@ ${reviewMode}
 Case uses its existing review protocol after actual CASE preparation, save checks, and counter-evidence,
 before the complete behavioral primary review. When contextual review runs, include only preparation observations,
 actual decisions, and open questions already available at that point, not invented primary conclusions.
-Keep the existing host downgrade and full primary review.
+Keep the full primary review even if either voice fails.
 
 ${genPlanningVoicePreflight(ctx)}`;
     }
 
     if (fragment === "plan-review") {
-        const decisionRule = isCodex
-            ? `A single-host recommendation that changes the user's stated premise, scope, or approach is a
-Taste decision: the user's original direction stays the default and the change is shown at the final gate.`
-            : `When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
+        const decisionRule = `When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
 This includes merging, splitting, adding, or removing a premise, scope item, or approach. If only one voice
 recommends that change, it is a Taste decision: the user's original direction stays the default and
 the change is shown at the final gate.`;
@@ -227,14 +173,11 @@ ${decisionRule}
 ${DIRECTION_CHANGE}.
 
 **Required Plan Review outputs:** premise result · eleven-check findings · seven-column failure modes in the Plan when present
-(omit the seven-column failure modes section when there are no entries) · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · ${isCodex ? "host-only findings table" : "actual outside-review source and any limitation; consensus table only with two usable opinions"}.`;
+(omit the seven-column failure modes section when there are no entries) · auto-decision list retained for the final gate · NOT-in-scope · What-already-exists · actual outside-review source and any limitation; consensus table only with two usable opinions.`;
     }
 
     if (fragment === "eng-review") {
-        const decisionRule = isCodex
-            ? `A single-host recommendation that changes the user's stated direction is a Taste decision:
-the user's original direction stays the default and the change is shown at the final gate.`
-            : `When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
+        const decisionRule = `When both voices recommend the same change to the user's stated direction → USER CHALLENGE, never auto-decided.
 If only one voice recommends that change, it is a Taste decision: the user's original direction stays the
 default and the change is shown at the final gate.`;
         return `Run after Scope Challenge, before Architecture, Code Quality, Tests and Performance.
@@ -249,7 +192,7 @@ ${DIRECTION_CHANGE}.
 **Required Engineering outputs:** architecture findings written to the plan body · auto-decision list retained for
 the final gate · data flow · five-column failure modes for new code paths
 (omit the five-column failure modes section when there are no new code paths) · test-gap decisions and actual Tests checklist · NOT-in-scope · What-already-exists ·
-${isCodex ? "host-only findings table" : "actual outside-review source and any limitation; consensus table only with two usable opinions"}.`;
+actual outside-review source and any limitation; consensus table only with two usable opinions.`;
     }
 
     return undefined;
@@ -271,11 +214,8 @@ export function genAutoplanVoiceRules(ctx: BuildContext, fragment?: string): str
     if (planning !== undefined) {
         return planning;
     }
-    const fragments = (ctx.hostName ?? "claude") === "codex"
-        ? CODEX_FRAGMENTS
-        : CLAUDE_FRAGMENTS;
     // 只查片段表自己的名字，防止原型链名字被当作合法片段
-    const value = Object.hasOwn(fragments, fragment) ? fragments[fragment] : undefined;
+    const value = Object.hasOwn(FRAGMENTS, fragment) ? FRAGMENTS[fragment] : undefined;
     if (value === undefined) {
         throw new Error(`unknown AUTOPLAN_VOICE_RULES fragment "${fragment}"`);
     }

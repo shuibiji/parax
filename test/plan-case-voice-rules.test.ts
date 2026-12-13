@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证规划阶段在 Claude 与 Codex 宿主中的外部审查协议
+ * @fileoverview 验证规划阶段在三家宿主中的外部审查协议
  */
 import {describe, expect, test} from "bun:test";
 import {readFileSync} from "node:fs";
@@ -17,7 +17,7 @@ import {genPlanCaseAdversarialReview} from "../scripts/resolvers/gen-plan-case-a
 const ROOT = join(import.meta.dir, "..");
 // 只匹配外部适配器，保留 Spec Review 的本机评审
 const CODEX_ADAPTER_RUN = /parax-codex\.ts["']?\s+run\b/;
-type Host = "claude" | "codex";
+type Host = "claude" | "codex" | "agy";
 
 interface PlanningPhase {
     name: string;
@@ -51,7 +51,7 @@ function voiceContext(host: Host): BuildContext {
  */
 function renderFile(relativePath: string, skill: string, host: Host): string {
     const template = readFileSync(join(ROOT, relativePath), "utf8");
-    return renderTemplate(template, skill, getHostConfig(host));
+    return renderTemplate(template, skill, host === "agy" ? {...getHostConfig("claude"), name: host} : getHostConfig(host));
 }
 
 /**
@@ -62,7 +62,7 @@ function renderFile(relativePath: string, skill: string, host: Host): string {
  * @returns 渲染产物
  */
 function renderText(template: string, skill: string, host: Host): string {
-    return renderTemplate(template, skill, getHostConfig(host));
+    return renderTemplate(template, skill, host === "agy" ? {...getHostConfig("claude"), name: host} : getHostConfig(host));
 }
 
 /**
@@ -269,37 +269,27 @@ function claudeProtocolGaps(output: string): string[] {
 }
 
 /**
- * 检查 Codex 宿主的单宿主协议缺口
+ * 核对非 Claude 宿主的外审路径和本家派发
  * @param output 阶段产物
- * @returns 协议缺口
+ * @param host 当前宿主
  */
-function codexProtocolGaps(output: string): string[] {
+function protocolGaps(output: string, host: "codex" | "agy"): string[] {
     const gaps: string[] = [];
-    /**
-     * 登记缺失的协议条件
-     * @param name 条件名称
-     * @param present 条件是否存在
-     */
-    const requires = (name: string, present: boolean): void => {
-        if (!present) {
-            gaps.push(name);
+    for (const text of [`--host ${host} preflight`, `--host ${host} run review high`,
+        host === "agy" ? "invoke_subagent" : 'spawn_agent with fork_turns: "none"',
+        host === "agy" ? "source: codex-only" : "source: claude-only", "source: subagent-only"]) {
+        if (!output.includes(text)) {
+            gaps.push(text);
         }
-    };
-
-    requires("external-Claude-unavailable label", output.includes("[external-claude-unavailable]"));
-    requires("Cross-model N/A", output.includes("Cross-model: N/A"));
-    requires("single-host review", /single-host (?:review|check)/i.test(output));
-    requires(
-        "no substitute local agent",
-        /do not (?:dispatch|invoke)[\s\S]{0,100}(?:another|second) local/i.test(output),
-    );
-    requires("no Agent-tool dispatch", !output.includes("Agent tool"));
-    requires("no local Codex adapter dispatch", !CODEX_ADAPTER_RUN.test(output));
+    }
+    if (CODEX_ADAPTER_RUN.test(output)) {
+        gaps.push("no local Codex adapter dispatch");
+    }
     return gaps;
 }
 
 const claudePhases = planningPhases("claude");
-const codexPhases = planningPhases("codex");
+
 
 describe("planning outside-voice protocol", () => {
     for (const phase of claudePhases) {
@@ -326,46 +316,37 @@ describe("planning outside-voice protocol", () => {
         });
     }
 
-    test("a published quoted adapter invocation breaks the Codex single-host contract", () => {
+    test("a published quoted adapter invocation breaks the external target contract", () => {
         const command = 'bun "${PARAX_ROOT}/bin/parax-codex.ts" run review high';
         const claude = autoplanPhase("eng-review", "claude");
         const codex = autoplanPhase("eng-review", "codex");
-        expect(claude).toContain(command);
-        expect(codexProtocolGaps(codex)).toEqual([]);
-        expect(codexProtocolGaps(`${codex}\n${command}`)).toEqual(["no local Codex adapter dispatch"]);
+        expect(claude).toContain('parax-agent.ts" --host claude run review high');
+        expect(protocolGaps(codex, "codex")).toEqual([]);
+        expect(protocolGaps(`${codex}\n${command}`, "codex")).toEqual(["no local Codex adapter dispatch"]);
     });
 
-    for (const phase of codexPhases) {
-        test(`Codex: ${phase.name} uses its own review protocol`, () => {
-            const context = voiceContext("codex");
-            if (phase.name === "standalone plan-review") {
-                context.skillName = "plan-review";
-                expect(genPlanningVoicePreflight(context)).toBe("");
-                expect(genPlanningVoicePass(context, phase.voicePhase)).toBe("");
-                expect(phase.output).not.toMatch(CODEX_ADAPTER_RUN);
-            } else if (phase.name === "standalone plan-eng-review") {
-                context.skillName = "plan-eng-review";
-                expect(genPlanningVoicePreflight(context)).toBe("");
-                expect(genPlanningVoicePass(context, phase.voicePhase)).toBe("");
-                expect(phase.output).not.toContain("## Outside Voice — Independent Challenge");
-                expect(phase.output).not.toMatch(CODEX_ADAPTER_RUN);
-            } else {
-                expect(codexProtocolGaps(phase.output)).toEqual([]);
+    for (const host of ["claude", "codex", "agy"] as const) {
+        if (host !== "claude") {
+            for (const phase of planningPhases(host)) {
+                test(`${host}: ${phase.name} uses native dispatch and one external target`, () => {
+                    const context = voiceContext(host);
+                    const single = phase.name.startsWith("standalone ");
+                    if (single) {
+                        context.skillName = phase.voicePhase;
+                    }
+                    expect(protocolGaps(phase.output, host)).toEqual([]);
+                    expect(phase.output).not.toContain("[external-claude-unavailable]");
+                    expect(phase.output).not.toContain("Agent tool");
+                    expect(phase.output).toContain(genPlanningVoicePreflight(context));
+                    expect(phase.output).toContain(genPlanningVoicePass(context, phase.voicePhase));
+                    expect(phase.output.includes("perspective: blind")).toBe(!single);
+                    expect(phase.output.includes("perspective: contextual")).toBe(!single);
+                });
+                test(`${host}: ${phase.name} retains every challenge`, () => {
+                    expect(missingChallenge(phase.output, phase.challenge)).toEqual([]);
+                });
             }
-            expect(phase.output).toContain(genPlanningVoicePreflight(context));
-            expect(phase.output).toContain(genPlanningVoicePass(context, phase.voicePhase));
-        });
-
-        test(`Codex: ${phase.name} emits its challenge only when the host supports it`, () => {
-            if (phase.name.startsWith("standalone ")) {
-                expect(missingChallenge(phase.output, phase.challenge)).toHaveLength(phase.challenge.length);
-            } else {
-                expect(missingChallenge(phase.output, phase.challenge)).toEqual([]);
-            }
-        });
-    }
-
-    for (const host of ["claude", "codex"] as const) {
+        }
         test(`${host}: Case reuses Autoplan preflight and keeps standalone preflight before its challenge`, () => {
             const context = voiceContext(host);
             const output = genPlanCaseAdversarialReview(context);

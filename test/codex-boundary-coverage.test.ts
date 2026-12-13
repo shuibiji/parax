@@ -1,11 +1,13 @@
 /**
  * @fileoverview 验证每个 Codex 调用都携带完整的文件系统边界
  */
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {describe, expect, test} from "bun:test";
 import {readFileSync, readdirSync, statSync} from "node:fs";
 import {join} from "node:path";
 
-const REPO = join(import.meta.dir, "..");
+const INVOCATION = /parax-(?:codex\.ts["']?\s+(?:run|resume)|agent\.ts["']?\s+--host\s+\w+\s+(?:run|review|consult))\b/;
+const REPO = claudeProductRoot();
 
 // 展平正文后识别文件系统边界的稳定开头
 const BOUNDARY_HEAD = /authorized read-only review of the maintainer's own repository|Review the maintainer's repository in read-only mode/;
@@ -44,7 +46,7 @@ const flat = (value: string): string =>
  */
 function callSites(): string[] {
     return skillDocs().filter((path) =>
-        /parax-codex\.ts["']?\s+(?:run|resume)\b/.test(readFileSync(path, "utf8")));
+        INVOCATION.test(readFileSync(path, "utf8")));
 }
 
 describe("Codex call-site boundary coverage", () => {
@@ -76,7 +78,7 @@ describe("downstream invocation boundary coverage", () => {
             const lines = text.split("\n");
             const positions: number[] = [];
             lines.forEach((line, index) => {
-                if (/parax-codex\.ts["']?\s+(?:run|resume)\b/.test(line)) {
+                if (INVOCATION.test(line)) {
                     positions.push(index);
                 }
             });
@@ -159,6 +161,6 @@ describe("filesystem boundary completeness", () => {
 
     test("explains that the boundary prevents wasted turns", () => {
         expect(flat(specification()), "Missing-boundary consequence is absent")
-            .toMatch(/so Codex does not waste turns reading INSTALLED harness\/skill-definition files/);
+            .toMatch(/so the reviewer does not waste turns reading INSTALLED harness\/skill-definition files/);
     });
 });

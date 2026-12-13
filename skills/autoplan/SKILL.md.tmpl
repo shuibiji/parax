@@ -118,13 +118,13 @@ Bring actual findings into the eleven checks. Write accepted requirements and th
 
 ## Phase 2 — plan-design-review (conditional, inline + auto-decide)
 
-Run the PDR system audit and UI Scope Gate on the latest Plan and repository evidence. Set `UI_SCOPE=yes|no`. Check every existing approved mockup against confirmed scope. For a cancelled target, read `review-sections.md` in full from the PDR Section index on Claude (use the inline heading on Codex). Execute only the Phase 1 route, **Merge Approved Mockups**, using the complete-list writer and strict readback on this same `PLAN_TEMP`, preserving still-applicable rows. Do not delete the images, revoke approvals or publish/clean the draft. Return unresolved scope/reference conflicts to their owning decision before Case.
+Run the PDR system audit and UI Scope Gate on the latest Plan and repository evidence. Set `UI_SCOPE=yes|no`. Check every existing approved mockup against confirmed scope. For a cancelled target, read `review-sections.md` in full from the PDR Section index on Claude (use the inline heading on Codex and AGY). Execute only the Phase 1 route, **Merge Approved Mockups**, using the complete-list writer and strict readback on this same `PLAN_TEMP`, preserving still-applicable rows. Do not delete the images, revoke approvals or publish/clean the draft. Return unresolved scope/reference conflicts to their owning decision before Case.
 
 With no UI, retain `DESIGN_REVIEW_TASKS_INPUT=none`, use `designReview:null` and report the actual reference result. Skip Phases 4 through 6 of the Section. With no reference change, skip the entire Section. Do not run the seven checks, create a Board or pictures, emit tasks, or log a design review.
 
 > **Phase 2 complete.** Phase 2 skipped — no UI scope; no design review record.
 
-With UI, run Focus and PDR's visual workflow. Choose within each group from the actual images; then choose the final group for each screen. Use the original approval receipts. Board-only failure may still leave usable images. Choices that change the user's direction stay proposals until explicitly accepted. After visual selection or a text-only/unavailable exit, Claude runs the Design Runtime Autoplan outside review once, using parent preflight and preceding requirement findings with the prescribed context separation. Codex proceeds directly to the seven checks without a separate design outside review. Complete the seven checks and post-pass; stage the exact selected PNG, direction and Notes per screen, keeping unaffected rows. For text-only/unavailable results, retain confirmed semantics and report the limitation; do not require or manufacture a design-run marker, Board or image. Strictly read the shared revision and retain `DESIGN_REVIEW_TASKS_INPUT`.
+With UI, run Focus and PDR's visual workflow. Choose within each group from the actual images; then choose the final group for each screen. Use the original approval receipts. Board-only failure may still leave usable images. Choices that change the user's direction stay proposals until explicitly accepted. After visual selection or a text-only/unavailable exit, run the Design Runtime Autoplan outside review once on every host, using parent preflight and preceding requirement findings with the prescribed context separation. Complete the seven checks and post-pass; stage the exact selected PNG, direction and Notes per screen, keeping unaffected rows. For text-only/unavailable results, retain confirmed semantics and report the limitation; do not require or manufacture a design-run marker, Board or image. Strictly read the shared revision and retain `DESIGN_REVIEW_TASKS_INPUT`.
 
 > **Phase 2 complete.** Design checks, actual visual status and design task input verified.
 
@@ -265,10 +265,10 @@ Use the host editor to write this shape with the actual values. `designReview:nu
     "scope_accepted": 0,
     "scope_deferred": 0
   },
-  "planReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0},
+  "planReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"{{REVIEW_HOST}}","agent":"{{REVIEW_AGENT}}"},
   "designReview": null,
   "engineeringReview": {"status":"clean","unresolved":0,"issuesFound":0,"criticalGaps":0,"mode":"FULL_REVIEW"},
-  "engineeringReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0}
+  "engineeringReviewVoice": {"status":"clean","source":"unavailable","consensusConfirmed":0,"consensusDisagree":0,"host":"{{REVIEW_HOST}}","agent":"{{REVIEW_AGENT}}"}
 }
 ```
 

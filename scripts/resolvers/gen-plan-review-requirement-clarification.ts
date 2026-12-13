@@ -6,13 +6,14 @@
  * 生成 Plan Review 前提挑战阶段使用的完整需求重梳规则
  *
  * 由 plan-review 消费。父流程保留同一 Plan 的决定、修订和发布权限，Autoplan 内沿用编排方的决定规则
+ * @param host 当前宿主
  * @returns 借用步骤、字段权限、写回方式和复核统计规则
  */
-export function genPlanReviewRequirementClarification(): string {
+export function genPlanReviewRequirementClarification(host = "claude"): string {
     return `### Revisit requirements that need clarification
 
 Use this step only if the Premise Challenge shows that the problem definition or requested outcome needs more work.
-In a standalone Plan Review, ask the user once whether to run the requirement-shaping part of \`/parax-plan\`.
+In a standalone Plan Review, ${host === "agy" ? "use ask_question to ask" : "ask"} the user once whether to run the requirement-shaping part of \`/parax-plan\`.
 If the user declines, continue this Plan Review from the current evidence and do not ask again during this run.
 Inside Autoplan, follow the parent's rules for automatic decisions, Taste, and User Challenges without asking for mid-run business confirmation.
 Keep the user's original direction for unresolved challenges; public permissions still apply.
@@ -37,7 +38,7 @@ evidence for this Plan; do not ask the user to choose a different Plan or start 
 if it would change the proposed solution. In Autoplan, route that choice through the parent. Keep the
 existing permission rules for external research and Independent Review.
 
-Before Phase 5, use the complete plan-writing instructions. On Codex, use the Phase 5 text already included
+Before Phase 5, use the complete plan-writing instructions. On Codex and AGY, use the Phase 5 text already included
 in the loaded Skill. On Claude, read the referenced writing Section if it has not already been loaded. If
 that read fails, use the same unavailable exit as for the Skill. Apply the loaded Skill's self-check only to
 the steps borrowed here. Independent Review keeps its existing optionality, permission, host and unavailable

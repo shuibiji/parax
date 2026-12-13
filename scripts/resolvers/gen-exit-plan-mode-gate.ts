@@ -3,10 +3,11 @@
  */
 
 /**
- * 生成计划评审和 Claude 的 codex 入口使用的退出检查
+ * 生成计划评审和 codex 入口使用的退出检查
  * @param skillName 当前 Skill 名称
+ * @param host 当前宿主
  */
-export function genExitPlanModeGate(skillName: string): string {
+export function genExitPlanModeGate(skillName: string, host = "claude"): string {
     const planning = ["plan-review", "plan-design-review", "plan-eng-review", "plan-case-review"].includes(skillName);
     // 需求和设计评审的写入命令带有所选 Plan 路径
     const writer = skillName === "plan-review" || skillName === "plan-design-review" ? `write-${skillName} "$PLAN_FILE"` : "write";
@@ -42,5 +43,5 @@ ${scope}Before leaving plan mode, check the results from this run. If a required
   Reuse this run's \`REVIEW_OUTPUT\`: confirm that \`REVIEW_OUTPUT.dashboard\` was displayed before the report at \`REVIEW_OUTPUT.reportPath\` was published. Do not repeat a confirmed write or render a second report.` : ""}
 
 A malformed, ambiguous, or unreadable ledger blocks exit. Report its error; do not treat it as empty history.
-Leave plan mode only after the applicable checks pass. Review prose elsewhere in the Plan does not replace the structured final report.`;
+Leave plan mode only after the applicable checks pass.${host === "agy" ? " Use ask_question for pending choices and follow AGY’s native plan mode exit rules." : ""} Review prose elsewhere in the Plan does not replace the structured final report.`;
 }

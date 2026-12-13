@@ -151,7 +151,7 @@
         ├─ ASK → 用户修复或明确接受，未回答不放行
         ├─ 有修复 → 具名提交，验证修复并同轮重审；最多三轮，第 3 轮仍修则停止
         └─ 一轮无新增修复且必要处置完成 → 真实via=ship review记录
-    → adversarial：仅在宿主生成该步骤时按公共独立复核执行
+    → adversarial：三家宿主均按公共独立复核执行
       ├─ 不可用 → 保留限制，不造成功记录
       └─ 按公共结果区分展示与需处置项；更新受影响证据，复查仅依公共规则
     → 按本分支主功能再次检索经验（一个字母数字或连字符关键词，limit 5）
@@ -367,7 +367,7 @@ Step 8.1 验证同一 `PLAN_PATH`，按[计划验证的入口规则](scripts/res
 
 预审本阶段完成就写 `type=review/via=ship`，字段形状沿 [Review Record](review-doc.md#review-record)。只统计本阶段仍未解决的实际问题，已接受项保留 skipped；CASE 布尔值、QA 三项和测试结果保留实情。质量分和清单统计取公共结果。消费 [Review Log](scripts/resolvers/gen-parax-review-log.md#flow) 的严格写入回执 `ledgerPath/records`；结果未明且需要时按原分支 `read --branch` 核本次身份，旧同值行不作本次回执；外审记录归外审流程，PR 汇总后续发现，不用阶段 clean 代替最终交付。
 
-adversarial Section 展开 [Independent Review](scripts/resolvers/gen-review-adversarial-step.md#flow)。父流程保留完整 Plan、CASE 和本轮发现用于综合；独立渠道按公共合同取得各自输入，不向盲审泄露主审结论或给结构化命令另加参数。仅处置公共分流中需行动的新发现，展示项仅披露。修复后更新受影响证据和清单，结构化 P1 已选择修复时，按原授权运行验证修复所需的测试；结构化复查仍按公共步骤执行。不可用保留限制。PR 汇总各阶段实际结果，前一阶段 clean 不替代后续判断。
+adversarial Section 展开 [Independent Review](scripts/resolvers/gen-review-adversarial-step.md#flow)。三家宿主均经 `parax-agent.ts --host <host>` 执行外部 challenge，仅选中且可用的 Codex 按条件运行 `codex review --base`；目标为 Claude 或 AGY 时记 `gate: skipped`。父流程保留完整 Plan、CASE 和本轮发现用于综合；独立渠道按公共合同取得各自输入，不向盲审泄露主审结论或给结构化命令另加参数。仅处置公共分流中需行动的新发现，展示项仅披露。修复后更新受影响证据和清单，结构化 P1 已选择修复时，按原授权运行验证修复所需的测试；结构化复查仍按公共步骤执行。不可用保留限制。PR 汇总各阶段实际结果，前一阶段 clean 不替代后续判断。
 
 外审及其发现处置完成后、版本分类和 CHANGELOG 之前，从本分支交付的主功能、模块或改动二进制提取一个关键词，只含字母、数字和连字符；其他字符简化为词干。沿本地正文调用既有 `bun "${PARAX_ROOT}/bin/parax-learning.ts" search --query "<keyword>" --limit 5`，再次检索针对本次功能的经验。返回合法记录时核对当前任务与仓库证据，只将适用且未被反证的具体教训用于版本选择或 CHANGELOG 表述，并说明实际影响；只有读过或命中不算已应用。合法无命中或返回项均不适用时，如实说明并继续。查询非零或结果非法时报告准确错误，舍弃失败或部分结果，继续版本和 CHANGELOG 处理。此处与核心评审前的经验准备各有自己的输入和时机。
 
@@ -543,7 +543,7 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | TODOS_POLICY:ship | CHANGELOG后、最终提交前 | [TODO](scripts/resolvers/gen-todos-policy.md) |
 | CO_AUTHOR_TRAILER, CAPTURE_LEARNINGS | 提交署名、最后经验 | [Co-author](scripts/resolvers/gen-co-author-trailer.md)、[Capture](scripts/resolvers/gen-capture-learnings.md) |
 
-主模板、九组 Section 模板、manifest 和实际成品一起核对。manifest 只登记；按[分段展开规则](scripts/resolvers/gen-sections.md#flow)，Claude 在适用步骤依指针读完整分段，Codex 在同一步执行内联正文。记账后的自检使用同一段文字，不要求回入口索引读文件。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；parax-evidence 的 run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
+主模板、九组 Section 模板、manifest 和实际成品一起核对。manifest 只登记；按[分段展开规则](scripts/resolvers/gen-sections.md#flow)，Claude 在适用步骤依指针读完整分段，Codex 和 AGY 在同一步执行内联正文。记账后的自检使用同一段文字，不要求回入口索引读文件。分段保持tests/test-coverage/plan-completion/pre-merge-review/design-review-lite/adversarial/changelog/todos/pr-body；设计分段由发布前评审在合并发现之前触发。Ship清单通过本地覆盖正文调用已定writer；parax-evidence 的 run/check也在Ship本地正文按上述阶段调用，沿用这些Section及既有占位。
 
 前言使用的 slug、base、配置、会话、升级、路由、决定和上下文能力由公共前言统一管理。公共内容和运行时reader必须实际满足正式Plan、独立CASE、报告及QA合同；按实际读写结果验收。无法满足时报告并停依赖。
 
@@ -554,12 +554,12 @@ Step 20 只在平台回读确认 PR/MR 已交付且必需动作已完成后，�
 | Area | Required verification |
 |---|---|
 | Contract consistency | 正文、流程图、分支表一致；共享内部分支引用所属合同 |
-| Stage wiring | 主模板、适用分段、两宿主展开和真实能力与上述接线一致 |
+| Stage wiring | 主模板、适用分段、三家宿主展开和真实能力与上述接线一致 |
 | Branch preflight | `test/branch-policy-cli.test.ts` 执行 CLI，核对手输保护名、命中保护模式且尚未创建的 smart 候选、普通名、冲突和远端未知的实际 JSON 与退出码。`test/branch-guard.test.ts` 核对指令顺序：创建或复用前消费候选回执，Step 17 推送前仍检查实际分支 |
 | Delivery base | `test/branch-guard.test.ts` 核对入口冻结、索引、分支准入及获准切换、一次探测、工作区和首次比较的顺序。按[基线验证](scripts/resolvers/gen-base-branch-detect.md#tests)，`test/gen-base-branch-detect.test.ts` 执行生成命令核对传参，`test/base-branch.test.ts` 执行实际 CLI 核对命中和链尾回退 |
 | Plan Verify | `test/gen-review-completion-audit.test.ts` 按[生成器合同](scripts/resolvers/gen-review-completion-audit.md#tests)执行生成的端口探针，核对生成指令中 intake 先于用址及混合结果的计数；模型是否按需询问，以实际会话为据 |
 | Completion receipt | `test/ship-ledger-correlation.test.ts` 执行生成分段里的 Step 8 路径赋值、Step 19 取值和正文组装，以及带实际参数的完整 Bash 调用。成功摘要与 Step 7 图逐字保留；A 的原因由组装命令从失败夹具取出，standalone 用固定句，两者第三实参均为空；成功回执缺摘要或正文残留占位符时停发送 |
-| Host closeout | 按 `test/ship-design-evidence.test.ts` 的读取方法核对两宿主真实成品：Claude 的 `skills/ship/SKILL.md` 保留步骤指针及收尾，`skills/ship/sections/pr-body.md` 无固定署名；`codexSkillPath("ship")` 单文件的 Step 19 无固定署名，收尾不要求读取缺席的索引。`test/carve-inline.test.ts` 只验实验对照保留业务收尾；公共展开由 `test/section-mechanism.test.ts` 核对 |
+| Host closeout | 按 `test/ship-design-evidence.test.ts` 的读取方法核对三家宿主真实成品：Claude 的 `skills/ship/SKILL.md` 保留步骤指针及收尾，`skills/ship/sections/pr-body.md` 无固定署名；`codexSkillPath("ship")` 单文件的 Step 19 无固定署名，收尾不要求读取缺席的索引。`test/carve-inline.test.ts` 只验实验对照保留业务收尾；公共展开由 `test/section-mechanism.test.ts` 核对 |
 | Upstream combinations | 无Plan、Plan无CASE、部分上游、未收尾、坏引用、缺图、错来源、未发布、reader失败真实区分 |
 | Full consumption | 完整九字段、独立CASE所有Then、完整批准图、选定报告截图、两种测试清单的实际用途；逐一对接Plan、需求/设计/工程评审、Autoplan、Case及Case Review、Implement、Review、设计HTML/Review、QA/QA-only合同，完整及部分交付都核对 |
 | Test plan roundtrip | 两种source闭集、来源列和 generatedBy 匹配、三行元数据、四节、全部快照字段、同秒多次写入、结构错误、读写失败；两QA消费者接受Ship清单且不当执行结果 |

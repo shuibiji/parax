@@ -52,7 +52,7 @@ For a continuation resume at the first unfinished step, keeping successful recei
 
 **Re-run behavior (idempotency):**
 Re-running `/ship` means "run the whole checklist again." Every applicable verification step
-(tests, coverage audit, plan completion, pre-landing review, host-supported adversarial review,
+(tests, coverage audit, plan completion, pre-landing review, adversarial review on every host,
 VERSION/CHANGELOG check) runs on every invocation. Only outward actions are idempotent:
 - Step 12: If VERSION already bumped, skip the bump but still read the version
 - Step 17: If already pushed, skip the push command

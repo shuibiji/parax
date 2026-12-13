@@ -1,7 +1,10 @@
 /**
  * @fileoverview 核对 Codex 三种模式的分段、公共接线和结果使用规则
  */
+import {claudeProductRoot} from "./helpers/autoplan-dual-voice.ts";
 import {describe, expect, test} from "bun:test";
+import {renderTemplate} from "../scripts/gen-skill-docs.ts";
+import {getHostConfig} from "../hosts";
 import {readFileSync} from "node:fs";
 import {join} from "node:path";
 
@@ -12,7 +15,8 @@ const manifest = JSON.parse(readFileSync(join(ROOT, "sections/manifest.json"), "
 
 test("Codex connects the existing generators once in the contracted order", () => {
     expect([...source.matchAll(/\{\{(\w+)(?::([\w-]+))?\}\}/g)].map((match) => match[0])).toEqual([
-        "{{PREAMBLE}}", "{{BASE_BRANCH_DETECT}}", "{{SECTION_INDEX:codex}}",
+        "{{PREAMBLE}}", "{{BASE_BRANCH_DETECT}}", "{{REVIEW_HOST}}", "{{SECTION_INDEX:codex}}",
+        "{{REVIEW_HOST}}", "{{REVIEW_HOST}}", "{{REVIEW_HOST}}",
         "{{PLAN_SELECTION_POLICY:skip}}", "{{SECTION:review-mode}}", "{{SECTION:challenge-mode}}",
         "{{SECTION:consult-mode}}", "{{PLAN_FILE_REVIEW_REPORT}}", "{{EXIT_PLAN_MODE_GATE}}",
     ]);
@@ -22,9 +26,14 @@ test("Codex connects the existing generators once in the contracted order", () =
 });
 
 describe("Codex generated mode contract", () => {
-    const entry = readFileSync(join(ROOT, "SKILL.md"), "utf8").replace(/\s+/g, " ");
+    const entry = readFileSync(join(claudeProductRoot(), "skills/codex/SKILL.md"), "utf8").replace(/\s+/g, " ");
     test("limits the standalone entry and honors state-write restrictions", () => {
-        expect(entry).toContain("Claude Code only");
+        expect(entry).toContain("Available on Claude, Codex and AGY.");
+        for (const host of ["claude", "codex", "agy"]) {
+            const output = renderTemplate(source, "codex", {...getHostConfig("claude"), name: host});
+            expect(output).toContain(`--host ${host} preflight`);
+            expect(output).not.toContain("Claude Code only");
+        }
         expect(entry).toContain("skip the ledger, timeout learning, Consult pointer changes, Plan report");
         expect(entry).toContain("Ordinary read-only code review retains authorized bookkeeping");
     });
