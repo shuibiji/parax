@@ -3,11 +3,19 @@
  */
 import {describe, expect, test} from "bun:test";
 import {join} from "node:path";
+import {routingBlockForHost} from "../lib/routing-rules.ts";
+import {genRoutingInjection} from "../scripts/resolvers/preamble/gen-routing-injection.ts";
 import {readGeneratedRoutingSection} from "./helpers/routing-section.ts";
 
 const REPO = join(import.meta.dir, "..");
 
 describe("generated skill routing section", () => {
+    test.each([["claude", "/parax:"], ["codex", "$parax-"], ["agy", "/parax-"]] as const)("%s renders all fifteen intents including explicit external review", (host, prefix) => {
+        const routing = host === "agy" ? routingBlockForHost(host) : genRoutingInjection("${PARAX_ROOT}/bin/", host, 2);
+        expect(routing.match(/^- .+ → invoke /gm)).toHaveLength(15);
+        expect(routing).toContain(`Explicit external review → invoke ${prefix}codex`);
+    });
+
     test("the general rule and all fourteen intents reach the generated products", () => {
         const routing = readGeneratedRoutingSection(REPO);
         expect(routing).toContain("When the user's request matches an available ParaX skill, invoke that skill through this host's own skill invocation, using its exact ParaX name for this host. When in doubt, invoke the skill.");

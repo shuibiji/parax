@@ -117,7 +117,13 @@ export function genReviewParallelChecklists(
         );
     }
     const codex = hostName === "codex";
-    const parallelDispatch = codex
+    const agy = hostName === "agy";
+    const parallelDispatch = agy
+        ? `**Parallel dispatch.** With nonempty \`REPO_ROOT\` and \`DIFF_BASE\`, call \`invoke_subagent\` for each selected checklist with readable material if the line count is unknown or \`diffLines >= 50\`. Launch the whole batch before waiting. Send each reviewer the complete prompt and its result format in a fresh context without ${steps.inlinePass} findings or other reviewers' conclusions. Save each returned subagent ID with its checklist.
+
+Honor user requests to pause, stop or change the review first. On \`send_message\` or an event wake-up, match the subagent ID and collect only its terminal result, regardless of arrival order. Progress, a wait timeout or an unrelated message leaves the task open. Wait for the same task without polling or dispatching a replacement.
+If dispatch creates no task, or the task itself fails, times out, is cancelled or ends without a usable final answer, report the actual cause and record that checklist as \`{dispatched:false, reason:"error"}\`. Keep any valid findings. Merge only after every task has finished or its failure has been recorded.`
+        : codex
         ? `**Parallel dispatch.** With nonempty \`REPO_ROOT\` and \`DIFF_BASE\`, call \`spawn_agent\` for every selected checklist whose material was read successfully if the line count is unknown or \`diffLines >= 50\`. Launch the whole batch before waiting. Set \`fork_turns: "none"\` and pass the complete prompt below as \`message\`, including the result format for that checklist. Leave out the ${steps.inlinePass} findings and other reviewers' conclusions.
 Give each checklist a distinct \`task_name\`, such as \`checklist_testing\` or \`checklist_data_migration\`. Save the returned canonical \`task_name\` with the checklist name.
 
@@ -135,7 +141,11 @@ If dispatch creates no task, or the task itself fails, times out, is cancelled o
     the subagent applies its checklist independently.
   - If any checklist subagent fails or times out, log and continue; partial results beat none.
     Record that checklist as \`{dispatched:false, reason:"error"}\` (NOT \`dispatched:true, findings:0\`) so a failed run is not counted as a real 0-finding dispatch`;
-    const gapDispatch = codex
+    const gapDispatch = agy
+        ? `If activated, call \`invoke_subagent\` once with the gap prompt below in a fresh context. Save the returned subagent ID for \`gap-sweep\`. Collect its result using the rules under **Parallel dispatch**.
+
+Include the following in the message:`
+        : codex
         ? `If activated, call \`spawn_agent\` once with \`task_name: "checklist_gap_sweep"\` and \`fork_turns: "none"\`. Pass the gap prompt below as \`message\` and save the returned canonical \`task_name\` for \`gap-sweep\`.
 
 Collect its result using the rules under **Parallel dispatch**.
@@ -155,7 +165,7 @@ It receives:`;
             `${alwaysRules.length + index + 1}. **${rule.display}** — if ${rule.review}. Read \`\${PARAX_ROOT}/skills/checklists/references/${rule.name}.md\``
         ))
         .join("\n");
-    const reviewDiffCommand = `Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
+    const reviewDiffCommand = `${agy ? "Use `run_command` for this read-only check. " : ""}Pass the selected REPO_ROOT and DIFF_BASE to this shell as variables, then run:
 
 \`\`\`bash
 set -o pipefail
@@ -171,7 +181,9 @@ else
     }
 fi
 \`\`\`
-${codex
+${agy
+        ? "On success, use `read_file` to read every file in the final JSON path list in full, relative to REPO_ROOT. Return only the requested results; leave edits and tests to the parent."
+        : codex
         ? "Review the current diff and any necessary source files read-only. Return only findings and recommendations; the parent handles edits and test execution within its existing authorization. On success, use the available read-only file tools or shell to read every file in the final JSON path list in full, relative to REPO_ROOT."
         : "On success, Read every file listed by the final JSON path list in full, relative to REPO_ROOT."} For an untracked symlink, read its link text, not the target.
 If the command prints \`REVIEW_DIFF_UNRESOLVABLE\` or a listed file cannot be read in full, return exactly one CRITICAL JSON finding and stop this check. Use confidence 10, category \`review-integrity\`, and this checklist's name. Put the failing file or repository in \`path\`, what failed in \`summary\`, and the actual diagnostic and any known exit status in \`evidence\`. If the base is empty, report that fact and include any diagnostic supplied with the review state. Do not report NO FINDINGS for an unreadable target.`;

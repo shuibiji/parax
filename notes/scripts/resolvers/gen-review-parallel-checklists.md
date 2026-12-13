@@ -4,7 +4,7 @@
 
 `scripts/resolvers/gen-review-parallel-checklists.ts`：生成八类共享清单、评审专用简化建议及漏项复查的选择、派发、合并和命中统计规则。
 
-`genChecklistSelection` 为 Claude 和 Codex 生成同一张八类编写与评审选择表。`genReviewParallelChecklists` 只接受 `review` 和 `ship`，其他调用方报错。Review 和 Ship 都在核心检查之后按同一套规则选择清单、合并发现并记账；需要独立检查时，使用当前宿主的派发和收集方式。
+`genChecklistSelection` 为 Claude、Codex 和 AGY 生成同一张八类编写与评审选择表。`genReviewParallelChecklists` 只接受 `review` 和 `ship`，其他调用方报错。Review 和 Ship 都在核心检查之后按同一套规则选择清单、合并发现并记账；需要独立检查时，使用当前宿主的派发和收集方式。
 
 编写阶段从不按命中率或小差异跳过适用清单。范围分类、行数统计和补丁读取都以同一个共同祖先为基点，从仓库根目录比较当前工作树。同一目标已有 `DIFF_BASE` 就原样传给选择步骤，包括已报告的空值和诊断；尚未取得结果时才按基线分支查询。用 Git 的增删行数统计已跟踪文本，零行的文件变更仍是评审目标；未跟踪普通文件计全文，符号链接只计链接文本。
 
@@ -46,7 +46,9 @@ Codex 为每份可派发的领域清单调用一次 `spawn_agent`，同一批全
 
 收集时先处理已经到达的 `FINAL_ANSWER`：用 `Sender` 匹配规范任务名，将 `Payload` 交给对应清单解析，按归属处理乱序回复。仍有任务运行时，使用 `wait_agent` 等待，`timeout_ms` 设为 `300000`。一次等待到期、状态摘要、普通 `MESSAGE` 或无关任务的更新都不结束检查，也不启动替代检查。有用户输入时优先处理，按要求暂停、停止或调整；其余情况继续等待原任务，不反复轮询。派发未创建任务，或任务本身已失败、超时、取消或结束却没有可用的最终正文时，报告实际原因，该项记 `{dispatched:false, reason:"error"}`。保留其他清单的结果，所有已派任务结束后再合并。
 
-漏项复查在领域轮合并和计分后决定是否派发：根目录和基点都非空时，差异超过 200 行、任一清单报 CRITICAL 或行数统计失败，满足任一条件就复查一次。Claude 使用前台 `Agent`；Codex 使用独立的 `spawn_agent`（如 `checklist_gap_sweep`），沿用上述新上下文、规范任务名和收集规则。两种宿主都传入已解析的漏项清单绝对路径、合并后的普通发现和保留 `advisory` 属性的建议，以及相同的差异命令和所需上下文。复查方按路径读全材料，在统一 Fix-First 前交回结果；失败时记录该项错误并保留领域轮结果。
+AGY 对每份可派发的清单用 `invoke_subagent` 单独派发，使用全新上下文，交付完整提示和结果格式，记下每个子代理标识与清单的对应关系。整批发出后再等待。检查方用 `run_command` 只读取差异，用 `read_file` 读全文件，修改和测试留给父流程。收到 `send_message` 或事件唤醒时，按标识收集对应任务的终态，优先响应用户的暂停、停止或调整要求。进度、等待到期和无关消息都继续等原任务，不轮询或另派。未建任务、失败、任务超时、取消或终态无可用正文时报告原因，仅该项记 `error`，保留有效发现。收齐终态或记下失败后才合并。
+
+漏项复查在领域轮合并和计分后决定是否派发：根目录和基点都非空时，差异超过 200 行、任一清单报 CRITICAL 或行数统计失败，满足任一条件就复查一次。Claude 使用前台 `Agent`；Codex 使用独立的 `spawn_agent`（如 `checklist_gap_sweep`），沿用上述新上下文、规范任务名和收集规则。AGY 单独用 `invoke_subagent` 派发一次，沿用领域轮的只读和终态收集规则。三家宿主都传入已解析的漏项清单绝对路径、合并后的普通发现和保留 `advisory` 属性的建议，以及相同的差异命令和所需上下文。复查方按路径读全材料，在统一 Fix-First 前交回结果；失败时记录该项错误并保留领域轮结果。
 
 ### Results
 
@@ -93,9 +95,9 @@ Codex 为每份可派发的领域清单调用一次 `spawn_agent`，同一批全
 ## Flow
 
 ```text
-编写选择 → 八类选择表 → 按范围完整读取；范围不明读全八类（两个宿主相同）
+编写选择 → 八类选择表 → 按范围完整读取；范围不明读全八类（三家宿主相同）
 评审选择 → 仅接受 review 或 ship，其他调用方报错
-两个宿主都在核心检查后选择清单：
+三家宿主都在核心检查后选择清单：
   → 从仓库根目录检测技术栈和测试框架（Bun 按实际测试脚本识别）；沿用入口已报告的基点，包括空值，未报告才用 BASE_BRANCH 查找；基点非空时用它判断范围、统计行数
   → Git 文本增删数＋未跟踪文件行数（链接只计链接文本）；文件有变更但行数为零仍有目标
   ├─ no-diff → 即使有强制项也不检查。Review 不写评审记录；Ship 到达记账步骤时按无轮次处理
@@ -108,9 +110,11 @@ Codex 为每份可派发的领域清单调用一次 `spawn_agent`，同一批全
 并行检查：
   → 发起方为每个独立任务准备清单全文、目标、选择和环境信息；材料读错只给该项记 error，经验读错只略过该次经验
   ├─ Claude → 同批派发前台 Agent
+  ├─ AGY → 同批用 invoke_subagent 派发，按清单保存标识，子代理用 run_command 和 read_file 只读检查
   └─ Codex → 同批用 spawn_agent 派发只读任务，记下工具返回的规范任务名；未建任务时报告原错，该项记 error
   → 检查方从同一根目录和基点读全目标；目标读错时按 CRITICAL 报告路径、诊断和已知退出结果，受影响项记 error
   ├─ Claude → 收取各前台 Agent 的结果
+  ├─ AGY → 收到 send_message 或事件唤醒后按标识收终态，未建任务记 error
   └─ Codex → 先收已有的 FINAL_ANSWER，按 Sender 将 Payload 交给对应清单；其余活动任务用 wait_agent 等待 300000 毫秒
        → 等待到期、状态摘要、普通消息或无关更新都不结案；优先处理用户输入，按要求调整，否则继续等待原任务
        → 任务终态失败、超时、取消或缺少可用正文时，报告原错并仅给该项记 error
@@ -121,7 +125,7 @@ Codex 为每份可派发的领域清单调用一次 `spawn_agent`，同一批全
   → 普通缺陷：问题数和质量分 max(0, 10−(2×critical+0.5×informational))；简化建议和读取失败都不计入二者，读取失败仍进入裁决
   → 简化建议以 [ADVISORY] 展示，仅汇总展示出来的减行估计；成功且只返回 NO FINDINGS 才显示无可简化项；没有可展示的估计、未运行或失败时不报减行数
   → 根目录和基点都非空，且超过 200 行、任一清单报 CRITICAL 或仅行数统计失败时，按宿主协议做一次漏项复查
-       → 复查方按绝对路径读全材料，结合已合并的缺陷和建议核对同一差异；Codex 消息仍要求只读并仅返回结果
+       → 复查方按绝对路径读全材料，结合已合并的缺陷和建议核对同一差异；Codex、AGY 消息仍要求只读并仅返回结果
        → 有效发现进入 Fix-First，不回算质量分；失败时保留领域轮结果，复查项记 error；未触发则不记该键
   → 统一 Fix-First
        ├─ 普通缺陷 → AUTO-FIX/ASK
@@ -140,12 +144,13 @@ Codex 为每份可派发的领域清单调用一次 `spawn_agent`，同一批全
 | 简化范围 | 仅评审，规模可知且 >100 时选择；八类编写表不变 | REVIEW_PARALLEL_CHECKLISTS 读取 simplification 材料 | 100/101 行，编写阶段与评审阶段分别核对 |
 | 简化强制选择 | 最后强制包含；小差异下顺序执行 | --simplification 或 --all-checklists；no-diff 仍不派发 | 小差异、普通规模、按历史跳过及真正空差异 |
 | 小差异与无差异 | <50 内联，no-diff 不可强制 | 小差异没有强制项时省略 checklists；有强制项时复用同一基点的完整目标，缺的部分按同一读法取得；目标读失败按完整性失败处理。顺序检查中成功的记实际数量，失败的记 error 并继续，其余因规模跳过的记 small-diff | 边界、单项 error 和结果交接 |
-| 目标输入缺失 | `unresolvable` 且根目录或基点为空 | 父级只报一次 CRITICAL `review-integrity` 并保留诊断，八类清单和简化检查各记 `error`；不读材料、不查经验、不派任务、不启动复查 | 核对空基点的选择结果及两宿主生成的处理指令 |
+| 目标输入缺失 | `unresolvable` 且根目录或基点为空 | 父级只报一次 CRITICAL `review-integrity` 并保留诊断，八类清单和简化检查各记 `error`；不读材料、不查经验、不派任务、不启动复查 | 核对空基点的选择结果及三家宿主生成的处理指令 |
 | 仅行数统计失败 | 根目录和基点都非空，保留原诊断，输出的 0 不作实际行数 | 全选八类清单和简化材料，保留复查；实际目标读失败时用 `path`、`evidence` 报告 | 已跟踪行数求和失败时仍按规模未知处理；读取命令失败时保留原错和退出码 |
 | 按历史跳过 | 仅有可被历史筛掉的入选项时才取统计；读取失败只略过历史筛选 | 0 发现且派发至少 10 次才筛掉条件项，包含简化；常开、强制及 security/data-migration 不因历史而跳过 | 候选条件和实际返回的命中数 |
 | Claude 派发 | 领域清单各用一个前台 `Agent`，触发漏项复查时再用一个 | 领域任务接收清单全文，复查任务按绝对路径读全材料；两者按相同基点读取目标 | 核对 Review、Ship 的前台参数、读法和材料交接 |
 | Codex 派发 | 领域任务用不同的 `task_name` 在同一批调用 `spawn_agent`；漏项复查单独派发一次 | 两类 `message` 都明确只读检查、只返回发现和建议，使用 `fork_turns:"none"`；领域传全文，复查传绝对路径。保存工具返回的规范任务名 | 分别核对 Review 2.4 与 Ship Step 9 的两类消息及任务参数 |
 | Codex 收集 | 先按 `Sender` 将已有 `FINAL_ANSWER` 的 `Payload` 归回对应清单，再用 `wait_agent` 等待仍在运行的任务，`timeout_ms` 为 `300000` | 等待到期、状态摘要、普通消息或无关更新都不结案，先处理用户输入，再按要求继续等待或调整。未建任务、任务终态失败、超时、取消或缺少可用正文时，只给对应清单记 `error`，不另行代查 | 核对乱序回复、继续等待、终态错误和其他清单结果的归属 |
+| AGY 派发与收集 | `invoke_subagent` 整批派发领域清单，漏项复查另派一次；用 `run_command` 和 `read_file` 只读检查 | `send_message` 或事件唤醒后按标识核对终态；优先处理用户要求，进度和等待到期不重派，未建任务或终态无有效结果记 `error` | `test/gen-review-parallel-checklists.test.ts` 核对 Review、Ship 的两类派发、工具名和收集条件 |
 | 独立审查与发现格式 | 并行派发的清单各自独立执行，不带核心检查或其他清单的结论；小差异强制项由主审顺序检查 | 一行一条 JSON，必需和可选字段固定；成功且整份只有 NO FINDINGS 才记零；能写测试时给 test_stub | 字段、NO FINDINGS 与逐行解析 |
 | 读经验失败 | 不算这份清单执行失败 | 派发者报告错误，不传残缺输出，照常派发 | 失败分支文字 |
 | 普通缺陷合并和分数 | 同一位置的同一问题保留最高置信度；至少两份不同清单提出才加一，最高 10；发表前缺源码引文的固定 4 分进附录，其余按五档展示 | 领域清单在漏项复查前合并，只有该阶段的普通代码缺陷计入本轮清单汇总和质量分。读取失败仍报 CRITICAL，交父入口裁决；没有清单轮次为 10.0 | 分开核对普通问题、完整性失败和简化建议 |
@@ -158,11 +163,11 @@ Codex 为每份可派发的领域清单调用一次 `spawn_agent`，同一批全
 
 ## Dependencies
 
-八份共享 references、simplification 与 gap-sweep；parax-diff-scope.ts、parax-checklist-stats.ts、parax-learning.ts；Claude 的前台 `Agent` 和 Codex 的 `spawn_agent`、`wait_agent`；构建上下文的宿主名。正式记录按 `parax-review-log.ts` 的 checklists 与 findings 合同。
+八份共享 references、simplification 与 gap-sweep；parax-diff-scope.ts、parax-checklist-stats.ts、parax-learning.ts；Claude 的前台 `Agent` 和 Codex 的 `spawn_agent`、`wait_agent`，AGY 的 `invoke_subagent`、`send_message`、`run_command` 和 `read_file`；构建上下文的宿主名。正式记录按 `parax-review-log.ts` 的 checklists 与 findings 合同。
 
 ## Tests
 
-`test/gen-review-parallel-checklists.test.ts` 和 `test/checklists-selection-rules.test.ts` 核对两个宿主在 Review、Ship 中的选择规则、清单交接和结果处理：领域任务收到全文，漏项复查收到绝对路径和已合并结果。小差异强制项即使在派发前读取目标或材料失败，也须留下 `error`。`test/host-suppression.test.ts` 与 `test/codex-agent-generation.test.ts` 分别核对宿主选择和最终注入的正文。检查 Codex 时，分别取 Review 2.4 和 Ship Step 9 的清单段，核对两类消息的只读要求、派发与等待、乱序回复的归属及局部失败；Claude 仍使用原有前台参数和目标读法。免费测试核对生成的指令，不派发真实子任务。
+`test/gen-review-parallel-checklists.test.ts` 和 `test/checklists-selection-rules.test.ts` 核对三家宿主在 Review、Ship 中的选择规则、清单交接和结果处理：领域任务收到全文，漏项复查收到绝对路径和已合并结果。小差异强制项即使在派发前读取目标或材料失败，也须留下 `error`。`test/host-suppression.test.ts` 与 `test/codex-agent-generation.test.ts` 分别核对宿主选择和最终注入的正文。检查 Codex 时，分别取 Review 2.4 和 Ship Step 9 的清单段，核对两类消息的只读要求、派发与等待、乱序回复的归属及局部失败；Claude 仍使用原有前台参数和目标读法。免费测试核对生成的指令，不派发真实子任务。
 
 差异读取用例提取实际生成的 Bash，在隔离 Git 项目中核对差异规模；用模拟命令核对已跟踪行数求和失败、未跟踪枚举失败和目标读取退出码，并检查普通及含空格安装路径的参数。Ship 记账用例从最终 Codex Step 9 取出带引号的 writer 调用，在含空格的运行时目录和隔离 Git 项目中输入合法的 `type:review, via:ship` 记录，再核对实际回执 `{ledgerPath,records}` 和同一分支读回的 `quality_score` 与 `checklists`。
 

@@ -21,6 +21,8 @@ describe("genPreambleBash", () => {
             .toContain("parax-preamble-start.ts\" --host claude");
         expect(genPreambleBash(BIN, "codex"))
             .toContain("parax-preamble-start.ts\" --host codex");
+        expect(genPreambleBash(BIN, "agy"))
+            .toContain("parax-preamble-start.ts\" --host agy");
         expect(genPreambleBash(BIN, "other"))
             .toContain("parax-preamble-start.ts\" --host claude");
     });

@@ -1,20 +1,19 @@
 /**
- * @fileoverview 检查宿主指令文件里有没有 Skill 路由一节，没有时把固定规则接到全局指令文件末尾
+ * @fileoverview 检查宿主路由，按授权追加用户规则或报告插件托管状态
  */
 import {appendFileSync, mkdirSync, readFileSync} from "node:fs";
 import {homedir} from "node:os";
 import {dirname, isAbsolute, join} from "node:path";
 
-import type {RoutingHost} from "./routing-rules.ts";
-
-// 路由一节的固定标题
-const ROUTING_HEADING = "## Skill routing";
+import {missingRoutingInvocations, type RoutingHost} from "./routing-rules.ts";
 
 /**
  * 路由规则写入结果
  */
 export interface RoutingWriteResult {
     changed: boolean;
+    managedBy?: "plugin";
+    missing?: string[];
     path: string;
 }
 
@@ -24,6 +23,7 @@ export interface RoutingWriteResult {
 export interface RoutingReadResult {
     path: string;
     routing: "absent" | "valid";
+    missing?: string[];
 }
 
 /**
@@ -46,11 +46,16 @@ export function routingInstructionPath(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): string {
     const home = env.HOME ?? homedir();
-    const root = host === "codex"
+    const root = host === "agy"
+        ? env.GEMINI_HOME?.trim() || join(home, ".gemini")
+        : host === "codex"
         ? env.CODEX_HOME?.trim() || join(home, ".codex")
         : env.CLAUDE_CONFIG_DIR?.trim() || join(home, ".claude");
     if (!isAbsolute(root)) {
         throw new Error(`routing instruction root must be an absolute path: ${root}`);
+    }
+    if (host === "agy") {
+        return join(root, "config/plugins/parax/rules/AGENTS.md");
     }
     return join(root, host === "codex" ? "AGENTS.md" : "CLAUDE.md");
 }
@@ -65,7 +70,7 @@ export function projectRoutingInstructionPath(
     host: RoutingHost,
     projectRoot: string,
 ): string {
-    return join(projectRoot, host === "codex" ? "AGENTS.md" : "CLAUDE.md");
+    return join(projectRoot, host === "claude" ? "CLAUDE.md" : "AGENTS.md");
 }
 
 /**
@@ -91,16 +96,34 @@ function readText(path: string): string | null {
 }
 
 /**
- * 检查宿主指令文件里有没有 Skill 路由一节
- * @param path 指令文件路径
- * @returns 缺失或已有状态
+ * 检查已有路由节，保留用户自定规则并列出缺项
+ * @param host 目标宿主
+ * @param content 指令文件正文
  */
-export function readRoutingInstructions(path: string): RoutingReadResult {
-    const content = readText(path);
-    if (content === null || !content.includes(ROUTING_HEADING)) {
+function routingSection(host: RoutingHost, content: string | null): string[] | null {
+    // 只在真正的一级和二级标题处分节，跳过代码示例和引用
+    const sections = Bun.markdown.render(content ?? "", {
+        heading: (title, {level}) => level <= 2 ? `\0${"#".repeat(level)} ${title}\n` : `${title}\n`,
+        code: () => "",
+        blockquote: () => "",
+        listItem: (text) => `${text}\n`,
+        paragraph: (text) => `${text}\n`,
+    }).split("\0");
+    const section = sections.slice(1).find((part) => /^## Skill routing\b/.test(part));
+    return section === undefined ? null : missingRoutingInvocations(host, section.slice(section.indexOf("\n") + 1));
+}
+
+/**
+ * 读取宿主路由状态
+ * @param path 指令文件路径
+ * @param host 目标宿主
+ */
+export function readRoutingInstructions(path: string, host: RoutingHost): RoutingReadResult {
+    const missing = routingSection(host, readText(path));
+    if (missing === null) {
         return {path, routing: "absent"};
     }
-    return {path, routing: "valid"};
+    return {path, routing: "valid", ...(missing.length ? {missing} : {})};
 }
 
 /**
@@ -116,13 +139,17 @@ export function writeRoutingInstructions(
     env: Readonly<NodeJS.ProcessEnv> = process.env,
 ): RoutingWriteResult {
     const path = routingInstructionPath(host, env);
+    if (host === "agy") {
+        return {changed: false, path, managedBy: "plugin"};
+    }
     const existing = readText(path);
-    if (existing !== null && existing.includes(ROUTING_HEADING)) {
-        return {changed: false, path};
+    const missing = routingSection(host, existing);
+    if (missing !== null) {
+        return {changed: false, path, ...(missing.length ? {missing} : {})};
     }
     mkdirSync(dirname(path), {recursive: true, mode: 0o700});
     appendFileSync(path, `${existing ? "\n" : ""}${content}\n`, {mode: 0o600});
-    if (readRoutingInstructions(path).routing !== "valid") {
+    if (readRoutingInstructions(path, host).routing !== "valid") {
         throw new Error(`routing instructions failed readback at ${path}`);
     }
     return {changed: true, path};
@@ -147,7 +174,7 @@ export function inspectRoutingInstructions(
             const path = source === "global"
                 ? routingInstructionPath(host, env)
                 : projectRoutingInstructionPath(host, projectRoot);
-            result[source] = readRoutingInstructions(path);
+            result[source] = readRoutingInstructions(path, host);
         } catch (error) {
             errors.push((error as Error).message);
             continue;
@@ -161,6 +188,9 @@ export function inspectRoutingInstructions(
         }
     }
     if (errors.length > 0) {
+        if (host === "agy" && result.global?.routing === "absent") {
+            errors.push(`Missing plugin routing at ${result.global.path}. Run parax setup --host agy to repair it.`);
+        }
         throw new Error(errors.join("\n"));
     }
     return result;

@@ -59,6 +59,25 @@ as \`PLAN_AUDIT_AGENT_TASK\`.`,
     "completion-collect": codexCollect("PLAN_AUDIT_AGENT_TASK"),
 };
 
+// 两项审计都只接收本次派发的最终结论
+const AGY_COLLECT = `**Collect the matching terminal result before parent processing.** Check the saved subagent ID
+on each \`send_message\` or event wake-up. Use a completed audit's final answer as soon as it arrives.
+Progress, a wait timeout or another task's message leaves this audit pending. Keep waiting for the same
+subagent without polling or restarting. Honor user requests to pause, stop or change the audit first.
+If dispatch created no task, or the audit fails, times out, is cancelled or ends without a usable answer,
+report the cause and use the inline fallback only if the audit is still requested.
+
+`;
+
+// AGY 在当前工作区派发审计，按各自的子代理标识收集结果
+const AGY_FRAGMENTS: Record<string, string> = {
+    "coverage-dispatch": `**Dispatch the coverage audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Use the current workspace so generated tests stay with the parent for commit. Save the returned subagent ID. If same-workspace dispatch is unavailable, use the inline fallback.`,
+    "coverage-collect": AGY_COLLECT,
+    "completion-standalone": "do **not** call `invoke_subagent` for Step 8",
+    "completion-dispatch": `**Dispatch the pipeline audit with \`invoke_subagent\`.** Pass the complete prompt below in a fresh context without prior findings. Read the plan and referenced code in the current workspace. Save the returned subagent ID. If same-workspace dispatch is unavailable, use the inline fallback.`,
+    "completion-collect": AGY_COLLECT,
+};
+
 /**
  * 生成 Ship 阶段的子任务派发协议片段
  *
@@ -71,7 +90,9 @@ export function genShipSubagentProtocol(ctx: BuildContext, fragment?: string): s
     if (!fragment) {
         throw new Error("SHIP_SUBAGENT_PROTOCOL requires a fragment name");
     }
-    const fragments = (ctx.hostName ?? "claude") === "codex"
+    const fragments = ctx.hostName === "agy"
+        ? AGY_FRAGMENTS
+        : ctx.hostName === "codex"
         ? CODEX_FRAGMENTS
         : CLAUDE_FRAGMENTS;
     // 只查片段表自己的名字，防止原型链名字被当作合法片段

@@ -14,9 +14,15 @@ describe("genPlanMode", () => {
 
     test("Codex lists browser and design commands without offering a Codex review", () => {
         const output = genPlanMode(2, "codex");
-        expect(output).toContain("You may run `parax-browser.ts` or `parax-design.ts`, and view or open generated artifacts as the skill directs.");
+        expect(output).toContain("You may run `parax-browser.ts`, `parax-design.ts` or `parax-agent.ts`, and view or open generated artifacts as the skill directs.");
         expect(output).not.toContain("parax-codex.ts");
         expect(output).not.toContain("codex review");
+    });
+
+    test.each([1, 2])("AGY tier %i uses the host exit and keeps plugin rules outside plan writes", (tier) => {
+        const output = genPlanMode(tier, "agy");
+        expect(output).toContain("`parax-browser.ts`, `parax-design.ts`, `parax-agent.ts`, `parax-codex.ts` or `codex review`");
+        expect(output).not.toContain("may update the host's global routing");
     });
 
     test("both tiers list safe operations before skill invocation and allow skill questions to end the turn", () => {
@@ -32,8 +38,8 @@ describe("genPlanMode", () => {
         }
     });
 
-    test("both hosts follow the documented order, stop at STOP and run marked commands", () => {
-        for (const host of ["claude", "codex"]) {
+    test("all hosts follow the documented order, stop at STOP and run marked commands", () => {
+        for (const host of ["claude", "codex", "agy"]) {
             const output = genPlanMode(2, host);
             expect(output).toContain("When the user invokes a skill in plan mode");
             expect(output).toContain("follow the skill's instructions in their documented order.");
@@ -42,18 +48,20 @@ describe("genPlanMode", () => {
         }
     });
 
-    test("both hosts exit after the required pre-exit work or at the user's request", () => {
+    test("all hosts exit after the required pre-exit work or at the user's request", () => {
         const when = "only after you complete the steps and checks the skill requires before exit and obtain the required approvals, or when the user asks to cancel the skill or leave plan mode.";
         for (const tier of [1, 2]) {
             expect(genPlanMode(tier)).toContain(`Call ExitPlanMode ${when}`);
-            const codex = genPlanMode(tier, "codex");
-            expect(codex).toContain(`End plan mode according to this host's rules ${when}`);
-            expect(codex).not.toContain("ExitPlanMode");
+            for (const host of ["codex", "agy"]) {
+                const output = genPlanMode(tier, host);
+                expect(output).toContain(`End plan mode according to this host's rules ${when}`);
+                expect(output).not.toContain("ExitPlanMode");
+            }
         }
     });
 
     test("tier two uses the shared question format and tier one respects session authority", () => {
-        for (const host of ["claude", "codex"]) {
+        for (const host of ["claude", "codex", "agy"]) {
             expect(genPlanMode(2, host)).toContain("For questions, follow AskUserQuestion Format.");
             const first = genPlanMode(1, host);
             expect(first).toContain("In an interactive session, ask in chat and wait for the user's reply.");

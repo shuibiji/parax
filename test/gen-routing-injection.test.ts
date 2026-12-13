@@ -52,6 +52,22 @@ describe("genRoutingInjection", () => {
         expect(CODEX).not.toContain("invoke /parax:plan");
     });
 
+    test.each([1, 2])("AGY tier %i directs plugin repair without an opt-in or a write", (tier) => {
+        const output = genRoutingInjection("${PARAX_ROOT}/bin/", "agy", tier);
+        expect(output).toContain("`spawned`, skip this section silently");
+        expect(output).toContain("plugin");
+        expect(output).toContain("`rules/AGENTS.md`");
+        expect(output).toContain("`global.routing`");
+        expect(output).toContain("repair");
+        expect(output).not.toMatch(/parax-routing-write|routing_declined|GEMINI\.md|AskUserQuestion/);
+    });
+
+    test.each([CLAUDE, CODEX])("reports missing manual commands without rewriting a section", (output) => {
+        expect(output).toContain("`missing`");
+        expect(output).toContain("invoke manually");
+        expect(output).toContain("keep the existing rules");
+    });
+
     test("reports the writer's result or continues with its actual error", () => {
         expect(CLAUDE).toContain("report the returned `path` and whether the rules were added (`changed: true`) or already present (`changed: false`)");
         expect(CLAUDE).toContain("On exit 1, report the writer's error and continue the original task.");
@@ -75,12 +91,13 @@ describe("genRoutingInjection", () => {
             ["Inspect a page, take a screenshot, or check browser logs", ["browse"]],
             ["Test a running site or feature", ["qa", "qa-only"]],
             ["Code review / check my diff", ["review"]],
+            ["Explicit external review", ["codex"]],
             ["Visual polish of a page", ["design-review"]],
             ["Ship / open a PR", ["ship"]],
             ["Save progress", ["context-save"]],
             ["Resume context", ["context-restore"]],
         ];
-        for (const [host, invoke] of [["claude", "/parax:"], ["codex", "$parax-"]] as const) {
+        for (const [host, invoke] of [["claude", "/parax:"], ["codex", "$parax-"], ["agy", "/parax-"]] as const) {
             const block = routingBlockForHost(host);
             expect(block.startsWith("## Skill routing\n\n")).toBe(true);
             expect(block).toContain("When the user's request matches an available ParaX skill, invoke that skill through this host's own skill invocation, using its exact ParaX name for this host. When in doubt, invoke the skill.");

@@ -27,8 +27,8 @@ describe("gen-review-parallel-checklists", () => {
         expect(output).toContain("unresolvable");
         expect(output).toContain("worktree-only");
     });
-    test("rejects unregistered consumers on both hosts", () => {
-        for (const host of ["claude", "codex"] as const) {
+    test("rejects unregistered consumers on all hosts", () => {
+        for (const host of ["claude", "codex", "agy"] as const) {
             expect(() => genReviewParallelChecklists("implement", host)).toThrow("unregistered skill");
         }
     });
@@ -59,6 +59,26 @@ describe("gen-review-parallel-checklists", () => {
         expect(claude).toContain("If activated, launch ONE more subagent via the Agent tool with `run_in_background: false`.");
     });
 
+    test.each(["review", "ship"])("%s waits for matching AGY results in both domain and gap reviews", (consumer) => {
+        const output = genReviewParallelChecklists(consumer, "agy");
+        const domain = output.slice(output.indexOf("**Parallel dispatch.**"), output.indexOf("### Merge findings"));
+        const gap = output.slice(output.indexOf("### Gap sweep"), output.indexOf("### Record hit rates"));
+        for (const stage of [domain, gap]) {
+            expect(stage).toContain("`invoke_subagent`");
+            expect(stage).toContain("`run_command`");
+            expect(stage).toContain("`read_file`");
+            expect(stage).toContain("read-only");
+            expect(stage).not.toMatch(/Agent tool|run_in_background|spawn_agent|wait_agent/);
+        }
+        expect(domain).toContain("whole batch before waiting");
+        expect(domain).toContain(consumer === "review" ? "Step 2.3" : "Step 9 item 4");
+        expect(domain).toContain("`send_message`");
+        expect(domain).toContain("terminal result");
+        expect(domain).toContain("wait timeout");
+        expect(domain).toContain('dispatched:false, reason:"error"');
+        expect(gap).toContain("Collect its result using the rules under **Parallel dispatch**.");
+    });
+
     test("selects simplification only for a known scale over 100 lines, gated and forceable like other conditional checks", () => {
         const output = genReviewParallelChecklists("review").replace(/\s+/g, " ");
         expect(output).toContain("9. **Simplification** — if the scale is known (`baseState` is `resolved` or `worktree-only`) and `diffLines > 100`. Read `${PARAX_ROOT}/skills/checklists/references/simplification.md`.");
@@ -74,7 +94,7 @@ describe("gen-review-parallel-checklists", () => {
         expect(genChecklistSelection()).not.toContain("simplification");
     });
 
-    test.each(["claude", "codex"])("%s distinguishes a missing target from a failed line count", (host) => {
+    test.each(["claude", "codex", "agy"])("%s distinguishes a missing target from a failed line count", (host) => {
         const output = genReviewParallelChecklists("review", host);
         const selection = output.slice(output.indexOf("### Select checklists"), output.indexOf("**If `baseState` is `no-diff`"));
         expect(selection).toContain("If `REPO_ROOT` or `DIFF_BASE` is empty, the parent reports one CRITICAL `review-integrity` finding");

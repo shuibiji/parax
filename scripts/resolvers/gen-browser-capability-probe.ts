@@ -9,7 +9,7 @@
  * @returns 浏览器可用性检查一节
  */
 export function genBrowserCapabilityProbe(caller: "browse" | "design-html" | "design-review", hostName: string): string {
-    const host = hostName === "codex" ? "codex" : "claude";
+    const host = hostName === "codex" || hostName === "agy" ? hostName : "claude";
     const introduction = caller === "browse"
         ? `Before the first page action, check browser availability:
 

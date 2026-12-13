@@ -15,8 +15,8 @@ function context(hostName?: string): BuildContext {
 }
 
 describe("genImplementationParallelismAdvisory", () => {
-    test("both hosts analyze the complete current Plan", () => {
-        for (const host of ["claude", "codex"]) {
+    test("all hosts analyze the complete current Plan", () => {
+        for (const host of ["claude", "codex", "agy"]) {
             const output = genImplementationParallelismAdvisory(context(host));
             expect(output).toContain("Analyze the complete current Plan's implementation steps");
         }
@@ -34,8 +34,16 @@ describe("genImplementationParallelismAdvisory", () => {
         expect(output).toContain("do NOT dispatch work");
     });
 
-    test("both hosts keep the advice out of the Plan", () => {
-        for (const host of ["claude", "codex"]) {
+    test("AGY suggests native subagents without dispatching them", () => {
+        const output = genImplementationParallelismAdvisory(context("agy"));
+        expect(output).toContain("parallel workspaces");
+        expect(output).toContain("`invoke_subagent`");
+        expect(output).toContain("do NOT dispatch work");
+        expect(output).not.toMatch(/Agent tool|isolation:/);
+    });
+
+    test("all hosts keep the advice out of the Plan", () => {
+        for (const host of ["claude", "codex", "agy"]) {
             const output = genImplementationParallelismAdvisory(context(host)).replace(/\s+/g, " ");
             expect(output).toMatch(/\badvisory only\W+present it in the review output\b/i);
             expect(output).toMatch(/do NOT (?:dispatch work or )?write it into `## Implementation Tasks` or any other plan\.md section/);

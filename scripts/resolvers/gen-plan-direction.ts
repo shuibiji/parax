@@ -5,12 +5,14 @@
 import type {BuildContext} from ".";
 
 /**
- * 生成两个宿主共用规则的 Plan Direction 规格复核流程
+ * 生成三家宿主共用规则的 Plan Direction 规格复核流程
  * @param hostName 构建目标宿主
  * @returns 最多三轮的独立规格复核、结果摘要和统计写入规则
  */
 function specReview(hostName: string): string {
-    const dispatch = hostName === "codex"
+    const dispatch = hostName === "agy"
+        ? `dispatch one read-only reviewer with \`invoke_subagent\` in a fresh context. Save its ID and wait for that reviewer's terminal result. On \`send_message\` or an event wake-up, check the ID and completion state. Progress and a wait timeout leave the same review pending; do not start another round`
+        : hostName === "codex"
         ? `dispatch one reviewer with \`spawn_agent\`: pass the review prompt as \`message\` and set
 \`fork_turns: "none"\` so it starts with a fresh context, then collect its terminal result with
 \`wait_agent\``
@@ -80,7 +82,7 @@ keep the input, and continue without automatically retrying the write.`;
 /**
  * 生成 Plan Direction 的固定产物和归档规则
  *
- * 由 plan-review 的范围阶段消费，两个宿主按同一规则执行规格复核
+ * 由 plan-review 的范围阶段消费，三家宿主按同一规则执行规格复核
  * @param ctx 构建上下文
  * @returns Plan Direction 写入、读取、归档和规格复核规则
  */

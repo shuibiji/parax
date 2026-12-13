@@ -48,6 +48,7 @@ function fixture(): {root: string; env: NodeJS.ProcessEnv} {
             HOME: join(root, "home"),
             CLAUDE_CONFIG_DIR: join(root, "claude"),
             CODEX_HOME: join(root, "codex"),
+            GEMINI_HOME: join(root, "gemini home"),
         },
     };
 }
@@ -107,7 +108,7 @@ describe("routing Skill wiring", () => {
  */
 describe("routing instruction writer", () => {
     /**
-     * 验证两个宿主使用各自的全局指令路径
+     * 验证各宿主使用各自的全局指令路径
      */
     test("resolves each host global instruction file from its environment", () => {
         const fx = fixture();
@@ -123,10 +124,98 @@ describe("routing instruction writer", () => {
         expect(routingInstructionPath("codex", {HOME: fx.root})).toBe(
             join(fx.root, ".codex", "AGENTS.md"),
         );
+        expect(routingInstructionPath("agy", {HOME: fx.root})).toBe(
+            join(fx.root, ".gemini/config/plugins/parax/rules/AGENTS.md"),
+        );
         expect(routingInstructionPath("claude", {})).toBe(
             join(homedir(), ".claude", "CLAUDE.md"),
         );
     });
+
+    test("AGY reports plugin ownership without creating rules or touching user instructions", async () => {
+        const {root, env} = fixture();
+        const gemini = join(root, "gemini home");
+        const path = join(gemini, "config/plugins/parax/rules/AGENTS.md");
+        mkdirSync(gemini);
+        const userFile = join(gemini, "GEMINI.md");
+        writeFileSync(userFile, routingBlockForHost("agy"));
+        const args = ["status", "--host", "agy", "--project-root", root];
+        const absent = await runCliArgs(env, args);
+        expect(absent.exitCode).toBe(3);
+        expect(JSON.parse(absent.stdout)).toEqual({
+            global: {path, routing: "absent"},
+            project: {path: join(root, "AGENTS.md"), routing: "absent"},
+            effective: null,
+        });
+        const result = await runCliArgs(env, ["--host", "agy"]);
+        expect(result.exitCode).toBe(0);
+        expect(JSON.parse(result.stdout)).toEqual({changed: false, path, managedBy: "plugin"});
+        expect(existsSync(join(gemini, "config"))).toBe(false);
+        expect(readFileSync(userFile, "utf8")).toBe(routingBlockForHost("agy"));
+        mkdirSync(dirname(path), {recursive: true});
+        writeFileSync(path, routingBlockForHost("agy"));
+        const active = await runCliArgs(env, args);
+        expect(active.exitCode).toBe(0);
+        expect(JSON.parse(active.stdout)).toEqual({global: {path, routing: "valid"}, effective: "global"});
+    });
+
+    test("AGY checks the actual heading and ignores command names inside link paths", () => {
+        const {root, env} = fixture();
+        const path = routingInstructionPath("agy", env);
+        mkdirSync(dirname(path), {recursive: true});
+        const block = routingBlockForHost("agy");
+        writeFileSync(path, `See the heading \`## Skill routing\` below.\n${block}\n`);
+        expect(inspectRoutingInstructions("agy", root, env).global).toEqual({path, routing: "valid"});
+        writeFileSync(path, block.replace("/parax-codex", "[docs](/parax-codex/README.md)"));
+        expect(inspectRoutingInstructions("agy", root, env).global?.missing).toEqual(["/parax-codex"]);
+    });
+
+    test("AGY ignores a relative link to a skill directory", () => {
+        const {root, env} = fixture();
+        const path = join(root, "AGENTS.md");
+        writeFileSync(path, routingBlockForHost("agy").replace("/parax-codex", "[docs](./parax-codex)"));
+        expect(inspectRoutingInstructions("agy", root, env).project?.missing).toEqual(["/parax-codex"]);
+    });
+
+    test("a command in a routing subheading belongs to the current section", () => {
+        const {root, env} = fixture();
+        const path = join(root, "CLAUDE.md");
+        const block = routingBlockForHost("claude").replace("- Explicit external review", "### Explicit external review");
+        writeFileSync(path, block);
+        expect(inspectRoutingInstructions("claude", root, env).project).toEqual({path, routing: "valid"});
+    });
+
+    test("a fenced routing example leaves room for a real section", () => {
+        const {root, env} = fixture();
+        const path = routingInstructionPath("claude", env);
+        mkdirSync(dirname(path));
+        const example = genRoutingInjection("/bin/", "claude", 2);
+        writeFileSync(path, example);
+        expect(inspectRoutingInstructions("claude", root, env).effective).toBeNull();
+        const block = routingBlockForHost("claude");
+        expect(writeRoutingInstructions("claude", block, env)).toEqual({path, changed: true});
+        expect(readFileSync(path, "utf8")).toBe(`${example}\n${block}\n`);
+        expect(inspectRoutingInstructions("claude", root, env).global).toEqual({path, routing: "valid"});
+    });
+
+    test.each([["claude", "/parax:"], ["codex", "$parax-"]] as const)(
+        "%s lists missing exact invocations without replacing existing rules", (host, prefix) => {
+            const {root, env} = fixture();
+            const path = routingInstructionPath(host, env);
+            mkdirSync(dirname(path), {recursive: true});
+            const block = routingBlockForHost(host);
+            const edited = block.replace("## Skill routing", "## Skill routing (custom)")
+                .replace(`${prefix}plan\n`, `${prefix}plan-review\n`)
+                .replace(`${prefix}codex`, `${prefix}codex-extra foo${prefix}codex`) + `\n## Other\n${prefix}codex`;
+            writeFileSync(path, edited);
+            const missing = [`${prefix}plan`, `${prefix}codex`];
+            expect(inspectRoutingInstructions(host, root, env)).toEqual({
+                global: {path, routing: "valid", missing}, effective: "global",
+            });
+            expect(writeRoutingInstructions(host, block, env)).toEqual({changed: false, path, missing});
+            expect(readFileSync(path, "utf8")).toBe(edited);
+        },
+    );
 
     test("accepts an absolute host directory with a trailing separator", () => {
         const fx = fixture();
@@ -219,7 +308,7 @@ describe("routing instruction writer", () => {
             "claude",
             routingBlockForHost("claude"),
             fx.env,
-        )).toEqual({changed: false, path});
+        )).toEqual({changed: false, path, missing: Array.from(routingBlockForHost("claude").matchAll(/\/parax:[\w-]+/g), ([name]) => name)});
         expect(readFileSync(path, "utf8")).toBe(existing);
     });
 
@@ -245,7 +334,7 @@ describe("routing instruction writer", () => {
         const path = routingInstructionPath("claude", fx.env);
         mkdirSync(dirname(path), {recursive: true});
         writeFileSync(path, Buffer.from([0xff, 0x0a]));
-        expect(() => readRoutingInstructions(path)).toThrow("not valid UTF-8");
+        expect(() => readRoutingInstructions(path, "claude")).toThrow("not valid UTF-8");
         expect(() => writeRoutingInstructions(
             "claude",
             routingBlockForHost("claude"),
@@ -373,7 +462,7 @@ describe("routing instruction writer", () => {
             stderr: "pipe",
         });
         expect(result.exitCode).toBe(1);
-        expect(result.stderr.toString()).toContain("--host requires claude or codex");
+        expect(result.stderr.toString()).toContain("--host requires claude, codex or agy");
         expect(existsSync(join(fx.root, "claude", "CLAUDE.md"))).toBe(false);
         expect(existsSync(join(fx.root, "codex", "AGENTS.md"))).toBe(false);
     });

@@ -14,7 +14,7 @@ export function genPreambleBash(
     hostName = "claude",
     tier = 2,
 ): string {
-    const host = hostName === "codex" ? "codex" : "claude";
+    const host = hostName === "codex" || hostName === "agy" ? hostName : "claude";
     const skipped = tier === 1 ? "upgrade and routing prompts" : "upgrade and routing prompts, Context Recovery, and Prior Decisions";
     return `## Preamble (run first)
 

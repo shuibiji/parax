@@ -15,7 +15,7 @@ function context(hostName: string): BuildContext {
 }
 
 describe("genShipSubagentProtocol", () => {
-    test.each(["claude", "codex"])("%s rejects missing, empty, unknown and inherited fragment names", (host) => {
+    test.each(["claude", "codex", "agy"])("%s rejects missing, empty, unknown and inherited fragment names", (host) => {
         const ctx = context(host);
         expect(() => genShipSubagentProtocol(ctx)).toThrow("SHIP_SUBAGENT_PROTOCOL requires a fragment name");
         expect(() => genShipSubagentProtocol(ctx, "")).toThrow("SHIP_SUBAGENT_PROTOCOL requires a fragment name");
@@ -49,6 +49,23 @@ describe("genShipSubagentProtocol", () => {
         expect(genShipSubagentProtocol(ctx, "coverage-collect")).toBe("");
         expect(genShipSubagentProtocol(ctx, "completion-collect")).toBe("");
         expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call an Agent for Step 8");
+    });
+
+    test("AGY collects each audit's terminal result and skips standalone dispatch", () => {
+        const ctx = context("agy");
+        for (const audit of ["coverage", "completion"]) {
+            const dispatch = genShipSubagentProtocol(ctx, `${audit}-dispatch`);
+            expect(dispatch).toContain("`invoke_subagent`");
+            expect(dispatch).toContain("fresh context");
+            expect(dispatch).toContain("current workspace");
+            const collect = genShipSubagentProtocol(ctx, `${audit}-collect`);
+            expect(collect).toContain("`send_message`");
+            expect(collect).toContain("matching terminal result");
+            expect(collect).toContain("wait timeout");
+            expect(collect).toContain("inline fallback");
+            expect(dispatch + collect).not.toMatch(/Agent tool|spawn_agent|wait_agent/);
+        }
+        expect(genShipSubagentProtocol(ctx, "completion-standalone")).toBe("do **not** call `invoke_subagent` for Step 8");
     });
 
     test("Codex spawns with a fresh context and collects only the matching final notification", () => {

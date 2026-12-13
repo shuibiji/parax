@@ -71,8 +71,8 @@ const TIER2 = [
 ];
 
 describe("tier composition and order", () => {
-    test("tier 1 has every section in the flowchart order on both hosts", () => {
-        for (const host of ["claude", "codex"]) {
+    test("tier 1 has every section in the flowchart order on all hosts", () => {
+        for (const host of ["claude", "codex", "agy"]) {
             const output = preamble(1, {host});
             expect(headings(output), host).toEqual(TIER1);
             expect(output, host).toContain(genPlanMode(1, host));
@@ -85,8 +85,8 @@ describe("tier composition and order", () => {
         }
     });
 
-    test("tier 2 has every section in the flowchart order with one model patch after the question format on both hosts", () => {
-        for (const host of ["claude", "codex"]) {
+    test("tier 2 has every section in the flowchart order with one model patch after the question format on all hosts", () => {
+        for (const host of ["claude", "codex", "agy"]) {
             const output = preamble(2, {host});
             expect(headings(output), host).toEqual(TIER2);
             expect(output, host).toContain(genPlanMode(2, host));
@@ -95,7 +95,7 @@ describe("tier composition and order", () => {
             expect(startup, host).toContain(`--host ${host}`);
             expect(startup, host).toContain("Skip upgrade and routing prompts, Context Recovery, and Prior Decisions.");
             const question = sections(output).find(({heading}) => heading === "AskUserQuestion Format")!.body;
-            expect(question, host).toContain(host === "codex" ? "request_user_input" : "mcp__*__AskUserQuestion");
+            expect(question, host).toContain(host === "agy" ? "ask_question" : host === "codex" ? "request_user_input" : "mcp__*__AskUserQuestion");
             const voice = sections(output).find(({heading}) => heading === "Voice")!.body;
             expect(`## Voice\n${voice}`, host).toBe(`${genVoiceDirective(2)}\n\n`);
         }
@@ -137,7 +137,7 @@ describe("tier composition and order", () => {
 });
 
 describe("cross-section rules the generators share", () => {
-    test.each(["claude", "codex"])("keeps scoring in questions and Sol scope in both tiers on %s", (host) => {
+    test.each(["claude", "codex", "agy"])("keeps scoring in questions and Sol scope in both tiers on %s", (host) => {
         const scale = "10 = complete, 7 = happy path, 3 = shortcut";
         for (const tier of [1, 2] as const) {
             const output = preamble(tier, {host, model: "gpt-5.6-sol"});

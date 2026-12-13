@@ -179,14 +179,22 @@ process.stdout.write("recorded");
         expect(output).toContain("two consecutive rounds");
         expect(output).toContain("write plan-review");
     });
-    test("both hosts run the same spec review with a fresh-context reviewer", () => {
+    test("all hosts run the same spec review with a fresh-context reviewer", () => {
         const claude = genPlanDirection({...ctx, hostName: "claude"}).replace(/\s+/g, " ");
         const codex = genPlanDirection({...ctx, hostName: "codex"}).replace(/\s+/g, " ");
         expect(claude).toContain("dispatch one fresh Claude with the Agent tool");
         expect(codex).toContain("dispatch one reviewer with `spawn_agent`: pass the review prompt as `message` and set `fork_turns: \"none\"` so it starts with a fresh context, then collect its terminal result with `wait_agent`");
         expect(codex).not.toContain("Agent tool");
         expect(codex).not.toContain("Write tool");
-        for (const output of [claude, codex]) {
+        const agy = genPlanDirection({...ctx, hostName: "agy"}).replace(/\s+/g, " ");
+        expect(agy).toContain("`invoke_subagent`");
+        expect(agy).toContain("fresh context");
+        expect(agy).toContain("read-only");
+        expect(agy).toContain("`send_message`");
+        expect(agy).toContain("terminal result");
+        expect(agy).toContain("wait timeout");
+        expect(agy).not.toMatch(/Agent tool|spawn_agent|wait_agent/);
+        for (const output of [claude, codex, agy]) {
             expect(output).toContain("the host's file editor");
             expect(output).toContain("This write is best-effort");
             expect(output).toContain("check completeness, consistency, clarity, scope, and implementability");

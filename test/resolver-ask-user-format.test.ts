@@ -1,5 +1,5 @@
 /**
- * @fileoverview 验证双宿主的提问格式、等答规则和前言使用范围
+ * @fileoverview 验证三家宿主的提问格式、等答规则和前言使用范围
  */
 import {describe, expect, test} from "bun:test";
 import {readdirSync, readFileSync} from "node:fs";
@@ -10,6 +10,7 @@ import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-forma
 const ROOT = join(import.meta.dir, "..");
 const claude = genAskUserFormat();
 const codex = genAskUserFormat("codex");
+const agy = genAskUserFormat("agy");
 
 describe("host question formats", () => {
     test("Claude is the default and prefers a listed MCP variant over native", () => {
@@ -18,6 +19,14 @@ describe("host question formats", () => {
         expect(claude).toMatch(/Prefer a listed `mcp__\*__AskUserQuestion` tool; otherwise use native AskUserQuestion if listed/);
         expect(claude).not.toContain("request_user_input");
         expect(codex).not.toContain("mcp__*__AskUserQuestion");
+    });
+
+    test("AGY collects choices natively and leaves open questions in plain text", () => {
+        expect(agy).toContain("`ask_question`");
+        expect(agy).toContain("plain text");
+        expect(agy).toContain("pros and cons");
+        expect(agy).toContain("Completeness: N/10");
+        expect(agy).not.toMatch(/mcp__|request_user_input|native AskUserQuestion/);
     });
 
     test("the Claude example gives each option two benefits and a drawback", () => {
@@ -57,7 +66,7 @@ describe("host question formats", () => {
     });
 });
 
-for (const [host, output] of [["claude", claude], ["codex", codex]] as const) {
+for (const [host, output] of [["claude", claude], ["codex", codex], ["agy", agy]] as const) {
     const text = output.replace(/\s+/g, " ");
     describe(`${host} shared decisions`, () => {
         test("grounds numbered questions in the user's language and compares effort and coverage", () => {

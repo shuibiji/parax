@@ -38,8 +38,8 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
             if (host !== null) {
                 throw new Error("--host may be provided only once");
             }
-            if (value !== "claude" && value !== "codex") {
-                throw new Error("--host requires claude or codex");
+            if (value !== "claude" && value !== "codex" && value !== "agy") {
+                throw new Error("--host requires claude, codex or agy");
             }
             host = value;
             continue;
@@ -54,7 +54,7 @@ function parseArgs(argv: readonly string[]): RoutingArgs {
         throw new Error(`unknown routing argument: ${name}`);
     }
     if (host === null) {
-        throw new Error("--host requires claude or codex");
+        throw new Error("--host requires claude, codex or agy");
     }
     if (!status) {
         return {action: "write", host};

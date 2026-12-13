@@ -12,7 +12,7 @@ const REVIEW = genBrowserCapabilityProbe("design-review", "claude").replace(/\s+
 const HTML = genBrowserCapabilityProbe("design-html", "codex").replace(/\s+/g, " ");
 
 describe("genBrowserCapabilityProbe", () => {
-    test.each(["claude", "codex"])("preserves the setup failure separately from the recheck for %s", (host) => {
+    test.each(["claude", "codex", "agy"])("preserves the setup failure separately from the recheck for %s", (host) => {
         const home = mkdtempSync(join(tmpdir(), "parax-browser-command-"));
         try {
             const commands = join(home, "commands");
@@ -43,7 +43,7 @@ describe("genBrowserCapabilityProbe", () => {
         }
     });
 
-    test.each(["claude", "codex"])("browse checks the authorized browser before any page or setup action on %s", (host) => {
+    test.each(["claude", "codex", "agy"])("browse checks the authorized browser before any page or setup action on %s", (host) => {
         const gate = genBrowserCapabilityProbe("browse", host);
         const introduction = gate.split("```bash")[0]!;
         expect(introduction).toContain("Before the first page action, check browser availability:");

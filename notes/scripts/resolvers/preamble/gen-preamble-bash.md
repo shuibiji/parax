@@ -4,12 +4,12 @@
 
 ## Purpose
 
-`genPreambleBash(binDir, hostName = "claude", tier = 2)` 生成先检查 `"${binDir}parax-preamble-start.ts"` 文件是否存在、再执行 `bun "${binDir}parax-preamble-start.ts" --host claude|codex` 的启动块。`hostName` 为 `"codex"` 时传 `codex`，其余值回退为 `claude`。`tier` 默认取 `2`，只区分启动失败说明里跳过的段落范围，两级执行相同的 Bash。一次启动只运行一个 Bun；身份、路由、偏好和后台升级都在该进程内处理。新开 Shell 使用 `$SLUG` 时，从本次 `SLUG:` 行取值。正式项目目录由产物写入命令创建。
+`genPreambleBash(binDir, hostName = "claude", tier = 2)` 生成先检查 `"${binDir}parax-preamble-start.ts"` 文件是否存在、再执行 `bun "${binDir}parax-preamble-start.ts" --host claude|codex|agy` 的启动块。`hostName` 为 `codex` 或 `agy` 时原样传递，其余值回退为 `claude`。`tier` 默认取 `2`，只区分启动失败说明里跳过的段落范围，两级执行相同的 Bash。AGY 按[插件路由规则](gen-routing-injection.md#purpose)读取说明。一次启动只运行一个 Bun；身份、路由、偏好和后台升级都在该进程内处理。新开 Shell 使用 `$SLUG` 时，从本次 `SLUG:` 行取值。正式项目目录由产物写入命令创建。
 
 ## Flow
 
 ```text
-生成期：hostName === "codex" 用 codex，其余用 claude；tier === 1 与 tier === 2 生成对应跳过范围说明
+生成期：hostName 为 codex 或 agy 时原样传递，其余用 claude；tier === 1 与 tier === 2 生成对应跳过范围说明
 
 运行期：
 缺少 <binDir>parax-preamble-start.ts → 只打印 PARAX_RUNTIME: unavailable (<binDir>parax-preamble-start.ts not found)，退出 0
@@ -20,8 +20,8 @@
   │    └─ 模型原样报告 stdout/stderr，按交互会话继续，本轮跳过对应提示段，继续不依赖缺失状态的已授权工作
   └─ 成功 → 依次打印 SLUG、BRANCH、SESSION_KIND
        ├─ spawned → 退出 0
-       └─ interactive → 查路由 → 读偏好 → 检查升级 → 退出 0
-            路由或偏好出错 → stderr 保留原因，继续下一项
+       └─ interactive → 查全局路由（AGY 查插件），未找到路由节再查项目 → 读偏好 → 检查升级 → 退出 0
+            路由或偏好出错 → stderr 保留原因，AGY 已知插件缺节且项目读错时附修复命令，继续下一项
             后台升级出错 → 静默略过
 ```
 
@@ -31,14 +31,14 @@
 
 | Branch | Handling | Execution | Verification |
 |---|---|---|---|
-| 生成期宿主与等级分支 | `hostName === "codex"` 传 `--host codex`，其他值回退 `--host claude`；`tier === 1` 只跳过升级和路由提示，其余跳过升级、路由、恢复与历史决定 | `genPreambleBash(binDir, hostName, tier)` | `test/gen-preamble-bash.test.ts`：核对宿主参数回退与两级失败说明差异 |
-| 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；模型按 `PARAX_SESSION_KIND=spawned` 保留子会话身份，其余按交互会话处理。参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/gen-preamble-bash.test.ts` 核对缺入口时的会话指引；`test/preamble-bash-execution.test.ts` 核对缺入口时的退出码 0 和两路输出；`test/upgrade-check.test.ts` 核对宿主参数错误时的退出码 1 和两路输出 |
+| 生成期宿主与等级分支 | `codex` 和 `agy` 原样传给 `--host`，其他值回退 `--host claude`；`tier === 1` 只跳过升级和路由提示，其余跳过升级、路由、恢复与历史决定 | `genPreambleBash(binDir, hostName, tier)` | `test/gen-preamble-bash.test.ts`：核对宿主参数回退与两级失败说明差异 |
+| 缺启动入口文件或宿主参数错误 | 缺 `${binDir}parax-preamble-start.ts` 由 Bash 打印 `PARAX_RUNTIME: unavailable (...)` 并退出 0；模型按 `PARAX_SESSION_KIND=spawned` 保留子会话身份，其余按交互会话处理。参数错误只向 stderr 写 `Usage: parax-preamble-start.ts --host claude\|codex\|agy` 并退出 1 | 启动块、`parax-preamble-start.ts` | `test/gen-preamble-bash.test.ts` 核对缺入口时的会话指引；`test/preamble-bash-execution.test.ts` 核对缺入口时的退出码 0 和两路输出；`test/upgrade-check.test.ts` 核对宿主参数错误时的退出码 1 和两路输出 |
 | 状态根覆盖值为相对路径，或取项目标识失败 | 打印 `ERROR: unable to derive the ParaX project slug.` 和实际错误并退出 1；余项跳过，模型报告两路输出后继续独立授权工作 | `assertAbsoluteStateRoot()` 后才调用 `deriveSlug(process.cwd(), false)` | 相对目录无缓存，默认目录也无写入 |
 | 身份 | `PARAX_SESSION_KIND=spawned` 表示子会话，其他值及未设均为 `interactive`。`BRANCH` 取 `git branch --show-current`，查不到或结果为空时显示 `unknown` | 该分支名供提问简报展示 | 核对三行顺序、具名分支和游离分支 |
 | 子会话 | 打印身份后返回，宿主说明文件、偏好、升级标记和暂缓文件保持原样 | `parax-preamble-start.ts` | 子会话只输出三行；下一次交互启动才消费升级标记 |
-| 交互会话查路由 | 项目根取 `git rev-parse --show-toplevel`，失败取当前目录，再解析实际路径。先查全局说明文件，再查项目文件 | `inspectRoutingInstructions(host, root)` | 两宿主、项目子目录和带空格的宿主目录 |
+| 交互会话查路由 | 项目根取 `git rev-parse --show-toplevel`，失败取当前目录，再解析实际路径。先查全局说明文件（AGY 查插件规则），未找到路由节再查项目说明。AGY 和 Codex 查项目 `AGENTS.md`，Claude 查 `CLAUDE.md` | `inspectRoutingInstructions(host, root)` | 三家宿主、项目子目录和带空格的宿主目录 |
 | 路由存在或干净缺席 | `HAS_ROUTING: yes` 或 `no`；`ROUTING_STATUS:` 后是返回对象的单行 JSON。全局读错但项目有效时仍报告原错 | 启动命令 | 分开核对 stdout 的 JSON 与 stderr 的诊断 |
-| 路由检查抛错 | `HAS_ROUTING: error`，不输出 `ROUTING_STATUS:`，继续读取偏好 | 同上 | 损坏的说明文件且无有效来源 |
+| 路由检查抛错 | `HAS_ROUTING: error`，不输出 `ROUTING_STATUS:`，继续读取偏好；AGY 已知插件缺节且项目读错时，stderr 一并给出插件路径及修复命令 | 同上 | 损坏的说明文件且无有效来源 |
 | 读取偏好 | `getConfigValue("routing_declined")` 按[账号配置](../../../config-doc.md#commands-and-storage)只读当前用户偏好，缺库或未设置时取 `false`。成功时输出 `ROUTING_DECLINED: true` 或 `false`，失败时留空。提议条件见[路由设置](gen-routing-injection.md#flow) | 同上 | 损坏的配置保留原错，其余步骤继续 |
 | 后台升级 | 在 `try` 内 `await runUpgradeCheck(false, () => {})`，按[升级检查合同](../../../upgrade-doc.md#version-notifications)静默略过后台诊断；有通知时依次保留 `JUST_UPGRADED`、`UPGRADE_AVAILABLE` 原行，无通知时不加文字 | 启动命令直接调用升级模块 | 检查标记、缓存和本地发布源收到的查询次数，额外 Bun 调用为零 |
 

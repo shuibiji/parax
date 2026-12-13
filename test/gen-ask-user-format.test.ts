@@ -10,7 +10,7 @@ import {genAskUserFormat} from "../scripts/resolvers/preamble/gen-ask-user-forma
 const ROOT = join(import.meta.dir, "..");
 
 describe("genAskUserFormat", () => {
-    test.each(["claude", "codex"])("%s references both installed guides", (host) => {
+    test.each(["claude", "codex", "agy"])("%s references both installed guides", (host) => {
         const output = genAskUserFormat(host);
         for (const doc of ["askuserquestion-split.md", "askuserquestion-cjk.md"]) {
             expect(output).toContain(`\${PARAX_ROOT}/docs/${doc}`);

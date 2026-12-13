@@ -2,7 +2,7 @@
  * @fileoverview 验证全局优先的路由探测和首次拒绝流程
  */
 import {afterEach, beforeEach, describe, expect, test} from "bun:test";
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {dirname, join} from "node:path";
 
@@ -20,9 +20,9 @@ let home = UNINITIALIZED_DIR;
  * @param host 目标宿主
  * @returns 可独立执行的 Bash 片段
  */
-function routingProbe(host: "claude" | "codex"): string {
+function routingProbe(host: RoutingHost): string {
     const rendered = genPreambleBash(BIN, host);
-    const command = rendered.match(/^bun ".*parax-preamble-start\.ts" --host (?:claude|codex)$/m);
+    const command = rendered.match(/^bun ".*parax-preamble-start\.ts" --host (?:claude|codex|agy)$/m);
     expect(command).not.toBeNull();
     return command![0];
 }
@@ -32,7 +32,7 @@ function routingProbe(host: "claude" | "codex"): string {
  * @param host 目标宿主
  * @returns 路由状态输出
  */
-function runProbe(host: "claude" | "codex") {
+function runProbe(host: RoutingHost) {
     const child = Bun.spawnSync([
         "bash",
         "-c",
@@ -46,6 +46,7 @@ function runProbe(host: "claude" | "codex") {
             HOME: home,
             CLAUDE_CONFIG_DIR: join(home, ".claude"),
             CODEX_HOME: join(home, ".codex"),
+            GEMINI_HOME: join(home, ".gemini"),
             PARAX_STATE_ROOT: join(home, ".parax"),
         },
         stdout: "pipe",
@@ -106,6 +107,7 @@ describe("routing probe", () => {
     test.each([
         ["claude", join(".claude", "CLAUDE.md")],
         ["codex", join(".codex", "AGENTS.md")],
+        ["agy", join(".gemini", "config/plugins/parax/rules/AGENTS.md")],
     ] as const)("detects %s routing in the global instruction file", (host, relative) => {
         writeRouting(join(home, relative), host);
         expect(runProbe(host)).toMatchObject({routing: "yes", declined: "false"});
@@ -114,6 +116,7 @@ describe("routing probe", () => {
     test.each([
         ["claude", "CLAUDE.md"],
         ["codex", "AGENTS.md"],
+        ["agy", "AGENTS.md"],
     ] as const)("detects %s routing in the project instruction file", (host, file) => {
         writeRouting(join(sandbox, file), host);
         expect(runProbe(host)).toMatchObject({routing: "yes", declined: "false"});
@@ -150,6 +153,7 @@ describe("routing probe", () => {
     test.each([
         ["claude", join(".claude", "CLAUDE.md")],
         ["codex", join(".codex", "AGENTS.md")],
+        ["agy", join(".gemini", "config/plugins/parax/rules/AGENTS.md")],
     ] as const)("ignores unrelated headings in the %s instruction file", (host, relative) => {
         const file = join(home, relative);
         mkdirSync(dirname(file), {recursive: true});
@@ -175,6 +179,37 @@ describe("routing probe", () => {
         expect(mixed).toMatchObject({routing: "yes", declined: "false"});
         expect(mixed.stderr).toContain(`routing instructions are not valid UTF-8 at ${file}`);
         expect(JSON.parse(mixed.stdout.match(/^ROUTING_STATUS: (.+)$/m)![1]!)).toMatchObject({effective: "project"});
+    });
+
+    test("AGY reports a missing plugin alongside an unreadable project file", () => {
+        const project = join(sandbox, "AGENTS.md");
+        writeFileSync(project, Buffer.from([0xff]));
+        const result = runProbe("agy");
+        expect(result.routing).toBe("error");
+        expect(result.stderr).toContain(`routing instructions are not valid UTF-8 at ${project}`);
+        expect(result.stderr).toContain(join(home, ".gemini/config/plugins/parax/rules/AGENTS.md"));
+        expect(result.stderr).toContain("parax setup --host agy");
+    });
+
+    test.each(["spawned", "interactive"])("AGY %s startup leaves cold routing and account paths untouched", (kind) => {
+        const cold = join(sandbox, "cold");
+        const child = Bun.spawnSync(["bash", "-c", routingProbe("agy")], {
+            cwd: sandbox,
+            env: {...process.env, HOME: cold, GEMINI_HOME: join(cold, ".gemini"), PARAX_SESSION_KIND: kind,
+                PARAX_RELEASE_BASE_URL: "http://127.0.0.1:1"},
+        });
+        expect(child.exitCode, child.stderr.toString()).toBe(0);
+        const output = child.stdout.toString().trim();
+        expect(output).toContain(`SESSION_KIND: ${kind}`);
+        if (kind === "spawned") {
+            expect(output.split("\n")).toHaveLength(3);
+        } else {
+            expect(output).toContain("HAS_ROUTING: no");
+            expect(output).toContain("ROUTING_DECLINED: false");
+        }
+        expect(child.stderr.toString()).toBe("");
+        expect(existsSync(join(cold, ".gemini"))).toBe(false);
+        expect(existsSync(join(cold, ".parax/account.db"))).toBe(false);
     });
 
     test("skips the optional offer when the account database is corrupt", () => {

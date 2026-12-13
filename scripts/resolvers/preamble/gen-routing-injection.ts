@@ -1,5 +1,5 @@
 /**
- * @fileoverview 生成前言里一次性询问是否写入全局路由规则的一节
+ * @fileoverview 生成前言里的路由设置和插件修复提示
  */
 import {routingBlockForHost} from "../../../lib/routing-rules.ts";
 
@@ -11,6 +11,11 @@ import {routingBlockForHost} from "../../../lib/routing-rules.ts";
  * @returns 路由设置一节
  */
 export function genRoutingInjection(binDir: string, hostName = "claude", tier: number): string {
+    if (hostName === "agy") {
+        return `## Routing Setup
+
+If \`SESSION_KIND\` is \`spawned\`, skip this section silently. Otherwise, report any routing or preference read error from stderr. Setup manages \`rules/AGENTS.md\` in the ParaX plugin. Never offer to write global instructions. In \`ROUTING_STATUS\`, if \`global.routing\` is \`absent\` or \`global.missing\` lists missing commands, suggest running \`parax setup --host agy\` to repair the plugin, even when project rules are available. Keep any project rules and continue the original task.`;
+    }
     const host = hostName === "codex" ? "codex" : "claude";
     const routingQuestion = tier === 1
         ? "Ask once in chat, in the user's language: add these rules to that file (recommended), or keep invoking skills manually? Wait for the user's answer."
@@ -18,6 +23,8 @@ export function genRoutingInjection(binDir: string, hostName = "claude", tier: n
     return `## Routing Setup
 
 If \`SESSION_KIND\` is \`spawned\`, skip this section silently. Otherwise, report any routing or preference read error from stderr, even if another file supplies the rules. Ask only when \`HAS_ROUTING\` is \`no\` and \`ROUTING_DECLINED\` is \`false\`. A blank preference skips the offer for this run.
+
+If the active section in \`ROUTING_STATUS\` or the writer's result lists \`missing\` commands, keep the existing rules and show those exact commands to invoke manually. Do not overwrite the section.
 
 Before asking, show the exact \`global.path\` from \`ROUTING_STATUS\` and the full rules below.
 

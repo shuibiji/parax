@@ -22,8 +22,8 @@ function git(...args: string[]): string {
  */
 async function main(): Promise<number> {
     const [option, host, ...rest] = process.argv.slice(2);
-    if (option !== "--host" || (host !== "claude" && host !== "codex") || rest.length) {
-        console.error("Usage: parax-preamble-start.ts --host claude|codex");
+    if (option !== "--host" || (host !== "claude" && host !== "codex" && host !== "agy") || rest.length) {
+        console.error("Usage: parax-preamble-start.ts --host claude|codex|agy");
         return 1;
     }
     const kind = process.env["PARAX_SESSION_KIND"] === "spawned" ? "spawned" : "interactive";
