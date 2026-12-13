@@ -20,8 +20,10 @@ export interface AuditFields {
  */
 export interface AccountFields extends AuditFields {
     machine_id: string;
-    sync_status: string; // 同步状态，初始为 pending
-    server_seq: number; // 服务端序号，初始为 0
+    // 同步状态，初始值为 pending
+    sync_status: string;
+    // 服务端序号，初始值为 0
+    server_seq: number;
 }
 
 /**
@@ -44,7 +46,8 @@ export interface ProjectRow extends AccountFields {
     name: string;
     description: string;
     git_remote: string | null;
-    mirror_remotes_json: string; // 镜像仓库地址列表
+    // 镜像仓库地址列表
+    mirror_remotes_json: string;
 }
 
 /**
@@ -67,7 +70,8 @@ export interface MachineRow extends Omit<AccountFields, "machine_id"> {
     os_type: string;
     arch: string;
     parax_version: string;
-    agents_json: string; // 设备上登记的智能体列表
+    // 设备上登记的智能体列表
+    agents_json: string;
 }
 
 /**
@@ -75,13 +79,19 @@ export interface MachineRow extends Omit<AccountFields, "machine_id"> {
  */
 export interface UserConfigRow extends AccountFields {
     user_id: string;
-    routing_declined: Flag | null; // 用户是否拒绝配置路由
+    // 用户是否拒绝配置路由
+    routing_declined: Flag | null;
     branch_naming_default: BranchNaming | null;
-    update_check: Flag | null; // 是否检查可用更新
-    api_recovery_enabled: Flag | null; // 是否启用接口错误恢复
-    external_reviews: "enabled" | "disabled" | null; // 外部评审开关
-    skip_eng_review: Flag | null; // 是否跳过工程评审
-    careful_patterns: string; // 需要操作确认的匹配规则
+    // 是否检查可用更新
+    update_check: Flag | null;
+    // 接口出错后是否尝试恢复
+    api_recovery_enabled: Flag | null;
+    // 外部评审开关
+    external_reviews: "enabled" | "disabled" | null;
+    // 是否跳过工程评审
+    skip_eng_review: Flag | null;
+    // 命中这些规则的操作需先确认
+    careful_patterns: string;
 }
 
 /**
@@ -97,16 +107,21 @@ export interface SyncStateRow {
  * 正式方案的各个章节，缺席的章节为 null
  */
 export interface PlanRow extends ProjectFields {
-    plan_key: string; // 正式方案引用的末段，在同一项目的未删方案中唯一
+    // 正式方案引用的最后一段，在同一项目未删除的方案中唯一
+    plan_key: string;
     branch: string;
     title: string;
-    supersedes_id: string | null; // 被当前方案取代的方案主键
-    restore_point_id: string | null; // 关联的方案还原点
-    implementation_tasks_placeholder: string | null; // 任务列表为空时展示的说明
+    // 当前方案所替代的旧方案主键
+    supersedes_id: string | null;
+    // 关联的方案还原点
+    restore_point_id: string | null;
+    // 任务列表为空时展示的说明
+    implementation_tasks_placeholder: string | null;
     problem_statement: string | null;
     motivation: string | null;
     constraints: string | null;
-    narrowest_wedge: string | null; // 最先验证的最小可行范围
+    // 优先验证的最小可行范围
+    narrowest_wedge: string | null;
     non_goals: string | null;
     premises: string | null;
     approaches_considered: string | null;
@@ -121,10 +136,14 @@ export interface PlanRow extends ProjectFields {
     reviewer_concerns: string | null;
     proposed_design: string | null;
     approved_design_direction: string | null;
-    approved_mockups_json: string | null; // 已批准的效果图及其关联信息
-    failure_modes_json: string | null; // 方案评审识别的失败模式
-    eng_failure_modes_json: string | null; // 工程评审识别的失败模式
-    implementation_tasks_json: string | null; // 按执行顺序保存的实施任务
+    // 已批准的效果图及其关联信息
+    approved_mockups_json: string | null;
+    // 方案评审中发现的失败模式
+    failure_modes_json: string | null;
+    // 工程评审中发现的失败模式
+    eng_failure_modes_json: string | null;
+    // 按执行顺序保存的实施任务
+    implementation_tasks_json: string | null;
     review_report: string | null;
 }
 
@@ -148,7 +167,8 @@ export interface PlanDirectionRow extends ProjectFields {
     mode: "SCOPE_EXPANSION" | "SELECTIVE_EXPANSION";
     branch: string;
     direction_date: string;
-    status: "active" | "archived"; // 区分当前方向与归档方向
+    // 方向状态：生效中或已归档
+    status: "active" | "archived";
     archived_at: string | null;
     content: string;
 }
@@ -166,15 +186,18 @@ export interface CaseRow extends ProjectFields {
  */
 export interface PhaseTaskRow extends ProjectFields {
     run_id: string;
-    record_kind: "task" | "empty-run"; // 区分实际任务与整批无任务的标记
-    task_order: number; // 批内序号从 1 开始，0 留给空批次
+    // 区分任务记录和空批次标记
+    record_kind: "task" | "empty-run";
+    // 批内序号从 1 开始，0 留给空批次
+    task_order: number;
     phase: "plan-review" | "plan-design-review" | "plan-case-review" | "plan-eng-review";
     plan_id: string;
     branch: string;
     commit_sha: string;
     priority: "P1" | "P2" | "P3" | null;
     component: string;
-    files_json: string; // 关联文件路径列表
+    // 关联文件路径列表
+    files_json: string;
     effort_human: string;
     effort_cc: string;
     title: string;
@@ -187,24 +210,29 @@ export interface PhaseTaskRow extends ProjectFields {
  */
 export interface LearningRow extends ProjectFields {
     category: "pattern" | "pitfall" | "preference" | "architecture" | "tool" | "operational" | "investigation";
-    topic_key: string; // 同一类别下可重复记录的主题标识
+    // 同一类别下的多条经验可共用一个主题标识
+    topic_key: string;
     insight: string;
     confidence: number;
     source: "observed" | "user-stated" | "inferred" | "cross-model" | null;
     skill_name: string | null;
-    files_json: string | null; // 关联文件路径列表
-    is_trusted: Flag; // 是否标记为可信经验
+    // 关联文件路径列表
+    files_json: string | null;
+    // 是否标记为可信经验
+    is_trusted: Flag;
 }
 
 /**
  * 项目决定日志中的一条事件
  */
 export interface DecisionRow extends ProjectFields {
-    action: "decide" | "supersede" | "redact"; // 记录新决定、替代或撤回事件
+    // 新增、替换或撤回决定
+    action: "decide" | "supersede" | "redact";
     decision: string | null;
     rationale: string | null;
     alternatives: string | null;
-    supersedes_id: string | null; // 被替代或撤回的决定主键
+    // 被替代或撤回的决定主键
+    supersedes_id: string | null;
     scope: "repo" | "branch" | "issue";
     branch: string | null;
     issue_ref: string | null;
@@ -222,14 +250,17 @@ export interface ReviewRow extends ProjectFields {
     kind: "plan-review" | "plan-design-review" | "design-outside-voices" | "plan-eng-review"
         | "plan-case-review" | "autoplan-voices" | "outside-voice" | "adversarial-review"
         | "codex-review" | "design-review-lite" | "review" | "qa" | "ship" | "spec-review";
-    status: "clean" | "issues_open" | "issues_found" | "issues" | "unverified" | "shipped" | null; // 评审结论，规格评审可留空
+    // 评审结论，规格评审可留空
+    status: "clean" | "issues_open" | "issues_found" | "issues" | "unverified" | "shipped" | null;
     mode: "SCOPE_EXPANSION" | "SELECTIVE_EXPANSION" | "HOLD_SCOPE" | "SCOPE_REDUCTION"
         | "FULL_REVIEW" | "SCOPE_REDUCED" | null;
-    via: "ship" | "autoplan" | null; // 发起这次评审的上游流程
+    // 发起评审的流程
+    via: "ship" | "autoplan" | null;
     branch: string | null;
     commit_sha: string | null;
     plan_id: string | null;
-    details_json: string; // 各类评审特有的记录字段
+    // 各类评审特有的记录字段
+    details_json: string;
 }
 
 /**
@@ -251,12 +282,15 @@ export interface TestEvidenceRow extends ProjectFields {
     branch: string;
     label: string;
     command: string;
-    is_redacted: Flag; // 命令是否已脱敏
+    // 命令是否已脱敏
+    is_redacted: Flag;
     exit_code: number;
     duration_s: number;
     commit_sha: string | null;
-    is_dirty: Flag | null; // 测试时工作树是否有改动，未知时为空
-    log_rel_path: string | null; // 相对项目状态目录的测试日志路径
+    // 测试时工作树是否有改动，未知时为空
+    is_dirty: Flag | null;
+    // 测试日志相对于项目状态目录的路径
+    log_rel_path: string | null;
 }
 
 /**
@@ -264,14 +298,17 @@ export interface TestEvidenceRow extends ProjectFields {
  */
 export interface DesignRow extends ProjectFields {
     kind: "taste" | "approval" | "feedback" | "feedback-pending" | "baseline" | "finalized" | "audit_index" | "audit";
-    run_key: string | null; // 设计运行标识，项目偏好无需填写
-    board_id: string | null; // 关联的设计对比板标识
+    // 设计运行标识，项目偏好无需填写
+    run_key: string | null;
+    // 关联的设计对比板标识
+    board_id: string | null;
     domain: string | null;
     screen: string | null;
     branch: string | null;
     plan_id: string | null;
     content: string;
-    meta_json: string; // 当前设计类别的结构化元数据
+    // 当前设计类别的结构化元数据
+    meta_json: string;
 }
 
 /**
@@ -279,17 +316,23 @@ export interface DesignRow extends ProjectFields {
  */
 export interface QaRunRow extends ProjectFields {
     owner: "qa" | "qa-only" | "ship";
-    state: "open" | "finalized"; // 区分进行中与已定稿的运行
-    result: "PASS" | "FAIL" | "UNVERIFIED" | null; // 最终检查结论，定稿前为空
+    // 检查状态：进行中或已定稿
+    state: "open" | "finalized";
+    // 最终检查结论，定稿前为空
+    result: "PASS" | "FAIL" | "UNVERIFIED" | null;
     target_revision: string | null;
     commit_sha: string;
-    source_dirty: Flag; // 检查期间工作树是否出现过改动
-    baseline_run_id: string | null; // 用于对照的基准运行标识
+    // 检查期间工作树是否出现过改动
+    source_dirty: Flag;
+    // 基准检查的运行标识
+    baseline_run_id: string | null;
     plan_id: string | null;
     finalized_at: string | null;
     report: string | null;
-    details_json: string; // 检查范围、执行记录和问题明细
-    visual_comparison_json: string | null; // 获批图片与实际截图的比对结果
+    // 检查范围、执行记录和问题明细
+    details_json: string;
+    // 获批图片与实际截图的比对结果
+    visual_comparison_json: string | null;
 }
 
 /**
@@ -299,20 +342,26 @@ export interface ProjectConfigRow extends ProjectFields {
     base_branch: string | null;
     branch_naming_mode: BranchNaming | null;
     branch_naming_pattern: string | null;
-    protected_branches_json: string; // 受保护的分支列表
-    no_test_bootstrap: Flag; // 是否跳过测试框架初始化
-    careful_patterns: string; // 需要操作确认的匹配规则
+    // 受保护的分支列表
+    protected_branches_json: string;
+    // 是否跳过测试框架初始化
+    no_test_bootstrap: Flag;
+    // 命中这些规则的操作需先确认
+    careful_patterns: string;
 }
 
 /**
  * 当前用户保存的项目工作进度
  */
 export interface CheckpointRow extends ProjectFields {
-    checkpoint_key: string; // 同一项目、同一创建者的未删存档中唯一的键
+    // 同一用户在同一项目下的未删除存档须使用不同的键
+    checkpoint_key: string;
     branch: string;
     title: string;
-    status: "in-progress" | "completed"; // 保存进度时的任务状态
-    files_modified_json: string; // 保存进度时的改动文件列表
+    // 保存进度时的任务状态
+    status: "in-progress" | "completed";
+    // 保存进度时的改动文件列表
+    files_modified_json: string;
     session_duration_s: number | null;
     content: string;
 }
@@ -324,18 +373,24 @@ export interface AssetRow extends ProjectFields {
     rel_path: string;
     mime_type: string;
     size_bytes: number;
-    owner_table: string; // 附件所属业务表
-    owner_id: string; // 所属业务记录的主键
-    remote_key: string | null; // 附件在远端存储中的对象键
-    local_state: string; // 附件在本机的可用状态
+    // 附件所属业务表
+    owner_table: string;
+    // 所属业务记录的主键
+    owner_id: string;
+    // 附件在远端存储中的对象键
+    remote_key: string | null;
+    // 附件在本机的可用状态
+    local_state: string;
 }
 
 /**
  * 全文索引中的来源标识与可检索正文
  */
 export interface SearchFtsRow {
-    source_table: string; // 索引对应的业务表名
-    source_id: string; // 来源记录的主键
+    // 索引对应的业务表名
+    source_table: string;
+    // 来源记录的主键
+    source_id: string;
     title: string;
     content: string;
     tags: string;

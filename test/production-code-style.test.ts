@@ -206,10 +206,13 @@ function auditSource(file: string, source: string): string[] {
         }
     }
     for (const range of commentRanges(sourceFile, true)) {
+        const {line, character} = sourceFile.getLineAndCharacterOfPosition(range.pos);
+        if (/\S/.test(source.slice(range.pos - character, range.pos))) {
+            issues.push(`trailing-comment:${file}:${line + 1}`);
+        }
         const raw = source.slice(range.pos, range.end);
         if (/^\/\*\*[^\n]*\*\/$/.test(raw)) {
-            const line = source.slice(0, range.pos).split("\n").length;
-            issues.push(`one-line-jsdoc:${file}:${line}`);
+            issues.push(`one-line-jsdoc:${file}:${line + 1}`);
         }
     }
     for (const range of comments) {
@@ -361,9 +364,11 @@ describe("production code style", () => {
             "export function malformed(value: string): string {",
             "    return '中文';",
             "}",
+            "const value = 1; // 行尾注释",
         ].join("\n"));
         for (const rule of [
             "one-line-jsdoc:",
+            "trailing-comment:",
             "summary-punctuation:",
             "comment-language:",
             "duplicate-import:",

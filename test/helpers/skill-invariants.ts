@@ -25,11 +25,16 @@ export const SKILL_REQUIRED_CALLS: Record<string, string[]> = {
 
 // 注释中禁止外部引用、历史痕迹和规格编号
 export const COMMENT_BANS: RegExp[] = [
-    /gstack|garrytan|对标|上游参考|抄参考|参考.{0,4}照抄|Terraform|(?<!--)\bporcelain\b|\btailor\b/i, // 外部项目引用
-    /回弹|已退役|双声音|原方案|本次修复|修复了|改名|重命名/,            // 历史 / 修复痕迹
-    /\bGAP\b|Phase\s*\d/,                                    // 规格阶段编号
-    /\bI\d+\b|\b(?:SC|CN)-\d+\b|\bS\d+\.\d+\b/,             // 规格条目号
-    /(?<!\[)\bP\d+\b/,                                       // 优先级/阶段号 P数字([P1] 标记除外)
+    // 外部项目引用
+    /gstack|garrytan|对标|上游参考|抄参考|参考.{0,4}照抄|Terraform|(?<!--)\bporcelain\b|\btailor\b/i,
+    // 历史与修复痕迹
+    /回弹|已退役|双声音|原方案|本次修复|修复了|改名|重命名/,
+    // 规格阶段编号
+    /\bGAP\b|Phase\s*\d/,
+    // 规格条目号
+    /\bI\d+\b|\b(?:SC|CN)-\d+\b|\bS\d+\.\d+\b/,
+    // 优先级或阶段号，保留 [P1] 标记
+    /(?<!\[)\bP\d+\b/,
 ];
 
 /**

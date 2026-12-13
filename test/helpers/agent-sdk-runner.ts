@@ -450,7 +450,8 @@ export async function runAgentSdkTest(opts: RunAgentSdkOptions): Promise<AgentSd
                     exitReason: "error_max_turns",
                     turnsUsed: assistantTurns.length,
                     durationMs: Date.now() - startMs,
-                    costUsd: 0, // 抛出这条路拿不到,不假装知道
+                    // 抛出异常时拿不到实际费用，按 0 记
+                    costUsd: 0,
                     model,
                     responseModels,
                     claudeCodeVersion,

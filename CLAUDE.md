@@ -95,9 +95,10 @@ These rules are about readability only. Do not change behavior, output, or test 
 ```
 
 - Use one short `// 中文说明` for a constant, local variable, or important step. Use multiline JSDoc for exported APIs or context that genuinely needs more explanation.
+- Place each `//` comment on its own line directly above the declaration, field, or statement it describes. Never put a comment to the right of code.
 - Do not use one-line JSDoc such as `/** 说明 */`.
 - Do not stack lines of `//` comments, add separator-bar comments, or record dates, investigation steps, and fix history.
-- Short summaries and inline comments have no ending punctuation. Longer business explanations may use normal punctuation.
+- Short summaries and single-line comments have no ending punctuation. Longer business explanations may use normal punctuation.
 - Comment test helpers like ordinary functions. Test names stay in English and describe the scenario directly. Do not add comments that merely repeat an obvious assertion.
 
 ### 5.3 Code Style
