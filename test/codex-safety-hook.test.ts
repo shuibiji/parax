@@ -7,6 +7,7 @@ import {tmpdir} from "node:os";
 import {canRevokeReads} from "./helpers/fs-caps.ts";
 import {join} from "node:path";
 
+import {cancelCodexRecovery} from "../lib/codex-recovery.ts";
 import {
     freezeStatePath,
     writeFreezeBoundary,
@@ -278,6 +279,25 @@ describe("Codex careful hook", () => {
         expect(existsSync(join(sessionDirectory(), "approved"))).toBe(false);
         expect(existsSync(join(sessionDirectory(), "pending.json"))).toBe(false);
         expect(pending(command).token).not.toBe(record.token);
+    });
+
+    test("cancelling recovery preserves a one-time safety approval in the same session", () => {
+        const command = "git push --force origin feature";
+        enable();
+        approve(pending(command).token);
+        const event = {session_id: "session-a", turn_id: "turn-a", cwd: sandbox};
+        const env = {...process.env, HOME: sandbox, PARAX_STATE_ROOT: stateRoot};
+        const skill = join(sandbox, ".codex/parax/codex-skills/parax-review");
+        mkdirSync(skill, {recursive: true});
+        writeFileSync(join(skill, "SKILL.md"), "# Review\n");
+        const result = Bun.spawnSync([join(ROOT, "hosts/codex/hooks/recovery-hook")], {
+            cwd: sandbox, env,
+            stdin: Buffer.from(JSON.stringify({...event, hook_event_name: "UserPromptSubmit", prompt: "$parax-review"})),
+        });
+        expect(result.exitCode, result.stderr.toString()).toBe(0);
+        expect(cancelCodexRecovery("session-a", env).cancelled).toBe(true);
+        expect(output(preTool("session-a", "Bash", command))).toEqual({});
+        expect(output(preTool("session-a", "Bash", command))).toMatchObject({decision: "block"});
     });
 
     test("reuses unchanged pending records and reads approval only for the matching command", () => {

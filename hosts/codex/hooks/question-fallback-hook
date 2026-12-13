@@ -1,0 +1,3 @@
+#!/bin/sh
+# @fileoverview 执行 Codex 提问回执检查
+exec bun "${0%/*}/question-fallback-hook.ts"

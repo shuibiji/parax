@@ -1,0 +1,156 @@
+/**
+ * @fileoverview 记录 Codex 主会话的瞬时请求失败，供查看和取消
+ */
+import {existsSync, readdirSync, readFileSync, rmSync} from "node:fs";
+import {join} from "node:path";
+
+import codex from "../hosts/codex.ts";
+import {isApiRecoveryEnabled, isTransientApiErrorMessage, MAX_RECOVERY_FAILURES} from "./api-recovery-common.ts";
+import {writeFileAtomic} from "./file-transaction.ts";
+import {paraxStateRoot} from "./project-settings.ts";
+import {runtimeRoot} from "./runtime-ownership.ts";
+
+interface CodexEvent {
+    hook_event_name: string;
+    session_id: string;
+    turn_id?: string;
+    cwd: string;
+    agent_id?: string;
+    prompt?: string;
+    kind?: string;
+    status?: string;
+    error?: string;
+    attempt_number?: number;
+}
+
+interface CodexRecoverySession {
+    sessionId: string;
+    turnId: string;
+    cwd: string;
+    skill: string;
+    status: "active" | "failed";
+    failures: number;
+    lastError: string | null;
+    attemptNumber: number | null;
+}
+
+/**
+ * 返回独立于安全审批的会话目录
+ * @param env 路径环境变量
+ */
+function sessionsDir(env: Readonly<NodeJS.ProcessEnv>): string {
+    return join(paraxStateRoot(env), "codex-recovery", "sessions");
+}
+
+/**
+ * 定位指定会话的诊断文件
+ * @param sessionId 宿主会话编号
+ * @param env 路径环境变量
+ */
+function sessionFile(sessionId: string, env: Readonly<NodeJS.ProcessEnv>): string {
+    return join(sessionsDir(env), `${encodeURIComponent(sessionId)}.json`);
+}
+
+/**
+ * 列出当前活跃的 ParaX 轮次和最近一次请求失败
+ * @param env 路径环境变量
+ */
+export function inspectCodexRecovery(env: Readonly<NodeJS.ProcessEnv> = process.env) {
+    const dir = sessionsDir(env);
+    const records: CodexRecoverySession[] = [];
+    if (existsSync(dir)) {
+        for (const name of readdirSync(dir)) {
+            if (name.endsWith(".json")) {
+                records.push(JSON.parse(readFileSync(join(dir, name), "utf8")));
+            }
+        }
+    }
+    return {sessions: records.length, records};
+}
+
+/**
+ * 撤销指定会话的诊断并停止接收该轮后续请求
+ * @param sessionId 宿主会话编号
+ * @param env 路径环境变量
+ */
+export function cancelCodexRecovery(sessionId: string, env: Readonly<NodeJS.ProcessEnv> = process.env) {
+    const path = sessionFile(sessionId, env);
+    if (!existsSync(path)) {
+        return {cancelled: false, reason: "session not found"};
+    }
+    rmSync(path, {force: true});
+    return {cancelled: true, reason: "session removed"};
+}
+
+/**
+ * 仅为本轮明确调用的 ParaX 技能跟踪主会话采样请求
+ * @param input Codex 原生事件
+ * @param env 路径环境变量
+ */
+export function handleCodexRecoveryHook(input: CodexEvent, env: Readonly<NodeJS.ProcessEnv> = process.env): void {
+    const {session_id: sessionId, turn_id: turnId, cwd, hook_event_name: event} = input;
+    if (!sessionId || input.agent_id) {
+        return;
+    }
+    const path = sessionFile(sessionId, env);
+    if (event === "UserPromptSubmit") {
+        const skill = input.prompt?.match(/^\s*\$parax-([a-z0-9-]+)(?:\s|$)/)?.[1];
+        if (!skill || !turnId || !cwd || !existsSync(join(runtimeRoot(codex), "codex-skills", `parax-${skill}`, "SKILL.md"))
+            || !isApiRecoveryEnabled(env)) {
+            cancelCodexRecovery(sessionId, env);
+            return;
+        }
+        const state: CodexRecoverySession = {
+            sessionId, turnId, cwd, skill, status: "active", failures: 0, lastError: null, attemptNumber: null,
+        };
+        writeFileAtomic(path, JSON.stringify(state));
+        return;
+    }
+    if (event === "SessionEnd") {
+        cancelCodexRecovery(sessionId, env);
+        return;
+    }
+    if (!existsSync(path)) {
+        return;
+    }
+    const state: CodexRecoverySession = JSON.parse(readFileSync(path, "utf8"));
+    if (state.turnId !== turnId || state.cwd !== cwd) {
+        return;
+    }
+    if (event === "Stop" || event === "Interrupt") {
+        cancelCodexRecovery(sessionId, env);
+        return;
+    }
+    if (input.kind !== "sampling" || (event !== "PreModelRequest" && event !== "PostModelRequest")) {
+        return;
+    }
+    if (event === "PreModelRequest" || input.status === "completed") {
+        if (state.status === "failed" || (input.status === "completed" && state.failures)) {
+            state.status = "active";
+            state.lastError = null;
+            state.attemptNumber = null;
+            if (input.status === "completed") {
+                state.failures = 0;
+            }
+            writeFileAtomic(path, JSON.stringify(state));
+        }
+        return;
+    }
+    if (input.status === "cancelled") {
+        cancelCodexRecovery(sessionId, env);
+        return;
+    }
+    if (input.status !== "failed" || !isTransientApiErrorMessage(input.error)) {
+        return;
+    }
+    if (!isApiRecoveryEnabled(env)) {
+        cancelCodexRecovery(sessionId, env);
+        return;
+    }
+    // 同一请求重试时也会报告失败，主会话仍持有写锁，故只记诊断
+    state.status = "failed";
+    state.failures = Math.min(state.failures + 1, MAX_RECOVERY_FAILURES);
+    state.lastError = input.error!;
+    state.attemptNumber = input.attempt_number ?? null;
+    writeFileAtomic(path, JSON.stringify(state));
+}

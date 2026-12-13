@@ -91,14 +91,20 @@ describe("Codex Hook lifecycle", () => {
         };
         expect(config.description).toBe("user hooks");
         expect(config.hooks?.PreToolUse).toHaveLength(2);
-        expect(config.hooks?.SessionEnd).toHaveLength(1);
+        expect(Object.keys(config.hooks!)).toHaveLength(8);
+        expect(config.hooks?.SessionEnd).toHaveLength(2);
+        expect(config.hooks?.PostToolUse).toMatchObject([{matcher: "request_user_input"}]);
+        expect(JSON.stringify(config.hooks?.PostToolUse)).toContain("/question-fallback-hook");
+        for (const event of ["UserPromptSubmit", "PreModelRequest", "PostModelRequest", "Stop", "Interrupt", "SessionEnd"]) {
+            expect(JSON.stringify(config.hooks?.[event])).toContain("/recovery-hook");
+        }
         expect(config.hooks?.PreToolUse?.[1]?.matcher).toBe("Bash|apply_patch");
         expect(JSON.stringify(config)).toContain("/opt/user-hook");
         expect(JSON.stringify(config).match(/hosts\/codex\/hooks\/safety-hook/g))
             .toHaveLength(2);
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
-            owned: 2,
-            expected: 2,
+            owned: 9,
+            expected: 9,
         });
     });
 
@@ -141,8 +147,8 @@ installCodexHooks(process.argv[2], process.argv[3]);
         expect(content.match(/hosts\/codex\/hooks\/safety-hook/g)).toHaveLength(2);
         expect(JSON.parse(content)).toHaveProperty("description", "user hooks");
         expect(inspectCodexHooks(runtimeRoot, codexHome)).toMatchObject({
-            owned: 2,
-            expected: 2,
+            owned: 9,
+            expected: 9,
         });
     });
 
@@ -160,7 +166,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
         installCodexHooks(runtimeRoot, codexHome);
 
         const removed = removeCodexHooks([runtimeRoot], codexHome);
-        expect(removed).toMatchObject({changed: true, removed: 2, fileRemoved: false});
+        expect(removed).toMatchObject({changed: true, removed: 9, fileRemoved: false});
         expect(hooksConfig()).toEqual({
             description: "user hooks",
             hooks: {
@@ -172,12 +178,26 @@ installCodexHooks(process.argv[2], process.argv[3]);
         });
     });
 
+    test("migrates old commands and preserves adjacent commands and unrelated events", () => {
+        const old = join(sandbox, "previous");
+        installCodexHooks(old, codexHome);
+        const config = hooksConfig() as unknown as HookFixture;
+        const foreign = {type: "command", command: "/opt/user/recovery-hook"};
+        config.hooks.SessionEnd[1]!.hooks.push(foreign);
+        Object.assign(config.hooks, {SessionStart: []});
+        writeFileSync(join(codexHome, "hooks.json"), JSON.stringify(config));
+        expect(installCodexHooks(runtimeRoot, codexHome, [old]).removed).toBe(9);
+        expect(inspectCodexHooks(runtimeRoot, codexHome, [old])).toMatchObject({owned: 9, expected: 9});
+        expect(removeCodexHooks([runtimeRoot], codexHome).removed).toBe(9);
+        expect(hooksConfig()).toEqual({hooks: {SessionEnd: [{hooks: [foreign]}], SessionStart: []}});
+    });
+
     test("removes a ParaX-only hooks file", () => {
         installCodexHooks(runtimeRoot, codexHome);
         expect(existsSync(join(codexHome, "hooks.json"))).toBe(true);
 
         expect(removeCodexHooks([runtimeRoot], codexHome))
-            .toMatchObject({changed: true, removed: 2, fileRemoved: true});
+            .toMatchObject({changed: true, removed: 9, fileRemoved: true});
         expect(existsSync(join(codexHome, "hooks.json"))).toBe(false);
     });
 
@@ -211,8 +231,7 @@ installCodexHooks(process.argv[2], process.argv[3]);
                 config.hooks.PreToolUse[0]!.matcher = "Bash";
             },
         ];
-        const accepted: number[] = [];
-        for (const [index, mutate] of mutations.entries()) {
+        for (const mutate of mutations) {
             writeFileSync(join(codexHome, "hooks.json"), "{}\n");
             installCodexHooks(runtimeRoot, codexHome);
             const config = hooksConfig() as unknown as HookFixture;
@@ -222,11 +241,8 @@ installCodexHooks(process.argv[2], process.argv[3]);
                 `${JSON.stringify(config, null, 2)}\n`,
             );
             const inspection = inspectCodexHooks(runtimeRoot, codexHome);
-            if (inspection.owned === 2 && inspection.expected === 2) {
-                accepted.push(index);
-            }
+            expect(inspection).toMatchObject({owned: 9, expected: 8});
         }
-        expect(accepted).toEqual([]);
     });
 
     test("refuses to overwrite malformed user Hook configuration", () => {

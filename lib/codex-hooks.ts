@@ -8,6 +8,7 @@ import {
     rmSync,
 } from "node:fs";
 import {join, resolve} from "node:path";
+import {isDeepStrictEqual} from "node:util";
 
 import {withFileLock, writeFileAtomic} from "./file-transaction.ts";
 
@@ -34,7 +35,7 @@ export interface CodexHooksInspection {
  * Codex hooks.json 的宽松结构
  */
 interface CodexHooksConfig {
-    hooks?: Record<string, unknown>;
+    hooks?: Record<string, unknown[]>;
     [key: string]: unknown;
 }
 
@@ -77,101 +78,42 @@ function readHooksConfig(path: string): CodexHooksConfig {
 }
 
 /**
- * 返回安装后的 Codex safety Hook 命令
+ * 按原生事件生成 ParaX 的命令和匹配条件
  * @param runtimeRoot Codex ParaX 运行时目录
- * @returns 带安全引号的命令
  */
-function safetyHookCommand(runtimeRoot: string): string {
-    return JSON.stringify(join(resolve(runtimeRoot), "hosts", "codex", "hooks", "safety-hook"));
+function paraxHookEntries(runtimeRoot: string) {
+    /**
+     * 生成单条命令配置
+     * @param name 可执行入口名
+     * @param statusMessage 宿主显示的运行提示
+     */
+    function entry(name: string, statusMessage: string) {
+        const command = JSON.stringify(join(resolve(runtimeRoot), "hosts", "codex", "hooks", name));
+        return {hooks: [{type: "command", command, timeout: 10, statusMessage}]};
+    }
+
+    const safety = entry("safety-hook", "Checking ParaX safety mode");
+    const question = entry("question-fallback-hook", "Checking ParaX answers");
+    const recovery = entry("recovery-hook", "Tracking ParaX API failures");
+    return {
+        PreToolUse: [{matcher: "Bash|apply_patch", ...safety}],
+        PostToolUse: [{matcher: "request_user_input", ...question}],
+        UserPromptSubmit: [recovery],
+        PreModelRequest: [recovery],
+        PostModelRequest: [recovery],
+        Stop: [recovery],
+        Interrupt: [recovery],
+        SessionEnd: [safety, recovery],
+    };
 }
 
 /**
- * 判断命令是否属于给定 ParaX 运行时
- * @param command Hook 命令
+ * 从登记表取出当前和旧运行时拥有的命令
  * @param runtimeRoots 可确认所有权的运行时目录
- * @returns 是否属于 ParaX
  */
-function isOwnedCommand(command: unknown, runtimeRoots: readonly string[]): boolean {
-    if (typeof command !== "string") {
-        return false;
-    }
-    return runtimeRoots.some((root) => command === safetyHookCommand(root));
-}
-
-/**
- * 检查对象是否只含固定字段
- * @param value 待检查对象
- * @param fields 固定字段名
- * @returns 字段是否完全一致
- */
-function exactFields(
-    value: Record<string, unknown>,
-    fields: readonly string[],
-): boolean {
-    const actual = Object.keys(value).sort();
-    const expected = [...fields].sort();
-    return actual.length === expected.length
-        && actual.every((field, index) => field === expected[index]);
-}
-
-/**
- * 检查条目是否包含当前 ParaX Hook 命令
- * @param value 待检查条目
- * @param command 当前 Hook 命令
- * @returns 是否包含当前命令
- */
-function containsHookCommand(value: unknown, command: string): boolean {
-    return isRecord(value)
-        && Array.isArray(value.hooks)
-        && value.hooks.some((hook) => (
-            isRecord(hook) && hook.command === command
-        ));
-}
-
-/**
- * 检查 ParaX Hook 命令的固定结构
- * @param value 待检查命令
- * @param command 当前 Hook 命令
- * @returns 是否为固定命令结构
- */
-function isExpectedHookCommand(value: unknown, command: string): boolean {
-    return isRecord(value)
-        && exactFields(value, ["type", "command", "timeout", "statusMessage"])
-        && value.type === "command"
-        && value.command === command
-        && value.timeout === 10
-        && value.statusMessage === "Checking ParaX safety mode";
-}
-
-/**
- * 检查 ParaX Hook 事件条目的固定结构
- * @param value 待检查条目
- * @param event Hook 事件名称
- * @param matcher 预期匹配器
- * @param command 当前 Hook 命令
- * @returns 是否为固定事件条目
- */
-function isExpectedHookEntry(
-    value: unknown,
-    event: string,
-    matcher: unknown,
-    command: string,
-): boolean {
-    if (!isRecord(value) || !Array.isArray(value.hooks) || value.hooks.length !== 1) {
-        return false;
-    }
-    if (event === "PreToolUse") {
-        if (!exactFields(value, ["matcher", "hooks"]) || value.matcher !== matcher) {
-            return false;
-        }
-    } else if (event === "SessionEnd") {
-        if (!exactFields(value, ["hooks"]) || matcher !== undefined) {
-            return false;
-        }
-    } else {
-        return false;
-    }
-    return isExpectedHookCommand(value.hooks[0], command);
+function ownedCommands(runtimeRoots: readonly string[]): Set<string> {
+    return new Set(runtimeRoots.flatMap((root) => Object.values(paraxHookEntries(root))
+        .flatMap((entries) => entries.flatMap((entry) => entry.hooks.map((hook) => hook.command)))));
 }
 
 /**
@@ -188,19 +130,20 @@ function stripOwnedHooks(
     if (!hooks) {
         return 0;
     }
+    const owned = ownedCommands(runtimeRoots);
     let removed = 0;
     for (const [event, rawEntries] of Object.entries(hooks)) {
-        if (!Array.isArray(rawEntries)) {
+        if (!rawEntries.length) {
             continue;
         }
         const entries: unknown[] = [];
         for (const rawEntry of rawEntries) {
-            if (!isRecord(rawEntry) || !Array.isArray(rawEntry.hooks)) {
+            if (!isRecord(rawEntry) || !Array.isArray(rawEntry.hooks) || !rawEntry.hooks.length) {
                 entries.push(rawEntry);
                 continue;
             }
             const commands = rawEntry.hooks.filter((rawCommand) => {
-                if (!isRecord(rawCommand) || !isOwnedCommand(rawCommand.command, runtimeRoots)) {
+                if (!isRecord(rawCommand) || typeof rawCommand.command !== "string" || !owned.has(rawCommand.command)) {
                     return true;
                 }
                 removed++;
@@ -223,27 +166,6 @@ function stripOwnedHooks(
 }
 
 /**
- * 生成 ParaX Codex Hook 条目
- * @param runtimeRoot Codex ParaX 运行时目录
- * @returns 按事件分组的两个 Hook 条目
- */
-function paraxHookEntries(runtimeRoot: string): Record<string, unknown[]> {
-    const command = safetyHookCommand(runtimeRoot);
-    const hook = {
-        type: "command",
-        command,
-        timeout: 10,
-        statusMessage: "Checking ParaX safety mode",
-    };
-    return {
-        PreToolUse: [
-            {matcher: "Bash|apply_patch", hooks: [hook]},
-        ],
-        SessionEnd: [{hooks: [hook]}],
-    };
-}
-
-/**
  * 统计指定运行时拥有的 Hook 命令
  * @param config Codex Hook 配置
  * @param runtimeRoots 可确认所有权的运行时目录
@@ -253,17 +175,15 @@ function countOwnedHooks(
     config: CodexHooksConfig,
     runtimeRoots: readonly string[],
 ): number {
+    const owned = ownedCommands(runtimeRoots);
     let count = 0;
     for (const rawEntries of Object.values(config.hooks ?? {})) {
-        if (!Array.isArray(rawEntries)) {
-            continue;
-        }
         for (const rawEntry of rawEntries) {
             if (!isRecord(rawEntry) || !Array.isArray(rawEntry.hooks)) {
                 continue;
             }
             count += rawEntry.hooks.filter((rawHook) => (
-                isRecord(rawHook) && isOwnedCommand(rawHook.command, runtimeRoots)
+                isRecord(rawHook) && typeof rawHook.command === "string" && owned.has(rawHook.command)
             )).length;
         }
     }
@@ -271,35 +191,15 @@ function countOwnedHooks(
 }
 
 /**
- * 统计当前运行时处于正确事件和匹配器下的 Hook
+ * 统计事件、匹配条件和命令都符合登记表的条目
  * @param config Codex Hook 配置
  * @param runtimeRoot 当前 Codex ParaX 运行时目录
- * @returns 正确安装的 Hook 条目数量
  */
 function countExpectedHooks(config: CodexHooksConfig, runtimeRoot: string): number {
     let count = 0;
-    const command = safetyHookCommand(runtimeRoot);
-    for (const [event, expectedEntries] of Object.entries(paraxHookEntries(runtimeRoot))) {
-        const actualEntries = config.hooks?.[event];
-        if (!Array.isArray(actualEntries)) {
-            continue;
-        }
-        const ownedEntries = actualEntries.filter((entry) => (
-            containsHookCommand(entry, command)
-        ));
-        for (const [index, expectedEntry] of expectedEntries.entries()) {
-            const matcher = isRecord(expectedEntry)
-                ? expectedEntry.matcher
-                : undefined;
-            if (isExpectedHookEntry(
-                ownedEntries[index],
-                event,
-                matcher,
-                command,
-            )) {
-                count++;
-            }
-        }
+    for (const [event, entries] of Object.entries(paraxHookEntries(runtimeRoot))) {
+        const actual = config.hooks?.[event] ?? [];
+        count += entries.filter((entry) => actual.some((item) => isDeepStrictEqual(item, entry))).length;
     }
     return count;
 }
@@ -327,7 +227,7 @@ export function inspectCodexHooks(
 
 /**
  * 安装用户级 ParaX Codex Hooks
- * @param runtimeRoot Codex ParaX 运行时目录
+ * @param runtimeRoot 当前 Codex ParaX 运行时目录
  * @param codexHome Codex 配置根目录
  * @param legacyRuntimeRoots 可迁移的旧运行时目录
  * @returns 写入状态
@@ -345,8 +245,7 @@ export function installCodexHooks(
         const removed = stripOwnedHooks(config, roots);
         const hooks = config.hooks ?? {};
         for (const [event, entries] of Object.entries(paraxHookEntries(runtimeRoot))) {
-            const current = hooks[event];
-            hooks[event] = [...(Array.isArray(current) ? current : []), ...entries];
+            hooks[event] = [...(hooks[event] ?? []), ...entries];
         }
         config.hooks = hooks;
         const content = `${JSON.stringify(config, null, 2)}\n`;
@@ -381,7 +280,7 @@ export function removeCodexHooks(
         const config = readHooksConfig(path);
         const removed = stripOwnedHooks(config, runtimeRoots);
         if (removed === 0) {
-            return {path, changed: false, removed: 0, fileRemoved: false};
+            return {path, changed: false, removed, fileRemoved: false};
         }
         if (Object.keys(config).length === 0) {
             rmSync(path, {force: true});

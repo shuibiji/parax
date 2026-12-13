@@ -1,0 +1,3 @@
+#!/bin/sh
+# @fileoverview 执行 Codex 断流诊断
+exec bun "${0%/*}/recovery-hook.ts"
