@@ -82,6 +82,7 @@ describe("session configuration entry", () => {
     test("both hosts render the native question, text fallback and no-write rules without a preamble", () => {
         const template = readFileSync(join(ROOT, "skills/config/SKILL.md.tmpl"), "utf8");
         expect(template.match(/\{\{[A-Z_]+\}\}/g)).toBeNull();
+        expect(template).toContain("on AGY use `ask_question`");
         for (const host of ["claude", "codex"] as const) {
             const {product} = fixture(host);
             expect(product).not.toContain("## Preamble");

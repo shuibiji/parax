@@ -73,7 +73,7 @@ CLI 配置值均为字符串。直接命令接受表内六键；会话和终端�
 | 显式配置补丁为空或含未知字段 | `configure` 退出 2，不写项目设置。合法补丁按[命令表](#commands-and-storage)返回本次设置。 |
 | 普通仓外或裸仓 | `git rev-parse --is-inside-work-tree` 未得到 `true`，不调用项目 CLI。菜单不列项目项；直接请求项目操作时提示进入工作树。直接与交互共用同一个含 Git 判断的 `configure` 命令块。 |
 | Git 或某一侧读取出错 | 报告实际错误，停用依赖该结果的操作，保留另一侧已读信息。全局直达不受 Git 影响。 |
-| 交互会话可以修改 | Claude 用可用的 AskUserQuestion（含同名 MCP 工具），Codex 用 `request_user_input`。按宿主容量分组提问；文字可补全值或完整列表。 |
+| 交互会话可以修改 | Claude 用可用的 AskUserQuestion（含同名 MCP 工具），Codex 用 `request_user_input`，AGY 用 `ask_question`。按宿主容量分组提问；文字可补全值或完整列表。 |
 | 子会话无参数 | `PARAX_SESSION_KIND=spawned` 时展示设置后停下，保留缺少的选择，不发题、不改设置。 |
 | 交互会话工具缺席或调用失败且确认未展示 | 用文字给出相同选择并等答。已展示或送达情况未知时保持待答，不补发。 |
 | 只读、禁止写入、取消、未答或缺少必要选择 | 不调用写命令，不设会话偏好。只读限制也适用于明确给出的写命令。 |

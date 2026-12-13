@@ -47,13 +47,13 @@ const CONFIG_KEYS: Record<string, KeySpec> = {
         column: "api_recovery_enabled",
         default: "true",
         values: ["true", "false"],
-        label: "Claude API failure recovery",
+        label: "API failure recovery",
     },
     codex_reviews: {
         column: "external_reviews",
         default: "enabled",
         values: ["enabled", "disabled"],
-        label: "Codex second-opinion reviews",
+        label: "External reviews",
     },
     skip_eng_review: {
         column: "skip_eng_review",
